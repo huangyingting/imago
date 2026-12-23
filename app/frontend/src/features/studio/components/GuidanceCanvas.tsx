@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ArrowLeftRight, ChevronDown, Compass, Layers, LoaderCircle, Palette, Upload, X } from "lucide-react";
 
+import { ImageFileInput } from "../../../components/ImageFileInput";
 import { Select } from "../../../components/Select";
 import type {
   IdentityReference,
@@ -243,16 +244,9 @@ export function GuidanceCanvas({
                     <div className="workflow-canvas__card-actions">
                       <label className="workflow-canvas__action-chip">
                         <span>{c("Replace")}</span>
-                        <input
-                          className="sr-only"
-                          type="file"
-                          accept="image/png,image/jpeg,image/webp"
+                        <ImageFileInput
                           disabled={styleUploadBusy}
-                          onChange={(event) => {
-                            const f = event.target.files?.[0];
-                            if (f) onAddStyleReference(f, index);
-                            event.target.value = "";
-                          }}
+                          onFiles={(files) => onAddStyleReference(files[0], index)}
                         />
                       </label>
                       <button
@@ -276,18 +270,11 @@ export function GuidanceCanvas({
                     <Upload size={16} aria-hidden="true" />
                   )}
                   <span>{styleUploadBusy ? c("Uploading reference…") : c("Add another reference")}</span>
-                  <input
+                  <ImageFileInput
                     id="style-reference-add"
-                    className="sr-only"
-                    type="file"
-                    accept="image/png,image/jpeg,image/webp"
                     disabled={styleUploadBusy}
                     aria-invalid={Boolean(styleError)}
-                    onChange={(event) => {
-                      const f = event.target.files?.[0];
-                      if (f) onAddStyleReference(f);
-                      event.target.value = "";
-                    }}
+                    onFiles={(files) => onAddStyleReference(files[0])}
                   />
                 </label>
               )}
@@ -304,18 +291,11 @@ export function GuidanceCanvas({
                   ? c("Uploading reference…")
                   : c("Add up to {count} Style Reference images.", { count: maxStyleReferences })}
               </span>
-              <input
+              <ImageFileInput
                 id="style-reference-add"
-                className="sr-only"
-                type="file"
-                accept="image/png,image/jpeg,image/webp"
                 disabled={styleUploadBusy}
                 aria-invalid={Boolean(styleError)}
-                onChange={(event) => {
-                  const f = event.target.files?.[0];
-                  if (f) onAddStyleReference(f);
-                  event.target.value = "";
-                }}
+                onFiles={(files) => onAddStyleReference(files[0])}
               />
             </label>
           )}
@@ -358,16 +338,9 @@ export function GuidanceCanvas({
                   <div className="workflow-canvas__card-actions">
                     <label className="workflow-canvas__action-chip">
                       <span>{c("Replace")}</span>
-                      <input
-                        className="sr-only"
-                        type="file"
-                        accept="image/png,image/jpeg,image/webp"
+                      <ImageFileInput
                         disabled={depthUploadBusy}
-                        onChange={(event) => {
-                          const f = event.target.files?.[0];
-                          if (f) onUploadDepthReference(f);
-                          event.target.value = "";
-                        }}
+                        onFiles={(files) => onUploadDepthReference(files[0])}
                       />
                     </label>
                     <button
@@ -395,18 +368,11 @@ export function GuidanceCanvas({
                   ? c("Uploading reference…")
                   : c("Depth keeps the reference layout and pose while your prompt controls the new image. Use one reference at a time.")}
               </span>
-              <input
+              <ImageFileInput
                 id="structure-reference"
-                className="sr-only"
-                type="file"
-                accept="image/png,image/jpeg,image/webp"
                 disabled={depthUploadBusy}
                 aria-invalid={Boolean(depthError)}
-                onChange={(event) => {
-                  const f = event.target.files?.[0];
-                  if (f) onUploadDepthReference(f);
-                  event.target.value = "";
-                }}
+                onFiles={(files) => onUploadDepthReference(files[0])}
               />
             </label>
           )}

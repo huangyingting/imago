@@ -32,6 +32,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 
+import { ImageFileInput } from "../../components/ImageFileInput";
 import { Select, type SelectOption } from "../../components/Select";
 import { Tooltip } from "../../components/Tooltip";
 import type { NotificationInput } from "../../hooks/useNotifications";
@@ -1743,16 +1744,11 @@ export function RedrawEditorModal({
                       )}
                       <span>{t("Upload")}</span>
                     </button>
-                    <input
+                    <ImageFileInput
                       ref={refUploadInputRef}
-                      type="file"
-                      accept="image/png,image/jpeg,image/webp"
                       hidden
-                      onChange={(event) => {
-                        const file = event.target.files?.[0];
-                        event.target.value = "";
-                        if (file) void handleReferenceUpload(file);
-                      }}
+                      className=""
+                      onFiles={(files) => void handleReferenceUpload(files[0])}
                     />
                   </div>
                   {references.length > 0 ? (

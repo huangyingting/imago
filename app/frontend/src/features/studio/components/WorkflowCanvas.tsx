@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ImagePlus, Scissors, Sparkles, Upload, X } from "lucide-react";
 
+import { ImageFileInput } from "../../../components/ImageFileInput";
 import { Select } from "../../../components/Select";
 import { maskRole } from "../../../lib/generation/references";
 import type { ComposerLimits, ModelBackend, ReferenceMode } from "../../../types/api";
@@ -116,17 +117,11 @@ export function WorkflowCanvas({
                   ? c("Replace image")
                   : c("Upload image")}
           </span>
-          <input
+          <ImageFileInput
             id="edit-source"
-            className="sr-only"
-            type="file"
-            accept="image/png,image/jpeg,image/webp"
             multiple={multiRef}
             disabled={uploadBusy || (multiRef && references.length >= maxReferences)}
-            onChange={(event) => {
-              onUploadSource(event.target.files);
-              event.target.value = "";
-            }}
+            onFiles={onUploadSource}
           />
         </label>
       </div>
@@ -259,12 +254,10 @@ export function WorkflowCanvas({
         )}
         {maskRole(referenceMode) && (
           <Field id="edit-mask" label={c("Mask")} inline error={maskError}>
-            <input
+            <ImageFileInput
               id="edit-mask"
               className="structure-control__file"
-              type="file"
-              accept="image/png,image/jpeg,image/webp"
-              onChange={(event) => onUploadMask(event.target.files)}
+              onFiles={onUploadMask}
             />
           </Field>
         )}
