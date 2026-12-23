@@ -1,0 +1,46 @@
+{
+  "categories": [
+    {
+      "id": "portrait-set",
+      "label": "Portrait sets"
+    },
+    {
+      "id": "ecommerce",
+      "label": "E-commerce"
+    },
+    {
+      "id": "restoration",
+      "label": "Photo restoration"
+    },
+    {
+      "id": "cutout",
+      "label": "Cutout"
+    },
+    {
+      "id": "style-structure",
+      "label": "Style & structure"
+    },
+    {
+      "id": "creative",
+      "label": "Creative & IP"
+    },
+    {
+      "id": "batch-edit",
+      "label": "Batch edit"
+    },
+    {
+      "id": "custom",
+      "label": "Custom"
+    }
+  ],
+  "max_slot_items": 100,
+  "output_side": {
+    "max": 8192,
+    "min": 64
+  },
+  "toggle_labels": {
+    "magic_prompt": "Magic Prompt",
+    "snapback": "Diff snapback",
+    "vae_degrid": "VAE degridding"
+  }
+}

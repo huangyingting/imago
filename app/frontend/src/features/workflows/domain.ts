@@ -15,21 +15,6 @@ import type {
 
 const STORAGE_RUN_KEY = "imago-studio:workflow-run";
 
-export const WORKFLOW_CATEGORIES: ReadonlyArray<{
-  id: "all" | WorkflowTemplateCategory;
-  label: string;
-}> = [
-  { id: "all", label: "All templates" },
-  { id: "portrait-set", label: "Portrait sets" },
-  { id: "ecommerce", label: "E-commerce" },
-  { id: "restoration", label: "Photo restoration" },
-  { id: "cutout", label: "Cutout" },
-  { id: "style-structure", label: "Style & structure" },
-  { id: "creative", label: "Creative & IP" },
-  { id: "batch-edit", label: "Batch edit" },
-  { id: "custom", label: "Custom" },
-];
-
 export interface ShotAspectPreset {
   id: string;
   label: string;
@@ -60,12 +45,6 @@ export function shotAspectPresetId(
     return "custom";
   }
   return "default";
-}
-
-export function categoryLabelKey(category: WorkflowTemplateCategory): string {
-  return (
-    WORKFLOW_CATEGORIES.find((item) => item.id === category)?.label ?? "Custom"
-  );
 }
 
 /** Resolve a localized catalog field with exact-locale and prefix fallback. */
@@ -410,7 +389,12 @@ export function templateToExportJson(template: WorkflowTemplate): string {
 }
 
 /** Parse and validate an imported template JSON file into a draft for the editor modal. */
-export function parseImportedTemplateJson(raw: string): WorkflowTemplateDraft {
+/** Parse an exported template; a category the service does not list
+ * becomes "custom". */
+export function parseImportedTemplateJson(
+  raw: string,
+  categories: ReadonlyArray<{ id: WorkflowTemplateCategory }>,
+): WorkflowTemplateDraft {
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
@@ -440,7 +424,7 @@ export function parseImportedTemplateJson(raw: string): WorkflowTemplateDraft {
   }
   const category =
     typeof obj.category === "string" &&
-    WORKFLOW_CATEGORIES.some((c) => c.id === obj.category && c.id !== "all")
+    categories.some((c) => c.id === obj.category)
       ? (obj.category as WorkflowTemplateCategory)
       : "custom";
 

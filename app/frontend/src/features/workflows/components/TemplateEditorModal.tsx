@@ -1,7 +1,7 @@
 import { Plus, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
-import { isMessageKey, useI18n } from "../../../i18n";
+import { isMessageKey, serviceLabel, useI18n } from "../../../i18n";
 import type {
   ModelBackend,
   NumericRange,
@@ -18,7 +18,6 @@ import {
   availableReferenceModes,
   SHOT_ASPECT_PRESETS,
   shotAspectPresetId,
-  WORKFLOW_CATEGORIES,
 } from "../domain";
 
 interface SlotDraft {
@@ -69,6 +68,8 @@ interface TemplateEditorModalProps {
   maxSlotItems: number;
   /** Bounds of a requested output side; null until the service lists them. */
   outputSide: Required<NumericRange> | null;
+  /** Template categories in display order, as the service publishes them. */
+  categories: Array<{ id: WorkflowTemplateCategory; label: string }>;
   saving: boolean;
   error: string | null;
   onClose: () => void;
@@ -204,12 +205,13 @@ export function TemplateEditorModal({
   modelBackends,
   maxSlotItems,
   outputSide,
+  categories,
   saving,
   error,
   onClose,
   onSave,
 }: TemplateEditorModalProps) {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   const discoveredModes = useMemo(
     () => availableReferenceModes(modelBackends),
     [modelBackends],
@@ -617,9 +619,9 @@ export function TemplateEditorModal({
                   setCategory(event.target.value as WorkflowTemplateCategory)
                 }
               >
-                {WORKFLOW_CATEGORIES.filter((c) => c.id !== "all").map((cat) => (
+                {categories.map((cat) => (
                   <option key={cat.id} value={cat.id}>
-                    {t(cat.label as Parameters<typeof t>[0])}
+                    {serviceLabel(cat.label, locale, t)}
                   </option>
                 ))}
               </select>

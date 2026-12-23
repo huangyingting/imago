@@ -66,18 +66,18 @@ MIN_OUTPUT_SIDE = 64
 MAX_OUTPUT_SIDE = 8192
 
 EXECUTION_MODES = frozenset({"fanout", "per_image", "prompt_file"})
-TEMPLATE_CATEGORIES = frozenset(
-    {
-        "portrait-set",
-        "ecommerce",
-        "restoration",
-        "cutout",
-        "style-structure",
-        "creative",
-        "batch-edit",
-        "custom",
-    }
+#: Template categories in display order, with the labels clients show.
+TEMPLATE_CATEGORIES: tuple[tuple[str, str], ...] = (
+    ("portrait-set", "Portrait sets"),
+    ("ecommerce", "E-commerce"),
+    ("restoration", "Photo restoration"),
+    ("cutout", "Cutout"),
+    ("style-structure", "Style & structure"),
+    ("creative", "Creative & IP"),
+    ("batch-edit", "Batch edit"),
+    ("custom", "Custom"),
 )
+TEMPLATE_CATEGORY_IDS = frozenset(category for category, _ in TEMPLATE_CATEGORIES)
 VARIABLE_KINDS = frozenset({"text", "select"})
 SEED_STRATEGIES = frozenset({"random", "fixed", "incremental"})
 
@@ -937,9 +937,9 @@ def parse_template_payload(
         allow_empty=True,
     )
     category = _text(payload.get("category", "custom"), "category", 32)
-    if category not in TEMPLATE_CATEGORIES:
+    if category not in TEMPLATE_CATEGORY_IDS:
         raise InvalidWorkflowTemplateRequest(
-            f"category must be one of: {', '.join(sorted(TEMPLATE_CATEGORIES))}"
+            f"category must be one of: {', '.join(sorted(TEMPLATE_CATEGORY_IDS))}"
         )
     execution_mode = _text(payload.get("execution_mode"), "execution_mode", 24)
     if execution_mode not in EXECUTION_MODES:

@@ -31,6 +31,7 @@ import {
   KREA2_MODEL,
   MODEL_BACKENDS,
   QWEN_MODEL,
+  WORKFLOW_CATALOG,
 } from "./backendFixtures";
 import { render } from "./harness";
 
@@ -358,13 +359,13 @@ describe("workflows domain & snapback capability", () => {
     expect(templateTitle(localizedTpl, "en-US")).toBe("Wedding Studio Set");
 
     const exported = templateToExportJson(localizedTpl);
-    const parsed = parseImportedTemplateJson(exported);
+    const parsed = parseImportedTemplateJson(exported, WORKFLOW_CATALOG.categories);
     expect(parsed.name).toBe("Wedding Studio Set");
     expect(parsed.produces).toEqual(["portrait"]);
     expect(parsed.accepts).toEqual(["portrait", "any"]);
     expect(parsed.shots?.[0].width).toBe(1024);
     expect(parsed.shots?.[0].height).toBe(1536);
-    expect(() => parseImportedTemplateJson("not json")).toThrow();
+    expect(() => parseImportedTemplateJson("not json", WORKFLOW_CATALOG.categories)).toThrow();
   });
 
   it("emits params.snapback only for models that declare the snapback toggle", () => {
@@ -452,6 +453,7 @@ describe("WorkflowsView end-to-end UI flow", () => {
     };
 
     vi.spyOn(api, "workflowTemplates").mockResolvedValue({
+      ...WORKFLOW_CATALOG,
       version: 1,
       templates: [FANOUT_TEMPLATE, PROMPT_FILE_TEMPLATE],
       installed_models: [IDEOGRAM_MODEL, QWEN_MODEL],
@@ -469,8 +471,6 @@ describe("WorkflowsView end-to-end UI flow", () => {
         },
       ],
       enhancement_presets: [],
-      max_slot_items: 100,
-      output_side: { min: 64, max: 8192 },
     });
     vi.spyOn(api, "identityReferences").mockResolvedValue({ references: [] });
     vi.spyOn(api, "workflowRuns").mockResolvedValue({ runs: [] });
@@ -588,6 +588,7 @@ describe("WorkflowsView end-to-end UI flow", () => {
 
   it("supports prompt-file token chips and saving custom templates", async () => {
     vi.spyOn(api, "workflowTemplates").mockResolvedValue({
+      ...WORKFLOW_CATALOG,
       version: 1,
       templates: [PROMPT_FILE_TEMPLATE],
       installed_models: [IDEOGRAM_MODEL],
@@ -596,8 +597,6 @@ describe("WorkflowsView end-to-end UI flow", () => {
       },
       sizes: [],
       enhancement_presets: [],
-      max_slot_items: 100,
-      output_side: { min: 64, max: 8192 },
     });
     vi.spyOn(api, "identityReferences").mockResolvedValue({
       references: [
@@ -767,6 +766,7 @@ describe("WorkflowsView end-to-end UI flow", () => {
     };
 
     vi.spyOn(api, "workflowTemplates").mockResolvedValue({
+      ...WORKFLOW_CATALOG,
       version: 2,
       templates: [STRUCTURE_TEMPLATE, FANOUT_TEMPLATE],
       installed_models: [KREA2_MODEL, IDEOGRAM_MODEL],
@@ -776,8 +776,6 @@ describe("WorkflowsView end-to-end UI flow", () => {
       },
       sizes: [],
       enhancement_presets: [],
-      max_slot_items: 100,
-      output_side: { min: 64, max: 8192 },
     });
     vi.spyOn(api, "identityReferences").mockResolvedValue({
       references: [
@@ -1013,6 +1011,7 @@ describe("WorkflowsView end-to-end UI flow", () => {
     };
 
     vi.spyOn(api, "workflowTemplates").mockResolvedValue({
+      ...WORKFLOW_CATALOG,
       version: 3,
       templates: [FANOUT_TEMPLATE, UNAVAILABLE_TPL],
       installed_models: [IDEOGRAM_MODEL],
@@ -1021,8 +1020,6 @@ describe("WorkflowsView end-to-end UI flow", () => {
       },
       sizes: [],
       enhancement_presets: [],
-      max_slot_items: 100,
-      output_side: { min: 64, max: 8192 },
     });
     vi.spyOn(api, "identityReferences").mockResolvedValue({ references: [] });
     vi.spyOn(api, "workflowRuns").mockResolvedValue({ runs: [MULTI_OUTPUT_RUN] });
@@ -1191,14 +1188,13 @@ describe("WorkflowsView end-to-end UI flow", () => {
     };
 
     vi.spyOn(api, "workflowTemplates").mockResolvedValue({
+      ...WORKFLOW_CATALOG,
       version: 3,
       templates: [INPAINT_TEMPLATE],
       installed_models: [IDEOGRAM_MODEL],
       model_backends: { [IDEOGRAM_MODEL]: MODEL_BACKENDS[IDEOGRAM_MODEL] },
       sizes: [],
       enhancement_presets: [],
-      max_slot_items: 100,
-      output_side: { min: 64, max: 8192 },
     });
     vi.spyOn(api, "identityReferences").mockResolvedValue({ references: [] });
     vi.spyOn(api, "workflowRuns").mockResolvedValue({ runs: [] });
