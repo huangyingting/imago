@@ -19,7 +19,8 @@ from ..comparisons import (
     plan_comparison,
     preview_comparison,
 )
-from ..http_api import InvalidImageRequest, logger
+from ..image_catalog import InvalidImageRequest
+from ..runtime_status import logger
 from ..jobs import InvalidJobRequest, JobNotFoundError, SubmittedJobSchemaError
 
 

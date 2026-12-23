@@ -44,7 +44,7 @@ if TYPE_CHECKING:
     from .workflow import WorkflowConfig
 
 
-# Request bounds this module enforces. http_api.composer_limits() publishes
+# Request bounds this module enforces. composer_options.composer_limits() publishes
 # them so the Studio checks a submission against the same numbers.
 MAX_REFERENCE_RESOLUTION = 4096
 REFERENCE_RESOLUTION_MULTIPLE = 32

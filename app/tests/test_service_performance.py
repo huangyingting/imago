@@ -15,9 +15,11 @@ from PIL import Image
 from PIL.PngImagePlugin import PngInfo
 import pytest
 
-from imago import http_api, metadata
+from imago import http_api, image_catalog, metadata
 from imago.favorites import FavoriteStore
-from imago.http_api import HttpApiServer, ImageCatalog, RuntimeStatus
+from imago.http_api import HttpApiServer
+from imago.image_catalog import ImageCatalog
+from imago.runtime_status import RuntimeStatus
 from imago.jobs import SubmittedJobQueue
 
 
@@ -312,7 +314,7 @@ def test_bulk_stale_ids_scan_once_and_thumbnail_cleanup_scans_once(tmp_path, mon
 
 
 def test_thumbnail_budget_prioritizes_visible_waiters():
-    budget = http_api._ThumbnailBudget(workers=1)
+    budget = image_catalog._ThumbnailBudget(workers=1)
     order = []
 
     def enter(priority):
@@ -333,7 +335,7 @@ def test_thumbnail_budget_prioritizes_visible_waiters():
 
 
 def test_visible_request_promotes_deduplicated_background_work():
-    budget = http_api._ThumbnailBudget(workers=1)
+    budget = image_catalog._ThumbnailBudget(workers=1)
     order = []
 
     def enter(key, priority):
@@ -371,7 +373,7 @@ def test_thumbnail_encoding_has_shared_concurrency_bound(tmp_path, monkeypatch):
         with lock:
             active += 1
             peak = max(active, peak)
-            if active == http_api.THUMBNAIL_ENCODE_WORKERS:
+            if active == image_catalog.THUMBNAIL_ENCODE_WORKERS:
                 saturated.set()
         try:
             assert release.wait(5)
@@ -388,7 +390,7 @@ def test_thumbnail_encoding_has_shared_concurrency_bound(tmp_path, monkeypatch):
         finally:
             release.set()
         assert all(f.result(5).exists() for f in futures)
-    assert peak == http_api.THUMBNAIL_ENCODE_WORKERS
+    assert peak == image_catalog.THUMBNAIL_ENCODE_WORKERS
     assert not cat._thumbnail_gates
     assert not cat._thumbnail_budget._priorities
 
@@ -406,14 +408,14 @@ def test_thumbnail_replacement_during_encode_never_keeps_stale_tile(tmp_path, mo
         cat.register_output_paths([str(path)])
 
     monkeypatch.setattr(cat, "_encode_thumbnail", replaced)
-    with pytest.raises(http_api.ImageNotFoundError):
+    with pytest.raises(image_catalog.ImageNotFoundError):
         cat.thumbnail(record.image_id, 128, expected_revision=record.revision)
     assert not cat._thumbnail_path(record, 128).exists()
     assert not cat._thumbnail_gates
 
 
 def test_new_outputs_jump_ahead_of_thumbnail_backfill(tmp_path, monkeypatch):
-    monkeypatch.setattr(http_api, "THUMBNAIL_WARM_WORKERS", 1)
+    monkeypatch.setattr(image_catalog, "THUMBNAIL_WARM_WORKERS", 1)
     cat = ImageCatalog(tmp_path / "output", tmp_path / "state")
     for index in range(4):
         image(cat.output_root / f"old-{index}.png")
@@ -423,7 +425,7 @@ def test_new_outputs_jump_ahead_of_thumbnail_backfill(tmp_path, monkeypatch):
     original = cat._encode_thumbnail
 
     def encode(source, target, side):
-        if side == max(http_api.WARM_THUMBNAIL_SIDES):
+        if side == max(image_catalog.WARM_THUMBNAIL_SIDES):
             order.append(target.name[:32])
             if len(order) == 1:
                 started.set()
@@ -445,7 +447,7 @@ def test_new_outputs_jump_ahead_of_thumbnail_backfill(tmp_path, monkeypatch):
 
 
 def test_generation_metadata_cache_is_bounded_and_returns_copies(tmp_path, monkeypatch):
-    monkeypatch.setattr(http_api, "MAX_CACHED_MANIFESTS", 2)
+    monkeypatch.setattr(image_catalog, "MAX_CACHED_MANIFESTS", 2)
     cat = catalog(tmp_path, monkeypatch)
     for index in range(4):
         image(cat.output_root / f"{index}.png")
@@ -471,8 +473,8 @@ def test_metadata_changed_during_uncached_read_is_not_cached_under_old_revision(
         image(path, "new")
         return original(file)
 
-    monkeypatch.setattr(http_api, "read_generation_manifest", replaced)
-    with pytest.raises(http_api.ImageNotFoundError):
+    monkeypatch.setattr(image_catalog, "read_generation_manifest", replaced)
+    with pytest.raises(image_catalog.ImageNotFoundError):
         cat.generation_data(record.image_id)
     assert record.image_id not in cat._manifest_cache
 
@@ -517,7 +519,7 @@ def test_truncated_exif_does_not_remove_a_decodable_image_from_catalog(
     assert [record.relative_path for record in records] == ["truncated.jpg"]
     assert cat.search(query="truncated")[2] == 1
     with pytest.raises(
-        http_api.InvalidGenerationDataError, match="invalid imago EXIF metadata",
+        image_catalog.InvalidGenerationDataError, match="invalid imago EXIF metadata",
     ):
         cat.generation_data(records[0].image_id)
     assert "could not index image metadata" in caplog.text

@@ -15,7 +15,8 @@ from typing import Any
 from PIL import Image, ImageOps
 
 from .. import image_ops, image_output
-from ..http_api import ImageNotFoundError, InvalidImageRequest, logger
+from ..image_catalog import ImageNotFoundError, InvalidImageRequest
+from ..runtime_status import logger
 from ..identity_references import InvalidIdentityReference
 from ..region_detection import (
     DEFAULT_DETECT_LABELS,

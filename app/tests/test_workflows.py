@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 import torch
 
-from imago import http_api
+from imago import composer_options, http_api
 from imago.jobs import InvalidJobRequest, JobEnhancement, JobLora
 from imago.recipes import InvalidRecipeRequest, RecipeStore
 from imago.workflow import WorkflowConfig
@@ -210,7 +210,7 @@ def test_http_options_publishes_workflows(tmp_path: Path):
     model_root = tmp_path / "models"
     write_model_root(model_root)
     cfg = WorkflowConfig(model_root=str(model_root), loras=[])
-    opts = http_api._composer_options(cfg)
+    opts = composer_options.build_composer_options(cfg)
     assert "workflows" in opts
     assert any(w["id"] == "text-to-image" for w in opts["workflows"])
 
@@ -218,7 +218,7 @@ def test_http_options_publishes_workflows(tmp_path: Path):
 def test_http_options_offer_redraw_sampling_the_redraw_models_take(tmp_path: Path):
     model_root = tmp_path / "models"
     write_model_root(model_root)
-    opts = http_api._composer_options(WorkflowConfig(model_root=str(model_root), loras=[]))
+    opts = composer_options.build_composer_options(WorkflowConfig(model_root=str(model_root), loras=[]))
     enhancement, backends = opts["enhancement"], opts["model_backends"]
     assert enhancement["refinement_models"]
     for key in ("samplers", "schedulers"):

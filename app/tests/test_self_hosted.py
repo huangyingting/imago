@@ -11,7 +11,7 @@ import torch
 from PIL import Image
 from model_fixtures import write_model_root
 
-from imago import backup, cli, http_api, jobs, loaders, recipes, validation, workflow
+from imago import backup, cli, http_api, image_catalog, jobs, loaders, recipes, runtime_status, validation, workflow
 from imago.identity_references import IdentityReferenceStore
 
 
@@ -60,7 +60,7 @@ def test_draft_jobs_are_lossless_and_promotion_preserves_seed(tmp_path):
 
 
 def test_running_cancellation_is_stage_bound_and_source_can_pause(tmp_path):
-    runtime = http_api.RuntimeStatus("source")
+    runtime = runtime_status.RuntimeStatus("source")
     runtime.begin({"source":"submitted", "job_id":"job"})
     assert runtime.request_cancel("job")
     assert runtime.cancel_requested("job")
@@ -93,7 +93,7 @@ def test_backup_restores_consistent_state_and_selected_images(tmp_path):
     image = Path(cfg.output_dir) / "selected.png"
     image.parent.mkdir(parents=True)
     Image.new("RGB", (32,32)).save(image)
-    image_id = http_api.ImageCatalog._image_id("selected.png")
+    image_id = image_catalog.ImageCatalog._image_id("selected.png")
     (state / "favorites.json").write_text(json.dumps({"favorites":[{"id":image_id,"path":"selected.png"}]}))
     with jobs.SubmittedJobQueue(state) as queue:
         job = queue.submit("queued")
@@ -297,8 +297,8 @@ def test_updating_default_recipe_refreshes_live_modes_and_output_format(tmp_path
         (internal / name).write_bytes(b"adapter")
     state = tmp_path / "state"
     state.mkdir()
-    catalog = http_api.ImageCatalog(tmp_path / "source", state, job_output_dir=tmp_path / "jobs")
-    runtime = http_api.RuntimeStatus("source")
+    catalog = image_catalog.ImageCatalog(tmp_path / "source", state, job_output_dir=tmp_path / "jobs")
+    runtime = runtime_status.RuntimeStatus("source")
     server = http_api.HttpApiServer("127.0.0.1", 0, catalog, runtime, job_config=cfg)
     original = server.recipes.get_default().as_json()
     created = server.recipes.create({
@@ -425,8 +425,8 @@ def test_http_api_rejects_cross_origin_and_simple_csrf_mutations(tmp_path):
     state = tmp_path / "state"
     output.mkdir(parents=True)
     state.mkdir(parents=True)
-    catalog = http_api.ImageCatalog(output, state)
-    status = http_api.RuntimeStatus("source")
+    catalog = image_catalog.ImageCatalog(output, state)
+    status = runtime_status.RuntimeStatus("source")
     with http_api.HttpApiServer(
         "127.0.0.1", 0, catalog, status, backfill_thumbnails=False
     ) as server:
@@ -524,7 +524,7 @@ def test_catalog_reconcile_keeps_replaced_image_in_sqlite_index(tmp_path):
     img_path = output / "sample.png"
     Image.new("RGB", (16, 16), (10, 20, 30)).save(img_path)
 
-    catalog = http_api.ImageCatalog(output, state)
+    catalog = image_catalog.ImageCatalog(output, state)
     catalog.reconcile(max_age=0.0)
     first_page, _ = catalog.list(limit=10)
     assert len(first_page) == 1

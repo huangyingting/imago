@@ -14,7 +14,9 @@ import pytest
 from model_fixtures import write_krea2_checkpoint, write_weight_shapes
 
 from imago.backends.krea2_contract import bundled_asset
-from imago.http_api import HttpApiServer, ImageCatalog, RuntimeStatus
+from imago.http_api import HttpApiServer
+from imago.image_catalog import ImageCatalog
+from imago.runtime_status import RuntimeStatus
 from imago.jobs import SubmittedJobQueue
 from imago.workflow import WorkflowConfig
 from imago.workflow_templates import (

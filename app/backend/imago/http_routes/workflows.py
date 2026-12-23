@@ -8,7 +8,8 @@ from http import HTTPStatus
 import sqlite3
 from typing import Any
 
-from ..http_api import ImageNotFoundError, InvalidImageRequest, logger
+from ..image_catalog import ImageNotFoundError, InvalidImageRequest
+from ..runtime_status import logger
 from ..identity_references import InvalidIdentityReference
 from ..jobs import InvalidJobRequest, JobNotFoundError, SubmittedJobSchemaError
 from ..backends.base import BACKEND_TOGGLES, FEATURE_SETTINGS

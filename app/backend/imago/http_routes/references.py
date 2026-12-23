@@ -6,7 +6,8 @@ from http import HTTPStatus
 from typing import Any
 from urllib.parse import parse_qs
 
-from ..http_api import InvalidImageRequest, logger
+from ..image_catalog import InvalidImageRequest
+from ..runtime_status import logger
 from ..identity_references import InvalidIdentityReference
 
 

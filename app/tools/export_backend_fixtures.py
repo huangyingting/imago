@@ -65,7 +65,7 @@ def declared_vaes() -> list[str]:
 
 def render() -> str:
     sys.path.insert(0, str(APP / "backend"))
-    from imago.http_api import model_backend_payload
+    from imago.composer_options import model_backend_payload
 
     decode_vaes = declared_vaes()
     return _dump({
@@ -81,7 +81,7 @@ def render() -> str:
 
 def render_limits() -> str:
     sys.path.insert(0, str(APP / "backend"))
-    from imago.http_api import composer_limits
+    from imago.composer_options import composer_limits
 
     return _dump(composer_limits())
 
@@ -90,11 +90,11 @@ def render_options() -> str:
     """``/v1/defaults`` options, without their limits, for a deployment with
     no models installed: what the service publishes whatever its library."""
     sys.path.insert(0, str(APP / "backend"))
-    from imago.http_api import _composer_options
+    from imago.composer_options import build_composer_options
     from imago.workflow import WorkflowConfig
 
     with tempfile.TemporaryDirectory() as model_root:
-        options = _composer_options(WorkflowConfig(model_root=model_root))
+        options = build_composer_options(WorkflowConfig(model_root=model_root))
     options.pop("limits")
     return _dump(options)
 
@@ -110,7 +110,7 @@ def render_defaults() -> str:
     """``/v1/defaults`` without its options, for a service on the default
     configuration whose seed is random."""
     sys.path.insert(0, str(APP / "backend"))
-    from imago.http_api import generation_defaults
+    from imago.composer_options import generation_defaults
     from imago.recipes import RecipeStore
     from imago.workflow import WorkflowConfig
 

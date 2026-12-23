@@ -8,7 +8,9 @@ from typing import Any
 
 from .. import performance
 from ..events import Event, encode as encode_event
-from ..http_api import EVENT_HEARTBEAT_SECONDS, EVENT_RETRY_MS, InvalidImageRequest, logger
+from ..http_api import EVENT_HEARTBEAT_SECONDS, EVENT_RETRY_MS
+from ..image_catalog import InvalidImageRequest
+from ..runtime_status import logger
 
 
 class ServiceRoutes:

@@ -7,7 +7,8 @@ from contextlib import nullcontext
 from http import HTTPStatus
 from typing import Any
 
-from ..http_api import DEFAULT_PAGE_SIZE, InvalidImageRequest, logger
+from ..image_catalog import DEFAULT_PAGE_SIZE, InvalidImageRequest
+from ..runtime_status import logger
 from ..jobs import (
     InvalidJobRequest,
     JobNotFoundError,

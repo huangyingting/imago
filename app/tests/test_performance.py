@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 import torch
 
-from imago import batch, cli, http_api, jobs, performance, workflow
+from imago import batch, cli, http_api, image_catalog, jobs, performance, runtime_status, workflow
 from imago.backends.krea2 import Krea2Backend
 from imago.backends.krea2_pipeline import Krea2Models, _components
 from imago.components import ComponentCache
@@ -156,7 +156,7 @@ def test_performance_http_endpoint_is_read_only_and_bounded(tmp_path, monkeypatc
     recorder = performance.PerformanceRecorder()
     recorder.record("queue_wait", "submitted", 2.5)
     monkeypatch.setattr(performance, "PERFORMANCE", recorder)
-    with http_api.HttpApiServer("127.0.0.1", 0, http_api.ImageCatalog(tmp_path, tmp_path / "state"), http_api.RuntimeStatus("source"), backfill_thumbnails=False) as api:
+    with http_api.HttpApiServer("127.0.0.1", 0, image_catalog.ImageCatalog(tmp_path, tmp_path / "state"), runtime_status.RuntimeStatus("source"), backfill_thumbnails=False) as api:
         connection = HTTPConnection(*api.address, timeout=5)
         connection.request("GET", "/v1/performance")
         response = connection.getresponse()
@@ -169,7 +169,7 @@ def test_performance_http_endpoint_is_read_only_and_bounded(tmp_path, monkeypatc
 
 
 def test_memory_endpoint_reports_residency_host_memory_and_component_traffic(tmp_path):
-    with http_api.HttpApiServer("127.0.0.1", 0, http_api.ImageCatalog(tmp_path, tmp_path / "state"), http_api.RuntimeStatus("source"), backfill_thumbnails=False) as api:
+    with http_api.HttpApiServer("127.0.0.1", 0, image_catalog.ImageCatalog(tmp_path, tmp_path / "state"), runtime_status.RuntimeStatus("source"), backfill_thumbnails=False) as api:
         connection = HTTPConnection(*api.address, timeout=5)
         connection.request("GET", "/v1/memory")
         response = connection.getresponse()

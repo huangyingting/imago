@@ -156,7 +156,7 @@ def new_family(monkeypatch):
 
 
 def test_a_new_backend_publishes_itself_from_its_descriptor(new_family):
-    from imago.http_api import model_backend_payload
+    from imago.composer_options import model_backend_payload
 
     payload = model_backend_payload("newmodel/model.safetensors", "newmodel")
     assert payload["id"] == "newmodel"
