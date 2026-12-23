@@ -1770,6 +1770,7 @@ describe("generationRemixFromJob", () => {
         negative_guidance_strength: 0.2, negative_guidance_steps: 5,
         cfg: 1, sampler: "euler", scheduler: "simple",
         final_cleanup: false, final_cleanup_strength: 0.4,
+        restoration_mode: "off", restoration_strength: 1,
         tonal_balance: false,
         visual_relay_mode: "off",
         loras: [],

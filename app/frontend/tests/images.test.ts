@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   GRID_THUMBNAIL_SIDES,
+  PREVIEW_SIDE,
   hasFullResolution,
   placeholderSource,
   previewSource,
@@ -134,5 +135,12 @@ describe("preview sources", () => {
     expect(hasFullResolution(makeImage({ width: 512, height: 512 }))).toBe(
       false,
     );
+  });
+});
+
+
+describe("thumbnail sides", () => {
+  it("asks only for the sides the service encodes ahead of requests", () => {
+    expect([...GRID_THUMBNAIL_SIDES, PREVIEW_SIDE]).toEqual(COMPOSER_LIMITS.thumbnail_sides);
   });
 });

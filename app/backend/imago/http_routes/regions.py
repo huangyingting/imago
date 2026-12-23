@@ -35,7 +35,6 @@ from ..residency import MemoryAdmissionError
 
 PREVIEW_ID_PATTERN = re.compile(r"^[0-9a-f]{16,32}$")
 MAX_PREVIEW_ENTRIES = 16
-MAX_REGION_REQUEST_BYTES = 40 * 1024 * 1024
 
 
 @dataclass(frozen=True)

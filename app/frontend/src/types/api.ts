@@ -296,37 +296,41 @@ export interface JobRequest {
   };
 }
 
+/** The generation parameters the defaults, a recipe and a job's effective
+ * settings share. */
+export interface GenerationParams {
+  seed: number | string;
+  acceleration_mode?: AccelerationMode;
+  workflow?: string;
+  width: number;
+  height: number;
+  steps: number;
+  model: string;
+  decode_vae?: string;
+  vae_degrid?: boolean;
+  magic_prompt?: boolean;
+  snapback?: boolean;
+  negative_prompt: string;
+  negative_guidance_strength: number;
+  negative_guidance_steps: number;
+  cfg: number;
+  sampler: Sampler;
+  scheduler: Scheduler;
+  final_cleanup: boolean;
+  final_cleanup_strength: number;
+  restoration_mode: RestorationMode;
+  restoration_strength: number;
+  tonal_balance: boolean;
+  prompt_style?: string;
+  prompt_prefix?: string;
+  visual_relay_mode: VisualRelayMode;
+  visual_relay_source_prefix?: string;
+  visual_relay_target_prefix?: string;
+  loras: LoraSelection[];
+}
+
 export interface EffectiveJob {
-  params: {
-    seed: number | string;
-    acceleration_mode?: AccelerationMode;
-    workflow?: string;
-    width: number;
-    height: number;
-    steps: number;
-    model: string;
-    decode_vae?: string;
-    vae_degrid?: boolean;
-    magic_prompt?: boolean;
-    snapback?: boolean;
-    negative_prompt: string;
-    negative_guidance_strength: number;
-    negative_guidance_steps: number;
-    cfg: number;
-    sampler: Sampler;
-    scheduler: Scheduler;
-    final_cleanup?: boolean;
-    final_cleanup_strength?: number;
-    restoration_mode?: RestorationMode;
-    restoration_strength?: number;
-    tonal_balance: boolean;
-    prompt_style?: string;
-    prompt_prefix?: string;
-    visual_relay_mode: VisualRelayMode;
-    visual_relay_source_prefix?: string;
-    visual_relay_target_prefix?: string;
-    loras: LoraSelection[];
-  };
+  params: GenerationParams;
   /** The reference mode the job used, as the model declares it. */
   references?: ReferenceMode;
   enhancement?: EnhancementSettings;
@@ -523,6 +527,8 @@ export interface ComposerLimits {
   max_decode_vae_id_parts: number;
   output_formats: OutputFormat[];
   restoration_modes: RestorationMode[];
+  /** The thumbnail sides the service encodes ahead of requests. */
+  thumbnail_sides: number[];
   /** The English name of each restoration mode. */
   restoration_mode_labels: Record<string, string>;
   /** The finishing stages a job's program lists, with their English names. */
@@ -667,36 +673,7 @@ export interface GenerationDefaults {
   default_recipe_id: string;
   original_recipe_id: string;
   prompt: string;
-  params: {
-    seed: number | string;
-    acceleration_mode?: AccelerationMode;
-    workflow?: string;
-    width: number;
-    height: number;
-    steps: number;
-    model: string;
-    decode_vae?: string;
-    vae_degrid?: boolean;
-    magic_prompt?: boolean;
-    snapback?: boolean;
-    negative_prompt: string;
-    negative_guidance_strength: number;
-    negative_guidance_steps: number;
-    cfg: number;
-    sampler: Sampler;
-    scheduler: Scheduler;
-    final_cleanup: boolean;
-    final_cleanup_strength: number;
-    restoration_mode: RestorationMode;
-    restoration_strength: number;
-    tonal_balance: boolean;
-    prompt_style?: string;
-    prompt_prefix?: string;
-    visual_relay_mode: VisualRelayMode;
-    visual_relay_source_prefix?: string;
-    visual_relay_target_prefix?: string;
-    loras: LoraSelection[];
-  };
+  params: GenerationParams;
   /** Every backend toggle's configured value, which a model taking a toggle
    * the default model does not starts from. */
   toggles: { vae_degrid: boolean; magic_prompt: boolean; snapback?: boolean };

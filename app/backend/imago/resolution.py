@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 
 
 ASPECT_RATIOS = {
@@ -210,15 +211,12 @@ def _snap(value: float, multiple: int) -> int:
     return max(multiple, round(value / multiple) * multiple)
 
 
-def aspect_ratio_presets(
-    long_side: int = PRESET_LONG_SIDE,
-    multiple: int = PRESET_MULTIPLE,
-) -> list[dict[str, object]]:
-    """Describe every offered framing in catalogue order."""
+def _framings(dimensions: Callable[[str], tuple[int, int]]) -> list[dict[str, object]]:
+    """Every offered framing in catalogue order, sized by ``dimensions``."""
     presets: list[dict[str, object]] = []
     for label, (width_ratio, height_ratio) in ASPECT_RATIOS.items():
         ratio, _, name = label.partition(" ")
-        width, height = preset_dimensions(ratio, long_side, multiple)
+        width, height = dimensions(ratio)
         presets.append(
             {
                 "ratio": ratio,
@@ -235,6 +233,14 @@ def aspect_ratio_presets(
             }
         )
     return presets
+
+
+def aspect_ratio_presets(
+    long_side: int = PRESET_LONG_SIDE,
+    multiple: int = PRESET_MULTIPLE,
+) -> list[dict[str, object]]:
+    """Describe every offered framing in catalogue order."""
+    return _framings(lambda ratio: preset_dimensions(ratio, long_side, multiple))
 
 
 def megapixel_aspect_ratio_presets(
@@ -242,23 +248,4 @@ def megapixel_aspect_ratio_presets(
     multiple: int = PRESET_MULTIPLE,
 ) -> list[dict[str, object]]:
     """Describe every framing at a shared pixel budget."""
-    presets: list[dict[str, object]] = []
-    for label, (width_ratio, height_ratio) in ASPECT_RATIOS.items():
-        ratio, _, name = label.partition(" ")
-        width, height = resolve_dimensions(ratio, megapixels, multiple)
-        presets.append(
-            {
-                "ratio": ratio,
-                "label": name.strip("()") or ratio,
-                "width": width,
-                "height": height,
-                "orientation": (
-                    "square"
-                    if width_ratio == height_ratio
-                    else "landscape"
-                    if width_ratio > height_ratio
-                    else "portrait"
-                ),
-            }
-        )
-    return presets
+    return _framings(lambda ratio: resolve_dimensions(ratio, megapixels, multiple))

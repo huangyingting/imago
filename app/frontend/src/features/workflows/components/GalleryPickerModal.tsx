@@ -1,6 +1,7 @@
 import { Check, LoaderCircle, Search, X } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
+import { useDialogFocus, useScrollLock } from "../../../hooks/useOverlay";
 import { useI18n } from "../../../i18n";
 import { api } from "../../../lib/api";
 import { fileName } from "../../../lib/format";
@@ -83,16 +84,12 @@ export function GalleryPickerModal({
     return () => controller.abort();
   }, [open, fetchImages]);
 
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !importing) {
-        onClose();
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, importing, onClose]);
+  // Escape closes only the top-most dialog; focus stays inside it.
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useScrollLock(open);
+  useDialogFocus(open, () => {
+    if (!importing) onClose();
+  }, dialogRef);
 
   if (!open) return null;
 
@@ -143,6 +140,7 @@ export function GalleryPickerModal({
     >
       <div
         className="modal workflow-gallery-picker"
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="workflow-gallery-picker-title"

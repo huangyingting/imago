@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import math
@@ -38,6 +39,7 @@ from .jobs import (
 )
 from .loaders import available_generation_models, available_supported_lora_collections
 from .output_paths import COMPARISON_OUTPUT_DIRECTORY
+from .text_fields import text_field
 
 if TYPE_CHECKING:
     from .workflow import WorkflowConfig
@@ -146,23 +148,7 @@ def _now() -> str:
     return datetime.now(tz=timezone.utc).isoformat()
 
 
-def _text(
-    value: object,
-    field: str,
-    maximum: int,
-    *,
-    allow_empty: bool = False,
-) -> str:
-    if not isinstance(value, str):
-        raise InvalidComparisonRequest(f"{field} must be a string")
-    normalized = value.strip()
-    if not normalized and not allow_empty:
-        raise InvalidComparisonRequest(f"{field} must not be empty")
-    if len(normalized) > maximum:
-        raise InvalidComparisonRequest(
-            f"{field} must be at most {maximum} characters"
-        )
-    return normalized
+_text = functools.partial(text_field, error=InvalidComparisonRequest)
 
 
 def _classify_control(collection: dict[str, Any], item: dict[str, Any]) -> str:
