@@ -21,7 +21,6 @@ import type {
 } from "../../../types/api";
 import { canonicalRecipeFingerprint, imageInputs } from "../domain/recipeFingerprint";
 import { formFromDefaults, formFromRecipe } from "../domain/hydration";
-import type { RecipeConfirmation } from "../recipes/RecipeDialogs";
 import type { RecipeDialogs } from "./useRecipeDialogs";
 import type { StudioFormEvent } from "../state/studioFormReducer";
 import type { ComposerTextParams } from "../text";

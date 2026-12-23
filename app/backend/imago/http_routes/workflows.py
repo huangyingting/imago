@@ -9,7 +9,6 @@ import sqlite3
 from typing import Any
 
 from ..image_catalog import ImageNotFoundError, InvalidImageRequest
-from ..runtime_status import logger
 from ..identity_references import InvalidIdentityReference
 from ..jobs import JobNotFoundError
 from ..job_requests import InvalidJobRequest, SubmittedJobSchemaError
@@ -111,11 +110,10 @@ class WorkflowRoutes:
                     (options.get("enhancement") or {}).get("presets") or ()
                 )
         except OSError:
-            logger.exception("workflow template listing failed")
-            self._error(
-                HTTPStatus.INTERNAL_SERVER_ERROR,
+            self._server_error(
                 "workflow_template_store_error",
                 "workflow templates are unavailable",
+                "workflow template listing failed",
             )
             return
         self._json(
@@ -143,11 +141,10 @@ class WorkflowRoutes:
         try:
             template = self.workflow_templates.create(payload)
         except OSError:
-            logger.exception("workflow template creation failed")
-            self._error(
-                HTTPStatus.INTERNAL_SERVER_ERROR,
+            self._server_error(
                 "workflow_template_store_error",
                 "workflow templates are unavailable",
+                "workflow template creation failed",
             )
             return
         self._json(
@@ -166,11 +163,10 @@ class WorkflowRoutes:
             )
             return
         except OSError:
-            logger.exception("workflow template update failed")
-            self._error(
-                HTTPStatus.INTERNAL_SERVER_ERROR,
+            self._server_error(
                 "workflow_template_store_error",
                 "workflow templates are unavailable",
+                "workflow template update failed",
             )
             return
         self._json(
@@ -189,11 +185,10 @@ class WorkflowRoutes:
             )
             return
         except OSError:
-            logger.exception("workflow template deletion failed")
-            self._error(
-                HTTPStatus.INTERNAL_SERVER_ERROR,
+            self._server_error(
                 "workflow_template_store_error",
                 "workflow templates are unavailable",
+                "workflow template deletion failed",
             )
             return
         self._headers(
@@ -217,11 +212,10 @@ class WorkflowRoutes:
         except (InvalidWorkflowRunRequest, ValueError) as exc:
             raise InvalidImageRequest(str(exc)) from exc
         except (OSError, sqlite3.DatabaseError):
-            logger.exception("workflow run listing failed")
-            self._error(
-                HTTPStatus.INTERNAL_SERVER_ERROR,
+            self._server_error(
                 "workflow_run_store_error",
                 "workflow runs are unavailable",
+                "workflow run listing failed",
             )
             return
         self._json(
@@ -249,11 +243,10 @@ class WorkflowRoutes:
         try:
             run = self.workflow_runs.get(parts[2])
         except (OSError, sqlite3.DatabaseError):
-            logger.exception("workflow run lookup failed")
-            self._error(
-                HTTPStatus.INTERNAL_SERVER_ERROR,
+            self._server_error(
                 "workflow_run_store_error",
                 "workflow runs are unavailable",
+                "workflow run lookup failed",
             )
             return
         self._json(
@@ -324,11 +317,10 @@ class WorkflowRoutes:
             )
             return
         except (OSError, sqlite3.DatabaseError, SubmittedJobSchemaError):
-            logger.exception("workflow run creation failed")
-            self._error(
-                HTTPStatus.INTERNAL_SERVER_ERROR,
+            self._server_error(
                 "workflow_run_store_error",
                 "workflow run could not be created",
+                "workflow run creation failed",
             )
             return
         if run is None:
@@ -381,11 +373,10 @@ class WorkflowRoutes:
             )
             return
         except (OSError, sqlite3.DatabaseError, SubmittedJobSchemaError):
-            logger.exception("workflow run item retry failed")
-            self._error(
-                HTTPStatus.INTERNAL_SERVER_ERROR,
+            self._server_error(
                 "workflow_run_store_error",
                 "workflow item retry could not be enqueued",
+                "workflow run item retry failed",
             )
             return
         self._json(
@@ -401,11 +392,10 @@ class WorkflowRoutes:
                 submitted_jobs=self.submitted_jobs,
             )
         except (OSError, sqlite3.DatabaseError):
-            logger.exception("workflow run cancellation failed")
-            self._error(
-                HTTPStatus.INTERNAL_SERVER_ERROR,
+            self._server_error(
                 "workflow_run_store_error",
                 "workflow run could not be cancelled",
+                "workflow run cancellation failed",
             )
             return
         self._json(
@@ -471,11 +461,10 @@ class WorkflowRoutes:
         try:
             run = self.workflow_runs.get(parts[2])
         except (OSError, sqlite3.DatabaseError):
-            logger.exception("workflow run lookup failed during reference export")
-            self._error(
-                HTTPStatus.INTERNAL_SERVER_ERROR,
+            self._server_error(
                 "workflow_run_store_error",
                 "workflow run could not be loaded",
+                "workflow run lookup failed during reference export",
             )
             return
 
@@ -680,11 +669,10 @@ class WorkflowRoutes:
             )
             self.workflow_runs.delete(parts[2])
         except (OSError, sqlite3.DatabaseError):
-            logger.exception("workflow run deletion failed")
-            self._error(
-                HTTPStatus.INTERNAL_SERVER_ERROR,
+            self._server_error(
                 "workflow_run_store_error",
                 "workflow run could not be deleted",
+                "workflow run deletion failed",
             )
             return
         self._headers(

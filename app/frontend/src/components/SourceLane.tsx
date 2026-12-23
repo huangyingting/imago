@@ -95,18 +95,8 @@ export function SourceLane({ status, onPause }: SourceLaneProps) {
         ) : null}
 
         <span className="lane__stats">
-          <span>
-            {locale === "zh-CN" && <>{t("done")} </>}
-            <strong>{completed.toLocaleString(locale)}</strong>
-            {locale === "en-US" && <> {t("done")}</>}
-          </span>
-          {pending !== null && (
-            <span>
-              {locale === "zh-CN" && <>{t("pending")} </>}
-              <strong>{pending.toLocaleString(locale)}</strong>
-              {locale === "en-US" && <> {t("pending")}</>}
-            </span>
-          )}
+          <LaneCount value={completed} label={t("done")} />
+          {pending !== null && <LaneCount value={pending} label={t("pending")} />}
           <span className="lane__percent">
             {percent === null ? t("Unbounded") : `${percent}%`}
           </span>
@@ -127,26 +117,13 @@ export function SourceLane({ status, onPause }: SourceLaneProps) {
         />
       )}
 
-      {running && status.stage && (
-        <Tooltip label={status.stage}>
-          <p className="lane__stage">
-            <Activity size={12} aria-hidden="true" />
-            {status.stage}
-          </p>
-        </Tooltip>
-      )}
-
-      {prompt && (
-        <Tooltip label={prompt}>
-          <p className="lane__prompt">{prompt}</p>
-        </Tooltip>
-      )}
+      <LaneActivity stage={running ? status.stage : null} prompt={prompt} />
     </section>
   );
 }
 
 export function IdleLane({ status }: SourceLaneProps) {
-  const { locale, t } = useI18n();
+  const { t } = useI18n();
   const queue = status?.idle_queue ?? null;
   if (!status || !queue) {
     return null;
@@ -182,15 +159,8 @@ export function IdleLane({ status }: SourceLaneProps) {
         </span>
 
         <span className="lane__stats">
-          <span>
-            <strong>{generated.toLocaleString(locale)}</strong>{" "}
-            {t("generated")}
-          </span>
-          {failed > 0 && (
-            <span>
-              <strong>{failed.toLocaleString(locale)}</strong> {t("failed")}
-            </span>
-          )}
+          <LaneCount value={generated} label={t("generated")} />
+          {failed > 0 && <LaneCount value={failed} label={t("failed")} />}
           {(queued > 0 || runningCount > 0) && (
             <span className="lane__percent">
               {runningCount > 0 ? t("running") : t("queued")}
@@ -201,20 +171,35 @@ export function IdleLane({ status }: SourceLaneProps) {
 
       <span className="lane__meter lane__meter--open" aria-hidden="true" />
 
-      {running && status.stage && (
-        <Tooltip label={status.stage}>
+      <LaneActivity stage={running ? status.stage : null} prompt={prompt} />
+    </section>
+  );
+}
+
+/** A lane count, its label before the number in Chinese and after it in English. */
+function LaneCount({ value, label }: { value: number; label: string }) {
+  const { locale } = useI18n();
+  const number = <strong>{value.toLocaleString(locale)}</strong>;
+  return locale === "zh-CN" ? <span>{label} {number}</span> : <span>{number} {label}</span>;
+}
+
+/** The running stage and the prompt a lane is rendering, when it is. */
+function LaneActivity({ stage, prompt }: { stage: string | null | undefined; prompt: string | null | undefined }) {
+  return (
+    <>
+      {stage && (
+        <Tooltip label={stage}>
           <p className="lane__stage">
             <Activity size={12} aria-hidden="true" />
-            {status.stage}
+            {stage}
           </p>
         </Tooltip>
       )}
-
       {prompt && (
         <Tooltip label={prompt}>
           <p className="lane__prompt">{prompt}</p>
         </Tooltip>
       )}
-    </section>
+    </>
   );
 }

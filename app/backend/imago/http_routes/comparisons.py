@@ -22,7 +22,6 @@ from ..comparison_runs import (
     comparison_review_summary,
 )
 from ..image_catalog import InvalidImageRequest
-from ..runtime_status import logger
 from ..jobs import JobNotFoundError
 from ..job_requests import InvalidJobRequest, SubmittedJobSchemaError
 
@@ -48,11 +47,10 @@ class ComparisonRoutes:
         except (InvalidComparisonRequest, ValueError) as exc:
             raise InvalidImageRequest(str(exc)) from exc
         except (OSError, sqlite3.DatabaseError):
-            logger.exception("comparison listing failed")
-            self._error(
-                HTTPStatus.INTERNAL_SERVER_ERROR,
+            self._server_error(
                 "comparison_store_error",
                 "comparison history is unavailable",
+                "comparison listing failed",
             )
             return
         self._json(
@@ -92,11 +90,10 @@ class ComparisonRoutes:
                 include_cases=True,
             )
         except (OSError, sqlite3.DatabaseError):
-            logger.exception("comparison export failed")
-            self._error(
-                HTTPStatus.INTERNAL_SERVER_ERROR,
+            self._server_error(
                 "comparison_store_error",
                 "comparison export is unavailable",
+                "comparison export failed",
             )
             return
         review = payload.pop("review")
@@ -144,11 +141,10 @@ class ComparisonRoutes:
         try:
             run = self.comparisons.get(parts[2])
         except (OSError, sqlite3.DatabaseError):
-            logger.exception("comparison lookup failed")
-            self._error(
-                HTTPStatus.INTERNAL_SERVER_ERROR,
+            self._server_error(
                 "comparison_store_error",
                 "comparison history is unavailable",
+                "comparison lookup failed",
             )
             return
         self._json(
@@ -203,11 +199,10 @@ class ComparisonRoutes:
             sqlite3.DatabaseError,
             SubmittedJobSchemaError,
         ):
-            logger.exception("comparison creation failed")
-            self._error(
-                HTTPStatus.INTERNAL_SERVER_ERROR,
+            self._server_error(
                 "comparison_store_error",
                 "comparison run could not be created",
+                "comparison creation failed",
             )
             return
         if run is None:
@@ -266,11 +261,10 @@ class ComparisonRoutes:
                 str(exc),
             )
         except (OSError, sqlite3.DatabaseError):
-            logger.exception("comparison review update failed")
-            self._error(
-                HTTPStatus.INTERNAL_SERVER_ERROR,
+            self._server_error(
                 "comparison_store_error",
                 "comparison review could not be saved",
+                "comparison review update failed",
             )
         else:
             self._json(
@@ -311,11 +305,10 @@ class ComparisonRoutes:
                 str(exc),
             )
         except (OSError, sqlite3.DatabaseError):
-            logger.exception("comparison update failed")
-            self._error(
-                HTTPStatus.INTERNAL_SERVER_ERROR,
+            self._server_error(
                 "comparison_store_error",
                 "comparison history is unavailable",
+                "comparison update failed",
             )
         else:
             self._json(
@@ -370,11 +363,10 @@ class ComparisonRoutes:
                 self.comparisons.delete(parts[2])
                 self.catalog.invalidate()
             except (OSError, sqlite3.DatabaseError):
-                logger.exception("comparison deletion failed")
-                self._error(
-                    HTTPStatus.INTERNAL_SERVER_ERROR,
+                self._server_error(
                     "comparison_store_error",
                     "comparison could not be deleted",
+                    "comparison deletion failed",
                 )
                 return
         self._headers(

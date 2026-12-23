@@ -7,7 +7,6 @@ from typing import Any
 from urllib.parse import parse_qs
 
 from ..image_catalog import InvalidImageRequest
-from ..runtime_status import logger
 from ..identity_references import InvalidIdentityReference
 
 
@@ -107,11 +106,10 @@ class ReferenceRoutes:
             )
             return
         except OSError:
-            logger.exception("identity reference storage failed")
-            self._error(
-                HTTPStatus.INTERNAL_SERVER_ERROR,
+            self._server_error(
                 "identity_reference_store_error",
                 "identity reference storage is unavailable",
+                "identity reference storage failed",
             )
             return
         self._json(

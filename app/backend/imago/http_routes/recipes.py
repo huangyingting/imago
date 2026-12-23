@@ -6,7 +6,6 @@ from http import HTTPStatus
 from typing import Any
 
 from ..image_catalog import InvalidImageRequest
-from ..runtime_status import logger
 from ..recipes import InvalidRecipeRequest
 
 
@@ -25,11 +24,10 @@ class RecipeRoutes:
         try:
             recipe = self.recipes.create(payload)
         except OSError:
-            logger.exception("recipe creation failed")
-            self._error(
-                HTTPStatus.INTERNAL_SERVER_ERROR,
+            self._server_error(
                 "recipe_store_error",
                 "recipes are unavailable",
+                "recipe creation failed",
             )
             return
         self._json(
@@ -57,11 +55,10 @@ class RecipeRoutes:
                 str(exc),
             )
         except (OSError, ValueError, SystemExit) as exc:
-            logger.exception("generation settings update failed")
-            self._error(
-                HTTPStatus.INTERNAL_SERVER_ERROR,
+            self._server_error(
                 "settings_store_error",
                 str(exc),
+                "generation settings update failed",
             )
         else:
             self._json(
@@ -73,11 +70,10 @@ class RecipeRoutes:
         try:
             self.recipes.delete(parts[2])
         except OSError:
-            logger.exception("recipe deletion failed")
-            self._error(
-                HTTPStatus.INTERNAL_SERVER_ERROR,
+            self._server_error(
                 "recipe_store_error",
                 "recipes are unavailable",
+                "recipe deletion failed",
             )
             return
         self._headers(

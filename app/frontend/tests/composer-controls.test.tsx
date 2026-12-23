@@ -9,7 +9,6 @@ import type {
   ComposerOptions,
   EnhancementSettings,
   GenerationDefaults,
-  ModelBackend,
   Recipe,
 } from "../src/types/api";
 import { CreateView } from "../src/views/CreateView";

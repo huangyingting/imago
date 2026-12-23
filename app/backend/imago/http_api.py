@@ -8,7 +8,6 @@ import ipaddress
 import json
 import logging
 import os
-import re
 import shutil
 import socket
 import sqlite3
@@ -17,7 +16,6 @@ import threading
 import time
 from copy import deepcopy
 from dataclasses import dataclass, replace
-from datetime import datetime
 from hashlib import blake2b
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -25,9 +23,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, NamedTuple
 from urllib.parse import parse_qs, urlsplit
 
-from PIL import Image
 
-from . import blend, color_match, performance, visual_relay
 from .config import prune_recipe_generation_settings
 from .comparisons import ComparisonNotFoundError, comparison_options
 from .comparison_runs import ComparisonStore, comparison_review_summary, comparison_summary
@@ -56,12 +52,6 @@ from .identity_references import (
 )
 from .jobs import JobNotFoundError, SubmittedJobQueue
 from .job_requests import SubmittedJobSchemaError
-from .loaders import (
-    upscale_model_scale,
-)
-from .resolution import (
-    aspect_ratio_presets,
-)
 from .recipes import (
     Recipe,
     RecipeStore,
@@ -458,6 +448,11 @@ class HandlerCore(BaseHTTPRequestHandler):
         )
         self._error(status, code, message(exc))
 
+    def _server_error(self, code: str, message: str, log: str, *log_args: object) -> None:
+        """Log the failure behind a 500 with its traceback, then answer it."""
+        logger.exception(log, *log_args)
+        self._error(HTTPStatus.INTERNAL_SERVER_ERROR, code, message)
+
     def _error(
         self,
         status: HTTPStatus,
@@ -846,18 +841,12 @@ class HandlerCore(BaseHTTPRequestHandler):
             # connection; writing an error after a partial body would not help.
             raise
         except OSError as exc:
-            logger.exception("image API request failed")
-            self._error(
-                HTTPStatus.INTERNAL_SERVER_ERROR,
-                "io_error",
-                str(exc),
-            )
+            self._server_error("io_error", str(exc), "image API request failed")
         except (sqlite3.DatabaseError, SubmittedJobSchemaError):
-            logger.exception("submitted-job status request failed")
-            self._error(
-                HTTPStatus.INTERNAL_SERVER_ERROR,
+            self._server_error(
                 "job_store_error",
                 "submitted-job state is unavailable",
+                "submitted-job status request failed",
             )
 
     def _reject_cross_origin_mutation(self) -> bool:

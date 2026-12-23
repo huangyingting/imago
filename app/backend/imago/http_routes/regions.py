@@ -16,7 +16,6 @@ from PIL import Image, ImageOps
 
 from .. import image_ops, image_output
 from ..image_catalog import ImageNotFoundError, InvalidImageRequest
-from ..runtime_status import logger
 from ..identity_references import InvalidIdentityReference
 from ..region_detection import (
     DEFAULT_DETECT_LABELS,
@@ -317,11 +316,10 @@ class RegionRoutes:
             self._error(HTTPStatus.BAD_REQUEST, "invalid_region_request", str(exc))
             return
         except Exception:
-            logger.exception("region detection failed")
-            self._error(
-                HTTPStatus.INTERNAL_SERVER_ERROR,
+            self._server_error(
                 "region_detection_failed",
                 "Region detection could not process this image",
+                "region detection failed",
             )
             return
 
@@ -377,11 +375,10 @@ class RegionRoutes:
             self._error(HTTPStatus.BAD_REQUEST, "invalid_region_request", str(exc))
             return
         except Exception:
-            logger.exception("region segmentation failed")
-            self._error(
-                HTTPStatus.INTERNAL_SERVER_ERROR,
+            self._server_error(
                 "region_segmentation_failed",
                 "Interactive segmentation could not process this image",
+                "region segmentation failed",
             )
             return
 
@@ -472,11 +469,10 @@ class RegionRoutes:
             self._error(HTTPStatus.SERVICE_UNAVAILABLE, "insufficient_vram", str(exc))
             return
         except Exception:
-            logger.exception("region redraw failed")
-            self._error(
-                HTTPStatus.INTERNAL_SERVER_ERROR,
+            self._server_error(
                 "redraw_failed",
                 "Region redraw failed while rendering the selected mask",
+                "region redraw failed",
             )
             return
         finally:
@@ -537,11 +533,10 @@ class RegionRoutes:
             self._error(HTTPStatus.BAD_REQUEST, "invalid_redraw_request", str(exc))
             return
         except Exception:
-            logger.exception("saving redrawn image failed")
-            self._error(
-                HTTPStatus.INTERNAL_SERVER_ERROR,
+            self._server_error(
                 "redraw_save_failed",
                 "Could not save the redrawn image to the gallery",
+                "saving redrawn image failed",
             )
             return
         self._json(HTTPStatus.CREATED, {"image": saved_image})

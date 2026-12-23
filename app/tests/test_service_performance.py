@@ -195,7 +195,7 @@ def test_unchanged_scan_reuses_stat_records_documents_and_sorted_snapshot(tmp_pa
         raise AssertionError("unchanged files must not be reopened or resolved")
 
     monkeypatch.setattr(cat, "_safe_file", unexpected)
-    monkeypatch.setattr(http_api.Image, "open", unexpected)
+    monkeypatch.setattr(image_catalog.Image, "open", unexpected)
     cat.reconcile()
     assert cat._ordered_snapshot() is ordered
     assert cat.search(query="amber forest")[2] == 2
