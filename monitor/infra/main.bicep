@@ -20,8 +20,8 @@ param monitoredVmScopes array
 @description('Six-field NCRONTAB schedule. The default runs every ten minutes.')
 param monitorSchedule string = '0 */10 * * * *'
 
-@description('Comma-separated email recipients for new containment incidents.')
-param notificationRecipients string = 'ythuang@microsoft.com'
+@description('Comma-separated email recipients for new containment incidents. The deployment scripts pass it from --notification-recipients / -NotificationRecipients.')
+param notificationRecipients string
 
 @description('Require Microsoft Entra platform authentication and monitor app roles for HTTP management.')
 param managementRequireEntra bool = false

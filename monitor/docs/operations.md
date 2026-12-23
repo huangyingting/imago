@@ -120,8 +120,9 @@ Do not stop at a successful upload. Verify all of the following:
 The production Function sends an email when a VM first enters recovery
 lockout or permanent-disable containment. Azure Communication Services Email
 uses the Function's managed identity; no mail password or connection string is
-stored in application settings. The default recipient is
-`ythuang@microsoft.com`.
+stored in application settings. Recipients are the required deployment input
+`--notification-recipients` (`-NotificationRecipients` in PowerShell); the
+GitHub workflow reads them from the `MONITOR_NOTIFICATION_RECIPIENTS` secret.
 
 Notification marker Blobs under `notifications/` provide at-most-once delivery
 attempts while a containment condition remains active. Clearing the lockout or
@@ -130,8 +131,9 @@ email for a future incident of the same type. An ambiguous provider failure
 retains the marker to avoid duplicate mail. Email failures are logged and
 never undo containment or block the monitor cycle.
 
-Change recipients with the deployment template's `notificationRecipients`
-parameter. Use comma-separated addresses for multiple recipients. Azure
+The deployment scripts pass the recipients to the template's required
+`notificationRecipients` parameter. Use comma-separated addresses (for example
+`ops@example.com,oncall@example.com`) for multiple recipients. Azure
 managed domains have limited sending volume, which is appropriate for these
 low-frequency operational alerts.
 

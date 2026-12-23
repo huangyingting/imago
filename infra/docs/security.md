@@ -21,7 +21,7 @@ flowchart LR
     Ansible -->|Temporary Bearer header| Sources[Model source]
     Sources --> Data[/data artifacts]
     Internet[Internet] -->|80/443 only| Caddy[Caddy boundary]
-    Caddy -->|127.0.0.1:8080| Comfy[ComfyUI]
+    Caddy -->|127.0.0.1:8787 / 8790| Imago[Imago]
 ```
 
 Primary trust domains are:
@@ -42,13 +42,14 @@ Both subnet and NIC NSGs permit:
 - TCP 80 from `Internet`; and
 - TCP 443 from `Internet`.
 
-No rule permits TCP 22 or 8080. Cloud-init disables `ssh.socket`, configures
-`ssh.service` for only the configured port, validates effective sshd ports, and fails if 22
-still listens.
+No rule permits TCP 22 or any application port. Cloud-init disables
+`ssh.socket`, configures `ssh.service` for only the configured port, validates
+effective sshd ports, and fails if 22 still listens.
 
-ComfyUI starts with `--listen 127.0.0.1 --port 8080`. Any public access must
-pass through an operator-supplied Caddy policy. Do not modify `run.sh` to bind
-all interfaces or add an NSG 8080 rule as a shortcut.
+Imago's HTTP API (`127.0.0.1:8787`) and MCP server (`127.0.0.1:8790`) accept
+only loopback addresses. Any public access must pass through an
+operator-supplied Caddy policy. Do not bind Imago to all interfaces or add an
+NSG rule for its ports as a shortcut.
 
 ### SSH source policy
 
@@ -129,22 +130,6 @@ Any member loss destroys the filesystem.
 
 ## Service hardening
 
-### ComfyUI
-
-The systemd unit uses:
-
-- the unprivileged administrator account rather than root;
-- loopback binding;
-- `NoNewPrivileges`;
-- private `/tmp`;
-- read-only system paths through `ProtectSystem=strict`;
-- protected home directories; and
-- a single `/data/ComfyUI` writable path.
-
-Custom nodes execute in the same process and trust domain as ComfyUI. Installing
-a node is equivalent to authorizing third-party Python code with the service
-user's access to ComfyUI data and models.
-
 ### Caddy
 
 Caddy runs as a dedicated non-login user with restricted state paths and a
@@ -169,7 +154,6 @@ second unit definition.
 - Go archive URL/version/size/SHA-256;
 - Oh My Zsh and plugins by commit;
 - Caddy, xcaddy, and caddy-security versions;
-- ComfyUI and all custom nodes by reviewed full Git commit;
 - model and LoRA URLs, exact sizes, and SHA-256 values.
 
 ### Rolling inputs
@@ -177,15 +161,13 @@ second unit definition.
 - Ubuntu image `latest` at creation;
 - NVIDIA `cuda` package repository;
 - Node.js current 24.x release;
-- GitHub Copilot CLI current package when installed;
-- custom-node and ComfyUI Python dependency resolution; and
+- GitHub Copilot CLI current package when installed; and
 - Imago monorepo remote default branch.
 
 Rolling inputs are a deliberate operational tradeoff and prevent fully
 reproducible rebuilds. Update every third-party Git revision only after
-reviewing the exact new commit. For stronger Python dependency assurance,
-introduce reviewed hash-locked requirement sets instead of accepting fresh
-resolution from the pinned source trees.
+reviewing the exact new commit. Imago's Python dependencies are locked by the
+application (`app/uv.lock`).
 
 ## Deployment profiles
 
@@ -225,12 +207,12 @@ Before production deployment:
 - [ ] Civitai token has least necessary scope and rotation plan.
 - [ ] Azure deployer permissions are appropriate.
 - [ ] VM managed identity has no unintended role assignments.
-- [ ] Public 8080 and port 22 remain closed at subnet and NIC scopes.
+- [ ] Port 22 and the Imago ports remain closed at subnet and NIC scopes.
 - [ ] Caddyfile has reviewed TLS/auth/proxy policy before service start.
 - [ ] `caddy.env` and other secret files have restrictive ownership/mode.
 - [ ] MCP API keys terminate at Caddy, are stripped before loopback proxying,
       and have tested revocation/rotation procedures.
-- [ ] New custom nodes and models have source/license/supply-chain review.
+- [ ] New models have source/license/supply-chain review.
 - [ ] Detached disk retention and deletion policy is defined.
 - [ ] Backups or rebuild assumptions reflect RAID 0 loss characteristics.
 - [ ] Exception tags and all-address SSH in special profiles remain justified.
@@ -246,6 +228,6 @@ If credential exposure is suspected:
 5. replace authorized SSH keys or the VM if trust is uncertain; and
 6. review Azure activity logs and role assignments.
 
-If a third-party node or dependency is compromised, stop ComfyUI and Imago,
+If a third-party dependency or model is compromised, stop Imago,
 isolate public access, preserve evidence, and rebuild from reviewed manifests
 rather than relying on an in-place cleanup.

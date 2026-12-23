@@ -3,9 +3,8 @@
 ## System context
 
 Worker provisioning spans an Azure control plane, a Windows/WSL controller,
-and an Ubuntu GPU guest. The resulting worker hosts private ComfyUI and
-Imago services, with optional public access mediated by operator-configured
-Caddy.
+and an Ubuntu GPU guest. The resulting worker hosts the private Imago service,
+with optional public access mediated by operator-configured Caddy.
 
 ```mermaid
 flowchart LR
@@ -16,10 +15,9 @@ flowchart LR
     ARM --> Azure[VM, disks, VNet, NSGs, public IP]
     WSL -->|SSH custom port| Guest[Ubuntu GPU worker]
     Guest --> RAID[RAID 0 mounted at /data]
-    RAID --> Comfy[ComfyUI 127.0.0.1:8080]
-    RAID --> Krea[Imago service]
+    RAID --> Krea[Imago service 127.0.0.1:8787]
     Internet[Internet 80/443] --> Caddy[Caddy operator configuration]
-    Caddy --> Comfy
+    Caddy --> Krea
     Monitor[imago-monitor] -->|Azure VM control + RunCommand| Guest
 ```
 
@@ -101,7 +99,6 @@ tasks are not reused as independent roles.
 │   ├── mdadm/mdadm.conf             # persisted array definition
 │   ├── systemd/system/
 │   │   ├── caddy.service
-│   │   ├── comfy.service
 │   │   └── imago.service        # application-owned installer
 │   └── fstab                        # /data by filesystem UUID
 ├── usr/
@@ -110,10 +107,7 @@ tasks are not reused as independent roles.
 ├── var/lib/caddy/                   # unprivileged Caddy state
 └── data/                            # ext4 on /dev/md/imago-data
     ├── ComfyUI/
-    │   ├── .venv/
-    │   ├── custom_nodes/
-    │   ├── models/
-    │   └── run.sh
+    │   └── models/                  # Imago model root (models.yml destinations)
     ├── hf/cache/
     ├── imago/
     │   ├── imago.toml               # active configuration
@@ -130,22 +124,6 @@ tasks.
 
 ## Service architecture
 
-### ComfyUI
-
-ComfyUI runs as the administrator account from `/data/ComfyUI/.venv`. `run.sh` binds only to
-`127.0.0.1:8080`. The hardened unit:
-
-- starts after cloud-init, `data.mount`, local filesystems, and NVIDIA
-  persistence;
-- wants the data mount and NVIDIA persistence service;
-- restarts on failure after 30 seconds with a five-start/five-minute limit;
-- uses `ProtectSystem=strict`, `ProtectHome=true`, `PrivateTmp=true`, and
-  `NoNewPrivileges=true`; and
-- permits writes only under `/data/ComfyUI`.
-
-The service is created and started only after ComfyUI, custom nodes, and model
-assets are installed.
-
 ### Caddy
 
 Caddy is built from pinned Caddy, xcaddy, and caddy-security versions. It runs
@@ -155,7 +133,7 @@ capabilities required for network binding/administration.
 Provisioning enables the unit but does not create a Caddyfile or start the
 service. `ConditionPathExists=/etc/caddy/Caddyfile` keeps the unconfigured unit
 from failing at boot. Public ports 80 and 443 are available for an operator to
-configure TLS, identity, and reverse proxying to loopback ComfyUI.
+configure TLS, identity, and reverse proxying to loopback Imago.
 
 ### Imago
 
@@ -184,8 +162,6 @@ not reproduce its service definition.
 | GitHub Copilot CLI | Installed globally when absent; not version-pinned |
 | Oh My Zsh/plugins | Pinned Git commits, no force reset |
 | Caddy/xcaddy/security | Pinned versions, built and verified |
-| ComfyUI | Reviewed full Git commit, no force reset |
-| Custom nodes | Reviewed full Git commits, no force reset |
 | Models/LoRA | Immutable/revisioned URL where available, exact size and SHA-256 |
 | Imago source | Rolling remote default branch, no force reset |
 | Imago `uv` | Version passed to application installer |
@@ -202,7 +178,7 @@ The shared NSG rule set is applied at subnet and NIC scopes:
 | `sshPort`/TCP | Operator-supplied IPv4 CIDR | SSH/Ansible |
 | 80/TCP | Internet | Optional Caddy HTTP handling |
 | 443/TCP | Internet | Optional Caddy HTTPS |
-| 8080/TCP | Not allowed | ComfyUI is loopback-only |
+| 8787, 8790/TCP | Not allowed | Imago HTTP API and MCP are loopback-only |
 | 22/TCP | Not allowed | First-boot bootstrap moves SSH |
 
 The public IP is intentional. Operators should restrict SSH to a trusted `/32`

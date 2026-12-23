@@ -22,9 +22,22 @@ def main() -> int:
     parser.add_argument("--function-app-name", required=True)
     parser.add_argument("--location", required=True)
     parser.add_argument("--schedule", default="0 */10 * * * *")
+    parser.add_argument(
+        "--notification-recipients",
+        required=True,
+        help="Comma-separated email recipients for new containment incidents.",
+    )
     parser.add_argument("--management-require-entra", action="store_true")
     parser.add_argument("--management-client-id", default="")
     args = parser.parse_args()
+
+    recipients = [item.strip() for item in args.notification_recipients.split(",")]
+    if not recipients or not all(
+        re.fullmatch(r"[^@\s,]+@[^@\s,]+\.[^@\s,]+", item) for item in recipients
+    ):
+        raise ValueError(
+            "notification-recipients must be a comma-separated list of email addresses"
+        )
 
     if not re.fullmatch(
         r"[a-z0-9](?:[a-z0-9-]{0,18}[a-z0-9])",
@@ -80,6 +93,7 @@ def main() -> int:
             "location": {"value": args.location},
             "monitorConfig": {"value": config},
             "monitorSchedule": {"value": args.schedule},
+            "notificationRecipients": {"value": ",".join(recipients)},
             "managementRequireEntra": {"value": args.management_require_entra},
             "managementClientId": {"value": args.management_client_id},
             "monitoredVmScopes": {

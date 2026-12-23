@@ -16,16 +16,9 @@ DEVELOPER_TASKS = (
     ROOT / "ansible" / "tasks" / "developer-tools.yml"
 ).read_text()
 SHELL_TASKS = (ROOT / "ansible" / "tasks" / "shell.yml").read_text()
-COMFYUI_TASKS = (ROOT / "ansible" / "tasks" / "comfyui.yml").read_text()
 CADDY_TASKS = (ROOT / "ansible" / "tasks" / "caddy.yml").read_text()
 CADDY_SERVICE = (
     ROOT / "ansible" / "templates" / "caddy.service.j2"
-).read_text()
-COMFY_SERVICE_TASKS = (
-    ROOT / "ansible" / "tasks" / "comfy-service.yml"
-).read_text()
-COMFY_SERVICE = (
-    ROOT / "ansible" / "templates" / "comfy.service.j2"
 ).read_text()
 IMAGO_TASKS = (
     ROOT / "ansible" / "tasks" / "imago.yml"
@@ -34,13 +27,6 @@ IMAGO_INSTALLER_PATH = (
     ROOT.parent / "app" / "deploy" / "install-imago-service.sh"
 )
 IMAGO_INSTALLER = IMAGO_INSTALLER_PATH.read_text()
-CUSTOM_NODE_TASKS = (
-    ROOT / "ansible" / "tasks" / "custom-nodes.yml"
-).read_text()
-CUSTOM_NODE_INSTALL_TASKS = (
-    ROOT / "ansible" / "tasks" / "install-custom-node.yml"
-).read_text()
-CUSTOM_NODE_MANIFEST = (ROOT / "custom-nodes.yml").read_text()
 MODEL_TASKS = (ROOT / "ansible" / "tasks" / "models.yml").read_text()
 MODEL_DOWNLOAD_TASKS = (
     ROOT / "ansible" / "tasks" / "download-model.yml"
@@ -271,7 +257,7 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn("ansible_port: 2222", INVENTORY)
         self.assertIn("ansible_port = $deployedSshPort", DEPLOY)
 
-    def test_http_and_https_are_open_at_subnet_and_nic_but_8080_is_not(self):
+    def test_http_and_https_are_open_at_subnet_and_nic(self):
         self.assertIn("var networkSecurityRules = [", BICEP)
         self.assertIn("name: 'AllowHttpFromInternet'", BICEP)
         self.assertIn("name: 'AllowHttpsFromInternet'", BICEP)
@@ -280,7 +266,6 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn("sourceAddressPrefix: 'Internet'", BICEP)
         self.assertIn("destinationPortRange: '80'", BICEP)
         self.assertIn("destinationPortRange: '443'", BICEP)
-        self.assertNotIn("destinationPortRange: '8080'", BICEP)
         self.assertEqual(BICEP.count("securityRules: networkSecurityRules"), 2)
 
     def test_creation_requires_opt_in_and_pristine_disks(self):
@@ -347,7 +332,7 @@ class RaidContractTests(unittest.TestCase):
             ),
         )
 
-    def test_playbook_orders_raid_comfyui_custom_nodes_and_models(self):
+    def test_playbook_orders_raid_models_and_imago(self):
         imports = [
             "tasks/system.yml",
             "tasks/nvidia.yml",
@@ -355,10 +340,7 @@ class RaidContractTests(unittest.TestCase):
             "tasks/developer-tools.yml",
             "tasks/shell.yml",
             "tasks/caddy.yml",
-            "tasks/comfyui.yml",
-            "tasks/custom-nodes.yml",
             "tasks/models.yml",
-            "tasks/comfy-service.yml",
             "tasks/imago.yml",
         ]
         for task_file in imports:
@@ -377,22 +359,10 @@ class RaidContractTests(unittest.TestCase):
         )
         self.assertLess(
             PLAYBOOK.index("tasks/caddy.yml"),
-            PLAYBOOK.index("tasks/comfyui.yml"),
-        )
-        self.assertLess(
-            PLAYBOOK.index("tasks/comfyui.yml"),
-            PLAYBOOK.index("tasks/custom-nodes.yml"),
-        )
-        self.assertLess(
-            PLAYBOOK.index("tasks/custom-nodes.yml"),
             PLAYBOOK.index("tasks/models.yml"),
         )
         self.assertLess(
             PLAYBOOK.index("tasks/models.yml"),
-            PLAYBOOK.index("tasks/comfy-service.yml"),
-        )
-        self.assertLess(
-            PLAYBOOK.index("tasks/comfy-service.yml"),
             PLAYBOOK.index("tasks/imago.yml"),
         )
         self.assertEqual(
@@ -529,147 +499,6 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn('source "$NVM_DIR/nvm.sh"', SHELL_TASKS)
         self.assertNotIn("bash_completion", SHELL_TASKS)
 
-    def test_comfyui_is_pinned_under_data_with_cuda_pytorch(self):
-        self.assertIn("comfyui_path: /data/ComfyUI", PLAYBOOK)
-        self.assertIn("Comfy-Org/ComfyUI.git", PLAYBOOK)
-        self.assertIn(
-            "comfyui_revision: 3345662d7ab15b79fad722a618152b8d3d4dc7a7",
-            PLAYBOOK,
-        )
-        self.assertIn('version: "{{ comfyui_revision }}"', COMFYUI_TASKS)
-        self.assertIn("update: true", COMFYUI_TASKS)
-        self.assertIn("force: false", COMFYUI_TASKS)
-        self.assertNotIn("origin/HEAD", COMFYUI_TASKS)
-        self.assertIn("^[0-9a-f]{40}$", COMFYUI_TASKS)
-        self.assertIn("comfyui_local_revision.stdout", COMFYUI_TASKS)
-        self.assertIn("== comfyui_revision", COMFYUI_TASKS)
-        self.assertIn('virtualenv: "{{ comfyui_path }}/.venv"', COMFYUI_TASKS)
-        self.assertIn('requirements: "{{ comfyui_path }}/requirements.txt"', COMFYUI_TASKS)
-        self.assertIn('dest: "{{ comfyui_path }}/run.sh"', COMFYUI_TASKS)
-        self.assertIn("source .venv/bin/activate", COMFYUI_TASKS)
-        self.assertIn(
-            "exec python main.py --listen 127.0.0.1 --port 8080", COMFYUI_TASKS
-        )
-        self.assertNotIn("python main.py --listen --port 8080", COMFYUI_TASKS)
-        self.assertIn("mode: '0755'", COMFYUI_TASKS)
-        self.assertIn("https://download.pytorch.org/whl/cu130", COMFYUI_TASKS)
-        self.assertIn("torch.cuda.is_available()", COMFYUI_TASKS)
-
-    def test_custom_node_manifest_tracks_requested_repositories(self):
-        requested_repositories = (
-            "Suzie1/ComfyUI_Comfyroll_CustomNodes",
-            "ltdrdata/ComfyUI-Impact-Subpack",
-            "rgthree/rgthree-comfy",
-            "kijai/ComfyUI-KJNodes",
-            "chrisgoringe/cg-use-everywhere",
-            "cubiq/ComfyUI_essentials",
-            "sooxt98/comfyui_longcat_image",
-            "ssitu/ComfyUI_UltimateSDUpscale",
-            "lrzjason/Comfyui-LatentUtils",
-            "nkchocoai/ComfyUI-SaveImageWithMetaData",
-            "erosDiffusion/ComfyUI-EulerDiscreteScheduler",
-            "alexopus/ComfyUI-Image-Saver",
-            "ai-joe-git/ComfyUI-Simple-Prompt-Batcher",
-            "numz/ComfyUI-SeedVR2_VideoUpscaler",
-            "ltdrdata/was-node-suite-comfyui",
-            "martin-rizzo/ComfyUI-ZImagePowerNodes",
-            "BigStationW/ComfyUi-ConditioningNoiseInjection",
-            "ltdrdata/ComfyUI-Impact-Pack",
-            "harukimix/KreaSeedVarianceEnhancer",
-            "ClownsharkBatwing/RES4LYF",
-        )
-        requested_destinations = (
-            "ComfyUI_Comfyroll_CustomNodes",
-            "ComfyUI-Impact-Subpack",
-            "rgthree-comfy",
-            "ComfyUI-KJNodes",
-            "cg-use-everywhere",
-            "ComfyUI_essentials",
-            "comfyui_longcat_image",
-            "ComfyUI_UltimateSDUpscale",
-            "Comfyui-LatentUtils",
-            "ComfyUI-SaveImageWithMetaData",
-            "ComfyUI-EulerDiscreteScheduler",
-            "ComfyUI-Image-Saver",
-            "ComfyUI-Simple-Prompt-Batcher",
-            "ComfyUI-SeedVR2_VideoUpscaler",
-            "was-node-suite-comfyui",
-            "ComfyUI-ZImagePowerNodes",
-            "ComfyUi-ConditioningNoiseInjection",
-            "ComfyUI-Impact-Pack",
-            "KreaSeedVarianceEnhancer",
-            "RES4LYF",
-        )
-        for repository in requested_repositories:
-            self.assertIn(f"repository: https://github.com/{repository}", CUSTOM_NODE_MANIFEST)
-        for destination in requested_destinations:
-            self.assertIn(f"destination: {destination}", CUSTOM_NODE_MANIFEST)
-        revisions = re.findall(
-            r"(?m)^    revision: ([0-9a-f]{40})$",
-            CUSTOM_NODE_MANIFEST,
-        )
-        self.assertEqual(len(revisions), 20)
-        self.assertEqual(len(set(revisions)), 20)
-
-    def test_custom_nodes_are_cloned_recursively_and_verified(self):
-        self.assertIn(
-            "ansible.builtin.include_tasks: install-custom-node.yml",
-            CUSTOM_NODE_TASKS,
-        )
-        self.assertIn("ansible.builtin.git:", CUSTOM_NODE_INSTALL_TASKS)
-        self.assertIn("force: false", CUSTOM_NODE_INSTALL_TASKS)
-        self.assertIn("update: true", CUSTOM_NODE_INSTALL_TASKS)
-        self.assertIn("recursive: true", CUSTOM_NODE_INSTALL_TASKS)
-        self.assertIn("track_submodules: false", CUSTOM_NODE_INSTALL_TASKS)
-        self.assertIn("retries: 3", CUSTOM_NODE_INSTALL_TASKS)
-        self.assertIn("until: custom_node_checkout is succeeded", CUSTOM_NODE_INSTALL_TASKS)
-        self.assertIn("remote\n      - get-url\n      - origin", CUSTOM_NODE_INSTALL_TASKS)
-        self.assertIn("rev-parse\n      - HEAD", CUSTOM_NODE_INSTALL_TASKS)
-        self.assertNotIn("origin/HEAD", CUSTOM_NODE_INSTALL_TASKS)
-        self.assertIn("custom_node.revision", CUSTOM_NODE_TASKS)
-        self.assertIn(
-            'version: "{{ custom_node.revision }}"',
-            CUSTOM_NODE_INSTALL_TASKS,
-        )
-        self.assertIn(
-            'become_user: "{{ worker_admin_user }}"', CUSTOM_NODE_INSTALL_TASKS
-        )
-        self.assertIn("Inspect custom node requirements", CUSTOM_NODE_INSTALL_TASKS)
-        self.assertIn("ansible.builtin.pip:", CUSTOM_NODE_INSTALL_TASKS)
-        self.assertIn("/requirements.txt", CUSTOM_NODE_INSTALL_TASKS)
-        self.assertIn('virtualenv: "{{ comfyui_path }}/.venv"', CUSTOM_NODE_INSTALL_TASKS)
-        self.assertIn("custom_node_requirements.stat.isreg", CUSTOM_NODE_INSTALL_TASKS)
-        self.assertNotIn("{{ custom_node.destination }}/.venv", CUSTOM_NODE_INSTALL_TASKS)
-        self.assertIn("Verify the combined ComfyUI Python environment", CUSTOM_NODE_TASKS)
-        self.assertIn("- check", CUSTOM_NODE_TASKS)
-
-    def test_optional_kernels_are_constrained_before_dependency_validation(self):
-        self.assertIn("pip\n      - show\n      - kernels", CUSTOM_NODE_TASKS)
-        self.assertIn("failed_when: comfyui_kernels_package.rc not in [0, 1]", CUSTOM_NODE_TASKS)
-        self.assertIn("name: kernels==0.9.0", CUSTOM_NODE_TASKS)
-        self.assertIn("when: comfyui_kernels_package.rc == 0", CUSTOM_NODE_TASKS)
-        self.assertIn("when: comfyui_kernels_constraint.changed", CUSTOM_NODE_TASKS)
-        self.assertLess(
-            CUSTOM_NODE_TASKS.index("name: kernels==0.9.0"),
-            CUSTOM_NODE_TASKS.index("Verify the combined ComfyUI Python environment"),
-        )
-
-    def test_custom_node_submodules_ignore_only_untracked_runtime_artifacts(self):
-        self.assertEqual(
-            CUSTOM_NODE_INSTALL_TASKS.count('"submodule.$name.ignore" untracked'),
-            2,
-        )
-        checkout_task = 'name: "Check out custom node | {{ custom_node.name }}"'
-        first_ignore = CUSTOM_NODE_INSTALL_TASKS.find(
-            '"submodule.$name.ignore" untracked'
-        )
-        second_ignore = CUSTOM_NODE_INSTALL_TASKS.rfind(
-            '"submodule.$name.ignore" untracked'
-        )
-        self.assertLess(first_ignore, CUSTOM_NODE_INSTALL_TASKS.index(checkout_task))
-        self.assertGreater(second_ignore, CUSTOM_NODE_INSTALL_TASKS.index(checkout_task))
-        self.assertNotIn('"submodule.$name.ignore" all', CUSTOM_NODE_INSTALL_TASKS)
-
     def test_model_manifest_pins_requested_assets_and_integrity(self):
         requested_destinations = (
             "diffusion_models/krea2/krea2-moody-mix__v7.0-bf16.safetensors",
@@ -784,7 +613,7 @@ class RaidContractTests(unittest.TestCase):
         self.assertNotIn("/resolve/main/", MODEL_MANIFEST)
         self.assertNotIn("token=", MODEL_MANIFEST.lower())
         self.assertIn(
-            'loop: "{{ comfyui_model_assets + comfyui_lora_assets }}"',
+            'loop: "{{ model_assets + lora_assets }}"',
             MODEL_TASKS,
         )
         self.assertNotIn("model-blueprint.yml", PLAYBOOK)
@@ -862,7 +691,7 @@ class RaidContractTests(unittest.TestCase):
                 "itsjust-stila",
             },
         )
-        self.assertIn("comfyui_lora_catalog_files is sequence", MODEL_TASKS)
+        self.assertIn("lora_catalog_files is sequence", MODEL_TASKS)
         self.assertIn(
             "Install verified LoRA catalog files",
             MODEL_TASKS,
@@ -872,7 +701,7 @@ class RaidContractTests(unittest.TestCase):
             MODEL_TASKS,
         )
         self.assertLess(
-            MODEL_TASKS.index("Install pinned ComfyUI model assets"),
+            MODEL_TASKS.index("Install pinned model assets"),
             MODEL_TASKS.index("Install verified LoRA catalog files"),
         )
         self.assertIn(
@@ -1196,7 +1025,7 @@ class RaidContractTests(unittest.TestCase):
             IMAGO_TASKS,
         )
         self.assertIn(
-            'loop: "{{ comfyui_lora_catalog_files }}"',
+            'loop: "{{ lora_catalog_files }}"',
             IMAGO_TASKS,
         )
         self.assertIn(
@@ -1302,87 +1131,9 @@ class RaidContractTests(unittest.TestCase):
             (ROOT / "ansible" / "templates" / "Caddyfile.j2").exists()
         )
 
-    def test_comfy_service_is_hardened_disabled_by_default_and_loopback_only(self):
-        self.assertIn(
-            "dest: /etc/systemd/system/comfy.service", COMFY_SERVICE_TASKS
-        )
-        self.assertIn("name: comfy.service", COMFY_SERVICE_TASKS)
-        self.assertIn("comfyui_service_enabled: false", PLAYBOOK)
-        self.assertIn("enabled: \"{{ comfyui_service_enabled | default(false) | bool }}\"", COMFY_SERVICE_TASKS)
-        self.assertIn("state: \"{{ 'started' if (comfyui_service_enabled | default(false) | bool) else 'stopped' }}\"", COMFY_SERVICE_TASKS)
-        self.assertIn("when: comfyui_service_enabled | default(false) | bool", COMFY_SERVICE_TASKS)
-        self.assertIn("when: not (comfyui_service_enabled | default(false) | bool)", COMFY_SERVICE_TASKS)
-        self.assertIn("UnitFileState=disabled", COMFY_SERVICE_TASKS)
-        self.assertIn("ActiveState=inactive", COMFY_SERVICE_TASKS)
-        self.assertIn("notify: Restart ComfyUI", COMFY_SERVICE_TASKS)
-        self.assertIn("ansible.builtin.meta: flush_handlers", COMFY_SERVICE_TASKS)
-        self.assertIn("Disable an existing ComfyUI service before runtime updates", COMFYUI_TASKS)
-        self.assertIn("comfy_existing_unit.stat.exists", COMFYUI_TASKS)
-        self.assertLess(
-            COMFYUI_TASKS.index("Disable an existing ComfyUI service before runtime updates"),
-            COMFYUI_TASKS.index("Check out the reviewed ComfyUI revision"),
-        )
-        self.assertIn("comfyui_restart_marker_path", COMFYUI_TASKS)
-        self.assertIn("comfyui_restart_marker_path", CUSTOM_NODE_TASKS)
-        self.assertIn("comfyui_restart_marker_path", COMFY_SERVICE_TASKS)
-        self.assertIn(
-            ".comfyui-provisioning-restart-required", PLAYBOOK
-        )
-        self.assertIn("comfyui_restart_required: true", COMFYUI_TASKS)
-        self.assertLess(
-            COMFYUI_TASKS.index("Verify ComfyUI can use CUDA"),
-            COMFYUI_TASKS.index("Record a validated ComfyUI runtime change"),
-        )
-        self.assertLess(
-            COMFYUI_TASKS.index(
-                "Protect ComfyUI restart intent before runtime updates"
-            ),
-            COMFYUI_TASKS.index("Check out the reviewed ComfyUI revision"),
-        )
-        self.assertLess(
-            CUSTOM_NODE_TASKS.index(
-                "Protect ComfyUI restart intent before custom-node updates"
-            ),
-            CUSTOM_NODE_TASKS.index(
-                "Update ComfyUI custom-node repositories"
-            ),
-        )
-        self.assertLess(
-            CUSTOM_NODE_TASKS.index(
-                "Update ComfyUI custom-node repositories"
-            ),
-            CUSTOM_NODE_TASKS.index(
-                "Verify the combined ComfyUI Python environment"
-            ),
-        )
-        self.assertLess(
-            COMFY_SERVICE_TASKS.index(
-                "Protect ComfyUI restart intent before unit updates"
-            ),
-            COMFY_SERVICE_TASKS.index(
-                "Install the ComfyUI systemd service"
-            ),
-        )
-        self.assertIn(
-            "comfyui_restart_required: true", CUSTOM_NODE_INSTALL_TASKS
-        )
-        self.assertIn("notify: Restart ComfyUI", CUSTOM_NODE_TASKS)
-        self.assertIn("name: Restart ComfyUI", PLAYBOOK)
-        self.assertIn("enabled: \"{{ comfyui_service_enabled | default(false) | bool }}\"", PLAYBOOK)
-        self.assertIn("state: \"{{ 'restarted' if (comfyui_service_enabled | default(false) | bool) else 'stopped' }}\"", PLAYBOOK)
-        self.assertIn("notify: Clear ComfyUI restart request", PLAYBOOK)
-        self.assertIn("name: Clear ComfyUI restart request", PLAYBOOK)
-        self.assertIn("host: 127.0.0.1", COMFY_SERVICE_TASKS)
-        self.assertIn("port: 8080", COMFY_SERVICE_TASKS)
-        self.assertIn("User={{ worker_admin_user }}", COMFY_SERVICE)
-        self.assertIn("Group={{ worker_admin_group }}", COMFY_SERVICE)
-        self.assertIn("Environment=HOME={{ comfyui_path }}", COMFY_SERVICE)
-        self.assertIn("After=cloud-init.service data.mount", COMFY_SERVICE)
-        self.assertIn("ExecStart={{ comfyui_path }}/run.sh", COMFY_SERVICE)
-        self.assertIn("Restart=on-failure", COMFY_SERVICE)
-        self.assertIn("NoNewPrivileges=true", COMFY_SERVICE)
-        self.assertIn("ProtectSystem=strict", COMFY_SERVICE)
-        self.assertIn("imago_model_root", COMFY_SERVICE)
+    def test_models_install_into_the_imago_model_root(self):
+        self.assertIn("imago_model_root: /data/ComfyUI/models", PLAYBOOK)
+        self.assertIn('path: "{{ imago_model_root }}"', MODEL_TASKS)
 
     def test_imago_source_tracks_remote_default_and_installer_runs_last(self):
         self.assertIn(

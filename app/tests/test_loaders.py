@@ -48,7 +48,7 @@ def test_provisioned_girlslike_catalog_matches_all_pinned_weights():
     catalog = root / "lora-catalog" / "krea2" / "characters"
     collection = json.loads((catalog / ".imago-collection.json").read_text())
     metadata = json.loads((catalog / ".imago-metadata.json").read_text())
-    models = yaml.safe_load((root / "models.yml").read_text())["comfyui_lora_assets"]
+    models = yaml.safe_load((root / "models.yml").read_text())["lora_assets"]
     items = {i["id"]: i for i in collection["items"] if i.get("category") == "GirlsLike"}
     hints = {i["id"]: i for i in metadata["items"]}
     pinned = {i["destination"]: i for i in models if i.get("destination", "").startswith("loras/krea2/characters/girlslike-")}

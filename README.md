@@ -8,7 +8,7 @@ testable and deployable:
 |---|---|
 | `app/` | GPU application, Python environment, runtime configuration, guest systemd unit, and guest deployment |
 | `monitor/` | Azure Function monitor, durable incident state, Azure infrastructure, VM recovery lockout, and deallocation |
-| `infra/` | Worker VM infrastructure and repeatable guest setup: CUDA, RAID, Go/Node/Zsh tooling, ComfyUI, custom nodes, and pinned models |
+| `infra/` | Worker VM infrastructure and repeatable guest setup: CUDA, RAID, Go/Node/Zsh tooling, and pinned models |
 | `app/training/` | Drop-folder dataset preparation, identity/quality selection, resumable Krea 2 LoKR training, and checkpoint evaluation |
 
 The recovery contract has one owner at each layer:
@@ -65,13 +65,11 @@ only the index and coordinated rollout guide.
 The worker playbook configures build dependencies, the NVIDIA CUDA stack, the
 four-disk RAID 0 volume, Go 1.26.5, GitHub CLI, NVM with Node.js 24 and GitHub
 Copilot CLI, pinned Oh My Zsh with autosuggestion and syntax-highlighting
-plugins, the enabled manually configured Caddy service, and rolling ComfyUI
-plus 21 rolling custom-node repositories and verified, pinned model/LoRA assets
-under `/data`. It installs `comfy.service` but leaves it disabled and stopped
-unless explicitly enabled, updates a persistent monorepo clone for imago, then
-invokes the application-owned service
-installer as its final step. It uses cloud-init only for first-boot SSH port
-setup and deploys no Azure VM extensions.
+plugins, the enabled manually configured Caddy service, and verified, pinned
+model/LoRA assets under `/data/ComfyUI/models` (the Imago model root). It
+updates a persistent monorepo clone for imago, then invokes the
+application-owned service installer as its final step. It uses cloud-init only
+for first-boot SSH port setup and deploys no Azure VM extensions.
 
 ## Deployment order for recovery-contract changes
 

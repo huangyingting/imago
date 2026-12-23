@@ -4,7 +4,8 @@ set -euo pipefail
 usage() {
   echo "Usage: $0 --subscription ID --tenant-id ID --resource-group NAME --location REGION \\"
   echo "          --environment-name NAME --function-app-name NAME \\"
-  echo "          --config function-config.json [--schedule NCRONTAB]"
+  echo "          --config function-config.json --notification-recipients EMAILS \\"
+  echo "          [--schedule NCRONTAB]"
   echo "          [--management-require-entra --management-client-id UUID]"
 }
 
@@ -15,6 +16,7 @@ LOCATION=""
 ENVIRONMENT_NAME=""
 FUNCTION_APP_NAME=""
 CONFIG_FILE=""
+NOTIFICATION_RECIPIENTS=""
 SCHEDULE="0 */10 * * * *"
 MANAGEMENT_REQUIRE_ENTRA=false
 MANAGEMENT_CLIENT_ID=""
@@ -28,6 +30,7 @@ while [[ $# -gt 0 ]]; do
     --environment-name) ENVIRONMENT_NAME="$2"; shift 2 ;;
     --function-app-name) FUNCTION_APP_NAME="$2"; shift 2 ;;
     --config) CONFIG_FILE="$2"; shift 2 ;;
+    --notification-recipients) NOTIFICATION_RECIPIENTS="$2"; shift 2 ;;
     --schedule) SCHEDULE="$2"; shift 2 ;;
     --management-require-entra) MANAGEMENT_REQUIRE_ENTRA=true; shift ;;
     --management-client-id) MANAGEMENT_CLIENT_ID="$2"; shift 2 ;;
@@ -38,7 +41,8 @@ done
 
 if [[ -z "$SUBSCRIPTION_ID" || -z "$TENANT_ID" || -z "$RESOURCE_GROUP" ||
   -z "$LOCATION" || -z "$ENVIRONMENT_NAME" ||
-  -z "$FUNCTION_APP_NAME" || -z "$CONFIG_FILE" ]]; then
+  -z "$FUNCTION_APP_NAME" || -z "$CONFIG_FILE" ||
+  -z "$NOTIFICATION_RECIPIENTS" ]]; then
   usage >&2
   exit 2
 fi
@@ -68,6 +72,7 @@ PREPARE_ARGS=(
   --function-app-name "$FUNCTION_APP_NAME"
   --location "$LOCATION"
   --schedule "$SCHEDULE"
+  --notification-recipients "$NOTIFICATION_RECIPIENTS"
   --management-client-id "$MANAGEMENT_CLIENT_ID"
 )
 if [[ "$MANAGEMENT_REQUIRE_ENTRA" == true ]]; then

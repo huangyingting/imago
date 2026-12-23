@@ -140,10 +140,13 @@ repository secrets:
 | `AZURE_TENANT_ID` | Tenant ID of that identity |
 | `AZURE_SUBSCRIPTION_ID` | Subscription that holds the monitor resource group |
 | `MONITOR_FUNCTION_CONFIG` | The complete production Function configuration JSON |
+| `MONITOR_NOTIFICATION_RECIPIENTS` | Comma-separated email recipients for containment alerts, for example `ops@example.com` |
 
 The workflow writes `MONITOR_FUNCTION_CONFIG` to a private temporary file,
 masks its VM names, subscriptions and resource groups in the job log, and
-passes it to `infra/deploy.sh --config`.
+passes it to `infra/deploy.sh --config`. It passes
+`MONITOR_NOTIFICATION_RECIPIENTS` to `--notification-recipients` and fails when
+either secret is missing.
 
 The deployment identity has `Contributor` and `Role Based Access Control
 Administrator` at these resource-group scopes only:
@@ -157,9 +160,10 @@ Administrator` at these resource-group scopes only:
 The template also provisions a dedicated Azure Communication Services Email
 resource with a free Azure-managed sender domain. The Function identity is
 granted the Communication and Email Service Owner role only on that dedicated
-Communication Services resource. Production containment alerts default to
-`ythuang@microsoft.com`; override the `notificationRecipients` Bicep parameter
-with a comma-separated list when deploying for another operations team.
+Communication Services resource. Containment alerts go to the required
+`notificationRecipients` Bicep parameter, which has no default: pass a
+comma-separated list with `--notification-recipients` (Bash) or
+`-NotificationRecipients` (PowerShell).
 
 The production inventory has the shape of `function.config.example.json` and
 is never committed: keep it as the git-ignored local file
@@ -426,7 +430,8 @@ From an activated Python environment with the requirements installed, run:
   -Location southeastasia `
   -EnvironmentName restricted-tenant `
   -FunctionAppName <function-app> `
-  -ConfigFile .\function.config.json
+  -ConfigFile .\function.config.json `
+  -NotificationRecipients ops@example.com
 ```
 
 ### Bash on Linux, macOS, or WSL
@@ -441,7 +446,8 @@ Run:
   --location southeastasia \
   --environment-name restricted-tenant \
   --function-app-name <function-app> \
-  --config ./function.config.json
+  --config ./function.config.json \
+  --notification-recipients ops@example.com
 ```
 
 The default schedule is once every ten minutes:
@@ -463,6 +469,7 @@ PowerShell:
   -EnvironmentName restricted-tenant `
   -FunctionAppName <function-app> `
   -ConfigFile .\function.config.json `
+  -NotificationRecipients ops@example.com `
   -Schedule "0 */10 * * * *"
 ```
 
@@ -477,6 +484,7 @@ Bash:
   --environment-name restricted-tenant \
   --function-app-name <function-app> \
   --config ./function.config.json \
+  --notification-recipients ops@example.com \
   --schedule "0 */10 * * * *"
 ```
 

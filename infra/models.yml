@@ -185,7 +185,7 @@ model_bundles:
 # Destinations are relative to /data/ComfyUI/models. URLs are pinned to an
 # immutable revision where the source supports one, and every download is
 # accepted only after its exact byte size and SHA-256 have been verified.
-comfyui_model_assets:
+model_assets:
   - name: MOSS SFT transformer config
     source: huggingface
     url: https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT/resolve/fc5de0d56fc910cbca6f6625a70f5f582b26deb1/transformer/config.json
@@ -516,7 +516,7 @@ comfyui_model_assets:
     size_bytes: 840052936
     sha256: 6619532aa6cd3ee869a5efeb7f808b35fbdf48c0e96e52bcba24fdcedf2670c0
 
-comfyui_lora_assets:
+lora_assets:
   - name: Atmospheric Photography Krea 2 LoRA
     source: civitai
     model_version_id: 3125499
@@ -2005,7 +2005,7 @@ comfyui_lora_assets:
     sha256: 1bc97ed70a554bda222758ead74f4aa71a90ce40f3fb826184a2f10f1c47e0b3
     authentication: civitai
 
-comfyui_lora_catalog_files:
+lora_catalog_files:
   - name: Style collection manifest
     source: lora-catalog/krea2/styles/.imago-collection.json
     destination: loras/krea2/styles/.imago-collection.json

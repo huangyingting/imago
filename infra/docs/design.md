@@ -4,7 +4,7 @@
 
 Worker provisioning turns an Azure GPU VM and four empty managed disks into a
 repeatable Imago execution host. It creates infrastructure, configures an
-Ubuntu guest, validates GPU and storage readiness, installs ComfyUI and its
+Ubuntu guest, validates GPU and storage readiness, installs the verified model
 assets, and finally hands application installation to the Imago-owned
 installer.
 
@@ -22,7 +22,7 @@ The system has three owners:
 1. **Bicep owns Azure resources:** VM, OS disk, four data disks, VNet, public
    IP, NIC, dual NSGs, first-boot SSH bootstrap, and managed identity.
 2. **Ansible owns guest configuration:** packages, CUDA, RAID, developer tools,
-   shell, Caddy binary/unit, ComfyUI, custom nodes, models, and service startup.
+   shell, Caddy binary/unit, and models.
 3. **Imago owns the application service:** worker provisioning updates the
    monorepo checkout and calls `install-imago-service.sh` last.
 
@@ -54,14 +54,13 @@ write there.
 Large, replaceable, or persistent worker content belongs on the four-disk data
 volume:
 
-- `/data/ComfyUI` and its virtual environment;
-- `/data/ComfyUI/models` and custom nodes;
+- `/data/ComfyUI/models`, the Imago model root;
 - `/data/hf/cache`;
 - `/data/imago/runtime/source`; and
 - the Imago installation under `/data/imago`.
 
-RAID configuration precedes every data-consuming task. ComfyUI and Imago
-explicitly require the mount. This prevents a missing array from silently
+RAID configuration precedes every data-consuming task. Model downloads and
+Imago explicitly require the mount. This prevents a missing array from silently
 filling the OS disk.
 
 The four Azure data disks use `deleteOption: Detach`, so replacing the VM does
@@ -94,13 +93,13 @@ one.
 
 ### Fail on source drift instead of discarding work
 
-ComfyUI and every custom node use reviewed full Git commit IDs. Ansible uses
+Oh My Zsh and its plugins use reviewed full Git commit IDs. Ansible uses
 `force: false` and requires local `HEAD` to equal the configured immutable
 revision. The monorepo checkout still follows its remote default branch,
 requires local `HEAD` to equal `origin/HEAD`, and fails on local drift.
 
 Provisioning does not force-reset local modifications or hide a divergent
-state. An operator must resolve drift explicitly, and third-party runtime code
+state. An operator must resolve drift explicitly, and third-party code
 advances only through a reviewed repository change.
 
 Pinned components use a different policy:
@@ -108,7 +107,6 @@ Pinned components use a different policy:
 - Go archive version, size, and SHA-256;
 - Oh My Zsh and plugin commits;
 - NVM, xcaddy, Caddy, and caddy-security versions;
-- ComfyUI and custom-node Git commits;
 - model URLs/revisions, sizes, and SHA-256 values.
 
 ### Bound public exposure
@@ -119,8 +117,9 @@ The generic infrastructure opens only:
 - HTTP TCP 80 from the Internet; and
 - HTTPS TCP 443 from the Internet.
 
-TCP 22 and 8080 are absent from both subnet and NIC NSGs. ComfyUI binds only to
-`127.0.0.1:8080`; Caddy is the intended public edge. Caddy is installed and
+TCP 22 is absent from both subnet and NIC NSGs, and no application port is
+opened. Imago binds only to loopback (`127.0.0.1:8787` and `127.0.0.1:8790`);
+Caddy is the intended public edge. Caddy is installed and
 enabled, but the operator owns its configuration and it cannot start without
 `/etc/caddy/Caddyfile`.
 
@@ -145,12 +144,9 @@ post-action verification.
 Idempotent does not mean immutable:
 
 - rolling Git repositories may advance on every run;
-- Python requirements may resolve newer dependency versions;
 - Node.js 24 resolves the current remote Node 24 release;
 - CUDA package state follows the configured NVIDIA repository; and
-- service handlers restart services only when their runtime inputs change;
-  ComfyUI persists that restart intent until validation and restart both
-  succeed, so a failed provisioning run cannot lose it.
+- service handlers restart services only when their runtime inputs change.
 
 Operators should treat a provisioning run as a controlled rolling update, not
 as a bit-for-bit image rebuild.
@@ -199,15 +195,15 @@ recovery behavior.
 
 ## Safety invariants
 
-1. RAID is configured before Caddy, ComfyUI, custom nodes, models, and Imago.
+1. RAID is configured before Caddy, models, and Imago.
 2. First-time RAID creation requires explicit permission and four empty disks.
 3. Unknown or mixed disk state is never wiped or forced into an array.
-4. `/data` must be mounted before ComfyUI or Imago source installation.
+4. `/data` must be mounted before model downloads or Imago source installation.
 5. Final model paths contain only size- and SHA-256-verified data.
 6. Authenticated model URLs never contain tokens.
 7. Temporary token/header files are removed even after failures.
 8. Git updates do not force-reset local changes.
-9. ComfyUI listens only on loopback; public 8080 is not opened.
+9. Imago listens only on loopback; no application port is opened publicly.
 10. Caddy cannot start until an operator supplies a Caddyfile.
 11. LoRA collection sidecars are published only after their weights verify.
 12. Imago's application-owned installer is the final imported task.
@@ -224,10 +220,10 @@ Worker provisioning does not:
 - guarantee Spot capacity or prevent eviction;
 - provide RAID redundancy or backups;
 - configure Caddy DNS, TLS, reverse proxy, or authentication policy;
-- pin ComfyUI, custom nodes, Imago source, Node 24 patch releases, or every
-  Python dependency to immutable revisions;
+- pin Imago source, Node 24 patch releases, or every Python dependency to
+  immutable revisions;
 - preserve arbitrary local Git changes while also guaranteeing an update;
-- expose ComfyUI directly to the Internet;
+- expose Imago directly to the Internet;
 - support Windows, non-Debian guests, or non-x86-64 pinned toolchains; or
 - perform an automatic destructive rollback of disks or data.
 

@@ -94,7 +94,7 @@
     owner: "{{ worker_admin_user }}"
     group: "{{ worker_admin_group }}"
     mode: '0755'
-  loop: "{{ comfyui_lora_catalog_files }}"
+  loop: "{{ lora_catalog_files }}"
   loop_control:
     loop_var: lora_catalog_file
     label: "{{ lora_catalog_file.name }}"
@@ -112,7 +112,7 @@
     owner: "{{ worker_admin_user }}"
     group: "{{ worker_admin_group }}"
     mode: '0644'
-  loop: "{{ comfyui_lora_catalog_files }}"
+  loop: "{{ lora_catalog_files }}"
   loop_control:
     loop_var: lora_catalog_file
     label: "{{ lora_catalog_file.name }}"

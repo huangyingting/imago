@@ -98,16 +98,13 @@ flowchart TD
     RAID --> Dev[4. Go, NVM, Node, Copilot]
     Dev --> Shell[5. Zsh and plugins]
     Shell --> Caddy[6. Caddy binary and unit]
-    Caddy --> Comfy[7. ComfyUI and CUDA Python environment]
-    Comfy --> Nodes[8. Custom nodes]
-    Nodes --> Models[9. Verified model assets]
-    Models --> ComfySvc[10. Enforce ComfyUI service state]
-    ComfySvc --> Krea[11. Install imago last]
+    Caddy --> Models[7. Verified model assets]
+    Models --> Krea[8. Install imago last]
 ```
 
 The numbered list counts imported task groups after preflight. Tags use the
 same boundaries: `system`, `nvidia`, `raid`, `developer-tools`, `shell`,
-`caddy`, `comfyui`, `custom-nodes`, `models`, `services`, and `imago`.
+`caddy`, `models`, `imago`, and `services` (on the Imago handoff).
 
 ### 1. System dependencies
 
@@ -172,46 +169,18 @@ not match, verifies the new binary, and atomically installs it.
 The task creates the unprivileged account/directories, installs the hardened
 unit, and enables it. It does not create a Caddyfile or start/restart the unit.
 
-### 7. ComfyUI
-
-Disables and stops an existing `comfy.service` when the default is in effect,
-requires `/data`, checks out the reviewed ComfyUI commit without force reset,
-and requires local `HEAD` to match.
-
-It creates `.venv`, installs current CUDA 13.0 PyTorch wheels plus ComfyUI
-requirements, writes a loopback-only `run.sh`, and executes a PyTorch CUDA
-availability check.
-
-### 8. Custom nodes
-
-Validates manifest version, exact count, unique/safe destinations, GitHub HTTPS
-repositories, and full immutable revisions. Each repository is cloned or
-updated recursively without force reset, checked against its requested origin
-and reviewed commit, and has a root `requirements.txt` installed into the
-shared ComfyUI virtual environment. A final `pip check` rejects dependency
-conflicts.
-
-### 9. Models
+### 7. Models
 
 Skipped only when `model_downloads_enabled` is false. The task validates the
 reference-worker manifest schema, rejects duplicate destinations, and checks paths,
 sizes, hashes, authentication values, and the protected controller token file.
 Each asset is revalidated, resumed through `.part`, checked, and atomically
-published. Versioned LoRA collection sidecars are copied only after every
-requested weight has passed verification, making first deployment and later
-repair runs use the same catalog. See [Manifests](manifests.md).
+published under `/data/ComfyUI/models`. Versioned LoRA collection sidecars are
+copied only after every requested weight has passed verification, making first
+deployment and later repair runs use the same catalog. See
+[Manifests](manifests.md).
 
-### 10. ComfyUI service
-
-Installs the hardened unit and leaves it disabled and stopped by default.
-Set `comfyui_service_enabled=true` to enable it and restart it when ComfyUI,
-custom-node, dependency, launcher, or unit content changed. Restart intent is
-persisted on the data volume before later validation, retained across failed
-provisioning runs, and cleared after the service state is enforced. When
-enabled, the play waits up to ten minutes for `127.0.0.1:8080` and verifies
-active state.
-
-### 11. Imago handoff
+### 8. Imago handoff
 
 Requires `/data`, updates the persistent monorepo checkout without
 force reset, verifies `HEAD == origin/HEAD`, invokes the application installer
@@ -233,8 +202,7 @@ Expected no-op/reuse behavior includes:
 
 - existing healthy RAID assembled or reused;
 - valid model files retained;
-- matching Go/Caddy builds retained;
-- existing venv retained; and
+- matching Go/Caddy builds retained; and
 - pinned Git checkouts retained when unchanged.
 
 A failed Git update caused by local modifications is intentional. Resolve or
@@ -245,12 +213,10 @@ playbook green.
 
 Tags are useful for diagnosis but do not remove dependencies. For example:
 
-- `comfyui` assumes CUDA and `/data` already exist;
-- `custom-nodes` assumes the ComfyUI checkout and virtual environment exist;
 - `models` assumes `/data/ComfyUI/models` is safe and token material is
-  available when required;
-- `services` assumes all application files/assets are complete; and
-- `imago` assumes models, CUDA, and data preflight can succeed.
+  available when required; and
+- `imago` (and `services`) assumes models, CUDA, and data preflight can
+  succeed.
 
 Use a full playbook for first provisioning. Use tags only on an already
 converged worker after reviewing task prerequisites.
@@ -265,8 +231,7 @@ A successful full run means:
 - `/data` is the verified four-member RAID 0 mount;
 - requested tools and shell configuration are installed;
 - Caddy binary/unit is ready but operator configuration may still be absent;
-- ComfyUI, custom nodes, dependencies, and requested models are installed;
-- ComfyUI listens on loopback and its service is active; and
+- requested models are installed and verified; and
 - Imago's application-owned service is enabled and active.
 
 Caddy active state is intentionally not part of completion until the operator

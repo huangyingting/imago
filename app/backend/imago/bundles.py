@@ -550,8 +550,7 @@ def generate(manifest_text: str) -> dict[str, Any]:
     manifest = yaml.safe_load(manifest_text)
     assets = {
         asset["destination"]: asset
-        for asset in (*manifest.get("model_assets", []), *manifest.get("comfyui_model_assets", []),
-                      *manifest.get("lora_assets", []), *manifest.get("comfyui_lora_assets", []))
+        for asset in (*manifest.get("model_assets", []), *manifest.get("lora_assets", []))
     }
     bundles = []
     seen = set()

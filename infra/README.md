@@ -6,10 +6,8 @@ It stays separate from the application and monitor so each has one owner:
 - `azure/` creates Azure worker resources such as the VM, data disks, network,
   and managed identity.
 - `ansible/` configures the Linux guest over SSH: build dependencies, CUDA,
-  RAID and `/data`, developer tools, Zsh, Caddy, ComfyUI,
-  rolling custom-node sources, and pinned model assets. The imago service
-  installer runs as the final provisioning step.
-- `custom-nodes.yml` records custom-node repository URLs and destination names.
+  RAID and `/data`, developer tools, Zsh, Caddy, and pinned model assets. The
+  imago service installer runs as the final provisioning step.
 - `models.yml` records the reference-worker model URLs, destinations, exact sizes,
   and SHA-256 checksums. Versioned LoRA sidecars live under `lora-catalog/`;
   model binaries do not belong in Git.
@@ -19,8 +17,7 @@ All normal guest packages and applications belong in Ansible. The template
 contains no VM extensions: cloud-init moves SSH to the configured TCP port on
 first boot,
 while Ansible installs CUDA, Go, Node.js, GitHub CLI, GitHub Copilot CLI, Zsh
-with Oh My Zsh, a custom Caddy service, ComfyUI, and its custom-node sources
-and models.
+with Oh My Zsh, a custom Caddy service, and the model assets.
 
 The imago systemd unit remains owned by
 `../app/deploy/install-imago-service.sh`. Provisioning updates the
@@ -40,7 +37,7 @@ The focused engineering guides complement this deployment-oriented README:
   service, network, and identity boundaries.
 - [Provisioning flow](docs/provisioning-flow.md) — exact Azure-to-Ansible task
   sequence, reboot/resume behavior, and completion contract.
-- [Manifests](docs/manifests.md) — custom-node and model schemas, validation,
+- [Manifests](docs/manifests.md) — model schemas, validation,
   integrity checks, and update workflow.
 - [Security](docs/security.md) — exposed surfaces, secret lifecycle,
   supply-chain posture, and local-only deployment profiles.
@@ -48,7 +45,7 @@ The focused engineering guides complement this deployment-oriented README:
   incident response, rebuild, and retirement.
 
 Azure resources are owned by Bicep, guest configuration by Ansible, requested
-nodes and assets by their manifests, `imago.service` by the application
+assets by their manifest, `imago.service` by the application
 installer, and Caddy DNS/TLS/authentication policy by the operator.
 
 ## Current scaffold
@@ -70,8 +67,8 @@ installer, and Caddy DNS/TLS/authentication policy by the operator.
   port given by `SshPort` (1024 or higher)
   and is restricted to a caller-provided CIDR by separate NSGs attached at both
   the subnet and NIC levels; TCP 22 is not allowed. Public TCP 80 and 443 are
-  allowed through both NSGs for Caddy HTTP-to-HTTPS handling and HTTPS. TCP
-  8080 is not exposed by either NSG.
+  allowed through both NSGs for Caddy HTTP-to-HTTPS handling and HTTPS. No
+  other port is exposed by either NSG.
 - No Azure VM extensions. Create-only cloud-init disables Ubuntu 24.04's
   `ssh.socket`, configures `ssh.service` for that port, and verifies TCP 22 is
   no longer listening.
@@ -210,25 +207,6 @@ The playbook also installs:
   unprivileged `caddy` account with state under `/var/lib/caddy`. Ansible does
   not create, validate, or start `/etc/caddy/Caddyfile`; that configuration is
   intentionally owned by the operator.
-- ComfyUI at `/data/ComfyUI`, pinned to the reviewed blueprint-worker commit,
-  with its Python environment at
-  `/data/ComfyUI/.venv` and current official NVIDIA PyTorch wheels from the
-  CUDA 13.0 (`cu130`) index. `/data/ComfyUI/run.sh` activates that environment
-  and starts ComfyUI only on `127.0.0.1:8080`. Direct public access is not
-  supported. The hardened `comfy.service` is installed but disabled and stopped
-  by default. Set `comfyui_service_enabled=true` as an Ansible extra variable
-  to enable it; it starts only after all custom nodes and model downloads have
-  completed.
-- Twenty custom-node repositories under `/data/ComfyUI/custom_nodes`, each
-  pinned to the reviewed blueprint-worker commit. Recursive Git submodules are
-  initialized at the revisions recorded by the pinned superproject, and every
-  checkout is verified against its requested `origin` and revision. Existing
-  local modifications are never force-reset. When a repository has a
-  root-level `requirements.txt`, its packages are installed into the shared
-  `/data/ComfyUI/.venv`; a final `pip check` rejects dependency conflicts.
-  If an optional `kernels` package is installed, provisioning constrains it to
-  `0.9.0`: newer releases require Hugging Face Hub 1.x, incompatible with the
-  pinned custom nodes' Transformers 4.x dependency.
 - 230 pinned model and LoRA assets plus 19 versioned catalog sidecars
   under `/data/ComfyUI/models`. The 46 model assets cover the Krea 2, MOSS,
   Z-Image, Qwen Image 2.1, and Ideogram 4.6 checkpoints with their text
@@ -236,17 +214,8 @@ The playbook also installs:
   control and preprocessing, the image upscalers, and the SeedVR2 files. The 184 LoRAs are organized by model family (`loras/krea2/`,
   `loras/moss_image/`) plus the internal adapters under `loras/_internal/`.
   Together the binary assets require 223,171,340,107 bytes (about 207.8 GiB),
-  excluding temporary and application files.
-
-The cloned custom nodes are Comfyroll, Impact Subpack, rgthree, KJNodes, Use
-Everywhere, ComfyUI Essentials, LongCat Image, Ultimate SD Upscale, Latent
-Utils, two metadata/image savers, Euler Discrete Scheduler, Simple Prompt
-Batcher, SeedVR2 Video Upscaler, WAS Node Suite, Z-Image Power Nodes,
-Conditioning Noise Injection, Impact Pack, Krea Seed Variance Enhancer, and
-RES4LYF. Some repositories require additional Python
-packages or models before their nodes can load. Root-level Python requirements
-are installed automatically, while extra models and repository-specific setup
-outside `requirements.txt` still require separate provisioning.
+  excluding temporary and application files. Imago reads this directory as
+  its model root; the application owns its own Python environment.
 
 Model downloads run directly on the worker with redirect handling, retries,
 and `.part` resume support. A file is atomically published to its final name
@@ -260,8 +229,8 @@ On the first CUDA installation, Ansible reboots the VM and reconnects before
 verifying `nvidia-smi`. `nvidia_manage_reboot` defaults to `true`. Set it to
 `false` only for a controlled external reboot, such as an Azure Run Command
 smoke test. In that mode the play ends cleanly after CUDA installation;
-restart the VM and rerun the playbook to complete RAID, developer tools, and
-ComfyUI.
+restart the VM and rerun the playbook to complete RAID, developer tools,
+models, and Imago.
 
 Copy `ansible/inventory.example.yml` to the ignored `ansible/inventory.yml`,
 update the connection values, and create the referenced controller-side
@@ -300,13 +269,14 @@ Ansible installs the custom Caddy binary and enables `caddy.service`, but it
 does not create `/etc/caddy/Caddyfile` or start Caddy. The unit has
 `ConditionPathExists=/etc/caddy/Caddyfile`, so a reboot before manual setup does
 not create a failed service. Public TCP 80/443 remain open through both Azure
-NSGs, while ComfyUI stays private on loopback TCP 8080.
+NSGs, while Imago stays private on loopback TCP 8787 (HTTP API and Studio)
+and 8790 (MCP).
 
 Create `/etc/caddy/Caddyfile` manually, along with an optional
 `/etc/caddy/caddy.env` if your configuration references environment values.
 Keep configuration and secret files readable by the `caddy` group but not by
 other users. Configure DNS, TLS, authentication, and any reverse proxy to
-`127.0.0.1:8080` according to the deployment's own requirements.
+`127.0.0.1:8787` according to the deployment's own requirements.
 For Imago MCP machine access, use the reviewed
 [API-key reverse-proxy template](docs/mcp-reverse-proxy.md); it authenticates
 with `caddy-security`, strips credentials before proxying, and leaves
@@ -340,24 +310,18 @@ Guest automation runs in this order:
   administrator login shell.
 7. Build pinned Caddy with caddy-security and install its hardened systemd
   service; enable it without creating or starting a Caddyfile.
-8. Check out the reviewed ComfyUI commit and verify PyTorch can access CUDA.
-9. Check out and verify the reviewed commits for all 21 ComfyUI custom nodes.
-10. Download and verify the pinned ComfyUI model and LoRA assets.
-11. Install `comfy.service` and leave it disabled/stopped unless explicitly
-  enabled; when enabled, it listens on loopback TCP 8080.
-12. Update the persistent `/data/imago/runtime/source` monorepo checkout to its remote
+8. Download and verify the pinned model and LoRA assets into
+  `/data/ComfyUI/models`.
+9. Update the persistent `/data/imago/runtime/source` monorepo checkout to its remote
   default branch and invoke its application-owned installer as the final step,
   enabling and starting `imago.service`.
 
 The Ansible implementation stays flat: `worker.yml` imports `tasks/system.yml`,
 `tasks/nvidia.yml`, `tasks/raid.yml`, `tasks/developer-tools.yml`, and
-`tasks/shell.yml`, followed by `tasks/caddy.yml`, `tasks/comfyui.yml`,
-`tasks/custom-nodes.yml`, and `tasks/models.yml`. It enforces the configured
-ComfyUI service state only after those assets, then imports `tasks/imago.yml`
-last. Add roles only when
-tasks are genuinely reused. RAID must remain before ComfyUI, custom nodes,
-models, and application installation so data cannot accidentally land on the
-OS disk.
+`tasks/shell.yml`, followed by `tasks/caddy.yml` and `tasks/models.yml`, then
+imports `tasks/imago.yml` last. Add roles only when tasks are genuinely
+reused. RAID must remain before models and application installation so data
+cannot accidentally land on the OS disk.
 
 RAID automation identifies Azure disks by stable LUN paths, refuses unknown
 existing data, and requires an explicit opt-in before first-time destructive
