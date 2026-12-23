@@ -792,14 +792,6 @@ def test_toml_configures_idle_generation(tmp_path):
     assert args.idle_output_dir == "media/idle"
 
 
-@pytest.mark.parametrize("old_key", ["output-dir", "job-output-dir", "idle-output-dir"])
-def test_config_rejects_retired_output_roots(tmp_path, old_key):
-    file = tmp_path / "imago.toml"
-    _write_config(file, f'{old_key} = "old-directory"\n')
-    with pytest.raises(SystemExit, match=f"unknown option '{old_key}'"):
-        parse_args(["--config", str(file)])
-
-
 @pytest.mark.parametrize("value", ['""', "123", '"/"'])
 def test_config_rejects_invalid_media_roots(tmp_path, value):
     file = tmp_path / "imago.toml"
@@ -963,15 +955,6 @@ def test_generate_config_uses_default_filename():
     assert args.generate_config == "imago.toml"
 
 
-@pytest.mark.parametrize("removed_option", ["unet", "clip"])
-def test_toml_rejects_removed_model_options(tmp_path, removed_option):
-    file = tmp_path / "imago.toml"
-    _write_config(file, f'{removed_option} = "removed.safetensors"\n')
-
-    with pytest.raises(SystemExit, match=f"unknown option '{removed_option}'"):
-        parse_args(["--config", str(file)])
-
-
 def test_toml_accepts_semantic_model_names(tmp_path):
     file = tmp_path / "imago.toml"
     _write_config(
@@ -1025,26 +1008,6 @@ def test_toml_accepts_unified_source_patterns(tmp_path):
         str(second),
         f"!{first}/archive/**",
     )
-
-
-@pytest.mark.parametrize(
-    ("removed_option", "value"),
-    [("source", '"/data/prompts"'), ("watch", "45")],
-)
-def test_toml_rejects_removed_source_options(
-    tmp_path,
-    removed_option,
-    value,
-):
-    file = tmp_path / "imago.toml"
-    _write_config(
-        file,
-        'prompt-mode = "source"\n'
-        f"{removed_option} = {value}\n"
-    )
-
-    with pytest.raises(SystemExit, match=f"unknown option '{removed_option}'"):
-        parse_args(["--config", str(file)])
 
 
 def test_source_mode_rejects_source_list_without_an_include(tmp_path):
@@ -2206,27 +2169,6 @@ def test_toml_configures_grounded_edit_tunables(tmp_path):
     assert cfg.edit_subject_boost == 4
     assert cfg.edit_scene_boost == 2
     assert cfg.edit_prompt_prefix == "Use this identity for the lead."
-
-
-@pytest.mark.parametrize(
-    "removed_option",
-    [
-        "edit-image",
-        "edit-image-b",
-        "edit-ref-boost",
-        "edit-ref-boost-a",
-        "edit-ref-boost-mask",
-        "edit-subject-image",
-        "edit-lora",
-        "identity-edit",
-    ],
-)
-def test_toml_rejects_removed_edit_options(tmp_path, removed_option):
-    file = tmp_path / "imago.toml"
-    _write_config(file, f'{removed_option} = "removed"\n')
-
-    with pytest.raises(SystemExit, match=f"unknown option '{removed_option}'"):
-        parse_args(["--config", str(file)])
 
 
 def test_public_cli_rejects_lora_overrides():

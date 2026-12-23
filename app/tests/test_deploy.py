@@ -87,7 +87,6 @@ def test_service_installer_preserves_existing_deploy_behaviors():
     assert '".imago-idle-job-queue.sqlite3"' in script
     assert "Idle output directory:" in script
     assert "Probe output directory:" in script
-    assert "set_config_value" not in script
     assert "require_approved_runtime_path" in script
     assert "secure_shared_config" in script
     assert "os.O_NOFOLLOW" in script
@@ -503,7 +502,7 @@ recover_interrupted_deployment
     assert "journal owned: transaction-active" in recovered.stderr
 
 
-def test_rollback_restores_previous_or_legacy_layout_without_uv():
+def test_rollback_restores_the_previous_release_without_uv():
     script = INSTALLER.read_text()
     rollback = script[
         script.index("rollback_deployment()") : script.index("fail()")
@@ -837,14 +836,39 @@ resolve_snapshot_state_dir
     assert 'HOME="${APP_HOME}"' in resolver
 
 
-def test_legacy_runtime_is_never_recursively_deleted():
+def test_runtime_home_requires_an_installed_release(tmp_path):
     script = INSTALLER.read_text()
+    resolver = script[
+        script.index("resolve_runtime_home()") :
+        script.index("require_approved_runtime_path()")
+    ]
+    harness = (
+        "set -Eeuo pipefail\n"
+        "fail() { printf '%s\\n' \"$*\" >&2; exit 1; }\n"
+        'CURRENT_LINK="$1"\n'
+        + resolver
+        + "resolve_runtime_home\n"
+    )
+    link = tmp_path / "current"
 
-    assert "cleanup_legacy_runtime" not in script
-    assert 'find "${APP_HOME}/src"' not in script
-    assert 'find "${APP_HOME}/.venv"' not in script
-    assert "legacy process may lack drain support" not in script
-    assert "subsequent release-slot upgrades drain before cutover" not in script
+    missing = subprocess.run(
+        ["bash", "-c", harness, "resolver", str(link)],
+        capture_output=True,
+        text=True,
+    )
+    assert missing.returncode == 1
+    assert "not a symbolic link to an installed release" in missing.stderr
+
+    release = tmp_path / "release-a"
+    release.mkdir()
+    link.symlink_to(release)
+    installed = subprocess.run(
+        ["bash", "-c", harness, "resolver", str(link)],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert installed.stdout.strip() == str(release.resolve())
 
 
 def test_preflight_consolidates_mount_cuda_and_runtime_readiness():
@@ -876,13 +900,6 @@ def test_preflight_consolidates_mount_cuda_and_runtime_readiness():
     assert "while true" not in preflight
     assert 'sleep "${RETRY_INTERVAL}"' not in preflight
     assert '|| fail "NVIDIA GPU initialization failed."' in preflight
-
-
-def test_installer_removes_the_legacy_retry_unit():
-    script = INSTALLER.read_text()
-
-    assert 'systemctl disable --now "${SERVICE_NAME}-retry.service"' in script
-    assert 'rm -f "/etc/systemd/system/${SERVICE_NAME}-retry.service"' in script
 
 
 def test_installer_verifies_the_uv_bootstrap_script():

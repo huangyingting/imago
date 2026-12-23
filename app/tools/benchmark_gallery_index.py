@@ -25,7 +25,7 @@ def main():
     args = parser.parse_args()
     if args.count < 1:
         parser.error("--count must be positive")
-    with tempfile.TemporaryDirectory(prefix="krea2-gallery-benchmark-") as temp:
+    with tempfile.TemporaryDirectory(prefix="imago-gallery-benchmark-") as temp:
         root = Path(temp)
         output, state = root / "output", root / "state"
         output.mkdir()

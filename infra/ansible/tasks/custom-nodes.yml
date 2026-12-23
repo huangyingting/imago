@@ -61,23 +61,6 @@
     group: "{{ worker_admin_user }}"
     mode: '0644'
 
-- name: Remove the obsolete VibeVoice custom node
-  ansible.builtin.file:
-    path: "{{ comfyui_path }}/custom_nodes/VibeVoice-ComfyUI"
-    state: absent
-  register: obsolete_vibevoice_node
-
-- name: Remove obsolete VibeVoice models
-  ansible.builtin.file:
-    path: "{{ imago_model_root }}/vibevoice"
-    state: absent
-
-- name: Record obsolete custom-node removal
-  ansible.builtin.set_fact:
-    comfyui_restart_required: true
-  when: obsolete_vibevoice_node.changed
-  changed_when: false
-
 - name: Update ComfyUI custom-node repositories
   ansible.builtin.include_tasks: install-custom-node.yml
   loop: "{{ comfyui_custom_nodes }}"

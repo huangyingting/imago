@@ -27,7 +27,7 @@ from starlette.requests import Request as StarletteRequest
 from starlette.responses import JSONResponse, Response
 from starlette.types import ASGIApp
 
-from .limits import MAX_PROMPT_LENGTH
+from .limits import MAX_PROMPT_LENGTH, MAX_SEED
 
 logger = logging.getLogger(__name__)
 
@@ -633,7 +633,7 @@ def build_mcp_server(client: ImagoApiClient) -> MCPServer:
         ] = "1:1",
         scale_factor: Literal[1, 2] = 1,
         seed: (
-            Annotated[int, Field(ge=0, le=(1 << 64) - 1)]
+            Annotated[int, Field(ge=0, le=MAX_SEED)]
             | Literal["random"]
         ) = "random",
     ) -> dict[str, Any]:

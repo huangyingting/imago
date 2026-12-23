@@ -75,10 +75,13 @@ from .profiles import (
 from .seedvr2 import FP8_BACKENDS, SeedVR2Config
 from .seedvr2.color_fix import COLOR_CORRECTIONS
 from .recipes import RecipeStore, InvalidRecipeRequest
+from .resolution import ASPECT_RATIOS
 from .residency import RESIDENCY
 from .state import atomic_write_text
 from .validation import (
     MODEL_UPSCALE_RESOLUTION_RANGE,
+    PROMPT_ADHERENCE_STRENGTH_RANGE,
+    PROMPT_ADHERENCE_TEXT_SCALE_RANGE,
     DeviceConfigurationError,
     preflight,
     prepare_writable_directory,
@@ -578,7 +581,7 @@ def _add_idle_generation_options(g: argparse._ArgumentGroup, d: WorkflowConfig) 
 
 def _add_resolution_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> None:
     g.add_argument("--aspect-ratio", default=d.aspect_ratio,
-                   help="1:1, 2:3, 3:2, 3:4, 4:3, 9:16, 16:9, or 21:9")
+                   help=", ".join(label.split(" ", 1)[0] for label in ASPECT_RATIOS))
     g.add_argument("--megapixels", type=float, default=d.megapixels,
                    help="approximate base-image area before tiled redraw and SeedVR2 upscaling")
     g.add_argument("--multiple-of", type=int, default=d.multiple_of,
@@ -644,10 +647,12 @@ def _add_conditioning_enhancers_options(g: argparse._ArgumentGroup, d: WorkflowC
                    help="protect tokens at the beginning or end of the prompt")
     g.add_argument("--prompt-adherence-strength", type=float,
                    default=d.prompt_adherence_strength,
-                   help="text-fusion enhancement from 0 (off) to 2, for models with text fusion")
+                   help="text-fusion enhancement from {:g} (off) to {:g}, for models with "
+                        "text fusion".format(*PROMPT_ADHERENCE_STRENGTH_RANGE))
     g.add_argument("--prompt-adherence-text-scale", type=float,
                    default=d.prompt_adherence_text_scale,
-                   help="post-fusion text scale from 0.25 to 4")
+                   help="post-fusion text scale from {:g} to {:g}".format(
+                       *PROMPT_ADHERENCE_TEXT_SCALE_RANGE))
     g.add_argument(
         "--negative-guidance-strength",
         type=float,
@@ -833,8 +838,7 @@ def _add_colormatch_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> No
                    help="skip the standalone ColorMatch stage")
     g.add_argument("--color-match-method", default=d.color_match_method,
                    choices=color_match.METHODS,
-                   help="color transfer: default, hm, reinhard, mvgd, mkl, "
-                        "hm-mvgd-hm, or hm-mkl-hm")
+                   help="color transfer: %(choices)s")
     g.add_argument("--color-match-strength", type=float, default=d.color_match_strength,
                    help="transfer strength from 0 (off) to 1 (full)")
 
@@ -875,7 +879,7 @@ def _add_upscale_blend_options(g: argparse._ArgumentGroup, d: WorkflowConfig) ->
     g.add_argument("--blend-factor", type=float, default=d.blend_factor,
                    help="blend strength from 0 to 1")
     g.add_argument("--blend-mode", default=d.blend_mode, choices=blend.MODES,
-                   help="normal, multiply, screen, overlay, soft_light, or difference")
+                   help="blend mode: %(choices)s")
 
 
 def _add_model_upscale_and_dlss_5_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> None:
@@ -1474,13 +1478,7 @@ def _fail_runtime(runtime, error, token) -> None:
 
 
 def _pending_source_ids(writer) -> frozenset[bytes]:
-    if writer is None:
-        return frozenset()
-    sources = getattr(writer, "pending_sources", None)
-    if sources is not None:
-        return frozenset(sources)
-    single = getattr(writer, "pending_source", None)
-    return frozenset((single,)) if single is not None else frozenset()
+    return writer.pending_sources if writer else frozenset()
 
 
 def _next_source_prompt(queue, runtime):
@@ -2553,7 +2551,7 @@ def _run_backup_command(args: argparse.Namespace) -> int:
     ):
         manifest = json.loads((Path(args.restore_backup) / "manifest.json").read_text(encoding="utf-8"))
         state = manifest["state"]
-        roots = manifest.get("roots", {})
+        roots = manifest["roots"]
     else:
         cfg = config_from_args(args)
         state = cfg.state_dir

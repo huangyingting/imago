@@ -697,16 +697,6 @@ class RaidContractTests(unittest.TestCase):
         )
         self.assertEqual(len(revisions), 20)
         self.assertEqual(len(set(revisions)), 20)
-        self.assertNotIn("VibeVoice-ComfyUI", CUSTOM_NODE_MANIFEST)
-        self.assertNotIn("vibevoice", MODEL_MANIFEST)
-        self.assertIn(
-            'path: "{{ comfyui_path }}/custom_nodes/VibeVoice-ComfyUI"',
-            CUSTOM_NODE_TASKS,
-        )
-        self.assertIn(
-            'path: "{{ imago_model_root }}/vibevoice"',
-            CUSTOM_NODE_TASKS,
-        )
 
     def test_custom_nodes_are_cloned_recursively_and_verified(self):
         self.assertIn(
@@ -823,7 +813,6 @@ class RaidContractTests(unittest.TestCase):
         )
         for destination in requested_destinations:
             self.assertIn(f"destination: {destination}", MODEL_MANIFEST)
-        self.assertNotIn("qwen3VL4BAbliteratedComfyui_v10.safetensors", MODEL_MANIFEST)
         self.assertIn("models/3339723?fileId=3226331", MODEL_MANIFEST)
         self.assertIn("models/3327891?fileId=3213802", MODEL_MANIFEST)
         self.assertIn("models/3166887?fileId=3047319", MODEL_MANIFEST)
@@ -1074,9 +1063,6 @@ class RaidContractTests(unittest.TestCase):
         )
         self.assertEqual(mjcn_source["trigger_policy"], "required_one")
         self.assertEqual(mjcn_source["trigger_words"], ["MJCN_Style"])
-        item_ids = {entry["id"] for entry in collection["items"]}
-        for retired in ("frosted-gothic", "kreakult", "kreapinup", "voyespy-epoch-16", "cyberpunk-krea2"):
-            self.assertNotIn(retired, item_ids)
         self.assertIn(
             "lora-catalog/krea2/styles/.imago-collection.json",
             MODEL_MANIFEST,

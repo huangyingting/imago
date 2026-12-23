@@ -662,11 +662,6 @@ class OutputWriter:
         self._closed = False
 
     @property
-    def pending_source(self) -> bytes | None:
-        with self._lock:
-            return next(iter(self._sources), None)
-
-    @property
     def pending_sources(self) -> frozenset[bytes]:
         with self._lock:
             return frozenset(self._sources)

@@ -47,18 +47,30 @@ def _dump(payload: object) -> str:
     return json.dumps(payload, indent=2, ensure_ascii=False, sort_keys=True) + "\n"
 
 
+def declared_vaes() -> list[str]:
+    """File names of every declared VAE and decode VAE, as the service lists
+    the installed ones."""
+    sys.path.insert(0, str(APP / "backend"))
+    from imago.bundles import declared_bundles
+
+    return sorted({
+        component.name
+        for bundle in declared_bundles()
+        for component in bundle.components
+        if component.role in {"vae", "decode_vae"}
+    })
+
+
 def render() -> str:
     sys.path.insert(0, str(APP / "backend"))
     from imago.http_api import model_backend_payload
 
+    decode_vaes = declared_vaes()
     return _dump({
         model: model_backend_payload(
             model,
             backend_id,
-            decode_vaes=[
-                "qwen-image-16ch__bf16.safetensors",
-                "flux2-vae__bf16.safetensors",
-            ],
+            decode_vaes=decode_vaes,
             declared_name=declared_name,
         )
         for model, (backend_id, declared_name) in models().items()

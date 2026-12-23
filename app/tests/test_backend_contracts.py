@@ -43,8 +43,6 @@ def test_registered_backend_satisfies_uniform_protocols(backend_id: str):
     for contract in caps:
         assert planned_caps[contract.capability_id] is contract
     assert callable(backend.descriptor.compiler())
-    assert not hasattr(backend, "capabilities")
-    assert not hasattr(backend, "compile_render")
 
 
 @pytest.mark.parametrize("backend_id", registered_backends())

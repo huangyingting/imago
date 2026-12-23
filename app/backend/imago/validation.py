@@ -53,6 +53,8 @@ MIN_TILED_REDRAW_CFG = 1.0
 COLOR_MATCH_STRENGTH_RANGE = (0.0, 1.0)
 BLEND_FACTOR_RANGE = (0.0, 1.0)
 MODEL_UPSCALE_RESOLUTION_RANGE = (64, 4096)
+PROMPT_ADHERENCE_STRENGTH_RANGE = (0.0, 2.0)
+PROMPT_ADHERENCE_TEXT_SCALE_RANGE = (0.25, 4.0)
 
 
 def _within(value: float, bounds: tuple[float, float], option: str) -> None:
@@ -440,10 +442,16 @@ def _validate_sampling_and_edit(cfg: WorkflowConfig) -> None:
         raise ValueError(
             "seed-variance-mask-starts-at must be beginning or end"
         )
-    if not 0 <= cfg.prompt_adherence_strength <= 2:
-        raise ValueError("prompt-adherence-strength must be between 0 and 2")
-    if not 0.25 <= cfg.prompt_adherence_text_scale <= 4:
-        raise ValueError("prompt-adherence-text-scale must be between 0.25 and 4")
+    _within(
+        cfg.prompt_adherence_strength,
+        PROMPT_ADHERENCE_STRENGTH_RANGE,
+        "prompt-adherence-strength",
+    )
+    _within(
+        cfg.prompt_adherence_text_scale,
+        PROMPT_ADHERENCE_TEXT_SCALE_RANGE,
+        "prompt-adherence-text-scale",
+    )
     # Settings a backend owns (such as its reference modes' tuning) are
     # checked by that backend.
     from .backends.registry import registered_descriptors

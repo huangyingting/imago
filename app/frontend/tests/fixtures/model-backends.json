@@ -530,10 +530,12 @@
       ]
     },
     "decode_vae_labels": {
-      "qwen-image-16ch__bf16.safetensors": "Qwen Image 16ch · BF16"
+      "qwen-image-16ch__bf16.safetensors": "Qwen Image 16ch · BF16",
+      "wan2.1-vae__f16.pth": "Wan2.1 VAE · FP16"
     },
     "decode_vaes": [
-      "qwen-image-16ch__bf16.safetensors"
+      "qwen-image-16ch__bf16.safetensors",
+      "wan2.1-vae__f16.pth"
     ],
     "default_cfg": 1.0,
     "default_negative_prompt": "",
@@ -855,10 +857,12 @@
       ]
     },
     "decode_vae_labels": {
-      "qwen-image-16ch__bf16.safetensors": "Qwen Image 16ch · BF16"
+      "qwen-image-16ch__bf16.safetensors": "Qwen Image 16ch · BF16",
+      "wan2.1-vae__f16.pth": "Wan2.1 VAE · FP16"
     },
     "decode_vaes": [
-      "qwen-image-16ch__bf16.safetensors"
+      "qwen-image-16ch__bf16.safetensors",
+      "wan2.1-vae__f16.pth"
     ],
     "default_cfg": 1.0,
     "default_negative_prompt": "",
@@ -1180,10 +1184,12 @@
       ]
     },
     "decode_vae_labels": {
-      "qwen-image-16ch__bf16.safetensors": "Qwen Image 16ch · BF16"
+      "qwen-image-16ch__bf16.safetensors": "Qwen Image 16ch · BF16",
+      "wan2.1-vae__f16.pth": "Wan2.1 VAE · FP16"
     },
     "decode_vaes": [
-      "qwen-image-16ch__bf16.safetensors"
+      "qwen-image-16ch__bf16.safetensors",
+      "wan2.1-vae__f16.pth"
     ],
     "default_cfg": 1.0,
     "default_negative_prompt": "",
@@ -1485,10 +1491,10 @@
       ]
     },
     "decode_vae_labels": {
-      "flux2-vae__bf16.safetensors": "Flux2 VAE · BF16"
+      "flux2-vae__f32.safetensors": "Flux2 VAE · FP32"
     },
     "decode_vaes": [
-      "flux2-vae__bf16.safetensors"
+      "flux2-vae__f32.safetensors"
     ],
     "default_cfg": 3.0,
     "default_negative_prompt": "Amputee, severed hands, severed feet, twisted arms, twisted legs, multiple arms, multiple thighs, extra fingers, fused fingers, melted limbs, worst quality, bad anatomy, watermark, jpeg artifacts",
@@ -1746,10 +1752,10 @@
       ]
     },
     "decode_vae_labels": {
-      "flux2-vae__bf16.safetensors": "Flux2 VAE · BF16"
+      "flux2-vae__f32.safetensors": "Flux2 VAE · FP32"
     },
     "decode_vaes": [
-      "flux2-vae__bf16.safetensors"
+      "flux2-vae__f32.safetensors"
     ],
     "default_cfg": 3.0,
     "default_negative_prompt": "Amputee, severed hands, severed feet, twisted arms, twisted legs, multiple arms, multiple thighs, extra fingers, fused fingers, melted limbs, worst quality, bad anatomy, watermark, jpeg artifacts",
@@ -1978,10 +1984,10 @@
       "workflows": []
     },
     "decode_vae_labels": {
-      "flux2-vae__bf16.safetensors": "Flux2 VAE · BF16"
+      "flux2-vae__f32.safetensors": "Flux2 VAE · FP32"
     },
     "decode_vaes": [
-      "flux2-vae__bf16.safetensors"
+      "flux2-vae__f32.safetensors"
     ],
     "default_cfg": 1.0,
     "default_negative_prompt": "",
