@@ -177,6 +177,7 @@ cp \
   "$PROJECT_ROOT/requirements.txt" \
   "$PROJECT_ROOT/service_config.py" \
   "$PROJECT_ROOT/state_store.py" \
+  "$PROJECT_ROOT/state_upgrade.py" \
   "$PACKAGE_DIR/"
 cp "$PROJECT_ROOT/hooks/__init__.py" "$PACKAGE_DIR/hooks/"
 
