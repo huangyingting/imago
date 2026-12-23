@@ -284,13 +284,13 @@ def test_workflow_device_and_dtype_override_seedvr2_defaults():
 
 
 def test_cli_propagates_device_and_dtype_into_seedvr2():
-    from imago import cli
+    from imago import cli_options
 
-    args = cli.build_config_parser().parse_args([
+    args = cli_options.build_config_parser().parse_args([
         "--device", "cpu", "--dtype", "float32",
     ])
     args.prompt = "test"
-    cfg = cli.config_from_args(args)
+    cfg = cli_options.config_from_args(args)
 
     assert cfg.seedvr2.device == "cpu"
     assert cfg.seedvr2.dtype == "float32"

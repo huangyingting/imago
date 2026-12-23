@@ -5,7 +5,7 @@ import torch
 from transformers import Qwen2Tokenizer
 
 from imago import metadata, workflow
-from imago.cli import build_config_parser, config_from_args
+from imago.cli_options import build_config_parser, config_from_args
 from imago.backends import krea2_conditioning
 from imago.backends.krea2_contract import PROMPT_TEMPLATE
 from imago.models.text_encoder import TOKENIZER_DIR

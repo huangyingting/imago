@@ -748,7 +748,7 @@ def test_resolve_dimensions_accepts_short_aspect_ratio():
 
 
 def test_config_parses_workflow_defaults(tmp_path):
-    from imago.cli import config_from_args, parse_args
+    from imago.cli_options import config_from_args, parse_args
 
     cfg = config_from_args(parse_args([]))
     assert cfg.resolve_size() == (2048, 2048)
@@ -776,7 +776,7 @@ def test_config_parses_workflow_defaults(tmp_path):
 
 
 def test_config_dtype_choice(tmp_path):
-    from imago.cli import config_from_args, parse_args
+    from imago.cli_options import config_from_args, parse_args
 
     file = tmp_path / "settings.toml"
     file.write_text(

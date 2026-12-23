@@ -594,7 +594,7 @@ def test_every_other_bundle_gets_a_profile_with_its_own_models_and_preset():
 def test_default_loras_belong_to_their_bundle_model_only(tmp_path):
     from imago.backends.registry import descriptor_for
     from imago.bundles import declared_bundles, default_bundle, default_loras
-    from imago.cli import config_from_args, parse_args
+    from imago.cli_options import config_from_args, parse_args
     from imago.workflow import WorkflowConfig
 
     def model_bundle(model):

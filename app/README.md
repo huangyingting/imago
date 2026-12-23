@@ -2927,6 +2927,9 @@ backend/imago/
   composer_options.py  the models, presets, limits and defaults the Studio reads
   runtime_status.py    worker, source-lane and idle-lane status and its events
   run_store.py     comparison and workflow runs stored beside the jobs
+  comparisons.py   comparison planning; comparison_runs.py stores runs, reviews and exports
+  workflow_templates.py  guided workflow templates; workflow_runs.py compiles and stores their runs
+  evaluations.py   scenario selection and evaluation contracts over evaluation_catalog.py's data
   snapback.py      diff snapback: restores pixels a same-size edit left alone
   config.py        TOML service configuration
   accel.py         transparent backend tuning and regional torch.compile

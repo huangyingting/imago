@@ -1,4 +1,4 @@
-from imago.cli import build_config_parser
+from imago.cli_options import build_config_parser
 
 
 def test_config_help_renders_literal_template_tokens():

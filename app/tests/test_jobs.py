@@ -1123,7 +1123,7 @@ def test_persisted_jobs_reject_superseded_request_versions(
                 (json.dumps(request), submitted.job_id),
             )
         with pytest.raises(
-            jobs_module.SubmittedJobSchemaError,
+            job_requests.SubmittedJobSchemaError,
             match="unsupported submitted-job request schema",
         ):
             queue.get(submitted.job_id)
@@ -1147,7 +1147,7 @@ def test_persisted_jobs_reject_unknown_request_fields(tmp_path, field, state):
                 (raw, state, submitted.job_id),
             )
         with pytest.raises(
-            jobs_module.SubmittedJobSchemaError,
+            job_requests.SubmittedJobSchemaError,
             match=f"unknown submitted-job request field: {field}",
         ):
             queue.get(submitted.job_id)
@@ -1166,7 +1166,7 @@ def test_snapshot_rejects_unknown_fields_even_with_neutral_values(tmp_path, valu
         snapshot = dict(submitted.config_snapshot)
         snapshot["unsupported_setting"] = value
         with pytest.raises(
-            jobs_module.SubmittedJobSchemaError,
+            job_requests.SubmittedJobSchemaError,
             match="unknown submitted-job config field: unsupported_setting",
         ):
             replace(submitted, config_snapshot=snapshot).render_config(base)
@@ -1182,7 +1182,7 @@ def test_persisted_request_must_be_an_object(tmp_path, payload):
                 (json.dumps(payload), submitted.job_id),
             )
         with pytest.raises(
-            jobs_module.SubmittedJobSchemaError,
+            job_requests.SubmittedJobSchemaError,
             match="invalid submitted-job request",
         ):
             queue.get(submitted.job_id)

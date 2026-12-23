@@ -1093,7 +1093,7 @@ def test_qwen3vl_untied_lm_head_and_reversible_lora_hooks(tmp_path: Path):
 
 
 def test_magic_prompt_bundle_discovery_validation_and_prepare_render(tmp_path: Path):
-    from imago import job_requests, jobs
+    from imago import job_requests
     from imago.bundles import resolve_bundle
 
     _create_shared_pool(tmp_path)
@@ -1347,7 +1347,7 @@ def test_rubber_duck_fixes_quantized_dit_and_magic_prompt_json(tmp_path: Path):
 
 def test_rubber_duck_fixes_prepare_render_redraw_validation_and_planning(tmp_path: Path, monkeypatch):
     from safetensors.torch import save_file
-    from imago import cli
+    from imago import cli_options
     from imago.backends.configuration import RuntimeEnvironment
     from imago.backends.ideogram46 import Ideogram46Backend, model_config
     from imago.planning import resolve_execution_plan
@@ -1558,7 +1558,7 @@ def test_rubber_duck_fixes_prepare_render_redraw_validation_and_planning(tmp_pat
     # not declare, for every backend alike (tests/test_validation.py).
 
     # 7. CLI config parser accepts --tiled-redraw-scheduler logit_normal
-    parser = cli.build_config_parser()
+    parser = cli_options.build_config_parser()
     parsed = parser.parse_args(["--tiled-redraw-scheduler", "logit_normal"])
     assert parsed.tiled_redraw_scheduler == "logit_normal"
 

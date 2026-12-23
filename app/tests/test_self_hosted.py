@@ -515,7 +515,6 @@ def test_difference_blend_returns_absolute_difference():
 
 def test_catalog_reconcile_keeps_replaced_image_in_sqlite_index(tmp_path):
     from PIL import Image
-    from imago import http_api
 
     output = tmp_path / "media" / "source"
     state = tmp_path / "state"
