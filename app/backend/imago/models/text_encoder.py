@@ -19,6 +19,7 @@ are supported, including embedded quantization scale metadata.
 
 from __future__ import annotations
 
+import copy
 import functools
 import math
 import os
@@ -64,6 +65,17 @@ def _reproducible_generation(method):
             return method(*args, **kwargs)
 
     return generate
+
+
+def _with_overrides(base: dict[str, Any], overrides: dict[str, Any]) -> dict[str, Any]:
+    """``base`` with ``overrides`` applied, nested mappings merged key by key."""
+    merged = copy.deepcopy(base)
+    for key, value in overrides.items():
+        merged[key] = (
+            _with_overrides(merged[key], value)
+            if isinstance(value, dict) and isinstance(merged.get(key), dict) else value
+        )
+    return merged
 
 
 # Qwen/Qwen3-VL-4B-Instruct config.json
@@ -117,53 +129,17 @@ QWEN3VL_4B_CONFIG = {
 
 
 # Qwen/Qwen3-VL-8B-Instruct config.json
-QWEN3VL_8B_CONFIG = {
-    "architectures": ["Qwen3VLForConditionalGeneration"],
-    "image_token_id": 151655,
-    "model_type": "qwen3_vl",
-    "text_config": {
-        "attention_bias": False,
-        "attention_dropout": 0.0,
-        "bos_token_id": 151643,
-        "eos_token_id": 151645,
-        "head_dim": 128,
-        "hidden_act": "silu",
-        "hidden_size": 4096,
-        "initializer_range": 0.02,
-        "intermediate_size": 12288,
-        "max_position_embeddings": 262144,
-        "model_type": "qwen3_vl_text",
-        "num_attention_heads": 32,
-        "num_hidden_layers": 36,
-        "num_key_value_heads": 8,
-        "rms_norm_eps": 1e-06,
-        "rope_scaling": {"mrope_interleaved": True, "mrope_section": [24, 20, 20], "rope_type": "default"},
-        "rope_theta": 5000000,
-        "tie_word_embeddings": False,
-        "use_cache": False,
-        "vocab_size": 151936,
-    },
+QWEN3VL_8B_CONFIG = _with_overrides(QWEN3VL_4B_CONFIG, {
+    "text_config": {"hidden_size": 4096, "intermediate_size": 12288, "tie_word_embeddings": False},
     "tie_word_embeddings": False,
-    "video_token_id": 151656,
     "vision_config": {
         "deepstack_visual_indexes": [8, 16, 24],
         "depth": 27,
-        "hidden_act": "gelu_pytorch_tanh",
         "hidden_size": 1152,
-        "in_channels": 3,
-        "initializer_range": 0.02,
         "intermediate_size": 4304,
-        "model_type": "qwen3_vl",
-        "num_heads": 16,
-        "num_position_embeddings": 2304,
         "out_hidden_size": 4096,
-        "patch_size": 16,
-        "spatial_merge_size": 2,
-        "temporal_patch_size": 2,
     },
-    "vision_end_token_id": 151653,
-    "vision_start_token_id": 151652,
-}
+})
 
 
 #: Loader name of the shared Qwen3-VL 8B encoder: backends that load it

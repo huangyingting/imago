@@ -35,6 +35,7 @@ from textwrap import wrap
 from typing import Any
 
 from .profiles import (
+    ENHANCEMENT_SETTING_KEYS,
     CONFIG_SCHEMA,
     DEFAULT_PROFILE,
     DEFAULT_PROFILE_REVISION,
@@ -91,49 +92,17 @@ _RECIPE_PARAMETER_KEYS = {
     "prompt_prefix": "prompt-prefix",
     "loras": "loras",
 }
-_RECIPE_OWNED_CONFIG_KEYS = frozenset(
-    {
-        *_RECIPE_PARAMETER_KEYS.values(),
-        "aspect-ratio",
-        "megapixels",
-        "multiple-of",
-        "run-tiled-redraw",
-        "upscale-model",
-        "tiled-redraw-upscale-by",
-        "tiled-redraw-seed",
-        "tiled-redraw-steps",
-        "tiled-redraw-sampler",
-        "tiled-redraw-scheduler",
-        "tiled-redraw-denoise",
-        "tiled-redraw-traversal",
-        "run-color-match",
-        "color-match-method",
-        "color-match-strength",
-        "run-seedvr2",
-        "seedvr2-model",
-        "seedvr2-resolution",
-        "seedvr2-max-resolution",
-        "seedvr2-color-correction",
-        "seedvr2-seed",
-        "run-blend",
-        "blend-upscale-model",
-        "blend-refiner-model",
-        "blend-factor",
-        "blend-mode",
-        "run-model-upscale",
-        "model-upscale-model",
-        "model-upscale-resolution",
-        "run-dlss5",
-        "dlss5-position",
-        "dlss5-intensity",
-        "dlss5-style",
-        "dlss5-tone",
-        "dlss5-structure",
-        "dlss5-skin",
-        "dlss5-auto-mask",
-        "dlss5-seed",
-    }
-)
+#: Settings a recipe owns: its parameters, framing, the stage seeds and every
+#: enhancement setting but the deployment's SeedVR2 FP8 backend.
+_RECIPE_OWNED_CONFIG_KEYS = frozenset({
+    *_RECIPE_PARAMETER_KEYS.values(),
+    "aspect-ratio",
+    "megapixels",
+    "multiple-of",
+    "tiled-redraw-seed",
+    "seedvr2-seed",
+    *(ENHANCEMENT_SETTING_KEYS - {"seedvr2-fp8-backend"}),
+})
 
 _TEMPLATE_SKIP = {
     "help",

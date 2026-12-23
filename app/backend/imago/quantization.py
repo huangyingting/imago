@@ -455,6 +455,12 @@ class AdapterHost(nn.Module):
         self.adapters.append(adapter)
         self._refresh_adapters()
 
+    def extra_repr(self) -> str:
+        return (
+            f"in_features={self.in_features}, out_features={self.out_features}, "
+            f"bias={self.bias is not None}, adapters={len(self.adapters)}"
+        )
+
     def _add_adapter_outputs(self, output: Tensor, inputs: Tensor) -> Tensor:
         """``output`` plus every adapter's output for ``inputs``, in place."""
         if self._merged_down is not None:
@@ -462,6 +468,39 @@ class AdapterHost(nn.Module):
         for adapter in self._extra_adapters:
             output.add_(adapter(inputs))
         return output
+
+
+class FP8Linear(AdapterHost):
+    """A linear layer whose FP8 weights run on an FP8 kernel; each kernel
+    implements ``from_weight``."""
+
+    @classmethod
+    def from_weight(
+        cls,
+        weight: Tensor,
+        input_dtype: torch.dtype,
+        *,
+        weight_scale: Tensor | None = None,
+        bias: Tensor | None = None,
+        adapters: nn.ModuleList | None = None,
+    ) -> "FP8Linear":
+        raise NotImplementedError
+
+    @classmethod
+    def from_linear(
+        cls,
+        linear: nn.Linear,
+        input_dtype: torch.dtype,
+        weight_scale: Tensor | None = None,
+    ) -> "FP8Linear":
+        """``linear``'s FP8 weight, bias and unmerged adapters on this kernel."""
+        return cls.from_weight(
+            linear.weight,
+            input_dtype,
+            weight_scale=weight_scale,
+            bias=linear.bias,
+            adapters=get_low_rank_adapters(linear),
+        )
 
 
 class AdaptedLinear(AdapterHost):

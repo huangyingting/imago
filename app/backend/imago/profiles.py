@@ -185,6 +185,9 @@ _ENHANCEMENT_VALUES = {
     ),
 }
 
+#: Every enhancement stage setting a preset may set.
+ENHANCEMENT_SETTING_KEYS = frozenset(_ENHANCEMENT_VALUES)
+
 #: Grounded-edit tunables shared by every profile; a model's reference mode
 #: declares the sampling and adapters it needs.
 _GROUNDED_EDIT = {

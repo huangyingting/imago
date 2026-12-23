@@ -71,6 +71,19 @@ export const SHOT_ASPECT_PRESETS: ReadonlyArray<ShotAspectPreset> = [
   { id: "1536x1024", label: "3:2 (1536×1024)", width: 1536, height: 1024 },
 ];
 
+/** ``shot`` with the size of the aspect preset ``presetId``, or ``shot``
+ * unchanged for an unknown preset. */
+export function withShotAspect<T extends WorkflowTemplateShot>(shot: T, presetId: string): T {
+  const preset = SHOT_ASPECT_PRESETS.find((candidate) => candidate.id === presetId);
+  if (!preset) return shot;
+  return {
+    ...shot,
+    width: preset.width,
+    height: preset.height,
+    use_source_size: Boolean(preset.use_source_size),
+  };
+}
+
 export function shotAspectPresetId(
   shot: Pick<WorkflowTemplateShot, "width" | "height" | "use_source_size">,
 ): string {
