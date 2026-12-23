@@ -42,15 +42,23 @@ from . import (
     upscale,
 )
 from .image_ops import image_dimensions
-from .backends import RenderRequest, instantiated_backends, resolve_backend
 from .backends.base import (
     BackendDescriptor,
     ModelBackend,
     RedrawRequest,
     RefineRuntime,
     RenderInputs,
+    RenderRequest,
     progress_label,
     redraw_features_off,
+)
+from .backends.registry import (
+    descriptor_for,
+    get_backend,
+    instantiated_backends,
+    require_expansion_prompt,
+    resolve_backend,
+    vision_language_descriptor,
 )
 from .backends.configuration import RuntimeEnvironment
 from .memory_admission import admit_render
@@ -65,12 +73,7 @@ from .workflow_config import (
     WorkflowConfig,
 )
 from .bundles import backend_for_model
-from .backends.registry import (
-    descriptor_for,
-    get_backend,
-    require_expansion_prompt,
-    vision_language_descriptor,
-)
+from .backends.refine_tiling import redraw
 
 logger = logging.getLogger(__name__)
 
@@ -1077,7 +1080,6 @@ def _redraw(
     """Redraw ``image`` the same way on every model. ``base`` is the render's
     ``(backend, runtime)``, reused when the refine model and LoRAs are its own;
     otherwise the refine model gets its own runtime."""
-    from .backends.refine_tiling import redraw
 
     refine_model = cfg.tiled_redraw_model_name or cfg.dit_model_name
     refine_loras = [(name, strength) for name, strength in cfg.tiled_redraw_loras if strength]

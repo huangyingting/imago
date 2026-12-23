@@ -9,11 +9,11 @@ import pytest
 import torch
 
 from imago.backends.qwen_image import (
-    REMOVE_BACKGROUND_PROMPT,
     edit_canvas_dimensions,
     prepare_reference_image,
     prompt_requests_alpha,
 )
+from imago.backends.qwen_image_contract import REMOVE_BACKGROUND_PROMPT
 from imago.backends.registry import descriptor_for
 from imago.bundles import declared_bundle
 from imago.image_ops import pil_to_tensor

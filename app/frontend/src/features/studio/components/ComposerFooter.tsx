@@ -1,6 +1,7 @@
 import { ImagePlus, LoaderCircle, Sparkles } from "lucide-react";
 import type { Dispatch, SetStateAction } from "react";
 import type { ImageDescriptionSession } from "../../../components/ImageDescriptionPanel";
+import { SegmentedControl } from "../../../components/SegmentedControl";
 import type { Locale } from "../../../i18n";
 import type { GenerationDraft } from "../../../lib/generation";
 import type { GenerationDefaults, StudioWorkflowDefinition } from "../../../types/api";
@@ -79,25 +80,15 @@ export function ComposerFooter({
             </button>
             )}
             {!queueEachLine && !promptOptional && (
-              <div
+              <SegmentedControl
                 id="generation-repeat"
-                className="segmented segmented--tight generation-repeat"
-                role="group"
-                aria-label={c("Repeat count")}
-              >
-                {([1, 2, 4, 8] as const).map((count) => (
-                  <button
-                    key={count}
-                    type="button"
-                    className={`segmented__option ${repeatCount === count ? "is-active" : ""}`}
-                    aria-pressed={repeatCount === count}
-                    disabled={submitting}
-                    onClick={() => setRepeatCount(count)}
-                  >
-                    ×{count}
-                  </button>
-                ))}
-              </div>
+                className="segmented--tight generation-repeat"
+                ariaLabel={c("Repeat count")}
+                options={([1, 2, 4, 8] as const).map((count) => ({ id: count, label: `×${count}` }))}
+                value={repeatCount}
+                onChange={setRepeatCount}
+                disabled={submitting}
+              />
             )}
             <button
               type="submit"

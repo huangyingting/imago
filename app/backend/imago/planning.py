@@ -14,11 +14,15 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 from .backends.base import FEATURE_SETTINGS, BackendDescriptor, CapabilityContract, ReferenceMode
-from .backends.render_planning import CompiledRender
+from .backends.render_planning import AdapterPlan, CompiledRender, DenoisePhase, DenoiseProgram, GuidancePlan
 from .loaders import LoraCatalogEntry
 from .stages import (
     FINISH_SPECS, PRODUCT_SPECS, RENDER_SPECS, RENDER_STAGES, StageGraph, finish_graph, program_graph, render_graph,
 )
+from .bundles import backend_for_model, bundle_id_for_model, declared_bundle, template_bundle
+from .backends.registry import descriptor_for
+from .model_layout import vae_latent_arch
+from .negative_prompt import has_weighted_concepts
 
 
 PLAN_SCHEMA = 4
@@ -115,7 +119,6 @@ SHARED_FINISH_CAPABILITIES = {
 
 def capabilities_for(backend_id: str) -> dict[str, CapabilityContract]:
     """The capability contracts ``backend_id`` declares, plus shared finishing."""
-    from .backends.registry import descriptor_for
 
     descriptor = descriptor_for(backend_id)
     if not descriptor.capabilities:
@@ -129,8 +132,6 @@ def capabilities_for(backend_id: str) -> dict[str, CapabilityContract]:
 
 
 def _compile_for_backend(backend_id: str, cfg: SupportsPlanning) -> CompiledRender:
-    from .backends.registry import descriptor_for
-
     return descriptor_for(backend_id).compiler()(cfg)
 
 
@@ -154,91 +155,6 @@ class GenerationIntent:
             "batch_size": self.batch_size,
             "workflow": self.workflow,
             "reference_roles": list(self.reference_roles),
-        }
-
-
-@dataclass(frozen=True)
-class AdapterPlan:
-    """One adapter with an explicit semantic role and loading lifecycle."""
-
-    adapter_id: str
-    model: str
-    strength: float
-    role: str
-    lifecycle: str
-
-    def as_json(self) -> dict[str, Any]:
-        return {
-            "id": self.adapter_id,
-            "model": self.model,
-            "strength": self.strength,
-            "role": self.role,
-            "lifecycle": self.lifecycle,
-        }
-
-
-@dataclass(frozen=True)
-class DenoisePhase:
-    """Half-open step range on one shared denoise schedule."""
-
-    start_step: int
-    end_step: int
-    active_runtime_adapters: tuple[str, ...] = ()
-
-    def as_json(self) -> dict[str, Any]:
-        return {
-            "start_step": self.start_step,
-            "end_step": self.end_step,
-            "active_runtime_adapters": list(self.active_runtime_adapters),
-        }
-
-
-@dataclass(frozen=True)
-class GuidancePlan:
-    """The denoiser's positive/negative prediction composition."""
-
-    mode: str = "none"
-    scale: float = 1.0
-    negative_strength: float = 0.0
-    negative_steps: int = 0
-
-    def __post_init__(self) -> None:
-        if not self.mode:
-            raise ValueError("guidance mode is required")
-
-    def as_json(self) -> dict[str, Any]:
-        payload = {"mode": self.mode, "scale": self.scale}
-        if self.negative_strength:
-            payload.update(
-                negative_strength=self.negative_strength,
-                negative_steps=self.negative_steps,
-            )
-        return payload
-
-
-@dataclass(frozen=True)
-class DenoiseProgram:
-    """One immutable schedule split into contiguous adapter phases."""
-
-    program_id: str
-    revision: int
-    sampler: str
-    scheduler: str
-    steps: int
-    cfg: float
-    phases: tuple[DenoisePhase, ...]
-    guidance: GuidancePlan = field(default_factory=GuidancePlan)
-
-    def as_json(self) -> dict[str, Any]:
-        return {
-            "id": self.program_id,
-            "revision": self.revision,
-            "sampler": self.sampler,
-            "scheduler": self.scheduler,
-            "steps": self.steps,
-            "cfg": self.cfg,
-            "guidance": self.guidance.as_json(),
-            "phases": [phase.as_json() for phase in self.phases],
         }
 
 
@@ -428,9 +344,6 @@ def guidance_capability_id(mode: str) -> str:
 
 
 def _foundation(cfg: SupportsPlanning, compiled: CompiledRender, backend_id: str) -> FoundationPlan:
-    from .backends.registry import descriptor_for
-    from .bundles import bundle_id_for_model, declared_bundle, template_bundle
-
     model = cfg.dit_model_name
     text_encoder, vae = cfg.text_encoder_model_name, cfg.vae_name
     decode_vae = cfg.decode_vae_name or vae
@@ -468,8 +381,6 @@ def _foundation(cfg: SupportsPlanning, compiled: CompiledRender, backend_id: str
 
 
 def _finish(cfg: SupportsPlanning) -> tuple[FinishStagePlan, ...]:
-    from .bundles import backend_for_model
-
     redraw_model = cfg.tiled_redraw_model_name
     redraw_backend = (
         backend_for_model(cfg.model_root, redraw_model)
@@ -597,7 +508,6 @@ def validate_execution_plan(plan: ExecutionPlan) -> None:
 def reject_unread_negative_weights(descriptor: BackendDescriptor, negative_prompt: str) -> None:
     """Reject ``(concept:weight)`` negatives for a model that would encode
     the syntax as literal text (``BackendDescriptor.weighted_negative_prompt``)."""
-    from .negative_prompt import has_weighted_concepts
 
     if not descriptor.weighted_negative_prompt and has_weighted_concepts(negative_prompt):
         raise ValueError(
@@ -608,7 +518,6 @@ def reject_unread_negative_weights(descriptor: BackendDescriptor, negative_promp
 
 def validate_backend_request(cfg: SupportsPlanning, descriptor: BackendDescriptor) -> None:
     """Reject settings the selected backend does not declare it supports."""
-    from .model_layout import vae_latent_arch
 
     name = descriptor.display_name
     for feature, settings in FEATURE_SETTINGS.items():
@@ -722,8 +631,6 @@ def _validate_canvas(cfg: SupportsPlanning, descriptor: BackendDescriptor) -> No
 
 def resolve_execution_plan(cfg: SupportsPlanning) -> ExecutionPlan:
     """Compile a validated immutable plan from one workflow snapshot."""
-    from .backends.registry import descriptor_for
-    from .bundles import backend_for_model
 
     backend_id = getattr(cfg, "backend_id", None) or backend_for_model(
         cfg.model_root, cfg.dit_model_name,

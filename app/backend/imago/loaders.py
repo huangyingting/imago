@@ -30,9 +30,9 @@ from safetensors.torch import load_file
 
 from .fields import bool_field
 from .lru import LruCache
-from . import accel, asset_checks
+from . import accel, asset_checks, int8, marlin, native_fp8, quantization
 from .int8 import ConvRotSpec
-from .quantization import CheckpointState
+from .quantization import FLOAT8_DTYPES, CheckpointState
 
 logger = logging.getLogger(__name__)
 
@@ -62,17 +62,12 @@ def _resolve_weight_only_fp8_backend(
     *,
     available_bytes: int | None = None,
 ) -> str:
-    from .marlin import (
-        WEIGHT_ONLY_FP8_BACKENDS,
-        device_supports_marlin,
-    )
-    from .native_fp8 import device_supports_native_fp8
-    if requested not in WEIGHT_ONLY_FP8_BACKENDS:
+    if requested not in marlin.WEIGHT_ONLY_FP8_BACKENDS:
         raise ValueError(f"unsupported weight-only FP8 backend {requested!r}")
     if requested == "convert":
         return requested
     if requested == "native":
-        if device_supports_native_fp8(device, dtype):
+        if native_fp8.device_supports_native_fp8(device, dtype):
             return requested
         raise RuntimeError(
             f"native FP8 is not supported on {torch.device(device)} with {dtype}"
@@ -82,12 +77,12 @@ def _resolve_weight_only_fp8_backend(
             raise RuntimeError(
                 "Marlin FP8 requires float16 or bfloat16 compute dtype"
             )
-        if device_supports_marlin(device, dtype):
+        if marlin.device_supports_marlin(device, dtype):
             return "marlin"
         raise RuntimeError(
             f"Marlin FP8 is not supported on {torch.device(device)} with {dtype}"
         )
-    if device_supports_native_fp8(device, dtype):
+    if native_fp8.device_supports_native_fp8(device, dtype):
         return "native"
     return "convert"
 
@@ -293,6 +288,89 @@ def _parse_translations(
     return translations
 
 
+def _strength_range(raw: dict[str, Any], prefix: str) -> dict[str, float]:
+    """A collection item's strength range, recommended range, default and step."""
+    default_strength = _manifest_number(raw.get("default_strength"), f"{prefix}.default_strength")
+    minimum = _manifest_number(raw.get("min_strength", -4.0), f"{prefix}.min_strength")
+    maximum = _manifest_number(raw.get("max_strength", 4.0), f"{prefix}.max_strength")
+    recommended_minimum = _manifest_number(
+        raw.get("recommended_min_strength", minimum), f"{prefix}.recommended_min_strength",
+    )
+    recommended_maximum = _manifest_number(
+        raw.get("recommended_max_strength", maximum), f"{prefix}.recommended_max_strength",
+    )
+    step = _manifest_number(raw.get("step", 0.05), f"{prefix}.step")
+    if minimum >= maximum:
+        raise ValueError(f"{prefix}.min_strength must be below max_strength")
+    if step <= 0 or not minimum <= default_strength <= maximum:
+        raise ValueError(f"{prefix} has an invalid strength range or default")
+    if not minimum <= recommended_minimum <= default_strength <= recommended_maximum <= maximum:
+        raise ValueError(f"{prefix} has an invalid recommended strength range")
+    return {
+        "default_strength": default_strength,
+        "min_strength": minimum,
+        "max_strength": maximum,
+        "recommended_min_strength": recommended_minimum,
+        "recommended_max_strength": recommended_maximum,
+        "step": step,
+    }
+
+
+def _collection_item(
+    raw: object,
+    prefix: str,
+    kind: str,
+    directory: Path,
+    relative_directory: str,
+    ids: set[str],
+    names: set[str],
+) -> dict[str, Any] | None:
+    """One manifest item, or None when it is disabled; ``ids`` and
+    ``names`` collect the IDs and filenames seen so far."""
+    if not isinstance(raw, dict):
+        raise ValueError(f"{prefix} must be an object")
+    item_id = _manifest_string(raw.get("id"), f"{prefix}.id", pattern=LORA_COLLECTION_ID)
+    if item_id in ids:
+        raise ValueError(f"{prefix}.id is duplicated")
+    ids.add(item_id)
+    item_label = _manifest_string(raw.get("label"), f"{prefix}.label")
+    filename = _manifest_string(raw.get("path"), f"{prefix}.path")
+    if Path(filename).name != filename or not VERSIONED_LORA_FILENAME.fullmatch(filename):
+        raise ValueError(f"{prefix}.path must be a local versioned safetensors filename")
+    if filename in names:
+        raise ValueError(f"{prefix}.path is duplicated")
+    names.add(filename)
+    version = _manifest_string(raw.get("version"), f"{prefix}.version")
+    if f"__v{version}.safetensors" not in filename:
+        raise ValueError(f"{prefix}.version does not match its filename")
+    if not (directory / filename).is_file():
+        raise ValueError(f"{prefix}.path does not exist")
+    strengths = _strength_range(raw, prefix)
+    default_visible = bool_field(raw.get("default_visible"), f"{prefix}.default_visible", default=True)
+    if not bool_field(raw.get("enabled"), f"{prefix}.enabled", default=True):
+        return None
+    item: dict[str, Any] = {
+        "id": item_id,
+        "label": item_label,
+        "path": f"{relative_directory}/{filename}" if relative_directory != "." else filename,
+        "version": version,
+        "description": _manifest_string(raw.get("description"), f"{prefix}.description"),
+        **strengths,
+        "default_visible": default_visible,
+    }
+    for optional in ("native_label", "low_label", "high_label", "category"):
+        if optional in raw:
+            item[optional] = _manifest_string(raw[optional], f"{prefix}.{optional}")
+    item["sensitive"] = bool_field(raw.get("sensitive"), f"{prefix}.sensitive", default=False)
+    compatibility = raw.get("compatibility", {})
+    if not isinstance(compatibility, dict):
+        raise ValueError(f"{prefix}.compatibility must be an object")
+    item["compatibility"] = compatibility
+    if kind == "control" and ("low_label" not in item or "high_label" not in item):
+        raise ValueError(f"{prefix} control sliders require low_label and high_label")
+    return item
+
+
 def _parse_lora_collection(
     path: Path,
     lora_root: Path,
@@ -339,124 +417,9 @@ def _parse_lora_collection(
     names: set[str] = set()
     items: list[dict[str, Any]] = []
     for index, raw in enumerate(raw_items):
-        prefix = f"items[{index}]"
-        if not isinstance(raw, dict):
-            raise ValueError(f"{prefix} must be an object")
-        item_id = _manifest_string(
-            raw.get("id"),
-            f"{prefix}.id",
-            pattern=LORA_COLLECTION_ID,
-        )
-        if item_id in ids:
-            raise ValueError(f"{prefix}.id is duplicated")
-        ids.add(item_id)
-        item_label = _manifest_string(raw.get("label"), f"{prefix}.label")
-        filename = _manifest_string(raw.get("path"), f"{prefix}.path")
-        if (
-            Path(filename).name != filename
-            or not VERSIONED_LORA_FILENAME.fullmatch(filename)
-        ):
-            raise ValueError(
-                f"{prefix}.path must be a local versioned safetensors filename"
-            )
-        if filename in names:
-            raise ValueError(f"{prefix}.path is duplicated")
-        names.add(filename)
-        version = _manifest_string(raw.get("version"), f"{prefix}.version")
-        if f"__v{version}.safetensors" not in filename:
-            raise ValueError(f"{prefix}.version does not match its filename")
-        model_path = path.parent / filename
-        if not model_path.is_file():
-            raise ValueError(f"{prefix}.path does not exist")
-        default_strength = _manifest_number(
-            raw.get("default_strength"),
-            f"{prefix}.default_strength",
-        )
-        minimum = _manifest_number(
-            raw.get("min_strength", -4.0),
-            f"{prefix}.min_strength",
-        )
-        maximum = _manifest_number(
-            raw.get("max_strength", 4.0),
-            f"{prefix}.max_strength",
-        )
-        recommended_minimum = _manifest_number(
-            raw.get("recommended_min_strength", minimum),
-            f"{prefix}.recommended_min_strength",
-        )
-        recommended_maximum = _manifest_number(
-            raw.get("recommended_max_strength", maximum),
-            f"{prefix}.recommended_max_strength",
-        )
-        step = _manifest_number(
-            raw.get("step", 0.05),
-            f"{prefix}.step",
-        )
-        if minimum >= maximum:
-            raise ValueError(f"{prefix}.min_strength must be below max_strength")
-        if step <= 0 or not minimum <= default_strength <= maximum:
-            raise ValueError(
-                f"{prefix} has an invalid strength range or default"
-            )
-        if not (
-            minimum
-            <= recommended_minimum
-            <= default_strength
-            <= recommended_maximum
-            <= maximum
-        ):
-            raise ValueError(
-                f"{prefix} has an invalid recommended strength range"
-            )
-        default_visible = bool_field(raw.get("default_visible"), f"{prefix}.default_visible", default=True)
-        enabled = bool_field(raw.get("enabled"), f"{prefix}.enabled", default=True)
-        if not enabled:
-            continue
-        item: dict[str, Any] = {
-            "id": item_id,
-            "label": item_label,
-            "path": (
-                f"{relative_directory}/{filename}"
-                if relative_directory != "."
-                else filename
-            ),
-            "version": version,
-            "description": _manifest_string(
-                raw.get("description"),
-                f"{prefix}.description",
-            ),
-            "default_strength": default_strength,
-            "min_strength": minimum,
-            "max_strength": maximum,
-            "recommended_min_strength": recommended_minimum,
-            "recommended_max_strength": recommended_maximum,
-            "step": step,
-            "default_visible": default_visible,
-        }
-        for optional in (
-            "native_label",
-            "low_label",
-            "high_label",
-            "category",
-        ):
-            if optional in raw:
-                item[optional] = _manifest_string(
-                    raw[optional],
-                    f"{prefix}.{optional}",
-                )
-        sensitive = bool_field(raw.get("sensitive"), f"{prefix}.sensitive", default=False)
-        item["sensitive"] = sensitive
-        compatibility = raw.get("compatibility", {})
-        if not isinstance(compatibility, dict):
-            raise ValueError(f"{prefix}.compatibility must be an object")
-        item["compatibility"] = compatibility
-        if kind == "control" and (
-            "low_label" not in item or "high_label" not in item
-        ):
-            raise ValueError(
-                f"{prefix} control sliders require low_label and high_label"
-            )
-        items.append(item)
+        item = _collection_item(raw, f"items[{index}]", kind, path.parent, relative_directory, ids, names)
+        if item is not None:
+            items.append(item)
 
     return {
         "schema": 1,
@@ -468,6 +431,28 @@ def _parse_lora_collection(
         "description": _manifest_string(data.get("description"), "description"),
         "items": items,
     }
+
+
+def _item_source(source: object, prefix: str) -> dict[str, str]:
+    """Where a collection item's file was downloaded from, and its digest."""
+    if not isinstance(source, dict):
+        raise ValueError(f"{prefix} must be an object")
+    unexpected = set(source) - {"url", "sha256", "original_filename"}
+    if unexpected:
+        raise ValueError(f"{prefix} contains unsupported fields: {sorted(unexpected)}")
+    url = _manifest_string(source.get("url"), f"{prefix}.url")
+    if not url.startswith("https://"):
+        raise ValueError(f"{prefix}.url must use HTTPS")
+    sha256 = _manifest_string(source.get("sha256"), f"{prefix}.sha256").lower()
+    if not re.fullmatch(r"[0-9a-f]{64}", sha256):
+        raise ValueError(f"{prefix}.sha256 must be a SHA-256 digest")
+    parsed = {"url": url, "sha256": sha256}
+    if "original_filename" in source:
+        original_filename = _manifest_string(source["original_filename"], f"{prefix}.original_filename")
+        if Path(original_filename).name != original_filename:
+            raise ValueError(f"{prefix}.original_filename must be a filename")
+        parsed["original_filename"] = original_filename
+    return parsed
 
 
 def _apply_lora_collection_metadata(
@@ -582,45 +567,7 @@ def _apply_lora_collection_metadata(
                 },
             )
         if "source" in raw:
-            source = raw["source"]
-            if not isinstance(source, dict):
-                raise ValueError(f"{prefix}.source must be an object")
-            unexpected_source = set(source) - {
-                "url",
-                "sha256",
-                "original_filename",
-            }
-            if unexpected_source:
-                raise ValueError(
-                    f"{prefix}.source contains unsupported fields: "
-                    f"{sorted(unexpected_source)}"
-                )
-            source_url = _manifest_string(
-                source.get("url"),
-                f"{prefix}.source.url",
-            )
-            if not source_url.startswith("https://"):
-                raise ValueError(f"{prefix}.source.url must use HTTPS")
-            sha256 = _manifest_string(
-                source.get("sha256"),
-                f"{prefix}.source.sha256",
-            ).lower()
-            if not re.fullmatch(r"[0-9a-f]{64}", sha256):
-                raise ValueError(
-                    f"{prefix}.source.sha256 must be a SHA-256 digest"
-                )
-            parsed_source = {"url": source_url, "sha256": sha256}
-            if "original_filename" in source:
-                original_filename = _manifest_string(
-                    source["original_filename"],
-                    f"{prefix}.source.original_filename",
-                )
-                if Path(original_filename).name != original_filename:
-                    raise ValueError(
-                        f"{prefix}.source.original_filename must be a filename"
-                    )
-                parsed_source["original_filename"] = original_filename
-            item["source"] = parsed_source
+            item["source"] = _item_source(raw["source"], f"{prefix}.source")
 
     if metadata_ids != set(manifest_items):
         missing = sorted(set(manifest_items) - metadata_ids)
@@ -903,8 +850,6 @@ def _load_into(
     preserve_float8: bool = False,
     preserve_int8: bool = False,
 ) -> torch.nn.Module:
-    from .quantization import FLOAT8_DTYPES
-
     converted = {}
     model_sd = model.state_dict()
     for k, v in sd.items():
@@ -944,22 +889,19 @@ def load_quantized_into(
     leaves a load plan for :func:`finalize_dit_quantization`.
     ``reserve_conversion`` makes an ``auto`` choice convert only when the
     dequantized weights can reserve their device memory."""
-    from .int8 import dequantize_int8_convrot, resolve_int8_backend
-    from .marlin import dequantize_fp8_weight
-    from .quantization import FLOAT8_DTYPES, try_reserve_conversion
 
     state = checkpoint.state
     if checkpoint.kind == "int8":
-        backend = resolve_int8_backend(int8_backend, device, dtype)
+        backend = int8.resolve_int8_backend(int8_backend, device, dtype)
         reservation = (
-            try_reserve_conversion(device, checkpoint.converted_nbytes(dtype))
+            quantization.try_reserve_conversion(device, checkpoint.converted_nbytes(dtype))
             if reserve_conversion and backend == "convert" and int8_backend == "auto"
             else None
         )
         try:
             if backend == "convert":
                 state = {
-                    key: dequantize_int8_convrot(value, checkpoint.int8_specs[key], dtype, device)
+                    key: int8.dequantize_int8_convrot(value, checkpoint.int8_specs[key], dtype, device)
                     if key in checkpoint.int8_specs else value
                     for key, value in state.items()
                 }
@@ -978,7 +920,7 @@ def load_quantized_into(
         native_auto = _resolve_weight_only_fp8_backend(
             fp8_backend, device, dtype, converted_bytes, available_bytes=0,
         ) == "native"
-        reservation = None if native_auto else try_reserve_conversion(device, converted_bytes)
+        reservation = None if native_auto else quantization.try_reserve_conversion(device, converted_bytes)
     try:
         backend = (
             "convert" if reservation is not None
@@ -990,7 +932,7 @@ def load_quantized_into(
         )
         if backend == "convert":
             state = {
-                key: dequantize_fp8_weight(value, checkpoint.fp8_scales.get(key), dtype)
+                key: marlin.dequantize_fp8_weight(value, checkpoint.fp8_scales.get(key), dtype)
                 if value.dtype in FLOAT8_DTYPES else value
                 for key, value in state.items()
             }
@@ -1006,9 +948,8 @@ def load_quantized_into(
 def finalize_dit_quantization(model: torch.nn.Module, *, label: str) -> None:
     int8_plan = getattr(model, "_int8_load_plan", None)
     if int8_plan is not None:
-        from .int8 import convert_int8_linears
 
-        converted = convert_int8_linears(
+        converted = int8.convert_int8_linears(
             model,
             int8_plan.specs,
             int8_plan.dtype,
@@ -1024,18 +965,15 @@ def finalize_dit_quantization(model: torch.nn.Module, *, label: str) -> None:
     plan = getattr(model, "_fp8_load_plan", None)
     if plan is None:
         return
-    from .quantization import FLOAT8_DTYPES
 
     if plan.backend == "native":
-        from .native_fp8 import convert_native_fp8_linears
 
-        conversion = convert_native_fp8_linears(model, plan.dtype, plan.scales)
+        conversion = native_fp8.convert_native_fp8_linears(model, plan.dtype, plan.scales)
         backend_name = "native"
         skipped = conversion.skipped
     else:
-        from .marlin import convert_fp8_linears
 
-        conversion = convert_fp8_linears(model, plan.dtype, plan.scales)
+        conversion = marlin.convert_fp8_linears(model, plan.dtype, plan.scales)
         backend_name = "Marlin"
         skipped = conversion.skipped_unaligned
     if not conversion.converted and not skipped:
@@ -1095,8 +1033,6 @@ def _upscale_descriptor(path: str):
     import spandrel
 
     if path.lower().endswith(".safetensors"):
-        from safetensors.torch import load_file
-
         sd = load_file(path, device="cpu")
     else:
         sd = torch.load(path, map_location="cpu", weights_only=True)

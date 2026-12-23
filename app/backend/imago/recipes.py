@@ -13,6 +13,7 @@ from typing import Any
 
 from .loaders import resolve_model, upscale_model_scale
 from .job_requests import (
+    REQUEST_CONFIG_FIELDS,
     InvalidJobRequest,
     JobEnhancement,
     JobParameters,
@@ -25,6 +26,7 @@ from .bundles import BundleError, backend_for_model
 from .state import atomic_write_text
 from .workflow_config import LoraTriggerBucket, WorkflowConfig, assemble_effective_prompt
 from .fields import text_field, utc_now
+from .workflows import infer_recipe_workflow
 
 MAX_RECIPES = 100
 MAX_RECIPE_NAME = 80
@@ -45,6 +47,11 @@ REQUIRED_RECIPE_PARAMS = frozenset(
         "scheduler",
         "loras",
     }
+)
+#: Parameters a recipe that leaves them out pins at the configuration default.
+RECIPE_PINNED_PARAMS = (
+    "tonal_balance", "prompt_style", "prompt_prefix", "final_cleanup", "final_cleanup_strength",
+    "restoration_mode", "restoration_strength",
 )
 
 
@@ -156,37 +163,21 @@ def normalize_settings(
     if inherited_values:
         parsed = replace(parsed, **inherited_values)
         normalized.update(inherited_values)
-    if parsed.tonal_balance is None:
-        parsed = replace(parsed, tonal_balance=False)
-        normalized["tonal_balance"] = False
-    for toggle in BACKEND_TOGGLES:
-        if toggle not in backend.backend_params:
-            parsed = replace(parsed, **{toggle: None})
-            normalized.pop(toggle, None)
-        elif getattr(parsed, toggle) is None:
-            default = getattr(WorkflowConfig(), toggle)
-            parsed = replace(parsed, **{toggle: default})
-            normalized[toggle] = default
-    if parsed.prompt_style is None:
-        parsed = replace(parsed, prompt_style="off")
-        normalized["prompt_style"] = "off"
-    if parsed.prompt_prefix is None:
-        parsed = replace(parsed, prompt_prefix="")
-        normalized["prompt_prefix"] = ""
-    if parsed.final_cleanup is None:
-        parsed = replace(parsed, final_cleanup=False)
-        normalized["final_cleanup"] = False
-    if parsed.final_cleanup_strength is None:
-        strength = WorkflowConfig().final_cleanup_strength
-        parsed = replace(parsed, final_cleanup_strength=strength)
-        normalized["final_cleanup_strength"] = strength
-    if parsed.restoration_mode is None:
-        parsed = replace(parsed, restoration_mode="off")
-        normalized["restoration_mode"] = "off"
-    if parsed.restoration_strength is None:
-        strength = WorkflowConfig().restoration_strength
-        parsed = replace(parsed, restoration_strength=strength)
-        normalized["restoration_strength"] = strength
+    unsupported = {toggle: None for toggle in BACKEND_TOGGLES if toggle not in backend.backend_params}
+    parsed = replace(parsed, **unsupported)
+    for toggle in unsupported:
+        normalized.pop(toggle, None)
+    # A recipe pins every finishing choice and backend toggle it leaves out
+    # at the configuration default, so a later service default cannot
+    # change what it renders.
+    defaults = WorkflowConfig()
+    pinned = {
+        name: getattr(defaults, REQUEST_CONFIG_FIELDS[name])
+        for name in (*RECIPE_PINNED_PARAMS, *(toggle for toggle in BACKEND_TOGGLES if toggle not in unsupported))
+        if getattr(parsed, name) is None
+    }
+    parsed = replace(parsed, **pinned)
+    normalized.update(pinned)
     if preserved_random:
         normalized["seed"] = "random"
         runtime = JobParameters.from_json({**normalized, "seed": "random"})
@@ -202,8 +193,8 @@ def normalize_settings(
         raise InvalidRecipeRequest(str(exc)) from exc
     if value.get("enhancement") is not None:
         try:
-            # Recipes saved before these opt-in stages existed must not inherit
-            # them from a subsequently selected service default.
+            # A custom recipe that leaves out an opt-in stage keeps it off
+            # rather than inheriting a later service default.
             raw_enhancement = value["enhancement"]
             if (
                 isinstance(raw_enhancement, dict)
@@ -621,7 +612,6 @@ class RecipeStore:
         raw_workflow = value.get("workflow")
         if raw_workflow is not None and not isinstance(raw_workflow, str):
             raise InvalidRecipeRequest("workflow must be a string")
-        from .workflows import infer_recipe_workflow
         try:
             workflow_id = infer_recipe_workflow(
                 settings,

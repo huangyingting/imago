@@ -18,6 +18,9 @@ import sys
 from typing import Any, TypeVar
 
 import torch
+from .native_fp8 import device_supports_native_fp8
+from .marlin import device_supports_marlin
+from .int8 import device_supports_int8, device_supports_int8_attention
 
 logger = logging.getLogger(__name__)
 
@@ -228,9 +231,6 @@ def detect_gpu_acceleration_profile(
             "fx_graph_cache": False,
         }
 
-    from .int8 import device_supports_int8, device_supports_int8_attention
-    from .marlin import device_supports_marlin
-    from .native_fp8 import device_supports_native_fp8
 
     index = target.index if target.index is not None else torch.cuda.current_device()
     props = torch.cuda.get_device_properties(index)

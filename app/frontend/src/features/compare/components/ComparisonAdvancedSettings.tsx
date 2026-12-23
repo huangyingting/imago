@@ -1,6 +1,7 @@
 import type { Locale, Translate } from "../../../i18n";
 import type { Dispatch, SetStateAction } from "react";
 import { Settings2 } from "lucide-react";
+import { SegmentedControl } from "../../../components/SegmentedControl";
 import { Select } from "../../../components/Select";
 import type { ComparisonOptions, ComparisonSamplingProfile, Sampler, Scheduler } from "../../../types/api";
 import type { ComparisonPlannerMode } from "../domain";
@@ -230,19 +231,12 @@ export function ComparisonAdvancedSettings({
               label={t("Every image in the comparison uses this size.")}
             />
           </div>
-          <div className="segmented">
-            {(options?.limits.sizes ?? []).map((value) => (
-              <button
-                type="button"
-                className={`segmented__option ${size === value ? "is-active" : ""}`}
-                aria-pressed={size === value}
-                onClick={() => setSize(value)}
-                key={value}
-              >
-                {value}
-              </button>
-            ))}
-          </div>
+          <SegmentedControl
+            ariaLabel={t("Image size")}
+            options={(options?.limits.sizes ?? []).map((value) => ({ id: value, label: value }))}
+            value={size}
+            onChange={setSize}
+          />
         </div>
       </div>
     </details>

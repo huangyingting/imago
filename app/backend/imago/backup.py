@@ -16,6 +16,7 @@ from typing import Iterable
 
 from .identity_references import REFERENCE_DIRECTORY, REFERENCE_ID_PATTERN
 from .state import atomic_write_text
+from .favorites import FavoriteStore
 
 GIB = 1024 ** 3
 STATE_FILES = {"recipes.json", "favorites.json", "labels.json", ".imago-idle-generation.json", ".imago-theme-progress.json"}
@@ -185,7 +186,6 @@ def _copy_database(source: Path, target: Path) -> None:
 
 def create_backup(config: str | Path, state: str | Path, roots: dict[str, str | Path], destination: str | Path) -> dict:
     from .image_catalog import ImageCatalog
-    from .favorites import FavoriteStore
 
     raw_destination = Path(destination).expanduser()
     if raw_destination.is_symlink():

@@ -1,6 +1,7 @@
 import type { Locale, Translate } from "../../../i18n";
 import type { Dispatch, SetStateAction } from "react";
 import { CircleAlert, Copy, Minus, Plus } from "lucide-react";
+import { SegmentedControl } from "../../../components/SegmentedControl";
 import { Select } from "../../../components/Select";
 import { Tooltip } from "../../../components/Tooltip";
 import type { ComparisonOptions, ComparisonSuite, ComparisonTemplate } from "../../../types/api";
@@ -126,25 +127,24 @@ export function SuitePlanner({
               {" "}{t("prompts")}
             </small>
           </div>
-          <div className="segmented comparison-planner__suite">
-            {(options?.protocols ?? []).map(
-              ({ id: value }) => (
-                <button
-                  type="button"
-                  className={`segmented__option ${protocol === value ? "is-active" : ""}`}
-                  aria-pressed={protocol === value}
-                  disabled={!supportedProtocols.includes(value)}
-                  onClick={() => setProtocol(value)}
-                  key={value}
-                >
+          <SegmentedControl
+            className="comparison-planner__suite"
+            ariaLabel={t("Evaluation depth")}
+            options={(options?.protocols ?? []).map(({ id: value }) => ({
+              id: value,
+              disabled: !supportedProtocols.includes(value),
+              label: (
+                <>
                   {protocolLabel(value, options?.protocols ?? [], locale, t)}
                   <small>
                     {selectedTemplate?.budgets[value] ?? 0}
                   </small>
-                </button>
+                </>
               ),
-            )}
-          </div>
+            }))}
+            value={protocol}
+            onChange={setProtocol}
+          />
           <label className="comparison-seed-batches" htmlFor="comparison-suite-seed-batches">
             <span>
               <strong>{t("Seed batches")}</strong>

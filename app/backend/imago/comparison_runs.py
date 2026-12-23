@@ -8,7 +8,7 @@ import json
 import sqlite3
 from typing import Any
 
-from .fields import utc_now
+from .fields import text_field, utc_now
 from .run_store import RunStore
 from .comparisons import (
     COMPARISON_DEFECT_TAGS,
@@ -22,7 +22,6 @@ from .comparisons import (
     MAX_REVIEW_CASE_NOTE,
     MAX_REVIEW_NOTE,
 )
-from .fields import text_field
 
 
 MAX_COMPARISON_RUNS = 200
@@ -123,6 +122,52 @@ def _review_text(value: object, field: str, maximum: int) -> str:
     return value
 
 
+def _validated_case_review(case_id: str, raw_case: object, run_case: dict[str, Any]) -> dict[str, Any]:
+    """One case's review: the paired decision, or the preferred variant when
+    the case has no review pair, plus defect tags by variant and notes."""
+    if not isinstance(raw_case, dict):
+        raise InvalidComparisonRequest(f"cases.{case_id} must be an object")
+    unknown_case = set(raw_case) - {"decision", "preferred_variant_id", "defects", "notes"}
+    if unknown_case:
+        raise InvalidComparisonRequest(f"unknown cases.{case_id} field: {sorted(unknown_case)[0]}")
+    decision = raw_case.get("decision")
+    if decision is not None and (not isinstance(decision, str) or decision not in {"a", "b", "same"}):
+        raise InvalidComparisonRequest(f"cases.{case_id}.decision must be a, b, same, or null")
+    has_review_pair = "review_pair" in run_case
+    if decision is not None and not has_review_pair:
+        raise InvalidComparisonRequest(f"cases.{case_id}.decision must be null without a review pair")
+    variants = {
+        variant["id"]
+        for variant in run_case.get("variants", [])
+        if isinstance(variant, dict) and isinstance(variant.get("id"), str)
+    }
+    preferred = raw_case.get("preferred_variant_id")
+    if preferred is not None and not isinstance(preferred, str):
+        raise InvalidComparisonRequest(f"cases.{case_id}.preferred_variant_id must be a string or null")
+    if preferred is not None and has_review_pair:
+        raise InvalidComparisonRequest(f"cases.{case_id}.preferred_variant_id must be null for a paired review")
+    if preferred is not None and preferred not in variants:
+        raise InvalidComparisonRequest(f"cases.{case_id}.preferred_variant_id is not a case variant")
+    raw_defects = raw_case.get("defects", {})
+    if not isinstance(raw_defects, dict):
+        raise InvalidComparisonRequest(f"cases.{case_id}.defects must be an object")
+    if set(raw_defects) - variants:
+        raise InvalidComparisonRequest(f"cases.{case_id}.defects references an unknown variant")
+    for variant_id, tags in raw_defects.items():
+        if (
+            not isinstance(tags, list)
+            or any(not isinstance(tag, str) or tag not in COMPARISON_DEFECT_TAGS for tag in tags)
+            or len(set(tags)) != len(tags)
+        ):
+            raise InvalidComparisonRequest(f"cases.{case_id}.defects.{variant_id} is invalid")
+    return {
+        "decision": decision,
+        "preferred_variant_id": preferred,
+        "defects": dict(raw_defects),
+        "notes": _review_text(raw_case.get("notes", ""), f"cases.{case_id}.notes", MAX_REVIEW_CASE_NOTE),
+    }
+
+
 def _validated_review(
     run: dict[str, Any],
     value: object,
@@ -170,94 +215,10 @@ def _validated_review(
         raise InvalidComparisonRequest(
             f"unknown review case: {sorted(unknown_cases)[0]}"
         )
-    cases: dict[str, Any] = {}
-    for case_id, raw_case in raw_cases.items():
-        if not isinstance(raw_case, dict):
-            raise InvalidComparisonRequest(
-                f"cases.{case_id} must be an object"
-            )
-        case_allowed = {
-            "decision",
-            "preferred_variant_id",
-            "defects",
-            "notes",
-        }
-        unknown_case = set(raw_case) - case_allowed
-        if unknown_case:
-            raise InvalidComparisonRequest(
-                f"unknown cases.{case_id} field: {sorted(unknown_case)[0]}"
-            )
-        decision = raw_case.get("decision")
-        if (
-            decision is not None
-            and (
-                not isinstance(decision, str)
-                or decision not in {"a", "b", "same"}
-            )
-        ):
-            raise InvalidComparisonRequest(
-                f"cases.{case_id}.decision must be a, b, same, or null"
-            )
-        has_review_pair = "review_pair" in run_cases[case_id]
-        if decision is not None and not has_review_pair:
-            raise InvalidComparisonRequest(
-                f"cases.{case_id}.decision must be null without a review pair"
-            )
-        variants = {
-            variant["id"]
-            for variant in run_cases[case_id].get("variants", [])
-            if isinstance(variant, dict)
-            and isinstance(variant.get("id"), str)
-        }
-        preferred = raw_case.get("preferred_variant_id")
-        if preferred is not None and not isinstance(preferred, str):
-            raise InvalidComparisonRequest(
-                f"cases.{case_id}.preferred_variant_id must be a string "
-                "or null"
-            )
-        if preferred is not None and has_review_pair:
-            raise InvalidComparisonRequest(
-                f"cases.{case_id}.preferred_variant_id must be null "
-                "for a paired review"
-            )
-        if preferred is not None and preferred not in variants:
-            raise InvalidComparisonRequest(
-                f"cases.{case_id}.preferred_variant_id is not a case variant"
-            )
-        raw_defects = raw_case.get("defects", {})
-        if not isinstance(raw_defects, dict):
-            raise InvalidComparisonRequest(
-                f"cases.{case_id}.defects must be an object"
-            )
-        if set(raw_defects) - variants:
-            raise InvalidComparisonRequest(
-                f"cases.{case_id}.defects references an unknown variant"
-            )
-        defects: dict[str, list[str]] = {}
-        for variant_id, tags in raw_defects.items():
-            if (
-                not isinstance(tags, list)
-                or any(
-                    not isinstance(tag, str)
-                    or tag not in COMPARISON_DEFECT_TAGS
-                    for tag in tags
-                )
-                or len(set(tags)) != len(tags)
-            ):
-                raise InvalidComparisonRequest(
-                    f"cases.{case_id}.defects.{variant_id} is invalid"
-                )
-            defects[variant_id] = tags
-        cases[case_id] = {
-            "decision": decision,
-            "preferred_variant_id": preferred,
-            "defects": defects,
-            "notes": _review_text(
-                raw_case.get("notes", ""),
-                f"cases.{case_id}.notes",
-                MAX_REVIEW_CASE_NOTE,
-            ),
-        }
+    cases = {
+        case_id: _validated_case_review(case_id, raw_case, run_cases[case_id])
+        for case_id, raw_case in raw_cases.items()
+    }
     return {
         "schema": COMPARISON_REVIEW_VERSION,
         "run_id": run["id"],

@@ -9,6 +9,7 @@ from pathlib import Path
 from ...loaders import DEFAULT_MODEL_ROOT, _require_family_lora
 from ...lora import meta_weight_shapes, validate_lora_file
 from ...quantization import strip_checkpoint_prefix
+from ...models.moss_image import MOSSImageTransformer
 
 #: The projections a MOSS LoRA patches; ``qkv`` spans the fused q, k and v.
 PROJECTIONS = frozenset({"q", "k", "v", "qkv", "o", "ffn_up_gate", "ffn_down"})
@@ -37,7 +38,6 @@ def lora_target(stem: str) -> str | None:
 def lora_targets() -> dict[str, tuple[int, ...]]:
     """Each LoRA target's weight shape in the standard MOSS DiT, including
     the fused ``qkv`` projection."""
-    from ...models.moss_image import MOSSImageTransformer
 
     targets = {}
     for name, shape in meta_weight_shapes(MOSSImageTransformer).items():

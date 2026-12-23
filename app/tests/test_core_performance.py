@@ -13,7 +13,8 @@ from imago.backends import krea2_edit as edit
 from imago.models.krea2_dit import (
     Krea2Config, LastLayer, SingleStreamDiT, SwiGLU, reference_attention,
 )
-from imago.models.text_encoder import IMAGE_PAD, LayerOutputs, Qwen3VLTextEncoder, multimodal_position_ids
+from imago.models.qwen_chat import IMAGE_PAD
+from imago.models.text_encoder import LayerOutputs, Qwen3VLTextEncoder, multimodal_position_ids
 from imago.negative_prompt import TokenWeight
 from imago.backends import krea2_conditioning, krea2_loading, registry as backend_registry
 from imago.backends.krea2_contract import TEXT_DECODER_LAYERS
@@ -189,8 +190,6 @@ def test_positive_cache_is_bounded_and_invalidates_mutation(monkeypatch):
 
 
 def test_conditioning_cache_byte_bound_evicts_oldest_and_oversized_values():
-    from imago.lru import LruCache
-
     cache = LruCache(4, max_bytes=16)
     first, second = torch.zeros(4), torch.ones(4)
     cache.put("first", (0, first))

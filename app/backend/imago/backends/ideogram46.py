@@ -39,16 +39,13 @@ from ..models.ideogram46_magic_prompt import (
 from ..models.flux2_vae import decode_flux2, flux2_vae_component, load_flux2_vae
 from ..models.qwen_chat import chat_conversation
 from ..models.text_encoder import Qwen3VLTextEncoder, load_qwen3vl_8b_from, qwen3vl_8b_component
-from ..planning import (
-    AdapterPlan,
-    ExecutionPlan,
-)
+from ..planning import ExecutionPlan
 from .component_backend import ComponentBackend
 from .base import RefineSettings, RenderRequest, StageTimer, progress_label
 from .configuration import RuntimeEnvironment, bundle_assets, runtime_settings, settings_options
 from .ideogram46_contract import DENOISE_PROGRAM_ID, DESCRIPTOR
+from .render_planning import AdapterPlan, CompiledRender, single_pass
 
-from .render_planning import CompiledRender, single_pass
 from ..bundles import required_template_bundle
 
 

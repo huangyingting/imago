@@ -95,6 +95,7 @@ from .cli_options import (
 )
 from .backends.registry import require_expansion_prompt
 from .planning import resolve_execution_plan
+from .backup import create_backup, restore_backup, storage_status
 
 logger = logging.getLogger(__name__)
 
@@ -767,18 +768,7 @@ def _render_pending(
             _generation_config_snapshot(cfg),
             prompt,
         )
-        render_cfg = replace(
-            current_cfg,
-            prompt=prompt.text,
-            seed=(current_cfg.seed + offset) & MAX_SEED,
-            tiled_redraw_seed=(
-                current_cfg.tiled_redraw_seed + offset
-            ) & MAX_SEED,
-            seedvr2=replace(
-                current_cfg.seedvr2,
-                seed=(current_cfg.seedvr2.seed + offset) & MAX_SEEDVR2_SEED,
-            ),
-        )
+        render_cfg = replace(_offset_seeds(current_cfg, offset), prompt=prompt.text)
         try:
             render_cfg.resolve_effective_prompt()
         except ValueError as exc:
@@ -1183,6 +1173,28 @@ def _run_reconciliation_fallback(
             last_reconcile = time.monotonic()
 
 
+def _offset_seeds(cfg: WorkflowConfig, offset: int) -> WorkflowConfig:
+    """``cfg`` with its base, tiled-redraw and SeedVR2 seeds advanced by
+    ``offset``, wrapping within each seed's range."""
+    return replace(
+        cfg,
+        seed=(cfg.seed + offset) & MAX_SEED,
+        tiled_redraw_seed=(cfg.tiled_redraw_seed + offset) & MAX_SEED,
+        seedvr2=replace(cfg.seedvr2, seed=(cfg.seedvr2.seed + offset) & MAX_SEEDVR2_SEED),
+    )
+
+
+def _theme_progress(cfg: WorkflowConfig, theme: str) -> batch.ThemeProgress:
+    """``theme``'s durable progress under ``cfg``'s recipe and seeds."""
+    return batch.ThemeProgress(
+        cfg.state_dir,
+        theme,
+        {"base": cfg.seed, "tiled_redraw": cfg.tiled_redraw_seed, "seedvr2": cfg.seedvr2.seed},
+        cfg.theme_system_prompt,
+        generation_revision=getattr(cfg, "_generation_recipe_revision", None),
+    )
+
+
 def _render_theme(
     cfg: WorkflowConfig,
     theme: str,
@@ -1191,64 +1203,27 @@ def _render_theme(
     submitted_jobs: jobs.SubmittedJobQueue | None = None,
     stop_event: threading.Event | None = None,
 ) -> int:
+    target_count = None if prompt_count == 0 else prompt_count
     initial_cfg = _generation_config_snapshot(cfg)
-    progress = batch.ThemeProgress(
-        initial_cfg.state_dir,
-        theme,
-        {
-            "base": initial_cfg.seed,
-            "tiled_redraw": initial_cfg.tiled_redraw_seed,
-            "seedvr2": initial_cfg.seedvr2.seed,
-        },
-        initial_cfg.theme_system_prompt,
-        generation_revision=getattr(
-            initial_cfg,
-            "_generation_recipe_revision",
-            None,
-        ),
-    )
-    generation_revision = getattr(
-        initial_cfg,
-        "_generation_recipe_revision",
-        None,
-    )
+    progress = _theme_progress(initial_cfg, theme)
+    generation_revision = getattr(initial_cfg, "_generation_recipe_revision", None)
     seeds = progress.seeds
     index = progress.next_index
-    target = "unbounded" if prompt_count == 0 else str(prompt_count)
-    print(f"theme queue: {index} completed, target {target}", flush=True)
+    print(f"theme queue: {index} completed, target {target_count or 'unbounded'}", flush=True)
     if runtime is not None:
-        runtime.set_queue(
-            completed=index,
-            target=None if prompt_count == 0 else prompt_count,
-        )
+        runtime.set_queue(completed=index, target=target_count)
     rendered = 0
     while not _shutdown_requested(stop_event):
         current_cfg = _generation_config_snapshot(cfg)
-        current_revision = getattr(
-            current_cfg,
-            "_generation_recipe_revision",
-            None,
-        )
+        current_revision = getattr(current_cfg, "_generation_recipe_revision", None)
         if current_revision != generation_revision:
-            progress = batch.ThemeProgress(
-                current_cfg.state_dir,
-                theme,
-                {
-                    "base": current_cfg.seed,
-                    "tiled_redraw": current_cfg.tiled_redraw_seed,
-                    "seedvr2": current_cfg.seedvr2.seed,
-                },
-                current_cfg.theme_system_prompt,
-                generation_revision=current_revision,
-            )
+            # The recipe changed: its seeds and progress start afresh.
+            progress = _theme_progress(current_cfg, theme)
             generation_revision = current_revision
             seeds = progress.seeds
             index = progress.next_index
             if runtime is not None:
-                runtime.set_queue(
-                    completed=index,
-                    target=None if prompt_count == 0 else prompt_count,
-                )
+                runtime.set_queue(completed=index, target=target_count)
         if prompt_count != 0 and index >= prompt_count:
             break
         if submitted_jobs is not None and _render_next_submitted(
@@ -1290,17 +1265,11 @@ def _render_theme(
             runtime.set_prompt(prompt)
         print(f"expanded prompt: {prompt}", flush=True)
         render_cfg = replace(
-            theme_cfg,
+            _offset_seeds(theme_cfg, index),
             prompt=prompt,
             prompt_theme=theme,
             prompt_index=index,
             prompt_seed=prompt_seed,
-            seed=(theme_cfg.seed + index) & MAX_SEED,
-            tiled_redraw_seed=(theme_cfg.tiled_redraw_seed + index) & MAX_SEED,
-            seedvr2=replace(
-                theme_cfg.seedvr2,
-                seed=(theme_cfg.seedvr2.seed + index) & MAX_SEEDVR2_SEED,
-            ),
         )
         try:
             result = (
@@ -1325,10 +1294,7 @@ def _render_theme(
         rendered += 1
         if runtime is not None:
             runtime.complete(result.paths)
-            runtime.set_queue(
-                completed=index,
-                target=None if prompt_count == 0 else prompt_count,
-            )
+            runtime.set_queue(completed=index, target=target_count)
     return rendered
 
 
@@ -1578,7 +1544,6 @@ def _reset_status(
 
 def _run_backup_command(args: argparse.Namespace) -> int:
     """Create or restore a backup of the config, state, and media roots."""
-    from .backup import create_backup, restore_backup
     if not args.config:
         raise SystemExit("backup operations require --config FILE")
     if args.restore_backup and (
@@ -1879,7 +1844,6 @@ def _await_service_start(
 
 
 def _log_startup(cfg: WorkflowConfig) -> None:
-    from .backup import storage_status
     for storage in storage_status([cfg.output_dir, cfg.job_output_dir]):
         if storage["level"] != "ok":
             logger.warning("disk space %s: %.1f GiB free on %s", storage["level"], storage["free"] / 1024**3, storage["path"])

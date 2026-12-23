@@ -3,6 +3,7 @@ import { ArrowLeftRight, ChevronDown, Compass, Layers, LoaderCircle, Palette, Up
 
 import { useDropZone } from "../../../hooks/useDropZone";
 import { ImageFileInput } from "../../../components/ImageFileInput";
+import { SegmentedControl } from "../../../components/SegmentedControl";
 import { Select } from "../../../components/Select";
 import type {
   IdentityReference,
@@ -167,25 +168,15 @@ export function GuidanceCanvas({
           <strong>{c("Visual guidance")}</strong>
         </div>
         {tabs.length > 1 && (
-          <div
+          <SegmentedControl
             id="guidance-canvas-mode"
-            className="segmented segmented--tight"
-            role="group"
-            aria-label={c("Guidance source")}
-          >
-            {tabs.map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                className={`segmented__option ${mode === tab.id ? "is-active" : ""}`}
-                aria-pressed={mode === tab.id}
-                disabled={styleUploadBusy || depthUploadBusy}
-                onClick={() => onModeChange(tab.id)}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
+            className="segmented--tight"
+            ariaLabel={c("Guidance source")}
+            options={tabs}
+            value={mode}
+            onChange={onModeChange}
+            disabled={styleUploadBusy || depthUploadBusy}
+          />
         )}
       </div>
 

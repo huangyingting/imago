@@ -28,15 +28,9 @@ from PIL import Image
 import torch
 from torch import Tensor
 
-from . import color_match as color_match_mod
-from . import image_ops
-from .backends import RenderRequest, resolve_backend
-from .backends.base import (
-    RefineRuntime,
-    RefineSettings,
-    RenderInputs,
-)
-from .backends.registry import descriptor_for
+from . import color_match as color_match_mod, image_ops
+from .backends.base import RefineRuntime, RefineSettings, RenderInputs, RenderRequest
+from .backends.registry import descriptor_for, resolve_backend
 from .bundles import backend_for_model
 from .limits import MAX_PROMPT_LENGTH, MAX_SEED
 from .planning import resolve_execution_plan

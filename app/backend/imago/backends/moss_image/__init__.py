@@ -16,13 +16,13 @@ from ...bundles import resolve_bundle, template_bundle
 from ...loaders import normalize_model_root
 from ...lora import LoraFile, load_lora_file, lora_pairs, lora_scale
 from ...models.flux2_vae import decode_flux2, flux2_vae_component, load_flux2_vae
-from ...quantization import attach_low_rank_adapter
+from ...quantization import attach_low_rank_adapter, parse_quantized_checkpoint
 from ...components import COMPONENTS, Component, ComponentCache, ComponentRuntime
 
 from ..component_backend import ComponentBackend
 from ..base import RefineSettings, RenderRequest, StageTimer, progress_label
 from ..configuration import RuntimeEnvironment, bundle_assets, runtime_settings, settings_options
-from .lora_checks import lora_target
+from .lora_checks import lora_target, require_moss_lora
 from .schedule import MossFlowSampling, moss_sigmas
 from ..moss_image_contract import (
     BF16_TEXT_ENCODER,
@@ -37,6 +37,10 @@ from ..moss_image_contract import (
     PROTOCOLS,
     SHIFT,
 )
+from .assets import validate_assets
+from ...int8 import convert_int8_linears, quantize_turbo
+from .checkpoint import load_checkpoint
+from ...models.moss_image import MOSSImageTransformer
 
 
 logger = logging.getLogger(__name__)
@@ -201,7 +205,6 @@ def _read_int8_text_encoder(weights_path: Path) -> QuantizedCheckpoint:
     Qwen3.5 encoder; MOSS text encoding never runs the vision tower."""
     from safetensors import safe_open
 
-    from ...quantization import parse_quantized_checkpoint
 
     with safe_open(str(weights_path), framework="pt", device="cpu") as handle:
         state = {
@@ -226,7 +229,6 @@ def _load_int8_qwen35_text_encoder(
     """Load single-file ConvRot INT8 Qwen3.5-9B text encoder (~8.35 GiB VRAM on CUDA)."""
     from transformers import AutoConfig, AutoModel
 
-    from ...int8 import convert_int8_linears
 
     cfg = AutoConfig.from_pretrained(config_dir, local_files_only=True, trust_remote_code=False)
     checkpoint = _read_int8_text_encoder(weights_path)
@@ -279,10 +281,7 @@ class MossRuntime(ComponentRuntime):
         return self.component("dit", self._load_dit)
 
     def _load_dit(self):
-        from ...models.moss_image import MOSSImageTransformer
-
         if self.models.dit.is_file():
-            from .checkpoint import load_checkpoint
 
             model = load_checkpoint(
                 self.models.dit, dtype=self.models.dtype, device=self.models.device,
@@ -306,7 +305,6 @@ class MossRuntime(ComponentRuntime):
             loaded_adapters.append((path, adapter, strength, managed))
         if self.models.acceleration_mode == "turbo":
             # Before adapters attach, so their FP32 projections stay unquantized.
-            from ...int8 import quantize_turbo
 
             quantize_turbo(model, model.layers, self.models.device, self.models.dtype, label="MOSS")
         accel.tune_backends()
@@ -551,8 +549,6 @@ class MossBackend(ComponentBackend):
 
     @staticmethod
     def validate_assets(model_root, bundle):
-        from .assets import validate_assets
-
         validate_assets(model_root, bundle)
 
     def validate_lora(
@@ -563,7 +559,6 @@ class MossBackend(ComponentBackend):
         model_path: str | Path | None = None,
     ) -> Path:
         del model_path
-        from .lora_checks import require_moss_lora
 
         return Path(require_moss_lora(name, model_root))
 

@@ -1285,149 +1285,26 @@ class SourceQueue:
         exclude: bytes | Iterable[bytes] | None = None,
     ) -> Prompt | None:
         now = time.time() if now is None else now
+        if exclude is None:
+            excluded: tuple[bytes, ...] = ()
+        elif isinstance(exclude, (bytes, bytearray, memoryview)):
+            excluded = (bytes(exclude),)
+        else:
+            excluded = tuple(bytes(item) for item in exclude)
         unstable_file: Path | None = None
         unstable_attempts = 0
         while True:
-            retry_filter = """
-                AND NOT EXISTS (
-                    SELECT 1 FROM source_prompt_retries AS retry
-                    WHERE retry.source_id = q.source_id
-                      AND retry.prompt_id = q.prompt_id AND retry.retry_at > ?
-                )
-            """ if self._retry_table_ready else ""
-            ready_retry_filter = """
-                AND NOT EXISTS (
-                    SELECT 1 FROM source_prompt_retries AS retry
-                    WHERE retry.source_id = ready.source_id
-                      AND retry.prompt_id = ready.prompt_id AND retry.retry_at > ?
-                )
-            """ if self._retry_table_ready else ""
-            if exclude is None:
-                excluded: tuple[bytes, ...] = ()
-            elif isinstance(exclude, (bytes, bytearray, memoryview)):
-                excluded = (bytes(exclude),)
-            else:
-                excluded = tuple(bytes(item) for item in exclude)
-            if excluded:
-                placeholders = ", ".join("?" for _ in excluded)
-                exclude_filter = f"AND q.prompt_id NOT IN ({placeholders})"
-                ready_exclude_filter = f"AND ready.prompt_id NOT IN ({placeholders})"
-            else:
-                exclude_filter = ""
-                ready_exclude_filter = ""
-            parameters: list[object] = [self.source_id]
-            parameters.extend(excluded)
-            if self._retry_table_ready:
-                parameters.append(now)
-            parameters.append(self.source_id)
-            parameters.extend(excluded)
-            if self._retry_table_ready:
-                parameters.append(now)
-            row = self._db.execute(
-                f"""
-                SELECT f.path, f.file_id, f.file_key, q.line_number,
-                       q.byte_offset, q.byte_length, q.text_hash,
-                       q.occurrence, q.prompt_id, q.queued_at,
-                       f.profile_name, f.profile_revision,
-                       f.device, f.inode, f.size, f.mtime_ns,
-                       f.content_hash
-                FROM source_prompts AS q INDEXED BY source_prompts_ready
-                JOIN source_files AS f ON f.file_id = q.file_id
-                WHERE q.source_id = ? AND q.active = 1
-                  AND q.pending = 1 {exclude_filter} {retry_filter} AND q.file_id = (
-                      SELECT first.file_id FROM source_files AS first
-                      WHERE first.source_id = ? AND first.active = 1
-                        AND EXISTS (
-                            SELECT 1 FROM source_prompts AS ready
-                            INDEXED BY source_prompts_ready
-                            WHERE ready.source_id = first.source_id
-                              AND ready.file_id = first.file_id
-                              AND ready.active = 1 AND ready.pending = 1
-                              {ready_exclude_filter} {ready_retry_filter}
-                        )
-                      ORDER BY first.path
-                      LIMIT 1
-                  )
-                ORDER BY q.line_number, q.prompt_id
-                LIMIT 1
-                """,
-                parameters,
-            ).fetchone()
+            row = self._next_pending_row(now, excluded)
             if row is None:
                 return None
             file = Path(row["path"])
             try:
-                with file.open("rb") as fh:
-                    before = os.fstat(fh.fileno())
-                    fh.seek(row["byte_offset"])
-                    raw = fh.read(row["byte_length"])
-                    opened_after = os.fstat(fh.fileno())
-                after = file.stat()
+                prompt = self._read_verified(row, file)
             except OSError:
                 self._remove_path(file)
                 continue
-            text = _normalize_prompt_text(raw)
-            text_hash = self._text_hash(text)
-            identifier = self._prompt_identifier(
-                bytes(row["file_key"]),
-                text_hash,
-                row["occurrence"],
-                row["profile_name"],
-                row["profile_revision"],
-            )
-            dispatch_snapshot = self._dispatch_snapshot(before)
-            content_matches = (
-                self._verified_dispatch_files.get(str(file))
-                == dispatch_snapshot
-            )
-            if not content_matches:
-                try:
-                    content_hash, _prompts = self._file_fingerprint(
-                        file,
-                        before,
-                    )
-                except _FileChangedDuringIndex:
-                    content_hash = None
-                except OSError:
-                    self._remove_path(file)
-                    continue
-                try:
-                    current_snapshot = self._dispatch_snapshot(file.stat())
-                except OSError:
-                    self._remove_path(file)
-                    continue
-                content_matches = (
-                    content_hash is not None
-                    and content_hash == bytes(row["content_hash"])
-                    and current_snapshot == dispatch_snapshot
-                )
-            if (
-                self._snapshot(before)
-                == (
-                    row["device"],
-                    row["inode"],
-                    row["size"],
-                    row["mtime_ns"],
-                )
-                and self._snapshot(after) == self._snapshot(before)
-                and self._dispatch_snapshot(opened_after)
-                == dispatch_snapshot
-                and self._dispatch_snapshot(after) == dispatch_snapshot
-                and len(raw) == row["byte_length"]
-                and text_hash == row["text_hash"]
-                and identifier == row["prompt_id"]
-                and content_matches
-            ):
-                self._verified_dispatch_files[str(file)] = dispatch_snapshot
-                return Prompt(
-                    file,
-                    row["line_number"],
-                    text,
-                    identifier,
-                    row["profile_name"],
-                    row["profile_revision"],
-                    row["queued_at"],
-                )
+            if prompt is not None:
+                return prompt
             if file == unstable_file:
                 unstable_attempts += 1
             else:
@@ -1444,6 +1321,137 @@ class SourceQueue:
                 self._remove_path(file)
             except _FileChangedDuringIndex:
                 continue
+
+    def _next_pending_row(self, now: float, excluded: tuple[bytes, ...]) -> sqlite3.Row | None:
+        """The first pending prompt of the first active file with one, by path
+        and then line, skipping ``excluded`` prompts and prompts waiting out a
+        retry delay."""
+        retry_filter = """
+            AND NOT EXISTS (
+                SELECT 1 FROM source_prompt_retries AS retry
+                WHERE retry.source_id = q.source_id
+                  AND retry.prompt_id = q.prompt_id AND retry.retry_at > ?
+            )
+        """ if self._retry_table_ready else ""
+        ready_retry_filter = """
+            AND NOT EXISTS (
+                SELECT 1 FROM source_prompt_retries AS retry
+                WHERE retry.source_id = ready.source_id
+                  AND retry.prompt_id = ready.prompt_id AND retry.retry_at > ?
+            )
+        """ if self._retry_table_ready else ""
+        if excluded:
+            placeholders = ", ".join("?" for _ in excluded)
+            exclude_filter = f"AND q.prompt_id NOT IN ({placeholders})"
+            ready_exclude_filter = f"AND ready.prompt_id NOT IN ({placeholders})"
+        else:
+            exclude_filter = ""
+            ready_exclude_filter = ""
+        parameters: list[object] = [self.source_id]
+        parameters.extend(excluded)
+        if self._retry_table_ready:
+            parameters.append(now)
+        parameters.append(self.source_id)
+        parameters.extend(excluded)
+        if self._retry_table_ready:
+            parameters.append(now)
+        return self._db.execute(
+            f"""
+            SELECT f.path, f.file_id, f.file_key, q.line_number,
+                   q.byte_offset, q.byte_length, q.text_hash,
+                   q.occurrence, q.prompt_id, q.queued_at,
+                   f.profile_name, f.profile_revision,
+                   f.device, f.inode, f.size, f.mtime_ns,
+                   f.content_hash
+            FROM source_prompts AS q INDEXED BY source_prompts_ready
+            JOIN source_files AS f ON f.file_id = q.file_id
+            WHERE q.source_id = ? AND q.active = 1
+              AND q.pending = 1 {exclude_filter} {retry_filter} AND q.file_id = (
+                  SELECT first.file_id FROM source_files AS first
+                  WHERE first.source_id = ? AND first.active = 1
+                    AND EXISTS (
+                        SELECT 1 FROM source_prompts AS ready
+                        INDEXED BY source_prompts_ready
+                        WHERE ready.source_id = first.source_id
+                          AND ready.file_id = first.file_id
+                          AND ready.active = 1 AND ready.pending = 1
+                          {ready_exclude_filter} {ready_retry_filter}
+                    )
+                  ORDER BY first.path
+                  LIMIT 1
+              )
+            ORDER BY q.line_number, q.prompt_id
+            LIMIT 1
+            """,
+            parameters,
+        ).fetchone()
+
+    def _read_verified(self, row: sqlite3.Row, file: Path) -> Prompt | None:
+        """The indexed prompt ``row`` read back from ``file``, or None when the
+        file no longer holds exactly what was indexed. Raises OSError when the
+        file cannot be read."""
+        with file.open("rb") as fh:
+            before = os.fstat(fh.fileno())
+            fh.seek(row["byte_offset"])
+            raw = fh.read(row["byte_length"])
+            opened_after = os.fstat(fh.fileno())
+        after = file.stat()
+        text = _normalize_prompt_text(raw)
+        text_hash = self._text_hash(text)
+        identifier = self._prompt_identifier(
+            bytes(row["file_key"]),
+            text_hash,
+            row["occurrence"],
+            row["profile_name"],
+            row["profile_revision"],
+        )
+        dispatch_snapshot = self._dispatch_snapshot(before)
+        content_matches = (
+            self._verified_dispatch_files.get(str(file))
+            == dispatch_snapshot
+        )
+        if not content_matches:
+            try:
+                content_hash, _prompts = self._file_fingerprint(
+                    file,
+                    before,
+                )
+            except _FileChangedDuringIndex:
+                content_hash = None
+            current_snapshot = self._dispatch_snapshot(file.stat())
+            content_matches = (
+                content_hash is not None
+                and content_hash == bytes(row["content_hash"])
+                and current_snapshot == dispatch_snapshot
+            )
+        if (
+            self._snapshot(before)
+            == (
+                row["device"],
+                row["inode"],
+                row["size"],
+                row["mtime_ns"],
+            )
+            and self._snapshot(after) == self._snapshot(before)
+            and self._dispatch_snapshot(opened_after)
+            == dispatch_snapshot
+            and self._dispatch_snapshot(after) == dispatch_snapshot
+            and len(raw) == row["byte_length"]
+            and text_hash == row["text_hash"]
+            and identifier == row["prompt_id"]
+            and content_matches
+        ):
+            self._verified_dispatch_files[str(file)] = dispatch_snapshot
+            return Prompt(
+                file,
+                row["line_number"],
+                text,
+                identifier,
+                row["profile_name"],
+                row["profile_revision"],
+                row["queued_at"],
+            )
+        return None
 
     def counts(self) -> tuple[int, int, int]:
         row = self._db.execute(

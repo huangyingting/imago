@@ -10,7 +10,7 @@ from imago.backends import krea2_style_reference as style_reference
 from imago.models.krea2_dit import Krea2Config, SingleStreamDiT
 from imago.backends.krea2_contract import PROMPT_TEMPLATE
 from imago.backends.krea2_pipeline import style_reference_template
-from imago.models.text_encoder import IMAGE_PAD
+from imago.models.qwen_chat import IMAGE_PAD
 
 
 def tiny_dit():

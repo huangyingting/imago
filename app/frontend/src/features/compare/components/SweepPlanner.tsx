@@ -1,5 +1,6 @@
 import type { Locale, Translate } from "../../../i18n";
 import type { Dispatch, SetStateAction } from "react";
+import { SegmentedControl } from "../../../components/SegmentedControl";
 import { Select } from "../../../components/Select";
 import type {
   ComparisonLoraTarget,
@@ -159,33 +160,19 @@ export function SweepPlanner({
             </p>
           )}
         </div>
-        <div
-          className="segmented"
-          role="group"
-          aria-label={t("Sweep mode")}
-        >
-          {(["strength", "trigger-isolation"] as ComparisonSweepMode[]).map(
-            (value) => (
-              <button
-                type="button"
-                className={`segmented__option ${
-                  sweepMode === value ? "is-active" : ""
-                }`}
-                aria-pressed={sweepMode === value}
-                disabled={
-                  value === "trigger-isolation"
-                  && !(sweepTarget?.trigger_words.length)
-                }
-                onClick={() => setSweepMode(value)}
-                key={value}
-              >
-                {value === "strength"
-                  ? t("Strength range")
-                  : t("Trigger isolation")}
-              </button>
-            ),
-          )}
-        </div>
+        <SegmentedControl
+          ariaLabel={t("Sweep mode")}
+          options={[
+            { id: "strength", label: t("Strength range") },
+            {
+              id: "trigger-isolation",
+              label: t("Trigger isolation"),
+              disabled: !(sweepTarget?.trigger_words.length),
+            },
+          ]}
+          value={sweepMode}
+          onChange={setSweepMode}
+        />
         {sweepMode === "trigger-isolation" && (
           <p className="field__hint">
             {t("Compare LoRA off, LoRA on without its trigger, and LoRA on with its trigger.")}
@@ -204,37 +191,27 @@ export function SweepPlanner({
             <strong>{t("Choose one prompt")}</strong>
           </span>
         </header>
-        <div
-          className="segmented"
-          role="group"
-          aria-label={t("Prompt source")}
-        >
-          {(["builtin", "custom"] as const).map((value) => (
-            <button
-              type="button"
-              className={`segmented__option ${sweepPromptMode === value ? "is-active" : ""}`}
-              aria-pressed={sweepPromptMode === value}
-              onClick={() => {
-                setSweepPromptMode(value);
-                if (value === "builtin") {
-                  const recommended = sweepPromptOptions.find(
-                    (item) => item.recommendation === "recommended",
-                  ) ?? sweepPromptOptions.find(
-                    (item) => item.recommendation === "compatible",
-                  );
-                  if (recommended) {
-                    setSweepScenarioId(recommended.scenario.id);
-                  }
-                }
-              }}
-              key={value}
-            >
-              {value === "builtin"
-                ? t("Built-in prompt")
-                : t("Custom prompt")}
-            </button>
-          ))}
-        </div>
+        <SegmentedControl
+          ariaLabel={t("Prompt source")}
+          options={[
+            { id: "builtin", label: t("Built-in prompt") },
+            { id: "custom", label: t("Custom prompt") },
+          ]}
+          value={sweepPromptMode}
+          onChange={(value) => {
+            setSweepPromptMode(value);
+            if (value === "builtin") {
+              const recommended = sweepPromptOptions.find(
+                (item) => item.recommendation === "recommended",
+              ) ?? sweepPromptOptions.find(
+                (item) => item.recommendation === "compatible",
+              );
+              if (recommended) {
+                setSweepScenarioId(recommended.scenario.id);
+              }
+            }
+          }}
+        />
         {sweepPromptMode === "builtin" ? (
           <div className="field">
             <Select

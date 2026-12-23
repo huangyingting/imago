@@ -221,7 +221,6 @@ def test_dmd_bundle_shares_the_sft_checkpoint():
 
 def test_moss_backend_native_redraw_whole_frame_and_tiled():
     from imago.backends.base import RefineRuntime
-    from imago.backends.moss_image import MossBackend
     from imago.tiled_redraw import TiledRedrawParams
 
     cfg = config(steps=25, sampler_name="er_sde", scheduler="beta", run_tiled_redraw=True)
@@ -283,7 +282,6 @@ def test_moss_backend_native_redraw_whole_frame_and_tiled():
 
 
 def test_moss_apply_adapter_supports_peft_proj_fused_qkv_and_network_alpha():
-    from imago.backends.moss_image import apply_adapter
     from imago.models.moss_image import MOSSImageTransformer
 
     torch.manual_seed(0)

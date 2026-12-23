@@ -6,12 +6,12 @@ import {
   Upload,
 } from "lucide-react";
 import {
-  type DragEvent,
   useEffect,
   useRef,
   useState,
 } from "react";
 import { ImageFileInput } from "./ImageFileInput";
+import { useDropZone } from "../hooks/useDropZone";
 import { fileName, formatBytes } from "../lib/format";
 import {
   clipboardImage,
@@ -51,7 +51,11 @@ export function ImageDescriptionPanel({
   const { t } = useI18n();
   const pickerRef = useRef<HTMLInputElement>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
-  const [dragging, setDragging] = useState(false);
+  // A dropped image replaces the current one anywhere in the panel.
+  const { dragActive, dropHandlers } = useDropZone((files) => {
+    const image = [...files].find((file) => file.type.startsWith("image/"));
+    if (image) onFile(image);
+  }, !session.loading);
   const state = !session.file
     ? "empty"
     : session.loading
@@ -71,18 +75,6 @@ export function ImageDescriptionPanel({
     setPreviewUrl(url);
     return () => URL.revokeObjectURL(url);
   }, [session.file]);
-
-  const handleDrop = (event: DragEvent<HTMLDivElement>) => {
-    event.preventDefault();
-    setDragging(false);
-    if (session.loading) {
-      return;
-    }
-    const file = clipboardImage(event.dataTransfer);
-    if (file) {
-      onFile(file);
-    }
-  };
 
   const picker = (
     <label
@@ -112,6 +104,7 @@ export function ImageDescriptionPanel({
         className="image-description"
         data-state={state}
         id="image-description"
+        {...dropHandlers}
         onPaste={(event) => {
           const file = clipboardImage(event.clipboardData);
           if (!file) return;
@@ -123,15 +116,8 @@ export function ImageDescriptionPanel({
           {!session.file ? (
             <div
               className={`image-description__dropzone ${
-                dragging ? "is-dragging" : ""
+                dragActive ? "is-dragging" : ""
               }`}
-              onDragEnter={(event) => {
-                event.preventDefault();
-                setDragging(true);
-              }}
-              onDragOver={(event) => event.preventDefault()}
-              onDragLeave={() => setDragging(false)}
-              onDrop={handleDrop}
             >
               <span className="image-description__drop-icon">
                 <ClipboardPaste size={26} aria-hidden="true" />

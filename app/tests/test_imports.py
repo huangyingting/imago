@@ -1,8 +1,10 @@
 """Every module imports on its own: no import cycle depends on which module a
-process happens to load first."""
+process happens to load first. No module defines a name twice, silently
+replacing the first definition."""
 
 from __future__ import annotations
 
+import ast
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -34,3 +36,21 @@ def test_every_module_imports_first_in_a_fresh_interpreter():
     with ThreadPoolExecutor(16) as pool:
         failures = [(module, error) for module, error in pool.map(_import_alone, _modules()) if error]
     assert not failures, failures
+
+
+def test_no_module_defines_a_name_twice():
+    duplicates = []
+    for path in PACKAGE.rglob("*.py"):
+        if VENDORED.intersection(path.parts):
+            continue
+        tree = ast.parse(path.read_text())
+        for scope in (tree, *(node for node in tree.body if isinstance(node, ast.ClassDef))):
+            seen: set[str] = set()
+            for node in scope.body:
+                if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                    continue
+                # Property setters and overloads repeat a name on purpose.
+                if node.name in seen and not node.decorator_list:
+                    duplicates.append(f"{path.relative_to(PACKAGE)}:{node.lineno} {node.name}")
+                seen.add(node.name)
+    assert not duplicates, duplicates

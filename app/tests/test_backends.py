@@ -13,19 +13,15 @@ import pytest
 import torch
 
 from imago import bundles, job_requests, planning, workflow, workflow_config
-from imago.backends import (
-    BackendDescriptor,
-    ModelBackend,
-    RenderSession,
-    registry,
-)
-from imago.backends.base import CapabilityContract
+from imago.backends import registry
+from imago.backends.base import BackendDescriptor, CapabilityContract, ModelBackend, RenderSession
 from imago.backends.descriptors import BUILTIN_DESCRIPTORS
-from imago.backends.krea2 import DESCRIPTOR as KREA2, Krea2Backend
+from imago.backends.krea2 import Krea2Backend
+from imago.backends.krea2_contract import DESCRIPTOR as KREA2
 from imago.components import Component, ComponentCache
 from imago.residency import HostTier, ResidencyManager
 from imago.sampling import SAMPLERS, SCHEDULERS
-from model_fixtures import TEST_RENDER_COMPILER
+from model_fixtures import TEST_RENDER_COMPILER, resolve_every_model_to
 
 SRC = Path(__file__).resolve().parents[1] / "backend" / "imago"
 #: The registry serves exactly the descriptors ``backends/descriptors.py`` lists.
@@ -238,7 +234,7 @@ def test_custom_descriptor_is_lazy_and_must_match_registration(isolated_registry
 def fake_backend(monkeypatch, isolated_registry):
     backend = FakeBackend()
     isolated_registry.register_backend("fake", lambda: backend, descriptor=backend.descriptor)
-    monkeypatch.setattr(bundles, "backend_for_model", lambda *_args: "fake")
+    resolve_every_model_to(monkeypatch, "fake")
     return backend
 
 
@@ -504,8 +500,6 @@ def test_z_image_bundle_and_plan_resolution():
 
 
 def test_cross_model_tiled_redraw_planning_and_job_roundtrip():
-    from imago import job_requests
-
     # Krea2 base -> Z-Image Turbo 2nd-stage refine
     cfg = workflow_config.WorkflowConfig(
         dit_model_name="krea2/krea2-moody-mix__v7.0-bf16.safetensors",

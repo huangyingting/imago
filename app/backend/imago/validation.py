@@ -45,6 +45,7 @@ from .profiles import CONFIG_SCHEMA
 from .seedvr2 import FP8_BACKENDS
 from .seedvr2.color_fix import COLOR_CORRECTIONS
 from .prompt_styles import validate_prompt_style
+from .backends.base import PlanAssetBackend
 
 if TYPE_CHECKING:
     from .backends.base import BackendDescriptor
@@ -757,7 +758,6 @@ def validate_reference_models(
 ) -> None:
     """Deployment assets the planned conditioning needs beyond the model
     bundle and its adapters, as the rendering backend declares them."""
-    from .backends.base import PlanAssetBackend
 
     plan = plan or resolve_execution_plan(cfg)
     if not plan.render.conditioning.reference_roles:
@@ -805,9 +805,6 @@ def validate_enhancement_models(cfg: WorkflowConfig) -> None:
             "tiled redraw upscale model",
         )
         if cfg.tiled_redraw_model_name:
-            from .backends.registry import descriptor_for
-            from .bundles import backend_for_model
-
             refine_backend_id = backend_for_model(
                 cfg.model_root, cfg.tiled_redraw_model_name
             )
@@ -823,9 +820,6 @@ def validate_enhancement_models(cfg: WorkflowConfig) -> None:
             (name, strength) for name, strength in cfg.tiled_redraw_loras if strength
         ]
         if active_refine_loras:
-            from .backends.registry import descriptor_for, validate_lora
-            from .bundles import backend_for_model
-
             refine_model = cfg.tiled_redraw_model_name or cfg.dit_model_name
             refine_backend_id = backend_for_model(cfg.model_root, refine_model)
             if not descriptor_for(refine_backend_id).implements("loras"):

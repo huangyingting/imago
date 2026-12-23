@@ -10,6 +10,7 @@ import torch
 
 from .. import accel
 from ..components import Component
+from ..vae_decode import decode_items, diffusers_tiling_suspended
 
 #: Loader name of the shared FLUX.2 VAE (see ``imago.components``).
 FLUX2_VAE_LOADER = "flux2-vae"
@@ -108,7 +109,6 @@ def decode_flux2(
     """Decode ``(B, 32, h, w)`` FLUX.2 VAE latents to BHWC ``[0, 1]`` CPU
     pixels, one item at a time, in one pass when it fits and otherwise tiled.
     The FLUX.2 VAE leaves no measurable 2px lattice, so nothing degrids it."""
-    from ..vae_decode import decode_items, diffusers_tiling_suspended
 
     def decode(latent: torch.Tensor) -> torch.Tensor:
         if latent.is_cuda:

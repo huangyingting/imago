@@ -419,7 +419,6 @@ def test_event_hub_serializes_concurrent_publish_order():
 def test_http_api_rejects_cross_origin_and_simple_csrf_mutations(tmp_path):
     import urllib.error
     import urllib.request
-    from imago import http_api
 
     output = tmp_path / "media" / "source"
     state = tmp_path / "state"
@@ -514,8 +513,6 @@ def test_difference_blend_returns_absolute_difference():
 
 
 def test_catalog_reconcile_keeps_replaced_image_in_sqlite_index(tmp_path):
-    from PIL import Image
-
     output = tmp_path / "media" / "source"
     state = tmp_path / "state"
     output.mkdir(parents=True)

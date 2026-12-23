@@ -4,7 +4,9 @@ import json
 from math import prod
 from pathlib import Path
 import struct
+import sys
 
+from imago import bundles
 from imago.backends.render_planning import single_pass
 from imago.workflow_config import WorkflowConfig
 
@@ -85,3 +87,12 @@ class FakeDit:
 
     def __call__(self, latent, timestep, conditioning, *, skip_layers=(), prepared=None):
         return self.forward(latent, timestep, conditioning, skip_layers=skip_layers)
+
+
+def resolve_every_model_to(monkeypatch, backend_id):
+    """Make every model name resolve to ``backend_id``, in ``bundles`` and in
+    each loaded imago module that imported ``backend_for_model``."""
+    real = bundles.backend_for_model
+    for name, module in list(sys.modules.items()):
+        if name.startswith("imago") and getattr(module, "backend_for_model", None) is real:
+            monkeypatch.setattr(module, "backend_for_model", lambda *_args: backend_id)

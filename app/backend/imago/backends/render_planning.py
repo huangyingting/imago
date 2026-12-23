@@ -2,11 +2,96 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from ..planning import AdapterPlan, DenoiseProgram, SupportsPlanning
+    from ..planning import SupportsPlanning
+
+
+@dataclass(frozen=True)
+class AdapterPlan:
+    """One adapter with an explicit semantic role and loading lifecycle."""
+
+    adapter_id: str
+    model: str
+    strength: float
+    role: str
+    lifecycle: str
+
+    def as_json(self) -> dict[str, Any]:
+        return {
+            "id": self.adapter_id,
+            "model": self.model,
+            "strength": self.strength,
+            "role": self.role,
+            "lifecycle": self.lifecycle,
+        }
+
+
+@dataclass(frozen=True)
+class DenoisePhase:
+    """Half-open step range on one shared denoise schedule."""
+
+    start_step: int
+    end_step: int
+    active_runtime_adapters: tuple[str, ...] = ()
+
+    def as_json(self) -> dict[str, Any]:
+        return {
+            "start_step": self.start_step,
+            "end_step": self.end_step,
+            "active_runtime_adapters": list(self.active_runtime_adapters),
+        }
+
+
+@dataclass(frozen=True)
+class GuidancePlan:
+    """The denoiser's positive/negative prediction composition."""
+
+    mode: str = "none"
+    scale: float = 1.0
+    negative_strength: float = 0.0
+    negative_steps: int = 0
+
+    def __post_init__(self) -> None:
+        if not self.mode:
+            raise ValueError("guidance mode is required")
+
+    def as_json(self) -> dict[str, Any]:
+        payload = {"mode": self.mode, "scale": self.scale}
+        if self.negative_strength:
+            payload.update(
+                negative_strength=self.negative_strength,
+                negative_steps=self.negative_steps,
+            )
+        return payload
+
+
+@dataclass(frozen=True)
+class DenoiseProgram:
+    """One immutable schedule split into contiguous adapter phases."""
+
+    program_id: str
+    revision: int
+    sampler: str
+    scheduler: str
+    steps: int
+    cfg: float
+    phases: tuple[DenoisePhase, ...]
+    guidance: GuidancePlan = field(default_factory=GuidancePlan)
+
+    def as_json(self) -> dict[str, Any]:
+        return {
+            "id": self.program_id,
+            "revision": self.revision,
+            "sampler": self.sampler,
+            "scheduler": self.scheduler,
+            "steps": self.steps,
+            "cfg": self.cfg,
+            "guidance": self.guidance.as_json(),
+            "phases": [phase.as_json() for phase in self.phases],
+        }
 
 
 @dataclass(frozen=True)
@@ -54,8 +139,6 @@ def single_pass(
     request has references, else text; CFG guidance whenever the scale is
     not 1. ``cfg_scale``, ``sampler`` and ``scheduler`` default to the
     request's."""
-    from ..planning import DenoisePhase, DenoiseProgram, GuidancePlan
-
     roles = reference_roles(cfg)
     scale = cfg.cfg if cfg_scale is None else cfg_scale
     return CompiledRender(

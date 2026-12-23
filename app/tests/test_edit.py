@@ -5,8 +5,8 @@ from imago.backends import krea2_edit as edit
 from imago.models.krea2_dit import Krea2Config, SingleStreamDiT
 from imago.backends.krea2_contract import IDENTITY_EDIT_SYSTEM_PROMPT
 from imago.backends.krea2_pipeline import edit_template
+from imago.models.qwen_chat import IMAGE_PAD
 from imago.models.text_encoder import (
-    IMAGE_PAD,
     image_analysis_template,
     multimodal_position_ids,
     prepare_grounding_image,

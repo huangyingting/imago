@@ -44,6 +44,11 @@ from ..components import Component
 from ..lru import LruCache
 from .qwen_chat import IMAGE_PAD, chat_conversation, chat_template
 from ..loaders import attach_checkpoint_metadata
+from ..lora import load_lora_file, lora_pairs, lora_scale
+from ..quantization import FLOAT8_DTYPES, parse_quantized_checkpoint
+from .. import int8, loaders, marlin, native_fp8, quantization
+from ..marlin import MarlinFP8Linear, ScaledFP8Embedding
+from ..native_fp8 import NativeFP8Linear
 
 TOKENIZER_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "qwen_tokenizer")
 
@@ -411,24 +416,6 @@ class Qwen3VLTextEncoder(torch.nn.Module):
             model = Qwen3VLTextModel(self.config.text_config)
         model = model.to(dtype)
 
-        from .. import loaders
-        from ..marlin import (
-            MarlinFP8Linear,
-            ScaledFP8Embedding,
-            convert_fp8_linears,
-            dequantize_fp8_weight,
-        )
-        from ..native_fp8 import NativeFP8Linear, convert_native_fp8_linears
-        from ..quantization import (
-            FLOAT8_DTYPES,
-            parse_quantized_checkpoint,
-            try_reserve_conversion,
-        )
-        from ..int8 import (
-            convert_int8_linears,
-            dequantize_int8_convrot,
-            resolve_int8_backend,
-        )
 
         checkpoint_state = parse_quantized_checkpoint(
             loaders.attach_checkpoint_metadata(checkpoint, load_file(checkpoint)),
@@ -457,7 +444,7 @@ class Qwen3VLTextEncoder(torch.nn.Module):
         uses_float8 = checkpoint_state.kind == "fp8"
         converted_bytes = checkpoint_state.converted_nbytes(dtype)
         selected_int8_backend = (
-            resolve_int8_backend(int8_backend, self.device, dtype)
+            int8.resolve_int8_backend(int8_backend, self.device, dtype)
             if text_int8_specs
             else None
         )
@@ -474,7 +461,7 @@ class Qwen3VLTextEncoder(torch.nn.Module):
             == "native"
         )
         reservation = (
-            try_reserve_conversion(self.device, converted_bytes)
+            quantization.try_reserve_conversion(self.device, converted_bytes)
             if (
                 (
                     selected_int8_backend == "convert"
@@ -509,7 +496,7 @@ class Qwen3VLTextEncoder(torch.nn.Module):
         converted = {}
         for key, value in text_sd.items():
             if key in text_int8_specs and backend == "convert":
-                converted[key] = dequantize_int8_convrot(
+                converted[key] = int8.dequantize_int8_convrot(
                     value,
                     text_int8_specs[key],
                     dtype,
@@ -523,7 +510,7 @@ class Qwen3VLTextEncoder(torch.nn.Module):
             ):
                 converted[key] = value.to(self.device)
             elif value.dtype in FLOAT8_DTYPES:
-                converted[key] = dequantize_fp8_weight(
+                converted[key] = marlin.dequantize_fp8_weight(
                     value,
                     text_scales.get(key),
                     dtype,
@@ -549,7 +536,7 @@ class Qwen3VLTextEncoder(torch.nn.Module):
         del checkpoint_state, text_sd, converted
 
         if text_int8_specs and backend == "kernel":
-            converted_count = convert_int8_linears(
+            converted_count = int8.convert_int8_linears(
                 model,
                 text_int8_specs,
                 dtype,
@@ -579,9 +566,9 @@ class Qwen3VLTextEncoder(torch.nn.Module):
                     dtype,
                 )
             conversion = (
-                convert_native_fp8_linears(model, dtype, text_scales)
+                native_fp8.convert_native_fp8_linears(model, dtype, text_scales)
                 if backend == "native"
-                else convert_fp8_linears(model, dtype, text_scales)
+                else marlin.convert_fp8_linears(model, dtype, text_scales)
             )
             if (
                 conversion.converted == 0
@@ -625,7 +612,6 @@ class Qwen3VLTextEncoder(torch.nn.Module):
                 Qwen3VLVisionModel,
             )
 
-            from ..quantization import parse_quantized_checkpoint
 
             with torch.device("meta"):
                 visual = Qwen3VLVisionModel(self.config.vision_config)
@@ -708,9 +694,6 @@ class Qwen3VLTextEncoder(torch.nn.Module):
         with self._lm_head_lock:
             if self.lm_head is not None:
                 return self.lm_head
-            from ..int8 import dequantize_int8_convrot
-            from ..marlin import dequantize_fp8_weight
-            from ..quantization import FLOAT8_DTYPES, parse_quantized_checkpoint
 
             with safe_open(self.checkpoint, framework="pt", device="cpu") as handle:
                 all_keys = tuple(handle.keys())
@@ -744,14 +727,14 @@ class Qwen3VLTextEncoder(torch.nn.Module):
             raw_weight = parsed.state[weight_key]
             target_device = self.device if self._on_device else torch.device("cpu")
             if weight_key in parsed.int8_specs:
-                weight = dequantize_int8_convrot(
+                weight = int8.dequantize_int8_convrot(
                     raw_weight,
                     parsed.int8_specs[weight_key],
                     self.dtype,
                     self.device,
                 ).to(device=target_device, dtype=self.dtype)
             elif raw_weight.dtype in FLOAT8_DTYPES:
-                weight = dequantize_fp8_weight(
+                weight = marlin.dequantize_fp8_weight(
                     raw_weight,
                     parsed.fp8_scales.get(weight_key),
                     self.dtype,
@@ -799,7 +782,6 @@ class Qwen3VLTextEncoder(torch.nn.Module):
         Targets the model lacks are skipped, as is the vision tower unless
         ``include_visual``.
         """
-        from ..lora import load_lora_file, lora_pairs, lora_scale
 
         adapter = load_lora_file(lora_path)
         pairs = lora_pairs(adapter.tensors, self.lora_target, label=f"LoRA {Path(lora_path).name}")

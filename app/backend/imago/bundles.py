@@ -39,6 +39,7 @@ from typing import Any, Iterable
 from .backends.base import LicensePolicy
 from .loaders import available_models, normalize_model_root
 from .quantization import strip_checkpoint_prefix
+from .backends.registry import descriptor_for, registered_descriptors
 
 BUNDLES_PATH = Path(__file__).with_name("model_bundles.json")
 PROVISIONING_MANIFEST = (
@@ -230,7 +231,6 @@ def _header_keys(path: str, size: int, mtime_ns: int) -> frozenset[str]:
 def _sniff_family(paths: Iterable[Path]) -> str | None:
     """The one family whose declared key layout matches the checkpoint's
     tensors (across every shard of a sharded checkpoint)."""
-    from .backends.registry import registered_descriptors
 
     keys: frozenset[str] = frozenset()
     for path in paths:
@@ -283,7 +283,6 @@ def checkpoint_weight_files(path: Path) -> tuple[Path, ...]:
 
 def checkpoint_family(model_root: str, name: str) -> str | None:
     """Return the family a diffusion checkpoint's directory + key layout identifies."""
-    from .backends.registry import registered_descriptors
     from .model_layout import family_from_model_path
 
     path = Path(normalize_model_root(model_root)) / "diffusion_models" / name
@@ -313,21 +312,16 @@ def checkpoint_family(model_root: str, name: str) -> str | None:
 
 
 def _family_backends(family: str) -> tuple[str, ...]:
-    from .backends.registry import registered_descriptors
-
     return tuple(d.backend_id for d in registered_descriptors() if d.family == family)
 
 
 def _finetune_backends(family: str) -> tuple[str, ...]:
     """Variants of ``family`` that undeclared local checkpoints may use."""
-    from .backends.registry import descriptor_for
 
     return tuple(b for b in _family_backends(family) if descriptor_for(b).local_finetunes)
 
 
 def _local_bundle(cfg: Any, name: str, backend_id: str) -> ModelBundle:
-    from .backends.registry import descriptor_for
-
     descriptor = descriptor_for(backend_id)
     path = Path(normalize_model_root(cfg.model_root)) / "diffusion_models" / name
     if path.is_dir():
@@ -435,7 +429,6 @@ def resolve_bundle(
                 )
             break
     else:
-        from .backends.registry import descriptor_for
 
         family = checkpoint_family(cfg.model_root, model)
         if family is not None and family != descriptor_for(backend_id).family:
@@ -542,7 +535,6 @@ def bundle_id_for_model(model: str | None) -> str | None:
 def generate(manifest_text: str) -> dict[str, Any]:
     import yaml
 
-    from .backends.registry import descriptor_for
 
     manifest = yaml.safe_load(manifest_text)
     assets = {
@@ -625,7 +617,6 @@ def _training_profiles(bundles: list[dict[str, Any]]) -> dict[str, Any]:
     """Training profiles by family, for the training pipeline, which runs
     outside this environment. A family trains from its backend's first
     declared bundle, so a family without one is not published."""
-    from .backends.registry import registered_descriptors
 
     profiles: dict[str, Any] = {}
     for descriptor in registered_descriptors():

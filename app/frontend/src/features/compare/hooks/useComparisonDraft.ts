@@ -8,17 +8,17 @@ import type {
   ComparisonSuite,
   ComparisonSweepMode,
 } from "../../../types/api";
-import type {
-  AdditionalConfigurationDraft,
-  ComparisonLoraDraft,
-  ComparisonPlannerMode,
+import {
+  type AdditionalConfigurationDraft,
+  type ComparisonLoraDraft,
+  type ComparisonPlannerMode,
+  configurationSignature,
 } from "../domain";
 
 export interface UseComparisonDraftInputs {
   additionalConfigurations: AdditionalConfigurationDraft[];
   baseLoras: ComparisonLoraDraft[];
   baseModel: string;
-  configurationSignature: (model: string, loras: ComparisonLoraDraft[]) => string;
   includeSensitive: boolean;
   includeTargetConfiguration: boolean;
   kind: ComparisonPlannerMode;
@@ -55,7 +55,6 @@ export function useComparisonDraft({
   additionalConfigurations,
   baseLoras,
   baseModel,
-  configurationSignature,
   includeSensitive,
   includeTargetConfiguration,
   kind,

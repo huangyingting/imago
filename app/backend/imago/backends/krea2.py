@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any, Callable
 from torch import Tensor
 
 from .. import depth_estimation, loaders
-from . import krea2_loading, krea2_relay
+from . import krea2_assets, krea2_loading, krea2_relay
 from .krea2_pipeline import Krea2Models, Krea2Pipeline, RuntimeAdapterWindow
 from ..planning import resolve_execution_plan
 from .base import MultipassRender, RenderRequest, StageTimer, prefetch, progress_label
@@ -254,7 +254,6 @@ class Krea2Backend(ComponentBackend):
     def validate_plan_assets(cfg: Any, plan: ExecutionPlan) -> None:
         """The depth, grounding and adapter assets Krea 2's reference modes
         and visual relay need beyond the bundle."""
-        from . import krea2_assets
 
         render = plan.render
         if render.strategy == "visual-relay":

@@ -535,7 +535,6 @@ def test_family_rules_live_in_backend_contracts():
     # Family-specific behaviour belongs on BackendDescriptor / ModelBackend so
     # a new model family never needs edits to jobs, recipes, or validation.
     import re
-    from pathlib import Path
 
     root = Path(__file__).resolve().parents[1] / "backend" / "imago"
     family_ids = "krea2|moss_image|moss_image_dmd|qwen_image|z_image|ideogram46"
@@ -741,7 +740,7 @@ def test_z_image_redraw_runs_the_shared_partial_denoise():
 
     from imago import sampling
     from imago.backends.base import RefineSettings
-    from imago.backends.z_image import ZImageModels, ZImageRuntime, turbo_sigmas
+    from imago.backends.z_image import turbo_sigmas
 
     class VAE:
         config = SimpleNamespace(scaling_factor=1.0, shift_factor=0.0)
@@ -795,8 +794,6 @@ def test_adapters_a_model_plans_itself_are_builtin_when_it_takes_no_loras(backen
     """Preflight validates planned adapters outside the built-in roles as user
     LoRAs, so a model without user LoRAs must declare the roles of the
     adapters its own workflows and parameters add."""
-    from dataclasses import replace
-
     from imago.bundles import template_bundle
     from imago.workflow_config import WorkflowConfig
 
