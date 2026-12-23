@@ -709,6 +709,9 @@ export function validateGenerationForm(
   if (backend && backend.backend_params.includes("magic_prompt")) {
     params.magic_prompt = values.magicPrompt;
   }
+  if (backend && backend.backend_params.includes("snapback")) {
+    params.snapback = values.snapback;
+  }
   if (backend && sampling.distilled) {
     const protocol = `${backend.display_name} requires ${sampling.fixedSteps} steps and CFG ${sampling.fixedCfg}, without negative prompts.`;
     if (Number(values.steps) !== sampling.fixedSteps) errors.steps = protocol;
@@ -1227,6 +1230,9 @@ export function validateGenerationSettings(
           : {}),
         ...(params.magic_prompt !== undefined
           ? { magic_prompt: params.magic_prompt }
+          : {}),
+        ...(params.snapback !== undefined
+          ? { snapback: params.snapback }
           : {}),
         negative_prompt: values.negativePrompt.trim(),
         negative_guidance_strength:

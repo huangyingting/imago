@@ -55,6 +55,7 @@ export function GenerationControls({
   const decodeVaeAvailable = caps.supportsDecodeVae;
   const vaeDegridAvailable = caps.supportsVaeDegrid;
   const magicPromptAvailable = caps.supportsMagicPrompt;
+  const snapbackAvailable = caps.supportsSnapback;
   const samplers = fixedWorkflow?.sampler ? [fixedWorkflow.sampler] : backend?.samplers ?? [values.sampler];
   const schedulers = fixedWorkflow?.scheduler ? [fixedWorkflow.scheduler] : backend?.schedulers ?? [values.scheduler];
   const effectiveSampler = samplers.includes(values.sampler) ? values.sampler : (samplers[0] ?? values.sampler);
@@ -251,6 +252,31 @@ export function GenerationControls({
               )}
             />
             <span>{c(values.magicPrompt ? "On" : "Off")}</span>
+          </label>
+        </Field>
+      )}
+      {snapbackAvailable && (
+        <Field
+          id="snapback"
+          label={c("Snapback")}
+          inline
+          error={errorFor("snapback")}
+          hint={c("On preserves unedited pixels when editing; turn Off for major scene, pose, or outfit changes.")}
+        >
+          <label className="field__switch" htmlFor="snapback">
+            <input
+              id="snapback"
+              type="checkbox"
+              checked={values.snapback}
+              onChange={(event) => onFieldChange("snapback", event.target.checked)}
+              aria-invalid={Boolean(errorFor("snapback"))}
+              aria-describedby={description(
+                "snapback",
+                errorFor("snapback"),
+                c("On preserves unedited pixels when editing; turn Off for major scene, pose, or outfit changes."),
+              )}
+            />
+            <span>{c(values.snapback ? "On" : "Off")}</span>
           </label>
         </Field>
       )}

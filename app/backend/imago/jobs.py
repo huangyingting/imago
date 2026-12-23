@@ -104,6 +104,7 @@ JOB_PARAMETER_NAMES = frozenset(
         "decode_vae",
         "vae_degrid",
         "magic_prompt",
+        "snapback",
         "negative_prompt",
         "negative_guidance_strength",
         "negative_guidance_steps",
@@ -1091,6 +1092,7 @@ class JobParameters:
     decode_vae: str | None = None
     vae_degrid: bool | None = None
     magic_prompt: bool | None = None
+    snapback: bool | None = None
     negative_prompt: str | None = None
     negative_guidance_strength: float | None = None
     negative_guidance_steps: int | None = None

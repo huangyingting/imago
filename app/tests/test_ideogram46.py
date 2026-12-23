@@ -1212,7 +1212,7 @@ def test_ideogram46_supported_samplers_and_const_duality(tmp_path: Path):
         compile_render,
     )
 
-    assert IDEOGRAM46_DESCRIPTOR.backend_params == ("magic_prompt",)
+    assert IDEOGRAM46_DESCRIPTOR.backend_params == ("magic_prompt", "snapback")
     assert IDEOGRAM46_DESCRIPTOR.default_sampler == "euler"
     assert IDEOGRAM46_DESCRIPTOR.samplers == (
         "euler",
@@ -1498,6 +1498,27 @@ def test_rubber_duck_fixes_prepare_render_redraw_validation_and_planning(tmp_pat
     assert (session.width, session.height) == (992, 496)
     assert session.snapback_source is not None
     assert session.snapback_source.shape == (1, 496, 992, 3)
+
+    session_no_snapback = backend.prepare_render(
+        rt,
+        RenderRequest(
+            plan=fake_plan,
+            inputs=RenderInputs(
+                reference_mode="instruction",
+                reference_source_size=True,
+                vae_degrid=False,
+                snapback=False,
+            ),
+            prompt="edit",
+            width=992,
+            height=496,
+            references=(src_1000x500,),
+        ),
+        stage=lambda _n: nullcontext(),
+        say=lambda _m: None,
+    )
+    assert (session_no_snapback.width, session_no_snapback.height) == (992, 496)
+    assert session_no_snapback.snapback_source is None
 
     # 6. redraw: disabled / denoise=0 skip sampling; invalid sampler/scheduler/size raise
     base_img = torch.full((1, 256, 256, 3), 0.4, dtype=torch.float32)

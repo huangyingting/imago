@@ -35,13 +35,18 @@ import type {
 import { CreateView } from "./views/CreateView";
 import type { ComparisonFocus } from "./views/CompareView";
 import type { GalleryFocus, GalleryUpdate } from "./views/GalleryView";
+import type { WorkflowFocus } from "./views/WorkflowsView";
 
 const FALLBACK_POLL_MS = 5_000;
 
-// The Studio is the landing view; Gallery and Compare are large and load on
+// The Studio is the landing view; Workflows, Gallery and Compare load on
 // demand, then prefetch while the browser is idle so switching stays instant.
+const loadWorkflowsView = () => import("./views/WorkflowsView");
 const loadGalleryView = () => import("./views/GalleryView");
 const loadCompareView = () => import("./views/CompareView");
+const WorkflowsView = lazy(() =>
+  loadWorkflowsView().then((module) => ({ default: module.WorkflowsView })),
+);
 const GalleryView = lazy(() =>
   loadGalleryView().then((module) => ({ default: module.GalleryView })),
 );
@@ -51,6 +56,7 @@ const CompareView = lazy(() =>
 
 function prefetchViewsWhenIdle(): () => void {
   const prefetch = () => {
+    void loadWorkflowsView();
     void loadGalleryView();
     void loadCompareView();
   };
@@ -81,6 +87,12 @@ function comparisonRunId(job: Job): string | null {
     ?? null;
 }
 
+function workflowRunId(job: Job): string | null {
+  const subdir = job.request.output?.subdir ?? job.effective?.output.subdir;
+  return /^workflows\/([0-9a-f]{32})(?:\/|$)/.exec(subdir ?? "")?.[1]
+    ?? null;
+}
+
 export default function App() {
   const { t } = useI18n();
   const { view, setView: navigate } = useViewNavigation();
@@ -99,6 +111,7 @@ export default function App() {
   const statusRef = useRef<ServiceStatus | null>(null);
   const [counts, setCounts] = useState<JobCounts | null>(null);
   const [jobsVersion, setJobsVersion] = useState(0);
+  const [workflowsVersion, setWorkflowsVersion] = useState(0);
   const [queueOpen, setQueueOpen] = useState(false);
   const [queueEachPromptLine, setQueueEachPromptLine] = useState(false);
   const [galleryUpdate, setGalleryUpdate] = useState<GalleryUpdate>({
@@ -114,6 +127,11 @@ export default function App() {
   const comparisonFocusSequence = useRef(0);
   const comparisonRefreshInFlight = useRef(new Set<string>());
   const comparisonRefreshPending = useRef(new Set<string>());
+  const [workflowFocus, setWorkflowFocus] =
+    useState<WorkflowFocus | null>(null);
+  const workflowFocusSequence = useRef(0);
+  const workflowRefreshInFlight = useRef(new Set<string>());
+  const workflowRefreshPending = useRef(new Set<string>());
   const [studioRemix, setStudioRemix] =
     useState<PendingGenerationRemix | null>(null);
   const studioRemixSequence = useRef(0);
@@ -147,6 +165,25 @@ export default function App() {
 
   const handleComparisonFocusHandled = useCallback((token: number) => {
     setComparisonFocus((current) =>
+      current?.token === token ? null : current,
+    );
+  }, []);
+
+  const handleOpenWorkflow = useCallback(
+    (runId: string) => {
+      workflowFocusSequence.current += 1;
+      setWorkflowFocus({
+        runId,
+        token: workflowFocusSequence.current,
+      });
+      setQueueOpen(false);
+      setView("workflows");
+    },
+    [setView],
+  );
+
+  const handleWorkflowFocusHandled = useCallback((token: number) => {
+    setWorkflowFocus((current) =>
       current?.token === token ? null : current,
     );
   }, []);
@@ -296,6 +333,75 @@ export default function App() {
     void refresh();
   }, [handleOpenComparison, notify, t]);
 
+  const refreshWorkflowNotification = useCallback(
+    (runId: string) => {
+      if (workflowRefreshInFlight.current.has(runId)) {
+        workflowRefreshPending.current.add(runId);
+        return;
+      }
+      workflowRefreshInFlight.current.add(runId);
+      const refresh = async () => {
+        try {
+          const { run } = await api.workflowRun(runId);
+          const { counts: runCounts, status: runStatus } = run;
+          const completed =
+            runCounts.succeeded +
+            runCounts.failed +
+            runCounts.cancelled +
+            runCounts.missing;
+          const terminal =
+            runStatus === "completed" ||
+            runStatus === "completed_with_errors" ||
+            runStatus === "failed" ||
+            runStatus === "cancelled";
+          const statePriority = terminal
+            ? 2
+            : runStatus === "running"
+              ? 1
+              : 0;
+          notify({
+            key: `workflow:${runId}`,
+            priority: completed * 4 + statePriority,
+            tone:
+              runStatus === "completed"
+                ? "success"
+                : runStatus === "failed" || runStatus === "completed_with_errors"
+                  ? "error"
+                  : runStatus === "cancelled"
+                    ? "info"
+                    : "progress",
+            title:
+              runStatus === "completed"
+                ? t("Workflow ready")
+                : runStatus === "failed" || runStatus === "completed_with_errors"
+                  ? t("Workflow finished with errors")
+                  : runStatus === "cancelled"
+                    ? t("Workflow cancelled")
+                    : t("Running workflow"),
+            description: t("{completed} of {total} shots rendered", {
+              completed,
+              total: runCounts.total,
+            }),
+            action: {
+              label: t("View run"),
+              onSelect: () => handleOpenWorkflow(runId),
+            },
+          });
+        } catch (error) {
+          console.warn(`Could not refresh workflow run ${runId}`, error);
+        } finally {
+          if (workflowRefreshPending.current.delete(runId)) {
+            void refresh();
+          } else {
+            workflowRefreshInFlight.current.delete(runId);
+          }
+        }
+      };
+      void refresh();
+    },
+    [handleOpenWorkflow, notify, t],
+  );
+
   const handleJobEvent = useCallback(
     (event: JobEvent) => {
       if (event.counts) {
@@ -305,6 +411,7 @@ export default function App() {
       if (event.event === "cleared") {
         setAcceptedJobs((current) => current.filter((item) => item.state !== "queued"));
         setJobsVersion((version) => version + 1);
+        setWorkflowsVersion((version) => version + 1);
         for (const runId of event.comparison_ids ?? []) {
           refreshComparisonNotification(runId);
         }
@@ -317,6 +424,11 @@ export default function App() {
           if (runId) {
             refreshComparisonNotification(runId);
           }
+          const wfRunId = workflowRunId(job);
+          if (wfRunId) {
+            setWorkflowsVersion((version) => version + 1);
+            refreshWorkflowNotification(wfRunId);
+          }
         }
         setJobsVersion((version) => version + 1);
         return;
@@ -325,6 +437,12 @@ export default function App() {
       const runId = comparisonRunId(job);
       if (runId) {
         refreshComparisonNotification(runId);
+        return;
+      }
+      const wfRunId = workflowRunId(job);
+      if (wfRunId) {
+        setWorkflowsVersion((version) => version + 1);
+        refreshWorkflowNotification(wfRunId);
         return;
       }
       const notificationKey = `job:${job.id}`;
@@ -363,7 +481,13 @@ export default function App() {
         });
       }
     },
-    [handleOpenGallery, notify, refreshComparisonNotification, t],
+    [
+      handleOpenGallery,
+      notify,
+      refreshComparisonNotification,
+      refreshWorkflowNotification,
+      t,
+    ],
   );
 
   const handleImages = useCallback((event: ImagesEvent) => {
@@ -493,6 +617,15 @@ export default function App() {
       )}
       <ViewLoadBoundary key={view}>
         <Suspense fallback={<div className="view-loading" aria-busy="true" />}>
+          {view === "workflows" && (
+            <WorkflowsView
+              jobsVersion={workflowsVersion}
+              focus={workflowFocus}
+              onFocusHandled={handleWorkflowFocusHandled}
+              onOpenGallery={handleOpenGallery}
+              onNotify={notify}
+            />
+          )}
           {view === "gallery" && (
             <GalleryView
               update={galleryUpdate}
