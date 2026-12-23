@@ -39,14 +39,14 @@ from ..models.ideogram46_magic_prompt import (
 )
 from ..models.flux2_vae import decode_flux2, flux2_vae_component, load_flux2_vae
 from ..models.qwen_chat import chat_conversation
-from ..models.text_encoder import Qwen3VLTextEncoder, load_qwen3vl_8b, qwen3vl_8b_component
+from ..models.text_encoder import Qwen3VLTextEncoder, load_qwen3vl_8b_from, qwen3vl_8b_component
 from ..planning import (
     AdapterPlan,
     ExecutionPlan,
 )
 from .component_backend import ComponentBackend
 from .base import RefineSettings, RenderRequest, StageTimer, progress_label
-from .configuration import RuntimeEnvironment, bundle_assets, runtime_settings
+from .configuration import RuntimeEnvironment, bundle_assets, runtime_settings, settings_options
 from .ideogram46_contract import DENOISE_PROGRAM_ID, DESCRIPTOR
 
 from .render_planning import CompiledRender, single_pass
@@ -178,19 +178,14 @@ class Ideogram46Runtime(ComponentRuntime):
     def __init__(self, models: Ideogram46Models, components: ComponentCache = COMPONENTS) -> None:
         super().__init__(components)
         self.models = models
-        dtype = str(models.dtype)
-        quantization = (dtype, models.fp8_backend, models.int8_backend)
         # Magic Prompt attaches its adapter with temporary forward hooks, so the
         # encoder's weights never change either.
         self.components = {
             "dit": Component(
-                BACKEND_ID, "dit", (models.dit,), (*quantization, models.acceleration_mode),
+                BACKEND_ID, "dit", (models.dit,), settings_options(models),
                 models.device, immutable=True,
             ),
-            "text_encoder": qwen3vl_8b_component(
-                BACKEND_ID, models.text_encoder, device=models.device, dtype=models.dtype,
-                fp8_backend=models.fp8_backend, int8_backend=models.int8_backend,
-            ),
+            "text_encoder": qwen3vl_8b_component(BACKEND_ID, models),
             "vae": flux2_vae_component(BACKEND_ID, models.vae, models.device),
         }
 
@@ -211,10 +206,7 @@ class Ideogram46Runtime(ComponentRuntime):
         return self.component("text_encoder", self._load_text_encoder)
 
     def _load_text_encoder(self) -> Any:
-        return load_qwen3vl_8b(
-            self.models.text_encoder, device=self.models.device, dtype=self.models.dtype,
-            fp8_backend=self.models.fp8_backend, int8_backend=self.models.int8_backend,
-        )
+        return load_qwen3vl_8b_from(self.models)
 
     def _ensure_vae(self) -> Any:
         return self.component("vae", lambda: load_flux2_vae(self.models.vae, self.models.device))

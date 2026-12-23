@@ -55,3 +55,20 @@ def cuda_memory_snapshot(
         allocated_bytes=allocated_bytes,
         reserved_bytes=reserved_bytes,
     )
+
+
+def available_cuda_bytes(device: str | torch.device) -> int | None:
+    """Free bytes on a CUDA device, counting the allocator's cached blocks;
+    ``None`` off CUDA or when it cannot be read."""
+    snapshot = cuda_memory_snapshot(device)
+    return None if snapshot is None else snapshot.available_bytes
+
+
+def stitch_device(device: str | torch.device, required_bytes: int) -> torch.device:
+    """Where a tiled pass on ``device`` assembles an output of
+    ``required_bytes``: on the GPU while twice that and 512 MiB to spare fit,
+    otherwise in host memory."""
+    available = available_cuda_bytes(device)
+    if available is not None and available >= 2 * required_bytes + 512 * 1024**2:
+        return torch.device(device)
+    return torch.device("cpu")

@@ -63,7 +63,7 @@ from .workflow import (
     LoraTriggerBucket,
     WorkflowConfig,
 )
-from .text_fields import text_field
+from .fields import text_field
 
 logger = logging.getLogger(__name__)
 

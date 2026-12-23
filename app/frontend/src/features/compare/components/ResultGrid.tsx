@@ -60,11 +60,17 @@ export const ResultGrid = memo(function ResultGrid({
             const variantIndex = item.variants.findIndex(
               (candidate) => candidate.id === variant.id,
             );
+            const key = `${item.id}:${variant.id}`;
+            const label = reviewVariantLabel(item, variant, locale, review.blind);
+            const detailsOpen = openDetails === key;
+            const detailsLabel = detailsOpen
+              ? t("Hide {label} details", { label })
+              : t("Show {label} details", { label });
             return (
             <figure
               className="comparison-grid__cell"
               data-state={variant.state}
-              key={`${item.id}:${variant.id}`}
+              key={key}
             >
               <div className="comparison-grid__media">
                 {variant.image ? (
@@ -76,12 +82,7 @@ export const ResultGrid = memo(function ResultGrid({
                         onOpen(variant, item, caseIndex, variantIndex)
                       }
                       aria-label={t("Open {label} result", {
-                        label: reviewVariantLabel(
-                          item,
-                          variant,
-                          locale,
-                          review.blind,
-                        ),
+                        label,
                       })}
                     >
                       <img
@@ -91,30 +92,18 @@ export const ResultGrid = memo(function ResultGrid({
                         )}
                         srcSet={thumbnailSrcSet(variant.image)}
                         sizes="(max-width: 420px) 100vw, (max-width: 720px) 50vw, 25vw"
-                        alt={reviewVariantLabel(
-                          item,
-                          variant,
-                          locale,
-                          review.blind,
-                        )}
+                        alt={label}
                         loading="lazy"
                         decoding="async"
                         draggable={false}
                       />
                     </button>
-                    {openDetails === `${item.id}:${variant.id}` && (
+                    {detailsOpen && (
                       <div
                         className="comparison-grid__details"
                         id={`comparison-details-${caseIndex}-${variantIndex}`}
                         role="region"
-                        aria-label={t("Show {label} details", {
-                          label: reviewVariantLabel(
-                            item,
-                            variant,
-                            locale,
-                            review.blind,
-                          ),
-                        })}
+                        aria-label={t("Show {label} details", { label })}
                       >
                         <strong>
                           {String(caseIndex + 1).padStart(2, "0")}
@@ -180,81 +169,24 @@ export const ResultGrid = memo(function ResultGrid({
               <figcaption className="comparison-grid__caption">
                 <div className="comparison-grid__variant">
                   <Tooltip
-                    label={reviewVariantLabel(
-                      item,
-                      variant,
-                      locale,
-                      review.blind,
-                    )}
+                    label={label}
                     placement="top"
                   >
                     <strong tabIndex={0}>
-                      {reviewVariantLabel(
-                        item,
-                        variant,
-                        locale,
-                        review.blind,
-                      )}
+                      {label}
                     </strong>
                   </Tooltip>
                   {variant.image ? (
-                    <Tooltip
-                      label={
-                        openDetails === `${item.id}:${variant.id}`
-                          ? t("Hide {label} details", {
-                              label: reviewVariantLabel(
-                                item,
-                                variant,
-                                locale,
-                                review.blind,
-                              ),
-                            })
-                          : t("Show {label} details", {
-                              label: reviewVariantLabel(
-                                item,
-                                variant,
-                                locale,
-                                review.blind,
-                              ),
-                            })
-                      }
-                      placement="top"
-                    >
+                    <Tooltip label={detailsLabel} placement="top">
                       <button
                         type="button"
                         className="comparison-grid__info-toggle"
-                        aria-label={
-                          openDetails === `${item.id}:${variant.id}`
-                            ? t("Hide {label} details", {
-                                label: reviewVariantLabel(
-                                  item,
-                                  variant,
-                                  locale,
-                                  review.blind,
-                                ),
-                              })
-                            : t("Show {label} details", {
-                                label: reviewVariantLabel(
-                                  item,
-                                  variant,
-                                  locale,
-                                  review.blind,
-                                ),
-                              })
-                        }
-                        aria-expanded={
-                          openDetails === `${item.id}:${variant.id}`
-                        }
-                        aria-pressed={
-                          openDetails === `${item.id}:${variant.id}`
-                        }
+                        aria-label={detailsLabel}
+                        aria-expanded={detailsOpen}
+                        aria-pressed={detailsOpen}
                         aria-controls={`comparison-details-${caseIndex}-${variantIndex}`}
                         onClick={() =>
-                          setOpenDetails((current) =>
-                            current === `${item.id}:${variant.id}`
-                              ? null
-                              : `${item.id}:${variant.id}`
-                          )
+                          setOpenDetails((current) => (current === key ? null : key))
                         }
                       >
                         <Info size={17} strokeWidth={2.2} aria-hidden="true" />

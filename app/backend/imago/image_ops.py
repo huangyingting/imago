@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import base64
+import binascii
 from concurrent.futures import ThreadPoolExecutor
+import io
 import math
 from typing import Callable
 
 import numpy as np
 import torch
+import torch.nn.functional as F
 from PIL import Image
 from torch import Tensor
 
@@ -30,6 +34,44 @@ def tensor_to_pil(image: Tensor, index: int = 0) -> Image.Image:
 
 
 # --- resizing ----------------------------------------------------------------------
+
+def png_data_url(image: Image.Image, *, optimize: bool = False) -> str:
+    """``image`` as a ``data:image/png;base64,`` URL."""
+    buffer = io.BytesIO()
+    image.save(buffer, format="PNG", optimize=optimize)
+    return "data:image/png;base64," + base64.b64encode(buffer.getvalue()).decode("ascii")
+
+
+def data_url_bytes(text: str, field: str, error: type[Exception]) -> bytes:
+    """The bytes a base64 ``data:`` URL (or bare base64) carries; ``error``
+    names ``field`` when it is not valid base64."""
+    payload = text.strip()
+    if payload.startswith("data:") and "," in payload:
+        payload = payload.split(",", 1)[1]
+    try:
+        return base64.b64decode(payload, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise error(f"{field} is not valid base64 data") from exc
+
+
+def padding_mode(image: Tensor, radius: int) -> str:
+    """Reflect padding when ``image`` is larger than ``radius``, otherwise
+    replicate (reflect needs more pixels than it pads)."""
+    return "reflect" if image.shape[-2] > radius and image.shape[-1] > radius else "replicate"
+
+
+def gaussian_blur(image: Tensor, sigma: float, radius: int) -> Tensor:
+    """Separable Gaussian blur of BCHW ``image`` with a ``2 * radius + 1`` tap kernel."""
+    positions = torch.arange(-radius, radius + 1, dtype=image.dtype, device=image.device)
+    kernel = torch.exp(-positions.square() / (2 * sigma * sigma))
+    kernel = kernel / kernel.sum()
+    channels = image.shape[1]
+    horizontal = kernel.view(1, 1, 1, -1).expand(channels, 1, 1, -1)
+    vertical = kernel.view(1, 1, -1, 1).expand(channels, 1, -1, 1)
+    mode = padding_mode(image, radius)
+    blurred = F.conv2d(F.pad(image, (radius, radius, 0, 0), mode=mode), horizontal, groups=channels)
+    return F.conv2d(F.pad(blurred, (0, 0, radius, radius), mode=mode), vertical, groups=channels)
+
 
 def _lanczos_weights(
     in_len: int,

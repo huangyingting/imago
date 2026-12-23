@@ -19,7 +19,7 @@ import type {
   VisualRelayMode,
   VisualRelayPresetOption,
 } from "../../../types/api";
-import { canonicalRecipeFingerprint } from "../domain/recipeFingerprint";
+import { canonicalRecipeFingerprint, imageInputs } from "../domain/recipeFingerprint";
 import { formFromDefaults, formFromRecipe } from "../domain/hydration";
 import type { RecipeConfirmation } from "../recipes/RecipeDialogs";
 import type { StudioFormEvent } from "../state/studioFormReducer";
@@ -327,14 +327,7 @@ export function useRecipeActions({
             type: "replace-values",
             values: {
               ...formForRecipe(response.recipe),
-              prompt: latestValuesRef.current.prompt,
-              editMode: latestValuesRef.current.editMode,
-              editSource: latestValuesRef.current.editSource,
-              editReferences: latestValuesRef.current.editReferences,
-              editMask: latestValuesRef.current.editMask,
-              editStrength: latestValuesRef.current.editStrength,
-              editResolution: latestValuesRef.current.editResolution,
-              editUseSourceSize: latestValuesRef.current.editUseSourceSize,
+              ...imageInputs(latestValuesRef.current),
             },
           });
         } else {
@@ -445,14 +438,7 @@ export function useRecipeActions({
           type: "replace-values",
           values: {
             ...formForRecipe(response.recipe, nextDefaults),
-            prompt: latestValuesRef.current.prompt,
-            editMode: latestValuesRef.current.editMode,
-            editSource: latestValuesRef.current.editSource,
-            editReferences: latestValuesRef.current.editReferences,
-            editMask: latestValuesRef.current.editMask,
-            editStrength: latestValuesRef.current.editStrength,
-            editResolution: latestValuesRef.current.editResolution,
-            editUseSourceSize: latestValuesRef.current.editUseSourceSize,
+            ...imageInputs(latestValuesRef.current),
           },
         });
       }

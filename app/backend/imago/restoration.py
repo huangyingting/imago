@@ -11,7 +11,9 @@ import torch.nn.functional as F
 from torch import Tensor
 
 from .color_space import lab_to_rgb, rgb_to_lab
-from .image_ops import tiled_upscale
+from .fields import number_field
+from .gpu_memory import stitch_device
+from .image_ops import gaussian_blur, padding_mode, tiled_upscale
 from .upscale import _model_dtype
 
 logger = logging.getLogger(__name__)
@@ -52,17 +54,6 @@ def _validate_image(image: Tensor) -> None:
         raise ValueError("restoration input must contain only finite values")
 
 
-def _unit_float(value: float, name: str) -> float:
-    if (
-        isinstance(value, bool)
-        or not isinstance(value, Real)
-        or not math.isfinite(value)
-        or not 0 <= value <= 1
-    ):
-        raise ValueError(f"{name} must be between 0 and 1")
-    return float(value)
-
-
 def validate_mode(mode: str) -> None:
     if mode not in MODES:
         allowed = ", ".join(MODES)
@@ -70,14 +61,7 @@ def validate_mode(mode: str) -> None:
 
 
 def validate_strength(strength: float) -> None:
-    low, high = STRENGTH_RANGE
-    if (
-        isinstance(strength, bool)
-        or not isinstance(strength, Real)
-        or not math.isfinite(strength)
-        or not low <= strength <= high
-    ):
-        raise ValueError(f"restoration-strength must be between {low:g} and {high:g}")
+    number_field(strength, "restoration-strength", STRENGTH_RANGE)
 
 
 def required_model_name(mode: str) -> str | None:
@@ -106,38 +90,8 @@ def _bounded_int(value: int, name: str, minimum: int, maximum: int) -> int:
     return int(value)
 
 
-def _padding_mode(image: Tensor, radius: int) -> str:
-    return (
-        "reflect"
-        if image.shape[-2] > radius and image.shape[-1] > radius
-        else "replicate"
-    )
-
-
 def _gaussian_blur(image: Tensor, sigma: float) -> Tensor:
-    radius = max(1, math.ceil(3 * sigma))
-    positions = torch.arange(
-        -radius,
-        radius + 1,
-        dtype=image.dtype,
-        device=image.device,
-    )
-    kernel = torch.exp(-positions.square() / (2 * sigma * sigma))
-    kernel /= kernel.sum()
-    channels = image.shape[1]
-    horizontal = kernel.view(1, 1, 1, -1).expand(channels, 1, 1, -1)
-    vertical = kernel.view(1, 1, -1, 1).expand(channels, 1, -1, 1)
-    mode = _padding_mode(image, radius)
-    blurred = F.conv2d(
-        F.pad(image, (radius, radius, 0, 0), mode=mode),
-        horizontal,
-        groups=channels,
-    )
-    return F.conv2d(
-        F.pad(blurred, (0, 0, radius, radius), mode=mode),
-        vertical,
-        groups=channels,
-    )
+    return gaussian_blur(image, sigma, max(1, math.ceil(3 * sigma)))
 
 
 def _lab_lightness(image: Tensor) -> tuple[Tensor, Tensor, Tensor]:
@@ -168,9 +122,9 @@ def smart_sharpen(
 ) -> Tensor:
     """Sharpen perceptual lightness while limiting noise and halo amplification."""
     _validate_image(image)
-    amount = _unit_float(amount, "amount")
+    amount = number_field(amount, "amount", (0.0, 1.0))
     radius = _positive_float(radius, "radius", 5)
-    threshold = _unit_float(threshold, "threshold")
+    threshold = number_field(threshold, "threshold", (0.0, 1.0))
     if amount == 0:
         return image
 
@@ -191,7 +145,7 @@ def _haar_split(image: Tensor) -> tuple[Tensor, Tensor, Tensor, Tensor, tuple[in
     padded = F.pad(
         image,
         (0, width % 2, 0, height % 2),
-        mode=_padding_mode(image, 1),
+        mode=padding_mode(image, 1),
     )
     a = padded[..., 0::2, 0::2]
     b = padded[..., 0::2, 1::2]
@@ -235,7 +189,7 @@ def wavelet_denoise(
 ) -> Tensor:
     """Denoise perceptual lightness with a multilevel orthonormal Haar transform."""
     _validate_image(image)
-    strength = _unit_float(strength, "strength")
+    strength = number_field(strength, "strength", (0.0, 1.0))
     levels = _bounded_int(levels, "levels", 1, 4)
     if strength == 0:
         return image
@@ -277,7 +231,7 @@ def non_local_means(
 ) -> Tensor:
     """Denoise perceptual lightness using bounded patch-based non-local means."""
     _validate_image(image)
-    strength = _unit_float(strength, "strength")
+    strength = number_field(strength, "strength", (0.0, 1.0))
     patch_radius = _bounded_int(patch_radius, "patch-radius", 1, 3)
     search_radius = _bounded_int(search_radius, "search-radius", 1, 5)
     filtering_h = _positive_float(filtering_h, "filtering-h", 0.25)
@@ -289,7 +243,7 @@ def non_local_means(
     padded = F.pad(
         lightness,
         (radius, radius, radius, radius),
-        mode=_padding_mode(lightness, radius),
+        mode=padding_mode(lightness, radius),
     )
     height, width = lightness.shape[-2:]
     weighted = torch.zeros_like(lightness)
@@ -339,20 +293,6 @@ def _validate_model(model, mode: str) -> None:
         )
 
 
-def _stitch_device(image: Tensor, device: torch.device) -> torch.device:
-    if device.type != "cuda":
-        return device
-    required = image.numel() * 4 + image.shape[1] * image.shape[2] * 4
-    free, _total = torch.cuda.mem_get_info(device)
-    reusable = (
-        torch.cuda.memory_reserved(device)
-        - torch.cuda.memory_allocated(device)
-    )
-    if free + reusable >= 2 * required + 512 * 1024**2:
-        return device
-    return torch.device("cpu")
-
-
 @torch.inference_mode()
 def apply(
     image: Tensor,
@@ -394,7 +334,8 @@ def apply(
     target = torch.device(device)
     model.to(target)
     source = image.movedim(-1, 1).float().to(target)
-    output_device = _stitch_device(image, target)
+    # The restored float32 image and its tile-weight plane.
+    output_device = stitch_device(target, image.numel() * 4 + image.shape[1] * image.shape[2] * 4)
     model_dtype = _model_dtype(model)
     current_tile = int(tile)
     while True:

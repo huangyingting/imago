@@ -1100,7 +1100,7 @@ def test_krea_decode_goes_straight_to_tiled_when_free_memory_is_short(monkeypatc
     vae = RecordingVAE()
     pipeline.install("vae", vae)
     calls = []
-    monkeypatch.setattr(vae_decode, "free_device_memory", lambda _device: 1024)
+    monkeypatch.setattr(vae_decode, "available_cuda_bytes", lambda _device: 1024)
     monkeypatch.setattr(
         vae_decode, "decode_tiled",
         lambda decode, latent, **_tiling: calls.append(tuple(latent.shape)) or decode(latent),

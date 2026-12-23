@@ -76,6 +76,59 @@ function imagePlacements(
   }));
 }
 
+interface CandidateGeometry {
+  /** The grid cell empty slots are charged for. */
+  cellWidth: number;
+  cellHeight: number;
+  /** The cell each image is contained in. */
+  fittedCellWidth: number;
+  fittedCellHeight: number;
+  stageWidth: number;
+  stageHeight: number;
+  fillsWidth: boolean;
+  fillsHeight: boolean;
+  infoPosition: ComparisonViewerLayout["infoPosition"];
+  infoSize: number;
+  infoArea: number;
+}
+
+/** A layout scored by its contained image area, its smallest image and the
+ * empty cells it leaves. */
+function scoredCandidate(
+  images: ComparisonViewerImage[],
+  columns: number,
+  rows: number,
+  geometry: CandidateGeometry,
+): LayoutCandidate {
+  const imageAreas = images.map((image) =>
+    fittedArea(image, geometry.fittedCellWidth, geometry.fittedCellHeight)
+  );
+  const emptyCells = columns * rows - images.length;
+  const totalImageArea = imageAreas.reduce((sum, area) => sum + area, 0);
+  const smallestImageArea = Math.min(...imageAreas);
+  return {
+    columns,
+    rows,
+    images: imagePlacements(images, columns),
+    infoPosition: geometry.infoPosition,
+    infoSize: geometry.infoSize,
+    stageWidth: geometry.stageWidth,
+    stageHeight: geometry.stageHeight,
+    stageFillAxis: geometry.fillsWidth && geometry.fillsHeight
+      ? "both"
+      : geometry.fillsWidth
+        ? "width"
+        : "height",
+    uniformAspectRatio: sameAspectRatio(images),
+    emptyCells,
+    infoArea: geometry.infoArea,
+    score:
+      totalImageArea
+      + smallestImageArea * 0.35
+      - emptyCells * geometry.cellWidth * geometry.cellHeight * 0.1,
+  };
+}
+
 function candidateForRightInfo(
   images: ComparisonViewerImage[],
   width: number,
@@ -103,37 +156,19 @@ function candidateForRightInfo(
     cellWidth * columns + GRID_GAP * Math.max(0, columns - 1);
   const stageHeight =
     fittedCellHeight * rows + GRID_GAP * Math.max(0, rows - 1);
-  const fillsWidth = Math.abs(stageWidth - maximumStageWidth) < 1e-6;
-  const fillsHeight = Math.abs(stageHeight - height) < 1e-6;
-  const imageAreas = images.map((image) =>
-    fittedArea(image, cellWidth, fittedCellHeight)
-  );
-  const emptyCells = columns * rows - images.length;
-  const infoArea = sidePanelWidth * height;
-  const totalImageArea = imageAreas.reduce((sum, area) => sum + area, 0);
-  const smallestImageArea = Math.min(...imageAreas);
-
-  return {
-    columns,
-    rows,
-    images: imagePlacements(images, columns),
-    infoPosition: "right",
-    infoSize: sidePanelWidth,
+  return scoredCandidate(images, columns, rows, {
+    cellWidth,
+    cellHeight,
+    fittedCellWidth: cellWidth,
+    fittedCellHeight,
     stageWidth,
     stageHeight,
-    stageFillAxis: fillsWidth && fillsHeight
-      ? "both"
-      : fillsWidth
-        ? "width"
-        : "height",
-    uniformAspectRatio: sameAspectRatio(images),
-    emptyCells,
-    infoArea,
-    score:
-      totalImageArea
-      + smallestImageArea * 0.35
-      - emptyCells * cellWidth * cellHeight * 0.1,
-  };
+    fillsWidth: Math.abs(stageWidth - maximumStageWidth) < 1e-6,
+    fillsHeight: Math.abs(stageHeight - height) < 1e-6,
+    infoPosition: "right",
+    infoSize: sidePanelWidth,
+    infoArea: sidePanelWidth * height,
+  });
 }
 
 function candidateForBottomInfo(
@@ -163,37 +198,19 @@ function candidateForBottomInfo(
     fittedCellWidth * columns + GRID_GAP * Math.max(0, columns - 1);
   const stageHeight =
     cellHeight * rows + GRID_GAP * Math.max(0, rows - 1);
-  const fillsWidth = Math.abs(stageWidth - width) < 1e-6;
-  const fillsHeight = Math.abs(stageHeight - maximumStageHeight) < 1e-6;
-  const imageAreas = images.map((image) =>
-    fittedArea(image, fittedCellWidth, cellHeight)
-  );
-  const emptyCells = columns * rows - images.length;
-  const infoArea = width * Math.max(0, height - stageHeight - GRID_GAP);
-  const totalImageArea = imageAreas.reduce((sum, area) => sum + area, 0);
-  const smallestImageArea = Math.min(...imageAreas);
-
-  return {
-    columns,
-    rows,
-    images: imagePlacements(images, columns),
-    infoPosition: "bottom",
-    infoSize: minimumInfoHeight,
+  return scoredCandidate(images, columns, rows, {
+    cellWidth,
+    cellHeight,
+    fittedCellWidth,
+    fittedCellHeight: cellHeight,
     stageWidth,
     stageHeight,
-    stageFillAxis: fillsWidth && fillsHeight
-      ? "both"
-      : fillsWidth
-        ? "width"
-        : "height",
-    uniformAspectRatio: sameAspectRatio(images),
-    emptyCells,
-    infoArea,
-    score:
-      totalImageArea
-      + smallestImageArea * 0.35
-      - emptyCells * cellWidth * cellHeight * 0.1,
-  };
+    fillsWidth: Math.abs(stageWidth - width) < 1e-6,
+    fillsHeight: Math.abs(stageHeight - maximumStageHeight) < 1e-6,
+    infoPosition: "bottom",
+    infoSize: minimumInfoHeight,
+    infoArea: width * Math.max(0, height - stageHeight - GRID_GAP),
+  });
 }
 
 /**

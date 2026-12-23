@@ -483,9 +483,7 @@ export function RedrawEditorModal({
 
   // Initialize hidden mask canvas & load active step image onto display canvas
   useEffect(() => {
-    const maskCanvas = document.createElement("canvas");
-    maskCanvas.width = canvasSize.width;
-    maskCanvas.height = canvasSize.height;
+    const maskCanvas = newCanvas(canvasSize.width, canvasSize.height);
     // Brush strokes read back small rectangles of the mask on every move.
     const mctx = maskCanvas.getContext("2d", { willReadFrequently: true });
     if (mctx) {
@@ -640,16 +638,12 @@ export function RedrawEditorModal({
       materializeDetectedRegionsIntoMaskCanvas();
     }
     pushUndoSnapshot();
-    const img = ctx.getImageData(0, 0, maskCanvas.width, maskCanvas.height);
-    const data = img.data;
-    for (let i = 0; i < data.length; i += 4) {
-      const inv = 255 - data[i];
-      data[i] = inv;
-      data[i + 1] = inv;
-      data[i + 2] = inv;
-      data[i + 3] = 255;
-    }
-    ctx.putImageData(img, 0, 0);
+    // The mask is opaque grey: white minus each pixel inverts it in one draw.
+    ctx.save();
+    ctx.globalCompositeOperation = "difference";
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, maskCanvas.width, maskCanvas.height);
+    ctx.restore();
     setCustomMaskDirty(true);
     setHasCustomMask(canvasHasPaintedPixels(maskCanvas));
     setSmartPoints([]);

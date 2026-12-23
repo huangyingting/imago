@@ -1,9 +1,7 @@
 import type { GenerationFormValues } from "../../../lib/generation";
 
-// Per-image inputs that never belong to a recipe: the prompt, edit sources and
-// structure references, plus Visual Relay selector IDs (the resolved prefixes
-// are compared instead).
-const TRANSIENT_FIELDS = new Set<keyof GenerationFormValues>([
+/** The prompt and edit inputs of one image: applying a recipe keeps them. */
+const IMAGE_INPUT_FIELDS = [
   "prompt",
   "editMode",
   "editSource",
@@ -12,6 +10,22 @@ const TRANSIENT_FIELDS = new Set<keyof GenerationFormValues>([
   "editStrength",
   "editResolution",
   "editUseSourceSize",
+] as const satisfies readonly (keyof GenerationFormValues)[];
+
+export type ImageInputs = Pick<GenerationFormValues, (typeof IMAGE_INPUT_FIELDS)[number]>;
+
+/** The per-image inputs of ``values``, carried over when a recipe replaces the form. */
+export function imageInputs(values: GenerationFormValues): ImageInputs {
+  return Object.fromEntries(
+    IMAGE_INPUT_FIELDS.map((field) => [field, values[field]]),
+  ) as ImageInputs;
+}
+
+// Per-image inputs that never belong to a recipe: the prompt, edit sources and
+// structure references, plus Visual Relay selector IDs (the resolved prefixes
+// are compared instead).
+const TRANSIENT_FIELDS = new Set<keyof GenerationFormValues>([
+  ...IMAGE_INPUT_FIELDS,
   "structureControlMode",
   "structureControlStrength",
   "visualRelaySourcePreset",

@@ -6,11 +6,9 @@ Managed as shared auxiliary components under :data:`COMPONENTS`, mirroring
 
 from __future__ import annotations
 
-import base64
 from collections import OrderedDict
 from collections.abc import Sequence
 from dataclasses import dataclass
-import gc
 import hashlib
 import io
 import logging
@@ -24,6 +22,7 @@ from PIL import Image, ImageDraw
 import torch
 
 from . import loaders
+from .image_ops import data_url_bytes, png_data_url
 from .components import COMPONENTS, Component
 
 logger = logging.getLogger(__name__)
@@ -98,18 +97,12 @@ class SegmentedRegion:
 
 def detector_model_path(model_root: str, name: str = DEFAULT_DETECTOR_NAME) -> Path:
     """Resolve the local Hugging Face directory for the region detector."""
-    path = Path(name).expanduser()
-    if not path.is_absolute():
-        path = Path(loaders.normalize_model_root(model_root)) / "detection" / path
-    return path
+    return Path(loaders.resolve_model("detection", name, model_root))
 
 
 def segmenter_model_path(model_root: str, name: str = DEFAULT_SEGMENTER_NAME) -> Path:
     """Resolve the local Hugging Face directory for the SAM 2.1 segmenter."""
-    path = Path(name).expanduser()
-    if not path.is_absolute():
-        path = Path(loaders.normalize_model_root(model_root)) / "segmentation" / path
-    return path
+    return Path(loaders.resolve_model("segmentation", name, model_root))
 
 
 def _validate_snapshot_dir(path: Path, files: Sequence[str], label: str) -> Path:
@@ -172,22 +165,6 @@ def region_models_status(
         "segmenter_name": segmenter_name,
         "supported_labels": list(DETECTOR_LABELS),
     }
-
-
-def clear_embedding_cache() -> None:
-    """Drop cached SAM 2.1 image embeddings."""
-    with _EMBEDDING_CACHE_LOCK:
-        _EMBEDDING_CACHE.clear()
-
-
-def release_region_models() -> None:
-    """Drop region detection/segmentation components and free CUDA memory."""
-    clear_embedding_cache()
-    COMPONENTS.drop(DETECTOR_OWNER)
-    COMPONENTS.drop(SEGMENTER_OWNER)
-    gc.collect()
-    if torch.cuda.is_available():
-        torch.cuda.empty_cache()
 
 
 def _detector_component(model_path: Path, device: str):
@@ -281,22 +258,12 @@ def mask_array_to_data_url(mask_arr: np.ndarray) -> str:
         mask_u8 = np.clip(arr * 255.0, 0, 255).astype(np.uint8)
     else:
         mask_u8 = arr.astype(np.uint8)
-    img = Image.fromarray(mask_u8, mode="L")
-    buf = io.BytesIO()
-    img.save(buf, format="PNG", optimize=True)
-    encoded = base64.b64encode(buf.getvalue()).decode("ascii")
-    return f"data:image/png;base64,{encoded}"
+    return png_data_url(Image.fromarray(mask_u8, mode="L"), optimize=True)
 
 
 def decode_mask_data_url(mask_png: str, expected_size: tuple[int, int] | None = None) -> np.ndarray:
     """Decode a base64 PNG (raw or data URL) into an HxW float32 array in ``[0, 1]``."""
-    raw_text = mask_png.strip()
-    if "," in raw_text and raw_text.startswith("data:"):
-        _, raw_text = raw_text.split(",", 1)
-    try:
-        payload = base64.b64decode(raw_text, validate=True)
-    except Exception as exc:
-        raise InvalidRegionRequest("mask_png is not valid base64 PNG data") from exc
+    payload = data_url_bytes(mask_png, "mask_png", InvalidRegionRequest)
     try:
         with Image.open(io.BytesIO(payload)) as opened:
             if opened.mode == "RGBA":

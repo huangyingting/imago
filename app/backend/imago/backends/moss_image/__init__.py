@@ -21,7 +21,7 @@ from ...components import COMPONENTS, Component, ComponentCache, ComponentRuntim
 
 from ..component_backend import ComponentBackend
 from ..base import RefineSettings, RenderRequest, StageTimer, progress_label
-from ..configuration import RuntimeEnvironment, bundle_assets, runtime_settings
+from ..configuration import RuntimeEnvironment, bundle_assets, runtime_settings, settings_options
 from .lora_checks import lora_target
 from .schedule import MossFlowSampling, moss_sigmas
 from ..moss_image_contract import (
@@ -259,10 +259,10 @@ class MossRuntime(ComponentRuntime):
         self.components = {
             # MOSS and MOSS DMD load every part the same way; their DiTs differ
             # by the managed adapter, their encoder and VAE are one copy.
-            "dit": Component(owner, "dit", (models.dit, *adapters), (
-                dtype, models.adapters, models.dmd, models.int8_backend,
-                models.fp8_backend, models.acceleration_mode,
-            ), models.device, immutable=True, loader=LOADER),
+            "dit": Component(
+                owner, "dit", (models.dit, *adapters), (*settings_options(models), models.adapters, models.dmd),
+                models.device, immutable=True, loader=LOADER,
+            ),
             "text_encoder": Component(
                 owner, "text_encoder", (models.text_encoder, models.tokenizer), (dtype,), models.device,
                 immutable=True, loader=LOADER,

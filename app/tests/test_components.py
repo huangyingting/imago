@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import gc
+from types import SimpleNamespace
 
 import torch
 
@@ -169,7 +170,6 @@ def test_moss_and_its_distilled_variant_share_everything_but_the_dit(tmp_path):
 
 
 def test_moss_decode_vae_decodes_and_never_encodes(tmp_path):
-    from types import SimpleNamespace
 
     from imago.backends.moss_image import MossModels, MossRuntime
 
@@ -267,6 +267,8 @@ def test_backends_declaring_a_shared_part_name_the_same_component(tmp_path):
     vae = tmp_path / "flux2-vae.safetensors"
     encoder.write_bytes(b"e")
     vae.write_bytes(b"v")
-    options = dict(device="cpu", dtype=torch.bfloat16, fp8_backend="auto", int8_backend="auto")
-    assert qwen3vl_8b_component("qwen_image", encoder, **options) == qwen3vl_8b_component("ideogram46", encoder, **options)
+    models = SimpleNamespace(
+        text_encoder=encoder, device="cpu", dtype=torch.bfloat16, fp8_backend="auto", int8_backend="auto",
+    )
+    assert qwen3vl_8b_component("qwen_image", models) == qwen3vl_8b_component("ideogram46", models)
     assert flux2_vae_component("moss_image", vae, "cpu") == flux2_vae_component("ideogram46", vae, "cpu")

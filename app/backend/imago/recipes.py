@@ -29,7 +29,7 @@ from .workflow import (
     WorkflowConfig,
     assemble_effective_prompt,
 )
-from .text_fields import text_field
+from .fields import text_field
 
 MAX_RECIPES = 100
 MAX_RECIPE_NAME = 80

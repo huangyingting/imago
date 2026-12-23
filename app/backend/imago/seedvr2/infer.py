@@ -17,6 +17,7 @@ import torch
 from omegaconf import DictConfig, ListConfig
 from torch import Tensor
 
+from imago.gpu_memory import available_cuda_bytes
 from imago.seedvr2.config import create_object
 from imago.seedvr2.logger import get_logger, log_on_entry, log_runtime
 from imago.seedvr2.diffusion import (
@@ -152,14 +153,10 @@ def adaptive_tile_batch_size(device: torch.device, tile_size: Tuple[int, int]) -
     DiT may have less room than the same card running SeedVR2 alone. The
     architecture caps the batch because the speed benefit is Hopper-only.
     """
-    if device.type != "cuda" or not torch.cuda.is_available():
+    free = available_cuda_bytes(device)
+    if free is None:
         return 1
-    try:
-        free, _total = torch.cuda.mem_get_info(device)
-        free += torch.cuda.memory_reserved(device) - torch.cuda.memory_allocated(device)
-        capability = torch.cuda.get_device_capability(device)
-    except (AssertionError, RuntimeError):
-        return 1
+    capability = torch.cuda.get_device_capability(device)
     max_batch = VAE_MAX_TILE_BATCH_HOPPER if capability >= (9, 0) else VAE_MAX_TILE_BATCH
     per_tile = VAE_TILE_WORKING_BYTES * max(
         1.0, tile_size[0] * tile_size[1] / VAE_TILE_REFERENCE_PIXELS,

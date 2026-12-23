@@ -319,7 +319,7 @@ def test_qwen_decode_goes_straight_to_tiled_when_free_memory_is_short(monkeypatc
         dit=Path("dit"), text_encoder=Path("te"), vae=Path("vae"), device="cpu", dtype=torch.float32,
     ))
     runtime.install("vae", vae := _RecordingVAE())
-    monkeypatch.setattr(vae_decode, "free_device_memory", lambda _device: free_gib * 1024**3)
+    monkeypatch.setattr(vae_decode, "available_cuda_bytes", lambda _device: free_gib * 1024**3)
 
     decoded = runtime.decode_vae(torch.zeros(1, 64, 128, 128), preserve_alpha=True)
 

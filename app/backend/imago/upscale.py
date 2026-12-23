@@ -8,6 +8,7 @@ import torch
 from torch import Tensor
 from tqdm.auto import tqdm
 
+from .gpu_memory import available_cuda_bytes, stitch_device
 from .image_ops import count_upscale_tiles, resize_lanczos_bchw, tiled_upscale
 from .resolution import longest_side_dimensions
 
@@ -56,16 +57,10 @@ def _model_dtype(upscale_model) -> torch.dtype:
     return torch.float32
 
 
-def _available_cuda_bytes(device: str) -> int:
-    free, _total = torch.cuda.mem_get_info(device)
-    reusable = torch.cuda.memory_reserved(device) - torch.cuda.memory_allocated(device)
-    return free + reusable
-
-
 def _transformer_tile_batch(architecture: str, device: str) -> int:
     if torch.device(device).type != "cuda":
         return 1
-    available = _available_cuda_bytes(device)
+    available = available_cuda_bytes(device) or 0
     reserve = 6 * _GIB
     per_tile = int(4.5 * _GIB) if architecture == "ATD" else int(4.0 * _GIB)
     if available <= reserve + per_tile:
@@ -73,12 +68,10 @@ def _transformer_tile_batch(architecture: str, device: str) -> int:
     return max(1, min(_TRANSFORMER_MAX_BATCH, (available - reserve) // per_tile))
 
 
-def _stitch_device(image: Tensor, scale: float, device: str) -> str:
-    if torch.device(device).type != "cuda":
-        return "cpu"
+def _output_bytes(image: Tensor, scale: float) -> int:
+    """The upscaled float32 image and its tile-weight plane."""
     height, width = (round(size * scale) for size in image.shape[1:3])
-    required = height * width * (image.shape[0] * image.shape[3] + 1) * 4
-    return device if _available_cuda_bytes(device) >= 2 * required + 512 * 1024**2 else "cpu"
+    return height * width * (image.shape[0] * image.shape[3] + 1) * 4
 
 
 @torch.inference_mode()
@@ -98,7 +91,7 @@ def upscale_with_model(
         tile = min(tile, cap)
     upscale_model.to(device)
     in_img = image.movedim(-1, -3).to(device)
-    output_device = _stitch_device(image, upscale_model.scale, device)
+    output_device = stitch_device(device, _output_bytes(image, upscale_model.scale))
     input_dtype = _model_dtype(upscale_model)
     uniform_tiles = (
         torch.device(device).type == "cuda"
@@ -146,8 +139,8 @@ def upscale_with_model(
             if tile_batch > 1:
                 tile_batch = max(1, tile_batch // 2)
                 logger.warning("upscale batch OOM, retrying with tile_batch=%d", tile_batch)
-            elif output_device != "cpu":
-                output_device = "cpu"
+            elif output_device.type != "cpu":
+                output_device = torch.device("cpu")
                 logger.warning("upscale GPU stitching OOM, retrying with CPU accumulation")
             else:
                 tile //= 2

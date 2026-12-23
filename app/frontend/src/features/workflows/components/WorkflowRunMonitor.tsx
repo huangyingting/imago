@@ -9,8 +9,9 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
+import { useDialogFocus, useScrollLock } from "../../../hooks/useOverlay";
 import { useI18n } from "../../../i18n";
 import { api } from "../../../lib/api";
 import { formatDate } from "../../../lib/format";
@@ -746,39 +747,55 @@ export function WorkflowRunMonitor({
         )}
       </section>
 
-      {lightboxItem && lightboxItem.outputs[0]?.image?.urls.image && (
-        <div
-          className="modal-backdrop"
-          role="presentation"
-          onClick={() => setLightboxItem(null)}
-        >
-          <div
-            className="modal workflow-lightbox"
-            role="dialog"
-            aria-modal="true"
-            aria-label={lightboxItem.label}
-            onClick={(event) => event.stopPropagation()}
-          >
-            <header className="workflow-lightbox__head">
-              <strong>{lightboxItem.label}</strong>
-              <button
-                type="button"
-                className="icon-button"
-                aria-label={t("Close")}
-                onClick={() => setLightboxItem(null)}
-              >
-                <X size={16} aria-hidden="true" />
-              </button>
-            </header>
-            <img
-              className="workflow-lightbox__img"
-              src={lightboxItem.outputs[0].image.urls.image}
-              alt={lightboxItem.label}
-            />
-            <p className="workflow-lightbox__prompt">{lightboxItem.prompt}</p>
-          </div>
-        </div>
+      {lightboxItem?.outputs[0]?.image?.urls.image && (
+        <WorkflowLightbox
+          item={lightboxItem}
+          src={lightboxItem.outputs[0].image.urls.image}
+          onClose={() => setLightboxItem(null)}
+        />
       )}
+    </div>
+  );
+}
+
+/** One run item's output, full size; Escape closes it and focus stays inside. */
+function WorkflowLightbox({
+  item,
+  src,
+  onClose,
+}: {
+  item: WorkflowRunItem;
+  src: string;
+  onClose: () => void;
+}) {
+  const { t } = useI18n();
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useScrollLock(true);
+  useDialogFocus(true, onClose, dialogRef);
+  return (
+    <div className="modal-backdrop" role="presentation" onClick={onClose}>
+      <div
+        className="modal workflow-lightbox"
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={item.label}
+        onClick={(event) => event.stopPropagation()}
+      >
+        <header className="workflow-lightbox__head">
+          <strong>{item.label}</strong>
+          <button
+            type="button"
+            className="icon-button"
+            aria-label={t("Close")}
+            onClick={onClose}
+          >
+            <X size={16} aria-hidden="true" />
+          </button>
+        </header>
+        <img className="workflow-lightbox__img" src={src} alt={item.label} decoding="async" />
+        <p className="workflow-lightbox__prompt">{item.prompt}</p>
+      </div>
     </div>
   );
 }
