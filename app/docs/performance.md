@@ -64,6 +64,16 @@ baselines.
   before each compiled call made Ideogram after MOSS bit-identical to
   Ideogram alone. Inductor `deterministic = True` did not help here (the
   graphs themselves differed), and is not used.
+- **Token generation runs on the flash attention kernel, not cuDNN**
+  (`models/text_encoder._reproducible_generation`). With cuDNN, a
+  single-token decode step now and then returned a different result for
+  bit-identical query, key, value and layout (max `6e-5`, about every
+  second run); seeded sampling turned that into a different Magic Prompt
+  expansion and a different image for the same seed (two fresh processes:
+  mean `|d|` `56/255`). With flash attention, 12 of 12 repeated
+  generations and two fresh render processes matched exactly, and the
+  expansion took `38 s`. Prompt encoding and the DiT keep cuDNN attention,
+  which repeated exactly in every check.
 - **Keep persistent Inductor disk caches** (`/tmp/torchinductor_$USER` or
   `TORCHINDUCTOR_CACHE_DIR`) across service restarts.
 - **Compile cached-step paths too:** For models with a separate KV-cached step

@@ -149,3 +149,29 @@ def test_qwen_rejects_empty_theme():
             assert str(exc) == "theme must not be empty"
         else:
             raise AssertionError("empty theme was accepted")
+
+
+def test_text_generation_avoids_the_cudnn_attention_kernel():
+    """cuDNN attention gave varying single-token decode results for equal
+    inputs, so seeded generation runs on the kernels that repeat exactly."""
+    seen = []
+
+    class _SpyModel(_CausalTextModel):
+        def forward(self, *args, **kwargs):
+            seen.append(torch.backends.cuda.cudnn_sdp_enabled())
+            return super().forward(*args, **kwargs)
+
+    encoder = Qwen3VLTextEncoder.__new__(Qwen3VLTextEncoder)
+    torch.nn.Module.__init__(encoder)
+    encoder.device = torch.device("cpu")
+    encoder.model = _SpyModel()
+    encoder.tokenizer = _Tokenizer()
+    encoder._on_device = False
+
+    assert torch.backends.cuda.cudnn_sdp_enabled()
+    encoder.generate_prompt("a quiet forest", seed=123, max_new_tokens=4, system_prompt="Expand.")
+
+    assert seen and not any(seen)
+    assert torch.backends.cuda.cudnn_sdp_enabled()
+    for method in ("generate_chat", "analyze_images", "generate_prompt"):
+        assert getattr(Qwen3VLTextEncoder, method).__wrapped__.__name__ == method
