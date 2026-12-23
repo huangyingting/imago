@@ -149,9 +149,19 @@ def new_family(monkeypatch):
             CapabilityContract("guidance.none", 1, "guidance", "No CFG"),
         ),
         render_compiler=TEST_RENDER_COMPILER,
+        translations={"zh-CN": {"New Model": "新模型"}},
     )
     registry.register_backend("newmodel", lambda: None, descriptor=descriptor)
     return descriptor
+
+
+def test_a_new_backend_publishes_itself_from_its_descriptor(new_family):
+    from imago.http_api import model_backend_payload
+
+    payload = model_backend_payload("newmodel/model.safetensors", "newmodel")
+    assert payload["id"] == "newmodel"
+    assert payload["samplers"] == ["euler"] and payload["schedulers"] == ["simple"]
+    assert payload["translations"] == {"zh-CN": {"New Model": "新模型"}}
 
 
 def test_a_new_backend_needs_only_its_descriptor(new_family):

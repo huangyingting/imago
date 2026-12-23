@@ -64,21 +64,27 @@ def lora_tensor_pairs(
     return pairs
 
 
-def lora_declared_families(item: Mapping[str, Any]) -> tuple[str, ...]:
-    """Return the normalized base model family IDs declared for a LoRA catalog item."""
+#: What a LoRA catalog item's ``compatibility`` may declare.
+COMPATIBILITY_FIELDS = frozenset({"base_models", "format", "targets", "style_reference"})
+
+
+def _compatibility(item: Mapping[str, Any]) -> Mapping[str, Any]:
     compatibility = item.get("compatibility", {})
-    found: list[str] = []
-    for field in ("families", "base_models", "backends"):
-        if field not in compatibility:
-            continue
-        values = compatibility[field]
+    unknown = sorted(set(compatibility) - COMPATIBILITY_FIELDS)
+    if unknown:
+        raise ValueError(f"unknown LoRA compatibility field: {unknown[0]}")
+    return compatibility
+
+
+def lora_declared_families(item: Mapping[str, Any]) -> tuple[str, ...]:
+    """Return the base model family IDs declared for a LoRA catalog item."""
+    compatibility = _compatibility(item)
+    if "base_models" in compatibility:
+        values = compatibility["base_models"]
         if not isinstance(values, list) or not all(isinstance(v, str) for v in values):
-            raise ValueError(f"LoRA compatibility.{field} must be a list of strings")
-        for value in values:
-            if value not in found:
-                found.append(value)
-    if found:
-        return tuple(found)
+            raise ValueError("LoRA compatibility.base_models must be a list of strings")
+        if values:
+            return tuple(dict.fromkeys(values))
     # Undeclared items belong to the family their ``<family>/`` folder names.
     from .model_layout import family_from_model_path
 
@@ -91,29 +97,26 @@ def validate_lora_metadata(
     *,
     required_family: str,
 ) -> None:
-    compatibility = item.get("compatibility", {})
-    for field in ("families", "base_models", "backends"):
-        if field not in compatibility:
-            continue
-        values = compatibility[field]
+    compatibility = _compatibility(item)
+    if "base_models" in compatibility:
+        values = compatibility["base_models"]
         if (
             not isinstance(values, list)
             or not all(isinstance(value, str) for value in values)
             or required_family not in values
         ):
-            raise ValueError(f"LoRA compatibility.{field} does not include {required_family}")
+            raise ValueError(f"LoRA compatibility.base_models does not include {required_family}")
     from .model_layout import family_descriptor
 
     descriptor = family_descriptor(required_family)
     family_label = descriptor.family_label if descriptor is not None else required_family
     formats = set(descriptor.lora_formats) if descriptor is not None else set()
-    for declaration in (compatibility, item):
-        adapter_format = declaration.get("format")
-        if adapter_format is not None and (
-            not isinstance(adapter_format, str) or adapter_format not in formats
-        ):
-            raise ValueError(f"unsupported {family_label} LoRA format: {adapter_format}")
-        targets = declaration.get("targets")
-        if targets is not None and targets != ["dit"]:
-            raise ValueError(f"{family_label} LoRAs must target only the DiT")
+    adapter_format = compatibility.get("format")
+    if adapter_format is not None and (
+        not isinstance(adapter_format, str) or adapter_format not in formats
+    ):
+        raise ValueError(f"unsupported {family_label} LoRA format: {adapter_format}")
+    targets = compatibility.get("targets")
+    if targets is not None and targets != ["dit"]:
+        raise ValueError(f"{family_label} LoRAs must target only the DiT")
 

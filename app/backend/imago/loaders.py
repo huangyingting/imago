@@ -455,9 +455,6 @@ def _parse_lora_collection(
         if not isinstance(compatibility, dict):
             raise ValueError(f"{prefix}.compatibility must be an object")
         item["compatibility"] = compatibility
-        for optional in ("format", "targets"):
-            if optional in raw:
-                item[optional] = raw[optional]
         if kind == "control" and (
             "low_label" not in item or "high_label" not in item
         ):
