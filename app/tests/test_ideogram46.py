@@ -1342,7 +1342,7 @@ def test_rubber_duck_fixes_quantized_dit_and_magic_prompt_json(tmp_path: Path):
     assert compute_schedule_steps(1024, 1024, 12, denoise=0.0) == ([], 1.0)
 
 
-def test_rubber_duck_fixes_prepare_render_redraw_validation_and_planning(tmp_path: Path):
+def test_rubber_duck_fixes_prepare_render_redraw_validation_and_planning(tmp_path: Path, monkeypatch):
     from safetensors.torch import save_file
     from imago import cli
     from imago.backends.configuration import RuntimeEnvironment
@@ -1384,6 +1384,8 @@ def test_rubber_duck_fixes_prepare_render_redraw_validation_and_planning(tmp_pat
 
     # 3. A sharded DiT reserves every shard, and turbo does not discount
     #    unquantized peak weights
+    # Reservations only exist on CUDA; the estimate itself needs no device.
+    monkeypatch.setattr(memory_admission, "uses_cuda", lambda _environment: True)
     cuda_env = RuntimeEnvironment(model_root=str(tmp_path), device="cuda")
     backend = Ideogram46Backend()
     res_std = memory_admission.render_reservation(
