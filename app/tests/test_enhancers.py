@@ -143,3 +143,26 @@ def test_disabled_prompt_adherence_runs_one_exact_fusion_pass():
 
     assert fusion.calls == 1
     assert torch.equal(result, context.sum(dim=2))
+
+
+def test_vary_conditioning_gives_every_model_one_entry_per_batch_item():
+    from types import SimpleNamespace
+
+    inputs = SimpleNamespace(
+        seed_variance_strength=0.5, seed_variance_percent=50.0, seed_variance_distribution="uniform",
+        seed_variance_granularity="values", seed_variance_mask_percent=0.0, seed_variance_mask_starts_at="beginning",
+        batch_size=3, seed=7,
+    )
+    tensor = torch.randn(1, 4, 8)
+    varied = enhancers.vary_conditioning(tensor, inputs)
+    assert varied.shape == (3, 4, 8)
+    listed = enhancers.vary_conditioning([tensor[0]], inputs)
+    assert len(listed) == 3 and all(torch.equal(row, item) for row, item in zip(varied, listed))
+    off = SimpleNamespace(**{**vars(inputs), "seed_variance_strength": 0.0})
+    assert enhancers.vary_conditioning(tensor, off) is tensor
+
+
+def test_every_model_declares_seed_variance():
+    from imago.backends.registry import registered_descriptors
+
+    assert all("seed_variance" in descriptor.features for descriptor in registered_descriptors())

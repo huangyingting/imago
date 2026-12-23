@@ -214,7 +214,7 @@ def test_feature_settings_cover_every_feature_and_toggle():
     # A model turns off exactly what it does not take.
     assert Z_IMAGE.settings_it_lacks()["vae_degrid"] is True
     assert "decode_vae_name" not in MOSS.settings_it_lacks()
-    assert MOSS.settings_it_lacks()["seed_variance_strength"] == 0.0
+    assert MOSS.settings_it_lacks()["prompt_adherence_strength"] == 0.0
     with pytest.raises(ValueError, match="unknown backend toggles"):
         BackendDescriptor(
             backend_id="bare", family="bare", display_name="Bare",
@@ -230,7 +230,8 @@ def test_a_model_switch_turns_off_what_the_new_model_lacks():
         run_seedvr2=False, run_blend=False,
     )
     moss = JobParameters(model=MOSS_MODEL).apply_recipe(krea, "a poster")
-    assert (moss.seed_variance_strength, moss.prompt_adherence_strength) == (0.0, 0.0)
+    # Every model takes seed variance; only Krea 2 takes prompt adherence.
+    assert (moss.seed_variance_strength, moss.prompt_adherence_strength) == (20.0, 0.0)
     ideogram = JobParameters(model=IDEOGRAM_MODEL).apply_recipe(krea, "a poster")
     assert ideogram.magic_prompt is False
     with_magic_prompt = replace(ideogram, magic_prompt=True)

@@ -54,6 +54,7 @@ DESCRIPTOR = BackendDescriptor(
     display_name="Z-Image Turbo",
     variant="turbo",
     tasks=frozenset({"text_to_image", "refine"}),
+    features=frozenset({"seed_variance"}),
     guidance_modes=("none",),
     latent_channels=16,
     latent_downsample=8,

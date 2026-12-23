@@ -388,7 +388,10 @@ class ZImageRuntime(ComponentRuntime):
             init_latent.to(device=device, dtype=torch.float32) if init_latent is not None
             else torch.zeros_like(noise)
         )
-        conditioning = [embeds for embeds in prompt_embeds for _ in range(batch_size)]
+        conditioning = (
+            list(prompt_embeds) if len(prompt_embeds) == batch_size
+            else [embeds for embeds in prompt_embeds for _ in range(batch_size)]
+        )
         sigmas = sampling.executed_sigmas(turbo_sigmas, steps, denoise).to(device)
 
         def velocity(x: Tensor, sigma: Tensor) -> Tensor:

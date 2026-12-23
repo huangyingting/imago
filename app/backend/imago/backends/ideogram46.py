@@ -364,7 +364,7 @@ class Ideogram46Runtime(ComponentRuntime):
                 )
             ref_batch = ref_tokens.unsqueeze(0).to(device=device, dtype=self.models.dtype)
 
-        llm_embeds, ref_embeds = dit.project_conditioning(
+        batch_embeds, ref_embeds = dit.project_conditioning(
             llm_features.to(device=device, dtype=self.models.dtype),
             ref_batch,
         )
@@ -379,13 +379,17 @@ class Ideogram46Runtime(ComponentRuntime):
         # the model's velocity points toward the clean image.
         model_sampling = sampling.FlowModelSampling(shift=0.0)
 
-        def velocity(x: Tensor, sigma: Tensor) -> Tensor:
-            t_tensor = (1.0 - sigma.float()).clamp(0.0, 1.0).to(device=device)
-            return -dit.forward_step(
-                x, llm_embeds, ref_embeds, t_tensor, cos, sin, segment_ids=None,
-            ).float()
+        def velocity_for(llm_embeds: Tensor):
+            def velocity(x: Tensor, sigma: Tensor) -> Tensor:
+                t_tensor = (1.0 - sigma.float()).clamp(0.0, 1.0).to(device=device)
+                return -dit.forward_step(
+                    x, llm_embeds, ref_embeds, t_tensor, cos, sin, segment_ids=None,
+                ).float()
+
+            return velocity
 
         def render(index: int, item_seed: int) -> Tensor:
+            velocity = velocity_for(sampling.batch_item(batch_embeds, index, batch_size))
             noise = sampling.seeded_noise((1, n_img, dit.config.in_channels), item_seed).to(device=device)
             if init_latent is not None and denoise < 1.0:
                 clean = init_latent[index : index + 1].to(device=device, dtype=torch.float32)

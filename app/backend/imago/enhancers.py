@@ -5,6 +5,7 @@ from __future__ import annotations
 # Third-party provenance and licenses are recorded in THIRD_PARTY_NOTICES.md.
 
 import math
+from typing import Any
 
 import torch
 from torch import Tensor
@@ -153,3 +154,31 @@ def apply_seed_variance(
         varied[index:index + 1].add_(noise * noise_mask)
 
     return varied
+
+
+def vary_conditioning(conditioning: Any, inputs: Any) -> Any:
+    """``conditioning`` with the request's seed variance, one entry per batch
+    item: a ``(1, tokens, features)`` tensor becomes one row per item and a
+    one-prompt list of ``(tokens, features)`` tensors one entry per item.
+    Without seed variance it is returned unchanged."""
+    if not inputs.seed_variance_strength:
+        return conditioning
+
+    def vary(value: Tensor) -> Tensor:
+        return apply_seed_variance(
+            value,
+            batch_size=inputs.batch_size,
+            seed=inputs.seed,
+            strength=inputs.seed_variance_strength,
+            randomize_percent=inputs.seed_variance_percent,
+            distribution=inputs.seed_variance_distribution,
+            granularity=inputs.seed_variance_granularity,
+            mask_percent=inputs.seed_variance_mask_percent,
+            mask_starts_at=inputs.seed_variance_mask_starts_at,
+        )
+
+    if isinstance(conditioning, Tensor):
+        return vary(conditioning)
+    if isinstance(conditioning, list) and len(conditioning) == 1:
+        return list(vary(conditioning[0].unsqueeze(0)).unbind(0))
+    raise ValueError("seed variance needs one prompt's conditioning")
