@@ -388,7 +388,7 @@ BUILTIN_TEMPLATES: tuple[WorkflowTemplate, ...] = (
             TemplateShot(
                 "couple-veil-closeup",
                 "Under the Veil",
-                "Intimate close-up wedding photograph of the person from {{person_a}} and the person from {{person_b}} foreheads gently touching beneath a sheer translucent bridal veil, luminous warm sunset glow, natural skin texture, shallow depth of field, strictly preserve both exact facial identities.",
+                "Intimate close-up wedding photograph of the person from {{person_a}} in an ivory lace bridal gown and the person from {{person_b}} in a dark tailored wedding suit, foreheads gently touching beneath a sheer translucent bridal veil, luminous warm sunset glow, natural skin texture, shallow depth of field, strictly preserve both exact facial identities.",
             ),
             TemplateShot(
                 "couple-sunset-beach",
@@ -398,7 +398,7 @@ BUILTIN_TEMPLATES: tuple[WorkflowTemplate, ...] = (
             TemplateShot(
                 "couple-evening-dance",
                 "Candlelit First Dance",
-                "Cinematic evening wedding photograph of the person from {{person_a}} and the person from {{person_b}} sharing a slow dance under warm string lights and crystal chandeliers in an elegant courtyard reception, soft golden bokeh, medium-format film aesthetic, preserve both faces faithfully.",
+                "Cinematic evening wedding photograph of the person from {{person_a}} in an ivory bridal gown and the person from {{person_b}} in a dark tailored tuxedo sharing a slow dance under warm string lights and crystal chandeliers in an elegant courtyard reception, soft golden bokeh, medium-format film aesthetic, preserve both faces faithfully.",
             ),
         ),
         defaults={
