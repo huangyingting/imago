@@ -301,6 +301,7 @@ baselines.
 | **Parking through PyTorch's pinned allocator (`pin_memory=True` per tensor)** | First park of a 32 GiB Krea 2 runtime `21.7 s` (vs. `3 s` to reload it) | `cudaHostAlloc` pins at ~0.5 s/GiB and rounds blocks up to powers of two. One registered arena per component pins about 5× faster, and its bytes are exactly accounted. |
 | **Pageable (unpinned) host parking** | 8 GiB in `0.43 s` / out `0.39 s`, vs. `0.15 s` pinned | Copies from pageable memory are about 3× slower, which loses most of the gain over a reload for 30 GiB models. |
 | **MOSS `register_forward_hook` LoRAs under `torch.compile`** | Partial-layer LoRA delta dropped from `4.51%` to `0.53%` | TorchDynamo drops Python forward hooks when layers differ in hook presence (e.g., LoRAs skipping layer 22). Always use `quantization.AdaptedLinear` / native `self.adapters`. |
+| **WASM / WebGPU for Studio image operations** | Redraw editor at 4× CPU throttle: brush move `0.8 ms`, editor open `~60 ms`; model switch `56 ms`, gallery search keystroke `48 ms`, viewer step `32 ms`, no long tasks | The editors cap their canvases at the `1024 px` thumbnail side, so per-pixel work is ~1 MP and takes milliseconds. Every measured interaction is under the 200 ms responsiveness threshold even throttled; the slowness users saw was API latency during renders (section 9). Revisit only with a profiled browser-side hot path. |
 
 ---
 
@@ -342,3 +343,24 @@ quality review:
 
 Asynchronous output encoding/saving is already in place (`OutputWriter`
 overlaps each save with the next render).
+
+---
+
+## 9. Studio responsiveness
+
+Measured with headless Chromium over the DevTools protocol at 4× CPU
+throttling (`/v1` timings on an H100 node while it rendered):
+
+| Path | Before | After | Change |
+| --- | --- | --- | --- |
+| `/v1/defaults` mid-render | `140–190 ms` | `4–8 ms` | 1 ms GIL switch interval while the HTTP server runs; the model-library signature is reused for 2 s; cached composer options are shared, not deep-copied |
+| `/v1/workflow-templates` mid-render | `160–335 ms` | `31 ms` | Same |
+| `/v1/comparisons/preview` | `275 ms` | `46 ms` | Accepted LoRAs are remembered until their file, manifest or model file changes (`backends/registry.validate_lora`) |
+| Redraw editor brush move / press | `60 ms` / `138 ms` | `0.9 ms` / `11 ms` | Cached base and tint canvases; only the stroke's dirty rectangle is re-tinted |
+| Redraw editor open | full-size original | `1024 px` thumbnail | Editing canvases are thumbnail-sized |
+| Redraw mask submit | blocking `toDataURL` | `toBlob` | PNG encoding leaves the main thread (`lib/canvas.canvasPngDataUrl`) |
+
+A render's main thread holds the GIL while it launches kernels, so any request
+path that does many small I/O calls (each releases and re-acquires the GIL)
+waited a full switch interval per call. Keep request handlers free of
+per-request filesystem walks.

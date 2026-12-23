@@ -48,6 +48,8 @@ import {
   declaredReferenceMode,
   referenceModeForTemplate,
   referenceThumbnailUrl,
+  type RunSettingsDraft,
+  runSettingsDraft,
   SHOT_ASPECT_PRESETS,
   shotAspectPresetId,
   shotLabel,
@@ -166,17 +168,12 @@ export function WorkflowWizard({
   const [shots, setShots] = useState<WorkflowTemplateShot[]>([]);
   const [runName, setRunName] = useState("");
   const [selectedModel, setSelectedModel] = useState("");
-  const [useSourceSize, setUseSourceSize] = useState(false);
-  const [width, setWidth] = useState("1024");
-  const [height, setHeight] = useState("1536");
-  const [referenceVariant, setReferenceVariant] = useState("");
-  const [referenceStrength, setReferenceStrength] = useState("");
-  const [seedStrategy, setSeedStrategy] =
-    useState<WorkflowSeedStrategy>("incremental");
-  const [baseSeed, setBaseSeed] = useState("");
-  const [toggles, setToggles] = useState<Record<string, boolean>>({});
-  const [seedvr2Enabled, setSeedvr2Enabled] = useState(false);
-  const [tonalBalanceEnabled, setTonalBalanceEnabled] = useState(false);
+  const [run, setRun] = useState<RunSettingsDraft>(() => runSettingsDraft());
+  const updateRun = useCallback(
+    <K extends keyof RunSettingsDraft>(key: K, value: RunSettingsDraft[K]) =>
+      setRun((current) => ({ ...current, [key]: value })),
+    [],
+  );
   const [preview, setPreview] = useState<WorkflowRunPreview | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
@@ -226,34 +223,7 @@ export function WorkflowWizard({
       setShots(template.shots.map((shot) => ({ ...shot })));
       setRunName(overrides?.name ?? templateTitle(template, locale));
       setSelectedModel(nextModel);
-      const settings = overrides?.settings ?? {};
-      setUseSourceSize(
-        Boolean(settings.use_source_size ?? defaults.use_source_size),
-      );
-      setWidth(String(settings.width ?? defaults.width ?? 1024));
-      setHeight(String(settings.height ?? defaults.height ?? 1536));
-      setReferenceVariant(
-        String(settings.reference_variant ?? defaults.reference_variant ?? ""),
-      );
-      const initialStrength =
-        settings.reference_strength ?? defaults.reference_strength;
-      setReferenceStrength(
-        initialStrength != null ? String(initialStrength) : "",
-      );
-      setSeedStrategy(
-        settings.seed_strategy ?? defaults.seed_strategy ?? "incremental",
-      );
-      setBaseSeed(
-        settings.seed != null ? String(settings.seed) : "",
-      );
-      setToggles({
-        ...(defaults.toggles ?? {}),
-        ...(settings.toggles ?? {}),
-      });
-      setSeedvr2Enabled(Boolean(settings.seedvr2 ?? defaults.seedvr2));
-      setTonalBalanceEnabled(
-        Boolean(settings.tonal_balance ?? defaults.tonal_balance),
-      );
+      setRun(runSettingsDraft(defaults, overrides?.settings));
       setUploadError(null);
       setPreviewError(null);
       setSubmitError(null);
@@ -420,30 +390,30 @@ export function WorkflowWizard({
 
   const buildSubmission = useCallback((): WorkflowRunSubmission | null => {
     if (!selectedTemplate) return null;
-    const parsedWidth = Number.parseInt(width, 10);
-    const parsedHeight = Number.parseInt(height, 10);
+    const parsedWidth = Number.parseInt(run.width, 10);
+    const parsedHeight = Number.parseInt(run.height, 10);
     const parsedSeed =
-      baseSeed.trim() !== "" ? Number.parseInt(baseSeed.trim(), 10) : null;
+      run.baseSeed.trim() !== "" ? Number.parseInt(run.baseSeed.trim(), 10) : null;
     const parsedStrength =
-      referenceStrength.trim() !== ""
-        ? Number.parseFloat(referenceStrength.trim())
+      run.referenceStrength.trim() !== ""
+        ? Number.parseFloat(run.referenceStrength.trim())
         : null;
     const backendToggleIds = selectedBackend?.backend_params ?? [];
     const activeToggles: Record<string, boolean> = {};
     for (const key of backendToggleIds) {
-      if (typeof toggles[key] === "boolean") {
-        activeToggles[key] = toggles[key];
+      if (typeof run.toggles[key] === "boolean") {
+        activeToggles[key] = run.toggles[key];
       }
     }
     const effectiveVariant =
       activeRefMode?.variants && activeRefMode.variants.length > 0
-        ? (activeRefMode.variants.includes(referenceVariant)
-            ? referenceVariant
+        ? (activeRefMode.variants.includes(run.referenceVariant)
+            ? run.referenceVariant
             : activeRefMode.variants[0])
         : undefined;
     const settings: WorkflowRunSettings = {
-      use_source_size: useSourceSize && Boolean(activeRefMode?.source_canvas),
-      ...(!useSourceSize || !activeRefMode?.source_canvas
+      use_source_size: run.useSourceSize && Boolean(activeRefMode?.source_canvas),
+      ...(!run.useSourceSize || !activeRefMode?.source_canvas
         ? {
             ...(Number.isFinite(parsedWidth) && parsedWidth >= (outputSide?.min ?? 1)
               ? { width: parsedWidth }
@@ -459,13 +429,13 @@ export function WorkflowWizard({
       Number.isFinite(parsedStrength)
         ? { reference_strength: parsedStrength }
         : {}),
-      seed_strategy: seedStrategy,
+      seed_strategy: run.seedStrategy,
       ...(parsedSeed !== null && Number.isFinite(parsedSeed) && parsedSeed >= 0
         ? { seed: parsedSeed }
         : {}),
       toggles: activeToggles,
-      seedvr2: seedvr2Enabled,
-      tonal_balance: tonalBalanceEnabled,
+      seedvr2: run.seedvr2,
+      tonal_balance: run.tonalBalance,
     };
 
     const payload: WorkflowRunSubmission = {
@@ -488,18 +458,9 @@ export function WorkflowWizard({
     return payload;
   }, [
     selectedTemplate,
-    width,
-    height,
-    baseSeed,
-    referenceVariant,
-    referenceStrength,
+    run,
     selectedBackend,
-    toggles,
-    useSourceSize,
     activeRefMode,
-    seedStrategy,
-    seedvr2Enabled,
-    tonalBalanceEnabled,
     runName,
     selectedModel,
     slotBindings,
@@ -1636,12 +1597,12 @@ export function WorkflowWizard({
                       <span>{t("Reference variant")}</span>
                       <select
                         value={
-                          activeRefMode.variants.includes(referenceVariant)
-                            ? referenceVariant
+                          activeRefMode.variants.includes(run.referenceVariant)
+                            ? run.referenceVariant
                             : activeRefMode.variants[0]
                         }
                         onChange={(event) =>
-                          setReferenceVariant(event.target.value)
+                          updateRun("referenceVariant", event.target.value)
                         }
                       >
                         {activeRefMode.variants.map((variant) => (
@@ -1661,9 +1622,9 @@ export function WorkflowWizard({
                         min={activeRefMode.strength[0]}
                         max={activeRefMode.strength[1]}
                         step={0.05}
-                        value={referenceStrength || "1.0"}
+                        value={run.referenceStrength || "1.0"}
                         onChange={(event) =>
-                          setReferenceStrength(event.target.value)
+                          updateRun("referenceStrength", event.target.value)
                         }
                       />
                     </label>
@@ -1675,14 +1636,14 @@ export function WorkflowWizard({
               <label className="workflow-check">
                 <input
                   type="checkbox"
-                  checked={useSourceSize}
-                  onChange={(event) => setUseSourceSize(event.target.checked)}
+                  checked={run.useSourceSize}
+                  onChange={(event) => updateRun("useSourceSize", event.target.checked)}
                 />
                 <span>{t("Match source photo size")}</span>
               </label>
             )}
 
-            {(!activeRefMode?.source_canvas || !useSourceSize) && (
+            {(!activeRefMode?.source_canvas || !run.useSourceSize) && (
               <div className="workflow-size-group">
                 {sizes.length > 0 && (
                   <label className="workflow-field">
@@ -1692,8 +1653,8 @@ export function WorkflowWizard({
                       onChange={(event) => {
                         const preset = sizes[Number(event.target.value)];
                         if (preset) {
-                          setWidth(String(preset.width));
-                          setHeight(String(preset.height));
+                          updateRun("width", String(preset.width));
+                          updateRun("height", String(preset.height));
                         }
                       }}
                     >
@@ -1717,8 +1678,8 @@ export function WorkflowWizard({
                       min={outputSide?.min}
                       max={outputSide?.max}
                       step={16}
-                      value={width}
-                      onChange={(event) => setWidth(event.target.value)}
+                      value={run.width}
+                      onChange={(event) => updateRun("width", event.target.value)}
                     />
                   </label>
                   <label className="workflow-field">
@@ -1728,8 +1689,8 @@ export function WorkflowWizard({
                       min={outputSide?.min}
                       max={outputSide?.max}
                       step={16}
-                      value={height}
-                      onChange={(event) => setHeight(event.target.value)}
+                      value={run.height}
+                      onChange={(event) => updateRun("height", event.target.value)}
                     />
                   </label>
                 </div>
@@ -1740,9 +1701,9 @@ export function WorkflowWizard({
               <label className="workflow-field">
                 <span>{t("Seed strategy")}</span>
                 <select
-                  value={seedStrategy}
+                  value={run.seedStrategy}
                   onChange={(event) =>
-                    setSeedStrategy(event.target.value as WorkflowSeedStrategy)
+                    updateRun("seedStrategy", event.target.value as WorkflowSeedStrategy)
                   }
                 >
                   <option value="incremental">{t("Incremental")}</option>
@@ -1755,9 +1716,9 @@ export function WorkflowWizard({
                 <input
                   type="number"
                   min={0}
-                  value={baseSeed}
+                  value={run.baseSeed}
                   placeholder={t("Auto")}
-                  onChange={(event) => setBaseSeed(event.target.value)}
+                  onChange={(event) => updateRun("baseSeed", event.target.value)}
                 />
               </label>
             </div>
@@ -1768,12 +1729,12 @@ export function WorkflowWizard({
                   <label key={paramId} className="workflow-check">
                     <input
                       type="checkbox"
-                      checked={Boolean(toggles[paramId])}
+                      checked={Boolean(run.toggles[paramId])}
                       onChange={(event) =>
-                        setToggles((prev) => ({
-                          ...prev,
+                        updateRun("toggles", {
+                          ...run.toggles,
                           [paramId]: event.target.checked,
-                        }))
+                        })
                       }
                     />
                     <span>
@@ -1788,17 +1749,17 @@ export function WorkflowWizard({
               <label className="workflow-check">
                 <input
                   type="checkbox"
-                  checked={seedvr2Enabled}
-                  onChange={(event) => setSeedvr2Enabled(event.target.checked)}
+                  checked={run.seedvr2}
+                  onChange={(event) => updateRun("seedvr2", event.target.checked)}
                 />
                 <span>{t("SeedVR2 4K upscale")}</span>
               </label>
               <label className="workflow-check">
                 <input
                   type="checkbox"
-                  checked={tonalBalanceEnabled}
+                  checked={run.tonalBalance}
                   onChange={(event) =>
-                    setTonalBalanceEnabled(event.target.checked)
+                    updateRun("tonalBalance", event.target.checked)
                   }
                 />
                 <span>{t("Tonal balance")}</span>
