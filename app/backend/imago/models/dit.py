@@ -20,7 +20,6 @@ import torch.nn.functional as F
 from einops import rearrange
 from torch import Tensor
 
-from .. import enhancers
 from ..int8 import (
     ConvRotInt8Linear,
     device_supports_int8_attention,
@@ -29,6 +28,75 @@ from ..int8 import (
     quantize_turbo,
 )
 from ..native_fp8 import NativeFP8Linear, linear_group
+
+
+# Prompt adherence: activation shaping of the stacked text taps before the
+# text-fusion adapter. Third-party provenance and licenses are recorded in
+# THIRD_PARTY_NOTICES.md.
+
+#: Gains for 24 equal chunks of the stacked taps (12 layers x hidden).
+PROMPT_ADHERENCE_PROFILE_12 = (
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    2.5,
+    5.0,
+    1.1,
+    4.0,
+    1.0,
+)
+PROMPT_ADHERENCE_CHUNK_PROFILE = (
+    PROMPT_ADHERENCE_PROFILE_12 + PROMPT_ADHERENCE_PROFILE_12
+)
+
+
+def enhanced_text_context(
+    txtfusion: nn.Module,
+    txtmlp: nn.Module,
+    context: Tensor,
+    *,
+    strength: float,
+    text_scale: float,
+    chunk_profile: tuple[float, ...] = PROMPT_ADHERENCE_CHUNK_PROFILE,
+    global_multiplier: float = 15.0,
+    relative_delta_cap: float = 0.75,
+) -> Tensor:
+    """Fuse text taps with an optional capped activation enhancement."""
+    reference = txtfusion(context)
+    if strength:
+        chunk_count = len(chunk_profile)
+        if context.shape[-2] * context.shape[-1] % chunk_count:
+            raise ValueError(
+                f"conditioning taps cannot be divided into {chunk_count} enhancer chunks"
+            )
+        chunk_dim = context.shape[-2] * context.shape[-1] // chunk_count
+        gains = torch.tensor(
+            chunk_profile,
+            dtype=context.dtype,
+            device=context.device,
+        )
+        gains = 1.0 + strength * (gains - 1.0)
+        global_gain = 1.0 + strength * (global_multiplier - 1.0)
+        scaled = (
+            context.reshape(*context.shape[:2], chunk_count, chunk_dim)
+            * gains.view(1, 1, chunk_count, 1)
+            * global_gain
+        ).reshape_as(context)
+        candidate = txtfusion(scaled)
+
+        reference_float = reference.float()
+        delta = candidate.float() - reference_float
+        reference_rms = reference_float.square().mean(dim=-1, keepdim=True).sqrt()
+        delta_rms = delta.square().mean(dim=-1, keepdim=True).sqrt()
+        relative_delta = delta_rms / reference_rms.clamp_min(1e-8)
+        blend = (relative_delta_cap / relative_delta.clamp_min(1e-8)).clamp(max=1.0)
+        reference = (reference_float + delta * blend).to(reference.dtype)
+
+    return txtmlp(reference) * text_scale
 
 
 @dataclass(frozen=True)
@@ -482,7 +550,7 @@ class SingleStreamDiT(nn.Module):
         context = context.reshape(
             context_batch, seq, self.config.txtlayers, self.config.txtdim
         )
-        context = enhancers.enhanced_text_context(
+        context = enhanced_text_context(
             self.txtfusion,
             self.txtmlp,
             context,

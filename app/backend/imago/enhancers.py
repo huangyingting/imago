@@ -1,4 +1,4 @@
-"""Deterministic conditioning variance and prompt-adherence enhancement."""
+"""Deterministic conditioning variance (seed variance)."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from __future__ import annotations
 import math
 
 import torch
-from torch import Tensor, nn
+from torch import Tensor
 
 from .limits import MAX_SEED
 
@@ -17,25 +17,6 @@ _SEED_VARIANCE_MASK_STREAM = 1
 SEED_VARIANCE_DISTRIBUTIONS = frozenset({"uniform", "gaussian"})
 SEED_VARIANCE_GRANULARITIES = frozenset({"values", "tokens"})
 SEED_VARIANCE_MASK_POSITIONS = frozenset({"beginning", "end"})
-PROMPT_ADHERENCE_PROFILE_12 = (
-    1.0,
-    1.0,
-    1.0,
-    1.0,
-    1.0,
-    1.0,
-    1.0,
-    2.5,
-    5.0,
-    1.1,
-    4.0,
-    1.0,
-)
-PROMPT_ADHERENCE_CHUNK_PROFILE = (
-    PROMPT_ADHERENCE_PROFILE_12 + PROMPT_ADHERENCE_PROFILE_12
-)
-
-
 def seed_variance_seeds(seed: int, batch_size: int) -> list[int]:
     """Return stable per-image conditioning seeds for a latent batch."""
     return [(seed + index) & MAX_SEED for index in range(batch_size)]
@@ -172,48 +153,3 @@ def apply_seed_variance(
         varied[index:index + 1].add_(noise * noise_mask)
 
     return varied
-
-
-def enhanced_text_context(
-    txtfusion: nn.Module,
-    txtmlp: nn.Module,
-    context: Tensor,
-    *,
-    strength: float,
-    text_scale: float,
-    chunk_profile: tuple[float, ...] = PROMPT_ADHERENCE_CHUNK_PROFILE,
-    global_multiplier: float = 15.0,
-    relative_delta_cap: float = 0.75,
-) -> Tensor:
-    """Fuse text taps with an optional capped activation enhancement."""
-    reference = txtfusion(context)
-    if strength:
-        chunk_count = len(chunk_profile)
-        if context.shape[-2] * context.shape[-1] % chunk_count:
-            raise ValueError(
-                f"conditioning taps cannot be divided into {chunk_count} enhancer chunks"
-            )
-        chunk_dim = context.shape[-2] * context.shape[-1] // chunk_count
-        gains = torch.tensor(
-            chunk_profile,
-            dtype=context.dtype,
-            device=context.device,
-        )
-        gains = 1.0 + strength * (gains - 1.0)
-        global_gain = 1.0 + strength * (global_multiplier - 1.0)
-        scaled = (
-            context.reshape(*context.shape[:2], chunk_count, chunk_dim)
-            * gains.view(1, 1, chunk_count, 1)
-            * global_gain
-        ).reshape_as(context)
-        candidate = txtfusion(scaled)
-
-        reference_float = reference.float()
-        delta = candidate.float() - reference_float
-        reference_rms = reference_float.square().mean(dim=-1, keepdim=True).sqrt()
-        delta_rms = delta.square().mean(dim=-1, keepdim=True).sqrt()
-        relative_delta = delta_rms / reference_rms.clamp_min(1e-8)
-        blend = (relative_delta_cap / relative_delta.clamp_min(1e-8)).clamp(max=1.0)
-        reference = (reference_float + delta * blend).to(reference.dtype)
-
-    return txtmlp(reference) * text_scale

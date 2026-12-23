@@ -2,14 +2,16 @@
 condition on it.
 
 The encoder knows the Qwen3-VL model, not any family's protocol: each family
-supplies its own chat template, the layers it taps and its token limit.
+formats its own conversation (:mod:`.qwen_chat`), picks the decoder layers it
+reads and turns their outputs into its conditioning.
 
-* :meth:`Qwen3VLTextEncoder.encode` and its grounded and weighted variants
-  stack the hidden states named by the encoder's ``tap_layers``, strip the
-  ``<|im_start|>system ... <|im_start|>user\\n`` prefix and flatten them to
-  ``(B, seq, len(tap_layers) * hidden)``.
-* :meth:`Qwen3VLTextEncoder.decoder_layer_outputs` returns the raw outputs
-  (before the final RMSNorm) of any decoder layers for one conversation.
+* :meth:`Qwen3VLTextEncoder.layer_outputs` (and its short form
+  :meth:`Qwen3VLTextEncoder.decoder_layer_outputs`) returns the raw outputs
+  (before the final RMSNorm) of any decoder layers for one conversation, and
+  optionally the same layers for a content-free reference of that layout.
+* :meth:`Qwen3VLTextEncoder.generate_chat`,
+  :meth:`Qwen3VLTextEncoder.analyze_images` and
+  :meth:`Qwen3VLTextEncoder.generate_prompt` generate text.
 
 Both ``model.language_model.*`` and compact ``model.*`` checkpoint key layouts
 are supported, including embedded quantization scale metadata.
@@ -17,9 +19,9 @@ are supported, including embedded quantization scale metadata.
 
 from __future__ import annotations
 
+import math
 import os
 import re
-import math
 import threading
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
@@ -36,25 +38,12 @@ from transformers.models.qwen2.tokenization_qwen2 import Qwen2Tokenizer
 
 from ..components import Component
 from ..lru import LruCache
-from ..negative_prompt import (
-    TokenWeight,
-    map_token_weights,
-    parse_weighted_negative_prompt,
-)
-from ..prompting import EXPANSION_SYSTEM_PROMPT
+from .qwen_chat import IMAGE_PAD, chat_conversation, chat_template
 
 TOKENIZER_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "qwen_tokenizer")
 
-VISION_START = "<|vision_start|>"
-VISION_END = "<|vision_end|>"
-IMAGE_PAD = "<|image_pad|>"
-#: One image's place in a conversation; the encoder expands its pad to the
-#: image's tokens.
-IMAGE_SLOT = f"{VISION_START}{IMAGE_PAD}{VISION_END}"
-
+#: The ``<|im_start|>`` token id.
 IM_START = 151644
-TOKEN_USER = 872
-TOKEN_NEWLINE = 198
 
 # Qwen/Qwen3-VL-4B-Instruct config.json
 QWEN3VL_4B_CONFIG = {
@@ -192,13 +181,23 @@ def image_analysis_template(image_count: int, system_prompt: str = "") -> str:
     """Build a Qwen3-VL image-analysis chat template."""
     if image_count < 1:
         raise ValueError("image analysis requires at least one image")
-    system = system_prompt.strip()
-    vision = IMAGE_SLOT * image_count
-    return (
-        f"<|im_start|>system\n{system}<|im_end|>\n"
-        f"<|im_start|>user\n{vision}"
-        "{}<|im_end|>\n<|im_start|>assistant\n"
-    )
+    return chat_template(system=system_prompt.strip(), images=image_count)
+
+
+@dataclass(frozen=True)
+class LayerOutputs:
+    """Decoder-layer outputs for one conversation
+    (:meth:`Qwen3VLTextEncoder.layer_outputs`)."""
+
+    #: Each requested layer's raw output (before the final RMSNorm), ``(B, seq, hidden)``.
+    outputs: tuple[torch.Tensor, ...]
+    #: The conversation's token ids.
+    tokens: list[int]
+    #: The conversation as tokenized: its image slots expanded to the image's tokens.
+    conversation: str
+    #: The same layers for the same layout with every text token replaced by
+    #: the padding token and the image features kept, when requested.
+    neutral: tuple[torch.Tensor, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -378,19 +377,16 @@ def _check_token_count(tokens: Sequence[int], max_tokens: int | None) -> None:
 
 
 class Qwen3VLTextEncoder(torch.nn.Module):
-    """A Qwen3-VL encoder. ``tap_layers`` are the ``hidden_states`` indices
-    :meth:`encode` and its variants stack; the family that owns the encoder
-    supplies them, and an encoder shared between families leaves them empty
-    and is read through :meth:`decoder_layer_outputs`."""
+    """A Qwen3-VL encoder. Families read it through :meth:`layer_outputs`
+    with the decoder layers and conversation format they own."""
 
     def __init__(self, checkpoint: str, device="cuda", dtype=torch.bfloat16,
-                 tap_layers: Sequence[int] = (), keep_loaded: bool = True,
+                 keep_loaded: bool = True,
                  fp8_backend: str = "auto", int8_backend: str = "auto",
                  model_config: dict | None = None):
         super().__init__()
         from transformers import Qwen3VLConfig, Qwen3VLTextModel
 
-        self.tap_layers = tuple(tap_layers)
         self.device = torch.device(device)
         self.dtype = dtype
         self.tokenizer = Qwen2Tokenizer.from_pretrained(TOKENIZER_DIR)
@@ -907,161 +903,6 @@ class Qwen3VLTextEncoder(torch.nn.Module):
             )
         return self._offset_tokenizer
 
-    @staticmethod
-    def _template_end(tokens: list[int]) -> int:
-        """Encode text and remove the fixed chat-template prefix."""
-        template_end = -1
-        count_im_start = 0
-        for i, tok in enumerate(tokens):
-            if tok == IM_START and count_im_start < 2:
-                template_end = i
-                count_im_start += 1
-        if len(tokens) > (template_end + 3):
-            if tokens[template_end + 1] == TOKEN_USER and tokens[template_end + 2] == TOKEN_NEWLINE:
-                template_end += 3
-        return template_end
-
-    @torch.no_grad()
-    def encode(self, prompt: str, template: str) -> torch.Tensor:
-        """``prompt`` in the chat ``template`` (one ``{}`` slot), as conditioning
-        of shape (1, seq, len(tap_layers) * hidden_size)."""
-        self.to_device()
-        tokens = self.tokenize(template.format(prompt))
-        try:
-            stacked = self._encode_text_tokens(tokens)
-            return self._flatten_conditioning(
-                stacked,
-                self._template_end(tokens),
-            )
-        finally:
-            self.offload()
-
-    @torch.no_grad()
-    def encode_weighted(self, prompt: str, template: str) -> torch.Tensor:
-        """Encode CFG text with ``(concept:weight)`` token magnitudes."""
-        parsed = parse_weighted_negative_prompt(prompt)
-        if not parsed.spans:
-            return self.encode(prompt, template)
-        conversation, prompt_start, _ = self._format_prompt_template(
-            template,
-            parsed.text,
-        )
-        tokens = self.tokenize(conversation)
-        template_end = self._template_end(tokens)
-        token_weights = self._token_weights(
-            conversation,
-            tokens,
-            parsed,
-            prompt_start,
-        )
-        if any(item.index < template_end for item in token_weights):
-            raise ValueError(
-                "weighted negative concept mapped into the stripped chat prefix"
-            )
-
-        self.to_device()
-        try:
-            stacked = self._encode_text_tokens(tokens)
-            neutral = None
-            if any(not math.isclose(abs(item.weight), 1.0) for item in token_weights):
-                pad = self.tokenizer.pad_token_id
-                if pad is None:
-                    pad = self.config.text_config.bos_token_id
-                neutral = self._encode_text_tokens([pad] * len(tokens))
-            stacked = self._apply_token_magnitudes(
-                stacked,
-                neutral,
-                token_weights,
-            )
-            return self._flatten_conditioning(stacked, template_end)
-        finally:
-            self.offload()
-
-    def _encode_text_tokens(self, tokens: list[int]) -> torch.Tensor:
-        input_ids = torch.tensor([tokens], dtype=torch.long, device=self.device)
-        out = self.model(
-            input_ids=input_ids,
-            # Omitting this mask changes real BF16 Qwen conditioning.
-            attention_mask=torch.ones_like(input_ids),
-            output_hidden_states=True,
-            use_cache=False,
-        )
-        stacked = self._stack_taps(out.hidden_states)  # (B, seq, n, dim)
-        del out
-        return stacked
-
-    def _stack_taps(self, hidden_states: Sequence[torch.Tensor]) -> torch.Tensor:
-        if not self.tap_layers:
-            raise ValueError("this Qwen3-VL encoder was loaded without tap layers")
-        return torch.stack([hidden_states[i] for i in self.tap_layers], dim=2)
-
-    @staticmethod
-    def _flatten_conditioning(
-        stacked: torch.Tensor,
-        template_end: int,
-    ) -> torch.Tensor:
-        stacked = stacked[:, template_end:]
-        b, seq, n, h = stacked.shape
-        return stacked.reshape(b, seq, n * h)
-
-    @staticmethod
-    def _apply_token_magnitudes(
-        stacked: torch.Tensor,
-        neutral: torch.Tensor | None,
-        token_weights: tuple[TokenWeight, ...],
-    ) -> torch.Tensor:
-        weighted = [
-            item
-            for item in token_weights
-            if not math.isclose(abs(item.weight), 1.0)
-        ]
-        if not weighted:
-            return stacked
-        if neutral is None or neutral.shape != stacked.shape:
-            raise ValueError(
-                "neutral conditioning must match weighted conditioning"
-            )
-        indices = torch.tensor(
-            [item.index for item in weighted],
-            device=stacked.device,
-            dtype=torch.long,
-        )
-        magnitudes = torch.tensor(
-            [abs(item.weight) for item in weighted],
-            device=stacked.device,
-            dtype=stacked.dtype,
-        ).view(1, -1, 1, 1)
-        changed = stacked.clone()
-        reference = neutral.index_select(1, indices)
-        current = stacked.index_select(1, indices)
-        changed[:, indices] = torch.lerp(reference, current, magnitudes)
-        return changed
-
-    @staticmethod
-    def _format_prompt_template(
-        template: str,
-        prompt: str,
-    ) -> tuple[str, int, str]:
-        prefix, marker, suffix = template.rpartition("{}")
-        if not marker:
-            raise ValueError("prompt template has no insertion marker")
-        return prefix + prompt + suffix, len(prefix), suffix
-
-    def _token_weights(
-        self,
-        conversation: str,
-        tokens: list[int],
-        parsed,
-        prompt_start: int,
-    ) -> tuple[TokenWeight, ...]:
-        return map_token_weights(
-            self.offset_tokenizer,
-            conversation,
-            tokens,
-            parsed,
-            prompt_start,
-        )
-
     def _reference_features(
         self,
         visual,
@@ -1177,57 +1018,102 @@ class Qwen3VLTextEncoder(torch.nn.Module):
             next_position=next_position,
         )
 
-    def _encode_multimodal_tokens(
-        self,
-        prepared: _MultimodalPrompt,
-        inputs_embeds: torch.Tensor | None = None,
-    ) -> torch.Tensor:
-        output = self.model(
-            input_ids=None,
-            inputs_embeds=(
-                prepared.inputs_embeds
-                if inputs_embeds is None
-                else inputs_embeds
-            ),
-            attention_mask=prepared.attention_mask,
-            position_ids=prepared.position_ids,
-            visual_pos_masks=prepared.visual_positions,
-            deepstack_visual_embeds=prepared.deepstack_visual_embeds,
-            output_hidden_states=True,
-            use_cache=False,
-        )
-        stacked = self._stack_taps(output.hidden_states)
-        del output
-        return stacked
-
     @torch.no_grad()
-    def encode_grounded(
+    def layer_outputs(
         self,
-        prompt: str,
-        images: Sequence[torch.Tensor],
-        template: str,
-        grounding_px: int = 768,
+        conversation: str,
+        layers: Sequence[int],
         *,
+        images: Sequence[torch.Tensor] = (),
+        grounding_px: int = 0,
         reference_keys: tuple[str, ...] | None = None,
-    ) -> torch.Tensor:
-        """``prompt`` in the chat ``template``, whose image slots ``images``
-        fill, as conditioning of shape (1, seq, len(tap_layers) * hidden_size)."""
-        prepared = self._prepare_multimodal_prompt(
-            template.format(prompt),
-            images,
-            grounding_px,
-            reference_keys=reference_keys,
-        )
+        max_tokens: int | None = None,
+        neutral: bool = False,
+    ) -> LayerOutputs:
+        """Run one formatted ``conversation`` (``images`` fill its image slots)
+        and return the raw outputs, before the final RMSNorm, of the decoder
+        ``layers`` (negative indices count from the last), each
+        ``(B, seq, hidden)``. With ``neutral`` the same layers are also run
+        for the conversation's layout with every text token replaced by the
+        padding token (image features kept): a content-free reference."""
+        captured: list[torch.Tensor | None] = [None] * len(layers)
+
+        def _capture(slot: int):
+            def _hook(_module, _inputs, output):
+                captured[slot] = output[0] if isinstance(output, tuple) else output
+            return _hook
+
+        def _collected() -> tuple[torch.Tensor, ...]:
+            missing = [index for index, output in zip(layers, captured) if output is None]
+            if missing:
+                raise RuntimeError(f"Qwen3-VL produced no output for decoder layers {missing}")
+            outputs = tuple(captured)
+            captured[:] = [None] * len(layers)
+            return outputs
+
+        if not images:
+            tokens = self.tokenize(conversation)
+            _check_token_count(tokens, max_tokens)
+        hooks = [
+            self.model.layers[index].register_forward_hook(_capture(slot))
+            for slot, index in enumerate(layers)
+        ]
         try:
-            stacked = self._encode_multimodal_tokens(prepared)
-            return self._flatten_conditioning(
-                stacked,
-                self._template_end(prepared.tokens),
-            )
+            reference = None
+            if images:
+                prepared = self._prepare_multimodal_prompt(
+                    conversation,
+                    images,
+                    grounding_px,
+                    reference_keys=reference_keys,
+                )
+                tokens, conversation = prepared.tokens, prepared.conversation
+                _check_token_count(tokens, max_tokens)
+
+                def run(inputs_embeds: torch.Tensor) -> tuple[torch.Tensor, ...]:
+                    self.model(
+                        input_ids=None,
+                        inputs_embeds=inputs_embeds,
+                        attention_mask=prepared.attention_mask,
+                        position_ids=prepared.position_ids,
+                        visual_pos_masks=prepared.visual_positions,
+                        deepstack_visual_embeds=prepared.deepstack_visual_embeds,
+                        use_cache=False,
+                    )
+                    return _collected()
+
+                outputs = run(prepared.inputs_embeds)
+                if neutral:
+                    padding = self.model.embed_tokens(
+                        torch.full_like(prepared.input_ids, self._padding_token())
+                    )
+                    reference = run(torch.where(
+                        prepared.visual_positions.unsqueeze(-1),
+                        prepared.inputs_embeds,
+                        padding,
+                    ))
+            else:
+                self.to_device()
+
+                def run(ids: list[int]) -> tuple[torch.Tensor, ...]:
+                    input_ids = torch.tensor([ids], dtype=torch.long, device=self.device)
+                    self.model(
+                        input_ids=input_ids,
+                        # Omitting this mask changes real BF16 Qwen conditioning.
+                        attention_mask=torch.ones_like(input_ids),
+                        use_cache=False,
+                    )
+                    return _collected()
+
+                outputs = run(tokens)
+                if neutral:
+                    reference = run([self._padding_token()] * len(tokens))
+            return LayerOutputs(outputs, tokens, conversation, reference)
         finally:
+            for hook in hooks:
+                hook.remove()
             self.offload()
 
-    @torch.no_grad()
     def decoder_layer_outputs(
         self,
         conversation: str,
@@ -1238,126 +1124,16 @@ class Qwen3VLTextEncoder(torch.nn.Module):
         reference_keys: tuple[str, ...] | None = None,
         max_tokens: int | None = None,
     ) -> tuple[tuple[torch.Tensor, ...], list[int]]:
-        """Run one formatted ``conversation`` (``images`` fill its image slots)
-        and return the raw outputs, before the final RMSNorm, of the decoder
-        ``layers`` (negative indices count from the last), each
-        ``(B, seq, hidden)``, with the conversation's tokens."""
-        captured: list[torch.Tensor | None] = [None] * len(layers)
-
-        def _capture(slot: int):
-            def _hook(_module, _inputs, output):
-                captured[slot] = output[0] if isinstance(output, tuple) else output
-            return _hook
-
-        if not images:
-            tokens = self.tokenize(conversation)
-            _check_token_count(tokens, max_tokens)
-        hooks = [
-            self.model.layers[index].register_forward_hook(_capture(slot))
-            for slot, index in enumerate(layers)
-        ]
-        try:
-            if images:
-                prepared = self._prepare_multimodal_prompt(
-                    conversation,
-                    images,
-                    grounding_px,
-                    reference_keys=reference_keys,
-                )
-                tokens = prepared.tokens
-                _check_token_count(tokens, max_tokens)
-                self.model(
-                    input_ids=None,
-                    inputs_embeds=prepared.inputs_embeds,
-                    attention_mask=prepared.attention_mask,
-                    position_ids=prepared.position_ids,
-                    visual_pos_masks=prepared.visual_positions,
-                    deepstack_visual_embeds=prepared.deepstack_visual_embeds,
-                    use_cache=False,
-                )
-            else:
-                self.to_device()
-                input_ids = torch.tensor([tokens], dtype=torch.long, device=self.device)
-                self.model(
-                    input_ids=input_ids,
-                    attention_mask=torch.ones_like(input_ids),
-                    use_cache=False,
-                )
-            missing = [index for index, output in zip(layers, captured) if output is None]
-            if missing:
-                raise RuntimeError(f"Qwen3-VL produced no output for decoder layers {missing}")
-            return tuple(captured), tokens
-        finally:
-            for hook in hooks:
-                hook.remove()
-            self.offload()
-
-    @torch.no_grad()
-    def encode_grounded_weighted(
-        self,
-        prompt: str,
-        images: Sequence[torch.Tensor],
-        template: str,
-        grounding_px: int = 768,
-        *,
-        reference_keys: tuple[str, ...] | None = None,
-    ) -> torch.Tensor:
-        """Encode grounded CFG text with positive token magnitudes."""
-        parsed = parse_weighted_negative_prompt(prompt)
-        if not parsed.spans:
-            return self.encode_grounded(
-                prompt,
-                images,
-                template,
-                grounding_px,
-                reference_keys=reference_keys,
-            )
-
-        conversation, _, suffix = self._format_prompt_template(
-            template,
-            parsed.text,
+        """:meth:`layer_outputs`' outputs and the conversation's tokens."""
+        result = self.layer_outputs(
+            conversation, layers, images=images, grounding_px=grounding_px,
+            reference_keys=reference_keys, max_tokens=max_tokens,
         )
-        prepared = self._prepare_multimodal_prompt(
-            conversation,
-            images,
-            grounding_px,
-            reference_keys=reference_keys,
-        )
-        template_end = self._template_end(prepared.tokens)
-        token_weights = self._token_weights(
-            prepared.conversation,
-            prepared.tokens,
-            parsed,
-            len(prepared.conversation) - len(suffix) - len(parsed.text),
-        )
-        if any(item.index < template_end for item in token_weights):
-            raise ValueError(
-                "weighted negative concept mapped into the stripped chat prefix"
-            )
+        return result.outputs, result.tokens
 
-        try:
-            stacked = self._encode_multimodal_tokens(prepared)
-            neutral = None
-            if any(not math.isclose(abs(item.weight), 1.0) for item in token_weights):
-                pad = self.tokenizer.pad_token_id
-                if pad is None:
-                    pad = self.config.text_config.bos_token_id
-                neutral_ids = torch.full_like(prepared.input_ids, pad)
-                neutral_embeds = self.model.embed_tokens(neutral_ids)
-                neutral_embeds = torch.where(
-                    prepared.visual_positions.unsqueeze(-1),
-                    prepared.inputs_embeds,
-                    neutral_embeds,
-                )
-                neutral = self._encode_multimodal_tokens(prepared, neutral_embeds)
-            stacked = self._apply_token_magnitudes(
-                stacked,
-                neutral,
-                token_weights,
-            )
-            return self._flatten_conditioning(stacked, template_end)
-        finally:
-            self.offload()
+    def _padding_token(self) -> int:
+        pad = self.tokenizer.pad_token_id
+        return self.config.text_config.bos_token_id if pad is None else pad
 
     def _select_token(
         self,
@@ -1459,12 +1235,7 @@ class Qwen3VLTextEncoder(torch.nn.Module):
         generated: list[int] = []
         try:
             if images:
-                vision = f"{VISION_START}{IMAGE_PAD}{VISION_END}" * len(images)
-                conversation = (
-                    f"<|im_start|>system\n{system_prompt}<|im_end|>\n"
-                    f"<|im_start|>user\n{vision}{user_prompt}<|im_end|>\n"
-                    "<|im_start|>assistant\n"
-                )
+                conversation = chat_conversation(user_prompt, system=system_prompt, images=len(images))
                 prepared = self._prepare_multimodal_prompt(
                     conversation,
                     images,
@@ -1508,11 +1279,7 @@ class Qwen3VLTextEncoder(torch.nn.Module):
                         use_cache=True,
                     )
             else:
-                conversation = (
-                    f"<|im_start|>system\n{system_prompt}<|im_end|>\n"
-                    f"<|im_start|>user\n{user_prompt}<|im_end|>\n"
-                    "<|im_start|>assistant\n"
-                )
+                conversation = chat_conversation(user_prompt, system=system_prompt)
                 input_ids = self.tokenizer(
                     conversation,
                     add_special_tokens=False,
@@ -1665,19 +1432,17 @@ class Qwen3VLTextEncoder(torch.nn.Module):
         top_k: int = 50,
         top_p: float = 0.9,
         repetition_penalty: float = 1.05,
-        system_prompt: str = EXPANSION_SYSTEM_PROMPT,
+        *,
+        system_prompt: str,
     ) -> str:
-        """Expand a theme using the checkpoint's tied token embeddings as its LM head."""
+        """Expand a theme under ``system_prompt`` (the expanding model's
+        declared instructions or the operator's own)."""
         if not theme.strip():
             raise ValueError("theme must not be empty")
         if not isinstance(system_prompt, str) or not system_prompt.strip():
             raise ValueError("system prompt must not be empty")
         self.to_device()
-        conversation = (
-            f"<|im_start|>system\n{system_prompt.strip()}<|im_end|>\n"
-            f"<|im_start|>user\n{theme.strip()}<|im_end|>\n"
-            "<|im_start|>assistant\n"
-        )
+        conversation = chat_conversation(theme.strip(), system=system_prompt.strip())
         input_ids = self.tokenizer(
             conversation, add_special_tokens=False, return_tensors="pt"
         )["input_ids"].to(self.device)

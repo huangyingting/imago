@@ -782,6 +782,12 @@ def test_z_image_recipe_update_strips_inherited_decode_vae(tmp_path):
         ("z_image/z-image-turbo__bf16.safetensors", {"negative_guidance_strength": 0.5, "negative_prompt": "blur",
                                                     "steps": 8, "sampler": "euler"},
          "does not support negative-conditioning guidance"),
+        # Weighted negatives only where the descriptor declares it reads them.
+        ("qwen_image/qwen-image-2.1__bf16.safetensors",
+         {"negative_prompt": "blur, (extra limbs:1.5)", "cfg": 4.0, "sampler": "euler"},
+         r"Qwen Image 2.1 does not read weighted negative concepts such as \(concept:1.5\)"),
+        ("krea2/krea2-moody-mix__v7.0-bf16.safetensors", {"negative_prompt": "(extra limbs:-1.5)", "cfg": 2.0},
+         "positive weights"),
     ],
 )
 def test_recipes_check_negative_guidance_through_shared_validation(model, changes, message):

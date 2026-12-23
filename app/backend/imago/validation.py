@@ -30,9 +30,9 @@ from .int8 import INT8_BACKENDS
 from .limits import MAX_PROMPT_LENGTH, MAX_SEED, MAX_SEEDVR2_SEED, NEGATIVE_GUIDANCE_CFG
 from .marlin import WEIGHT_ONLY_FP8_BACKENDS
 from .negative_prompt import validate_negative_prompt
-from .backends.registry import descriptor_for
+from .backends.registry import descriptor_for, require_expansion_prompt
 from .bundles import backend_for_model
-from .planning import ACCELERATION_MODES, resolve_execution_plan
+from .planning import ACCELERATION_MODES, reject_unread_negative_weights, resolve_execution_plan
 from .profiles import CONFIG_SCHEMA
 from .seedvr2 import FP8_BACKENDS
 from .seedvr2.color_fix import COLOR_CORRECTIONS
@@ -203,6 +203,7 @@ def _validate_names_and_text(cfg: WorkflowConfig) -> None:
     if any(value is not None for value in expansion_values):
         if any(value is None for value in expansion_values):
             raise ValueError("prompt theme, index, and seed must be configured together")
+        require_expansion_prompt()
         _string(cfg.prompt_theme, "prompt theme")
         _string(cfg.theme_system_prompt, "theme system prompt")
         _integer(cfg.prompt_index, "prompt index")
@@ -333,7 +334,7 @@ def _validate_value_types(cfg: WorkflowConfig) -> None:
 
 def _validate_backend_inputs(cfg: WorkflowConfig, descriptor: BackendDescriptor) -> None:
     """Inputs the selected backend must declare support for."""
-    if descriptor.implements("negative_guidance"):
+    if descriptor.weighted_negative_prompt:
         validate_negative_prompt(cfg.negative_prompt)
 
 
@@ -515,6 +516,9 @@ def _validate_enhancements(cfg: WorkflowConfig) -> None:
             )
         if cfg.tiled_redraw_cfg != 1.0 and "cfg" not in refine.guidance_modes:
             raise ValueError(f"{refine.display_name} refine requires CFG 1")
+        if cfg.tiled_redraw_cfg != 1.0:
+            # The redraw encodes the job's negative prompt with its own model.
+            reject_unread_negative_weights(refine, cfg.negative_prompt)
         if cfg.tiled_redraw_cfg < MIN_TILED_REDRAW_CFG:
             raise ValueError(f"tiled redraw cfg must be at least {MIN_TILED_REDRAW_CFG:g}")
         if cfg.tiled_redraw_traversal not in tiled_redraw.TRAVERSALS:

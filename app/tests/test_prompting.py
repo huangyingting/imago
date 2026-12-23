@@ -99,7 +99,9 @@ def test_text_encoder_restores_requested_dtype_after_assign_loading(monkeypatch)
     assert encoder.model.rotary_emb.inv_freq.dtype == torch.float32
 
 
-def test_qwen_expands_theme_with_official_system_prompt():
+def test_qwen_expands_theme_with_the_declared_system_prompt():
+    from imago.backends.registry import expansion_prompt
+
     encoder = Qwen3VLTextEncoder.__new__(Qwen3VLTextEncoder)
     torch.nn.Module.__init__(encoder)
     encoder.device = torch.device("cpu")
@@ -107,7 +109,9 @@ def test_qwen_expands_theme_with_official_system_prompt():
     encoder.tokenizer = _Tokenizer()
     encoder._on_device = False
 
-    prompt = encoder.generate_prompt("a quiet forest", seed=123, max_new_tokens=8)
+    prompt = encoder.generate_prompt(
+        "a quiet forest", seed=123, max_new_tokens=8, system_prompt=expansion_prompt().text,
+    )
 
     assert prompt == "expanded image prompt"
     assert "expert prompt engineer for text-to-image models" in encoder.tokenizer.input
@@ -140,7 +144,7 @@ def test_qwen_rejects_empty_theme():
     torch.nn.Module.__init__(encoder)
     with torch.no_grad():
         try:
-            encoder.generate_prompt("  ", seed=1)
+            encoder.generate_prompt("  ", seed=1, system_prompt="Expand.")
         except ValueError as exc:
             assert str(exc) == "theme must not be empty"
         else:

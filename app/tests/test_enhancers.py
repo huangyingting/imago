@@ -5,6 +5,7 @@ from __future__ import annotations
 import torch
 
 from imago import enhancers
+from imago.models.dit import enhanced_text_context
 
 
 def test_seed_variance_is_deterministic_and_independent_per_batch_item():
@@ -112,7 +113,7 @@ def test_prompt_adherence_is_capped_and_text_scale_is_applied():
     context = torch.linspace(0.1, 2.4, 24).reshape(1, 1, 12, 2)
     reference = context.sum(dim=2)
 
-    enhanced = enhancers.enhanced_text_context(
+    enhanced = enhanced_text_context(
         fusion,
         torch.nn.Identity(),
         context,
@@ -132,7 +133,7 @@ def test_disabled_prompt_adherence_runs_one_exact_fusion_pass():
     fusion = _SumFusion()
     context = torch.randn(2, 3, 12, 2)
 
-    result = enhancers.enhanced_text_context(
+    result = enhanced_text_context(
         fusion,
         torch.nn.Identity(),
         context,

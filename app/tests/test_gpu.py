@@ -459,7 +459,7 @@ def test_native_fp8_linear_matches_dequantized_reference(width, output_width, wi
 def test_public_scaled_fp8_qwen_encodes_with_marlin(model_root):
     from imago.marlin import MarlinFP8Linear
     from imago.models.text_encoder import Qwen3VLTextEncoder
-    from imago.backends.krea2_contract import PROMPT_TEMPLATE, TEXT_TAP_LAYERS
+    from imago.backends import krea2_conditioning
 
     checkpoint = (
         Path(model_root)
@@ -473,11 +473,10 @@ def test_public_scaled_fp8_qwen_encodes_with_marlin(model_root):
         str(checkpoint),
         device="cuda",
         dtype=torch.bfloat16,
-        tap_layers=TEXT_TAP_LAYERS,
         fp8_backend="marlin",
     )
     try:
-        output = encoder.encode("a red fox in a snowy pine forest", PROMPT_TEMPLATE)
+        output = krea2_conditioning.encode(encoder, "a red fox in a snowy pine forest")
         assert output.ndim == 3 and output.shape[-1] == 12 * 2560
         assert torch.isfinite(output).all()
         assert sum(
@@ -556,7 +555,7 @@ def test_public_int8_convrot_krea2_matches_conversion_with_lora(model_root):
 def test_public_int8_convrot_qwen_encodes(model_root):
     from imago.int8 import ConvRotInt8Linear
     from imago.models.text_encoder import Qwen3VLTextEncoder
-    from imago.backends.krea2_contract import PROMPT_TEMPLATE, TEXT_TAP_LAYERS
+    from imago.backends import krea2_conditioning
 
     checkpoint = (
         Path(model_root)
@@ -570,11 +569,10 @@ def test_public_int8_convrot_qwen_encodes(model_root):
         str(checkpoint),
         device="cuda",
         dtype=torch.bfloat16,
-        tap_layers=TEXT_TAP_LAYERS,
         int8_backend="kernel",
     )
     try:
-        output = encoder.encode("a red fox in a snowy pine forest", PROMPT_TEMPLATE)
+        output = krea2_conditioning.encode(encoder, "a red fox in a snowy pine forest")
         assert output.ndim == 3 and output.shape[-1] == 12 * 2560
         assert torch.isfinite(output).all()
         assert sum(

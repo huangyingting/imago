@@ -189,7 +189,9 @@ _ENHANCEMENT_VALUES = {
 _GROUNDED_EDIT = {
     **_defaults("edit-subject-boost", "edit-scene-boost"),
     "edit-grounding-px": EDIT_GROUNDING_PX,
-    **_defaults("edit-system-prompt", "edit-prompt-prefix"),
+    **_defaults("edit-system-prompt"),
+    # None prepends the reference mode's own prefix.
+    "edit-prompt-prefix": None,
 }
 
 _BASE_PROFILES: dict[str, dict[int, BaseProfile]] = {

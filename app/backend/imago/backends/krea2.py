@@ -166,7 +166,7 @@ class Krea2Backend(ComponentBackend):
             details["identity"] = {
                 "adapter": {"name": _model_id(bundled_asset("identity")), "strength": 1.0},
                 "grounding_px": cfg.edit_grounding_px,
-                "prompt_prefix": cfg.edit_prompt_prefix,
+                "prompt_prefix": cfg.resolve_edit_prompt_prefix(),
                 "system_prompt": cfg.edit_system_prompt.strip() or IDENTITY_EDIT_SYSTEM_PROMPT,
                 "system_prompt_source": None if cfg.edit_system_prompt.strip() else "imago",
                 "subject_boost": cfg.edit_subject_boost,

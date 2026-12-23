@@ -438,6 +438,9 @@ export interface ModelBackend {
   default_steps: number;
   default_cfg: number;
   default_negative_prompt: string;
+  /** Whether the model reads `(concept:weight)` negative syntax; the
+   * service rejects weighted negatives for models that do not. */
+  weighted_negative_prompt: boolean;
   refine_defaults: RefineDefaults | null;
   /** A redraw on this model scales to multiples of this. */
   redraw_multiple: number;

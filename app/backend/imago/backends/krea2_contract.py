@@ -15,10 +15,12 @@ from .base import (
     GUIDANCE_CFG,
     GUIDANCE_NONE,
     REFINE_CAPABILITIES,
+    GUIDANCE_EARLY_NEGATIVE,
     BackendDescriptor,
     CapabilityContract,
     CheckpointSignature,
     ComposerPolicy,
+    ExpansionPrompt,
     ImageRole,
     LicensePolicy,
     ReferenceMode,
@@ -28,6 +30,7 @@ from .base import (
     WorkflowOption,
     guidance_contracts,
 )
+from ..models.qwen_chat import chat_template
 from .render_planning import CompiledRender, reference_roles
 from .training import (
     Captioner, Checkout, PinnedFile, TrainedAdapter, Trainer, TrainingAsset, TrainingProfile,
@@ -71,13 +74,20 @@ def _style_reference_compatible(entry) -> bool:
     return entry is not None and (entry.kind == "character" or entry.style_reference_compatible)
 
 
-#: Krea 2 conditions on these Qwen3-VL 4B ``hidden_states``, stacked per token.
-TEXT_TAP_LAYERS = (2, 5, 8, 11, 14, 17, 20, 23, 26, 29, 32, 35)
+#: Krea 2 conditions on the outputs of these Qwen3-VL 4B decoder layers
+#: (``hidden_states`` 2, 5, ..., 35), stacked per token.
+TEXT_DECODER_LAYERS = tuple(range(1, 36, 3))
+#: The system turn of Krea 2's chat template.
+PROMPT_SYSTEM = (
+    "Describe the image by detailing the color, shape, size, texture, "
+    "quantity, text, spatial relationships of the objects and background:"
+)
 #: Krea 2's chat template; ``{}`` takes the prompt.
-PROMPT_TEMPLATE = (
-    "<|im_start|>system\nDescribe the image by detailing the color, shape, size, texture, "
-    "quantity, text, spatial relationships of the objects and background:<|im_end|>\n"
-    "<|im_start|>user\n{}<|im_end|>\n<|im_start|>assistant\n"
+PROMPT_TEMPLATE = chat_template(system=PROMPT_SYSTEM)
+#: Prepended once to Identity Edit prompts unless the configuration sets its
+#: own edit prompt prefix.
+IDENTITY_EDIT_PROMPT_PREFIX = (
+    "Use only the reference person's facial identity for the main female character"
 )
 #: Identity Edit's system prompt when the request sets none.
 IDENTITY_EDIT_SYSTEM_PROMPT = (
@@ -95,7 +105,7 @@ IDENTITY_EDIT_SYSTEM_PROMPT = (
 IDENTITY = ReferenceMode(
     "identity", "edit", "Identity Edit",
     (ImageRole("scene"), ImageRole("subject", min=1), ImageRole("subject_mask", mask=True)),
-    prompt_prefix=True,
+    prompt_prefix=IDENTITY_EDIT_PROMPT_PREFIX,
     settings={"sampler_name": "euler", "scheduler": "simple"},
     keeps_lora=lambda entry: False,
 )
@@ -202,9 +212,39 @@ CAPABILITIES = (
     *guidance_contracts(
         GUIDANCE_NONE,
         GUIDANCE_CFG,
-        ("krea2_negative", "Weighted-negative guidance on early steps"),
+        GUIDANCE_EARLY_NEGATIVE,
     ),
     *REFINE_CAPABILITIES,
+)
+
+#: Krea's official prompt-expansion instructions; Krea 2's encoder, the
+#: service's vision-language model, expands themes with them.
+_EXPANSION_INSTRUCTIONS = """You are an expert prompt engineer for text-to-image models. Your task is to expand the user's prompt into a highly effective image-generation prompt.
+
+Think step by step about the request before writing the answer:
+- What is the subject and mood?
+- What visual styles, mediums, and lighting options would fit? Consider two or three alternatives and pick the one that best serves the caption.
+- What composition, framing, and grounded details will help the text-to-image model?
+
+Then output a single expanded prompt paragraph.
+
+Follow these rules strictly:
+1. **Faithfulness First:** Preserve all original subjects, actions, colors, and spatial relationships. Do not add new objects, props, characters, or animals unless the user clearly implies them.
+2. **Practical T2I Structure:** Write a prompt that a text-to-image model can parse cleanly. Group subjects with their own attributes and actions. Use grounded phrasing for poses, interactions, and spatial layout.
+3. **Style Planning Stays Internal:** Use your internal reasoning to choose style, medium, framing, and lighting. Do not emit planning tags or wrappers in the visible answer body.
+4. **Text Rendering:** If the user requests visible text, quotes, labels, or typography, specify the exact text clearly and wrap requested words in quotes.
+5. **Avoid Over-Specification:** Do not invent highly specific clothing, colors, materials, or scene details unless the input supports them.
+6. **Structure:** Write one cohesive paragraph after the thinking block. No bullets, JSON, or markdown.
+7. **Respect Existing Detail:** If the user's prompt is already detailed, lightly polish and finalize rather than heavily expanding — preserve their phrasing and direction.
+8. **Respect the Human Form:** Treat depictions of people with dignity. Assume clothing covers genitals and intimate anatomy.
+9. **Preserve User Medium:** When the user explicitly requests a medium (e.g. "photo of", "photograph of", "illustration of", "painting of", "sketch of", "3D render of"), honor it. Do not pivot to a different medium to avoid difficulty — match the user's stated intent.
+""".strip()
+EXPANSION_PROMPT = ExpansionPrompt(
+    _EXPANSION_INSTRUCTIONS,
+    source=(
+        "https://github.com/krea-ai/krea-2/blob/"
+        "db3984fbc6e13b34c0064990fc2d95ac64d00058/docs/expansion.txt"
+    ),
 )
 
 #: Sampling combinations benchmarked on Krea 2 for comparisons.
@@ -505,7 +545,7 @@ DESCRIPTOR = BackendDescriptor(
         "loras", "decode_vae", "seed_variance", "prompt_adherence",
         "negative_guidance",
     }),
-    guidance_modes=("none", "cfg", "krea2_negative"),
+    guidance_modes=("none", "cfg", GUIDANCE_EARLY_NEGATIVE[0]),
     cfg_free_tasks=frozenset({"style_reference", "visual_relay", "structure_control"}),
     latent_channels=16,
     latent_downsample=8,
@@ -571,6 +611,8 @@ DESCRIPTOR = BackendDescriptor(
     ),
     local_finetune_assets="configured",
     vision_language=True,
+    expansion_prompt=EXPANSION_PROMPT,
+    weighted_negative_prompt=True,
     training=TRAINING,
     runtime="imago.backends.krea2:Krea2Backend",
     capabilities=CAPABILITIES,
@@ -696,7 +738,7 @@ def compile_render(cfg: SupportsPlanning) -> CompiledRender:
         guidance = GuidancePlan("none", 1.0)
     elif cfg.negative_guidance_strength:
         guidance = GuidancePlan(
-            "krea2_negative",
+            GUIDANCE_EARLY_NEGATIVE[0],
             denoise.cfg,
             cfg.negative_guidance_strength,
             min(cfg.negative_guidance_steps, denoise.steps),

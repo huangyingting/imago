@@ -6,11 +6,9 @@ from transformers import Qwen2Tokenizer, Qwen2TokenizerFast
 
 from imago import metadata, workflow
 from imago.cli import build_config_parser, config_from_args
+from imago.backends import krea2_conditioning
 from imago.backends.krea2_contract import PROMPT_TEMPLATE
-from imago.models.text_encoder import (
-    TOKENIZER_DIR,
-    Qwen3VLTextEncoder,
-)
+from imago.models.text_encoder import TOKENIZER_DIR
 from imago.negative_prompt import (
     TokenWeight,
     map_token_weights,
@@ -107,7 +105,7 @@ def test_weighted_span_maps_exact_production_tokens():
     parsed = parse_weighted_negative_prompt(
         "portrait, (extra limbs:1.5), watermark"
     )
-    conversation, prompt_start, _ = Qwen3VLTextEncoder._format_prompt_template(
+    conversation, prompt_start, _ = krea2_conditioning.format_prompt_template(
         PROMPT_TEMPLATE,
         parsed.text,
     )
@@ -136,7 +134,7 @@ def test_conditioning_magnitudes_use_neutral_reference():
     current = torch.tensor([[[[1.0]], [[3.0]], [[5.0]]]])
     neutral = torch.tensor([[[[0.0]], [[1.0]], [[2.0]]]])
 
-    changed = Qwen3VLTextEncoder._apply_token_magnitudes(
+    changed = krea2_conditioning.apply_token_magnitudes(
         current,
         neutral,
         (
@@ -148,7 +146,7 @@ def test_conditioning_magnitudes_use_neutral_reference():
     assert changed.flatten().tolist() == [1.0, 5.0, 5.0]
     assert current.flatten().tolist() == [1.0, 3.0, 5.0]
     assert (
-        Qwen3VLTextEncoder._apply_token_magnitudes(current, None, ())
+        krea2_conditioning.apply_token_magnitudes(current, None, ())
         is current
     )
 

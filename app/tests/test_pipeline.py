@@ -2,7 +2,7 @@ import pytest
 import torch
 
 from imago import lora
-from imago.backends import krea2_pipeline as pipeline_module
+from imago.backends import krea2_conditioning, krea2_pipeline as pipeline_module
 from imago.backends.krea2_pipeline import (
     Krea2Models,
     Krea2Pipeline,
@@ -633,17 +633,22 @@ def test_prepare_edit_sources_encodes_pixel_fit_before_sampling(monkeypatch):
     assert sources[0].shape == (1, 16, 128, 64)
 
 
-def test_grounded_conditioning_cache_uses_reference_hashes():
-    pipe = Krea2Pipeline(Krea2Models(device="cpu", dtype=torch.float32))
-
+def _counting_conditioning(monkeypatch):
+    """Krea 2's conditioning replaced by a counter on the installed encoder."""
     class Encoder:
         calls = 0
 
-        def encode_grounded(self, *_args, **_kwargs):
-            self.calls += 1
-            return torch.full((1, 2, 8), float(self.calls))
+    def encode(encoder, *_args, **_kwargs):
+        encoder.calls += 1
+        return torch.full((1, 2, 8), float(encoder.calls))
 
-    encoder = Encoder()
+    monkeypatch.setattr(krea2_conditioning, "encode", encode)
+    return Encoder()
+
+
+def test_grounded_conditioning_cache_uses_reference_hashes(monkeypatch):
+    pipe = Krea2Pipeline(Krea2Models(device="cpu", dtype=torch.float32))
+    encoder = _counting_conditioning(monkeypatch)
     pipe.install("text_encoder", encoder)
     reference = torch.zeros(1, 16, 16, 3)
 
@@ -668,17 +673,9 @@ def test_grounded_conditioning_cache_uses_reference_hashes():
     assert third is not first
 
 
-def test_style_reference_conditioning_cache_uses_reference_hashes():
+def test_style_reference_conditioning_cache_uses_reference_hashes(monkeypatch):
     pipe = Krea2Pipeline(Krea2Models(device="cpu", dtype=torch.float32))
-
-    class Encoder:
-        calls = 0
-
-        def encode_grounded(self, *_args, **_kwargs):
-            self.calls += 1
-            return torch.full((1, 2, 8), float(self.calls))
-
-    encoder = Encoder()
+    encoder = _counting_conditioning(monkeypatch)
     pipe.install("text_encoder", encoder)
     reference = torch.zeros(1, 16, 16, 3)
 
@@ -703,7 +700,7 @@ def test_style_reference_conditioning_cache_uses_reference_hashes():
     assert third is not first
 
 
-def test_weighted_negative_conditioning_cache_uses_prompt_text():
+def test_weighted_negative_conditioning_cache_uses_prompt_text(monkeypatch):
     pipe = Krea2Pipeline(
         Krea2Models(device="cpu", dtype=torch.float32)
     )
@@ -711,10 +708,12 @@ def test_weighted_negative_conditioning_cache_uses_prompt_text():
     class Encoder:
         calls = []
 
-        def encode_weighted(self, prompt, _template):
-            self.calls.append(prompt)
-            return torch.full((1, 1, 1), float(len(self.calls)))
+    def encode(encoder, prompt, *_args, weighted=False, **_kwargs):
+        assert weighted
+        encoder.calls.append(prompt)
+        return torch.full((1, 1, 1), float(len(encoder.calls)))
 
+    monkeypatch.setattr(krea2_conditioning, "encode", encode)
     encoder = Encoder()
     pipe.install("text_encoder", encoder)
 
@@ -730,7 +729,7 @@ def test_weighted_negative_conditioning_cache_uses_prompt_text():
     assert third is not first
 
 
-def test_grounded_weighted_cache_includes_negative_prompt():
+def test_grounded_weighted_cache_includes_negative_prompt(monkeypatch):
     pipe = Krea2Pipeline(
         Krea2Models(device="cpu", dtype=torch.float32)
     )
@@ -738,17 +737,12 @@ def test_grounded_weighted_cache_includes_negative_prompt():
     class Encoder:
         calls = []
 
-        def encode_grounded_weighted(
-            self,
-            prompt,
-            _references,
-            _template,
-            _grounding_px,
-            **_kwargs,
-        ):
-            self.calls.append(prompt)
-            return prompt
+    def encode(encoder, prompt, _template, *, images, weighted=False, **_kwargs):
+        assert weighted and len(images) == 1
+        encoder.calls.append(prompt)
+        return prompt
 
+    monkeypatch.setattr(krea2_conditioning, "encode", encode)
     encoder = Encoder()
     pipe.install("text_encoder", encoder)
     reference = torch.zeros(1, 16, 16, 3)

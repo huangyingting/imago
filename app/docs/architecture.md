@@ -458,9 +458,12 @@ The outer OOM handler releases every component.
 
 Theme expansion and descriptions use the runtime of the backend whose
 descriptor is `vision_language` (Krea 2's Qwen3-VL); they do not replace the
-active diffusion backend.
+active diffusion backend. Themes expand with the `expansion_prompt` that
+descriptor declares (Krea's official instructions, recorded with their source
+in image metadata); without one, theme mode is rejected.
 
-Weighted negative syntax is resolved before conditioning. Negative-conditioning
+Weighted negative syntax is resolved before conditioning, only for models
+whose descriptor declares `weighted_negative_prompt`; other models reject it. Negative-conditioning
 guidance keeps positive and weighted-negative conditioning independent and
 evaluates both per step without output-statistics normalization.
 

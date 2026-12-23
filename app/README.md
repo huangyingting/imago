@@ -345,9 +345,11 @@ in [Loraholic controls](docs/loraholic-controls.md).
 | Shared quantized layers and adapters | `quantization.py`, `marlin.py`, `int8.py` |
 | Qwen3-VL text conditioning | `models/text_encoder.py` |
 | Krea 2 sampling and VAE | `backends/krea2_pipeline.py`, `sampling.py`, `models/{dit,vae}.py` |
-| Seed variance and prompt adherence | `enhancers.py` |
-| Weighted negative-conditioning guidance | `negative_prompt.py`, `models/text_encoder.py` |
-| Grounded identity editing | `backends/krea2_edit.py`, `models/text_encoder.py` |
+| Krea 2 tap stacking, grounded and weighted conditioning | `backends/krea2_conditioning.py` |
+| Seed variance | `enhancers.py` |
+| Prompt adherence | `models/dit.py` |
+| Weighted negative-conditioning guidance | `negative_prompt.py`, `backends/krea2_conditioning.py` |
+| Grounded identity editing | `backends/krea2_edit.py`, `backends/krea2_conditioning.py` |
 | Style Reference | `backends/krea2_style_reference.py` |
 | Depth-guided visual translation and structure control | `visual_relay.py`, `backends/krea2_relay.py` |
 | Resolution and image output | `resolution.py`, `image_output.py` |
@@ -2366,7 +2368,7 @@ replaces the previous cached bundle instead of growing the cache without bound.
 | `batch_size` | Integer from 1 through 8: images rendered together from this prompt, seeds `seed` … `seed + n − 1`; defaults to the service's `batch-size`. Not accepted with drafts, Visual Relay, structure control, or Style Reference, and not stored in recipes |
 | `model` | Existing model ID under `diffusion_models`, not a path |
 | `loras` | Ordered array of at most 16 `{"name", "strength", "triggers", "trigger_disabled"}` objects; each name is an existing ID under `loras`, strength is finite with magnitude at most 10, and `triggers` is that LoRA's validated string bucket. `required_one` metadata requires exactly one published trigger unless the object explicitly supplies `triggers: []` with `trigger_disabled: true`; `optional` accepts an explicit subset. A top-level empty array disables every inherited adapter. |
-| `negative_prompt` | String up to 32,768 characters; an empty string clears the service default |
+| `negative_prompt` | String up to 32,768 characters; an empty string clears the service default. `(concept:weight)` weights are read only by models whose `/v1/defaults` backend entry sets `weighted_negative_prompt` (Krea 2); other models reject weighted syntax |
 | `negative_guidance_strength` | Number from 0 through 1 |
 | `negative_guidance_steps` | Integer from 1 through 100 |
 | `cfg` | Positive finite number subject to the existing negative-guidance compatibility rules |
@@ -2930,7 +2932,6 @@ backend/imago/
   resolution.py    aspect-ratio-aware image dimension selection
   image_output.py  atomic image saving and portable parameters
   metadata.py      versioned image generation manifests and extraction
-  prompting.py     official Krea 2 prompt-expansion system instructions
   image_ops.py     tensor/PIL conversion, resizing, and tiled scaling
   upscale.py       spandrel model upscaling with tiled inference
   tiled_redraw.py  whole-image upscale and ordered diffusion redraw

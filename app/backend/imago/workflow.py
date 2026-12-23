@@ -67,7 +67,6 @@ from .profiles import (
     DEFAULT_PROFILE,
     DEFAULT_PROFILE_REVISION,
 )
-from .prompting import EXPANSION_SYSTEM_PROMPT
 from .components import COMPONENTS, Component
 from .residency import HOST_TIER, RESIDENCY, MemoryAdmissionError, device_budget
 from .seedvr2 import SeedVR2Config
@@ -125,6 +124,14 @@ def _default_component(role: str) -> str:
     return bundle.model if role == "dit" else bundle.component(role).name
 
 
+def _default_expansion_instructions() -> str:
+    """The expanding model's declared instructions ("" when none can expand)."""
+    from .backends.registry import expansion_prompt
+
+    declared = expansion_prompt()
+    return declared.text if declared is not None else ""
+
+
 def _default_sampling(key: str) -> Any:
     """The default bundle's own sampling preset value for ``key``."""
     from .backends.registry import descriptor_for
@@ -166,7 +173,8 @@ class WorkflowConfig:
     prompt_theme: Optional[str] = None
     prompt_index: Optional[int] = None
     prompt_seed: Optional[int] = None
-    theme_system_prompt: str = EXPANSION_SYSTEM_PROMPT
+    # The vision-language model's declared expansion instructions.
+    theme_system_prompt: str = field(default_factory=_default_expansion_instructions)
 
     # --- models ---
     model_root: str = loaders.DEFAULT_MODEL_ROOT
@@ -255,7 +263,8 @@ class WorkflowConfig:
     edit_scene_boost: float = PIPELINE_DEFAULTS["edit_scene_boost"]
     edit_grounding_px: int = EDIT_GROUNDING_PX
     edit_system_prompt: str = PIPELINE_DEFAULTS["edit_system_prompt"]
-    edit_prompt_prefix: str = PIPELINE_DEFAULTS["edit_prompt_prefix"]
+    # None prepends the reference mode's own prefix; "" prepends none.
+    edit_prompt_prefix: str | None = None
 
     # --- tiled diffusion upscale ---
     tiled_redraw_model_name: str | None = None
@@ -337,13 +346,18 @@ class WorkflowConfig:
             self.prompt if self.prompt is not None else DEFAULT_PROMPT
         ).strip()
 
-    def apply_edit_prompt_prefix(self, prompt: str) -> str:
-        prefix = self.edit_prompt_prefix.strip()
+    def resolve_edit_prompt_prefix(self) -> str:
+        """The prefix the selected reference mode prepends ("" for none)."""
         mode = self.reference_spec()
+        if mode is None or not mode.prompt_prefix:
+            return ""
+        prefix = mode.prompt_prefix if self.edit_prompt_prefix is None else self.edit_prompt_prefix
+        return prefix.strip()
+
+    def apply_edit_prompt_prefix(self, prompt: str) -> str:
+        prefix = self.resolve_edit_prompt_prefix()
         if (
-            mode is None
-            or not mode.prompt_prefix
-            or not prefix
+            not prefix
             or prompt.lstrip().casefold().startswith(prefix.casefold())
         ):
             return prompt
@@ -790,12 +804,9 @@ def _admit_runtime(
 def _conditioning_pipeline(cfg: WorkflowConfig):
     """The vision-language runtime for descriptions and prompt expansion; it
     must not evict the active diffusion model."""
-    from .backends.registry import get_backend, registered_descriptors
+    from .backends.registry import get_backend, vision_language_descriptor
 
-    provider = next(
-        (descriptor for descriptor in registered_descriptors() if descriptor.vision_language),
-        None,
-    )
+    provider = vision_language_descriptor()
     if provider is None:
         raise RuntimeError("no registered backend provides a vision-language runtime")
     return get_backend(provider.backend_id).conditioning_runtime(cfg)
@@ -952,6 +963,9 @@ def _release_finished_enhancement_models() -> None:
 
 def expand_theme(config: WorkflowConfig, theme: str, seed: int) -> str:
     """Expand one theme with the resident vision-language conditioning model."""
+    from .backends.registry import require_expansion_prompt
+
+    require_expansion_prompt()
     preflight(config)
     with _INFERENCE_COORDINATOR.acquire():
         return _conditioning_pipeline(config).expand_theme(

@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Callable
 
 from pathlib import Path
 
-from .base import AssetCheckingBackend, BackendDescriptor, LoraBackend, ModelBackend
+from .base import AssetCheckingBackend, BackendDescriptor, ExpansionPrompt, LoraBackend, ModelBackend
 from .descriptors import BUILTIN_DESCRIPTORS
 
 if TYPE_CHECKING:
@@ -87,6 +87,35 @@ def descriptor_for(backend_id: str) -> BackendDescriptor:
 
 def registered_descriptors() -> tuple[BackendDescriptor, ...]:
     return tuple(descriptor_for(backend_id) for backend_id in registered_backends())
+
+
+def vision_language_descriptor() -> BackendDescriptor | None:
+    """The backend whose conditioning runtime describes images and expands
+    prompt themes for the service, if one is registered."""
+    return next((descriptor for descriptor in registered_descriptors() if descriptor.vision_language), None)
+
+
+def expansion_prompt() -> ExpansionPrompt | None:
+    """The instructions the vision-language backend expands themes with;
+    ``None`` when no registered backend can expand them."""
+    provider = vision_language_descriptor()
+    return provider.expansion_prompt if provider is not None else None
+
+
+def require_expansion_prompt() -> ExpansionPrompt:
+    """:func:`expansion_prompt`, or a clear error for a theme request."""
+    declared = expansion_prompt()
+    if declared is None:
+        provider = vision_language_descriptor()
+        raise ValueError(
+            "theme expansion is unavailable: "
+            + (
+                f"{provider.display_name} declares no expansion prompt"
+                if provider is not None
+                else "no registered model provides a vision-language runtime"
+            )
+        )
+    return declared
 
 
 def known_samplers() -> frozenset[str]:

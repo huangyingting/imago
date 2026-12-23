@@ -88,6 +88,15 @@ def parse_weighted_negative_prompt(prompt: str) -> ParsedPrompt:
     return ParsedPrompt("".join(pieces), tuple(spans))
 
 
+def has_weighted_concepts(prompt: str) -> bool:
+    """Whether ``prompt`` uses ``(concept:weight)`` syntax (any sign)."""
+    return any(
+        True
+        for pattern in (_POSITIVE_WEIGHT, _NEGATIVE_WEIGHT)
+        for _match in _top_level_matches(prompt, pattern)
+    )
+
+
 def validate_negative_prompt(prompt: str) -> None:
     """Validate comma-delimited plain or positively weighted concepts."""
     if tuple(_top_level_matches(prompt, _NEGATIVE_WEIGHT)):

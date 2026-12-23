@@ -67,6 +67,7 @@ class SupportsPlanning(Protocol):
     prompt_adherence_strength: float
     prompt_adherence_text_scale: float
     negative_guidance_strength: float
+    negative_prompt: str
     extension: str
     quality: int
 
@@ -584,6 +585,18 @@ def validate_execution_plan(plan: ExecutionPlan) -> None:
 
 
 
+def reject_unread_negative_weights(descriptor: BackendDescriptor, negative_prompt: str) -> None:
+    """Reject ``(concept:weight)`` negatives for a model that would encode
+    the syntax as literal text (``BackendDescriptor.weighted_negative_prompt``)."""
+    from .negative_prompt import has_weighted_concepts
+
+    if not descriptor.weighted_negative_prompt and has_weighted_concepts(negative_prompt):
+        raise ValueError(
+            f"{descriptor.display_name} does not read weighted negative concepts such as "
+            "(concept:1.5); remove the weights from the negative prompt"
+        )
+
+
 def validate_backend_request(cfg: SupportsPlanning, descriptor: BackendDescriptor) -> None:
     """Reject settings the selected backend does not declare it supports."""
     from .model_layout import vae_latent_arch
@@ -592,6 +605,9 @@ def validate_backend_request(cfg: SupportsPlanning, descriptor: BackendDescripto
     for feature, settings in FEATURE_SETTINGS.items():
         if settings.in_use(cfg) and not descriptor.takes(feature):
             raise ValueError(f"{name} does not support {settings.label}")
+    if cfg.cfg != 1 or cfg.negative_guidance_strength:
+        # The negative prompt is encoded only for guidance.
+        reject_unread_negative_weights(descriptor, cfg.negative_prompt)
     if cfg.visual_relay_mode != "off" and not descriptor.supports("visual_relay"):
         raise ValueError(f"{name} does not support visual relay")
     _validate_references(cfg, descriptor)

@@ -147,6 +147,7 @@
     "variant": "dev",
     "version": "1",
     "visual_relay_modes": [],
+    "weighted_negative_prompt": false,
     "workflows": [
       "standard"
     ]
@@ -299,6 +300,7 @@
     "variant": "dev",
     "version": "1",
     "visual_relay_modes": [],
+    "weighted_negative_prompt": false,
     "workflows": [
       "standard"
     ]
@@ -451,6 +453,7 @@
     "variant": "dev",
     "version": "1",
     "visual_relay_modes": [],
+    "weighted_negative_prompt": false,
     "workflows": [
       "standard"
     ]
@@ -478,7 +481,7 @@
       "denoise.style-reference-8",
       "guidance.none",
       "guidance.cfg",
-      "guidance.krea2-negative",
+      "guidance.early-negative",
       "finish.tiled-redraw",
       "finish.color-match"
     ],
@@ -559,7 +562,7 @@
     "guidance_modes": [
       "none",
       "cfg",
-      "krea2_negative"
+      "early_negative"
     ],
     "id": "krea2",
     "latent": {
@@ -779,6 +782,7 @@
       "fast",
       "fidelity"
     ],
+    "weighted_negative_prompt": true,
     "workflows": [
       "standard",
       "fast",
@@ -808,7 +812,7 @@
       "denoise.style-reference-8",
       "guidance.none",
       "guidance.cfg",
-      "guidance.krea2-negative",
+      "guidance.early-negative",
       "finish.tiled-redraw",
       "finish.color-match"
     ],
@@ -889,7 +893,7 @@
     "guidance_modes": [
       "none",
       "cfg",
-      "krea2_negative"
+      "early_negative"
     ],
     "id": "krea2",
     "latent": {
@@ -1109,6 +1113,7 @@
       "fast",
       "fidelity"
     ],
+    "weighted_negative_prompt": true,
     "workflows": [
       "standard",
       "fast",
@@ -1138,7 +1143,7 @@
       "denoise.style-reference-8",
       "guidance.none",
       "guidance.cfg",
-      "guidance.krea2-negative",
+      "guidance.early-negative",
       "finish.tiled-redraw",
       "finish.color-match"
     ],
@@ -1219,7 +1224,7 @@
     "guidance_modes": [
       "none",
       "cfg",
-      "krea2_negative"
+      "early_negative"
     ],
     "id": "krea2",
     "latent": {
@@ -1439,6 +1444,7 @@
       "fast",
       "fidelity"
     ],
+    "weighted_negative_prompt": true,
     "workflows": [
       "standard",
       "fast",
@@ -1699,6 +1705,7 @@
     "variant": "sft",
     "version": "1",
     "visual_relay_modes": [],
+    "weighted_negative_prompt": false,
     "workflows": [
       "standard",
       "fast"
@@ -1958,6 +1965,7 @@
     "variant": "sft",
     "version": "1",
     "visual_relay_modes": [],
+    "weighted_negative_prompt": false,
     "workflows": [
       "standard",
       "fast"
@@ -2068,6 +2076,7 @@
     "variant": "dmd",
     "version": "1",
     "visual_relay_modes": [],
+    "weighted_negative_prompt": false,
     "workflows": [
       "standard"
     ]
@@ -2243,6 +2252,7 @@
     "variant": "base",
     "version": "1",
     "visual_relay_modes": [],
+    "weighted_negative_prompt": false,
     "workflows": [
       "standard"
     ]
@@ -2418,6 +2428,7 @@
     "variant": "base",
     "version": "1",
     "visual_relay_modes": [],
+    "weighted_negative_prompt": false,
     "workflows": [
       "standard"
     ]
@@ -2532,6 +2543,7 @@
     "variant": "turbo",
     "version": "1",
     "visual_relay_modes": [],
+    "weighted_negative_prompt": false,
     "workflows": [
       "standard"
     ]
@@ -2646,6 +2658,7 @@
     "variant": "turbo",
     "version": "1",
     "visual_relay_modes": [],
+    "weighted_negative_prompt": false,
     "workflows": [
       "standard"
     ]

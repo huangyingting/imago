@@ -784,3 +784,120 @@ def test_backends_validate_the_service_settings_they_own():
             descriptor.validate_config(WorkflowConfig())
     with pytest.raises(ValueError, match="edit-grounding-px must be between 0 and 4096"):
         validate_settings(replace_config(WorkflowConfig(), edit_grounding_px=5000))
+
+
+def test_shared_modules_name_no_model_family():
+    # A family's ids, labels, prompts and sources live in its own backend
+    # modules; shared code reads them from the descriptor.
+    import re
+
+    from imago.backends.registry import registered_descriptors
+
+    root = Path(__file__).resolve().parents[1] / "backend" / "imago"
+    names = {
+        name
+        for descriptor in registered_descriptors()
+        for name in (descriptor.family, descriptor.family_label, descriptor.display_name, descriptor.backend_id)
+        if name
+    }
+    pattern = re.compile("|".join(re.escape(name) for name in sorted(names)), re.IGNORECASE)
+    shared = [
+        path for path in root.rglob("*.py")
+        if path.relative_to(root).parts[0] not in {"backends", "models", "third_party", "seedvr2", "dlss5nr"}
+    ]
+    # The Qwen3-VL encoder and its chat format serve every family that conditions on it.
+    shared += [root / "models" / "text_encoder.py", root / "models" / "qwen_chat.py"]
+    offenders = [
+        f"{path.relative_to(root)}:{number}: {line.strip()}"
+        for path in shared
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+        if pattern.search(line)
+    ]
+    assert not offenders, "\n".join(offenders)
+
+
+def test_shared_encoder_carries_no_family_conditioning_protocol():
+    # Tap stacking, prefix stripping and weighted negatives belong to the
+    # family that reads them (Krea 2: backends/krea2_conditioning.py).
+    import imago.models.text_encoder as text_encoder
+
+    source = Path(text_encoder.__file__).read_text(encoding="utf-8")
+    for name in ("tap_layers", "negative_prompt", "_template_end", "encode_weighted", "encode_grounded"):
+        assert name not in source
+
+
+def test_guidance_mode_ids_are_family_neutral():
+    from imago.backends.registry import registered_descriptors
+
+    for descriptor in registered_descriptors():
+        for mode in descriptor.guidance_modes:
+            assert descriptor.family not in mode and descriptor.backend_id not in mode
+
+
+def test_expansion_prompt_is_declared_by_the_vision_language_backend():
+    from imago.backends.base import ExpansionPrompt
+    from imago.backends.krea2_contract import DESCRIPTOR as KREA2
+    from imago.backends.registry import expansion_prompt, registered_descriptors, vision_language_descriptor
+
+    provider = vision_language_descriptor()
+    assert provider is not None and provider.expansion_prompt is not None
+    assert expansion_prompt() is provider.expansion_prompt
+    assert provider.expansion_prompt.source.startswith("https://")
+    # Only a model with a vision-language runtime can expand themes.
+    assert all(
+        descriptor.expansion_prompt is None
+        for descriptor in registered_descriptors()
+        if not descriptor.vision_language
+    )
+    with pytest.raises(ValueError, match="without a vision-language runtime"):
+        replace(KREA2, vision_language=False)
+    with pytest.raises(ValueError, match="must not be empty"):
+        ExpansionPrompt("  ")
+
+
+def test_expanded_prompts_record_the_declared_source():
+    from imago import metadata
+    from imago.backends.registry import expansion_prompt
+    from imago.workflow import WorkflowConfig
+
+    declared = expansion_prompt()
+    cfg = WorkflowConfig(prompt_theme="harbor", prompt_index=0, prompt_seed=1)
+    assert cfg.theme_system_prompt == declared.text
+    expansion = metadata._prompt_metadata(cfg, "p", None)["expansion"]
+    assert expansion["system_prompt_source"] == declared.source
+    custom = replace(cfg, theme_system_prompt="Be brief.")
+    assert metadata._prompt_metadata(custom, "p", None)["expansion"]["system_prompt_source"] is None
+
+
+def test_theme_expansion_is_rejected_when_the_provider_declares_no_prompt(monkeypatch):
+    from imago import validation
+    from imago.backends import registry
+    from imago.workflow import WorkflowConfig
+
+    provider = registry.vision_language_descriptor()
+    cfg = WorkflowConfig(prompt_theme="harbor", prompt_index=0, prompt_seed=1)
+    monkeypatch.setattr(registry, "vision_language_descriptor", lambda: replace(provider, expansion_prompt=None))
+    with pytest.raises(
+        ValueError, match=f"theme expansion is unavailable: {provider.display_name} declares no expansion prompt",
+    ):
+        validation.validate_settings(cfg)
+    assert WorkflowConfig().theme_system_prompt == ""
+    monkeypatch.setattr(registry, "vision_language_descriptor", lambda: None)
+    with pytest.raises(ValueError, match="no registered model provides a vision-language runtime"):
+        registry.require_expansion_prompt()
+
+
+def test_weighted_negative_prompts_are_a_declared_capability():
+    from imago.backends.registry import registered_descriptors
+    from imago.negative_prompt import has_weighted_concepts
+
+    readers = {descriptor.backend_id for descriptor in registered_descriptors() if descriptor.weighted_negative_prompt}
+    assert readers == {"krea2"}
+    for descriptor in registered_descriptors():
+        assert descriptor.as_json()["weighted_negative_prompt"] is descriptor.weighted_negative_prompt
+        if not descriptor.weighted_negative_prompt:
+            planning.reject_unread_negative_weights(descriptor, "blurry, (bad hands)")
+            with pytest.raises(ValueError, match="does not read weighted negative concepts"):
+                planning.reject_unread_negative_weights(descriptor, "blurry, (bad hands:1.4)")
+    assert has_weighted_concepts("(a:-1)") and has_weighted_concepts("x, (a:2)")
+    assert not has_weighted_concepts(r"\(a:2\), (plain), b")
