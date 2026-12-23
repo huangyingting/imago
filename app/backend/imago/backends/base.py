@@ -22,6 +22,14 @@ if TYPE_CHECKING:
 
 #: ``stage(name)`` returns a context manager that records one timed stage.
 StageTimer = Callable[[str], AbstractContextManager[None]]
+#: Steps of a render's progress: conditioning, sampling, redraw, color
+#: match, SeedVR2, upscale and blend, final cleanup, tonal balance.
+PROGRESS_STEPS = 8
+
+
+def progress_label(step: int, message: str) -> str:
+    """A progress line for render step ``step`` of :data:`PROGRESS_STEPS`."""
+    return f"[{step}/{PROGRESS_STEPS}] {message}"
 
 TASKS = frozenset({
     "text_to_image",
@@ -232,6 +240,17 @@ class WorkflowOption:
     #: does not drops the LoRAs it would otherwise inherit.
     creative_adapters: bool = True
 
+    def preset(self) -> dict[str, Any]:
+        """The sampling settings the workflow declares (selecting it applies them)."""
+        return {
+            name: value
+            for name, value in (
+                ("steps", self.steps), ("cfg", self.cfg),
+                ("sampler", self.sampler), ("scheduler", self.scheduler),
+            )
+            if value is not None
+        }
+
     def as_json(self) -> dict[str, Any]:
         return {"id": self.id, "label": self.label, "description": self.description,
                 "steps": self.steps, "sampler": self.sampler, "scheduler": self.scheduler,
@@ -405,31 +424,13 @@ class MemoryProfile:
         return activations + references * per_reference
 
 
-class SamplingProfile(Protocol):
-    """A checkpoint's own sampling defaults for one workflow, as a backend's
-    ``sampling_profile`` returns them; shared code reads only these fields."""
+@dataclass(frozen=True)
+class SizePresets:
+    """The framings the Studio offers for a model: every aspect ratio at
+    ``megapixels``, with sides rounded to ``multiple``."""
 
-    @property
-    def profile_id(self) -> str: ...
-    #: The denoise program (``denoise.<program_id>`` capability) it runs.
-    @property
-    def program_id(self) -> str: ...
-    @property
-    def steps(self) -> int: ...
-    #: Whether ``steps`` is the only step count the workflow takes.
-    @property
-    def fixed_steps(self) -> bool: ...
-    @property
-    def cfg(self) -> float: ...
-    @property
-    def sampler(self) -> str: ...
-    @property
-    def scheduler(self) -> str: ...
-    #: Canvas budget and side multiple of the sizes the Studio offers.
-    @property
-    def megapixels(self) -> float: ...
-    @property
-    def multiple(self) -> int: ...
+    megapixels: float
+    multiple: int
 
 
 @dataclass(frozen=True)
@@ -548,7 +549,6 @@ class BackendDescriptor:
     #: The ways the model conditions on uploaded images.
     reference_modes: tuple[ReferenceMode, ...] = ()
     required_roles: tuple[str, ...] = ("dit",)
-    render_stages: tuple[str, ...] = ("conditioning", "sample")
     refine_defaults: RefineDefaults | None = None
     refine_tiling: RefineTiling = field(default_factory=RefineTiling)
     #: Working memory beyond the weights (:meth:`MemoryProfile.activation_bytes`).
@@ -567,11 +567,9 @@ class BackendDescriptor:
     strategy_auxiliary_models: Mapping[str, tuple[str, ...]] = field(
         default_factory=dict, compare=False,
     )
-    #: ``(model, workflow) -> profile`` for backends whose checkpoints carry
-    #: their own sampling defaults; ``None`` uses the descriptor defaults above.
-    sampling_profile: Callable[[str | None, str], SamplingProfile] | None = field(
-        default=None, compare=False, repr=False,
-    )
+    #: Framings offered at the model's own pixel budget; ``None`` offers the
+    #: deployment's.
+    size_presets: SizePresets | None = None
     #: Adapter roles the backend manages itself (validated as bundle assets,
     #: not as user LoRAs).
     builtin_adapter_roles: tuple[str, ...] = ()
@@ -670,6 +668,15 @@ class BackendDescriptor:
                     f"backend {self.backend_id!r}: the refine task and the "
                     "finish.tiled-redraw capability must be declared together"
                 )
+        standard = self.workflow_option("standard")
+        if standard is not None and any(
+            standard.preset().get(name, default) != default
+            for name, default in (
+                ("steps", self.default_steps), ("cfg", self.default_cfg),
+                ("sampler", self.default_sampler), ("scheduler", self.default_scheduler),
+            )
+        ):
+            raise ValueError(f"backend {self.backend_id!r}: the standard workflow must declare the default sampling")
         if self.supports("refine") and self.refine_defaults is None:
             raise ValueError(f"backend {self.backend_id!r} refines without a refine preset")
         if self.expansion_prompt is not None and not self.vision_language:
@@ -729,17 +736,21 @@ class BackendDescriptor:
     def workflow_option(self, workflow_id: str) -> WorkflowOption | None:
         return next((option for option in self.composer.workflows if option.id == workflow_id), None)
 
-    def sampling_preset(self, model: str | None, workflow: str = "standard") -> dict[str, Any]:
-        """``model``'s own steps, CFG, sampler and scheduler for ``workflow``."""
-        profile = self.sampling_profile(model, workflow) if self.sampling_profile else None
-        if profile is not None:
-            return {"steps": profile.steps, "cfg": float(profile.cfg), "sampler": profile.sampler, "scheduler": profile.scheduler}
-        return {
+    def sampling_preset(self, workflow: str = "standard") -> dict[str, Any]:
+        """Steps, CFG, sampler and scheduler of ``workflow``: what its
+        :class:`WorkflowOption` declares over the descriptor defaults."""
+        preset = {
             "steps": self.default_steps,
-            "cfg": None if self.default_cfg is None else float(self.default_cfg),
+            "cfg": self.default_cfg,
             "sampler": self.default_sampler,
             "scheduler": self.default_scheduler,
         }
+        option = self.workflow_option(workflow)
+        if option is not None:
+            preset.update(option.preset())
+        if preset["cfg"] is not None:
+            preset["cfg"] = float(preset["cfg"])
+        return preset
 
     def accepts_sampling(self, sampler: str, scheduler: str) -> bool:
         """Whether the backend samples with ``sampler`` and ``scheduler``.
@@ -772,7 +783,7 @@ class BackendDescriptor:
             "default_sampler": self.default_sampler,
             "default_scheduler": self.default_scheduler,
             "default_steps": self.default_steps,
-            "default_cfg": self.default_cfg,
+            "default_cfg": None if self.default_cfg is None else float(self.default_cfg),
             "minimum_cfg": self.minimum_cfg,
             "license": self.license.as_json(),
             "output_alpha": self.output_alpha,
@@ -780,7 +791,6 @@ class BackendDescriptor:
             "reference_modes": [mode.as_json() for mode in self.reference_modes],
             "visual_relay_modes": list(self.visual_relay_modes),
             "required_roles": list(self.required_roles),
-            "render_stages": list(self.render_stages),
             "refine_defaults": (
                 self.refine_defaults.as_json()
                 if self.refine_defaults is not None
@@ -802,44 +812,48 @@ EDIT_GROUNDING_PX = 512
 
 @dataclass(frozen=True)
 class RenderInputs:
-    batch_size: int = 1
-    seed: int = 0
-    negative_prompt: str = ""
-    workflow: str = "standard"
-    conditioning: str = "text"
-    steps: int = 8
-    guidance_scale: float = 1.0
-    sampler: str = "er_sde"
-    scheduler: str = "simple"
-    negative_guidance_strength: float = 0.0
-    negative_guidance_steps: int = 0
-    prompt_adherence_strength: float = 0.0
-    prompt_adherence_text_scale: float = 1.0
-    seed_variance_strength: float = 0.0
-    seed_variance_percent: float = 50.0
-    seed_variance_distribution: str = "uniform"
-    seed_variance_granularity: str = "values"
-    seed_variance_mask_percent: float = 0.0
-    seed_variance_mask_starts_at: str = "beginning"
-    edit_grounding_px: int = EDIT_GROUNDING_PX
-    edit_system_prompt: str = ""
-    edit_subject_boost: float = 1.0
-    edit_scene_boost: float = 1.0
-    reference_mode: str | None = None
-    reference_resolution: int | None = None
-    reference_source_size: bool = False
-    vae_degrid: bool = True
-    magic_prompt: bool = False
-    snapback: bool = True
+    """The request settings a backend renders with, read from the
+    configuration (:meth:`from_config`)."""
+
+    batch_size: int
+    seed: int
+    negative_prompt: str
+    workflow: str
+    #: The plan's conditioning protocol.
+    conditioning: str
+    steps: int
+    guidance_scale: float
+    sampler: str
+    scheduler: str
+    negative_guidance_strength: float
+    negative_guidance_steps: int
+    prompt_adherence_strength: float
+    prompt_adherence_text_scale: float
+    seed_variance_strength: float
+    seed_variance_percent: float
+    seed_variance_distribution: str
+    seed_variance_granularity: str
+    seed_variance_mask_percent: float
+    seed_variance_mask_starts_at: str
+    edit_grounding_px: int
+    edit_system_prompt: str
+    edit_subject_boost: float
+    edit_scene_boost: float
+    reference_mode: str | None
+    reference_resolution: int | None
+    reference_source_size: bool
+    vae_degrid: bool
+    magic_prompt: bool
+    snapback: bool
 
     @classmethod
-    def from_config(cls, cfg: WorkflowConfig) -> RenderInputs:
-        values = {name: getattr(cfg, name) for name in cls.__dataclass_fields__
-                  if name != "conditioning" and hasattr(cfg, name)}
-        for target, source in (("guidance_scale", "cfg"), ("sampler", "sampler_name")):
-            if hasattr(cfg, source):
-                values[target] = getattr(cfg, source)
-        return cls(**values)
+    def from_config(cls, cfg: WorkflowConfig, conditioning: str) -> RenderInputs:
+        """``cfg``'s settings, rendered with the plan's ``conditioning``."""
+        renamed = {"guidance_scale": "cfg", "sampler": "sampler_name"}
+        return cls(conditioning=conditioning, **{
+            name: getattr(cfg, renamed.get(name, name))
+            for name in cls.__dataclass_fields__ if name != "conditioning"
+        })
 
 
 @dataclass(frozen=True)
@@ -850,12 +864,12 @@ class RenderRequest:
     prompt: str
     width: int
     height: int
+    inputs: RenderInputs
     #: Images in the order the reference mode declares their roles.
     references: tuple[Tensor, ...] = ()
     reference_keys: tuple[str, ...] = ()
     #: Mask roles of the reference mode, by role.
     masks: Mapping[str, Tensor] = field(default_factory=dict)
-    inputs: RenderInputs = field(default_factory=RenderInputs)
 
 
 @dataclass(frozen=True)
@@ -934,18 +948,13 @@ class ModelRuntime(Protocol):
 @runtime_checkable
 class RenderSession(Protocol):
     """Encoded conditioning that can render several seeds without
-    re-encoding. A session renders through the stages its descriptor
-    declares: ``sampling`` and ``decode`` (:class:`RenderStages`), or one
-    ``sample`` stage (:class:`SampleStage`)."""
+    re-encoding, through the render stages: ``sample_latent`` then ``decode``."""
 
     runtime: Any
     rendered_prompt: str
 
-
-@runtime_checkable
-class SampleStage(Protocol):
-    def sample(self, seed: int) -> Tensor:
-        """Return a BHWC float image in ``[0, 1]``."""
+    def sample_latent(self, seed: int) -> Tensor: ...
+    def decode(self, latent: Tensor) -> Tensor: ...
 
 
 @runtime_checkable
@@ -1038,12 +1047,6 @@ class MultipassBackend(Protocol):
         self, runtime: Any, request: RenderRequest, *, cfg: Any, say: Callable[[str], None],
     ) -> MultipassRender:
         """Render ``request`` with its plan's multi-pass strategy."""
-
-
-@runtime_checkable
-class RenderStages(Protocol):
-    def sample_latent(self, seed: int) -> Tensor: ...
-    def decode(self, latent: Tensor) -> Tensor: ...
 
 
 @runtime_checkable

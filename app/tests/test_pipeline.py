@@ -439,6 +439,8 @@ def test_sampling_prepares_static_dit_inputs_once(monkeypatch):
             sampler_name="euler",
             disable_pbar=True,
             latent_is_empty=True,
+            cfg=1.0,
+            scheduler="sgm_uniform",
         )
 
     assert dit.prepare_context_calls == 1
@@ -464,6 +466,8 @@ def test_sampling_cache_separates_prompt_adherence_settings():
             disable_pbar=True,
             prompt_adherence_strength=strength,
             latent_is_empty=True,
+            cfg=1.0,
+            scheduler="sgm_uniform",
         )
 
     assert dit.prepare_context_settings == [(0.0, 1.0), (0.5, 1.0)]
@@ -484,6 +488,8 @@ def test_sampling_cache_invalidates_mutated_conditioning():
         sampler_name="euler",
         disable_pbar=True,
         latent_is_empty=True,
+        cfg=1.0,
+        scheduler="sgm_uniform",
     )
     cond.add_(1)
     pipe.sample(
@@ -494,6 +500,8 @@ def test_sampling_cache_invalidates_mutated_conditioning():
         sampler_name="euler",
         disable_pbar=True,
         latent_is_empty=True,
+        cfg=1.0,
+        scheduler="sgm_uniform",
     )
 
     assert dit.prepare_context_calls == 2
@@ -525,6 +533,7 @@ def test_cfg_runs_positive_and_negative_denoisers(monkeypatch):
         disable_pbar=True,
         negative_cond=torch.tensor(1.0),
         latent_is_empty=True,
+        scheduler="sgm_uniform",
     )
 
     assert output.shape == latent.shape
@@ -608,6 +617,9 @@ def test_zero_negative_guidance_does_not_build_negative_denoiser(monkeypatch):
         negative_cond=torch.tensor(1.0),
         negative_guidance_strength=0.0,
         latent_is_empty=True,
+        cfg=1.0,
+        sampler_name="euler_ancestral",
+        scheduler="sgm_uniform",
     )
 
     assert built == [3.0]
@@ -853,6 +865,7 @@ def test_edit_cfg_reuses_projected_source_tokens(monkeypatch):
         steps=1,
         cfg=2.0,
         sampler_name="euler",
+        scheduler="simple",
         negative_cond=torch.ones(1, 2, 8),
     )
 
@@ -889,6 +902,7 @@ def test_edit_sampling_cache_reuses_projected_sources(monkeypatch):
             latent,
             seed=1,
             steps=1,
+            cfg=1.0,
             sampler_name="euler",
             scheduler=scheduler,
             source_cache_key=(("sha256-a",), 32, 32, "fit"),
@@ -1063,7 +1077,7 @@ def _pointwise_decode(latent):
 
 
 def test_tiled_decode_matches_untiled_and_bounds_tile_size():
-    from imago.models import vae as vae_module
+    from imago import vae_decode
 
     z = torch.randn(1, 16, 1, 300, 170)
     seen = []
@@ -1072,7 +1086,7 @@ def test_tiled_decode_matches_untiled_and_bounds_tile_size():
         seen.append(tuple(latent.shape[-2:]))
         return _pointwise_decode(latent)
 
-    tiled = vae_module.decode_tiled(decode, z, scale=8, tile=128, overlap=32)
+    tiled = vae_decode.decode_tiled(decode, z, scale=8, tile=128, overlap=32)
 
     torch.testing.assert_close(tiled, _pointwise_decode(z))
     assert max(h for h, _ in seen) <= 128 and max(w for _, w in seen) <= 128
@@ -1080,15 +1094,15 @@ def test_tiled_decode_matches_untiled_and_bounds_tile_size():
 
 
 def test_krea_decode_goes_straight_to_tiled_when_free_memory_is_short(monkeypatch):
-    from imago.models import vae as vae_module
+    from imago import vae_decode
 
     pipeline = Krea2Pipeline(Krea2Models(device="cpu", dtype=torch.float32))
     vae = RecordingVAE()
     pipeline.install("vae", vae)
     calls = []
-    monkeypatch.setattr(vae_module, "free_device_memory", lambda _device: 1024)
+    monkeypatch.setattr(vae_decode, "free_device_memory", lambda _device: 1024)
     monkeypatch.setattr(
-        vae_module, "decode_tiled",
+        vae_decode, "decode_tiled",
         lambda decode, latent, **_tiling: calls.append(tuple(latent.shape)) or decode(latent),
     )
 

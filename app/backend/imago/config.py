@@ -471,7 +471,7 @@ def _model_preset(model: str, model_root: object) -> dict[str, Any]:
     except (BundleError, FileNotFoundError, ValueError):
         # Preflight reports a model that does not resolve.
         return values
-    values.update((key, value) for key, value in descriptor_for(backend_id).sampling_preset(model).items() if value is not None)
+    values.update((key, value) for key, value in descriptor_for(backend_id).sampling_preset().items() if value is not None)
     return values
 
 

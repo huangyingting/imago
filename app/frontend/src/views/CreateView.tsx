@@ -683,13 +683,9 @@ function CreateViewComponent({
       const nextBackend = typeof value === "string" ? options?.model_backends[value] : undefined;
       // Unknown models (list not loaded yet) keep their current settings.
       const backendId = (model: string) => options?.model_backends[model]?.id ?? "";
-      const samplingProfile = (model: string) =>
-        options?.model_backends[model]?.sampling_profile ?? "";
       const backendChanged = typeof value === "string"
         && backendId(value) !== backendId(latestValuesRef.current.model);
-      const samplingProfileChanged = typeof value === "string"
-        && samplingProfile(value) !== samplingProfile(latestValuesRef.current.model);
-      if (field === "model" && typeof value === "string" && (backendChanged || samplingProfileChanged)) {
+      if (field === "model" && typeof value === "string" && backendChanged) {
         const prevBackend = options?.model_backends[latestValuesRef.current.model];
         const withoutCfg = nextBackend ? !nextBackend.guidance_modes.includes("cfg") : false;
         const nextSizes = nextBackend?.sizes ?? deploymentSizes;

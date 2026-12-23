@@ -67,6 +67,49 @@ def longest_side_dimensions(
     return max(1, round(width * scale)), max(1, round(height * scale))
 
 
+def fit_dimensions(
+    width: int,
+    height: int,
+    *,
+    multiple: int,
+    max_side: int,
+    min_side: int = 0,
+    area: int | None = None,
+    max_pixels: int | None = None,
+    keep_aspect: bool = True,
+) -> tuple[int, int]:
+    """Fit a ``width`` x ``height`` canvas to a model's limits.
+
+    The canvas scales to ``area`` pixels when given, else down to
+    ``max_pixels``; with ``keep_aspect`` it then scales down to ``max_side``
+    (else each side is clamped on its own). Sides round to ``multiple``
+    within ``[max(min_side, multiple), max_side]``, and the longer side
+    shrinks by ``multiple`` until the canvas fits ``max_pixels``.
+    """
+    lowest = max(min_side, multiple)
+    w = float(max(1, width))
+    h = float(max(1, height))
+    if area is not None:
+        ratio = w / h
+        w, h = math.sqrt(area * ratio), math.sqrt(area / ratio)
+    elif max_pixels is not None and w * h > max_pixels:
+        scale = math.sqrt(max_pixels / (w * h))
+        w *= scale
+        h *= scale
+    if keep_aspect and max(w, h) > max_side:
+        scale = max_side / max(w, h)
+        w *= scale
+        h *= scale
+    out_w = max(lowest, min(max_side, round(w / multiple) * multiple))
+    out_h = max(lowest, min(max_side, round(h / multiple) * multiple))
+    while max_pixels is not None and out_w * out_h > max_pixels and max(out_w, out_h) > lowest:
+        if out_w >= out_h:
+            out_w = max(lowest, out_w - multiple)
+        else:
+            out_h = max(lowest, out_h - multiple)
+    return out_w, out_h
+
+
 def redraw_dimensions(
     width: int, height: int, upscale_by: float, multiple: int,
 ) -> tuple[int, int]:

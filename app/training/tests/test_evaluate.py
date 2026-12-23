@@ -163,7 +163,7 @@ class EvaluateTests(unittest.TestCase):
         self.assertFalse(generated["pipeline-overrides"]["run-seedvr2"])
         options = config_options(build_config_parser())
         loaded = load_config(str(path), options)
-        preset = descriptor_for(bundle["backend"]).sampling_preset(bundle["model"])
+        preset = descriptor_for(bundle["backend"]).sampling_preset()
         for key in ("steps", "cfg", "sampler", "scheduler"):
             self.assertNotIn(key, generated["pipeline-overrides"])
             self.assertEqual(loaded[options[key]], preset[key])

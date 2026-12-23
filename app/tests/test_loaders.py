@@ -1150,7 +1150,7 @@ def test_int8_tensorwise_scalar_scale_extracts_and_dequantizes_without_convrot()
 @pytest.mark.parametrize("backend", ["convert", "kernel"])
 def test_krea2_loads_header_only_int8_checkpoint(tmp_path, monkeypatch, backend):
     from imago.int8 import regular_hadamard
-    from imago.models.dit import Krea2Config, SingleStreamDiT
+    from imago.models.krea2_dit import Krea2Config, SingleStreamDiT
 
     model = SingleStreamDiT(Krea2Config(
         features=128, heads=1, kvheads=1, layers=1,

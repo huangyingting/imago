@@ -2,20 +2,22 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+import numpy as np
 import torch
 from torch import Tensor
 
 from .. import accel, sampling
 from ..bundles import resolve_bundle
 from ..loaders import normalize_model_root
-from ..models.vae import decode_items, diffusers_tiling_suspended
+from ..vae_decode import decode_items, diffusers_tiling_suspended
 from ..components import COMPONENTS, Component, ComponentCache, ComponentRuntime
 from .component_backend import ComponentBackend
-from .base import RefineSettings, RenderRequest, StageTimer
+from .base import RefineSettings, RenderRequest, StageTimer, progress_label
 from .configuration import RuntimeEnvironment, model_dtype
 from .z_image_contract import DENOISE_PROGRAM_ID, DESCRIPTOR, SAMPLER, SCHEDULER
 from .render_planning import CompiledRender, single_pass
@@ -26,6 +28,8 @@ if TYPE_CHECKING:
     from ..workflow import WorkflowConfig
 
 BACKEND_ID = "z_image"
+#: Turbo's flow-matching shift.
+SHIFT = 3.0
 
 _QWEN3_CHAT_TEMPLATE = (
     "{% for message in messages %}<|im_start|>{{ message['role'] }}\n"
@@ -62,6 +66,14 @@ def model_config(environment: RuntimeEnvironment, plan: ExecutionPlan) -> ZImage
 
 def compile_render(cfg: WorkflowConfig) -> CompiledRender:
     return single_pass(cfg, DENOISE_PROGRAM_ID, cfg_scale=1.0, sampler=SAMPLER, scheduler=SCHEDULER)
+
+
+def turbo_sigmas(count: int) -> Tensor:
+    """Turbo's schedule, as the reference pipeline computes it: ``count``
+    evenly spaced sigmas from 1 shifted by :data:`SHIFT` (in float32), then 0."""
+    base = np.array(torch.linspace(1.0, 1 / count, count).tolist()).astype(np.float32)
+    shifted = SHIFT * base / (1 + (SHIFT - 1) * base)
+    return torch.cat([torch.from_numpy(shifted).to(torch.float32), torch.zeros(1)])
 
 
 def _apply_rotary_emb_real(x_in: Tensor, freqs_cis: Tensor) -> Tensor:
@@ -186,6 +198,8 @@ class ZImageRuntime(ComponentRuntime):
         }
         self._tokenizer = None
         self._scheduler = None
+        # SHIFT as the shared sampler's exponential shift.
+        self._model_sampling = sampling.FlowModelSampling(shift=math.log(SHIFT))
 
     @property
     def scheduler(self):
@@ -194,7 +208,7 @@ class ZImageRuntime(ComponentRuntime):
 
             self._scheduler = FlowMatchEulerDiscreteScheduler(
                 num_train_timesteps=1000,
-                shift=3.0,
+                shift=SHIFT,
                 use_dynamic_shifting=False,
             )
         return self._scheduler
@@ -359,7 +373,7 @@ class ZImageRuntime(ComponentRuntime):
         return list(self.role_cache("text_encoder", "prompts", max_entries=16).get_or_compute(prompt, encode))
 
     @torch.inference_mode()
-    def sample(
+    def sample_latent(
         self,
         prompt_embeds: list[Tensor],
         *,
@@ -367,27 +381,33 @@ class ZImageRuntime(ComponentRuntime):
         height: int,
         steps: int,
         seed: int,
-        batch_size: int = 1,
+        batch_size: int,
     ) -> Tensor:
-        pipe = self._t2i_pipeline()
+        """Turbo's Euler sampling, without guidance, of the whole batch in one
+        DiT call per step (the transformer takes a list of images)."""
+        dit = self.dit
+        device = self.models.device
+        scale = DESCRIPTOR.latent_downsample * 2
         # Seeded CPU noise, as every backend draws it: a seed renders the same
         # image on any device, and each batch item equals its own seed alone.
-        latent_scale = pipe.vae_scale_factor * 2
         noise = sampling.seeded_noise(
-            (batch_size, pipe.transformer.in_channels, 2 * (height // latent_scale), 2 * (width // latent_scale)),
-            seed,
-        ).to(self.models.device)
-        out = pipe(
-            prompt_embeds=prompt_embeds,
-            height=height,
-            width=width,
-            num_inference_steps=steps,
-            guidance_scale=0.0,
-            num_images_per_prompt=batch_size,
-            latents=noise,
-            output_type="latent",
-        ).images
-        return self.decode_latents(out)
+            (batch_size, dit.in_channels, 2 * (height // scale), 2 * (width // scale)), seed,
+        ).to(device)
+        conditioning = [embeds for embeds in prompt_embeds for _ in range(batch_size)]
+        sigmas = turbo_sigmas(steps).to(device)
+
+        def velocity(x: Tensor, sigma: Tensor) -> Tensor:
+            timestep = (1000 - sigma * 1000) / 1000
+            output = dit(
+                list(x.to(dit.dtype).unsqueeze(2).unbind(dim=0)), timestep, conditioning, return_dict=False,
+            )[0]
+            # The model predicts the direction toward the noise.
+            return -torch.stack([item.float() for item in output]).squeeze(2)
+
+        return sampling.sample(
+            velocity, noise, torch.zeros_like(noise), sigmas, SAMPLER,
+            self._model_sampling, seed=seed, disable_pbar=True,
+        )
 
     @torch.inference_mode()
     def decode_latents(self, latents: Tensor) -> Tensor:
@@ -401,7 +421,7 @@ class ZImageRuntime(ComponentRuntime):
 
         with diffusers_tiling_suspended(vae):
             return decode_items(
-                latents, decode, scale=8, bytes_per_pixel=DESCRIPTOR.memory.decode_per_pixel,
+                latents, decode, scale=DESCRIPTOR.latent_downsample, bytes_per_pixel=DESCRIPTOR.memory.decode_per_pixel,
                 device=self.models.device, label="Z-Image", finish=lambda pixels: pixels.movedim(1, -1),
             )
 
@@ -410,11 +430,18 @@ class ZImageRuntime(ComponentRuntime):
         self, frame: Tensor, conditioning: list[Tensor], negative: Any, seed: int, settings: RefineSettings,
     ) -> Tensor:
         """Partially denoise one BHWC ``[0, 1]`` frame (RefineRuntime); the
-        model takes no negative conditioning."""
+        model takes no negative conditioning.
+
+        Redraws keep the reference image-to-image pipeline, unlike every
+        other sampling path: it draws the frame's VAE posterior sample and
+        then the noise from one seeded CPU generator, and it starts at step
+        ``int(n - n * strength)`` of an ``n``-step schedule, which can run one
+        step more than ``steps`` (the default 3 steps at 0.35 run 4 of 9).
+        :func:`imago.sampling.executed_sigmas` with seeded noise would change
+        every Turbo redraw."""
         del negative
         strength = max(0.0, min(1.0, float(settings.denoise)))
-        # Diffusers runs int(num_inference_steps * strength) steps; size the
-        # schedule so exactly ``steps`` run, as every backend's refine does.
+        # The smallest schedule whose int(n * strength) covers ``steps``.
         inference_steps = max(settings.steps, round(settings.steps / strength))
         while int(inference_steps * strength) < settings.steps:
             inference_steps += 1
@@ -438,10 +465,10 @@ class ZImageRenderSession:
     width: int
     height: int
     steps: int
-    batch_size: int = 1
+    batch_size: int
 
-    def sample(self, seed: int) -> Tensor:
-        return self.runtime.sample(
+    def sample_latent(self, seed: int) -> Tensor:
+        return self.runtime.sample_latent(
             self.conditioning,
             width=self.width,
             height=self.height,
@@ -449,6 +476,9 @@ class ZImageRenderSession:
             seed=seed,
             batch_size=self.batch_size,
         )
+
+    def decode(self, latent: Tensor) -> Tensor:
+        return self.runtime.decode_latents(latent)
 
 
 class ZImageBackend(ComponentBackend):
@@ -464,7 +494,7 @@ class ZImageBackend(ComponentBackend):
         stage: StageTimer,
         say,
     ) -> ZImageRenderSession:
-        say("[1/8] encoding prompt (Z-Image)")
+        say(progress_label(1, "encoding prompt (Z-Image)"))
         with stage("text_encode"):
             prompt_embeds = runtime.encode_prompt(request.prompt)
         return ZImageRenderSession(

@@ -176,3 +176,41 @@ def test_a_redraw_rounds_to_its_model_tile_multiple(multiple, expected):
         seedvr2_resolution=4_096,
         seedvr2_max_resolution=4_096,
     ) == expected
+
+
+@pytest.mark.parametrize(
+    ("fit", "source", "resolution", "expected"),
+    [
+        ("qwen", (1920, 1080), 1024, (1376, 768)),
+        ("qwen", (1080, 1920), None, (768, 1376)),
+        ("qwen", (1000, 3000), 0, (992, 3008)),
+        # Each side clamps on its own.
+        ("qwen", (8000, 4000), 0, (4096, 4000)),
+        ("qwen", (100, 9000), 4096, (416, 4096)),
+        ("qwen", (4096, 4096), 2048, (2048, 2048)),
+        ("ideogram-canvas", (1920, 1080), None, (1920, 1088)),
+        ("ideogram-canvas", (1920, 1080), 1024, (1024, 576)),
+        ("ideogram-canvas", (20000, 5000), None, (8192, 2048)),
+        ("ideogram-canvas", (100, 40000), None, (256, 8192)),
+        ("ideogram-canvas", (3000, 2000), 8192, (5008, 3344)),
+        ("ideogram-canvas", (255, 257), None, (256, 256)),
+        ("ideogram-reference", (640, 360), None, (640, 352)),
+        ("ideogram-reference", (640, 360), 512, (512, 288)),
+        ("ideogram-reference", (300, 300), 1024, (288, 288)),
+        ("ideogram-reference", (100, 700), None, (256, 704)),
+        ("ideogram-reference", (1000, 250), 600, (608, 256)),
+    ],
+)
+def test_model_canvases_fit_through_one_function(fit, source, resolution, expected):
+    import torch
+
+    from imago.backends import ideogram46, qwen_image
+
+    width, height = source
+    if fit == "qwen":
+        assert qwen_image.edit_canvas_dimensions(width, height, resolution) == expected
+    elif fit == "ideogram-canvas":
+        assert ideogram46.edit_canvas_dimensions(width, height, resolution) == expected
+    else:
+        prepared = ideogram46.prepare_reference_image(torch.zeros(1, height, width, 3), resolution=resolution)
+        assert (prepared.shape[2], prepared.shape[1]) == expected

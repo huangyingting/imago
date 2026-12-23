@@ -8,7 +8,7 @@ import torch.nn as nn
 
 from imago.int8 import ConvRotInt8Linear, ConvRotSpec, device_supports_int8_attention
 from imago.jobs import JobParameters
-from imago.models.dit import Attention, SwiGLU
+from imago.models.krea2_dit import Attention, SwiGLU
 from imago.planning import (
     ACCELERATION_MODES,
     resolve_execution_plan,
@@ -215,7 +215,7 @@ def test_int8_attention_enabled_on_ampere_ada_and_disabled_on_hopper(monkeypatch
 
 
 def test_wanvae_causal_conv3d_still_frame_fast_path_matches_3d():
-    from imago.models.vae import CausalConv3d
+    from imago.models.krea2_vae import CausalConv3d
 
     torch.manual_seed(11)
     conv = CausalConv3d(4, 6, kernel_size=3, padding=1).eval()

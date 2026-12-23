@@ -11,24 +11,18 @@ from typing import TYPE_CHECKING, Any
 import torch
 from torch import Tensor, nn
 
-from ... import accel, performance
+from ... import accel, performance, sampling
 from ...bundles import resolve_bundle
 from ...loaders import normalize_model_root
 from ...lora import LoraFile, load_lora_file, lora_pairs, lora_scale
-from ...models.flux2_vae import (
-    FLUX2_LATENT_CHANNELS,
-    FLUX2_LATENT_DOWNSAMPLE,
-    decode_flux2,
-    flux2_vae_component,
-    load_flux2_vae,
-)
-from ...sampling import seeded_noise
+from ...models.flux2_vae import decode_flux2, flux2_vae_component, load_flux2_vae
 from ...components import COMPONENTS, Component, ComponentCache, ComponentRuntime
 
 from ..component_backend import ComponentBackend
-from ..base import RefineSettings, RenderRequest, StageTimer
+from ..base import RefineSettings, RenderRequest, StageTimer, progress_label
 from ..configuration import RuntimeEnvironment, model_dtype
 from .lora_checks import lora_target
+from .schedule import MossFlowSampling, moss_sigmas
 from ..moss_image_contract import (
     BF16_TEXT_ENCODER,
     DESCRIPTOR,
@@ -39,8 +33,8 @@ from ..moss_image_contract import (
     FAST_DMD_ADAPTER_STRENGTH,
     INT8_TEXT_ENCODER,
     MAX_TEXT_TOKENS,
+    PROTOCOLS,
     SHIFT,
-    moss_profile,
 )
 
 
@@ -58,7 +52,9 @@ class MossModels:
     dit: Path
     text_encoder: Path
     tokenizer: Path
+    #: Encodes redraw frames; ``decode_vae`` decodes every latent.
     vae: Path
+    decode_vae: Path
     adapters: tuple[tuple[Path, float, bool], ...]
     device: str
     dtype: torch.dtype
@@ -81,8 +77,6 @@ def model_config(environment: RuntimeEnvironment, plan: ExecutionPlan) -> MossMo
     foundation = plan.render.foundation
     bundle = resolve_bundle(environment, foundation.model, foundation.backend_id)
     root = Path(normalize_model_root(environment.model_root))
-    vae_name = foundation.decode_vae or foundation.vae
-    vae_path = root / "vae" / vae_name
     int8_te = root / "text_encoders" / INT8_TEXT_ENCODER
     use_int8_te = _uses_int8_text_encoder(environment.model_root, environment.device)
     te_path = int8_te if use_int8_te else root / "text_encoders" / foundation.text_encoder
@@ -90,7 +84,8 @@ def model_config(environment: RuntimeEnvironment, plan: ExecutionPlan) -> MossMo
         dit=root / bundle.component("dit").asset,
         text_encoder=te_path,
         tokenizer=root / bundle.component("tokenizer").asset,
-        vae=vae_path,
+        vae=root / "vae" / foundation.vae,
+        decode_vae=root / "vae" / foundation.decode_vae,
         adapters=tuple(
             (
                 root / "loras" / adapter.model, adapter.strength,
@@ -319,11 +314,6 @@ def _load_int8_qwen35_text_encoder(
     return model.to(device).eval().requires_grad_(False)
 
 
-def _item_sigma(sigma: Tensor, index: int) -> Tensor:
-    """Sigma for one batch item; samplers pass one value per image."""
-    return sigma[index : index + 1] if sigma.ndim and sigma.shape[0] > 1 else sigma
-
-
 class MossRuntime(ComponentRuntime):
     def __init__(
         self, models: MossModels, components: ComponentCache = COMPONENTS,
@@ -346,6 +336,10 @@ class MossRuntime(ComponentRuntime):
             ),
             "vae": flux2_vae_component(owner, models.vae, models.device),
         }
+        if models.decode_vae != models.vae:
+            self.components["decode_vae"] = flux2_vae_component(
+                owner, models.decode_vae, models.device, role="decode_vae",
+            )
 
     @property
     def dit(self):
@@ -449,33 +443,28 @@ class MossRuntime(ComponentRuntime):
     @torch.inference_mode()
     def sample_latent(
         self, positive: Tensor, negative: Tensor | None, *, width: int, height: int,
-        steps: int, cfg: float, seed: int, batch_size: int = 1,
-        sampler: str = "euler", scheduler: str = "moss",
-        uncond_skip_layers: tuple[int, ...] = (22,),
-        uncond_skip_start_percent: float = 0.0,
-        uncond_skip_end_percent: float = 1.0,
+        steps: int, cfg: float, seed: int, batch_size: int, sampler: str, scheduler: str,
+        uncond_skip_layers: tuple[int, ...], uncond_skip_percent: tuple[float, float],
         init_latent: Tensor | None = None,
         denoise: float = 1.0,
     ) -> Tensor:
         """Denoise from noise, or ``denoise`` of the way from ``init_latent``
-        (a redraw) with the same denoiser."""
-        from ... import sampling
-        from .sampling import MossFlowSampling, moss_sigmas
-
+        (a redraw) with the same denoiser. The negative branch skips
+        ``uncond_skip_layers`` between the two sampling percentages."""
         if self.models.dmd and (steps != DMD_STEPS or cfg != 1 or negative is not None):
             raise ValueError(f"MOSS DMD requires {DMD_STEPS} steps, CFG 1, and no negative conditioning")
         if cfg != 1 and negative is None:
             raise ValueError("MOSS CFG requires negative conditioning")
-        # Conditioning stays at batch 1: the denoiser runs one image at a time
-        # (see velocity below).
         model_sampling = MossFlowSampling()
-        sigma_start = model_sampling.percent_to_sigma(uncond_skip_start_percent)
-        sigma_end = model_sampling.percent_to_sigma(uncond_skip_end_percent)
+        scale = DESCRIPTOR.latent_downsample
+        skip_start, skip_end = uncond_skip_percent
+        sigma_start = model_sampling.percent_to_sigma(skip_start)
+        sigma_end = model_sampling.percent_to_sigma(skip_end)
 
         def skip_layers_for(sigma: Tensor) -> tuple[int, ...]:
             if not uncond_skip_layers:
                 return ()
-            if uncond_skip_start_percent <= 0 and uncond_skip_end_percent >= 1:
+            if skip_start <= 0 and skip_end >= 1:
                 return uncond_skip_layers
             value = float(sigma.reshape(-1)[0].detach().cpu())
             return uncond_skip_layers if sigma_end <= value <= sigma_start else ()
@@ -483,19 +472,11 @@ class MossRuntime(ComponentRuntime):
         prepared_cache: dict[str, tuple[Tensor, Tensor] | None] = {}
 
         def velocity(latent: Tensor, sigma: Tensor) -> Tensor:
-            if latent.shape[0] > 1:
-                # One image per DiT call: the compiled DiT specializes batch 1
-                # and a batched graph rounds differently, which made images
-                # drift from their single renders (batching gained only ~3%).
-                return torch.cat([
-                    velocity(latent[i : i + 1], _item_sigma(sigma, i))
-                    for i in range(latent.shape[0])
-                ])
             dit = self.dit
             if "pos" not in prepared_cache:
-                prepared_cache["pos"] = dit.prepare_conditioning(positive, height // 16, width // 16)
+                prepared_cache["pos"] = dit.prepare_conditioning(positive, height // scale, width // scale)
                 prepared_cache["neg"] = (
-                    dit.prepare_conditioning(negative, height // 16, width // 16)
+                    dit.prepare_conditioning(negative, height // scale, width // scale)
                     if cfg != 1 and negative is not None else None
                 )
             prediction = dit(latent, sigma * 1000, positive, prepared=prepared_cache["pos"]).float()
@@ -504,42 +485,45 @@ class MossRuntime(ComponentRuntime):
                     latent, sigma * 1000, negative,
                     skip_layers=skip_layers_for(sigma), prepared=prepared_cache["neg"],
                 ).float()
-                prediction = uncond + cfg * (prediction - uncond)
+                prediction = sampling.cfg_combine(prediction, uncond, cfg)
             return prediction
 
-        noise = seeded_noise(
-            (batch_size, FLUX2_LATENT_CHANNELS, height // FLUX2_LATENT_DOWNSAMPLE, width // FLUX2_LATENT_DOWNSAMPLE), seed
-        ).to(self.models.device)
         if scheduler == "moss":
             sigmas = sampling.executed_sigmas(moss_sigmas, steps, denoise)
         elif scheduler in {"beta", "simple"}:
-            sigmas = sampling.calculate_sigmas(MossFlowSampling(), scheduler, steps, denoise)
+            sigmas = sampling.calculate_sigmas(model_sampling, scheduler, steps, denoise)
         else:
             raise ValueError(f"unsupported MOSS single-pass scheduler {scheduler!r}")
         sigmas = sigmas.to(self.models.device)
-        if init_latent is not None:
+        batch = init_latent.shape[0] if init_latent is not None else batch_size
+        item_shape = (1, DESCRIPTOR.latent_channels, height // scale, width // scale)
+
+        def render(index: int, item_seed: int) -> Tensor:
+            noise = sampling.seeded_noise(item_shape, item_seed).to(self.models.device)
+            # Full ER-SDE steps without solver-space linear extrapolation: its
+            # 2nd/3rd finite differences overshoot on extrapolated denoised
+            # estimates and distort fine anatomy.
             return sampling.sample(
-                velocity, noise, init_latent, sigmas, sampler, model_sampling, seed=seed,
+                velocity, noise,
+                init_latent[index : index + 1] if init_latent is not None else torch.zeros_like(noise),
+                sigmas, sampler, model_sampling, seed=item_seed,
             )
-        if sampler == "euler":
-            for sigma, next_sigma in zip(sigmas[:-1], sigmas[1:]):
-                noise = noise + (next_sigma - sigma) * velocity(noise, sigma)
-        else:
-            # Run full ER-SDE steps without solver-space linear extrapolation:
-            # ER-SDE is a 3rd-order stochastic solver whose 2nd/3rd finite
-            # differences overshoot on extrapolated denoised estimates and
-            # distort fine anatomy.
-            noise = sampling.sample(
-                velocity, noise, torch.zeros_like(noise), sigmas, sampler,
-                model_sampling, seed=seed,
-            )
-        return noise
+
+        # One image per DiT call: the compiled DiT specializes batch 1 and a
+        # batched graph rounds differently, which made images drift from their
+        # single renders (batching gained only ~3%).
+        return sampling.per_item(batch, seed, render)
 
     def _ensure_vae(self) -> Any:
         return self.component("vae", self._load_vae)
 
     def _load_vae(self) -> Any:
         return load_flux2_vae(self.models.vae, self.models.device)
+
+    def _ensure_decode_vae(self) -> Any:
+        if "decode_vae" not in self.components:
+            return self._ensure_vae()
+        return self.component("decode_vae", lambda: load_flux2_vae(self.models.decode_vae, self.models.device))
 
     @torch.inference_mode()
     def encode_image(self, image: Tensor) -> Tensor:
@@ -559,7 +543,7 @@ class MossRuntime(ComponentRuntime):
 
     @torch.inference_mode()
     def decode(self, noise: Tensor) -> Tensor:
-        vae = self._ensure_vae()
+        vae = self._ensure_decode_vae()
         bn, eps = vae.bn, vae.config.batch_norm_eps
         z = noise * (bn.running_var + eps).sqrt().view(1, -1, 1, 1) + bn.running_mean.view(1, -1, 1, 1)
         b, c, h, w = z.shape
@@ -580,7 +564,8 @@ class MossRuntime(ComponentRuntime):
             conditioning, negative if settings.cfg != 1.0 else None,
             width=width, height=height, steps=settings.steps, cfg=settings.cfg, seed=seed,
             batch_size=batch, sampler=settings.sampler, scheduler=settings.scheduler,
-            uncond_skip_layers=(), init_latent=self.encode_image(frame), denoise=settings.denoise,
+            uncond_skip_layers=(), uncond_skip_percent=(0.0, 0.0),
+            init_latent=self.encode_image(frame), denoise=settings.denoise,
         )
         return self.decode(refined)
 
@@ -595,13 +580,11 @@ class MossRenderSession:
     height: int
     steps: int
     cfg: float
-    batch_size: int = 1
-    sampler: str = "euler"
-    scheduler: str = "moss"
-    uncond_skip_layers: tuple[int, ...] = (22,)
-    uncond_skip_start_percent: float = 0.0
-    uncond_skip_end_percent: float = 1.0
-
+    batch_size: int
+    sampler: str
+    scheduler: str
+    uncond_skip_layers: tuple[int, ...]
+    uncond_skip_percent: tuple[float, float]
 
     def decode(self, latent: Tensor) -> Tensor:
         return self.runtime.decode(latent)
@@ -614,8 +597,7 @@ class MossRenderSession:
             sampler=self.sampler,
             scheduler=self.scheduler,
             uncond_skip_layers=self.uncond_skip_layers,
-            uncond_skip_start_percent=self.uncond_skip_start_percent,
-            uncond_skip_end_percent=self.uncond_skip_end_percent,
+            uncond_skip_percent=self.uncond_skip_percent,
         )
 
 
@@ -649,26 +631,23 @@ class MossBackend(ComponentBackend):
     def generation_metadata(self, cfg, plan):
         model = plan.render.foundation.model
         bundle = resolve_bundle(cfg, model, self.descriptor.backend_id)
-        profile = moss_profile(model, cfg.workflow)
+        workflow = PROTOCOLS[cfg.workflow]
         skip_layers = (
             ()
             if self.descriptor.variant == "dmd"
-            else profile.uncond_skip_layers
+            else workflow.uncond_skip_layers
         )
         protocol = {
             "revision": bundle.requirements["revision"],
             "shift": SHIFT,
             "uncond_skip_layers": list(skip_layers),
-            "uncond_skip_percent_range": (
-                [profile.uncond_skip_start_percent, profile.uncond_skip_end_percent]
-                if skip_layers else []
-            ),
+            "uncond_skip_percent_range": list(workflow.uncond_skip_percent) if skip_layers else [],
             "max_sequence_length": MAX_TEXT_TOKENS,
             "noise_dtype": "float32",
             "vae_dtype": "float32",
             "workflow": cfg.workflow,
             "sampling_profile": (
-                "dmd" if self.descriptor.variant == "dmd" else profile.profile_id
+                "dmd" if self.descriptor.variant == "dmd" else workflow.profile_id
             ),
         }
         if self.descriptor.variant == "dmd" or cfg.workflow == "fast":
@@ -702,11 +681,8 @@ class MossBackend(ComponentBackend):
 
     def prepare_render(self, runtime, request: RenderRequest, *, stage: StageTimer, say) -> MossRenderSession:
         denoise = request.plan.render.denoise
-        profile = moss_profile(
-            request.plan.render.foundation.model,
-            request.inputs.workflow,
-        )
-        say(f"[1/8] encoding prompt with Qwen3.5 ({self.descriptor.display_name})")
+        workflow = PROTOCOLS[request.inputs.workflow]
+        say(progress_label(1, f"encoding prompt with Qwen3.5 ({self.descriptor.display_name})"))
         # Accelerate's meta-initialization hooks are process-global: never prefetch DiT here.
         with stage("text_encode"):
             positive = runtime.encode_prompt(request.prompt)
@@ -723,9 +699,8 @@ class MossBackend(ComponentBackend):
             batch_size=request.inputs.batch_size,
             sampler=denoise.sampler,
             scheduler=denoise.scheduler,
-            uncond_skip_layers=profile.uncond_skip_layers,
-            uncond_skip_start_percent=profile.uncond_skip_start_percent,
-            uncond_skip_end_percent=profile.uncond_skip_end_percent,
+            uncond_skip_layers=workflow.uncond_skip_layers,
+            uncond_skip_percent=workflow.uncond_skip_percent,
         )
 
 

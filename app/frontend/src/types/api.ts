@@ -449,13 +449,11 @@ export interface ModelBackend {
   /** Translations of the model's labels and hints, by locale then English text. */
   translations: Record<string, Record<string, string>>;
   minimum_cfg?: number | null;
-  sampling_profile?: string;
   default_sampler: Sampler;
   default_scheduler: Scheduler;
   composer: ModelComposerPolicy;
   output_alpha?: boolean;
   reference_modes?: ReferenceMode[];
-  render_stages?: string[];
   lora_families: string[];
   lora_formats: string[];
   sizes?: SizePresetOption[];

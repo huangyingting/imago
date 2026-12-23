@@ -19,8 +19,8 @@ from ..loaders import (
     require_model,
 )
 from ..lora import meta_weight_shapes, validate_lora_file, with_kohya_names
-from ..models.dit import Krea2Config, SingleStreamDiT
-from ..models.vae import WanVAE
+from ..models.krea2_dit import Krea2Config, SingleStreamDiT
+from ..models.krea2_vae import WanVAE
 
 logger = logging.getLogger(__name__)
 #: Diffusers module names whose native module is not a plain rename.

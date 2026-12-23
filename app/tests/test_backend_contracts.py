@@ -253,7 +253,7 @@ def test_moss_backend_prepare_render_works_with_encode_prompt_only_runtime():
             prompt="a studio portrait",
             width=1024,
             height=1024,
-            inputs=RenderInputs.from_config(cfg),
+            inputs=RenderInputs.from_config(cfg, plan.render.conditioning.protocol),
         ),
         stage=lambda _name: contextlib.nullcontext(),
         say=lambda _msg: None,
@@ -559,9 +559,8 @@ def test_every_other_bundle_gets_a_profile_with_its_own_models_and_preset():
             continue
         values = profiles.resolve_profile(bundle.bundle_id)
         descriptor = descriptor_for(bundle.backend)
-        profile = descriptor.sampling_profile(bundle.model, "standard") if descriptor.sampling_profile else None
         assert values["dit-model"] == bundle.model
-        assert values["steps"] == (profile.steps if profile else descriptor.default_steps)
+        assert values["steps"] == descriptor.default_steps
         assert values["loras"] == [{"name": name, "strength": strength} for name, strength in bundle.loras]
 
 
@@ -592,26 +591,31 @@ def test_default_loras_belong_to_their_bundle_model_only(tmp_path):
         cfg = config_from_args(parse_args(["--config", str(file)]))
         assert cfg.dit_model_name == model
         assert cfg.loras == list(default_loras(model))
-        preset = descriptor_for(model_bundle(model).backend).sampling_preset(model)
+        preset = descriptor_for(model_bundle(model).backend).sampling_preset()
         assert (cfg.steps, cfg.sampler_name, cfg.scheduler) == (preset["steps"], preset["sampler"], preset["scheduler"])
 
 
-def test_moss_descriptor_owns_profiles_and_negative_prompt():
+def test_moss_descriptor_owns_workflows_and_negative_prompt():
     from imago.backends.moss_image_contract import (
         DEFAULT_MOSS_NEGATIVE_PROMPT,
         DESCRIPTOR as MOSS_IMAGE_DESCRIPTOR,
         DMD_DESCRIPTOR as MOSS_IMAGE_DMD_DESCRIPTOR,
+        PROTOCOLS,
     )
 
     assert MOSS_IMAGE_DESCRIPTOR.default_negative_prompt == DEFAULT_MOSS_NEGATIVE_PROMPT
-    programs = {
-        MOSS_IMAGE_DESCRIPTOR.sampling_profile("moss_image_sft", workflow).program_id
-        for workflow in MOSS_IMAGE_DESCRIPTOR.workflow_ids()
+    # Every workflow the composer offers has its protocol and denoise program.
+    assert set(PROTOCOLS) == set(MOSS_IMAGE_DESCRIPTOR.workflow_ids())
+    assert {f"denoise.{protocol.program_id}" for protocol in PROTOCOLS.values()} == {
+        contract.capability_id for contract in MOSS_IMAGE_DESCRIPTOR.capabilities if contract.slot == "denoise"
     }
-    assert programs == {"moss-image", "moss-image-fast-dmd"}
+    assert MOSS_IMAGE_DESCRIPTOR.sampling_preset("fast") == {
+        "steps": 12, "cfg": 3.0, "sampler": "er_sde", "scheduler": "simple",
+    }
     # The 8-step DMD variant never takes local finetunes or the SFT prompt.
     assert not MOSS_IMAGE_DMD_DESCRIPTOR.local_finetunes
-    assert MOSS_IMAGE_DMD_DESCRIPTOR.sampling_profile is None
+    assert MOSS_IMAGE_DMD_DESCRIPTOR.workflow_ids() == ("standard",)
+    assert MOSS_IMAGE_DMD_DESCRIPTOR.size_presets is None
     assert MOSS_IMAGE_DMD_DESCRIPTOR.default_negative_prompt == ""
 
 
@@ -758,19 +762,14 @@ def test_strategy_auxiliary_models_have_owners(backend_id: str):
 
 
 @pytest.mark.parametrize("backend_id", registered_backends())
-def test_render_sessions_implement_the_declared_stages(backend_id: str):
+def test_render_sessions_implement_the_render_stages(backend_id: str):
     import sys
 
     backend = get_backend(backend_id)
     annotation = inspect.signature(type(backend).prepare_render).return_annotation
     module = sys.modules[type(backend).__module__]
     session_cls = getattr(module, annotation) if isinstance(annotation, str) else annotation
-    stages = set(backend.descriptor.render_stages)
-    if {"sampling", "decode"} <= stages:
-        assert all(callable(getattr(session_cls, name, None)) for name in ("sample_latent", "decode"))
-        assert not hasattr(session_cls, "sample")
-    else:
-        assert "sample" in stages and callable(getattr(session_cls, "sample", None))
+    assert all(callable(getattr(session_cls, name, None)) for name in ("sample_latent", "decode"))
 
 
 def test_backends_validate_the_service_settings_they_own():

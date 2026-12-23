@@ -2,7 +2,7 @@ import pytest
 import torch
 
 from imago.backends import krea2_edit as edit
-from imago.models.dit import Krea2Config, SingleStreamDiT
+from imago.models.krea2_dit import Krea2Config, SingleStreamDiT
 from imago.backends.krea2_contract import IDENTITY_EDIT_SYSTEM_PROMPT
 from imago.backends.krea2_pipeline import edit_template
 from imago.models.text_encoder import (

@@ -10,7 +10,7 @@ from PIL import Image
 from imago import native_fp8, workflow
 from imago.lru import LruCache
 from imago.backends import krea2_edit as edit
-from imago.models.dit import (
+from imago.models.krea2_dit import (
     Krea2Config, LastLayer, SingleStreamDiT, SwiGLU, reference_attention,
 )
 from imago.models.text_encoder import IMAGE_PAD, LayerOutputs, Qwen3VLTextEncoder, multimodal_position_ids

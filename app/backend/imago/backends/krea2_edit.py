@@ -15,7 +15,7 @@ import torch.nn.functional as F
 from einops import rearrange
 from torch import Tensor
 
-from ..models.dit import ReferenceAttentionBias, SingleStreamDiT, timestep_embedding
+from ..models.krea2_dit import ReferenceAttentionBias, SingleStreamDiT, image_position_ids, timestep_embedding
 
 @dataclass(frozen=True)
 class ReferenceGeometry:
@@ -39,44 +39,6 @@ class PreparedSources:
     source_grids: tuple[tuple[int, int], ...]
     target_tokens: int
     target_grid: tuple[int, int]
-
-
-def _image_ids(
-    batch_size: int,
-    frame: int,
-    height: int,
-    width: int,
-    device: torch.device | str,
-) -> Tensor:
-    ids = torch.zeros(height, width, 3, device=device, dtype=torch.float32)
-    ids[..., 0] = frame
-    ids[..., 1] = torch.arange(height, device=device, dtype=torch.float32)[:, None]
-    ids[..., 2] = torch.arange(width, device=device, dtype=torch.float32)[None, :]
-    return ids.reshape(1, height * width, 3).expand(batch_size, -1, -1)
-
-
-def _offset_image_ids(
-    batch_size: int,
-    frame: int,
-    height: int,
-    width: int,
-    target_height: int,
-    target_width: int,
-    device: torch.device | str,
-) -> Tensor:
-    """Place a fit-inside reference at its exact centered target-grid offset."""
-    # v1.2.4 uses half-token positions when an odd grid gap has no integer center.
-    offset_h = max(0.0, (target_height - height) / 2)
-    offset_w = max(0.0, (target_width - width) / 2)
-    ids = torch.zeros(height, width, 3, device=device, dtype=torch.float32)
-    ids[..., 0] = frame
-    ids[..., 1] = (
-        torch.arange(height, device=device, dtype=torch.float32) + offset_h
-    )[:, None]
-    ids[..., 2] = (
-        torch.arange(width, device=device, dtype=torch.float32) + offset_w
-    )[None, :]
-    return ids.reshape(1, height * width, 3).expand(batch_size, -1, -1)
 
 
 def _reference_geometry(
@@ -344,14 +306,11 @@ def prepare_edit(
     grid_height, grid_width = sources.target_grid
     device = target_latent.device
     reference_ids = [
-        _offset_image_ids(
-            batch_size,
-            index + 1,
-            height,
-            width,
-            grid_height,
-            grid_width,
-            device,
+        # Each fit-inside reference sits at its centered target-grid offset;
+        # an odd gap takes a half-token position (as v1.2.4 does).
+        image_position_ids(
+            batch_size, index + 1, height, width, device,
+            offset=(max(0.0, (grid_height - height) / 2), max(0.0, (grid_width - width) / 2)),
         )
         for index, (height, width) in enumerate(sources.source_grids)
     ]
@@ -362,13 +321,7 @@ def prepare_edit(
         device=device,
         dtype=torch.float32,
     )
-    target_ids = _image_ids(
-        batch_size,
-        0,
-        grid_height,
-        grid_width,
-        device,
-    )
+    target_ids = image_position_ids(batch_size, 0, grid_height, grid_width, device)
     frequencies = model.pe_embedder(
         torch.cat([text_ids, *reference_ids, target_ids], dim=1)
     )

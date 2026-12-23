@@ -716,7 +716,6 @@ describe("Composer model selection", () => {
           [model]: {
             ...backendLike(MOSS_MODEL),
             composer: { ...backendLike(MOSS_MODEL).composer!, fixed_steps: 25 },
-            sampling_profile: "finetune",
             default_steps: 25,
             default_cfg: 2.5,
             default_sampler: "er_sde",

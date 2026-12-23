@@ -17,6 +17,12 @@ import re
 from functools import lru_cache
 from typing import Iterable
 
+from .loaders import MODEL_SUFFIXES
+
+_MODEL_SUFFIX = re.compile(
+    "(?:" + "|".join(re.escape(suffix) for suffix in MODEL_SUFFIXES) + ")$", re.IGNORECASE,
+)
+
 #: The directory under ``model_root`` that holds the SeedVR2 weights.
 SEEDVR2_DIR = "SEEDVR2"
 
@@ -139,7 +145,7 @@ def parse_checkpoint_display(
     """Derive a clean ``(label, badge)`` pair for UI display from a canonical model ID."""
     resolved_family = family or family_from_model_path(model_id) or ""
     leaf = model_id.rsplit("/", 1)[-1]
-    stem = re.sub(r"\.(?:safetensors|sft|ckpt|pth)$", "", leaf, flags=re.IGNORECASE)
+    stem = _MODEL_SUFFIX.sub("", leaf)
 
     if "__" in stem:
         slug, variant = stem.split("__", 1)

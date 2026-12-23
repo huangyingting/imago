@@ -136,9 +136,11 @@ RENDER_SPECS = {
         StageSpec("conditioning", 1, (StagePort("text", "text"), StagePort("references", "reference", False), StagePort("mask", "mask", False)), (StagePort("conditioning", "conditioning"),)),
         StageSpec("sampling", 1, (StagePort("conditioning", "conditioning"),), (StagePort("latent", "latent"),)),
         StageSpec("decode", 1, (StagePort("latent", "latent"),)),
-        StageSpec("sample", 1, (StagePort("conditioning", "conditioning"),)),
     )
 }
+#: Every backend renders through these stages (a render session's
+#: ``sample_latent`` and ``decode``).
+RENDER_STAGES = ("conditioning", "sampling", "decode")
 
 PRODUCT_SPECS = {
     spec.stage_id: spec for spec in (_image("delivery"),)
@@ -169,7 +171,7 @@ def render_graph(stage_ids: tuple[str, ...], roles: tuple[str, ...]) -> StageGra
             if "mask" in roles:
                 refs["mask"] = StageRef("input", "mask")
         elif current is not None:
-            refs = {"conditioning" if stage_id in {"sampling", "sample"} else "latent": current}
+            refs = {"conditioning" if stage_id == "sampling" else "latent": current}
         else:
             raise ValueError("render stages must begin with conditioning")
         node = StageNode(stage_id, stage_id, 1, refs)

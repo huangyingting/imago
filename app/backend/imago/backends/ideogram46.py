@@ -8,7 +8,6 @@ per-channel shift/scale constants).
 
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -20,6 +19,7 @@ from .. import image_ops, loaders, sampling
 from ..bundles import resolve_bundle
 from ..components import COMPONENTS, Component, ComponentCache, ComponentRuntime
 from ..loaders import normalize_model_root
+from ..resolution import fit_dimensions, longest_side_dimensions
 from ..models.ideogram46 import (
     DEFAULT_ALPHA,
     DEFAULT_MU,
@@ -28,11 +28,11 @@ from ..models.ideogram46 import (
     MAX_REFERENCE_TOKENS,
     QWEN3_VL_ACTIVATION_LAYERS,
     build_sequence_positions,
-    compute_schedule_steps,
     diff_snapback,
     load_ideogram46_transformer,
     normalize_and_pack_reference_latent,
     patch_and_normalize_latent,
+    schedule_sigmas,
     unpatch_and_denormalize_latent,
 )
 from ..models.ideogram46_magic_prompt import (
@@ -47,7 +47,7 @@ from ..planning import (
     ExecutionPlan,
 )
 from .component_backend import ComponentBackend
-from .base import RefineSettings, RenderRequest, StageTimer
+from .base import RefineSettings, RenderRequest, StageTimer, progress_label
 from .configuration import RuntimeEnvironment, model_dtype
 from .ideogram46_contract import DENOISE_PROGRAM_ID, DESCRIPTOR
 
@@ -55,9 +55,8 @@ from .render_planning import CompiledRender, single_pass
 
 
 BACKEND_ID = "ideogram46"
-_MAX_PIXELS = DESCRIPTOR.resolution.max_pixels
-_MIN_SIDE = DESCRIPTOR.resolution.min_dimension
-_MAX_SIDE = DESCRIPTOR.resolution.max_dimension
+#: References encode at sides of whole 2x2 patches of the 16-pixel latent grid.
+_REFERENCE_MULTIPLE = 32
 
 
 def prompt_text(prompt: str, *, add_generation_prompt: bool = True) -> str:
@@ -88,37 +87,13 @@ def encode_text(
     return stacked.permute(1, 2, 3, 0).contiguous().view(bsz, seq_len, -1)
 
 
-def _snap_dimension(value: float, multiple: int) -> int:
-    snapped = int(round(value / multiple)) * multiple
-    return max(_MIN_SIDE, min(_MAX_SIDE, snapped))
-
-
-def _fit_dimensions(
-    width: int,
-    height: int,
-    *,
-    multiple: int,
-    max_pixels: int = _MAX_PIXELS,
-) -> tuple[int, int]:
-    """Scale ``(width, height)`` to fit ``max_pixels`` and snap to ``multiple``."""
-    w = float(max(1, width))
-    h = float(max(1, height))
-    if w * h > max_pixels:
-        scale = math.sqrt(max_pixels / (w * h))
-        w *= scale
-        h *= scale
-    if max(w, h) > _MAX_SIDE:
-        scale = _MAX_SIDE / max(w, h)
-        w *= scale
-        h *= scale
-    out_w = _snap_dimension(w, multiple)
-    out_h = _snap_dimension(h, multiple)
-    while out_w * out_h > max_pixels and max(out_w, out_h) > _MIN_SIDE:
-        if out_w >= out_h:
-            out_w = max(_MIN_SIDE, out_w - multiple)
-        else:
-            out_h = max(_MIN_SIDE, out_h - multiple)
-    return out_w, out_h
+def _fit_dimensions(width: int, height: int, *, multiple: int) -> tuple[int, int]:
+    """``(width, height)`` within the model's canvas limits, snapped to ``multiple``."""
+    policy = DESCRIPTOR.resolution
+    return fit_dimensions(
+        width, height, multiple=multiple, min_side=policy.min_dimension,
+        max_side=policy.max_dimension, max_pixels=policy.max_pixels,
+    )
 
 
 def edit_canvas_dimensions(
@@ -126,17 +101,12 @@ def edit_canvas_dimensions(
     height: int,
     resolution: int | None = None,
 ) -> tuple[int, int]:
-    """Return a 16-aligned output canvas matching source aspect (optional long-side cap)."""
+    """Return an output canvas matching the source aspect (optional long-side size)."""
     if width <= 0 or height <= 0:
         raise ValueError("source dimensions must be positive")
     if resolution is not None and resolution > 0:
-        scale = float(resolution) / float(max(width, height))
-        return _fit_dimensions(
-            int(round(width * scale)),
-            int(round(height * scale)),
-            multiple=16,
-        )
-    return _fit_dimensions(width, height, multiple=16)
+        width, height = longest_side_dimensions(width, height, resolution)
+    return _fit_dimensions(width, height, multiple=DESCRIPTOR.resolution.multiple)
 
 
 def prepare_reference_image(
@@ -147,15 +117,10 @@ def prepare_reference_image(
     """Prepare one BHWC ``[0, 1]`` RGB reference image at 32-aligned dimensions."""
     img = image_bhwc[:1, :, :, :3]
     _, src_h, src_w, _ = img.shape
+    fit_w, fit_h = src_w, src_h
     if resolution is not None and resolution > 0 and max(src_w, src_h) > resolution:
-        scale = float(resolution) / float(max(src_w, src_h))
-        target_w, target_h = _fit_dimensions(
-            int(round(src_w * scale)),
-            int(round(src_h * scale)),
-            multiple=32,
-        )
-    else:
-        target_w, target_h = _fit_dimensions(src_w, src_h, multiple=32)
+        fit_w, fit_h = longest_side_dimensions(src_w, src_h, resolution)
+    target_w, target_h = _fit_dimensions(fit_w, fit_h, multiple=_REFERENCE_MULTIPLE)
     if target_w != src_w or target_h != src_h:
         img = image_ops.resize_bhwc(img, "lanczos", target_w, target_h)
     return img
@@ -397,7 +362,7 @@ class Ideogram46Runtime(ComponentRuntime):
     ) -> Tensor:
         dit = self._ensure_dit()
         device = torch.device(self.models.device)
-        grid_h, grid_w = height // 16, width // 16
+        grid_h, grid_w = height // DESCRIPTOR.latent_downsample, width // DESCRIPTOR.latent_downsample
         n_img = grid_h * grid_w
         num_text = int(llm_features.shape[1])
 
@@ -418,59 +383,35 @@ class Ideogram46Runtime(ComponentRuntime):
             num_text, list(ref_grids), grid_h, grid_w, device=device,
         )
         cos, sin = dit.rotary_emb(pos_ids)
-        pairs, t_start = compute_schedule_steps(
-            height, width, steps, mu=mu, std=std, alpha=alpha, denoise=denoise,
-        )
-        if sampler_name != "euler":
-            t_values = [pairs[0][0], *(t_next for _, t_next in pairs)]
-            sigmas = torch.tensor(
-                [0.0 if t >= 1.0 else max(0.0, min(1.0, 1.0 - t)) for t in t_values],
-                device=device,
-                dtype=torch.float32,
-            )
-            model_sampling = sampling.FlowModelSampling(shift=0.0)
+        sigmas = sampling.executed_sigmas(
+            schedule_sigmas(height, width, mu=mu, std=std, alpha=alpha), steps, denoise,
+        ).to(device)
+        # ``t = 1 - sigma`` runs from noise to clean (an identity shift), and
+        # the model's velocity points toward the clean image.
+        model_sampling = sampling.FlowModelSampling(shift=0.0)
 
-            def _denoise(x: Tensor, sigma: Tensor) -> Tensor:
-                t_tensor = (1.0 - sigma.float()).clamp(0.0, 1.0).to(device=device)
-                v = dit.forward_step(
-                    x, llm_embeds, ref_embeds, t_tensor, cos, sin, segment_ids=None,
-                )
-                return -v.float()
+        def velocity(x: Tensor, sigma: Tensor) -> Tensor:
+            t_tensor = (1.0 - sigma.float()).clamp(0.0, 1.0).to(device=device)
+            return -dit.forward_step(
+                x, llm_embeds, ref_embeds, t_tensor, cos, sin, segment_ids=None,
+            ).float()
 
-        results: list[Tensor] = []
-        for idx in range(batch_size):
-            item_seed = sampling.item_seed(seed, idx)
+        def render(index: int, item_seed: int) -> Tensor:
             noise = sampling.seeded_noise((1, n_img, dit.config.in_channels), item_seed).to(device=device)
-            if sampler_name == "euler":
-                if init_latent is not None and denoise < 1.0:
-                    clean = init_latent[idx : idx + 1].to(device=device, dtype=torch.float32)
-                    z = t_start * clean + (1.0 - t_start) * noise
-                else:
-                    z = noise
-
-                for t_curr, t_next in pairs:
-                    t_tensor = torch.full((1,), t_curr, device=device, dtype=torch.float32)
-                    v = dit.forward_step(
-                        z, llm_embeds, ref_embeds, t_tensor, cos, sin, segment_ids=None,
-                    )
-                    z = z + v.float() * (t_next - t_curr)
+            if init_latent is not None and denoise < 1.0:
+                clean = init_latent[index : index + 1].to(device=device, dtype=torch.float32)
+            elif sampler_name == "euler":
+                # The reference Euler starts from the noise itself at the
+                # schedule's first (clamped, not quite 1) sigma.
+                clean = noise
             else:
-                if init_latent is not None and denoise < 1.0:
-                    clean = init_latent[idx : idx + 1].to(device=device, dtype=torch.float32)
-                else:
-                    clean = torch.zeros_like(noise)
-                z = sampling.sample(
-                    _denoise,
-                    noise,
-                    clean,
-                    sigmas,
-                    sampler_name,
-                    model_sampling,
-                    seed=item_seed,
-                    disable_pbar=True,
-                )
-            results.append(z)
-        return torch.cat(results, dim=0)
+                clean = torch.zeros_like(noise)
+            return sampling.sample(
+                velocity, noise, clean, sigmas, sampler_name, model_sampling,
+                seed=item_seed, disable_pbar=True,
+            )
+
+        return sampling.per_item(batch_size, seed, render)
 
     @torch.inference_mode()
     def refine_frame(
@@ -495,7 +436,8 @@ class Ideogram46Runtime(ComponentRuntime):
             init_latent=init_lat,
             denoise=denoise,
         )
-        return self.decode_vae(sampled, grid_h=h // 16, grid_w=w // 16)
+        scale = DESCRIPTOR.latent_downsample
+        return self.decode_vae(sampled, grid_h=h // scale, grid_w=w // scale)
 
 
 @dataclass
@@ -528,8 +470,8 @@ class Ideogram46RenderSession:
     def decode(self, samples: Tensor) -> Tensor:
         decoded = self.runtime.decode_vae(
             samples,
-            grid_h=self.height // 16,
-            grid_w=self.width // 16,
+            grid_h=self.height // DESCRIPTOR.latent_downsample,
+            grid_w=self.width // DESCRIPTOR.latent_downsample,
         )
         if (
             self.snapback_source is not None
@@ -563,10 +505,11 @@ class Ideogram46Backend(ComponentBackend):
         ref_grids: list[tuple[int, int]] = []
         snapback_source: Tensor | None = None
         if raw_refs:
-            say(
-                f"[1/8] encoding {len(raw_refs)} reference image"
-                f"{'s' if len(raw_refs) != 1 else ''} (Ideogram 4.6)"
-            )
+            say(progress_label(
+                1,
+                f"encoding {len(raw_refs)} reference image"
+                f"{'s' if len(raw_refs) != 1 else ''} (Ideogram 4.6)",
+            ))
             with stage("edit_source_encode"):
                 resolution = inputs.reference_resolution
                 prepared_refs = [
@@ -605,7 +548,7 @@ class Ideogram46Backend(ComponentBackend):
 
         effective_prompt = request.prompt
         if inputs.magic_prompt:
-            say("[1/8] expanding Magic Prompt (Ideogram 4.6)")
+            say(progress_label(1, "expanding Magic Prompt (Ideogram 4.6)"))
             with stage("magic_prompt"):
                 effective_prompt = runtime.expand_magic_prompt(
                     request.prompt,
@@ -616,7 +559,7 @@ class Ideogram46Backend(ComponentBackend):
                     seed=inputs.seed,
                 )
 
-        say("[1/8] encoding prompt (Ideogram 4.6)")
+        say(progress_label(1, "encoding prompt (Ideogram 4.6)"))
         with stage("text_encode"):
             conditioning = runtime.encode_conditioning(
                 effective_prompt,

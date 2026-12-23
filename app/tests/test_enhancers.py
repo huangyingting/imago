@@ -5,7 +5,7 @@ from __future__ import annotations
 import torch
 
 from imago import enhancers
-from imago.models.dit import enhanced_text_context
+from imago.models.krea2_dit import enhanced_text_context
 
 
 def test_seed_variance_is_deterministic_and_independent_per_batch_item():

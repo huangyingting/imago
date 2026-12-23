@@ -12,7 +12,7 @@ import torch
 import torch.nn as nn
 from safetensors.torch import save_file
 
-from imago import bundles, memory_admission, planning, validation, workflow
+from imago import bundles, memory_admission, planning, sampling, validation, workflow
 from imago.backends import registry
 from imago.backends.base import RedrawRequest, RenderInputs, RenderRequest
 from imago.backends.refine_tiling import redraw
@@ -37,12 +37,12 @@ from imago.models.ideogram46 import (
     Ideogram46Config,
     Ideogram46Transformer,
     build_sequence_positions,
-    compute_schedule_steps,
     diff_snapback,
     fuse_diffusers_attention_keys,
     load_ideogram46_transformer,
     normalize_and_pack_reference_latent,
     patch_and_normalize_latent,
+    schedule_sigmas,
     unpatch_and_denormalize_latent,
 )
 from imago.models.text_encoder import Qwen3VLTextEncoder
@@ -60,6 +60,13 @@ DEFAULT_IDEOGRAM46_MAGIC_PROMPT_LORA = _BUNDLE.component("magic_prompt_lora").na
 def validate_settings(cfg: workflow.WorkflowConfig) -> None:
     """Every backend's requests are checked from its descriptor by planning."""
     planning.resolve_execution_plan(cfg)
+
+
+def _render_inputs(**updates) -> RenderInputs:
+    """A default configuration's render inputs, seed 0, with ``updates``."""
+    from dataclasses import replace
+
+    return replace(RenderInputs.from_config(workflow.WorkflowConfig(), "text"), **{"seed": 0, **updates})
 
 
 def _tiny_config() -> Ideogram46Config:
@@ -375,25 +382,22 @@ def test_latent_norm_roundtrip_and_reference_packing():
 
 
 def test_logit_normal_schedule_and_denoise_slice():
-    pairs_512, t_start_full = compute_schedule_steps(512, 512, 12)
-    assert len(pairs_512) == 12
-    assert t_start_full < 0.01
-    for t_curr, t_next in pairs_512:
-        assert t_next > t_curr
-    assert pairs_512[-1][1] == pytest.approx(1.0)
+    sigmas_512 = schedule_sigmas(512, 512)(12)
+    assert len(sigmas_512) == 13
+    assert 1.0 - float(sigmas_512[0]) < 0.01
+    assert bool((sigmas_512[1:] < sigmas_512[:-1]).all())
+    assert float(sigmas_512[-1]) == 0.0
 
-    # Higher resolution shifts schedule toward higher noise (smaller t at midpoint)
-    pairs_1024, _ = compute_schedule_steps(1024, 1024, 12)
-    assert pairs_1024[6][0] < pairs_512[6][0]
+    # Higher resolution shifts schedule toward higher noise (larger sigma at midpoint)
+    sigmas_1024 = schedule_sigmas(1024, 1024)(12)
+    assert sigmas_1024[6] > sigmas_512[6]
 
     # Partial denoise runs exactly ``steps`` intervals of the schedule
     # stretched to steps / denoise, ending clean (executed-steps semantics).
-    pairs_ref, t_start_ref = compute_schedule_steps(1024, 1024, 4, denoise=0.35)
-    assert len(pairs_ref) == 4
-    assert pairs_ref[0][0] == pytest.approx(t_start_ref)
-    assert pairs_ref[-1][1] == pytest.approx(pairs_1024[-1][1])
-    stretched, _ = compute_schedule_steps(1024, 1024, int(4 / 0.35))
-    assert pairs_ref == stretched[-4:]
+    partial = sampling.executed_sigmas(schedule_sigmas(1024, 1024), 4, 0.35)
+    assert len(partial) == 5
+    assert float(partial[-1]) == 0.0
+    assert torch.equal(partial, schedule_sigmas(1024, 1024)(int(4 / 0.35))[-5:])
 
 
 def test_diff_snapback_preserves_unedited_pixels():
@@ -703,7 +707,7 @@ def test_backend_prepare_render_sample_and_redraw_with_mocks(tmp_path: Path):
     )
     req = RenderRequest(
         plan=fake_plan,
-        inputs=RenderInputs(vae_degrid=False),
+        inputs=_render_inputs(vae_degrid=False),
         prompt="a bright red cube",
         width=64,
         height=64,
@@ -719,7 +723,7 @@ def test_backend_prepare_render_sample_and_redraw_with_mocks(tmp_path: Path):
     ref_img = torch.full((1, 256, 256, 3), 0.4, dtype=torch.float32)
     edit_req = RenderRequest(
         plan=fake_plan,
-        inputs=RenderInputs(reference_mode="instruction", reference_source_size=True, vae_degrid=False),
+        inputs=_render_inputs(reference_mode="instruction", reference_source_size=True, vae_degrid=False),
         prompt="make it brighter",
         width=256,
         height=256,
@@ -1191,7 +1195,7 @@ def test_magic_prompt_bundle_discovery_validation_and_prepare_render(tmp_path: P
         runtime,
         RenderRequest(
             plan=fake_plan,
-            inputs=RenderInputs(vae_degrid=False, magic_prompt=True, seed=99),
+            inputs=_render_inputs(vae_degrid=False, magic_prompt=True, seed=99),
             prompt="a red barn",
             width=1024,
             height=1024,
@@ -1278,9 +1282,7 @@ def test_ideogram46_supported_samplers_and_const_duality(tmp_path: Path):
     llm_embeds, ref_embeds = dit.project_conditioning(feats, None)
     pos_ids = build_sequence_positions(6, [], 4, 4, device=torch.device("cpu"))
     cos, sin = dit.rotary_emb(pos_ids)
-    pairs, _ = compute_schedule_steps(64, 64, 4)
-    t_vals = [pairs[0][0], *(t_next for _, t_next in pairs)]
-    sigmas = torch.tensor([0.0 if t >= 1.0 else 1.0 - t for t in t_vals], dtype=torch.float32)
+    sigmas = schedule_sigmas(64, 64)(4)
     gen = torch.Generator(device="cpu").manual_seed(sampling.item_seed(123, 0))
     noise = torch.randn((1, 16, cfg.in_channels), generator=gen, dtype=torch.float32)
 
@@ -1338,8 +1340,8 @@ def test_rubber_duck_fixes_quantized_dit_and_magic_prompt_json(tmp_path: Path):
     step_out = dit.forward_step(x_img, llm_h, None, torch.tensor([0.5]), cos, sin)
     assert step_out.shape == (1, 16, cfg.in_channels)
 
-    # 3. compute_schedule_steps with denoise=0 returns empty pairs
-    assert compute_schedule_steps(1024, 1024, 12, denoise=0.0) == ([], 1.0)
+    # 3. A schedule with denoise=0 runs no steps
+    assert len(sampling.executed_sigmas(schedule_sigmas(1024, 1024), 12, 0.0)) == 0
 
 
 def test_rubber_duck_fixes_prepare_render_redraw_validation_and_planning(tmp_path: Path, monkeypatch):
@@ -1469,7 +1471,7 @@ def test_rubber_duck_fixes_prepare_render_redraw_validation_and_planning(tmp_pat
             rt,
             RenderRequest(
                 plan=fake_plan,
-                inputs=RenderInputs(reference_mode="instruction", vae_degrid=False),
+                inputs=_render_inputs(reference_mode="instruction", vae_degrid=False),
                 prompt="edit",
                 width=1024,
                 height=1024,
@@ -1486,7 +1488,7 @@ def test_rubber_duck_fixes_prepare_render_redraw_validation_and_planning(tmp_pat
         rt,
         RenderRequest(
             plan=fake_plan,
-            inputs=RenderInputs(reference_mode="instruction", reference_source_size=True, vae_degrid=False),
+            inputs=_render_inputs(reference_mode="instruction", reference_source_size=True, vae_degrid=False),
             prompt="edit",
             width=992,
             height=496,
@@ -1503,7 +1505,7 @@ def test_rubber_duck_fixes_prepare_render_redraw_validation_and_planning(tmp_pat
         rt,
         RenderRequest(
             plan=fake_plan,
-            inputs=RenderInputs(
+            inputs=_render_inputs(
                 reference_mode="instruction",
                 reference_source_size=True,
                 vae_degrid=False,

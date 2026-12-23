@@ -16,7 +16,9 @@ from typing import Any, Protocol
 from .backends.base import FEATURE_SETTINGS, BackendDescriptor, CapabilityContract, ReferenceMode
 from .backends.render_planning import CompiledRender
 from .loaders import LoraCatalogEntry
-from .stages import FINISH_SPECS, PRODUCT_SPECS, RENDER_SPECS, StageGraph, finish_graph, program_graph, render_graph
+from .stages import (
+    FINISH_SPECS, PRODUCT_SPECS, RENDER_SPECS, RENDER_STAGES, StageGraph, finish_graph, program_graph, render_graph,
+)
 
 
 PLAN_SCHEMA = 4
@@ -352,12 +354,7 @@ class ExecutionPlan:
 
     @property
     def render_graph(self) -> StageGraph:
-        from .backends.registry import UnknownBackend, descriptor_for
-        try:
-            stages = descriptor_for(self.render.foundation.backend_id).render_stages
-        except UnknownBackend:
-            stages = ("conditioning", "sample")
-        return render_graph(stages, self.intent.reference_roles)
+        return render_graph(RENDER_STAGES, self.intent.reference_roles)
 
     def __post_init__(self) -> None:
         payload = self.as_json(include_fingerprint=False)

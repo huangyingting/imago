@@ -992,8 +992,8 @@ but not to guarantee platform-independent identical pixels.
 | --- | --- |
 | Base resolution | `resolution.py`, `WorkflowConfig.resolve_size()` |
 | Text and grounded conditioning | `models/text_encoder.py`, `backends/krea2_conditioning.py` |
-| DiT patching, RoPE, and forward pass | `models/dit.py` |
-| Conditioning enhancers | `enhancers.py` (seed variance), `models/dit.py` (prompt adherence) |
+| DiT patching, RoPE, and forward pass | `models/krea2_dit.py` |
+| Conditioning enhancers | `enhancers.py` (seed variance), `models/krea2_dit.py` (prompt adherence) |
 | Flow schedules and solvers | `sampling.py` |
 | Krea 2 latent/VAE pipeline | `backends/krea2_pipeline.py` |
 | Krea 2 Identity Edit geometry and attention | `backends/krea2_edit.py` |

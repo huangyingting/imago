@@ -12,7 +12,7 @@ from ..moss_image_contract import (
     DMD_SAMPLER,
     DMD_SCHEDULER,
     FAST_DMD_ADAPTER_STRENGTH,
-    moss_profile,
+    PROTOCOLS,
 )
 from ..render_planning import CompiledRender, single_pass
 
@@ -34,7 +34,6 @@ def _compile(cfg: WorkflowConfig, *, dmd: bool) -> CompiledRender:
     validate_settings(cfg, dmd=dmd)
     adapters: list[AdapterPlan] = []
     fast_dmd = cfg.workflow == "fast" and not dmd
-    profile = moss_profile(cfg.dit_model_name, cfg.workflow)
     if dmd or fast_dmd:
         bundle = required_template_bundle(DMD_DESCRIPTOR.backend_id)
         adapters.append(
@@ -59,7 +58,7 @@ def _compile(cfg: WorkflowConfig, *, dmd: bool) -> CompiledRender:
                     )
                 )
     return single_pass(
-        cfg, DMD_PROGRAM_ID if dmd else profile.program_id,
+        cfg, DMD_PROGRAM_ID if dmd else PROTOCOLS[cfg.workflow].program_id,
         sampler=DMD_SAMPLER if dmd else None, scheduler=DMD_SCHEDULER if dmd else None,
         adapters=tuple(adapters),
     )

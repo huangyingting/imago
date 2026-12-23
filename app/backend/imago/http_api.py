@@ -98,6 +98,7 @@ from .model_layout import SEEDVR2_DIR
 from .loaders import (
     LORA_COLLECTION_MANIFEST,
     LORA_COLLECTION_METADATA,
+    MODEL_SUFFIXES,
     available_supported_lora_collections,
     available_generation_models,
     available_models,
@@ -547,28 +548,14 @@ def model_backend_payload(
     declared_name: str | None = None,
 ) -> dict[str, Any]:
     """Everything the Studio knows about one checkpoint: its backend
-    descriptor plus the presets (steps, samplers, schedulers, workflows) of
-    the checkpoint's own sampling profile. The UI never restates these."""
-    from .backends.descriptors import composer_for_model
+    descriptor with its presets (steps, samplers, schedulers, workflows,
+    sizes). The UI never restates these."""
     from .backends.registry import descriptor_for
     from .model_layout import filter_decode_vaes, parse_checkpoint_display
     from .planning import capabilities_for
 
     descriptor = descriptor_for(backend_id)
     contracts = capabilities_for(backend_id)
-    sampling_profile = descriptor.sampling_profile
-    profile = sampling_profile(model, "standard") if sampling_profile else None
-    if profile is not None:
-        # A checkpoint offers the denoise programs of its own profiles.
-        selected_denoise = {
-            f"denoise.{sampling_profile(model, workflow).program_id}"
-            for workflow in descriptor.workflow_ids()
-        }
-        contracts = {
-            capability_id: contract
-            for capability_id, contract in contracts.items()
-            if contract.slot != "denoise" or capability_id in selected_denoise
-        }
     exact_steps = {
         contract.exact_steps for contract in contracts.values()
         if contract.slot == "denoise"
@@ -591,22 +578,12 @@ def model_backend_payload(
             name: " · ".join(part for part in parse_checkpoint_display(name) if part)
             for name in compatible_vaes
         },
-        "composer": composer_for_model(descriptor, model),
         "capabilities": list(contracts),
         "fixed_steps": next(iter(exact_steps)) if len(exact_steps) == 1 else None,
     }
-    preset = descriptor.sampling_preset(model)
-    payload.update(
-        default_steps=preset["steps"],
-        default_cfg=preset["cfg"],
-        default_sampler=preset["sampler"],
-        default_scheduler=preset["scheduler"],
-    )
-    if profile is not None:
-        payload.update(
-            sampling_profile=profile.profile_id,
-            fixed_steps=profile.steps if profile.fixed_steps else None,
-            sizes=megapixel_aspect_ratio_presets(profile.megapixels, profile.multiple),
+    if descriptor.size_presets is not None:
+        payload["sizes"] = megapixel_aspect_ratio_presets(
+            descriptor.size_presets.megapixels, descriptor.size_presets.multiple,
         )
     return payload
 
@@ -658,8 +635,7 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
                 entry.name
                 for entry in seedvr2_dir.iterdir()
                 if entry.is_file()
-                and entry.suffix.lower()
-                in {".safetensors", ".sft", ".ckpt", ".pth"}
+                and entry.suffix.lower() in MODEL_SUFFIXES
                 and not entry.name.startswith(".")
                 and "vae" not in entry.name.casefold()
             ),

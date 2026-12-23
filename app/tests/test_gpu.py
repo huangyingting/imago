@@ -64,9 +64,10 @@ def test_resident_qwen_expands_a_theme(pipeline):
 def test_sampling_is_seed_deterministic(pipeline):
     cond = pipeline.encode_prompt(PROMPT)
     latent = pipeline.empty_latent(256, 256)
-    a = pipeline.sample(cond, latent, seed=1234, steps=2)
-    b = pipeline.sample(cond, latent, seed=1234, steps=2)
-    c = pipeline.sample(cond, latent, seed=4321, steps=2)
+    sampling = dict(cfg=1.0, sampler_name="euler_ancestral", scheduler="sgm_uniform", latent_is_empty=True)
+    a = pipeline.sample(cond, latent, seed=1234, steps=2, **sampling)
+    b = pipeline.sample(cond, latent, seed=1234, steps=2, **sampling)
+    c = pipeline.sample(cond, latent, seed=4321, steps=2, **sampling)
     assert torch.equal(a, b)
     assert not torch.equal(a, c)
     assert a.shape == (1, 16, 32, 32)      # /8 VAE stride
@@ -85,7 +86,8 @@ def test_vae_round_trip(pipeline):
 def test_txt2img_small(pipeline):
     cond = pipeline.encode_prompt(PROMPT)
     image = pipeline.vae_decode(pipeline.sample(
-        cond, pipeline.empty_latent(256, 256), 7, 4, latent_is_empty=True,
+        cond, pipeline.empty_latent(256, 256), 7, 4, 1.0, "euler_ancestral", "sgm_uniform",
+        latent_is_empty=True,
     ))
     assert image.shape == (1, 256, 256, 3)
     assert 0.0 <= float(image.min()) and float(image.max()) <= 1.0
@@ -129,7 +131,7 @@ def test_gpu_factored_edit_attention_stays_fused_at_generation_resolution():
     from torch.nn.attention import SDPBackend, sdpa_kernel
 
     from imago.backends import krea2_edit as edit
-    from imago.models.dit import reference_attention
+    from imago.models.krea2_dit import reference_attention
 
     bias = edit._reference_attention_bias(
         [1.25], None, 53, [4096], 16384, [(64, 64)], "cuda", torch.bfloat16,
@@ -621,7 +623,8 @@ def test_public_int8_convrot_pipeline_runs_end_to_end(model_root):
     try:
         conditioning = pipeline.encode_prompt(PROMPT)
         image = pipeline.vae_decode(pipeline.sample(
-            conditioning, pipeline.empty_latent(256, 256), 7, 2, latent_is_empty=True,
+            conditioning, pipeline.empty_latent(256, 256), 7, 2, 1.0, "euler_ancestral", "sgm_uniform",
+            latent_is_empty=True,
         ))
         assert image.shape == (1, 256, 256, 3)
         assert torch.isfinite(image).all()

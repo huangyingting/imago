@@ -106,11 +106,6 @@
       "steps": 4,
       "upscale_by": 1.5
     },
-    "render_stages": [
-      "conditioning",
-      "sampling",
-      "decode"
-    ],
     "required_roles": [
       "dit",
       "text_encoder",
@@ -259,11 +254,6 @@
       "steps": 4,
       "upscale_by": 1.5
     },
-    "render_stages": [
-      "conditioning",
-      "sampling",
-      "decode"
-    ],
     "required_roles": [
       "dit",
       "text_encoder",
@@ -412,11 +402,6 @@
       "steps": 4,
       "upscale_by": 1.5
     },
-    "render_stages": [
-      "conditioning",
-      "sampling",
-      "decode"
-    ],
     "required_roles": [
       "dit",
       "text_encoder",
@@ -711,11 +696,6 @@
       "steps": 2,
       "upscale_by": 2.0
     },
-    "render_stages": [
-      "conditioning",
-      "sampling",
-      "decode"
-    ],
     "required_roles": [
       "dit",
       "text_encoder",
@@ -1042,11 +1022,6 @@
       "steps": 2,
       "upscale_by": 2.0
     },
-    "render_stages": [
-      "conditioning",
-      "sampling",
-      "decode"
-    ],
     "required_roles": [
       "dit",
       "text_encoder",
@@ -1373,11 +1348,6 @@
       "steps": 2,
       "upscale_by": 2.0
     },
-    "render_stages": [
-      "conditioning",
-      "sampling",
-      "decode"
-    ],
     "required_roles": [
       "dit",
       "text_encoder",
@@ -1565,11 +1535,6 @@
       "steps": 5,
       "upscale_by": 1.5
     },
-    "render_stages": [
-      "conditioning",
-      "sampling",
-      "decode"
-    ],
     "required_roles": [
       "dit",
       "text_encoder",
@@ -1588,7 +1553,6 @@
       "er_sde",
       "euler"
     ],
-    "sampling_profile": "universal",
     "schedulers": [
       "beta",
       "simple",
@@ -1825,11 +1789,6 @@
       "steps": 5,
       "upscale_by": 1.5
     },
-    "render_stages": [
-      "conditioning",
-      "sampling",
-      "decode"
-    ],
     "required_roles": [
       "dit",
       "text_encoder",
@@ -1848,7 +1807,6 @@
       "er_sde",
       "euler"
     ],
-    "sampling_profile": "universal",
     "schedulers": [
       "beta",
       "simple",
@@ -2038,11 +1996,6 @@
     "redraw_multiple": 16,
     "reference_modes": [],
     "refine_defaults": null,
-    "render_stages": [
-      "conditioning",
-      "sampling",
-      "decode"
-    ],
     "required_roles": [
       "dit",
       "text_encoder",
@@ -2210,11 +2163,6 @@
       "steps": 12,
       "upscale_by": 1.5
     },
-    "render_stages": [
-      "conditioning",
-      "sampling",
-      "decode"
-    ],
     "required_roles": [
       "dit",
       "text_encoder",
@@ -2387,11 +2335,6 @@
       "steps": 12,
       "upscale_by": 1.5
     },
-    "render_stages": [
-      "conditioning",
-      "sampling",
-      "decode"
-    ],
     "required_roles": [
       "dit",
       "text_encoder",
@@ -2508,10 +2451,6 @@
       "steps": 3,
       "upscale_by": 1.5
     },
-    "render_stages": [
-      "conditioning",
-      "sample"
-    ],
     "required_roles": [
       "dit",
       "text_encoder",
@@ -2623,10 +2562,6 @@
       "steps": 3,
       "upscale_by": 1.5
     },
-    "render_stages": [
-      "conditioning",
-      "sample"
-    ],
     "required_roles": [
       "dit",
       "text_encoder",
