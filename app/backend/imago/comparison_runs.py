@@ -376,14 +376,7 @@ class ComparisonStore(RunStore):
                 "expected_revision must be a non-negative integer"
             )
         with self._connect() as connection:
-            connection.execute("BEGIN IMMEDIATE")
-            run_row = connection.execute(
-                "SELECT run_json FROM comparison_runs WHERE run_id = ?",
-                (run_id,),
-            ).fetchone()
-            if run_row is None:
-                raise ComparisonNotFoundError("comparison run not found")
-            run = self._decode(run_row[0])
+            run = self._read_for_update(connection, run_id)
             review_row = connection.execute(
                 """
                 SELECT revision
@@ -432,14 +425,7 @@ class ComparisonStore(RunStore):
 
         normalized_name = _text(name, "name", MAX_COMPARISON_NAME)
         with self._connect() as connection:
-            connection.execute("BEGIN IMMEDIATE")
-            row = connection.execute(
-                "SELECT run_json FROM comparison_runs WHERE run_id = ?",
-                (run_id,),
-            ).fetchone()
-            if row is None:
-                raise ComparisonNotFoundError("comparison run not found")
-            run = self._decode(row[0])
+            run = self._read_for_update(connection, run_id)
             run["name"] = normalized_name
             connection.execute(
                 """
@@ -462,14 +448,7 @@ class ComparisonStore(RunStore):
         """Delete one retained run definition and return its snapshot."""
 
         with self._connect() as connection:
-            connection.execute("BEGIN IMMEDIATE")
-            row = connection.execute(
-                "SELECT run_json FROM comparison_runs WHERE run_id = ?",
-                (run_id,),
-            ).fetchone()
-            if row is None:
-                raise ComparisonNotFoundError("comparison run not found")
-            run = self._decode(row[0])
+            run = self._read_for_update(connection, run_id)
             connection.execute(
                 "DELETE FROM comparison_reviews WHERE run_id = ?",
                 (run_id,),

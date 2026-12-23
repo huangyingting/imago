@@ -1,6 +1,6 @@
-import { useState } from "react";
 import { ImagePlus, Scissors, Sparkles, Upload, X } from "lucide-react";
 
+import { useDropZone } from "../../../hooks/useDropZone";
 import { ImageFileInput } from "../../../components/ImageFileInput";
 import { Select } from "../../../components/Select";
 import { maskRole } from "../../../lib/generation/references";
@@ -59,33 +59,20 @@ export function WorkflowCanvas({
   onAddTransparentPng,
   text: c,
 }: WorkflowCanvasProps) {
-  const [dragActive, setDragActive] = useState(false);
   // A mode whose result keeps alpha is a cutout of one source image.
   const isCutout = Boolean(referenceMode?.alpha_output);
   const multiRef = maxReferences > 1;
   const supportsSizing = maxReferences > 1 || Boolean(backend?.output_alpha);
 
-  const handleDrop = (event: React.DragEvent<HTMLElement>) => {
-    event.preventDefault();
-    setDragActive(false);
-    if (uploadBusy) return;
-    if (event.dataTransfer.files?.length) {
-      onUploadSource(event.dataTransfer.files);
-    }
-  };
+  const { dragActive, dropHandlers } = useDropZone((files) => {
+    if (!uploadBusy) onUploadSource(files);
+  });
 
   return (
     <section
       className={`workflow-canvas ${isCutout ? "workflow-canvas--cutout" : ""} ${dragActive ? "is-dragging" : ""}`.trim()}
       aria-label={c(isCutout ? "Remove background" : "Image editing")}
-      onDragOver={(event) => {
-        event.preventDefault();
-        if (!dragActive) setDragActive(true);
-      }}
-      onDragLeave={(event) => {
-        if (event.currentTarget === event.target) setDragActive(false);
-      }}
-      onDrop={handleDrop}
+      {...dropHandlers}
     >
       <div className="workflow-canvas__header">
         <div className="workflow-canvas__title">

@@ -8,7 +8,6 @@ from http import HTTPStatus
 from typing import Any
 
 from ..image_catalog import DEFAULT_PAGE_SIZE, InvalidImageRequest
-from ..runtime_status import logger
 from ..jobs import JobNotFoundError
 from ..job_requests import InvalidJobRequest, SubmittedJobSchemaError
 from ..output_paths import comparison_run_id_from_subdir
@@ -128,11 +127,10 @@ class JobRoutes:
             sqlite3.DatabaseError,
             SubmittedJobSchemaError,
         ):
-            logger.exception("submitted-job creation failed")
-            self._error(
-                HTTPStatus.INTERNAL_SERVER_ERROR,
+            self._server_error(
                 "job_store_error",
                 "submitted-job state is unavailable",
+                "submitted-job creation failed",
             )
             return
         self._json(

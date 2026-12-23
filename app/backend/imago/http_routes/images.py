@@ -9,7 +9,6 @@ from urllib.parse import quote
 
 from ..http_api import DEFAULT_THUMBNAIL_SIDE, IMAGE_CACHE_CONTROL, MAX_BULK_IMAGE_IDS, THUMBNAIL_CACHE_CONTROL
 from ..image_catalog import DEFAULT_PAGE_SIZE, IMAGE_ID_PATTERN, ImageNotFoundError, InvalidImageRequest, _build_image_archive, _deployment_active
-from ..runtime_status import logger
 from ..image_description import (
     CONTENT_TYPES_BY_FORMAT as IMAGE_DESCRIPTION_FORMATS,
     InvalidImageDescription,
@@ -86,16 +85,8 @@ class ImageRoutes:
         image_id = parts[2]
         if len(parts) == 3:
             query = self._query(target.query, {"rev"})
-            record = self.catalog.get(image_id)
             requested_revision = query.get("rev")
-            if (
-                requested_revision is not None
-                and requested_revision != record.revision
-            ):
-                raise ImageNotFoundError(
-                    "image revision no longer exists: "
-                    f"{image_id}"
-                )
+            record = self.catalog.get(image_id, revision=requested_revision)
             media_type = {
                 "PNG": "image/png",
                 "JPEG": "image/jpeg",
@@ -136,16 +127,8 @@ class ImageRoutes:
                 raise InvalidImageRequest(
                     "max_side must be an integer"
                 ) from exc
-            record = self.catalog.get(image_id)
             requested_revision = query.get("rev")
-            if (
-                requested_revision is not None
-                and requested_revision != record.revision
-            ):
-                raise ImageNotFoundError(
-                    "image revision no longer exists: "
-                    f"{image_id}"
-                )
+            record = self.catalog.get(image_id, revision=requested_revision)
             etag = (
                 f'"{record.image_id}-{record.revision}'
                 f'-{max_side}"'
@@ -211,11 +194,10 @@ class ImageRoutes:
             )
             return
         except Exception:
-            logger.exception("image description failed")
-            self._error(
-                HTTPStatus.INTERNAL_SERVER_ERROR,
+            self._server_error(
                 "description_failed",
                 "The vision-language model could not describe the image",
+                "image description failed",
             )
             return
         finally:
@@ -255,12 +237,7 @@ class ImageRoutes:
                 str(exc),
             )
         except OSError as exc:
-            logger.exception("image deletion failed")
-            self._error(
-                HTTPStatus.INTERNAL_SERVER_ERROR,
-                "io_error",
-                str(exc),
-            )
+            self._server_error("io_error", str(exc), "image deletion failed")
 
     def _describe_catalog_image(
         self,
@@ -319,12 +296,7 @@ class ImageRoutes:
             raw = record.path.read_bytes()
             result = self.image_describer(raw, content_type)
         except OSError as exc:
-            logger.exception("catalog image could not be read")
-            self._error(
-                HTTPStatus.INTERNAL_SERVER_ERROR,
-                "io_error",
-                str(exc),
-            )
+            self._server_error("io_error", str(exc), "catalog image could not be read")
             return
         except InvalidImageDescription as exc:
             self._error(
@@ -334,11 +306,10 @@ class ImageRoutes:
             )
             return
         except Exception:
-            logger.exception("image description failed")
-            self._error(
-                HTTPStatus.INTERNAL_SERVER_ERROR,
+            self._server_error(
                 "description_failed",
                 "The vision-language model could not describe the image",
+                "image description failed",
             )
             return
         finally:
@@ -414,12 +385,7 @@ class ImageRoutes:
             )
             return
         except OSError as exc:
-            logger.exception("image archive could not be written")
-            self._error(
-                HTTPStatus.INTERNAL_SERVER_ERROR,
-                "io_error",
-                str(exc),
-            )
+            self._server_error("io_error", str(exc), "image archive could not be written")
             return
         try:
             size = archive.stat().st_size
@@ -448,12 +414,7 @@ class ImageRoutes:
             else:
                 self.favorites.remove(record.image_id)
         except OSError as exc:
-            logger.exception("favorite update failed")
-            self._error(
-                HTTPStatus.INTERNAL_SERVER_ERROR,
-                "io_error",
-                str(exc),
-            )
+            self._server_error("io_error", str(exc), "favorite update failed")
             return
         self._json(
             HTTPStatus.OK,

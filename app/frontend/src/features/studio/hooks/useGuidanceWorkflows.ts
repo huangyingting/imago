@@ -6,13 +6,11 @@ import type {
   ComposerOptions,
   IdentityReference,
   Recipe,
-  StructureControlMode,
   StudioWorkflowDefinition,
   VisualRelayMode,
 } from "../../../types/api";
 import type { GuidanceCanvasMode } from "../components/GuidanceCanvas";
 import { enhancementTypeFields, isActiveVisualRelayMode } from "../domain/presentation";
-import type { RecipeConfirmation } from "../recipes/RecipeDialogs";
 import type { RecipeDialogs } from "./useRecipeDialogs";
 
 export interface UseGuidanceWorkflowsInputs {

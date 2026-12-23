@@ -117,6 +117,17 @@ class RunStore:
         except sqlite3.IntegrityError as exc:
             raise self.invalid(f"{self.label} already exists") from exc
 
+    def _read_for_update(self, connection: sqlite3.Connection, run_id: str) -> dict[str, Any]:
+        """``run_id``'s run, read inside a write transaction opened on
+        ``connection`` so the caller's change applies to exactly that run."""
+        connection.execute("BEGIN IMMEDIATE")
+        row = connection.execute(
+            f"SELECT run_json FROM {self.table} WHERE run_id = ?", (run_id,),
+        ).fetchone()
+        if row is None:
+            raise self.not_found(f"{self.label} not found: {run_id}")
+        return self._decode(row["run_json"])
+
     def get(self, run_id: str) -> dict[str, Any]:
         if not isinstance(run_id, str) or not RUN_ID_PATTERN.fullmatch(run_id):
             raise self.not_found(f"{self.label} not found")

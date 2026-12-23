@@ -43,16 +43,13 @@ import {
   loraMetadataHint,
 } from "../features/studio/conditioning/triggers";
 import { RecipeBar } from "../features/studio/recipes/RecipeBar";
-import {
-  RecipeDialogs,
-  type RecipeConfirmation,
-} from "../features/studio/recipes/RecipeDialogs";
+import { RecipeDialogs } from "../features/studio/recipes/RecipeDialogs";
 import { useDismissiblePopover } from "../hooks/useDismissiblePopover";
 import type { NotificationInput } from "../hooks/useNotifications";
 import { useI18n } from "../i18n";
 import { composerText, type ComposerTextParams } from "../features/studio/text";
 import { canonicalRecipeFingerprint } from "../features/studio/domain/recipeFingerprint";
-import { NEGATIVE_PROMPT_SUGGESTION, composeVisualRelayModes, enhancementTypeFields, finishingSummary, generationSummary, isActiveVisualRelayMode, matchingEnhancementType, matchingSize, outputFormatName, remapFraming, publishedLabel, sizeKey } from "../features/studio/domain/presentation";
+import { NEGATIVE_PROMPT_SUGGESTION, composeVisualRelayModes, enhancementTypeFields, finishingSummary, generationSummary, isActiveVisualRelayMode, matchingEnhancementType, matchingSize, outputFormatName, remapFraming, sizeKey } from "../features/studio/domain/presentation";
 import {
   planPromptQueue,
 } from "../features/studio/domain/promptQueue";
@@ -199,7 +196,6 @@ function CreateViewComponent({
   const recipeDialogs = useRecipeDialogs();
   const {
     recipeEditorOpen,
-    setRecipeEditorOpen,
     recipeName,
     setRecipeName,
     recipeDescription,
@@ -211,7 +207,6 @@ function CreateViewComponent({
     setConfirmingRecipeAction,
     pendingRecipeId,
     switchCopyEditorOpen,
-    setSwitchCopyEditorOpen,
     recipeMenuOpen,
     setRecipeMenuOpen,
     recipeEditorReturnTargetRef,

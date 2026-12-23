@@ -385,7 +385,6 @@ function GalleryViewComponent({
     bulkBusy,
     setBulkBusy,
     confirmBulkDelete,
-    setConfirmBulkDelete,
     bulkDeleteKeepRef,
     bulkDeleteTriggerRef,
     selectionModeButtonRef,

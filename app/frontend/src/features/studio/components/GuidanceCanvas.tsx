@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ArrowLeftRight, ChevronDown, Compass, Layers, LoaderCircle, Palette, Upload, X } from "lucide-react";
 
+import { useDropZone } from "../../../hooks/useDropZone";
 import { ImageFileInput } from "../../../components/ImageFileInput";
 import { Select } from "../../../components/Select";
 import type {
@@ -118,7 +119,6 @@ export function GuidanceCanvas({
   onBlurTargetPrefix,
   text: c,
 }: GuidanceCanvasProps) {
-  const [dragActive, setDragActive] = useState(false);
   const [prefixesOpen, setPrefixesOpen] = useState(false);
   const showPrefixes =
     prefixesOpen ||
@@ -126,11 +126,8 @@ export function GuidanceCanvas({
     targetPreset === "custom" ||
     Boolean(sourcePrefixError || targetPrefixError);
 
-  const handleDrop = async (event: React.DragEvent<HTMLElement>) => {
-    event.preventDefault();
-    setDragActive(false);
-    const files = Array.from(event.dataTransfer.files ?? []);
-    if (files.length === 0) return;
+  const { dragActive, dropHandlers } = useDropZone(async (dropped) => {
+    const files = Array.from(dropped);
     if (mode === "style" && !styleUploadBusy) {
       // One at a time, so the busy state covers every upload.
       for (const file of files.slice(0, Math.max(0, maxStyleReferences - styleReferences.length))) {
@@ -139,7 +136,7 @@ export function GuidanceCanvas({
     } else if (mode === "depth" && !depthUploadBusy) {
       onUploadDepthReference(files[0]);
     }
-  };
+  }, mode !== "relay");
 
   const tabs: Array<{ id: GuidanceCanvasMode; label: string; icon: React.ReactNode }> = [
     ...(styleAvailable
@@ -162,15 +159,7 @@ export function GuidanceCanvas({
     <section
       className={`workflow-canvas guidance-canvas ${dragActive ? "is-dragging" : ""}`.trim()}
       aria-label={c("Visual guidance")}
-      onDragOver={(event) => {
-        if (mode === "relay") return;
-        event.preventDefault();
-        if (!dragActive) setDragActive(true);
-      }}
-      onDragLeave={(event) => {
-        if (event.currentTarget === event.target) setDragActive(false);
-      }}
-      onDrop={handleDrop}
+      {...dropHandlers}
     >
       <div className="workflow-canvas__header">
         <div className="workflow-canvas__title">

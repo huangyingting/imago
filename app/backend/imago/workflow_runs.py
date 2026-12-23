@@ -1057,8 +1057,9 @@ class WorkflowRunStore(RunStore):
         return plan
 
     def delete(self, run_id: str) -> dict[str, Any]:
-        existing = self.get(run_id)
+        """Delete one run and return its snapshot."""
         with self._lock, self._connect() as connection:
+            existing = self._read_for_update(connection, run_id)
             connection.execute("DELETE FROM workflow_runs WHERE run_id = ?", (run_id,))
         return existing
 
