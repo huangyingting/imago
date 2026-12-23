@@ -1,0 +1,150 @@
+{
+  "templates": [
+    {
+      "id": "style-consistent-batch",
+      "name": "Style-Locked Prompt File Batch",
+      "description": "Lock 1 or 2 artistic style reference images and render an entire prompt list in one unified visual style for storybooks or campaigns.",
+      "i18n": {
+        "zh-CN": {
+          "name": "锁定画风的 Prompt 清单批处理",
+          "description": "锁定 1～2 张艺术风格参考图，将整份多行 Prompt 清单批量渲染为高度统一的画风，适合绘本与系列海报。"
+        }
+      },
+      "category": "style-structure",
+      "execution_mode": "prompt_file",
+      "required_reference_mode": "style",
+      "produces": ["stylized", "art", "photo"],
+      "accepts": ["art", "photo", "portrait", "scene", "any"],
+      "slots": [
+        {
+          "key": "style",
+          "label": "Style reference images (1–2)",
+          "role": "style",
+          "required": true,
+          "multiple": true,
+          "max_items": 2,
+          "mask": false,
+          "fallback_text": "the style reference",
+          "description": "Upload 1 or 2 style references. Use {{style}}, {{style1}}, {{style2}}, or {{ref1}} in prompts when citing them explicitly.",
+          "i18n": {
+            "zh-CN": {
+              "label": "风格参考图（1～2 张）",
+              "description": "上传 1 或 2 张定义目标画风的参考图；在 Prompt 行中可用 {{style}}、{{style1}}、{{style2}} 或 {{ref1}} 引用。"
+            }
+          }
+        }
+      ],
+      "variables": [
+        {
+          "key": "style_note",
+          "label": "Shared style suffix (optional)",
+          "kind": "text",
+          "default": "",
+          "required": false,
+          "placeholder": "e.g. matching the brushwork and muted palette of {{style}}",
+          "description": "Optional note referenced in prompts via {{style_note}}.",
+          "i18n": {
+            "zh-CN": {
+              "label": "统一风格补充说明（可选）",
+              "placeholder": "例如：matching the brushwork and muted palette of {{style}}",
+              "description": "可选填写统一的质感或笔触提示词，在每行 Prompt 中可通过 {{style_note}} 复用。"
+            }
+          }
+        }
+      ],
+      "defaults": {
+        "use_source_size": false,
+        "width": 1024,
+        "height": 1024,
+        "seed_strategy": "incremental"
+      }
+    },
+    {
+      "id": "structure-restyling-set",
+      "name": "Structure-Locked Interior & Design Restyling",
+      "description": "Preserve the exact spatial layout, walls, windows, or sketch geometry of one source image across 6 distinct architectural and interior styles.",
+      "i18n": {
+        "zh-CN": {
+          "name": "锁定结构的室内与设计多风格改款",
+          "description": "严格保持原图的墙体、门窗与空间透视结构，一键生成极简原木、法式奶油、日式侘寂、暗调奢石、工业风与新中式 6 套方案。"
+        }
+      },
+      "category": "style-structure",
+      "execution_mode": "fanout",
+      "required_reference_mode": "structure",
+      "produces": ["scene", "design"],
+      "accepts": ["photo", "scene", "design", "any"],
+      "slots": [
+        {
+          "key": "structure",
+          "label": "Source room / architecture / layout photo",
+          "role": "structure",
+          "required": true,
+          "multiple": false,
+          "max_items": 1,
+          "mask": false,
+          "fallback_text": "the layout",
+          "description": "Room photo, architectural exterior, or clean structural reference to keep locked.",
+          "i18n": {
+            "zh-CN": {
+              "label": "原始空间/建筑/线稿参考图",
+              "description": "需要锁住空间结构、门窗位置或轮廓的实拍图或设计草图。"
+            }
+          }
+        }
+      ],
+      "shots": [
+        {
+          "id": "style-minimalist-oak",
+          "label": "Warm Minimalist Oak",
+          "i18n": { "zh-CN": { "label": "温暖极简原木风" } },
+          "prompt": "Architectural interior photograph of the exact space in warm minimalist Scandinavian style, pale brushed oak flooring, limewash off-white walls, soft bouclé seating, diffused natural daylight, clean serene proportions, editorial interior design photography.",
+          "enabled": true
+        },
+        {
+          "id": "style-french-cream",
+          "label": "Parisian Cream Classic",
+          "i18n": { "zh-CN": { "label": "法式奶油复古风" } },
+          "prompt": "Refined Parisian French-cream interior redesign of the exact room, delicate wall wainscoting molding, chevron light parquet wood, soft ivory drapery, sculpted alabaster fixtures, warm airy morning light, architectural digest aesthetic.",
+          "enabled": true
+        },
+        {
+          "id": "style-japandi",
+          "label": "Japandi Natural Timber",
+          "i18n": { "zh-CN": { "label": "日式侘寂原木风" } },
+          "prompt": "Tranquil Japandi interior transformation of the exact layout, warm cedar timber slats, matte travertine stone, low minimalist furnishings, paper lantern glow, soft filtered sunlight, harmonious wabi-sabi textures.",
+          "enabled": true
+        },
+        {
+          "id": "style-dark-luxury",
+          "label": "Modern Dark Marble Luxury",
+          "i18n": { "zh-CN": { "label": "意式暗调奢石风" } },
+          "prompt": "Contemporary luxury dark-mode interior redesign of the exact architecture, fluted walnut millwork, honed dark veined marble, warm recessed architectural strip lighting, leather and bronze accents, moody upscale evening ambiance.",
+          "enabled": true
+        },
+        {
+          "id": "style-industrial-loft",
+          "label": "Urban Industrial Loft",
+          "i18n": { "zh-CN": { "label": "城市轻工业洛夫特" } },
+          "prompt": "Architectural loft restyling of the exact space, warm exposed brick and smooth microcement surfaces, matte black steel framing, cognac leather and aged timber accents, crisp natural daylight, authentic material patina.",
+          "enabled": true
+        },
+        {
+          "id": "style-neo-chinese",
+          "label": "Contemporary Neo-Chinese",
+          "i18n": { "zh-CN": { "label": "现代诗意新中式" } },
+          "prompt": "Poetic modern Neo-Chinese interior redesign of the exact room, refined dark elm woodwork, textured celadon and rice-paper tones, restrained ceramic accents, soft natural daylight casting gentle shadows, serene gallery atmosphere.",
+          "enabled": true
+        }
+      ],
+      "defaults": {
+        "use_source_size": false,
+        "width": 1536,
+        "height": 1024,
+        "reference_variant": "fast",
+        "reference_strength": 1.0,
+        "seed_strategy": "incremental"
+      }
+    }
+  ]
+}

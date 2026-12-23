@@ -1,0 +1,45 @@
+{
+  "templates": [
+    {
+      "id": "batch-remove-background",
+      "name": "Batch Background Removal (RGBA PNG)",
+      "description": "Extract clean subjects with native 4-channel transparent PNG output across an entire batch of uploaded photos.",
+      "i18n": {
+        "zh-CN": {
+          "name": "批量精准抠图（透明底 RGBA PNG）",
+          "description": "批量提取商品或人像主体并输出原生 4 通道透明背景 PNG，可直接串联至电商场景图或统一棚拍。"
+        }
+      },
+      "category": "cutout",
+      "execution_mode": "per_image",
+      "required_reference_mode": "remove_background",
+      "produces": ["cutout", "product"],
+      "accepts": ["photo", "product", "portrait", "restored", "character", "any"],
+      "slots": [
+        {
+          "key": "photo",
+          "label": "Photos to cut out",
+          "role": "source",
+          "required": true,
+          "multiple": true,
+          "max_items": 100,
+          "mask": false,
+          "fallback_text": "the image",
+          "description": "Drop product photos or portraits for transparent PNG extraction.",
+          "i18n": {
+            "zh-CN": {
+              "label": "待抠图的照片（可批量）",
+              "description": "上传商品、人像或角色图，批量输出透明底 PNG。"
+            }
+          }
+        }
+      ],
+      "default_prompt": "",
+      "defaults": {
+        "use_source_size": true,
+        "output_format": "png",
+        "seed_strategy": "fixed"
+      }
+    }
+  ]
+}

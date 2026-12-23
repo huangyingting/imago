@@ -27,6 +27,7 @@ SOURCE_REVISION = "f8d157532fbfaeda587e826d4cd5b21a49186f7c"
 TEXT_SOURCES = (
     (PROJECT_ROOT / "frontend/src", frozenset({".css", ".html", ".ts", ".tsx"})),
     (PROJECT_ROOT / "backend/imago", frozenset({".py"})),
+    (PROJECT_ROOT / "backend/imago/workflow_catalog", frozenset({".json"})),
     (
         REPOSITORY_ROOT / "infra/lora-catalog",
         frozenset({".json"}),

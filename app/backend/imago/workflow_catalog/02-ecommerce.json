@@ -1,0 +1,294 @@
+{
+  "templates": [
+    {
+      "id": "ecommerce-product-scenes",
+      "name": "E-Commerce Product Scene Pack",
+      "description": "Turn one product photo (or transparent cutout) into 6 store-ready commercial shots: hero packshot, pedestal, lifestyle, in-use, dark luxury, and flat-lay.",
+      "i18n": {
+        "zh-CN": {
+          "name": "电商商品全套主图与场景图",
+          "description": "上传单张商品图或透明抠图，一次生成纯白主图、展台图、生活场景、手持细节、黑金高定与俯拍平铺共 6 组商拍图。"
+        }
+      },
+      "category": "ecommerce",
+      "execution_mode": "fanout",
+      "required_reference_mode": "instruction",
+      "produces": ["product", "scene", "photo"],
+      "accepts": ["cutout", "product", "photo", "any"],
+      "slots": [
+        {
+          "key": "product",
+          "label": "Product photo or cutout",
+          "role": "source",
+          "required": true,
+          "multiple": false,
+          "max_items": 1,
+          "mask": false,
+          "fallback_text": "the product",
+          "description": "Clean photo or RGBA cutout of the product; shape, logo, and labels stay faithful.",
+          "i18n": {
+            "zh-CN": {
+              "label": "商品原图或透明抠图",
+              "description": "商品清晰实拍图或 RGBA 透明抠图，生成过程中将保持商品外观与文字标签不变。"
+            }
+          }
+        },
+        {
+          "key": "brand_style",
+          "label": "Brand mood reference (optional)",
+          "role": "reference",
+          "required": false,
+          "multiple": false,
+          "max_items": 1,
+          "mask": false,
+          "fallback_text": "the brand reference",
+          "description": "Optional brand campaign or color-palette reference image.",
+          "i18n": {
+            "zh-CN": {
+              "label": "品牌视觉参考图（可选）",
+              "description": "可选上传品牌色调、陈列或海报风格参考图。"
+            }
+          }
+        }
+      ],
+      "variables": [
+        {
+          "key": "surface",
+          "label": "Display surface",
+          "kind": "select",
+          "default": "warm travertine stone",
+          "required": true,
+          "description": "Primary surface material used in studio and flat-lay frames.",
+          "i18n": {
+            "zh-CN": {
+              "label": "陈列台面材质",
+              "description": "用于展台图、生活场景和俯拍图的台面材质。"
+            }
+          },
+          "options": [
+            {
+              "value": "warm travertine stone",
+              "label": "Warm travertine stone",
+              "i18n": { "zh-CN": { "label": "暖色洞石台面" } }
+            },
+            {
+              "value": "natural pale oak wood",
+              "label": "Natural pale oak wood",
+              "i18n": { "zh-CN": { "label": "原木浅橡木" } }
+            },
+            {
+              "value": "honed matte slate",
+              "label": "Honed matte slate",
+              "i18n": { "zh-CN": { "label": "哑光深岩板" } }
+            },
+            {
+              "value": "crisp ivory linen fabric",
+              "label": "Ivory linen fabric",
+              "i18n": { "zh-CN": { "label": "清爽象牙比亚麻布" } }
+            },
+            {
+              "value": "brushed architectural concrete",
+              "label": "Architectural concrete",
+              "i18n": { "zh-CN": { "label": "极简清水混凝土" } }
+            }
+          ]
+        },
+        {
+          "key": "mood",
+          "label": "Brand visual mood",
+          "kind": "select",
+          "default": "bright airy minimalist commercial",
+          "required": true,
+          "description": "Lighting and styling direction across the product set.",
+          "i18n": {
+            "zh-CN": {
+              "label": "品牌光影调性",
+              "description": "控制整套商拍图的布光氛围与视觉风格。"
+            }
+          },
+          "options": [
+            {
+              "value": "bright airy minimalist commercial",
+              "label": "Bright minimalist studio",
+              "i18n": { "zh-CN": { "label": "明亮极简商业棚拍" } }
+            },
+            {
+              "value": "warm organic botanical lifestyle",
+              "label": "Warm botanical lifestyle",
+              "i18n": { "zh-CN": { "label": "自然绿植暖调生活风" } }
+            },
+            {
+              "value": "sleek luxury moody dark studio",
+              "label": "Luxury moody dark studio",
+              "i18n": { "zh-CN": { "label": "黑金奢华暗调质感" } }
+            },
+            {
+              "value": "fresh pastel Scandinavian editorial",
+              "label": "Fresh Nordic pastel",
+              "i18n": { "zh-CN": { "label": "清新北欧马卡龙杂志风" } }
+            }
+          ]
+        }
+      ],
+      "shots": [
+        {
+          "id": "product-white-hero",
+          "label": "Pure White Hero Packshot",
+          "i18n": { "zh-CN": { "label": "纯白底电商主图 (1:1)" } },
+          "prompt": "Commercial e-commerce studio packshot of the exact product from {{product}} centered on a pure clean white seamless background, realistic grounded soft contact shadow beneath the base, crisp studio diffused reflections, faithful proportions, colors, typography, and packaging labels without altering any branding.",
+          "width": 1024,
+          "height": 1024,
+          "enabled": true
+        },
+        {
+          "id": "product-pedestal",
+          "label": "Studio Pedestal",
+          "i18n": { "zh-CN": { "label": "几何展台海报图 (4:5)" } },
+          "prompt": "High-end advertising photograph of the exact product from {{product}} displayed on a sculptural {{surface}} podium in a {{mood}} setting{{#brand_style}}, echoing the palette of {{brand_style}}{{/brand_style}}, sculpted studio shadows, crisp edges, preserve exact product geometry and labels.",
+          "width": 1024,
+          "height": 1280,
+          "enabled": true
+        },
+        {
+          "id": "product-lifestyle",
+          "label": "Sunlit Lifestyle Scene",
+          "i18n": { "zh-CN": { "label": "日光生活场景图 (5:4)" } },
+          "prompt": "Aspirational lifestyle product photograph of the exact product from {{product}} arranged naturally on a {{surface}} tabletop in sunlit interior architecture with {{mood}} styling{{#brand_style}}, inspired by {{brand_style}}{{/brand_style}}, soft dappled window shadows, shallow depth of field, preserve exact product details.",
+          "width": 1280,
+          "height": 1024,
+          "enabled": true
+        },
+        {
+          "id": "product-in-hand",
+          "label": "In-Use Detail Shot",
+          "i18n": { "zh-CN": { "label": "手持展示细节图 (4:5)" } },
+          "prompt": "Editorial close-up commercial photograph showing a graceful natural hand presenting the exact product from {{product}} in a {{mood}} daylight environment{{#brand_style}}, aligned with {{brand_style}}{{/brand_style}}, natural realistic scale and materials, sharp focus on product branding, preserve exact product design.",
+          "width": 1024,
+          "height": 1280,
+          "enabled": true
+        },
+        {
+          "id": "product-luxury-dark",
+          "label": "Dramatic Dark Studio",
+          "i18n": { "zh-CN": { "label": "暗调高定光影图 (4:5)" } },
+          "prompt": "Luxury dark-mode hero photograph of the exact product from {{product}} resting on dark honed stone with subtle metallic rim lighting and soft atmospheric contrast{{#brand_style}}, referencing {{brand_style}}{{/brand_style}}, crisp specular highlights, exact untouched product logo and silhouette.",
+          "width": 1024,
+          "height": 1280,
+          "enabled": true
+        },
+        {
+          "id": "product-flatlay",
+          "label": "Editorial Flat-Lay",
+          "i18n": { "zh-CN": { "label": "横幅俯拍平铺图 (5:4)" } },
+          "prompt": "Clean overhead flat-lay studio composition featuring the exact product from {{product}} arranged on {{surface}} with restrained complementary props in a {{mood}} aesthetic{{#brand_style}}, matching {{brand_style}}{{/brand_style}}, balanced negative space suitable for store banners, preserve exact product appearance.",
+          "width": 1280,
+          "height": 1024,
+          "enabled": true
+        }
+      ],
+      "defaults": {
+        "use_source_size": false,
+        "width": 1024,
+        "height": 1280,
+        "toggles": { "snapback": false },
+        "seed_strategy": "incremental"
+      }
+    },
+    {
+      "id": "batch-studio-relight",
+      "name": "Batch Unified Studio Backdrop",
+      "description": "Standardize an entire batch of product or portrait photos onto one clean, consistent studio backdrop and lighting setup at native aspect ratios.",
+      "i18n": {
+        "zh-CN": {
+          "name": "批量统一棚拍背景与布光",
+          "description": "将一整批商品实拍图、人像图或透明抠图统一置入相同的商业棚拍背景与光影，保持每张原图尺寸比例。"
+        }
+      },
+      "category": "ecommerce",
+      "execution_mode": "per_image",
+      "required_reference_mode": "instruction",
+      "produces": ["product", "photo"],
+      "accepts": ["cutout", "product", "portrait", "photo", "any"],
+      "slots": [
+        {
+          "key": "photos",
+          "label": "Photos to standardize",
+          "role": "source",
+          "required": true,
+          "multiple": true,
+          "max_items": 100,
+          "mask": false,
+          "fallback_text": "the subject",
+          "description": "Drop one or many raw photos (or transparent cutouts) to unify.",
+          "i18n": {
+            "zh-CN": {
+              "label": "待统一背景的照片（可批量）",
+              "description": "上传一张或多张商品实拍图、人像照或透明底抠图。"
+            }
+          }
+        },
+        {
+          "key": "backdrop_ref",
+          "label": "Shared studio backdrop reference (optional)",
+          "role": "reference",
+          "required": false,
+          "multiple": false,
+          "max_items": 1,
+          "mask": false,
+          "fallback_text": "the studio reference",
+          "description": "Optional example photo defining the exact studio backdrop and lighting tone.",
+          "i18n": {
+            "zh-CN": {
+              "label": "参考棚拍样图（可选）",
+              "description": "可选上传一张期望对齐色调和光影的背景参考图。"
+            }
+          }
+        }
+      ],
+      "variables": [
+        {
+          "key": "backdrop",
+          "label": "Target studio backdrop & light",
+          "kind": "select",
+          "default": "warm ivory seamless studio sweep with soft directional key light",
+          "required": true,
+          "description": "Consistent studio scene applied across every uploaded image.",
+          "i18n": {
+            "zh-CN": {
+              "label": "目标棚拍背景与布光",
+              "description": "统一应用于本批次每一张照片的背景与光影。"
+            }
+          },
+          "options": [
+            {
+              "value": "warm ivory seamless studio sweep with soft directional key light",
+              "label": "Warm ivory studio sweep",
+              "i18n": { "zh-CN": { "label": "暖象牙白无缝棚拍柔光" } }
+            },
+            {
+              "value": "pure clean white e-commerce studio cyclorama with soft grounded shadow",
+              "label": "Pure white e-commerce studio",
+              "i18n": { "zh-CN": { "label": "纯白底电商主图棚拍 + 柔和投影" } }
+            },
+            {
+              "value": "minimalist pale travertine plinth with soft architectural window light",
+              "label": "Pale travertine + window light",
+              "i18n": { "zh-CN": { "label": "极简浅洞石台面 + 建筑窗光" } }
+            },
+            {
+              "value": "dark charcoal luxury studio backdrop with crisp rim lighting",
+              "label": "Dark charcoal luxury rim light",
+              "i18n": { "zh-CN": { "label": "深炭灰高定暗棚 + 轮廓轮廓光" } }
+            }
+          ]
+        }
+      ],
+      "default_prompt": "Keep the exact main subject from {{photos}} completely faithful in shape, texture, colors, labels, and identity, and cleanly restage it onto a {{backdrop}}{{#backdrop_ref}} matching the backdrop tone and lighting of {{backdrop_ref}}{{/backdrop_ref}}, with realistic grounded contact shadows, harmonized edge lighting, and commercial studio clarity.",
+      "defaults": {
+        "use_source_size": true,
+        "toggles": { "snapback": false },
+        "seed_strategy": "fixed"
+      }
+    }
+  ]
+}
