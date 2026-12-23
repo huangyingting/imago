@@ -1,7 +1,7 @@
 import { Plus, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
-import { useI18n } from "../../../i18n";
+import { isMessageKey, useI18n } from "../../../i18n";
 import type {
   ModelBackend,
   WorkflowExecutionMode,
@@ -9,9 +9,16 @@ import type {
   WorkflowTemplate,
   WorkflowTemplateCategory,
   WorkflowTemplateDraft,
+  WorkflowTemplateI18n,
+  WorkflowTemplateVariableOption,
   WorkflowVariableKind,
 } from "../../../types/api";
-import { availableReferenceModes, WORKFLOW_CATEGORIES } from "../domain";
+import {
+  availableReferenceModes,
+  SHOT_ASPECT_PRESETS,
+  shotAspectPresetId,
+  WORKFLOW_CATEGORIES,
+} from "../domain";
 
 interface SlotDraft {
   key: string;
@@ -24,6 +31,7 @@ interface SlotDraft {
   mask: boolean;
   fallback_text: string;
   description: string;
+  i18n?: WorkflowTemplateI18n;
 }
 
 interface VariableDraft {
@@ -32,27 +40,96 @@ interface VariableDraft {
   kind: WorkflowVariableKind;
   default: string;
   optionsText: string;
+  originalOptions?: WorkflowTemplateVariableOption[];
   placeholder: string;
   description: string;
   required: boolean;
+  i18n?: WorkflowTemplateI18n;
 }
 
 interface ShotDraft {
   id: string;
   label: string;
   prompt: string;
+  width?: number;
+  height?: number;
+  use_source_size?: boolean;
   enabled: boolean;
+  i18n?: WorkflowTemplateI18n;
 }
 
 interface TemplateEditorModalProps {
   open: boolean;
-  mode: "create" | "edit" | "duplicate";
+  mode: "create" | "edit" | "duplicate" | "import";
   initialTemplate: WorkflowTemplate | null;
+  initialDraft?: WorkflowTemplateDraft | null;
   modelBackends: Record<string, ModelBackend>;
   saving: boolean;
   error: string | null;
   onClose: () => void;
   onSave: (draft: WorkflowTemplateDraft, editingId: string | null) => void;
+}
+
+function serializeOptionsText(options?: WorkflowTemplateVariableOption[]): string {
+  if (!options?.length) return "";
+  return options
+    .map((opt) =>
+      opt.label && opt.label !== opt.value
+        ? `${opt.label} | ${opt.value}`
+        : opt.value,
+    )
+    .join("\n");
+}
+
+function parseOptionsText(
+  raw: string,
+  originalOptions?: WorkflowTemplateVariableOption[],
+): WorkflowTemplateVariableOption[] {
+  const byValue = new Map(
+    (originalOptions ?? []).map((opt) => [opt.value, opt]),
+  );
+  const seen = new Set<string>();
+  const result: WorkflowTemplateVariableOption[] = [];
+  for (const rawLine of raw.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    const sep = line.indexOf("|");
+    let label: string;
+    let value: string;
+    if (sep !== -1) {
+      label = line.slice(0, sep).trim();
+      value = line.slice(sep + 1).trim();
+      if (!value) continue;
+      if (!label) label = value;
+    } else {
+      label = line;
+      value = line;
+    }
+    if (seen.has(value)) continue;
+    seen.add(value);
+    const preserved = byValue.get(value);
+    result.push({
+      value,
+      label,
+      ...(preserved?.i18n ? { i18n: preserved.i18n } : {}),
+    });
+  }
+  return result;
+}
+
+function parseTagList(raw: string): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const part of raw.split(",")) {
+    const tag = part
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]/g, "_");
+    if (!tag || seen.has(tag)) continue;
+    seen.add(tag);
+    out.push(tag);
+  }
+  return out;
 }
 
 function defaultSlotsForMode(
@@ -114,6 +191,7 @@ export function TemplateEditorModal({
   open,
   mode,
   initialTemplate,
+  initialDraft = null,
   modelBackends,
   saving,
   error,
@@ -134,6 +212,11 @@ export function TemplateEditorModal({
   const [referenceMode, setReferenceMode] = useState<string>(
     discoveredModes[0]?.id ?? "instruction",
   );
+  const [producesText, setProducesText] = useState("");
+  const [acceptsText, setAcceptsText] = useState("");
+  const [preservedI18n, setPreservedI18n] = useState<
+    WorkflowTemplateI18n | undefined
+  >(undefined);
   const [slots, setSlots] = useState<SlotDraft[]>([]);
   const [variables, setVariables] = useState<VariableDraft[]>([]);
   const [shots, setShots] = useState<ShotDraft[]>([]);
@@ -150,67 +233,79 @@ export function TemplateEditorModal({
   useEffect(() => {
     if (!open) return;
     setLocalError(null);
-    if (initialTemplate) {
+    const seedSource = initialTemplate ?? initialDraft;
+    if (seedSource) {
       setName(
         mode === "duplicate"
-          ? `${initialTemplate.name} (Custom)`
-          : initialTemplate.name,
+          ? `${seedSource.name} (Custom)`
+          : seedSource.name,
       );
-      setDescription(initialTemplate.description);
+      setDescription(seedSource.description ?? "");
       setCategory(
-        mode === "duplicate" ? "custom" : initialTemplate.category,
+        mode === "duplicate" ? "custom" : seedSource.category,
       );
-      setExecutionMode(initialTemplate.execution_mode);
+      setExecutionMode(seedSource.execution_mode);
       setReferenceMode(
-        initialTemplate.required_reference_mode ??
+        seedSource.required_reference_mode ??
           discoveredModes[0]?.id ??
           "instruction",
       );
+      setProducesText((seedSource.produces ?? []).join(", "));
+      setAcceptsText((seedSource.accepts ?? []).join(", "));
+      setPreservedI18n(mode === "duplicate" ? undefined : seedSource.i18n);
       setSlots(
-        initialTemplate.slots.map((slot) => ({
+        seedSource.slots.map((slot) => ({
           key: slot.key,
           label: slot.label,
           role: slot.role,
           overflow_role: slot.overflow_role ?? "",
-          required: slot.required,
-          multiple: slot.multiple,
-          max_items: slot.max_items,
-          mask: slot.mask,
-          fallback_text: slot.fallback_text,
-          description: slot.description,
+          required: Boolean(slot.required ?? true),
+          multiple: Boolean(slot.multiple),
+          max_items: slot.max_items ?? (slot.multiple ? 24 : 1),
+          mask: Boolean(slot.mask),
+          fallback_text: slot.fallback_text ?? "",
+          description: slot.description ?? "",
+          ...(slot.i18n ? { i18n: slot.i18n } : {}),
         })),
       );
       setVariables(
-        (initialTemplate.variables ?? []).map((variable) => ({
+        (seedSource.variables ?? []).map((variable) => ({
           key: variable.key,
           label: variable.label,
-          kind: variable.kind,
+          kind: variable.kind ?? "text",
           default: variable.default ?? "",
-          optionsText: (variable.options ?? []).join(", "),
+          optionsText: serializeOptionsText(variable.options),
+          originalOptions: variable.options,
           placeholder: variable.placeholder ?? "",
           description: variable.description ?? "",
           required: Boolean(variable.required),
+          ...(variable.i18n ? { i18n: variable.i18n } : {}),
         })),
       );
       setShots(
-        initialTemplate.shots.map((shot) => ({
-          id: shot.id,
+        (seedSource.shots ?? []).map((shot, idx) => ({
+          id: shot.id ?? `shot-${idx + 1}`,
           label: shot.label,
           prompt: shot.prompt,
-          enabled: shot.enabled,
+          ...(shot.width ? { width: shot.width } : {}),
+          ...(shot.height ? { height: shot.height } : {}),
+          ...(shot.use_source_size ? { use_source_size: true } : {}),
+          enabled: shot.enabled ?? true,
+          ...(shot.i18n ? { i18n: shot.i18n } : {}),
         })),
       );
-      setDefaultPrompt(initialTemplate.default_prompt);
-      setUseSourceSize(Boolean(initialTemplate.defaults.use_source_size));
-      setWidth(String(initialTemplate.defaults.width ?? 1024));
-      setHeight(String(initialTemplate.defaults.height ?? 1536));
-      setReferenceVariant(initialTemplate.defaults.reference_variant ?? "");
+      setDefaultPrompt(seedSource.default_prompt ?? "");
+      const defaults = seedSource.defaults ?? {};
+      setUseSourceSize(Boolean(defaults.use_source_size));
+      setWidth(String(defaults.width ?? 1024));
+      setHeight(String(defaults.height ?? 1536));
+      setReferenceVariant(defaults.reference_variant ?? "");
       setReferenceStrength(
-        initialTemplate.defaults.reference_strength != null
-          ? String(initialTemplate.defaults.reference_strength)
+        defaults.reference_strength != null
+          ? String(defaults.reference_strength)
           : "",
       );
-      setSeedStrategy(initialTemplate.defaults.seed_strategy ?? "incremental");
+      setSeedStrategy(defaults.seed_strategy ?? "incremental");
     } else {
       const initialRefMode = discoveredModes[0];
       setName("");
@@ -218,6 +313,9 @@ export function TemplateEditorModal({
       setCategory("custom");
       setExecutionMode("fanout");
       setReferenceMode(initialRefMode?.id ?? "instruction");
+      setProducesText("");
+      setAcceptsText("any");
+      setPreservedI18n(undefined);
       setSlots(
         defaultSlotsForMode(
           "fanout",
@@ -243,7 +341,7 @@ export function TemplateEditorModal({
       setReferenceStrength("");
       setSeedStrategy("incremental");
     }
-  }, [open, initialTemplate, mode, discoveredModes]);
+  }, [open, initialTemplate, initialDraft, mode, discoveredModes]);
 
   useEffect(() => {
     if (!open) return;
@@ -322,6 +420,7 @@ export function TemplateEditorModal({
         mask: slot.mask,
         fallback_text: slot.fallback_text.trim(),
         description: slot.description.trim(),
+        ...(slot.i18n ? { i18n: slot.i18n } : {}),
       };
     });
 
@@ -332,15 +431,13 @@ export function TemplateEditorModal({
         .replace(/[^a-z0-9_]/g, "_");
       const options =
         variable.kind === "select"
-          ? variable.optionsText
-              .split(",")
-              .map((item) => item.trim())
-              .filter(Boolean)
+          ? parseOptionsText(variable.optionsText, variable.originalOptions)
           : [];
       const cleanDefault = variable.default.trim();
       if (variable.kind === "select" && options.length === 0 && cleanDefault) {
-        options.push(cleanDefault);
+        options.push({ value: cleanDefault, label: cleanDefault });
       }
+      const optionValues = new Set(options.map((opt) => opt.value));
       return {
         key: /^[a-z]/.test(normalizedKey)
           ? normalizedKey
@@ -349,18 +446,19 @@ export function TemplateEditorModal({
         kind: variable.kind,
         default:
           variable.kind === "select"
-            ? cleanDefault && options.includes(cleanDefault)
+            ? cleanDefault && optionValues.has(cleanDefault)
               ? cleanDefault
-              : options[0] ?? ""
+              : options[0]?.value ?? ""
             : cleanDefault,
-        options,
+        ...(variable.kind === "select" ? { options } : {}),
         placeholder: variable.placeholder.trim(),
         description: variable.description.trim(),
         required: variable.required,
+        ...(variable.i18n ? { i18n: variable.i18n } : {}),
       };
     });
     const invalidSelect = cleanVariables.find(
-      (v) => v.kind === "select" && v.options.length === 0,
+      (v) => v.kind === "select" && (!v.options || v.options.length === 0),
     );
     if (invalidSelect) {
       setLocalError(
@@ -377,12 +475,17 @@ export function TemplateEditorModal({
       referenceStrength.trim() !== ""
         ? Number.parseFloat(referenceStrength.trim())
         : null;
+    const produces = parseTagList(producesText);
+    const accepts = parseTagList(acceptsText);
     const draft: WorkflowTemplateDraft = {
       name: trimmedName,
       description: description.trim(),
       category,
       execution_mode: executionMode,
       required_reference_mode: referenceMode || null,
+      ...(produces.length > 0 ? { produces } : {}),
+      ...(accepts.length > 0 ? { accepts } : {}),
+      ...(preservedI18n ? { i18n: preservedI18n } : {}),
       slots: cleanSlots,
       ...(cleanVariables.length > 0 ? { variables: cleanVariables } : {}),
       ...(executionMode === "fanout"
@@ -393,7 +496,12 @@ export function TemplateEditorModal({
                 id: shot.id.trim() || `shot-${idx + 1}`,
                 label: shot.label.trim() || `Shot ${idx + 1}`,
                 prompt: shot.prompt.trim(),
+                ...(shot.use_source_size ? { use_source_size: true } : {}),
+                ...(!shot.use_source_size && shot.width && shot.height
+                  ? { width: shot.width, height: shot.height }
+                  : {}),
                 enabled: shot.enabled,
+                ...(shot.i18n ? { i18n: shot.i18n } : {}),
               })),
           }
         : {}),
@@ -433,7 +541,9 @@ export function TemplateEditorModal({
       ? t("Edit custom template")
       : mode === "duplicate"
         ? t("Duplicate template")
-        : t("New workflow template");
+        : mode === "import"
+          ? t("Import workflow template")
+          : t("New workflow template");
 
   return (
     <div
@@ -818,11 +928,11 @@ export function TemplateEditorModal({
                       </label>
                       {variable.kind === "select" ? (
                         <label className="workflow-field">
-                          <span>{t("Choices (comma-separated)")}</span>
-                          <input
-                            type="text"
+                          <span>{t("Choices (one per line: Label | prompt value)")}</span>
+                          <textarea
+                            rows={3}
                             value={variable.optionsText}
-                            placeholder={t("e.g. Studio white, Warm wood, Linen")}
+                            placeholder={t("Studio white | clean bright studio white backdrop\nWarm wood | warm natural oak wood table")}
                             onChange={(event) =>
                               setVariables((prev) =>
                                 prev.map((item, i) =>
@@ -934,6 +1044,39 @@ export function TemplateEditorModal({
                           )
                         }
                       />
+                      <select
+                        className="workflow-shot-aspect"
+                        aria-label={t("Shot aspect ratio")}
+                        value={shotAspectPresetId(shot)}
+                        onChange={(event) => {
+                          const preset = SHOT_ASPECT_PRESETS.find(
+                            (p) => p.id === event.target.value,
+                          );
+                          if (!preset) return;
+                          setShots((prev) =>
+                            prev.map((item, i) =>
+                              i === index
+                                ? {
+                                    ...item,
+                                    width: preset.width,
+                                    height: preset.height,
+                                    use_source_size: Boolean(
+                                      preset.use_source_size,
+                                    ),
+                                  }
+                                : item,
+                            ),
+                          );
+                        }}
+                      >
+                        {SHOT_ASPECT_PRESETS.map((preset) => (
+                          <option key={preset.id} value={preset.id}>
+                            {isMessageKey(preset.label)
+                              ? t(preset.label)
+                              : preset.label}
+                          </option>
+                        ))}
+                      </select>
                       {shots.length > 1 && (
                         <button
                           type="button"
@@ -1059,6 +1202,27 @@ export function TemplateEditorModal({
                 )}
               </div>
             )}
+
+          <div className="workflow-editor__grid">
+            <label className="workflow-field">
+              <span>{t("Produces tags (for chaining)")}</span>
+              <input
+                type="text"
+                value={producesText}
+                placeholder={t("e.g. portrait, scene")}
+                onChange={(event) => setProducesText(event.target.value)}
+              />
+            </label>
+            <label className="workflow-field">
+              <span>{t("Accepts tags (for chaining)")}</span>
+              <input
+                type="text"
+                value={acceptsText}
+                placeholder={t("e.g. cutout, portrait, any")}
+                onChange={(event) => setAcceptsText(event.target.value)}
+              />
+            </label>
+          </div>
 
           <label className="workflow-field">
             <span>{t("Default seed strategy")}</span>

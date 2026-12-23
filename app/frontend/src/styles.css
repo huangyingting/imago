@@ -10111,6 +10111,325 @@ textarea:focus-visible {
   border-top: 1px solid var(--line);
 }
 
+/* Staged Gallery banner, shot preview chips & unavailable group */
+
+.workflow-staged-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--accent-line);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-size: var(--step-2);
+}
+
+.workflow-staged-banner__text {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: var(--weight-medium);
+}
+
+.workflow-card__shots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 2px;
+}
+
+.workflow-shot-preview-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--ink-soft);
+  font-size: var(--step-0);
+  line-height: 1.3;
+}
+
+.workflow-shot-preview-chip--more {
+  color: var(--muted);
+  background: transparent;
+}
+
+.workflow-unavailable-group {
+  margin-top: 8px;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+
+.workflow-unavailable-group__summary {
+  cursor: pointer;
+  font-size: var(--step-1);
+  font-weight: var(--weight-medium);
+  color: var(--muted);
+  margin-bottom: 12px;
+  user-select: none;
+}
+
+.workflow-unavailable-group__summary:hover {
+  color: var(--ink);
+}
+
+/* Slot actions, variables emphasis & advanced prompt disclosure */
+
+.workflow-dropzone__buttons {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.workflow-variables-panel {
+  border-color: var(--accent-line);
+}
+
+.workflow-prompt-details {
+  padding: 12px 14px;
+}
+
+.workflow-prompt-details__summary {
+  cursor: pointer;
+  font-size: var(--step-2);
+  font-weight: var(--weight-medium);
+  color: var(--ink-soft);
+  user-select: none;
+}
+
+.workflow-prompt-details__body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+/* Step 3 per-shot aspect & reset controls */
+
+.workflow-shot-row__controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.workflow-shot-aspect {
+  padding: 4px 8px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--ink);
+  font-size: var(--step-0);
+}
+
+/* RunMonitor selection & ZIP controls */
+
+.workflow-run-head__info {
+  min-width: 0;
+  flex: 1 1 280px;
+}
+
+.workflow-chain-bar__select-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.workflow-output-card__select {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--radius-xs);
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  border: 1px solid var(--line-strong);
+  cursor: pointer;
+  box-shadow: var(--shadow-soft);
+}
+
+.workflow-output-card__select input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--accent-fill);
+  cursor: pointer;
+}
+
+.workflow-output-card.is-selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 28%, transparent);
+}
+
+/* Gallery picker modal */
+
+.workflow-gallery-picker {
+  width: min(820px, 94vw);
+  max-height: 88vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.workflow-gallery-picker__toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.workflow-gallery-picker__search {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 240px;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--muted);
+}
+
+.workflow-gallery-picker__search input {
+  flex: 1;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--ink);
+  font-size: var(--step-1);
+}
+
+.workflow-gallery-picker__grid-wrap {
+  min-height: 220px;
+  max-height: 52vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.workflow-gallery-picker__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(124px, 1fr));
+  gap: 10px;
+}
+
+.workflow-gallery-picker__card {
+  position: relative;
+  aspect-ratio: 1;
+  padding: 0;
+  border-radius: var(--radius-sm);
+  border: 2px solid transparent;
+  background: var(--surface-2);
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.workflow-gallery-picker__card img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.workflow-gallery-picker__card.is-selected {
+  border-color: var(--accent);
+}
+
+.workflow-gallery-picker__badge {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: var(--accent-fill);
+  color: var(--accent-contrast);
+  font-size: var(--step-0);
+  font-weight: var(--weight-medium);
+}
+
+.workflow-gallery-picker__more {
+  display: flex;
+  justify-content: center;
+  padding: 4px 0 8px;
+}
+
+/* Interactive mask painter modal */
+
+.workflow-mask-painter {
+  width: min(860px, 95vw);
+  max-height: 92vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.workflow-mask-painter__toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.workflow-mask-painter__tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.workflow-mask-painter__size {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--step-1);
+  color: var(--ink-soft);
+}
+
+.workflow-mask-painter__stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  background: var(--mat);
+  overflow: auto;
+  min-height: 260px;
+  max-height: 58vh;
+}
+
+.workflow-mask-painter__canvas {
+  display: block;
+  max-width: 100%;
+  max-height: 54vh;
+  width: auto;
+  height: auto;
+  cursor: crosshair;
+  touch-action: none;
+  border-radius: var(--radius-xs);
+  box-shadow: var(--shadow-soft);
+}
+
+.workflow-mask-painter__foot-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
 @media (max-width: 960px) {
   .workflow-review,
   .workflow-runs {

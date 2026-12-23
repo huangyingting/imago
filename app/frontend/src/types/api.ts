@@ -1349,6 +1349,14 @@ export type WorkflowExecutionMode = "fanout" | "per_image" | "prompt_file";
 export type WorkflowSeedStrategy = "incremental" | "random" | "fixed";
 export type WorkflowVariableKind = "text" | "select";
 
+export type WorkflowTemplateI18n = Record<string, Record<string, string>>;
+
+export interface WorkflowTemplateVariableOption {
+  value: string;
+  label: string;
+  i18n?: WorkflowTemplateI18n;
+}
+
 export interface WorkflowTemplateVariable {
   key: string;
   label: string;
@@ -1357,7 +1365,8 @@ export interface WorkflowTemplateVariable {
   required: boolean;
   placeholder: string;
   description: string;
-  options?: string[];
+  options?: WorkflowTemplateVariableOption[];
+  i18n?: WorkflowTemplateI18n;
 }
 
 export interface WorkflowTemplateSlot {
@@ -1371,6 +1380,7 @@ export interface WorkflowTemplateSlot {
   mask: boolean;
   fallback_text: string;
   description: string;
+  i18n?: WorkflowTemplateI18n;
 }
 
 export interface WorkflowTemplateShot {
@@ -1381,6 +1391,7 @@ export interface WorkflowTemplateShot {
   height?: number;
   use_source_size?: boolean;
   enabled: boolean;
+  i18n?: WorkflowTemplateI18n;
 }
 
 export interface WorkflowTemplateDefaults {
@@ -1413,6 +1424,9 @@ export interface WorkflowTemplate {
   shots: WorkflowTemplateShot[];
   default_prompt: string;
   defaults: WorkflowTemplateDefaults;
+  produces?: string[];
+  accepts?: string[];
+  i18n?: WorkflowTemplateI18n;
   builtin: boolean;
   created_at: string;
   updated_at: string;
@@ -1427,6 +1441,9 @@ export interface WorkflowTemplateDraft {
   category: WorkflowTemplateCategory;
   execution_mode: WorkflowExecutionMode;
   required_reference_mode: string | null;
+  produces?: string[];
+  accepts?: string[];
+  i18n?: WorkflowTemplateI18n;
   slots: Array<{
     key: string;
     label: string;
@@ -1438,6 +1455,7 @@ export interface WorkflowTemplateDraft {
     mask?: boolean;
     fallback_text?: string;
     description?: string;
+    i18n?: WorkflowTemplateI18n;
   }>;
   variables?: Array<{
     key: string;
@@ -1447,7 +1465,8 @@ export interface WorkflowTemplateDraft {
     required?: boolean;
     placeholder?: string;
     description?: string;
-    options?: string[];
+    options?: WorkflowTemplateVariableOption[];
+    i18n?: WorkflowTemplateI18n;
   }>;
   shots?: Array<{
     id?: string;
@@ -1457,6 +1476,7 @@ export interface WorkflowTemplateDraft {
     height?: number;
     use_source_size?: boolean;
     enabled?: boolean;
+    i18n?: WorkflowTemplateI18n;
   }>;
   default_prompt?: string;
   defaults?: WorkflowTemplateDefaults;
@@ -1520,6 +1540,9 @@ export interface WorkflowRunPreviewItem {
   label: string;
   prompt: string;
   seed: number | string;
+  width?: number;
+  height?: number;
+  use_source_size?: boolean;
   source_reference_id?: string;
   references: Record<string, string[]>;
 }
@@ -1598,6 +1621,7 @@ export interface WorkflowRun {
   category: WorkflowTemplateCategory;
   execution_mode: WorkflowExecutionMode;
   required_reference_mode: string | null;
+  produces?: string[];
   model: string;
   output_subdir: string;
   created_at: string;
@@ -1638,6 +1662,22 @@ export interface WorkflowRunExportReferencesResponse {
   kind: "source" | "identity";
   references: WorkflowRunExportedReference[];
   skipped_indices: number[];
+}
+
+export interface WorkflowImportedCatalogReference extends IdentityReference {
+  source_image_id: string;
+  source_label: string;
+}
+
+export interface WorkflowReferencesFromImagesRequest {
+  image_ids: string[];
+  kind?: "source" | "identity" | "mask";
+}
+
+export interface WorkflowReferencesFromImagesResponse {
+  kind: "source" | "identity" | "mask";
+  references: WorkflowImportedCatalogReference[];
+  skipped_ids: string[];
 }
 
 export interface WorkflowRunRetryRequest {

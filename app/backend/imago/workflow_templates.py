@@ -57,6 +57,7 @@ MAX_SLOTS = 10
 MAX_VARIABLES = 12
 MAX_VARIABLE_OPTIONS = 24
 MAX_VARIABLE_VALUE = 240
+MAX_TEMPLATE_TAGS = 8
 MAX_SHOTS = 64
 MAX_RUN_ITEMS = 100
 MAX_PROMPT_FILE_LINES = 100
@@ -79,7 +80,10 @@ SEED_STRATEGIES = frozenset({"random", "fixed", "incremental"})
 
 _TEMPLATE_ID_PATTERN = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 _SLOT_KEY_PATTERN = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
+_TAG_PATTERN = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
+_LOCALE_PATTERN = re.compile(r"^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$")
 _RESERVED_TOKEN_PATTERN = re.compile(r"^(?:source|ref[0-9]+)$")
+_WORKFLOW_CATALOG_DIR = Path(__file__).resolve().parent / "workflow_catalog"
 _RUN_ID_PATTERN = re.compile(r"^[0-9a-f]{32}$")
 _REFERENCE_ID_PATTERN = re.compile(ID_PATTERN)
 _CONDITIONAL_BLOCK_RE = re.compile(
@@ -166,6 +170,18 @@ def _slug(value: str, fallback: str) -> str:
     return (cleaned[:32] or fallback)
 
 
+def _serialize_i18n(
+    i18n: Mapping[str, Mapping[str, str]] | None,
+) -> dict[str, dict[str, str]]:
+    if not i18n:
+        return {}
+    return {
+        locale: dict(fields)
+        for locale, fields in i18n.items()
+        if fields
+    }
+
+
 @dataclass(frozen=True)
 class TemplateSlot:
     key: str
@@ -178,8 +194,14 @@ class TemplateSlot:
     mask: bool = False
     fallback_text: str = ""
     description: str = ""
+    i18n: Mapping[str, Mapping[str, str]] = None  # type: ignore[assignment]
+
+    def __post_init__(self) -> None:
+        if self.i18n is None:
+            object.__setattr__(self, "i18n", {})
 
     def as_json(self) -> dict[str, Any]:
+        serialized_i18n = _serialize_i18n(self.i18n)
         return {
             "key": self.key,
             "label": self.label,
@@ -191,6 +213,26 @@ class TemplateSlot:
             "mask": self.mask,
             "fallback_text": self.fallback_text,
             "description": self.description,
+            **({"i18n": serialized_i18n} if serialized_i18n else {}),
+        }
+
+
+@dataclass(frozen=True)
+class TemplateVariableOption:
+    value: str
+    label: str
+    i18n: Mapping[str, Mapping[str, str]] = None  # type: ignore[assignment]
+
+    def __post_init__(self) -> None:
+        if self.i18n is None:
+            object.__setattr__(self, "i18n", {})
+
+    def as_json(self) -> dict[str, Any]:
+        serialized_i18n = _serialize_i18n(self.i18n)
+        return {
+            "value": self.value,
+            "label": self.label,
+            **({"i18n": serialized_i18n} if serialized_i18n else {}),
         }
 
 
@@ -203,9 +245,15 @@ class TemplateVariable:
     required: bool = False
     placeholder: str = ""
     description: str = ""
-    options: tuple[str, ...] = ()
+    options: tuple[TemplateVariableOption, ...] = ()
+    i18n: Mapping[str, Mapping[str, str]] = None  # type: ignore[assignment]
+
+    def __post_init__(self) -> None:
+        if self.i18n is None:
+            object.__setattr__(self, "i18n", {})
 
     def as_json(self) -> dict[str, Any]:
+        serialized_i18n = _serialize_i18n(self.i18n)
         return {
             "key": self.key,
             "label": self.label,
@@ -214,7 +262,8 @@ class TemplateVariable:
             "required": self.required,
             "placeholder": self.placeholder,
             "description": self.description,
-            **({"options": list(self.options)} if self.options else {}),
+            **({"options": [opt.as_json() for opt in self.options]} if self.options else {}),
+            **({"i18n": serialized_i18n} if serialized_i18n else {}),
         }
 
 
@@ -227,8 +276,14 @@ class TemplateShot:
     height: int | None = None
     use_source_size: bool | None = None
     enabled: bool = True
+    i18n: Mapping[str, Mapping[str, str]] = None  # type: ignore[assignment]
+
+    def __post_init__(self) -> None:
+        if self.i18n is None:
+            object.__setattr__(self, "i18n", {})
 
     def as_json(self) -> dict[str, Any]:
+        serialized_i18n = _serialize_i18n(self.i18n)
         return {
             "id": self.shot_id,
             "label": self.label,
@@ -241,6 +296,7 @@ class TemplateShot:
                 else {}
             ),
             "enabled": self.enabled,
+            **({"i18n": serialized_i18n} if serialized_i18n else {}),
         }
 
 
@@ -257,6 +313,9 @@ class WorkflowTemplate:
     shots: tuple[TemplateShot, ...] = ()
     default_prompt: str = ""
     defaults: Mapping[str, Any] = None  # type: ignore[assignment]
+    produces: tuple[str, ...] = ()
+    accepts: tuple[str, ...] = ()
+    i18n: Mapping[str, Mapping[str, str]] = None  # type: ignore[assignment]
     builtin: bool = False
     created_at: str = ""
     updated_at: str = ""
@@ -264,8 +323,11 @@ class WorkflowTemplate:
     def __post_init__(self) -> None:
         if self.defaults is None:
             object.__setattr__(self, "defaults", {})
+        if self.i18n is None:
+            object.__setattr__(self, "i18n", {})
 
     def as_json(self) -> dict[str, Any]:
+        serialized_i18n = _serialize_i18n(self.i18n)
         return {
             "id": self.template_id,
             "name": self.name,
@@ -278,1331 +340,14 @@ class WorkflowTemplate:
             "shots": [shot.as_json() for shot in self.shots],
             "default_prompt": self.default_prompt,
             "defaults": dict(self.defaults),
+            "produces": list(self.produces),
+            "accepts": list(self.accepts),
+            **({"i18n": serialized_i18n} if serialized_i18n else {}),
             "builtin": self.builtin,
             "created_at": self.created_at,
             "updated_at": self.updated_at,
         }
 
-
-BUILTIN_TEMPLATES: tuple[WorkflowTemplate, ...] = (
-    WorkflowTemplate(
-        template_id="wedding-portrait-set",
-        name="Wedding Portrait Set",
-        description=(
-            "Reuse one portrait reference across 8 curated wedding scenes "
-            "(optional dress or styling reference)."
-        ),
-        category="portrait-set",
-        execution_mode="fanout",
-        required_reference_mode="instruction",
-        slots=(
-            TemplateSlot(
-                key="subject",
-                label="Subject face portrait",
-                role="source",
-                required=True,
-                multiple=False,
-                max_items=1,
-                fallback_text="the person",
-                description="Clear front or 3/4 portrait with good lighting and visible facial features.",
-            ),
-            TemplateSlot(
-                key="outfit",
-                label="Wedding outfit reference (optional)",
-                role="reference",
-                required=False,
-                multiple=False,
-                max_items=1,
-                fallback_text="the outfit reference",
-                description="Optional wedding gown, veil, or styling reference photo.",
-            ),
-        ),
-        shots=(
-            TemplateShot(
-                "studio-classic",
-                "Studio Classic",
-                "Editorial bridal studio portrait of the person in {{subject}}{{#outfit}}, wearing the wedding gown shown in {{outfit}}{{/outfit}}, standing softly against a warm ivory seamless backdrop, delicate cathedral veil, subtle bouquet of white peonies, soft sculpted studio key light, medium-format 85mm lens, natural skin texture, faithful facial identity.",
-            ),
-            TemplateShot(
-                "cathedral-aisle",
-                "Sunlit Cathedral",
-                "Full-length bridal photograph of the person in {{subject}}{{#outfit}}, wearing the wedding dress from {{outfit}}{{/outfit}}, standing inside a grand sunlit stone cathedral aisle, sheer lace veil trailing behind, stained-glass sunbeams filtering across marble floors, cinematic natural lighting, 50mm editorial photography, preserve exact facial features.",
-            ),
-            TemplateShot(
-                "golden-garden",
-                "Golden-Hour Garden",
-                "Romantic outdoor wedding portrait of the person in {{subject}}{{#outfit}}, wearing the bridal attire from {{outfit}}{{/outfit}}, walking through a blooming European garden estate during golden hour, warm backlight catching loose strands of hair and tulle veil, creamy bokeh greenery, authentic candid joy, preserve exact facial identity.",
-            ),
-            TemplateShot(
-                "parisian-street",
-                "Parisian Street Stroll",
-                "Chic destination wedding photograph of the person in {{subject}}{{#outfit}}, wearing the wedding gown from {{outfit}}{{/outfit}}, strolling across a quiet cobblestone Parisian street with Haussmann balconies in soft focus, holding white calla lilies, soft overcast daylight, timeless fashion editorial aesthetic, faithful likeness.",
-            ),
-            TemplateShot(
-                "editorial-closeup",
-                "Veil Close-Up",
-                "Intimate bridal close-up portrait of the person in {{subject}}{{#outfit}}, wearing the neckline details from {{outfit}}{{/outfit}}, delicate sheer lace veil draped softly around the shoulders, luminous window light, refined natural bridal makeup, fine skin pores and catchlights in eyes, 85mm f/1.8 shallow depth of field, preserve exact identity.",
-            ),
-            TemplateShot(
-                "sunset-coast",
-                "Sunset Coastline",
-                "Dreamy coastal wedding photograph of the person in {{subject}}{{#outfit}}, wearing the wedding dress from {{outfit}}{{/outfit}}, standing on soft sand along a serene cliffside beach at sunset, sea breeze gently lifting the silk skirt and veil, pastel peach and lavender sky, filmic color palette, faithful facial identity.",
-            ),
-            TemplateShot(
-                "ballroom-evening",
-                "Chandelier Ballroom",
-                "Luxurious evening wedding portrait of the person in {{subject}}{{#outfit}}, wearing the gown from {{outfit}}{{/outfit}}, posed gracefully on a grand marble staircase beneath crystal chandeliers and warm candlelight bokeh, regal composition, rich warm highlights, medium-format film look, preserve exact face.",
-            ),
-            TemplateShot(
-                "timeless-bw",
-                "Timeless Monochrome",
-                "Classic black-and-white fine-art wedding portrait of the person in {{subject}}{{#outfit}}, wearing the dress from {{outfit}}{{/outfit}}, looking over the shoulder beside a tall arched window, crisp directional daylight, delicate silver-gelatin tonal gradations, fine organic film grain, preserve exact facial features.",
-            ),
-        ),
-        defaults={
-            "use_source_size": False,
-            "width": 1024,
-            "height": 1536,
-            "toggles": {"snapback": False},
-            "seed_strategy": "incremental",
-        },
-        builtin=True,
-    ),
-    WorkflowTemplate(
-        template_id="couple-wedding-set",
-        name="Couple Wedding Portrait Set",
-        description=(
-            "Combine two portrait references across 6 coordinated couple wedding "
-            "scenes while preserving both faces."
-        ),
-        category="portrait-set",
-        execution_mode="fanout",
-        required_reference_mode="instruction",
-        slots=(
-            TemplateSlot(
-                key="person_a",
-                label="First person portrait",
-                role="source",
-                required=True,
-                multiple=False,
-                max_items=1,
-                fallback_text="the first person",
-                description="Clear portrait of the first person (for example the bride).",
-            ),
-            TemplateSlot(
-                key="person_b",
-                label="Second person portrait",
-                role="reference",
-                required=True,
-                multiple=False,
-                max_items=1,
-                fallback_text="the second person",
-                description="Clear portrait of the second person (for example the groom).",
-            ),
-            TemplateSlot(
-                key="scene_ref",
-                label="Style / venue reference (optional)",
-                role="reference",
-                required=False,
-                multiple=False,
-                max_items=1,
-                fallback_text="the scene reference",
-                description="Optional venue, color mood, or outfit reference photo.",
-            ),
-        ),
-        shots=(
-            TemplateShot(
-                "couple-classic",
-                "Classic Studio Embrace",
-                "Timeless editorial wedding portrait of the person from {{person_a}} in a tailored ivory wedding gown and the person from {{person_b}} in a dark tailored tuxedo standing close together, warm cream studio backdrop{{#scene_ref}}, styled with the mood of {{scene_ref}}{{/scene_ref}}, soft sculptural lighting, natural affectionate expressions, strictly preserve both people's exact facial identities.",
-            ),
-            TemplateShot(
-                "couple-garden-walk",
-                "Garden Golden Hour",
-                "Candid wedding photograph of the person from {{person_a}} in a flowing lace wedding dress holding hands and walking with the person from {{person_b}} in a classic wedding suit along a sunlit estate garden path at golden hour{{#scene_ref}}, echoing the atmosphere of {{scene_ref}}{{/scene_ref}}, warm rim light, shallow depth of field, preserve both faces accurately.",
-            ),
-            TemplateShot(
-                "couple-cathedral-steps",
-                "Cathedral Steps",
-                "Grand architectural wedding portrait of the person from {{person_a}} in bridal attire with a flowing veil and the person from {{person_b}} in formal evening wear standing together on historic stone cathedral steps{{#scene_ref}}, inspired by {{scene_ref}}{{/scene_ref}}, soft natural daylight, 50mm documentary wedding photography, faithful likeness for both.",
-            ),
-            TemplateShot(
-                "couple-veil-closeup",
-                "Under the Veil",
-                "Intimate close-up wedding photograph of the person from {{person_a}} in an ivory lace bridal gown and the person from {{person_b}} in a dark tailored wedding suit, foreheads gently touching beneath a sheer translucent bridal veil, luminous warm sunset glow, natural skin texture, shallow depth of field, strictly preserve both exact facial identities.",
-            ),
-            TemplateShot(
-                "couple-sunset-beach",
-                "Coastal Sunset",
-                "Romantic seaside wedding portrait of the person from {{person_a}} in an airy silk bridal gown and the person from {{person_b}} in a tailored linen wedding suit walking barefoot by gentle ocean waves at sunset, soft breeze, warm golden-pink sky, authentic candid smiles, faithful likeness for both people.",
-            ),
-            TemplateShot(
-                "couple-evening-dance",
-                "Candlelit First Dance",
-                "Cinematic evening wedding photograph of the person from {{person_a}} in an ivory bridal gown and the person from {{person_b}} in a dark tailored tuxedo sharing a slow dance under warm string lights and crystal chandeliers in an elegant courtyard reception, soft golden bokeh, medium-format film aesthetic, preserve both faces faithfully.",
-            ),
-        ),
-        defaults={
-            "use_source_size": False,
-            "width": 1536,
-            "height": 1024,
-            "toggles": {"snapback": False},
-            "seed_strategy": "incremental",
-        },
-        builtin=True,
-    ),
-    WorkflowTemplate(
-        template_id="old-photo-restoration",
-        name="Old Photo Restoration & Colorization",
-        description=(
-            "Batch-restore aged, scratched, faded, or monochrome photographs at "
-            "each photo's native aspect ratio while preserving faces and layout."
-        ),
-        category="restoration",
-        execution_mode="per_image",
-        required_reference_mode="instruction",
-        slots=(
-            TemplateSlot(
-                key="photo",
-                label="Old photos to restore",
-                role="source",
-                required=True,
-                multiple=True,
-                max_items=MAX_RUN_ITEMS,
-                fallback_text="the photograph",
-                description="Drop one or many scanned or photographed vintage images.",
-            ),
-        ),
-        default_prompt=(
-            "Restore {{photo}} into a clean, sharp, high-resolution photograph: "
-            "completely remove scratches, creases, dust specks, water stains, "
-            "and paper tears; recover crisp natural facial details, clothing "
-            "textures, and background clarity; restore realistic natural colors "
-            "and balanced tonal contrast while strictly preserving every person's "
-            "exact facial identity, expression, clothing, pose, and original composition."
-        ),
-        defaults={
-            "use_source_size": True,
-            "toggles": {"snapback": False},
-            "seed_strategy": "fixed",
-        },
-        builtin=True,
-    ),
-    WorkflowTemplate(
-        template_id="subtle-photo-cleanup",
-        name="Subtle Photo Cleanup (Pixel-Preserving)",
-        description=(
-            "Batch-remove dust, blemishes, and minor defects while blending "
-            "untouched pixels back from the original image where supported."
-        ),
-        category="restoration",
-        execution_mode="per_image",
-        required_reference_mode="instruction",
-        slots=(
-            TemplateSlot(
-                key="photo",
-                label="Photos to clean up",
-                role="source",
-                required=True,
-                multiple=True,
-                max_items=MAX_RUN_ITEMS,
-                fallback_text="the photograph",
-                description="Upload one or many photos for conservative localized cleanup.",
-            ),
-        ),
-        default_prompt=(
-            "Gently clean up {{photo}} by removing dust spots, small scratches, "
-            "stray hairs, and minor surface flaws while leaving the lighting, "
-            "color grading, facial features, and untouched background completely unchanged."
-        ),
-        defaults={
-            "use_source_size": True,
-            "toggles": {"snapback": True},
-            "seed_strategy": "fixed",
-        },
-        builtin=True,
-    ),
-    WorkflowTemplate(
-        template_id="batch-remove-background",
-        name="Batch Background Removal (RGBA PNG)",
-        description=(
-            "Extract clean subjects with native 4-channel transparent PNG output "
-            "across an entire batch of uploaded photos."
-        ),
-        category="cutout",
-        execution_mode="per_image",
-        required_reference_mode="remove_background",
-        slots=(
-            TemplateSlot(
-                key="photo",
-                label="Photos to cut out",
-                role="source",
-                required=True,
-                multiple=True,
-                max_items=MAX_RUN_ITEMS,
-                fallback_text="the image",
-                description="Drop product photos or portraits for transparent PNG extraction.",
-            ),
-        ),
-        default_prompt="",
-        defaults={
-            "use_source_size": True,
-            "output_format": ALPHA_OUTPUT_FORMAT,
-            "seed_strategy": "fixed",
-        },
-        builtin=True,
-    ),
-    WorkflowTemplate(
-        template_id="prompt-file-reference-batch",
-        name="Prompt File + Reference Batch",
-        description=(
-            "Bind 1 to 10 persistent reference photos ({{ref1}}, {{ref2}}, ...) "
-            "and run a .txt prompt file or multi-line shot list as one tracked batch."
-        ),
-        category="batch-edit",
-        execution_mode="prompt_file",
-        required_reference_mode="instruction",
-        slots=(
-            TemplateSlot(
-                key="references",
-                label="Reference photos",
-                role="source",
-                overflow_role="reference",
-                required=True,
-                multiple=True,
-                max_items=10,
-                fallback_text="the reference",
-                description=(
-                    "First photo binds to {{ref1}} / {{source}}; additional "
-                    "photos bind to {{ref2}}, {{ref3}}, ... in upload order."
-                ),
-            ),
-        ),
-        defaults={
-            "use_source_size": False,
-            "width": 1024,
-            "height": 1536,
-            "toggles": {"snapback": False},
-            "seed_strategy": "incremental",
-        },
-        builtin=True,
-    ),
-    WorkflowTemplate(
-        template_id="identity-restaging-set",
-        name="Identity Portrait Restaging",
-        description=(
-            "Restage one subject into new scenes using models with a dedicated "
-            "identity-grounding mode (optional scene reference and subject mask)."
-        ),
-        category="portrait-set",
-        execution_mode="fanout",
-        required_reference_mode="identity",
-        slots=(
-            TemplateSlot(
-                key="subject",
-                label="Subject portrait",
-                role="subject",
-                required=True,
-                multiple=False,
-                max_items=1,
-                fallback_text="the subject",
-                description="Primary face/subject reference.",
-            ),
-            TemplateSlot(
-                key="scene",
-                label="Scene reference (optional)",
-                role="scene",
-                required=False,
-                multiple=False,
-                max_items=1,
-                fallback_text="the scene",
-                description="Optional environment or background composition reference.",
-            ),
-            TemplateSlot(
-                key="subject_mask",
-                label="Subject focus mask (optional)",
-                role="subject_mask",
-                required=False,
-                multiple=False,
-                max_items=1,
-                mask=True,
-                fallback_text="",
-                description="Optional grayscale mask highlighting the subject inside the reference.",
-            ),
-        ),
-        shots=(
-            TemplateShot(
-                "identity-editorial",
-                "Editorial Daylight",
-                "Candid medium-format portrait in warm window light, tailored linen blazer, soft neutral interior, shallow depth of field, natural skin texture.",
-            ),
-            TemplateShot(
-                "identity-outdoor",
-                "Golden-Hour Street",
-                "Natural lifestyle portrait during late-afternoon golden hour on an atmospheric tree-lined avenue, soft backlight, relaxed candid expression, 85mm lens.",
-            ),
-            TemplateShot(
-                "identity-formal",
-                "Evening Formal",
-                "Refined formal portrait in an architectural ballroom with warm ambient bokeh, classic evening attire, balanced key light, timeless photography.",
-            ),
-            TemplateShot(
-                "identity-studio-bw",
-                "Monochrome Studio",
-                "High-craft black-and-white studio portrait against charcoal canvas, sculpted side light, crisp eye catchlights, organic medium-format tonal range.",
-            ),
-        ),
-        defaults={
-            "use_source_size": False,
-            "width": 1024,
-            "height": 1536,
-            "seed_strategy": "incremental",
-        },
-        builtin=True,
-    ),
-    WorkflowTemplate(
-        template_id="id-headshot-set",
-        name="ID Photo & Career Headshot Set",
-        description=(
-            "Generate a compliant ID photo plus 5 polished executive and "
-            "editorial career headshots from one face reference."
-        ),
-        category="portrait-set",
-        execution_mode="fanout",
-        required_reference_mode="instruction",
-        slots=(
-            TemplateSlot(
-                key="subject",
-                label="Subject face portrait",
-                role="source",
-                required=True,
-                multiple=False,
-                max_items=1,
-                fallback_text="the person",
-                description="Front-facing portrait with clear, unobstructed facial features.",
-            ),
-        ),
-        variables=(
-            TemplateVariable(
-                key="attire",
-                label="Professional attire",
-                kind="select",
-                default="dark tailored business blazer and crisp white shirt",
-                required=True,
-                options=(
-                    "dark tailored business blazer and crisp white shirt",
-                    "classic charcoal suit and tie",
-                    "minimalist ivory silk blouse",
-                    "smart-casual navy cashmere sweater over collared shirt",
-                ),
-                description="Wardrobe style applied across the headshot series.",
-            ),
-            TemplateVariable(
-                key="id_backdrop",
-                label="ID photo background color",
-                kind="select",
-                default="pure clean white",
-                required=True,
-                options=(
-                    "pure clean white",
-                    "standard studio royal blue",
-                    "official crimson red",
-                    "soft neutral light gray",
-                ),
-                description="Solid backdrop color for the formal ID shot.",
-            ),
-        ),
-        shots=(
-            TemplateShot(
-                "standard-id",
-                "Standard ID Photo",
-                "Official passport and ID head-and-shoulders portrait of the person in {{subject}}, wearing {{attire}}, centered facing directly toward the camera with relaxed neutral closed-mouth expression, even shadowless front studio lighting, solid {{id_backdrop}} background, sharp focus, strictly preserve exact facial identity and natural skin texture.",
-                width=1024,
-                height=1280,
-            ),
-            TemplateShot(
-                "corporate-daylight",
-                "Modern Office Daylight",
-                "Polished corporate LinkedIn headshot of the person in {{subject}}, wearing {{attire}}, warm confident natural smile, softly blurred bright modern glass office background with subtle architectural lines, soft diffused window light, 85mm f/2 portrait lens, faithful facial identity.",
-            ),
-            TemplateShot(
-                "executive-studio",
-                "Executive Dark Studio",
-                "Authoritative studio headshot of the person in {{subject}}, wearing {{attire}}, standing at a slight three-quarter angle against a textured deep charcoal canvas backdrop, sculpted softbox key light with gentle rim separation, crisp catchlights in eyes, medium-format editorial portrait, preserve exact face.",
-            ),
-            TemplateShot(
-                "warm-cafe",
-                "Warm Editorial Lounge",
-                "Approachable founder portrait of the person in {{subject}}, wearing {{attire}}, seated in a refined sunlit wood-and-linen architectural lounge, warm natural daylight, shallow depth of field, authentic relaxed posture, preserve exact facial features.",
-            ),
-            TemplateShot(
-                "outdoor-career",
-                "Outdoor Natural Light",
-                "Fresh contemporary business portrait of the person in {{subject}}, wearing {{attire}}, outdoors in soft open shade near modern sandstone architecture and soft green foliage bokeh, clean natural skin tones, confident friendly expression, faithful likeness.",
-            ),
-            TemplateShot(
-                "monochrome-profile",
-                "Editorial Monochrome",
-                "Timeless black-and-white magazine profile headshot of the person in {{subject}}, wearing {{attire}}, clean studio light gray backdrop, nuanced tonal contrast, crisp focus on eyes, subtle organic grain, preserve exact facial identity.",
-            ),
-        ),
-        defaults={
-            "use_source_size": False,
-            "width": 1024,
-            "height": 1280,
-            "toggles": {"snapback": False},
-            "seed_strategy": "incremental",
-        },
-        builtin=True,
-    ),
-    WorkflowTemplate(
-        template_id="fashion-lookbook-set",
-        name="Virtual Try-On & Lookbook Set",
-        description=(
-            "Dress one person in an uploaded garment (and optional accessory) "
-            "across 6 cohesive studio and street-style lookbook frames."
-        ),
-        category="portrait-set",
-        execution_mode="fanout",
-        required_reference_mode="instruction",
-        slots=(
-            TemplateSlot(
-                key="subject",
-                label="Model portrait",
-                role="source",
-                required=True,
-                multiple=False,
-                max_items=1,
-                fallback_text="the model",
-                description="Clear portrait or half-body photo of the person wearing the look.",
-            ),
-            TemplateSlot(
-                key="garment",
-                label="Garment reference",
-                role="reference",
-                required=True,
-                multiple=False,
-                max_items=1,
-                fallback_text="the outfit",
-                description="Flat-lay or worn photo of the target outfit (avoid bare mannequin necks when possible).",
-            ),
-            TemplateSlot(
-                key="accessory",
-                label="Accessory / bag / shoes (optional)",
-                role="reference",
-                required=False,
-                multiple=False,
-                max_items=1,
-                fallback_text="the accessory",
-                description="Optional handbag, eyewear, hat, or jewelry reference to style with the outfit.",
-            ),
-        ),
-        shots=(
-            TemplateShot(
-                "studio-full",
-                "Full-Length Studio Lookbook",
-                "Full-length fashion lookbook photograph of the person in {{subject}}, wearing the complete garment from {{garment}}{{#accessory}} styled with {{accessory}}{{/accessory}}, standing naturally on a clean warm alabaster cyclorama backdrop, crisp soft commercial fashion lighting, accurate fabric drape and color fidelity, strictly preserve exact facial identity.",
-            ),
-            TemplateShot(
-                "street-candid",
-                "Street Style Walk",
-                "Candid fashion street-style photograph of the person in {{subject}}, wearing the exact garment from {{garment}}{{#accessory}} paired with {{accessory}}{{/accessory}}, walking naturally along a sunlit European limestone sidewalk, motion in fabric, natural overcast daylight, 85mm telephoto compression, preserve exact face.",
-            ),
-            TemplateShot(
-                "cafe-editorial",
-                "Sidewalk Café Editorial",
-                "Chic lifestyle lookbook shot of the person in {{subject}}, wearing {{garment}}{{#accessory}} with {{accessory}}{{/accessory}}, seated effortlessly at a marble bistro table with soft greenery and warm sunlight, magazine editorial composition, natural skin texture, faithful likeness.",
-            ),
-            TemplateShot(
-                "detail-halfbody",
-                "Fabric & Silhouette Close-Up",
-                "Medium three-quarter fashion portrait of the person in {{subject}}, wearing {{garment}}{{#accessory}} accented by {{accessory}}{{/accessory}}, highlighting textile weave, stitching, collar drape, and tailoring details, soft directional studio daylight, shallow depth of field, preserve exact identity.",
-            ),
-            TemplateShot(
-                "golden-profile",
-                "Golden-Hour Terrace",
-                "Editorial outdoor fashion photograph of the person in {{subject}}, wearing {{garment}}{{#accessory}} and carrying {{accessory}}{{/accessory}}, standing on a sunlit stone terrace during golden hour, warm rim light catching hair and garment silhouette, filmic tones, exact facial identity.",
-            ),
-            TemplateShot(
-                "monochrome-plate",
-                "Monochrome Fashion Plate",
-                "High-fashion black-and-white editorial portrait of the person in {{subject}}, wearing {{garment}}{{#accessory}} styled with {{accessory}}{{/accessory}}, sculpted studio key light against minimalist concrete wall, crisp garment silhouette and rich tonal contrast, preserve exact face.",
-            ),
-        ),
-        defaults={
-            "use_source_size": False,
-            "width": 1024,
-            "height": 1536,
-            "toggles": {"snapback": False},
-            "seed_strategy": "incremental",
-        },
-        builtin=True,
-    ),
-    WorkflowTemplate(
-        template_id="themed-portrait-set",
-        name="Themed Editorial Portrait Set",
-        description=(
-            "Place one portrait into a cohesive 6-shot themed photo shoot "
-            "(vintage film, traditional courtyard, editorial, or neon street)."
-        ),
-        category="portrait-set",
-        execution_mode="fanout",
-        required_reference_mode="instruction",
-        slots=(
-            TemplateSlot(
-                key="subject",
-                label="Subject portrait",
-                role="source",
-                required=True,
-                multiple=False,
-                max_items=1,
-                fallback_text="the person",
-                description="Clear portrait of the subject.",
-            ),
-            TemplateSlot(
-                key="style_ref",
-                label="Mood / wardrobe reference (optional)",
-                role="reference",
-                required=False,
-                multiple=False,
-                max_items=1,
-                fallback_text="the mood reference",
-                description="Optional visual inspiration for wardrobe, palette, or lighting.",
-            ),
-        ),
-        variables=(
-            TemplateVariable(
-                key="theme",
-                label="Visual theme",
-                kind="select",
-                default="classic 1990s Hong Kong cinema film photography",
-                required=True,
-                options=(
-                    "classic 1990s Hong Kong cinema film photography",
-                    "traditional Song-dynasty Chinese garden hanfu editorial",
-                    "vintage 1930s Shanghai warm film portrait",
-                    "minimalist sunlit Parisian fashion editorial",
-                    "cinematic Tokyo rain-slicked neon night street",
-                    "sun-drenched Mediterranean summer coastal film",
-                ),
-                description="Overall aesthetic, wardrobe, and location theme across all 6 frames.",
-            ),
-        ),
-        shots=(
-            TemplateShot(
-                "theme-hero",
-                "Hero 3/4 Portrait",
-                "Editorial three-quarter portrait of the person in {{subject}} styled in {{theme}}{{#style_ref}}, echoing the visual mood and palette of {{style_ref}}{{/style_ref}}, cohesive period-appropriate wardrobe and natural environment, authentic lighting, medium-format lens, strictly preserve exact facial identity.",
-            ),
-            TemplateShot(
-                "theme-wide",
-                "Environmental Wide Frame",
-                "Cinematic wide environmental photograph of the person in {{subject}} immersed in {{theme}}{{#style_ref}}, harmonized with {{style_ref}}{{/style_ref}}, rich storytelling architecture and atmosphere, natural candid stance, 35mm lens, preserve exact facial features.",
-            ),
-            TemplateShot(
-                "theme-window",
-                "Window-Light Close-Up",
-                "Intimate close-up portrait of the person in {{subject}} in {{theme}}{{#style_ref}}, carrying the tones of {{style_ref}}{{/style_ref}}, soft directional natural light illuminating eyes and natural skin texture, shallow depth of field, authentic emotion, faithful likeness.",
-            ),
-            TemplateShot(
-                "theme-motion",
-                "Candid Motion",
-                "Documentary candid shot of the person in {{subject}} mid-step in {{theme}}{{#style_ref}}, styled after {{style_ref}}{{/style_ref}}, natural glance back over the shoulder, subtle environmental movement, organic film color science, preserve exact face.",
-            ),
-            TemplateShot(
-                "theme-backlight",
-                "Atmospheric Backlight",
-                "Poetic backlit photograph of the person in {{subject}} within {{theme}}{{#style_ref}}, drawing atmosphere from {{style_ref}}{{/style_ref}}, warm luminous rim glow, layered foreground depth, authentic natural skin tones, faithful identity.",
-            ),
-            TemplateShot(
-                "theme-still",
-                "Quiet Film Still",
-                "Unposed cinematic film still of the person in {{subject}} seated thoughtfully in {{theme}}{{#style_ref}}, matching {{style_ref}}{{/style_ref}}, delicate shadows, fine analog texture, composed framing, preserve exact facial identity.",
-            ),
-        ),
-        defaults={
-            "use_source_size": False,
-            "width": 1024,
-            "height": 1536,
-            "toggles": {"snapback": False},
-            "seed_strategy": "incremental",
-        },
-        builtin=True,
-    ),
-    WorkflowTemplate(
-        template_id="group-portrait-set",
-        name="Family & Friends Group Portrait Set",
-        description=(
-            "Bring 2 or 3 people together into 6 coordinated lifestyle and "
-            "studio portraits while preserving every individual's likeness."
-        ),
-        category="portrait-set",
-        execution_mode="fanout",
-        required_reference_mode="instruction",
-        slots=(
-            TemplateSlot(
-                key="person_a",
-                label="First person portrait",
-                role="source",
-                required=True,
-                multiple=False,
-                max_items=1,
-                fallback_text="the first person",
-                description="Clear portrait of the first person.",
-            ),
-            TemplateSlot(
-                key="person_b",
-                label="Second person portrait",
-                role="reference",
-                required=True,
-                multiple=False,
-                max_items=1,
-                fallback_text="the second person",
-                description="Clear portrait of the second person.",
-            ),
-            TemplateSlot(
-                key="person_c",
-                label="Third person portrait (optional)",
-                role="reference",
-                required=False,
-                multiple=False,
-                max_items=1,
-                fallback_text="the third person",
-                description="Optional portrait for a 3-person family or friends shoot.",
-            ),
-        ),
-        variables=(
-            TemplateVariable(
-                key="occasion",
-                label="Shoot mood & attire",
-                kind="select",
-                default="warm coordinated smart-casual family portrait",
-                required=True,
-                options=(
-                    "warm coordinated smart-casual family portrait",
-                    "relaxed best friends weekend editorial",
-                    "formal anniversary evening portrait",
-                    "festive holiday celebration portrait",
-                ),
-                description="Wardrobe coordination and emotional mood.",
-            ),
-        ),
-        shots=(
-            TemplateShot(
-                "group-studio",
-                "Classic Studio Group",
-                "Timeless studio portrait of the person from {{person_a}}, the person from {{person_b}}{{#person_c}}, and the person from {{person_c}}{{/person_c}} standing close together for a {{occasion}}, warm cream seamless studio backdrop, balanced softbox lighting, relaxed genuine smiles, strictly preserve every person's exact facial identity.",
-            ),
-            TemplateShot(
-                "group-park",
-                "Sunlit Park Walk",
-                "Candid outdoor photograph of the person from {{person_a}}, the person from {{person_b}}{{#person_c}}, and the person from {{person_c}}{{/person_c}} walking side by side along a sunlit tree-lined park avenue for a {{occasion}}, golden late-afternoon light, creamy bokeh foliage, natural laughter, faithful likeness for everyone.",
-            ),
-            TemplateShot(
-                "group-living-room",
-                "Cozy Interior Candid",
-                "Warm lifestyle photograph of the person from {{person_a}}, the person from {{person_b}}{{#person_c}}, and the person from {{person_c}}{{/person_c}} gathered together on a sunlit linen sofa in a tastefully styled home for a {{occasion}}, soft window daylight, authentic affectionate interaction, preserve all exact faces.",
-            ),
-            TemplateShot(
-                "group-architecture",
-                "Architectural Steps",
-                "Refined editorial group portrait of the person from {{person_a}}, the person from {{person_b}}{{#person_c}}, and the person from {{person_c}}{{/person_c}} posed naturally on wide historic limestone steps for a {{occasion}}, crisp open-shade daylight, 50mm documentary photography, accurate likeness for each person.",
-            ),
-            TemplateShot(
-                "group-waterfront",
-                "Golden-Hour Waterfront",
-                "Atmospheric sunset photograph of the person from {{person_a}}, the person from {{person_b}}{{#person_c}}, and the person from {{person_c}}{{/person_c}} together along a calm coastal promenade during golden hour for a {{occasion}}, pastel sky reflection, warm breeze, preserve every facial identity faithfully.",
-            ),
-            TemplateShot(
-                "group-bw",
-                "Timeless Monochrome",
-                "Classic black-and-white fine-art portrait of the person from {{person_a}}, the person from {{person_b}}{{#person_c}}, and the person from {{person_c}}{{/person_c}} close together for a {{occasion}}, luminous window light, delicate silver-gelatin contrast, heartfelt natural expressions, strictly preserve all faces.",
-            ),
-        ),
-        defaults={
-            "use_source_size": False,
-            "width": 1536,
-            "height": 1024,
-            "toggles": {"snapback": False},
-            "seed_strategy": "incremental",
-        },
-        builtin=True,
-    ),
-    WorkflowTemplate(
-        template_id="ecommerce-product-scenes",
-        name="E-Commerce Product Scene Pack",
-        description=(
-            "Turn one product photo (or transparent cutout) into 6 store-ready "
-            "commercial shots: hero packshot, pedestal, lifestyle, in-use, dark luxury, and flat-lay."
-        ),
-        category="ecommerce",
-        execution_mode="fanout",
-        required_reference_mode="instruction",
-        slots=(
-            TemplateSlot(
-                key="product",
-                label="Product photo or cutout",
-                role="source",
-                required=True,
-                multiple=False,
-                max_items=1,
-                fallback_text="the product",
-                description="Clean photo or RGBA cutout of the product; shape, logo, and labels stay faithful.",
-            ),
-            TemplateSlot(
-                key="brand_style",
-                label="Brand mood reference (optional)",
-                role="reference",
-                required=False,
-                multiple=False,
-                max_items=1,
-                fallback_text="the brand reference",
-                description="Optional brand campaign or color-palette reference image.",
-            ),
-        ),
-        variables=(
-            TemplateVariable(
-                key="surface",
-                label="Display surface",
-                kind="select",
-                default="warm travertine stone",
-                required=True,
-                options=(
-                    "warm travertine stone",
-                    "natural pale oak wood",
-                    "honed matte slate",
-                    "crisp ivory linen fabric",
-                    "brushed architectural concrete",
-                ),
-                description="Primary surface material used in studio and flat-lay frames.",
-            ),
-            TemplateVariable(
-                key="mood",
-                label="Brand visual mood",
-                kind="select",
-                default="bright airy minimalist commercial",
-                required=True,
-                options=(
-                    "bright airy minimalist commercial",
-                    "warm organic botanical lifestyle",
-                    "sleek luxury moody dark studio",
-                    "fresh pastel Scandinavian editorial",
-                ),
-                description="Lighting and styling direction across the product set.",
-            ),
-        ),
-        shots=(
-            TemplateShot(
-                "product-white-hero",
-                "Pure White Hero Packshot",
-                "Commercial e-commerce studio packshot of the exact product from {{product}} centered on a pure clean white seamless background, realistic grounded soft contact shadow beneath the base, crisp studio diffused reflections, faithful proportions, colors, typography, and packaging labels without altering any branding.",
-                width=1024,
-                height=1024,
-            ),
-            TemplateShot(
-                "product-pedestal",
-                "Studio Pedestal",
-                "High-end advertising photograph of the exact product from {{product}} displayed on a sculptural {{surface}} podium in a {{mood}} setting{{#brand_style}}, echoing the palette of {{brand_style}}{{/brand_style}}, sculpted studio shadows, crisp edges, preserve exact product geometry and labels.",
-                width=1024,
-                height=1280,
-            ),
-            TemplateShot(
-                "product-lifestyle",
-                "Sunlit Lifestyle Scene",
-                "Aspirational lifestyle product photograph of the exact product from {{product}} arranged naturally on a {{surface}} tabletop in sunlit interior architecture with {{mood}} styling{{#brand_style}}, inspired by {{brand_style}}{{/brand_style}}, soft dappled window shadows, shallow depth of field, preserve exact product details.",
-                width=1280,
-                height=1024,
-            ),
-            TemplateShot(
-                "product-in-hand",
-                "In-Use Detail Shot",
-                "Editorial close-up commercial photograph showing a graceful natural hand presenting the exact product from {{product}} in a {{mood}} daylight environment{{#brand_style}}, aligned with {{brand_style}}{{/brand_style}}, natural realistic scale and materials, sharp focus on product branding, preserve exact product design.",
-                width=1024,
-                height=1280,
-            ),
-            TemplateShot(
-                "product-luxury-dark",
-                "Dramatic Dark Studio",
-                "Luxury dark-mode hero photograph of the exact product from {{product}} resting on dark honed stone with subtle metallic rim lighting and soft atmospheric contrast{{#brand_style}}, referencing {{brand_style}}{{/brand_style}}, crisp specular highlights, exact untouched product logo and silhouette.",
-                width=1024,
-                height=1280,
-            ),
-            TemplateShot(
-                "product-flatlay",
-                "Editorial Flat-Lay",
-                "Clean overhead flat-lay studio composition featuring the exact product from {{product}} arranged on {{surface}} with restrained complementary props in a {{mood}} aesthetic{{#brand_style}}, matching {{brand_style}}{{/brand_style}}, balanced negative space suitable for store banners, preserve exact product appearance.",
-                width=1280,
-                height=1024,
-            ),
-        ),
-        defaults={
-            "use_source_size": False,
-            "width": 1024,
-            "height": 1280,
-            "toggles": {"snapback": False},
-            "seed_strategy": "incremental",
-        },
-        builtin=True,
-    ),
-    WorkflowTemplate(
-        template_id="batch-studio-relight",
-        name="Batch Unified Studio Backdrop",
-        description=(
-            "Standardize an entire batch of product or portrait photos onto one "
-            "clean, consistent studio backdrop and lighting setup at native aspect ratios."
-        ),
-        category="ecommerce",
-        execution_mode="per_image",
-        required_reference_mode="instruction",
-        slots=(
-            TemplateSlot(
-                key="photos",
-                label="Photos to standardize",
-                role="source",
-                required=True,
-                multiple=True,
-                max_items=MAX_RUN_ITEMS,
-                fallback_text="the subject",
-                description="Drop one or many raw photos (or transparent cutouts) to unify.",
-            ),
-            TemplateSlot(
-                key="backdrop_ref",
-                label="Shared studio backdrop reference (optional)",
-                role="reference",
-                required=False,
-                multiple=False,
-                max_items=1,
-                fallback_text="the studio reference",
-                description="Optional example photo defining the exact studio backdrop and lighting tone.",
-            ),
-        ),
-        variables=(
-            TemplateVariable(
-                key="backdrop",
-                label="Target studio backdrop & light",
-                kind="select",
-                default="warm ivory seamless studio sweep with soft directional key light",
-                required=True,
-                options=(
-                    "warm ivory seamless studio sweep with soft directional key light",
-                    "pure clean white e-commerce studio cyclorama with soft grounded shadow",
-                    "minimalist pale travertine plinth with soft architectural window light",
-                    "dark charcoal luxury studio backdrop with crisp rim lighting",
-                ),
-                description="Consistent studio scene applied across every uploaded image.",
-            ),
-        ),
-        default_prompt=(
-            "Keep the exact main subject from {{photos}} completely faithful in "
-            "shape, texture, colors, labels, and identity, and cleanly restage it "
-            "onto a {{backdrop}}{{#backdrop_ref}} matching the backdrop tone and lighting of {{backdrop_ref}}{{/backdrop_ref}}, "
-            "with realistic grounded contact shadows, harmonized edge lighting, and commercial studio clarity."
-        ),
-        defaults={
-            "use_source_size": True,
-            "toggles": {"snapback": False},
-            "seed_strategy": "fixed",
-        },
-        builtin=True,
-    ),
-    WorkflowTemplate(
-        template_id="batch-photo-colorize",
-        name="Batch B&W & Sepia Photo Colorization",
-        description=(
-            "Colorize monochrome, faded, or sepia-tinted archival photos in batch "
-            "while neutralizing yellow casts and preserving faces and details."
-        ),
-        category="restoration",
-        execution_mode="per_image",
-        required_reference_mode="instruction",
-        slots=(
-            TemplateSlot(
-                key="photo",
-                label="Monochrome or sepia photos",
-                role="source",
-                required=True,
-                multiple=True,
-                max_items=MAX_RUN_ITEMS,
-                fallback_text="the photograph",
-                description="Upload one or many black-and-white, sepia, or faded archival photographs.",
-            ),
-        ),
-        variables=(
-            TemplateVariable(
-                key="color_style",
-                label="Colorization palette",
-                kind="select",
-                default="natural true-to-life daylight color with accurate skin tones",
-                required=True,
-                options=(
-                    "natural true-to-life daylight color with accurate skin tones",
-                    "subtle archival Kodachrome film color palette",
-                    "crisp modern balanced photographic color",
-                ),
-                description="Target color rendering style.",
-            ),
-        ),
-        default_prompt=(
-            "Transform {{photo}} from monochrome or sepia into a full-color photograph "
-            "using {{color_style}}: completely neutralize all sepia, yellow, or faded gray "
-            "casts; render realistic natural skin tones, hair, fabric dyes, foliage, sky, "
-            "and environmental colors while strictly preserving every person's exact facial "
-            "identity, expression, pose, clothing details, and original framing."
-        ),
-        defaults={
-            "use_source_size": True,
-            "toggles": {"snapback": False},
-            "seed_strategy": "fixed",
-        },
-        builtin=True,
-    ),
-    WorkflowTemplate(
-        template_id="batch-object-cleanup",
-        name="Batch Passerby & Clutter Removal",
-        description=(
-            "Remove unwanted people, wires, trash, or background clutter across "
-            "a batch of photos with pixel-preserving blending enabled by default."
-        ),
-        category="restoration",
-        execution_mode="per_image",
-        required_reference_mode="instruction",
-        slots=(
-            TemplateSlot(
-                key="photo",
-                label="Photos to declutter",
-                role="source",
-                required=True,
-                multiple=True,
-                max_items=MAX_RUN_ITEMS,
-                fallback_text="the photograph",
-                description="Upload one or many travel, street, or portrait photos.",
-            ),
-        ),
-        variables=(
-            TemplateVariable(
-                key="remove_target",
-                label="What to remove",
-                kind="text",
-                default="background passersby, overhead power lines, trash cans, distracting signs, and stray clutter",
-                required=True,
-                placeholder="e.g. tourists in the background, power lines, watermarks, litter",
-                description="Objects or distractions to cleanly inpaint away.",
-            ),
-        ),
-        default_prompt=(
-            "Cleanly remove {{remove_target}} from {{photo}} and seamlessly reconstruct "
-            "the occluded background textures, architecture, and ground surfaces to match "
-            "the surrounding lighting and perspective. Leave the main subject, faces, "
-            "colors, exposure, and all untouched regions completely unchanged."
-        ),
-        defaults={
-            "use_source_size": True,
-            "toggles": {"snapback": True},
-            "seed_strategy": "fixed",
-        },
-        builtin=True,
-    ),
-    WorkflowTemplate(
-        template_id="batch-relight-atmosphere",
-        name="Batch Relighting & Time-of-Day Grading",
-        description=(
-            "Relight flat or overcast photos into golden hour, blue hour, or "
-            "sculpted daylight in batch while preserving subjects and layout."
-        ),
-        category="restoration",
-        execution_mode="per_image",
-        required_reference_mode="instruction",
-        slots=(
-            TemplateSlot(
-                key="photo",
-                label="Photos to relight",
-                role="source",
-                required=True,
-                multiple=True,
-                max_items=MAX_RUN_ITEMS,
-                fallback_text="the photograph",
-                description="Upload one or many photos needing cohesive lighting and atmosphere.",
-            ),
-        ),
-        variables=(
-            TemplateVariable(
-                key="lighting",
-                label="Target lighting & atmosphere",
-                kind="select",
-                default="warm golden-hour sunset sunlight with soft directional rim glow",
-                required=True,
-                options=(
-                    "warm golden-hour sunset sunlight with soft directional rim glow",
-                    "cool cinematic blue-hour twilight with warm glowing practical lights",
-                    "clean soft Scandinavian overcast daylight with balanced contrast",
-                    "sculpted warm indoor window key light with soft natural shadows",
-                    "bright crisp clear-sky Mediterranean afternoon sunlight",
-                ),
-                description="Lighting direction, sky mood, and color atmosphere.",
-            ),
-        ),
-        default_prompt=(
-            "Relight {{photo}} with {{lighting}}, updating shadows, highlights, sky "
-            "atmosphere, and ambient light wrap naturally across the scene while strictly "
-            "preserving every person's exact facial identity, clothing, pose, architecture, "
-            "and original composition."
-        ),
-        defaults={
-            "use_source_size": True,
-            "toggles": {"snapback": False},
-            "seed_strategy": "fixed",
-        },
-        builtin=True,
-    ),
-    WorkflowTemplate(
-        template_id="style-consistent-batch",
-        name="Style-Locked Prompt File Batch",
-        description=(
-            "Lock 1 or 2 artistic style reference images and render an entire "
-            "prompt list in one unified visual style for storybooks or campaigns."
-        ),
-        category="style-structure",
-        execution_mode="prompt_file",
-        required_reference_mode="style",
-        slots=(
-            TemplateSlot(
-                key="style",
-                label="Style reference images (1–2)",
-                role="style",
-                required=True,
-                multiple=True,
-                max_items=2,
-                fallback_text="the style reference",
-                description=(
-                    "Upload 1 or 2 style references. Use {{style}}, {{style1}}, "
-                    "{{style2}}, or {{ref1}} in prompts when citing them explicitly."
-                ),
-            ),
-        ),
-        variables=(
-            TemplateVariable(
-                key="style_note",
-                label="Shared style suffix (optional)",
-                kind="text",
-                default="",
-                required=False,
-                placeholder="e.g. matching the brushwork and muted palette of {{style}}",
-                description="Optional note referenced in prompts via {{style_note}}.",
-            ),
-        ),
-        defaults={
-            "use_source_size": False,
-            "width": 1024,
-            "height": 1024,
-            "seed_strategy": "incremental",
-        },
-        builtin=True,
-    ),
-    WorkflowTemplate(
-        template_id="structure-restyling-set",
-        name="Structure-Locked Interior & Design Restyling",
-        description=(
-            "Preserve the exact spatial layout, walls, windows, or sketch geometry "
-            "of one source image across 6 distinct architectural and interior styles."
-        ),
-        category="style-structure",
-        execution_mode="fanout",
-        required_reference_mode="structure",
-        slots=(
-            TemplateSlot(
-                key="structure",
-                label="Source room / architecture / layout photo",
-                role="structure",
-                required=True,
-                multiple=False,
-                max_items=1,
-                fallback_text="the layout",
-                description="Room photo, architectural exterior, or clean structural reference to keep locked.",
-            ),
-        ),
-        shots=(
-            TemplateShot(
-                "style-minimalist-oak",
-                "Warm Minimalist Oak",
-                "Architectural interior photograph of the exact space in warm minimalist Scandinavian style, pale brushed oak flooring, limewash off-white walls, soft bouclé seating, diffused natural daylight, clean serene proportions, editorial interior design photography.",
-            ),
-            TemplateShot(
-                "style-french-cream",
-                "Parisian Cream Classic",
-                "Refined Parisian French-cream interior redesign of the exact room, delicate wall wainscoting molding, chevron light parquet wood, soft ivory drapery, sculpted alabaster fixtures, warm airy morning light, architectural digest aesthetic.",
-            ),
-            TemplateShot(
-                "style-japandi",
-                "Japandi Natural Timber",
-                "Tranquil Japandi interior transformation of the exact layout, warm cedar timber slats, matte travertine stone, low minimalist furnishings, paper lantern glow, soft filtered sunlight, harmonious wabi-sabi textures.",
-            ),
-            TemplateShot(
-                "style-dark-luxury",
-                "Modern Dark Marble Luxury",
-                "Contemporary luxury dark-mode interior redesign of the exact architecture, fluted walnut millwork, honed dark veined marble, warm recessed architectural strip lighting, leather and bronze accents, moody upscale evening ambiance.",
-            ),
-            TemplateShot(
-                "style-industrial-loft",
-                "Urban Industrial Loft",
-                "Architectural loft restyling of the exact space, warm exposed brick and smooth microcement surfaces, matte black steel framing, cognac leather and aged timber accents, crisp natural daylight, authentic material patina.",
-            ),
-            TemplateShot(
-                "style-neo-chinese",
-                "Contemporary Neo-Chinese",
-                "Poetic modern Neo-Chinese interior redesign of the exact room, refined dark elm woodwork, textured celadon and rice-paper tones, restrained ceramic accents, soft natural daylight casting gentle shadows, serene gallery atmosphere.",
-            ),
-        ),
-        defaults={
-            "use_source_size": False,
-            "width": 1536,
-            "height": 1024,
-            "reference_variant": "fast",
-            "reference_strength": 1.0,
-            "seed_strategy": "incremental",
-        },
-        builtin=True,
-    ),
-    WorkflowTemplate(
-        template_id="character-turnaround-set",
-        name="Character / Pet Turnaround & Merch Pack",
-        description=(
-            "Turn one character, mascot, or pet photo into a 6-piece design pack: "
-            "front/side/back views, expression sheet, desk figurine, and sticker sheet."
-        ),
-        category="creative",
-        execution_mode="fanout",
-        required_reference_mode="instruction",
-        slots=(
-            TemplateSlot(
-                key="character",
-                label="Character or pet reference",
-                role="source",
-                required=True,
-                multiple=False,
-                max_items=1,
-                fallback_text="the character",
-                description="Clear photo or illustration of your character, mascot, or pet.",
-            ),
-        ),
-        variables=(
-            TemplateVariable(
-                key="art_style",
-                label="Rendering style",
-                kind="select",
-                default="clean studio 3D collectible blind-box vinyl figure style",
-                required=True,
-                options=(
-                    "clean studio 3D collectible blind-box vinyl figure style",
-                    "crisp Japanese anime character production sheet style",
-                    "charming hand-painted gouache picture-book illustration style",
-                    "clean studio photorealistic photography",
-                ),
-                description="Visual style applied across the turnaround and merch assets.",
-            ),
-        ),
-        shots=(
-            TemplateShot(
-                "char-front",
-                "Front Reference View",
-                "Full-body front-facing character reference turnaround of the exact subject in {{character}}, rendered in {{art_style}}, centered on a clean neutral light gray background, balanced even studio illumination, strictly preserve distinctive markings, colors, proportions, and outfit details.",
-                width=1024,
-                height=1280,
-            ),
-            TemplateShot(
-                "char-side",
-                "Side Profile View",
-                "Full-body crisp side-profile turnaround view of the exact subject in {{character}}, rendered in {{art_style}}, clean neutral light gray background, matching scale, silhouette, colors, and details consistently.",
-                width=1024,
-                height=1280,
-            ),
-            TemplateShot(
-                "char-back",
-                "Back View",
-                "Full-body rear turnaround view of the exact subject in {{character}}, rendered in {{art_style}}, clean neutral light gray background, consistent outfit, hair or fur pattern, and silhouette from behind.",
-                width=1024,
-                height=1280,
-            ),
-            TemplateShot(
-                "char-expressions",
-                "4-Panel Expression Sheet",
-                "Clean 2x2 four-panel expression sheet of the exact subject in {{character}}, rendered in {{art_style}}, showing four distinct expressive close-ups: joyful smile, surprised wide eyes, shy blush, and confident determined grin, crisp uniform studio background, consistent character identity across all four panels.",
-                width=1024,
-                height=1024,
-            ),
-            TemplateShot(
-                "char-figurine",
-                "Collector Desk Figurine",
-                "Macro product photograph of a finely crafted matte vinyl desk figurine modeled faithfully after {{character}}, displayed on a minimal pale wooden display stand on a softly blurred sunlit studio desk, realistic tactile plastic sheen and miniature shadow.",
-                width=1024,
-                height=1280,
-            ),
-            TemplateShot(
-                "char-stickers",
-                "Die-Cut Sticker Sheet",
-                "Clean die-cut vinyl sticker sheet featuring 6 playful mini poses of the exact subject in {{character}}, rendered in {{art_style}}, crisp white sticker borders with subtle drop shadows neatly arranged on a clean pale pastel sheet.",
-                width=1024,
-                height=1024,
-            ),
-        ),
-        defaults={
-            "use_source_size": False,
-            "width": 1024,
-            "height": 1024,
-            "toggles": {"snapback": False},
-            "seed_strategy": "incremental",
-        },
-        builtin=True,
-    ),
-    WorkflowTemplate(
-        template_id="batch-text-localize",
-        name="Batch Poster & Packaging Text Replacement",
-        description=(
-            "Translate or replace visible text across a batch of posters, banners, "
-            "or product packaging while keeping artwork and backgrounds locked."
-        ),
-        category="creative",
-        execution_mode="per_image",
-        required_reference_mode="instruction",
-        slots=(
-            TemplateSlot(
-                key="photo",
-                label="Posters or images with text",
-                role="source",
-                required=True,
-                multiple=True,
-                max_items=MAX_RUN_ITEMS,
-                fallback_text="the image",
-                description="Upload one or many posters, slides, signs, or packaging images.",
-            ),
-        ),
-        variables=(
-            TemplateVariable(
-                key="text_instruction",
-                label="Text edit or translation instruction",
-                kind="text",
-                default="Translate all visible text into natural Simplified Chinese while matching the original font style, weight, color, perspective, and layout",
-                required=True,
-                placeholder="e.g. Translate all text to English, or replace the headline with 'AUTUMN EDITION'",
-                description="Exact text replacement or target language rule applied to each image.",
-            ),
-        ),
-        default_prompt=(
-            "In {{photo}}, {{text_instruction}}. Keep the typography crisp, legible, "
-            "and accurately aligned with surface lighting and perspective, while leaving "
-            "all artwork, photography, subjects, colors, and untouched regions completely unchanged."
-        ),
-        defaults={
-            "use_source_size": True,
-            "toggles": {"snapback": True},
-            "seed_strategy": "fixed",
-        },
-        builtin=True,
-    ),
-)
-
-BUILTIN_TEMPLATES_BY_ID: dict[str, WorkflowTemplate] = {
-    template.template_id: template for template in BUILTIN_TEMPLATES
-}
 
 
 def parse_prompt_file_lines(text: str) -> list[str]:
@@ -1788,6 +533,66 @@ def _validate_reference_id(value: object, field: str) -> str:
     return ref_id
 
 
+def _parse_i18n(
+    raw: object,
+    field: str,
+    allowed_keys: Mapping[str, int],
+) -> dict[str, dict[str, str]]:
+    if raw is None:
+        return {}
+    if not isinstance(raw, Mapping):
+        raise InvalidWorkflowTemplateRequest(f"{field} must be an object mapping locale tags to translated fields")
+    parsed: dict[str, dict[str, str]] = {}
+    for locale_raw, entries in raw.items():
+        if not isinstance(locale_raw, str) or not _LOCALE_PATTERN.fullmatch(locale_raw.strip()):
+            raise InvalidWorkflowTemplateRequest(f"{field} contains an invalid locale tag: {locale_raw!r}")
+        locale = locale_raw.strip()
+        if not isinstance(entries, Mapping):
+            raise InvalidWorkflowTemplateRequest(f"{field}.{locale} must be an object")
+        unknown = set(entries) - set(allowed_keys)
+        if unknown:
+            raise InvalidWorkflowTemplateRequest(
+                f"unknown field in {field}.{locale}: {sorted(unknown)[0]}"
+            )
+        translated: dict[str, str] = {}
+        for key, value in entries.items():
+            text = _text(
+                value,
+                f"{field}.{locale}.{key}",
+                allowed_keys[key],
+                allow_empty=True,
+            )
+            if text:
+                translated[key] = text
+        if translated:
+            parsed[locale] = translated
+    return parsed
+
+
+def _parse_tags(raw: object, field: str) -> tuple[str, ...]:
+    if raw is None:
+        return ()
+    if not isinstance(raw, list):
+        raise InvalidWorkflowTemplateRequest(f"{field} must be a list of tag strings")
+    if len(raw) > MAX_TEMPLATE_TAGS:
+        raise InvalidWorkflowTemplateRequest(
+            f"{field} may contain at most {MAX_TEMPLATE_TAGS} tags"
+        )
+    tags: list[str] = []
+    seen: set[str] = set()
+    for idx, entry in enumerate(raw):
+        tag = _text(entry, f"{field}[{idx}]", 32).lower()
+        if not _TAG_PATTERN.fullmatch(tag):
+            raise InvalidWorkflowTemplateRequest(
+                f"{field}[{idx}] must start with a lowercase letter and contain only a-z, 0-9, -, _"
+            )
+        if tag in seen:
+            raise InvalidWorkflowTemplateRequest(f"{field} contains duplicate tag {tag!r}")
+        seen.add(tag)
+        tags.append(tag)
+    return tuple(tags)
+
+
 def _parse_slot(raw: object, index: int) -> TemplateSlot:
     if not isinstance(raw, Mapping):
         raise InvalidWorkflowTemplateRequest(f"slots[{index}] must be an object")
@@ -1829,6 +634,11 @@ def _parse_slot(raw: object, index: int) -> TemplateSlot:
         MAX_SLOT_DESCRIPTION,
         allow_empty=True,
     )
+    i18n = _parse_i18n(
+        raw.get("i18n"),
+        f"slots[{index}].i18n",
+        {"label": MAX_SLOT_LABEL, "description": MAX_SLOT_DESCRIPTION},
+    )
     return TemplateSlot(
         key=key,
         label=label,
@@ -1840,7 +650,28 @@ def _parse_slot(raw: object, index: int) -> TemplateSlot:
         mask=mask,
         fallback_text=fallback_text,
         description=description,
+        i18n=i18n,
     )
+
+
+def _parse_variable_option(
+    raw: object,
+    var_index: int,
+    opt_index: int,
+) -> TemplateVariableOption:
+    field = f"variables[{var_index}].options[{opt_index}]"
+    if not isinstance(raw, Mapping):
+        raise InvalidWorkflowTemplateRequest(
+            f"{field} must be an object with 'value' and 'label'"
+        )
+    value = _text(raw.get("value"), f"{field}.value", MAX_VARIABLE_VALUE)
+    label = _text(raw.get("label"), f"{field}.label", MAX_SLOT_LABEL)
+    i18n = _parse_i18n(
+        raw.get("i18n"),
+        f"{field}.i18n",
+        {"label": MAX_SLOT_LABEL},
+    )
+    return TemplateVariableOption(value=value, label=label, i18n=i18n)
 
 
 def _parse_variable(raw: object, index: int) -> TemplateVariable:
@@ -1890,24 +721,34 @@ def _parse_variable(raw: object, index: int) -> TemplateVariable:
             f"variables[{index}].options may contain at most {MAX_VARIABLE_OPTIONS} choices"
         )
     options = tuple(
-        _text(opt, f"variables[{index}].options[{opt_idx}]", MAX_VARIABLE_VALUE)
+        _parse_variable_option(opt, index, opt_idx)
         for opt_idx, opt in enumerate(raw_options)
     )
-    if len(set(options)) != len(options):
+    option_values = [opt.value for opt in options]
+    if len(set(option_values)) != len(option_values):
         raise InvalidWorkflowTemplateRequest(
-            f"variables[{index}].options must not contain duplicates"
+            f"variables[{index}].options must not contain duplicate values"
         )
     if kind == "select":
         if not options:
             raise InvalidWorkflowTemplateRequest(
                 f"variables[{index}].options must be non-empty when kind is 'select'"
             )
-        if default and default not in options:
+        if default and default not in option_values:
             raise InvalidWorkflowTemplateRequest(
                 f"variables[{index}].default must match one of its options"
             )
         if not default:
-            default = options[0]
+            default = options[0].value
+    i18n = _parse_i18n(
+        raw.get("i18n"),
+        f"variables[{index}].i18n",
+        {
+            "label": MAX_SLOT_LABEL,
+            "placeholder": MAX_SLOT_DESCRIPTION,
+            "description": MAX_SLOT_DESCRIPTION,
+        },
+    )
     return TemplateVariable(
         key=key,
         label=label,
@@ -1917,6 +758,7 @@ def _parse_variable(raw: object, index: int) -> TemplateVariable:
         placeholder=placeholder,
         description=description,
         options=options,
+        i18n=i18n,
     )
 
 
@@ -1951,6 +793,11 @@ def _parse_shot(raw: object, index: int) -> TemplateShot:
         else None
     )
     enabled = _bool(raw.get("enabled"), f"shots[{index}].enabled", default=True)
+    i18n = _parse_i18n(
+        raw.get("i18n"),
+        f"shots[{index}].i18n",
+        {"label": MAX_SLOT_LABEL},
+    )
     return TemplateShot(
         shot_id=shot_id,
         label=label,
@@ -1959,6 +806,7 @@ def _parse_shot(raw: object, index: int) -> TemplateShot:
         height=height,
         use_source_size=use_source_size,
         enabled=enabled,
+        i18n=i18n,
     )
 
 
@@ -2072,7 +920,9 @@ def parse_template_payload(
     payload: object,
     *,
     template_id: str | None = None,
+    builtin: bool = False,
     created_at: str | None = None,
+    updated_at: str | None = None,
 ) -> WorkflowTemplate:
     if not isinstance(payload, Mapping):
         raise InvalidWorkflowTemplateRequest("template payload must be a JSON object")
@@ -2164,6 +1014,13 @@ def parse_template_payload(
         )
 
     defaults = _parse_defaults(payload.get("defaults"))
+    produces = _parse_tags(payload.get("produces"), "produces")
+    accepts = _parse_tags(payload.get("accepts"), "accepts")
+    i18n = _parse_i18n(
+        payload.get("i18n"),
+        "i18n",
+        {"name": MAX_TEMPLATE_NAME, "description": MAX_TEMPLATE_DESCRIPTION},
+    )
 
     now = _now()
     if template_id is None:
@@ -2191,10 +1048,58 @@ def parse_template_payload(
         shots=shots,
         default_prompt=default_prompt,
         defaults=defaults,
-        builtin=False,
-        created_at=created_at or now,
-        updated_at=now,
+        produces=produces,
+        accepts=accepts,
+        i18n=i18n,
+        builtin=builtin,
+        created_at="" if builtin else (created_at or now),
+        updated_at="" if builtin else (updated_at if updated_at is not None else now),
     )
+
+
+def _load_builtin_templates(
+    catalog_dir: Path = _WORKFLOW_CATALOG_DIR,
+) -> tuple[WorkflowTemplate, ...]:
+    if not catalog_dir.is_dir():
+        raise RuntimeError(f"workflow catalog directory is missing: {catalog_dir}")
+    catalog_files = sorted(catalog_dir.glob("*.json"))
+    if not catalog_files:
+        raise RuntimeError(f"workflow catalog directory contains no JSON files: {catalog_dir}")
+    loaded: list[WorkflowTemplate] = []
+    seen_ids: set[str] = set()
+    for path in catalog_files:
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise RuntimeError(f"invalid workflow catalog file {path.name}: {exc}") from exc
+        entries = payload.get("templates") if isinstance(payload, Mapping) else None
+        if not isinstance(entries, list):
+            raise RuntimeError(
+                f"workflow catalog file {path.name} must contain a 'templates' list"
+            )
+        for entry in entries:
+            if (
+                not isinstance(entry, Mapping)
+                or not isinstance(entry.get("id"), str)
+                or not entry["id"].strip()
+            ):
+                raise RuntimeError(
+                    f"built-in template in {path.name} must declare a non-empty 'id'"
+                )
+            tpl = parse_template_payload(entry, builtin=True)
+            if tpl.template_id in seen_ids:
+                raise RuntimeError(
+                    f"duplicate built-in workflow template id: {tpl.template_id!r}"
+                )
+            seen_ids.add(tpl.template_id)
+            loaded.append(tpl)
+    return tuple(loaded)
+
+
+BUILTIN_TEMPLATES: tuple[WorkflowTemplate, ...] = _load_builtin_templates()
+BUILTIN_TEMPLATES_BY_ID: dict[str, WorkflowTemplate] = {
+    template.template_id: template for template in BUILTIN_TEMPLATES
+}
 
 
 class WorkflowTemplateStore:
@@ -2454,7 +1359,8 @@ def _parse_variable_values(
             raise InvalidWorkflowRunRequest(
                 f"required template field {var.label!r} ({var.key}) must not be empty"
             )
-        if var.kind == "select" and value and var.options and value not in var.options:
+        option_values = {opt.value for opt in var.options}
+        if var.kind == "select" and value and option_values and value not in option_values:
             raise InvalidWorkflowRunRequest(
                 f"variables.{var.key} must be one of the declared options"
             )
@@ -3040,6 +1946,7 @@ def compile_workflow_run(
         "category": template.category,
         "execution_mode": template.execution_mode,
         "required_reference_mode": template.required_reference_mode,
+        "produces": list(template.produces),
         "model": model,
         "output_subdir": output_subdir,
         "created_at": _now(),
@@ -3079,6 +1986,28 @@ def preview_workflow_run(
     base_config: WorkflowConfig,
 ) -> dict[str, Any]:
     plan, _requests = compile_workflow_run(payload, templates, base_config)
+    preview_items: list[dict[str, Any]] = []
+    for item in plan["items"]:
+        req_params = (item.get("request") or {}).get("params") or {}
+        req_refs = (item.get("request") or {}).get("references") or {}
+        preview_items.append(
+            {
+                "index": item["index"],
+                "shot_id": item["shot_id"],
+                "label": item["label"],
+                "prompt": item["prompt"],
+                "seed": item["seed"],
+                **({"width": req_params["width"]} if "width" in req_params else {}),
+                **({"height": req_params["height"]} if "height" in req_params else {}),
+                "use_source_size": bool(req_refs.get("use_source_size", False)),
+                **(
+                    {"source_reference_id": item["source_reference_id"]}
+                    if "source_reference_id" in item
+                    else {}
+                ),
+                "references": item["references"],
+            }
+        )
     return {
         "name": plan["name"],
         "template_id": plan["template_id"],
@@ -3089,18 +2018,7 @@ def preview_workflow_run(
         "settings": plan["settings"],
         "item_count": len(plan["items"]),
         "reference_count": len(plan["reference_ids"]),
-        "items": [
-            {
-                "index": item["index"],
-                "shot_id": item["shot_id"],
-                "label": item["label"],
-                "prompt": item["prompt"],
-                "seed": item["seed"],
-                **({"source_reference_id": item["source_reference_id"]} if "source_reference_id" in item else {}),
-                "references": item["references"],
-            }
-            for item in plan["items"]
-        ],
+        "items": preview_items,
     }
 
 
@@ -3197,6 +2115,7 @@ def summarize_workflow_run(
         "category": run.get("category", "custom"),
         "execution_mode": run["execution_mode"],
         "required_reference_mode": run.get("required_reference_mode"),
+        "produces": list(run.get("produces") or ()),
         "model": run["model"],
         "output_subdir": run["output_subdir"],
         "created_at": run["created_at"],

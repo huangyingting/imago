@@ -14,6 +14,7 @@ from ..jobs import InvalidJobRequest, JobNotFoundError, SubmittedJobSchemaError
 from ..workflow_templates import (
     InvalidWorkflowRunRequest,
     InvalidWorkflowTemplateRequest,
+    MAX_RUN_ITEMS,
     ProtectedWorkflowTemplateError,
     TEMPLATE_STORE_VERSION,
     WorkflowRunNotFoundError,
@@ -601,6 +602,108 @@ class WorkflowRoutes:
                 "kind": kind,
                 "references": references,
                 "skipped_indices": skipped_indices,
+            },
+        )
+
+    def _post_workflow_references_from_images(self, payload: Any) -> None:
+        if self.identity_references is None:
+            self._error(
+                HTTPStatus.NOT_FOUND,
+                "not_found",
+                "reference storage is not enabled",
+            )
+            return
+        if not isinstance(payload, dict):
+            self._error(
+                HTTPStatus.BAD_REQUEST,
+                "invalid_workflow_run",
+                "import payload must be a JSON object",
+            )
+            return
+        kind = payload.get("kind", "source")
+        if kind not in {"source", "identity", "mask"}:
+            self._error(
+                HTTPStatus.BAD_REQUEST,
+                "invalid_workflow_run",
+                "kind must be 'source', 'identity', or 'mask'",
+            )
+            return
+        raw_ids = payload.get("image_ids")
+        if not isinstance(raw_ids, list) or not raw_ids:
+            self._error(
+                HTTPStatus.BAD_REQUEST,
+                "invalid_workflow_run",
+                "image_ids must be a non-empty list of catalog image IDs",
+            )
+            return
+        if len(raw_ids) > MAX_RUN_ITEMS:
+            self._error(
+                HTTPStatus.BAD_REQUEST,
+                "invalid_workflow_run",
+                f"at most {MAX_RUN_ITEMS} images may be imported per request",
+            )
+            return
+        deduped_ids: list[str] = []
+        seen_ids: set[str] = set()
+        for entry in raw_ids:
+            if not isinstance(entry, str) or not entry.strip():
+                self._error(
+                    HTTPStatus.BAD_REQUEST,
+                    "invalid_workflow_run",
+                    "image_ids must contain non-empty strings",
+                )
+                return
+            normalized = entry.strip()
+            if normalized not in seen_ids:
+                seen_ids.add(normalized)
+                deduped_ids.append(normalized)
+
+        references: list[dict[str, Any]] = []
+        skipped_ids: list[str] = []
+        for image_id in deduped_ids:
+            try:
+                record = self.catalog.get(image_id)
+                content_type = _IMAGE_FORMAT_CONTENT_TYPES.get(
+                    record.image_format.upper()
+                )
+                if content_type is None:
+                    skipped_ids.append(image_id)
+                    continue
+                data = record.path.read_bytes()
+                if kind in {"source", "mask"}:
+                    ref = self.identity_references.put_edit(data, content_type, kind)
+                else:
+                    ref = self.identity_references.put(data, content_type)
+            except (
+                ImageNotFoundError,
+                InvalidImageRequest,
+                InvalidIdentityReference,
+                OSError,
+            ):
+                skipped_ids.append(image_id)
+                continue
+            references.append(
+                {
+                    **ref.as_json(),
+                    "source_image_id": record.image_id,
+                    "source_label": record.path.name,
+                }
+            )
+
+        if not references:
+            self._error(
+                HTTPStatus.BAD_REQUEST,
+                "invalid_workflow_run",
+                "none of the requested gallery images could be imported as references",
+            )
+            return
+
+        self._json(
+            HTTPStatus.OK,
+            {
+                "kind": kind,
+                "references": references,
+                "skipped_ids": skipped_ids,
             },
         )
 

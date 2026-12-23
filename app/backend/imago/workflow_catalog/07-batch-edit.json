@@ -1,0 +1,47 @@
+{
+  "templates": [
+    {
+      "id": "prompt-file-reference-batch",
+      "name": "Prompt File + Reference Batch",
+      "description": "Bind 1 to 10 persistent reference photos ({{ref1}}, {{ref2}}, ...) and run a .txt prompt file or multi-line shot list as one tracked batch.",
+      "i18n": {
+        "zh-CN": {
+          "name": "Prompt 清单 + 共享参考图批处理",
+          "description": "绑定 1～10 张共享参考图（{{ref1}}、{{ref2}}…），导入 .txt 提示词文件或粘贴多行镜头清单，作为单个批次顺序排队生成。"
+        }
+      },
+      "category": "batch-edit",
+      "execution_mode": "prompt_file",
+      "required_reference_mode": "instruction",
+      "produces": ["photo"],
+      "accepts": ["any"],
+      "slots": [
+        {
+          "key": "references",
+          "label": "Reference photos",
+          "role": "source",
+          "overflow_role": "reference",
+          "required": true,
+          "multiple": true,
+          "max_items": 10,
+          "mask": false,
+          "fallback_text": "the reference",
+          "description": "First photo binds to {{ref1}} / {{source}}; additional photos bind to {{ref2}}, {{ref3}}, ... in upload order.",
+          "i18n": {
+            "zh-CN": {
+              "label": "共享参考图（1～10 张）",
+              "description": "第 1 张自动绑定为 {{ref1}} / {{source}}，其余图片按顺序绑定为 {{ref2}}、{{ref3}}…。"
+            }
+          }
+        }
+      ],
+      "defaults": {
+        "use_source_size": false,
+        "width": 1024,
+        "height": 1536,
+        "toggles": { "snapback": false },
+        "seed_strategy": "incremental"
+      }
+    }
+  ]
+}
