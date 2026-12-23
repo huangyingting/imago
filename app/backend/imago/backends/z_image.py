@@ -11,14 +11,13 @@ import numpy as np
 import torch
 from torch import Tensor
 
-from .. import accel, sampling
-from ..bundles import resolve_bundle
-from ..loaders import normalize_model_root
+from .. import accel, loaders, sampling
+from ..quantization import parse_quantized_checkpoint
 from ..vae_decode import decode_items, diffusers_tiling_suspended
 from ..components import COMPONENTS, Component, ComponentCache, ComponentRuntime
 from .component_backend import ComponentBackend
 from .base import RefineSettings, RenderRequest, StageTimer, progress_label
-from .configuration import RuntimeEnvironment, model_dtype
+from .configuration import RuntimeEnvironment, bundle_assets, runtime_settings
 from .z_image_contract import DENOISE_PROGRAM_ID, DESCRIPTOR, SAMPLER, SCHEDULER
 from .render_planning import CompiledRender, single_pass
 
@@ -47,20 +46,14 @@ class ZImageModels:
     device: str
     dtype: torch.dtype
     acceleration_mode: str = "standard"
+    fp8_backend: str = "auto"
+    int8_backend: str = "auto"
 
 
 def model_config(environment: RuntimeEnvironment, plan: ExecutionPlan) -> ZImageModels:
-    foundation = plan.render.foundation
-    bundle = resolve_bundle(environment, foundation.model, foundation.backend_id)
-    root = Path(normalize_model_root(environment.model_root))
     return ZImageModels(
-        dit=root / bundle.component("dit").asset,
-        text_encoder=root / bundle.component("text_encoder").asset,
-        tokenizer=root / bundle.component("tokenizer").asset,
-        vae=root / bundle.component("vae").asset,
-        device=environment.device,
-        dtype=model_dtype(plan),
-        acceleration_mode=foundation.acceleration_mode,
+        **bundle_assets(environment, plan, "dit", "text_encoder", "tokenizer", "vae"),
+        **runtime_settings(environment, plan),
     )
 
 
@@ -225,13 +218,18 @@ class ZImageRuntime(ComponentRuntime):
         from safetensors.torch import load_file
 
         raw = load_file(str(self.models.dit))
-        converted = convert_z_image_transformer_checkpoint_to_diffusers(raw)
+        checkpoint = parse_quantized_checkpoint(
+            convert_z_image_transformer_checkpoint_to_diffusers(raw), label="Z-Image",
+        )
         del raw
         with torch.device("meta"):
             model = ZImageTransformer2DModel()
-        model.load_state_dict(converted, strict=True, assign=True)
-        del converted
-        model = model.to(self.models.device, dtype=self.models.dtype).eval().requires_grad_(False)
+        loaders.load_quantized_into(
+            model, checkpoint, device=self.models.device, dtype=self.models.dtype,
+            fp8_backend=self.models.fp8_backend, int8_backend=self.models.int8_backend,
+        )
+        del checkpoint
+        loaders.finalize_dit_quantization(model, label="Z-Image")
         is_cuda = torch.device(self.models.device).type == "cuda"
         use_int8_attn = False
         if self.models.acceleration_mode == "turbo":

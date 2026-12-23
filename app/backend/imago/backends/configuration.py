@@ -1,9 +1,10 @@
-"""Shared execution environment and model precision."""
+"""Shared execution environment, model precision and runtime settings."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 import torch
 
@@ -28,3 +29,26 @@ def model_dtype(plan: ExecutionPlan) -> torch.dtype:
     if not isinstance(dtype, torch.dtype):
         raise ValueError(f"invalid model dtype {name!r}")
     return dtype
+
+
+def runtime_settings(environment: RuntimeEnvironment, plan: ExecutionPlan) -> dict[str, Any]:
+    """The device and numeric settings every family's runtime loads with."""
+    foundation = plan.render.foundation
+    return {
+        "device": environment.device,
+        "dtype": model_dtype(plan),
+        "acceleration_mode": foundation.acceleration_mode,
+        "fp8_backend": foundation.fp8_backend,
+        "int8_backend": foundation.int8_backend,
+    }
+
+
+def bundle_assets(environment: RuntimeEnvironment, plan: ExecutionPlan, *roles: str) -> dict[str, Path]:
+    """The files of the plan's bundle that fill ``roles``, under the model root."""
+    from ..bundles import resolve_bundle
+    from ..loaders import normalize_model_root
+
+    foundation = plan.render.foundation
+    bundle = resolve_bundle(environment, foundation.model, foundation.backend_id)
+    root = Path(normalize_model_root(environment.model_root))
+    return {role: root / bundle.component(role).asset for role in roles}

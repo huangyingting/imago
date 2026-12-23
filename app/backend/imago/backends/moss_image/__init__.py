@@ -16,11 +16,12 @@ from ...bundles import resolve_bundle
 from ...loaders import normalize_model_root
 from ...lora import LoraFile, load_lora_file, lora_pairs, lora_scale
 from ...models.flux2_vae import decode_flux2, flux2_vae_component, load_flux2_vae
+from ...quantization import attach_low_rank_adapter
 from ...components import COMPONENTS, Component, ComponentCache, ComponentRuntime
 
 from ..component_backend import ComponentBackend
 from ..base import RefineSettings, RenderRequest, StageTimer, progress_label
-from ..configuration import RuntimeEnvironment, model_dtype
+from ..configuration import RuntimeEnvironment, bundle_assets, runtime_settings
 from .lora_checks import lora_target
 from .schedule import MossFlowSampling, moss_sigmas
 from ..moss_image_contract import (
@@ -81,9 +82,8 @@ def model_config(environment: RuntimeEnvironment, plan: ExecutionPlan) -> MossMo
     use_int8_te = _uses_int8_text_encoder(environment.model_root, environment.device)
     te_path = int8_te if use_int8_te else root / "text_encoders" / foundation.text_encoder
     return MossModels(
-        dit=root / bundle.component("dit").asset,
+        **bundle_assets(environment, plan, "dit", "tokenizer"),
         text_encoder=te_path,
-        tokenizer=root / bundle.component("tokenizer").asset,
         vae=root / "vae" / foundation.vae,
         decode_vae=root / "vae" / foundation.decode_vae,
         adapters=tuple(
@@ -93,42 +93,38 @@ def model_config(environment: RuntimeEnvironment, plan: ExecutionPlan) -> MossMo
             )
             for adapter in foundation.static_adapters
         ),
-        device=environment.device, dtype=model_dtype(plan),
         dmd=foundation.backend_id == DMD_DESCRIPTOR.backend_id,
-        int8_backend=foundation.int8_backend,
-        fp8_backend=foundation.fp8_backend,
-        acceleration_mode=foundation.acceleration_mode,
+        **runtime_settings(environment, plan),
     )
 
 
-class _AdaptedLinear(nn.Module):
-    """Hook-free compute-dtype linear with unmerged FP32 LoRA adapters (torch.compile safe)."""
+_PROJECTIONS = frozenset({"q", "k", "v", "o", "ffn_up_gate", "ffn_down"})
 
-    def __init__(self, linear: nn.Linear):
-        super().__init__()
-        self.linear = linear
-        self.in_features = linear.in_features
-        self.out_features = linear.out_features
-        self.input_dtype = torch.float32
-        self.adapters = nn.ModuleList()
 
-    @property
-    def weight(self) -> Tensor:
-        return self.linear.weight
+def _projection_paths(model: nn.Module) -> dict[str, str]:
+    """``layers.<index>.<projection>`` -> the module path holding it, in either
+    the flat or the ``proj`` layout."""
+    paths: dict[str, str] = {}
+    for name, module in model.named_modules():
+        if not hasattr(module, "weight") and not hasattr(module, "qweight"):
+            continue
+        parts = name.split(".")
+        if parts[0] != "layers" or len(parts) < 3 or not parts[1].isdigit():
+            continue
+        if len(parts) == 3 and parts[2] in _PROJECTIONS:
+            paths[f"layers.{parts[1]}.{parts[2]}"] = name
+        elif len(parts) == 4 and parts[2] == "proj" and parts[3] in _PROJECTIONS:
+            paths[f"layers.{parts[1]}.{parts[3]}"] = name
+    return paths
 
-    @property
-    def bias(self) -> Tensor | None:
-        return self.linear.bias
 
-    def add_adapter(self, adapter: nn.Module) -> None:
-        self.adapters.append(adapter)
-
-    def forward(self, inputs: Tensor) -> Tensor:
-        result = self.linear(inputs).float()
-        x_f32 = inputs.float()
-        for adapter in self.adapters:
-            result = result + adapter(x_f32)
-        return result.to(inputs.dtype)
+def _features(module: nn.Module) -> tuple[int, int]:
+    """``(out_features, in_features)`` of a compute or packed linear."""
+    weight = getattr(module, "weight", None)
+    return (
+        getattr(module, "out_features", weight.shape[0] if weight is not None else 0),
+        getattr(module, "in_features", weight.shape[1] if weight is not None else 0),
+    )
 
 
 def apply_adapter(
@@ -145,40 +141,20 @@ def apply_adapter(
     fused ``qkv`` projections (automatically split across ``q``, ``k``, ``v``
     or attached directly to ``_qkv_fused``).
     """
-    from ...quantization import LowRankAdapter
-
     if not math.isfinite(strength):
         raise ValueError("MOSS adapter strength must be finite")
 
-    targets: dict[str, tuple[nn.Module, str, nn.Module]] = {}
-    layer_blocks: dict[str, nn.Module] = {}
-    for name, module in model.named_modules():
-        if name.startswith("layers.") and name.count(".") == 1:
-            layer_blocks[name] = module
-        if (
-            name.startswith("layers.")
-            and (hasattr(module, "weight") or hasattr(module, "qweight"))
-        ):
-            parts = name.split(".")
-            if len(parts) == 3 and parts[1].isdigit() and parts[2] in {"q", "k", "v", "o", "ffn_up_gate", "ffn_down"}:
-                parent = layer_blocks.get(f"layers.{parts[1]}") or model.get_submodule(f"layers.{parts[1]}")
-                targets[f"layers.{parts[1]}.{parts[2]}"] = (parent, parts[2], module)
-            elif len(parts) == 4 and parts[1].isdigit() and parts[2] == "proj" and parts[3] in {"q", "k", "v", "o", "ffn_up_gate", "ffn_down"}:
-                parent = model.get_submodule(f"layers.{parts[1]}.proj")
-                targets[f"layers.{parts[1]}.{parts[3]}"] = (parent, parts[3], module)
-
+    paths = _projection_paths(model)
     try:
         pairs = lora_pairs(adapter.tensors, lora_target, label="MOSS adapter")
     except ValueError as exc:
         raise ValueError(f"MOSS adapter must contain matching native projection LoRA pairs ({exc})") from exc
     if any(pair.kind != "lora" for pair in pairs.values()):
         raise ValueError("MOSS adapter must contain matching native projection LoRA pairs (LoKR is unsupported)")
-    if complete:
-        expected_complete = {k for k in targets if not k.endswith(".qkv")}
-        if set(pairs) != expected_complete:
-            raise ValueError("MOSS adapter must contain matching native projection LoRA pairs")
+    if complete and set(pairs) != set(paths):
+        raise ValueError("MOSS adapter must contain matching native projection LoRA pairs")
 
-    prepared: list[tuple[nn.Module, str, nn.Module, Tensor, Tensor, float]] = []
+    prepared: list[tuple[str, Tensor, Tensor, float]] = []
     for target_key in sorted(pairs):
         pair = pairs[target_key]
         down, up = pair.a, pair.b
@@ -188,78 +164,35 @@ def apply_adapter(
 
         layer_prefix, proj = target_key.rsplit(".", 1)
         if proj == "qkv":
-            block = layer_blocks.get(layer_prefix)
-            if block is None:
-                raise ValueError(f"MOSS adapter targets unknown layer: {layer_prefix}")
+            try:
+                block = model.get_submodule(layer_prefix)
+            except AttributeError:
+                raise ValueError(f"MOSS adapter targets unknown layer: {layer_prefix}") from None
             fused = getattr(block, "_qkv_fused", None)
             if fused is not None:
-                out_f = getattr(fused, "out_features", fused.weight.shape[0] if hasattr(fused, "weight") else 0)
-                in_f = getattr(fused, "in_features", fused.weight.shape[1] if hasattr(fused, "weight") else 0)
-                if (up.shape[0], down.shape[1]) != (out_f, in_f):
+                if (up.shape[0], down.shape[1]) != _features(fused):
                     raise ValueError(f"Invalid MOSS adapter tensors for {target_key}")
-                prepared.append((block, "_qkv_fused", fused, down, up, scale))
-            else:
-                q_entry = targets.get(f"{layer_prefix}.q")
-                k_entry = targets.get(f"{layer_prefix}.k")
-                v_entry = targets.get(f"{layer_prefix}.v")
-                if q_entry is None or k_entry is None or v_entry is None:
-                    raise ValueError(f"MOSS adapter targets missing q/k/v in {layer_prefix}")
-                q_mod = q_entry[2]
-                dim = q_mod.weight.shape[0] if hasattr(q_mod, "weight") else getattr(q_mod, "out_features", 0)
-                in_f = q_mod.weight.shape[1] if hasattr(q_mod, "weight") else getattr(q_mod, "in_features", 0)
-                if up.shape[0] != 3 * dim or down.shape[1] != in_f:
-                    raise ValueError(f"Invalid MOSS adapter tensors for {target_key}")
-                for idx, (parent, attr, mod) in enumerate((q_entry, k_entry, v_entry)):
-                    prepared.append((parent, attr, mod, down, up[idx * dim : (idx + 1) * dim].contiguous(), scale))
-        else:
-            entry = targets.get(target_key)
-            if entry is None:
-                raise ValueError(f"MOSS adapter targets unknown projection: {target_key}")
-            parent, attr, module = entry
-            out_f = getattr(module, "out_features", module.weight.shape[0] if hasattr(module, "weight") else 0)
-            in_f = getattr(module, "in_features", module.weight.shape[1] if hasattr(module, "weight") else 0)
-            if (up.shape[0], down.shape[1]) != (out_f, in_f):
-                raise ValueError(f"Invalid MOSS adapter tensors for {target_key}")
-            prepared.append((parent, attr, module, down, up, scale))
-
-    for parent, attr, _module, down, up, scale in prepared:
-        # Always resolve the live module on parent so overlapping projections
-        # (e.g. both q and qkv in one adapter) append instead of overwriting.
-        module = parent[attr] if isinstance(parent, nn.ModuleDict) else getattr(parent, attr)
-        dev = next(
-            (t.device for t in (*module.parameters(), *module.buffers())),
-            torch.device("cpu"),
-        )
-        native_adapters = getattr(module, "adapters", None)
-        if not isinstance(native_adapters, nn.ModuleList):
-            if isinstance(module, nn.Linear):
-                wrapped = _AdaptedLinear(module)
-                if isinstance(parent, nn.ModuleDict):
-                    parent[attr] = wrapped
-                else:
-                    setattr(parent, attr, wrapped)
-                module = wrapped
-                native_adapters = module.adapters
-            else:
-                def _hook(mod, inputs, output):
-                    result = output.float()
-                    for adapter in mod._hooked_adapters:
-                        result = result + adapter(inputs[0].float())
-                    return result.to(output.dtype)
-
-                if not hasattr(module, "_hooked_adapters"):
-                    module.add_module("_hooked_adapters", nn.ModuleList())
-                    module.register_forward_hook(_hook)
-                module._hooked_adapters.append(LowRankAdapter(down, up, scale, torch.float32, dev))
+                prepared.append((f"{layer_prefix}._qkv_fused", down, up, scale))
                 continue
-        # NativeFP8Linear / ConvRotInt8Linear / _AdaptedLinear execute self.adapters
-        # directly inside forward() so torch.compile traces every layer cleanly.
-        adapter_dtype = getattr(module, "input_dtype", torch.float32)
-        adapter = LowRankAdapter(down, up, scale, adapter_dtype, dev)
-        if hasattr(module, "add_adapter"):
-            module.add_adapter(adapter)
+            qkv = [paths.get(f"{layer_prefix}.{name}") for name in ("q", "k", "v")]
+            if None in qkv:
+                raise ValueError(f"MOSS adapter targets missing q/k/v in {layer_prefix}")
+            dim, in_features = _features(model.get_submodule(qkv[0]))
+            if up.shape[0] != 3 * dim or down.shape[1] != in_features:
+                raise ValueError(f"Invalid MOSS adapter tensors for {target_key}")
+            for index, path in enumerate(qkv):
+                prepared.append((path, down, up[index * dim : (index + 1) * dim].contiguous(), scale))
         else:
-            native_adapters.append(adapter)
+            path = paths.get(target_key)
+            if path is None:
+                raise ValueError(f"MOSS adapter targets unknown projection: {target_key}")
+            if (up.shape[0], down.shape[1]) != _features(model.get_submodule(path)):
+                raise ValueError(f"Invalid MOSS adapter tensors for {target_key}")
+            prepared.append((path, down, up, scale))
+
+    # Overlapping projections (q and qkv in one adapter) attach side by side.
+    for path, down, up, scale in prepared:
+        attach_low_rank_adapter(model, path, down, up, scale, torch.float32)
     return len(prepared)
 
 

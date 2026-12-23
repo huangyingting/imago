@@ -12,10 +12,12 @@ import torch.nn.functional as F
 from torch import Tensor, nn
 
 from .quantization import (
+    CHECKPOINT_KEY_PREFIXES,
     COMPUTE_DTYPES,
     CheckpointState,
     LowRankAdapter,
     get_low_rank_adapters,
+    strip_checkpoint_prefix,
 )
 
 
@@ -189,14 +191,8 @@ def _header_config(
     layers: Mapping[str, object],
     base: str,
 ) -> object:
-    prefixes = ("model.diffusion_model.", "diffusion_model.")
-    candidates = [base]
-    for prefix in prefixes:
-        if base.startswith(prefix):
-            base = base[len(prefix):]
-            break
-    candidates.append(base)
-    candidates.extend(prefix + base for prefix in prefixes)
+    base_key = strip_checkpoint_prefix(base)
+    candidates = [base, base_key, *(prefix + base_key for prefix in CHECKPOINT_KEY_PREFIXES)]
     return next((layers[key] for key in candidates if key in layers), _MISSING)
 
 
@@ -523,7 +519,6 @@ def quantize_linear_to_int8_convrot(
         or weight.ndim != 2
         or weight.shape[0] % 16 != 0
         or get_low_rank_adapters(linear) is not None
-        or hasattr(linear, "_hooked_adapters")
     ):
         return None
     if group_size is None:
@@ -712,7 +707,6 @@ def fuse_parallel_linears(linears: Sequence[nn.Module]) -> nn.Module | None:
     if any(
         type(layer) is not nn.Linear
         or get_low_rank_adapters(layer) is not None
-        or hasattr(layer, "_hooked_adapters")
         or bool(layer._forward_hooks)
         or layer.in_features != first.in_features
         or layer.weight.device != first.weight.device
