@@ -74,6 +74,7 @@ DESCRIPTOR = BackendDescriptor(
     display_name="Ideogram 4.6 dev",
     variant="dev",
     tasks=frozenset({"text_to_image", "edit", "refine"}),
+    features=frozenset({"seed_variance"}),
     guidance_modes=("none",),
     latent_channels=FLUX2_LATENT_CHANNELS,
     latent_downsample=FLUX2_LATENT_DOWNSAMPLE,

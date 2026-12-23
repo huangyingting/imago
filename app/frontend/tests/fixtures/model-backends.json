@@ -41,7 +41,9 @@
     "display_name": "Ideogram 4.6 dev",
     "family": "ideogram46",
     "family_label": "Ideogram 4.6",
-    "features": [],
+    "features": [
+      "seed_variance"
+    ],
     "fixed_steps": null,
     "guidance_modes": [
       "none"
@@ -189,7 +191,9 @@
     "display_name": "Ideogram 4.6 dev",
     "family": "ideogram46",
     "family_label": "Ideogram 4.6",
-    "features": [],
+    "features": [
+      "seed_variance"
+    ],
     "fixed_steps": null,
     "guidance_modes": [
       "none"
@@ -337,7 +341,9 @@
     "display_name": "Ideogram 4.6 dev",
     "family": "ideogram46",
     "family_label": "Ideogram 4.6",
-    "features": [],
+    "features": [
+      "seed_variance"
+    ],
     "fixed_steps": null,
     "guidance_modes": [
       "none"
@@ -1495,7 +1501,8 @@
     "family_label": "MOSS-Image",
     "features": [
       "decode_vae",
-      "loras"
+      "loras",
+      "seed_variance"
     ],
     "fixed_steps": null,
     "guidance_modes": [
@@ -1749,7 +1756,8 @@
     "family_label": "MOSS-Image",
     "features": [
       "decode_vae",
-      "loras"
+      "loras",
+      "seed_variance"
     ],
     "fixed_steps": null,
     "guidance_modes": [
@@ -1973,7 +1981,8 @@
     "family": "moss_image",
     "family_label": "MOSS-Image",
     "features": [
-      "decode_vae"
+      "decode_vae",
+      "seed_variance"
     ],
     "fixed_steps": 8,
     "guidance_modes": [
@@ -2079,7 +2088,9 @@
     "display_name": "Qwen Image 2.1",
     "family": "qwen_image",
     "family_label": "Qwen Image 2.1",
-    "features": [],
+    "features": [
+      "seed_variance"
+    ],
     "fixed_steps": null,
     "guidance_modes": [
       "none",
@@ -2251,7 +2262,9 @@
     "display_name": "Qwen Image 2.1",
     "family": "qwen_image",
     "family_label": "Qwen Image 2.1",
-    "features": [],
+    "features": [
+      "seed_variance"
+    ],
     "fixed_steps": null,
     "guidance_modes": [
       "none",
@@ -2419,7 +2432,9 @@
     "display_name": "Z-Image Turbo",
     "family": "z_image",
     "family_label": "Z-Image Turbo",
-    "features": [],
+    "features": [
+      "seed_variance"
+    ],
     "fixed_steps": null,
     "guidance_modes": [
       "none"
@@ -2530,7 +2545,9 @@
     "display_name": "Z-Image Turbo",
     "family": "z_image",
     "family_label": "Z-Image Turbo",
-    "features": [],
+    "features": [
+      "seed_variance"
+    ],
     "fixed_steps": null,
     "guidance_modes": [
       "none"

@@ -27,6 +27,7 @@ from . import (
     blend,
     color_match,
     dlss5,
+    enhancers,
     depth_estimation,
     final_cleanup,
     image_description,
@@ -1692,21 +1693,24 @@ def _run_workflow(config: WorkflowConfig | None = None,
 
     prompt = cfg.resolve_effective_prompt()
     say(f"prompt: {prompt[:80]}{'...' if len(prompt) > 80 else ''}")
+    request = RenderRequest(
+        plan=plan,
+        prompt=prompt,
+        width=width,
+        height=height,
+        references=refs.tensors,
+        reference_keys=refs.cache_keys,
+        masks=refs.masks,
+        inputs=RenderInputs.from_config(cfg, plan.render.conditioning.protocol),
+    )
     session = backend.prepare_render(
         pipe,
-        RenderRequest(
-            plan=plan,
-            prompt=prompt,
-            width=width,
-            height=height,
-            references=refs.tensors,
-            reference_keys=refs.cache_keys,
-            masks=refs.masks,
-            inputs=RenderInputs.from_config(cfg, plan.render.conditioning.protocol),
-        ),
+        request,
         stage=lambda name: _stage(timings, name, cfg, width, height),
         say=say,
     )
+    # Seed variance perturbs every model's conditioning the same way.
+    session.conditioning = enhancers.vary_conditioning(session.conditioning, request.inputs)
     rendered_prompt = session.rendered_prompt
 
     def _sample_base(seed: int) -> Tensor:

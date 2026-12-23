@@ -402,24 +402,27 @@ class MossRuntime(ComponentRuntime):
             value = float(sigma.reshape(-1)[0].detach().cpu())
             return uncond_skip_layers if sigma_end <= value <= sigma_start else ()
 
-        prepared_cache: dict[str, tuple[Tensor, Tensor] | None] = {}
+        def velocity_for(item_positive: Tensor, item_negative: Tensor | None):
+            prepared_cache: dict[str, tuple[Tensor, Tensor] | None] = {}
 
-        def velocity(latent: Tensor, sigma: Tensor) -> Tensor:
-            dit = self.dit
-            if "pos" not in prepared_cache:
-                prepared_cache["pos"] = dit.prepare_conditioning(positive, height // scale, width // scale)
-                prepared_cache["neg"] = (
-                    dit.prepare_conditioning(negative, height // scale, width // scale)
-                    if cfg != 1 and negative is not None else None
-                )
-            prediction = dit(latent, sigma * 1000, positive, prepared=prepared_cache["pos"]).float()
-            if cfg != 1:
-                uncond = dit(
-                    latent, sigma * 1000, negative,
-                    skip_layers=skip_layers_for(sigma), prepared=prepared_cache["neg"],
-                ).float()
-                prediction = sampling.cfg_combine(prediction, uncond, cfg)
-            return prediction
+            def velocity(latent: Tensor, sigma: Tensor) -> Tensor:
+                dit = self.dit
+                if "pos" not in prepared_cache:
+                    prepared_cache["pos"] = dit.prepare_conditioning(item_positive, height // scale, width // scale)
+                    prepared_cache["neg"] = (
+                        dit.prepare_conditioning(item_negative, height // scale, width // scale)
+                        if cfg != 1 and item_negative is not None else None
+                    )
+                prediction = dit(latent, sigma * 1000, item_positive, prepared=prepared_cache["pos"]).float()
+                if cfg != 1:
+                    uncond = dit(
+                        latent, sigma * 1000, item_negative,
+                        skip_layers=skip_layers_for(sigma), prepared=prepared_cache["neg"],
+                    ).float()
+                    prediction = sampling.cfg_combine(prediction, uncond, cfg)
+                return prediction
+
+            return velocity
 
         if scheduler == "moss":
             sigmas = sampling.executed_sigmas(moss_sigmas, steps, denoise)
@@ -436,6 +439,9 @@ class MossRuntime(ComponentRuntime):
             # Full ER-SDE steps without solver-space linear extrapolation: its
             # 2nd/3rd finite differences overshoot on extrapolated denoised
             # estimates and distort fine anatomy.
+            velocity = velocity_for(
+                sampling.batch_item(positive, index, batch), sampling.batch_item(negative, index, batch),
+            )
             return sampling.sample(
                 velocity, noise,
                 init_latent[index : index + 1] if init_latent is not None else torch.zeros_like(noise),

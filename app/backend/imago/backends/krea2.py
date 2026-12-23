@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any, Callable
 
 from torch import Tensor
 
-from .. import depth_estimation, enhancers, loaders
+from .. import depth_estimation, loaders
 from . import krea2_relay
 from . import krea2_loading
 from .krea2_pipeline import Krea2Models, Krea2Pipeline, RuntimeAdapterWindow
@@ -364,18 +364,6 @@ class Krea2Backend(ComponentBackend):
                         pipe.encode_negative(cfg.negative_prompt)
                         if negative_required
                         else None
-                    )
-                if cfg.seed_variance_strength:
-                    cond = enhancers.apply_seed_variance(
-                        cond,
-                        batch_size=cfg.batch_size,
-                        seed=cfg.seed,
-                        strength=cfg.seed_variance_strength,
-                        randomize_percent=cfg.seed_variance_percent,
-                        distribution=cfg.seed_variance_distribution,
-                        granularity=cfg.seed_variance_granularity,
-                        mask_percent=cfg.seed_variance_mask_percent,
-                        mask_starts_at=cfg.seed_variance_mask_starts_at,
                     )
             if cfg.negative_guidance_strength:
                 say(

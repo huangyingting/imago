@@ -64,6 +64,7 @@ DESCRIPTOR = BackendDescriptor(
     display_name="Qwen Image 2.1",
     variant="base",
     tasks=frozenset({"text_to_image", "edit", "refine"}),
+    features=frozenset({"seed_variance"}),
     guidance_modes=("none", "cfg"),
     latent_channels=64,
     latent_downsample=16,
