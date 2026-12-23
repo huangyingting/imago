@@ -40,6 +40,7 @@ import {
   configurationLabel,
   differenceVariableLabel,
   emptyReview,
+  loraTargets,
   protocolLabel,
   readStoredComparisonId,
   requiredConcepts,
@@ -157,14 +158,12 @@ function CompareViewComponent({
     AdditionalConfigurationDraft[]
   >([]);
   const nextConfigurationKeyRef = useRef(1);
-  const [templateId, setTemplateId] = useState(
-    "template.visual-content@1",
-  );
+  // The template and built-in prompt start as the service lists first.
+  const [templateId, setTemplateId] = useState("");
   const [sweepLoraId, setSweepLoraId] = useState("");
   const [sweepPromptMode, setSweepPromptMode] =
     useState<"builtin" | "custom">("builtin");
-  const [sweepScenarioId, setSweepScenarioId] =
-    useState("studio-headshot-en");
+  const [sweepScenarioId, setSweepScenarioId] = useState("");
   const [sweepPrompt, setSweepPrompt] = useState("");
   const [sweepMode, setSweepMode] =
     useState<ComparisonSweepMode>("strength");
@@ -272,34 +271,17 @@ function CompareViewComponent({
   }, [reviewDirty, run, run?.review?.revision]);
 
   const selectedBaseTargets = useMemo(
-    () =>
-      baseLoras.flatMap((selection) => {
-        const target = options?.loras.find(
-          (item) => item.id === selection.id,
-        );
-        return target ? [target] : [];
-      }),
+    () => loraTargets(baseLoras, options),
     [baseLoras, options],
   );
   const selectedTargetConfigurationTargets = useMemo(
-    () =>
-      targetLoras.flatMap((selection) => {
-        const target = options?.loras.find(
-          (item) => item.id === selection.id,
-        );
-        return target ? [target] : [];
-      }),
+    () => loraTargets(targetLoras, options),
     [options, targetLoras],
   );
   const additionalConfigurationTargets = useMemo(
     () =>
       additionalConfigurations.map((configuration) =>
-        configuration.loras.flatMap((selection) => {
-          const target = options?.loras.find(
-            (item) => item.id === selection.id,
-          );
-          return target ? [target] : [];
-        })
+        loraTargets(configuration.loras, options)
       ),
     [additionalConfigurations, options],
   );
@@ -368,36 +350,36 @@ function CompareViewComponent({
       );
     setBaseLoras(valid);
     setTargetLoras(valid);
-      setAdditionalConfigurations((current) =>
-        current.map((configuration) => ({
-          ...configuration,
-          loras: valid(configuration.loras),
-        }))
-      );
+    setAdditionalConfigurations((current) =>
+      current.map((configuration) => ({
+        ...configuration,
+        loras: valid(configuration.loras),
+      }))
+    );
   }, [options]);
 
   useEffect(() => {
-      if (maxConfigurations === undefined) return;
-      if (maxConfigurations === 1) {
-        setIncludeTargetConfiguration(false);
-        setAdditionalConfigurations([]);
-        return;
-      }
-      const maximumAdditional = Math.max(
-        0,
-        maxConfigurations - 1 - (includeTargetConfiguration ? 1 : 0),
-      );
-      setAdditionalConfigurations((current) =>
-        current.length > maximumAdditional
-          ? current.slice(0, maximumAdditional)
-          : current
-      );
+    if (maxConfigurations === undefined) return;
+    if (maxConfigurations === 1) {
+      setIncludeTargetConfiguration(false);
+      setAdditionalConfigurations([]);
+      return;
+    }
+    const maximumAdditional = Math.max(
+      0,
+      maxConfigurations - 1 - (includeTargetConfiguration ? 1 : 0),
+    );
+    setAdditionalConfigurations((current) =>
+      current.length > maximumAdditional
+        ? current.slice(0, maximumAdditional)
+        : current
+    );
   }, [includeTargetConfiguration, maxConfigurations]);
 
   useEffect(() => {
-      if (suiteConfigurationCount < 2 && strictAttribution) {
-        setStrictAttribution(false);
-      }
+    if (suiteConfigurationCount < 2 && strictAttribution) {
+      setStrictAttribution(false);
+    }
   }, [strictAttribution, suiteConfigurationCount]);
 
   const lastSweepTargetRef = useRef("");
@@ -461,10 +443,6 @@ function CompareViewComponent({
       : sweepPromptMode === "builtin" && Boolean(sweepScenario?.sensitive);
   const sensitiveRequired = configurationSensitive || contentSensitive;
   const includeSensitive = sensitiveOptIn;
-  const configurationSignature = (
-    model: string,
-    loras: ComparisonLoraDraft[],
-  ) => JSON.stringify([model, loras]);
   const {
     configurationsDiffer,
     draft,
@@ -473,7 +451,6 @@ function CompareViewComponent({
     additionalConfigurations,
     baseLoras,
     baseModel,
-    configurationSignature,
     includeSensitive,
     includeTargetConfiguration,
     kind,

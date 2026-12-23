@@ -33,6 +33,7 @@ import {
 import { createPortal } from "react-dom";
 
 import { ImageFileInput } from "../../components/ImageFileInput";
+import { SegmentedControl } from "../../components/SegmentedControl";
 import { Select, type SelectOption } from "../../components/Select";
 import { Tooltip } from "../../components/Tooltip";
 import type { NotificationInput } from "../../hooks/useNotifications";
@@ -1668,36 +1669,22 @@ export function RedrawEditorModal({
 
               <section className="redraw-editor__section">
                 <span className="redraw-editor__section-title">{t("Redraw mode")}</span>
-                <div
-                  className="segmented redraw-editor__modes"
-                  role="radiogroup"
-                  aria-label={t("Redraw mode")}
-                >
-                  {(
+                <SegmentedControl
+                  className="redraw-editor__modes"
+                  ariaLabel={t("Redraw mode")}
+                  options={(
                     [
                       { id: "refine", label: t("Detail refine") },
                       { id: "edit", label: t("Semantic edit") },
                       { id: "identity", label: t("Identity rescue") },
                     ] as const
-                  ).map((item) => {
-                    const available = Boolean(
-                      capabilities?.models.some((m) => m.modes.includes(item.id)),
-                    );
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        role="radio"
-                        aria-checked={mode === item.id}
-                        disabled={!available}
-                        className={`segmented__option ${mode === item.id ? "is-active" : ""}`}
-                        onClick={() => setMode(item.id)}
-                      >
-                        {item.label}
-                      </button>
-                    );
-                  })}
-                </div>
+                  ).map((item) => ({
+                    ...item,
+                    disabled: !capabilities?.models.some((m) => m.modes.includes(item.id)),
+                  }))}
+                  value={mode}
+                  onChange={setMode}
+                />
               </section>
 
               <section className="redraw-editor__section">

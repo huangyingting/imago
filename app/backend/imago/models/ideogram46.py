@@ -30,6 +30,13 @@ from .. import accel
 from ..bundles import checkpoint_weight_files, checkpoint_weights_dir
 from ..loaders import attach_checkpoint_metadata, build_quantized_dit
 from ..quantization import parse_quantized_checkpoint, strip_checkpoint_prefix
+from ..int8 import (
+    ConvRotInt8Linear,
+    device_supports_int8_attention,
+    fuse_parallel_linears,
+    int8_attention,
+    quantize_turbo,
+)
 
 OUTPUT_IMAGE_INDICATOR = 2
 LLM_TOKEN_INDICATOR = 3
@@ -289,7 +296,6 @@ class Ideogram46Attention(nn.Module):
         v = v.transpose(1, 2)
         q, k = apply_rotary_pos_emb(q, k, cos, sin)
         if self._use_int8_attention and attn_mask is None:
-            from ..int8 import int8_attention
 
             out = int8_attention(q, k, v)
         else:
@@ -311,7 +317,6 @@ class Ideogram46MLP(nn.Module):
         """Run the gate (``w1``) and up (``w3``) projections as one GEMM and,
         on ConvRot INT8, fold SwiGLU into the down projection. Call after
         quantizing, so the fused layer is quantized too."""
-        from ..int8 import ConvRotInt8Linear, fuse_parallel_linears
 
         if self._gate_up is None:
             fused = fuse_parallel_linears((self.w1, self.w3))
@@ -564,11 +569,9 @@ class Ideogram46Transformer(nn.Module):
     def optimize_for_inference(self, *, int8_turbo: bool = False) -> None:
         dtype, device = self._compute_dtype_and_device()
         if int8_turbo:
-            from ..int8 import quantize_turbo
 
             quantize_turbo(self, self.layers, device, dtype, label="Ideogram 4.6")
         if int8_turbo or self._checkpoint_int8_attention:
-            from ..int8 import device_supports_int8_attention
 
             use_int8_attn = device_supports_int8_attention(device, dtype)
             for layer in self.layers:

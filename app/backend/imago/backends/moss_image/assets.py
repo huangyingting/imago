@@ -5,6 +5,7 @@ from pathlib import Path
 
 from ...bundles import ModelBundle
 from ...loaders import normalize_model_root
+from .checkpoint import validate_checkpoint
 
 
 def validate_assets(model_root: str, bundle: ModelBundle) -> None:
@@ -19,7 +20,6 @@ def validate_assets(model_root: str, bundle: ModelBundle) -> None:
         component = bundle.component(role)
         directory = root / component.asset
         if role == "dit" and directory.is_file():
-            from .checkpoint import validate_checkpoint
 
             latent_channels, text_dim, layers = validate_checkpoint(directory)
             if latent_channels != 128 or text_dim != 4096 or layers <= 22:

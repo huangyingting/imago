@@ -13,7 +13,7 @@ from pathlib import Path
 import torch
 from torch import Tensor
 
-from .. import accel, image_ops, loaders, performance, sampling, vae_decode
+from .. import accel, image_ops, loaders, lora, performance, sampling, vae_decode
 from . import krea2_conditioning, krea2_edit as edit, krea2_loading, krea2_style_reference as style_reference
 from ..models import krea2_vae
 from ..models.krea2_dit import SingleStreamDiT
@@ -238,7 +238,6 @@ class Krea2Pipeline(ComponentRuntime):
             self.models.fp8_backend,
             self.models.int8_backend,
         )
-        from ..lora import apply_lora, load_lora_file
 
         # Static adapters merge for good; runtime ones answer to a gate the
         # sampler opens for their step window.
@@ -253,8 +252,8 @@ class Krea2Pipeline(ComponentRuntime):
             label = f"{'LoRA' if gate is None else 'runtime LoRA'} {lora_name!r}"
             path = loaders.require_model("loras", lora_name, self.models.model_root, label)
             with performance.PERFORMANCE.measure("model_load", "krea2:adapter", model=lora_name):
-                apply_lora(
-                    dit, load_lora_file(path), strength, krea2_loading.lora_target,
+                lora.apply_lora(
+                    dit, lora.load_lora_file(path), strength, krea2_loading.lora_target,
                     lora_name=lora_name, runtime_gate=gate, adapter_id=adapter_id,
                 )
         loaders.finalize_dit_quantization(dit, label="Krea2")

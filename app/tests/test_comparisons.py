@@ -2372,7 +2372,7 @@ def test_suite_configurations_on_other_backends_render_their_own_presets(tmp_pat
 
 
 def test_comparison_sampling_takes_a_model_specific_scheduler(tmp_path, monkeypatch):
-    from imago import bundles, comparisons
+    from imago import bundles
     from imago.backends.registry import descriptor_for
 
     cfg = _config(tmp_path)
@@ -2437,7 +2437,7 @@ def test_evaluation_sampling_contract_takes_a_model_specific_scheduler(tmp_path)
 
 
 def test_robustness_requires_the_base_models_declared_pairs(tmp_path, monkeypatch):
-    from imago import bundles, comparisons
+    from imago import bundles
 
     monkeypatch.setattr(bundles, "backend_for_model", lambda *_args: "z_image")
     with pytest.raises(InvalidComparisonRequest, match="declares no sampling robustness pairs"):

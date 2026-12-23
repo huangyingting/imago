@@ -1657,7 +1657,7 @@ describe("CompareView", () => {
 
     const triggerMode = button(harness, "Trigger isolation");
     expect(triggerMode?.disabled).toBe(true);
-    expect(triggerMode?.getAttribute("aria-pressed")).toBe("false");
+    expect(triggerMode?.getAttribute("aria-checked")).toBe("false");
     expect(harness.container.textContent).toContain(
       "Trigger isolation needs a published trigger word.",
     );

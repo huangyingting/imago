@@ -327,7 +327,6 @@ def comparison_options(cfg: WorkflowConfig) -> dict[str, Any]:
 
 
 def _robustness_pairs(model_root: str, model: str) -> tuple[tuple[str, str], ...]:
-
     descriptor = descriptor_for(backend_for_model(model_root, model))
     if not descriptor.robustness_pairs:
         raise InvalidComparisonRequest(
@@ -337,7 +336,6 @@ def _robustness_pairs(model_root: str, model: str) -> tuple[tuple[str, str], ...
 
 
 def _model_sampling_options(model_root: str, model: str) -> dict[str, Any]:
-
     descriptor = descriptor_for(backend_for_model(model_root, model))
     preset = descriptor.sampling_preset()
     return {
@@ -1524,6 +1522,107 @@ def _model_sampling(
     return {**preset, "sampler": sampler, "scheduler": scheduler, **fixed_steps}
 
 
+def _with_strength(target: dict[str, Any], strength: float) -> dict[str, Any]:
+    """``target`` pinned at ``strength`` for one variant."""
+    return {**target, "_fixed_strength": strength}
+
+
+def _suite_variant_specs(selection: _ComparisonSelection) -> list[dict[str, Any]]:
+    """One variant per suite configuration."""
+    return [
+        {
+            "id": configuration["id"],
+            "label": _configuration_label(configuration["model"], configuration["stack"]),
+            "model": configuration["model"],
+            "stack": configuration["stack"],
+        }
+        for configuration in selection.suite_configurations
+    ]
+
+
+def _strength_variant_specs(selection: _ComparisonSelection) -> list[dict[str, Any]]:
+    """One variant per swept strength; strength 0 leaves the LoRA off."""
+    target = selection.sweep_target
+    return [
+        {
+            "id": "strength-0" if strength == 0 else f"strength-{strength:g}",
+            "label": "LoRA off" if strength == 0 else f"{target['label']} · {strength:g}",
+            "model": selection.base_model,
+            "stack": (
+                list(selection.base_stack)
+                if strength == 0
+                else [*selection.base_stack, _with_strength(target, strength)]
+            ),
+        }
+        for strength in selection.sweep_strengths
+    ]
+
+
+def _trigger_isolation_specs(selection: _ComparisonSelection, prompt: str) -> list[dict[str, Any]]:
+    """LoRA off, LoRA on without its trigger, and LoRA on with it."""
+    if selection.trigger_word.casefold() in prompt.casefold():
+        raise InvalidComparisonRequest(
+            "the selected prompt or fixed LoRA triggers already "
+            "contain the isolated trigger"
+        )
+    with_lora = [*selection.base_stack, _with_strength(selection.sweep_target, selection.trigger_strength)]
+    lora_off, without_trigger, with_trigger = TRIGGER_ISOLATION_VARIANTS
+    return [
+        {"id": lora_off, "label": "LoRA off", "model": selection.base_model,
+         "stack": list(selection.base_stack), "prompt": prompt},
+        {"id": without_trigger, "label": "LoRA on · no trigger", "model": selection.base_model,
+         "stack": with_lora, "prompt": prompt},
+        {"id": with_trigger, "label": "LoRA on · with trigger", "model": selection.base_model,
+         "stack": with_lora, "prompt": _prepend_triggers(prompt, [selection.trigger_word])},
+    ]
+
+
+def _trigger_omissions(
+    selection: _ComparisonSelection,
+    spec: dict[str, Any],
+    prompt: str,
+    triggers_by_target: dict[str, list[str]],
+) -> list[str]:
+    """IDs of the variant's trigger-required LoRAs that render without the
+    prompt naming them: their triggers are already in the prompt, or the
+    variant isolates the LoRA from its trigger."""
+    isolated = (
+        selection.sweep_mode == "trigger-isolation"
+        and spec["id"] in TRIGGER_ISOLATION_VARIANTS[1:]
+        and selection.sweep_target is not None
+    )
+    folded = prompt.casefold()
+    return [
+        target["id"]
+        for target in spec["stack"]
+        if target["trigger_policy"] == "required_one"
+        and (
+            (
+                triggers_by_target.get(target["id"])
+                and all(trigger.casefold() in folded for trigger in triggers_by_target[target["id"]])
+            )
+            or (isolated and target["id"] == selection.sweep_target["id"])
+        )
+    ]
+
+
+def _case_sources(selection: _ComparisonSelection) -> list[tuple[dict[str, Any], int, ScenarioSpec | None, int, int]]:
+    """Each case's prompt, seed index, scenario, scenario index and seed batch."""
+    if selection.kind == "suite":
+        scenarios = selection.selected_scenarios
+        return [
+            (scenario_json(scenario), scenario_index + batch_index * len(scenarios), scenario,
+             scenario_index, batch_index)
+            for batch_index in range(selection.seed_batches)
+            for scenario_index, scenario in enumerate(scenarios)
+        ]
+    assert selection.prompt_payload is not None
+    return [
+        (dict(selection.prompt_payload), index, selection.sweep_scenario, 0, index)
+        for index in range(selection.seed_batches)
+    ]
+
+
 def _plan_comparison_cases(
     common_params: dict[str, Any],
     pairs: Any,
@@ -1533,77 +1632,29 @@ def _plan_comparison_cases(
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Expand the selection into review cases and the job requests that render them."""
     base_sampling = _model_sampling(model_root, selection.base_model, None, None, common_params.get("steps"))
+    isolating = selection.sweep_mode == "trigger-isolation" and selection.sweep_target is not None
     cases: list[dict[str, Any]] = []
     requests: list[dict[str, Any]] = []
-    case_sources: list[
-        tuple[
-            dict[str, Any],
-            int,
-            ScenarioSpec | None,
-            int,
-            int,
-        ]
-    ]
-    if selection.kind == "suite":
-        case_sources = [
-            (
-                scenario_json(scenario),
-                scenario_index + batch_index * len(selection.selected_scenarios),
-                scenario,
-                scenario_index,
-                batch_index,
-            )
-            for batch_index in range(selection.seed_batches)
-            for scenario_index, scenario in enumerate(selection.selected_scenarios)
-        ]
-    else:
-        assert selection.prompt_payload is not None
-        case_sources = [
-            (dict(selection.prompt_payload), index, selection.sweep_scenario, 0, index)
-            for index in range(selection.seed_batches)
-        ]
-
-    for case_index, (
-        prompt,
-        seed_index,
-        scenario,
-        scenario_index,
-        batch_index,
-    ) in enumerate(case_sources):
+    for case_index, (prompt, seed_index, scenario, scenario_index, batch_index) in enumerate(
+        _case_sources(selection)
+    ):
         trigger_index = scenario_index if selection.kind == "suite" else 0
         triggers_by_target = {
             target["id"]: _target_triggers(target, trigger_index)
             for target in selection.all_targets
         }
-        prompt = _prompt_with_required_concepts(
-            prompt,
-            selection.all_targets,
-            scenario=scenario,
-        )
-        base_prompt = prompt["prompt"]
+        prompt = _prompt_with_required_concepts(prompt, selection.all_targets, scenario=scenario)
         common_targets = (
-            [
-                target
-                for target in selection.all_targets
-                if target["id"] != selection.sweep_target["id"]
-            ]
-            if selection.sweep_mode == "trigger-isolation"
-            and selection.sweep_target is not None
+            [target for target in selection.all_targets if target["id"] != selection.sweep_target["id"]]
+            if isolating
             else selection.all_targets
         )
-        flat_triggers = list(
-            dict.fromkeys(
-                trigger
-                for target in common_targets
-                for trigger in triggers_by_target[target["id"]]
-            )
-        )
-        prompt["prompt"] = _prepend_triggers(base_prompt, flat_triggers)
+        flat_triggers = list(dict.fromkeys(
+            trigger for target in common_targets for trigger in triggers_by_target[target["id"]]
+        ))
+        prompt["prompt"] = _prepend_triggers(prompt["prompt"], flat_triggers)
         prompt["evaluation_triggers"] = [
-            {
-                "lora_id": target["id"],
-                "triggers": triggers_by_target[target["id"]],
-            }
+            {"lora_id": target["id"], "triggers": triggers_by_target[target["id"]]}
             for target in common_targets
             if triggers_by_target[target["id"]]
         ]
@@ -1611,200 +1662,75 @@ def _plan_comparison_cases(
         case_sampler, case_scheduler = pairs[seed_index % len(pairs)]
         if selection.kind == "suite":
             assert scenario is not None
-            specs = [
-                {
-                    "id": configuration["id"],
-                    "label": _configuration_label(
-                        configuration["model"],
-                        configuration["stack"],
-                    ),
-                    "model": configuration["model"],
-                    "stack": configuration["stack"],
-                }
-                for configuration in selection.suite_configurations
-            ]
-            base_case_id = (
-                f"{scenario_index + 1:02d}-{scenario.scenario_id}"
-            )
-            case_id = (
-                base_case_id
-                if batch_index == 0
-                else f"{base_case_id}-seed-{batch_index + 1:02d}"
-            )
+            specs = _suite_variant_specs(selection)
+            case_id = f"{scenario_index + 1:02d}-{scenario.scenario_id}"
+            if batch_index:
+                case_id = f"{case_id}-seed-{batch_index + 1:02d}"
         else:
             assert selection.sweep_target is not None
-            if selection.sweep_mode == "strength":
-                specs = []
-                for strength in selection.sweep_strengths:
-                    sweep_member = dict(selection.sweep_target)
-                    sweep_member["_fixed_strength"] = strength
-                    specs.append(
-                        {
-                            "id": (
-                                "strength-0"
-                                if strength == 0
-                                else f"strength-{strength:g}"
-                            ),
-                            "label": (
-                                "LoRA off"
-                                if strength == 0
-                                else f"{selection.sweep_target['label']} · {strength:g}"
-                            ),
-                            "model": selection.base_model,
-                            "stack": (
-                                list(selection.base_stack)
-                                if strength == 0
-                                else [*selection.base_stack, sweep_member]
-                            ),
-                        }
-                    )
-            else:
-                assert selection.trigger_strength is not None
-                assert selection.trigger_word is not None
-                if selection.trigger_word.casefold() in prompt["prompt"].casefold():
-                    raise InvalidComparisonRequest(
-                        "the selected prompt or fixed LoRA triggers already "
-                        "contain the isolated trigger"
-                    )
-                sweep_member = dict(selection.sweep_target)
-                sweep_member["_fixed_strength"] = selection.trigger_strength
-                with_trigger = _prepend_triggers(
-                    prompt["prompt"],
-                    [selection.trigger_word],
-                )
-                lora_off, without_trigger, with_trigger_id = TRIGGER_ISOLATION_VARIANTS
-                specs = [
-                    {
-                        "id": lora_off,
-                        "label": "LoRA off",
-                        "model": selection.base_model,
-                        "stack": list(selection.base_stack),
-                        "prompt": prompt["prompt"],
-                    },
-                    {
-                        "id": without_trigger,
-                        "label": "LoRA on · no trigger",
-                        "model": selection.base_model,
-                        "stack": [*selection.base_stack, sweep_member],
-                        "prompt": prompt["prompt"],
-                    },
-                    {
-                        "id": with_trigger_id,
-                        "label": "LoRA on · with trigger",
-                        "model": selection.base_model,
-                        "stack": [*selection.base_stack, sweep_member],
-                        "prompt": with_trigger,
-                    },
-                ]
+            specs = (
+                _strength_variant_specs(selection)
+                if selection.sweep_mode == "strength"
+                else _trigger_isolation_specs(selection, prompt["prompt"])
+            )
             case_id = f"batch-{case_index + 1:02d}"
 
         variants: list[dict[str, Any]] = []
         for variant_index, spec in enumerate(specs):
-            request_loras = _stack_request_loras(
-                spec["stack"],
-            )
+            request_loras = _stack_request_loras(spec["stack"])
             request_prompt = spec.get("prompt", prompt["prompt"])
-            trigger_omissions = [
-                target["id"]
-                for target in spec["stack"]
-                if target["trigger_policy"] == "required_one"
-                and (
-                    (
-                        triggers_by_target.get(target["id"])
-                        and all(
-                            trigger.casefold() in request_prompt.casefold()
-                            for trigger in triggers_by_target[target["id"]]
-                        )
-                    )
-                    or (
-                        selection.sweep_mode == "trigger-isolation"
-                        and spec["id"] in TRIGGER_ISOLATION_VARIANTS[1:]
-                        and selection.sweep_target is not None
-                        and target["id"] == selection.sweep_target["id"]
-                    )
-                )
-            ]
+            trigger_omissions = _trigger_omissions(selection, spec, request_prompt, triggers_by_target)
             subdir = (
                 f"{COMPARISON_OUTPUT_DIRECTORY}/{run_id}/{case_id}/"
                 f"{variant_index + 1:02d}-{_variant_slug(spec['label'])}"
             )
-            requests.append(
-                {
-                    "prompt": request_prompt,
-                    "params": {
-                        **common_params,
-                        **_model_sampling(
-                            model_root, spec["model"], case_sampler, case_scheduler, common_params.get("steps"),
-                        ),
-                        "seed": seed,
-                        "model": spec["model"],
-                        "loras": request_loras,
-                    },
-                    "enhancement": {"preset": BASE_ONLY_PRESET},
-                    "output": {"subdir": subdir, "format": "webp"},
-                    **(
-                        {
-                            "_comparison_required_trigger_omissions":
-                                trigger_omissions
-                        }
-                        if trigger_omissions
-                        else {}
+            requests.append({
+                "prompt": request_prompt,
+                "params": {
+                    **common_params,
+                    **_model_sampling(
+                        model_root, spec["model"], case_sampler, case_scheduler, common_params.get("steps"),
                     ),
-                }
-            )
-            variants.append(
-                {
-                    "id": spec["id"],
-                    "label": spec["label"],
+                    "seed": seed,
                     "model": spec["model"],
                     "loras": request_loras,
-                    "active_lora_count": len(request_loras),
-                    "effective_prompt": request_prompt,
-                    "job_id": None,
-                }
-            )
-        cases.append(
-            {
-                "id": case_id,
-                "prompt": prompt,
-                "purpose": prompt["purpose"],
-                "purpose_zh": prompt["purpose_zh"],
-                "checks": prompt["checks"],
-                "coverage_reason": selection.coverage["reasons"].get(
-                    prompt["id"],
-                    [],
-                ),
-                "trigger": (
-                    flat_triggers[0] if len(flat_triggers) == 1 else None
-                ),
-                "triggers": prompt["evaluation_triggers"],
-                **(
-                    {
-                        "isolation_trigger": {
-                            "lora_id": selection.sweep_target["id"],
-                            "trigger": selection.trigger_word,
-                        }
-                    }
-                    if selection.sweep_mode == "trigger-isolation"
-                    and selection.sweep_target is not None
-                    else {}
-                ),
-                "seed": seed,
-                **(
-                    {
-                        "scenario_id": scenario.scenario_id,
-                        "seed_batch": batch_index + 1,
-                    }
-                    if scenario is not None
-                    else {"seed_batch": batch_index + 1}
-                ),
-                # What the base model renders with (each model its own preset
-                # unless the comparison overrides sampling).
-                "sampler": case_sampler or base_sampling["sampler"],
-                "scheduler": case_scheduler or base_sampling["scheduler"],
-                "variants": variants,
-            }
-        )
+                },
+                "enhancement": {"preset": BASE_ONLY_PRESET},
+                "output": {"subdir": subdir, "format": "webp"},
+                **({"_comparison_required_trigger_omissions": trigger_omissions} if trigger_omissions else {}),
+            })
+            variants.append({
+                "id": spec["id"],
+                "label": spec["label"],
+                "model": spec["model"],
+                "loras": request_loras,
+                "active_lora_count": len(request_loras),
+                "effective_prompt": request_prompt,
+                "job_id": None,
+            })
+        cases.append({
+            "id": case_id,
+            "prompt": prompt,
+            "purpose": prompt["purpose"],
+            "purpose_zh": prompt["purpose_zh"],
+            "checks": prompt["checks"],
+            "coverage_reason": selection.coverage["reasons"].get(prompt["id"], []),
+            "trigger": flat_triggers[0] if len(flat_triggers) == 1 else None,
+            "triggers": prompt["evaluation_triggers"],
+            **(
+                {"isolation_trigger": {"lora_id": selection.sweep_target["id"], "trigger": selection.trigger_word}}
+                if isolating
+                else {}
+            ),
+            "seed": seed,
+            **({"scenario_id": scenario.scenario_id} if scenario is not None else {}),
+            "seed_batch": batch_index + 1,
+            # What the base model renders with (each model its own preset
+            # unless the comparison overrides sampling).
+            "sampler": case_sampler or base_sampling["sampler"],
+            "scheduler": case_scheduler or base_sampling["scheduler"],
+            "variants": variants,
+        })
     return cases, requests
 
 
@@ -1888,10 +1814,6 @@ def _comparison_differences(
             }
         ]
         if any(item["status"] == "multiple" for item in differences)
-        or (
-            selection.kind != "suite"
-            and difference["status"] == "multiple"
-        )
         else []
     )
     return differences, difference, warnings
@@ -1941,57 +1863,40 @@ def _plan_unified_comparison(
         int(width),
         int(height),
     )
-    configuration_payloads = (
-        [
-            {
-                "id": configuration["id"],
-                "label": _configuration_label(
-                    configuration["model"],
-                    configuration["stack"],
-                ),
-                "model": configuration["model"],
-                "loras": [
-                    _target_payload(target, [target["_fixed_strength"]])
-                    for target in configuration["stack"]
-                ],
-            }
-            for configuration in selection.suite_configurations
-        ]
-        if selection.kind == "suite"
-        else []
-    )
-    base_payloads = (
-        configuration_payloads[0]["loras"]
-        if selection.kind == "suite"
-        else [
-            _target_payload(target, [target["_fixed_strength"]])
-            for target in selection.base_stack
-        ]
-    )
-    target_payloads = (
-        configuration_payloads[1]["loras"]
-        if selection.kind == "suite" and len(configuration_payloads) > 1
-        else []
-        if selection.kind == "suite"
-        else [_target_payload(selection.sweep_target, selection.sweep_strengths[1:])]
-    )
+    def pinned(target: dict[str, Any]) -> dict[str, Any]:
+        return _target_payload(target, [target["_fixed_strength"]])
+
+    def fingerprinted(target: dict[str, Any], **strength: Any) -> dict[str, Any]:
+        return {"id": target["id"], "source_sha256": target.get("source_sha256"), **strength}
+
+    suite = selection.kind == "suite"
+    configuration_payloads = [
+        {
+            "id": configuration["id"],
+            "label": _configuration_label(configuration["model"], configuration["stack"]),
+            "model": configuration["model"],
+            "loras": [pinned(target) for target in configuration["stack"]],
+        }
+        for configuration in selection.suite_configurations
+    ] if suite else []
+    if suite:
+        base_payloads = configuration_payloads[0]["loras"]
+        target_payloads = configuration_payloads[1]["loras"] if len(configuration_payloads) > 1 else []
+        swept = list(zip(selection.target_stack, target_payloads, strict=True))
+    else:
+        base_payloads = [pinned(target) for target in selection.base_stack]
+        target_payloads = [_target_payload(selection.sweep_target, selection.sweep_strengths[1:])]
+        swept = [(selection.sweep_target, target_payloads[0])]
     differences, difference, warnings = _comparison_differences(selection, configuration_payloads)
     fingerprint_payload = {
         "catalog_version": EVALUATION_CATALOG_VERSION,
         "kind": selection.kind,
-        "sweep_mode": selection.sweep_mode if selection.kind == "sweep" else None,
-        **(
-            {"strict_attribution": True}
-            if selection.kind == "suite" and selection.strict_attribution
-            else {}
-        ),
+        "sweep_mode": selection.sweep_mode if not suite else None,
+        **({"strict_attribution": True} if suite and selection.strict_attribution else {}),
         "seed_batches": selection.seed_batches,
         "profile": profile_json(selection.profile),
         "protocol": selection.protocol,
-        "evaluation_contracts": [
-            target["_evaluation_contract"]
-            for target in selection.all_targets
-        ],
+        "evaluation_contracts": [target["_evaluation_contract"] for target in selection.all_targets],
         "base_model": selection.base_model,
         "target_model": selection.target_model,
         "configurations": [
@@ -1999,46 +1904,18 @@ def _plan_unified_comparison(
                 "id": configuration["id"],
                 "model": configuration["model"],
                 "loras": [
-                    {
-                        "id": target["id"],
-                        "source_sha256": target.get("source_sha256"),
-                        "strength": target["_fixed_strength"],
-                    }
+                    fingerprinted(target, strength=target["_fixed_strength"])
                     for target in configuration["stack"]
                 ],
             }
             for configuration in selection.suite_configurations
         ],
         "base_loras": [
-            {
-                "id": target["id"],
-                "source_sha256": target.get("source_sha256"),
-                "strength": target["_fixed_strength"],
-            }
-            for target in selection.base_stack
+            fingerprinted(target, strength=target["_fixed_strength"]) for target in selection.base_stack
         ],
-        "target_loras": (
-            [
-                {
-                    "id": target["id"],
-                    "source_sha256": target.get("source_sha256"),
-                    "strengths": target_payload["strengths"],
-                }
-                for target, target_payload in zip(
-                    selection.target_stack,
-                    target_payloads,
-                    strict=True,
-                )
-            ]
-            if selection.kind == "suite"
-            else [
-                {
-                    "id": selection.sweep_target["id"],
-                    "source_sha256": selection.sweep_target.get("source_sha256"),
-                    "strengths": target_payloads[0]["strengths"],
-                }
-            ]
-        ),
+        "target_loras": [
+            fingerprinted(target, strengths=payload["strengths"]) for target, payload in swept
+        ],
         "sampling_profile": sampling_profile,
         "width": width,
         "height": height,

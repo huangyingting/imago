@@ -1042,3 +1042,25 @@ def test_workflow_run_history_keeps_runs_with_active_jobs(tmp_path):
     # the next two go instead.
     assert store.retention_candidates({"job-0"}, limit=2) == [f"{1:032x}", f"{2:032x}"]
     assert store.job_ids(store.get(f"{3:032x}")) == {"job-3"}
+
+
+def test_every_execution_mode_has_an_item_source():
+    from imago import workflow_runs, workflow_templates
+
+    assert set(workflow_runs._ITEM_SOURCES) == workflow_templates.EXECUTION_MODES
+
+
+def test_reference_export_requests_are_parsed_strictly():
+    from imago.workflow_runs import InvalidWorkflowRunRequest, parse_reference_export
+
+    assert parse_reference_export(None) == ("source", None)
+    assert parse_reference_export({"kind": "identity", "item_indices": [2, 0, 2]}) == ("identity", [2, 0])
+    for payload, message in (
+        ([], "JSON object"),
+        ({"kind": "mask"}, "kind must be"),
+        ({"item_indices": []}, "non-empty list"),
+        ({"item_indices": [1, True]}, "non-negative integers"),
+        ({"item_indices": [-1]}, "non-negative integers"),
+    ):
+        with pytest.raises(InvalidWorkflowRunRequest, match=message):
+            parse_reference_export(payload)

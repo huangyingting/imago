@@ -31,6 +31,14 @@ from typing import TypeVar
 import torch
 from safetensors import safe_open
 from torch import Tensor
+from .quantization import (
+    FLOAT8_DTYPES,
+    KroneckerAdapter,
+    add_kronecker_adapter,
+    add_low_rank_adapter,
+    attach_low_rank_adapter,
+)
+from .asset_checks import weight_shapes
 
 logger = logging.getLogger(__name__)
 _MATMUL_DTYPES = {
@@ -187,7 +195,6 @@ def validate_lora_file(
 ) -> None:
     """Check an adapter file's header against ``targets`` (each module's
     weight shape) without loading it; ``lokr`` allows LoKR pairs."""
-    from .asset_checks import weight_shapes
 
     for target, slots in _grouped(weight_shapes(path), normalize_key, f"{label} LoRA").items():
         expected = targets.get(target)
@@ -245,6 +252,99 @@ def _merge_dtype(
     return dtype
 
 
+def _attach_to_quantized_module(
+    model: torch.nn.Module,
+    module: torch.nn.Module,
+    base: str,
+    pair: AdapterPair,
+    scale: float,
+    adapter_id: str | None,
+    runtime_gate: torch.Tensor | None,
+) -> None:
+    """Attach the adapter to a quantized linear that carries its own adapters."""
+    if pair.kind != "lokr":
+        attach_low_rank_adapter(model, base, pair.a, pair.b, scale, adapter_id=adapter_id, gate=runtime_gate)
+        return
+    expected = (module.out_features, module.in_features)
+    ref = next(iter(module.buffers()), None)
+    if ref is None:
+        ref = next(iter(module.parameters()))
+    w1, w2 = pair.a, pair.b
+    actual = (w1.shape[0] * w2.shape[0], w1.shape[1] * w2.shape[1]) if w1.ndim == w2.ndim == 2 else None
+    if actual != expected:
+        raise ValueError(f"LoKR produced shape {actual} for weight {expected}")
+    module.add_adapter(KroneckerAdapter(w1, w2, scale, module.input_dtype, ref.device))
+
+
+def _attach_runtime_adapter(
+    model: torch.nn.Module,
+    base: str,
+    weight: torch.Tensor,
+    pair: AdapterPair,
+    scale: float,
+    adapter_id: str | None,
+    runtime_gate: torch.Tensor,
+) -> None:
+    """Attach a gated low-rank adapter to a dense linear, unmerged."""
+    module = model.get_submodule(base)
+    if not isinstance(module, torch.nn.Linear):
+        raise RuntimeError(f"Runtime LoRA target {base!r} is not a linear layer")
+    expected = (weight.shape[0], weight.shape[1])
+    actual = (pair.b.shape[0], pair.a.shape[1])
+    if actual != expected:
+        raise ValueError(
+            f"Runtime adapter target {base!r} produced shape "
+            f"{actual} for weight {tuple(weight.shape)}"
+        )
+    dtype = (
+        weight.dtype
+        if weight.dtype in _MATMUL_DTYPES
+        else getattr(
+            getattr(model, "_fp8_load_plan", None) or getattr(model, "_int8_load_plan", None),
+            "dtype",
+            torch.bfloat16,
+        )
+    )
+    add_low_rank_adapter(module, pair.a, pair.b, scale, dtype, adapter_id=adapter_id, gate=runtime_gate)
+
+
+def _attach_to_stored_quantized(
+    model: torch.nn.Module,
+    base: str,
+    weight: torch.Tensor,
+    pair: AdapterPair,
+    scale: float,
+) -> None:
+    """Attach the adapter to a linear whose FP8 or INT8 weight a kernel
+    backend reads as stored."""
+    float8 = weight.dtype in FLOAT8_DTYPES
+    plan = getattr(model, "_fp8_load_plan" if float8 else "_int8_load_plan", None)
+    module = model.get_submodule(base)
+    if float8 and (plan is None or plan.backend not in {"native", "marlin"}):
+        raise RuntimeError("LoRA on an FP8 base requires the native or Marlin backend")
+    if not float8 and (plan is None or plan.backend != "kernel"):
+        raise RuntimeError("LoRA on an INT8 base requires the ConvRot kernel backend")
+    if not isinstance(module, torch.nn.Linear):
+        raise RuntimeError(f"{'FP8' if float8 else 'INT8'} adapter target {base!r} is not a linear layer")
+    attach = add_kronecker_adapter if pair.kind == "lokr" else add_low_rank_adapter
+    attach(module, pair.a, pair.b, scale, plan.dtype)
+
+
+def _merge_into_weight(base: str, weight: torch.Tensor, pair: AdapterPair, scale: float) -> None:
+    """Add the adapter's scaled update to a dense weight in place."""
+    merge_dtype = _merge_dtype(pair.a, pair.b, weight.device)
+    left = pair.a.to(device=weight.device, dtype=merge_dtype)
+    right = pair.b.to(device=weight.device, dtype=merge_dtype)
+    delta = torch.kron(left, right) if pair.kind == "lokr" else torch.mm(right, left)
+    if delta.numel() != weight.numel():
+        raise ValueError(
+            f"Adapter target {base!r} produced shape "
+            f"{tuple(delta.shape)} for weight {tuple(weight.shape)}"
+        )
+    with torch.no_grad():
+        weight.add_((scale * delta.reshape(weight.shape)).to(weight.dtype))
+
+
 def apply_lora(
     model: torch.nn.Module,
     adapter: LoraFile,
@@ -281,112 +381,22 @@ def apply_lora(
 
     for base, pair in pairs.items():
         name = base + ".weight"
-        is_lokr = pair.kind == "lokr"
         quant_module = quantized_modules.get(base)
         if name not in params and quant_module is None:
             unmatched.append(name)
             continue
         scale = lora_scale(pair, strength, adapter.network_alpha)
-        from .quantization import (
-            FLOAT8_DTYPES,
-            KroneckerAdapter,
-            add_kronecker_adapter,
-            attach_low_rank_adapter,
-            add_low_rank_adapter,
-        )
 
-        if runtime_gate is not None and is_lokr:
+        if runtime_gate is not None and pair.kind == "lokr":
             raise RuntimeError("runtime-gated LoKR adapters are not supported")
         if quant_module is not None:
-            if is_lokr:
-                expected = (quant_module.out_features, quant_module.in_features)
-                ref = next(iter(quant_module.buffers()), None)
-                if ref is None:
-                    ref = next(iter(quant_module.parameters()))
-                device, dtype = ref.device, quant_module.input_dtype
-                w1, w2 = pair.a, pair.b
-                actual = (
-                    (w1.shape[0] * w2.shape[0], w1.shape[1] * w2.shape[1])
-                    if w1.ndim == w2.ndim == 2
-                    else None
-                )
-                if actual != expected:
-                    raise ValueError(
-                        f"LoKR produced shape {actual} for weight {expected}"
-                    )
-                quant_module.add_adapter(
-                    KroneckerAdapter(w1, w2, scale, dtype, device)
-                )
-            else:
-                attach_low_rank_adapter(
-                    model, base, pair.a, pair.b, scale, adapter_id=adapter_id, gate=runtime_gate,
-                )
-            patched += 1
-            continue
-        weight = params[name]
-        if runtime_gate is not None:
-            module = model.get_submodule(base)
-            if not isinstance(module, torch.nn.Linear):
-                raise RuntimeError(
-                    f"Runtime LoRA target {base!r} is not a linear layer"
-                )
-            expected = (weight.shape[0], weight.shape[1])
-            actual = (pair.b.shape[0], pair.a.shape[1])
-            if actual != expected:
-                raise ValueError(
-                    f"Runtime adapter target {base!r} produced shape "
-                    f"{actual} for weight {tuple(weight.shape)}"
-                )
-            dtype = (
-                weight.dtype
-                if weight.dtype in _MATMUL_DTYPES
-                else getattr(
-                    getattr(model, "_fp8_load_plan", None)
-                    or getattr(model, "_int8_load_plan", None),
-                    "dtype",
-                    torch.bfloat16,
-                )
-            )
-            add_low_rank_adapter(
-                module,
-                pair.a,
-                pair.b,
-                scale,
-                dtype,
-                adapter_id=adapter_id,
-                gate=runtime_gate,
-            )
-        elif weight.dtype in FLOAT8_DTYPES or weight.dtype == torch.int8:
-            float8 = weight.dtype in FLOAT8_DTYPES
-            plan = getattr(model, "_fp8_load_plan" if float8 else "_int8_load_plan", None)
-            module = model.get_submodule(base)
-            if float8 and (plan is None or plan.backend not in {"native", "marlin"}):
-                raise RuntimeError(
-                    "LoRA on an FP8 base requires the native or Marlin backend"
-                )
-            if not float8 and (plan is None or plan.backend != "kernel"):
-                raise RuntimeError(
-                    "LoRA on an INT8 base requires the ConvRot kernel backend"
-                )
-            if not isinstance(module, torch.nn.Linear):
-                raise RuntimeError(
-                    f"{'FP8' if float8 else 'INT8'} adapter target {base!r} is not a linear layer"
-                )
-            attach = add_kronecker_adapter if is_lokr else add_low_rank_adapter
-            attach(module, pair.a, pair.b, scale, plan.dtype)
+            _attach_to_quantized_module(model, quant_module, base, pair, scale, adapter_id, runtime_gate)
+        elif runtime_gate is not None:
+            _attach_runtime_adapter(model, base, params[name], pair, scale, adapter_id, runtime_gate)
+        elif params[name].dtype in FLOAT8_DTYPES or params[name].dtype == torch.int8:
+            _attach_to_stored_quantized(model, base, params[name], pair, scale)
         else:
-            merge_dtype = _merge_dtype(pair.a, pair.b, weight.device)
-            left = pair.a.to(device=weight.device, dtype=merge_dtype)
-            right = pair.b.to(device=weight.device, dtype=merge_dtype)
-            delta = torch.kron(left, right) if is_lokr else torch.mm(right, left)
-            if delta.numel() != weight.numel():
-                raise ValueError(
-                    f"Adapter target {base!r} produced shape "
-                    f"{tuple(delta.shape)} for weight {tuple(weight.shape)}"
-                )
-            delta = delta.reshape(weight.shape)
-            with torch.no_grad():
-                weight.add_((scale * delta).to(weight.dtype))
+            _merge_into_weight(base, params[name], pair, scale)
         patched += 1
 
     if unmatched:

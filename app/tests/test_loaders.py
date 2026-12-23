@@ -196,8 +196,6 @@ def test_upscale_model_preserves_span_weight_layout_before_compile(tmp_path, mon
 
 
 def test_upscale_descriptor_loads_safetensors(tmp_path, monkeypatch):
-    from safetensors.torch import save_file
-
     directory = tmp_path / "upscale_models"
     directory.mkdir()
     save_file({"weight": torch.zeros(1)}, str(directory / "model.safetensors"))

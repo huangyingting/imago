@@ -11,6 +11,7 @@ import re
 import secrets
 import sqlite3
 import uuid
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Callable, Mapping, Sequence
 
 from .backends.base import BACKEND_TOGGLES, BackendDescriptor, ReferenceMode
@@ -399,51 +400,26 @@ def _normalize_run_settings(
         raise InvalidWorkflowRunRequest("settings must be a JSON object")
 
     defaults = template.defaults
-    settings: dict[str, Any] = {}
 
-    use_source_size = _bool(
-        raw_settings.get("use_source_size", defaults.get("use_source_size", False)),
-        "settings.use_source_size",
-    )
+    def given(key: str, fallback: Any = None) -> Any:
+        """The run's ``key``, else the template's default, else ``fallback``."""
+        return raw_settings.get(key, defaults.get(key, fallback))
+
+    use_source_size = _bool(given("use_source_size", False), "settings.use_source_size")
     if ref_mode is None or not ref_mode.source_canvas:
         use_source_size = False
-    settings["use_source_size"] = use_source_size
-
-    width_raw = raw_settings.get("width", defaults.get("width"))
-    height_raw = raw_settings.get("height", defaults.get("height"))
-    if width_raw is not None:
-        settings["width"] = _positive_int(
-            width_raw, "settings.width", minimum=MIN_OUTPUT_SIDE, maximum=MAX_OUTPUT_SIDE
-        )
-    if height_raw is not None:
-        settings["height"] = _positive_int(
-            height_raw, "settings.height", minimum=MIN_OUTPUT_SIDE, maximum=MAX_OUTPUT_SIDE
-        )
-    if raw_settings.get("steps", defaults.get("steps")) is not None:
-        settings["steps"] = _positive_int(
-            raw_settings.get("steps", defaults.get("steps")),
-            "settings.steps",
-            minimum=1,
-            maximum=100,
-        )
-    if raw_settings.get("reference_resolution", defaults.get("reference_resolution")) is not None:
-        settings["reference_resolution"] = _positive_int(
-            raw_settings.get("reference_resolution", defaults.get("reference_resolution")),
-            "settings.reference_resolution",
-            minimum=0,
-            maximum=4096,
-        )
+    settings: dict[str, Any] = {"use_source_size": use_source_size}
+    for key, minimum, maximum in (
+        ("width", MIN_OUTPUT_SIDE, MAX_OUTPUT_SIDE),
+        ("height", MIN_OUTPUT_SIDE, MAX_OUTPUT_SIDE),
+        ("steps", 1, 100),
+        ("reference_resolution", 0, 4096),
+    ):
+        if (value := given(key)) is not None:
+            settings[key] = _positive_int(value, f"settings.{key}", minimum=minimum, maximum=maximum)
 
     if ref_mode is not None and ref_mode.variants:
-        variant_raw = raw_settings.get(
-            "reference_variant",
-            defaults.get("reference_variant", ref_mode.variants[0]),
-        )
-        variant = _text(
-            variant_raw,
-            "settings.reference_variant",
-            32,
-        )
+        variant = _text(given("reference_variant", ref_mode.variants[0]), "settings.reference_variant", 32)
         if variant not in ref_mode.variants:
             raise InvalidWorkflowRunRequest(
                 f"settings.reference_variant must be one of: {', '.join(ref_mode.variants)}"
@@ -451,10 +427,7 @@ def _normalize_run_settings(
         settings["reference_variant"] = variant
 
     if ref_mode is not None and ref_mode.strength is not None:
-        strength_raw = raw_settings.get(
-            "reference_strength", defaults.get("reference_strength")
-        )
-        if strength_raw is not None:
+        if (strength_raw := given("reference_strength")) is not None:
             low, high = ref_mode.strength
             if (
                 isinstance(strength_raw, bool)
@@ -467,11 +440,7 @@ def _normalize_run_settings(
                 )
             settings["reference_strength"] = float(strength_raw)
 
-    seed_strategy = _text(
-        raw_settings.get("seed_strategy", defaults.get("seed_strategy", "incremental")),
-        "settings.seed_strategy",
-        24,
-    )
+    seed_strategy = _text(given("seed_strategy", "incremental"), "settings.seed_strategy", 24)
     if seed_strategy not in SEED_STRATEGIES:
         raise InvalidWorkflowRunRequest(
             f"settings.seed_strategy must be one of: {', '.join(sorted(SEED_STRATEGIES))}"
@@ -488,7 +457,7 @@ def _normalize_run_settings(
     else:
         settings["seed"] = secrets.randbelow(MAX_JOB_SEED + 1)
 
-    output_format_raw = raw_settings.get("output_format", defaults.get("output_format"))
+    output_format_raw = given("output_format")
     if ref_mode is not None and ref_mode.alpha_output:
         settings["output_format"] = ALPHA_OUTPUT_FORMAT
     elif output_format_raw is not None:
@@ -520,31 +489,22 @@ def _normalize_run_settings(
     settings["toggles"] = merged_toggles
 
     # Optional finishing controls.
-    restoration_mode = raw_settings.get("restoration_mode", defaults.get("restoration_mode"))
-    if restoration_mode is not None:
+    if (restoration_mode := given("restoration_mode")) is not None:
         mode = _text(restoration_mode, "settings.restoration_mode", 32)
         try:
             restoration.validate_mode(mode)
         except ValueError as exc:
             raise InvalidWorkflowRunRequest(str(exc)) from exc
         settings["restoration_mode"] = mode
-    restoration_strength = raw_settings.get("restoration_strength", defaults.get("restoration_strength"))
-    if restoration_strength is not None:
+    if (restoration_strength := given("restoration_strength")) is not None:
         try:
             restoration.validate_strength(restoration_strength)
         except ValueError as exc:
             raise InvalidWorkflowRunRequest(str(exc)) from exc
         settings["restoration_strength"] = float(restoration_strength)
-    if raw_settings.get("tonal_balance", defaults.get("tonal_balance")) is not None:
-        settings["tonal_balance"] = _bool(
-            raw_settings.get("tonal_balance", defaults.get("tonal_balance")),
-            "settings.tonal_balance",
-        )
-    if raw_settings.get("seedvr2", defaults.get("seedvr2")) is not None:
-        settings["seedvr2"] = _bool(
-            raw_settings.get("seedvr2", defaults.get("seedvr2")),
-            "settings.seedvr2",
-        )
+    for key in ("tonal_balance", "seedvr2"):
+        if (value := given(key)) is not None:
+            settings[key] = _bool(value, f"settings.{key}")
     return settings
 
 
@@ -621,6 +581,168 @@ def _compile_job_request(
     return request
 
 
+@dataclass(frozen=True)
+class _ItemSpec:
+    """One job a run renders, before its seed and request are fixed."""
+
+    shot_id: str
+    label: str
+    template_prompt: str
+    #: The prompt the job is submitted with; empty when the reference mode's
+    #: default prompt applies.
+    prompt: str
+    #: The prompt the run records for the item.
+    shown_prompt: str
+    role_images: Mapping[str, Sequence[str]]
+    #: Per-item size overrides for ``_compile_job_request``.
+    overrides: Mapping[str, Any] = field(default_factory=dict)
+    #: Extra fields the run records for the item.
+    extra: Mapping[str, Any] = field(default_factory=dict)
+
+
+def _fanout_items(
+    template: WorkflowTemplate,
+    payload: Mapping[str, Any],
+    slot_bindings: dict[str, list[str]],
+    variable_values: dict[str, str],
+    ref_mode: ReferenceMode | None,
+) -> list[_ItemSpec]:
+    """One item per enabled shot (the run's shot list when it gives one)."""
+    raw_shots = payload.get("shots")
+    if raw_shots is None:
+        shots = [shot for shot in template.shots if shot.enabled]
+    else:
+        if not isinstance(raw_shots, list) or not raw_shots:
+            raise InvalidWorkflowRunRequest("shots override must be a non-empty list")
+        if len(raw_shots) > MAX_SHOTS:
+            raise InvalidWorkflowRunRequest(f"at most {MAX_SHOTS} shots are allowed per run")
+        shots = []
+        for idx, item in enumerate(raw_shots):
+            try:
+                parsed_shot = parse_shot(item, idx)
+            except InvalidWorkflowTemplateRequest as exc:
+                raise InvalidWorkflowRunRequest(str(exc)) from exc
+            if parsed_shot.enabled:
+                shots.append(parsed_shot)
+    if not shots:
+        raise InvalidWorkflowRunRequest("select at least one enabled shot to run")
+    role_images, slot_tokens = _build_role_images_and_tokens(template, slot_bindings, ref_mode)
+    bound_tokens = _merge_prompt_tokens(slot_tokens, variable_values)
+    items = []
+    for shot in shots:
+        compiled_prompt = _render_prompt_template(shot.prompt, bound_tokens)
+        if not compiled_prompt and not (ref_mode and ref_mode.default_prompt):
+            raise InvalidWorkflowRunRequest(f"shot {shot.label!r} produced an empty prompt")
+        items.append(_ItemSpec(
+            shot.shot_id, shot.label, shot.prompt, compiled_prompt,
+            compiled_prompt or (ref_mode.default_prompt if ref_mode else ""), role_images,
+            overrides={
+                "width_override": shot.width,
+                "height_override": shot.height,
+                "use_source_size_override": shot.use_source_size,
+            },
+        ))
+    return items
+
+
+def _per_image_items(
+    template: WorkflowTemplate,
+    payload: Mapping[str, Any],
+    slot_bindings: dict[str, list[str]],
+    variable_values: dict[str, str],
+    ref_mode: ReferenceMode | None,
+) -> list[_ItemSpec]:
+    """One item per photo bound to the template's multi-image slot."""
+    batch_slot = next(slot for slot in template.slots if slot.multiple)
+    batch_ids = slot_bindings.get(batch_slot.key, [])
+    if not batch_ids:
+        raise InvalidWorkflowRunRequest(
+            f"upload at least one photo for {batch_slot.label!r}"
+        )
+    raw_prompt = payload.get("prompt")
+    prompt_template = (
+        _text(raw_prompt, "prompt", MAX_PROMPT_LENGTH, allow_empty=True)
+        if raw_prompt is not None
+        else template.default_prompt
+    )
+    items = []
+    for item_index, ref_id in enumerate(batch_ids):
+        role_images, slot_tokens = _build_role_images_and_tokens(
+            template, {**slot_bindings, batch_slot.key: [ref_id]}, ref_mode,
+        )
+        compiled_prompt = _render_prompt_template(prompt_template, _merge_prompt_tokens(slot_tokens, variable_values))
+        effective_prompt = compiled_prompt or (ref_mode.default_prompt if ref_mode else "")
+        if not effective_prompt:
+            raise InvalidWorkflowRunRequest("prompt must not be empty")
+        items.append(_ItemSpec(
+            f"image-{item_index + 1:03d}", f"Photo {item_index + 1}", prompt_template, compiled_prompt,
+            effective_prompt, role_images, extra={"source_reference_id": ref_id},
+        ))
+    return items
+
+
+def _prompt_file_items(
+    template: WorkflowTemplate,
+    payload: Mapping[str, Any],
+    slot_bindings: dict[str, list[str]],
+    variable_values: dict[str, str],
+    ref_mode: ReferenceMode | None,
+) -> list[_ItemSpec]:
+    """One item per prompt line (``#`` comments and blank lines skipped)."""
+    raw_lines = payload.get("prompts")
+    if raw_lines is not None:
+        if not isinstance(raw_lines, list) or any(not isinstance(item, str) for item in raw_lines):
+            raise InvalidWorkflowRunRequest("prompts must be a list of strings")
+        lines = parse_prompt_file_lines("\n".join(raw_lines))
+    else:
+        lines = parse_prompt_file_lines(payload.get("prompt_text", ""))
+    if not lines:
+        raise InvalidWorkflowRunRequest(
+            "provide at least one non-empty prompt line (comments starting with # are ignored)"
+        )
+    role_images, slot_tokens = _build_role_images_and_tokens(template, slot_bindings, ref_mode)
+    bound_tokens = _merge_prompt_tokens(slot_tokens, variable_values)
+    items = []
+    for item_index, line in enumerate(lines):
+        compiled_prompt = _render_prompt_template(line, bound_tokens)
+        if not compiled_prompt:
+            raise InvalidWorkflowRunRequest(f"prompt line {item_index + 1} expanded to empty text")
+        items.append(_ItemSpec(
+            f"line-{item_index + 1:03d}", f"Prompt {item_index + 1}", line, compiled_prompt, compiled_prompt,
+            role_images,
+        ))
+    return items
+
+
+#: How each execution mode turns a run request into items.
+_ITEM_SOURCES: dict[str, Callable[..., list[_ItemSpec]]] = {
+    "fanout": _fanout_items,
+    "per_image": _per_image_items,
+    "prompt_file": _prompt_file_items,
+}
+
+
+def parse_reference_export(payload: object) -> tuple[str, list[int] | None]:
+    """The reference kind a run's outputs are exported as (``source`` or
+    ``identity``) and the chosen item indices, deduplicated in order; None
+    chooses every item."""
+    if payload is None:
+        payload = {}
+    if not isinstance(payload, dict):
+        raise InvalidWorkflowRunRequest("export payload must be a JSON object")
+    kind = payload.get("kind", "source")
+    if kind not in {"source", "identity"}:
+        raise InvalidWorkflowRunRequest("kind must be 'source' or 'identity'")
+    raw_indices = payload.get("item_indices")
+    if raw_indices is None:
+        return kind, None
+    if not isinstance(raw_indices, list) or not raw_indices:
+        raise InvalidWorkflowRunRequest("item_indices must be a non-empty list of integers")
+    if any(isinstance(entry, bool) or not isinstance(entry, int) or entry < 0 for entry in raw_indices):
+        raise InvalidWorkflowRunRequest("item_indices must contain non-negative integers")
+    return kind, list(dict.fromkeys(raw_indices))
+
+
 def compile_workflow_run(
     payload: object,
     templates: WorkflowTemplateStore,
@@ -654,157 +776,37 @@ def compile_workflow_run(
     seed_strategy = settings["seed_strategy"]
     base_seed = settings["seed"]
 
+    item_specs = _ITEM_SOURCES[template.execution_mode](template, payload, slot_bindings, variable_values, ref_mode)
     compiled_items: list[dict[str, Any]] = []
     job_requests: list[dict[str, Any]] = []
-
-    if template.execution_mode == "fanout":
-        raw_shots = payload.get("shots")
-        if raw_shots is None:
-            effective_shots = [shot for shot in template.shots if shot.enabled]
-        else:
-            if not isinstance(raw_shots, list) or not raw_shots:
-                raise InvalidWorkflowRunRequest("shots override must be a non-empty list")
-            if len(raw_shots) > MAX_SHOTS:
-                raise InvalidWorkflowRunRequest(f"at most {MAX_SHOTS} shots are allowed per run")
-            effective_shots = []
-            for idx, item in enumerate(raw_shots):
-                try:
-                    parsed_shot = parse_shot(item, idx)
-                except InvalidWorkflowTemplateRequest as exc:
-                    raise InvalidWorkflowRunRequest(str(exc)) from exc
-                if parsed_shot.enabled:
-                    effective_shots.append(parsed_shot)
-        if not effective_shots:
-            raise InvalidWorkflowRunRequest("select at least one enabled shot to run")
-
-        role_images, slot_tokens = _build_role_images_and_tokens(template, slot_bindings, ref_mode)
-        bound_tokens = _merge_prompt_tokens(slot_tokens, variable_values)
-        for item_index, shot in enumerate(effective_shots):
-            compiled_prompt = _render_prompt_template(shot.prompt, bound_tokens)
-            if not compiled_prompt and not (ref_mode and ref_mode.default_prompt):
-                raise InvalidWorkflowRunRequest(f"shot {shot.label!r} produced an empty prompt")
-            seed = _resolve_item_seed(seed_strategy, base_seed, item_index)
-            req = _compile_job_request(
-                prompt=compiled_prompt,
-                model=model,
-                ref_mode=ref_mode,
-                role_images=role_images,
-                settings=settings,
-                seed=seed,
-                output_subdir=output_subdir,
-                width_override=shot.width,
-                height_override=shot.height,
-                use_source_size_override=shot.use_source_size,
-            )
-            compiled_items.append(
-                {
-                    "index": item_index,
-                    "shot_id": shot.shot_id,
-                    "label": shot.label,
-                    "prompt": compiled_prompt or (ref_mode.default_prompt if ref_mode else ""),
-                    "template_prompt": shot.prompt,
-                    "seed": seed,
-                    "references": {role: list(ids) for role, ids in role_images.items()},
-                    "request": req,
-                    "job_id": None,
-                    "job_history": [],
-                }
-            )
-            job_requests.append(req)
-
-    elif template.execution_mode == "per_image":
-        batch_slot = next(slot for slot in template.slots if slot.multiple)
-        batch_ids = slot_bindings.get(batch_slot.key, [])
-        if not batch_ids:
-            raise InvalidWorkflowRunRequest(
-                f"upload at least one photo for {batch_slot.label!r}"
-            )
-        raw_prompt = payload.get("prompt")
-        prompt_template = (
-            _text(raw_prompt, "prompt", MAX_PROMPT_LENGTH, allow_empty=True)
-            if raw_prompt is not None
-            else template.default_prompt
+    for item_index, spec in enumerate(item_specs):
+        seed = _resolve_item_seed(seed_strategy, base_seed, item_index)
+        req = _compile_job_request(
+            prompt=spec.prompt,
+            model=model,
+            ref_mode=ref_mode,
+            role_images=spec.role_images,
+            settings=settings,
+            seed=seed,
+            output_subdir=output_subdir,
+            **spec.overrides,
         )
-        for item_index, ref_id in enumerate(batch_ids):
-            item_slots = dict(slot_bindings)
-            item_slots[batch_slot.key] = [ref_id]
-            role_images, slot_tokens = _build_role_images_and_tokens(template, item_slots, ref_mode)
-            bound_tokens = _merge_prompt_tokens(slot_tokens, variable_values)
-            compiled_prompt = _render_prompt_template(prompt_template, bound_tokens)
-            effective_prompt = compiled_prompt or (ref_mode.default_prompt if ref_mode else "")
-            if not effective_prompt:
-                raise InvalidWorkflowRunRequest("prompt must not be empty")
-            seed = _resolve_item_seed(seed_strategy, base_seed, item_index)
-            req = _compile_job_request(
-                prompt=compiled_prompt,
-                model=model,
-                ref_mode=ref_mode,
-                role_images=role_images,
-                settings=settings,
-                seed=seed,
-                output_subdir=output_subdir,
-            )
-            compiled_items.append(
-                {
-                    "index": item_index,
-                    "shot_id": f"image-{item_index + 1:03d}",
-                    "label": f"Photo {item_index + 1}",
-                    "source_reference_id": ref_id,
-                    "prompt": effective_prompt,
-                    "template_prompt": prompt_template,
-                    "seed": seed,
-                    "references": {role: list(ids) for role, ids in role_images.items()},
-                    "request": req,
-                    "job_id": None,
-                    "job_history": [],
-                }
-            )
-            job_requests.append(req)
-
-    elif template.execution_mode == "prompt_file":
-        raw_lines = payload.get("prompts")
-        if raw_lines is not None:
-            if not isinstance(raw_lines, list) or any(not isinstance(item, str) for item in raw_lines):
-                raise InvalidWorkflowRunRequest("prompts must be a list of strings")
-            lines = parse_prompt_file_lines("\n".join(raw_lines))
-        else:
-            prompt_text = payload.get("prompt_text", "")
-            lines = parse_prompt_file_lines(prompt_text)
-        if not lines:
-            raise InvalidWorkflowRunRequest(
-                "provide at least one non-empty prompt line (comments starting with # are ignored)"
-            )
-        role_images, slot_tokens = _build_role_images_and_tokens(template, slot_bindings, ref_mode)
-        bound_tokens = _merge_prompt_tokens(slot_tokens, variable_values)
-        for item_index, line in enumerate(lines):
-            compiled_prompt = _render_prompt_template(line, bound_tokens)
-            if not compiled_prompt:
-                raise InvalidWorkflowRunRequest(f"prompt line {item_index + 1} expanded to empty text")
-            seed = _resolve_item_seed(seed_strategy, base_seed, item_index)
-            req = _compile_job_request(
-                prompt=compiled_prompt,
-                model=model,
-                ref_mode=ref_mode,
-                role_images=role_images,
-                settings=settings,
-                seed=seed,
-                output_subdir=output_subdir,
-            )
-            compiled_items.append(
-                {
-                    "index": item_index,
-                    "shot_id": f"line-{item_index + 1:03d}",
-                    "label": f"Prompt {item_index + 1}",
-                    "prompt": compiled_prompt,
-                    "template_prompt": line,
-                    "seed": seed,
-                    "references": {role: list(ids) for role, ids in role_images.items()},
-                    "request": req,
-                    "job_id": None,
-                    "job_history": [],
-                }
-            )
-            job_requests.append(req)
+        compiled_items.append(
+            {
+                "index": item_index,
+                "shot_id": spec.shot_id,
+                "label": spec.label,
+                **spec.extra,
+                "prompt": spec.shown_prompt,
+                "template_prompt": spec.template_prompt,
+                "seed": seed,
+                "references": {role: list(ids) for role, ids in spec.role_images.items()},
+                "request": req,
+                "job_id": None,
+                "job_history": [],
+            }
+        )
+        job_requests.append(req)
 
     all_ref_ids = sorted(
         {

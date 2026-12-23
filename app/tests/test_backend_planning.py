@@ -6,13 +6,11 @@ import pytest
 
 from imago import bundles, planning
 from imago.backends import registry
-from imago.backends.base import BackendDescriptor
-from imago.backends.render_planning import CompiledRender
+from imago.backends.base import BackendDescriptor, CapabilityContract
+from imago.backends.render_planning import CompiledRender, GuidancePlan
 from imago.sampling import SAMPLERS, SCHEDULERS
 from imago.planning import (
     PLAN_SCHEMA,
-    CapabilityContract,
-    GuidancePlan,
     capabilities_for,
     resolve_execution_plan,
     validate_execution_plan,

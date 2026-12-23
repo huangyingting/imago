@@ -17,6 +17,7 @@ from torch import Tensor
 
 from .base import RedrawRequest, RefineRuntime, RefineSettings, RefineTiling
 from ..resolution import redraw_dimensions
+from .. import image_ops, upscale
 
 
 def _tile_size(tiling: RefineTiling, side: int) -> int:
@@ -138,7 +139,6 @@ def scale_for_redraw(request: RedrawRequest, multiple: int, device: str | torch.
     """The redraw canvas: ``request.image`` scaled by ``upscale_by`` to a
     multiple of ``multiple``, through the upscale model when one is set (RGB
     only) and Lanczos otherwise."""
-    from .. import image_ops, upscale
 
     image = request.image
     _, src_h, src_w, channels = image.shape

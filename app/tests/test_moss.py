@@ -977,7 +977,6 @@ def test_native_moss_rope_preserves_fp32_and_checkpoint_keys(tmp_path):
 
 
 def test_moss_checkpoint_ignores_advisory_attention_config_markers(tmp_path):
-    from safetensors.torch import save_file
     from imago.backends.moss_image.checkpoint import validate_checkpoint
 
     model = tiny_dit().to(dtype=torch.bfloat16)
@@ -990,7 +989,6 @@ def test_moss_checkpoint_ignores_advisory_attention_config_markers(tmp_path):
 
 
 def test_moss_bf16_partial_layer_lora_uses_hook_free_adapted_linear():
-    from imago.backends.moss_image import apply_adapter
     from imago.quantization import AdaptedLinear
 
     torch.manual_seed(7)
@@ -1026,8 +1024,6 @@ def test_moss_bf16_partial_layer_lora_uses_hook_free_adapted_linear():
 
 
 def test_moss_overlapping_q_and_qkv_projections_preserve_both_updates():
-    from imago.backends.moss_image import apply_adapter
-
     model = tiny_dit().to(dtype=torch.float32).eval()
     dim = model.config.dim
     with torch.no_grad():
@@ -1124,7 +1120,6 @@ def test_moss_decode_undoes_flux2_normalization_and_patch_packing(shared_bundle,
 
 def test_moss_apply_adapter_supports_int8_qweight_modules_and_add_adapter():
     from torch import nn
-    from imago.backends.moss_image import apply_adapter
 
     class FakeInt8Linear(nn.Module):
         def __init__(self, in_f: int, out_f: int):

@@ -25,6 +25,7 @@ import {
   useState,
 } from "react";
 
+import { SegmentedControl } from "./SegmentedControl";
 import { IdleLane, SourceLane } from "./SourceLane";
 import { Tooltip } from "./Tooltip";
 import { usePolling } from "../hooks/usePolling";
@@ -76,11 +77,12 @@ const EMPTY_COUNTS: JobCounts = {
   failed: 0,
 };
 
-const FILTERS: Array<{ id: Filter; label: MessageKey }> = [
-  { id: "all", label: "All" },
-  { id: "active", label: "Active" },
-  { id: "succeeded", label: "Done" },
-  { id: "failed", label: "Failed" },
+/** Each filter's tab label, and how an empty result names it. */
+const FILTERS: Array<{ id: Filter; label: MessageKey; noun: MessageKey }> = [
+  { id: "all", label: "All", noun: "All" },
+  { id: "active", label: "Active", noun: "active" },
+  { id: "succeeded", label: "Done", noun: "succeeded" },
+  { id: "failed", label: "Failed", noun: "failed" },
 ];
 
 function countsFor(jobs: Job[]): JobCounts {
@@ -112,6 +114,14 @@ function matches(job: Job, filter: Filter): boolean {
   }
   return job.state === filter;
 }
+
+const STATE_LABELS: Record<Job["state"], MessageKey> = {
+  queued: "queued",
+  running: "Generating",
+  succeeded: "Succeeded",
+  failed: "Failed",
+  cancelled: "Job cancelled",
+};
 
 const STATE_ICONS = {
   queued: Clock3,
@@ -206,14 +216,7 @@ const JobRow = memo(function JobRow({
   const outputs = job.result?.paths ?? [];
   const duration = runtime(job, locale);
   const StateIcon = STATE_ICONS[job.state] ?? Clock3;
-  const stateLabel =
-    job.state === "succeeded"
-      ? t("Succeeded")
-      : job.state === "failed"
-        ? t("Failed")
-        : job.state === "running"
-          ? t("Generating")
-          : job.state === "cancelled" ? t("Job cancelled") : t("queued");
+  const stateLabel = t(STATE_LABELS[job.state] ?? "queued");
 
   const detailFacts = [
     behavior,
@@ -567,8 +570,7 @@ export function QueuePanel({
   const clearQuestionId = useId();
   const clearTriggerRef = useRef<HTMLButtonElement>(null);
   const clearKeepRef = useRef<HTMLButtonElement>(null);
-  const queueFallbackFocusRef = useRef<HTMLButtonElement>(null);
-  const filterButtonRefs = useRef(new Map<Filter, HTMLButtonElement>());
+  const filterGroupRef = useRef<HTMLDivElement>(null);
   const restoreClearFocusRef = useRef(false);
   const focusQueueAfterClearRef = useRef(false);
   const lastRevision = useRef(revision);
@@ -628,7 +630,9 @@ export function QueuePanel({
       clearTriggerRef.current?.focus({ preventScroll: true });
     } else if (focusQueueAfterClearRef.current) {
       focusQueueAfterClearRef.current = false;
-      queueFallbackFocusRef.current?.focus({ preventScroll: true });
+      filterGroupRef.current
+        ?.querySelector<HTMLButtonElement>('[tabindex="0"]')
+        ?.focus({ preventScroll: true });
     }
   }, [confirmClear]);
 
@@ -654,27 +658,6 @@ export function QueuePanel({
     [cancelClear, clearing, confirmClear],
   );
 
-  const handleFilterKeyDown = useCallback(
-    (event: ReactKeyboardEvent<HTMLButtonElement>, current: Filter) => {
-      const currentIndex = FILTERS.findIndex((option) => option.id === current);
-      let nextIndex: number | null = null;
-      if (event.key === "Home") nextIndex = 0;
-      else if (event.key === "End") nextIndex = FILTERS.length - 1;
-      else if (event.key === "ArrowRight" || event.key === "ArrowDown") {
-        nextIndex = (currentIndex + 1) % FILTERS.length;
-      } else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
-        nextIndex = (currentIndex - 1 + FILTERS.length) % FILTERS.length;
-      }
-      if (nextIndex === null) return;
-      event.preventDefault();
-      const next = FILTERS[nextIndex]?.id;
-      if (!next) return;
-      setFilter(next);
-      filterButtonRefs.current.get(next)?.focus({ preventScroll: true });
-    },
-    [],
-  );
-
   useEffect(() => {
     if (!polling.data) return;
     onJobsLoaded?.(polling.data.jobs);
@@ -697,24 +680,17 @@ export function QueuePanel({
     });
   }, []);
 
-  const handleCancel = useCallback(
-    async (job: Job) => {
+  /** Run ``action`` for ``job`` with the row busy, reporting a failure as
+   * ``failureTitle``, then refresh the list. */
+  const runJobAction = useCallback(
+    async (job: Job, action: () => Promise<void>, failureTitle: MessageKey) => {
       setJobBusy(job.id, true);
       try {
-        await api.cancelJob(job.id);
-        if (job.state === "queued") setCancelled((current) =>
-          current.includes(job.id) ? current : [...current, job.id],
-        );
-        onNotify?.({
-          key: `job:${job.id}`,
-          tone: "info",
-          priority: job.state === "running" ? 1 : 2,
-          title: t(job.state === "running" ? "Cancellation requested" : "Job cancelled"),
-        });
+        await action();
       } catch (error) {
         onNotify?.({
           tone: "error",
-          title: t("Could not cancel the job"),
+          title: t(failureTitle),
           description: errorMessage(error, locale),
         });
       } finally {
@@ -725,8 +701,24 @@ export function QueuePanel({
     [locale, onNotify, refresh, setJobBusy, t],
   );
 
+  const handleCancel = useCallback(
+    (job: Job) => runJobAction(job, async () => {
+      await api.cancelJob(job.id);
+      if (job.state === "queued") setCancelled((current) =>
+        current.includes(job.id) ? current : [...current, job.id],
+      );
+      onNotify?.({
+        key: `job:${job.id}`,
+        tone: "info",
+        priority: job.state === "running" ? 1 : 2,
+        title: t(job.state === "running" ? "Cancellation requested" : "Job cancelled"),
+      });
+    }, "Could not cancel the job"),
+    [onNotify, runJobAction, t],
+  );
+
   const handleRetry = useCallback(
-    async (job: Job) => {
+    (job: Job) => {
       const submission = jobResubmission(job);
       if (!submission) {
         onNotify?.({
@@ -735,38 +727,23 @@ export function QueuePanel({
         });
         return;
       }
-      setJobBusy(job.id, true);
-      try {
+      return runJobAction(job, async () => {
         const response = await api.submitJob(submission);
         onAccepted?.(response.job);
-        onNotify?.({
-          tone: "success",
-          title: t("Job resubmitted"),
-        });
-      } catch (error) {
-        onNotify?.({
-          tone: "error",
-          title: t("Could not retry the job"),
-          description: errorMessage(error, locale),
-        });
-      } finally {
-        setJobBusy(job.id, false);
-        refresh();
-      }
+        onNotify?.({ tone: "success", title: t("Job resubmitted") });
+      }, "Could not retry the job");
     },
-    [locale, onAccepted, onNotify, refresh, setJobBusy, t],
+    [onAccepted, onNotify, runJobAction, t],
   );
 
-  const handlePromote = useCallback(async (job: Job) => {
-    setJobBusy(job.id, true);
-    try {
+  const handlePromote = useCallback(
+    (job: Job) => runJobAction(job, async () => {
       const response = await api.promoteJob(job.id);
       onAccepted?.(response.job);
-      onNotify?.({tone:"success", title:t("Final queued")});
-    } catch (error) {
-      onNotify?.({tone:"error", title:t("Could not promote draft"), description:errorMessage(error, locale)});
-    } finally { setJobBusy(job.id, false); refresh(); }
-  }, [locale, onAccepted, onNotify, refresh, setJobBusy, t]);
+      onNotify?.({ tone: "success", title: t("Final queued") });
+    }, "Could not promote draft"),
+    [onAccepted, onNotify, runJobAction, t],
+  );
 
   const handleSourcePause = useCallback(async (paused: boolean) => {
     try { await api.pauseSource(paused); refresh(); }
@@ -821,36 +798,23 @@ export function QueuePanel({
   return (
     <div className="queue-panel" onKeyDown={handlePanelKeyDown}>
       <div className="queue-panel__toolbar">
-        <div
-          className="segmented"
-          role="radiogroup"
-          aria-label={t("Filter jobs")}
-        >
-          {FILTERS.map((option) => (
-            <button
-              type="button"
-              key={option.id}
-              className={`segmented__option ${
-                filter === option.id ? "is-active" : ""
-              }`}
-              onClick={() => setFilter(option.id)}
-              onKeyDown={(event) => handleFilterKeyDown(event, option.id)}
-              role="radio"
-              aria-checked={filter === option.id}
-              tabIndex={filter === option.id ? 0 : -1}
-              ref={(node) => {
-                if (node) filterButtonRefs.current.set(option.id, node);
-                else filterButtonRefs.current.delete(option.id);
-                if (option.id === "all") queueFallbackFocusRef.current = node;
-              }}
-            >
-              {t(option.label)}
-              <small>
-                {filterTotal(counts, option.id).toLocaleString(locale)}
-              </small>
-            </button>
-          ))}
-        </div>
+        <SegmentedControl
+          options={FILTERS.map((option) => ({
+            id: option.id,
+            label: (
+              <>
+                {t(option.label)}
+                <small>
+                  {filterTotal(counts, option.id).toLocaleString(locale)}
+                </small>
+              </>
+            ),
+          }))}
+          value={filter}
+          onChange={setFilter}
+          ariaLabel={t("Filter jobs")}
+          groupRef={filterGroupRef}
+        />
         <Tooltip label={t("Refresh queue")} placement="left">
           <button
             type="button"
@@ -995,15 +959,7 @@ export function QueuePanel({
       ) : jobs.length > 0 ? (
         <p className="job-rows__empty">
           {t("No {filter} jobs among the latest {count}.", {
-            filter: t(
-              filter === "active"
-                ? "active"
-                : filter === "succeeded"
-                  ? "succeeded"
-                  : filter === "failed"
-                    ? "failed"
-                    : "All",
-            ),
+            filter: t(FILTERS.find((option) => option.id === filter)?.noun ?? "All"),
             count: jobs.length.toLocaleString(locale),
           })}
         </p>

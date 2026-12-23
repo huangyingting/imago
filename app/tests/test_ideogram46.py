@@ -16,6 +16,7 @@ from imago import bundles, memory_admission, planning, sampling, validation, wor
 from imago.backends import registry
 from imago.backends.base import RedrawRequest, RenderInputs, RenderRequest
 from imago.backends.refine_tiling import redraw
+from imago.backends.render_planning import GuidancePlan
 from imago.backends.ideogram46 import (
     Ideogram46Backend,
     Ideogram46Models,
@@ -700,7 +701,7 @@ def test_backend_prepare_render_sample_and_redraw_with_mocks(tmp_path: Path):
     # Build a synthetic plan for 64x64 test execution
     denoise_plan = planning.DenoiseProgram(
         "ideogram-4.6", 1, "euler", "logit_normal", 2, 1.0, (planning.DenoisePhase(0, 2),),
-        guidance=planning.GuidancePlan("none", 1.0),
+        guidance=GuidancePlan("none", 1.0),
     )
     fake_plan = SimpleNamespace(
         render=SimpleNamespace(denoise=denoise_plan),
@@ -996,8 +997,6 @@ def test_expand_magic_prompt_t2i_and_edit_protocols(tmp_path: Path):
 
 def test_qwen3vl_untied_lm_head_and_reversible_lora_hooks(tmp_path: Path):
     import threading
-    from safetensors.torch import save_file
-    from imago.models.text_encoder import Qwen3VLTextEncoder
 
     # Synthetic untied checkpoint containing lm_head.weight
     ckpt_path = tmp_path / "qwen3_untied.safetensors"
@@ -1135,7 +1134,7 @@ def test_magic_prompt_bundle_discovery_validation_and_prepare_render(tmp_path: P
 
     # Real RuntimeEnvironment must work with model_config and the reservation
     from imago.backends.configuration import RuntimeEnvironment
-    from imago.backends.ideogram46 import Ideogram46Backend, model_config
+    from imago.backends.ideogram46 import model_config
     from imago.planning import resolve_execution_plan
 
     env = RuntimeEnvironment.from_config(resolved_cfg)
@@ -1177,7 +1176,7 @@ def test_magic_prompt_bundle_discovery_validation_and_prepare_render(tmp_path: P
     runtime.install("text_encoder", _MockEncoder())
     denoise_plan = planning.DenoiseProgram(
         "ideogram-4.6", 1, "euler", "logit_normal", 2, 1.0, (planning.DenoisePhase(0, 2),),
-        guidance=planning.GuidancePlan("none", 1.0),
+        guidance=GuidancePlan("none", 1.0),
     )
     fake_plan = SimpleNamespace(
         render=SimpleNamespace(denoise=denoise_plan),
@@ -1210,12 +1209,7 @@ def test_magic_prompt_bundle_discovery_validation_and_prepare_render(tmp_path: P
 
 
 def test_ideogram46_supported_samplers_and_const_duality(tmp_path: Path):
-    from imago import sampling
-    from imago.backends.ideogram46 import (
-        Ideogram46Models,
-        Ideogram46Runtime,
-        compile_render,
-    )
+    from imago.backends.ideogram46 import compile_render
 
     assert IDEOGRAM46_DESCRIPTOR.backend_params == ("magic_prompt", "snapback")
     assert IDEOGRAM46_DESCRIPTOR.default_sampler == "euler"
@@ -1346,10 +1340,9 @@ def test_rubber_duck_fixes_quantized_dit_and_magic_prompt_json(tmp_path: Path):
 
 
 def test_rubber_duck_fixes_prepare_render_redraw_validation_and_planning(tmp_path: Path, monkeypatch):
-    from safetensors.torch import save_file
     from imago import cli_options
     from imago.backends.configuration import RuntimeEnvironment
-    from imago.backends.ideogram46 import Ideogram46Backend, model_config
+    from imago.backends.ideogram46 import model_config
     from imago.planning import resolve_execution_plan
 
     _create_shared_pool(tmp_path)
@@ -1457,7 +1450,7 @@ def test_rubber_duck_fixes_prepare_render_redraw_validation_and_planning(tmp_pat
     rt.install("text_encoder", _SimpleTE())
     denoise_plan = planning.DenoiseProgram(
         "ideogram-4.6", 1, "euler", "logit_normal", 2, 1.0, (planning.DenoisePhase(0, 2),),
-        guidance=planning.GuidancePlan("none", 1.0),
+        guidance=GuidancePlan("none", 1.0),
     )
     fake_plan = SimpleNamespace(
         render=SimpleNamespace(denoise=denoise_plan),

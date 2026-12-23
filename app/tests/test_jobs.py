@@ -1,5 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import replace
+from dataclasses import fields, replace
 from io import BytesIO
 import json
 import threading
@@ -3010,3 +3010,13 @@ def test_effective_job_parameters_report_the_resolved_lora_stack():
     assert JobParameters.effective_json(cfg)["loras"] == [
         {"name": "kept.safetensors", "strength": 0.7, "triggers": []}
     ]
+
+
+def test_enhancement_stage_table_maps_every_stage_field_to_a_config_field():
+    cfg = WorkflowConfig()
+    for stage, stage_type in job_requests.ENHANCEMENT_STAGE_TYPES.items():
+        table = job_requests._ENHANCEMENT_STAGE_FIELDS[stage]
+        assert set(table) == {field.name for field in fields(stage_type)}, stage
+        for path, _parse in table.values():
+            owner, _, name = path.rpartition(".")
+            assert hasattr(getattr(cfg, owner) if owner else cfg, name), path

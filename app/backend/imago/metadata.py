@@ -15,6 +15,8 @@ from PIL import Image
 from . import __version__, enhancers, restoration, visual_relay
 from .bundles import bundle_id_for_model, declared_bundle, resolve_bundle
 from .backends.registry import descriptor_for, expansion_prompt, get_backend
+from .sampling import item_seed
+from .backends.base import MetadataBackend
 
 if TYPE_CHECKING:
     from .planning import ExecutionPlan
@@ -270,7 +272,6 @@ def _references_metadata(
 
 
 def _visual_relay_metadata(cfg: WorkflowConfig, plan: ExecutionPlan, prompt: str) -> dict[str, Any]:
-
     declared = descriptor_for(plan.render.foundation.backend_id).visual_relay_modes.get(cfg.visual_relay_mode)
     clean_latent = declared is not None and declared.clean_latent
     return {
@@ -419,7 +420,6 @@ def _attach_backend_metadata(
 ) -> None:
     """Record the rendering backend, its model bundle, backend-specific model
     and base settings, and the resolved execution plan."""
-    from .backends.base import MetadataBackend
 
     foundation = execution_plan.render.foundation
     backend_id = foundation.backend_id
@@ -455,7 +455,6 @@ def manifest_for_image(
     Batch item ``i`` was rendered from ``seed + i`` in every seeded sampling
     stage, so its manifest records those seeds and reproduces it alone.
     """
-    from .sampling import item_seed
 
     manifest = dict(manifest)
     if batch_index:

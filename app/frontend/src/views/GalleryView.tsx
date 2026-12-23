@@ -24,6 +24,7 @@ import {
 } from "react";
 
 import { ImageDetailDrawer } from "../components/ImageDetailDrawer";
+import { SegmentedControl } from "../components/SegmentedControl";
 import { Select } from "../components/Select";
 import { Tooltip } from "../components/Tooltip";
 import type { NotificationInput } from "../hooks/useNotifications";
@@ -1159,25 +1160,12 @@ function GalleryViewComponent({
             )}
           </div>
           <div className="gallery-discovery__actions">
-            <div
-              className="segmented"
-              role="group"
-              aria-label={t("Filter gallery by origin")}
-            >
-              {ORIGINS.map((option) => (
-                <button
-                  type="button"
-                  key={option.id}
-                  className={`segmented__option ${
-                    origin === option.id ? "is-active" : ""
-                  }`}
-                  onClick={() => setOrigin(option.id)}
-                  aria-pressed={origin === option.id}
-                >
-                  {t(option.label)}
-                </button>
-              ))}
-            </div>
+            <SegmentedControl
+              options={ORIGINS.map((option) => ({ id: option.id, label: t(option.label) }))}
+              value={origin}
+              onChange={setOrigin}
+              ariaLabel={t("Filter gallery by origin")}
+            />
             {(total !== null || images.length > 0) && (
               <span className="count-chip">
                 {total !== null

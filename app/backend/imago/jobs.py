@@ -487,6 +487,52 @@ class SubmittedJobQueue:
                 allow_reserved_output=allow_reserved_output,
             )[0]
 
+    def _promotion(
+        self,
+        promote: str,
+        prompt: str,
+        parameters: JobParameters,
+        base_config: WorkflowConfig,
+        raw_enhancement: object,
+        output_subdir: str,
+    ) -> tuple[WorkflowConfig, JobEnhancement]:
+        """The configuration and enhancement that finish draft ``promote``'s
+        base image: the draft's own settings, its prompt and seed unchanged."""
+        original = self.get(promote)
+        if original.state != "succeeded" or not original.config_snapshot or not original.config_snapshot.get("draft"):
+            raise InvalidJobRequest("promotion requires a succeeded draft job")
+        if original.prompt != prompt or len(original.result_paths) != 1:
+            raise InvalidJobRequest("promotion requires the original draft prompt and one base image")
+        if set(parameters.as_json()) - {"seed"} or (parameters.seed is not None and parameters.seed != original.config_snapshot.get("seed")):
+            raise InvalidJobRequest("promotion preserves the draft model and settings; only its original seed may be supplied")
+        path = Path(original.result_paths[0]).resolve()
+        if not path.is_relative_to(Path(base_config.job_output_dir).resolve()) or not path.is_file():
+            raise InvalidJobRequest("draft base image is unavailable")
+        render_config = replace(
+            restore_config(original.config_snapshot), prompt=prompt, subdir=output_subdir,
+            promote_job_id=promote, promote_image=str(path), draft=False,
+        )
+        enhancement_base = (
+            replace(base_config, run_tiled_redraw=False, run_color_match=False)
+            if raw_enhancement is None
+            else base_config
+        )
+        enhancement = JobEnhancement.from_json(
+            raw_enhancement,
+            replace(enhancement_base, dit_model_name=render_config.dit_model_name),
+            source_model=base_config.dit_model_name,
+            canvas=render_config.resolve_size(),
+        )
+        # Tiled redraw and color matching rework the base pixels; only a
+        # tiled redraw with its own model (and the color match after it)
+        # finishes a promoted base.
+        redraws_with_own_model = enhancement.tiled_redraw.enabled and enhancement.tiled_redraw.model
+        if (enhancement.tiled_redraw.enabled and not redraws_with_own_model) or (
+            enhancement.color_match.enabled and not redraws_with_own_model
+        ):
+            raise InvalidJobRequest("promotion cannot rerun tiled redraw or color matching")
+        return render_config, enhancement
+
     def _prepare_submission(
         self,
         request: object,
@@ -540,19 +586,9 @@ class SubmittedJobQueue:
             raise InvalidJobRequest("draft cannot include enhancement; promote it after selection")
         parameters = JobParameters.from_json(payload.get("params"))
         raw_output = payload.get("output")
-        if default_output is not None:
+        if default_output is not None and (raw_output is None or isinstance(raw_output, dict)):
             inherited_subdir, inherited_format = default_output
-            if raw_output is None:
-                raw_output = {
-                    "subdir": inherited_subdir,
-                    "format": inherited_format,
-                }
-            elif isinstance(raw_output, dict):
-                raw_output = {
-                    "subdir": inherited_subdir,
-                    "format": inherited_format,
-                    **raw_output,
-                }
+            raw_output = {"subdir": inherited_subdir, "format": inherited_format, **(raw_output or {})}
         output_subdir, output_format = normalize_job_output(
             raw_output,
             allow_reserved_output=allow_reserved_output,
@@ -578,36 +614,9 @@ class SubmittedJobQueue:
                 canvas=render_config.resolve_size(),
             )
             if promote is not None:
-                original = self.get(promote)
-                if original.state != "succeeded" or not original.config_snapshot or not original.config_snapshot.get("draft"):
-                    raise InvalidJobRequest("promotion requires a succeeded draft job")
-                if original.prompt != normalized or len(original.result_paths) != 1:
-                    raise InvalidJobRequest("promotion requires the original draft prompt and one base image")
-                if set(parameters.as_json()) - {"seed"} or (parameters.seed is not None and parameters.seed != original.config_snapshot.get("seed")):
-                    raise InvalidJobRequest("promotion preserves the draft model and settings; only its original seed may be supplied")
-                path = Path(original.result_paths[0]).resolve()
-                if not path.is_relative_to(Path(base_config.job_output_dir).resolve()) or not path.is_file():
-                    raise InvalidJobRequest("draft base image is unavailable")
-                render_config = replace(restore_config(original.config_snapshot), prompt=normalized,
-                                        subdir=output_subdir,
-                                        promote_job_id=promote, promote_image=str(path), draft=False)
-                enhancement_base = (
-                    replace(base_config, run_tiled_redraw=False, run_color_match=False)
-                    if raw_enhancement is None
-                    else base_config
+                render_config, enhancement = self._promotion(
+                    promote, normalized, parameters, base_config, raw_enhancement, output_subdir,
                 )
-                enhancement = JobEnhancement.from_json(
-                    raw_enhancement,
-                    replace(enhancement_base, dit_model_name=render_config.dit_model_name),
-                    source_model=base_config.dit_model_name,
-                    canvas=render_config.resolve_size(),
-                )
-                if enhancement.tiled_redraw.enabled and not enhancement.tiled_redraw.model:
-                    raise InvalidJobRequest("promotion cannot rerun tiled redraw or color matching")
-                if enhancement.color_match.enabled and not (
-                    enhancement.tiled_redraw.enabled and enhancement.tiled_redraw.model
-                ):
-                    raise InvalidJobRequest("promotion cannot rerun tiled redraw or color matching")
             if draft:
                 if render_config.batch_size != 1:
                     raise InvalidJobRequest("draft requires batch-size=1 so one base can be promoted")

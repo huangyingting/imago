@@ -237,8 +237,6 @@ def test_lru_cache_bounds_entries_and_bytes():
 
 
 def test_runtime_cache_rebuilds_a_runtime_whose_files_changed(tmp_path):
-    from imago.components import Component, RuntimeCache
-
     weights = tmp_path / "dit.safetensors"
     weights.write_bytes(b"one")
 

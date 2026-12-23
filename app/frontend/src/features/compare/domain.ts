@@ -49,6 +49,25 @@ export interface AdditionalConfigurationDraft {
   loras: ComparisonLoraDraft[];
 }
 
+/** The published targets of LoRA ``selections``, skipping unknown ones. */
+export function loraTargets(
+  selections: readonly ComparisonLoraDraft[],
+  options: ComparisonOptions | null,
+): ComparisonLoraTarget[] {
+  return selections.flatMap((selection) => {
+    const target = options?.loras.find((item) => item.id === selection.id);
+    return target ? [target] : [];
+  });
+}
+
+/** What makes two configurations render the same: the model and its LoRAs. */
+export function configurationSignature(
+  model: string,
+  loras: readonly ComparisonLoraDraft[],
+): string {
+  return JSON.stringify([model, loras]);
+}
+
 export function configurationBadge(index: number): string {
   return String.fromCharCode("A".charCodeAt(0) + index);
 }

@@ -20,6 +20,7 @@ from .base import RefineSettings, RenderRequest, StageTimer, progress_label
 from .configuration import RuntimeEnvironment, bundle_assets, runtime_settings, settings_options
 from .z_image_contract import DENOISE_PROGRAM_ID, DESCRIPTOR, SAMPLER, SCHEDULER
 from .render_planning import CompiledRender, single_pass
+from ..int8 import device_supports_int8_attention, fuse_parallel_linears, quantize_turbo
 
 
 if TYPE_CHECKING:
@@ -149,7 +150,6 @@ def _build_z_attn_processor(use_int8_attention: bool):
 
 def _optimize_z_image_transformer(model: torch.nn.Module, *, use_int8_attention: bool = False) -> int:
     """Fuse QKV projections and install the TorchInductor-friendly attention processor."""
-    from ..int8 import fuse_parallel_linears
 
     proc = _build_z_attn_processor(use_int8_attention)
     fused_count = 0
@@ -228,7 +228,6 @@ class ZImageRuntime(ComponentRuntime):
         is_cuda = torch.device(self.models.device).type == "cuda"
         use_int8_attn = False
         if self.models.acceleration_mode == "turbo":
-            from ..int8 import device_supports_int8_attention, quantize_turbo
 
             quantize_turbo(model, model.layers, self.models.device, self.models.dtype, label="Z-Image")
             use_int8_attn = device_supports_int8_attention(

@@ -20,6 +20,8 @@ from ..int8 import (
     device_supports_int8_attention,
     fuse_parallel_linears,
     int8_attention,
+    prequantized as is_prequantized,
+    quantize_turbo,
 )
 
 
@@ -228,7 +230,6 @@ class MOSSImageTransformer(ModelMixin, ConfigMixin):
 
     def optimize_for_inference(self, *, int8_turbo: bool = False) -> None:
         """Fuse QKV projections, optionally quantize BF16 blocks to ConvRot INT8, and enable INT8 attention."""
-        from ..int8 import prequantized as is_prequantized, quantize_turbo
 
         prequantized = is_prequantized(self)
         param = self.final_norm_video.weight

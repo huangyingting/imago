@@ -10,10 +10,10 @@ SDA_ADAPTER = bundled_asset("diversity")
 STYLE_REFERENCE_ADAPTER = bundled_asset("style_reference")
 from imago.planning import (
     PLAN_SCHEMA,
-    DenoisePhase,
     resolve_execution_plan,
     validate_execution_plan,
 )
+from imago.backends.render_planning import DenoisePhase
 from imago.bundles import default_bundle
 from imago.workflow_config import WorkflowConfig
 

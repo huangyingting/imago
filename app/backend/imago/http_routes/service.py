@@ -13,6 +13,10 @@ from ..image_catalog import InvalidImageRequest
 from ..bundles import backend_for_model, declared_bundles, resolve_bundle
 from ..loaders import available_generation_models
 from ..backends.registry import descriptor_for
+from ..stages import FINISH_SPECS, PRODUCT_SPECS, RENDER_SPECS
+from ..residency import RESIDENCY
+from ..components import COMPONENTS
+from ..backup import storage_status
 
 
 logger = logging.getLogger(__name__)
@@ -54,7 +58,6 @@ class ServiceRoutes:
             raise InvalidImageRequest(
                 "status does not accept query parameters"
             )
-        from ..backup import storage_status
         snapshot = self.runtime.snapshot()
         snapshot["storage"] = storage_status([str(root) for root in self.catalog.output_roots.values()])
         self._json(HTTPStatus.OK, snapshot)
@@ -69,8 +72,6 @@ class ServiceRoutes:
     def _get_memory(self, target: Any, parts: list[str]) -> None:
         if target.query:
             raise InvalidImageRequest("memory does not accept query parameters")
-        from ..components import COMPONENTS
-        from ..residency import RESIDENCY
 
         self._json(HTTPStatus.OK, {"residency": RESIDENCY.status(), "components": COMPONENTS.status()})
         return
@@ -116,7 +117,6 @@ class ServiceRoutes:
             self._error(HTTPStatus.BAD_REQUEST if target.query else HTTPStatus.NOT_FOUND,
                         "invalid_request" if target.query else "not_found", "capabilities unavailable")
             return
-        from ..stages import FINISH_SPECS, PRODUCT_SPECS, RENDER_SPECS
         with self.api._defaults_lock:
             options = self.api._composer_options_for(self.job_config)
         self._json(HTTPStatus.OK, {"schema": 1, "models": options["model_backends"],

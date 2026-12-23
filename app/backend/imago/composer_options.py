@@ -12,7 +12,18 @@ from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable
 
-from . import blend, color_match, performance, planning, visual_relay
+from . import (
+    blend,
+    color_match,
+    dlss5,
+    final_cleanup,
+    performance,
+    planning,
+    restoration,
+    tiled_redraw,
+    validation,
+    visual_relay,
+)
 from .image_description import MAX_UPLOAD_BYTES as MAX_IMAGE_DESCRIPTION_BYTES, SUPPORTED_CONTENT_TYPES as IMAGE_DESCRIPTION_CONTENT_TYPES
 from .backends.base import BACKEND_TOGGLES
 from .defaults import DLSS5_BRIGHT_NATURAL, PIPELINE_DEFAULTS
@@ -56,6 +67,8 @@ from .validation import conditioning_available
 from .bundles import backend_for_model, declared_bundles
 from .backends.registry import descriptor_for, registered_descriptors
 from .planning import capabilities_for
+from .workflows import available_studio_workflows
+from .image_output import ALPHA_OUTPUT_FORMAT, OUTPUT_FORMATS
 
 if TYPE_CHECKING:
     from .workflow_config import WorkflowConfig
@@ -344,8 +357,6 @@ def composer_limits() -> dict[str, Any]:
     rules of the finishing stages, published so the Studio checks a
     submission and sizes its output with the same values instead of
     restating them."""
-    from . import dlss5, final_cleanup, restoration, tiled_redraw, validation
-    from .image_output import ALPHA_OUTPUT_FORMAT, OUTPUT_FORMATS
 
     return {
         "max_prompt_length": MAX_PROMPT_LENGTH,
@@ -495,6 +506,62 @@ def model_backend_payload(
     return payload
 
 
+def _enhancement_presets(cfg: WorkflowConfig) -> list[dict[str, Any]]:
+    """Each enhancement preset with its resolved settings, and the sizes of
+    its base profile where it names one."""
+    presets = []
+    for option in enhancement_preset_options():
+        public_option = {key: value for key, value in option.items() if key != "base_profile"}
+        if isinstance(base_profile_name := option.get("base_profile"), str):
+            values = get_base_profile(base_profile_name).values
+            sizes = []
+            for size in aspect_ratio_presets():
+                width, height = resolve_dimensions(
+                    str(size["ratio"]), float(values["megapixels"]), int(values["multiple-of"]),
+                )
+                sizes.append({**size, "width": width, "height": height})
+            public_option["sizes"] = sizes
+        settings = JobEnhancement.from_json({"preset": option["id"], "revision": option["revision"]}, cfg)
+        presets.append({**public_option, "settings": settings.as_json()})
+    return presets
+
+
+def _seedvr2_models(cfg: WorkflowConfig) -> list[str]:
+    """The SeedVR2 DiT checkpoints installed (its VAE excluded)."""
+    directory = Path(cfg.seedvr2.model_dir or Path(cfg.model_root) / SEEDVR2_DIR).expanduser()
+    try:
+        return sorted(
+            (
+                entry.name
+                for entry in directory.iterdir()
+                if entry.is_file()
+                and entry.suffix.lower() in MODEL_SUFFIXES
+                and not entry.name.startswith(".")
+                and "vae" not in entry.name.casefold()
+            ),
+            key=str.casefold,
+        )
+    except OSError:
+        return []
+
+
+def _declared_modes() -> tuple[dict[str, list], dict[str, tuple[str, str]], dict[str, tuple[str, str]]]:
+    """The reference modes the models declare by task, the structure-control
+    variants and the visual relay modes, each in declaration order."""
+    modes_by_task: dict[str, list] = {}
+    structure_variants: dict[str, tuple[str, str]] = {}
+    relay_modes: dict[str, tuple[str, str]] = {}
+    for descriptor in registered_descriptors():
+        for mode in descriptor.reference_modes:
+            modes_by_task.setdefault(mode.task, []).append(mode)
+            if mode.task == "structure_control":
+                for variant in mode.variants:
+                    structure_variants.setdefault(variant, mode.variant_text.get(variant, (variant, "")))
+        for mode, declared in descriptor.visual_relay_modes.items():
+            relay_modes.setdefault(mode, (declared.label, declared.description))
+    return modes_by_task, structure_variants, relay_modes
+
+
 def build_composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
     """Describe what this deployment can actually offer a composer.
 
@@ -506,50 +573,6 @@ def build_composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
     adapter would only invite a selection the pipeline overrides.
     """
     lora_collections = available_supported_lora_collections(cfg.model_root)
-    presets = []
-    for option in enhancement_preset_options():
-        base_profile_name = option.get("base_profile")
-        public_option = {
-            key: value
-            for key, value in option.items()
-            if key != "base_profile"
-        }
-        if isinstance(base_profile_name, str):
-            base_profile = get_base_profile(base_profile_name)
-            base_sizes = []
-            for size in aspect_ratio_presets():
-                width, height = resolve_dimensions(
-                    str(size["ratio"]),
-                    float(base_profile.values["megapixels"]),
-                    int(base_profile.values["multiple-of"]),
-                )
-                base_sizes.append({**size, "width": width, "height": height})
-            public_option["sizes"] = base_sizes
-        settings = JobEnhancement.from_json(
-            {
-                "preset": option["id"],
-                "revision": option["revision"],
-            },
-            cfg,
-        )
-        presets.append({**public_option, "settings": settings.as_json()})
-    seedvr2_dir = Path(
-        cfg.seedvr2.model_dir or Path(cfg.model_root) / SEEDVR2_DIR
-    ).expanduser()
-    try:
-        seedvr2_models = sorted(
-            (
-                entry.name
-                for entry in seedvr2_dir.iterdir()
-                if entry.is_file()
-                and entry.suffix.lower() in MODEL_SUFFIXES
-                and not entry.name.startswith(".")
-                and "vae" not in entry.name.casefold()
-            ),
-            key=str.casefold,
-        )
-    except OSError:
-        seedvr2_models = []
     diffusion_models = available_generation_models(cfg.model_root)
 
     family_order = {
@@ -622,13 +645,7 @@ def build_composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
             )
         ]
 
-    # The structure variants the models declare, in declaration order.
-    structure_variants: dict[str, tuple[str, str]] = {}
-    for descriptor in registered_descriptors():
-        for mode in descriptor.reference_modes:
-            if mode.task == "structure_control":
-                for variant in mode.variants:
-                    structure_variants.setdefault(variant, mode.variant_text.get(variant, (variant, "")))
+    modes_by_task, structure_variants, relay_modes = _declared_modes()
     structure_control_models_by_mode = {
         variant: reference_models("structure_control", variant) for variant in structure_variants
     }
@@ -636,22 +653,10 @@ def build_composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
         {model for models in structure_control_models_by_mode.values() for model in models},
         key=diffusion_models.index,
     )
-    # The visual relay modes the models declare, in declaration order.
-    relay_modes: dict[str, tuple[str, str]] = {}
-    for descriptor in registered_descriptors():
-        for mode, declared in descriptor.visual_relay_modes.items():
-            relay_modes.setdefault(mode, (declared.label, declared.description))
     visual_relay_models_by_mode = {mode: relay_models(mode) for mode in relay_modes}
-    upscale_models = available_models(
-        "upscale_models",
-        cfg.model_root,
-    )
+    upscale_models = available_models("upscale_models", cfg.model_root)
     style_ref_available = bool(reference_models("style_reference"))
     # Option ranges come from the reference modes the models declare.
-    modes_by_task: dict[str, list] = {}
-    for descriptor in registered_descriptors():
-        for mode in descriptor.reference_modes:
-            modes_by_task.setdefault(mode.task, []).append(mode)
     style_roles = [mode.roles[0] for mode in modes_by_task.get("style_reference", ())]
     structure_modes = modes_by_task.get("structure_control", [])
     guidance_available = bool(
@@ -659,7 +664,6 @@ def build_composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
         or style_ref_available
         or any(visual_relay_models_by_mode.values())
     )
-    from .workflows import available_studio_workflows
     studio_workflows = available_studio_workflows(
         diffusion_models,
         model_backends,
@@ -728,7 +732,7 @@ def build_composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
             ],
         },
         "enhancement": {
-            "presets": presets,
+            "presets": _enhancement_presets(cfg),
             "refinement_models": (refinement_models := [
                 model
                 for model in diffusion_models
@@ -738,7 +742,7 @@ def build_composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
             "upscale_model_options": _upscale_model_options(upscale_models),
             "refiner_models": (refiner_models := _refiner_models(upscale_models, cfg.model_root)),
             "blend_presets": _blend_presets(upscale_models, refiner_models),
-            "seedvr2_models": seedvr2_models,
+            "seedvr2_models": _seedvr2_models(cfg),
             # What some redraw model takes; each model's own lists are in
             # model_backends, and validation holds a redraw to its model's.
             "samplers": sorted({name for model in refinement_models for name in model_backends[model]["samplers"]}),

@@ -31,13 +31,15 @@ from .base import (
     guidance_contracts,
 )
 from ..models.qwen_chat import chat_template
-from .render_planning import CompiledRender, reference_roles
+from .render_planning import (
+    AdapterPlan, CompiledRender, DenoisePhase, DenoiseProgram, GuidancePlan, reference_roles,
+)
 from .training import (
     Captioner, Checkout, PinnedFile, TrainedAdapter, Trainer, TrainingAsset, TrainingProfile,
 )
 
 if TYPE_CHECKING:
-    from ..planning import AdapterPlan, DenoiseProgram, SupportsPlanning
+    from ..planning import SupportsPlanning
 
 BACKEND_ID = "krea2"
 SDA_ADAPTER_ID = "diversity.sda"
@@ -672,8 +674,6 @@ def _validate_visual_relay(cfg: SupportsPlanning) -> None:
 
 def _selected_adapters(cfg: SupportsPlanning) -> tuple[AdapterPlan, ...]:
     """The request's LoRAs as statically merged adapters, by catalogue role."""
-    from ..planning import AdapterPlan
-
     result = []
     catalog = cfg.resolve_lora_catalog()
     for name, strength in cfg.resolve_loras():
@@ -706,8 +706,6 @@ def validate_config(cfg: SupportsPlanning) -> None:
 
 def compile_render(cfg: SupportsPlanning) -> CompiledRender:
     """Keep Krea2's conditioning, adapters and special schedules unchanged."""
-    from ..planning import AdapterPlan, GuidancePlan
-
     mode = cfg.reference_mode
     roles = reference_roles(cfg)
     identity: tuple[AdapterPlan, ...] = ()
@@ -760,8 +758,6 @@ def _denoise_program(
     conditioning: str,
     selected: tuple[AdapterPlan, ...],
 ) -> tuple[DenoiseProgram, tuple[AdapterPlan, ...], tuple[AdapterPlan, ...]]:
-    from ..planning import AdapterPlan, DenoisePhase, DenoiseProgram
-
     if conditioning == "style-reference":
         if cfg.workflow != STANDARD.id:
             raise ValueError("Style Reference requires the Standard workflow")

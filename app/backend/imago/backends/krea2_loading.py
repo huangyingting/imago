@@ -21,6 +21,8 @@ from ..loaders import (
 from ..lora import meta_weight_shapes, validate_lora_file, with_kohya_names
 from ..models.krea2_dit import Krea2Config, SingleStreamDiT
 from ..models.krea2_vae import WanVAE
+from ..models.text_encoder import Qwen3VLTextEncoder
+from ..quantization import parse_quantized_checkpoint
 
 logger = logging.getLogger(__name__)
 #: Diffusers module names whose native module is not a plain rename.
@@ -66,8 +68,6 @@ def load_dit(
     fp8_backend: str = "auto",
     int8_backend: str = "auto",
 ) -> SingleStreamDiT:
-    from ..quantization import parse_quantized_checkpoint
-
     path = require_krea2_model(name, model_root)
     logger.info("loading diffusion model %s", path)
     sd = load_state_dict(path, prefix="model.diffusion_model.")
@@ -112,8 +112,6 @@ def load_text_encoder(
     fp8_backend: str = "auto",
     int8_backend: str = "auto",
 ):
-    from ..models.text_encoder import Qwen3VLTextEncoder
-
     path = require_model("text_encoders", name, model_root, "text encoder")
     logger.info("loading text encoder %s", path)
     return Qwen3VLTextEncoder(
