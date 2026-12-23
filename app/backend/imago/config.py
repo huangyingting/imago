@@ -4,7 +4,7 @@ A config file keeps operational settings at the top level and may contain one
 ``[pipeline-overrides]`` table for explicit deviations from its selected
 versioned profile, e.g.::
 
-    config-schema = 5
+    config-schema = 6
     pipeline-profile = "balanced"
     profile-revision = 1
     sources = ["/data/prompts/**/*.txt", "!/data/prompts/archive/**"]
@@ -44,6 +44,8 @@ from .profiles import (
     latest_revision,
     resolve_profile,
 )
+from . import final_cleanup, restoration, tonal_balance
+from .image_output import QUALITY_RANGE
 from .state import atomic_write_text, fsync_directory
 
 __all__ = [
@@ -56,6 +58,9 @@ __all__ = [
     "render_effective_config",
     "write_config_template",
 ]
+
+#: Seconds between full source reconciliations when none is configured.
+DEFAULT_SOURCE_RECONCILE_INTERVAL = 300.0
 
 _RECIPE_PARAMETER_KEYS = {
     "seed": "seed",
@@ -109,7 +114,6 @@ _RECIPE_OWNED_CONFIG_KEYS = frozenset(
         "seedvr2-resolution",
         "seedvr2-max-resolution",
         "seedvr2-color-correction",
-        "seedvr2-degrid",
         "seedvr2-seed",
         "run-blend",
         "blend-upscale-model",
@@ -156,7 +160,7 @@ _PLACEHOLDERS: dict[str, Any] = {
     ],
     "theme": "A visual theme for the resident vision-language model to expand into varied prompts",
     "prompt_count": 0,
-    "reconcile_interval": 300,
+    "reconcile_interval": int(DEFAULT_SOURCE_RECONCILE_INTERVAL),
     "width": 1248,
     "height": 1248,
     "log_file": "/data/imago/runtime/logs/imago.log",
@@ -190,15 +194,20 @@ _HELP_OVERRIDES = {
     "media_dir": "Media root: source, jobs, idle, and uncatalogued evaluations live in separate managed subdirectories; relative paths resolve from the working directory",
     "filename": "Filename template supporting %time, %date, %width, %height, and %counter; collisions are resolved safely",
     "subdir": "Subdirectory below media-dir/source; supports %hostname; an empty string writes directly to the source root",
-    "quality": "JPEG/WebP quality from 1 to 100; PNG ignores this value",
+    "quality": "JPEG/WebP quality from {} to {}; PNG ignores this value".format(*QUALITY_RANGE),
     "run_tonal_balance": "After every enhancement stage, expand CIELAB lightness and correct a conservative global color cast without removing color",
     "run_final_cleanup": "After blend, suppress low-contrast high-frequency artifacts while protecting structural edges",
-    "final_cleanup_strength": "Edge-aware final cleanup strength from 0 to 1; 0.4 is the validated 4096-pixel default",
-    "restoration_mode": "Optional same-resolution restoration: off, smart-sharpen, scunet-real-psnr, scunet-real-gan, or dncnn-color-blind",
-    "restoration_strength": "Restoration blend strength from 0 to 1; neural modes blend their restored output with the source",
-    "tonal_balance_black_percentile": "Per-image CIELAB lightness percentile mapped to black, from 0 to 5",
-    "tonal_balance_white_percentile": "Per-image CIELAB lightness percentile mapped to white, from 95 to 100",
-    "tonal_balance_neutral_strength": "Global cast-correction strength from 0 to 1; zero keeps chroma unchanged",
+    "final_cleanup_strength": "Edge-aware final cleanup strength from {:g} to {:g}; {:g} is the validated 4096-pixel default".format(
+        *final_cleanup.STRENGTH_RANGE, final_cleanup.DEFAULT_STRENGTH),
+    "restoration_mode": "Optional same-resolution restoration: " + ", ".join(restoration.MODES),
+    "restoration_strength": "Restoration blend strength from {:g} to {:g}; neural modes blend their restored output with the source".format(
+        *restoration.STRENGTH_RANGE),
+    "tonal_balance_black_percentile": "Per-image CIELAB lightness percentile mapped to black, from {:g} to {:g}".format(
+        *tonal_balance.BLACK_PERCENTILE_RANGE),
+    "tonal_balance_white_percentile": "Per-image CIELAB lightness percentile mapped to white, from {:g} to {:g}".format(
+        *tonal_balance.WHITE_PERCENTILE_RANGE),
+    "tonal_balance_neutral_strength": "Global cast-correction strength from {:g} to {:g}; zero keeps chroma unchanged".format(
+        *tonal_balance.NEUTRAL_STRENGTH_RANGE),
     "save": "Write generated images to disk; source and theme modes require this for resumable completion state",
     "service_mode": "Run the loopback service API alongside persistent source or theme processing; CLI --prompt and --reset-status do not start it",
     "api_host": "Numeric loopback IP address for the HTTP API, normally 127.0.0.1; hostnames and non-loopback bindings are rejected",
@@ -341,7 +350,7 @@ def render_config_template(parser: argparse.ArgumentParser) -> str:
         "# Only settings for the selected mode are used; the other mode is ignored.",
         "# For a one-time prompt, pass `--prompt` on the CLI to ignore both modes.",
         "# Source mode uses filesystem events; theme mode is continuous by default.",
-        "# A full source reconciliation runs every 300 seconds as a safety net.",
+        f"# A full source reconciliation runs every {DEFAULT_SOURCE_RECONCILE_INTERVAL:g} seconds as a safety net.",
         "#",
         "# Path resolution:",
         "#   - Relative source, state, and output paths use the process working directory.",

@@ -26,6 +26,8 @@ ALPHA_OUTPUT_FORMAT = "png"
 #: The extensions a request or the configuration may name: the formats, and
 #: ``jpeg`` for ``jpg``.
 OUTPUT_EXTENSIONS = (*OUTPUT_FORMATS, "jpeg")
+#: JPEG/WebP encoder quality; PNG ignores it.
+QUALITY_RANGE = (1, 100)
 
 _JPEG_MAX_EXIF_BYTES = 65_531
 _JPEG_PROMPT_TRUNCATION_SUFFIX = "... [truncated for JPEG EXIF]"

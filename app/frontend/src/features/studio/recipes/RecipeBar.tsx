@@ -70,7 +70,7 @@ export function RecipeBar({
 }: RecipeBarProps) {
   const {
     workflows = [],
-    activeWorkflowId = "text-to-image",
+    activeWorkflowId,
     workflowBusy = false,
     recipes,
     selectedRecipe,
@@ -86,13 +86,13 @@ export function RecipeBar({
 
   const workflowLabels = new Map(workflows.map((wf) => [wf.id, text(wf.label)]));
   const distinctRecipeWorkflows = new Set(
-    recipes.map((recipe) => recipe.workflow ?? "text-to-image"),
+    recipes.map((recipe) => recipe.workflow),
   );
   const groupRecipes = distinctRecipeWorkflows.size > 1;
   const orderedRecipes = groupRecipes
     ? [...recipes].sort((a, b) => {
-        const wa = a.workflow ?? "text-to-image";
-        const wb = b.workflow ?? "text-to-image";
+        const wa = a.workflow ?? "";
+        const wb = b.workflow ?? "";
         if (wa !== wb) {
           if (wa === activeWorkflowId) return -1;
           if (wb === activeWorkflowId) return 1;
@@ -118,7 +118,7 @@ export function RecipeBar({
             id="studio-workflow"
             compact
             disabled={workflowBusy}
-            value={activeWorkflowId}
+            value={activeWorkflowId ?? ""}
             onChange={actions.selectWorkflow}
             options={workflows.map((wf) => ({
               value: wf.id,
@@ -148,8 +148,7 @@ export function RecipeBar({
               value: recipe.id,
               label: displayName(recipe),
               group: groupRecipes
-                ? (workflowLabels.get(recipe.workflow ?? "text-to-image") ??
-                    text("Text to image"))
+                ? (workflowLabels.get(recipe.workflow ?? "") ?? recipe.workflow ?? "")
                 : undefined,
               hint:
                 recipe.id === originalRecipeId

@@ -22,16 +22,18 @@ Tensor layout notation:
 | `BCHW` | batch, channels, height, width |
 
 Workflow image tensors are `BHWC` floating-point values nominally in `[0, 1]`.
-Primary Krea 2 latents are `BCHW` with 16 channels and spatial dimensions
-`H/8 x W/8`. The VAE maps image values from `[0, 1]` to model space `[-1, 1]`
-for encoding and reverses that mapping after decoding.
+Latents are `BCHW` in the layout each backend's descriptor declares
+(`latent_channels`, `latent_downsample`); Krea 2's, for example, have 16
+channels at `H/8 x W/8`. The VAE maps image values from `[0, 1]` to model
+space `[-1, 1]` for encoding and reverses that mapping after decoding.
+Sections named after a model describe that backend's own implementation.
 
 ## Algorithm map
 
 ```mermaid
 flowchart TD
     A[Resolve dimensions] --> B[Encode text]
-    B --> C{Identity Edit?}
+    B --> C{Reference mode?}
     C -- yes --> D[Ground images and encode clean references]
     C -- no --> E[Prepare text context]
     D --> E
@@ -949,7 +951,7 @@ PNG stores text chunks and uses lossless compression level 1. JPEG and WebP
 store parameters in EXIF `UserComment` and JSON in EXIF `ImageDescription`.
 JPEG and WebP honor configured quality.
 
-The generation manifest (schema 17) records all pixel-affecting settings; only
+The generation manifest (schema 20, `metadata.SCHEMA_VERSION`) records all pixel-affecting settings; only
 that version is read back for Remix. `base.references` records the reference
 mode, its task and label, and each image by its declared role (numbered when a
 role takes several, such as `style-1`); backend-specific details such as Krea 2

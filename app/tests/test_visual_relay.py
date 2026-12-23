@@ -135,7 +135,7 @@ def test_workflow_routes_visual_relay_through_normal_finish(monkeypatch, dlss_up
     assert output.rendered_prompt == "target prefix, one prompt"
     assert output.result.stages["relay_source"] is source
     assert output.result.stages["relay_depth"] is depth
-    assert output.result.base_image is image
+    assert output.result.stages["base"] is image
     assert output.result.image.shape == (1, 128, 128, 3)
     if position == "before-upscale":
         assert dlss_upscale_order == [("dlss5", image.shape), ("upscale", image.shape)]
@@ -259,7 +259,7 @@ def test_workflow_uses_uploaded_image_directly_for_structure_control(
     assert output.rendered_prompt == cfg.prompt
     assert output.result.stages["control_source"] is source
     assert output.result.stages["control_depth"] is depth
-    assert output.result.base_image is image
+    assert output.result.stages["base"] is image
     assert output.result.image.shape == (1, 128, 128, 3)
     if position == "before-upscale":
         assert dlss_upscale_order == [("dlss5", image.shape), ("upscale", image.shape)]

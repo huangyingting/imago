@@ -305,7 +305,7 @@ export function generationRemixFromMetadata(
     seedvr2Model &&
     blendModel &&
     (refinerRaw === null || refiner !== null) &&
-    [tiled.enabled, color.enabled, seedvr2.enabled, seedvr2.degrid, blended.enabled].every(
+    [tiled.enabled, color.enabled, seedvr2.enabled, blended.enabled].every(
       (entry) => typeof entry === "boolean",
     ) &&
     enhancementNumbers.every(
@@ -373,7 +373,6 @@ export function generationRemixFromMetadata(
           max_resolution: seedvr2.max_resolution as number,
           color_correction: seedvr2.color_correction as string,
           seed: seedvr2.seed as number,
-          degrid: seedvr2.degrid as boolean,
         },
         blend: {
           enabled: blended.enabled as boolean,

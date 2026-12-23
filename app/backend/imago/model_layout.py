@@ -8,6 +8,7 @@ Directory contract under ``model_root`` (``/data/ComfyUI/models``):
 - ``text_encoders/<encoder-arch>__<precision>.<ext>`` (shared pool)
 - ``vae/<vae-arch>__<variant>.<ext>`` (shared pool)
 - ``upscale_models/<scale>-<name>.<ext>`` (shared pool)
+- ``SEEDVR2/`` (SeedVR2 weights and text embeddings)
 """
 
 from __future__ import annotations
@@ -15,6 +16,9 @@ from __future__ import annotations
 import re
 from functools import lru_cache
 from typing import Iterable
+
+#: The directory under ``model_root`` that holds the SeedVR2 weights.
+SEEDVR2_DIR = "SEEDVR2"
 
 #: How file-format tokens (precision, quantization, component kind) read.
 #: Checkpoint-name words come from the declared bundles instead.

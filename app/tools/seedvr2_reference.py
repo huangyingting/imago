@@ -119,7 +119,7 @@ def run_reference(local: dict, args) -> dict:
         if model is not None and next(model.parameters()).device.type == "meta":
             materialize_model(runner, name, ctx["dit_device"], runner.config, debug)
 
-    video = reference["video"].to(args.device)
+    video = local["video"].to(args.device)
     torch.manual_seed(args.seed)
     torch.cuda.manual_seed_all(args.seed)
     latent = runner.vae_encode([video])[0]
@@ -185,6 +185,8 @@ def report(local: dict, reference: dict) -> dict:
 
 
 def main() -> int:
+    from imago.seedvr2.runner import default_model_dir
+
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--input", required=True, help="input image")
     ap.add_argument("--input-size", type=int, default=512, help="resize the input to NxN first")
@@ -193,9 +195,7 @@ def main() -> int:
     ap.add_argument("--model", default="seedvr2_ema_7b_fp16.safetensors")
     ap.add_argument(
         "--model-dir",
-        default=os.path.join(
-            os.environ.get("IMAGO_MODEL_ROOT", "/data/ComfyUI/models"), "SEEDVR2"
-        ),
+        default=default_model_dir(),
     )
     ap.add_argument("--device", default="cuda:0")
     args = ap.parse_args()

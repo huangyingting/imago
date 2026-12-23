@@ -13,7 +13,7 @@ Use `StudioWorkbench` for the shell, `StudioField` for labels/errors/hints, `Stu
 
 ## Tokens and interaction
 
-- Use `styles.css` tokens: `--workbench-input-min`, `--workbench-program-min`, `--workbench-gap`, `--side-panel-width`, `--panel-surface`, `--control-surface`, `--line`, `--accent`, `--hot`, `--muted`, and `--step-0` through `--step-6`.
+- Use `styles.css` tokens: `--workbench-gap`, `--side-panel-width`, `--panel-surface`, `--control-surface`, `--line`, `--accent`, `--hot`, `--muted`, and `--step-0` through `--step-6`.
 - Short controls use inline `StudioField` rows with aligned labels. Guidance belongs in the label tooltip plus an `aria-describedby` target, not permanent prose under every field.
 - Use a single primary action for submission. Preview, describe and secondary actions use secondary buttons. Do not create separate visual button systems per feature.
 - Errors use the shared field error pattern and a concise summary. Unsupported combinations explain why and which dependency is missing; never silently clear an incompatible input.

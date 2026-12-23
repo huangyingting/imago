@@ -2246,7 +2246,8 @@
     ],
     "translations": {
       "zh-CN": {
-        "Qwen Image 2.1: 25 steps, Euler, simple schedule, CFG 1 (raise CFG only when using negative prompt).": "Qwen Image 2.1：25 步，Euler，simple 调度，CFG 1（仅在使用负面提示词时调高 CFG）。"
+        "Qwen Image 2.1: 25 steps, Euler, simple schedule, CFG 1 (raise CFG only when using negative prompt).": "Qwen Image 2.1：25 步，Euler，simple 调度，CFG 1（仅在使用负面提示词时调高 CFG）。",
+        "Remove background": "一键去背景"
       }
     },
     "variant": "base",
@@ -2422,7 +2423,8 @@
     ],
     "translations": {
       "zh-CN": {
-        "Qwen Image 2.1: 25 steps, Euler, simple schedule, CFG 1 (raise CFG only when using negative prompt).": "Qwen Image 2.1：25 步，Euler，simple 调度，CFG 1（仅在使用负面提示词时调高 CFG）。"
+        "Qwen Image 2.1: 25 steps, Euler, simple schedule, CFG 1 (raise CFG only when using negative prompt).": "Qwen Image 2.1：25 步，Euler，simple 调度，CFG 1（仅在使用负面提示词时调高 CFG）。",
+        "Remove background": "一键去背景"
       }
     },
     "variant": "base",

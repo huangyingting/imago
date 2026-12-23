@@ -37,7 +37,7 @@ export interface UseApplyRunSettingsInputs {
   setSensitiveOptIn: Dispatch<SetStateAction<boolean>>;
   setSidebarOpen: Dispatch<SetStateAction<boolean>>;
   setSidebarTab: Dispatch<SetStateAction<"new" | "recent">>;
-  setSize: Dispatch<SetStateAction<1024 | 2048>>;
+  setSize: Dispatch<SetStateAction<number | null>>;
   setSteps: Dispatch<SetStateAction<number>>;
   setStrictAttribution: Dispatch<SetStateAction<boolean>>;
   setSuiteSeedBatches: Dispatch<SetStateAction<number>>;
@@ -243,7 +243,8 @@ export function useApplyRunSettings({
     if (run.kind === "sweep") setBaseModel(run.base_model);
     setProtocol(run.protocol);
     setSamplingProfile(run.sampling_profile);
-    setSize(run.width === 2048 && run.height === 2048 ? 2048 : 1024);
+    // A size the service no longer offers falls back to its default.
+    setSize(run.width === run.height && options?.limits.sizes.includes(run.width) ? run.width : null);
     setSteps(run.steps);
     const firstCase = run.cases[0];
     if (run.sampling_profile === "canonical" && firstCase) {

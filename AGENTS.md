@@ -14,7 +14,7 @@
 ### Model contract
 A model family is one backend. Everything specific to it lives in its contract module plus its runtime module or package under `backend/imago/backends/`, with weight code in `backend/imago/models/`:
 - `<id>_contract.py`: the `BackendDescriptor`. It declares tasks, features, capability contracts, presets (sampling defaults, workflows via `sampling_profile`, `refine_defaults`), the checkpoint signature, VAE prefixes, edit-mode prompts, translations of the labels and hints it publishes, the render compiler, and the runtime class. The Studio keeps no text of its own for a model.
-- The runtime module or package: the `ModelBackend` that loads weights, renders, and redraws. The backend subclasses `ComponentBackend` and declares `model_config` and its runtime class. The runtime subclasses `ComponentRuntime`, declares each model part as a `Component` with a loader, and implements `refine_frame` for redraws. The shared code handles residency, eviction, host-memory parking, prefetch, GPU reservations, redraw tiling, bundle checks and metadata. Optional hooks (`validate_assets`, `validate_lora`, `edit_canvas_dimensions`, `conditioning_runtime`) are implemented only when the descriptor declares what they serve.
+- The runtime module or package: the `ModelBackend` that loads weights, renders, and redraws. The backend subclasses `ComponentBackend` and declares `model_config` and its runtime class. The runtime subclasses `ComponentRuntime`, declares each model part as a `Component` with a loader, and implements `refine_frame` for redraws. The shared code handles residency, eviction, host-memory parking, prefetch, GPU reservations, redraw tiling, bundle checks and metadata. Optional hooks (`validate_assets`, `validate_lora`, `edit_canvas_dimensions`, `conditioning_runtime`, `validate_plan_assets`, `generation_metadata`, `render_multipass`; the protocols in `backends/base.py`) are implemented only when the descriptor declares what they serve.
 
 To add a model, write the contract (including the descriptor's `translations` for every label and hint it publishes) and the runtime, list the descriptor in `backends/descriptors.py`, and declare its bundle in `infra/models.yml`. Planning, jobs, validation, Studio workflows, comparisons and the UI read the descriptor; never name a model family in them, so adding a family needs no Studio change. Then regenerate the two generated files, in this order (tests fail while either is stale):
 1. `backend/imago/model_bundles.json`, the packaged bundle catalog: `cd app && .venv/bin/python -m imago.bundles --write` after any change to `infra/models.yml`.
@@ -41,7 +41,7 @@ Run these from the repo root:
 
 ## 4. Stored Data
 - **No compatibility code.** Do not add readers for old formats, back-fills, aliases, tombstones, or migrations.
-- Each store accepts only its current version. The versions are the `*_SCHEMA_VERSION` / `*_STORE_VERSION` constants in `jobs.py`, `metadata.py`, `comparisons.py`, `batch.py`, `recipes.py` and `bundles.py`.
+- Each store accepts only its current version. The versions are the `*_SCHEMA_VERSION` / `*_STORE_VERSION` constants in `jobs.py`, `metadata.py`, `comparisons.py`, `batch.py`, `recipes.py`, `workflow_templates.py` and `bundles.py`.
 - **When a stored format changes, reset the job queues** on every node (nodes are independent, so in parallel):
   1. Stop imago.
   2. Export the queued and running jobs.

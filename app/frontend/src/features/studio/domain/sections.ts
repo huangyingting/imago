@@ -96,6 +96,3 @@ export const STUDIO_SETTINGS_FIELDS = Object.fromEntries(
 export const STUDIO_SECTION_ORDER = Object.fromEntries(
   STUDIO_SETTINGS_SECTIONS.map((section, order) => [section.id, order]),
 ) as Readonly<Record<string, number>>;
-
-/** The Studio workflow the current form settings select. */
-export type StudioWorkflowId = "text-to-image" | "image-edit" | "visual-guidance" | "remove-background";

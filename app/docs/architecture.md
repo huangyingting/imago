@@ -50,7 +50,7 @@ flowchart TB
 
     subgraph Inference
         BACKENDS[Backend registry and render sessions]
-        PIPE[Krea2 / MOSS runtime]
+        PIPE[Model backend runtimes]
         EDIT[enhancers.py, negative_prompt.py, depth_estimation.py]
         STAGES[tiled_redraw.py, seedvr2, blend.py]
     end
@@ -150,7 +150,7 @@ The public override layer is deliberately narrower than TOML. It maps
 allowlisted generation fields onto the already-resolved service configuration;
 operational paths other than the relative job subdirectory are never accepted
 from clients. `"random"` seeds become concrete before the SQLite transaction.
-Job requests use schema 18; stored rows with any other version are rejected.
+Job requests use schema 22 (`JOB_REQUEST_SCHEMA_VERSION`); stored rows with any other version are rejected.
 `workflow` selects one of the sampling programs the model declares (for
 example Krea 2 `fast` and `explore`, MOSS `fast`) and resolves to `standard`.
 Uploaded images travel in one `references` block: `mode` names one of the
@@ -179,7 +179,7 @@ stateDiagram-v2
 
 ### Configuration
 
-`config.py` parses only schema-3 TOML, rejects unknown keys, permits only the
+`config.py` parses only schema-6 TOML (`CONFIG_SCHEMA`), rejects unknown keys, permits only the
 `[pipeline-overrides]` table, and requires pinned profile metadata. It resolves
 profile values before constructing the workflow configuration.
 
@@ -189,7 +189,7 @@ Profile application is a separate mutation operation:
 2. Select the target profile revision and Identity Edit state.
 3. Remove managed profile keys.
 4. Optionally preserve existing pipeline overrides.
-5. render a temporary schema-3 file;
+5. render a temporary schema-6 file;
 6. parse the temporary file;
 7. copy the original to a timestamped backup;
 8. atomically replace the original.
@@ -251,12 +251,12 @@ Conditioning ownership remains explicit:
 | Direct text | Prompt | Profile/default model and selected semantic axes | None beyond the selected plan |
 | Identity Edit | Subject plus optional scene | Identity protocol over a compatible non-tiled profile | Other reference protocols, tiled redraw |
 | Depth Control | One managed image | Fast or fidelity depth protocol | Other reference protocols, Visual Relay, guidance shaping, tiled redraw |
-| Style Reference | One or two ordered managed images, optionally one catalogued character and approved LoRAs | Selected Krea 2 checkpoint and sampling schedule, retained stack then Ostris static adapter, 8 steps, CFG 1 | Unapproved/unregistered LoRAs, multiple characters, Fast/Explore, other references, guidance shaping, tiled redraw, ColorMatch |
+| Style Reference | One or two ordered managed images, optionally one catalogued character and approved LoRAs | The model's declared style-reference schedule (Krea 2: the selected checkpoint and sampling schedule, retained stack then Ostris static adapter, 8 steps, CFG 1) | Unapproved/unregistered LoRAs, multiple characters, Fast/Explore, other references, guidance shaping, tiled redraw, ColorMatch |
 
 Style Reference images are transient job-owned inputs. They are stored in the
 existing managed-reference store and retained while a job is queued or running,
-but never become recipe data. The request envelope uses schema 18 and the
-generation manifest schema 17; every enhancement carries direct model upscaling and DLSS5NR settings
+but never become recipe data. The request envelope uses schema 22 and the
+generation manifest schema 20 (`metadata.SCHEMA_VERSION`); every enhancement carries direct model upscaling and DLSS5NR settings
 (placement, conditioning, and finishing seed), disabled unless selected. The
 submitted-job SQLite schema is version 2. Compare and MCP intentionally remain
 direct-text-only.
@@ -298,9 +298,10 @@ Validation is split so inexpensive errors fail first:
 | Output | writable state/source-output/job-output/idle-output/probe-output directories and service port |
 
 Disabled stages do not require their models. Identity Edit cannot be combined
-with tiled redraw. Style Reference availability requires the selected Krea 2
-checkpoint, Ostris protocol adapter, a Qwen checkpoint containing vision
-weights, and the image VAE. Character classification and non-character
+with tiled redraw. Style Reference availability requires a model whose
+descriptor declares the `style_reference` task, with the assets it names
+installed (for Krea 2: the selected checkpoint, Ostris protocol adapter, a
+Qwen checkpoint containing vision weights, and the image VAE). Character classification and non-character
 `style_reference` capability flags are owned by validated server-side LoRA
 collection manifests rather than request data, publishers, or path naming.
 Compatibility is explicit per item so a future collection addition is not
@@ -457,10 +458,10 @@ components it used are prefetched into free GPU memory while outputs save.
 The outer OOM handler releases every component.
 
 Theme expansion and descriptions use the runtime of the backend whose
-descriptor is `vision_language` (Krea 2's Qwen3-VL); they do not replace the
-active diffusion backend. Themes expand with the `expansion_prompt` that
-descriptor declares (Krea's official instructions, recorded with their source
-in image metadata); without one, theme mode is rejected.
+descriptor is `vision_language` (for example Krea 2's Qwen3-VL); they do not
+replace the active diffusion backend. Themes expand with the `expansion_prompt`
+that descriptor declares (for Krea 2, Krea's official instructions, recorded
+with their source in image metadata); without one, theme mode is rejected.
 
 Weighted negative syntax is resolved before conditioning, only for models
 whose descriptor declares `weighted_negative_prompt`; other models reject it. Negative-conditioning
@@ -537,8 +538,8 @@ sample count, P50, P95, and maximum; recent samples are capped and contain no
 prompt text or paths. Queue wait is the time between durable job creation and
 claim, or source prompt indexing and dispatch for rows indexed after schema 8;
 Rows without a timestamp are not assigned a fabricated wait.
-Model loads report actual cold loads, not cache hits; Krea switches also
-identify whether the DiT or adapter configuration changed.
+Model loads report actual cold loads, not cache hits; model switches are
+recorded per backend.
 
 Job `result.timings` records inclusive wall timings. For
 nested stages, `base_sample_exclusive` is the parent time not already covered by
@@ -643,8 +644,10 @@ the official SeedVR2 implementation. It is not a production dependency.
 
 `imago.backends` provides `ModelBackend`, `BackendDescriptor`,
 `RenderRequest`, `RenderSession`, and a lazy process-wide registry. Built-in
-backend IDs are `krea2` (the default), `moss_image`, `moss_image_dmd`,
-`z_image`, `qwen_image` and `ideogram46`.
+backend IDs are `krea2`, `moss_image`, `moss_image_dmd`, `z_image`,
+`qwen_image` and `ideogram46`. No backend is special: the bundle marked
+`default: true` in `infra/models.yml` is what a configuration renders with
+until a recipe or request chooses another model.
 Descriptor discovery does not construct model runtimes. The shared model bundle
 catalog supplies backend identity and component paths; planning uses declared or
 template metadata without requiring installed weights. Existence and compatibility
@@ -681,7 +684,7 @@ Provisioning and systemd use the configured path.
 A backend declares `required_roles`, supported tasks and reference modes,
 and a `ComposerPolicy` (steps, workflow choices,
 sampling overrides and translated hint keys). Shared finish specs live in
-`stages.py`, not in Krea's capability table. New adapters register their own
+`stages.py`, not in any backend's capability table. New adapters register their own
 conditioning/denoise contracts and reuse shared finish specs. Unknown known
 checkpoint architectures without a registered backend fail explicitly.
 
@@ -703,7 +706,7 @@ each image's hash by role, with the mode, to output provenance.
 ### Backend seam
 
 A backend registers a factory under its id. `resolve_backend(plan)` selects the
-backend named by the plan's foundation (defaulting to `krea2`). For a
+backend named by the plan's foundation. For a
 single-pass render the workflow calls `backend.runtime(cfg, plan)`, then
 `backend.prepare_render(runtime, RenderRequest(...))`, which returns a
 `RenderSession` that encodes conditioning once and exposes `sample(seed)`
@@ -736,9 +739,9 @@ contracts (`capabilities`) and its pure `render_compiler` returning
 shared finishing contracts. A backend cannot
 select another backend's conditioning or denoising contracts. The current plan
 schema includes foundation backend/bundle identity and explicit guidance in
-the fingerprint. Krea's configured,
-Fast, Explore, identity, style-reference, relay, and structure-control kernels
-retain their original schedules and adapter lifecycles.
+the fingerprint. Each backend's programs keep the schedules and adapter
+lifecycles its contract declares (for example Krea 2's configured, Fast,
+Explore, identity, style-reference, relay, and structure-control kernels).
 
 All backends share the existing pixel finishing order, including model upscale,
 SeedVR2, blend, cleanup, restoration, tonal balance, and DLSS5NR. DLSS still

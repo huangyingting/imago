@@ -182,7 +182,9 @@ function CompareViewComponent({
   const [overrideSampling, setOverrideSampling] = useState(false);
   const [sampler, setSampler] = useState<Sampler>("");
   const [scheduler, setScheduler] = useState<Scheduler>("");
-  const [size, setSize] = useState<1024 | 2048>(1024);
+  // The chosen render size; the service's default until one is chosen.
+  const [chosenSize, setSize] = useState<number | null>(null);
+  const size = chosenSize ?? options?.limits.sizes[0] ?? 0;
   const [steps, setSteps] = useState(0);
   // Until the comparison overrides it, sampling is the base model's own
   // published preset.

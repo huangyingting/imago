@@ -32,6 +32,11 @@ _AUTO_MEMORY_RESERVATIONS: dict[str, int] = {}
 QuantizationKind = Literal["compute", "fp8", "int8", "mixed"]
 
 
+def state_uses_float8(state: Mapping[str, Tensor]) -> bool:
+    """Whether any tensor of a checkpoint state is stored in an FP8 dtype."""
+    return any(tensor.dtype in FLOAT8_DTYPES for tensor in state.values())
+
+
 class CheckpointState(dict[str, Tensor]):
     """Raw tensors with optional safetensors file metadata."""
 

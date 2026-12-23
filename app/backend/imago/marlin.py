@@ -55,10 +55,6 @@ def device_supports_marlin(
     return marlin_kernels_available()
 
 
-def state_uses_float8(state: Mapping[str, Tensor]) -> bool:
-    return any(tensor.dtype in FLOAT8_DTYPES for tensor in state.values())
-
-
 def extract_fp8_scale_metadata(
     state: Mapping[str, Tensor],
 ) -> tuple[dict[str, Tensor], dict[str, Tensor], bool]:

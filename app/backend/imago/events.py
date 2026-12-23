@@ -157,11 +157,6 @@ class EventHub:
         self._closed = False
 
     @property
-    def subscriber_count(self) -> int:
-        with self._lock:
-            return len(self._subscribers)
-
-    @property
     def last_event_id(self) -> int:
         with self._lock:
             return self._sequence

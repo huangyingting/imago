@@ -48,7 +48,7 @@ def _write_config(file: Path, text: str) -> None:
         if key not in overrides
     }
     values = {
-        "config-schema": 5,
+        "config-schema": 6,
         "pipeline-profile": "balanced",
         "profile-revision": 1,
         **operational,
@@ -80,7 +80,7 @@ def test_toml_config_supplies_service_options(tmp_path):
 def test_dlss_toml_overrides(tmp_path):
     file = tmp_path / "dlss.toml"
     file.write_text(
-        'config-schema = 5\n'
+        'config-schema = 6\n'
         'pipeline-profile = "fast"\n'
         'profile-revision = 1\n'
         '[pipeline-overrides]\n'
@@ -240,7 +240,7 @@ def test_config_rejects_implicit_schema_v1(tmp_path):
 
     with pytest.raises(
         SystemExit,
-        match="schema-5 configuration requires",
+        match="schema-6 configuration requires",
     ):
         parse_args(["--config", str(file)])
 
@@ -264,7 +264,7 @@ def test_generate_config_writes_profile_selector_and_round_trips(tmp_path):
 
     with file.open("rb") as fh:
         generated = tomllib.load(fh)
-    assert generated["config-schema"] == 5
+    assert generated["config-schema"] == 6
     assert generated["pipeline-profile"] == "balanced"
     assert generated["profile-revision"] == 1
     assert "reference-mode" not in generated
@@ -338,7 +338,7 @@ def test_generate_config_writes_profile_selector_and_round_trips(tmp_path):
     assert "idle-output-dir" not in generated
 
     args = parse_args(["--config", str(file)])
-    assert args.config_schema == 5
+    assert args.config_schema == 6
     assert args.pipeline_profile == "balanced"
     assert args.profile_revision == 1
     assert args.reference_mode is None
@@ -355,7 +355,7 @@ def test_generate_config_writes_profile_selector_and_round_trips(tmp_path):
     assert args.probe_output_dir == "media/evaluations"
     assert args.service_mode is False
     cfg = config_from_args(args)
-    assert cfg.config_schema == 5
+    assert cfg.config_schema == 6
     assert cfg.pipeline_profile == "balanced"
     assert cfg.profile_revision == 1
     assert 0 <= cfg.seed <= cli.MAX_SEED
@@ -367,7 +367,7 @@ def test_profile_overrides_take_precedence_and_stay_scoped(tmp_path):
     file = tmp_path / "imago.toml"
     _write_config(
         file,
-        "config-schema = 5\n"
+        "config-schema = 6\n"
         'pipeline-profile = "balanced"\n'
         "profile-revision = 1\n"
         'media-dir = "custom-media"\n\n'
@@ -389,7 +389,7 @@ def test_profile_rejects_managed_setting_at_top_level(tmp_path):
     file = tmp_path / "imago.toml"
     _write_config(
         file,
-        "config-schema = 5\n"
+        "config-schema = 6\n"
         'pipeline-profile = "balanced"\n'
         "profile-revision = 1\n"
         "steps = 6\n"
@@ -402,7 +402,7 @@ def test_profile_rejects_managed_setting_at_top_level(tmp_path):
 @pytest.mark.parametrize(
     "metadata",
     [
-        "config-schema = 5\n",
+        "config-schema = 6\n",
         "profile-revision = 1\n",
     ],
 )
@@ -410,7 +410,7 @@ def test_profile_metadata_requires_complete_schema_3_header(tmp_path, metadata):
     file = tmp_path / "imago.toml"
     _write_config(file, metadata)
 
-    with pytest.raises(SystemExit, match="schema-5 configuration requires"):
+    with pytest.raises(SystemExit, match="schema-6 configuration requires"):
         parse_args(["--config", str(file)])
 
 
@@ -449,7 +449,7 @@ def test_apply_profile_replaces_pipeline_overrides_and_preserves_operations(
     ]) == 0
 
     applied = tomllib.loads(file.read_text())
-    assert applied["config-schema"] == 5
+    assert applied["config-schema"] == 6
     assert applied["pipeline-profile"] == "balanced"
     assert applied["profile-revision"] == 1
     assert applied["media-dir"] == "kept-media"
@@ -466,7 +466,7 @@ def test_apply_profile_replaces_unresolvable_profile_metadata(tmp_path):
     file = tmp_path / "imago.toml"
     _write_config(
         file,
-        "config-schema = 5\n"
+        "config-schema = 6\n"
         'pipeline-profile = "removed-profile"\n'
         "profile-revision = 1\n"
         'media-dir = "kept-media"\n',
@@ -490,7 +490,7 @@ def test_apply_profile_rejects_implicit_schema_v1(tmp_path):
 
     with pytest.raises(
         SystemExit,
-        match="schema-5 configuration requires",
+        match="schema-6 configuration requires",
     ):
         main([
             "--config",
@@ -642,7 +642,7 @@ def test_upgrade_current_profile_is_a_noop(tmp_path, capsys):
     file = tmp_path / "imago.toml"
     _write_config(
         file,
-        "config-schema = 5\n"
+        "config-schema = 6\n"
         'pipeline-profile = "balanced"\n'
         "profile-revision = 1\n"
         'media-dir = "media"\n'

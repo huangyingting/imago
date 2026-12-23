@@ -83,9 +83,6 @@ Important switches:
 | `SkipModelDownloads` | Intentional asset-free guest setup |
 | `SkipGuestConfiguration` | Infrastructure only; no Ansible |
 
-`SkipRaidConfiguration` remains an alias for `SkipGuestConfiguration`; do not
-interpret it as “configure everything except storage.”
-
 ## Deployment profiles
 
 Per-worker values live in git-ignored PowerShell data files under

@@ -3,13 +3,13 @@ import type { Dispatch, SetStateAction } from "react";
 import type { ImageDescriptionSession } from "../../../components/ImageDescriptionPanel";
 import type { Locale } from "../../../i18n";
 import type { GenerationDraft } from "../../../lib/generation";
-import type { GenerationDefaults } from "../../../types/api";
+import type { GenerationDefaults, StudioWorkflowDefinition } from "../../../types/api";
 import type { PromptQueuePlan } from "../domain/promptQueue";
-import type { StudioWorkflowId } from "../domain/sections";
 import type { ComposerTextParams } from "../text";
 
 interface ComposerFooterProps {
-  activeWorkflowId: StudioWorkflowId;
+  /** The published workflow the form selects; null until the service lists them. */
+  activeWorkflow: StudioWorkflowDefinition | null;
   anyEditUploadBusy: boolean;
   c: (key: string, params?: ComposerTextParams) => string;
   defaults: GenerationDefaults | null;
@@ -30,7 +30,7 @@ interface ComposerFooterProps {
 
 /** Submit bar: repeat count, draft-only, prompt-queue status, and Generate. */
 export function ComposerFooter({
-  activeWorkflowId,
+  activeWorkflow,
   anyEditUploadBusy,
   c,
   defaults,
@@ -48,12 +48,15 @@ export function ComposerFooter({
   styleReferenceUploadBusy,
   submitting,
 }: ComposerFooterProps) {
+  // A workflow whose prompt is optional runs once on its source image: it
+  // offers no prompt description or repeats and is named by its own label.
+  const promptOptional = activeWorkflow?.prompt_optional === true;
   return (
     <>
       <footer className="composer__footer">
         <div className="composer__submit">
           <div className="composer__primary-actions">
-            {activeWorkflowId !== "remove-background" && (
+            {!promptOptional && (
             <button
               type="button"
               className="button button--secondary button--describe"
@@ -75,7 +78,7 @@ export function ComposerFooter({
               {c("Describe image")}
             </button>
             )}
-            {!queueEachLine && activeWorkflowId !== "remove-background" && (
+            {!queueEachLine && !promptOptional && (
               <div
                 id="generation-repeat"
                 className="segmented segmented--tight generation-repeat"
@@ -121,8 +124,8 @@ export function ComposerFooter({
               ) : (
                 <Sparkles size={15} aria-hidden="true" />
               )}
-              {activeWorkflowId === "remove-background"
-                ? c("Remove background")
+              {promptOptional && activeWorkflow
+                ? c(activeWorkflow.label)
                 : queueEachLine
                 ? promptQueueOverLimit
                   ? c("Review prompt size")
@@ -139,9 +142,9 @@ export function ComposerFooter({
                     ? c("Generate ×{count}", { count: repeatCount })
                     : draftOnly
                       ? c("Generate draft")
-                      : activeWorkflowId === "image-edit"
+                      : activeWorkflow?.edit_mode
                         ? c("Apply edit")
-                        : activeWorkflowId === "visual-guidance"
+                        : activeWorkflow?.canvas === "guidance-references"
                           ? c("Generate guided")
                           : c("Generate")}
             </button>

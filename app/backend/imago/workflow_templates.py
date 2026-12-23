@@ -61,6 +61,9 @@ MAX_TEMPLATE_TAGS = 8
 MAX_SHOTS = 64
 MAX_RUN_ITEMS = 100
 MAX_PROMPT_FILE_LINES = 100
+#: Bounds of a template's or run's requested output side, in pixels.
+MIN_OUTPUT_SIDE = 64
+MAX_OUTPUT_SIDE = 8192
 
 EXECUTION_MODES = frozenset({"fanout", "per_image", "prompt_file"})
 TEMPLATE_CATEGORIES = frozenset(
@@ -778,12 +781,12 @@ def _parse_shot(raw: object, index: int) -> TemplateShot:
         )
     prompt = _text(raw.get("prompt"), f"shots[{index}].prompt", MAX_PROMPT_LENGTH)
     width = (
-        _positive_int(raw["width"], f"shots[{index}].width", minimum=64, maximum=8192)
+        _positive_int(raw["width"], f"shots[{index}].width", minimum=MIN_OUTPUT_SIDE, maximum=MAX_OUTPUT_SIDE)
         if raw.get("width") is not None
         else None
     )
     height = (
-        _positive_int(raw["height"], f"shots[{index}].height", minimum=64, maximum=8192)
+        _positive_int(raw["height"], f"shots[{index}].height", minimum=MIN_OUTPUT_SIDE, maximum=MAX_OUTPUT_SIDE)
         if raw.get("height") is not None
         else None
     )
@@ -841,9 +844,9 @@ def _parse_defaults(raw: object) -> dict[str, Any]:
     if raw.get("model") is not None and raw.get("model") != "":
         normalized["model"] = _text(raw["model"], "defaults.model", 256)
     if raw.get("width") is not None:
-        normalized["width"] = _positive_int(raw["width"], "defaults.width", minimum=64, maximum=8192)
+        normalized["width"] = _positive_int(raw["width"], "defaults.width", minimum=MIN_OUTPUT_SIDE, maximum=MAX_OUTPUT_SIDE)
     if raw.get("height") is not None:
-        normalized["height"] = _positive_int(raw["height"], "defaults.height", minimum=64, maximum=8192)
+        normalized["height"] = _positive_int(raw["height"], "defaults.height", minimum=MIN_OUTPUT_SIDE, maximum=MAX_OUTPUT_SIDE)
     if raw.get("steps") is not None:
         normalized["steps"] = _positive_int(raw["steps"], "defaults.steps", minimum=1, maximum=100)
     if raw.get("use_source_size") is not None:
@@ -1530,11 +1533,11 @@ def _normalize_run_settings(
     height_raw = raw_settings.get("height", defaults.get("height"))
     if width_raw is not None:
         settings["width"] = _positive_int(
-            width_raw, "settings.width", minimum=64, maximum=8192, error_cls=InvalidWorkflowRunRequest
+            width_raw, "settings.width", minimum=MIN_OUTPUT_SIDE, maximum=MAX_OUTPUT_SIDE, error_cls=InvalidWorkflowRunRequest
         )
     if height_raw is not None:
         settings["height"] = _positive_int(
-            height_raw, "settings.height", minimum=64, maximum=8192, error_cls=InvalidWorkflowRunRequest
+            height_raw, "settings.height", minimum=MIN_OUTPUT_SIDE, maximum=MAX_OUTPUT_SIDE, error_cls=InvalidWorkflowRunRequest
         )
     if raw_settings.get("steps", defaults.get("steps")) is not None:
         settings["steps"] = _positive_int(

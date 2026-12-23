@@ -55,29 +55,13 @@ drive, or an adapter format other than LoKR, needs a new driver here.
 
 New Krea 2 projects use a pinned
 [OneTrainer fork](https://github.com/ifmylove2011/OneTrainer) and the public
-GirlsLike-Krea2 recipe: factor 24 decomposed LoKr, vec trick, INT_W8A8,
-BF16, `NEG_SQUARE`, Automagic3, constant `3e-4` LR, 1024 buckets, batch 1, and
-31 epochs. Fizgig prepares datasets and captions with the FP8 Qwen3-VL text
-encoder; it is also available as a training backend (`--backend fizgig`).
-
-Pinned revisions:
-
-- OneTrainer GirlsLike compatibility fork:
-  `0bba10c8c7cc795fade3e0c7492b9937f36b7152`
-- Fizgig: `f320f2b301904114b4b7ebac8ff3ac068c079f01`
-- Krea-2-Raw Diffusers snapshot:
-  `6b0ece7fffb640c5e3bcbe0a7f10f66b8e60a603`
-
-OneTrainer's three missing editable dependencies are cloned separately at
-pinned revisions during setup:
-
-- Diffusers `1ffa4236a48af8d1d2eaeed6c84027af19acfc39`
-- MGDS `3a6994ad18a490acc4f3876658167525b7d88da7`
-- Muon `f90a42b28e00b8d9d2d05865fe90d9f39abcbcbd`
-
-Fizgig training uses the single-file RAW DiT, Turbo LoRA (previews), and FP8
-text encoder from `Comfy-Org/Krea-2`, and the VAE of the first declared Krea 2
-bundle.
+GirlsLike-Krea2 recipe. Fizgig prepares datasets and captions; it is also
+available as a training backend (`--backend fizgig`). The recipe, the pinned
+revisions (the OneTrainer fork and the editable dependencies setup clones for
+it, Fizgig, and the Diffusers base snapshot) and the model files each trainer
+loads are the profile `TRAINING` in
+`backend/imago/backends/krea2_contract.py`; read them there or under
+`training.krea2` in `backend/imago/model_bundles.json`.
 
 ## Boundaries
 
@@ -176,9 +160,9 @@ The default contract:
 - selects up to 30 suitable images from at most 500 inputs;
 - reuses existing captions and generates only missing captions;
 - runs the family's pinned OneTrainer recipe for the configured epoch count
-  (`queue.epochs`, the profile's default: 31 for Krea 2);
-- retains the latest **eight** complete optimizer checkpoints (the profile's
-  default `queue.rolling_backup_count`);
+  (`queue.epochs`, defaulting to the profile's);
+- retains the latest complete optimizer checkpoints (`queue.rolling_backup_count`,
+  defaulting to the profile's);
 - stops Imago only while captioning, training, or evaluating on the GPU;
 - resumes the latest validated checkpoint after a service or machine restart;
 - evaluates the retained checkpoints with four fixed prompts at seed `424242`,
@@ -409,26 +393,25 @@ the trainer.
 
 ## Training recipes
 
-Each family's profile fixes its recipes. For Krea 2, the default OneTrainer
-configuration reproduces the public GirlsLike-Krea2 recipe:
+Each family's profile fixes its recipes: the values are the configuration
+template of the profile's `onetrainer` trainer. For Krea 2 it reproduces the
+public GirlsLike-Krea2 recipe, and its settings serve these purposes:
 
-| Setting | Default | Reason |
-|---|---:|---|
-| Resolution | 1024 x 1024 area buckets | Preserve face and full-body detail |
-| LoKr | dim/alpha 100000, factor 24, vec trick | GirlsLike compatibility |
-| Epochs | 31 | Public GirlsLike recipe |
-| LR / scheduler | `3e-4` / constant | Public GirlsLike recipe |
-| Optimizer | Automagic3, fused backward | Per-parameter adaptive optimizer |
-| Timestep distribution | `NEG_SQUARE` | Fork-specific GirlsLike setting |
-| Model / train dtype | INT_W8A8 / BF16 | H100-friendly memory profile |
-| Batch / accumulation | 1 / 1 | Fused backward requires accumulation 1 |
-| Backup | every epoch and before save, rolling | Recover after reboot while bounding disk use |
+| Setting | Reason |
+|---|---|
+| Resolution (area buckets) | Preserve face and full-body detail |
+| LoKr dim/alpha, factor and vec trick | GirlsLike compatibility |
+| Epochs, LR and scheduler | Public GirlsLike recipe |
+| Optimizer (Automagic3, fused backward) | Per-parameter adaptive optimizer |
+| Timestep distribution (`NEG_SQUARE`) | Fork-specific GirlsLike setting |
+| Model and train dtypes | H100-friendly memory profile |
+| Batch and accumulation | Fused backward requires accumulation 1 |
+| Rolling backups every epoch and before save | Recover after reboot while bounding disk use |
 
 `generated/onetrainer-config.json` and
 `generated/onetrainer-concepts.json` are regenerated from `training.toml`.
-The pipeline invokes the profile's pinned preset
-(`training_presets/krea2_lokr_xxx_am_full24.json` for Krea 2) and overlays
-all recipe-critical values. This is a compatibility fork, not OneTrainer's
+The pipeline invokes the profile's pinned preset and overlays all
+recipe-critical values. This is a compatibility fork, not OneTrainer's
 official main branch; official OneTrainer does not currently provide this
 fork's `NEG_SQUARE` and Automagic3 combination.
 
@@ -437,11 +420,10 @@ knobs in `[training]` configure Fizgig and are not silently substituted into
 this fixed OneTrainer recipe. Only shared controls
 such as `seed` and `minimum_free_vram_gib` apply to both backends.
 
-Set `training.backend = "fizgig"` to use Krea 2's factor-8 full-matrix recipe.
-That backend targets about 1200 image presentations, selects 20-60
-epochs, uses adaptive `5e-5..1e-4` LR, EMA 0.98, per-image loss handling,
-cached latents/text, and matched previews. Factor 8 produces an adapter around
-400 MB in Fizgig measurements.
+Set `training.backend = "fizgig"` to use the profile's `fizgig` recipe: its
+defaults fix the LoKr factor, the target number of image presentations, the
+epoch bounds, the adaptive LR range and EMA. It adds per-image loss handling,
+cached latents/text, and matched previews.
 
 The Fizgig backend selects epochs as:
 

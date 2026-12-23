@@ -16,6 +16,7 @@ import {
   KREA2_MODEL,
   backendLike,
   composerOptions,
+  withPublishedWorkflows,
 } from "./backendFixtures";
 import { overlay, render, type RenderHarness } from "./harness";
 
@@ -219,7 +220,7 @@ async function mount(
   )
     ? recipes
     : [DEFAULT_RECIPE, ...recipes];
-  vi.spyOn(api, "defaults").mockResolvedValue(defaults);
+  vi.spyOn(api, "defaults").mockResolvedValue(withPublishedWorkflows(defaults));
   if (!vi.isMockFunction(api.identityReferences)) {
     vi.spyOn(api, "identityReferences").mockResolvedValue({ references: [] });
   }

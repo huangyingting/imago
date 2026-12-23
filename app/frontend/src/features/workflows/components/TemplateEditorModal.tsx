@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { isMessageKey, useI18n } from "../../../i18n";
 import type {
   ModelBackend,
+  NumericRange,
   WorkflowExecutionMode,
   WorkflowSeedStrategy,
   WorkflowTemplate,
@@ -64,6 +65,10 @@ interface TemplateEditorModalProps {
   initialTemplate: WorkflowTemplate | null;
   initialDraft?: WorkflowTemplateDraft | null;
   modelBackends: Record<string, ModelBackend>;
+  /** The most images one slot may take, as the service publishes it. */
+  maxSlotItems: number;
+  /** Bounds of a requested output side; null until the service lists them. */
+  outputSide: Required<NumericRange> | null;
   saving: boolean;
   error: string | null;
   onClose: () => void;
@@ -134,8 +139,8 @@ function parseTagList(raw: string): string[] {
 
 function defaultSlotsForMode(
   executionMode: WorkflowExecutionMode,
-  referenceModeId: string | null,
   roles: Array<{ role: string; min: number; max: number; mask: boolean }>,
+  maxSlotItems: number,
 ): SlotDraft[] {
   const primaryRole = roles.find((r) => !r.mask)?.role ?? "source";
   const secondaryRole = roles.find((r) => !r.mask && r.role !== primaryRole)?.role ?? "";
@@ -148,7 +153,7 @@ function defaultSlotsForMode(
         overflow_role: "",
         required: true,
         multiple: true,
-        max_items: 24,
+        max_items: maxSlotItems,
         mask: false,
         fallback_text: "the photo",
         description: "Upload one or more photos; each photo runs as a separate job.",
@@ -164,7 +169,11 @@ function defaultSlotsForMode(
         overflow_role: secondaryRole,
         required: true,
         multiple: true,
-        max_items: referenceModeId === "instruction" ? 10 : 4,
+        // As many images as the mode's image roles take together.
+        max_items: Math.max(1, Math.min(
+          maxSlotItems,
+          roles.filter((role) => !role.mask).reduce((total, role) => total + role.max, 0),
+        )),
         mask: false,
         fallback_text: "the reference image",
         description: "Upload shared reference photos and cite them as {{ref1}}, {{ref2}}, etc.",
@@ -193,6 +202,8 @@ export function TemplateEditorModal({
   initialTemplate,
   initialDraft = null,
   modelBackends,
+  maxSlotItems,
+  outputSide,
   saving,
   error,
   onClose,
@@ -210,7 +221,7 @@ export function TemplateEditorModal({
   const [executionMode, setExecutionMode] =
     useState<WorkflowExecutionMode>("fanout");
   const [referenceMode, setReferenceMode] = useState<string>(
-    discoveredModes[0]?.id ?? "instruction",
+    discoveredModes[0]?.id ?? "",
   );
   const [producesText, setProducesText] = useState("");
   const [acceptsText, setAcceptsText] = useState("");
@@ -248,7 +259,7 @@ export function TemplateEditorModal({
       setReferenceMode(
         seedSource.required_reference_mode ??
           discoveredModes[0]?.id ??
-          "instruction",
+          "",
       );
       setProducesText((seedSource.produces ?? []).join(", "));
       setAcceptsText((seedSource.accepts ?? []).join(", "));
@@ -312,15 +323,15 @@ export function TemplateEditorModal({
       setDescription("");
       setCategory("custom");
       setExecutionMode("fanout");
-      setReferenceMode(initialRefMode?.id ?? "instruction");
+      setReferenceMode(initialRefMode?.id ?? "");
       setProducesText("");
       setAcceptsText("any");
       setPreservedI18n(undefined);
       setSlots(
         defaultSlotsForMode(
           "fanout",
-          initialRefMode?.id ?? "instruction",
           initialRefMode?.roles ?? [],
+          maxSlotItems,
         ),
       );
       setVariables([]);
@@ -341,7 +352,7 @@ export function TemplateEditorModal({
       setReferenceStrength("");
       setSeedStrategy("incremental");
     }
-  }, [open, initialTemplate, initialDraft, mode, discoveredModes]);
+  }, [open, initialTemplate, initialDraft, mode, discoveredModes, maxSlotItems]);
 
   useEffect(() => {
     if (!open) return;
@@ -370,8 +381,8 @@ export function TemplateEditorModal({
       setSlots(
         defaultSlotsForMode(
           nextExec,
-          referenceMode,
           activeModeSpec?.roles ?? [],
+          maxSlotItems,
         ),
       );
       if (nextExec === "fanout" && shots.length === 0) {
@@ -512,12 +523,12 @@ export function TemplateEditorModal({
         use_source_size: useSourceSize,
         ...(!useSourceSize &&
         Number.isFinite(parsedWidth) &&
-        parsedWidth >= 64
+        parsedWidth >= (outputSide?.min ?? 1)
           ? { width: parsedWidth }
           : {}),
         ...(!useSourceSize &&
         Number.isFinite(parsedHeight) &&
-        parsedHeight >= 64
+        parsedHeight >= (outputSide?.min ?? 1)
           ? { height: parsedHeight }
           : {}),
         ...(referenceVariant.trim()
@@ -783,7 +794,7 @@ export function TemplateEditorModal({
                         <input
                           type="number"
                           min={1}
-                          max={100}
+                          max={maxSlotItems}
                           value={slot.max_items}
                           onChange={(event) =>
                             setSlots((prev) =>
@@ -1139,8 +1150,8 @@ export function TemplateEditorModal({
                   <span>{t("Default width")}</span>
                   <input
                     type="number"
-                    min={64}
-                    max={8192}
+                    min={outputSide?.min}
+                    max={outputSide?.max}
                     step={16}
                     value={width}
                     onChange={(event) => setWidth(event.target.value)}
@@ -1150,8 +1161,8 @@ export function TemplateEditorModal({
                   <span>{t("Default height")}</span>
                   <input
                     type="number"
-                    min={64}
-                    max={8192}
+                    min={outputSide?.min}
+                    max={outputSide?.max}
                     step={16}
                     value={height}
                     onChange={(event) => setHeight(event.target.value)}

@@ -735,7 +735,7 @@ def test_workflow_without_seedvr2(tmp_path, model_root):
     ))
     assert (result.width, result.height) == (768, 768)
     assert result.image.shape == (1, 768, 768, 3)
-    assert result.base_image.shape == (1, 512, 512, 3)
+    assert result.stages["base"].shape == (1, 512, 512, 3)
     assert set(result.stages) >= {"base", "tiled_redraw", "color_match"}
     assert len(result.paths) == 1 and os.path.exists(result.paths[0])
     assert {"text_encode", "base_sample", "tiled_redraw"} <= set(result.timings)

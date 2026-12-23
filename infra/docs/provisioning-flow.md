@@ -99,7 +99,7 @@ flowchart TD
     Dev --> Shell[5. Zsh and plugins]
     Shell --> Caddy[6. Caddy binary and unit]
     Caddy --> Models[7. Verified model assets]
-    Models --> Krea[8. Install imago last]
+    Models --> Imago[8. Install imago last]
 ```
 
 The numbered list counts imported task groups after preflight. Tags use the

@@ -22,6 +22,8 @@ interface GuidanceCanvasProps {
   onModeChange: (mode: GuidanceCanvasMode) => void;
   // Style reference state
   styleReferences: IdentityReference[];
+  /** The most Style Reference images the service accepts. */
+  maxStyleReferences: number;
   unavailableStyleReferenceIds?: ReadonlySet<string>;
   styleUploadBusy: boolean;
   styleError?: string;
@@ -74,6 +76,7 @@ export function GuidanceCanvas({
   relayAvailable,
   onModeChange,
   styleReferences,
+  maxStyleReferences,
   unavailableStyleReferenceIds,
   styleUploadBusy,
   styleError,
@@ -129,7 +132,7 @@ export function GuidanceCanvas({
     if (files.length === 0) return;
     if (mode === "style" && !styleUploadBusy) {
       // One at a time, so the busy state covers every upload.
-      for (const file of files.slice(0, Math.max(0, 2 - styleReferences.length))) {
+      for (const file of files.slice(0, Math.max(0, maxStyleReferences - styleReferences.length))) {
         await onAddStyleReference(file);
       }
     } else if (mode === "depth" && !depthUploadBusy) {
@@ -265,14 +268,14 @@ export function GuidanceCanvas({
                   </div>
                 </div>
               ))}
-              {styleReferences.length < 2 && (
+              {styleReferences.length < maxStyleReferences && (
                 <label className="workflow-canvas__card workflow-canvas__card--add">
                   {styleUploadBusy ? (
                     <LoaderCircle className="spin" size={16} aria-hidden="true" />
                   ) : (
                     <Upload size={16} aria-hidden="true" />
                   )}
-                  <span>{styleUploadBusy ? c("Uploading reference…") : c("Add second reference")}</span>
+                  <span>{styleUploadBusy ? c("Uploading reference…") : c("Add another reference")}</span>
                   <input
                     id="style-reference-add"
                     className="sr-only"
@@ -299,7 +302,7 @@ export function GuidanceCanvas({
               <span>
                 {styleUploadBusy
                   ? c("Uploading reference…")
-                  : c("Add one or two Style Reference images.")}
+                  : c("Add up to {count} Style Reference images.", { count: maxStyleReferences })}
               </span>
               <input
                 id="style-reference-add"

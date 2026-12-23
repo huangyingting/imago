@@ -72,14 +72,15 @@ def test_hub_coalesces_status_but_preserves_order():
 
 
 def test_hub_drops_readers_that_fall_too_far_behind():
-    hub = EventHub(max_backlog=4)
+    hub = EventHub(max_backlog=4, max_subscribers=1)
     subscriber = hub.subscribe()
     for index in range(6):
         hub.publish("jobs", {"index": index})
 
     assert subscriber.overflowed is True
     assert subscriber.drain(0) is None
-    assert hub.subscriber_count == 0
+    # The overflowed stream released its slot.
+    hub.subscribe().close()
 
 
 def test_hub_replays_events_missed_while_disconnected():
@@ -124,7 +125,6 @@ def test_hub_enforces_a_subscriber_ceiling_and_releases_slots():
         hub.subscribe()
     first.close()
     hub.subscribe().close()
-    assert hub.subscriber_count == 0
 
 
 def test_hub_close_unblocks_waiting_streams():
@@ -206,8 +206,6 @@ def test_events_endpoint_streams_runtime_and_job_transitions(tmp_path):
             assert types == {"status", "images"}
 
             connection.close()
-
-        assert server.events.subscriber_count == 0
 
 
 def test_events_endpoint_requires_resync_after_replay_history_is_lost(

@@ -91,7 +91,6 @@ class ScenarioComponent:
 
 @dataclass(frozen=True)
 class ScenarioBlueprint:
-    blueprint_id: str
     required_slots: tuple[str, ...]
     optional_slots: tuple[str, ...] = ()
 
@@ -2271,31 +2270,25 @@ COMPONENTS = {component.component_id: component for component in _COMPONENTS}
 
 BLUEPRINTS = {
     "portrait": ScenarioBlueprint(
-        "portrait",
         ("intent", "subject", "action", "camera", "wardrobe", "environment", "lighting"),
         ("detail",),
     ),
     "environmental": ScenarioBlueprint(
-        "environmental",
         ("intent", "subject", "action", "camera", "wardrobe", "environment", "lighting"),
         ("detail",),
     ),
     "full-body": ScenarioBlueprint(
-        "full-body",
         ("intent", "subject", "action", "camera", "wardrobe", "environment", "lighting"),
         ("detail",),
     ),
     "group": ScenarioBlueprint(
-        "group",
         ("intent", "subject", "action", "camera", "wardrobe", "environment", "lighting"),
         ("detail",),
     ),
     "material": ScenarioBlueprint(
-        "material",
         ("intent", "subject", "action", "camera", "wardrobe", "environment", "lighting", "detail"),
     ),
     "still-life": ScenarioBlueprint(
-        "still-life",
         ("intent", "subject", "action", "camera", "environment", "lighting", "detail"),
     ),
 }

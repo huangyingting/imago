@@ -71,7 +71,7 @@ async function mount(
     images: catalog,
     next_cursor: null,
     total: catalog.length,
-    favorites: 0,
+    favorites: 0, max_bulk_ids: 500,
   });
   const harness = render(view(onNotify));
   await harness.act(async () => {
@@ -302,7 +302,7 @@ describe("Gallery favourites", () => {
       images: [image("one"), image("two")],
       next_cursor: null,
       total: 2,
-      favorites: 0,
+      favorites: 0, max_bulk_ids: 500,
     });
     const harness = render(view());
     await harness.act(async () => {
@@ -373,7 +373,7 @@ describe("Gallery favourites", () => {
       images: [{ ...image("one"), favorite: true }],
       next_cursor: null,
       total: 1,
-      favorites: 1,
+      favorites: 1, max_bulk_ids: 500,
     });
     const harness = render(view());
     await harness.act(async () => {
@@ -416,7 +416,7 @@ describe("Gallery favourites", () => {
       images: [image("one")],
       next_cursor: null,
       total: 1,
-      favorites: 0,
+      favorites: 0, max_bulk_ids: 500,
     });
     const harness = render(view((input) => notes.push(input)));
     await harness.act(async () => {

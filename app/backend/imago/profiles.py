@@ -9,9 +9,10 @@ from .backends.registry import descriptor_for
 from .backends.base import EDIT_GROUNDING_PX, BackendDescriptor
 from .bundles import declared_bundles, default_bundle, default_loras
 from .defaults import PIPELINE_DEFAULTS
+from .limits import BASE_ONLY_PRESET
 from .seedvr2 import SeedVR2Config
 
-CONFIG_SCHEMA = 5
+CONFIG_SCHEMA = 6
 DEFAULT_BASE_PROFILE = "default"
 ORIGINAL_WORKFLOW_BASE_PROFILE = "original-1.5mp"
 VISUAL_RELAY_BASE_PROFILE = "visual-relay"
@@ -244,9 +245,9 @@ _ENHANCEMENT_PRESETS: dict[str, dict[int, EnhancementPreset]] = {
             values=_enhancement(**{"run-model-upscale": True}),
         ),
     },
-    "base-only": {
+    BASE_ONLY_PRESET: {
         1: EnhancementPreset(
-            name="base-only",
+            name=BASE_ONLY_PRESET,
             revision=1,
             label="None",
             description="Return the base render without enhancement",
@@ -321,7 +322,7 @@ _SERVICE_PROFILES: dict[str, dict[int, ServiceProfile]] = {
             ),
             base_profile=VISUAL_RELAY_BASE_PROFILE,
             base_revision=1,
-            enhancement_preset="base-only",
+            enhancement_preset=BASE_ONLY_PRESET,
             enhancement_revision=1,
         ),
     },
@@ -346,7 +347,7 @@ _SERVICE_PROFILES: dict[str, dict[int, ServiceProfile]] = {
             description="Base generation without enhancement",
             base_profile=DEFAULT_BASE_PROFILE,
             base_revision=1,
-            enhancement_preset="base-only",
+            enhancement_preset=BASE_ONLY_PRESET,
             enhancement_revision=1,
         ),
     },
@@ -406,7 +407,7 @@ def _bundle_profiles() -> None:
                 description=f"{bundle.name} without enhancement",
                 base_profile=bundle.bundle_id,
                 base_revision=1,
-                enhancement_preset="base-only",
+                enhancement_preset=BASE_ONLY_PRESET,
                 enhancement_revision=1,
             ),
         }

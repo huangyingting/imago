@@ -2,6 +2,8 @@
 proxy. This module imports nothing so the proxy can use it without torch."""
 
 MAX_PROMPT_LENGTH = 32_768
+#: The enhancement preset that returns the base render unchanged.
+BASE_ONLY_PRESET = "base-only"
 #: The longest side ``GET /v1/images/{id}/thumbnail`` renders.
 MAX_THUMBNAIL_SIDE = 1024
 MAX_SAMPLING_STEPS = 100
@@ -20,6 +22,8 @@ MAX_DECODE_VAE_ID_PARTS = 1
 MAX_SEEDVR2_SEED = (1 << 32) - 1
 #: Size reference images are prepared at when a request names none.
 DEFAULT_REFERENCE_RESOLUTION = 1024
+#: Reference sizes the Studio offers, besides 0 for the source's own size.
+REFERENCE_RESOLUTION_CHOICES = (DEFAULT_REFERENCE_RESOLUTION, 2048)
 #: The CFG negative guidance runs at; it replaces classifier-free guidance.
 NEGATIVE_GUIDANCE_CFG = 1.0
 #: Prompt text the Studio queues from one multiline paste, one job per line.

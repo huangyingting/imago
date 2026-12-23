@@ -76,7 +76,6 @@ param(
 
     [string[]]$GuestConfigurationTags = @(),
 
-    [Alias('SkipRaidConfiguration')]
     [switch]$SkipGuestConfiguration
 )
 

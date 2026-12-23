@@ -20,6 +20,7 @@ from torch import Tensor
 from PIL import Image, ImageOps
 
 from .limits import MAX_PROMPT_LENGTH
+from .model_layout import SEEDVR2_DIR
 from .lru import LruCache, tensor_version
 from . import (
     accel,
@@ -500,7 +501,7 @@ class WorkflowConfig:
 
     def resolve_seedvr2(self) -> SeedVR2Config:
         model_dir = self.seedvr2.model_dir or os.path.join(
-            self.model_root, "SEEDVR2"
+            self.model_root, SEEDVR2_DIR
         )
         return replace(
             self.seedvr2,
@@ -526,7 +527,6 @@ class LoadedInput:
 @dataclass
 class WorkflowResult:
     image: Tensor
-    base_image: Tensor
     prompt: str
     width: int
     height: int
@@ -1322,7 +1322,6 @@ def _run_nondiffusion_enhancements(
                     _cached_upscale_model(cfg.blend_refiner_model_name, cfg.device, cfg.model_root)
                     if cfg.blend_refiner_model_name else None,
                     device=cfg.device,
-                    **({} if cfg.seedvr2.degrid else {"degrid": False}),
                 ),
             )
             stages["blend"] = image
@@ -1407,12 +1406,11 @@ def _run_multipass(
         width,
         height,
     )
-    final, base, stages = _images_to_cpu(final, base, stages)
+    final, stages = _images_to_cpu(final, stages)
     out_width, out_height, _ = image_dimensions(final)
     return _WorkflowOutput(
         WorkflowResult(
             image=final,
-            base_image=base,
             prompt=prompt,
             width=out_width,
             height=out_height,
@@ -1655,7 +1653,7 @@ def _run_promotion(
     # The draft's inputs were reloaded, so the final's manifest records the
     # same reference provenance as an unpromoted render.
     refs = _resolve_render_references(cfg, inputs)
-    return _WorkflowOutput(WorkflowResult(final.cpu(), base.cpu(), prompt=rendered_prompt, width=out_w, height=out_h, stages={key: value.cpu() for key,value in stages.items()}, timings=timings, seed=cfg.seed), cfg, plan, refs.ids, rendered_prompt)
+    return _WorkflowOutput(WorkflowResult(final.cpu(), prompt=rendered_prompt, width=out_w, height=out_h, stages={key: value.cpu() for key,value in stages.items()}, timings=timings, seed=cfg.seed), cfg, plan, refs.ids, rendered_prompt)
 
 
 def _run_workflow(config: WorkflowConfig | None = None,
@@ -1783,11 +1781,11 @@ def _run_workflow(config: WorkflowConfig | None = None,
     )
     if base_alpha is not None:
         final = _reattach_alpha(final, base_alpha)
-    final, base, stages = _images_to_cpu(final, base, stages)
+    final, stages = _images_to_cpu(final, stages)
     out_w, out_h, _ = image_dimensions(final)
     return _WorkflowOutput(
         WorkflowResult(
-            image=final, base_image=base, prompt=prompt, width=out_w, height=out_h,
+            image=final, prompt=prompt, width=out_w, height=out_h,
             stages=stages, timings=timings, seed=seed,
         ),
         cfg, plan, refs.ids, rendered_prompt,
@@ -1880,17 +1878,15 @@ def _reattach_alpha(final: Tensor, alpha: Tensor) -> Tensor:
 
 def _images_to_cpu(
     final: Tensor,
-    base: Tensor,
     stages: dict[str, Tensor],
-) -> tuple[Tensor, Tensor, dict[str, Tensor]]:
+) -> tuple[Tensor, dict[str, Tensor]]:
     """Copy result images to the CPU once each; stages often alias one tensor."""
     cpu_images = {}
-    for img in (final, base, *stages.values()):
+    for img in (final, *stages.values()):
         if id(img) not in cpu_images:
             cpu_images[id(img)] = img.cpu()
     return (
         cpu_images[id(final)],
-        cpu_images[id(base)],
         {name: cpu_images[id(img)] for name, img in stages.items()},
     )
 

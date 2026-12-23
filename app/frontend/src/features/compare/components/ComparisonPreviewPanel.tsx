@@ -17,7 +17,7 @@ interface ComparisonPreviewPanelProps {
   previewing: boolean;
   selectedBaseTargets: ComparisonLoraTarget[];
   selectedTargetConfigurationTargets: ComparisonLoraTarget[];
-  size: 1024 | 2048;
+  size: number;
   stackStrengthsValid: (selections: ComparisonLoraDraft[], targets: ComparisonLoraTarget[]) => boolean;
   steps: number;
   t: Translate;

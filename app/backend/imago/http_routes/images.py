@@ -68,6 +68,7 @@ class ImageRoutes:
                 "next_cursor": next_cursor,
                 "total": total,
                 "favorites": len(favorite_ids),
+                "max_bulk_ids": MAX_BULK_IMAGE_IDS,
             },
         )
         return

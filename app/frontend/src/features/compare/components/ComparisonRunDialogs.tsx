@@ -17,7 +17,7 @@ interface ComparisonRunDialogsProps {
   runNameRef: RefObject<HTMLInputElement | null>;
   setRunAction: Dispatch<SetStateAction<"rename" | "delete" | null>>;
   setRunName: Dispatch<SetStateAction<string>>;
-  size: 1024 | 2048;
+  size: number;
   submit: () => Promise<void>;
   t: Translate;
 }

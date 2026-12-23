@@ -120,14 +120,6 @@ class UnifiedMonitor:
             notifier, owner="local", takes_effect="no later than the next local poll",
         )
 
-    def _local(self, operation: str, *args: Any) -> Any:
-        service = self._service(self._config())
-        try:
-            return getattr(service, operation)(*args)
-        except (ManagementError, ControlStoreError, StateStoreError, CommandNotFoundError) as exc:
-            status, payload = error_result(exc)
-            raise GatewayError(status, payload["error"]) from exc
-
     def _snapshot(self) -> tuple[dict[str, Any], Any, list[dict[str, Any]]]:
         config = self._config()
         service = self._service(config)

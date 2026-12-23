@@ -21,6 +21,9 @@ from imago.workflow_templates import (
     BUILTIN_TEMPLATES,
     InvalidWorkflowRunRequest,
     InvalidWorkflowTemplateRequest,
+    MAX_OUTPUT_SIDE,
+    MAX_RUN_ITEMS,
+    MIN_OUTPUT_SIDE,
     ProtectedWorkflowTemplateError,
     WorkflowTemplateNotFoundError,
     WorkflowTemplateStore,
@@ -369,6 +372,8 @@ def test_http_api_workflow_templates_and_runs_lifecycle(tmp_path: Path):
         code, body = _http_json(f"{base}/v1/workflow-templates")
         assert code == 200
         assert body is not None
+        assert body["max_slot_items"] == MAX_RUN_ITEMS
+        assert body["output_side"] == {"min": MIN_OUTPUT_SIDE, "max": MAX_OUTPUT_SIDE}
         by_id = {t["id"]: t for t in body["templates"]}
         assert set(by_id["wedding-portrait-set"]["eligible_models"]) == {QWEN_MODEL, IDEOGRAM_MODEL}
         assert by_id["batch-remove-background"]["eligible_models"] == [QWEN_MODEL]

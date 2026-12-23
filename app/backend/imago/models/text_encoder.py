@@ -390,7 +390,6 @@ class Qwen3VLTextEncoder(torch.nn.Module):
         self.device = torch.device(device)
         self.dtype = dtype
         self.tokenizer = Qwen2Tokenizer.from_pretrained(TOKENIZER_DIR)
-        self._offset_tokenizer = None
         self.lm_head = None
         self._lm_head_lock = threading.Lock()
         self.checkpoint = checkpoint
@@ -893,15 +892,6 @@ class Qwen3VLTextEncoder(torch.nn.Module):
     def tokenize(self, conversation: str) -> list[int]:
         """The token ids of a formatted ``conversation``."""
         return self.tokenizer(conversation, add_special_tokens=False)["input_ids"]
-
-    @property
-    def offset_tokenizer(self):
-        if self._offset_tokenizer is None:
-            # The tokenizers-backed class provides offset mappings.
-            self._offset_tokenizer = Qwen2Tokenizer.from_pretrained(
-                TOKENIZER_DIR
-            )
-        return self._offset_tokenizer
 
     def _reference_features(
         self,

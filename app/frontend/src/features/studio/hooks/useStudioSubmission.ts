@@ -42,6 +42,7 @@ export interface UseStudioSubmissionInputs {
   structureReference: IdentityReference | null;
   structureUploadBusy: boolean;
   styleReferenceAvailable: boolean;
+  styleReferenceMaxImages: number | undefined;
   styleReferenceCharacterPaths: Set<string>;
   styleReferenceCompatiblePaths: Set<string>;
   styleReferenceEnabled: boolean;
@@ -85,6 +86,7 @@ export function useStudioSubmission({
   structureReference,
   structureUploadBusy,
   styleReferenceAvailable,
+  styleReferenceMaxImages,
   styleReferenceCharacterPaths,
   styleReferenceCompatiblePaths,
   styleReferenceEnabled,
@@ -185,7 +187,7 @@ export function useStudioSubmission({
     }
     if (styleReferenceEnabled && styleReferences.length === 0) {
       setStyleReferenceUploadError(
-        c("Add one or two Style Reference images."),
+        c("Add a Style Reference image."),
       );
       setOpenSettings((current) => new Set(current).add("style"));
       window.requestAnimationFrame(() => {
@@ -224,6 +226,7 @@ export function useStudioSubmission({
       structureControlAvailable,
       structureControlReference: activeStructureReference,
       styleReferenceAvailable,
+      styleReferenceMaxImages,
       styleReferenceEnabled,
       styleReferences,
       unavailableStyleReferenceIds,

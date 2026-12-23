@@ -464,7 +464,7 @@ def test_dlss_placement_runs_once_at_actual_resolution(
         assert "dlss5" not in output.result.stages
     assert calls == expected
     assert list(output.result.timings).count("dlss5") == int(enabled)
-    assert torch.equal(output.result.base_image, base)
+    assert torch.equal(output.result.stages["base"], base)
     assert output.result.image.shape == (
         base.shape if path == "none" else (1, 192, 128, 3)
     )
@@ -629,7 +629,7 @@ def test_metadata_records_dlss_placement_and_direct_model_settings(seed, positio
     assert manifest["stages"]["dlss5"]["enabled"] is True
     assert manifest["stages"]["dlss5"]["intensity"] == 0.8
     stage = manifest["stages"]["dlss5"]
-    assert manifest["schema_version"] == 19
+    assert manifest["schema_version"] == 20
     assert stage["position"] == position
     assert stage["seed"] == (2**32 - 1 if seed == "generation" else seed)
     assert stage["configured_seed"] == seed

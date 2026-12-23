@@ -46,8 +46,10 @@ const ZH_GENERATION_ERRORS: Record<string, string> = {
     "结构控制不能与身份编辑同时使用。",
   "Style Reference is unavailable on this worker.":
     "此工作节点暂不支持风格参考。",
-  "Add one or two Style Reference images.":
-    "请添加一张或两张风格参考图。",
+  "Add a Style Reference image.":
+    "请添加风格参考图。",
+  "Too many Style Reference images for the selected model.":
+    "风格参考图数量超出所选模型的上限。",
   "Upload the Style Reference images again.":
     "请重新上传风格参考图。",
   "A Style Reference image is no longer available; replace or remove it.":

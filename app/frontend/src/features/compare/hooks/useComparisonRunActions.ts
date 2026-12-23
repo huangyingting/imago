@@ -442,7 +442,9 @@ export function useComparisonRunActions({
     ? (
       selectedTemplate?.budgets[protocol] ?? 0
     ) * suiteConfigurationCount * suiteSeedBatches
-    : (sweepMode === "trigger-isolation" ? 3 : sweepStrengths.length)
+    : (sweepMode === "trigger-isolation"
+      ? (options?.limits.trigger_isolation_variants ?? 0)
+      : sweepStrengths.length)
       * sweepBatches;
   const withinRenderBudget =
     estimatedRenderCount <= (options?.limits.max_renders ?? 0);

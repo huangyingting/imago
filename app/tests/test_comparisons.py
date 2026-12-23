@@ -540,6 +540,8 @@ def test_comparison_options_publish_universal_templates_and_limits(tmp_path):
         "max_sweep_batches": 4,
         "max_suite_seed_batches": 4,
         "max_steps": MAX_SAMPLING_STEPS,
+        "sizes": [1024, 2048],
+        "trigger_isolation_variants": 3,
     }
 
 

@@ -6,7 +6,7 @@ import {
 } from "../lib/generation";
 import type { NotificationInput } from "./useNotifications";
 
-export const STUDIO_DRAFT_KEY = "imago-studio-draft-v14";
+export const STUDIO_DRAFT_KEY = "imago-studio-draft-v15";
 export const STUDIO_DRAFT_DELAY_MS = 400;
 
 function isIdentityReference(value: unknown): boolean {
@@ -62,7 +62,6 @@ function isDraft(value: unknown): value is GenerationDraft {
       typeof value.styleReference.enabled !== "boolean" ||
       !("references" in value.styleReference) ||
       !Array.isArray(value.styleReference.references) ||
-      value.styleReference.references.length > 2 ||
       !value.styleReference.references.every(isIdentityReference)
     )
   ) {

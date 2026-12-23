@@ -503,7 +503,6 @@ function validateEnhancement(
       max_resolution: seedvr2MaxResolution,
       color_correction: seedvr2Correction,
       seed: Number(seedvr2Seed),
-      degrid: values.seedvr2Degrid,
     },
     blend: {
       enabled: values.blendEnabled,
@@ -958,11 +957,12 @@ export function validateGenerationForm(
     if (!context.styleReferenceAvailable) {
       errors.styleReference =
         "Style Reference is unavailable on this worker.";
+    } else if (styleReferences.length < 1) {
+      errors.styleReference = "Add a Style Reference image.";
     } else if (
-      styleReferences.length < 1 ||
-      styleReferences.length > 2
+      styleReferences.length > (context.styleReferenceMaxImages ?? Number.POSITIVE_INFINITY)
     ) {
-      errors.styleReference = "Add one or two Style Reference images.";
+      errors.styleReference = "Too many Style Reference images for the selected model.";
     } else if (
       styleReferences.some(
         (reference) => limits !== undefined && !new RegExp(limits.reference_id_pattern).test(reference.id),

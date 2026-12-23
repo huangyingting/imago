@@ -204,18 +204,23 @@ function setInputValue(
 
 describe("workflows domain & snapback capability", () => {
   it("routes slot uploads to the right backend reference endpoint", () => {
-    expect(uploadKindForSlot({ role: "mask", mask: true }, "inpaint")).toBe(
+    const sourceCanvas = { source_canvas: true };
+    const conditioning = { source_canvas: false };
+    expect(uploadKindForSlot({ role: "mask", mask: true }, sourceCanvas)).toBe(
       "mask",
     );
-    expect(uploadKindForSlot({ role: "source", mask: false }, "instruction")).toBe(
+    expect(uploadKindForSlot({ role: "image", mask: false }, sourceCanvas)).toBe(
+      "source",
+    );
+    expect(uploadKindForSlot({ role: "source", mask: false }, conditioning)).toBe(
       "source",
     );
     expect(
-      uploadKindForSlot({ role: "source", mask: false }, "remove_background"),
-    ).toBe("source");
-    expect(
-      uploadKindForSlot({ role: "style", mask: false }, "style_reference"),
+      uploadKindForSlot({ role: "style", mask: false }, conditioning),
     ).toBe("identity");
+    expect(uploadKindForSlot({ role: "style", mask: false }, undefined)).toBe(
+      "identity",
+    );
   });
 
   it("parses prompt files ignoring blanks and # comments", () => {
@@ -464,6 +469,8 @@ describe("WorkflowsView end-to-end UI flow", () => {
         },
       ],
       enhancement_presets: [],
+      max_slot_items: 100,
+      output_side: { min: 64, max: 8192 },
     });
     vi.spyOn(api, "identityReferences").mockResolvedValue({ references: [] });
     vi.spyOn(api, "workflowRuns").mockResolvedValue({ runs: [] });
@@ -589,6 +596,8 @@ describe("WorkflowsView end-to-end UI flow", () => {
       },
       sizes: [],
       enhancement_presets: [],
+      max_slot_items: 100,
+      output_side: { min: 64, max: 8192 },
     });
     vi.spyOn(api, "identityReferences").mockResolvedValue({
       references: [
@@ -767,6 +776,8 @@ describe("WorkflowsView end-to-end UI flow", () => {
       },
       sizes: [],
       enhancement_presets: [],
+      max_slot_items: 100,
+      output_side: { min: 64, max: 8192 },
     });
     vi.spyOn(api, "identityReferences").mockResolvedValue({
       references: [
@@ -1010,6 +1021,8 @@ describe("WorkflowsView end-to-end UI flow", () => {
       },
       sizes: [],
       enhancement_presets: [],
+      max_slot_items: 100,
+      output_side: { min: 64, max: 8192 },
     });
     vi.spyOn(api, "identityReferences").mockResolvedValue({ references: [] });
     vi.spyOn(api, "workflowRuns").mockResolvedValue({ runs: [MULTI_OUTPUT_RUN] });
@@ -1184,6 +1197,8 @@ describe("WorkflowsView end-to-end UI flow", () => {
       model_backends: { [IDEOGRAM_MODEL]: MODEL_BACKENDS[IDEOGRAM_MODEL] },
       sizes: [],
       enhancement_presets: [],
+      max_slot_items: 100,
+      output_side: { min: 64, max: 8192 },
     });
     vi.spyOn(api, "identityReferences").mockResolvedValue({ references: [] });
     vi.spyOn(api, "workflowRuns").mockResolvedValue({ runs: [] });
@@ -1209,6 +1224,7 @@ describe("WorkflowsView end-to-end UI flow", () => {
       next_cursor: null,
       total: 1,
       favorites: 0,
+      max_bulk_ids: 500,
     });
     const importSpy = vi
       .spyOn(api, "importCatalogImagesAsReferences")

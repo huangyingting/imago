@@ -12,11 +12,10 @@ import type {
 } from "../../../types/api";
 import type { GuidanceCanvasMode } from "../components/GuidanceCanvas";
 import { enhancementTypeFields, isActiveVisualRelayMode } from "../domain/presentation";
-import type { StudioWorkflowId } from "../domain/sections";
 import type { RecipeConfirmation } from "../recipes/RecipeDialogs";
 
 export interface UseGuidanceWorkflowsInputs {
-  activeWorkflowId: StudioWorkflowId;
+  activeWorkflow: StudioWorkflowDefinition | null;
   applyRecipe: (recipeId: string, restoreFocus?: boolean) => void;
   defaultRecipeId: string;
   dispatchForm: ActionDispatch<[event: StudioFormEvent]>;
@@ -57,7 +56,7 @@ export interface UseGuidanceWorkflowsInputs {
 
 /** Studio workflow switching and visual-guidance mode changes, including recipe restoration. */
 export function useGuidanceWorkflows({
-  activeWorkflowId,
+  activeWorkflow,
   applyRecipe,
   defaultRecipeId,
   dispatchForm,
@@ -108,10 +107,10 @@ export function useGuidanceWorkflows({
               : "style";
 
   const selectStudioWorkflow = (workflowId: string) => {
-    if (workflowId === activeWorkflowId) return;
+    if (workflowId === activeWorkflow?.id) return;
     const target = studioWorkflows.find((wf) => wf.id === workflowId);
     const matchingRecipes = recipes.filter(
-      (recipe) => (recipe.workflow ?? "text-to-image") === workflowId,
+      (recipe) => recipe.workflow === workflowId,
     );
     const preferredRecipe =
       matchingRecipes.find((recipe) => recipe.id === defaultRecipeId) ??
@@ -132,7 +131,7 @@ export function useGuidanceWorkflows({
     }
 
     // No saved recipe exists for this workflow yet: detach from the previous
-    // workflow's recipe so switching workflows never marks e.g. KREA2 as Modified.
+    // workflow's recipe so switching workflows never marks that recipe as Modified.
     setSelectedRecipeId("");
     setRecipeMenuOpen(false);
     setConfirmingRecipeAction(null);
@@ -149,7 +148,7 @@ export function useGuidanceWorkflows({
       styleReferenceGuidanceRestoreRef.current = null;
       setField("model", target.models[0]);
     }
-    if (workflowId === "text-to-image") {
+    if (target?.canvas === "prompt") {
       applyGuidanceMode("off");
       dispatchForm({
         type: "patch-fields",
@@ -179,8 +178,8 @@ export function useGuidanceWorkflows({
           ...stages,
           ...enhancementTypeFields(options?.enhancement.presets ?? [], { ...latestValuesRef.current, ...stages }),
           negativePrompt: "",
-          // Remove background hides the finishing controls; none may run unseen.
-          ...(workflowId === "remove-background"
+          // A workflow without finishing hides those controls; none may run unseen.
+          ...(!target.supports_finishing
             ? {
                 finalCleanup: false,
                 restorationMode: "off" as const,
@@ -190,7 +189,7 @@ export function useGuidanceWorkflows({
             : {}),
         },
       });
-    } else if (workflowId === "visual-guidance") {
+    } else if (target?.canvas === "guidance-references") {
       dispatchForm({
         type: "patch-fields",
         values: { editMode: "" },
@@ -308,7 +307,7 @@ export function useGuidanceWorkflows({
   useEffect(() => {
     if (!guidanceAfterRenderRef.current) return;
     guidanceAfterRenderRef.current = false;
-    if (activeWorkflowId !== "visual-guidance") {
+    if (activeWorkflow?.canvas !== "guidance-references") {
       applyGuidanceMode(preferredGuidanceMode());
     }
   });

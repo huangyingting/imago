@@ -16,6 +16,7 @@ import {
   MOSS_MODEL,
   backendFor,
   composerOptions,
+  withPublishedWorkflows,
 } from "./backendFixtures";
 import { render } from "./harness";
 
@@ -165,7 +166,7 @@ async function mount(
   remix: PendingGenerationRemix | null = null,
   onRemixHandled: (token: number) => void = () => {},
 ) {
-  vi.spyOn(api, "defaults").mockImplementation(resolve);
+  vi.spyOn(api, "defaults").mockImplementation(async () => withPublishedWorkflows(await resolve()));
   const harness = render(view(remix, onRemixHandled));
   await harness.act(async () => {
     await Promise.resolve();

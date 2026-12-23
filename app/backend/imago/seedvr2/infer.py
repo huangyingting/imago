@@ -37,18 +37,8 @@ from imago.seedvr2.parallel import (
 # from common.fs import download
 
 from imago.seedvr2.dit import na
+from imago.quantization import FLOAT8_DTYPES, state_uses_float8
 
-
-_FLOAT8_DTYPES = tuple(
-    dtype
-    for name in (
-        "float8_e4m3fn",
-        "float8_e5m2",
-        "float8_e4m3fnuz",
-        "float8_e5m2fnuz",
-    )
-    if (dtype := getattr(torch, name, None)) is not None
-)
 FP8_BACKENDS = ("auto", "native", "marlin", "convert")
 
 
@@ -60,10 +50,6 @@ def device_supports_float8(
     from imago.native_fp8 import device_supports_native_fp8
 
     return device_supports_native_fp8(device, dtype)
-
-
-def state_uses_float8(state: dict[str, Tensor]) -> bool:
-    return any(tensor.dtype in _FLOAT8_DTYPES for tensor in state.values())
 
 
 def resolve_float8_backend(
@@ -122,7 +108,7 @@ def convert_float8_buffers(module: torch.nn.Module, dtype: torch.dtype) -> None:
     """Keep FP8 parameters compact while making arithmetic buffers usable."""
     for submodule in module.modules():
         for name, buffer in submodule._buffers.items():
-            if buffer is not None and buffer.dtype in _FLOAT8_DTYPES:
+            if buffer is not None and buffer.dtype in FLOAT8_DTYPES:
                 submodule._buffers[name] = buffer.to(dtype)
 
 
@@ -350,7 +336,7 @@ class VideoDiffusionInfer():
                 reservation = None
             marlin_dtype = getattr(torch, "float8_e4m3fn", None)
             unsupported_marlin_fp8 = selected_backend == "marlin" and any(
-                tensor.dtype in _FLOAT8_DTYPES
+                tensor.dtype in FLOAT8_DTYPES
                 and tensor.dtype != marlin_dtype
                 for tensor in state.values()
             )

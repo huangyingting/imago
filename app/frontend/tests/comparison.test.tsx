@@ -257,6 +257,8 @@ const options: ComparisonOptions = {
     max_sweep_batches: 4,
     max_suite_seed_batches: 4,
     max_steps: COMPOSER_LIMITS.max_steps,
+    sizes: [1024, 2048],
+    trigger_isolation_variants: 3,
   },
   protocols: [
     { id: "quick", label: "Quick", native_label: "快速", description: "Four paired cases.", budget: 4 },

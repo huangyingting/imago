@@ -221,9 +221,9 @@ Model downloads run directly on the worker with redirect handling, retries,
 and `.part` resume support. A file is atomically published to its final name
 only after its exact byte size and SHA-256 match `models.yml`.
 Existing final files are revalidated and retained until a verified replacement
-is ready, and secrets are suppressed from Ansible output. Seventy-nine assets
+is ready, and secrets are suppressed from Ansible output. Sixty-three assets
 require Civitai authentication, 15 require Hugging Face authentication, and
-the remaining 87 are public downloads pinned to exact upstream releases.
+the remaining 152 are public downloads pinned to exact upstream releases.
 
 On the first CUDA installation, Ansible reboots the VM and reconnects before
 verifying `nvidia-smi`. `nvidia_manage_reboot` defaults to `true`. Set it to

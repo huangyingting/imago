@@ -153,7 +153,7 @@ def compile_module(module: M, **kwargs) -> M:
     # module runs the same kernels for an input whatever shapes it saw
     # before. Otherwise a first square input compiles a square-only graph
     # that later inputs bypass, and the same latent decodes differently in a
-    # long mixed session than in a fresh one (MOSS and Ideogram's FLUX.2 VAE).
+    # long mixed session than in a fresh one (observed on a shared VAE decoder).
     fx_config.use_duck_shape = False
     kwargs.setdefault("dynamic", True)
     try:
