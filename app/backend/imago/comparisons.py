@@ -2473,6 +2473,17 @@ class ComparisonStore(RunStore):
     not_found = ComparisonNotFoundError
     invalid = InvalidComparisonRequest
     max_listed = 100
+    retained = MAX_COMPARISON_RUNS
+
+    @staticmethod
+    def job_ids(run: dict[str, Any]) -> set[str]:
+        return {
+            variant["job_id"]
+            for case in run.get("cases", [])
+            if isinstance(case, dict)
+            for variant in case.get("variants", [])
+            if isinstance(variant, dict) and isinstance(variant.get("job_id"), str)
+        }
 
     def _create_tables(self, connection: sqlite3.Connection) -> None:
         connection.execute(
@@ -2657,36 +2668,6 @@ class ComparisonStore(RunStore):
                 (run_id,),
             )
         return self._copy(run)
-
-    def retention_candidates(
-        self,
-        active_job_ids: set[str],
-        *,
-        limit: int = MAX_COMPARISON_RUNS,
-    ) -> list[str]:
-        """Return oldest terminal runs that exceed the history limit."""
-
-        if limit < 1:
-            raise ValueError("comparison retention limit must be positive")
-        records = self._records_newest_first()
-        excess = max(0, len(records) - limit)
-        candidates: list[str] = []
-        for record in reversed(records):
-            if len(candidates) >= excess:
-                break
-            run = self._decode(record)
-            run_job_ids = {
-                variant["job_id"]
-                for case in run.get("cases", [])
-                if isinstance(case, dict)
-                for variant in case.get("variants", [])
-                if isinstance(variant, dict)
-                and isinstance(variant.get("job_id"), str)
-            }
-            if run_job_ids & active_job_ids:
-                continue
-            candidates.append(run["id"])
-        return candidates
 
 
 def comparison_summary(run: dict[str, Any]) -> dict[str, Any]:

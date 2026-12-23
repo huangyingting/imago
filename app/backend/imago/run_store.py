@@ -33,6 +33,8 @@ class RunStore:
     not_found: ClassVar[type[Exception]]
     invalid: ClassVar[type[Exception]]
     max_listed: ClassVar[int]
+    #: How many runs the store keeps; older runs without active jobs go.
+    retained: ClassVar[int]
 
     def __init__(
         self,
@@ -134,6 +136,28 @@ class RunStore:
                 f"SELECT run_json FROM {self.table} ORDER BY sequence DESC LIMIT ?", (limit,),
             ).fetchall()
         return [self._decode(row["run_json"]) for row in rows]
+
+    @staticmethod
+    def job_ids(run: dict[str, Any]) -> set[str]:
+        """The submitted jobs ``run`` queued."""
+        raise NotImplementedError
+
+    def retention_candidates(self, active_job_ids: set[str], *, limit: int | None = None) -> list[str]:
+        """The oldest runs beyond the retained count (``limit``, by default
+        :attr:`retained`) whose jobs have all left the queue."""
+        limit = self.retained if limit is None else limit
+        if limit < 1:
+            raise ValueError(f"{self.label} retention limit must be positive")
+        records = self._records_newest_first()
+        excess = max(0, len(records) - limit)
+        candidates: list[str] = []
+        for record in reversed(records):
+            if len(candidates) >= excess:
+                break
+            run = self._decode(record)
+            if not self.job_ids(run) & active_job_ids:
+                candidates.append(run["id"])
+        return candidates
 
     def _records_newest_first(self) -> list[str]:
         """Every run's undecoded record, so a caller decodes only those it reads."""

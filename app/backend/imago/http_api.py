@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import gzip
 import ipaddress
 import json
@@ -3713,6 +3714,7 @@ class HttpApiServer:
         try:
             if self.submitted_jobs is not None:
                 self._prune_comparison_runs()
+                self._prune_workflow_runs()
             handler = self._handler_type()
             self._server = server_type((self.host, self.port), handler)
             self._server.daemon_threads = True
@@ -4120,6 +4122,19 @@ class HttpApiServer:
         shutil.rmtree(run_directory)
         return True
 
+    def _prune_workflow_runs(self) -> None:
+        """Drop the oldest workflow runs beyond the retained count once their
+        jobs have left the queue; their images stay in the gallery."""
+        if self.submitted_jobs is None:
+            return
+        try:
+            candidates = self.workflow_runs.retention_candidates(self.submitted_jobs.active_job_ids())
+            for run_id in candidates:
+                with contextlib.suppress(WorkflowRunNotFoundError):
+                    self.workflow_runs.delete(run_id)
+        except (OSError, sqlite3.DatabaseError):
+            logger.exception("workflow run retention cleanup failed")
+
     def _prune_comparison_runs(self) -> None:
         if self.submitted_jobs is None or self.job_config is None:
             return
@@ -4135,15 +4150,7 @@ class HttpApiServer:
             try:
                 with self._comparison_delete_lock:
                     run = self.comparisons.get(run_id)
-                    run_job_ids = {
-                        variant["job_id"]
-                        for case in run.get("cases", [])
-                        if isinstance(case, dict)
-                        for variant in case.get("variants", [])
-                        if isinstance(variant, dict)
-                        and isinstance(variant.get("job_id"), str)
-                    }
-                    if run_job_ids & self.submitted_jobs.active_job_ids():
+                    if self.comparisons.job_ids(run) & self.submitted_jobs.active_job_ids():
                         continue
                     catalog_changed = (
                         self._delete_comparison_output(run_id)
