@@ -41,7 +41,7 @@ Run these from the repo root:
 
 ## 4. Stored Data
 - **No compatibility code.** Do not add readers for old formats, back-fills, aliases, tombstones, or migrations.
-- Each store accepts only its current version. The versions are the `*_SCHEMA_VERSION` / `*_STORE_VERSION` constants in `jobs.py`, `metadata.py`, `comparisons.py`, `batch.py`, `recipes.py`, `workflow_templates.py` and `bundles.py`.
+- Each store accepts only its current version. The versions are the `*_SCHEMA_VERSION` / `*_STORE_VERSION` constants in `jobs.py`, `metadata.py`, `comparisons.py`, `batch.py`, `recipes.py`, `workflow_templates.py`, `workflow_runs.py` and `bundles.py`.
 - **When a stored format changes, reset the job queues** on every node (nodes are independent, so in parallel):
   1. Stop imago.
   2. Export the queued and running jobs.

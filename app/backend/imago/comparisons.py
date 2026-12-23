@@ -9,7 +9,6 @@ import math
 import sqlite3
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -34,7 +33,7 @@ from .limits import BASE_ONLY_PRESET, MAX_PROMPT_LENGTH, MAX_SAMPLING_STEPS
 from .job_requests import InvalidJobRequest, JobParameters
 from .loaders import available_generation_models, available_supported_lora_collections
 from .output_paths import COMPARISON_OUTPUT_DIRECTORY
-from .fields import text_field
+from .fields import text_field, utc_now
 from .run_store import RunStore
 
 if TYPE_CHECKING:
@@ -138,10 +137,6 @@ HUMAN_CONTROL_TOKENS = {
     "size",
     "head",
 }
-
-
-def _now() -> str:
-    return datetime.now(tz=timezone.utc).isoformat()
 
 
 _text = functools.partial(text_field, error=InvalidComparisonRequest)
@@ -1939,7 +1934,7 @@ def _plan_unified_comparison(
         else _text(value["name"], "name", MAX_COMPARISON_NAME)
     )
     run_id = uuid.uuid4().hex
-    created_at = _now()
+    created_at = utc_now()
     pairs = (
         ((sampler, scheduler),)
         if sampling_profile == "canonical"
@@ -2448,7 +2443,7 @@ def _validated_review(
         "schema": COMPARISON_REVIEW_VERSION,
         "run_id": run["id"],
         "revision": revision,
-        "updated_at": _now(),
+        "updated_at": utc_now(),
         "blind": blind,
         "cases": cases,
         "overall": overall,
@@ -2739,7 +2734,7 @@ def comparison_export_json(
         }
     return {
         "schema": 1,
-        "exported_at": _now(),
+        "exported_at": utc_now(),
         "run": run,
         "review": review,
         "review_summary": comparison_review_summary(

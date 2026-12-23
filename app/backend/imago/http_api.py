@@ -36,11 +36,8 @@ from .comparisons import (
     comparison_review_summary,
     comparison_summary,
 )
-from .workflow_templates import (
-    WorkflowRunStore,
-    WorkflowTemplateStore,
-    summarize_workflow_run,
-)
+from .workflow_templates import WorkflowTemplateStore
+from .workflow_runs import WorkflowRunStore, summarize_workflow_run
 from .deployment import (
     DEPLOYMENT_JOURNAL_ENV,
     DEPLOYMENT_MARKER_ENV,

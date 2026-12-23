@@ -8,7 +8,6 @@ import os
 import threading
 import uuid
 from dataclasses import dataclass, replace
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -29,7 +28,7 @@ from .workflow import (
     WorkflowConfig,
     assemble_effective_prompt,
 )
-from .fields import text_field
+from .fields import text_field, utc_now
 
 MAX_RECIPES = 100
 MAX_RECIPE_NAME = 80
@@ -63,10 +62,6 @@ class RecipeNotFoundError(KeyError):
 
 class ProtectedRecipeError(RuntimeError):
     """A caller attempted to mutate the protected Original recipe."""
-
-
-def _now() -> str:
-    return datetime.now(tz=timezone.utc).isoformat()
 
 
 _text = functools.partial(text_field, error=InvalidRecipeRequest)
@@ -362,7 +357,7 @@ class RecipeStore:
             and self._initial_seed.strip().lower() == "random"
         ):
             params["seed"] = "random"
-        timestamp = _now()
+        timestamp = utc_now()
         return self._normalize(
             {
                 "id": self.original_recipe_id,
@@ -517,7 +512,7 @@ class RecipeStore:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         payload = {
             "version": RECIPE_STORE_VERSION,
-            "updated_at": _now(),
+            "updated_at": utc_now(),
             "original_recipe_id": self.original_recipe_id,
             "default_recipe_id": self.default_recipe_id,
             "recipes": [
@@ -611,7 +606,7 @@ class RecipeStore:
                 )
             except ValueError as exc:
                 raise InvalidRecipeRequest(str(exc)) from exc
-        timestamp = _now()
+        timestamp = utc_now()
         recipe_id = existing.recipe_id if existing else uuid.uuid4().hex
         if allow_server_fields and existing is None:
             recipe_id = value.get("id", recipe_id)

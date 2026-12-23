@@ -22,12 +22,14 @@ from ..workflow_templates import (
     MIN_OUTPUT_SIDE,
     TEMPLATE_STORE_VERSION,
     WorkflowTemplateNotFoundError,
+    eligible_models_for_template,
+    recommend_model_for_template,
+)
+from ..workflow_runs import (
     attach_workflow_job_ids,
     cancel_workflow_run_queued_jobs,
     compile_workflow_run,
-    eligible_models_for_template,
     preview_workflow_run,
-    recommend_model_for_template,
     retry_workflow_run_item,
 )
 
