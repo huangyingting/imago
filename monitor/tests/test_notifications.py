@@ -8,6 +8,7 @@ from unittest.mock import Mock, patch
 from azure.core.exceptions import ResourceExistsError, ResourceNotFoundError
 
 from notifications import ContainmentNotifier, NotificationError, build_local_notifier
+from state_store import DEFAULT_VM_STATE
 
 
 VM = {
@@ -20,7 +21,7 @@ VM = {
 
 class FakeState:
     def __init__(self, data):
-        self.data = data
+        self.data = {**DEFAULT_VM_STATE, **data}
 
     def get_vm_state(self, _name):
         return dict(self.data)

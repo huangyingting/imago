@@ -475,8 +475,10 @@ a stopped VM may be started in the same poll that applies the changed token.
 
 ## State file
 
-The configured local JSON file, or the Function's Blob state, persists these
-per-VM fields:
+The configured local JSON file, or the Function's Blob state, holds
+`{"schema_version": 1, "vms": {...}}`. Each VM record carries every one of
+these fields, and each service incident every one of its fields; a record
+missing a field, or a document of another version, stops the monitor:
 
 - `service_states` — independent recovery incidents keyed by systemd unit.
   Each records `cloud_recovery_issued` (the incident's single cloud recovery is

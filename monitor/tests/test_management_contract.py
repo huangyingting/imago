@@ -19,7 +19,7 @@ from management import ManagementError, ManagementService
 from management_auth import LocalPermissions, authorize, function_roles
 from monitor import load_config
 from service_config import vm_state_key
-from state_store import StateStore
+from state_store import DEFAULT_VM_STATE, StateStore
 from test_management_api import valid_config
 from unified_gateway import GatewayError, UnifiedMonitor
 
@@ -82,7 +82,7 @@ class ManagementContractTests(unittest.TestCase):
         controls.etag = None
         controls.get_vm_control.return_value = {"mode": "managed", "generation": 0}
         state = Mock()
-        state.get_vm_state.return_value = {}
+        state.get_vm_state.return_value = dict(DEFAULT_VM_STATE)
         with (patch("function_app.load_function_config", return_value=load_config(str(self.root / "config.yaml"))),
               patch("function_app.build_blob_state_store", return_value=state),
               patch("function_app.build_blob_control_store", return_value=controls)):

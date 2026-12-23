@@ -519,7 +519,7 @@ def _start_retry_delay_seconds(
 ) -> int:
     initial_interval = global_cfg["start_retry_interval_seconds"]
     max_interval = global_cfg["start_retry_max_interval_seconds"]
-    attempts = max(1, int(vm_state.get("start_retry_attempts", 1)))
+    attempts = max(1, int(vm_state["start_retry_attempts"]))
     multiplier = 1 << min(attempts - 1, 30)
     return min(max_interval, initial_interval * multiplier)
 
@@ -527,7 +527,7 @@ def _start_retry_delay_seconds(
 def _start_retry_due(
     vm_state: Dict[str, Any], global_cfg: Dict[str, Any], now: float
 ) -> bool:
-    last_attempt = vm_state.get("start_retry_last_attempt_at")
+    last_attempt = vm_state["start_retry_last_attempt_at"]
     if not isinstance(last_attempt, (int, float)):
         return True
     retry_interval = _start_retry_delay_seconds(vm_state, global_cfg)
@@ -543,7 +543,7 @@ def _attempt_vm_start(
     now: float,
 ) -> None:
     """Persist a start intent, then retain it only for retryable outcomes."""
-    attempts = int(vm_state.get("start_retry_attempts", 0)) + 1
+    attempts = int(vm_state["start_retry_attempts"]) + 1
     intent = {
         "start_retry_pending": True,
         "start_retry_attempts": attempts,
@@ -603,9 +603,9 @@ def _retry_pending_vm_start(
     now: float,
 ) -> bool:
     """Handle a durable start intent when Azure power state is indeterminate."""
-    if not vm_state.get("start_retry_pending"):
+    if not vm_state["start_retry_pending"]:
         return False
-    if vm_state.get("recovery_lockout") or vm_state.get("permanently_disabled"):
+    if vm_state["recovery_lockout"] or vm_state["permanently_disabled"]:
         log.warning(
             "[%s] Clearing stale VM start retry because containment blocks auto-start",
             name,
@@ -628,8 +628,8 @@ def _retry_pending_vm_start(
         "[%s] Retrying previously confirmed retryable VM start failure "
         "(attempt=%d, code=%s)",
         name,
-        int(vm_state.get("start_retry_attempts", 0)) + 1,
-        vm_state.get("start_retry_error_code"),
+        int(vm_state["start_retry_attempts"]) + 1,
+        vm_state["start_retry_error_code"],
     )
     _attempt_vm_start(name, vm_ctrl, state, vm_state, now)
     return True
@@ -646,7 +646,7 @@ def _apply_recovery_reset_token(
     if reset_token is None:
         return vm_state
     token_hash = hashlib.sha256(reset_token.encode("utf-8")).hexdigest()
-    if token_hash == vm_state.get("recovery_reset_token_hash"):
+    if token_hash == vm_state["recovery_reset_token_hash"]:
         return vm_state
     updates = {
         **cleared_all_recovery_state(),
@@ -684,7 +684,7 @@ def _discard_disabled_service_recoveries(
     if not disabled:
         return vm_state
     updates: Dict[str, Any] = {}
-    service_states = vm_state.get("service_states", {})
+    service_states = vm_state["service_states"]
     removed = {
         service: incident
         for service, incident in service_states.items()
@@ -698,14 +698,14 @@ def _discard_disabled_service_recoveries(
     if removed:
         updates["service_states"] = remaining
         removed_reasons = {
-            incident.get("recovery_lockout_reason")
+            incident["recovery_lockout_reason"]
             for incident in removed.values()
-            if incident.get("recovery_lockout")
+            if incident["recovery_lockout"]
         }
         if (
-            vm_state.get("recovery_lockout_reason") in removed_reasons
+            vm_state["recovery_lockout_reason"] in removed_reasons
             and not any(
-                incident.get("recovery_lockout") for incident in remaining.values()
+                incident["recovery_lockout"] for incident in remaining.values()
             )
         ):
             updates.update(recovery_lockout=False, recovery_lockout_reason=None)
@@ -722,18 +722,9 @@ def _service_recovery_state(
     vm_state: Dict[str, Any],
     service_name: str,
 ) -> Dict[str, Any]:
-    service_states = vm_state.get("service_states", {})
-    if not isinstance(service_states, dict):
-        raise StateStoreError("VM service_states must be a mapping")
-    stored = service_states.get(service_name, {})
-    if not isinstance(stored, dict):
-        raise StateStoreError(
-            f"Service state for {service_name!r} must be a mapping"
-        )
-    return {
-        key: stored.get(key, default)
-        for key, default in cleared_recovery_state().items()
-    }
+    """Return one service's recovery state; a service without one has no incident."""
+    stored = vm_state["service_states"].get(service_name)
+    return cleared_recovery_state() if stored is None else dict(stored)
 
 
 def _update_service_recovery_state(
@@ -742,10 +733,9 @@ def _update_service_recovery_state(
     service_name: str,
     **updates: Any,
 ) -> None:
-    service_states = dict(vm_state.get("service_states", {}))
+    service_states = dict(vm_state["service_states"])
     service_states[service_name] = {
-        **cleared_recovery_state(),
-        **service_states.get(service_name, {}),
+        **_service_recovery_state(vm_state, service_name),
         **updates,
     }
     state.update(service_states=service_states)
@@ -762,14 +752,15 @@ def _reserve_service_recovery(
 
     def reserve(current: Dict[str, Any]) -> bool:
         recovery = _service_recovery_state(current, service_name)
-        if current.get("recovery_lockout") or recovery.get(
-            "recovery_lockout"
-        ) or recovery.get("cloud_recovery_issued"):
+        if (
+            current["recovery_lockout"]
+            or recovery["recovery_lockout"]
+            or recovery["cloud_recovery_issued"]
+        ):
             return False
-        service_states = dict(current.get("service_states", {}))
+        service_states = dict(current["service_states"])
         service_states[service_name] = {
-            **cleared_recovery_state(),
-            **service_states.get(service_name, {}),
+            **recovery,
             "cloud_recovery_issued": True,
             "recovery_started_at": now,
         }
@@ -837,10 +828,9 @@ def _lock_service_recovery_and_deallocate(
     state: VmStateView,
     vm_state: Dict[str, Any],
 ) -> None:
-    service_states = dict(vm_state.get("service_states", {}))
+    service_states = dict(vm_state["service_states"])
     service_states[service_name] = {
-        **cleared_recovery_state(),
-        **service_states.get(service_name, {}),
+        **_service_recovery_state(vm_state, service_name),
         "recovery_lockout": True,
         "recovery_lockout_reason": reason,
     }
@@ -872,7 +862,7 @@ def _process_monitored_service(
     service_name = service_cfg["name"]
     recovery = _service_recovery_state(vm_state, service_name)
     if recovery["recovery_lockout"]:
-        reason = recovery.get("recovery_lockout_reason") or (
+        reason = recovery["recovery_lockout_reason"] or (
             f"{service_name} has a durable recovery lockout"
         )
         if observe_only:
@@ -944,7 +934,7 @@ def _process_monitored_service(
     if service_state == "active":
         if (
             recovery["cloud_recovery_issued"]
-            or recovery.get("recovery_started_at") is not None
+            or recovery["recovery_started_at"] is not None
         ):
             if control_mode == "observe":
                 log.info(
@@ -1026,7 +1016,7 @@ def _process_monitored_service(
         return False
 
     if recovery["cloud_recovery_issued"]:
-        started_at = recovery.get("recovery_started_at")
+        started_at = recovery["recovery_started_at"]
         if not isinstance(started_at, (int, float)):
             _update_service_recovery_state(
                 state,
@@ -1099,14 +1089,14 @@ def process_vm(
     now = time.time()
 
     if control_mode == "suspended":
-        if vm_state.get("start_retry_pending"):
+        if vm_state["start_retry_pending"]:
             updates = cleared_start_retry_state()
             state.update(**updates)
             vm_state.update(updates)
 
         already_applied = (
-            vm_state.get("control_generation_applied") == control_generation
-            and vm_state.get("control_mode_applied") == "suspended"
+            vm_state["control_generation_applied"] == control_generation
+            and vm_state["control_mode_applied"] == "suspended"
         )
         if already_applied:
             log.info(
@@ -1201,11 +1191,11 @@ def process_vm(
         return
 
     if (
-        vm_state.get("control_generation_applied") != control_generation
-        or vm_state.get("control_mode_applied") != control_mode
+        vm_state["control_generation_applied"] != control_generation
+        or vm_state["control_mode_applied"] != control_mode
     ):
         updates = _control_applied_updates(control, now)
-        if control_mode == "observe" and vm_state.get("start_retry_pending"):
+        if control_mode == "observe" and vm_state["start_retry_pending"]:
             updates.update(cleared_start_retry_state())
         state.update(**updates)
         vm_state.update(updates)
@@ -1230,7 +1220,7 @@ def process_vm(
         recovery_overrides = dict(overrides)
         if control.get("service_set_managed", False):
             known_services = configured_service_names(vm_cfg)
-            known_services.extend(vm_state.get("service_states", {}))
+            known_services.extend(vm_state["service_states"])
             idle_service = _idle_service_from_disabled_reason(
                 vm_state["disabled_reason"]
             )
@@ -1246,7 +1236,7 @@ def process_vm(
     if control_mode == "managed" and not monitor_service and not overrides and (
         vm_state["recovery_lockout"]
         or vm_state["permanently_disabled"]
-        or vm_state.get("service_states")
+        or vm_state["service_states"]
     ):
         updates = {
             **cleared_all_recovery_state(),
@@ -1300,7 +1290,7 @@ def process_vm(
                 "[%s] VM stopped with recovery lockout (reason=%s); "
                 "auto-start is blocked until an operator reset",
                 name,
-                vm_state.get("recovery_lockout_reason"),
+                vm_state["recovery_lockout_reason"],
             )
             state.update(
                 **cleared_start_retry_state(),
@@ -1312,7 +1302,7 @@ def process_vm(
             log.info(
                 "[%s] VM stopped and permanently disabled (reason=%s); leaving stopped",
                 name,
-                vm_state.get("disabled_reason"),
+                vm_state["disabled_reason"],
             )
             state.update(
                 **cleared_start_retry_state(),
@@ -1320,8 +1310,8 @@ def process_vm(
             )
             return
 
-        was_stopped_by_monitor = vm_state.get("stopped_by_monitor", False)
-        was_already_stopped = vm_state.get("last_power_state") in {
+        was_stopped_by_monitor = vm_state["stopped_by_monitor"]
+        was_already_stopped = vm_state["last_power_state"] in {
             "PowerState/stopped",
             "PowerState/deallocated",
         }
@@ -1329,7 +1319,7 @@ def process_vm(
             log.warning("[%s] Unexpected shutdown detected", name)
 
         if has_pending_job(vm_cfg.get("job_check")):
-            if vm_state.get("start_retry_pending") and not _start_retry_due(
+            if vm_state["start_retry_pending"] and not _start_retry_due(
                 vm_state, global_cfg, now
             ):
                 log.info("[%s] VM start retry is pending but not due yet", name)
@@ -1369,7 +1359,7 @@ def process_vm(
         "last_power_state": power_state.code,
         "stopped_by_monitor": False,
     }
-    if vm_state.get("start_retry_pending"):
+    if vm_state["start_retry_pending"]:
         running_updates.update(cleared_start_retry_state())
     state.update(**running_updates)
     vm_state.update(running_updates)

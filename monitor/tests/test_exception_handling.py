@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import json
 import os
 import stat
@@ -33,11 +34,14 @@ from function_app import (
 from infra import prepare_parameters
 from notifications import NotificationError
 from service_config import vm_state_key
-from state_store import StateStore, StateStoreError, VmStateView
+from state_store import (
+    DEFAULT_VM_STATE, STATE_SCHEMA_VERSION, StateStore, StateStoreError, VmStateView,
+    cleared_recovery_state, state_document, validate_state_data,
+)
 
 
 def imago_recovery(**incident):
-    return {"service_states": {"imago": incident}}
+    return {"service_states": {"imago": {**cleared_recovery_state(), **incident}}}
 
 
 def imago_incident(state):
@@ -357,29 +361,96 @@ class StateStoreTests(unittest.TestCase):
         with self.assertRaisesRegex(StateStoreError, "Cannot load state file"):
             StateStore(state_path)
 
-    def test_rejects_non_mapping_vm_state(self):
+    def write_state(self, document):
         with tempfile.NamedTemporaryFile("w", delete=False) as state_file:
-            json.dump({"vm-one": "invalid"}, state_file)
+            json.dump(document, state_file)
             state_path = state_file.name
         self.addCleanup(os.unlink, state_path)
+        return state_path
+
+    def test_rejects_non_mapping_vm_state(self):
+        state_path = self.write_state(state_document({"vm-one": "invalid"}))
 
         with self.assertRaisesRegex(StateStoreError, "invalid VM state entry"):
             StateStore(state_path)
 
     def test_rejects_string_boolean_state(self):
-        with tempfile.NamedTemporaryFile("w", delete=False) as state_file:
-            json.dump(
-                {"vm-one": {"permanently_disabled": "false"}},
-                state_file,
-            )
-            state_path = state_file.name
-        self.addCleanup(os.unlink, state_path)
+        state_path = self.write_state(state_document(
+            {"vm-one": {**DEFAULT_VM_STATE, "permanently_disabled": "false"}}
+        ))
 
         with self.assertRaisesRegex(
             StateStoreError,
             r"permanently_disabled must be boolean",
         ):
             StateStore(state_path)
+
+    def test_rejects_unversioned_state(self):
+        state_path = self.write_state({"vm-one": dict(DEFAULT_VM_STATE)})
+
+        with self.assertRaisesRegex(StateStoreError, "schema_version must be 1"):
+            StateStore(state_path)
+
+    def test_rejects_other_schema_versions_and_extra_top_level_keys(self):
+        for document in (
+            {"schema_version": 2, "vms": {}},
+            {"schema_version": "1", "vms": {}},
+            {"schema_version": 1, "vms": {}, "extra": {}},
+            {"schema_version": 1},
+        ):
+            with self.subTest(document=document):
+                with self.assertRaises(StateStoreError):
+                    StateStore(self.write_state(document))
+
+    def test_rejects_incomplete_or_unknown_vm_fields(self):
+        incomplete = dict(DEFAULT_VM_STATE)
+        del incomplete["control_mode_applied"]
+        with self.assertRaisesRegex(StateStoreError, "missing control_mode_applied"):
+            StateStore(self.write_state(state_document({"vm-one": incomplete})))
+        with self.assertRaisesRegex(StateStoreError, "unknown fields retired"):
+            StateStore(self.write_state(state_document(
+                {"vm-one": {**DEFAULT_VM_STATE, "retired": True}}
+            )))
+
+    def test_rejects_incomplete_service_state(self):
+        vm_state = {
+            **DEFAULT_VM_STATE,
+            "service_states": {"imago": {"cloud_recovery_issued": True}},
+        }
+
+        with self.assertRaisesRegex(
+            StateStoreError,
+            "service 'imago' is missing recovery_lockout, "
+            "recovery_lockout_reason, recovery_started_at",
+        ):
+            StateStore(self.write_state(state_document({"vm-one": vm_state})))
+
+    def test_new_vm_starts_from_default_state_and_saves_complete_record(self):
+        with tempfile.TemporaryDirectory() as directory:
+            state_path = os.path.join(directory, "state.json")
+            store = StateStore(state_path)
+
+            self.assertEqual(store.get_vm_state("vm-one"), DEFAULT_VM_STATE)
+            self.assertFalse(os.path.exists(state_path))
+            store.update_vm_state("vm-one", recovery_lockout=True)
+
+            with open(state_path, encoding="utf-8") as handle:
+                saved = json.load(handle)
+
+        self.assertEqual(saved, state_document(
+            {"vm-one": {**DEFAULT_VM_STATE, "recovery_lockout": True}}
+        ))
+        self.assertEqual(saved["schema_version"], STATE_SCHEMA_VERSION)
+
+    def test_rejects_unknown_field_updates(self):
+        with tempfile.TemporaryDirectory() as directory:
+            state_path = os.path.join(directory, "state.json")
+            store = StateStore(state_path)
+
+            with self.assertRaisesRegex(StateStoreError, "unknown fields retired"):
+                store.update_vm_state("vm-one", retired=True)
+
+            self.assertFalse(os.path.exists(state_path))
 
     def test_rejects_invalid_state_updates_before_persisting(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -603,7 +674,9 @@ class BlobStateStoreTests(unittest.TestCase):
 
     def test_updates_existing_blob_with_etag(self):
         downloader = Mock()
-        downloader.readall.return_value = b'{"vm-one": {"start_retry_attempts": 1}}'
+        downloader.readall.return_value = json.dumps(state_document(
+            {"vm-one": {**DEFAULT_VM_STATE, "start_retry_attempts": 1}}
+        )).encode()
         downloader.properties = SimpleNamespace(etag='"old-etag"')
         blob_client = Mock()
         blob_client.download_blob.return_value = downloader
@@ -621,10 +694,30 @@ class BlobStateStoreTests(unittest.TestCase):
         upload_call = blob_client.upload_blob.call_args
         self.assertTrue(upload_call.kwargs["overwrite"])
         self.assertEqual(upload_call.kwargs["etag"], '"old-etag"')
+        self.assertEqual(json.loads(upload_call.args[0]), state_document(
+            {"vm-one": {**DEFAULT_VM_STATE, "start_retry_attempts": 2}}
+        ))
+
+    def test_rejects_unversioned_blob(self):
+        downloader = Mock()
+        downloader.readall.return_value = b'{"vm-one": {}}'
+        downloader.properties = SimpleNamespace(etag='"old-etag"')
+        blob_client = Mock()
+        blob_client.download_blob.return_value = downloader
+
+        with patch("blob_state_store.BlobClient", return_value=blob_client):
+            with self.assertRaisesRegex(StateStoreError, "schema_version must be 1"):
+                BlobStateStore(
+                    "https://state.blob.core.windows.net",
+                    "monitor-state",
+                    "state.json",
+                    Mock(),
+                )
+        blob_client.upload_blob.assert_not_called()
 
     def test_rejects_concurrent_blob_update(self):
         downloader = Mock()
-        downloader.readall.return_value = b"{}"
+        downloader.readall.return_value = b'{"schema_version": 1, "vms": {}}'
         downloader.properties = SimpleNamespace(etag='"old-etag"')
         blob_client = Mock()
         blob_client.download_blob.return_value = downloader
@@ -656,10 +749,7 @@ class BlobConcurrencyTests(unittest.TestCase):
                     )
 
     def check_interleaved_writes(self, store_type, error_type, initially_exists):
-        payload = (
-            b'{"schema_version": 1, "vms": {}}'
-            if store_type is BlobControlStore else b"{}"
-        ) if initially_exists else None
+        payload = b'{"schema_version": 1, "vms": {}}' if initially_exists else None
         revision = 1 if initially_exists else 0
         interleave = True
         blob = Mock()
@@ -721,8 +811,7 @@ class BlobConcurrencyTests(unittest.TestCase):
                     fresh.get_vm_control("concurrent-vm")["mode"], "suspended",
                 )
         saved = json.loads(payload)
-        records = saved["vms"] if store_type is BlobControlStore else saved
-        self.assertEqual(set(records), {"original-vm", "concurrent-vm"})
+        self.assertEqual(set(saved["vms"]), {"original-vm", "concurrent-vm"})
         blob.get_blob_properties.assert_not_called()
 
 
@@ -1029,36 +1118,30 @@ class HookFailureTests(unittest.TestCase):
 
 
 class FakeState:
+    """One VM's state, held to the stored record contract."""
+
     def __init__(self, initial=None):
-        self.data = {
-            "recovery_lockout": False,
-            "recovery_lockout_reason": None,
-            "recovery_reset_token_hash": None,
-            "permanently_disabled": False,
-            "disabled_reason": None,
-            "last_power_state": None,
-            "stopped_by_monitor": False,
-            "start_retry_pending": False,
-            "start_retry_attempts": 0,
-            "start_retry_last_attempt_at": None,
-            "start_retry_error_code": None,
-            "start_retry_error_message": None,
-            "service_states": {},
-        }
-        self.data.update(initial or {})
+        self.data = {**copy.deepcopy(DEFAULT_VM_STATE), **(initial or {})}
+        self.validate(self.data)
         self.updates = []
 
+    @staticmethod
+    def validate(data):
+        validate_state_data(state_document({"vm": data}), "Fake state")
+
     def get_vm_state(self, _name):
-        return dict(self.data)
+        return copy.deepcopy(self.data)
 
     def update_vm_state(self, _name, **kwargs):
+        self.validate({**self.data, **kwargs})
         self.data.update(kwargs)
         self.updates.append(kwargs)
 
     def mutate_vm_state(self, _name, mutator):
-        candidate = dict(self.data)
+        candidate = copy.deepcopy(self.data)
         changed = mutator(candidate)
         if changed:
+            self.validate(candidate)
             self.data = candidate
             self.updates.append(candidate)
         return changed
@@ -1357,7 +1440,7 @@ class RuntimeSafetyTests(unittest.TestCase):
 
     def test_start_retry_defaults_to_fifteen_minutes(self):
         global_config = monitor.validate_config({**valid_config(), "global": {}})["global"]
-        state = {"start_retry_last_attempt_at": 1000}
+        state = {**DEFAULT_VM_STATE, "start_retry_last_attempt_at": 1000}
 
         self.assertFalse(monitor._start_retry_due(state, global_config, 1898))
         self.assertTrue(monitor._start_retry_due(state, global_config, 1899))

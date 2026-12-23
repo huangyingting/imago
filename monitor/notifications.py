@@ -227,13 +227,13 @@ class ContainmentNotifier:
             vm_state = state.get_vm_state(vm_key)
             incidents = {
                 "recovery_lockout": (
-                    bool(vm_state.get("recovery_lockout")),
-                    vm_state.get("recovery_lockout_reason")
+                    bool(vm_state["recovery_lockout"]),
+                    vm_state["recovery_lockout_reason"]
                     or "Recovery lockout activated",
                 ),
                 "permanent_disable": (
-                    bool(vm_state.get("permanently_disabled")),
-                    vm_state.get("disabled_reason")
+                    bool(vm_state["permanently_disabled"]),
+                    vm_state["disabled_reason"]
                     or "VM permanently disabled by useful-work policy",
                 ),
             }

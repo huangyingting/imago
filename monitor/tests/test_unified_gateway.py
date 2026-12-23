@@ -67,7 +67,7 @@ class UnifiedGatewayTests(unittest.TestCase):
         self.root = Path(self.temp.name)
         self.config = config(self.root)
         (self.root / "config.yaml").write_text(yaml.safe_dump(self.config))
-        (self.root / "state.json").write_text("{}")
+        (self.root / "state.json").write_text('{"schema_version":1,"vms":{}}')
         (self.root / "control.json").write_text('{"schema_version":1,"vms":{}}')
         (self.root / "key").write_text("test-only")
         (self.root / "coordination.lock").touch()

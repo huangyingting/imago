@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import inspect
+import copy
 import json
 import os
 import unittest
@@ -32,7 +33,9 @@ from function_app import (
     monitor_timer,
 )
 from service_config import vm_state_key
-from state_store import DEFAULT_VM_STATE
+from state_store import (
+    DEFAULT_VM_STATE, cleared_recovery_state, state_document, validate_state_data,
+)
 
 
 def valid_config():
@@ -77,22 +80,30 @@ def control_record(
 
 
 class FakeState:
+    """One VM's state, held to the stored record contract."""
+
     def __init__(self, initial=None):
-        self.data = dict(DEFAULT_VM_STATE)
-        self.data.update(initial or {})
+        self.data = {**copy.deepcopy(DEFAULT_VM_STATE), **(initial or {})}
+        self.validate(self.data)
         self.updates = []
 
+    @staticmethod
+    def validate(data):
+        validate_state_data(state_document({"vm": data}), "Fake state")
+
     def get_vm_state(self, _name):
-        return dict(self.data)
+        return copy.deepcopy(self.data)
 
     def update_vm_state(self, _name, **kwargs):
+        self.validate({**self.data, **kwargs})
         self.data.update(kwargs)
         self.updates.append(kwargs)
 
     def mutate_vm_state(self, _name, mutator):
-        candidate = dict(self.data)
+        candidate = copy.deepcopy(self.data)
         changed = mutator(candidate)
         if changed:
+            self.validate(candidate)
             self.data = candidate
             self.updates.append(candidate)
         return changed
@@ -381,12 +392,12 @@ class RuntimeControlTests(unittest.TestCase):
     def test_operator_observe_preserves_recovery_incident(self):
         controller = Mock()
         controller.get_power_state.return_value = PowerState("PowerState/running")
-        state = FakeState(
-            {
-                "cloud_recovery_issued": True,
-                "recovery_started_at": 1000,
-            }
-        )
+        incident = {
+            **cleared_recovery_state(),
+            "cloud_recovery_issued": True,
+            "recovery_started_at": 1000,
+        }
+        state = FakeState({"service_states": {"imago": incident}})
 
         with (
             patch("monitor.VmController", return_value=controller),
@@ -398,8 +409,7 @@ class RuntimeControlTests(unittest.TestCase):
                 control_record(mode="observe", reason="inspection"),
             )
 
-        self.assertTrue(state.data["cloud_recovery_issued"])
-        self.assertEqual(state.data["recovery_started_at"], 1000)
+        self.assertEqual(state.data["service_states"], {"imago": incident})
         controller.stop.assert_not_called()
 
     def test_run_once_routes_controls_by_vm_name(self):

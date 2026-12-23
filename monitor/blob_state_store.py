@@ -14,7 +14,9 @@ from azure.core.exceptions import (
 from azure.core.credentials import TokenCredential
 from azure.storage.blob import BlobClient, ContentSettings
 
-from state_store import BaseStateStore, StateStoreError, validate_state_data
+from state_store import (
+    BaseStateStore, StateStoreError, state_document, validate_state_data,
+)
 
 
 class BlobStateStore(BaseStateStore):
@@ -41,7 +43,7 @@ class BlobStateStore(BaseStateStore):
             data = json.loads(payload.decode("utf-8"))
             self._etag = downloader.properties.etag
         except ResourceNotFoundError:
-            data = {}
+            data = state_document({})
         except (AzureError, UnicodeError, json.JSONDecodeError) as exc:
             raise StateStoreError(
                 f"Cannot load monitor state blob {container_name}/{blob_name}: {exc}"
@@ -55,9 +57,7 @@ class BlobStateStore(BaseStateStore):
 
     def _save(self) -> None:
         try:
-            payload = json.dumps(
-                self._data, indent=2, sort_keys=True
-            ).encode("utf-8")
+            payload = self._serialized().encode("utf-8")
         except (TypeError, ValueError) as exc:
             raise StateStoreError(f"Cannot serialize monitor state: {exc}") from exc
 

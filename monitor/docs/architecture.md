@@ -231,11 +231,17 @@ services to clear only their own incidents.
 
 ## State backends
 
+Both backends store `{"schema_version": 1, "vms": {...}}` keyed by the
+normalized Azure resource ID. The reader accepts only that version and complete
+records: every VM record has every field in the table above and every
+`service_states` entry has all four incident fields. A VM without a record
+starts from the defaults; a service without an entry has no incident.
+
 ### Local JSON
 
-`StateStore` creates the parent directory, rejects malformed JSON or non-object
-entries, writes to a temporary file, flushes and fsyncs it, then atomically
-replaces the configured state file.
+`StateStore` creates the parent directory, rejects malformed JSON, other
+versions, and incomplete or unknown fields, writes to a temporary file, flushes
+and fsyncs it, then atomically replaces the configured state file.
 
 ### Azure Blob
 

@@ -232,7 +232,8 @@ the timer must also be discoverable and enabled.
 ### Durable state
 
 Inspect `monitor-state/state.json` using an identity with Blob data access.
-Each configured VM should have a top-level object. Pay attention to:
+It holds `schema_version` 1 and a `vms` object with one complete record per
+VM that the monitor has acted on. Pay attention to:
 
 - `recovery_lockout` and its reason;
 - `permanently_disabled` and its reason;
