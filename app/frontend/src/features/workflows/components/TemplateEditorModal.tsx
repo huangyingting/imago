@@ -2,7 +2,7 @@ import { Plus, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { useDialogFocus, useScrollLock } from "../../../hooks/useOverlay";
-import { isMessageKey, serviceLabel, useI18n } from "../../../i18n";
+import { serviceLabel, useI18n } from "../../../i18n";
 import type {
   ModelBackend,
   NumericRange,
@@ -17,9 +17,8 @@ import type {
 } from "../../../types/api";
 import {
   availableReferenceModes,
-  SHOT_ASPECT_PRESETS,
-  shotAspectPresetId,
 } from "../domain";
+import { ShotAspectSelect } from "./ShotAspectSelect";
 
 interface SlotDraft {
   key: string;
@@ -1055,39 +1054,12 @@ export function TemplateEditorModal({
                           )
                         }
                       />
-                      <select
-                        className="workflow-shot-aspect"
-                        aria-label={t("Shot aspect ratio")}
-                        value={shotAspectPresetId(shot)}
-                        onChange={(event) => {
-                          const preset = SHOT_ASPECT_PRESETS.find(
-                            (p) => p.id === event.target.value,
-                          );
-                          if (!preset) return;
-                          setShots((prev) =>
-                            prev.map((item, i) =>
-                              i === index
-                                ? {
-                                    ...item,
-                                    width: preset.width,
-                                    height: preset.height,
-                                    use_source_size: Boolean(
-                                      preset.use_source_size,
-                                    ),
-                                  }
-                                : item,
-                            ),
-                          );
-                        }}
-                      >
-                        {SHOT_ASPECT_PRESETS.map((preset) => (
-                          <option key={preset.id} value={preset.id}>
-                            {isMessageKey(preset.label)
-                              ? t(preset.label)
-                              : preset.label}
-                          </option>
-                        ))}
-                      </select>
+                      <ShotAspectSelect
+                        shot={shot}
+                        onChange={(next) =>
+                          setShots((prev) => prev.map((item, i) => (i === index ? next : item)))
+                        }
+                      />
                       {shots.length > 1 && (
                         <button
                           type="button"

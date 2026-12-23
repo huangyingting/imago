@@ -10,10 +10,9 @@ from torch import Tensor, nn
 
 from .marlin import dequantize_fp8_weight
 from .quantization import (
-    AdapterHost,
+    FP8Linear,
     COMPUTE_DTYPES,
     FLOAT8_DTYPES,
-    get_low_rank_adapters,
     pop_low_rank_adapters,
 )
 
@@ -79,7 +78,7 @@ def _dynamic_per_row_quantize(inputs: Tensor, dtype: torch.dtype) -> tuple[Tenso
     return quantized, scale
 
 
-class NativeFP8Linear(AdapterHost):
+class NativeFP8Linear(FP8Linear):
     """``nn.Linear`` replacement using Hopper FP8 tensor cores."""
 
     def __init__(
@@ -143,21 +142,6 @@ class NativeFP8Linear(AdapterHost):
             )
         return cls(weight, scale, input_dtype, bias, adapters)
 
-    @classmethod
-    def from_linear(
-        cls,
-        linear: nn.Linear,
-        input_dtype: torch.dtype,
-        weight_scale: Tensor | None = None,
-    ) -> "NativeFP8Linear":
-        return cls.from_weight(
-            linear.weight,
-            input_dtype,
-            weight_scale=weight_scale,
-            bias=linear.bias,
-            adapters=get_low_rank_adapters(linear),
-        )
-
     def quantize_inputs(self, inputs: Tensor) -> tuple[Tensor, Tensor]:
         if inputs.dtype != self.input_dtype:
             raise TypeError(
@@ -198,12 +182,6 @@ class NativeFP8Linear(AdapterHost):
         if self.bias is not None:
             output.add_(self.bias)
         return self._add_adapter_outputs(output, inputs)
-
-    def extra_repr(self) -> str:
-        return (
-            f"in_features={self.in_features}, out_features={self.out_features}, "
-            f"bias={self.bias is not None}, adapters={len(self.adapters)}"
-        )
 
 
 @dataclass(frozen=True)

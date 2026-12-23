@@ -331,6 +331,14 @@ def _phi_2_times_h(value: Tensor) -> Tensor:
     return torch.where(value.abs() < 1e-4, series, regular)
 
 
+def _denoise_step(model: Denoiser, x: Tensor, sigma: Tensor, s_in: Tensor, i: int, callback) -> Tensor:
+    """Step ``i``'s denoised estimate of ``x`` at ``sigma``, reported to ``callback``."""
+    denoised = model(x, sigma * s_in)
+    if callback is not None:
+        callback(i, sigma, denoised)
+    return denoised
+
+
 @torch.no_grad()
 def sample_euler_ancestral_rf(model: Denoiser, x: Tensor, sigmas: Tensor, seed: int | None = None,
                               eta: float = 1.0, s_noise: float = 1.0, disable: bool = False,
@@ -342,9 +350,7 @@ def sample_euler_ancestral_rf(model: Denoiser, x: Tensor, sigmas: Tensor, seed: 
     if zero_steps is None:
         zero_steps = tuple(value == 0.0 for value in sigmas[1:].detach().cpu().tolist())
     for i in trange(len(sigmas) - 1, disable=disable):
-        denoised = model(x, sigmas[i] * s_in)
-        if callback is not None:
-            callback(i, sigmas[i], denoised)
+        denoised = _denoise_step(model, x, sigmas[i], s_in, i, callback)
         if zero_steps[i]:
             x = denoised
         else:
@@ -483,9 +489,7 @@ def sample_exp_heun_2_x0(
     s_in = x.new_ones([x.shape[0]])
     for i in trange(len(sigmas) - 1, disable=disable):
         sigma = sigmas[i]
-        denoised = model(x, sigma * s_in)
-        if callback is not None:
-            callback(i, sigma, denoised)
+        denoised = _denoise_step(model, x, sigma, s_in, i, callback)
         if zero_steps[i]:
             x = denoised
             continue
@@ -529,9 +533,7 @@ def sample_dpm_2_ancestral(
     s_in = x.new_ones([x.shape[0]])
     for i in trange(len(sigmas) - 1, disable=disable):
         sigma = sigmas[i]
-        denoised = model(x, sigma * s_in)
-        if callback is not None:
-            callback(i, sigma, denoised)
+        denoised = _denoise_step(model, x, sigma, s_in, i, callback)
         if zero_steps[i]:
             x = denoised
             continue
@@ -575,9 +577,7 @@ def sample_dpmpp_2s_ancestral(
     s_in = x.new_ones([x.shape[0]])
     for i in trange(len(sigmas) - 1, disable=disable):
         sigma = sigmas[i]
-        denoised = model(x, sigma * s_in)
-        if callback is not None:
-            callback(i, sigma, denoised)
+        denoised = _denoise_step(model, x, sigma, s_in, i, callback)
         if zero_steps[i]:
             x = denoised
             continue
@@ -627,9 +627,7 @@ def sample_res_multistep(
     previous_denoised = None
     for i in trange(len(sigmas) - 1, disable=disable):
         sigma = sigmas[i]
-        denoised = model(x, sigma * s_in)
-        if callback is not None:
-            callback(i, sigma, denoised)
+        denoised = _denoise_step(model, x, sigma, s_in, i, callback)
         sigma_next = sigmas[i + 1]
         if zero_steps[i]:
             x = denoised
@@ -687,9 +685,7 @@ def sample_dpmpp_sde_gpu(
 
     for i in trange(len(sigmas) - 1, disable=disable):
         sigma = sigmas[i]
-        denoised = model(x, sigma * s_in)
-        if callback is not None:
-            callback(i, sigma, denoised)
+        denoised = _denoise_step(model, x, sigma, s_in, i, callback)
         if zero_steps[i]:
             x = denoised
             continue
@@ -954,9 +950,7 @@ def sample_er_sde(
     old_denoised_d = None
 
     for i in trange(len(sigmas) - 1, disable=disable):
-        denoised = model(x, sigmas[i] * s_in)
-        if callback is not None:
-            callback(i, sigmas[i], denoised)
+        denoised = _denoise_step(model, x, sigmas[i], s_in, i, callback)
         if zero_steps[i]:
             x = denoised
         else:

@@ -21,7 +21,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { isMessageKey, serviceLabel, useI18n, type Translate } from "../../../i18n";
+import { serviceLabel, useI18n, type Translate } from "../../../i18n";
 import { api } from "../../../lib/api";
 import type {
   IdentityReference,
@@ -50,8 +50,6 @@ import {
   referenceThumbnailUrl,
   type RunSettingsDraft,
   runSettingsDraft,
-  SHOT_ASPECT_PRESETS,
-  shotAspectPresetId,
   shotLabel,
   slotDescription,
   slotLabel,
@@ -65,6 +63,7 @@ import {
   variableOptionLabel,
   variablePlaceholder,
 } from "../domain";
+import { ShotAspectSelect } from "./ShotAspectSelect";
 import { GalleryPickerModal } from "./GalleryPickerModal";
 import { MaskPainterModal } from "./MaskPainterModal";
 
@@ -1423,44 +1422,14 @@ export function WorkflowWizard({
                           <strong>{shotLabel(shot, locale)}</strong>
                         </label>
                         <div className="workflow-shot-row__controls">
-                          <select
-                            className="workflow-shot-aspect"
-                            aria-label={t("Shot aspect ratio")}
+                          <ShotAspectSelect
+                            shot={shot}
                             disabled={!shot.enabled}
-                            value={shotAspectPresetId(shot)}
-                            onChange={(event) => {
-                              const preset = SHOT_ASPECT_PRESETS.find(
-                                (p) => p.id === event.target.value,
-                              );
-                              if (!preset) return;
-                              setShots((prev) =>
-                                prev.map((item, i) =>
-                                  i === idx
-                                    ? {
-                                        ...item,
-                                        width: preset.width,
-                                        height: preset.height,
-                                        use_source_size: Boolean(
-                                          preset.use_source_size,
-                                        ),
-                                      }
-                                    : item,
-                                ),
-                              );
-                            }}
-                          >
-                            {SHOT_ASPECT_PRESETS.filter(
-                              (preset) =>
-                                preset.id !== "source" ||
-                                Boolean(activeRefMode?.source_canvas),
-                            ).map((preset) => (
-                              <option key={preset.id} value={preset.id}>
-                                {isMessageKey(preset.label)
-                                  ? t(preset.label)
-                                  : preset.label}
-                              </option>
-                            ))}
-                          </select>
+                            allowSourceSize={Boolean(activeRefMode?.source_canvas)}
+                            onChange={(next) =>
+                              setShots((prev) => prev.map((item, i) => (i === idx ? next : item)))
+                            }
+                          />
                           {promptModified && originalShot && (
                             <button
                               type="button"

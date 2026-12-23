@@ -11,10 +11,9 @@ import torch
 from torch import Tensor, nn
 
 from .quantization import (
-    AdapterHost,
+    FP8Linear,
     COMPUTE_DTYPES,
     FLOAT8_DTYPES,
-    get_low_rank_adapters,
     pop_low_rank_adapters,
 )
 
@@ -205,7 +204,7 @@ def dequantize_fp8_weight(
     )
 
 
-class MarlinFP8Linear(AdapterHost):
+class MarlinFP8Linear(FP8Linear):
     """``nn.Linear`` replacement using FP8 weights and BF16/FP16 activations."""
 
     def __init__(
@@ -298,21 +297,6 @@ class MarlinFP8Linear(AdapterHost):
             adapters,
         )
 
-    @classmethod
-    def from_linear(
-        cls,
-        linear: nn.Linear,
-        input_dtype: torch.dtype,
-        weight_scale: Tensor | None = None,
-    ) -> "MarlinFP8Linear":
-        return cls.from_weight(
-            linear.weight,
-            input_dtype,
-            weight_scale=weight_scale,
-            bias=linear.bias,
-            adapters=get_low_rank_adapters(linear),
-        )
-
     def forward(self, inputs: Tensor) -> Tensor:
         if inputs.dtype not in MARLIN_INPUT_DTYPES:
             raise TypeError(
@@ -348,12 +332,6 @@ class MarlinFP8Linear(AdapterHost):
         if self.bias is not None:
             output.add_(self.bias)
         return self._add_adapter_outputs(output, inputs)
-
-    def extra_repr(self) -> str:
-        return (
-            f"in_features={self.in_features}, out_features={self.out_features}, "
-            f"bias={self.bias is not None}, adapters={len(self.adapters)}"
-        )
 
 
 class ScaledFP8Embedding(nn.Module):
