@@ -15,6 +15,7 @@ from types import SimpleNamespace
 import pytest
 
 import imago.cli as cli
+import imago.cli_options as cli_options
 from imago import config as config_module
 from imago.cli import config_from_args, main, parse_args
 from imago.planning import resolve_execution_plan
@@ -1094,7 +1095,7 @@ def test_toml_supports_random_seeds(tmp_path, monkeypatch):
         bits.append(count)
         return next(values)
 
-    monkeypatch.setattr(cli.secrets, "randbits", random_bits)
+    monkeypatch.setattr(cli_options.secrets, "randbits", random_bits)
 
     cfg = config_from_args(parse_args(["--config", str(file)]))
 
