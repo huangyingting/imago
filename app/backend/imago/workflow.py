@@ -1927,9 +1927,12 @@ def _save_workflow(output: _WorkflowOutput) -> None:
     cfg, result = output.config, output.result
     if not cfg.save:
         return
-    # The plan's program is what sampled, whatever the request asked for.
+    # The plan's program is what sampled, whatever the request asked for,
+    # and the base render's size is what it sampled at: an edit can take
+    # its source photo's size.
     denoise = output.plan.render.denoise
-    width, height = cfg.resolve_size()
+    base = result.stages.get("base")
+    width, height = image_dimensions(base)[:2] if base is not None else cfg.resolve_size()
     # Serialize filename allocation through publication, outside GPU ownership.
     with _OUTPUT_LOCK, _Timer(result.timings, "save", model=cfg.dit_model_name, width=width, height=height, batch=cfg.batch_size):
         # Each image records the seed it was rendered from (see sampling.item_seed).

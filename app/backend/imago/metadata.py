@@ -183,7 +183,9 @@ def _base_metadata(
     height: int,
     reference_ids: Mapping[str, Mapping[str, str]] | None,
 ) -> dict[str, Any]:
-    """Base-render settings, including every conditioning layer."""
+    """Base-render settings, including every conditioning layer. Sampling is
+    the plan's denoise program, which a fixed workflow sets."""
+    denoise = plan.render.denoise
     return {
         "aspect_ratio": cfg.aspect_ratio,
         "megapixels": cfg.megapixels,
@@ -192,10 +194,10 @@ def _base_metadata(
         "height": height,
         "batch_size": cfg.batch_size,
         "seed": cfg.seed,
-        "steps": cfg.steps,
-        "cfg": cfg.cfg,
-        "sampler": cfg.sampler_name,
-        "scheduler": cfg.scheduler,
+        "steps": denoise.steps,
+        "cfg": denoise.cfg,
+        "sampler": denoise.sampler,
+        "scheduler": denoise.scheduler,
         "vae_degrid": cfg.vae_degrid,
         "magic_prompt": cfg.magic_prompt,
         "snapback": cfg.snapback,
@@ -230,7 +232,7 @@ def _base_metadata(
             "strength": cfg.negative_guidance_strength,
             "steps": cfg.negative_guidance_steps,
             "effective_steps": (
-                min(cfg.negative_guidance_steps, cfg.steps)
+                min(cfg.negative_guidance_steps, denoise.steps)
                 if cfg.negative_guidance_strength
                 else 0
             ),

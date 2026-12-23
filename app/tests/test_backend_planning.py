@@ -282,3 +282,16 @@ def test_krea_samples_the_plans_program_not_the_requested_sampling():
     denoise = plan.render.denoise
     assert calls == [(denoise.steps, denoise.cfg, denoise.sampler, denoise.scheduler)]
     assert (denoise.steps, denoise.cfg) != (30, 4.0)
+
+
+def test_manifests_record_the_program_that_sampled():
+    from imago import metadata
+
+    cfg = _cfg(workflow="fast", steps=30, cfg=4.0, sampler_name="er_sde", scheduler="beta")
+    plan = resolve_execution_plan(cfg)
+    manifest = metadata.build_generation_manifest(cfg, "a harbour", 64, 64, execution_plan=plan)
+    denoise = plan.render.denoise
+    recorded = manifest["base"]
+    assert {key: recorded[key] for key in ("steps", "cfg", "sampler", "scheduler")} == {
+        "steps": denoise.steps, "cfg": denoise.cfg, "sampler": denoise.sampler, "scheduler": denoise.scheduler,
+    }
