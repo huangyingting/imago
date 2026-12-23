@@ -20,6 +20,7 @@ from ..lora import apply_lora, load_lora_file
 from ..models import vae as vae_module
 from ..models.dit import SingleStreamDiT, timestep_embedding
 from . import krea2_edit as edit
+from .krea2_loading import lora_target
 from .krea2_pipeline import Krea2Pipeline
 
 logger = logging.getLogger(__name__)
@@ -331,6 +332,7 @@ def _run_controlled_target(
             model,
             load_lora_file(identity_lora),
             1.0,
+            lora_target,
             lora_name=identity_lora,
         )
     control_projection = install_depth_control(

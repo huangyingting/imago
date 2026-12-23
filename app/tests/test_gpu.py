@@ -378,6 +378,7 @@ def test_public_scaled_fp8_krea2_dit_matches_conversion_with_lora(model_root):
             model,
             lora.load_lora_file(str(lora_path)),
             0.6,
+            krea2_loading.lora_target,
         )
         loaders.finalize_dit_quantization(model, label="Krea2")
         torch.manual_seed(10)
@@ -525,6 +526,7 @@ def test_public_int8_convrot_krea2_matches_conversion_with_lora(model_root):
             model,
             lora.load_lora_file(str(lora_path)),
             0.6,
+            krea2_loading.lora_target,
         )
         loaders.finalize_dit_quantization(model, label="Krea2")
         outputs[backend] = model(

@@ -358,7 +358,8 @@ def test_install_depth_control_and_apply_lora_support_quantized_linears(tmp_path
     from safetensors.torch import save_file
     from torch import nn
 
-    from imago.lora import apply_lora
+    from imago.backends.krea2_loading import lora_target
+    from imago.lora import LoraFile, apply_lora
 
     class FakeQuantLinear(nn.Module):
         def __init__(self, in_f: int, out_f: int, input_dtype: torch.dtype):
@@ -399,7 +400,7 @@ def test_install_depth_control_and_apply_lora_support_quantized_linears(tmp_path
         "diffusion_model.blocks.0.attn.wq.lora_A.weight": torch.ones(2, 8),
         "diffusion_model.blocks.0.attn.wq.lora_B.weight": torch.ones(8, 2),
     }
-    assert apply_lora(model, lora, 0.5) == 1
+    assert apply_lora(model, LoraFile(lora), 0.5, lora_target) == 1
     assert len(model.blocks[0].attn.wq.adapters) == 1
 
     control_tensors = {"first.weight": torch.ones(8, 8)}

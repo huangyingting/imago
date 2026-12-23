@@ -251,6 +251,7 @@ class Krea2Pipeline(ComponentRuntime):
                     dit,
                     load_lora_file(path),
                     strength,
+                    krea2_loading.lora_target,
                     lora_name=lora_name,
                 )
         runtime_adapter_gates: dict[str, Tensor] = {}
@@ -277,6 +278,7 @@ class Krea2Pipeline(ComponentRuntime):
                     dit,
                     load_lora_file(path),
                     strength,
+                    krea2_loading.lora_target,
                     lora_name=lora_name,
                     runtime_gate=gate,
                     adapter_id=adapter_id,

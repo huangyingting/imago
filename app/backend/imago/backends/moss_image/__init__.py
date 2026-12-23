@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import logging
 import math
-import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -15,6 +14,7 @@ from torch import Tensor, nn
 from ... import accel, performance
 from ...bundles import resolve_bundle
 from ...loaders import normalize_model_root
+from ...lora import LoraFile, load_lora_file, lora_pairs, lora_scale
 from ...models.flux2_vae import (
     FLUX2_LATENT_CHANNELS,
     FLUX2_LATENT_DOWNSAMPLE,
@@ -28,6 +28,7 @@ from ...components import COMPONENTS, Component, ComponentCache, ComponentRuntim
 from ..component_backend import ComponentBackend
 from ..base import RefineSettings, RenderRequest, StageTimer
 from ..configuration import RuntimeEnvironment, model_dtype
+from .lora_checks import lora_target
 from ..moss_image_contract import (
     BF16_TEXT_ENCODER,
     DESCRIPTOR,
@@ -49,6 +50,7 @@ LOADER = "moss_image"
 
 if TYPE_CHECKING:
     from ...planning import ExecutionPlan
+    from ...quantization import QuantizedCheckpoint
 
 
 @dataclass(frozen=True)
@@ -104,69 +106,6 @@ def model_config(environment: RuntimeEnvironment, plan: ExecutionPlan) -> MossMo
     )
 
 
-def _read_lora_default_alpha(path: Path) -> float | None:
-    """Read optional ``ss_network_alpha`` from safetensors metadata when present."""
-    if path.suffix.lower() != ".safetensors" or not path.is_file():
-        return None
-    from safetensors import safe_open
-
-    try:
-        with safe_open(str(path), framework="pt", device="cpu") as handle:
-            meta = handle.metadata() or {}
-    except Exception:
-        return None
-    raw = meta.get("ss_network_alpha")
-    if raw is None:
-        return None
-    try:
-        value = float(raw)
-    except (TypeError, ValueError):
-        return None
-    return value if math.isfinite(value) and value > 0 else None
-
-
-_KOHYA_MOSS_KEY_RE = re.compile(
-    r"^lora_unet_layers_(\d+)_(?:proj_)?(ffn_up_gate|ffn_down|qkv|[qkvo])$"
-)
-
-
-def _normalize_moss_adapter_key(key: str) -> tuple[str, str] | None:
-    """Normalize MOSS LoRA tensor keys across kohya (down/up) and PEFT (A/B) layouts."""
-    slot: str | None = None
-    stem = key
-    for suffix, mapped in (
-        (".lora_down.weight", "down"),
-        (".lora_up.weight", "up"),
-        (".lora_A.weight", "down"),
-        (".lora_B.weight", "up"),
-        (".alpha", "alpha"),
-    ):
-        if key.endswith(suffix):
-            slot = mapped
-            stem = key[: -len(suffix)]
-            break
-    if slot is None:
-        return None
-    kohya = _KOHYA_MOSS_KEY_RE.match(stem)
-    if kohya is not None:
-        return f"layers.{kohya.group(1)}.{kohya.group(2)}", slot
-    for prefix in ("diffusion_model.", "transformer.", "model.diffusion_model."):
-        if stem.startswith(prefix):
-            stem = stem[len(prefix) :]
-            break
-    parts = stem.split(".")
-    # Accept both layers.<idx>.<proj> and layers.<idx>.proj.<proj>
-    if len(parts) == 3 and parts[0] == "layers" and parts[1].isdigit():
-        layer_idx, proj = parts[1], parts[2]
-    elif len(parts) == 4 and parts[0] == "layers" and parts[1].isdigit() and parts[2] == "proj":
-        layer_idx, proj = parts[1], parts[3]
-    else:
-        return None
-    if proj not in {"q", "k", "v", "qkv", "o", "ffn_up_gate", "ffn_down"}:
-        return None
-    return f"layers.{layer_idx}.{proj}", slot
-
-
 class _AdaptedLinear(nn.Module):
     """Hook-free compute-dtype linear with unmerged FP32 LoRA adapters (torch.compile safe)."""
 
@@ -199,11 +138,10 @@ class _AdaptedLinear(nn.Module):
 
 def apply_adapter(
     model: nn.Module,
-    weights: dict[str, Tensor],
+    adapter: LoraFile,
     strength: float = 1,
     *,
     complete: bool = False,
-    default_alpha: float | None = None,
 ) -> int:
     """Preserve small FP32 LoRA updates without merging into BF16/INT8/FP8 weights.
 
@@ -234,46 +172,24 @@ def apply_adapter(
                 parent = model.get_submodule(f"layers.{parts[1]}.proj")
                 targets[f"layers.{parts[1]}.{parts[3]}"] = (parent, parts[3], module)
 
-    grouped: dict[str, dict[str, Tensor]] = {}
-    for key, tensor in weights.items():
-        parsed = _normalize_moss_adapter_key(key)
-        if parsed is None:
-            raise ValueError(f"MOSS adapter must contain matching native projection LoRA pairs (unsupported key: {key})")
-        target_key, slot = parsed
-        slot_map = grouped.setdefault(target_key, {})
-        if slot in slot_map:
-            raise ValueError(f"MOSS adapter must contain matching native projection LoRA pairs (duplicate key: {target_key}.{slot})")
-        slot_map[slot] = tensor
-
-    if not grouped:
-        raise ValueError("MOSS adapter must contain matching native projection LoRA pairs")
+    try:
+        pairs = lora_pairs(adapter.tensors, lora_target, label="MOSS adapter")
+    except ValueError as exc:
+        raise ValueError(f"MOSS adapter must contain matching native projection LoRA pairs ({exc})") from exc
+    if any(pair.kind != "lora" for pair in pairs.values()):
+        raise ValueError("MOSS adapter must contain matching native projection LoRA pairs (LoKR is unsupported)")
     if complete:
         expected_complete = {k for k in targets if not k.endswith(".qkv")}
-        if set(grouped.keys()) != expected_complete:
+        if set(pairs) != expected_complete:
             raise ValueError("MOSS adapter must contain matching native projection LoRA pairs")
 
     prepared: list[tuple[nn.Module, str, nn.Module, Tensor, Tensor, float]] = []
-    for target_key in sorted(grouped):
-        pair = grouped[target_key]
-        if "down" not in pair or "up" not in pair:
-            raise ValueError(f"MOSS adapter must contain matching native projection LoRA pairs (missing pair for {target_key})")
-        down, up = pair["down"], pair["up"]
-        alpha_tensor = pair.get("alpha")
-        if (
-            down.ndim != 2 or up.ndim != 2
-            or down.shape[0] < 1 or up.shape[1] != down.shape[0]
-            or not down.is_floating_point() or not up.is_floating_point()
-        ):
+    for target_key in sorted(pairs):
+        pair = pairs[target_key]
+        down, up = pair.a, pair.b
+        if not down.is_floating_point() or not up.is_floating_point():
             raise ValueError(f"Invalid MOSS adapter tensors for {target_key}")
-        if alpha_tensor is not None:
-            if alpha_tensor.numel() != 1 or not math.isfinite(float(alpha_tensor.item())):
-                raise ValueError(f"Invalid MOSS adapter alpha for {target_key}")
-            alpha_val = float(alpha_tensor.item())
-            scale = strength * (alpha_val / down.shape[0])
-        elif default_alpha is not None:
-            scale = strength * (default_alpha / down.shape[0])
-        else:
-            scale = strength
+        scale = lora_scale(pair, strength, adapter.network_alpha)
 
         layer_prefix, proj = target_key.rsplit(".", 1)
         if proj == "qkv":
@@ -352,6 +268,27 @@ def apply_adapter(
     return len(prepared)
 
 
+def _read_int8_text_encoder(weights_path: Path) -> QuantizedCheckpoint:
+    """The language-model tensors and ConvRot specs of a single-file INT8
+    Qwen3.5 encoder; MOSS text encoding never runs the vision tower."""
+    from safetensors import safe_open
+
+    from ...quantization import parse_quantized_checkpoint
+
+    with safe_open(str(weights_path), framework="pt", device="cpu") as handle:
+        state = {
+            key: handle.get_tensor(key)
+            for key in handle.keys() if not key.startswith("visual.")
+        }
+        metadata = handle.metadata()
+    checkpoint = parse_quantized_checkpoint(
+        state, label="MOSS text encoder", metadata=metadata,
+    )
+    if checkpoint.kind != "int8":
+        raise ValueError(f"MOSS text encoder {weights_path} is not INT8 ConvRot")
+    return checkpoint
+
+
 def _load_int8_qwen35_text_encoder(
     weights_path: Path,
     config_dir: Path,
@@ -359,36 +296,26 @@ def _load_int8_qwen35_text_encoder(
     dtype: torch.dtype,
 ) -> nn.Module:
     """Load single-file ConvRot INT8 Qwen3.5-9B text encoder (~8.35 GiB VRAM on CUDA)."""
-    import json
-    from safetensors.torch import load_file
     from transformers import AutoConfig, AutoModel
 
-    from ...int8 import ConvRotInt8Linear, ConvRotSpec
+    from ...int8 import convert_int8_linears
 
     cfg = AutoConfig.from_pretrained(config_dir, local_files_only=True, trust_remote_code=False)
+    checkpoint = _read_int8_text_encoder(weights_path)
     with torch.device("meta"):
         model = AutoModel.from_config(cfg)
-    raw = load_file(str(weights_path))
-    # Drop vision tower keys — MOSS text encoding only uses language_model.
-    for key in [k for k in raw if k.startswith("visual.")]:
-        raw.pop(key)
-    q_prefixes = sorted({k[:-len(".comfy_quant")] for k in raw if k.endswith(".comfy_quant")})
-    for prefix in q_prefixes:
-        parent_name, _, leaf = prefix.rpartition(".")
-        parent = model.get_submodule(parent_name) if parent_name else model
-        w = raw.pop(prefix + ".weight").to(device)
-        scale = raw.pop(prefix + ".weight_scale").to(device)
-        meta_bytes = bytes(raw.pop(prefix + ".comfy_quant").tolist()).decode()
-        group_size = int(json.loads(meta_bytes).get("convrot_groupsize", 256))
-        bias = raw.pop(prefix + ".bias", None)
-        setattr(parent, leaf, ConvRotInt8Linear(w, ConvRotSpec(scale=scale, group_size=group_size), dtype, bias))
-    model.load_state_dict(raw, strict=False, assign=True)
-    del raw
+    if hasattr(model, "visual"):
+        model.visual = None
+    # Every tensor keeps its stored dtype; INT8 weights become ConvRot linears.
+    model.requires_grad_(False)
+    model.load_state_dict(
+        {key: value.to(device) for key, value in checkpoint.state.items()},
+        strict=True, assign=True,
+    )
+    convert_int8_linears(model, checkpoint.int8_specs, dtype)
     if hasattr(model, "language_model") and hasattr(model.language_model, "rotary_emb"):
         rot_cls = type(model.language_model.rotary_emb)
         model.language_model.rotary_emb = rot_cls(config=cfg.text_config).to(device)
-    if hasattr(model, "visual"):
-        model.visual = None
     return model.to(device).eval().requires_grad_(False)
 
 
@@ -426,7 +353,6 @@ class MossRuntime(ComponentRuntime):
 
     def _load_dit(self):
         from ...models.moss_image import MOSSImageTransformer
-        from ...lora import load_lora_file
 
         if self.models.dit.is_file():
             from .checkpoint import load_checkpoint
@@ -444,14 +370,13 @@ class MossRuntime(ComponentRuntime):
         uses_split_qkv = False
         for path, strength, managed in self.models.adapters:
             with performance.PERFORMANCE.measure("model_load", "moss_image:adapter", model=path.name):
-                w = load_lora_file(str(path))
-                default_alpha = _read_lora_default_alpha(path)
+                adapter = load_lora_file(path)
             if any(
-                (_normalize_moss_adapter_key(k) or ("", ""))[0].rsplit(".", 1)[-1] in {"q", "k", "v"}
-                for k in w
+                target.rsplit(".", 1)[-1] in {"q", "k", "v"}
+                for target in lora_pairs(adapter.tensors, lora_target, label="MOSS adapter")
             ):
                 uses_split_qkv = True
-            loaded_adapters.append((path, w, strength, managed, default_alpha))
+            loaded_adapters.append((path, adapter, strength, managed))
         if self.models.acceleration_mode == "turbo":
             # Before adapters attach, so their FP32 projections stay unquantized.
             from ...int8 import quantize_turbo
@@ -462,10 +387,8 @@ class MossRuntime(ComponentRuntime):
             model.optimize_for_inference(
                 int8_turbo=self.models.acceleration_mode == "turbo",
             )
-        for path, w, strength, managed, default_alpha in loaded_adapters:
-            count = apply_adapter(
-                model, w, strength, complete=managed, default_alpha=default_alpha,
-            )
+        for path, adapter, strength, managed in loaded_adapters:
+            count = apply_adapter(model, adapter, strength, complete=managed)
             logger.info("MOSS: attached %d unmerged FP32 projections from %s", count, path)
         if uses_split_qkv:
             model.optimize_for_inference(

@@ -4,13 +4,12 @@ from __future__ import annotations
 
 import logging
 from functools import lru_cache
-from math import prod
 from pathlib import Path
 
 import torch
 
 from .. import accel
-from ..asset_checks import Shapes, lora_tensor_pairs, weight_shapes
+from ..asset_checks import Shapes, weight_shapes
 from ..loaders import (
     DEFAULT_MODEL_ROOT,
     _load_into,
@@ -19,12 +18,22 @@ from ..loaders import (
     load_state_dict,
     require_model,
 )
-from ..lora import ADAPTER_SUFFIXES, _normalize_target
+from ..lora import meta_weight_shapes, validate_lora_file, with_kohya_names
 from ..models.dit import Krea2Config, SingleStreamDiT
 from ..models.vae import WanVAE
 from .krea2_contract import TEXT_TAP_LAYERS
 
 logger = logging.getLogger(__name__)
+#: Diffusers module names whose native module is not a plain rename.
+_DIFFUSERS_EXACT_TARGETS = {
+    "transformer.img_in": "first",
+    "transformer.final_layer.linear": "last.linear",
+    "transformer.time_embed.linear_1": "tmlp.0",
+    "transformer.time_embed.linear_2": "tmlp.2",
+    "transformer.time_mod_proj": "tproj.1",
+    "transformer.txt_in.linear_1": "txtmlp.1",
+    "transformer.txt_in.linear_2": "txtmlp.3",
+}
 
 
 def require_krea2_model(
@@ -152,49 +161,47 @@ def krea2_checkpoint_shapes(path: str | Path) -> Shapes:
     return shapes
 
 
+def lora_target(stem: str) -> str:
+    """The Krea 2 DiT module an adapter tensor stem names: native
+    (``diffusion_model.<module>``) or official diffusers
+    (``transformer.<module>``) names. Other stems are returned unchanged and
+    match no module (Kohya stems resolve against the model's own modules)."""
+    if stem.startswith("diffusion_model."):
+        return stem.removeprefix("diffusion_model.").replace(
+            "txtfusion.layerwise.blocks.",
+            "txtfusion.layerwise_blocks.",
+        ).replace(
+            "txtfusion.refiner.blocks.",
+            "txtfusion.refiner_blocks.",
+        )
+    exact = _DIFFUSERS_EXACT_TARGETS.get(stem)
+    if exact is not None:
+        return exact
+    if not stem.startswith("transformer."):
+        return stem
+    normalized = stem.removeprefix("transformer.")
+    normalized = normalized.replace("transformer_blocks.", "blocks.")
+    normalized = normalized.replace("text_fusion.", "txtfusion.")
+    normalized = normalized.replace(".attn.to_gate", ".attn.gate")
+    normalized = normalized.replace(".attn.to_k", ".attn.wk")
+    normalized = normalized.replace(".attn.to_out.0", ".attn.wo")
+    normalized = normalized.replace(".attn.to_q", ".attn.wq")
+    normalized = normalized.replace(".attn.to_v", ".attn.wv")
+    return normalized.replace(".ff.", ".mlp.")
+
+
 @lru_cache(maxsize=1)
 def _standard_lora_targets() -> Shapes:
-    with torch.device("meta"):
-        model = SingleStreamDiT(Krea2Config())
-    return {
-        name: tuple(parameter.shape)
-        for name, parameter in model.named_parameters()
-        if name.endswith(".weight")
-    }
+    return meta_weight_shapes(lambda: SingleStreamDiT(Krea2Config()))
 
 
 def validate_krea2_lora(path: str | Path, targets: Shapes | None = None) -> None:
-    targets = _standard_lora_targets() if targets is None else targets
-    kohya = {
-        f"lora_unet_{name.removesuffix('.weight').replace('.', '_')}":
-        name.removesuffix(".weight")
-        for name in targets if name.endswith(".weight")
+    """Check a LoRA against the standard Krea 2 DiT, or against ``targets``
+    (a checkpoint's tensor shapes) when given."""
+    targets = _standard_lora_targets() if targets is None else {
+        name.removesuffix(".weight"): shape
+        for name, shape in targets.items() if name.endswith(".weight")
     }
-    def parse(key: str) -> tuple[str, str] | None:
-        for suffix, slot in ADAPTER_SUFFIXES:
-            if key.endswith(suffix):
-                source = key[:-len(suffix)]
-                return kohya.get(source, _normalize_target(source, "diffusion_model.")), slot
-        return None
-
-    for target, pair in lora_tensor_pairs(path, parse, "Krea2").items():
-        expected = targets.get(target + ".weight")
-        if expected is None:
-            raise ValueError(f"LoRA target is not compatible with Krea2: {target}")
-        if {"A", "B"} <= pair.keys() and not {"W1", "W2"} & pair.keys():
-            a, b = pair["A"], pair["B"]
-            if len(a) < 2 or len(b) < 2 or a[0] <= 0 or a[0] != prod(b[1:]):
-                raise ValueError(f"invalid Krea2 LoRA rank: {target}")
-            actual = (b[0], prod(a[1:]))
-        elif {"W1", "W2"} <= pair.keys() and not {"A", "B"} & pair.keys():
-            w1, w2 = pair["W1"], pair["W2"]
-            if len(w1) != 2 or len(w2) != 2:
-                raise ValueError(f"unsupported Krea2 LoKR dimensions: {target}")
-            actual = tuple(left * right for left, right in zip(w1, w2))
-        else:
-            raise ValueError(f"incomplete Krea2 LoRA tensor pair: {target}")
-        if actual != expected:
-            raise ValueError(
-                f"LoRA target {target} has shape {actual}, "
-                f"but Krea2 requires {expected}"
-            )
+    validate_lora_file(
+        path, with_kohya_names(targets, lora_target), targets, label="Krea2",
+    )

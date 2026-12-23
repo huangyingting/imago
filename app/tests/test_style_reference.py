@@ -4,7 +4,8 @@ import pytest
 import torch
 from safetensors import safe_open
 
-from imago import image_ops, lora
+from imago import image_ops
+from imago.backends.krea2_loading import lora_target
 from imago.backends import krea2_style_reference as style_reference
 from imago.models.dit import Krea2Config, SingleStreamDiT
 from imago.backends.krea2_contract import PROMPT_TEMPLATE
@@ -210,13 +211,7 @@ def test_installed_style_reference_lora_matches_turbo_checkpoint(model_root):
             (".lora_B.weight", "B"),
         ):
             if key.endswith(suffix):
-                target = (
-                    lora._normalize_target(
-                        key[: -len(suffix)],
-                        "diffusion_model.",
-                    )
-                    + ".weight"
-                )
+                target = lora_target(key[: -len(suffix)]) + ".weight"
                 pairs.setdefault(target, {})[slot] = shape
                 break
 
