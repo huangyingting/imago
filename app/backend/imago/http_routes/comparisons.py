@@ -87,13 +87,6 @@ class ComparisonRoutes:
                 run,
                 include_cases=True,
             )
-        except ComparisonNotFoundError as exc:
-            self._error(
-                HTTPStatus.NOT_FOUND,
-                "comparison_not_found",
-                str(exc.args[0]),
-            )
-            return
         except (OSError, sqlite3.DatabaseError):
             logger.exception("comparison export failed")
             self._error(
@@ -146,13 +139,6 @@ class ComparisonRoutes:
             return
         try:
             run = self.comparisons.get(parts[2])
-        except ComparisonNotFoundError as exc:
-            self._error(
-                HTTPStatus.NOT_FOUND,
-                "comparison_not_found",
-                str(exc.args[0]),
-            )
-            return
         except (OSError, sqlite3.DatabaseError):
             logger.exception("comparison lookup failed")
             self._error(
@@ -355,15 +341,7 @@ class ComparisonRoutes:
             )
             return
         with self.api._comparison_delete_lock:
-            try:
-                run = self.comparisons.get(parts[2])
-            except ComparisonNotFoundError as exc:
-                self._error(
-                    HTTPStatus.NOT_FOUND,
-                    "comparison_not_found",
-                    str(exc.args[0]),
-                )
-                return
+            run = self.comparisons.get(parts[2])
             try:
                 active = []
                 for case in run["cases"]:

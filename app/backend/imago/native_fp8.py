@@ -10,6 +10,7 @@ from torch import Tensor, nn
 
 from .marlin import dequantize_fp8_weight
 from .quantization import (
+    AdapterHost,
     COMPUTE_DTYPES,
     FLOAT8_DTYPES,
     get_low_rank_adapters,
@@ -78,7 +79,7 @@ def _dynamic_per_row_quantize(inputs: Tensor, dtype: torch.dtype) -> tuple[Tenso
     return quantized, scale
 
 
-class NativeFP8Linear(nn.Module):
+class NativeFP8Linear(AdapterHost):
     """``nn.Linear`` replacement using Hopper FP8 tensor cores."""
 
     def __init__(
@@ -100,10 +101,7 @@ class NativeFP8Linear(nn.Module):
             if bias is not None
             else None
         )
-        self.adapters = adapters or nn.ModuleList()
-
-    def add_adapter(self, adapter: nn.Module) -> None:
-        self.adapters.append(adapter)
+        self._init_adapters(adapters)
 
     @classmethod
     def from_weight(
@@ -199,9 +197,7 @@ class NativeFP8Linear(nn.Module):
         # CUDA rowwise FP8 GEMMs do not support fused bias for every shape.
         if self.bias is not None:
             output.add_(self.bias)
-        for adapter in self.adapters:
-            output.add_(adapter(inputs))
-        return output
+        return self._add_adapter_outputs(output, inputs)
 
     def extra_repr(self) -> str:
         return (

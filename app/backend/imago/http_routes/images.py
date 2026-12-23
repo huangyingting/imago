@@ -8,7 +8,6 @@ from typing import Any
 from urllib.parse import quote
 
 from ..http_api import (
-    ArchiveTooLargeError,
     DEFAULT_PAGE_SIZE,
     DEFAULT_THUMBNAIL_SIDE,
     IMAGE_CACHE_CONTROL,
@@ -300,15 +299,7 @@ class ImageRoutes:
                 "GPU requests are paused during deployment",
             )
             return
-        try:
-            record = self.catalog.get(image_id)
-        except ImageNotFoundError as exc:
-            self._error(
-                HTTPStatus.NOT_FOUND,
-                "image_not_found",
-                str(exc),
-            )
-            return
+        record = self.catalog.get(image_id)
         content_type = IMAGE_DESCRIPTION_FORMATS.get(
             record.image_format
         )
@@ -396,15 +387,7 @@ class ImageRoutes:
         return seen
 
     def _delete_images(self, payload: object) -> None:
-        try:
-            image_ids = self._requested_image_ids(payload)
-        except InvalidImageRequest as exc:
-            self._error(
-                HTTPStatus.BAD_REQUEST,
-                "invalid_request",
-                str(exc),
-            )
-            return
+        image_ids = self._requested_image_ids(payload)
         deleted, missing, failed = self.catalog.delete_many(image_ids)
         if deleted or missing:
             # A mark for a file that is gone would otherwise keep
@@ -427,27 +410,12 @@ class ImageRoutes:
         )
 
     def _archive_images(self, payload: object) -> None:
-        try:
-            image_ids = self._requested_image_ids(payload)
-        except InvalidImageRequest as exc:
-            self._error(
-                HTTPStatus.BAD_REQUEST,
-                "invalid_request",
-                str(exc),
-            )
-            return
+        image_ids = self._requested_image_ids(payload)
         try:
             archive, packed, _skipped = _build_image_archive(
                 self.catalog,
                 image_ids,
             )
-        except ArchiveTooLargeError as exc:
-            self._error(
-                HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
-                "archive_too_large",
-                str(exc),
-            )
-            return
         except ImageNotFoundError as exc:
             self._error(
                 HTTPStatus.NOT_FOUND,
@@ -483,15 +451,7 @@ class ImageRoutes:
             archive.unlink(missing_ok=True)
 
     def _set_favorite(self, image_id: str, favorite: bool) -> None:
-        try:
-            record = self.catalog.get(image_id)
-        except ImageNotFoundError as exc:
-            self._error(
-                HTTPStatus.NOT_FOUND,
-                "image_not_found",
-                str(exc),
-            )
-            return
+        record = self.catalog.get(image_id)
         try:
             if favorite:
                 self.favorites.add(record.image_id, record.relative_path)

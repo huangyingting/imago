@@ -102,76 +102,28 @@ def validate_identity_edit_models(cfg: WorkflowConfig) -> None:
     _validate_edit_vision_weights(text_encoder)
 
 
+def _validate_depth_control_models(cfg: WorkflowConfig, label: str, fidelity: bool) -> None:
+    """The depth-controlled programs' assets: a DiT that takes the control,
+    the depth ControlNet-LoRA and estimator, a vision-capable text encoder,
+    and for fidelity the Identity Edit adapter."""
+    dit = _required_model(cfg, "diffusion_models", cfg.dit_model_name, "Krea 2 checkpoint")
+    _validate_depth_control_dit_weights(dit)
+    _required_model(cfg, "controlnet", bundled_asset("depth_control"), f"{label} depth ControlNet-LoRA")
+    depth_estimation.validate_depth_model(cfg.model_root, bundled_asset("depth_estimator"))
+    text_encoder = _required_model(cfg, "text_encoders", cfg.text_encoder_model_name, "text encoder")
+    _validate_edit_vision_weights(text_encoder)
+    if fidelity:
+        _required_model(cfg, "loras", bundled_asset("identity"), f"{label} Identity Edit adapter")
+
+
 def validate_visual_relay_models(cfg: WorkflowConfig) -> None:
     """Validate the deployment resources required by the selected relay mode."""
-    dit = _required_model(
-        cfg,
-        "diffusion_models",
-        cfg.dit_model_name,
-        "Krea 2 checkpoint",
-    )
-    _validate_depth_control_dit_weights(dit)
-    _required_model(
-        cfg,
-        "controlnet",
-        bundled_asset("depth_control"),
-        "visual relay depth ControlNet-LoRA",
-    )
-    depth_estimation.validate_depth_model(
-        cfg.model_root,
-        bundled_asset("depth_estimator"),
-    )
-    text_encoder = _required_model(
-        cfg,
-        "text_encoders",
-        cfg.text_encoder_model_name,
-        "text encoder",
-    )
-    _validate_edit_vision_weights(text_encoder)
-    if cfg.visual_relay_mode == "fidelity":
-        _required_model(
-            cfg,
-            "loras",
-            bundled_asset("identity"),
-            "visual relay Identity Edit adapter",
-        )
-
+    _validate_depth_control_models(cfg, "visual relay", cfg.visual_relay_mode == "fidelity")
 
 
 def validate_structure_control_models(cfg: WorkflowConfig) -> None:
     """Validate resources shared by uploaded depth-control jobs."""
-    dit = _required_model(
-        cfg,
-        "diffusion_models",
-        cfg.dit_model_name,
-        "Krea 2 checkpoint",
-    )
-    _validate_depth_control_dit_weights(dit)
-    _required_model(
-        cfg,
-        "controlnet",
-        bundled_asset("depth_control"),
-        "structure depth ControlNet-LoRA",
-    )
-    depth_estimation.validate_depth_model(
-        cfg.model_root,
-        bundled_asset("depth_estimator"),
-    )
-    text_encoder = _required_model(
-        cfg,
-        "text_encoders",
-        cfg.text_encoder_model_name,
-        "text encoder",
-    )
-    _validate_edit_vision_weights(text_encoder)
-    if cfg.reference_variant == "fidelity":
-        _required_model(
-            cfg,
-            "loras",
-            bundled_asset("identity"),
-            "structure control Identity Edit adapter",
-        )
-
+    _validate_depth_control_models(cfg, "structure control", cfg.reference_variant == "fidelity")
 
 
 def validate_style_reference_models(cfg: WorkflowConfig) -> None:

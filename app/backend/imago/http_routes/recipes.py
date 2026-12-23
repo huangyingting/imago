@@ -6,7 +6,7 @@ from http import HTTPStatus
 from typing import Any
 
 from ..http_api import InvalidImageRequest, logger
-from ..recipes import InvalidRecipeRequest, ProtectedRecipeError, RecipeNotFoundError
+from ..recipes import InvalidRecipeRequest
 
 
 class RecipeRoutes:
@@ -23,13 +23,6 @@ class RecipeRoutes:
     def _post_recipes(self, payload: Any) -> None:
         try:
             recipe = self.recipes.create(payload)
-        except InvalidRecipeRequest as exc:
-            self._error(
-                HTTPStatus.BAD_REQUEST,
-                "invalid_recipe",
-                str(exc),
-            )
-            return
         except OSError:
             logger.exception("recipe creation failed")
             self._error(
@@ -56,18 +49,6 @@ class RecipeRoutes:
                 parts[2],
                 payload,
             )
-        except ProtectedRecipeError as exc:
-            self._error(
-                HTTPStatus.CONFLICT,
-                "protected_recipe",
-                str(exc),
-            )
-        except RecipeNotFoundError:
-            self._error(
-                HTTPStatus.NOT_FOUND,
-                "recipe_not_found",
-                "recipe not found",
-            )
         except InvalidRecipeRequest as exc:
             self._error(
                 HTTPStatus.BAD_REQUEST,
@@ -90,20 +71,6 @@ class RecipeRoutes:
     def _delete_recipe(self, parts: Any) -> None:
         try:
             self.recipes.delete(parts[2])
-        except ProtectedRecipeError as exc:
-            self._error(
-                HTTPStatus.CONFLICT,
-                "protected_recipe",
-                str(exc),
-            )
-            return
-        except RecipeNotFoundError:
-            self._error(
-                HTTPStatus.NOT_FOUND,
-                "recipe_not_found",
-                "recipe not found",
-            )
-            return
         except OSError:
             logger.exception("recipe deletion failed")
             self._error(

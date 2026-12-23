@@ -47,13 +47,13 @@ from .image_ops import image_dimensions
 from .backends import RenderRequest, instantiated_backends, resolve_backend
 from .backends.base import (
     EDIT_GROUNDING_PX,
-    FEATURES,
+    BackendDescriptor,
     ModelBackend,
     RedrawRequest,
     RefineRuntime,
     RenderInputs,
-    features_off,
     progress_label,
+    redraw_features_off,
 )
 from .backends.configuration import RuntimeEnvironment
 from . import memory_admission
@@ -1477,6 +1477,38 @@ def run_workflow(config: WorkflowConfig | None = None,
     return result
 
 
+#: The finishing stages a redraw pass skips: it renders one frame.
+_REDRAW_STAGES_OFF = {
+    "run_tiled_redraw": False,
+    "run_color_match": False,
+    "run_model_upscale": False,
+    "run_seedvr2": False,
+    "run_blend": False,
+    "run_dlss5": False,
+    "run_final_cleanup": False,
+    "run_tonal_balance": False,
+}
+
+
+def redraw_settings(
+    descriptor: BackendDescriptor, model_name: str, loras: Sequence[Any] = (),
+) -> dict[str, Any]:
+    """The configuration a redraw pass on ``model_name`` starts from: none of
+    the base render's generation features or toggles (but those it keeps), no
+    toggle the model does not take, no visual relay or finishing stage, and
+    the standard workflow."""
+    return {
+        **redraw_features_off(),
+        **descriptor.settings_it_lacks(),
+        "dit_model_name": model_name,
+        "loras": list(loras),
+        "visual_relay_mode": "off",
+        "workflow": "standard",
+        **_REDRAW_STAGES_OFF,
+    }
+
+
+
 def _redraw(
     cfg: WorkflowConfig,
     image: Tensor,
@@ -1509,20 +1541,8 @@ def _redraw(
         # The job's negative prompt, else the refine model's own default.
         negative_prompt = cfg.negative_prompt or descriptor.default_negative_prompt
         negative_guidance = 0.0
-        # A redraw uses none of the base render's generation features, nor
-        # toggles the refine model does not take.
-        redraw_settings = {**features_off(FEATURES), **descriptor.settings_it_lacks()}
-        redraw_settings.update(
-            dit_model_name=refine_model,
-            loras=refine_loras,
-            visual_relay_mode="off",
-            workflow="standard",
-            run_tiled_redraw=False,
-            run_color_match=False,
-            run_model_upscale=False,
-            run_seedvr2=False,
-            run_blend=False,
-            run_dlss5=False,
+        settings = redraw_settings(descriptor, refine_model, refine_loras)
+        settings.update(
             width=max(multiple, (width // multiple) * multiple),
             height=max(multiple, (height // multiple) * multiple),
             steps=cfg.tiled_redraw_steps,
@@ -1531,7 +1551,7 @@ def _redraw(
             scheduler=params.scheduler,
             negative_prompt=negative_prompt,
         )
-        refine_cfg = replace(cfg.without_references(), **redraw_settings)
+        refine_cfg = replace(cfg.without_references(), **settings)
         refine_plan = resolve_execution_plan(refine_cfg)
         runtime = _cached_pipeline(refine_cfg, refine_plan)
     if not isinstance(runtime, RefineRuntime):

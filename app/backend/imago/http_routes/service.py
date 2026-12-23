@@ -7,7 +7,7 @@ from http import HTTPStatus
 from typing import Any
 
 from .. import performance
-from ..events import Event, SubscriberLimitError, encode as encode_event
+from ..events import Event, encode as encode_event
 from ..http_api import EVENT_HEARTBEAT_SECONDS, EVENT_RETRY_MS, InvalidImageRequest, logger
 
 
@@ -144,15 +144,7 @@ class ServiceRoutes:
     def _stream_events(self, last_event_id: int | None) -> None:
         """Serve /v1/events as a long-lived text/event-stream."""
 
-        try:
-            subscription = self.events.subscribe(last_event_id)
-        except SubscriberLimitError as exc:
-            self._error(
-                HTTPStatus.SERVICE_UNAVAILABLE,
-                "too_many_streams",
-                str(exc),
-            )
-            return
+        subscription = self.events.subscribe(last_event_id)
 
         self.close_connection = True
         self.send_response(HTTPStatus.OK)

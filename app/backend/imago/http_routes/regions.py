@@ -292,9 +292,6 @@ class RegionRoutes:
             threshold = float(payload.get("threshold", 0.45))
             max_regions = int(payload.get("max_regions", 16))
             refine_masks = bool(payload.get("refine_masks", True))
-        except ImageNotFoundError as exc:
-            self._error(HTTPStatus.NOT_FOUND, "image_not_found", str(exc))
-            return
         except (InvalidRegionRequest, InvalidIdentityReference, ValueError, TypeError) as exc:
             self._error(HTTPStatus.BAD_REQUEST, "invalid_region_request", str(exc))
             return
@@ -356,9 +353,6 @@ class RegionRoutes:
                 if not isinstance(raw_box, list) or len(raw_box) != 4:
                     raise InvalidRegionRequest("box must be a 4-element numeric array [x0, y0, x1, y1]")
                 box = [float(v) for v in raw_box]
-        except ImageNotFoundError as exc:
-            self._error(HTTPStatus.NOT_FOUND, "image_not_found", str(exc))
-            return
         except (InvalidRegionRequest, InvalidIdentityReference, ValueError, TypeError) as exc:
             self._error(HTTPStatus.BAD_REQUEST, "invalid_region_request", str(exc))
             return
@@ -418,9 +412,6 @@ class RegionRoutes:
             save_format = str(payload.get("format") or "png")
             save_quality = int(payload.get("quality", 95))
             installed = self._installed_models_for_regions(snapshot)
-        except ImageNotFoundError as exc:
-            self._error(HTTPStatus.NOT_FOUND, "image_not_found", str(exc))
-            return
         except (InvalidRegionRequest, InvalidIdentityReference, ValueError, TypeError) as exc:
             self._error(HTTPStatus.BAD_REQUEST, "invalid_redraw_request", str(exc))
             return

@@ -11,6 +11,7 @@ import torch
 from torch import Tensor, nn
 
 from .quantization import (
+    AdapterHost,
     COMPUTE_DTYPES,
     FLOAT8_DTYPES,
     get_low_rank_adapters,
@@ -204,7 +205,7 @@ def dequantize_fp8_weight(
     )
 
 
-class MarlinFP8Linear(nn.Module):
+class MarlinFP8Linear(AdapterHost):
     """``nn.Linear`` replacement using FP8 weights and BF16/FP16 activations."""
 
     def __init__(
@@ -229,10 +230,7 @@ class MarlinFP8Linear(nn.Module):
             if bias is not None
             else None
         )
-        self.adapters = adapters or nn.ModuleList()
-
-    def add_adapter(self, adapter: nn.Module) -> None:
-        self.adapters.append(adapter)
+        self._init_adapters(adapters)
 
     @classmethod
     def from_weight(
@@ -349,9 +347,7 @@ class MarlinFP8Linear(nn.Module):
         ).reshape(inputs.shape[:-1] + (self.out_features,))
         if self.bias is not None:
             output.add_(self.bias)
-        for adapter in self.adapters:
-            output.add_(adapter(inputs))
-        return output
+        return self._add_adapter_outputs(output, inputs)
 
     def extra_repr(self) -> str:
         return (

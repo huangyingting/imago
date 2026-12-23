@@ -15,13 +15,10 @@ from ..backends.base import BACKEND_TOGGLES, FEATURE_SETTINGS
 from ..workflow_templates import (
     TEMPLATE_CATEGORIES,
     InvalidWorkflowRunRequest,
-    InvalidWorkflowTemplateRequest,
     MAX_OUTPUT_SIDE,
     MAX_RUN_ITEMS,
     MIN_OUTPUT_SIDE,
-    ProtectedWorkflowTemplateError,
     TEMPLATE_STORE_VERSION,
-    WorkflowRunNotFoundError,
     WorkflowTemplateNotFoundError,
     attach_workflow_job_ids,
     cancel_workflow_run_queued_jobs,
@@ -141,13 +138,6 @@ class WorkflowRoutes:
     def _post_workflow_templates(self, payload: Any) -> None:
         try:
             template = self.workflow_templates.create(payload)
-        except InvalidWorkflowTemplateRequest as exc:
-            self._error(
-                HTTPStatus.BAD_REQUEST,
-                "invalid_workflow_template",
-                str(exc),
-            )
-            return
         except OSError:
             logger.exception("workflow template creation failed")
             self._error(
@@ -164,25 +154,11 @@ class WorkflowRoutes:
     def _put_workflow_template(self, parts: list[str], payload: Any) -> None:
         try:
             template = self.workflow_templates.update(parts[2], payload)
-        except ProtectedWorkflowTemplateError as exc:
-            self._error(
-                HTTPStatus.CONFLICT,
-                "protected_workflow_template",
-                str(exc),
-            )
-            return
         except WorkflowTemplateNotFoundError:
             self._error(
                 HTTPStatus.NOT_FOUND,
                 "workflow_template_not_found",
                 "workflow template not found",
-            )
-            return
-        except InvalidWorkflowTemplateRequest as exc:
-            self._error(
-                HTTPStatus.BAD_REQUEST,
-                "invalid_workflow_template",
-                str(exc),
             )
             return
         except OSError:
@@ -201,13 +177,6 @@ class WorkflowRoutes:
     def _delete_workflow_template(self, parts: list[str]) -> None:
         try:
             self.workflow_templates.delete(parts[2])
-        except ProtectedWorkflowTemplateError as exc:
-            self._error(
-                HTTPStatus.CONFLICT,
-                "protected_workflow_template",
-                str(exc),
-            )
-            return
         except WorkflowTemplateNotFoundError:
             self._error(
                 HTTPStatus.NOT_FOUND,
@@ -275,13 +244,6 @@ class WorkflowRoutes:
             return
         try:
             run = self.workflow_runs.get(parts[2])
-        except WorkflowRunNotFoundError as exc:
-            self._error(
-                HTTPStatus.NOT_FOUND,
-                "workflow_run_not_found",
-                str(exc.args[0]),
-            )
-            return
         except (OSError, sqlite3.DatabaseError):
             logger.exception("workflow run lookup failed")
             self._error(
@@ -303,13 +265,6 @@ class WorkflowRoutes:
                     self.workflow_templates,
                     self.job_config,
                 )
-        except WorkflowTemplateNotFoundError as exc:
-            self._error(
-                HTTPStatus.NOT_FOUND,
-                "workflow_template_not_found",
-                str(exc.args[0]),
-            )
-            return
         except (InvalidWorkflowRunRequest, InvalidJobRequest) as exc:
             self._error(
                 HTTPStatus.BAD_REQUEST,
@@ -357,13 +312,6 @@ class WorkflowRoutes:
                     ),
                     before_commit=persist_plan,
                 )
-        except WorkflowTemplateNotFoundError as exc:
-            self._error(
-                HTTPStatus.NOT_FOUND,
-                "workflow_template_not_found",
-                str(exc.args[0]),
-            )
-            return
         except (InvalidWorkflowRunRequest, InvalidJobRequest) as exc:
             self._error(
                 HTTPStatus.BAD_REQUEST,
@@ -420,13 +368,6 @@ class WorkflowRoutes:
                         else None
                     ),
                 )
-        except WorkflowRunNotFoundError as exc:
-            self._error(
-                HTTPStatus.NOT_FOUND,
-                "workflow_run_not_found",
-                str(exc.args[0]),
-            )
-            return
         except (InvalidWorkflowRunRequest, InvalidJobRequest) as exc:
             self._error(
                 HTTPStatus.BAD_REQUEST,
@@ -454,13 +395,6 @@ class WorkflowRoutes:
                 runs=self.workflow_runs,
                 submitted_jobs=self.submitted_jobs,
             )
-        except WorkflowRunNotFoundError as exc:
-            self._error(
-                HTTPStatus.NOT_FOUND,
-                "workflow_run_not_found",
-                str(exc.args[0]),
-            )
-            return
         except (OSError, sqlite3.DatabaseError):
             logger.exception("workflow run cancellation failed")
             self._error(
@@ -531,13 +465,6 @@ class WorkflowRoutes:
                     selected_indices.append(entry)
         try:
             run = self.workflow_runs.get(parts[2])
-        except WorkflowRunNotFoundError as exc:
-            self._error(
-                HTTPStatus.NOT_FOUND,
-                "workflow_run_not_found",
-                str(exc.args[0]),
-            )
-            return
         except (OSError, sqlite3.DatabaseError):
             logger.exception("workflow run lookup failed during reference export")
             self._error(
@@ -747,13 +674,6 @@ class WorkflowRoutes:
                 submitted_jobs=self.submitted_jobs,
             )
             self.workflow_runs.delete(parts[2])
-        except WorkflowRunNotFoundError as exc:
-            self._error(
-                HTTPStatus.NOT_FOUND,
-                "workflow_run_not_found",
-                str(exc.args[0]),
-            )
-            return
         except (OSError, sqlite3.DatabaseError):
             logger.exception("workflow run deletion failed")
             self._error(
