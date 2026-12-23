@@ -2,7 +2,7 @@ import {
   Brush,
   Check,
   ChevronDown,
-  ChevronUp,
+  ChevronsLeftRight,
   Columns2,
   Eraser,
   Eye,
@@ -16,7 +16,9 @@ import {
   Trash2,
   Undo2,
   Upload,
+  UserCheck,
   Users,
+  Wand2,
   X,
 } from "lucide-react";
 import {
@@ -30,6 +32,8 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 
+import { Select, type SelectOption } from "../../components/Select";
+import { Tooltip } from "../../components/Tooltip";
 import type { NotificationInput } from "../../hooks/useNotifications";
 import { lockScroll, unlockScroll } from "../../hooks/useOverlay";
 import { useI18n } from "../../i18n";
@@ -575,6 +579,7 @@ export function RedrawEditorModal({
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
+        if (document.querySelector(".select__menu")) return;
         event.preventDefault();
         event.stopPropagation();
         onClose();
@@ -1106,6 +1111,37 @@ export function RedrawEditorModal({
     activeStep.previewId && savedPreviewIds.has(activeStep.previewId),
   );
 
+  const modelOptions = useMemo<SelectOption[]>(
+    () =>
+      modelsForMode.map((item) => ({
+        value: item.model,
+        label: shortModelName(item.model),
+        hint: item.family_label || undefined,
+        group: item.family_label || undefined,
+      })),
+    [modelsForMode],
+  );
+
+  const cropSizeOptions = useMemo<SelectOption[]>(
+    () => [
+      { value: "512", label: "512 px" },
+      { value: "768", label: "768 px" },
+      { value: "1024", label: "1024 px" },
+      { value: "1280", label: "1280 px" },
+    ],
+    [],
+  );
+
+  const compareDraggingRef = useRef(false);
+  const updateCompareFromPointer = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const pct = Math.round(
+      Math.max(0, Math.min(100, ((event.clientX - rect.left) / rect.width) * 100)),
+    );
+    setCompareSplit(pct);
+  }, []);
+
   const selectionStatusText = customMaskDirty
     ? hasCustomMask
       ? t("Custom mask ready")
@@ -1134,6 +1170,9 @@ export function RedrawEditorModal({
       >
         <header className="redraw-editor__head">
           <div className="redraw-editor__title-wrap">
+            <span className="redraw-editor__emblem" aria-hidden="true">
+              <ScanFace size={15} />
+            </span>
             <h2 className="redraw-editor__title">{t("Region redraw editor")}</h2>
             <span className="redraw-editor__meta">
               {activeStep.width} × {activeStep.height}
@@ -1143,29 +1182,25 @@ export function RedrawEditorModal({
 
           <div className="redraw-editor__head-actions">
             {activeStep.previewId && (
-              <div className="redraw-editor__stage-tabs" role="tablist">
+              <div className="segmented segmented--tight redraw-editor__stage-tabs" role="tablist">
                 <button
                   type="button"
                   role="tab"
                   aria-selected={stageMode === "compare"}
-                  className={`button button--small ${
-                    stageMode === "compare" ? "button--primary" : "button--secondary"
-                  }`}
+                  className={`segmented__option ${stageMode === "compare" ? "is-active" : ""}`}
                   onClick={() => setStageMode("compare")}
                 >
-                  <Columns2 size={14} aria-hidden="true" />
+                  <Columns2 size={13} aria-hidden="true" />
                   <span>{t("Compare")}</span>
                 </button>
                 <button
                   type="button"
                   role="tab"
                   aria-selected={stageMode === "edit"}
-                  className={`button button--small ${
-                    stageMode === "edit" ? "button--primary" : "button--secondary"
-                  }`}
+                  className={`segmented__option ${stageMode === "edit" ? "is-active" : ""}`}
                   onClick={() => setStageMode("edit")}
                 >
-                  <Brush size={14} aria-hidden="true" />
+                  <Brush size={13} aria-hidden="true" />
                   <span>{t("Continue editing")}</span>
                 </button>
               </div>
@@ -1173,7 +1208,7 @@ export function RedrawEditorModal({
 
             <button
               type="button"
-              className="button button--primary button--small"
+              className="button button--primary button--small redraw-editor__save-btn"
               disabled={!activeStep.previewId || saving || activeStepSaved}
               aria-busy={saving}
               onClick={() => void handleSaveToGallery()}
@@ -1188,68 +1223,75 @@ export function RedrawEditorModal({
               <span>{activeStepSaved ? t("Saved") : t("Save to Gallery")}</span>
             </button>
 
-            <button
-              type="button"
-              className="icon-button icon-button--quiet"
-              aria-label={t("Close")}
-              onClick={onClose}
-            >
-              <X size={18} aria-hidden="true" />
-            </button>
+            <span className="redraw-editor__divider" aria-hidden="true" />
+
+            <Tooltip label={t("Close")} placement="bottom">
+              <button
+                type="button"
+                className="icon-button icon-button--quiet redraw-editor__close"
+                aria-label={t("Close")}
+                onClick={onClose}
+              >
+                <X size={16} aria-hidden="true" />
+              </button>
+            </Tooltip>
           </div>
         </header>
 
         <div className="redraw-editor__body">
-          {/* Left: Toolbar + Interactive Stage + History */}
+          {/* Left: Toolbar + Interactive Darkroom Stage + Timeline */}
           <div className="redraw-editor__workspace">
-            {/* Auto-Detect & Drawing Toolbars */}
             <div className="redraw-editor__toolbars">
               <div className="redraw-editor__detect-bar">
                 <span className="redraw-editor__group-label">{t("Auto-detect")}</span>
-                <button
-                  type="button"
-                  className="button button--secondary button--small"
-                  disabled={detecting || capabilities?.detector_available === false}
-                  aria-busy={detecting}
-                  onClick={() => void handleDetect(["face", "hand"])}
-                >
-                  {detecting ? (
-                    <LoaderCircle size={14} className="spin" aria-hidden="true" />
-                  ) : (
-                    <ScanFace size={14} aria-hidden="true" />
-                  )}
-                  <span>{t("Faces & hands")}</span>
-                </button>
-                <button
-                  type="button"
-                  className="button button--secondary button--small"
-                  disabled={detecting || capabilities?.detector_available === false}
-                  onClick={() => void handleDetect(["face"])}
-                >
-                  <span>{t("Faces")}</span>
-                </button>
-                <button
-                  type="button"
-                  className="button button--secondary button--small"
-                  disabled={detecting || capabilities?.detector_available === false}
-                  onClick={() => void handleDetect(["hand"])}
-                >
-                  <Hand size={14} aria-hidden="true" />
-                  <span>{t("Hands")}</span>
-                </button>
-                <button
-                  type="button"
-                  className="button button--secondary button--small"
-                  disabled={detecting || capabilities?.detector_available === false}
-                  onClick={() => void handleDetect(["person"])}
-                >
-                  <Users size={14} aria-hidden="true" />
-                  <span>{t("People")}</span>
-                </button>
+                <div className="redraw-editor__detect-group">
+                  <button
+                    type="button"
+                    className="redraw-editor__detect-btn"
+                    disabled={detecting || capabilities?.detector_available === false}
+                    aria-busy={detecting}
+                    onClick={() => void handleDetect(["face", "hand"])}
+                  >
+                    {detecting ? (
+                      <LoaderCircle size={13} className="spin" aria-hidden="true" />
+                    ) : (
+                      <ScanFace size={13} aria-hidden="true" />
+                    )}
+                    <span>{t("Faces & hands")}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="redraw-editor__detect-btn"
+                    disabled={detecting || capabilities?.detector_available === false}
+                    onClick={() => void handleDetect(["face"])}
+                  >
+                    <span>{t("Faces")}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="redraw-editor__detect-btn"
+                    disabled={detecting || capabilities?.detector_available === false}
+                    onClick={() => void handleDetect(["hand"])}
+                  >
+                    <Hand size={13} aria-hidden="true" />
+                    <span>{t("Hands")}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="redraw-editor__detect-btn"
+                    disabled={detecting || capabilities?.detector_available === false}
+                    onClick={() => void handleDetect(["person"])}
+                  >
+                    <Users size={13} aria-hidden="true" />
+                    <span>{t("People")}</span>
+                  </button>
+                </div>
+
                 <label className="redraw-editor__inline-slider">
-                  <span>{t("Threshold")}</span>
+                  <span className="redraw-editor__inline-label">{t("Threshold")}</span>
                   <input
                     type="range"
+                    className="slider"
                     min={0.25}
                     max={0.85}
                     step={0.05}
@@ -1257,78 +1299,81 @@ export function RedrawEditorModal({
                     aria-label={t("Detection threshold")}
                     onChange={(event) => setDetectThreshold(Number(event.target.value))}
                   />
-                  <span>{Math.round(detectThreshold * 100)}%</span>
+                  <span className="redraw-editor__inline-readout">
+                    {Math.round(detectThreshold * 100)}%
+                  </span>
                 </label>
               </div>
 
               <div className="redraw-editor__draw-bar">
-                <div className="redraw-editor__tools" role="group" aria-label={t("Mask tools")}>
+                <div
+                  className="segmented segmented--tight redraw-editor__tools"
+                  role="group"
+                  aria-label={t("Mask tools")}
+                >
                   <button
                     type="button"
-                    className={`button button--small ${
-                      tool === "smart" ? "button--primary" : "button--secondary"
-                    }`}
+                    className={`segmented__option ${tool === "smart" ? "is-active" : ""}`}
+                    aria-pressed={tool === "smart"}
                     disabled={capabilities?.segmenter_available === false}
                     onClick={() => {
                       setTool("smart");
                       setStageMode("edit");
                     }}
                   >
-                    <MousePointerClick size={14} aria-hidden="true" />
+                    <MousePointerClick size={13} aria-hidden="true" />
                     <span>{t("Smart click")}</span>
                   </button>
                   <button
                     type="button"
-                    className={`button button--small ${
-                      tool === "brush" ? "button--primary" : "button--secondary"
-                    }`}
+                    className={`segmented__option ${tool === "brush" ? "is-active" : ""}`}
+                    aria-pressed={tool === "brush"}
                     onClick={() => {
                       setTool("brush");
                       setStageMode("edit");
                     }}
                   >
-                    <Brush size={14} aria-hidden="true" />
+                    <Brush size={13} aria-hidden="true" />
                     <span>{t("Brush")}</span>
                   </button>
                   <button
                     type="button"
-                    className={`button button--small ${
-                      tool === "eraser" ? "button--primary" : "button--secondary"
-                    }`}
+                    className={`segmented__option ${tool === "eraser" ? "is-active" : ""}`}
+                    aria-pressed={tool === "eraser"}
                     onClick={() => {
                       setTool("eraser");
                       setStageMode("edit");
                     }}
                   >
-                    <Eraser size={14} aria-hidden="true" />
+                    <Eraser size={13} aria-hidden="true" />
                     <span>{t("Eraser")}</span>
                   </button>
                 </div>
 
                 {tool === "smart" ? (
                   <div className="redraw-editor__smart-opts">
-                    <button
-                      type="button"
-                      className={`button button--small ${
-                        smartPolarity === 1 ? "button--primary" : "button--secondary"
-                      }`}
-                      onClick={() => setSmartPolarity(1)}
-                    >
-                      {t("+ Include")}
-                    </button>
-                    <button
-                      type="button"
-                      className={`button button--small ${
-                        smartPolarity === 0 ? "button--primary" : "button--secondary"
-                      }`}
-                      onClick={() => setSmartPolarity(0)}
-                    >
-                      {t("− Exclude")}
-                    </button>
+                    <div className="segmented segmented--tight">
+                      <button
+                        type="button"
+                        className={`segmented__option ${smartPolarity === 1 ? "is-active" : ""}`}
+                        aria-pressed={smartPolarity === 1}
+                        onClick={() => setSmartPolarity(1)}
+                      >
+                        {t("+ Include")}
+                      </button>
+                      <button
+                        type="button"
+                        className={`segmented__option ${smartPolarity === 0 ? "is-active" : ""}`}
+                        aria-pressed={smartPolarity === 0}
+                        onClick={() => setSmartPolarity(0)}
+                      >
+                        {t("− Exclude")}
+                      </button>
+                    </div>
                     {smartPoints.length > 0 && (
                       <button
                         type="button"
-                        className="button button--secondary button--small"
+                        className="button button--secondary button--small redraw-editor__lock-btn"
                         onClick={() => {
                           samBaseRef.current = null;
                           setSmartPoints([]);
@@ -1340,10 +1385,11 @@ export function RedrawEditorModal({
                     {segmenting && <LoaderCircle size={14} className="spin" aria-hidden="true" />}
                   </div>
                 ) : (
-                  <label className="redraw-editor__inline-slider">
-                    <span>{t("Brush size")}</span>
+                  <label className="redraw-editor__inline-slider redraw-editor__inline-slider--brush">
+                    <span className="redraw-editor__inline-label">{t("Brush size")}</span>
                     <input
                       type="range"
+                      className="slider"
                       min={8}
                       max={160}
                       step={2}
@@ -1351,48 +1397,56 @@ export function RedrawEditorModal({
                       aria-label={t("Brush size")}
                       onChange={(event) => setBrushSize(Number(event.target.value))}
                     />
-                    <span>{brushSize}px</span>
+                    <span className="redraw-editor__inline-readout">{brushSize}px</span>
                   </label>
                 )}
 
                 <div className="redraw-editor__mask-actions">
-                  <button
-                    type="button"
-                    className="button button--secondary button--small"
-                    disabled={undoCount === 0}
-                    onClick={handleUndo}
-                    title={t("Undo")}
-                  >
-                    <Undo2 size={14} aria-hidden="true" />
-                    <span>{t("Undo")}</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="button button--secondary button--small"
-                    onClick={handleInvertMask}
-                  >
-                    <RotateCcw size={14} aria-hidden="true" />
-                    <span>{t("Invert")}</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="button button--secondary button--small"
-                    onClick={handleClearMask}
-                  >
-                    <Trash2 size={14} aria-hidden="true" />
-                    <span>{t("Clear")}</span>
-                  </button>
-                  <button
-                    type="button"
-                    className={`button button--small ${
-                      peekOriginal ? "button--primary" : "button--secondary"
-                    }`}
-                    aria-pressed={peekOriginal}
-                    onClick={() => setPeekOriginal((prev) => !prev)}
-                    title={t("Peek original")}
-                  >
-                    <Eye size={14} aria-hidden="true" />
-                  </button>
+                  <Tooltip label={t("Undo")} placement="bottom">
+                    <button
+                      type="button"
+                      className="icon-button icon-button--quiet"
+                      disabled={undoCount === 0}
+                      aria-label={t("Undo")}
+                      onClick={handleUndo}
+                    >
+                      <Undo2 size={15} aria-hidden="true" />
+                    </button>
+                  </Tooltip>
+                  <Tooltip label={t("Invert")} placement="bottom">
+                    <button
+                      type="button"
+                      className="icon-button icon-button--quiet"
+                      aria-label={t("Invert")}
+                      onClick={handleInvertMask}
+                    >
+                      <RotateCcw size={15} aria-hidden="true" />
+                    </button>
+                  </Tooltip>
+                  <Tooltip label={t("Clear")} placement="bottom">
+                    <button
+                      type="button"
+                      className="icon-button icon-button--quiet icon-button--danger"
+                      aria-label={t("Clear")}
+                      onClick={handleClearMask}
+                    >
+                      <Trash2 size={15} aria-hidden="true" />
+                    </button>
+                  </Tooltip>
+                  <span className="redraw-editor__divider" aria-hidden="true" />
+                  <Tooltip label={t("Peek original")} placement="bottom">
+                    <button
+                      type="button"
+                      className={`icon-button icon-button--quiet ${
+                        peekOriginal ? "is-active" : ""
+                      }`}
+                      aria-label={t("Peek original")}
+                      aria-pressed={peekOriginal}
+                      onClick={() => setPeekOriginal((prev) => !prev)}
+                    >
+                      <Eye size={15} aria-hidden="true" />
+                    </button>
+                  </Tooltip>
                 </div>
               </div>
 
@@ -1437,11 +1491,32 @@ export function RedrawEditorModal({
             <div className="redraw-editor__stage">
               {stageMode === "compare" && activeStep.previewId ? (
                 <div className="redraw-editor__compare">
-                  <div className="redraw-editor__compare-frame">
+                  <div
+                    className="redraw-editor__compare-frame"
+                    onPointerDown={(event) => {
+                      compareDraggingRef.current = true;
+                      event.currentTarget.setPointerCapture(event.pointerId);
+                      updateCompareFromPointer(event);
+                    }}
+                    onPointerMove={(event) => {
+                      if (!compareDraggingRef.current) return;
+                      updateCompareFromPointer(event);
+                    }}
+                    onPointerUp={(event) => {
+                      compareDraggingRef.current = false;
+                      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+                        event.currentTarget.releasePointerCapture(event.pointerId);
+                      }
+                    }}
+                    onPointerCancel={() => {
+                      compareDraggingRef.current = false;
+                    }}
+                  >
                     <img
                       className="redraw-editor__compare-img"
                       src={steps[0].previewUrl}
                       alt={t("Original image")}
+                      draggable={false}
                     />
                     <div
                       className="redraw-editor__compare-after"
@@ -1451,12 +1526,17 @@ export function RedrawEditorModal({
                         className="redraw-editor__compare-img"
                         src={activeStep.previewUrl}
                         alt={activeStep.label}
+                        draggable={false}
                       />
                     </div>
                     <div
                       className="redraw-editor__compare-divider"
                       style={{ left: `${compareSplit}%` }}
-                    />
+                    >
+                      <span className="redraw-editor__compare-handle" aria-hidden="true">
+                        <ChevronsLeftRight size={13} />
+                      </span>
+                    </div>
                     <span className="redraw-editor__compare-badge redraw-editor__compare-badge--left">
                       {activeStep.label}
                     </span>
@@ -1465,16 +1545,17 @@ export function RedrawEditorModal({
                     </span>
                   </div>
                   <label className="redraw-editor__compare-slider">
-                    <span>{t("Compare split")}</span>
+                    <span className="redraw-editor__inline-label">{t("Compare split")}</span>
                     <input
                       type="range"
+                      className="slider"
                       min={0}
                       max={100}
                       value={compareSplit}
                       aria-label={t("Compare split")}
                       onChange={(event) => setCompareSplit(Number(event.target.value))}
                     />
-                    <span>{compareSplit}%</span>
+                    <span className="redraw-editor__inline-readout">{compareSplit}%</span>
                   </label>
                 </div>
               ) : (
@@ -1520,247 +1601,247 @@ export function RedrawEditorModal({
             </div>
           </div>
 
-          {/* Right: Presets, Mode, Model, Prompt, Reference & Advanced Controls */}
+          {/* Right: Imago Studio Inspector Rail */}
           <aside className="redraw-editor__inspector">
-            {capabilitiesError && (
-              <div className="redraw-editor__alert" role="alert">
-                {capabilitiesError}
-              </div>
-            )}
+            <div className="redraw-editor__inspector-scroll">
+              {capabilitiesError && (
+                <div className="redraw-editor__alert" role="alert">
+                  {capabilitiesError}
+                </div>
+              )}
 
-            <div className="redraw-editor__section">
-              <span className="redraw-editor__label">{t("Quick presets")}</span>
-              <div className="redraw-editor__presets">
-                <button
-                  type="button"
-                  className="button button--secondary button--small"
-                  onClick={() => applyPreset("face-detail")}
-                >
-                  {t("Fix face")}
-                </button>
-                <button
-                  type="button"
-                  className="button button--secondary button--small"
-                  onClick={() => applyPreset("fix-hand")}
-                >
-                  {t("Fix hand")}
-                </button>
-                <button
-                  type="button"
-                  className="button button--secondary button--small"
-                  onClick={() => applyPreset("face-rescue")}
-                >
-                  {t("Face rescue")}
-                </button>
-                <button
-                  type="button"
-                  className="button button--secondary button--small"
-                  onClick={() => applyPreset("clean-edit")}
-                >
-                  {t("Clean / edit")}
-                </button>
-              </div>
-            </div>
-
-            <div className="redraw-editor__section">
-              <span className="redraw-editor__label">{t("Redraw mode")}</span>
-              <div className="redraw-editor__modes" role="radiogroup" aria-label={t("Redraw mode")}>
-                {(
-                  [
-                    { id: "refine", label: t("Detail refine") },
-                    { id: "edit", label: t("Semantic edit") },
-                    { id: "identity", label: t("Identity rescue") },
-                  ] as const
-                ).map((item) => {
-                  const available = Boolean(
-                    capabilities?.models.some((m) => m.modes.includes(item.id)),
-                  );
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={mode === item.id}
-                      disabled={!available}
-                      className={`button button--small ${
-                        mode === item.id ? "button--primary" : "button--secondary"
-                      }`}
-                      onClick={() => setMode(item.id)}
-                    >
-                      {item.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="redraw-editor__section">
-              <label className="redraw-editor__label" htmlFor="redraw-model-select">
-                {t("Model")}
-              </label>
-              <select
-                id="redraw-model-select"
-                className="redraw-editor__select"
-                value={model}
-                disabled={modelsForMode.length === 0}
-                onChange={(event) => {
-                  const nextId = event.target.value;
-                  setModel(nextId);
-                  const found = modelsForMode.find((m) => m.model === nextId);
-                  if (found) {
-                    setStepsCount(mode === "refine" ? found.refine_steps : found.default_steps);
-                    if (mode === "refine") setDenoise(found.refine_denoise);
-                  }
-                }}
-              >
-                {modelsForMode.map((item) => (
-                  <option key={item.model} value={item.model}>
-                    {item.family_label
-                      ? `${item.family_label} · ${shortModelName(item.model)}`
-                      : shortModelName(item.model)}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {(mode === "identity" || mode === "edit") && (
-              <div className="redraw-editor__section">
-                <div className="redraw-editor__row">
-                  <span className="redraw-editor__label">
-                    {mode === "identity"
-                      ? t("Reference face (required)")
-                      : t("Reference image (optional)")}
-                  </span>
+              <section className="redraw-editor__section">
+                <span className="redraw-editor__section-title">{t("Quick presets")}</span>
+                <div className="redraw-editor__presets">
                   <button
                     type="button"
-                    className="button button--secondary button--small"
-                    disabled={uploadingRef}
-                    onClick={() => refUploadInputRef.current?.click()}
+                    className="redraw-editor__preset-btn"
+                    onClick={() => applyPreset("face-detail")}
                   >
-                    {uploadingRef ? (
-                      <LoaderCircle size={13} className="spin" aria-hidden="true" />
-                    ) : (
-                      <Upload size={13} aria-hidden="true" />
-                    )}
-                    <span>{t("Upload")}</span>
+                    <ScanFace size={14} aria-hidden="true" />
+                    <span>{t("Fix face")}</span>
                   </button>
-                  <input
-                    ref={refUploadInputRef}
-                    type="file"
-                    accept="image/png,image/jpeg,image/webp"
-                    hidden
-                    onChange={(event) => {
-                      const file = event.target.files?.[0];
-                      event.target.value = "";
-                      if (file) void handleReferenceUpload(file);
-                    }}
+                  <button
+                    type="button"
+                    className="redraw-editor__preset-btn"
+                    onClick={() => applyPreset("fix-hand")}
+                  >
+                    <Hand size={14} aria-hidden="true" />
+                    <span>{t("Fix hand")}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="redraw-editor__preset-btn"
+                    onClick={() => applyPreset("face-rescue")}
+                  >
+                    <UserCheck size={14} aria-hidden="true" />
+                    <span>{t("Face rescue")}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="redraw-editor__preset-btn"
+                    onClick={() => applyPreset("clean-edit")}
+                  >
+                    <Wand2 size={14} aria-hidden="true" />
+                    <span>{t("Clean / edit")}</span>
+                  </button>
+                </div>
+              </section>
+
+              <section className="redraw-editor__section">
+                <span className="redraw-editor__section-title">{t("Redraw mode")}</span>
+                <div
+                  className="segmented redraw-editor__modes"
+                  role="radiogroup"
+                  aria-label={t("Redraw mode")}
+                >
+                  {(
+                    [
+                      { id: "refine", label: t("Detail refine") },
+                      { id: "edit", label: t("Semantic edit") },
+                      { id: "identity", label: t("Identity rescue") },
+                    ] as const
+                  ).map((item) => {
+                    const available = Boolean(
+                      capabilities?.models.some((m) => m.modes.includes(item.id)),
+                    );
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={mode === item.id}
+                        disabled={!available}
+                        className={`segmented__option ${mode === item.id ? "is-active" : ""}`}
+                        onClick={() => setMode(item.id)}
+                      >
+                        {item.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+
+              <section className="redraw-editor__section">
+                <label className="redraw-editor__section-title" htmlFor="redraw-model-select">
+                  {t("Model")}
+                </label>
+                <Select
+                  id="redraw-model-select"
+                  value={model}
+                  options={modelOptions}
+                  compact
+                  showHintInTrigger
+                  disabled={modelsForMode.length === 0}
+                  ariaLabel={t("Model")}
+                  onChange={(nextId) => {
+                    setModel(nextId);
+                    const found = modelsForMode.find((m) => m.model === nextId);
+                    if (found) {
+                      setStepsCount(mode === "refine" ? found.refine_steps : found.default_steps);
+                      if (mode === "refine") setDenoise(found.refine_denoise);
+                    }
+                  }}
+                />
+              </section>
+
+              {(mode === "identity" || mode === "edit") && (
+                <section className="redraw-editor__section">
+                  <div className="redraw-editor__row">
+                    <span className="redraw-editor__section-title">
+                      {mode === "identity"
+                        ? t("Reference face (required)")
+                        : t("Reference image (optional)")}
+                    </span>
+                    <button
+                      type="button"
+                      className="button button--secondary button--small redraw-editor__upload-btn"
+                      disabled={uploadingRef}
+                      onClick={() => refUploadInputRef.current?.click()}
+                    >
+                      {uploadingRef ? (
+                        <LoaderCircle size={13} className="spin" aria-hidden="true" />
+                      ) : (
+                        <Upload size={13} aria-hidden="true" />
+                      )}
+                      <span>{t("Upload")}</span>
+                    </button>
+                    <input
+                      ref={refUploadInputRef}
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      hidden
+                      onChange={(event) => {
+                        const file = event.target.files?.[0];
+                        event.target.value = "";
+                        if (file) void handleReferenceUpload(file);
+                      }}
+                    />
+                  </div>
+                  {references.length > 0 ? (
+                    <div className="redraw-editor__ref-grid">
+                      {mode === "edit" && (
+                        <button
+                          type="button"
+                          className={`redraw-editor__ref-none ${
+                            !identityReferenceId ? "is-selected" : ""
+                          }`}
+                          onClick={() => setIdentityReferenceId("")}
+                        >
+                          {t("No reference")}
+                        </button>
+                      )}
+                      {references.slice(0, 8).map((ref) => (
+                        <button
+                          key={ref.id}
+                          type="button"
+                          className={`redraw-editor__ref-thumb ${
+                            identityReferenceId === ref.id ? "is-selected" : ""
+                          }`}
+                          aria-pressed={identityReferenceId === ref.id}
+                          onClick={() => setIdentityReferenceId(ref.id)}
+                        >
+                          <img src={ref.url} alt="" />
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="redraw-editor__hint">
+                      {t("Upload a clear portrait photo to preserve facial identity.")}
+                    </p>
+                  )}
+                </section>
+              )}
+
+              <section className="redraw-editor__section">
+                <label className="redraw-editor__section-title" htmlFor="redraw-prompt-input">
+                  {t("Region prompt")}
+                </label>
+                <div className="field">
+                  <textarea
+                    id="redraw-prompt-input"
+                    className="redraw-editor__textarea"
+                    rows={4}
+                    value={prompt}
+                    placeholder={t(
+                      "Describe the desired face, hand, or local repair details…",
+                    )}
+                    onChange={(event) => setPrompt(event.target.value)}
                   />
                 </div>
-                {references.length > 0 ? (
-                  <div className="redraw-editor__ref-grid">
-                    {mode === "edit" && (
-                      <button
-                        type="button"
-                        className={`redraw-editor__ref-none ${
-                          !identityReferenceId ? "is-selected" : ""
-                        }`}
-                        onClick={() => setIdentityReferenceId("")}
-                      >
-                        {t("No reference")}
-                      </button>
-                    )}
-                    {references.slice(0, 8).map((ref) => (
-                      <button
-                        key={ref.id}
-                        type="button"
-                        className={`redraw-editor__ref-thumb ${
-                          identityReferenceId === ref.id ? "is-selected" : ""
-                        }`}
-                        aria-pressed={identityReferenceId === ref.id}
-                        onClick={() => setIdentityReferenceId(ref.id)}
-                      >
-                        <img src={ref.url} alt="" />
-                      </button>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="redraw-editor__hint">
-                    {t("Upload a clear portrait photo to preserve facial identity.")}
-                  </p>
-                )}
-              </div>
-            )}
+              </section>
 
-            <div className="redraw-editor__section">
-              <label className="redraw-editor__label" htmlFor="redraw-prompt-input">
-                {t("Region prompt")}
-              </label>
-              <textarea
-                id="redraw-prompt-input"
-                className="redraw-editor__textarea"
-                rows={4}
-                value={prompt}
-                placeholder={t(
-                  "Describe the desired face, hand, or local repair details…",
-                )}
-                onChange={(event) => setPrompt(event.target.value)}
-              />
-            </div>
-
-            {mode === "refine" && (
-              <div className="redraw-editor__section">
-                <div className="redraw-editor__row">
-                  <label className="redraw-editor__label" htmlFor="redraw-denoise">
-                    {t("Denoise strength")}
-                  </label>
-                  <span className="redraw-editor__value">{denoise.toFixed(2)}</span>
-                </div>
-                <input
-                  id="redraw-denoise"
-                  type="range"
-                  min={0.1}
-                  max={0.95}
-                  step={0.05}
-                  value={denoise}
-                  onChange={(event) => setDenoise(Number(event.target.value))}
-                />
-              </div>
-            )}
-
-            <div className="redraw-editor__section">
-              <button
-                type="button"
-                className="redraw-editor__accordion"
-                aria-expanded={showAdvanced}
-                onClick={() => setShowAdvanced((prev) => !prev)}
-              >
-                <span>{t("Redraw parameters")}</span>
-                {showAdvanced ? (
-                  <ChevronUp size={15} aria-hidden="true" />
-                ) : (
-                  <ChevronDown size={15} aria-hidden="true" />
-                )}
-              </button>
-
-              {showAdvanced && (
-                <div className="redraw-editor__advanced">
-                  <div className="redraw-editor__field-grid">
-                    <label className="redraw-editor__mini-field">
-                      <span>{t("Crop size")}</span>
-                      <select
-                        value={guideSize}
-                        onChange={(event) => setGuideSize(Number(event.target.value))}
-                      >
-                        <option value={512}>512 px</option>
-                        <option value={768}>768 px</option>
-                        <option value={1024}>1024 px</option>
-                        <option value={1280}>1280 px</option>
-                      </select>
+              {mode === "refine" && (
+                <section className="redraw-editor__section">
+                  <div className="redraw-editor__row">
+                    <label className="redraw-editor__section-title" htmlFor="redraw-denoise">
+                      {t("Denoise strength")}
                     </label>
-                    <label className="redraw-editor__mini-field">
-                      <span>{t("Steps")}</span>
+                    <span className="redraw-editor__value">{denoise.toFixed(2)}</span>
+                  </div>
+                  <input
+                    id="redraw-denoise"
+                    type="range"
+                    className="slider"
+                    min={0.1}
+                    max={0.95}
+                    step={0.05}
+                    value={denoise}
+                    onChange={(event) => setDenoise(Number(event.target.value))}
+                  />
+                </section>
+              )}
+
+              <section className="redraw-editor__section redraw-editor__section--disclosure">
+                <button
+                  type="button"
+                  className="studio-disclosure__toggle redraw-editor__accordion"
+                  aria-expanded={showAdvanced}
+                  onClick={() => setShowAdvanced((prev) => !prev)}
+                >
+                  <span>{t("Redraw parameters")}</span>
+                  <ChevronDown size={14} aria-hidden="true" />
+                </button>
+
+                {showAdvanced && (
+                  <div className="studio-disclosure__content redraw-editor__advanced">
+                    <div className="redraw-editor__param-row">
+                      <label htmlFor="redraw-crop-size">{t("Crop size")}</label>
+                      <Select
+                        id="redraw-crop-size"
+                        value={String(guideSize)}
+                        options={cropSizeOptions}
+                        compact
+                        ariaLabel={t("Crop size")}
+                        onChange={(next) => setGuideSize(Number(next))}
+                      />
+                    </div>
+                    <div className="redraw-editor__param-row">
+                      <label htmlFor="redraw-steps">{t("Steps")}</label>
                       <input
+                        id="redraw-steps"
                         type="number"
+                        className="redraw-editor__compact-input"
                         min={1}
                         max={60}
                         value={stepsCount}
@@ -1768,11 +1849,13 @@ export function RedrawEditorModal({
                           setStepsCount(Math.max(1, Math.min(60, Number(event.target.value) || 1)))
                         }
                       />
-                    </label>
-                    <label className="redraw-editor__mini-field">
-                      <span>{t("Mask expand (px)")}</span>
+                    </div>
+                    <div className="redraw-editor__param-row">
+                      <label htmlFor="redraw-dilate">{t("Mask expand (px)")}</label>
                       <input
+                        id="redraw-dilate"
                         type="number"
+                        className="redraw-editor__compact-input"
                         min={0}
                         max={48}
                         value={dilatePx}
@@ -1780,11 +1863,13 @@ export function RedrawEditorModal({
                           setDilatePx(Math.max(0, Math.min(48, Number(event.target.value) || 0)))
                         }
                       />
-                    </label>
-                    <label className="redraw-editor__mini-field">
-                      <span>{t("Feather blur (px)")}</span>
+                    </div>
+                    <div className="redraw-editor__param-row">
+                      <label htmlFor="redraw-feather">{t("Feather blur (px)")}</label>
                       <input
+                        id="redraw-feather"
                         type="number"
+                        className="redraw-editor__compact-input"
                         min={0}
                         max={48}
                         value={featherPx}
@@ -1792,30 +1877,31 @@ export function RedrawEditorModal({
                           setFeatherPx(Math.max(0, Math.min(48, Number(event.target.value) || 0)))
                         }
                       />
+                    </div>
+                    <div className="redraw-editor__param-row">
+                      <label htmlFor="redraw-seed">{t("Seed (optional)")}</label>
+                      <input
+                        id="redraw-seed"
+                        type="text"
+                        inputMode="numeric"
+                        className="redraw-editor__compact-input"
+                        placeholder={t("Random")}
+                        value={seedInput}
+                        onChange={(event) => setSeedInput(event.target.value)}
+                      />
+                    </div>
+
+                    <label className="field__switch redraw-editor__switch">
+                      <input
+                        type="checkbox"
+                        checked={colorMatch}
+                        onChange={(event) => setColorMatch(event.target.checked)}
+                      />
+                      <span>{t("Color match boundary")}</span>
                     </label>
                   </div>
-
-                  <label className="redraw-editor__checkbox">
-                    <input
-                      type="checkbox"
-                      checked={colorMatch}
-                      onChange={(event) => setColorMatch(event.target.checked)}
-                    />
-                    <span>{t("Color match boundary")}</span>
-                  </label>
-
-                  <label className="redraw-editor__mini-field">
-                    <span>{t("Seed (optional)")}</span>
-                    <input
-                      type="text"
-                      inputMode="numeric"
-                      placeholder={t("Random")}
-                      value={seedInput}
-                      onChange={(event) => setSeedInput(event.target.value)}
-                    />
-                  </label>
-                </div>
-              )}
+                )}
+              </section>
             </div>
 
             <div className="redraw-editor__cta">
@@ -1827,9 +1913,9 @@ export function RedrawEditorModal({
                 onClick={() => void handleRedraw()}
               >
                 {redrawing ? (
-                  <LoaderCircle size={16} className="spin" aria-hidden="true" />
+                  <LoaderCircle size={15} className="spin" aria-hidden="true" />
                 ) : (
-                  <Sparkles size={16} aria-hidden="true" />
+                  <Sparkles size={15} aria-hidden="true" />
                 )}
                 <span>
                   {redrawing

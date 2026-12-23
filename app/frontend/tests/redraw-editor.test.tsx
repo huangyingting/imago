@@ -389,4 +389,79 @@ describe("RedrawEditorModal", () => {
     );
     harness.unmount();
   });
+
+  it("uses Studio Select, disclosure switch, and lets Escape dismiss open dropdowns before closing modal", async () => {
+    const onClose = vi.fn();
+    const harness = render(
+      <RedrawEditorModal
+        image={sampleImage}
+        onClose={onClose}
+        onNotify={() => {}}
+      />,
+      { locale: "en-US" },
+    );
+
+    await harness.act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    // Open the Studio portalled Select menu for Model
+    const modelTrigger = document.querySelector<HTMLButtonElement>("#redraw-model-select");
+    expect(modelTrigger).toBeTruthy();
+    await harness.act(async () => {
+      modelTrigger!.click();
+      await Promise.resolve();
+    });
+    expect(document.querySelector(".select__menu")).toBeTruthy();
+
+    // First Escape closes only the listbox menu, keeping the modal open
+    await harness.act(async () => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      await Promise.resolve();
+    });
+    expect(onClose).not.toHaveBeenCalled();
+
+    // Open advanced disclosure and verify Studio Crop size Select + field__switch toggle
+    const disclosure = document.querySelector<HTMLButtonElement>(".redraw-editor__accordion");
+    expect(disclosure?.getAttribute("aria-expanded")).toBe("false");
+    await harness.act(async () => {
+      disclosure!.click();
+      await Promise.resolve();
+    });
+    expect(disclosure?.getAttribute("aria-expanded")).toBe("true");
+    expect(document.querySelector("#redraw-crop-size")).toBeTruthy();
+    expect(document.querySelector(".redraw-editor__switch input[type='checkbox']")).toBeTruthy();
+
+    harness.unmount();
+  });
+
+  it("organizes ImageDetailDrawer actions into primary and studio header tiers", async () => {
+    const harness = render(
+      <ImageDetailDrawer
+        image={sampleImage}
+        onClose={() => {}}
+        onDeleted={() => {}}
+        onNotify={() => {}}
+        onRemix={() => {}}
+        onToggleFavorite={() => {}}
+        onSendToWorkflow={() => {}}
+      />,
+      { locale: "en-US" },
+    );
+
+    await harness.act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const primaryRow = overlay().querySelector(".image-detail__head-row--primary");
+    const studioRow = overlay().querySelector(".image-detail__head-row--studio");
+    expect(primaryRow).toBeTruthy();
+    expect(studioRow).toBeTruthy();
+    expect(primaryRow!.querySelector('[aria-label="Delete image"]')).toBeTruthy();
+    expect(studioRow!.querySelector('[aria-label="Region redraw"]')).toBeTruthy();
+    expect(studioRow!.querySelector('[aria-label="Describe this image"]')).toBeTruthy();
+    harness.unmount();
+  });
 });
