@@ -25,14 +25,24 @@ from typing import Any, Callable, Iterable
 
 import tomllib
 
+from prepare_dataset import (
+    FACE_MODEL_IDENTITY_PREFIX,
+    FACE_MODEL_NAME,
+    IMAGE_EXTENSIONS,
+    MANAGED_IMAGE_PATTERN,
+    PREPARATION_CONTRACT_VERSION,
+)
+
 
 FIZGIG_REPOSITORY = "https://github.com/shootthesound/Fizgig.git"
 FIZGIG_REVISION = "f320f2b301904114b4b7ebac8ff3ac068c079f01"
 ONETRAINER_REPOSITORY = "https://github.com/ifmylove2011/OneTrainer.git"
 ONETRAINER_REVISION = "0bba10c8c7cc795fade3e0c7492b9937f36b7152"
 ONETRAINER_PRESET = "training_presets/krea2_lokr_xxx_am_full24.json"
-IMAGO_REPOSITORY = "krea/Krea-2-Raw"
-IMAGO_REVISION = "6b0ece7fffb640c5e3bcbe0a7f10f66b8e60a603"
+BASE_MODEL_REPOSITORY = "krea/Krea-2-Raw"
+BASE_MODEL_REVISION = "6b0ece7fffb640c5e3bcbe0a7f10f66b8e60a603"
+#: Supported trainers; ``pipeline.py init`` defaults to the first.
+TRAINING_BACKENDS = ("onetrainer", "fizgig")
 ONETRAINER_DEPENDENCIES = {
     "diffusers": (
         "https://github.com/huggingface/diffusers.git",
@@ -47,11 +57,7 @@ ONETRAINER_DEPENDENCIES = {
         "f90a42b28e00b8d9d2d05865fe90d9f39abcbcbd",
     ),
 }
-PREPARATION_CONTRACT_VERSION = 2
-FACE_MODEL_NAME = "buffalo_l"
-FACE_MODEL_IDENTITY_PREFIX = "IMAGO_FACE_MODEL_IDENTITY="
 RESUME_CONTRACT_FILENAME = "pipeline-contract.json"
-IMAGE_EXTENSIONS = {".bmp", ".jpeg", ".jpg", ".png", ".webp"}
 FIZGIG_IMAGE_EXTENSIONS = IMAGE_EXTENSIONS | {".avif", ".jxl"}
 FIZGIG_EXACT_IMAGE_EXTENSIONS = {
     ".png",
@@ -67,13 +73,75 @@ FIZGIG_EXACT_IMAGE_EXTENSIONS = {
     ".avif",
     ".AVIF",
 }
-MANAGED_IMAGE_PATTERN = re.compile(
-    r"^prep-(?:portrait|half-body|full-body)-[0-9a-f]{16}-"
-    r"[0-9a-f]{12}(?:-crop)?\.jpg$"
+#: Imago's packaged bundle catalog and the provisioning manifest it is
+#: generated from, both in this repository.
+BUNDLE_CATALOG = (
+    Path(__file__).resolve().parents[1] / "backend" / "imago" / "model_bundles.json"
 )
+MODEL_MANIFEST = Path(__file__).resolve().parents[2] / "infra" / "models.yml"
+#: The Imago backend whose models this pipeline trains adapters for.
+BUNDLE_BACKEND = "krea2"
+KREA2_REPOSITORY = "Comfy-Org/Krea-2"
+
+
+class PipelineError(RuntimeError):
+    """An actionable training-pipeline error."""
+
+
+def krea2_bundle(bundle_id: str | None = None) -> dict[str, Any]:
+    """The declared Krea 2 bundle ``bundle_id``, by default the first one."""
+    catalog = json.loads(BUNDLE_CATALOG.read_text(encoding="utf-8"))
+    bundles = [
+        bundle for bundle in catalog["bundles"] if bundle["backend"] == BUNDLE_BACKEND
+    ]
+    for bundle in bundles:
+        if bundle_id is None or bundle["id"] == bundle_id:
+            return bundle
+    declared = ", ".join(bundle["id"] for bundle in bundles)
+    raise PipelineError(
+        f"model bundle {bundle_id!r} is not a declared {BUNDLE_BACKEND} bundle "
+        f"({declared})"
+    )
+
+
+def bundle_component(bundle: dict[str, Any], role: str) -> str:
+    """Asset path of ``bundle``'s ``role`` component, relative to the model root."""
+    for component in bundle["components"]:
+        if component["role"] == role:
+            return component["asset"]
+    raise PipelineError(f"model bundle {bundle['id']!r} declares no {role} component")
+
+
+def manifest_model_spec(asset: str) -> dict[str, Any]:
+    """Download spec of the pinned Hugging Face file the manifest declares as
+    ``asset``."""
+    import yaml
+
+    manifest = yaml.safe_load(MODEL_MANIFEST.read_text(encoding="utf-8"))
+    entry = next(
+        item for item in manifest["model_assets"] if item["destination"] == asset
+    )
+    match = re.fullmatch(
+        r"https://huggingface\.co/([^/]+/[^/]+)/resolve/([0-9a-f]{40})/(.+)",
+        entry["url"],
+    )
+    if match is None:
+        raise PipelineError(f"{asset}: manifest URL is not a pinned Hugging Face file")
+    repository, revision, remote_path = match.groups()
+    return {
+        "filename": Path(remote_path).name,
+        "repository": repository,
+        "remote_path": remote_path,
+        "revision": revision,
+        "size": entry["size_bytes"],
+        "sha256": entry["sha256"],
+    }
+
+
 MODEL_SPECS = {
     "raw_dit": {
         "filename": "krea2_raw_bf16.safetensors",
+        "repository": KREA2_REPOSITORY,
         "remote_path": "diffusion_models/krea2_raw_bf16.safetensors",
         "revision": "5ea0b6cb7e43749e5202aed076e8ecbe04d2deee",
         "size": 26_283_332_608,
@@ -81,20 +149,16 @@ MODEL_SPECS = {
     },
     "turbo_lora": {
         "filename": "krea2_turbo_lora_rank_64_bf16.safetensors",
+        "repository": KREA2_REPOSITORY,
         "remote_path": "loras/krea2_turbo_lora_rank_64_bf16.safetensors",
         "revision": "67751d8bd092b59c4398ad05634d605f1d8b6a2f",
         "size": 469_423_778,
         "sha256": "db8c5bae0a415d448da9d842111d6e51f7d32e47143a3118eb267e5c4773de87",
     },
-    "vae": {
-        "filename": "qwen_image_vae.safetensors",
-        "remote_path": "vae/qwen_image_vae.safetensors",
-        "revision": "a0a28f7e5b645c950ad56fc2e45bfd3e0044c06e",
-        "size": 253_806_246,
-        "sha256": "a70580f0213e67967ee9c95f05bb400e8fb08307e017a924bf3441223e023d1f",
-    },
+    "vae": manifest_model_spec(bundle_component(krea2_bundle(), "vae")),
     "text_encoder": {
         "filename": "qwen3vl_4b_fp8_scaled.safetensors",
+        "repository": KREA2_REPOSITORY,
         "remote_path": "text_encoders/qwen3vl_4b_fp8_scaled.safetensors",
         "revision": "4aa0eed112bd2780ceea37583edbdcd2df6c2c09",
         "size": 5_242_467_968,
@@ -112,10 +176,6 @@ FLOAT_DTYPES = {
     "F32": ("I", 4, 0x7F800000),
     "F64": ("Q", 8, 0x7FF0000000000000),
 }
-
-
-class PipelineError(RuntimeError):
-    """An actionable training-pipeline error."""
 
 
 def now() -> str:
@@ -411,9 +471,11 @@ def load_config(path: Path) -> Config:
     caption = require_table(raw, "caption")
     training = require_table(raw, "training")
     preview = require_table(raw, "preview")
-    backend = str(training.get("backend", "fizgig")).strip().lower()
-    if backend not in {"fizgig", "onetrainer"}:
-        raise PipelineError("[training].backend must be fizgig or onetrainer")
+    backend = require_string(training, "backend", "training").lower()
+    if backend not in TRAINING_BACKENDS:
+        raise PipelineError(
+            f"[training].backend must be one of: {', '.join(TRAINING_BACKENDS)}"
+        )
     onetrainer = raw.get("onetrainer")
     base = path.parent
 
@@ -596,7 +658,7 @@ def config_text(
     trigger: str,
     workspace: Path,
     *,
-    backend: str = "fizgig",
+    backend: str,
 ) -> str:
     root = workspace.parent
     models = root / "models"
@@ -728,7 +790,8 @@ def initialize(
     trigger: str,
     workspace: Path,
     force: bool,
-    backend: str = "fizgig",
+    *,
+    backend: str,
 ) -> Path:
     workspace = workspace.expanduser().resolve()
     if not re.fullmatch(r"[a-z0-9][a-z0-9._-]*", name):
@@ -737,8 +800,8 @@ def initialize(
         )
     if not trigger.strip() or "\n" in trigger or "," in trigger:
         raise PipelineError("trigger must be non-empty and cannot contain a newline or comma")
-    if backend not in {"fizgig", "onetrainer"}:
-        raise PipelineError("backend must be fizgig or onetrainer")
+    if backend not in TRAINING_BACKENDS:
+        raise PipelineError(f"backend must be one of: {', '.join(TRAINING_BACKENDS)}")
     config_path = workspace / "training.toml"
     managed = [
         config_path,
@@ -2105,8 +2168,8 @@ def fetch_models(config: Config, *, dry_run: bool) -> None:
                 str(config.onetrainer_python),
                 "-c",
                 script,
-                IMAGO_REPOSITORY,
-                IMAGO_REVISION,
+                BASE_MODEL_REPOSITORY,
+                BASE_MODEL_REVISION,
                 str(config.onetrainer_base_model),
             ],
             cwd=config.onetrainer_root,
@@ -2150,11 +2213,11 @@ def verify_onetrainer_base_model(config: Config) -> list[str]:
         except (OSError, json.JSONDecodeError) as exc:
             errors.append(f"invalid OneTrainer base model source manifest: {exc}")
         else:
-            if manifest.get("repository") != IMAGO_REPOSITORY:
+            if manifest.get("repository") != BASE_MODEL_REPOSITORY:
                 errors.append("OneTrainer base model source repository does not match Krea-2-Raw")
-            if manifest.get("revision") != IMAGO_REVISION:
+            if manifest.get("revision") != BASE_MODEL_REVISION:
                 errors.append(
-                    f"OneTrainer base model revision is not pinned to {IMAGO_REVISION}"
+                    f"OneTrainer base model revision is not pinned to {BASE_MODEL_REVISION}"
                 )
             recorded_files = manifest.get("files")
             if not isinstance(recorded_files, dict):
@@ -2257,6 +2320,33 @@ def storage_report(config: Config) -> dict[str, Any]:
     }
 
 
+def check_model_file(path: Path, key: str) -> str:
+    """SHA-256 of ``path`` once its size and digest match the pinned ``key``."""
+    spec = MODEL_SPECS[key]
+    size = path.stat().st_size
+    if size != spec["size"]:
+        raise PipelineError(f"expected {spec['size']} bytes, found {size} at {path}")
+    print(f"Hashing model for reproducibility: {path}")
+    digest = sha256(path)
+    if digest != spec["sha256"]:
+        raise PipelineError(
+            f"SHA-256 mismatch at {path}; expected {spec['sha256']}, found {digest}"
+        )
+    return digest
+
+
+def model_record(path: Path, key: str, digest: str) -> dict[str, Any]:
+    """The model-verification entry for the checked ``key`` file at ``path``."""
+    spec = MODEL_SPECS[key]
+    return {
+        "identity": file_identity(path),
+        "sha256": digest,
+        "repository": spec["repository"],
+        "remote_path": spec["remote_path"],
+        "revision": spec["revision"],
+    }
+
+
 def verify_models(
     config: Config,
     required: Iterable[str] | None = None,
@@ -2274,33 +2364,13 @@ def verify_models(
     errors: list[str] = []
     for key in required:
         path = config.models[key]
-        spec = MODEL_SPECS[key]
         try:
             safetensors_header(path)
-            identity = file_identity(path)
+            digest = check_model_file(path, key)
         except (OSError, PipelineError) as exc:
             errors.append(f"{key}: {exc}")
             continue
-        if identity["size"] != spec["size"]:
-            errors.append(
-                f"{key}: expected {spec['size']} bytes, found {identity['size']} at {path}"
-            )
-            continue
-        print(f"Hashing model for reproducibility: {path}")
-        digest = sha256(path)
-        if digest != spec["sha256"]:
-            errors.append(
-                f"{key}: SHA-256 mismatch at {path}; expected {spec['sha256']}, "
-                f"found {digest}"
-            )
-            continue
-        verified[key] = {
-            "identity": identity,
-            "sha256": digest,
-            "repository": "Comfy-Org/Krea-2",
-            "remote_path": spec.get("remote_path"),
-            "revision": spec.get("revision"),
-        }
+        verified[key] = model_record(path, key, digest)
     if not errors:
         atomic_json(
             manifest_path,
@@ -3006,8 +3076,8 @@ def onetrainer_contract(
                 },
             },
             "base_model": {
-                "repository": IMAGO_REPOSITORY,
-                "revision": IMAGO_REVISION,
+                "repository": BASE_MODEL_REPOSITORY,
+                "revision": BASE_MODEL_REVISION,
                 "path": str(config.onetrainer_base_model),
             },
         }
@@ -4026,8 +4096,8 @@ def parser() -> argparse.ArgumentParser:
     init.add_argument("--workspace", type=Path, required=True)
     init.add_argument(
         "--backend",
-        choices=("onetrainer", "fizgig"),
-        default="onetrainer",
+        choices=TRAINING_BACKENDS,
+        default=TRAINING_BACKENDS[0],
     )
     init.add_argument("--force", action="store_true")
 

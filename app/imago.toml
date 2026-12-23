@@ -37,7 +37,7 @@
 # requires the reference images it declares.
 # Use [pipeline-overrides] at the end of this file for intentional deviations.
 #
-# Configuration schema version; must be 4
+# Configuration schema version; must be 5
 config-schema = 5
 # Versioned packaged profile controlling pixel-affecting settings
 pipeline-profile = "balanced"
@@ -158,7 +158,6 @@ seed = "random"
 # Absolute model-library root containing diffusion_models, text_encoders, vae, loras,
 # upscale_models, and SEEDVR2
 model-root = "/data/ComfyUI/models"
-decode-vae = "qwen_image_vae.safetensors"
 
 # --- Tiled redraw ---
 # Integer seed or 'random' (chosen once at startup)

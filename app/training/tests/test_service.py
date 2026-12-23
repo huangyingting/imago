@@ -37,6 +37,7 @@ class ServiceTests(unittest.TestCase):
             "ohwx_alice",
             self.root / "alice",
             False,
+            backend="fizgig",
         )
         self.config = pipeline.load_config(self.config_path)
 
