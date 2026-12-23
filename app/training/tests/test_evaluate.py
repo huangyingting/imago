@@ -132,7 +132,7 @@ class EvaluateTests(unittest.TestCase):
         path = self.root / "evaluation.toml"
         prompts = self.root / "prompts.txt"
         prompts.write_text("portrait\n", encoding="utf-8")
-        bundle = pipeline.krea2_bundle()
+        bundle = pipeline.declared_bundle(pipeline.training_profile()["bundle"])
         names = {
             role: pipeline.bundle_component(bundle, role).split("/", 1)[1]
             for role in ("text_encoder", "vae")
@@ -151,6 +151,7 @@ class EvaluateTests(unittest.TestCase):
             diffusion_model=bundle["model"],
             text_encoder=names["text_encoder"],
             vae=names["vae"],
+            resolution=(1024, 1024),
         )
 
         with path.open("rb") as handle:

@@ -1,0 +1,14 @@
++ git clone --filter=blob:none --no-checkout https://github.com/shootthesound/Fizgig.git {root}/onetrainer/tools/Fizgig
++ git -C {root}/onetrainer/tools/Fizgig checkout --detach f320f2b301904114b4b7ebac8ff3ac068c079f01
++ {python} install_fizgig.py
++ git clone --filter=blob:none --no-checkout https://github.com/ifmylove2011/OneTrainer.git {root}/onetrainer/tools/OneTrainer
++ git -C {root}/onetrainer/tools/OneTrainer checkout --detach 0bba10c8c7cc795fade3e0c7492b9937f36b7152
++ git -C {root}/onetrainer/tools/OneTrainer checkout -B krea2_lora 0bba10c8c7cc795fade3e0c7492b9937f36b7152
++ git -C {root}/onetrainer/tools/OneTrainer config core.abbrev 8
++ git clone --filter=blob:none --no-checkout https://github.com/huggingface/diffusers.git {root}/onetrainer/tools/OneTrainer/src/diffusers
++ git -C {root}/onetrainer/tools/OneTrainer/src/diffusers checkout --detach 1ffa4236a48af8d1d2eaeed6c84027af19acfc39
++ git clone --filter=blob:none --no-checkout https://github.com/Nerogar/mgds.git {root}/onetrainer/tools/OneTrainer/src/mgds
++ git -C {root}/onetrainer/tools/OneTrainer/src/mgds checkout --detach 3a6994ad18a490acc4f3876658167525b7d88da7
++ git clone --filter=blob:none --no-checkout https://github.com/KellerJordan/Muon.git {root}/onetrainer/tools/OneTrainer/src/muon-optimizer
++ git -C {root}/onetrainer/tools/OneTrainer/src/muon-optimizer checkout --detach f90a42b28e00b8d9d2d05865fe90d9f39abcbcbd
++ bash ./install.sh

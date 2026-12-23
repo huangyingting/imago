@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any, Callable, Iterable, Mapping, Protocol, ru
 from torch import Tensor
 
 from ..limits import MAX_SAMPLING_STEPS
+from .training import TrainingProfile
 
 if TYPE_CHECKING:
     from ..planning import ExecutionPlan
@@ -588,6 +589,9 @@ class BackendDescriptor:
     checkpoint_prefixes: tuple[str, ...] = ()
     #: VAE file-name prefixes whose latents this backend decodes.
     vae_prefixes: tuple[str, ...] = ()
+    #: How adapters for this family are trained (:mod:`.training`); ``None``
+    #: when the training pipeline does not support the family.
+    training: TrainingProfile | None = field(default=None, compare=False)
 
     def __post_init__(self) -> None:
         unknown_tasks = set(self.tasks) - TASKS
@@ -640,6 +644,15 @@ class BackendDescriptor:
             raise ValueError(f"backend {self.backend_id!r} refines without a refine preset")
         if not self.cfg_free_tasks <= self.tasks:
             raise ValueError(f"backend {self.backend_id!r} declares CFG-free tasks it does not perform")
+        if self.training is not None:
+            # A trained adapter must pass the family's own LoRA validation.
+            adapter = self.training.adapter
+            if "loras" not in self.features or adapter.format not in self.lora_formats:
+                raise ValueError(
+                    f"backend {self.backend_id!r} trains {adapter.format!r} adapters it does not load"
+                )
+            if adapter.targets != ("dit",):
+                raise ValueError(f"backend {self.backend_id!r} trains adapters that target more than the DiT")
 
     def supports(self, task: str) -> bool:
         return task in self.tasks

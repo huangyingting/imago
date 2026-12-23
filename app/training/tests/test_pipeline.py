@@ -108,13 +108,15 @@ class PipelineTests(unittest.TestCase):
         self.assertTrue(self.config.cache.is_dir())
         self.assertEqual(self.config.name, "alice")
         self.assertEqual(self.config.trigger, "ohwx_alice")
-        self.assertEqual(self.config.tool_revision, pipeline.FIZGIG_REVISION)
+        self.assertEqual(
+            self.config.tool_revision, self.config.profile["toolkit"]["revision"]
+        )
         self.assertIn(
             "photorealistic full-body",
             self.config.prompts_file.read_text(encoding="utf-8"),
         )
 
-    def test_cli_init_defaults_to_onetrainer(self):
+    def test_init_defaults_to_the_profiles_first_trainer(self):
         args = pipeline.parser().parse_args(
             [
                 "init",
@@ -126,31 +128,36 @@ class PipelineTests(unittest.TestCase):
                 str(self.root / "cli"),
             ]
         )
-        self.assertEqual(args.backend, "onetrainer")
+        self.assertIsNone(args.backend)
+        self.assertIsNone(args.family)
+        path = pipeline.initialize(
+            "alice", "ohwx_alice", self.root / "cli", False, backend=args.backend
+        )
+        config = pipeline.load_config(path)
+        self.assertEqual(config.backend, config.profile["trainer_order"][0])
+        self.assertEqual(config.backend, "onetrainer")
 
-    def test_onetrainer_config_matches_girlslike_recipe(self):
+    def test_onetrainer_config_matches_the_profile_recipe(self):
         config = self.make_onetrainer_config()
-        source = config.path.read_text(encoding="utf-8")
+        recipe = config.profile["trainers"]["onetrainer"]["settings"]["config"]
         generated = pipeline.write_onetrainer_configs(config)
         concepts = json.loads(
             config.onetrainer_concepts_path.read_text(encoding="utf-8")
         )
         self.assertEqual(config.backend, "onetrainer")
-        self.assertEqual(generated["model_type"], "KREA_2")
+        for key in ("model_type", "peft_type", "lokr_dim", "lokr_decompose_factor"):
+            self.assertEqual(generated[key], recipe[key])
         self.assertEqual(generated["peft_type"], "LOKR")
-        self.assertEqual(generated["lokr_dim"], 100000)
-        self.assertEqual(generated["lokr_decompose_factor"], 24)
-        self.assertEqual(generated["optimizer"]["optimizer"], "AUTOMAGIC3")
-        self.assertTrue(generated["optimizer"]["fused_back_pass"])
-        self.assertEqual(generated["timestep_distribution"], "NEG_SQUARE")
+        self.assertEqual(generated["optimizer"], recipe["optimizer"])
         self.assertFalse(generated["continue_last_backup"])
         self.assertTrue(generated["rolling_backup"])
         self.assertEqual(generated["rolling_backup_count"], 8)
         self.assertEqual(generated["samples"], [])
+        self.assertEqual(generated["base_model_name"], str(config.onetrainer_base_model))
+        self.assertEqual(generated["save_filename_prefix"], "alice-ot-")
         self.assertEqual(concepts[0]["text"]["prompt_source"], "sample")
         self.assertEqual(concepts[0]["path"], str(config.images))
-        self.assertIn("factor 24, constant 3e-4 LR", source)
-        self.assertIn("configure only the Fizgig fallback", source)
+        self.assertNotIn("$", json.dumps([generated, concepts]))
 
     def test_validation_rejects_low_training_disk_space(self):
         config = replace(
@@ -256,16 +263,17 @@ class PipelineTests(unittest.TestCase):
 
     def test_onetrainer_setup_pins_fork_dependencies_and_metadata_identity(self):
         config = self.make_onetrainer_config()
+        trainer = config.profile["trainers"]["onetrainer"]
         with mock.patch.object(pipeline, "run_command") as run:
             pipeline.bootstrap(config, dry_run=True)
         commands = [call.args[0] for call in run.call_args_list]
         rendered = "\n".join(" ".join(command) for command in commands)
-        self.assertIn(pipeline.ONETRAINER_REPOSITORY, rendered)
-        self.assertIn(pipeline.ONETRAINER_REVISION, rendered)
-        for repository, revision in pipeline.ONETRAINER_DEPENDENCIES.values():
-            self.assertIn(repository, rendered)
-            self.assertIn(revision, rendered)
-        self.assertIn("checkout -B krea2_lora", rendered)
+        self.assertIn(trainer["checkout"]["repository"], rendered)
+        self.assertIn(trainer["checkout"]["revision"], rendered)
+        for dependency in trainer["settings"]["dependencies"]:
+            self.assertIn(dependency["repository"], rendered)
+            self.assertIn(dependency["revision"], rendered)
+        self.assertIn(f"checkout -B {trainer['checkout']['branch']}", rendered)
         self.assertIn("config core.abbrev 8", rendered)
         self.assertIn("bash ./install.sh", rendered)
 
@@ -820,31 +828,33 @@ class PipelineTests(unittest.TestCase):
         specs = {
             key: model_spec(path) for key, path in self.config.models.items()
         }
-        with mock.patch.dict(pipeline.MODEL_SPECS, specs, clear=True):
+        with mock.patch.dict(self.config.model_specs, specs, clear=True):
             self.assertEqual(pipeline.verify_models(self.config), [])
             manifest = json.loads(
                 (self.config.generated / "model-verification.json").read_text(
                     encoding="utf-8"
                 )
             )
+            dit = self.config.fizgig_model("dit")
             self.assertEqual(
-                manifest["models"]["raw_dit"]["sha256"],
-                specs["raw_dit"]["sha256"],
+                manifest["models"][dit]["sha256"],
+                specs[dit]["sha256"],
             )
 
     def test_model_verification_rehashes_same_size_restored_mtime_payload(self):
-        path = self.config.models["raw_dit"]
+        key = self.config.fizgig_model("dit")
+        path = self.config.models[key]
         path.parent.mkdir(parents=True, exist_ok=True)
         write_safetensors(path, {"payload": ("F32", [1], struct.pack("<f", 1.0))})
         stat = path.stat()
-        spec = {"raw_dit": model_spec(path)}
-        with mock.patch.dict(pipeline.MODEL_SPECS, spec, clear=True):
-            self.assertEqual(pipeline.verify_models(self.config, ("raw_dit",)), [])
+        spec = {key: model_spec(path)}
+        with mock.patch.dict(self.config.model_specs, spec, clear=True):
+            self.assertEqual(pipeline.verify_models(self.config, (key,)), [])
             payload = bytearray(path.read_bytes())
             payload[-1] ^= 1
             path.write_bytes(payload)
             os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns))
-            errors = pipeline.verify_models(self.config, ("raw_dit",))
+            errors = pipeline.verify_models(self.config, (key,))
         self.assertTrue(any("SHA-256 mismatch" in error for error in errors))
 
     def test_model_fetch_rechecks_existing_file_with_restored_mtime(self):
@@ -853,31 +863,32 @@ class PipelineTests(unittest.TestCase):
         destination = models / "model.safetensors"
         destination.write_bytes(b"good")
         stat = destination.stat()
-        spec = {"raw_dit": model_spec(destination)}
+        spec = {"dit": model_spec(destination)}
         destination.write_bytes(b"evil")
         os.utime(destination, ns=(stat.st_atime_ns, stat.st_mtime_ns))
         downloader = mock.Mock(side_effect=RuntimeError("redownload required"))
         fake_hub = types.SimpleNamespace(hf_hub_download=downloader)
         with (
-            mock.patch.dict(fetch_models.MODEL_SPECS, spec, clear=True),
             mock.patch.dict(sys.modules, {"huggingface_hub": fake_hub}),
             self.assertRaisesRegex(RuntimeError, "redownload required"),
         ):
             fetch_models.fetch(
                 models,
                 self.root / "model-verification.json",
+                spec,
                 dry_run=False,
             )
         downloader.assert_called_once()
 
-    def test_caption_model_check_requires_only_text_encoder(self):
-        path = self.config.models["text_encoder"]
+    def test_caption_model_check_requires_only_the_caption_model(self):
+        key = self.config.caption_model
+        path = self.config.models[key]
         path.parent.mkdir(parents=True, exist_ok=True)
         write_safetensors(path, {})
-        spec = {"text_encoder": model_spec(path)}
-        with mock.patch.dict(pipeline.MODEL_SPECS, spec, clear=True):
+        spec = {key: model_spec(path)}
+        with mock.patch.dict(self.config.model_specs, spec, clear=True):
             self.assertEqual(
-                pipeline.verify_models(self.config, ("text_encoder",)),
+                pipeline.verify_models(self.config, (key,)),
                 [],
             )
 
@@ -1134,7 +1145,9 @@ class PipelineTests(unittest.TestCase):
                 )
             },
         )
-        report = pipeline.verify_lokr(adapter, base, expected_modules=1)
+        report = pipeline.verify_lokr(
+            adapter, base, self.config.profile, "fizgig", expected_modules=1
+        )
         self.assertEqual(report["modules"], 1)
         self.assertEqual(report["base_shape_matches"], 1)
         self.assertEqual(report["architecture"], "krea2")
@@ -1144,6 +1157,8 @@ class PipelineTests(unittest.TestCase):
             pipeline.verify_lokr(
                 adapter,
                 base,
+                self.config.profile,
+                "fizgig",
                 expected_modules=1,
                 expected_factor=8,
             )
@@ -1164,7 +1179,9 @@ class PipelineTests(unittest.TestCase):
             },
         )
         with self.assertRaisesRegex(pipeline.PipelineError, "alpha 2"):
-            pipeline.verify_lokr(adapter, None, expected_modules=1)
+            pipeline.verify_lokr(
+                adapter, None, self.config.profile, "fizgig", expected_modules=1
+            )
 
     def test_verify_lokr_rejects_nonfinite_weights(self):
         adapter = self.root / "adapter.safetensors"
@@ -1194,7 +1211,9 @@ class PipelineTests(unittest.TestCase):
             },
         )
         with self.assertRaisesRegex(pipeline.PipelineError, "NaN or infinity"):
-            pipeline.verify_lokr(adapter, None, expected_modules=1)
+            pipeline.verify_lokr(
+                adapter, None, self.config.profile, "fizgig", expected_modules=1
+            )
 
     def test_verify_lokr_requires_all_264_fizgig_modules(self):
         adapter = self.root / "complete-adapter.safetensors"
@@ -1214,7 +1233,8 @@ class PipelineTests(unittest.TestCase):
                 "ss_lokr_factor": "8",
             },
         )
-        self.assertEqual(pipeline.verify_lokr(adapter, None)["modules"], 264)
+        report = pipeline.verify_lokr(adapter, None, self.config.profile, "fizgig")
+        self.assertEqual(report["modules"], 264)
 
     def test_verify_onetrainer_lokr_requires_girlslike_metadata(self):
         adapter = self.root / "onetrainer-adapter.safetensors"
@@ -1239,19 +1259,31 @@ class PipelineTests(unittest.TestCase):
             "timestep_distribution": "NEG_SQUARE",
             "optimizer": {"optimizer": "AUTOMAGIC3"},
         }
-        write_safetensors(
-            adapter,
-            tensors,
-            {
-                "modelspec.architecture": "Krea-2/lora",
-                "ot_revision": pipeline.ONETRAINER_REVISION[:8],
-                "ot_branch": "krea2_lora",
-                "ot_config": json.dumps(ot_config),
-            },
-        )
-        report = pipeline.verify_onetrainer_lokr(adapter)
+        profile = self.config.profile
+        checkout = profile["trainers"]["onetrainer"]["checkout"]
+
+        def write(config_values):
+            write_safetensors(
+                adapter,
+                tensors,
+                {
+                    "modelspec.architecture": "Krea-2/lora",
+                    "ot_revision": checkout["revision"][:8],
+                    "ot_branch": "krea2_lora",
+                    "ot_config": json.dumps(config_values),
+                },
+            )
+
+        write(ot_config)
+        report = pipeline.verify_onetrainer_lokr(profile, adapter)
         self.assertEqual(report["modules"], 256)
         self.assertEqual(report["lokr_factor"], 24)
+
+        write({**ot_config, "optimizer": {"optimizer": "ADAMW"}, "lokr_dim": 16})
+        with self.assertRaisesRegex(
+            pipeline.PipelineError, "does not match the pinned recipe: lokr_dim, optimizer"
+        ):
+            pipeline.verify_onetrainer_lokr(profile, adapter)
 
 
 if __name__ == "__main__":

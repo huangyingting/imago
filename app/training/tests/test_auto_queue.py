@@ -67,7 +67,8 @@ class AutoQueueTests(unittest.TestCase):
         )
 
     def test_evaluation_models_come_from_the_declared_bundle(self):
-        bundle = pipeline.krea2_bundle()
+        bundle = pipeline.declared_bundle(pipeline.training_profile()["bundle"])
+        self.assertEqual(self.config.family, bundle["family"])
         self.assertEqual(self.config.model_root, self.root / "models")
         self.assertEqual(self.config.diffusion_model, bundle["model"])
         self.assertTrue(

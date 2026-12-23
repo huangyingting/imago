@@ -46,7 +46,7 @@ def render_unit(
         )
     )
     return f"""[Unit]
-Description=Automatic Krea 2 LoKR training queue
+Description=Automatic character LoKR training queue
 Wants=network-online.target
 After=network-online.target
 {mounts}
