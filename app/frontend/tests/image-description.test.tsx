@@ -1,3 +1,5 @@
+import { imageTypeNames } from "../src/lib/imageDescription";
+import { COMPOSER_LIMITS } from "./backendFixtures";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api } from "../src/lib/api";
@@ -262,7 +264,7 @@ describe("image description", () => {
     });
 
     expect(document.body.textContent).toContain(
-      "Choose a PNG, JPEG, or WebP image.",
+      `Choose an image in one of these formats: ${imageTypeNames(COMPOSER_LIMITS.image_upload_types)}.`,
     );
     expect(describeImage).not.toHaveBeenCalled();
     harness.unmount();

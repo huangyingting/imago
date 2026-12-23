@@ -584,8 +584,8 @@ const EN_US = {
   "Unknown time": "Unknown time",
   "Something went wrong. Please try again.":
     "Something went wrong. Please try again.",
-  "Choose a PNG, JPEG, or WebP image.":
-    "Choose a PNG, JPEG, or WebP image.",
+  "Choose an image in one of these formats: {types}.":
+    "Choose an image in one of these formats: {types}.",
   "The selected image is empty.": "The selected image is empty.",
   "Choose an image no larger than {size}.":
     "Choose an image no larger than {size}.",
@@ -1144,7 +1144,7 @@ const ZH_CN: Record<MessageKey, string> = {
   "Succeeded": "成功",
   "Unknown time": "未知时间",
   "Something went wrong. Please try again.": "出现问题，请重试。",
-  "Choose a PNG, JPEG, or WebP image.": "请选择 PNG、JPEG 或 WebP 图像。",
+  "Choose an image in one of these formats: {types}.": "请选择以下格式的图像：{types}。",
   "The selected image is empty.": "所选图像为空。",
   "Choose an image no larger than {size}.": "请选择不超过 {size} 的图像。",
 };
