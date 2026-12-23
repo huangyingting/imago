@@ -6,7 +6,7 @@ import {
 } from "../lib/generation";
 import type { NotificationInput } from "./useNotifications";
 
-export const STUDIO_DRAFT_KEY = "imago-studio-draft-v13";
+export const STUDIO_DRAFT_KEY = "imago-studio-draft-v14";
 export const STUDIO_DRAFT_DELAY_MS = 400;
 
 function isIdentityReference(value: unknown): boolean {

@@ -79,6 +79,8 @@ FEATURE_SETTINGS: Mapping[str, FeatureSettings] = {
     # Models without the toggle decode as they always do, so it is never rejected.
     "vae_degrid": FeatureSettings("VAE degridding", {"vae_degrid": True}, used=lambda _cfg: False),
     "magic_prompt": FeatureSettings("Magic Prompt", {"magic_prompt": False}),
+    # Models without diff snapback never run it, so a default True is never rejected.
+    "snapback": FeatureSettings("Diff snapback", {"snapback": True}, used=lambda _cfg: False),
 }
 #: Request toggles a backend may honour through ``backend_params``, in
 #: declaration order. Each is a boolean job parameter and configuration field
@@ -276,6 +278,10 @@ class ReferenceMode:
     prompt_prefix: bool = False
     #: Prompt used when the request leaves the prompt empty.
     default_prompt: str = ""
+    #: How the model expects numbered references to be cited inside prompts
+    #: (for example ``"<image{index}>"`` or ``"image {index}"``), or empty when
+    #: references are implicit.
+    prompt_reference_template: str = ""
     #: The result keeps an alpha channel, so it is saved as PNG.
     alpha_output: bool = False
     #: Configuration the mode fixes when a request selects it.
@@ -301,6 +307,7 @@ class ReferenceMode:
             },
             "source_canvas": self.source_canvas,
             "default_prompt": self.default_prompt,
+            "prompt_reference_template": self.prompt_reference_template,
             "alpha_output": self.alpha_output,
             "keeps_loras": self.keeps_lora is None,
             # What selecting the mode fixes, so clients apply and check it.
@@ -797,6 +804,7 @@ class RenderInputs:
     reference_source_size: bool = False
     vae_degrid: bool = True
     magic_prompt: bool = False
+    snapback: bool = True
 
     @classmethod
     def from_config(cls, cfg: WorkflowConfig) -> RenderInputs:

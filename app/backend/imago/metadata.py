@@ -196,6 +196,7 @@ def _base_metadata(
         "scheduler": cfg.scheduler,
         "vae_degrid": cfg.vae_degrid,
         "magic_prompt": cfg.magic_prompt,
+        "snapback": cfg.snapback,
         "dtype": str(cfg.dtype).removeprefix("torch."),
         "fp8_backend": cfg.fp8_backend,
         "int8_backend": cfg.int8_backend,

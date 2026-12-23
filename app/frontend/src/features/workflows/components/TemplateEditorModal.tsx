@@ -1,0 +1,777 @@
+import { Plus, Trash2, X } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+
+import { useI18n } from "../../../i18n";
+import type {
+  ModelBackend,
+  WorkflowExecutionMode,
+  WorkflowSeedStrategy,
+  WorkflowTemplate,
+  WorkflowTemplateCategory,
+  WorkflowTemplateDraft,
+} from "../../../types/api";
+import { availableReferenceModes, WORKFLOW_CATEGORIES } from "../domain";
+
+interface SlotDraft {
+  key: string;
+  label: string;
+  role: string;
+  overflow_role: string;
+  required: boolean;
+  multiple: boolean;
+  max_items: number;
+  mask: boolean;
+  fallback_text: string;
+  description: string;
+}
+
+interface ShotDraft {
+  id: string;
+  label: string;
+  prompt: string;
+  enabled: boolean;
+}
+
+interface TemplateEditorModalProps {
+  open: boolean;
+  mode: "create" | "edit" | "duplicate";
+  initialTemplate: WorkflowTemplate | null;
+  modelBackends: Record<string, ModelBackend>;
+  saving: boolean;
+  error: string | null;
+  onClose: () => void;
+  onSave: (draft: WorkflowTemplateDraft, editingId: string | null) => void;
+}
+
+function defaultSlotsForMode(
+  executionMode: WorkflowExecutionMode,
+  referenceModeId: string | null,
+  roles: Array<{ role: string; min: number; max: number; mask: boolean }>,
+): SlotDraft[] {
+  const primaryRole = roles.find((r) => !r.mask)?.role ?? "source";
+  const secondaryRole = roles.find((r) => !r.mask && r.role !== primaryRole)?.role ?? "";
+  if (executionMode === "per_image") {
+    return [
+      {
+        key: "photos",
+        label: "Photos to process",
+        role: primaryRole,
+        overflow_role: "",
+        required: true,
+        multiple: true,
+        max_items: 24,
+        mask: false,
+        fallback_text: "the photo",
+        description: "Upload one or more photos; each photo runs as a separate job.",
+      },
+    ];
+  }
+  if (executionMode === "prompt_file") {
+    return [
+      {
+        key: "refs",
+        label: "Reference images",
+        role: primaryRole,
+        overflow_role: secondaryRole,
+        required: true,
+        multiple: true,
+        max_items: referenceModeId === "instruction" ? 10 : 4,
+        mask: false,
+        fallback_text: "the reference image",
+        description: "Upload shared reference photos and cite them as {{ref1}}, {{ref2}}, etc.",
+      },
+    ];
+  }
+  return [
+    {
+      key: "subject",
+      label: "Subject portrait",
+      role: primaryRole,
+      overflow_role: "",
+      required: true,
+      multiple: false,
+      max_items: 1,
+      mask: false,
+      fallback_text: "the person",
+      description: "Primary reference image reused across every shot.",
+    },
+  ];
+}
+
+export function TemplateEditorModal({
+  open,
+  mode,
+  initialTemplate,
+  modelBackends,
+  saving,
+  error,
+  onClose,
+  onSave,
+}: TemplateEditorModalProps) {
+  const { t } = useI18n();
+  const discoveredModes = useMemo(
+    () => availableReferenceModes(modelBackends),
+    [modelBackends],
+  );
+
+  const [name, setName] = useState("");
+  const [description, setDescription] = useState("");
+  const [category, setCategory] = useState<WorkflowTemplateCategory>("custom");
+  const [executionMode, setExecutionMode] =
+    useState<WorkflowExecutionMode>("fanout");
+  const [referenceMode, setReferenceMode] = useState<string>(
+    discoveredModes[0]?.id ?? "instruction",
+  );
+  const [slots, setSlots] = useState<SlotDraft[]>([]);
+  const [shots, setShots] = useState<ShotDraft[]>([]);
+  const [defaultPrompt, setDefaultPrompt] = useState("");
+  const [useSourceSize, setUseSourceSize] = useState(false);
+  const [width, setWidth] = useState("1024");
+  const [height, setHeight] = useState("1536");
+  const [seedStrategy, setSeedStrategy] =
+    useState<WorkflowSeedStrategy>("incremental");
+  const [localError, setLocalError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setLocalError(null);
+    if (initialTemplate) {
+      setName(
+        mode === "duplicate"
+          ? `${initialTemplate.name} (Custom)`
+          : initialTemplate.name,
+      );
+      setDescription(initialTemplate.description);
+      setCategory(
+        mode === "duplicate" ? "custom" : initialTemplate.category,
+      );
+      setExecutionMode(initialTemplate.execution_mode);
+      setReferenceMode(
+        initialTemplate.required_reference_mode ??
+          discoveredModes[0]?.id ??
+          "instruction",
+      );
+      setSlots(
+        initialTemplate.slots.map((slot) => ({
+          key: slot.key,
+          label: slot.label,
+          role: slot.role,
+          overflow_role: slot.overflow_role ?? "",
+          required: slot.required,
+          multiple: slot.multiple,
+          max_items: slot.max_items,
+          mask: slot.mask,
+          fallback_text: slot.fallback_text,
+          description: slot.description,
+        })),
+      );
+      setShots(
+        initialTemplate.shots.map((shot) => ({
+          id: shot.id,
+          label: shot.label,
+          prompt: shot.prompt,
+          enabled: shot.enabled,
+        })),
+      );
+      setDefaultPrompt(initialTemplate.default_prompt);
+      setUseSourceSize(Boolean(initialTemplate.defaults.use_source_size));
+      setWidth(String(initialTemplate.defaults.width ?? 1024));
+      setHeight(String(initialTemplate.defaults.height ?? 1536));
+      setSeedStrategy(initialTemplate.defaults.seed_strategy ?? "incremental");
+    } else {
+      const initialRefMode = discoveredModes[0];
+      setName("");
+      setDescription("");
+      setCategory("custom");
+      setExecutionMode("fanout");
+      setReferenceMode(initialRefMode?.id ?? "instruction");
+      setSlots(
+        defaultSlotsForMode(
+          "fanout",
+          initialRefMode?.id ?? "instruction",
+          initialRefMode?.roles ?? [],
+        ),
+      );
+      setShots([
+        {
+          id: "shot-1",
+          label: "Shot 1",
+          prompt:
+            "Editorial portrait of the person in {{subject}}, soft natural window light, shallow depth of field.",
+          enabled: true,
+        },
+      ]);
+      setDefaultPrompt("");
+      setUseSourceSize(false);
+      setWidth("1024");
+      setHeight("1536");
+      setSeedStrategy("incremental");
+    }
+  }, [open, initialTemplate, mode, discoveredModes]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !saving) {
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, saving, onClose]);
+
+  if (!open) {
+    return null;
+  }
+
+  const activeModeSpec = discoveredModes.find((m) => m.id === referenceMode);
+  const roleChoices = activeModeSpec?.roles.map((r) => r.role) ?? [
+    "source",
+    "reference",
+  ];
+
+  const handleModeChange = (nextExec: WorkflowExecutionMode) => {
+    setExecutionMode(nextExec);
+    if (mode === "create") {
+      setSlots(
+        defaultSlotsForMode(
+          nextExec,
+          referenceMode,
+          activeModeSpec?.roles ?? [],
+        ),
+      );
+      if (nextExec === "fanout" && shots.length === 0) {
+        setShots([
+          {
+            id: "shot-1",
+            label: "Shot 1",
+            prompt:
+              "Editorial portrait of the person in {{subject}}, natural light.",
+            enabled: true,
+          },
+        ]);
+      }
+    }
+  };
+
+  const handleSubmit = (event: React.FormEvent) => {
+    event.preventDefault();
+    setLocalError(null);
+    const trimmedName = name.trim();
+    if (!trimmedName) {
+      setLocalError(t("Template name is required."));
+      return;
+    }
+    if (slots.length === 0) {
+      setLocalError(t("Add at least one photo slot."));
+      return;
+    }
+    const cleanSlots = slots.map((slot, index) => {
+      const normalizedKey = slot.key
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9_]/g, "_");
+      return {
+        key: /^[a-z]/.test(normalizedKey)
+          ? normalizedKey
+          : `slot_${index + 1}`,
+        label: slot.label.trim() || `Slot ${index + 1}`,
+        role: slot.role.trim() || roleChoices[0] || "source",
+        ...(slot.overflow_role.trim()
+          ? { overflow_role: slot.overflow_role.trim() }
+          : {}),
+        required: slot.required,
+        multiple: slot.multiple,
+        max_items: slot.multiple ? Math.max(1, Number(slot.max_items) || 1) : 1,
+        mask: slot.mask,
+        fallback_text: slot.fallback_text.trim(),
+        description: slot.description.trim(),
+      };
+    });
+
+    const parsedWidth = Number.parseInt(width, 10);
+    const parsedHeight = Number.parseInt(height, 10);
+    const draft: WorkflowTemplateDraft = {
+      name: trimmedName,
+      description: description.trim(),
+      category,
+      execution_mode: executionMode,
+      required_reference_mode: referenceMode || null,
+      slots: cleanSlots,
+      ...(executionMode === "fanout"
+        ? {
+            shots: shots
+              .filter((shot) => shot.prompt.trim())
+              .map((shot, idx) => ({
+                id: shot.id.trim() || `shot-${idx + 1}`,
+                label: shot.label.trim() || `Shot ${idx + 1}`,
+                prompt: shot.prompt.trim(),
+                enabled: shot.enabled,
+              })),
+          }
+        : {}),
+      ...(executionMode === "per_image"
+        ? { default_prompt: defaultPrompt.trim() }
+        : {}),
+      defaults: {
+        use_source_size: useSourceSize,
+        ...(!useSourceSize &&
+        Number.isFinite(parsedWidth) &&
+        parsedWidth >= 64
+          ? { width: parsedWidth }
+          : {}),
+        ...(!useSourceSize &&
+        Number.isFinite(parsedHeight) &&
+        parsedHeight >= 64
+          ? { height: parsedHeight }
+          : {}),
+        seed_strategy: seedStrategy,
+      },
+    };
+    if (executionMode === "fanout" && (!draft.shots || draft.shots.length === 0)) {
+      setLocalError(t("Add at least one shot prompt."));
+      return;
+    }
+    onSave(draft, mode === "edit" ? (initialTemplate?.id ?? null) : null);
+  };
+
+  const title =
+    mode === "edit"
+      ? t("Edit custom template")
+      : mode === "duplicate"
+        ? t("Duplicate template")
+        : t("New workflow template");
+
+  return (
+    <div
+      className="modal-backdrop"
+      role="presentation"
+      onClick={(event) => {
+        if (event.target === event.currentTarget && !saving) onClose();
+      }}
+    >
+      <div
+        className="modal workflow-editor-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="workflow-editor-title"
+      >
+        <header className="workflow-editor-modal__head">
+          <div>
+            <h2 id="workflow-editor-title">{title}</h2>
+            <p className="workflow-editor-modal__sub">
+              {t(
+                "Define photo slots and reusable shot prompts. Use {{slot_key}} or {{ref1}} to reference uploaded photos.",
+              )}
+            </p>
+          </div>
+          <button
+            type="button"
+            className="icon-button"
+            aria-label={t("Close")}
+            onClick={onClose}
+            disabled={saving}
+          >
+            <X size={16} aria-hidden="true" />
+          </button>
+        </header>
+
+        <form className="workflow-editor-modal__body" onSubmit={handleSubmit}>
+          {(localError || error) && (
+            <p className="workflow-inline-error" role="alert">
+              {localError || error}
+            </p>
+          )}
+
+          <div className="workflow-editor__grid">
+            <label className="workflow-field">
+              <span>{t("Template name")}</span>
+              <input
+                type="text"
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+                placeholder={t("e.g. Studio Wedding Set")}
+                required
+              />
+            </label>
+
+            <label className="workflow-field">
+              <span>{t("Category")}</span>
+              <select
+                value={category}
+                onChange={(event) =>
+                  setCategory(event.target.value as WorkflowTemplateCategory)
+                }
+              >
+                {WORKFLOW_CATEGORIES.filter((c) => c.id !== "all").map((cat) => (
+                  <option key={cat.id} value={cat.id}>
+                    {t(cat.label as Parameters<typeof t>[0])}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+
+          <label className="workflow-field">
+            <span>{t("Description")}</span>
+            <input
+              type="text"
+              value={description}
+              onChange={(event) => setDescription(event.target.value)}
+              placeholder={t("Short guidance shown on the template card")}
+            />
+          </label>
+
+          <div className="workflow-editor__grid">
+            <label className="workflow-field">
+              <span>{t("Execution mode")}</span>
+              <select
+                value={executionMode}
+                onChange={(event) =>
+                  handleModeChange(event.target.value as WorkflowExecutionMode)
+                }
+              >
+                <option value="fanout">{t("Shot list (1 input set → N shots)")}</option>
+                <option value="per_image">{t("Per photo (N photos → N jobs)")}</option>
+                <option value="prompt_file">{t("Prompt file + shared references")}</option>
+              </select>
+            </label>
+
+            <label className="workflow-field">
+              <span>{t("Reference mode")}</span>
+              <select
+                value={referenceMode}
+                onChange={(event) => setReferenceMode(event.target.value)}
+              >
+                {discoveredModes.length > 0 ? (
+                  discoveredModes.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.label} ({item.id})
+                    </option>
+                  ))
+                ) : (
+                  <option value={referenceMode}>{referenceMode}</option>
+                )}
+              </select>
+            </label>
+          </div>
+
+          <section className="workflow-editor__section">
+            <div className="workflow-editor__section-head">
+              <h3>{t("Photo slots")}</h3>
+              <button
+                type="button"
+                className="button button--ghost button--sm"
+                onClick={() =>
+                  setSlots((prev) => [
+                    ...prev,
+                    {
+                      key: `ref_${prev.length + 1}`,
+                      label: `Reference ${prev.length + 1}`,
+                      role: roleChoices[1] ?? roleChoices[0] ?? "reference",
+                      overflow_role: "",
+                      required: false,
+                      multiple: false,
+                      max_items: 1,
+                      mask: false,
+                      fallback_text: "the reference",
+                      description: "",
+                    },
+                  ])
+                }
+              >
+                <Plus size={14} aria-hidden="true" />
+                <span>{t("Add slot")}</span>
+              </button>
+            </div>
+
+            <div className="workflow-editor__list">
+              {slots.map((slot, index) => (
+                <div className="workflow-editor__row" key={`${slot.key}-${index}`}>
+                  <div className="workflow-editor__slot-fields">
+                    <label className="workflow-field">
+                      <span>{t("Slot key")}</span>
+                      <input
+                        type="text"
+                        value={slot.key}
+                        onChange={(event) =>
+                          setSlots((prev) =>
+                            prev.map((item, i) =>
+                              i === index ? { ...item, key: event.target.value } : item,
+                            ),
+                          )
+                        }
+                      />
+                    </label>
+                    <label className="workflow-field">
+                      <span>{t("Slot label")}</span>
+                      <input
+                        type="text"
+                        value={slot.label}
+                        onChange={(event) =>
+                          setSlots((prev) =>
+                            prev.map((item, i) =>
+                              i === index ? { ...item, label: event.target.value } : item,
+                            ),
+                          )
+                        }
+                      />
+                    </label>
+                    <label className="workflow-field">
+                      <span>{t("Role")}</span>
+                      <select
+                        value={slot.role}
+                        onChange={(event) =>
+                          setSlots((prev) =>
+                            prev.map((item, i) =>
+                              i === index ? { ...item, role: event.target.value } : item,
+                            ),
+                          )
+                        }
+                      >
+                        {roleChoices.map((role) => (
+                          <option key={role} value={role}>
+                            {role}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                  <div className="workflow-editor__slot-flags">
+                    <label className="workflow-check">
+                      <input
+                        type="checkbox"
+                        checked={slot.required}
+                        onChange={(event) =>
+                          setSlots((prev) =>
+                            prev.map((item, i) =>
+                              i === index ? { ...item, required: event.target.checked } : item,
+                            ),
+                          )
+                        }
+                      />
+                      <span>{t("Required")}</span>
+                    </label>
+                    <label className="workflow-check">
+                      <input
+                        type="checkbox"
+                        checked={slot.multiple}
+                        onChange={(event) =>
+                          setSlots((prev) =>
+                            prev.map((item, i) =>
+                              i === index
+                                ? {
+                                    ...item,
+                                    multiple: event.target.checked,
+                                    max_items: event.target.checked
+                                      ? Math.max(2, item.max_items)
+                                      : 1,
+                                  }
+                                : item,
+                            ),
+                          )
+                        }
+                      />
+                      <span>{t("Multiple photos")}</span>
+                    </label>
+                    {slot.multiple && (
+                      <label className="workflow-inline-num">
+                        <span>{t("Max")}</span>
+                        <input
+                          type="number"
+                          min={1}
+                          max={100}
+                          value={slot.max_items}
+                          onChange={(event) =>
+                            setSlots((prev) =>
+                              prev.map((item, i) =>
+                                i === index
+                                  ? {
+                                      ...item,
+                                      max_items:
+                                        Number.parseInt(event.target.value, 10) || 1,
+                                    }
+                                  : item,
+                              ),
+                            )
+                          }
+                        />
+                      </label>
+                    )}
+                    {slots.length > 1 && (
+                      <button
+                        type="button"
+                        className="icon-button"
+                        aria-label={t("Remove slot")}
+                        onClick={() =>
+                          setSlots((prev) => prev.filter((_, i) => i !== index))
+                        }
+                      >
+                        <Trash2 size={14} aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          {executionMode === "fanout" && (
+            <section className="workflow-editor__section">
+              <div className="workflow-editor__section-head">
+                <h3>{t("Shot prompts")}</h3>
+                <button
+                  type="button"
+                  className="button button--ghost button--sm"
+                  onClick={() =>
+                    setShots((prev) => [
+                      ...prev,
+                      {
+                        id: `shot-${prev.length + 1}`,
+                        label: `Shot ${prev.length + 1}`,
+                        prompt: "",
+                        enabled: true,
+                      },
+                    ])
+                  }
+                >
+                  <Plus size={14} aria-hidden="true" />
+                  <span>{t("Add shot")}</span>
+                </button>
+              </div>
+              <div className="workflow-editor__list">
+                {shots.map((shot, index) => (
+                  <div className="workflow-editor__row" key={`${shot.id}-${index}`}>
+                    <div className="workflow-editor__shot-head">
+                      <input
+                        type="text"
+                        value={shot.label}
+                        aria-label={t("Shot label")}
+                        onChange={(event) =>
+                          setShots((prev) =>
+                            prev.map((item, i) =>
+                              i === index ? { ...item, label: event.target.value } : item,
+                            ),
+                          )
+                        }
+                      />
+                      {shots.length > 1 && (
+                        <button
+                          type="button"
+                          className="icon-button"
+                          aria-label={t("Remove shot")}
+                          onClick={() =>
+                            setShots((prev) => prev.filter((_, i) => i !== index))
+                          }
+                        >
+                          <Trash2 size={14} aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
+                    <textarea
+                      rows={2}
+                      value={shot.prompt}
+                      placeholder={t(
+                        "Prompt using {{slot_key}} placeholders, e.g. Portrait of {{subject}}...",
+                      )}
+                      onChange={(event) =>
+                        setShots((prev) =>
+                          prev.map((item, i) =>
+                            i === index ? { ...item, prompt: event.target.value } : item,
+                          ),
+                        )
+                      }
+                    />
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {executionMode === "per_image" && (
+            <label className="workflow-field">
+              <span>{t("Default prompt for each photo")}</span>
+              <textarea
+                rows={3}
+                value={defaultPrompt}
+                onChange={(event) => setDefaultPrompt(event.target.value)}
+                placeholder={t(
+                  "Describe the edit to apply to every uploaded photo using {{source}}...",
+                )}
+              />
+            </label>
+          )}
+
+          <div className="workflow-editor__grid workflow-editor__grid--3">
+            <label className="workflow-check">
+              <input
+                type="checkbox"
+                checked={useSourceSize}
+                onChange={(event) => setUseSourceSize(event.target.checked)}
+              />
+              <span>{t("Match source photo size")}</span>
+            </label>
+            {!useSourceSize && (
+              <>
+                <label className="workflow-field">
+                  <span>{t("Default width")}</span>
+                  <input
+                    type="number"
+                    min={64}
+                    max={8192}
+                    step={16}
+                    value={width}
+                    onChange={(event) => setWidth(event.target.value)}
+                  />
+                </label>
+                <label className="workflow-field">
+                  <span>{t("Default height")}</span>
+                  <input
+                    type="number"
+                    min={64}
+                    max={8192}
+                    step={16}
+                    value={height}
+                    onChange={(event) => setHeight(event.target.value)}
+                  />
+                </label>
+              </>
+            )}
+          </div>
+
+          <label className="workflow-field">
+            <span>{t("Default seed strategy")}</span>
+            <select
+              value={seedStrategy}
+              onChange={(event) =>
+                setSeedStrategy(event.target.value as WorkflowSeedStrategy)
+              }
+            >
+              <option value="incremental">{t("Incremental (base + index)")}</option>
+              <option value="random">{t("Random per shot")}</option>
+              <option value="fixed">{t("Fixed seed across shots")}</option>
+            </select>
+          </label>
+
+          <footer className="workflow-editor-modal__foot">
+            <button
+              type="button"
+              className="button button--ghost"
+              onClick={onClose}
+              disabled={saving}
+            >
+              {t("Cancel")}
+            </button>
+            <button
+              type="submit"
+              className="button button--primary"
+              disabled={saving}
+            >
+              {saving ? t("Saving…") : t("Save template")}
+            </button>
+          </footer>
+        </form>
+      </div>
+    </div>
+  );
+}

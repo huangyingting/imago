@@ -92,6 +92,7 @@
   "prompt": "",
   "toggles": {
     "magic_prompt": false,
+    "snapback": true,
     "vae_degrid": true
   }
 }

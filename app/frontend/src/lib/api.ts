@@ -25,6 +25,15 @@ import type {
   JobsResponse,
   JobSubmission,
   ServiceStatus,
+  WorkflowRunCancelResponse,
+  WorkflowRunPreviewResponse,
+  WorkflowRunResponse,
+  WorkflowRunRetryRequest,
+  WorkflowRunsResponse,
+  WorkflowRunSubmission,
+  WorkflowTemplateDraft,
+  WorkflowTemplateResponse,
+  WorkflowTemplatesResponse,
 } from "../types/api";
 import { registerServiceTranslations, translate } from "../i18n";
 
@@ -669,5 +678,126 @@ export const api = {
       throw parseApiError(response.status, response.statusText, payload);
     }
     return response.blob();
+  },
+
+  workflowTemplates(signal?: AbortSignal): Promise<WorkflowTemplatesResponse> {
+    return requestJson("/v1/workflow-templates", { signal });
+  },
+
+  createWorkflowTemplate(
+    draft: WorkflowTemplateDraft,
+    signal?: AbortSignal,
+  ): Promise<WorkflowTemplateResponse> {
+    return requestJson("/v1/workflow-templates", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: serializeExactJson(draft),
+      signal,
+    });
+  },
+
+  updateWorkflowTemplate(
+    id: string,
+    draft: WorkflowTemplateDraft,
+    signal?: AbortSignal,
+  ): Promise<WorkflowTemplateResponse> {
+    return requestJson(`/v1/workflow-templates/${encodeURIComponent(id)}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: serializeExactJson(draft),
+      signal,
+    });
+  },
+
+  async deleteWorkflowTemplate(
+    id: string,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    await requestJson<undefined>(
+      `/v1/workflow-templates/${encodeURIComponent(id)}`,
+      { method: "DELETE", signal },
+    );
+  },
+
+  workflowRuns(
+    limit = 30,
+    signal?: AbortSignal,
+  ): Promise<WorkflowRunsResponse> {
+    return requestJson(`/v1/workflow-runs?limit=${limit}`, { signal });
+  },
+
+  workflowRun(
+    id: string,
+    signal?: AbortSignal,
+  ): Promise<WorkflowRunResponse> {
+    return requestJson(`/v1/workflow-runs/${encodeURIComponent(id)}`, {
+      signal,
+    });
+  },
+
+  previewWorkflowRun(
+    payload: WorkflowRunSubmission,
+    signal?: AbortSignal,
+  ): Promise<WorkflowRunPreviewResponse> {
+    return requestJson("/v1/workflow-runs/preview", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: serializeExactJson(payload),
+      signal,
+    });
+  },
+
+  createWorkflowRun(
+    payload: WorkflowRunSubmission,
+    signal?: AbortSignal,
+  ): Promise<WorkflowRunResponse> {
+    return requestJson("/v1/workflow-runs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: serializeExactJson(payload),
+      signal,
+    });
+  },
+
+  retryWorkflowRunItem(
+    runId: string,
+    index: number,
+    payload: WorkflowRunRetryRequest = {},
+    signal?: AbortSignal,
+  ): Promise<WorkflowRunResponse> {
+    return requestJson(
+      `/v1/workflow-runs/${encodeURIComponent(runId)}/items/${index}/retry`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: serializeExactJson(payload),
+        signal,
+      },
+    );
+  },
+
+  cancelWorkflowRun(
+    runId: string,
+    signal?: AbortSignal,
+  ): Promise<WorkflowRunCancelResponse> {
+    return requestJson(
+      `/v1/workflow-runs/${encodeURIComponent(runId)}/cancel`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+        signal,
+      },
+    );
+  },
+
+  async deleteWorkflowRun(
+    runId: string,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    await requestJson<undefined>(
+      `/v1/workflow-runs/${encodeURIComponent(runId)}`,
+      { method: "DELETE", signal },
+    );
   },
 };
