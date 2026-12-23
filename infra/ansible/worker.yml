@@ -6,7 +6,6 @@
   force_handlers: true
   vars_files:
     - ../models.yml
-    - ../custom-nodes.yml
   vars:
     raid_device: /dev/md/imago-data
     raid_mount_point: /data
@@ -51,13 +50,7 @@
     zsh_syntax_highlighting_repository: >-
       https://github.com/zsh-users/zsh-syntax-highlighting.git
     zsh_syntax_highlighting_version: c4d95591843d49838b7ad30081e7aba3135a6703
-    comfyui_repository: https://github.com/Comfy-Org/ComfyUI.git
-    comfyui_revision: 3345662d7ab15b79fad722a618152b8d3d4dc7a7
-    comfyui_path: /data/ComfyUI
-    comfyui_service_enabled: false
     imago_model_root: /data/ComfyUI/models
-    comfyui_restart_marker_path: >-
-      {{ raid_mount_point }}/.comfyui-provisioning-restart-required
 
   pre_tasks:
     - name: Wait for SSH after Azure provisioning
@@ -152,27 +145,11 @@
       tags:
         - caddy
 
-    - name: Install ComfyUI on the data volume
-      ansible.builtin.import_tasks: tasks/comfyui.yml
-      tags:
-        - comfyui
-
-    - name: Update ComfyUI custom nodes from their default branches
-      ansible.builtin.import_tasks: tasks/custom-nodes.yml
-      tags:
-        - custom-nodes
-
-    - name: Download pinned ComfyUI model assets
+    - name: Download pinned model assets
       ansible.builtin.import_tasks: tasks/models.yml
       when: model_downloads_enabled | default(true) | bool
       tags:
         - models
-
-    - name: Install the ComfyUI service and enforce its configured state
-      ansible.builtin.import_tasks: tasks/comfy-service.yml
-      tags:
-        - comfyui
-        - services
 
     - name: Install imago as the final provisioning step
       ansible.builtin.import_tasks: tasks/imago.yml
@@ -181,19 +158,6 @@
         - services
 
   handlers:
-    - name: Restart ComfyUI
-      ansible.builtin.systemd_service:
-        name: comfy.service
-        enabled: "{{ comfyui_service_enabled | default(false) | bool }}"
-        daemon_reload: true
-        state: "{{ 'restarted' if (comfyui_service_enabled | default(false) | bool) else 'stopped' }}"
-      notify: Clear ComfyUI restart request
-
-    - name: Clear ComfyUI restart request
-      ansible.builtin.file:
-        path: "{{ comfyui_restart_marker_path }}"
-        state: absent
-
     - name: Refresh initramfs
       ansible.builtin.command:
         argv:

@@ -58,7 +58,7 @@ Before a live deployment, review changes to:
 - PowerShell secret staging and cleanup;
 - playbook import order;
 - RAID decision shell;
-- model/custom-node manifests;
+- model manifest;
 - service templates; and
 - the application-owned Imago installer revision that the rolling checkout
   will use.
@@ -124,7 +124,7 @@ Confirm:
 - four data disks at LUNs 0-3 with expected SKU/size and detach policy;
 - OS disk delete policy;
 - subnet and NIC NSGs both allow only the intended SSH-port/80/443 rules;
-- no inbound 22 or 8080 rule;
+- no inbound 22 or application-port rule;
 - public IP and SSH source CIDR are correct; and
 - no VM extensions were created.
 
@@ -153,13 +153,7 @@ the persisted filesystem UUID.
 
 ### Repositories and assets
 
-Confirm ComfyUI and custom-node `HEAD` values match their configured revisions,
-and Imago source `HEAD` matches `origin/HEAD`. Then run:
-
-```bash
-/data/ComfyUI/.venv/bin/python -m pip check
-/data/ComfyUI/.venv/bin/python -c 'import torch; print(torch.cuda.get_device_name(0))'
-```
+Confirm Imago source `HEAD` matches `origin/HEAD`.
 
 For model assurance, compare final file sizes and hashes to `models.yml`, or
 rerun the model tag so Ansible performs the same verification.
@@ -167,16 +161,13 @@ rerun the model tag so Ansible performs the same verification.
 ### Services
 
 ```bash
-systemctl is-enabled comfy.service
-systemctl is-active comfy.service
 systemctl is-enabled imago.service
 systemctl is-active imago.service
-ss -H -ltn 'sport = :8080'
+curl -s http://127.0.0.1:8787/v1/status
+ss -H -ltn 'sport = :8787 or sport = :8790'
 ```
 
-ComfyUI should report `disabled` and `inactive` by default, with no 8080
-listener. To opt in for a provisioning run, pass
-`-e comfyui_service_enabled=true`; when enabled, the 8080 listener must be
+Imago must report `"ready":true`, and its 8787 and 8790 listeners must be
 loopback-only. Caddy should be enabled but may be inactive until configured.
 
 ## Caddy activation
@@ -226,17 +217,14 @@ must already be healthy.
 Common examples:
 
 - `--tags models` to revalidate/download model assets;
-- `--tags custom-nodes` to update nodes and run `pip check`;
-- `--tags caddy` to rebuild/verify the binary and unit;
-- `--tags comfyui,services` to update ComfyUI and enforce its disabled state
-  (add `-e comfyui_service_enabled=true` to start it); and
+- `--tags caddy` to rebuild/verify the binary and unit; and
 - `--tags imago` to update application source and invoke its installer.
 
 Do not use application tags on a worker whose `/data` or CUDA state is unknown.
 
 ### Updating sources
 
-Because ComfyUI, custom nodes, and Imago source track default branches, inspect
+Because Imago source tracks its default branch, inspect
 upstream release notes before routine convergence. Local changes cause a
 failure rather than being reset. Commit/preserve or remove those changes
 explicitly, then rerun.
@@ -257,10 +245,8 @@ verify on a disposable worker, and recalculate storage requirements.
 | RAID refuses a member | Existing/mixed/unknown data detected | Inspect disks; never add force/wipe flags to bypass the guard |
 | `/data` not mounted or wrong UUID | Storage contract broken | Repair/assemble array and mount before any application rerun |
 | Git checkout does not match its configured revision or `origin/HEAD` | Local change or divergent state | Inspect and resolve explicitly; do not force-reset through Ansible |
-| `pip check` fails | Shared custom-node dependency conflict | Reconcile node requirements or manifest; do not start service as “fixed” |
 | Model checksum fails | Corrupt/mutable/wrong artifact | Verify source; retain/resume partial or update reviewed manifest |
 | Civitai token file rejected | Missing, empty, or unsafe permissions | Create protected 0400/0600 controller file or restage securely |
-| ComfyUI listener timeout | Import, model/node, CUDA, or unit failure | Inspect `journalctl -u comfy` and run ComfyUI environment checks |
 | Imago installer rollback/failure | Application preflight/runtime issue | Use application installer logs/docs; worker provisioning does not redefine unit |
 | Caddy inactive with no Caddyfile | Expected unconfigured state | Create/validate operator configuration, then start |
 
@@ -272,7 +258,7 @@ otherwise.
 
 When RAID setup fails:
 
-1. stop ComfyUI and Imago if running;
+1. stop Imago if running;
 2. capture `lsblk`, `blkid`, `wipefs -n`, `mdadm --examine`, `mdadm --detail`,
    `findmnt`, and holder-device output;
 3. verify Azure LUN-to-disk mapping;
@@ -299,13 +285,12 @@ writers can still exhaust the filesystem.
 ## Service diagnostics
 
 ```bash
-sudo systemctl status data.mount comfy.service imago.service caddy.service
-sudo journalctl -u comfy.service --since today
+sudo systemctl status data.mount imago.service caddy.service
 sudo journalctl -u imago.service --since today
 sudo journalctl -u caddy.service --since today
 ```
 
-For ComfyUI, run imports as the administrator account inside `.venv`. For Imago, use its
+For Imago, use its
 application-owned installer/preflight and engineering docs. For monitor-driven
 recovery lockout, use the monitor operations runbook rather than modifying the
 guest unit to hide failure.
@@ -317,7 +302,7 @@ guest unit to hide failure.
 Ansible is convergence-oriented, not a general rollback engine. A safe rollback
 requires a reviewed repository revision plus compatible upstream artifacts.
 Because rolling repositories may have advanced, checking out an older worker
-provisioning commit does not automatically restore old ComfyUI/node revisions.
+provisioning commit does not automatically restore the old Imago source revision.
 
 Before rollback:
 
@@ -357,10 +342,9 @@ A worker is ready only when:
 - infrastructure and contract tests passed;
 - SSH/network policy is independently verified;
 - GPU and `/data` are healthy;
-- model/custom-node manifests converged or downloads were intentionally skipped
+- the model manifest converged or downloads were intentionally skipped
   and the worker is labeled non-production;
-- ComfyUI and Imago are enabled and active;
-- ComfyUI is loopback-only;
+- Imago is enabled, active, and loopback-only;
 - Caddy is either intentionally inactive or configured and validated;
 - monitor configuration references the correct VM/service and starts in
   observation mode where appropriate; and

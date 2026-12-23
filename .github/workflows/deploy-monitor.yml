@@ -101,7 +101,13 @@ jobs:
         run: az bicep build --file infra/main.bicep --stdout > /dev/null
 
       - name: Deploy infrastructure, configuration, and Function code
+        env:
+          MONITOR_NOTIFICATION_RECIPIENTS: ${{ secrets.MONITOR_NOTIFICATION_RECIPIENTS }}
         run: |
+          if [ -z "$MONITOR_NOTIFICATION_RECIPIENTS" ]; then
+            echo "::error::The MONITOR_NOTIFICATION_RECIPIENTS secret is not set."
+            exit 1
+          fi
           chmod +x infra/deploy.sh
           ./infra/deploy.sh \
             --subscription "$AZURE_SUBSCRIPTION_ID" \
@@ -111,6 +117,7 @@ jobs:
             --environment-name "$ENVIRONMENT_NAME" \
             --function-app-name "$FUNCTION_APP_NAME" \
             --config "$RUNNER_TEMP/function.config.production.json" \
+            --notification-recipients "$MONITOR_NOTIFICATION_RECIPIENTS" \
             --schedule "$MONITOR_SCHEDULE"
 
       - name: Sign out of Azure

@@ -11,7 +11,7 @@ playbook.
 | [Design](design.md) | Why is provisioning split and constrained this way? | Maintainers, platform engineers, and reviewers |
 | [Architecture](architecture.md) | What are the components, boundaries, and resulting worker layout? | Maintainers and platform engineers |
 | [Provisioning flow](provisioning-flow.md) | What happens from deployment request to running services? | Maintainers and operators |
-| [Manifests](manifests.md) | How are custom nodes and model assets declared and verified? | Maintainers and asset curators |
+| [Manifests](manifests.md) | How are model assets declared and verified? | Maintainers and asset curators |
 | [Security](security.md) | What are the trust boundaries, secret paths, and exposed surfaces? | Security reviewers and operators |
 | [Operations](operations.md) | How is a worker deployed, verified, maintained, and recovered? | Operators and incident responders |
 | [MCP reverse proxy](mcp-reverse-proxy.md) | How is unattended MCP access authenticated, rotated, and revoked? | Operators and security reviewers |
@@ -30,8 +30,7 @@ recovery belongs to the
    boundaries, filesystems, services, and application handoff.
 3. Follow [Provisioning flow](provisioning-flow.md) for deployment preflight,
    first-boot SSH, CUDA reboot, RAID, assets, and service ordering.
-4. Use [Manifests](manifests.md) when adding or updating custom nodes and model
-   assets.
+4. Use [Manifests](manifests.md) when adding or updating model assets.
 5. Review [Security](security.md) before changing NSGs, SSH source ranges,
    secrets, Caddy, download sources, or deployment profiles.
 6. Use [Operations](operations.md) for commands, verification, maintenance,
@@ -48,8 +47,9 @@ recovery belongs to the
   installer but does not recreate its service contract. `imago.service` is
   owned by `app/deploy/install-imago-service.sh`.
 - **Pinned** means an immutable version, revision, exact size, or checksum is
-  verified. ComfyUI and custom nodes use reviewed commits; imago source still
-  tracks its remote default branch and fails rather than overwrite local drift.
+  verified. Third-party tools use reviewed versions or commits; imago source
+  still tracks its remote default branch and fails rather than overwrite local
+  drift.
 - **Publish** for a model means atomically moving a size- and SHA-256-verified
   `.part` file to its final path.
 
@@ -60,9 +60,7 @@ recovery belongs to the
 | Azure VM, disks, network, identity | Worker infrastructure | [`azure/main.bicep`](../azure/main.bicep) |
 | Deployment orchestration and ephemeral credentials | PowerShell wrapper | [`azure/deploy.ps1`](../azure/deploy.ps1) |
 | Guest operating system and tools | Ansible | [`ansible/worker.yml`](../ansible/worker.yml) and `ansible/tasks/` |
-| Custom-node inventory | Custom-node manifest | [`custom-nodes.yml`](../custom-nodes.yml) |
 | Model and LoRA inventory | Model manifest | [`models.yml`](../models.yml) |
-| ComfyUI service | Worker provisioning | [`ansible/templates/comfy.service.j2`](../ansible/templates/comfy.service.j2) |
 | Caddy binary and unit | Worker provisioning | [`ansible/templates/caddy.service.j2`](../ansible/templates/caddy.service.j2) |
 | Caddyfile, DNS, TLS, and access policy | Operator | `/etc/caddy/Caddyfile` and optional `caddy.env` |
 | MCP API-key edge policy | Operator | [`ansible/examples/Caddyfile.mcp-api-key`](../ansible/examples/Caddyfile.mcp-api-key) |

@@ -33,7 +33,7 @@ model_bundles:
 """)
     with pytest.raises(ValueError, match="lacks text_encoder"):
         generate("""
-comfyui_model_assets:
+model_assets:
   - destination: diffusion_models/dit.safetensors
     size_bytes: 1
     sha256: pinned
@@ -51,7 +51,7 @@ model_bundles:
 
 def test_catalog_model_ids_are_required_unique_and_independent_of_checkpoint_paths():
     manifest = {
-        "comfyui_model_assets": [{
+        "model_assets": [{
             "destination": "diffusion_models/shared.safetensors",
             "size_bytes": 1, "sha256": "pinned",
         }],
@@ -77,7 +77,7 @@ def test_catalog_model_ids_are_required_unique_and_independent_of_checkpoint_pat
 
 def test_bundle_default_loras_name_declared_lora_assets():
     manifest = {
-        "comfyui_model_assets": [{
+        "model_assets": [{
             "destination": "diffusion_models/base.safetensors", "size_bytes": 1, "sha256": "pinned",
         }],
         "lora_assets": [{

@@ -23,7 +23,7 @@ from huggingface_hub import hf_hub_download
 from imago.bundles import PROVISIONING_MANIFEST, declared_bundle, declared_bundles
 from imago.loaders import DEFAULT_MODEL_ROOT
 
-ASSET_SECTIONS = ("comfyui_model_assets", "comfyui_lora_assets")
+ASSET_SECTIONS = ("model_assets", "lora_assets")
 HUB_PREFIX = "https://huggingface.co/"
 
 

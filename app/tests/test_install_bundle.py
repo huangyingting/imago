@@ -40,7 +40,7 @@ def installer(tmp_path, monkeypatch):
         )
     ]
     manifest = tmp_path / "models.yml"
-    manifest.write_text(yaml.safe_dump({"comfyui_model_assets": assets}))
+    manifest.write_text(yaml.safe_dump({"model_assets": assets}))
     monkeypatch.setattr(module, "PROVISIONING_MANIFEST", manifest)
     monkeypatch.setattr(module, "declared_bundle", declared.get)
     calls = []
@@ -100,10 +100,10 @@ def test_installer_rejects_corrupt_existing_destination(installer):
 def test_installer_rejects_undeclared_and_unpinned_manifest_files(installer):
     module, root, _cache, _calls = installer
     manifest = yaml.safe_load(module.PROVISIONING_MANIFEST.read_text())
-    module.PROVISIONING_MANIFEST.write_text(yaml.safe_dump({"comfyui_model_assets": []}))
+    module.PROVISIONING_MANIFEST.write_text(yaml.safe_dump({"model_assets": []}))
     with pytest.raises(ValueError, match="no pinned provisioning assets"):
         module.install(root, "base")
-    manifest["comfyui_model_assets"][0]["url"] = "https://example.com/config.json"
+    manifest["model_assets"][0]["url"] = "https://example.com/config.json"
     module.PROVISIONING_MANIFEST.write_text(yaml.safe_dump(manifest))
     with pytest.raises(ValueError, match="not pinned to a Hugging Face revision"):
         module.install(root, "base")

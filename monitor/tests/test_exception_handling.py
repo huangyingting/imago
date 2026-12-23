@@ -2376,14 +2376,16 @@ class DeploymentParameterTests(unittest.TestCase):
         self.assertIn("name: 'AzureManagedDomain'", template)
         self.assertIn("domainManagement: 'AzureManaged'", template)
         self.assertIn("IMAGO_EMAIL_RECIPIENTS: notificationRecipients", template)
-        self.assertIn("ythuang@microsoft.com", template)
-        self.assertNotIn("ythuang@mcirosoft.com", template)
+        self.assertIn("param notificationRecipients string\n", template)
+        self.assertNotRegex(template, r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.[A-Za-z]{2,}")
         self.assertIn("resource communicationEmailOwner", template)
         self.assertNotIn("connectionString", template)
 
         for script_name in ("deploy.sh", "deploy.ps1"):
             script = self._read_project_file("infra", script_name)
             self.assertIn("notifications.py", script)
+            self.assertIn("'--notification-recipients'" if script_name.endswith(".ps1")
+                          else '--notification-recipients "$NOTIFICATION_RECIPIENTS"', script)
 
     def test_deployment_refreshes_identity_storage_binding(self):
         deploy_script = self._read_project_file("infra", "deploy.sh")
@@ -2457,6 +2459,8 @@ class DeploymentParameterTests(unittest.TestCase):
                 "imago-monitor-test",
                 "--location",
                 "southeastasia",
+                "--notification-recipients",
+                "ops@example.com",
             ]
             with patch("sys.argv", argv):
                 self.assertEqual(prepare_parameters.main(), 0)
@@ -2472,6 +2476,33 @@ class DeploymentParameterTests(unittest.TestCase):
             parameters["parameters"]["functionAppName"]["value"],
             "imago-monitor-test",
         )
+        self.assertEqual(
+            parameters["parameters"]["notificationRecipients"]["value"],
+            "ops@example.com",
+        )
+
+    def test_parameter_generator_rejects_invalid_notification_recipients(self):
+        config = valid_config()
+        config["credentials"]["account-one"] = {"auth_type": "managed_identity"}
+
+        with tempfile.TemporaryDirectory() as directory:
+            config_path = os.path.join(directory, "config.json")
+            with open(config_path, "w", encoding="utf-8") as config_file:
+                json.dump(config, config_file)
+
+            for recipients in ("", "ops", "ops@example.com,,"):
+                argv = [
+                    "prepare_parameters.py",
+                    "--config", config_path,
+                    "--output", os.path.join(directory, "parameters.json"),
+                    "--environment-name", "test",
+                    "--function-app-name", "imago-monitor-test",
+                    "--location", "eastus",
+                    "--notification-recipients", recipients,
+                ]
+                with self.subTest(recipients=recipients), patch("sys.argv", argv):
+                    with self.assertRaisesRegex(ValueError, "notification-recipients"):
+                        prepare_parameters.main()
 
     def test_builds_unique_cross_subscription_vm_scopes(self):
         config = valid_config()
@@ -2499,6 +2530,8 @@ class DeploymentParameterTests(unittest.TestCase):
                 "imago-monitor-test",
                 "--location",
                 "eastus",
+                "--notification-recipients",
+                "ops@example.com",
             ]
             with patch("sys.argv", argv):
                 self.assertEqual(prepare_parameters.main(), 0)
@@ -2538,6 +2571,8 @@ class DeploymentParameterTests(unittest.TestCase):
                 "imago-monitor-test",
                 "--location",
                 "eastus",
+                "--notification-recipients",
+                "ops@example.com",
             ]
             with patch("sys.argv", argv):
                 with self.assertRaisesRegex(ValueError, "managed_identity"):
@@ -2565,6 +2600,8 @@ class DeploymentParameterTests(unittest.TestCase):
                 "imago-monitor-test",
                 "--location",
                 "eastus",
+                "--notification-recipients",
+                "ops@example.com",
             ]
             with patch("sys.argv", argv):
                 with self.assertRaisesRegex(ValueError, "environment-name"):
@@ -2592,6 +2629,8 @@ class DeploymentParameterTests(unittest.TestCase):
                 "Invalid_Name",
                 "--location",
                 "eastus",
+                "--notification-recipients",
+                "ops@example.com",
             ]
             with patch("sys.argv", argv):
                 with self.assertRaisesRegex(ValueError, "function-app-name"):
