@@ -11,7 +11,7 @@ from PIL import Image
 from safetensors.torch import save_file
 from model_fixtures import write_krea2_checkpoint, write_krea2_lora, write_model_root
 
-from imago import batch, cli, jobs as jobs_module
+from imago import batch, cli, job_requests, jobs as jobs_module
 from imago.backends.krea2_contract import bundled_asset
 from imago.planning import resolve_execution_plan
 from imago.comparisons import (
@@ -24,15 +24,17 @@ from imago.limits import MAX_PROMPT_LENGTH
 from imago.jobs import (
     IDLE_JOB_QUEUE_DATABASE_NAME,
     IdleJobQueue,
-    InvalidJobRequest,
     JobNotCancellableError,
     JobNotFoundError,
+    SUBMITTED_JOB_QUEUE_DATABASE_NAME,
+    SubmittedJobQueue,
+)
+from imago.job_requests import (
+    InvalidJobRequest,
     JobEnhancement,
     JobLora,
     JobParameters,
     JobReferences,
-    SUBMITTED_JOB_QUEUE_DATABASE_NAME,
-    SubmittedJobQueue,
 )
 from imago.bundles import default_bundle
 from imago.workflow import (
@@ -316,7 +318,7 @@ def test_submitted_job_snapshots_normalized_parameters_and_output(
         width=1024,
         height=1024,
     )
-    monkeypatch.setattr(jobs_module.secrets, "randbits", lambda _bits: 4242)
+    monkeypatch.setattr(job_requests.secrets, "randbits", lambda _bits: 4242)
     state = tmp_path / "state"
     request = {
         "prompt": " portrait ",
@@ -504,7 +506,7 @@ def test_submitted_job_snapshots_durable_structure_control(
         height=1_024,
     )
     monkeypatch.setattr(
-        jobs_module,
+        job_requests,
         "validate_reference_models",
         lambda _cfg: None,
     )
@@ -568,7 +570,7 @@ def test_submitted_job_snapshots_style_references(
         scheduler="beta",
     )
     monkeypatch.setattr(
-        jobs_module,
+        job_requests,
         "validate_reference_models",
         lambda _cfg: None,
     )
@@ -659,7 +661,7 @@ def test_style_reference_normalizes_inherited_tiled_redraw(
     monkeypatch,
 ):
     monkeypatch.setattr(
-        jobs_module,
+        job_requests,
         "validate_reference_models",
         lambda _cfg: None,
     )
@@ -689,8 +691,8 @@ def test_a_reference_mode_fixes_the_finishing_it_declares(
     tmp_path,
     monkeypatch,
 ):
-    monkeypatch.setattr(jobs_module, "validate_enhancement_models", lambda _cfg: None)
-    monkeypatch.setattr(jobs_module, "validate_reference_models", lambda _cfg: None)
+    monkeypatch.setattr(job_requests, "validate_enhancement_models", lambda _cfg: None)
+    monkeypatch.setattr(job_requests, "validate_reference_models", lambda _cfg: None)
     with SubmittedJobQueue(tmp_path / "state") as queue:
         submitted = queue.submit(
             {
@@ -2507,7 +2509,7 @@ def test_style_reference_snapshots_catalogued_character_and_control(
         loras=[],
     )
     monkeypatch.setattr(
-        jobs_module,
+        job_requests,
         "validate_reference_models",
         lambda _cfg: None,
     )

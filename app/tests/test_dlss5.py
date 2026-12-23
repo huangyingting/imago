@@ -6,11 +6,11 @@ import pytest
 import torch
 from safetensors.torch import save_file
 
-from imago import dlss5, jobs, metadata, resolution, upscale, workflow
+from imago import dlss5, job_requests, jobs, metadata, resolution, upscale, workflow
 from imago.dlss5nr import DLSS5NR, geometry_from_valid
 from imago.dlss5nr.preprocess import make_features
 from imago.gpu_memory import CudaMemorySnapshot
-from imago.jobs import InvalidJobRequest, JobEnhancement
+from imago.job_requests import InvalidJobRequest, JobEnhancement
 from imago.planning import capabilities_for, resolve_execution_plan
 from imago.profiles import enhancement_preset_options
 from imago.recipes import RecipeStore
@@ -489,7 +489,7 @@ def test_preset_and_explicit_final_dlss_round_trip():
     )
     assert not any((cfg.run_tiled_redraw, cfg.run_color_match, cfg.run_seedvr2, cfg.run_blend))
     assert JobEnhancement.from_config(cfg).as_json() == preset.as_json()
-    restored = jobs._restore_config(jobs._snapshot_config(cfg))
+    restored = job_requests.restore_config(job_requests.snapshot_config(cfg))
     assert restored == cfg
     final = JobEnhancement.from_json(
         {"preset": "seedvr2-blend", "dlss5": {"enabled": True, "intensity": 0.5}},
@@ -574,7 +574,7 @@ def test_old_custom_recipe_does_not_inherit_new_enabled_stages(tmp_path):
 
 @pytest.mark.parametrize("position", dlss5.POSITIONS)
 def test_named_recipe_and_queue_keep_dlss_settings_after_restart(tmp_path, monkeypatch, position):
-    monkeypatch.setattr(jobs, "validate_enhancement_models", lambda _cfg: None)
+    monkeypatch.setattr(job_requests, "validate_enhancement_models", lambda _cfg: None)
     base = config(job_output_dir=str(tmp_path / "output"))
     enhancement = JobEnhancement.from_json(
         {"preset": "model-upscale", "dlss5": {

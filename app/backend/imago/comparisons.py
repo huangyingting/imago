@@ -31,10 +31,7 @@ from .evaluations import (
     stable_seed,
 )
 from .limits import BASE_ONLY_PRESET, MAX_PROMPT_LENGTH, MAX_SAMPLING_STEPS
-from .jobs import (
-    InvalidJobRequest,
-    JobParameters,
-)
+from .job_requests import InvalidJobRequest, JobParameters
 from .loaders import available_generation_models, available_supported_lora_collections
 from .output_paths import COMPARISON_OUTPUT_DIRECTORY
 from .fields import text_field

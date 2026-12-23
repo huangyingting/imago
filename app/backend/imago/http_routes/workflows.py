@@ -11,7 +11,8 @@ from typing import Any
 from ..image_catalog import ImageNotFoundError, InvalidImageRequest
 from ..runtime_status import logger
 from ..identity_references import InvalidIdentityReference
-from ..jobs import InvalidJobRequest, JobNotFoundError, SubmittedJobSchemaError
+from ..jobs import JobNotFoundError
+from ..job_requests import InvalidJobRequest, SubmittedJobSchemaError
 from ..backends.base import BACKEND_TOGGLES, FEATURE_SETTINGS
 from ..workflow_templates import (
     TEMPLATE_CATEGORIES,

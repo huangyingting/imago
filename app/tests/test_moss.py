@@ -12,7 +12,7 @@ from imago.backends.configuration import RuntimeEnvironment
 from imago.backends.moss_image import MossBackend, MossRuntime, apply_adapter, model_config
 from imago.lora import LoraFile
 from imago.bundles import declared_bundle
-from imago.jobs import InvalidJobRequest, JobParameters
+from imago.job_requests import InvalidJobRequest, JobParameters
 from imago.metadata import build_generation_manifest
 from imago.backends.moss_image.schedule import moss_sigmas
 from imago.models.moss_image import MOSSImageTransformer

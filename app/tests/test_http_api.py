@@ -40,7 +40,7 @@ from imago import limits as limits_module
 
 from imago.backends.krea2_contract import bundled_asset
 from imago import favorites as favorites_module
-from imago import composer_options, depth_estimation, http_api, image_catalog, jobs as jobs_module, metadata
+from imago import composer_options, depth_estimation, http_api, image_catalog, job_requests, jobs as jobs_module, metadata
 from imago.cli import build_config_parser
 from imago.comparisons import (
     COMPARISON_STORE_VERSION,
@@ -55,7 +55,8 @@ from imago.image_description import (
     InvalidImageDescription,
 )
 from imago.identity_references import IdentityReferenceStore
-from imago.jobs import JobEnhancement, SubmittedJobQueue
+from imago.jobs import SubmittedJobQueue
+from imago.job_requests import JobEnhancement
 from imago.recipes import RECIPE_STORE_VERSION, RecipeStore
 from imago.workflow import WorkflowConfig
 
@@ -2606,7 +2607,7 @@ def test_http_api_uploads_and_queues_ordered_style_references(
         job_output_dir=str(tmp_path / "job-output"),
     )
     monkeypatch.setattr(
-        jobs_module,
+        job_requests,
         "validate_reference_models",
         lambda _cfg: None,
     )
@@ -3731,10 +3732,10 @@ def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
         "max_prompt_length": MAX_PROMPT_LENGTH,
         "max_prompt_prefix_length": prompt_styles.MAX_PROMPT_PREFIX_LENGTH,
         "max_steps": MAX_SAMPLING_STEPS,
-        "max_loras": jobs_module.MAX_JOB_LORAS,
-        "max_lora_strength": jobs_module.MAX_JOB_LORA_STRENGTH,
+        "max_loras": job_requests.MAX_JOB_LORAS,
+        "max_lora_strength": job_requests.MAX_JOB_LORA_STRENGTH,
         "max_visual_relay_prefix_length": visual_relay.MAX_PREFIX_LENGTH,
-        "max_output_subdir_length": jobs_module.MAX_JOB_SUBDIR_CHARS,
+        "max_output_subdir_length": job_requests.MAX_JOB_SUBDIR_CHARS,
         "max_seed": str(MAX_SEED),
         "max_multiline_prompt_bytes": MAX_MULTILINE_PROMPT_BYTES,
         "max_model_id_length": MAX_MODEL_ID_LENGTH,

@@ -12,7 +12,7 @@ from types import SimpleNamespace
 import pytest
 import torch
 
-from imago import bundles, planning, workflow
+from imago import bundles, job_requests, planning, workflow
 from imago.backends import (
     BackendDescriptor,
     ModelBackend,
@@ -504,7 +504,7 @@ def test_z_image_bundle_and_plan_resolution():
 
 
 def test_cross_model_tiled_redraw_planning_and_job_roundtrip():
-    from imago import jobs
+    from imago import job_requests, jobs
 
     # Krea2 base -> Z-Image Turbo 2nd-stage refine
     cfg = workflow.WorkflowConfig(
@@ -571,7 +571,7 @@ def test_cross_model_tiled_redraw_planning_and_job_roundtrip():
         )
 
     # JobEnhancement JSON roundtrip preserves tiled_redraw.model
-    enh = jobs.JobEnhancement.from_json(
+    enh = job_requests.JobEnhancement.from_json(
         {
             "preset": "custom",
             "tiled_redraw": {
@@ -713,7 +713,7 @@ def test_z_image_recipe_update_strips_inherited_decode_vae(tmp_path):
         run_blend=False,
         tiled_redraw_loras=(("krea2/styles/grain.safetensors", 0.5),),
     )
-    switched = jobs.JobParameters.from_json({
+    switched = job_requests.JobParameters.from_json({
         "model": "z_image/z-image-turbo__bf16.safetensors",
         "width": 1024,
         "height": 1024,

@@ -13,7 +13,8 @@ from model_fixtures import (
 from imago import asset_checks, loaders
 from imago.backends import krea2_loading
 from imago.comparisons import comparison_options
-from imago.jobs import InvalidJobRequest, SubmittedJobQueue
+from imago.jobs import SubmittedJobQueue
+from imago.job_requests import InvalidJobRequest
 from imago.workflow import WorkflowConfig
 
 

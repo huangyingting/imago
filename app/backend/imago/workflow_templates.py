@@ -27,13 +27,8 @@ from .backends.base import BACKEND_TOGGLES, BackendDescriptor, ReferenceMode
 from .backends.registry import descriptor_for
 from .bundles import BundleError, backend_for_model
 from .image_output import ALPHA_OUTPUT_FORMAT, OUTPUT_FORMATS
-from .jobs import (
-    InvalidJobRequest,
-    JobNotCancellableError,
-    JobNotFoundError,
-    SubmittedJob,
-    SubmittedJobQueue,
-)
+from .jobs import JobNotCancellableError, JobNotFoundError, SubmittedJob, SubmittedJobQueue
+from .job_requests import InvalidJobRequest
 from .limits import ID_PATTERN, MAX_PROMPT_LENGTH, MAX_SEED as MAX_JOB_SEED
 from .loaders import available_generation_models
 from .output_paths import WORKFLOW_OUTPUT_DIRECTORY

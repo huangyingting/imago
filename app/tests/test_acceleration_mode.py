@@ -7,7 +7,7 @@ import torch
 import torch.nn as nn
 
 from imago.int8 import ConvRotInt8Linear, ConvRotSpec, device_supports_int8_attention
-from imago.jobs import JobParameters
+from imago.job_requests import JobParameters
 from imago.models.krea2_dit import Attention, SwiGLU
 from imago.planning import (
     ACCELERATION_MODES,

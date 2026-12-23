@@ -12,7 +12,12 @@ from imago.backends import registry
 from imago.backends.base import BackendDescriptor, CapabilityContract
 from imago.backends.moss_image_contract import DESCRIPTOR as MOSS
 from imago.backends.z_image_contract import DESCRIPTOR as Z_IMAGE
-from imago.jobs import InvalidJobRequest, JobEnhancement, JobParameters, _reference_mode_prompt
+from imago.job_requests import (
+    InvalidJobRequest,
+    JobEnhancement,
+    JobParameters,
+    reference_mode_prompt,
+)
 from imago.validation import validate_settings
 from imago.workflow import WorkflowConfig
 from imago.workflows import available_studio_workflows
@@ -111,10 +116,10 @@ def test_model_workflows_are_generic_job_parameters():
 
 def test_reference_mode_prompts_come_from_the_selected_models_descriptor():
     base = WorkflowConfig(dit_model_name=QWEN_MODEL)
-    assert _reference_mode_prompt({}, "remove_background", base) == (
+    assert reference_mode_prompt({}, "remove_background", base) == (
         registry.descriptor_for("qwen_image").reference_mode("remove_background").default_prompt
     )
-    assert _reference_mode_prompt({"model": KREA}, "remove_background", base) is None
+    assert reference_mode_prompt({"model": KREA}, "remove_background", base) is None
 
 
 def test_studio_workflows_follow_declared_tasks_and_edit_modes():

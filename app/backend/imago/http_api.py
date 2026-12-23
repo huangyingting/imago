@@ -62,11 +62,8 @@ from .image_description import (
 from .identity_references import (
     IdentityReferenceStore,
 )
-from .jobs import (
-    JobNotFoundError,
-    SubmittedJobQueue,
-    SubmittedJobSchemaError,
-)
+from .jobs import JobNotFoundError, SubmittedJobQueue
+from .job_requests import SubmittedJobSchemaError
 from .loaders import (
     upscale_model_scale,
 )
@@ -1824,7 +1821,8 @@ from .http_routes.workflows import WorkflowRoutes  # noqa: E402
 from .comparisons import ComparisonReviewConflictError  # noqa: E402
 from .events import SubscriberLimitError  # noqa: E402
 from .image_description import InvalidImageDescription  # noqa: E402
-from .jobs import InvalidJobRequest, JobNotCancellableError  # noqa: E402
+from .jobs import JobNotCancellableError
+from .job_requests import InvalidJobRequest
 from .recipes import InvalidRecipeRequest, ProtectedRecipeError, RecipeNotFoundError  # noqa: E402
 from .residency import MemoryAdmissionError  # noqa: E402
 from .workflow_templates import (  # noqa: E402

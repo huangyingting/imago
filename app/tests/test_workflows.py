@@ -8,7 +8,7 @@ import pytest
 import torch
 
 from imago import composer_options, http_api
-from imago.jobs import InvalidJobRequest, JobEnhancement, JobLora
+from imago.job_requests import InvalidJobRequest, JobEnhancement, JobLora
 from imago.recipes import InvalidRecipeRequest, RecipeStore
 from imago.workflow import WorkflowConfig
 from imago.workflows import (

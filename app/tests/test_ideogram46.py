@@ -1093,7 +1093,7 @@ def test_qwen3vl_untied_lm_head_and_reversible_lora_hooks(tmp_path: Path):
 
 
 def test_magic_prompt_bundle_discovery_validation_and_prepare_render(tmp_path: Path):
-    from imago import jobs
+    from imago import job_requests, jobs
     from imago.bundles import resolve_bundle
 
     _create_shared_pool(tmp_path)
@@ -1117,8 +1117,8 @@ def test_magic_prompt_bundle_discovery_validation_and_prepare_render(tmp_path: P
     # Job validation rejects magic_prompt on non-Ideogram backends and when LoRA is absent
     with pytest.raises(ValueError, match="Magic Prompt"):
         validation.validate_settings(workflow.WorkflowConfig(magic_prompt=True))
-    with pytest.raises(jobs.InvalidJobRequest, match="magic_prompt_lora"):
-        jobs.JobParameters.from_json(
+    with pytest.raises(job_requests.InvalidJobRequest, match="magic_prompt_lora"):
+        job_requests.JobParameters.from_json(
             {"model": "ideogram46/ideogram_4.6_bf16.safetensors", "magic_prompt": True}
         ).apply_recipe(base_cfg, "a red barn", validate_model=True)
 
@@ -1128,7 +1128,7 @@ def test_magic_prompt_bundle_discovery_validation_and_prepare_render(tmp_path: P
     lora_file.write_bytes(b"lora")
     assert bundle.component("magic_prompt_lora").installed(str(tmp_path))
 
-    resolved_cfg = jobs.JobParameters.from_json(
+    resolved_cfg = job_requests.JobParameters.from_json(
         {"model": "ideogram46/ideogram_4.6_bf16.safetensors", "magic_prompt": True}
     ).apply_recipe(base_cfg, "a red barn", validate_model=True)
     assert resolved_cfg.magic_prompt is True
