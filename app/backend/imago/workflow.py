@@ -103,11 +103,11 @@ class PipelineOutOfMemoryError(RuntimeError):
     """A CUDA allocation failure annotated with the active pipeline stage."""
 
 
+#: A render that ran out of GPU memory while running.
+RENDER_OOM_ERRORS: tuple[type[BaseException], ...] = (PipelineOutOfMemoryError, torch.cuda.OutOfMemoryError)
 #: Every way a render finds the GPU without the memory it needs: refused at
 #: admission (another process may hold it), or out of memory while running.
-GPU_MEMORY_ERRORS: tuple[type[BaseException], ...] = (
-    PipelineOutOfMemoryError, torch.cuda.OutOfMemoryError, MemoryAdmissionError,
-)
+GPU_MEMORY_ERRORS: tuple[type[BaseException], ...] = (*RENDER_OOM_ERRORS, MemoryAdmissionError)
 
 
 class WorkflowCancelled(RuntimeError):

@@ -66,6 +66,7 @@ from .limits import MAX_SEED, MAX_SEEDVR2_SEED
 from .workflow import (
     OutputWriter,
     GPU_MEMORY_ERRORS,
+    RENDER_OOM_ERRORS,
     PipelineOutOfMemoryError,
     WorkflowCancelled,
     describe_image,
@@ -476,6 +477,20 @@ def _fail_runtime(runtime, error, token) -> None:
             runtime.fail_output(error, token)
 
 
+def _retry_source_oom(queue, runtime, prompt, exc, token) -> None:
+    """Schedule a source prompt that ran out of CUDA memory for a retry, or
+    record it failed once its retries are spent; the render and its save
+    report it alike."""
+    retry = queue.retry_oom(prompt, str(exc))
+    _fail_runtime(runtime, exc, token)
+    if runtime is not None:
+        _update_source_status(queue, runtime)
+    logger.warning(
+        "source prompt %s:%d ran out of CUDA memory (%s): %s",
+        prompt.file, prompt.line, "retry scheduled" if retry else "retries exhausted", exc,
+    )
+
+
 def _pending_source_ids(writer) -> frozenset[bytes]:
     return writer.pending_sources if writer else frozenset()
 
@@ -816,12 +831,8 @@ def _render_pending(
             def failed(exc, prompt=prompt, writer=writer, token=token):
                 if writer is not None:
                     writer.release_source(prompt.identifier)
-                if isinstance(exc, (PipelineOutOfMemoryError, torch.cuda.OutOfMemoryError)):
-                    retry = queue.retry_oom(prompt, str(exc))
-                    _fail_runtime(runtime, exc, token)
-                    if runtime is not None:
-                        _update_source_status(queue, runtime)
-                    logger.warning("source prompt %s:%d ran out of CUDA memory (%s): %s", prompt.file, prompt.line, "retry scheduled" if retry else "retries exhausted", exc)
+                if isinstance(exc, RENDER_OOM_ERRORS):
+                    _retry_source_oom(queue, runtime, prompt, exc, token)
                 else:
                     if runtime is not None:
                         runtime.fail(exc)
@@ -836,18 +847,8 @@ def _render_pending(
             if _wait_for_gpu_memory(exc, runtime, stop_event, f"source prompt {prompt.file}:{prompt.line}"):
                 break
             continue
-        except (PipelineOutOfMemoryError, torch.cuda.OutOfMemoryError) as exc:
-            retry = queue.retry_oom(prompt, str(exc))
-            if runtime is not None:
-                runtime.job_failed(exc)
-                _update_source_status(queue, runtime)
-            logger.warning(
-                "source prompt %s:%d ran out of CUDA memory (%s): %s",
-                prompt.file,
-                prompt.line,
-                "retry scheduled" if retry else "retries exhausted",
-                exc,
-            )
+        except RENDER_OOM_ERRORS as exc:
+            _retry_source_oom(queue, runtime, prompt, exc, None)
             if max_prompts is not None and rendered >= max_prompts:
                 break
             continue

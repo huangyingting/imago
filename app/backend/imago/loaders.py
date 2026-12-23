@@ -28,6 +28,7 @@ import torch
 from safetensors import safe_open
 from safetensors.torch import load_file
 
+from .fields import bool_field
 from .lru import LruCache
 from . import accel, asset_checks
 from .int8 import ConvRotSpec
@@ -407,12 +408,8 @@ def _parse_lora_collection(
             raise ValueError(
                 f"{prefix} has an invalid recommended strength range"
             )
-        default_visible = raw.get("default_visible", True)
-        if not isinstance(default_visible, bool):
-            raise ValueError(f"{prefix}.default_visible must be a boolean")
-        enabled = raw.get("enabled", True)
-        if not isinstance(enabled, bool):
-            raise ValueError(f"{prefix}.enabled must be a boolean")
+        default_visible = bool_field(raw.get("default_visible"), f"{prefix}.default_visible", default=True)
+        enabled = bool_field(raw.get("enabled"), f"{prefix}.enabled", default=True)
         if not enabled:
             continue
         item: dict[str, Any] = {
@@ -447,9 +444,7 @@ def _parse_lora_collection(
                     raw[optional],
                     f"{prefix}.{optional}",
                 )
-        sensitive = raw.get("sensitive", False)
-        if not isinstance(sensitive, bool):
-            raise ValueError(f"{prefix}.sensitive must be a boolean")
+        sensitive = bool_field(raw.get("sensitive"), f"{prefix}.sensitive", default=False)
         item["sensitive"] = sensitive
         compatibility = raw.get("compatibility", {})
         if not isinstance(compatibility, dict):
