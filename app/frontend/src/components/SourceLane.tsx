@@ -1,6 +1,7 @@
 import { Activity, FileText, Palette, Pause, Sparkles } from "lucide-react";
 
 import { fileName } from "../lib/format";
+import { laneProgress, numeric } from "../lib/service";
 import { useI18n } from "../i18n";
 import type { ServiceStatus } from "../types/api";
 import { Tooltip } from "./Tooltip";
@@ -18,10 +19,6 @@ interface CurrentItem {
   index?: number;
   prompt?: string;
   job_id?: string;
-}
-
-function numeric(value: unknown): number | null {
-  return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
 function describeItem(
@@ -50,21 +47,13 @@ function describeItem(
  */
 export function SourceLane({ status, onPause }: SourceLaneProps) {
   const { locale, t } = useI18n();
-  const queue = status?.queue ?? null;
-  if (!status || !queue) {
+  const progress = laneProgress(status);
+  if (!status || !progress) {
     return null;
   }
 
   const theme = status.mode === "theme";
-  const completed = numeric(queue.completed) ?? 0;
-  const total = numeric(queue.total) ?? numeric(queue.target);
-  const pending =
-    numeric(queue.pending) ??
-    (total === null ? null : Math.max(0, total - completed));
-  const percent =
-    total !== null && total > 0
-      ? Math.min(100, Math.round((completed / total) * 100))
-      : null;
+  const { completed, total, pending, percent } = progress;
 
   const current = (status.current as CurrentItem | null) ?? null;
   const preempted = current?.source === "submitted";

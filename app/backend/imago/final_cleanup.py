@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-import math
-from numbers import Real
-
 import torch
 import torch.nn.functional as F
 from torch import Tensor
 
 from .color_space import lab_to_rgb, rgb_to_lab
+from .fields import number_field
+from .image_ops import gaussian_blur, padding_mode
 
 DEFAULT_STRENGTH = 0.4
 STRENGTH_RANGE = (0.0, 1.0)
@@ -26,62 +25,11 @@ _STRIPE_ROWS = 128
 
 def validate_strength(strength: float) -> None:
     """Validate the public cleanup strength."""
-    if (
-        isinstance(strength, bool)
-        or not isinstance(strength, Real)
-        or not math.isfinite(strength)
-        or not STRENGTH_RANGE[0] <= strength <= STRENGTH_RANGE[1]
-    ):
-        low, high = STRENGTH_RANGE
-        raise ValueError(f"final-cleanup-strength must be between {low:g} and {high:g}")
-
-
-def _padding_mode(image: Tensor, radius: int) -> str:
-    return (
-        "reflect"
-        if image.shape[-2] > radius and image.shape[-1] > radius
-        else "replicate"
-    )
-
-
-def _gaussian_kernel(
-    sigma: float,
-    *,
-    dtype: torch.dtype,
-    device: torch.device,
-) -> Tensor:
-    radius = round(3 * sigma)
-    positions = torch.arange(
-        -radius,
-        radius + 1,
-        dtype=dtype,
-        device=device,
-    )
-    kernel = torch.exp(-positions.square() / (2 * sigma * sigma))
-    return kernel / kernel.sum()
+    number_field(strength, "final-cleanup-strength", STRENGTH_RANGE)
 
 
 def _gaussian_blur(image: Tensor, sigma: float) -> Tensor:
-    kernel = _gaussian_kernel(
-        sigma,
-        dtype=image.dtype,
-        device=image.device,
-    )
-    radius = kernel.numel() // 2
-    channels = image.shape[1]
-    mode = _padding_mode(image, radius)
-    horizontal = kernel.view(1, 1, 1, -1).expand(channels, 1, 1, -1)
-    vertical = kernel.view(1, 1, -1, 1).expand(channels, 1, -1, 1)
-    blurred = F.conv2d(
-        F.pad(image, (radius, radius, 0, 0), mode=mode),
-        horizontal,
-        groups=channels,
-    )
-    return F.conv2d(
-        F.pad(blurred, (0, 0, radius, radius), mode=mode),
-        vertical,
-        groups=channels,
-    )
+    return gaussian_blur(image, sigma, round(3 * sigma))
 
 
 def _edge_protection(rgb: Tensor) -> Tensor:
@@ -94,7 +42,7 @@ def _edge_protection(rgb: Tensor) -> Tensor:
     sobel_x = guide.new_tensor(
         [[-1.0, 0.0, 1.0], [-2.0, 0.0, 2.0], [-1.0, 0.0, 1.0]]
     ).view(1, 1, 3, 3)
-    padded = F.pad(guide, (1, 1, 1, 1), mode=_padding_mode(guide, 1))
+    padded = F.pad(guide, (1, 1, 1, 1), mode=padding_mode(guide, 1))
     gradient_x = F.conv2d(padded, sobel_x)
     gradient_y = F.conv2d(padded, sobel_x.transpose(-1, -2))
     magnitude = torch.sqrt(gradient_x.square() + gradient_y.square())
@@ -119,7 +67,7 @@ def _bilateral_filter_one(lab: Tensor) -> Tensor:
     padded = F.pad(
         lab,
         (radius, radius, radius, radius),
-        mode=_padding_mode(lab, radius),
+        mode=padding_mode(lab, radius),
     )
     stripes = []
     for start in range(0, lab.shape[-2], _STRIPE_ROWS):

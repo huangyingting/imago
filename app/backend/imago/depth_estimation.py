@@ -27,10 +27,7 @@ DEPTH_MODEL_FILES = (
 
 def depth_model_path(model_root: str, name: str) -> Path:
     """Resolve the local Hugging Face directory used by Depth Anything."""
-    path = Path(name).expanduser()
-    if not path.is_absolute():
-        path = Path(loaders.normalize_model_root(model_root)) / "depth_anything" / path
-    return path
+    return Path(loaders.resolve_model("depth_anything", name, model_root))
 
 
 def validate_depth_model(model_root: str, name: str) -> Path:

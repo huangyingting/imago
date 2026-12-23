@@ -17,7 +17,7 @@ from ..vae_decode import decode_items, diffusers_tiling_suspended
 from ..components import COMPONENTS, Component, ComponentCache, ComponentRuntime
 from .component_backend import ComponentBackend
 from .base import RefineSettings, RenderRequest, StageTimer, progress_label
-from .configuration import RuntimeEnvironment, bundle_assets, runtime_settings
+from .configuration import RuntimeEnvironment, bundle_assets, runtime_settings, settings_options
 from .z_image_contract import DENOISE_PROGRAM_ID, DESCRIPTOR, SAMPLER, SCHEDULER
 from .render_planning import CompiledRender, single_pass
 
@@ -185,7 +185,7 @@ class ZImageRuntime(ComponentRuntime):
         self.models = models
         dtype = str(models.dtype)
         self.components = {
-            "dit": Component(BACKEND_ID, "dit", (models.dit,), (dtype, models.acceleration_mode), models.device, immutable=True),
+            "dit": Component(BACKEND_ID, "dit", (models.dit,), settings_options(models), models.device, immutable=True),
             "text_encoder": Component(BACKEND_ID, "text_encoder", (models.text_encoder,), (dtype,), models.device, immutable=True),
             "vae": Component(BACKEND_ID, "vae", (models.vae,), (dtype,), models.device, immutable=True),
         }
@@ -217,19 +217,14 @@ class ZImageRuntime(ComponentRuntime):
         )
         from safetensors.torch import load_file
 
-        raw = load_file(str(self.models.dit))
-        checkpoint = parse_quantized_checkpoint(
-            convert_z_image_transformer_checkpoint_to_diffusers(raw), label="Z-Image",
-        )
-        del raw
-        with torch.device("meta"):
-            model = ZImageTransformer2DModel()
-        loaders.load_quantized_into(
-            model, checkpoint, device=self.models.device, dtype=self.models.dtype,
+        model = loaders.build_quantized_dit(
+            parse_quantized_checkpoint(
+                convert_z_image_transformer_checkpoint_to_diffusers(load_file(str(self.models.dit))), label="Z-Image",
+            ),
+            lambda _state: ZImageTransformer2DModel(),
+            label="Z-Image", device=self.models.device, dtype=self.models.dtype,
             fp8_backend=self.models.fp8_backend, int8_backend=self.models.int8_backend,
         )
-        del checkpoint
-        loaders.finalize_dit_quantization(model, label="Z-Image")
         is_cuda = torch.device(self.models.device).type == "cuda"
         use_int8_attn = False
         if self.models.acceleration_mode == "turbo":

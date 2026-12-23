@@ -22,6 +22,7 @@ from ..models.krea2_vae import WanVAE
 from ..models.qwen_chat import IMAGE_SLOT, chat_template
 from ..components import COMPONENTS, Component, ComponentCache, ComponentRuntime
 from .base import RefineSettings
+from .configuration import settings_options
 from .krea2_contract import DESCRIPTOR, IDENTITY_EDIT_SYSTEM_PROMPT, PROMPT_SYSTEM, SHIFT, bundled_asset
 from ..lru import LruCache, tensor_version
 
@@ -172,8 +173,8 @@ def _components(config: Krea2Models) -> dict[str, Component]:
                 path("diffusion_models", config.dit_model_name), *adapters,
                 *((Path(config.depth_control[0]),) if config.depth_control else ()),
             ),
-            (dtype, config.fp8_backend, config.int8_backend, config.loras, config.runtime_loras,
-             config.compile_blocks, config.optimize_dit, config.acceleration_mode, config.depth_control),
+            (*settings_options(config), config.loras, config.runtime_loras, config.compile_blocks,
+             config.optimize_dit, config.depth_control),
             config.device, immutable=True,
         ),
         "text_encoder": Component(
@@ -237,50 +238,25 @@ class Krea2Pipeline(ComponentRuntime):
             self.models.fp8_backend,
             self.models.int8_backend,
         )
-        for lora_name, strength in self.models.loras:
-            from ..lora import apply_lora, load_lora_file
+        from ..lora import apply_lora, load_lora_file
 
-            path = loaders.require_model(
-                "loras", lora_name, self.models.model_root, f"LoRA {lora_name!r}"
-            )
-            with performance.PERFORMANCE.measure("model_load", "krea2:adapter", model=lora_name):
-                apply_lora(
-                    dit,
-                    load_lora_file(path),
-                    strength,
-                    krea2_loading.lora_target,
-                    lora_name=lora_name,
-                )
+        # Static adapters merge for good; runtime ones answer to a gate the
+        # sampler opens for their step window.
         runtime_adapter_gates: dict[str, Tensor] = {}
-        for adapter_id, lora_name, strength in self.models.runtime_loras:
-            from ..lora import apply_lora, load_lora_file
-
-            if adapter_id in runtime_adapter_gates:
-                raise ValueError(
-                    f"runtime adapter ID {adapter_id!r} is duplicated"
-                )
-            gate = torch.zeros(
-                (),
-                device=self.device,
-                dtype=self.dtype,
-            )
-            path = loaders.require_model(
-                "loras",
-                lora_name,
-                self.models.model_root,
-                f"runtime LoRA {lora_name!r}",
-            )
+        adapters = [(None, name, strength) for name, strength in self.models.loras]
+        for adapter_id, lora_name, strength in (*adapters, *self.models.runtime_loras):
+            gate = None
+            if adapter_id is not None:
+                if adapter_id in runtime_adapter_gates:
+                    raise ValueError(f"runtime adapter ID {adapter_id!r} is duplicated")
+                gate = runtime_adapter_gates[adapter_id] = torch.zeros((), device=self.device, dtype=self.dtype)
+            label = f"{'LoRA' if gate is None else 'runtime LoRA'} {lora_name!r}"
+            path = loaders.require_model("loras", lora_name, self.models.model_root, label)
             with performance.PERFORMANCE.measure("model_load", "krea2:adapter", model=lora_name):
                 apply_lora(
-                    dit,
-                    load_lora_file(path),
-                    strength,
-                    krea2_loading.lora_target,
-                    lora_name=lora_name,
-                    runtime_gate=gate,
-                    adapter_id=adapter_id,
+                    dit, load_lora_file(path), strength, krea2_loading.lora_target,
+                    lora_name=lora_name, runtime_gate=gate, adapter_id=adapter_id,
                 )
-            runtime_adapter_gates[adapter_id] = gate
         loaders.finalize_dit_quantization(dit, label="Krea2")
         if self.models.depth_control is not None:
             from .krea2_relay import DEPTH_CONTROL_ADAPTER, install_depth_control

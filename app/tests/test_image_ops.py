@@ -270,14 +270,17 @@ def test_upscale_model_defaults_to_aligned_tile_and_retries_halved_on_oom(monkey
 
 
 def test_upscale_stitching_respects_available_gpu_memory(monkeypatch):
+    from imago.gpu_memory import stitch_device
+
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
     monkeypatch.setattr(torch.cuda, "memory_reserved", lambda _device: 256 * 1024**2)
     monkeypatch.setattr(torch.cuda, "memory_allocated", lambda _device: 128 * 1024**2)
-    image = torch.empty(1, 2048, 2048, 3, device="meta")
+    required = upscale._output_bytes(torch.empty(1, 2048, 2048, 3, device="meta"), 4)
     monkeypatch.setattr(torch.cuda, "mem_get_info", lambda _device: (4 * 1024**3, 80 * 1024**3))
-    assert upscale._stitch_device(image, 4, "cuda") == "cuda"
+    assert stitch_device("cuda", required) == torch.device("cuda")
     monkeypatch.setattr(torch.cuda, "mem_get_info", lambda _device: (128 * 1024**2, 80 * 1024**3))
-    assert upscale._stitch_device(image, 4, "cuda") == "cpu"
-    assert upscale._stitch_device(image, 4, "cpu") == "cpu"
+    assert stitch_device("cuda", required) == torch.device("cpu")
+    assert stitch_device("cpu", required) == torch.device("cpu")
 
 
 def test_upscale_retries_cpu_stitching_before_reducing_tile(monkeypatch):
@@ -290,12 +293,12 @@ def test_upscale_retries_cpu_stitching_before_reducing_tile(monkeypatch):
     attempts = []
 
     def fake_tiled(samples, _function, *, output_device, tile_x, **_kwargs):
-        attempts.append((output_device, tile_x))
-        if output_device == "cuda":
+        attempts.append((output_device.type, tile_x))
+        if output_device.type == "cuda":
             raise torch.cuda.OutOfMemoryError
         return samples
 
-    monkeypatch.setattr(upscale, "_stitch_device", lambda *_args: "cuda")
+    monkeypatch.setattr(upscale, "stitch_device", lambda *_args: torch.device("cuda"))
     monkeypatch.setattr(upscale, "tiled_upscale", fake_tiled)
     monkeypatch.setattr(torch.cuda, "empty_cache", lambda: None)
     image = torch.rand(1, 16, 16, 3)

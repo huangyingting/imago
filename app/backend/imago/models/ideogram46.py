@@ -718,20 +718,15 @@ def load_ideogram46_transformer(
         if metadata_path is not None
         else sd
     )
-    checkpoint = parse_quantized_checkpoint(state_with_meta, label="Ideogram 4.6")
-    del state_with_meta
+    from ..loaders import build_quantized_dit
 
-    from ..loaders import finalize_dit_quantization, load_quantized_into
-
-    config = detect_ideogram46_config(checkpoint.state, config_json)
-    with torch.device("meta"):
-        model = Ideogram46Transformer(config)
-    load_quantized_into(
-        model, checkpoint, device=target_device, dtype=dtype,
-        fp8_backend=fp8_backend, int8_backend=int8_backend,
+    model = build_quantized_dit(
+        parse_quantized_checkpoint(state_with_meta, label="Ideogram 4.6"),
+        lambda state: Ideogram46Transformer(detect_ideogram46_config(state, config_json)),
+        label="Ideogram 4.6",
+        device=target_device, dtype=dtype, fp8_backend=fp8_backend, int8_backend=int8_backend,
     )
-    del checkpoint
-    finalize_dit_quantization(model, label="Ideogram 4.6")
+    config = model.config
 
     model._checkpoint_int8_attention = checkpoint_int8_attention
 

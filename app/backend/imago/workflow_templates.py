@@ -39,7 +39,7 @@ from .limits import ID_PATTERN, MAX_PROMPT_LENGTH, MAX_SEED as MAX_JOB_SEED
 from .loaders import available_generation_models
 from .output_paths import WORKFLOW_OUTPUT_DIRECTORY
 from . import restoration
-from .text_fields import text_field
+from .fields import text_field
 
 if TYPE_CHECKING:
     from .workflow import WorkflowConfig

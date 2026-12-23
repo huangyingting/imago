@@ -10,6 +10,8 @@ from typing import Any, Callable, Iterator
 import torch
 from torch import Tensor
 
+from .gpu_memory import available_cuda_bytes
+
 logger = logging.getLogger(__name__)
 
 
@@ -86,19 +88,6 @@ def diffusers_tiling_suspended(vae: Any) -> Iterator[None]:
             vae.enable_tiling()
 
 
-def free_device_memory(device: torch.device | str) -> int | None:
-    """Free bytes on a CUDA device, counting the allocator's cached blocks;
-    ``None`` off CUDA or when it cannot be read."""
-    device = torch.device(device)
-    if device.type != "cuda" or not torch.cuda.is_available():
-        return None
-    try:
-        free, _total = torch.cuda.mem_get_info(device)
-    except RuntimeError:
-        return None
-    return free + torch.cuda.memory_reserved(device) - torch.cuda.memory_allocated(device)
-
-
 def decode_within_memory(
     z: Tensor,
     *,
@@ -114,7 +103,7 @@ def decode_within_memory(
     doomed attempt and its out-of-memory unwind; an estimate that proves
     too small still falls back to tiles.
     """
-    free = free_device_memory(device)
+    free = available_cuda_bytes(device)
     if free is None or bytes_needed <= free:
         try:
             return untiled(z)

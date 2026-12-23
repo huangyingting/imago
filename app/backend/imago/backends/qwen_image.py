@@ -23,7 +23,7 @@ from ..models.qwen_chat import IMAGE_SLOT, chat_template
 from ..models.text_encoder import (
     IM_START,
     Qwen3VLTextEncoder,
-    load_qwen3vl_8b,
+    load_qwen3vl_8b_from,
     qwen3vl_8b_component,
 )
 from ..degrid import suppress_vae_nyquist_grid
@@ -31,7 +31,7 @@ from ..vae_decode import decode_items
 from ..components import COMPONENTS, Component, ComponentCache, ComponentRuntime
 from .component_backend import ComponentBackend
 from .base import RefineSettings, RenderRequest, StageTimer, progress_label
-from .configuration import RuntimeEnvironment, bundle_assets, runtime_settings
+from .configuration import RuntimeEnvironment, bundle_assets, runtime_settings, settings_options
 from .qwen_image_contract import DENOISE_PROGRAM_ID, DESCRIPTOR, REMOVE_BACKGROUND_PROMPT
 from .render_planning import CompiledRender, single_pass
 
@@ -224,11 +224,8 @@ class QwenImageRuntime(ComponentRuntime):
         self.models = models
         dtype = str(models.dtype)
         self.components = {
-            "dit": Component(BACKEND_ID, "dit", (models.dit,), (dtype, models.acceleration_mode), models.device, immutable=True),
-            "text_encoder": qwen3vl_8b_component(
-                BACKEND_ID, models.text_encoder, device=models.device, dtype=models.dtype,
-                fp8_backend=models.fp8_backend, int8_backend=models.int8_backend,
-            ),
+            "dit": Component(BACKEND_ID, "dit", (models.dit,), settings_options(models), models.device, immutable=True),
+            "text_encoder": qwen3vl_8b_component(BACKEND_ID, models),
             "vae": Component(BACKEND_ID, "vae", (models.vae,), (dtype,), models.device, immutable=True),
         }
         self._model_sampling = sampling.FlowModelSampling(shift=QWEN_IMAGE21_SHIFT)
@@ -240,19 +237,15 @@ class QwenImageRuntime(ComponentRuntime):
     def _load_dit(self) -> QwenImage21Transformer2DModel:
         from safetensors.torch import load_file
 
-        raw = load_file(str(self.models.dit))
-        checkpoint = parse_quantized_checkpoint(
-            {strip_checkpoint_prefix(key): val for key, val in raw.items()}, label="Qwen-Image",
-        )
-        del raw
-        with torch.device("meta"):
-            model = QwenImage21Transformer2DModel(**_detect_dit_config(checkpoint.state))
-        loaders.load_quantized_into(
-            model, checkpoint, device=self.models.device, dtype=self.models.dtype,
+        model = loaders.build_quantized_dit(
+            parse_quantized_checkpoint(
+                {strip_checkpoint_prefix(key): val for key, val in load_file(str(self.models.dit)).items()},
+                label="Qwen-Image",
+            ),
+            lambda state: QwenImage21Transformer2DModel(**_detect_dit_config(state)),
+            label="Qwen-Image", device=self.models.device, dtype=self.models.dtype,
             fp8_backend=self.models.fp8_backend, int8_backend=self.models.int8_backend,
         )
-        del checkpoint
-        loaders.finalize_dit_quantization(model, label="Qwen-Image")
         accel.tune_backends()
         model.optimize_for_inference(int8_turbo=(self.models.acceleration_mode == "turbo"))
         if torch.device(self.models.device).type == "cuda":
@@ -268,10 +261,7 @@ class QwenImageRuntime(ComponentRuntime):
         return self.component("text_encoder", self._load_text_encoder)
 
     def _load_text_encoder(self) -> Qwen3VLTextEncoder:
-        return load_qwen3vl_8b(
-            self.models.text_encoder, device=self.models.device, dtype=self.models.dtype,
-            fp8_backend=self.models.fp8_backend, int8_backend=self.models.int8_backend,
-        )
+        return load_qwen3vl_8b_from(self.models)
 
     @property
     def vae(self):

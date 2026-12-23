@@ -48,7 +48,7 @@ export interface LaneProgress {
   percent: number | null;
 }
 
-function numeric(value: unknown): number | null {
+export function numeric(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 

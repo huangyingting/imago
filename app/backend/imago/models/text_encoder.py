@@ -28,6 +28,7 @@ from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import torch
 import torch.nn.functional as F
@@ -170,14 +171,22 @@ QWEN3VL_8B_CONFIG = {
 QWEN3VL_8B_LOADER = "qwen3-vl-8b"
 
 
-def qwen3vl_8b_component(
-    owner: str, checkpoint: Path, *, device: str, dtype: torch.dtype, fp8_backend: str, int8_backend: str,
-) -> Component:
-    """The Qwen3-VL 8B encoder component: every backend that declares it
-    through here shares one copy loaded by :func:`load_qwen3vl_8b`."""
+def qwen3vl_8b_component(owner: str, models: Any) -> Component:
+    """The Qwen3-VL 8B encoder a runtime's settings name (``text_encoder``,
+    device, dtype and backends): every backend that declares it through
+    here shares one copy loaded by :func:`load_qwen3vl_8b_from`."""
     return Component(
-        owner, "text_encoder", (checkpoint,), (str(dtype), fp8_backend, int8_backend), device,
+        owner, "text_encoder", (models.text_encoder,), (str(models.dtype), models.fp8_backend, models.int8_backend),
+        models.device,
         immutable=True, loader=QWEN3VL_8B_LOADER,
+    )
+
+
+def load_qwen3vl_8b_from(models: Any) -> Qwen3VLTextEncoder:
+    """Load the encoder :func:`qwen3vl_8b_component` declares for ``models``."""
+    return load_qwen3vl_8b(
+        models.text_encoder, device=models.device, dtype=models.dtype,
+        fp8_backend=models.fp8_backend, int8_backend=models.int8_backend,
     )
 
 

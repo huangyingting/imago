@@ -39,7 +39,7 @@ from .jobs import (
 )
 from .loaders import available_generation_models, available_supported_lora_collections
 from .output_paths import COMPARISON_OUTPUT_DIRECTORY
-from .text_fields import text_field
+from .fields import text_field
 
 if TYPE_CHECKING:
     from .workflow import WorkflowConfig

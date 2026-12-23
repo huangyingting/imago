@@ -12,7 +12,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useDialogFocus, useScrollLock } from "../../../hooks/useOverlay";
 import { useI18n } from "../../../i18n";
 import { api } from "../../../lib/api";
-import { type CanvasRect, copyCanvas, strokeRect } from "../../../lib/canvas";
+import { type CanvasRect, copyCanvas, newCanvas, strokeRect } from "../../../lib/canvas";
 import type { IdentityReference } from "../../../types/api";
 import { referenceFullUrl } from "../domain";
 
@@ -88,10 +88,7 @@ export function MaskPainterModal({
   const initCanvases = useCallback(
     (w: number, h: number) => {
       setCanvasDims({ width: w, height: h });
-      const mask = document.createElement("canvas");
-      mask.width = w;
-      mask.height = h;
-      maskCanvasRef.current = mask;
+      maskCanvasRef.current = newCanvas(w, h);
       undoStackRef.current = [];
       setCanUndo(false);
       const display = displayCanvasRef.current;
@@ -264,9 +261,7 @@ export function MaskPainterModal({
     setError(null);
     try {
       // Export binary grayscale mask PNG: white = painted region, black = keep.
-      const out = document.createElement("canvas");
-      out.width = mask.width;
-      out.height = mask.height;
+      const out = newCanvas(mask.width, mask.height);
       const outCtx = out.getContext("2d");
       const maskCtx = mask.getContext("2d");
       if (!outCtx || !maskCtx) {

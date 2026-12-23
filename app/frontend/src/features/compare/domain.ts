@@ -382,6 +382,18 @@ export function persistComparisonId(id: string | null): void {
   }
 }
 
+function loraSearchTerms(target: ComparisonRunSummary["base_loras"][number]) {
+  return [
+    target.id,
+    target.item_id,
+    target.label,
+    target.native_label,
+    target.collection_id,
+    target.collection_label,
+    target.category,
+  ];
+}
+
 export function comparisonSearchText(item: ComparisonRunSummary): string {
   return [
     item.name,
@@ -396,36 +408,12 @@ export function comparisonSearchText(item: ComparisonRunSummary): string {
     item.profile?.id,
     item.profile?.label,
     item.profile?.native_label,
-    ...item.base_loras.flatMap((target) => [
-      target.id,
-      target.item_id,
-      target.label,
-      target.native_label,
-      target.collection_id,
-      target.collection_label,
-      target.category,
-    ]),
-    ...item.target_loras.flatMap((target) => [
-      target.id,
-      target.item_id,
-      target.label,
-      target.native_label,
-      target.collection_id,
-      target.collection_label,
-      target.category,
-    ]),
+    ...item.base_loras.flatMap(loraSearchTerms),
+    ...item.target_loras.flatMap(loraSearchTerms),
     ...(item.configurations ?? []).flatMap((configuration) => [
       configuration.label,
       configuration.model,
-      ...configuration.loras.flatMap((target) => [
-        target.id,
-        target.item_id,
-        target.label,
-        target.native_label,
-        target.collection_id,
-        target.collection_label,
-        target.category,
-      ]),
+      ...configuration.loras.flatMap(loraSearchTerms),
     ]),
   ]
     .filter(Boolean)

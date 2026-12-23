@@ -1,6 +1,10 @@
-"""The text fields request stores accept: trimmed, bounded, valid Unicode."""
+"""The fields requests and settings accept: text trimmed, bounded and valid
+Unicode; numbers finite and within their range."""
 
 from __future__ import annotations
+
+import math
+from numbers import Real
 
 
 def text_field(
@@ -26,3 +30,23 @@ def text_field(
     except UnicodeEncodeError as exc:
         raise error(f"{field} must contain valid Unicode") from exc
     return normalized
+
+
+def number_field(
+    value: object,
+    field: str,
+    bounds: tuple[float, float],
+    *,
+    error: type[Exception] = ValueError,
+) -> float:
+    """``value`` as a float; ``error`` names ``field`` when it is not a finite
+    number within ``bounds`` (inclusive)."""
+    low, high = bounds
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, Real)
+        or not math.isfinite(value)
+        or not low <= value <= high
+    ):
+        raise error(f"{field} must be between {low:g} and {high:g}")
+    return float(value)

@@ -18,7 +18,7 @@ import math
 import os
 import pickle
 import re
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -1070,6 +1070,30 @@ def finalize_dit_quantization(model: torch.nn.Module, *, label: str) -> None:
         conversion.converted,
         len(skipped),
     )
+
+
+def build_quantized_dit(
+    checkpoint: Any,
+    build: Callable[[CheckpointState], torch.nn.Module],
+    *,
+    label: str,
+    device: str | torch.device,
+    dtype: torch.dtype,
+    fp8_backend: str,
+    int8_backend: str,
+) -> torch.nn.Module:
+    """The DiT ``build`` makes from a parsed checkpoint's state on the meta
+    device, loaded (:func:`load_quantized_into`) and finalized
+    (:func:`finalize_dit_quantization`). The parsed state is released before
+    finalizing converts the quantized linears."""
+    with torch.device("meta"):
+        model = build(checkpoint.state)
+    load_quantized_into(
+        model, checkpoint, device=device, dtype=dtype, fp8_backend=fp8_backend, int8_backend=int8_backend,
+    )
+    del checkpoint
+    finalize_dit_quantization(model, label=label)
+    return model
 
 
 def _upscale_descriptor(path: str):

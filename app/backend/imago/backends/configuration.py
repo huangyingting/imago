@@ -43,6 +43,13 @@ def runtime_settings(environment: RuntimeEnvironment, plan: ExecutionPlan) -> di
     }
 
 
+def settings_options(models: Any) -> tuple[str, str, str, str]:
+    """The runtime settings that change how a model part is prepared, for
+    its component identity: two runtimes share a loaded part only when
+    these match."""
+    return (str(models.dtype), models.fp8_backend, models.int8_backend, models.acceleration_mode)
+
+
 def bundle_assets(environment: RuntimeEnvironment, plan: ExecutionPlan, *roles: str) -> dict[str, Path]:
     """The files of the plan's bundle that fill ``roles``, under the model root."""
     from ..bundles import resolve_bundle

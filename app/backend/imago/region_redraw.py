@@ -11,7 +11,6 @@ hardcoding model families:
 
 from __future__ import annotations
 
-import base64
 from collections.abc import Callable, Sequence
 from contextlib import nullcontext
 from dataclasses import dataclass, replace
@@ -205,11 +204,7 @@ class RegionRedrawResult:
     total_ms: float
 
     def preview_png_data_url(self) -> str:
-        pil = image_ops.tensor_to_pil(self.image)
-        buf = io.BytesIO()
-        pil.save(buf, format="PNG")
-        encoded = base64.b64encode(buf.getvalue()).decode("ascii")
-        return f"data:image/png;base64,{encoded}"
+        return image_ops.png_data_url(image_ops.tensor_to_pil(self.image))
 
 
 def _align_dimension(value: float, multiple: int, minimum: int, maximum: int) -> int:
@@ -964,13 +959,7 @@ def parse_region_redraw_payload(
 
 def decode_image_data_url(data_url: str, *, max_bytes: int = 32 * 1024 * 1024) -> tuple[Image.Image, str]:
     """Decode a PNG/JPEG/WebP data URL into an RGB PIL image plus a stable content digest."""
-    text = data_url.strip()
-    if "," in text and text.startswith("data:"):
-        _, text = text.split(",", 1)
-    try:
-        raw = base64.b64decode(text, validate=True)
-    except Exception as exc:
-        raise InvalidRedrawRequest("image_data_url is not valid base64 data") from exc
+    raw = image_ops.data_url_bytes(data_url, "image_data_url", InvalidRedrawRequest)
     if not raw or len(raw) > max_bytes:
         raise InvalidRedrawRequest("image_data_url is empty or exceeds size limit")
     try:
