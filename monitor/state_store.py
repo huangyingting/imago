@@ -366,12 +366,21 @@ class StateStore(BaseStateStore):
             ) from exc
 
         self._lock_path = f"{os.path.abspath(path)}.lock"
-        data = self._load()
+        data, upgraded = self._read()
         super().__init__(data)
+        if upgraded:
+            # One release only: write the upgraded state under the file lock.
+            with self._lock, self._file_locked():
+                current, _ = self._read()
+                self._data = current
+                self._save()
 
     def _load(self) -> Dict[str, Any]:
+        return self._read()[0]
+
+    def _read(self) -> tuple[Dict[str, Any], bool]:
         if not os.path.exists(self.path):
-            return {}
+            return {}, False
         try:
             with open(self.path, "r", encoding="utf-8") as fh:
                 data = json.load(fh)
@@ -379,7 +388,11 @@ class StateStore(BaseStateStore):
             raise StateStoreError(
                 f"Cannot load state file {self.path!r}: {exc}"
             ) from exc
-        return validate_state_data(data, f"State file {self.path!r}")
+        # One release only: the caller writes the versioned form back.
+        from state_upgrade import upgrade
+
+        data, upgraded = upgrade(data)
+        return validate_state_data(data, f"State file {self.path!r}"), upgraded
 
     def _ownership_source(self) -> os.stat_result:
         try:

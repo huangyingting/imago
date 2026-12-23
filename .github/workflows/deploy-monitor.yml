@@ -127,6 +127,30 @@ jobs:
             --notification-recipients "$MONITOR_NOTIFICATION_RECIPIENTS" \
             --schedule "$MONITOR_SCHEDULE"
 
+      - name: Check that the deployed monitor loads its state
+        run: |
+          # Listing VMs loads the state blob, so a 200 proves the new code
+          # reads (and, on the first release with a new state format,
+          # upgrades) the production state.
+          host="$(az functionapp show --name "$FUNCTION_APP_NAME" \
+            --resource-group "$AZURE_RESOURCE_GROUP" --query defaultHostName --output tsv)"
+          key="$(az functionapp keys list --name "$FUNCTION_APP_NAME" \
+            --resource-group "$AZURE_RESOURCE_GROUP" --query functionKeys.default --output tsv)"
+          echo "::add-mask::$host"
+          echo "::add-mask::$key"
+          for attempt in $(seq 1 20); do
+            status="$(curl -s -o /dev/null -w '%{http_code}' \
+              -H "x-functions-key: $key" "https://$host/api/v1/vms" || true)"
+            if [ "$status" = 200 ]; then
+              echo "The deployed monitor loads its state."
+              exit 0
+            fi
+            echo "Attempt $attempt: HTTP $status; retrying in 15 seconds."
+            sleep 15
+          done
+          echo "::error::The deployed monitor does not load its state."
+          exit 1
+
       - name: Sign out of Azure
         if: always()
         working-directory: .
