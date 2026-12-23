@@ -5,7 +5,8 @@ from __future__ import annotations
 from http import HTTPStatus
 from typing import Any
 
-from ..http_api import InvalidImageRequest, logger
+from ..image_catalog import InvalidImageRequest
+from ..runtime_status import logger
 from ..recipes import InvalidRecipeRequest
 
 

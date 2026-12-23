@@ -18,11 +18,9 @@ import torch
 from PIL import Image
 
 from imago import image_ops
-from imago.http_api import (
-    HttpApiServer,
-    ImageCatalog,
-    RuntimeStatus,
-)
+from imago.http_api import HttpApiServer
+from imago.image_catalog import ImageCatalog
+from imago.runtime_status import RuntimeStatus
 from imago.region_detection import (
     DetectedRegion,
     InvalidRegionRequest,

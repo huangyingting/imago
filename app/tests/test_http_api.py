@@ -40,24 +40,16 @@ from imago import limits as limits_module
 
 from imago.backends.krea2_contract import bundled_asset
 from imago import favorites as favorites_module
-from imago import depth_estimation, http_api, jobs as jobs_module, metadata
+from imago import composer_options, depth_estimation, http_api, image_catalog, jobs as jobs_module, metadata
 from imago.cli import build_config_parser
 from imago.comparisons import (
     COMPARISON_STORE_VERSION,
     MAX_COMPARISON_RUNS,
 )
 from imago.config import config_options, render_config_template
-from imago.http_api import (
-    HandlerCore,
-    HttpApiServer,
-    ImageCatalog,
-    ImageNotFoundError,
-    InvalidImageRequest,
-    MAX_COMPARISON_REVIEW_REQUEST_BYTES,
-    MAX_JOB_REQUEST_BYTES,
-    RuntimeStatus,
-    UI_ROOT,
-)
+from imago.http_api import HandlerCore, HttpApiServer, MAX_COMPARISON_REVIEW_REQUEST_BYTES, MAX_JOB_REQUEST_BYTES, UI_ROOT
+from imago.image_catalog import ImageCatalog, ImageNotFoundError, InvalidImageRequest
+from imago.runtime_status import RuntimeStatus
 from imago.image_description import (
     ImageDescription,
     InvalidImageDescription,
@@ -74,7 +66,7 @@ def _fresh_model_signatures(monkeypatch):
     may answer from a signature up to two seconds old."""
     from imago import http_api
 
-    monkeypatch.setattr(http_api, "_SIGNATURE_TTL_SECONDS", 0.0)
+    monkeypatch.setattr(composer_options, "_SIGNATURE_TTL_SECONDS", 0.0)
 
 
 def _original_recipe(store):
@@ -452,7 +444,7 @@ def test_image_search_cache_tracks_replaced_revisions(tmp_path, monkeypatch):
         return original_read(image)
 
     monkeypatch.setattr(
-        "imago.http_api.manifest_from_image",
+        "imago.image_catalog.manifest_from_image",
         track_read,
     )
     assert catalog.search(query="old lighthouse")[2] == 1
@@ -933,7 +925,7 @@ def test_publishing_an_output_warms_its_gallery_tiles(tmp_path):
     catalog.wait_for_thumbnail_warm(timeout=30)
 
     record = catalog.get(catalog._image_id("fresh.png"))
-    for side in http_api.WARM_THUMBNAIL_SIDES:
+    for side in image_catalog.WARM_THUMBNAIL_SIDES:
         assert catalog._thumbnail_path(record, side).is_file()
     catalog.close()
 
@@ -1008,7 +1000,7 @@ def test_backfill_warms_tiles_for_images_already_in_the_catalog(tmp_path):
     catalog.wait_for_thumbnail_warm(timeout=60)
 
     for record in catalog.list()[0]:
-        for side in http_api.WARM_THUMBNAIL_SIDES:
+        for side in image_catalog.WARM_THUMBNAIL_SIDES:
             assert catalog._thumbnail_path(record, side).is_file()
     # A second pass has nothing left to do.
     assert catalog.warm_missing_thumbnails() == 0
@@ -1609,15 +1601,15 @@ def test_http_api_distinguishes_missing_and_invalid_generation_data(tmp_path):
 
 
 def test_composer_refiner_models_only_include_1x_models(monkeypatch):
-    monkeypatch.setattr(http_api, "upscale_model_scale", lambda name, root: 1 if name == "custom.pth" else 4)
-    assert http_api._refiner_models(
+    monkeypatch.setattr(composer_options, "upscale_model_scale", lambda name, root: 1 if name == "custom.pth" else 4)
+    assert composer_options._refiner_models(
         ["4x-known.pth", "001_model_x4.pth", "custom.pth"],
         "/models",
     ) == ["custom.pth"]
 
 
 def test_composer_blend_presets_filter_to_installed_models():
-    presets = http_api._blend_presets(
+    presets = composer_options._blend_presets(
         [
             "4x-UltraSharpV2_Lite.pth",
             "4xFaceUpDAT.pth",
@@ -1635,7 +1627,7 @@ def test_composer_blend_presets_filter_to_installed_models():
     ]
     assert presets[1]["refiner_model"] == "1x-SuperScale_RPLKSR_S.safetensors"
     assert presets[3]["refiner_model"] == "1x-SuperScale_RPLKSR_S.safetensors"
-    without_refiner = http_api._blend_presets(
+    without_refiner = composer_options._blend_presets(
         ["4x-UltraSharpV2_Lite.pth", "4xFaceUpDAT.pth"],
         [],
     )
@@ -2771,7 +2763,7 @@ def test_defaults_discovery_does_not_block_submissions(tmp_path, monkeypatch):
         assert release.wait(5)
         return {"cached": True}
 
-    monkeypatch.setattr(http_api, "_composer_options", options)
+    monkeypatch.setattr(composer_options, "build_composer_options", options)
     config = WorkflowConfig(
         output_dir=str(tmp_path / "output"), job_output_dir=str(tmp_path / "jobs"),
         model_root=str(tmp_path / "models"), loras=[],
@@ -2805,14 +2797,14 @@ def test_composer_cache_invalidates_for_model_sidecars(tmp_path, monkeypatch):
     manifest = collection / ".imago-collection.json"
     manifest.write_text("{}")
     calls = []
-    monkeypatch.setattr(http_api, "_composer_options", lambda _cfg: {"call": len(calls)})
-    original = http_api._composer_options
+    monkeypatch.setattr(composer_options, "build_composer_options", lambda _cfg: {"call": len(calls)})
+    original = composer_options.build_composer_options
 
     def options(cfg):
         calls.append(1)
         return original(cfg)
 
-    monkeypatch.setattr(http_api, "_composer_options", options)
+    monkeypatch.setattr(composer_options, "build_composer_options", options)
     config = WorkflowConfig(model_root=str(root), loras=[])
     api = HttpApiServer("127.0.0.1", 0, ImageCatalog(tmp_path / "output", tmp_path / "state"),
                         RuntimeStatus("source"), job_config=config, backfill_thumbnails=False)
@@ -3734,7 +3726,7 @@ def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
     ]
     from imago import dlss5, image_description, prompt_styles, validation, visual_relay
     limits = options["limits"]
-    assert limits == http_api.composer_limits()
+    assert limits == composer_options.composer_limits()
     assert {key: value for key, value in limits.items() if key.startswith("max_")} == {
         "max_prompt_length": MAX_PROMPT_LENGTH,
         "max_prompt_prefix_length": prompt_styles.MAX_PROMPT_PREFIX_LENGTH,
@@ -4108,7 +4100,7 @@ def test_http_api_treats_live_phased_deployment_markers_as_active(
     marker = tmp_path / "deploying"
     marker.write_text(f"{phase} {os.getpid()}")
 
-    assert http_api._deployment_active(marker)
+    assert image_catalog._deployment_active(marker)
 
 
 @pytest.mark.parametrize("phase", ["drain", "starting"])
@@ -4116,21 +4108,21 @@ def test_http_api_ignores_dead_phased_deployment_markers(tmp_path, phase):
     marker = tmp_path / "deploying"
     marker.write_text(f"{phase} 999999999")
 
-    assert not http_api._deployment_active(marker)
+    assert not image_catalog._deployment_active(marker)
 
 
 def test_http_api_fails_closed_for_an_out_of_range_deployment_pid(tmp_path):
     marker = tmp_path / "deploying"
     marker.write_text(f"starting {2**63}")
 
-    assert http_api._deployment_active(marker)
+    assert image_catalog._deployment_active(marker)
 
 
 def test_http_api_blocks_any_uncommitted_deployment_transaction(tmp_path):
     journal = tmp_path / "transaction"
     journal.write_text(f"transaction-active {os.getpid()}")
 
-    assert http_api._deployment_active(None, journal)
+    assert image_catalog._deployment_active(None, journal)
 
 
 @pytest.mark.parametrize(
@@ -4191,7 +4183,7 @@ def test_http_api_fails_closed_for_malformed_deployment_markers(
     marker = tmp_path / "deploying"
     marker.write_text(contents)
 
-    assert http_api._deployment_active(marker)
+    assert image_catalog._deployment_active(marker)
 
 
 def test_http_api_validates_job_submissions_and_accepts_concurrency(tmp_path):
@@ -4671,7 +4663,7 @@ def test_http_api_refuses_an_archive_over_the_size_ceiling(tmp_path, monkeypatch
     _image(output / "a.png")
     runtime = RuntimeStatus("source")
     catalog = ImageCatalog(output, tmp_path / "state")
-    monkeypatch.setattr(http_api, "MAX_ARCHIVE_BYTES", 1)
+    monkeypatch.setattr(image_catalog, "MAX_ARCHIVE_BYTES", 1)
     with HttpApiServer(
         "127.0.0.1",
         0,

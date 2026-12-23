@@ -1623,7 +1623,7 @@ def test_source_files_route_to_independent_service_profiles(tmp_path, monkeypatc
 
 def test_source_render_updates_http_runtime_status(tmp_path, monkeypatch):
     from imago import batch
-    from imago.http_api import RuntimeStatus
+    from imago.runtime_status import RuntimeStatus
     from imago.workflow import WorkflowConfig
 
     source = tmp_path / "prompts.txt"
@@ -2346,7 +2346,7 @@ def test_source_waits_out_a_busy_gpu_without_spending_its_prompt(tmp_path, monke
     the prompt as an out-of-memory failure."""
     import threading
 
-    from imago import batch, http_api
+    from imago import batch, http_api, runtime_status
     from imago.residency import MemoryAdmissionError
     from imago.workflow import WorkflowConfig
 
@@ -2368,7 +2368,7 @@ def test_source_waits_out_a_busy_gpu_without_spending_its_prompt(tmp_path, monke
         retry_oom = []
         monkeypatch.setattr(queue, "retry_oom", lambda *args, **kwargs: retry_oom.append(args))
         rendered = cli._render_pending(
-            cfg, queue, runtime=http_api.RuntimeStatus("source"), stop_event=threading.Event(), max_prompts=1,
+            cfg, queue, runtime=runtime_status.RuntimeStatus("source"), stop_event=threading.Event(), max_prompts=1,
         )
         assert rendered == 1
         assert attempts == ["one prompt", "one prompt"]

@@ -10,7 +10,7 @@ from PIL import Image
 from PIL.PngImagePlugin import PngInfo
 
 from imago import metadata
-from imago.http_api import ImageCatalog
+from imago.image_catalog import ImageCatalog
 
 
 def elapsed(action):

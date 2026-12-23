@@ -15,7 +15,9 @@ from pathlib import Path
 
 import pytest
 
-from imago.http_api import HttpApiServer, ImageCatalog, RuntimeStatus
+from imago.http_api import HttpApiServer
+from imago.image_catalog import ImageCatalog
+from imago.runtime_status import RuntimeStatus
 from imago.jobs import SubmittedJobQueue
 from imago.workflow import WorkflowConfig
 

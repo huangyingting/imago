@@ -184,7 +184,7 @@ def _copy_database(source: Path, target: Path) -> None:
 
 
 def create_backup(config: str | Path, state: str | Path, roots: dict[str, str | Path], destination: str | Path) -> dict:
-    from .http_api import ImageCatalog
+    from .image_catalog import ImageCatalog
     from .favorites import FavoriteStore
 
     raw_destination = Path(destination).expanduser()

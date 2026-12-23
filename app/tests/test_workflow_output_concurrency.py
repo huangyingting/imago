@@ -5,7 +5,7 @@ from threading import Event, Lock, Thread
 import torch
 from PIL import Image
 
-from imago import batch, cli, http_api, image_output, workflow
+from imago import batch, cli, http_api, image_output, runtime_status, workflow
 
 
 def test_cpu_saves_serialize_without_blocking_the_next_inference(monkeypatch, tmp_path):
@@ -164,7 +164,7 @@ def test_source_skips_inflight_save_and_marks_only_after_disk(monkeypatch, tmp_p
 
     monkeypatch.setattr(image_output, "tensor_to_pil", convert)
     cfg = workflow.WorkflowConfig(width=8, height=8, device="cpu", output_dir=str(tmp_path / "output"), filename="image", subdir="", save=True, save_intermediates=False)
-    runtime = http_api.RuntimeStatus("source")
+    runtime = runtime_status.RuntimeStatus("source")
     with batch.SourceQueue(source, tmp_path / "state") as queue, workflow.OutputWriter() as writer:
         runtime.output_writer = writer
         queue.reconcile()
@@ -193,7 +193,7 @@ def test_source_save_failure_remains_pending_and_stops_worker(monkeypatch, tmp_p
     def fail(output):
         raise OSError("disk unavailable")
     monkeypatch.setattr(workflow, "_save_workflow", fail)
-    runtime = http_api.RuntimeStatus("source")
+    runtime = runtime_status.RuntimeStatus("source")
     stop = Event()
     cfg = workflow.WorkflowConfig(width=8, height=8, device="cpu", save=True)
     with batch.SourceQueue(source, tmp_path / "state") as queue, workflow.OutputWriter() as writer:
@@ -208,7 +208,7 @@ def test_source_save_failure_remains_pending_and_stops_worker(monkeypatch, tmp_p
 
 
 def test_late_output_does_not_clear_current_runtime():
-    runtime = http_api.RuntimeStatus("source")
+    runtime = runtime_status.RuntimeStatus("source")
     events = []
     runtime.set_observer(lambda event, payload: events.append((event, payload)))
     runtime.begin({"job_id": "first"})

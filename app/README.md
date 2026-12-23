@@ -2918,7 +2918,13 @@ backend/imago/
   blend.py         optional model-upscale / Lanczos / blend stage
   cli.py           `imago` command line entry point
   batch.py         prompt file/folder queue and persistent resume ledger
-  http_api.py      loopback monitoring and generated-image management API
+  http_api.py      loopback HTTP server: routing, error mapping, responses
+  http_routes/     the API's route handlers, one module per resource
+  image_catalog.py gallery image records, thumbnails, manifests and archives
+  composer_options.py  the models, presets, limits and defaults the Studio reads
+  runtime_status.py    worker, source-lane and idle-lane status and its events
+  run_store.py     comparison and workflow runs stored beside the jobs
+  snapback.py      diff snapback: restores pixels a same-size edit left alone
   config.py        TOML service configuration
   accel.py         transparent backend tuning and regional torch.compile
   planning.py      execution plans and capabilities read from backend descriptors
