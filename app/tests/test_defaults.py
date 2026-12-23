@@ -1,7 +1,7 @@
 import dataclasses
 
 from imago import profiles
-from imago.cli import build_config_parser
+from imago.cli_options import build_config_parser
 from imago.config import config_options
 from imago.defaults import PIPELINE_DEFAULTS
 from imago.profiles import (

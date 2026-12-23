@@ -504,7 +504,7 @@ def test_z_image_bundle_and_plan_resolution():
 
 
 def test_cross_model_tiled_redraw_planning_and_job_roundtrip():
-    from imago import job_requests, jobs
+    from imago import job_requests
 
     # Krea2 base -> Z-Image Turbo 2nd-stage refine
     cfg = workflow.WorkflowConfig(
@@ -703,7 +703,6 @@ def test_z_image_recipe_update_strips_inherited_decode_vae(tmp_path):
         )
 
     # Switching backends when default base config has tiled_redraw + color_match enabled
-    from imago import jobs
 
     tiled_base = workflow.WorkflowConfig(
         model_root=str(tmp_path / "models"),

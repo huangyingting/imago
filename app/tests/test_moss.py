@@ -262,7 +262,8 @@ def test_moss_metadata_records_actual_components_and_sampling_protocol():
     [("moss-image-sft", MODEL_NAME, 25, 3, "beta"), ("moss-image-sft-dmd", DMD_NAME, 8, 1, "moss")],
 )
 def test_moss_cli_profile_round_trip(tmp_path, profile, model, steps, cfg_value, scheduler):
-    from imago.cli import config_from_args, main, parse_args
+    from imago.cli import main
+    from imago.cli_options import config_from_args, parse_args
 
     path = str(tmp_path / "moss.toml")
     assert main(["--generate-config", path]) == 0

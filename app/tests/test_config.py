@@ -17,7 +17,8 @@ import pytest
 import imago.cli as cli
 import imago.cli_options as cli_options
 from imago import config as config_module
-from imago.cli import config_from_args, main, parse_args
+from imago.cli import main
+from imago.cli_options import config_from_args, parse_args
 from imago.planning import resolve_execution_plan
 from imago.profiles import PROFILE_MANAGED_KEYS
 from imago.recipes import RecipeStore
@@ -130,7 +131,7 @@ def test_recipe_bootstrap_prunes_generation_keys_but_keeps_operations(tmp_path):
         "tiled-redraw-seed = 43\n"
         "seedvr2-seed = 44\n"
     )
-    parser = cli.build_config_parser()
+    parser = cli_options.build_config_parser()
     original = file.read_text()
 
     removed = config_module.prune_recipe_generation_settings(
@@ -2347,7 +2348,7 @@ def test_source_waits_out_a_busy_gpu_without_spending_its_prompt(tmp_path, monke
     the prompt as an out-of-memory failure."""
     import threading
 
-    from imago import batch, http_api, runtime_status
+    from imago import batch, runtime_status
     from imago.residency import MemoryAdmissionError
     from imago.workflow import WorkflowConfig
 

@@ -15,19 +15,16 @@ from typing import TYPE_CHECKING, Any
 from . import asset_checks
 from .backends.registry import known_samplers, known_schedulers
 from .evaluations import (
-    COMPARISON_TEMPLATE_PROFILE_IDS,
-    EVALUATION_CATALOG_VERSION,
-    PROFILES,
-    SCENARIOS,
-    InvalidEvaluationPlan,
-    ScenarioSpec,
     evaluation_json,
     load_evaluation_contracts,
     plan_fingerprint,
+    profile_json,
     scenario_json,
     select_scenarios,
     stable_seed,
 )
+from .evaluation_catalog import PROFILES, SCENARIOS, InvalidEvaluationPlan, ScenarioSpec
+from .evaluation_catalog import COMPARISON_TEMPLATE_PROFILE_IDS, EVALUATION_CATALOG_VERSION
 from .limits import BASE_ONLY_PRESET, MAX_PROMPT_LENGTH, MAX_SAMPLING_STEPS
 from .job_requests import InvalidJobRequest, JobParameters
 from .loaders import available_generation_models, available_supported_lora_collections
@@ -242,12 +239,12 @@ def comparison_options(cfg: WorkflowConfig) -> dict[str, Any]:
             for scenario in SCENARIOS.values()
         ],
         "profiles": [
-            profile.as_json()
+            profile_json(profile)
             for profile in PROFILES.values()
         ],
         "templates": [
             {
-                **PROFILES[profile_id].as_json(),
+                **profile_json(PROFILES[profile_id]),
                 "scenario_count": len(PROFILES[profile_id].scenario_ids),
                 "budgets": dict(PROFILES[profile_id].budgets),
             }
@@ -1990,7 +1987,7 @@ def _plan_unified_comparison(
             else {}
         ),
         "seed_batches": selection.seed_batches,
-        "profile": selection.profile.as_json(),
+        "profile": profile_json(selection.profile),
         "protocol": selection.protocol,
         "evaluation_contracts": [
             target["_evaluation_contract"]
@@ -2088,7 +2085,7 @@ def _plan_unified_comparison(
         "kind": selection.kind,
         "protocol": selection.protocol,
         "catalog_version": EVALUATION_CATALOG_VERSION,
-        "profile": selection.profile.as_json(),
+        "profile": profile_json(selection.profile),
         "effect_mode": selection.profile.effect_mode,
         "difference": difference,
         "differences": differences,

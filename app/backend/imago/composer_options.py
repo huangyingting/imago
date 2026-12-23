@@ -23,7 +23,7 @@ from .job_requests import (
     MAX_JOB_SUBDIR_CHARS,
     JobEnhancement,
 )
-from .evaluations import EVALUATION_SIDECAR
+from .evaluation_catalog import EVALUATION_SIDECAR
 from .model_layout import SEEDVR2_DIR
 from .loaders import LORA_COLLECTION_MANIFEST, LORA_COLLECTION_METADATA, MODEL_SUFFIXES, available_supported_lora_collections, available_generation_models, available_models, upscale_model_scale, upscale_model_scale_hint
 from .seedvr2.color_fix import COLOR_CORRECTIONS

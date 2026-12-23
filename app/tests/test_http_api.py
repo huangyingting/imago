@@ -41,7 +41,7 @@ from imago import limits as limits_module
 from imago.backends.krea2_contract import bundled_asset
 from imago import favorites as favorites_module
 from imago import composer_options, depth_estimation, http_api, image_catalog, job_requests, jobs as jobs_module, metadata
-from imago.cli import build_config_parser
+from imago.cli_options import build_config_parser
 from imago.comparisons import COMPARISON_STORE_VERSION
 from imago.comparison_runs import MAX_COMPARISON_RUNS
 from imago.config import config_options, render_config_template
@@ -63,8 +63,6 @@ from imago.workflow import WorkflowConfig
 def _fresh_model_signatures(monkeypatch):
     """Tests change model files and read them back at once; the service
     may answer from a signature up to two seconds old."""
-    from imago import http_api
-
     monkeypatch.setattr(composer_options, "_SIGNATURE_TTL_SECONDS", 0.0)
 
 

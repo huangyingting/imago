@@ -22,16 +22,9 @@ from imago.comparison_runs import (
     comparison_export_markdown,
 )
 from imago import comparisons
-from imago.evaluations import (
-    ADULT_SCENARIOS,
-    EVALUATION_CATALOG_VERSION,
-    PROFILES,
-    SCENARIOS,
-    InvalidEvaluationPlan,
-    compile_scenario,
-    scenario_json,
-    select_scenarios,
-)
+from imago.evaluations import compile_scenario, scenario_json, select_scenarios
+from imago.evaluation_catalog import PROFILES, SCENARIOS, InvalidEvaluationPlan
+from imago.evaluation_catalog import ADULT_SCENARIOS, EVALUATION_CATALOG_VERSION
 from imago.jobs import SubmittedJobQueue
 from imago.limits import MAX_SAMPLING_STEPS
 from imago.workflow import (
