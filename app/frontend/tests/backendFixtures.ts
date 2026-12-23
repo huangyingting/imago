@@ -8,11 +8,13 @@ import type {
   GenerationDefaults,
   ModelBackend,
   StudioWorkflowDefinition,
+  WorkflowTemplatesResponse,
 } from "../src/types/api";
 import limits from "./fixtures/composer-limits.json";
 import options from "./fixtures/composer-options.json";
 import generationDefaults from "./fixtures/generation-defaults.json";
 import fixtures from "./fixtures/model-backends.json";
+import workflowCatalog from "./fixtures/workflow-catalog.json";
 
 /**
  * Per-model descriptions, request bounds and the default recipe exactly as
@@ -139,3 +141,8 @@ export function withPublishedWorkflows<T extends { options: ComposerOptions }>(d
   const guidanceModels = guidanceAvailable ? (compatible.length > 0 ? compatible : models) : [];
   return { ...defaults, options: { ...options, workflows: studioWorkflows(models, guidanceModels) } };
 }
+
+/** The template catalog's categories and toggle labels, as the service publishes them. */
+export const WORKFLOW_CATALOG = workflowCatalog as Pick<
+  WorkflowTemplatesResponse, "categories" | "toggle_labels" | "max_slot_items" | "output_side"
+>;

@@ -11,7 +11,9 @@ from typing import Any
 from ..http_api import ImageNotFoundError, InvalidImageRequest, logger
 from ..identity_references import InvalidIdentityReference
 from ..jobs import InvalidJobRequest, JobNotFoundError, SubmittedJobSchemaError
+from ..backends.base import BACKEND_TOGGLES, FEATURE_SETTINGS
 from ..workflow_templates import (
+    TEMPLATE_CATEGORIES,
     InvalidWorkflowRunRequest,
     InvalidWorkflowTemplateRequest,
     MAX_OUTPUT_SIDE,
@@ -36,6 +38,19 @@ _IMAGE_FORMAT_CONTENT_TYPES = {
     "WEBP": "image/webp",
 }
 
+
+
+def catalog_vocabulary() -> dict[str, Any]:
+    """The bounds, template categories (in display order) and backend toggle
+    labels the template catalog publishes."""
+    return {
+        # The most images one template slot may take.
+        "max_slot_items": MAX_RUN_ITEMS,
+        # Bounds of a requested output width or height.
+        "output_side": {"min": MIN_OUTPUT_SIDE, "max": MAX_OUTPUT_SIDE},
+        "categories": [{"id": category, "label": label} for category, label in TEMPLATE_CATEGORIES],
+        "toggle_labels": {name: FEATURE_SETTINGS[name].label for name in BACKEND_TOGGLES},
+    }
 
 class WorkflowRoutes:
     """Guided workflow templates and batch workflow runs."""
@@ -119,10 +134,7 @@ class WorkflowRoutes:
                 "model_backends": model_backends,
                 "sizes": sizes,
                 "enhancement_presets": enhancement_presets,
-                # The most images one template slot may take.
-                "max_slot_items": MAX_RUN_ITEMS,
-                # Bounds of a requested output width or height.
-                "output_side": {"min": MIN_OUTPUT_SIDE, "max": MAX_OUTPUT_SIDE},
+                **catalog_vocabulary(),
             },
         )
 

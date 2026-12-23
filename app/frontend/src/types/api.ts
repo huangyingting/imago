@@ -1501,6 +1501,10 @@ export interface WorkflowTemplatesResponse {
   max_slot_items: number;
   /** Bounds of a requested output width or height. */
   output_side: Required<NumericRange>;
+  /** Template categories in display order. */
+  categories: Array<{ id: WorkflowTemplateCategory; label: string }>;
+  /** Labels of the backend toggles a template may set. */
+  toggle_labels: Record<string, string>;
 }
 
 export interface WorkflowTemplateResponse {

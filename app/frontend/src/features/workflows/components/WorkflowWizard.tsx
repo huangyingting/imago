@@ -21,7 +21,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { isMessageKey, useI18n, type Translate } from "../../../i18n";
+import { isMessageKey, serviceLabel, useI18n, type Translate } from "../../../i18n";
 import { api } from "../../../lib/api";
 import type {
   IdentityReference,
@@ -40,7 +40,6 @@ import type {
   WorkflowTemplateSlot,
 } from "../../../types/api";
 import {
-  categoryLabelKey,
   defaultVariableValues,
   estimateItemCount,
   modelDisplayName,
@@ -63,7 +62,6 @@ import {
   variableLabel,
   variableOptionLabel,
   variablePlaceholder,
-  WORKFLOW_CATEGORIES,
 } from "../domain";
 import { GalleryPickerModal } from "./GalleryPickerModal";
 import { MaskPainterModal } from "./MaskPainterModal";
@@ -84,6 +82,10 @@ interface WorkflowWizardProps {
   sizes: SizePresetOption[];
   /** Bounds of a requested output side; null until the service lists them. */
   outputSide: Required<NumericRange> | null;
+  /** Template categories in display order, as the service publishes them. */
+  categories: Array<{ id: WorkflowTemplateCategory; label: string }>;
+  /** Labels of the backend toggles a template may set. */
+  toggleLabels: Record<string, string>;
   recentReferences: IdentityReference[];
   stagedImageIds?: string[];
   onClearStagedImages?: () => void;
@@ -101,11 +103,6 @@ interface WorkflowWizardProps {
 
 type WizardStep = 1 | 2 | 3;
 
-const TOGGLE_LABELS: Record<string, string> = {
-  snapback: "Snapback",
-  magic_prompt: "Magic Prompt",
-  vae_degrid: "VAE degrid",
-};
 
 function modeBadgeText(
   template: WorkflowTemplate,
@@ -125,6 +122,8 @@ export function WorkflowWizard({
   modelBackends,
   sizes,
   outputSide,
+  categories,
+  toggleLabels,
   recentReferences,
   stagedImageIds = [],
   onClearStagedImages,
@@ -361,7 +360,7 @@ export function WorkflowWizard({
   const handleImportTemplateFile = async (file: File) => {
     try {
       const content = await file.text();
-      const draft = parseImportedTemplateJson(content);
+      const draft = parseImportedTemplateJson(content, categories);
       onImportTemplate?.(draft);
     } catch (error) {
       onNotify(
@@ -703,8 +702,10 @@ export function WorkflowWizard({
       >
         <div className="workflow-card__top">
           <span className="workflow-badge">
-            {t(
-              categoryLabelKey(template.category) as Parameters<typeof t>[0],
+            {serviceLabel(
+              categories.find((item) => item.id === template.category)?.label ?? template.category,
+              locale,
+              t,
             )}
           </span>
           <span className="workflow-badge workflow-badge--muted">
@@ -888,7 +889,9 @@ export function WorkflowWizard({
               role="tablist"
               aria-label={t("Template categories")}
             >
-              {WORKFLOW_CATEGORIES.map((cat) => (
+              {[{ id: "all" as const, label: t("All templates") }, ...categories.map((cat) => ({
+                id: cat.id, label: serviceLabel(cat.label, locale, t),
+              }))].map((cat) => (
                 <button
                   key={cat.id}
                   type="button"
@@ -897,7 +900,7 @@ export function WorkflowWizard({
                   className={`workflow-pill ${categoryFilter === cat.id ? "is-active" : ""}`}
                   onClick={() => setCategoryFilter(cat.id)}
                 >
-                  {t(cat.label as Parameters<typeof t>[0])}
+                  {cat.label}
                 </button>
               ))}
             </div>
@@ -1774,11 +1777,7 @@ export function WorkflowWizard({
                       }
                     />
                     <span>
-                      {t(
-                        (TOGGLE_LABELS[paramId] ?? paramId) as Parameters<
-                          typeof t
-                        >[0],
-                      )}
+                      {serviceLabel(toggleLabels[paramId] ?? paramId, locale, t)}
                     </span>
                   </label>
                 ))}

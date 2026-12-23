@@ -26,6 +26,7 @@ import type {
   WorkflowRun,
   WorkflowTemplate,
   WorkflowTemplateDraft,
+  WorkflowTemplatesResponse,
 } from "../types/api";
 
 export interface WorkflowFocus {
@@ -66,6 +67,8 @@ export function WorkflowsView({
   const [sizes, setSizes] = useState<SizePresetOption[]>([]);
   const [maxSlotItems, setMaxSlotItems] = useState(1);
   const [outputSide, setOutputSide] = useState<Required<NumericRange> | null>(null);
+  const [categories, setCategories] = useState<WorkflowTemplatesResponse["categories"]>([]);
+  const [toggleLabels, setToggleLabels] = useState<Record<string, string>>({});
   const [recentReferences, setRecentReferences] = useState<IdentityReference[]>([]);
   const [stagedImageIds, setStagedImageIds] = useState<string[]>([]);
   const [catalogLoading, setCatalogLoading] = useState(true);
@@ -104,6 +107,8 @@ export function WorkflowsView({
       setSizes(catalog.sizes);
       setMaxSlotItems(catalog.max_slot_items);
       setOutputSide(catalog.output_side);
+      setCategories(catalog.categories);
+      setToggleLabels(catalog.toggle_labels);
       setRecentReferences(refs.references);
     } catch (error) {
       if (signal?.aborted) return;
@@ -484,6 +489,8 @@ export function WorkflowsView({
             modelBackends={modelBackends}
             sizes={sizes}
             outputSide={outputSide}
+            categories={categories}
+            toggleLabels={toggleLabels}
             recentReferences={recentReferences}
             stagedImageIds={stagedImageIds}
             onClearStagedImages={() => setStagedImageIds([])}
@@ -570,6 +577,7 @@ export function WorkflowsView({
         modelBackends={modelBackends}
         maxSlotItems={maxSlotItems}
         outputSide={outputSide}
+        categories={categories}
         saving={editorSaving}
         error={editorError}
         onClose={() =>

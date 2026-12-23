@@ -22,6 +22,7 @@ FIXTURE = FIXTURES / "model-backends.json"
 LIMITS_FIXTURE = FIXTURES / "composer-limits.json"
 DEFAULTS_FIXTURE = FIXTURES / "generation-defaults.json"
 OPTIONS_FIXTURE = FIXTURES / "composer-options.json"
+WORKFLOW_CATALOG_FIXTURE = FIXTURES / "workflow-catalog.json"
 #: Where the exported service writes images; ``/v1/defaults`` reports it.
 OUTPUT_ROOT = "/data/imago/output"
 #: File name of the undeclared checkpoint exported for each backend that
@@ -98,6 +99,13 @@ def render_options() -> str:
     return _dump(options)
 
 
+def render_workflow_catalog() -> str:
+    sys.path.insert(0, str(APP / "backend"))
+    from imago.http_routes.workflows import catalog_vocabulary
+
+    return _dump(catalog_vocabulary())
+
+
 def render_defaults() -> str:
     """``/v1/defaults`` without its options, for a service on the default
     configuration whose seed is random."""
@@ -119,6 +127,7 @@ if __name__ == "__main__":
         (FIXTURE, render()),
         (LIMITS_FIXTURE, render_limits()),
         (DEFAULTS_FIXTURE, render_defaults()),
+        (WORKFLOW_CATALOG_FIXTURE, render_workflow_catalog()),
         (OPTIONS_FIXTURE, render_options()),
     ):
         path.write_text(text, encoding="utf-8")

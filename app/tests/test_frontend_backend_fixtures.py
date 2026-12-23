@@ -46,3 +46,11 @@ def test_frontend_options_fixture_matches_server_options():
         "frontend/tests/fixtures/composer-options.json is stale; run "
         "`.venv/bin/python tools/export_backend_fixtures.py` from app/"
     )
+
+
+def test_frontend_workflow_catalog_fixture_matches_server_catalog():
+    module = _tool()
+    assert module.WORKFLOW_CATALOG_FIXTURE.read_text(encoding="utf-8") == module.render_workflow_catalog(), (
+        "frontend/tests/fixtures/workflow-catalog.json is stale; run "
+        "`.venv/bin/python tools/export_backend_fixtures.py` from app/"
+    )
