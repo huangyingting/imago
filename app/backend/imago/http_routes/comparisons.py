@@ -13,11 +13,13 @@ from ..comparisons import (
     ComparisonReviewConflictError,
     InvalidComparisonRequest,
     attach_job_ids,
+    plan_comparison,
+    preview_comparison,
+)
+from ..comparison_runs import (
     comparison_export_json,
     comparison_export_markdown,
     comparison_review_summary,
-    plan_comparison,
-    preview_comparison,
 )
 from ..image_catalog import InvalidImageRequest
 from ..runtime_status import logger
