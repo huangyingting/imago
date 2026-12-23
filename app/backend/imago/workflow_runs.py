@@ -3,7 +3,6 @@ the runs stored beside them, their summaries and item retries."""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Callable, Mapping, Sequence
 import functools
 import json
 import math
@@ -12,6 +11,7 @@ import re
 import secrets
 import sqlite3
 import uuid
+from typing import TYPE_CHECKING, Any, Callable, Mapping, Sequence
 
 from .backends.base import BACKEND_TOGGLES, BackendDescriptor, ReferenceMode
 from .backends.registry import descriptor_for

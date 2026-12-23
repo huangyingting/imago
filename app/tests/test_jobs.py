@@ -14,11 +14,8 @@ from model_fixtures import write_krea2_checkpoint, write_krea2_lora, write_model
 from imago import batch, cli, job_requests, jobs as jobs_module
 from imago.backends.krea2_contract import bundled_asset
 from imago.planning import resolve_execution_plan
-from imago.comparisons import (
-    COMPARISON_STORE_VERSION,
-    ComparisonNotFoundError,
-    ComparisonStore,
-)
+from imago.comparisons import COMPARISON_STORE_VERSION, ComparisonNotFoundError
+from imago.comparison_runs import ComparisonStore
 from imago.identity_references import IdentityReferenceStore
 from imago.limits import MAX_PROMPT_LENGTH
 from imago.jobs import (

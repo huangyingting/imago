@@ -9,15 +9,17 @@ from model_fixtures import write_krea2_checkpoint, write_krea2_lora
 
 from imago.comparisons import (
     COMPARISON_STORE_VERSION,
-    MAX_COMPARISON_RUNS,
     ComparisonNotFoundError,
     ComparisonReviewConflictError,
-    ComparisonStore,
     InvalidComparisonRequest,
     attach_job_ids,
+    comparison_options,
+)
+from imago.comparison_runs import (
+    MAX_COMPARISON_RUNS,
+    ComparisonStore,
     comparison_export_json,
     comparison_export_markdown,
-    comparison_options,
 )
 from imago import comparisons
 from imago.evaluations import (

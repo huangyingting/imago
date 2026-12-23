@@ -29,13 +29,8 @@ from PIL import Image
 
 from . import blend, color_match, performance, visual_relay
 from .config import prune_recipe_generation_settings
-from .comparisons import (
-    ComparisonNotFoundError,
-    ComparisonStore,
-    comparison_options,
-    comparison_review_summary,
-    comparison_summary,
-)
+from .comparisons import ComparisonNotFoundError, comparison_options
+from .comparison_runs import ComparisonStore, comparison_review_summary, comparison_summary
 from .workflow_templates import WorkflowTemplateStore
 from .workflow_runs import WorkflowRunStore, summarize_workflow_run
 from .deployment import (

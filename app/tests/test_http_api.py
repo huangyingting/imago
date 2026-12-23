@@ -42,10 +42,8 @@ from imago.backends.krea2_contract import bundled_asset
 from imago import favorites as favorites_module
 from imago import composer_options, depth_estimation, http_api, image_catalog, job_requests, jobs as jobs_module, metadata
 from imago.cli import build_config_parser
-from imago.comparisons import (
-    COMPARISON_STORE_VERSION,
-    MAX_COMPARISON_RUNS,
-)
+from imago.comparisons import COMPARISON_STORE_VERSION
+from imago.comparison_runs import MAX_COMPARISON_RUNS
 from imago.config import config_options, render_config_template
 from imago.http_api import HandlerCore, HttpApiServer, MAX_COMPARISON_REVIEW_REQUEST_BYTES, MAX_JOB_REQUEST_BYTES, UI_ROOT
 from imago.image_catalog import ImageCatalog, ImageNotFoundError, InvalidImageRequest
