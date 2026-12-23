@@ -1,7 +1,8 @@
 {
   "ideogram46/ideogram46-local-finetune__bf16.safetensors": {
     "backend_params": [
-      "magic_prompt"
+      "magic_prompt",
+      "snapback"
     ],
     "capabilities": [
       "finish.model-upscale",
@@ -71,6 +72,7 @@
         "id": "instruction",
         "keeps_loras": true,
         "label": "Image edit",
+        "prompt_reference_template": "image {index}",
         "roles": [
           {
             "mask": false,
@@ -151,7 +153,8 @@
   },
   "ideogram46/ideogram_4.6_bf16.safetensors": {
     "backend_params": [
-      "magic_prompt"
+      "magic_prompt",
+      "snapback"
     ],
     "capabilities": [
       "finish.model-upscale",
@@ -221,6 +224,7 @@
         "id": "instruction",
         "keeps_loras": true,
         "label": "Image edit",
+        "prompt_reference_template": "image {index}",
         "roles": [
           {
             "mask": false,
@@ -301,7 +305,8 @@
   },
   "ideogram46/ideogram_4.6_int8_convrot.safetensors": {
     "backend_params": [
-      "magic_prompt"
+      "magic_prompt",
+      "snapback"
     ],
     "capabilities": [
       "finish.model-upscale",
@@ -371,6 +376,7 @@
         "id": "instruction",
         "keeps_loras": true,
         "label": "Image edit",
+        "prompt_reference_template": "image {index}",
         "roles": [
           {
             "mask": false,
@@ -588,6 +594,7 @@
         "id": "identity",
         "keeps_loras": false,
         "label": "Identity Edit",
+        "prompt_reference_template": "",
         "roles": [
           {
             "mask": false,
@@ -624,6 +631,7 @@
         "id": "style",
         "keeps_loras": false,
         "label": "Style Reference",
+        "prompt_reference_template": "Picture {index}",
         "roles": [
           {
             "mask": false,
@@ -657,6 +665,7 @@
         "id": "structure",
         "keeps_loras": true,
         "label": "Structure control",
+        "prompt_reference_template": "",
         "roles": [
           {
             "mask": false,
@@ -915,6 +924,7 @@
         "id": "identity",
         "keeps_loras": false,
         "label": "Identity Edit",
+        "prompt_reference_template": "",
         "roles": [
           {
             "mask": false,
@@ -951,6 +961,7 @@
         "id": "style",
         "keeps_loras": false,
         "label": "Style Reference",
+        "prompt_reference_template": "Picture {index}",
         "roles": [
           {
             "mask": false,
@@ -984,6 +995,7 @@
         "id": "structure",
         "keeps_loras": true,
         "label": "Structure control",
+        "prompt_reference_template": "",
         "roles": [
           {
             "mask": false,
@@ -1242,6 +1254,7 @@
         "id": "identity",
         "keeps_loras": false,
         "label": "Identity Edit",
+        "prompt_reference_template": "",
         "roles": [
           {
             "mask": false,
@@ -1278,6 +1291,7 @@
         "id": "style",
         "keeps_loras": false,
         "label": "Style Reference",
+        "prompt_reference_template": "Picture {index}",
         "roles": [
           {
             "mask": false,
@@ -1311,6 +1325,7 @@
         "id": "structure",
         "keeps_loras": true,
         "label": "Structure control",
+        "prompt_reference_template": "",
         "roles": [
           {
             "mask": false,
@@ -2130,6 +2145,7 @@
         "id": "instruction",
         "keeps_loras": true,
         "label": "Image edit",
+        "prompt_reference_template": "<image{index}>",
         "roles": [
           {
             "mask": false,
@@ -2157,6 +2173,7 @@
         "id": "remove_background",
         "keeps_loras": true,
         "label": "Remove background",
+        "prompt_reference_template": "",
         "roles": [
           {
             "mask": false,
@@ -2303,6 +2320,7 @@
         "id": "instruction",
         "keeps_loras": true,
         "label": "Image edit",
+        "prompt_reference_template": "<image{index}>",
         "roles": [
           {
             "mask": false,
@@ -2330,6 +2348,7 @@
         "id": "remove_background",
         "keeps_loras": true,
         "label": "Remove background",
+        "prompt_reference_template": "",
         "roles": [
           {
             "mask": false,

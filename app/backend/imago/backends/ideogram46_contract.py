@@ -83,6 +83,7 @@ DESCRIPTOR = BackendDescriptor(
             "instruction", "edit", "Image edit",
             (ImageRole("source", min=1), ImageRole("reference", max=9)),
             source_canvas=True,
+            prompt_reference_template="image {index}",
         ),
     ),
     resolution=ResolutionPolicy(
@@ -92,7 +93,7 @@ DESCRIPTOR = BackendDescriptor(
         max_pixels=16_777_216,
         max_aspect=6.0,
     ),
-    backend_params=("magic_prompt",),
+    backend_params=("magic_prompt", "snapback"),
     samplers=("euler", "res_multistep", "er_sde", "sa_solver_pece"),
     schedulers=("logit_normal",),
     default_sampler="euler",

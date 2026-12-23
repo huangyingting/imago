@@ -1,0 +1,452 @@
+import { Layers, Wand2 } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+
+import { TemplateEditorModal } from "../features/workflows/components/TemplateEditorModal";
+import { WorkflowRunMonitor } from "../features/workflows/components/WorkflowRunMonitor";
+import {
+  WorkflowWizard,
+  type WizardReusePayload,
+} from "../features/workflows/components/WorkflowWizard";
+import {
+  isActiveRunStatus,
+  readStoredWorkflowRunId,
+  writeStoredWorkflowRunId,
+} from "../features/workflows/domain";
+import { useI18n } from "../i18n";
+import type { NotificationInput } from "../hooks/useNotifications";
+import { api } from "../lib/api";
+import type {
+  IdentityReference,
+  ModelBackend,
+  SizePresetOption,
+  WorkflowRun,
+  WorkflowTemplate,
+  WorkflowTemplateDraft,
+} from "../types/api";
+
+export interface WorkflowFocus {
+  runId: string;
+  token: number;
+}
+
+interface WorkflowsViewProps {
+  jobsVersion: number;
+  focus: WorkflowFocus | null;
+  onFocusHandled: (token: number) => void;
+  onOpenGallery: (outputPath: string) => void;
+  onNotify: (input: NotificationInput) => void;
+}
+
+type WorkflowsTab = "wizard" | "runs";
+
+export function WorkflowsView({
+  jobsVersion,
+  focus,
+  onFocusHandled,
+  onOpenGallery,
+  onNotify,
+}: WorkflowsViewProps) {
+  const { t } = useI18n();
+  const [tab, setTab] = useState<WorkflowsTab>("wizard");
+  const [templates, setTemplates] = useState<WorkflowTemplate[]>([]);
+  const [modelBackends, setModelBackends] = useState<Record<string, ModelBackend>>({});
+  const [sizes, setSizes] = useState<SizePresetOption[]>([]);
+  const [recentReferences, setRecentReferences] = useState<IdentityReference[]>([]);
+  const [catalogLoading, setCatalogLoading] = useState(true);
+  const [catalogError, setCatalogError] = useState<string | null>(null);
+
+  const [runs, setRuns] = useState<WorkflowRun[]>([]);
+  const [runsLoading, setRunsLoading] = useState(true);
+  const [selectedRunId, setSelectedRunId] = useState<string | null>(() =>
+    readStoredWorkflowRunId(),
+  );
+  const [activeRun, setActiveRun] = useState<WorkflowRun | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+
+  const [editorState, setEditorState] = useState<{
+    open: boolean;
+    mode: "create" | "edit" | "duplicate";
+    template: WorkflowTemplate | null;
+  }>({ open: false, mode: "create", template: null });
+  const [editorSaving, setEditorSaving] = useState(false);
+  const [editorError, setEditorError] = useState<string | null>(null);
+
+  const [reusePayload, setReusePayload] = useState<WizardReusePayload | null>(null);
+
+  const loadCatalog = useCallback(async (signal?: AbortSignal) => {
+    setCatalogLoading(true);
+    setCatalogError(null);
+    try {
+      const [catalog, refs] = await Promise.all([
+        api.workflowTemplates(signal),
+        api.identityReferences(signal).catch(() => ({ references: [] })),
+      ]);
+      if (signal?.aborted) return;
+      setTemplates(catalog.templates);
+      setModelBackends(catalog.model_backends);
+      setSizes(catalog.sizes);
+      setRecentReferences(refs.references);
+    } catch (error) {
+      if (signal?.aborted) return;
+      setCatalogError(error instanceof Error ? error.message : String(error));
+    } finally {
+      if (!signal?.aborted) setCatalogLoading(false);
+    }
+  }, []);
+
+  const loadRuns = useCallback(async (signal?: AbortSignal) => {
+    setRunsLoading(true);
+    try {
+      const response = await api.workflowRuns(30, signal);
+      if (signal?.aborted) return;
+      setRuns(response.runs);
+      setSelectedRunId((current) => {
+        if (current && response.runs.some((run) => run.id === current)) {
+          return current;
+        }
+        const first = response.runs[0]?.id ?? null;
+        writeStoredWorkflowRunId(first);
+        return first;
+      });
+    } catch {
+      // Keep previous list on transient polling errors.
+    } finally {
+      if (!signal?.aborted) setRunsLoading(false);
+    }
+  }, []);
+
+  const loadRunDetail = useCallback(async (runId: string, signal?: AbortSignal) => {
+    setDetailLoading(true);
+    try {
+      const response = await api.workflowRun(runId, signal);
+      if (signal?.aborted) return;
+      setActiveRun(response.run);
+    } catch {
+      if (!signal?.aborted) setActiveRun(null);
+    } finally {
+      if (!signal?.aborted) setDetailLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void loadCatalog(controller.signal);
+    void loadRuns(controller.signal);
+    return () => controller.abort();
+  }, [loadCatalog, loadRuns]);
+
+  useEffect(() => {
+    if (!focus) return;
+    setSelectedRunId(focus.runId);
+    writeStoredWorkflowRunId(focus.runId);
+    setTab("runs");
+    onFocusHandled(focus.token);
+  }, [focus, onFocusHandled]);
+
+  useEffect(() => {
+    if (!selectedRunId) {
+      setActiveRun(null);
+      return;
+    }
+    const controller = new AbortController();
+    void loadRunDetail(selectedRunId, controller.signal);
+    return () => controller.abort();
+  }, [selectedRunId, loadRunDetail]);
+
+  // Refresh runs whenever job status events arrive over SSE.
+  useEffect(() => {
+    if (jobsVersion === 0) return;
+    void loadRuns();
+    if (selectedRunId) {
+      void loadRunDetail(selectedRunId);
+    }
+  }, [jobsVersion, selectedRunId, loadRuns, loadRunDetail]);
+
+  // Poll gently while any run is active as a safety net alongside SSE.
+  const hasActiveRun =
+    runs.some((run) => isActiveRunStatus(run.status)) ||
+    (activeRun ? isActiveRunStatus(activeRun.status) : false);
+
+  useEffect(() => {
+    if (!hasActiveRun) return;
+    const timer = window.setInterval(() => {
+      void loadRuns();
+      if (selectedRunId) {
+        void loadRunDetail(selectedRunId);
+      }
+    }, 4_000);
+    return () => window.clearInterval(timer);
+  }, [hasActiveRun, selectedRunId, loadRuns, loadRunDetail]);
+
+  const notifyToast = useCallback(
+    (
+      tone: "success" | "error" | "info",
+      title: string,
+      description?: string,
+    ) => {
+      onNotify({ tone, title, ...(description ? { description } : {}) });
+    },
+    [onNotify],
+  );
+
+  const handleSelectRun = (runId: string) => {
+    setSelectedRunId(runId);
+    writeStoredWorkflowRunId(runId);
+  };
+
+  const handleRunCreated = (run: WorkflowRun) => {
+    setRuns((prev) => [run, ...prev.filter((item) => item.id !== run.id)]);
+    setSelectedRunId(run.id);
+    setActiveRun(run);
+    writeStoredWorkflowRunId(run.id);
+    setTab("runs");
+  };
+
+  const handleSaveTemplate = async (
+    draft: WorkflowTemplateDraft,
+    editingId: string | null,
+  ) => {
+    setEditorSaving(true);
+    setEditorError(null);
+    try {
+      if (editingId) {
+        await api.updateWorkflowTemplate(editingId, draft);
+        notifyToast("success", t("Template updated"), draft.name);
+      } else {
+        await api.createWorkflowTemplate(draft);
+        notifyToast("success", t("Template saved"), draft.name);
+      }
+      setEditorState({ open: false, mode: "create", template: null });
+      await loadCatalog();
+    } catch (error) {
+      setEditorError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setEditorSaving(false);
+    }
+  };
+
+  const handleDeleteTemplate = async (template: WorkflowTemplate) => {
+    try {
+      await api.deleteWorkflowTemplate(template.id);
+      notifyToast("info", t("Template deleted"), template.name);
+      await loadCatalog();
+    } catch (error) {
+      notifyToast(
+        "error",
+        t("Could not delete template"),
+        error instanceof Error ? error.message : String(error),
+      );
+    }
+  };
+
+  const handleRetryItem = async (
+    runId: string,
+    index: number,
+    prompt?: string,
+  ) => {
+    try {
+      const response = await api.retryWorkflowRunItem(
+        runId,
+        index,
+        prompt !== undefined ? { prompt } : {},
+      );
+      setActiveRun(response.run);
+      setRuns((prev) =>
+        prev.map((item) => (item.id === runId ? response.run : item)),
+      );
+      notifyToast("info", t("Shot requeued"));
+    } catch (error) {
+      notifyToast(
+        "error",
+        t("Retry failed"),
+        error instanceof Error ? error.message : String(error),
+      );
+    }
+  };
+
+  const handleCancelRun = async (runId: string) => {
+    try {
+      const response = await api.cancelWorkflowRun(runId);
+      setActiveRun(response.run);
+      setRuns((prev) =>
+        prev.map((item) => (item.id === runId ? response.run : item)),
+      );
+      notifyToast(
+        "info",
+        t("Queued shots cancelled"),
+        t("{count} cancelled", { count: response.cancelled_job_ids.length }),
+      );
+    } catch (error) {
+      notifyToast(
+        "error",
+        t("Could not cancel run"),
+        error instanceof Error ? error.message : String(error),
+      );
+    }
+  };
+
+  const handleDeleteRun = async (runId: string) => {
+    try {
+      await api.deleteWorkflowRun(runId);
+      setRuns((prev) => {
+        const next = prev.filter((item) => item.id !== runId);
+        if (selectedRunId === runId) {
+          const fallback = next[0]?.id ?? null;
+          setSelectedRunId(fallback);
+          writeStoredWorkflowRunId(fallback);
+        }
+        return next;
+      });
+      notifyToast("info", t("Run deleted"));
+    } catch (error) {
+      notifyToast(
+        "error",
+        t("Could not delete run"),
+        error instanceof Error ? error.message : String(error),
+      );
+    }
+  };
+
+  const handleReuseRun = (run: WorkflowRun) => {
+    setReusePayload({
+      templateId: run.template_id,
+      name: run.name,
+      model: run.model,
+      slots: run.slots,
+      settings: run.settings,
+      token: Date.now(),
+    });
+    setTab("wizard");
+  };
+
+  const activeRunCount = runs.filter((run) =>
+    isActiveRunStatus(run.status),
+  ).length;
+
+  return (
+    <div className="workflows-view">
+      <header className="workflows-view__header">
+        <div>
+          <h1 className="workflows-view__title">{t("Workflows")}</h1>
+          <p className="workflows-view__sub">
+            {t(
+              "Guided photo editing templates and batch runs that reuse reference photos across multiple shots.",
+            )}
+          </p>
+        </div>
+
+        <div
+          className="workflows-view__tabs"
+          role="tablist"
+          aria-label={t("Workflows workspace")}
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "wizard"}
+            className={`workflow-tab ${tab === "wizard" ? "is-active" : ""}`}
+            onClick={() => setTab("wizard")}
+          >
+            <Wand2 size={15} aria-hidden="true" />
+            <span>{t("Templates wizard")}</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "runs"}
+            className={`workflow-tab ${tab === "runs" ? "is-active" : ""}`}
+            onClick={() => setTab("runs")}
+          >
+            <Layers size={15} aria-hidden="true" />
+            <span>{t("Batch runs")}</span>
+            {runs.length > 0 && (
+              <span
+                className={`workflow-tab__count ${activeRunCount > 0 ? "is-live" : ""}`}
+              >
+                {activeRunCount > 0 ? activeRunCount : runs.length}
+              </span>
+            )}
+          </button>
+        </div>
+      </header>
+
+      {catalogError && tab === "wizard" && (
+        <p className="workflow-inline-error" role="alert">
+          {catalogError}
+        </p>
+      )}
+
+      {tab === "wizard" ? (
+        catalogLoading && templates.length === 0 ? (
+          <div className="workflow-empty">
+            <p>{t("Loading workflow templates…")}</p>
+          </div>
+        ) : (
+          <WorkflowWizard
+            templates={templates}
+            modelBackends={modelBackends}
+            sizes={sizes}
+            recentReferences={recentReferences}
+            reusePayload={reusePayload}
+            onReuseHandled={(token) =>
+              setReusePayload((cur) => (cur?.token === token ? null : cur))
+            }
+            onReferenceUploaded={(ref) =>
+              setRecentReferences((prev) => [
+                ref,
+                ...prev.filter((item) => item.id !== ref.id),
+              ])
+            }
+            onCreateTemplate={() => {
+              setEditorError(null);
+              setEditorState({ open: true, mode: "create", template: null });
+            }}
+            onEditTemplate={(template) => {
+              setEditorError(null);
+              setEditorState({ open: true, mode: "edit", template });
+            }}
+            onDuplicateTemplate={(template) => {
+              setEditorError(null);
+              setEditorState({ open: true, mode: "duplicate", template });
+            }}
+            onDeleteTemplate={handleDeleteTemplate}
+            onRunCreated={handleRunCreated}
+            onNotify={notifyToast}
+          />
+        )
+      ) : (
+        <WorkflowRunMonitor
+          runs={runs}
+          selectedRunId={selectedRunId}
+          activeRun={activeRun}
+          loadingRuns={runsLoading}
+          loadingDetail={detailLoading}
+          modelBackends={modelBackends}
+          onSelectRun={handleSelectRun}
+          onRefresh={() => {
+            void loadRuns();
+            if (selectedRunId) void loadRunDetail(selectedRunId);
+          }}
+          onRetryItem={handleRetryItem}
+          onCancelRun={handleCancelRun}
+          onDeleteRun={handleDeleteRun}
+          onReuseRun={handleReuseRun}
+          onOpenGallery={onOpenGallery}
+        />
+      )}
+
+      <TemplateEditorModal
+        open={editorState.open}
+        mode={editorState.mode}
+        initialTemplate={editorState.template}
+        modelBackends={modelBackends}
+        saving={editorSaving}
+        error={editorError}
+        onClose={() =>
+          setEditorState({ open: false, mode: "create", template: null })
+        }
+        onSave={handleSaveTemplate}
+      />
+    </div>
+  );
+}

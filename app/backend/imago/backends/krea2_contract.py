@@ -104,6 +104,7 @@ IDENTITY = ReferenceMode(
 STYLE = ReferenceMode(
     "style", "style_reference", "Style Reference",
     (ImageRole("style", min=1, max=2),),
+    prompt_reference_template="Picture {index}",
     settings={
         "workflow": STANDARD.id, "steps": STYLE_REFERENCE_STEPS, "cfg": 1.0, "batch_size": 1,
         "visual_relay_mode": "off", "seed_variance_strength": 0.0,

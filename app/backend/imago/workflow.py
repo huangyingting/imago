@@ -177,6 +177,7 @@ class WorkflowConfig:
     decode_vae_name: str | None = None
     vae_degrid: bool = True
     magic_prompt: bool = False
+    snapback: bool = True
     # A model's default LoRAs are its bundle's (bundles.default_loras), applied
     # by the profile or config that selects it, never to another model.
     loras: list[tuple[str, float]] = field(default_factory=list)

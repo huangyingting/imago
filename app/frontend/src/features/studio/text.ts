@@ -534,6 +534,9 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Maximum detail": "二阶段精修 + 4K",
   "Apply the complete high-detail enhancement flow":
     "执行二阶段精修、色彩对齐、SeedVR2 4K 与常规细节混合",
+  "Snapback": "像素回弹",
+  "On preserves unedited pixels when editing; turn Off for major scene, pose, or outfit changes.":
+    "开启时在局部编辑中保真未修改区域；做换装、换景或大幅构图重塑时请关闭。",
 };
 
 export function composerText(

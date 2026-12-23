@@ -71,6 +71,7 @@ DESCRIPTOR = BackendDescriptor(
             "instruction", "edit", "Image edit",
             (ImageRole("source", min=1), ImageRole("reference", max=9)),
             source_canvas=True,
+            prompt_reference_template="<image{index}>",
         ),
         ReferenceMode(
             "remove_background", "edit", "Remove background",

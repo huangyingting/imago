@@ -791,6 +791,12 @@ def _add_models_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> None:
         default=d.magic_prompt,
         help="expand the prompt into the model's own structured caption with its Magic Prompt adapter (models that declare magic_prompt)",
     )
+    g.add_argument(
+        "--snapback",
+        action=argparse.BooleanOptionalAction,
+        default=d.snapback,
+        help="blend untouched source pixels back after single-image same-size edits (models that declare snapback)",
+    )
     g.add_argument("--fp8-backend", default=d.fp8_backend,
                    choices=WEIGHT_ONLY_FP8_BACKENDS,
                    help="weight-only FP8 execution: auto uses "
@@ -1252,6 +1258,7 @@ def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
         decode_vae_name=args.decode_vae_name,
         vae_degrid=args.vae_degrid,
         magic_prompt=args.magic_prompt,
+        snapback=args.snapback,
         fp8_backend=args.fp8_backend,
         int8_backend=args.int8_backend,
         loras=loras,
