@@ -13,7 +13,7 @@ from . import krea2_relay
 from . import krea2_loading
 from .krea2_pipeline import Krea2Models, Krea2Pipeline, RuntimeAdapterWindow
 from ..planning import resolve_execution_plan
-from .base import MultipassRender, RenderRequest, StageTimer, prefetch
+from .base import MultipassRender, RenderRequest, StageTimer, prefetch, progress_label
 from .component_backend import ComponentBackend
 from .configuration import RuntimeEnvironment, model_dtype
 from .krea2_contract import DESCRIPTOR, IDENTITY, IDENTITY_EDIT_SYSTEM_PROMPT, STRUCTURE, STYLE, bundled_asset
@@ -336,7 +336,7 @@ class Krea2Backend(ComponentBackend):
         dit_awaited = False
 
         try:
-            say("[1/8] encoding prompt")
+            say(progress_label(1, "encoding prompt"))
             with stage("text_encode"):
                 negative_required = bool(cfg.guidance_scale != 1.0 or cfg.negative_guidance_strength)
                 if cfg.conditioning == "style-reference":

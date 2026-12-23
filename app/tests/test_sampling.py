@@ -9,7 +9,7 @@ import torch
 import torch.nn.functional as F
 
 from imago import lora, sampling
-from imago.models.dit import Attention, Krea2Config, SingleStreamDiT
+from imago.models.krea2_dit import Attention, Krea2Config, SingleStreamDiT
 
 
 # --- flow model sampling -------------------------------------------------------------
@@ -86,7 +86,7 @@ def test_flux_time_shift_matches_reference_formula():
 
 
 def test_const_noise_scaling_round_trip():
-    ms = sampling.FlowModelSampling()
+    ms = sampling.FlowModelSampling(shift=1.15)
     latent = torch.randn(1, 16, 8, 8)
     noise = torch.randn_like(latent)
     sigma = torch.tensor([0.3])
@@ -121,7 +121,7 @@ def test_ancestral_sampler_uses_precomputed_zero_steps(monkeypatch):
 
 
 def test_calculate_denoised_is_a_flow_step():
-    ms = sampling.FlowModelSampling()
+    ms = sampling.FlowModelSampling(shift=1.15)
     x = torch.randn(1, 16, 4, 4)
     v = torch.randn_like(x)
     out = ms.calculate_denoised(torch.tensor([0.25]), v, x)
@@ -132,7 +132,7 @@ def test_calculate_denoised_is_a_flow_step():
 
 @pytest.mark.parametrize("scheduler", sorted(sampling.SCHEDULERS))
 def test_scheduler_shapes_and_endpoints(scheduler):
-    ms = sampling.FlowModelSampling()
+    ms = sampling.FlowModelSampling(shift=1.15)
     sigmas = sampling.calculate_sigmas(ms, scheduler, 8)
     assert sigmas.shape == (9,)                       # steps + 1
     assert float(sigmas[0]) == pytest.approx(1.0, abs=1e-3)
@@ -143,7 +143,7 @@ def test_scheduler_shapes_and_endpoints(scheduler):
 def test_sgm_uniform_matches_reference_values():
     """Eight-step flow-model sigmas with shift 1.15."""
     sigmas = sampling.calculate_sigmas(
-        sampling.FlowModelSampling(),
+        sampling.FlowModelSampling(shift=1.15),
         "sgm_uniform",
         8,
     )
@@ -154,7 +154,7 @@ def test_sgm_uniform_matches_reference_values():
 
 def test_beta_matches_reference_scheduler_values():
     sigmas = sampling.calculate_sigmas(
-        sampling.FlowModelSampling(),
+        sampling.FlowModelSampling(shift=1.15),
         "beta",
         8,
     )
@@ -165,7 +165,7 @@ def test_beta_matches_reference_scheduler_values():
 
 
 def test_denoise_shortens_the_schedule():
-    ms = sampling.FlowModelSampling()
+    ms = sampling.FlowModelSampling(shift=1.15)
     full = sampling.calculate_sigmas(ms, "simple", 2, denoise=1.0)
     partial = sampling.calculate_sigmas(ms, "simple", 2, denoise=0.1)
     assert partial.shape == (3,)
@@ -297,7 +297,7 @@ def test_er_sde_is_seed_deterministic_and_finite():
 
     sigmas = torch.tensor([1.0, 0.7, 0.4, 0.0])
     x = torch.randn(1, 4, 4, 4)
-    kwargs = {"model_sampling": sampling.FlowModelSampling()}
+    kwargs = {"model_sampling": sampling.FlowModelSampling(shift=1.15)}
     a = sampling.sample_er_sde(
         model, x.clone(), sigmas, seed=3, disable=True, **kwargs
     )
@@ -335,7 +335,7 @@ def test_er_sde_does_not_convert_sigma_to_host_scalar():
         sigmas,
         seed=3,
         disable=True,
-        model_sampling=sampling.FlowModelSampling(),
+        model_sampling=sampling.FlowModelSampling(shift=1.15),
     )
 
     assert torch.isfinite(output).all()
@@ -347,7 +347,7 @@ def test_er_sde_rejects_invalid_stage():
             lambda x, sigma: x,
             torch.ones(1),
             torch.tensor([1.0, 0.0]),
-            model_sampling=sampling.FlowModelSampling(),
+            model_sampling=sampling.FlowModelSampling(shift=1.15),
             max_stage=4,
         )
 
@@ -367,7 +367,7 @@ def test_er_sde_rejects_invalid_stage():
 def test_native_finalist_samplers_are_finite_and_repeatable(sampler_name):
     sigmas = torch.tensor([1.0, 0.7, 0.4, 0.0])
     x = torch.randn(1, 4, 4, 4)
-    kwargs = {"model_sampling": sampling.FlowModelSampling()}
+    kwargs = {"model_sampling": sampling.FlowModelSampling(shift=1.15)}
 
     first = sampling.SAMPLERS[sampler_name](
         lambda value, sigma: value * 0.5,
@@ -402,7 +402,7 @@ def test_native_finalist_samplers_are_finite_and_repeatable(sampler_name):
 def test_native_stochastic_finalists_use_the_seed(sampler_name):
     sigmas = torch.tensor([1.0, 0.7, 0.4, 0.0])
     x = torch.randn(1, 4, 4, 4)
-    kwargs = {"model_sampling": sampling.FlowModelSampling()}
+    kwargs = {"model_sampling": sampling.FlowModelSampling(shift=1.15)}
 
     first = sampling.SAMPLERS[sampler_name](
         lambda value, sigma: value * 0.5,
@@ -431,7 +431,7 @@ def test_sa_solver_supports_partial_schedule_without_zero_endpoint():
         torch.tensor([0.9, 0.7, 0.5]),
         seed=13,
         disable=True,
-        model_sampling=sampling.FlowModelSampling(),
+        model_sampling=sampling.FlowModelSampling(shift=1.15),
     )
 
     assert torch.isfinite(output).all()

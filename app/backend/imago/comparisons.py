@@ -365,7 +365,7 @@ def _model_sampling_options(model_root: str, model: str) -> dict[str, Any]:
     from .bundles import backend_for_model
 
     descriptor = descriptor_for(backend_for_model(model_root, model))
-    preset = descriptor.sampling_preset(model)
+    preset = descriptor.sampling_preset()
     return {
         # What the model renders with when the comparison does not override it.
         "default": {key: preset[key] for key in ("sampler", "scheduler", "steps")},
@@ -1545,7 +1545,7 @@ def _model_sampling(
     from .bundles import backend_for_model
 
     descriptor = descriptor_for(backend_for_model(model_root, model))
-    preset = descriptor.sampling_preset(model)
+    preset = descriptor.sampling_preset()
     fixed_steps = {"steps": steps} if steps is not None else {}
     if sampler is None or scheduler is None:
         return {**preset, **fixed_steps}

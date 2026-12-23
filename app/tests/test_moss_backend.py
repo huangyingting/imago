@@ -67,7 +67,8 @@ def test_native_runtime_matches_official_euler_cfg_noise_and_latent_unpack(batch
     images = pipe.decode(pipe.sample_latent(
         conditioning, None if dmd else conditioning,
         width=32, height=32, steps=cfg.steps, cfg=cfg.cfg, seed=42,
-        batch_size=batch_size,
+        batch_size=batch_size, sampler="euler", scheduler="moss",
+        uncond_skip_layers=(22,), uncond_skip_percent=(0.0, 1.0),
     ))
     # Batch 1 is the official noise; item i of a batch draws from seed + i so
     # it reproduces alone, and each item decodes on its own.

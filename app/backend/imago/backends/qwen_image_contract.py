@@ -123,7 +123,6 @@ DESCRIPTOR = BackendDescriptor(
         multiple=32, align_side=False, min_step=32, feather="linear", seed_modulus=1 << 63,
     ),
     required_roles=("dit", "text_encoder", "vae"),
-    render_stages=("conditioning", "sampling", "decode"),
     builtin_adapter_roles=("protocol", "distillation"),
     runtime="imago.backends.qwen_image:QwenImageBackend",
     capabilities=CAPABILITIES,

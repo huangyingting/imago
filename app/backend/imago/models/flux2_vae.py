@@ -26,10 +26,10 @@ FLUX2_VAE_PREFIXES = ("flux2-vae",)
 FLUX2_DECODE_PER_PIXEL = 4352
 
 
-def flux2_vae_component(owner: str, path: Path, device: str) -> Component:
+def flux2_vae_component(owner: str, path: Path, device: str, role: str = "vae") -> Component:
     """The FLUX.2 VAE component: every backend that declares it through here
-    shares one resident copy loaded by :func:`load_flux2_vae`."""
-    return Component(owner, "vae", (path,), (), device, immutable=True, loader=FLUX2_VAE_LOADER)
+    shares one resident copy per role loaded by :func:`load_flux2_vae`."""
+    return Component(owner, role, (path,), (), device, immutable=True, loader=FLUX2_VAE_LOADER)
 
 
 def load_flux2_vae(path: Path, device: str) -> Any:
@@ -108,7 +108,7 @@ def decode_flux2(
     """Decode ``(B, 32, h, w)`` FLUX.2 VAE latents to BHWC ``[0, 1]`` CPU
     pixels, one item at a time, in one pass when it fits and otherwise tiled.
     The FLUX.2 VAE leaves no measurable 2px lattice, so nothing degrids it."""
-    from .vae import decode_items, diffusers_tiling_suspended
+    from ..vae_decode import decode_items, diffusers_tiling_suspended
 
     def decode(latent: torch.Tensor) -> torch.Tensor:
         if latent.is_cuda:

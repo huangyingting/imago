@@ -311,7 +311,7 @@ def test_qwen_decode_goes_straight_to_tiled_when_free_memory_is_short(monkeypatc
     decoded in 1024 px tiles without a doomed one-pass attempt."""
 
     from imago.backends.qwen_image import QwenImageModels, QwenImageRuntime
-    from imago.models import vae as vae_module
+    from imago import vae_decode
 
     # The decision only needs the device's free memory, so the decode runs on
     # the CPU with that reading faked.
@@ -319,7 +319,7 @@ def test_qwen_decode_goes_straight_to_tiled_when_free_memory_is_short(monkeypatc
         dit=Path("dit"), text_encoder=Path("te"), vae=Path("vae"), device="cpu", dtype=torch.float32,
     ))
     runtime.install("vae", vae := _RecordingVAE())
-    monkeypatch.setattr(vae_module, "free_device_memory", lambda _device: free_gib * 1024**3)
+    monkeypatch.setattr(vae_decode, "free_device_memory", lambda _device: free_gib * 1024**3)
 
     decoded = runtime.decode_vae(torch.zeros(1, 64, 128, 128), preserve_alpha=True)
 

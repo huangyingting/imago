@@ -14,7 +14,7 @@ from imago.lora import LoraFile
 from imago.bundles import declared_bundle
 from imago.jobs import InvalidJobRequest, JobParameters
 from imago.metadata import build_generation_manifest
-from imago.backends.moss_image.sampling import moss_sigmas
+from imago.backends.moss_image.schedule import moss_sigmas
 from imago.models.moss_image import MOSSImageTransformer
 from imago.planning import resolve_execution_plan
 from imago.recipes import InvalidRecipeRequest, RecipeStore, normalize_settings
@@ -583,8 +583,11 @@ def test_moody_v2_single_pass_uses_beta_sigmas_and_full_model_cfg(shared_bundle)
         steps=25,
         cfg=3,
         seed=42,
+        batch_size=1,
+        sampler="euler",
         scheduler="beta",
         uncond_skip_layers=(),
+        uncond_skip_percent=(0.0, 0.0),
     ))
     assert len(calls) == 50
     assert calls[0] == (1_000.0, ())
@@ -662,11 +665,11 @@ def test_moss_er_sde_uses_simple_sigmas_and_early_negative_skip(shared_bundle, m
         steps=25,
         cfg=2.5,
         seed=42,
+        batch_size=1,
         sampler="er_sde",
         scheduler="simple",
         uncond_skip_layers=(22,),
-        uncond_skip_start_percent=0.0,
-        uncond_skip_end_percent=0.5,
+        uncond_skip_percent=(0.0, 0.5),
     ))
     negative_calls = calls[1::2]
     assert len(negative_calls) == 25
@@ -1100,7 +1103,10 @@ def test_moss_sampler_uses_fp32_noise_cfg_and_negative_block_22(shared_bundle):
         decode=lambda z, **kwargs: (captured.append(z) or torch.zeros(z.shape[0], 3, 48, 32),),
     ))
     cond = torch.zeros(1, 3, 16)
-    output = pipe.decode(pipe.sample_latent(cond, cond, width=32, height=48, seed=42, steps=2, cfg=3, batch_size=2))
+    output = pipe.decode(pipe.sample_latent(
+        cond, cond, width=32, height=48, seed=42, steps=2, cfg=3, batch_size=2, sampler="euler",
+        scheduler="moss", uncond_skip_layers=(22,), uncond_skip_percent=(0.0, 1.0),
+    ))
     # Item i draws its noise from seed + i and decodes on its own.
     noise = torch.cat([
         torch.randn(1, 128, 3, 2, generator=torch.Generator("cpu").manual_seed(seed))
@@ -1132,7 +1138,10 @@ def test_moss_decode_undoes_flux2_normalization_and_patch_packing(shared_bundle,
         config=SimpleNamespace(batch_norm_eps=0),
         decode=decode,
     ))
-    output = pipe.decode(pipe.sample_latent(torch.zeros(1, 3, 16), None, width=48, height=32, seed=42, steps=1, cfg=1))
+    output = pipe.decode(pipe.sample_latent(
+        torch.zeros(1, 3, 16), None, width=48, height=32, seed=42, steps=1, cfg=1, batch_size=1,
+        sampler="euler", scheduler="moss", uncond_skip_layers=(), uncond_skip_percent=(0.0, 0.0),
+    ))
     expected = (packed * 2 + 1).reshape(1, 32, 2, 2, 2, 3).permute(
         0, 1, 4, 2, 5, 3,
     ).reshape(1, 32, 4, 6)

@@ -17,7 +17,7 @@ import json
 import math
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import numpy as np
 import torch
@@ -929,37 +929,30 @@ def get_schedule_for_resolution(
     return LogitNormalSchedule(mean=mean, std=float(std))
 
 
-def compute_schedule_steps(
+def schedule_sigmas(
     height: int,
     width: int,
-    num_steps: int,
     *,
     mu: float = DEFAULT_MU,
     std: float = DEFAULT_STD,
     alpha: float = DEFAULT_ALPHA,
-    denoise: float = 1.0,
-) -> tuple[list[tuple[float, float]], float]:
-    """Return ``([(t_curr, t_next), ...], t_start)`` for Euler integration.
-
-    ``t`` progresses from near ``0`` (noise) toward near ``1`` (clean data):
-    at each step, ``z = z + v * (t_next - t_curr)``.
-    For ``denoise < 1.0`` the schedule is stretched to ``num_steps / denoise``
-    steps and integration runs its final ``num_steps`` steps from ``t_start``
-    (:func:`imago.sampling.executed_sigmas`), so a step count means the same
-    work on every model.
-    """
-    if float(denoise) <= 0.0:
-        return [], 1.0
-    total = num_steps if denoise >= 1.0 else max(num_steps, int(num_steps / float(denoise)))
+) -> Callable[[int], torch.Tensor]:
+    """The resolution-shifted schedule as a ``count -> sigmas`` callable for
+    :func:`imago.sampling.executed_sigmas`: ``count + 1`` sigmas
+    (``sigma = 1 - t``) from nearly pure noise to clean. The final sigma is
+    exactly 0: the LogSNR clamp would leave ~6e-4 residual noise."""
     schedule = get_schedule_for_resolution(height, width, mu=mu, std=std, alpha=alpha)
-    u = np.linspace(0.0, 1.0, total + 1, dtype=np.float64)
-    ts = [float(v) for v in schedule(u)]
-    # LogSNR clamp leaves ~6e-4 residual noise at u=0; force full denoise on the final step.
-    ts[0] = 1.0
-    # In Ideogram 4.6: u=1 -> t≈0 (noise), u=0 -> t=1 (clean).
-    # Full loop runs i = num_steps - 1 down to 0: t_curr = ts[i + 1], t_next = ts[i].
-    pairs = [(ts[i + 1], ts[i]) for i in range(num_steps - 1, -1, -1)]
-    return pairs, ts[num_steps]
+
+    def sigmas(count: int) -> torch.Tensor:
+        # ``u = 0`` is clean (``t = 1``) and ``u = 1`` noise (``t`` near 0).
+        ts = [float(value) for value in schedule(np.linspace(0.0, 1.0, count + 1, dtype=np.float64))]
+        ts[0] = 1.0
+        return torch.tensor(
+            [0.0 if t >= 1.0 else max(0.0, min(1.0, 1.0 - t)) for t in reversed(ts)],
+            dtype=torch.float32,
+        )
+
+    return sigmas
 
 
 # ---------------------------------------------------------------------------

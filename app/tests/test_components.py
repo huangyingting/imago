@@ -155,7 +155,8 @@ def test_moss_and_its_distilled_variant_share_everything_but_the_dit(tmp_path):
     def models(dmd: bool) -> MossModels:
         return MossModels(
             dit=tmp_path / "dit", text_encoder=tmp_path / "te", tokenizer=tmp_path / "tok",
-            vae=tmp_path / "vae", adapters=((tmp_path / "dmd", 1.0, True),) if dmd else (),
+            vae=tmp_path / "vae", decode_vae=tmp_path / "vae",
+            adapters=((tmp_path / "dmd", 1.0, True),) if dmd else (),
             device="cpu", dtype=torch.float32, dmd=dmd,
         )
 
@@ -164,6 +165,41 @@ def test_moss_and_its_distilled_variant_share_everything_but_the_dit(tmp_path):
     assert base.components["text_encoder"] == dmd.components["text_encoder"]
     assert base.components["vae"] == dmd.components["vae"]
     assert base.components["dit"] != dmd.components["dit"]
+    assert "decode_vae" not in base.components
+
+
+def test_moss_decode_vae_decodes_and_never_encodes(tmp_path):
+    from types import SimpleNamespace
+
+    from imago.backends.moss_image import MossModels, MossRuntime
+
+    runtime = MossRuntime(MossModels(
+        dit=tmp_path / "dit", text_encoder=tmp_path / "te", tokenizer=tmp_path / "tok",
+        vae=tmp_path / "vae", decode_vae=tmp_path / "decode-vae", adapters=(),
+        device="cpu", dtype=torch.float32, dmd=False,
+    ), cache(), "moss_image")
+    used = []
+
+    def vae(name):
+        def encode(pixels):
+            used.append((name, "encode"))
+            latent = torch.zeros(pixels.shape[0], 32, pixels.shape[2] // 8, pixels.shape[3] // 8)
+            return SimpleNamespace(latent_dist=SimpleNamespace(mode=lambda: latent))
+
+        def decode(latent, return_dict):
+            used.append((name, "decode"))
+            return (torch.zeros(latent.shape[0], 3, latent.shape[2] * 8, latent.shape[3] * 8),)
+
+        return SimpleNamespace(
+            encode=encode, decode=decode, config=SimpleNamespace(batch_norm_eps=0),
+            bn=SimpleNamespace(running_var=torch.ones(128), running_mean=torch.zeros(128)),
+        )
+
+    assert runtime.components["decode_vae"].assets == (tmp_path / "decode-vae",)
+    runtime.install("vae", vae("vae"))
+    runtime.install("decode_vae", vae("decode_vae"))
+    runtime.decode(runtime.encode_image(torch.zeros(1, 32, 32, 3)))
+    assert used == [("vae", "encode"), ("decode_vae", "decode")]
 
 
 def test_derived_caches_follow_every_part_they_depend_on():

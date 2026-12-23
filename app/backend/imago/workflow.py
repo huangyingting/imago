@@ -51,8 +51,8 @@ from .backends.base import (
     RedrawRequest,
     RefineRuntime,
     RenderInputs,
-    RenderStages,
     features_off,
+    progress_label,
 )
 from .backends.configuration import RuntimeEnvironment
 from . import memory_admission
@@ -139,7 +139,7 @@ def _default_sampling(key: str) -> Any:
     from .bundles import default_bundle
 
     bundle = default_bundle()
-    return descriptor_for(bundle.backend).sampling_preset(bundle.model)[key]
+    return descriptor_for(bundle.backend).sampling_preset()[key]
 
 
 def _default_refine(key: str) -> Any:
@@ -1271,13 +1271,13 @@ def _run_nondiffusion_enhancements(
     """Run the shared post-diffusion stages for direct and relay generation."""
     finish_ids = {stage.stage_id for stage in plan.finish}
     if "seedvr2" not in finish_ids:
-        say("[5/8] SeedVR2 skipped")
+        say(progress_label(5, "SeedVR2 skipped"))
     if "blend" not in finish_ids or cfg.blend_factor == 0:
-        say("[6/8] blend skipped")
+        say(progress_label(6, "blend skipped"))
     if "cleanup" not in finish_ids:
-        say("[7/8] edge-aware final cleanup skipped")
+        say(progress_label(7, "edge-aware final cleanup skipped"))
     if "tonal-balance" not in finish_ids:
-        say("[8/8] neutral tonal balance skipped")
+        say(progress_label(8, "neutral tonal balance skipped"))
 
     values = {("input", "base"): image}
     render_output = plan.render_graph.outputs.get("image")
@@ -1301,7 +1301,7 @@ def _run_nondiffusion_enhancements(
             )
             stages["model_upscale"] = image
         elif node.stage_id == "seedvr2":
-            say(f"[5/8] SeedVR2 -> {cfg.seedvr2.resolution}px")
+            say(progress_label(5, f"SeedVR2 -> {cfg.seedvr2.resolution}px"))
             from .seedvr2 import seedvr2_upscale
 
             image = _finish_stage(
@@ -1313,7 +1313,7 @@ def _run_nondiffusion_enhancements(
             base, seed_out = value("base"), value("seedvr2")
             target_width, target_height, _ = image_dimensions(seed_out)
             refinement = " + 1x refinement" if cfg.blend_refiner_model_name else ""
-            say(f"[6/8] model upscale + lanczos to {target_width}x{target_height}{refinement} + blend {cfg.blend_factor}")
+            say(progress_label(6, f"model upscale + lanczos to {target_width}x{target_height}{refinement} + blend {cfg.blend_factor}"))
             image = _finish_stage(
                 timings, "blend", cfg, width, height, seed_out,
                 lambda: blend.upscale_and_blend(
@@ -1326,7 +1326,7 @@ def _run_nondiffusion_enhancements(
             )
             stages["blend"] = image
         elif node.stage_id == "cleanup":
-            say(f"[7/8] edge-aware final cleanup @ {cfg.final_cleanup_strength:g}")
+            say(progress_label(7, f"edge-aware final cleanup @ {cfg.final_cleanup_strength:g}"))
             with _stage(timings, "final_cleanup", cfg, width, height):
                 image = final_cleanup.finish(value().to(cfg.device), cfg.final_cleanup_strength)
             stages["final_cleanup"] = image
@@ -1343,7 +1343,7 @@ def _run_nondiffusion_enhancements(
             )
             stages["restoration"] = image
         elif node.stage_id == "tonal-balance":
-            say("[8/8] neutral tonal balance " f"{cfg.tonal_balance_black_percentile:g}–{cfg.tonal_balance_white_percentile:g} percentiles")
+            say(progress_label(8, "neutral tonal balance " f"{cfg.tonal_balance_black_percentile:g}–{cfg.tonal_balance_white_percentile:g} percentiles"))
             with _stage(timings, "tonal_balance", cfg, width, height):
                 image = tonal_balance.finish(
                     value(), cfg.tonal_balance_black_percentile,
@@ -1379,7 +1379,7 @@ def _run_multipass(
                 RenderRequest(
                     plan=plan, prompt=prompt, width=width, height=height,
                     references=refs.tensors, reference_keys=refs.cache_keys, masks=refs.masks,
-                    inputs=replace(RenderInputs.from_config(cfg), conditioning=plan.render.conditioning.protocol),
+                    inputs=RenderInputs.from_config(cfg, plan.render.conditioning.protocol),
                 ),
                 cfg=cfg,
                 say=say,
@@ -1394,8 +1394,8 @@ def _run_multipass(
         cfg, base, stages, timings, say, width, height, position="before-upscale",
     )
     stages["tiled_redraw"] = stages["color_match"] = image
-    say("[3/8] Tiled redraw skipped")
-    say("[4/8] ColorMatch skipped")
+    say(progress_label(3, "Tiled redraw skipped"))
+    say(progress_label(4, "ColorMatch skipped"))
     final = _run_nondiffusion_enhancements(
         cfg,
         plan,
@@ -1618,7 +1618,7 @@ def _run_promotion(
     # RGB-only finishing stages run without alpha; it is re-attached at the end.
     finishing_input, base_alpha = _split_alpha(finishing_input)
     if "tiled-redraw" in finish_ids and cfg.tiled_redraw_model_name:
-        say(f"[3/8] Cross-model refine ({cfg.tiled_redraw_model_name})")
+        say(progress_label(3, f"Cross-model refine ({cfg.tiled_redraw_model_name})"))
         with _stage(timings, "tiled_redraw", cfg, width, height):
             upscale_model = _cached_upscale_model(
                 cfg.upscale_model_name, cfg.device, cfg.model_root
@@ -1637,7 +1637,7 @@ def _run_promotion(
             torch.cuda.empty_cache()
         stages["tiled_redraw"] = upscaled
         if "color-match" in finish_ids:
-            say(f"[4/8] ColorMatch {cfg.color_match_method} @ {cfg.color_match_strength}")
+            say(progress_label(4, f"ColorMatch {cfg.color_match_method} @ {cfg.color_match_strength}"))
             with _stage(timings, "color_match", cfg, width, height):
                 matched = color_match.color_match(
                     finishing_input, upscaled, cfg.color_match_method, cfg.color_match_strength
@@ -1702,25 +1702,21 @@ def _run_workflow(config: WorkflowConfig | None = None,
             references=refs.tensors,
             reference_keys=refs.cache_keys,
             masks=refs.masks,
-            inputs=replace(RenderInputs.from_config(cfg), conditioning=plan.render.conditioning.protocol),
+            inputs=RenderInputs.from_config(cfg, plan.render.conditioning.protocol),
         ),
         stage=lambda name: _stage(timings, name, cfg, width, height),
         say=say,
     )
     rendered_prompt = session.rendered_prompt
-    render_stages = {node.stage_id for node in plan.program_graph.nodes if node.node_id.startswith("render:")}
+
     def _sample_base(seed: int) -> Tensor:
-        if {"sampling", "decode"} <= render_stages:
-            if not isinstance(session, RenderStages):
-                raise ValueError(f"backend {backend.descriptor.backend_id!r} does not implement declared render stages")
-            with _stage(timings, "sampling", cfg, width, height):
-                latent = session.sample_latent(seed)
-            with _stage(timings, "decode", cfg, width, height):
-                return session.decode(latent)
-        return session.sample(seed)
+        with _stage(timings, "sampling", cfg, width, height):
+            latent = session.sample_latent(seed)
+        with _stage(timings, "decode", cfg, width, height):
+            return session.decode(latent)
 
     seed = cfg.seed
-    say(f"[2/8] sampling {cfg.steps} steps @ {width}x{height} (seed {seed})")
+    say(progress_label(2, f"sampling {cfg.steps} steps @ {width}x{height} (seed {seed})"))
     with _stage(timings, "base_sample", cfg, width, height):
         base = _sample_base(seed)
     stages["base"] = base
@@ -1745,18 +1741,18 @@ def _run_workflow(config: WorkflowConfig | None = None,
             height,
         )
     else:
-        say("[3/8] Tiled redraw skipped")
+        say(progress_label(3, "Tiled redraw skipped"))
         upscaled = finishing_rgb
     stages["tiled_redraw"] = upscaled
 
     if "color-match" in finish_ids:
-        say(f"[4/8] ColorMatch {cfg.color_match_method} @ {cfg.color_match_strength}")
+        say(progress_label(4, f"ColorMatch {cfg.color_match_method} @ {cfg.color_match_strength}"))
         with _stage(timings, "color_match", cfg, width, height):
             matched = color_match.color_match(
                 finishing_rgb, upscaled, cfg.color_match_method, cfg.color_match_strength
             )
     else:
-        say("[4/8] ColorMatch skipped")
+        say(progress_label(4, "ColorMatch skipped"))
         matched = upscaled
     stages["color_match"] = matched
 
@@ -1839,10 +1835,11 @@ def _run_tiled_redraw(
     """Upscale and redraw the base, with the render's own conditioning or,
     for another checkpoint or LoRA stack, an independent refine pass."""
     params = _tiled_redraw_params(cfg)
-    say(
-        f"[3/8] Redraw x{cfg.tiled_redraw_upscale_by} "
-        f"({cfg.tiled_redraw_traversal}, seed {cfg.tiled_redraw_seed})"
-    )
+    say(progress_label(
+        3,
+        f"Redraw x{cfg.tiled_redraw_upscale_by} "
+        f"({cfg.tiled_redraw_traversal}, seed {cfg.tiled_redraw_seed})",
+    ))
     with _stage(timings, "tiled_redraw", cfg, width, height):
         upscale_model = _cached_upscale_model(
             cfg.upscale_model_name, cfg.device, cfg.model_root

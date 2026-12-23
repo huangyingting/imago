@@ -16,9 +16,10 @@ def flux_time_shift(mu: float, sigma: float, t):
 
 
 class FlowModelSampling:
-    """Flux-style constant prediction with shifted timesteps."""
+    """Flux-style constant prediction with shifted timesteps; each model
+    declares its own ``shift``."""
 
-    def __init__(self, shift: float = 1.15, timesteps: int = 10000):
+    def __init__(self, shift: float, timesteps: int = 10000):
         self.shift = shift
         self.sigmas = self.sigma((torch.arange(1, timesteps + 1, 1) / timesteps))
 
@@ -156,10 +157,23 @@ def item_seed(seed: int, index: int) -> int:
     return seed if index == 0 else (seed + index) % (1 << 64)
 
 
+def per_item(batch: int, seed: int, render: Callable[[int, int], Tensor]) -> Tensor:
+    """Render a batch one image per run: ``render(index, seed)`` gets each
+    item's index and :func:`item_seed`, so every image equals the single
+    render of its own seed (a batch-1 graph rounds like a single render)."""
+    return torch.cat([render(index, item_seed(seed, index)) for index in range(batch)])
+
+
+def cfg_combine(positive: Tensor, negative: Tensor, scale: float) -> Tensor:
+    """Classifier-free guidance: the negative prediction moved ``scale``
+    times the way to the positive one."""
+    return negative + scale * (positive - negative)
+
+
 def batch_item(value: Tensor | None, index: int, batch: int) -> Tensor | None:
     """Item ``index`` of a batch-sized tensor, for rendering a batch one
     image at a time; tensors shared by every item pass through."""
-    if value is not None and value.shape[0] == batch:
+    if value is not None and batch > 1 and value.shape[0] == batch:
         return value[index : index + 1]
     return value
 

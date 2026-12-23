@@ -23,7 +23,7 @@ DEFAULT_PROFILE_REVISION = 1
 
 def _sampling(descriptor: BackendDescriptor, model: str) -> dict[str, Any]:
     """Base-profile sampling values taken from ``model``'s own preset."""
-    return {"dit-model": model, **descriptor.sampling_preset(model)}
+    return {"dit-model": model, **descriptor.sampling_preset()}
 
 
 _DEFAULT_BUNDLE = default_bundle()

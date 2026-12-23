@@ -304,7 +304,7 @@ def test_generate_config_writes_profile_selector_and_round_trips(tmp_path):
     from imago.bundles import default_bundle
 
     bundle = default_bundle()
-    preset = descriptor_for(bundle.backend).sampling_preset(bundle.model)
+    preset = descriptor_for(bundle.backend).sampling_preset()
     assert f"# steps = {preset['steps']}\n" in file.read_text()
     assert f'# sampler = "{preset["sampler"]}"\n' in file.read_text()
     assert "# theme = " in file.read_text()

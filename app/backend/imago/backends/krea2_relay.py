@@ -17,8 +17,8 @@ from torch import Tensor, nn
 from .krea2_contract import DESCRIPTOR
 from ..depth_estimation import estimate_depth
 from ..lora import apply_lora, load_lora_file
-from ..models import vae as vae_module
-from ..models.dit import SingleStreamDiT, timestep_embedding
+from ..models import krea2_vae
+from ..models.krea2_dit import SingleStreamDiT, timestep_embedding
 from . import krea2_edit as edit
 from .krea2_loading import lora_target
 from .krea2_pipeline import Krea2Pipeline
@@ -347,7 +347,7 @@ def _run_controlled_target(
         target_latent.shape[-2],
         target_latent.shape[-1],
     )
-    control_latent = vae_module.process_latent_in(
+    control_latent = krea2_vae.process_latent_in(
         pipe.vae_encode(fitted_depth).to(pipe.device)
     ).to(pipe.dtype)
     context = pipe._prepare_context(target_cond, 1, 0.0, 1.0)

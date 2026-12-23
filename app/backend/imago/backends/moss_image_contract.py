@@ -1,4 +1,4 @@
-"""MOSS-Image model contract: descriptors, capabilities, and sampling profiles.
+"""MOSS-Image model contract: descriptors, capabilities, and workflows.
 
 Pure data only; the runtime lives in :mod:`imago.backends.moss_image`.
 """
@@ -27,6 +27,7 @@ from .base import (
     RefineDefaults,
     RefineTiling,
     ResolutionPolicy,
+    SizePresets,
     WorkflowOption,
     guidance_contracts,
 )
@@ -43,20 +44,17 @@ MAX_TEXT_TOKENS = 4096
 
 
 @dataclass(frozen=True)
-class MossSamplingProfile:
+class MossProtocol:
+    """What one MOSS workflow runs beyond its :class:`WorkflowOption`."""
+
+    #: Recorded in the manifest as the workflow's sampling profile.
     profile_id: str
+    #: The denoise program (``denoise.<program_id>`` capability).
     program_id: str
-    label: str
-    steps: int
-    fixed_steps: bool
-    cfg: float
-    sampler: str
-    scheduler: str
-    megapixels: float
-    multiple: int
-    uncond_skip_layers: tuple[int, ...]
-    uncond_skip_start_percent: float
-    uncond_skip_end_percent: float
+    #: DiT layers the negative (CFG) branch skips, between the two sampling
+    #: percentages (inclusive).
+    uncond_skip_layers: tuple[int, ...] = ()
+    uncond_skip_percent: tuple[float, float] = (0.0, 0.0)
 
 
 DEFAULT_MOSS_NEGATIVE_PROMPT = (
@@ -65,36 +63,18 @@ DEFAULT_MOSS_NEGATIVE_PROMPT = (
     "worst quality, bad anatomy, watermark, jpeg artifacts"
 )
 
-UNIVERSAL_MOSS_PROFILE = MossSamplingProfile(
-    profile_id="universal",
-    program_id="moss-image",
-    label="MOSS Universal",
-    steps=25,
-    fixed_steps=False,
-    cfg=3.0,
-    sampler="er_sde",
-    scheduler="beta",
-    megapixels=2.0,
-    multiple=32,
-    uncond_skip_layers=(),
-    uncond_skip_start_percent=0.0,
-    uncond_skip_end_percent=0.0,
-)
-FAST_DMD_MOSS_PROFILE = MossSamplingProfile(
-    profile_id="fast-dmd",
-    program_id="moss-image-fast-dmd",
-    label="MOSS Fast (12-step DMD)",
-    steps=12,
-    fixed_steps=False,
-    cfg=3.0,
-    sampler="er_sde",
-    scheduler="simple",
-    megapixels=1.5,
-    multiple=32,
-    uncond_skip_layers=(22,),
-    uncond_skip_start_percent=0.0,
-    uncond_skip_end_percent=0.5,
-)
+#: Every MOSS workflow's framings.
+SIZE_PRESETS = SizePresets(megapixels=2.0, multiple=32)
+MOSS_CFG = 3.0
+STANDARD_STEPS = 25
+FAST_STEPS = 12
+#: The protocol of each MOSS workflow, by workflow id.
+PROTOCOLS = {
+    "standard": MossProtocol("universal", "moss-image"),
+    "fast": MossProtocol(
+        "fast-dmd", "moss-image-fast-dmd", uncond_skip_layers=(22,), uncond_skip_percent=(0.0, 0.5),
+    ),
+}
 
 
 #: The DMD distillation adapter (the DMD bundle's ``adapter`` component): the
@@ -109,43 +89,47 @@ DMD_SCHEDULER = "moss"
 DMD_PROGRAM_ID = f"moss-image-dmd-{DMD_STEPS}"
 
 
-STANDARD_LABEL = f"Standard ({UNIVERSAL_MOSS_PROFILE.steps} steps)"
-FAST_LABEL = f"Fast · {FAST_DMD_MOSS_PROFILE.steps}-step DMD"
+STANDARD_LABEL = f"Standard ({STANDARD_STEPS} steps)"
+FAST_LABEL = f"Fast · {FAST_STEPS}-step DMD"
+STANDARD = WorkflowOption(
+    "standard", STANDARD_LABEL, steps=STANDARD_STEPS, sampler="er_sde", scheduler="beta", cfg=MOSS_CFG,
+)
+FAST = WorkflowOption("fast", FAST_LABEL, steps=FAST_STEPS, sampler="er_sde", scheduler="simple", cfg=MOSS_CFG)
 WORKFLOW_LABEL = "MOSS workflow"
 WORKFLOW_HINT = (
-    f"Standard ({UNIVERSAL_MOSS_PROFILE.steps} steps) is recommended for maximum stability; "
-    f"Fast ({FAST_DMD_MOSS_PROFILE.steps}-step DMD) halves sampling time using the built-in "
+    f"Standard ({STANDARD.steps} steps) is recommended for maximum stability; "
+    f"Fast ({FAST.steps}-step DMD) halves sampling time using the built-in "
     f"DMD LoRA at {FAST_DMD_ADAPTER_STRENGTH} strength."
 )
 STANDARD_STEPS_HINT = (
-    f"MOSS Universal: {UNIVERSAL_MOSS_PROFILE.steps} steps, CFG {UNIVERSAL_MOSS_PROFILE.cfg:g}, ER-SDE, "
-    f"{UNIVERSAL_MOSS_PROFILE.scheduler} schedule, {UNIVERSAL_MOSS_PROFILE.megapixels:g} MP "
+    f"MOSS Universal: {STANDARD.steps} steps, CFG {STANDARD.cfg:g}, ER-SDE, "
+    f"{STANDARD.scheduler} schedule, {SIZE_PRESETS.megapixels:g} MP "
     "(works across all MOSS models)."
 )
 FAST_STEPS_HINT = (
-    f"Fast {FAST_DMD_MOSS_PROFILE.steps}-step DMD: attaches built-in DMD LoRA at "
-    f"{FAST_DMD_ADAPTER_STRENGTH:.2f} with CFG {FAST_DMD_MOSS_PROFILE.cfg:g}, ER-SDE, "
-    f"{FAST_DMD_MOSS_PROFILE.scheduler} schedule (~4.5s base). Raise steps to 16-20 "
+    f"Fast {FAST.steps}-step DMD: attaches built-in DMD LoRA at "
+    f"{FAST_DMD_ADAPTER_STRENGTH:.2f} with CFG {FAST.cfg:g}, ER-SDE, "
+    f"{FAST.scheduler} schedule (~4.5s base). Raise steps to 16-20 "
     "when pairing with character LoRAs."
 )
 DMD_STEPS_HINT = f"MOSS DMD: {DMD_STEPS} steps, no CFG, Euler, shift {SHIFT:g}."
 TRANSLATIONS = {
     "zh-CN": {
-        STANDARD_LABEL: f"标准（{UNIVERSAL_MOSS_PROFILE.steps} 步推荐）",
-        FAST_LABEL: f"快速 · {FAST_DMD_MOSS_PROFILE.steps} 步 DMD",
+        STANDARD_LABEL: f"标准（{STANDARD.steps} 步推荐）",
+        FAST_LABEL: f"快速 · {FAST.steps} 步 DMD",
         WORKFLOW_LABEL: "MOSS 工作流",
         WORKFLOW_HINT: (
-            f"标准（{UNIVERSAL_MOSS_PROFILE.steps} 步）为全 MOSS 通用稳定设定；"
-            f"快速（{FAST_DMD_MOSS_PROFILE.steps} 步 DMD）自动启用内置 DMD LoRA"
+            f"标准（{STANDARD.steps} 步）为全 MOSS 通用稳定设定；"
+            f"快速（{FAST.steps} 步 DMD）自动启用内置 DMD LoRA"
             f"（强度 {FAST_DMD_ADAPTER_STRENGTH}），速度翻倍。"
         ),
         STANDARD_STEPS_HINT: (
-            f"MOSS 通用设定：{UNIVERSAL_MOSS_PROFILE.steps} 步，CFG {UNIVERSAL_MOSS_PROFILE.cfg:g}，ER-SDE，"
-            f"{UNIVERSAL_MOSS_PROFILE.scheduler} 调度，{UNIVERSAL_MOSS_PROFILE.megapixels:g} MP（全 MOSS 模型通用）。"
+            f"MOSS 通用设定：{STANDARD.steps} 步，CFG {STANDARD.cfg:g}，ER-SDE，"
+            f"{STANDARD.scheduler} 调度，{SIZE_PRESETS.megapixels:g} MP（全 MOSS 模型通用）。"
         ),
         FAST_STEPS_HINT: (
-            f"快速 {FAST_DMD_MOSS_PROFILE.steps} 步 DMD：自动启用内置 DMD LoRA（{FAST_DMD_ADAPTER_STRENGTH:.2f}），"
-            f"CFG {FAST_DMD_MOSS_PROFILE.cfg:g}，ER-SDE，{FAST_DMD_MOSS_PROFILE.scheduler} 调度（底图约 4.5s）；"
+            f"快速 {FAST.steps} 步 DMD：自动启用内置 DMD LoRA（{FAST_DMD_ADAPTER_STRENGTH:.2f}），"
+            f"CFG {FAST.cfg:g}，ER-SDE，{FAST.scheduler} 调度（底图约 4.5s）；"
             "搭配人物 LoRA 时可调高至 16-20 步。"
         ),
     },
@@ -155,33 +139,19 @@ DMD_TRANSLATIONS = {
 }
 
 
-def moss_profile(model: str | None, workflow: str) -> MossSamplingProfile:
-    """Sampling preset for a MOSS workflow; every MOSS checkpoint shares them."""
-    del model
-    return FAST_DMD_MOSS_PROFILE if workflow == "fast" else UNIVERSAL_MOSS_PROFILE
-
-
-def _workflow_option(workflow_id: str, label: str, profile: MossSamplingProfile) -> WorkflowOption:
-    """The composer's option for ``profile``: its own steps and sampling."""
-    return WorkflowOption(
-        workflow_id, label, steps=profile.steps, sampler=profile.sampler,
-        scheduler=profile.scheduler, fixed_steps=profile.fixed_steps,
-    )
-
-
 CAPABILITIES = (
     CapabilityContract(
         "conditioning.text", 1, "conditioning",
         "Literal Qwen3.5 text and JSON layout conditioning",
     ),
     CapabilityContract(
-        f"denoise.{UNIVERSAL_MOSS_PROFILE.program_id}", 1, "denoise",
+        f"denoise.{PROTOCOLS[STANDARD.id].program_id}", 1, "denoise",
         "MOSS universal FlowMatch sampling with full-model CFG",
         allowed_conditioning=("text",),
     ),
     CapabilityContract(
-        f"denoise.{FAST_DMD_MOSS_PROFILE.program_id}", 1, "denoise",
-        f"MOSS {FAST_DMD_MOSS_PROFILE.steps}-step semi-distilled sampling with built-in "
+        f"denoise.{PROTOCOLS[FAST.id].program_id}", 1, "denoise",
+        f"MOSS {FAST.steps}-step semi-distilled sampling with built-in "
         f"DMD LoRA at {FAST_DMD_ADAPTER_STRENGTH} strength",
         allowed_conditioning=("text",),
     ),
@@ -206,17 +176,15 @@ DESCRIPTOR = BackendDescriptor(
     resolution=ResolutionPolicy(multiple=16),
     samplers=("er_sde", "euler"),
     schedulers=("beta", "simple", "moss"),
-    default_sampler=UNIVERSAL_MOSS_PROFILE.sampler,
-    default_scheduler=UNIVERSAL_MOSS_PROFILE.scheduler,
-    default_steps=UNIVERSAL_MOSS_PROFILE.steps,
-    default_cfg=UNIVERSAL_MOSS_PROFILE.cfg,
+    default_sampler=STANDARD.sampler,
+    default_scheduler=STANDARD.scheduler,
+    default_steps=STANDARD.steps,
+    default_cfg=STANDARD.cfg,
+    size_presets=SIZE_PRESETS,
     composer=ComposerPolicy(
         workflow_param="workflow", workflow_label=WORKFLOW_LABEL,
         workflow_hint=WORKFLOW_HINT,
-        workflows=(
-            _workflow_option("standard", STANDARD_LABEL, UNIVERSAL_MOSS_PROFILE),
-            _workflow_option("fast", FAST_LABEL, FAST_DMD_MOSS_PROFILE),
-        ),
+        workflows=(STANDARD, FAST),
         steps_hint=STANDARD_STEPS_HINT,
         steps_hints={"fast": FAST_STEPS_HINT},
     ),
@@ -239,11 +207,9 @@ DESCRIPTOR = BackendDescriptor(
         feather="cosine-full", per_image=False, accumulate_on_device=False,
     ),
     required_roles=("dit", "text_encoder", "tokenizer", "vae"),
-    render_stages=("conditioning", "sampling", "decode"),
     lora_families=("moss_image",),
     lora_formats=("native_diffusion_model", "peft_transformer", "kohya_lora_unet"),
     default_negative_prompt=DEFAULT_MOSS_NEGATIVE_PROMPT,
-    sampling_profile=moss_profile,
     builtin_adapter_roles=BUILTIN_ADAPTER_ROLES,
     runtime="imago.backends.moss_image:MossBackend",
     capabilities=CAPABILITIES,
@@ -286,7 +252,7 @@ DMD_DESCRIPTOR = replace(
     lora_families=(),
     lora_formats=(),
     default_negative_prompt="",
-    sampling_profile=None,
+    size_presets=None,
     capabilities=(
         CAPABILITIES[0],
         CapabilityContract(

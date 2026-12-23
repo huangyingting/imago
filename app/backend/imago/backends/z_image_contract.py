@@ -89,7 +89,6 @@ DESCRIPTOR = BackendDescriptor(
     memory=MemoryProfile(decode_per_pixel=1920, extra_per_image=2 << 30, reference_bytes=0),
     refine_tiling=RefineTiling(feather="cosine"),
     required_roles=("dit", "text_encoder", "tokenizer", "vae"),
-    render_stages=("conditioning", "sample"),
     builtin_adapter_roles=("protocol", "distillation"),
     runtime="imago.backends.z_image:ZImageBackend",
     capabilities=CAPABILITIES,

@@ -43,6 +43,8 @@ BACKEND_ID = "krea2"
 SDA_ADAPTER_ID = "diversity.sda"
 STYLE_REFERENCE_ADAPTER_ID = "protocol.style-reference"
 IDENTITY_ADAPTER_ID = "protocol.identity"
+#: The flow-matching shift of every Krea 2 schedule.
+SHIFT = 1.15
 
 STANDARD = WorkflowOption("standard", "Standard", steps=8, sampler="er_sde", scheduler="simple", cfg=1.0)
 FAST_STEPS = 4
@@ -552,7 +554,6 @@ DESCRIPTOR = BackendDescriptor(
     latent_arch="krea2_16ch",
     reference_modes=(IDENTITY, STYLE, STRUCTURE),
     required_roles=("dit", "text_encoder", "vae"),
-    render_stages=("conditioning", "sampling", "decode"),
     resolution=ResolutionPolicy(
         multiple=8,
         task_max_pixels={"visual_relay": 4_300_000, "structure_control": 4_300_000, "edit": 2_000_000},

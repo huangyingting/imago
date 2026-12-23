@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -14,6 +13,7 @@ from torch import Tensor
 from .. import accel, image_ops, sampling
 from ..bundles import resolve_bundle
 from ..loaders import normalize_model_root
+from ..resolution import fit_dimensions
 from ..models.qwen_image21 import (
     QwenImage21Transformer2DModel,
     prefix_kv_cache,
@@ -28,10 +28,10 @@ from ..models.text_encoder import (
     qwen3vl_8b_component,
 )
 from ..degrid import suppress_vae_nyquist_grid
-from ..models.vae import decode_items
+from ..vae_decode import decode_items
 from ..components import COMPONENTS, Component, ComponentCache, ComponentRuntime
 from .component_backend import ComponentBackend
-from .base import RefineSettings, RenderRequest, StageTimer
+from .base import RefineSettings, RenderRequest, StageTimer, progress_label
 from .configuration import RuntimeEnvironment, model_dtype
 from .qwen_image_contract import DENOISE_PROGRAM_ID, DESCRIPTOR, REMOVE_BACKGROUND_PROMPT
 from .render_planning import CompiledRender, single_pass
@@ -147,18 +147,17 @@ def edit_canvas_dimensions(
     height: int,
     resolution: int | None = 1024,
 ) -> tuple[int, int]:
-    """Compute 32-aligned edit dimensions matching the Qwen-Image-2.1 reference spec."""
+    """Edit dimensions matching the Qwen-Image-2.1 reference spec: the
+    source's aspect at ``resolution`` squared pixels (0 keeps its size),
+    each side clamped to the model's limits."""
     if width <= 0 or height <= 0:
         raise ValueError("source image dimensions must be positive")
     budget = 1024 if resolution is None else int(resolution)
-    if budget > 0:
-        ratio = width / height
-        out_width = round(math.sqrt(budget * budget * ratio) / 32.0) * 32
-        out_height = round(math.sqrt(budget * budget / ratio) / 32.0) * 32
-    else:
-        out_width = round(width / 32.0) * 32
-        out_height = round(height / 32.0) * 32
-    return max(32, min(4096, out_width)), max(32, min(4096, out_height))
+    return fit_dimensions(
+        width, height, multiple=DESCRIPTOR.resolution.multiple,
+        max_side=DESCRIPTOR.resolution.max_dimension, area=budget * budget if budget > 0 else None,
+        keep_aspect=False,
+    )
 
 
 def prepare_reference_image(
@@ -389,77 +388,64 @@ class QwenImageRuntime(ComponentRuntime):
         denoise: float = 1.0,
     ) -> Tensor:
         batch = init_latent.shape[0] if init_latent is not None else batch_size
-        if batch > 1:
-            # One image per sampling run, seeded seed + i: each runs the same
-            # compiled batch-1 graph as a single render (turbo's batched INT8
-            # rounded differently), and batching gained at most ~5% on an H100.
-            return torch.cat([
-                self.sample_latent(
-                    sampling.batch_item(positive, index, batch), negative=sampling.batch_item(negative, index, batch),
-                    ref_latents=ref_latents, image_slots=image_slots,
-                    negative_image_slots=negative_image_slots,
-                    width=width, height=height, steps=steps, cfg=cfg,
-                    sampler_name=sampler_name, scheduler=scheduler,
-                    seed=sampling.item_seed(seed, index), batch_size=1,
-                    init_latent=sampling.batch_item(init_latent, index, batch), denoise=denoise,
-                )
-                for index in range(batch)
-            ])
         accel.tune_backends()
         dit = self.dit
         device = self.models.device
         dtype = self.models.dtype
 
         sigmas = sampling.calculate_sigmas(self._model_sampling, scheduler, steps, denoise=denoise).to(device)
-        lat_h, lat_w = height // 16, width // 16
-        latent_image = (
-            init_latent.to(device=device, dtype=torch.float32) if init_latent is not None
-            else torch.zeros((batch_size, 64, lat_h, lat_w), device=device, dtype=torch.float32)
-        )
-        noise = sampling.prepare_noise(latent_image, seed).to(device)
-
-        pos_cond = positive.to(device=device, dtype=dtype)
-        if pos_cond.shape[0] != batch_size:
-            pos_cond = pos_cond.expand(batch_size, -1, -1)
-        neg_cond = None
-        if negative is not None and cfg != 1.0:
-            neg_cond = negative.to(device=device, dtype=dtype)
-            if neg_cond.shape[0] != batch_size:
-                neg_cond = neg_cond.expand(batch_size, -1, -1)
+        scale = DESCRIPTOR.latent_downsample
         refs = tuple(ref.to(device=device, dtype=dtype) for ref in ref_latents)
 
-        with prefix_kv_cache() as kv_cache:
-            def velocity(x_in: Tensor, sigma: Tensor) -> Tensor:
-                sigma_1d = sigma.reshape(-1)
-                if sigma_1d.shape[0] == 1 and x_in.shape[0] > 1:
-                    sigma_1d = sigma_1d.expand(x_in.shape[0])
-                x_cast = x_in.to(dtype)
-                pred_pos = dit(
-                    x_cast,
-                    sigma_1d,
-                    pos_cond,
-                    ref_latents=refs,
-                    image_slots=image_slots,
-                    prefix_cache=kv_cache,
-                    cache_key="pos",
-                ).float()
-                if neg_cond is not None and cfg != 1.0:
-                    pred_neg = dit(
+        def render(index: int, item_seed: int) -> Tensor:
+            latent_image = (
+                init_latent[index : index + 1].to(device=device, dtype=torch.float32) if init_latent is not None
+                else torch.zeros(
+                    (1, DESCRIPTOR.latent_channels, height // scale, width // scale),
+                    device=device, dtype=torch.float32,
+                )
+            )
+            noise = sampling.prepare_noise(latent_image, item_seed).to(device)
+            pos_cond = sampling.batch_item(positive, index, batch).to(device=device, dtype=dtype)
+            neg_cond = (
+                sampling.batch_item(negative, index, batch).to(device=device, dtype=dtype)
+                if negative is not None and cfg != 1.0 else None
+            )
+            with prefix_kv_cache() as kv_cache:
+                def velocity(x_in: Tensor, sigma: Tensor) -> Tensor:
+                    sigma_1d = sigma.reshape(-1)
+                    x_cast = x_in.to(dtype)
+                    pred_pos = dit(
                         x_cast,
                         sigma_1d,
-                        neg_cond,
+                        pos_cond,
                         ref_latents=refs,
-                        image_slots=negative_image_slots,
+                        image_slots=image_slots,
                         prefix_cache=kv_cache,
-                        cache_key="neg",
+                        cache_key="pos",
                     ).float()
-                    return pred_neg + float(cfg) * (pred_pos - pred_neg)
-                return pred_pos
+                    if neg_cond is not None:
+                        pred_neg = dit(
+                            x_cast,
+                            sigma_1d,
+                            neg_cond,
+                            ref_latents=refs,
+                            image_slots=negative_image_slots,
+                            prefix_cache=kv_cache,
+                            cache_key="neg",
+                        ).float()
+                        return sampling.cfg_combine(pred_pos, pred_neg, float(cfg))
+                    return pred_pos
 
-            return sampling.sample(
-                velocity, noise, latent_image, sigmas, sampler_name, self._model_sampling,
-                seed=seed, disable_pbar=True,
-            )
+                return sampling.sample(
+                    velocity, noise, latent_image, sigmas, sampler_name, self._model_sampling,
+                    seed=item_seed, disable_pbar=True,
+                )
+
+        # One image per sampling run: each runs the same compiled batch-1
+        # graph as a single render (turbo's batched INT8 rounded
+        # differently), and batching gained at most ~5% on an H100.
+        return sampling.per_item(batch, seed, render)
 
     @torch.no_grad()
     def refine_frame(
@@ -560,7 +546,7 @@ class QwenImageBackend(ComponentBackend):
         ref_latents: list[Tensor] = []
         width, height = request.width, request.height
         if raw_refs:
-            say(f"[1/8] preparing {len(raw_refs)} reference image{'s' if len(raw_refs) != 1 else ''} (Qwen Image 2.1)")
+            say(progress_label(1, f"preparing {len(raw_refs)} reference image{'s' if len(raw_refs) != 1 else ''} (Qwen Image 2.1)"))
             with stage("edit_source_encode"):
                 resolution = inputs.reference_resolution
                 for index, ref in enumerate(raw_refs):
@@ -570,7 +556,7 @@ class QwenImageBackend(ComponentBackend):
                     vlm_images.append(vlm_rgb)
                     ref_latents.append(runtime.encode_vae(vae_rgba))
 
-        say("[1/8] encoding prompt (Qwen Image 2.1)")
+        say(progress_label(1, "encoding prompt (Qwen Image 2.1)"))
         with stage("text_encode"):
             pos, pos_slots = runtime.encode_conditioning(
                 prompt,

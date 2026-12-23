@@ -203,7 +203,7 @@ baselines.
 
 ## 5. Model-specific sampling & pipeline practices
 
-### 5.1 MOSS-Image universal vs. fast workflow (`moss_profile` in `backends/moss_image_contract.py`)
+### 5.1 MOSS-Image universal vs. fast workflow (`STANDARD`, `FAST` and `PROTOCOLS` in `backends/moss_image_contract.py`)
 - **Universal baseline (quality):** `25 steps`, `er_sde`, `beta`, `CFG 3.0`,
   `2.0 MP` (`1184 × 1760` or `1440 × 1440`), no layer skipping, default-on
   anatomy negative prompt (~11–13 s base on H100, ~21.5 s total 4K with

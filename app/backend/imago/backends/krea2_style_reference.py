@@ -14,32 +14,10 @@ from einops import rearrange
 from torch import Tensor
 
 from .krea2_edit import PreparedSources, project_edit_sources
-from ..models.dit import SingleStreamDiT, timestep_embedding
+from ..models.krea2_dit import SingleStreamDiT, image_position_ids, timestep_embedding
 
 REFERENCE_MAX_PIXELS = 1024 * 1024
 REFERENCE_SNAP = 16
-
-
-def _image_ids(
-    batch_size: int,
-    frame: int,
-    height: int,
-    width: int,
-    device: torch.device | str,
-) -> Tensor:
-    ids = torch.zeros(height, width, 3, device=device, dtype=torch.float32)
-    ids[..., 0] = frame
-    ids[..., 1] = torch.arange(
-        height,
-        device=device,
-        dtype=torch.float32,
-    )[:, None]
-    ids[..., 2] = torch.arange(
-        width,
-        device=device,
-        dtype=torch.float32,
-    )[None, :]
-    return ids.reshape(1, height * width, 3).expand(batch_size, -1, -1)
 
 
 def style_reference_positions(
@@ -57,20 +35,9 @@ def style_reference_positions(
         device=device,
         dtype=torch.float32,
     )
-    target_ids = _image_ids(
-        batch_size,
-        0,
-        *target_grid,
-        device,
-    )
+    target_ids = image_position_ids(batch_size, 0, *target_grid, device)
     reference_ids = [
-        _image_ids(
-            batch_size,
-            index + 1,
-            height,
-            width,
-            device,
-        )
+        image_position_ids(batch_size, index + 1, height, width, device)
         for index, (height, width) in enumerate(reference_grids)
     ]
     return torch.cat([text_ids, target_ids, *reference_ids], dim=1)

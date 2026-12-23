@@ -2352,16 +2352,16 @@ def test_suite_configurations_on_other_backends_render_their_own_presets(tmp_pat
     krea, moss, ideogram = requests[:3]
     # The comparison's sampling where a backend takes it, with the model's own CFG.
     assert {key: krea["params"][key] for key in ("sampler", "scheduler", "cfg")} == {
-        "sampler": "euler", "scheduler": "beta", "cfg": descriptor_for("krea2").sampling_preset("krea2/base.safetensors")["cfg"],
+        "sampler": "euler", "scheduler": "beta", "cfg": descriptor_for("krea2").sampling_preset()["cfg"],
     }
-    moss_preset = descriptor_for("moss_image").sampling_preset("moss_image_sft")
+    moss_preset = descriptor_for("moss_image").sampling_preset()
     # Unfixed steps follow each model's own preset.
     assert (moss["params"]["sampler"], moss["params"]["scheduler"], moss["params"]["cfg"], moss["params"]["steps"]) == (
         "euler", "beta", moss_preset["cfg"], moss_preset["steps"],
     )
-    assert krea["params"]["steps"] == descriptor_for("krea2").sampling_preset("krea2/base.safetensors")["steps"]
+    assert krea["params"]["steps"] == descriptor_for("krea2").sampling_preset()["steps"]
     # Ideogram takes neither, so it renders its whole published preset.
-    ideogram_preset = descriptor_for("ideogram46").sampling_preset("ideogram46/ideogram_4.6_bf16.safetensors")
+    ideogram_preset = descriptor_for("ideogram46").sampling_preset()
     assert {key: ideogram["params"][key] for key in ideogram_preset} == ideogram_preset
 
     _plan, fixed = plan_comparison(
@@ -2394,7 +2394,7 @@ def test_comparison_sampling_takes_a_model_specific_scheduler(tmp_path, monkeypa
         lambda root, model: "ideogram46" if model == ideogram_model else backend_for_model(root, model),
     )
     ideogram = descriptor_for("ideogram46")
-    sampler = next(name for name in ideogram.samplers if name != ideogram.sampling_preset(ideogram_model)["sampler"])
+    sampler = next(name for name in ideogram.samplers if name != ideogram.sampling_preset()["sampler"])
 
     _plan, requests = plan_comparison(
         {
@@ -2411,7 +2411,7 @@ def test_comparison_sampling_takes_a_model_specific_scheduler(tmp_path, monkeypa
     krea, ideogram_request = requests[:2]
     # Only the model that takes the scheduler renders with the override.
     assert (ideogram_request["params"]["sampler"], ideogram_request["params"]["scheduler"]) == (sampler, "logit_normal")
-    krea_preset = descriptor_for("krea2").sampling_preset("krea2/base.safetensors")
+    krea_preset = descriptor_for("krea2").sampling_preset()
     assert (krea["params"]["sampler"], krea["params"]["scheduler"]) == (krea_preset["sampler"], krea_preset["scheduler"])
 
     with pytest.raises(InvalidComparisonRequest, match="unsupported scheduler"):
@@ -2466,7 +2466,7 @@ def test_canonical_sampling_renders_each_model_at_its_own_preset(tmp_path):
         },
         cfg,
     )
-    preset = descriptor_for("krea2").sampling_preset("krea2/target.safetensors")
+    preset = descriptor_for("krea2").sampling_preset()
     assert {(case["sampler"], case["scheduler"]) for case in plan["cases"]} == {
         (preset["sampler"], preset["scheduler"]),
     }

@@ -66,9 +66,12 @@ class FakeSession:
     height: int
     seeds: list[int] = field(default_factory=list)
 
-    def sample(self, seed):
+    def sample_latent(self, seed):
         self.seeds.append(seed)
-        return torch.full((1, self.height, self.width, 3), 0.25)
+        return torch.full((1, 4, self.height // 8, self.width // 8), 0.25)
+
+    def decode(self, latent):
+        return torch.full((1, self.height, self.width, 3), float(latent.flatten()[0]))
 
 
 #: Runtimes with no model parts of their own.

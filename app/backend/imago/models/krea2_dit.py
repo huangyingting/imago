@@ -198,6 +198,23 @@ class EmbedND(nn.Module):
         return emb.unsqueeze(1)
 
 
+def image_position_ids(
+    batch_size: int,
+    frame: int,
+    height: int,
+    width: int,
+    device: torch.device | str,
+    offset: tuple[float, float] = (0.0, 0.0),
+) -> Tensor:
+    """``(batch, height * width, 3)`` RoPE positions of an image's token grid:
+    ``(frame, row, column)``, rows and columns shifted by ``offset``."""
+    ids = torch.zeros(height, width, 3, device=device, dtype=torch.float32)
+    ids[..., 0] = frame
+    ids[..., 1] = (torch.arange(height, device=device, dtype=torch.float32) + offset[0])[:, None]
+    ids[..., 2] = (torch.arange(width, device=device, dtype=torch.float32) + offset[1])[None, :]
+    return ids.reshape(1, height * width, 3).expand(batch_size, -1, -1)
+
+
 def timestep_embedding(t: Tensor, dim: int, max_period: float = 1e4, time_factor: float = 1e3) -> Tensor:
     t = time_factor * t
     half = dim // 2
@@ -573,10 +590,7 @@ class SingleStreamDiT(nn.Module):
         patch = self.config.patch
         h = (latent_height + patch - 1) // patch
         w = (latent_width + patch - 1) // patch
-        ids = torch.zeros(h, w, 3, device=device, dtype=torch.float32)
-        ids[..., 1] = torch.arange(h, device=device, dtype=torch.float32)[:, None]
-        ids[..., 2] = torch.arange(w, device=device, dtype=torch.float32)[None, :]
-        imgpos = ids.reshape(1, h * w, 3).expand(batch_size, -1, -1)
+        imgpos = image_position_ids(batch_size, 0, h, w, device)
         txtpos = torch.zeros(
             batch_size,
             text_length,

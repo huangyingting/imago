@@ -1380,16 +1380,8 @@ class JobParameters:
             selected_backend = backend_for_model(base.model_root, selected_model)
         except (BundleError, FileNotFoundError) as exc:
             raise InvalidJobRequest(str(exc)) from exc
-        sampling_profile = descriptor_for(selected_backend).sampling_profile
-        # Checkpoints of one backend may carry different sampling defaults.
-        profile_changed = (
-            sampling_profile is not None
-            and selected_backend == current_backend
-            and self.model is not None
-            and sampling_profile(selected_model, "standard").profile_id
-            != sampling_profile(base.dit_model_name, "standard").profile_id
-        )
-        if self.model is not None and selected_backend != current_backend:
+        backend_changed = self.model is not None and selected_backend != current_backend
+        if backend_changed:
             descriptor = descriptor_for(selected_backend)
             # Features and toggles the new model lacks turn off; a decode VAE
             # it takes stays while it decodes the model's latents (below).
@@ -1444,19 +1436,22 @@ class JobParameters:
                 raise InvalidJobRequest(f"model {selected_model!r} does not support workflow {self.workflow!r}")
             updates["workflow"] = self.workflow
         selected_workflow = updates.get("workflow", base.workflow)
-        # A new model starts from its own preset; a checkpoint whose sampling
-        # profile depends on the workflow follows a workflow change.
-        if (self.model is not None and selected_backend != current_backend) or (
-            sampling_profile is not None
-            and (selected_workflow != base.workflow or profile_changed)
-        ):
-            preset = selected_descriptor.sampling_preset(selected_model, selected_workflow)
-            updates.update(
-                steps=preset["steps"],
-                cfg=preset["cfg"],
-                sampler_name=preset["sampler"],
-                scheduler=preset["scheduler"],
+        # A new model starts from its own preset; a workflow change applies
+        # the sampling its option declares.
+        option = selected_descriptor.workflow_option(selected_workflow)
+        if backend_changed:
+            preset = selected_descriptor.sampling_preset(selected_workflow)
+        elif option is not None and selected_workflow != base.workflow:
+            preset = option.preset()
+        else:
+            preset = {}
+        updates.update(
+            (field_name, preset[key])
+            for key, field_name in (
+                ("steps", "steps"), ("cfg", "cfg"), ("sampler", "sampler_name"), ("scheduler", "scheduler"),
             )
+            if key in preset
+        )
         for name in (
             "seed",
             "acceleration_mode",
