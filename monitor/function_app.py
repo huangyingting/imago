@@ -42,11 +42,17 @@ def load_function_config() -> Dict[str, Any]:
     return validate_config(config)
 
 
+def _app_setting(name: str) -> str:
+    """Return an app setting that the deployment template always provides."""
+    value = os.environ.get(name)
+    if not value:
+        raise ConfigError(f"{name} is not set")
+    return value
+
+
 def _blob_storage_settings() -> tuple[str, str, Dict[str, str]]:
-    account_url = os.environ.get("IMAGO_STATE_ACCOUNT_URL")
-    container_name = os.environ.get("IMAGO_STATE_CONTAINER", "monitor-state")
-    if not account_url:
-        raise ConfigError("IMAGO_STATE_ACCOUNT_URL is not set")
+    account_url = _app_setting("IMAGO_STATE_ACCOUNT_URL")
+    container_name = _app_setting("IMAGO_STATE_CONTAINER")
     credential_config = {"auth_type": "managed_identity"}
     client_id = os.environ.get("IMAGO_MANAGED_IDENTITY_CLIENT_ID")
     if client_id:
@@ -57,21 +63,21 @@ def _blob_storage_settings() -> tuple[str, str, Dict[str, str]]:
 def build_blob_state_store() -> BlobStateStore:
     account_url, container, credential = _blob_storage_settings()
     return BlobStateStore(account_url=account_url, container_name=container,
-                          blob_name=os.environ.get("IMAGO_STATE_BLOB", "state.json"),
+                          blob_name=_app_setting("IMAGO_STATE_BLOB"),
                           credential=build_credential("function-state", credential))
 
 
 def build_blob_control_store() -> BlobControlStore:
     account_url, container, credential = _blob_storage_settings()
     return BlobControlStore(account_url=account_url, container_name=container,
-                            blob_name=os.environ.get("IMAGO_CONTROL_BLOB", "control.json"),
+                            blob_name=_app_setting("IMAGO_CONTROL_BLOB"),
                             credential=build_credential("function-control", credential))
 
 
 def build_blob_command_store() -> BlobCommandStore:
     account_url, container, credential = _blob_storage_settings()
     return BlobCommandStore(account_url=account_url, container_name=container,
-                            prefix=os.environ.get("IMAGO_COMMAND_PREFIX", "commands"),
+                            prefix=_app_setting("IMAGO_COMMAND_PREFIX"),
                             credential=build_credential("function-command", credential))
 
 
@@ -84,7 +90,7 @@ def build_containment_notifier() -> ContainmentNotifier | None:
     account_url, container, credential = _blob_storage_settings()
     return ContainmentNotifier(
         account_url=account_url, container_name=container,
-        prefix=os.environ.get("IMAGO_NOTIFICATION_PREFIX", "notifications"),
+        prefix=_app_setting("IMAGO_NOTIFICATION_PREFIX"),
         credential=build_credential("function-notifications", credential),
         email_endpoint=endpoint, sender=sender, recipients=recipients.split(","),
     )
@@ -97,10 +103,6 @@ def _json_response(payload: Dict[str, Any], status_code: int = 200,
         headers={"Content-Type": "application/json", **(headers or {})},
         mimetype="application/json",
     )
-
-
-def _controls_for_config(store: BlobControlStore, config: Dict[str, Any]) -> Dict[str, Any]:
-    return controls_for_config(store, config)
 
 
 def _request_actor(req: func.HttpRequest) -> str:
@@ -197,7 +199,7 @@ def monitor_timer(timer: func.TimerRequest) -> None:
         log.warning("Timer invocation is past due")
     config = load_function_config()
     state = build_blob_state_store()
-    controls = _controls_for_config(build_blob_control_store(), config)
+    controls = controls_for_config(build_blob_control_store(), config)
     commands = build_blob_command_store() if commands_enabled(config) else None
     log.info("Starting scheduled imago-monitor cycle")
     run_once(config, _CREDENTIAL_CACHE, state, controls, command_store=commands)

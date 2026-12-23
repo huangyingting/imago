@@ -45,7 +45,7 @@ def imago_incident(state):
 
 
 def valid_config():
-    return {
+    return monitor.validate_config({
         "global": {
             "poll_interval_seconds": 60,
             "start_retry_interval_seconds": 900,
@@ -68,13 +68,32 @@ def valid_config():
                 "services": [{"name": "imago", "work_check": {"type": "systemd_only"}}],
             }
         ],
-    }
+    })
 
 
 class ConfigValidationTests(unittest.TestCase):
     def test_accepts_valid_config(self):
         config = valid_config()
         self.assertIs(monitor.validate_config(config), config)
+
+    def test_fills_every_global_default_once(self):
+        config = monitor.validate_config({**valid_config(), "global": {}})
+        self.assertEqual(config["global"], monitor.GLOBAL_DEFAULTS)
+        self.assertIsNot(config["global"], monitor.GLOBAL_DEFAULTS)
+
+    def test_rejects_unknown_global_key(self):
+        config = valid_config()
+        config["global"]["remote_exec_method"] = "run-command"
+
+        with self.assertRaisesRegex(monitor.ConfigError, "global contains unknown fields: remote_exec_method"):
+            monitor.validate_config(config)
+
+    def test_requires_credential_auth_type(self):
+        config = valid_config()
+        del config["credentials"]["account-one"]["auth_type"]
+
+        with self.assertRaisesRegex(monitor.ConfigError, "auth_type must be one of"):
+            monitor.validate_config(config)
 
     def test_rejects_unknown_credential_reference(self):
         config = valid_config()
@@ -936,7 +955,7 @@ class AzureClientTests(unittest.TestCase):
 class HookFailureTests(unittest.TestCase):
     def test_unknown_job_hook_fails_closed(self):
         self.assertFalse(
-            hooks.has_pending_job(Mock(), {"type": "not-a-real-hook"})
+            hooks.has_pending_job({"type": "not-a-real-hook"})
         )
 
     def test_failed_work_command_is_indeterminate(self):
@@ -949,7 +968,6 @@ class HookFailureTests(unittest.TestCase):
         result = hooks.is_imago_working(
             vm_controller,
             {"type": "command", "command": "check-work"},
-            "imago",
             "active",
         )
 
@@ -966,7 +984,6 @@ class HookFailureTests(unittest.TestCase):
         result = hooks.is_imago_working(
             vm_controller,
             {"type": "command", "command": "check-work"},
-            "imago",
             "active",
         )
 
@@ -985,7 +1002,6 @@ class HookFailureTests(unittest.TestCase):
                     "max_idle_seconds": 60,
                 },
             },
-            "imago",
             "active",
         )
 
@@ -1006,7 +1022,6 @@ class HookFailureTests(unittest.TestCase):
                     "max_idle_seconds": 60,
                 },
             },
-            "imago",
             "active",
         )
 
@@ -1139,30 +1154,6 @@ class RuntimeSafetyTests(unittest.TestCase):
         check_service_state.assert_not_called()
         self.assertTrue(state.data["stopped_by_monitor"])
 
-    def test_stopped_vm_does_not_run_command_job_check(self):
-        controller = Mock()
-        controller.get_power_state.return_value = PowerState(
-            "PowerState/deallocated"
-        )
-        state = FakeState()
-        vm_config = dict(self.vm_config)
-        vm_config["job_check"] = {
-            "type": "command",
-            "command": "check-for-work",
-        }
-
-        with patch("monitor.VmController", return_value=controller):
-            monitor.process_vm(
-                vm_config,
-                self.global_config,
-                self.credential_cache,
-                self.credentials,
-                state,
-            )
-
-        controller.run_command.assert_not_called()
-        controller.start.assert_not_called()
-
     def test_observation_only_starts_stopped_vm_with_pending_work(self):
         controller = Mock()
         controller.get_power_state.return_value = PowerState(
@@ -1184,7 +1175,7 @@ class RuntimeSafetyTests(unittest.TestCase):
                 state,
             )
 
-        has_pending_job.assert_called_once_with(controller, vm_config["job_check"])
+        has_pending_job.assert_called_once_with(vm_config["job_check"])
         controller.start.assert_called_once_with()
         controller.stop.assert_not_called()
         self.assertEqual(state.data["last_power_state"], "PowerState/running")
@@ -1365,8 +1356,7 @@ class RuntimeSafetyTests(unittest.TestCase):
         self.assertTrue(state.data["start_retry_pending"])
 
     def test_start_retry_defaults_to_fifteen_minutes(self):
-        global_config = dict(self.global_config)
-        global_config.pop("start_retry_interval_seconds")
+        global_config = monitor.validate_config({**valid_config(), "global": {}})["global"]
         state = {"start_retry_last_attempt_at": 1000}
 
         self.assertFalse(monitor._start_retry_due(state, global_config, 1898))

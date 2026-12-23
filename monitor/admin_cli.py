@@ -22,7 +22,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="imago-monitor state admin CLI")
     parser.add_argument(
         "--state-file",
-        default=os.environ.get("IMAGO_MONITOR_STATE_FILE", "/var/lib/imago-monitor/state.json"),
+        default=os.environ.get("IMAGO_MONITOR_STATE_FILE"),
+        help="defaults to global.state_file from --config",
     )
     parser.add_argument(
         "--config",
@@ -76,11 +77,7 @@ def main() -> int:
         try:
             config = load_config(args.config)
             command_store = FileCommandStore(
-                args.command_dir
-                or config.get("global", {}).get(
-                    "command_store_dir",
-                    "/var/lib/imago-monitor/commands",
-                )
+                args.command_dir or config["global"]["command_store_dir"]
             )
             management = ManagementService(config, None, None, command_store, owner="local",
                                            takes_effect="no later than the next local poll")
@@ -120,7 +117,7 @@ def main() -> int:
 
     try:
         config = load_config(args.config)
-        store = StateStore(args.state_file)
+        store = StateStore(args.state_file or config["global"]["state_file"])
     except (ConfigError, StateStoreError, OSError, ValueError) as exc:
         print(f"State error: {exc}")
         return 2

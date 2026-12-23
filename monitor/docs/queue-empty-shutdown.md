@@ -57,6 +57,7 @@ reads `/etc/imago-monitor/config.yaml` and its access settings from
 
 | Variable | Meaning |
 |---|---|
+| `IMAGO_QUEUE_STOP_FUNCTION_URL` | Function management API base, such as `https://<function-app>.azurewebsites.net/api` (required) |
 | `IMAGO_QUEUE_STOP_ACCOUNT` | Local operator account that owns the Azure CLI sign-in and the probe SSH key (required) |
 | `IMAGO_QUEUE_STOP_SSH_DOMAIN` | DNS suffix; a guest is reached as `<vm-name>.<domain>` with the VM name in lower case (required) |
 | `IMAGO_QUEUE_STOP_SSH_PORT` | Guest SSH port (default 22) |
@@ -68,11 +69,14 @@ The watcher refuses to start without the required values. The probe key is
 restricted on each guest to the fixed, root-owned queue-proof program; it
 cannot provide a shell or transfer files. Guest host keys are obtained through
 authenticated Azure RunCommand and pinned in the known-hosts file. The SSH
-files must be readable by the operator account. The probe checks
-`/data/imago/imago.toml`, the prompt files under `/data/imago/prompts`, and
-their source index in `/data/imago/state`; the index identity is derived from
-the configured prompt pattern. VMs whose monitored service is not Imago are
-excluded.
+files must be readable by the operator account. The proof program runs
+Imago's own check, `/usr/local/libexec/imago-service --check-source-drained`,
+which the Imago installer provides. It reads the service status and job
+counts, checks the source index read-only against the configured prompt
+files, and reads the status again; it prints
+`{"empty": <bool>, "instance_id": "<id>"}` and fails when it cannot decide.
+Re-running the probe installer replaces an earlier proof program. VMs whose
+monitored service is not Imago are excluded.
 
 The restricted probe key is installed by the
 `.github/workflows/install-imago-queue-probes.yml` workflow. It reads two

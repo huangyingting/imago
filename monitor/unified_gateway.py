@@ -23,10 +23,10 @@ from file_control_store import FileControlStore
 from management import ManagementError, ManagementService, NotificationError, error_result
 from management_auth import LocalPermissions, authorize
 from monitor import ConfigError, load_config
+from queue_stop.coordination import load_state as load_queue_state
 from state_store import StateStore, StateStoreError
 
 _NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_.-]{0,62}$")
-DEFAULT_FUNCTION_URL = "https://<function-app>.azurewebsites.net/api"
 
 
 class GatewayError(RuntimeError):
@@ -101,7 +101,7 @@ class UnifiedMonitor:
             raise GatewayError(503, f"Local monitor unavailable: {exc}") from exc
 
     def _service(self, config: dict[str, Any]) -> ManagementService:
-        global_cfg = config.get("global", {})
+        global_cfg = config["global"]
         control = global_cfg.get("control_file")
         if not control:
             raise GatewayError(503, "Local monitor control_file is not configured")
@@ -115,8 +115,8 @@ class UnifiedMonitor:
             return build_local_notifier(config)
         return ManagementService(
             config, lambda: FileControlStore(control),
-            lambda: StateStore(global_cfg.get("state_file", "/var/lib/imago-monitor/state.json")),
-            lambda: FileCommandStore(global_cfg.get("command_store_dir", "/var/lib/imago-monitor/commands")),
+            lambda: StateStore(global_cfg["state_file"]),
+            lambda: FileCommandStore(global_cfg["command_store_dir"]),
             notifier, owner="local", takes_effect="no later than the next local poll",
         )
 
@@ -175,10 +175,7 @@ class UnifiedMonitor:
             fd = os.open(self.coordination_lock, os.O_RDWR | os.O_NOFOLLOW)
             try:
                 fcntl.flock(fd, fcntl.LOCK_EX)
-                state = json.loads(self.queue_state.read_text(encoding="utf-8"))
-                if (not isinstance(state, dict) or state.get("version") != 1 or
-                        not all(isinstance(state.get(k), dict) for k in ("records", "observations"))):
-                    raise GatewayError(503, "Queue shutdown state is invalid")
+                state = load_queue_state(self.queue_state)
                 if name and any(
                     next((key for key in state[k] if key.casefold() == name.casefold()), None) is not None
                     and (k == "observations" or next(
@@ -193,7 +190,7 @@ class UnifiedMonitor:
                 os.close(fd)
         except GatewayError:
             raise
-        except (OSError, ValueError) as exc:
+        except (OSError, TypeError, ValueError) as exc:
             raise GatewayError(503, f"Queue coordination unavailable: {type(exc).__name__}") from exc
 
     def _selected(self, name: str) -> dict[str, Any]:
@@ -421,7 +418,9 @@ def argument_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("config", "function-key-file", "coordination-lock", "queue-state", "socket"):
         parser.add_argument("--" + name, required=True)
-    parser.add_argument("--function-url", default=DEFAULT_FUNCTION_URL)
+    function_url = os.environ.get("IMAGO_GATEWAY_FUNCTION_URL")
+    parser.add_argument("--function-url", default=function_url, required=not function_url,
+                        help="Function management API base; defaults to IMAGO_GATEWAY_FUNCTION_URL")
     parser.add_argument("--permissions-file", default=os.environ.get("IMAGO_GATEWAY_PERMISSIONS_FILE"))
     parser.add_argument("--function-entra-scope", default=os.environ.get("IMAGO_GATEWAY_FUNCTION_ENTRA_SCOPE"))
     return parser

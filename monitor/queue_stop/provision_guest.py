@@ -37,6 +37,22 @@ def validate_key(value: str) -> str:
     return "ssh-ed25519 " + parts[1]
 
 
+def write_proof(proof: bytes) -> None:
+    """Atomically install the root-owned proof program, replacing any
+    earlier revision."""
+    fd, temporary = tempfile.mkstemp(prefix=".imago-queue-proof-", dir=PROOF.parent)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            os.fchmod(f.fileno(), 0o755)
+            f.write(proof)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(temporary, PROOF)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+
+
 def install(
     key: str,
     proof: bytes,
@@ -75,6 +91,7 @@ def install(
         0o600,
     )
     created_proof = False
+    previous_proof: bytes | None = None
     try:
         fcntl.flock(lock, fcntl.LOCK_EX)
         if auth.is_symlink():
@@ -101,21 +118,18 @@ def install(
         ]
         if existing and existing != [line]:
             raise RuntimeError("A different queue-stop key is already installed")
-        if PROOF.exists() or PROOF.is_symlink():
-            if PROOF.is_symlink() or PROOF.read_bytes() != proof:
-                raise RuntimeError("Existing proof program does not match")
+        if PROOF.is_symlink():
+            raise RuntimeError("Refusing symlinked proof program")
+        if PROOF.exists():
             mode = PROOF.stat()
             if mode.st_uid != trusted_uid or stat.S_IMODE(mode.st_mode) & 0o022:
                 raise RuntimeError("Existing proof program is not protected")
+            current = PROOF.read_bytes()
+            if current != proof:
+                write_proof(proof)
+                previous_proof = current
         else:
-            fd = os.open(
-                PROOF, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o755
-            )
-            with os.fdopen(fd, "wb") as f:
-                os.fchmod(f.fileno(), 0o755)
-                f.write(proof)
-                f.flush()
-                os.fsync(f.fileno())
+            write_proof(proof)
             created_proof = True
         if not existing:
             if BACKUPS.is_symlink():
@@ -173,6 +187,8 @@ def install(
     except BaseException:
         if created_proof:
             PROOF.unlink(missing_ok=True)
+        elif previous_proof is not None:
+            write_proof(previous_proof)
         raise
     finally:
         fcntl.flock(lock, fcntl.LOCK_UN)

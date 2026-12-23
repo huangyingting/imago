@@ -452,7 +452,11 @@ class SourceQueue:
         self,
         sources: SourceSpec | str | os.PathLike | list[str] | tuple[str, ...],
         state_dir: str | os.PathLike,
+        *,
+        read_only: bool = False,
     ):
+        """Open the source index. A read-only queue only inspects an index
+        that the service has already created, so it can run beside it."""
         self.spec = sources if isinstance(sources, SourceSpec) else SourceSpec(sources)
         identity = json.dumps(
             {"sources": self.spec.identity},
@@ -460,17 +464,25 @@ class SourceQueue:
             ensure_ascii=False,
         )
         self.source_id = blake2b(identity.encode(), digest_size=16).digest()
+        self._read_only = read_only
         state = Path(state_dir).expanduser()
-        state.mkdir(parents=True, exist_ok=True)
+        if not read_only:
+            state.mkdir(parents=True, exist_ok=True)
         self.path = resolve_sqlite_state(
             state,
             SOURCE_QUEUE_DATABASE_NAME,
         )
-        self._db = sqlite3.connect(self.path, timeout=30)
+        if read_only:
+            self._db = sqlite3.connect(
+                self.path.resolve().as_uri() + "?mode=ro", uri=True, timeout=30
+            )
+        else:
+            self._db = sqlite3.connect(self.path, timeout=30)
         self._owner = threading.get_ident()
         self._db.row_factory = sqlite3.Row
-        self._db.execute("PRAGMA journal_mode=WAL")
-        self._db.execute("PRAGMA synchronous=NORMAL")
+        if not read_only:
+            self._db.execute("PRAGMA journal_mode=WAL")
+            self._db.execute("PRAGMA synchronous=NORMAL")
         self._db.execute("PRAGMA busy_timeout=30000")
         self._db.execute("PRAGMA foreign_keys=ON")
         self._verified_dispatch_files: dict[
@@ -515,6 +527,12 @@ class SourceQueue:
                 f"unsupported source queue schema {version} in {self.path}; "
                 f"expected {self._SCHEMA_VERSION}"
             )
+        if self._read_only:
+            if version != self._SCHEMA_VERSION:
+                raise SourceQueueSchemaError(
+                    f"source queue {self.path} has not been initialized"
+                )
+            return
         self._db.execute("BEGIN")
         try:
             self._create_schema()
@@ -1444,6 +1462,33 @@ class SourceQueue:
         total = int(row["total"])
         done = int(row["done"])
         return total, done, int(row["pending"])
+
+    def drained(self) -> bool:
+        """Whether no indexed prompt is pending and the index records every
+        current source file, unchanged, so no unindexed work remains."""
+        self._db.execute("BEGIN")
+        try:
+            pending = self.counts()[2]
+            indexed = {
+                row["path"]: (row["device"], row["inode"], row["size"], row["mtime_ns"])
+                for row in self._db.execute(
+                    "SELECT path, device, inode, size, mtime_ns FROM source_files "
+                    "WHERE source_id = ? AND active = 1",
+                    (self.source_id,),
+                )
+            }
+        finally:
+            self._db.rollback()
+        if pending:
+            return False
+        current = {}
+        for file in self.spec.iter_files():
+            resolved = file.expanduser().resolve()
+            try:
+                current[str(resolved)] = self._snapshot(resolved.stat())
+            except FileNotFoundError:
+                continue
+        return current == indexed
 
     def failure_count(self) -> int:
         row = self._db.execute(

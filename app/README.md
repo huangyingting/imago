@@ -1243,6 +1243,7 @@ The public CLI has generation, inspection, and profile-management forms:
 | `imago --list-profiles` | List packaged profiles and revisions |
 | `imago --show-profile NAME` | Inspect a packaged profile and its Identity Edit layer |
 | `imago --config FILE --show-effective-config` | Print the fully resolved TOML |
+| `imago --config FILE --check-source-drained` | Print `{"empty": bool, "instance_id": str}` for the running source service: empty when it has no pending, queued, running, or unindexed work; exits non-zero when it cannot tell. Installed nodes run it as `/usr/local/libexec/imago-service --check-source-drained` |
 | `imago --config FILE --apply-profile NAME` | Apply or switch to the latest named profile |
 | `imago --config FILE --upgrade-profile` | Upgrade the pinned profile revision |
 

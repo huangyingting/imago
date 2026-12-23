@@ -28,7 +28,7 @@ VM_RESOURCE_ID = (
 
 
 def command_config():
-    return {
+    return monitor.validate_config({
         "global": {
             "poll_interval_seconds": 60,
             "recovery_timeout_seconds": 900,
@@ -56,7 +56,7 @@ def command_config():
                 "services": [{"name": "imago", "work_check": {"type": "systemd_only"}}],
             }
         ],
-    }
+    })
 
 
 def pending_command():

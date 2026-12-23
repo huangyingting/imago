@@ -4,9 +4,9 @@ The gateway gives operators one local interface for VMs owned by the local
 monitor daemon and VMs owned by an Azure Function. It does not execute Azure
 VM actions. Each existing worker retains its own credentials, state and
 recovery responsibility; the gateway routes controls to that worker.
-The current Function endpoint is `https://<function-app>.azurewebsites.net/api`.
-The gateway CLI defaults to that endpoint when `--function-url` is omitted;
-the systemd unit can still pass an explicit URL for a controlled deployment.
+The Function endpoint, such as `https://<function-app>.azurewebsites.net/api`,
+comes from `IMAGO_GATEWAY_FUNCTION_URL` in `/etc/imago-monitor/gateway.env`
+(template: `systemd/gateway.env.example`); `--function-url` overrides it.
 
 The gateway's Unix socket has no Internet listener. By default, access to it
 grants all management operations; configure a permission policy for

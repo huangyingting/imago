@@ -91,6 +91,34 @@ class QueueProbeProvisionTests(unittest.TestCase):
         payload = json.loads(result.split("IMAGO_QUEUE_PROBE_READY ", 1)[1])
         self.assertEqual(payload["hostname"], "VM1")
 
+    def test_reinstall_replaces_an_earlier_proof_revision(self):
+        self.install()
+        auth = self.ssh / "authorized_keys"
+        before = auth.read_bytes()
+        with contextlib.redirect_stdout(io.StringIO()):
+            provision.install(
+                public_key(), b'print("revised")\n', "VM1", "admin",
+                trusted_uid=os.getuid(),
+            )
+        self.assertEqual(self.proof.read_bytes(), b'print("revised")\n')
+        self.assertEqual(self.proof.stat().st_mode & 0o777, 0o755)
+        self.assertEqual(auth.read_bytes(), before)
+
+    def test_failed_reinstall_restores_the_previous_proof(self):
+        self.install()
+        with (
+            patch.object(
+                provision.socket, "gethostname",
+                side_effect=["VM1", RuntimeError("late failure")],
+            ),
+            self.assertRaisesRegex(RuntimeError, "late failure"),
+        ):
+            provision.install(
+                public_key(), b'print("revised")\n', "VM1", "admin",
+                trusted_uid=os.getuid(),
+            )
+        self.assertEqual(self.proof.read_bytes(), b'print("read-only")\n')
+
     def test_conflicting_managed_key_is_not_replaced(self):
         self.install()
         auth = self.ssh / "authorized_keys"
