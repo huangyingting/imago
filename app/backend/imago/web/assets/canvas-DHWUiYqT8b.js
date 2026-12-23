@@ -1,1 +1,0 @@
-function e(e,t){let n=document.createElement(`canvas`);return n.width=e,n.height=t,n}function t(t){let n=e(t.width,t.height);return n.getContext(`2d`)?.drawImage(t,0,0),n}function n(e,t,n){let r=n/2+2;return{x:Math.min(e.x,t.x)-r,y:Math.min(e.y,t.y)-r,width:Math.abs(t.x-e.x)+2*r,height:Math.abs(t.y-e.y)+2*r}}export{e as n,n as r,t};

@@ -38,7 +38,7 @@ import type { NotificationInput } from "../../hooks/useNotifications";
 import { lockScroll, unlockScroll } from "../../hooks/useOverlay";
 import { useI18n } from "../../i18n";
 import { api, errorMessage } from "../../lib/api";
-import { type CanvasRect, copyCanvas, newCanvas, strokeRect } from "../../lib/canvas";
+import { type CanvasRect, canvasPngDataUrl, copyCanvas, newCanvas, strokeRect } from "../../lib/canvas";
 import { thumbnailUrl } from "../../lib/images";
 import type {
   DetectedRegion,
@@ -1020,7 +1020,7 @@ export function RedrawEditorModal({
       regionsPayload.push({
         ...sharedItemParams,
         label: "custom",
-        mask_png: maskCanvas.toDataURL("image/png"),
+        mask_png: await canvasPngDataUrl(maskCanvas),
       });
     } else {
       for (const region of selectedDetectedRegions) {

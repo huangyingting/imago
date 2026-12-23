@@ -410,7 +410,7 @@ class _ModelLibraryCache:
 
     The key is the config plus a cheap stat signature of the model library,
     so installing or editing checkpoints, LoRAs, or their sidecars refreshes
-    it. Callers receive private copies.
+    it. Callers share the cached value and must not modify it.
     """
 
     def __init__(self, build: Callable[[WorkflowConfig], dict[str, Any]]):
@@ -425,7 +425,7 @@ class _ModelLibraryCache:
             if key != self._key or self._value is None:
                 self._value = self._build(cfg)
                 self._key = key
-            return deepcopy(self._value)
+            return self._value
 
 
 def _range(bounds: tuple[float, float]) -> dict[str, float]:

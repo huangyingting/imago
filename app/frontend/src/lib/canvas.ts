@@ -37,3 +37,25 @@ export function strokeRect(
     height: Math.abs(to.y - from.y) + 2 * reach,
   };
 }
+
+/** ``canvas`` as a PNG, compressed off the main thread. */
+export function canvasPngBlob(canvas: HTMLCanvasElement): Promise<Blob> {
+  return new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob(
+      (result) => (result ? resolve(result) : reject(new Error("Could not encode PNG."))),
+      "image/png",
+    );
+  });
+}
+
+/** ``canvas`` as a PNG data URL, encoded off the main thread where
+ * ``toDataURL`` would block the page. */
+export async function canvasPngDataUrl(canvas: HTMLCanvasElement): Promise<string> {
+  const blob = await canvasPngBlob(canvas);
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error ?? new Error("Could not read PNG."));
+    reader.readAsDataURL(blob);
+  });
+}
