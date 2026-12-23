@@ -4,7 +4,7 @@ A config file keeps operational settings at the top level and may contain one
 ``[pipeline-overrides]`` table for explicit deviations from its selected
 versioned profile, e.g.::
 
-    config-schema = 3
+    config-schema = 5
     pipeline-profile = "balanced"
     profile-revision = 1
     sources = ["/data/prompts/**/*.txt", "!/data/prompts/archive/**"]
@@ -15,7 +15,7 @@ versioned profile, e.g.::
     [pipeline-overrides]
     run-tiled-redraw = true
 
-Schema 3 is mandatory. Applying a profile replaces versioned profile intent
+Schema 5 is mandatory. Applying a profile replaces versioned profile intent
 while preserving operational values.
 ``imago --generate-config`` derives a complete template from the same
 argument parser, keeping the template and runtime defaults in sync.
