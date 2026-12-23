@@ -16,9 +16,7 @@ import torch
 from torch import Tensor
 
 from .. import image_ops, loaders, sampling
-from ..bundles import resolve_bundle
 from ..components import COMPONENTS, Component, ComponentCache, ComponentRuntime
-from ..loaders import normalize_model_root
 from ..resolution import fit_dimensions, longest_side_dimensions
 from ..models.ideogram46 import (
     DEFAULT_ALPHA,
@@ -48,7 +46,7 @@ from ..planning import (
 )
 from .component_backend import ComponentBackend
 from .base import RefineSettings, RenderRequest, StageTimer, progress_label
-from .configuration import RuntimeEnvironment, model_dtype
+from .configuration import RuntimeEnvironment, bundle_assets, runtime_settings
 from .ideogram46_contract import DENOISE_PROGRAM_ID, DESCRIPTOR
 
 from .render_planning import CompiledRender, single_pass
@@ -161,24 +159,15 @@ def model_config(
     environment: RuntimeEnvironment,
     plan: ExecutionPlan,
 ) -> Ideogram46Models:
-    foundation = plan.render.foundation
-    bundle = resolve_bundle(environment, foundation.model, foundation.backend_id)
-    root = Path(normalize_model_root(environment.model_root))
-    prompt_adapter = next((a for a in foundation.static_adapters if a.role == "prompt"), None)
+    prompt_adapter = next((a for a in plan.render.foundation.static_adapters if a.role == "prompt"), None)
     lora_path = (
         Path(loaders.resolve_model("loras", prompt_adapter.model, environment.model_root))
         if prompt_adapter is not None else None
     )
     return Ideogram46Models(
-        dit=root / bundle.component("dit").asset,
-        text_encoder=root / bundle.component("text_encoder").asset,
-        vae=root / bundle.component("vae").asset,
+        **bundle_assets(environment, plan, "dit", "text_encoder", "vae"),
         magic_prompt_lora=lora_path,
-        device=environment.device,
-        dtype=model_dtype(plan),
-        acceleration_mode=foundation.acceleration_mode,
-        fp8_backend=foundation.fp8_backend,
-        int8_backend=foundation.int8_backend,
+        **runtime_settings(environment, plan),
     )
 
 

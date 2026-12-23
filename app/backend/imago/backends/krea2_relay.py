@@ -19,6 +19,7 @@ from ..depth_estimation import estimate_depth
 from ..lora import apply_lora, load_lora_file
 from ..models import krea2_vae
 from ..models.krea2_dit import SingleStreamDiT, timestep_embedding
+from ..quantization import attach_low_rank_adapter
 from . import krea2_edit as edit
 from .krea2_loading import lora_target
 from .krea2_pipeline import Krea2Pipeline
@@ -80,45 +81,6 @@ def _linear_device_dtype(module: nn.Module) -> tuple[torch.device, torch.dtype]:
     return device, torch.bfloat16
 
 
-def _is_linear_like(module: object) -> bool:
-    return (
-        isinstance(module, nn.Module)
-        and hasattr(module, "in_features")
-        and hasattr(module, "out_features")
-    )
-
-
-class _ControlLoRALinear(nn.Module):
-    """Add one immutable low-rank ControlNet update to any linear layer."""
-
-    def __init__(
-        self,
-        base: nn.Module,
-        down: Tensor,
-        up: Tensor,
-        strength: float,
-    ) -> None:
-        super().__init__()
-        self.base = base
-        device, dtype = _linear_device_dtype(base)
-        self.register_buffer("down", down.to(device=device, dtype=dtype))
-        self.register_buffer("up", up.to(device=device, dtype=dtype))
-        self.strength = float(strength)
-
-    @property
-    def in_features(self) -> int:
-        return self.base.in_features
-
-    @property
-    def out_features(self) -> int:
-        return self.base.out_features
-
-    def forward(self, value: Tensor) -> Tensor:
-        update = F.linear(F.linear(value.to(self.down.dtype), self.down), self.up)
-        out = self.base(value)
-        return out + update.to(out.dtype) * self.strength
-
-
 def _join_prompt(prefix: str, prompt: str) -> str:
     prefix = prefix.strip()
     prompt = prompt.strip()
@@ -144,19 +106,13 @@ def source_dimensions(
     return align(width), align(height)
 
 
-def _replace_module(model: nn.Module, path: str, replacement: nn.Module) -> None:
-    parent_path, name = path.rsplit(".", 1)
-    parent = model.get_submodule(parent_path)
-    setattr(parent, name, replacement)
-
-
 def install_depth_control(
     model: SingleStreamDiT,
     checkpoint_path: str,
     strength: float,
 ) -> Tensor:
     """Install the Krea 2 ControlNet-LoRA and return its depth projection."""
-    if not _is_linear_like(model.first):
+    if not hasattr(model.first, "in_features"):
         raise TypeError("visual relay requires a Krea 2 first projection")
     first_device, first_dtype = _linear_device_dtype(model.first)
 
@@ -185,24 +141,12 @@ def install_depth_control(
         for index in range(len(model.blocks)):
             for suffix in CONTROL_TARGETS:
                 path = f"blocks.{index}.{suffix}"
-                base = model.get_submodule(path)
-                if not _is_linear_like(base):
-                    raise TypeError(
-                        f"depth-control target {path!r} is not a linear layer"
-                    )
                 down_name = f"{path}.A"
                 up_name = f"{path}.B"
                 if down_name not in checkpoint_keys or up_name not in checkpoint_keys:
                     raise KeyError(f"depth-control adapter is missing target {path!r}")
-                _replace_module(
-                    model,
-                    path,
-                    _ControlLoRALinear(
-                        base,
-                        checkpoint.get_tensor(down_name),
-                        checkpoint.get_tensor(up_name),
-                        strength,
-                    ),
+                attach_low_rank_adapter(
+                    model, path, checkpoint.get_tensor(down_name), checkpoint.get_tensor(up_name), float(strength),
                 )
                 installed += 1
         if installed != expected_adapters:

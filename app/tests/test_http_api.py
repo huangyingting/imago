@@ -3751,6 +3751,14 @@ def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
     assert limits["restoration_modes"] == list(restoration.MODES)
     assert limits["enhancement"]["tiled_redraw"]["traversals"] == list(tiled_redraw.TRAVERSALS)
     assert limits["enhancement"]["dlss5"]["positions"] == list(dlss5.POSITIONS)
+    # Every published choice and stage carries the name the Studio shows.
+    assert set(limits["restoration_mode_labels"]) == set(restoration.MODES)
+    assert set(limits["enhancement"]["dlss5"]["position_labels"]) == set(dlss5.POSITIONS)
+    from imago.planning import SHARED_FINISH_CAPABILITIES
+    finishing = {capability.removeprefix("finish.") for capability in SHARED_FINISH_CAPABILITIES}
+    assert set(limits["finish_stages"]) == finishing | {"tiled-redraw"}
+    assert {"text_encode", "base_sample", "save"} <= set(limits["timing_stages"])
+    assert not {"sampling", "decode"} & set(limits["timing_stages"])
     from imago.resolution import SEEDVR2_MULTIPLE
     assert limits["enhancement"]["seedvr2"]["output_multiple"] == SEEDVR2_MULTIPLE
     # Stage bounds are the ones validation enforces.

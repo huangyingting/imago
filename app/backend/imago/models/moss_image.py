@@ -122,7 +122,7 @@ class Block(nn.Module):
         if not all(name in self.proj for name in ("q", "k", "v")):
             return False
         layers = (self.proj["q"], self.proj["k"], self.proj["v"])
-        if any(hasattr(layer, "_hooked_adapters") or bool(layer._forward_hooks) for layer in layers):
+        if any(bool(layer._forward_hooks) for layer in layers):
             return False
         fused = fuse_parallel_linears(layers)
         if fused is None:

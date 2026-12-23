@@ -52,7 +52,7 @@ import type { NotificationInput } from "../hooks/useNotifications";
 import { useI18n } from "../i18n";
 import { composerText, type ComposerTextParams } from "../features/studio/text";
 import { canonicalRecipeFingerprint } from "../features/studio/domain/recipeFingerprint";
-import { NEGATIVE_PROMPT_SUGGESTION, composeVisualRelayModes, enhancementTypeFields, isActiveVisualRelayMode, matchingEnhancementType, matchingSize, outputFormatName, remapFraming, restorationModeLabel, sizeKey } from "../features/studio/domain/presentation";
+import { NEGATIVE_PROMPT_SUGGESTION, composeVisualRelayModes, enhancementTypeFields, isActiveVisualRelayMode, matchingEnhancementType, matchingSize, outputFormatName, remapFraming, publishedLabel, sizeKey } from "../features/studio/domain/presentation";
 import {
   planPromptQueue,
 } from "../features/studio/domain/promptQueue";
@@ -1908,7 +1908,7 @@ function CreateViewComponent({
                 summary={[
                   values.finalCleanup ? c("Artifact cleanup") : "",
                   values.restorationMode !== "off"
-                    ? c(restorationModeLabel(values.restorationMode))
+                    ? c(publishedLabel(options?.limits.restoration_mode_labels, values.restorationMode))
                     : "",
                   values.tonalBalance ? c("Tonal correction") : "",
                   values.dlss5Enabled

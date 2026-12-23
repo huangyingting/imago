@@ -10,9 +10,8 @@ from typing import TYPE_CHECKING, Any, Sequence
 import torch
 from torch import Tensor
 
-from .. import accel, image_ops, sampling
-from ..bundles import resolve_bundle
-from ..loaders import normalize_model_root
+from .. import accel, image_ops, loaders, sampling
+from ..quantization import parse_quantized_checkpoint, strip_checkpoint_prefix
 from ..resolution import fit_dimensions
 from ..models.qwen_image21 import (
     QwenImage21Transformer2DModel,
@@ -32,7 +31,7 @@ from ..vae_decode import decode_items
 from ..components import COMPONENTS, Component, ComponentCache, ComponentRuntime
 from .component_backend import ComponentBackend
 from .base import RefineSettings, RenderRequest, StageTimer, progress_label
-from .configuration import RuntimeEnvironment, model_dtype
+from .configuration import RuntimeEnvironment, bundle_assets, runtime_settings
 from .qwen_image_contract import DENOISE_PROGRAM_ID, DESCRIPTOR, REMOVE_BACKGROUND_PROMPT
 from .render_planning import CompiledRender, single_pass
 
@@ -127,18 +126,9 @@ class QwenImageModels:
 
 
 def model_config(environment: RuntimeEnvironment, plan: ExecutionPlan) -> QwenImageModels:
-    foundation = plan.render.foundation
-    bundle = resolve_bundle(environment, foundation.model, foundation.backend_id)
-    root = Path(normalize_model_root(environment.model_root))
     return QwenImageModels(
-        dit=root / bundle.component("dit").asset,
-        text_encoder=root / bundle.component("text_encoder").asset,
-        vae=root / bundle.component("vae").asset,
-        device=environment.device,
-        dtype=model_dtype(plan),
-        acceleration_mode=foundation.acceleration_mode,
-        fp8_backend=foundation.fp8_backend,
-        int8_backend=foundation.int8_backend,
+        **bundle_assets(environment, plan, "dit", "text_encoder", "vae"),
+        **runtime_settings(environment, plan),
     )
 
 
@@ -251,20 +241,18 @@ class QwenImageRuntime(ComponentRuntime):
         from safetensors.torch import load_file
 
         raw = load_file(str(self.models.dit))
-        stripped: dict[str, Tensor] = {}
-        for key, val in raw.items():
-            for prefix in ("model.diffusion_model.", "diffusion_model."):
-                if key.startswith(prefix):
-                    key = key[len(prefix) :]
-                    break
-            stripped[key] = val
+        checkpoint = parse_quantized_checkpoint(
+            {strip_checkpoint_prefix(key): val for key, val in raw.items()}, label="Qwen-Image",
+        )
         del raw
-        cfg_dict = _detect_dit_config(stripped)
         with torch.device("meta"):
-            model = QwenImage21Transformer2DModel(**cfg_dict)
-        model.load_state_dict(stripped, strict=True, assign=True)
-        del stripped
-        model = model.to(self.models.device, dtype=self.models.dtype).eval().requires_grad_(False)
+            model = QwenImage21Transformer2DModel(**_detect_dit_config(checkpoint.state))
+        loaders.load_quantized_into(
+            model, checkpoint, device=self.models.device, dtype=self.models.dtype,
+            fp8_backend=self.models.fp8_backend, int8_backend=self.models.int8_backend,
+        )
+        del checkpoint
+        loaders.finalize_dit_quantization(model, label="Qwen-Image")
         accel.tune_backends()
         model.optimize_for_inference(int8_turbo=(self.models.acceleration_mode == "turbo"))
         if torch.device(self.models.device).type == "cuda":

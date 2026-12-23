@@ -332,3 +332,48 @@ def test_moss_int8_text_encoder_rejects_unquantized_files(tmp_path):
 
     with pytest.raises(ValueError, match="not INT8 ConvRot"):
         _read_int8_text_encoder(path)
+
+
+def test_checkpoint_prefixes_strip_to_the_model_module_name():
+    from imago.quantization import strip_checkpoint_prefix
+
+    for key in ("model.diffusion_model.layers.0.q.weight", "diffusion_model.layers.0.q.weight",
+                "transformer.layers.0.q.weight", "layers.0.q.weight"):
+        assert strip_checkpoint_prefix(key) == "layers.0.q.weight"
+    assert strip_checkpoint_prefix("transformer_blocks.0.weight") == "transformer_blocks.0.weight"
+
+
+def test_low_rank_adapters_run_beside_plain_and_packed_linears():
+    from torch import nn
+
+    from imago.quantization import AdaptedLinear, attach_low_rank_adapter
+
+    class Packed(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.in_features, self.out_features, self.input_dtype = 4, 3, torch.float32
+            self.register_buffer("qweight", torch.zeros(3, 4, dtype=torch.int8))
+            self.adapters = nn.ModuleList()
+
+        def add_adapter(self, adapter):
+            self.adapters.append(adapter)
+
+    model = nn.Module()
+    model.block = nn.ModuleDict({"q": nn.Linear(4, 3, bias=False), "packed": Packed(), "act": nn.GELU()})
+    base = model.block["q"]
+    down, up = torch.randn(2, 4), torch.randn(3, 2)
+    attach_low_rank_adapter(model, "block.q", down, up, 0.5, torch.float64)
+    attach_low_rank_adapter(model, "block.q", down, up, 0.25)
+    wrapped = model.block["q"]
+    assert isinstance(wrapped, AdaptedLinear) and wrapped.linear is base and len(wrapped.adapters) == 2
+    assert not wrapped._forward_hooks and torch.equal(wrapped.weight, base.weight)
+    x = torch.randn(5, 4)
+    expected = (base(x).double() + 0.75 * (x.double() @ down.double().T @ up.double().T)).float()
+    torch.testing.assert_close(wrapped(x), expected)
+
+    attach_low_rank_adapter(model, "block.packed", down, up, 1.0)
+    assert len(model.block["packed"].adapters) == 1
+    with pytest.raises(TypeError, match="not a linear layer"):
+        attach_low_rank_adapter(model, "block.act", down, up, 1.0)
+    with pytest.raises(ValueError, match="produced shape"):
+        attach_low_rank_adapter(model, "block.q", down, up[:2], 1.0)

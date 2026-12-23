@@ -8,7 +8,7 @@ import {
 import { Select } from "../../../components/Select";
 import type { ComposerLimits, Dlss5Preset, NumericRange } from "../../../types/api";
 import type { ComposerTranslate } from "../text";
-import { dlss5PositionLabel, restorationModeLabel } from "../domain/presentation";
+import { publishedLabel } from "../domain/presentation";
 import { StudioField as Field, studioControlDescription as description } from "./StudioField";
 import { StudioDisclosure } from "./StudioDisclosure";
 
@@ -167,7 +167,7 @@ export function FinishingControls({
               )}
               options={(limits?.restoration_modes ?? [values.restorationMode]).map((mode) => ({
                 value: mode,
-                label: c(restorationModeLabel(mode)),
+                label: c(publishedLabel(limits?.restoration_mode_labels, mode)),
               }))}
             />
           </Field>
@@ -237,7 +237,7 @@ export function FinishingControls({
                 )}
                 options={(dlss5?.positions ?? [values.dlss5Position]).map((position) => ({
                   value: position,
-                  label: c(dlss5PositionLabel(position)),
+                  label: c(publishedLabel(dlss5?.position_labels, position)),
                 }))}
               />
             </Field>
