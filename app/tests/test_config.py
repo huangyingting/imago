@@ -2338,3 +2338,39 @@ def test_config_rejects_invalid_log_level(tmp_path):
     _write_config(file, 'log-level = "TRACE"\n')
     with pytest.raises(SystemExit, match="log-level must be"):
         main(["--config", str(file)])
+
+
+def test_source_waits_out_a_busy_gpu_without_spending_its_prompt(tmp_path, monkeypatch):
+    """A render the GPU has no memory for (another process holds it) keeps
+    its prompt pending and is retried; the service neither exits nor marks
+    the prompt as an out-of-memory failure."""
+    import threading
+
+    from imago import batch, http_api
+    from imago.residency import MemoryAdmissionError
+    from imago.workflow import WorkflowConfig
+
+    source = tmp_path / "prompts.txt"
+    source.write_text("one prompt\n")
+    attempts = []
+
+    def render(cfg, runtime=None):
+        attempts.append(cfg.prompt)
+        if len(attempts) == 1:
+            raise MemoryAdmissionError("GPU memory admission rejected")
+        return SimpleNamespace(paths=["image.jpg"])
+
+    monkeypatch.setattr(cli, "_render", render)
+    monkeypatch.setattr(cli, "GPU_BUSY_RETRY_SECONDS", 0.0)
+    cfg = WorkflowConfig(output_dir=str(tmp_path / "output"))
+    with batch.SourceQueue(source, tmp_path / "state") as queue:
+        queue.reconcile()
+        retry_oom = []
+        monkeypatch.setattr(queue, "retry_oom", lambda *args, **kwargs: retry_oom.append(args))
+        rendered = cli._render_pending(
+            cfg, queue, runtime=http_api.RuntimeStatus("source"), stop_event=threading.Event(), max_prompts=1,
+        )
+        assert rendered == 1
+        assert attempts == ["one prompt", "one prompt"]
+        assert retry_oom == []
+        assert queue.next_pending() is None

@@ -552,6 +552,13 @@ class PipelineOutOfMemoryError(RuntimeError):
     """A CUDA allocation failure annotated with the active pipeline stage."""
 
 
+#: Every way a render finds the GPU without the memory it needs: refused at
+#: admission (another process may hold it), or out of memory while running.
+GPU_MEMORY_ERRORS: tuple[type[BaseException], ...] = (
+    PipelineOutOfMemoryError, torch.cuda.OutOfMemoryError, MemoryAdmissionError,
+)
+
+
 class WorkflowCancelled(RuntimeError):
     """A foreground job was cancelled at a safe stage boundary."""
 
@@ -1442,7 +1449,7 @@ def run_workflow(config: WorkflowConfig | None = None,
             mark = COMPONENTS.mark()
             try:
                 output = _run_workflow(cfg, progress, inputs=inputs)
-            except (PipelineOutOfMemoryError, torch.cuda.OutOfMemoryError):
+            except GPU_MEMORY_ERRORS:
                 _release_cached_models()
                 raise
             else:

@@ -79,7 +79,7 @@ from .seedvr2 import FP8_BACKENDS, SeedVR2Config
 from .seedvr2.color_fix import COLOR_CORRECTIONS
 from .recipes import RecipeStore, InvalidRecipeRequest
 from .resolution import ASPECT_RATIOS
-from .residency import RESIDENCY
+from .residency import RESIDENCY, MemoryAdmissionError
 from .state import atomic_write_text
 from .validation import (
     BLEND_FACTOR_RANGE,
@@ -101,6 +101,7 @@ from .tiled_redraw import TRAVERSALS
 from .workflow import (
     LoraTriggerBucket,
     OutputWriter,
+    GPU_MEMORY_ERRORS,
     PipelineOutOfMemoryError,
     WorkflowConfig,
     WorkflowCancelled,
@@ -117,6 +118,9 @@ IDLE_FAILURE_RETRY_SECONDS = 60.0
 IDLE_CANCEL_RETRY_SECONDS = 300.0
 IDLE_MAX_RETRY_SECONDS = 3600.0
 IDLE_STATE_FILE = ".imago-idle-generation.json"
+#: How long the service's own sources wait before retrying a render the GPU
+#: had no memory for, e.g. while another process holds it.
+GPU_BUSY_RETRY_SECONDS = 60.0
 logger = logging.getLogger(__name__)
 
 
@@ -1519,6 +1523,22 @@ def _next_source_prompt(queue, runtime):
     return prompt
 
 
+def _wait_for_gpu_memory(
+    exc: MemoryAdmissionError,
+    runtime: RuntimeStatus | None,
+    stop_event: threading.Event | None,
+    what: str,
+) -> bool:
+    """Wait out a render the GPU had no memory for: the service keeps the
+    work pending and retries it after :data:`GPU_BUSY_RETRY_SECONDS`; a
+    one-shot run fails. True when the service is stopping meanwhile."""
+    if runtime is None or stop_event is None:
+        raise exc
+    runtime.job_failed(exc)
+    logger.warning("%s waits %.0f s for GPU memory: %s", what, GPU_BUSY_RETRY_SECONDS, exc)
+    return stop_event.wait(GPU_BUSY_RETRY_SECONDS)
+
+
 def _render_next_submitted(
     cfg: WorkflowConfig,
     submitted_jobs: jobs.SubmittedJobQueue,
@@ -1567,8 +1587,8 @@ def _render_next_submitted(
             return
         submitted_jobs.fail(job.job_id, exc)
         _fail_runtime(runtime, exc, token)
-        if isinstance(exc, (PipelineOutOfMemoryError, torch.cuda.OutOfMemoryError)):
-            logger.error("%s job %s ran out of CUDA memory: %s", source, job.job_id, exc)
+        if isinstance(exc, GPU_MEMORY_ERRORS):
+            logger.error("%s job %s did not get the GPU memory it needs: %s", source, job.job_id, exc)
         else:
             logger.exception("%s job %s failed", source, job.job_id)
 
@@ -1837,6 +1857,12 @@ def _render_pending(
                     logger.exception("source prompt %s:%d could not be saved", prompt.file, prompt.line)
 
             _after_render(result, saved, failed)
+        except MemoryAdmissionError as exc:
+            # Not rendered: the prompt stays pending for the retry.
+            rendered -= 1
+            if _wait_for_gpu_memory(exc, runtime, stop_event, f"source prompt {prompt.file}:{prompt.line}"):
+                break
+            continue
         except (PipelineOutOfMemoryError, torch.cuda.OutOfMemoryError) as exc:
             retry = queue.retry_oom(prompt, str(exc))
             if runtime is not None:
@@ -2277,6 +2303,10 @@ def _render_theme(
         print(f"=== [theme {index}] expanding prompt (seed {prompt_seed})", flush=True)
         try:
             prompt = expand_theme(theme_cfg, theme, prompt_seed)
+        except MemoryAdmissionError as exc:
+            if _wait_for_gpu_memory(exc, runtime, stop_event, f"theme prompt {index}"):
+                break
+            continue
         except BaseException as exc:
             if runtime is not None:
                 runtime.fail(exc)
@@ -2308,6 +2338,10 @@ def _render_theme(
             if not result.paths:
                 raise RuntimeError(f"no output was saved for theme prompt {index}")
             progress.mark_completed(index)
+        except MemoryAdmissionError as exc:
+            if _wait_for_gpu_memory(exc, runtime, stop_event, f"theme prompt {index}"):
+                break
+            continue
         except BaseException as exc:
             if runtime is not None:
                 runtime.fail(exc)
@@ -3148,7 +3182,7 @@ def main(argv: list[str] | None = None) -> int:
     except KeyboardInterrupt:
         logger.warning("interrupted; the active prompt remains pending for the next run")
         return 130
-    except PipelineOutOfMemoryError as exc:
+    except (PipelineOutOfMemoryError, MemoryAdmissionError) as exc:
         logger.error("%s", exc, exc_info=logger.isEnabledFor(logging.DEBUG))
         return 1
     except torch.cuda.OutOfMemoryError:
