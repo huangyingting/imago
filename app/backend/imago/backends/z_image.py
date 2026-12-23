@@ -423,7 +423,6 @@ class ZImageRuntime(ComponentRuntime):
             )
 
     @torch.inference_mode()
-    @torch.inference_mode()
     def encode_latents(self, frame: Tensor) -> Tensor:
         """BHWC ``[0, 1]`` pixels to the sampling latent space: the VAE
         posterior mean, as every backend encodes a redraw's frame."""
@@ -432,6 +431,7 @@ class ZImageRuntime(ComponentRuntime):
         latent = vae.encode(pixels).latent_dist.mode().float()
         return (latent - vae.config.shift_factor) * vae.config.scaling_factor
 
+    @torch.inference_mode()
     def refine_frame(
         self, frame: Tensor, conditioning: list[Tensor], negative: Any, seed: int, settings: RefineSettings,
     ) -> Tensor:

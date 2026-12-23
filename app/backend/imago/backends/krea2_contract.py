@@ -161,6 +161,7 @@ TRANSLATIONS = {
         STRUCTURE.variant_text["fast"][1]: "通过视觉定位和 Depth 保留构图与姿势。",
         STRUCTURE.variant_text["fidelity"][0]: "高保真",
         STRUCTURE.variant_text["fidelity"][1]: "同时使用身份引导和原图 clean latent，更准确地保留主体。",
+        VISUAL_RELAY_MODES["fidelity"].label: "高保真转换",
         VISUAL_RELAY_MODES["fast"].description: "速度更快；使用参考图和深度引导保留构图。",
         VISUAL_RELAY_MODES["fidelity"].description: "速度较慢；增加身份引导，更准确地保留主体。",
     },
