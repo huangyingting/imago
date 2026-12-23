@@ -8,10 +8,10 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 import torch
-import torch.nn.functional as F
 from torch import Tensor, nn
 
 from .quantization import (
+    AdapterHost,
     CHECKPOINT_KEY_PREFIXES,
     COMPUTE_DTYPES,
     CheckpointState,
@@ -370,8 +370,10 @@ def dequantize_int8_convrot(
     )
 
 
-class ConvRotInt8Linear(nn.Module):
+class ConvRotInt8Linear(AdapterHost):
     """W8A8 ConvRot linear backed by installed INT8 tensor-core kernels."""
+
+    merges_static_adapters = True
 
     def __init__(
         self,
@@ -412,45 +414,7 @@ class ConvRotInt8Linear(nn.Module):
             if bias is not None
             else None
         )
-        self.adapters = adapters or nn.ModuleList()
-        self._refresh_adapters()
-
-    def _refresh_adapters(self) -> None:
-        static_low_rank = [
-            adapter
-            for adapter in self.adapters
-            if isinstance(adapter, LowRankAdapter) and adapter.gate is None
-        ]
-        if len(static_low_rank) >= 2:
-            merged_down = torch.cat(
-                [adapter.down for adapter in static_low_rank], dim=0
-            ).contiguous()
-            merged_up = torch.cat(
-                [adapter.up * adapter.scale for adapter in static_low_rank],
-                dim=1,
-            ).contiguous()
-            self.register_buffer("_merged_down", merged_down, persistent=False)
-            self.register_buffer("_merged_up", merged_up, persistent=False)
-            self._extra_adapters = nn.ModuleList(
-                [
-                    adapter
-                    for adapter in self.adapters
-                    if not (
-                        isinstance(adapter, LowRankAdapter)
-                        and adapter.gate is None
-                    )
-                ]
-            )
-        else:
-            # Registered (not plain attributes) so a later add_adapter can
-            # re-register them with merged tensors.
-            self.register_buffer("_merged_down", None, persistent=False)
-            self.register_buffer("_merged_up", None, persistent=False)
-            self._extra_adapters = self.adapters
-
-    def add_adapter(self, adapter: nn.Module) -> None:
-        self.adapters.append(adapter)
-        self._refresh_adapters()
+        self._init_adapters(adapters)
 
     @classmethod
     def from_linear(
@@ -495,13 +459,7 @@ class ConvRotInt8Linear(nn.Module):
         )
         if input_act is not None:
             return output
-        if self._merged_down is not None:
-            output.add_(
-                F.linear(F.linear(inputs, self._merged_down), self._merged_up)
-            )
-        for adapter in self._extra_adapters:
-            output.add_(adapter(inputs))
-        return output
+        return self._add_adapter_outputs(output, inputs)
 
 
 def quantize_linear_to_int8_convrot(

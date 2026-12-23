@@ -1795,7 +1795,17 @@ class ImageCatalog:
         self.reconcile(max_age=RECONCILE_INTERVAL_SECONDS)
         return list(self._gallery_snapshot())
 
-    def get(self, image_id: str, *, _reconcile: bool = True) -> ImageRecord:
+    def get(
+        self, image_id: str, *, revision: str | None = None, _reconcile: bool = True,
+    ) -> ImageRecord:
+        """The image's current record; with ``revision``, only while the
+        image is still that revision (a versioned URL never serves new bytes)."""
+        record = self._current(image_id, _reconcile)
+        if revision is not None and record.revision != revision:
+            raise ImageNotFoundError(f"image revision no longer exists: {image_id}")
+        return record
+
+    def _current(self, image_id: str, _reconcile: bool) -> ImageRecord:
         if not IMAGE_ID_PATTERN.fullmatch(image_id):
             raise ImageNotFoundError(image_id)
         reconciled = False
@@ -1888,9 +1898,7 @@ class ImageCatalog:
     ) -> dict[str, Any]:
         # Reading the manifest touches the disk, so it happens outside the
         # catalog lock; `get` already validated that the file is unchanged.
-        record = self.get(image_id)
-        if expected_revision is not None and record.revision != expected_revision:
-            raise ImageNotFoundError("image revision no longer exists")
+        record = self.get(image_id, revision=expected_revision)
         try:
             manifest = self._manifest_for_record(record)
         except ValueError as exc:
@@ -1933,14 +1941,7 @@ class ImageCatalog:
             raise InvalidImageRequest(
                 f"max_side must be between 1 and {MAX_THUMBNAIL_SIDE}"
             )
-        record = self.get(image_id, _reconcile=_priority == 0)
-        if (
-            expected_revision is not None
-            and record.revision != expected_revision
-        ):
-            raise ImageNotFoundError(
-                f"image revision no longer exists: {image_id}"
-            )
+        record = self.get(image_id, revision=expected_revision, _reconcile=_priority == 0)
         target = self._thumbnail_path(record, max_side)
         if target.is_file() and not target.is_symlink():
             return target
@@ -2816,6 +2817,14 @@ class HandlerCore(BaseHTTPRequestHandler):
         )
         self.wfile.write(raw)
 
+    def _domain_error(self, exc: Exception) -> None:
+        """Answer one of :data:`DOMAIN_ERRORS` as the table says."""
+        status, code, message = next(
+            (status, code, message) for kind, status, code, message in DOMAIN_ERRORS
+            if isinstance(exc, kind)
+        )
+        self._error(status, code, message(exc))
+
     def _error(
         self,
         status: HTTPStatus,
@@ -3191,36 +3200,8 @@ class HandlerCore(BaseHTTPRequestHandler):
                 "not_found",
                 "endpoint not found",
             )
-        except ImageNotFoundError as exc:
-            self._error(
-                HTTPStatus.NOT_FOUND,
-                "image_not_found",
-                str(exc),
-            )
-        except JobNotFoundError as exc:
-            self._error(
-                HTTPStatus.NOT_FOUND,
-                "job_not_found",
-                str(exc),
-            )
-        except GenerationDataNotFoundError:
-            self._error(
-                HTTPStatus.NOT_FOUND,
-                "generation_data_not_found",
-                "image has no embedded imago generation data",
-            )
-        except InvalidImageRequest as exc:
-            self._error(
-                HTTPStatus.BAD_REQUEST,
-                "invalid_request",
-                str(exc),
-            )
-        except InvalidGenerationDataError as exc:
-            self._error(
-                HTTPStatus.UNPROCESSABLE_ENTITY,
-                "invalid_generation_data",
-                str(exc),
-            )
+        except DOMAIN_ERROR_TYPES as exc:
+            self._domain_error(exc)
         except FileNotFoundError:
             self._error(
                 HTTPStatus.NOT_FOUND,
@@ -3346,7 +3327,10 @@ class HandlerCore(BaseHTTPRequestHandler):
                 "endpoint not found",
             )
             return
-        route(self, target, parts)
+        try:
+            route(self, target, parts)
+        except DOMAIN_ERROR_TYPES as exc:
+            self._domain_error(exc)
 
     def _route(self, routes: tuple[BodyRoute, ...], path: str, parts: list[str]) -> BodyRoute | None:
         """The first of ``routes`` serving ``path`` whose services are configured."""
@@ -3470,15 +3454,22 @@ class HandlerCore(BaseHTTPRequestHandler):
                 return
             # A stored image carries no request body, so this route
             # skips the upload machinery below entirely.
-            self._describe_catalog_image(parts[2], target.query)
+            try:
+                self._describe_catalog_image(parts[2], target.query)
+            except DOMAIN_ERROR_TYPES as exc:
+                self._domain_error(exc)
             return
         route = self._route(self._POST_ROUTES, target.path, parts)
         if route is None:
             self._method_not_allowed()
             return
         request = self._read_route_body(route, target, parts)
-        if request is not None:
+        if request is None:
+            return
+        try:
             route.call(self, request)
+        except DOMAIN_ERROR_TYPES as exc:
+            self._domain_error(exc)
 
     def do_PUT(self) -> None:
         if not self._accepts_mutation():
@@ -3491,15 +3482,22 @@ class HandlerCore(BaseHTTPRequestHandler):
             and parts[3] == "favorite"
             and not target.query
         ):
-            self._set_favorite(parts[2], True)
+            try:
+                self._set_favorite(parts[2], True)
+            except DOMAIN_ERROR_TYPES as exc:
+                self._domain_error(exc)
             return
         route = self._route(self._PUT_ROUTES, target.path, parts)
         if route is None:
             self._method_not_allowed()
             return
         request = self._read_route_body(route, target, parts)
-        if request is not None:
+        if request is None:
+            return
+        try:
             route.call(self, request)
+        except DOMAIN_ERROR_TYPES as exc:
+            self._domain_error(exc)
 
     def _method_not_allowed(self) -> None:
         self._error(
@@ -4166,6 +4164,53 @@ from .http_routes.references import ReferenceRoutes  # noqa: E402
 from .http_routes.regions import RedrawPreviewStore, RegionRoutes  # noqa: E402
 from .http_routes.service import ServiceRoutes  # noqa: E402
 from .http_routes.workflows import WorkflowRoutes  # noqa: E402
+from .comparisons import ComparisonReviewConflictError  # noqa: E402
+from .events import SubscriberLimitError  # noqa: E402
+from .image_description import InvalidImageDescription  # noqa: E402
+from .jobs import InvalidJobRequest, JobNotCancellableError  # noqa: E402
+from .recipes import InvalidRecipeRequest, ProtectedRecipeError, RecipeNotFoundError  # noqa: E402
+from .residency import MemoryAdmissionError  # noqa: E402
+from .workflow_templates import (  # noqa: E402
+    InvalidWorkflowTemplateRequest,
+    ProtectedWorkflowTemplateError,
+    WorkflowRunNotFoundError,
+    WorkflowTemplateNotFoundError,
+)
+
+
+def _lookup_key(exc: Exception) -> str:
+    return str(exc.args[0])
+
+
+#: Errors every route answers alike: the exception, its status, its error
+#: code and its message. A route catches one itself only to answer it
+#: differently.
+DOMAIN_ERRORS: tuple[tuple[type[Exception], HTTPStatus, str, Callable[[Exception], str]], ...] = (
+    (ImageNotFoundError, HTTPStatus.NOT_FOUND, "image_not_found", str),
+    (
+        GenerationDataNotFoundError, HTTPStatus.NOT_FOUND, "generation_data_not_found",
+        lambda _exc: "image has no embedded imago generation data",
+    ),
+    (InvalidGenerationDataError, HTTPStatus.UNPROCESSABLE_ENTITY, "invalid_generation_data", str),
+    (InvalidImageRequest, HTTPStatus.BAD_REQUEST, "invalid_request", str),
+    (InvalidImageDescription, HTTPStatus.BAD_REQUEST, "invalid_image", str),
+    (ArchiveTooLargeError, HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "archive_too_large", str),
+    (JobNotFoundError, HTTPStatus.NOT_FOUND, "job_not_found", str),
+    (JobNotCancellableError, HTTPStatus.CONFLICT, "job_not_cancellable", str),
+    (InvalidJobRequest, HTTPStatus.BAD_REQUEST, "invalid_job", str),
+    (RecipeNotFoundError, HTTPStatus.NOT_FOUND, "recipe_not_found", lambda _exc: "recipe not found"),
+    (ProtectedRecipeError, HTTPStatus.CONFLICT, "protected_recipe", str),
+    (InvalidRecipeRequest, HTTPStatus.BAD_REQUEST, "invalid_recipe", str),
+    (WorkflowTemplateNotFoundError, HTTPStatus.NOT_FOUND, "workflow_template_not_found", _lookup_key),
+    (ProtectedWorkflowTemplateError, HTTPStatus.CONFLICT, "protected_workflow_template", str),
+    (InvalidWorkflowTemplateRequest, HTTPStatus.BAD_REQUEST, "invalid_workflow_template", str),
+    (WorkflowRunNotFoundError, HTTPStatus.NOT_FOUND, "workflow_run_not_found", _lookup_key),
+    (ComparisonNotFoundError, HTTPStatus.NOT_FOUND, "comparison_not_found", _lookup_key),
+    (ComparisonReviewConflictError, HTTPStatus.CONFLICT, "comparison_review_conflict", str),
+    (MemoryAdmissionError, HTTPStatus.SERVICE_UNAVAILABLE, "insufficient_vram", str),
+    (SubscriberLimitError, HTTPStatus.SERVICE_UNAVAILABLE, "too_many_streams", str),
+)
+DOMAIN_ERROR_TYPES = tuple(entry[0] for entry in DOMAIN_ERRORS)
 
 
 class ApiRequestHandler(

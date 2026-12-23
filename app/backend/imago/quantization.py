@@ -413,7 +413,58 @@ def add_low_rank_adapter(
     )
 
 
-class AdaptedLinear(nn.Module):
+class AdapterHost(nn.Module):
+    """A linear layer carrying unmerged adapters that it adds to its own
+    output: the packed FP8/INT8 linears and :class:`AdaptedLinear`. With
+    ``merges_static_adapters``, two or more ungated low-rank adapters run as
+    one pair of GEMMs over their concatenated factors (a 3-adapter layer
+    costs +26% over its base GEMM instead of +100% on an H100); the merged
+    factors round differently, so a layer whose renders were made with
+    separate adapters keeps them."""
+
+    merges_static_adapters = False
+
+    def _init_adapters(self, adapters: nn.ModuleList | None) -> None:
+        self.adapters = adapters if adapters is not None else nn.ModuleList()
+        self._refresh_adapters()
+
+    def _refresh_adapters(self) -> None:
+        static_low_rank = [
+            adapter
+            for adapter in self.adapters
+            if isinstance(adapter, LowRankAdapter) and adapter.gate is None
+        ]
+        if self.merges_static_adapters and len(static_low_rank) >= 2:
+            merged_down = torch.cat([adapter.down for adapter in static_low_rank], dim=0).contiguous()
+            merged_up = torch.cat(
+                [adapter.up * adapter.scale for adapter in static_low_rank], dim=1,
+            ).contiguous()
+            self.register_buffer("_merged_down", merged_down, persistent=False)
+            self.register_buffer("_merged_up", merged_up, persistent=False)
+            self._extra_adapters = nn.ModuleList(
+                [adapter for adapter in self.adapters if not any(adapter is merged for merged in static_low_rank)]
+            )
+        else:
+            # Registered (not plain attributes) so a later add_adapter can
+            # re-register them with merged tensors.
+            self.register_buffer("_merged_down", None, persistent=False)
+            self.register_buffer("_merged_up", None, persistent=False)
+            self._extra_adapters = self.adapters
+
+    def add_adapter(self, adapter: nn.Module) -> None:
+        self.adapters.append(adapter)
+        self._refresh_adapters()
+
+    def _add_adapter_outputs(self, output: Tensor, inputs: Tensor) -> Tensor:
+        """``output`` plus every adapter's output for ``inputs``, in place."""
+        if self._merged_down is not None:
+            output.add_(F.linear(F.linear(inputs, self._merged_down), self._merged_up))
+        for adapter in self._extra_adapters:
+            output.add_(adapter(inputs))
+        return output
+
+
+class AdaptedLinear(AdapterHost):
     """A compute-dtype ``nn.Linear`` carrying unmerged low-rank adapters the
     way the packed FP8/INT8 linears carry theirs: no forward hook, so
     ``torch.compile`` traces it, and the base weight is never rewritten. The
@@ -425,7 +476,7 @@ class AdaptedLinear(nn.Module):
         self.in_features = linear.in_features
         self.out_features = linear.out_features
         self.input_dtype = input_dtype
-        self.adapters = nn.ModuleList()
+        self._init_adapters(None)
 
     @property
     def weight(self) -> Tensor:
@@ -435,15 +486,9 @@ class AdaptedLinear(nn.Module):
     def bias(self) -> Tensor | None:
         return self.linear.bias
 
-    def add_adapter(self, adapter: nn.Module) -> None:
-        self.adapters.append(adapter)
-
     def forward(self, inputs: Tensor) -> Tensor:
         result = self.linear(inputs).to(self.input_dtype)
-        x = inputs.to(self.input_dtype)
-        for adapter in self.adapters:
-            result = result + adapter(x)
-        return result.to(inputs.dtype)
+        return self._add_adapter_outputs(result, inputs.to(self.input_dtype)).to(inputs.dtype)
 
 
 def attach_low_rank_adapter(

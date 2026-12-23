@@ -32,18 +32,16 @@ from . import color_match as color_match_mod
 from . import image_ops
 from .backends import RenderRequest, resolve_backend
 from .backends.base import (
-    FEATURES,
     RefineRuntime,
     RefineSettings,
     RenderInputs,
-    features_off,
 )
 from .backends.registry import descriptor_for
 from .bundles import backend_for_model
 from .limits import MAX_PROMPT_LENGTH, MAX_SEED
 from .planning import resolve_execution_plan
 from .region_detection import InvalidRegionRequest, decode_mask_data_url
-from .workflow import WorkflowConfig, _INFERENCE_COORDINATOR, _cached_pipeline
+from .workflow import WorkflowConfig, _INFERENCE_COORDINATOR, _cached_pipeline, redraw_settings
 
 logger = logging.getLogger(__name__)
 
@@ -554,21 +552,8 @@ def _run_crop_refine(
         cfg_scale = 1.0
     neg_prompt = spec.negative_prompt.strip() or descriptor.default_negative_prompt
 
-    redraw_settings: dict[str, Any] = {
-        **features_off(FEATURES),
-        **descriptor.settings_it_lacks(),
-        "dit_model_name": model_name,
-        "loras": [],
-        "visual_relay_mode": "off",
-        "workflow": "standard",
-        "run_tiled_redraw": False,
-        "run_color_match": False,
-        "run_model_upscale": False,
-        "run_seedvr2": False,
-        "run_blend": False,
-        "run_dlss5": False,
-        "run_final_cleanup": False,
-        "run_tonal_balance": False,
+    settings: dict[str, Any] = {
+        **redraw_settings(descriptor, model_name),
         "width": target_w,
         "height": target_h,
         "steps": steps,
@@ -577,7 +562,7 @@ def _run_crop_refine(
         "scheduler": scheduler,
         "negative_prompt": neg_prompt,
     }
-    refine_cfg = replace(base_cfg.without_references(), **redraw_settings)
+    refine_cfg = replace(base_cfg.without_references(), **settings)
     plan = resolve_execution_plan(refine_cfg)
     runtime = _cached_pipeline(refine_cfg, plan)
     if not isinstance(runtime, RefineRuntime):
@@ -672,24 +657,12 @@ def _run_crop_edit(
     neg_prompt = spec.negative_prompt.strip() or descriptor.default_negative_prompt
 
     edit_settings: dict[str, Any] = {
-        **features_off(FEATURES),
-        **descriptor.settings_it_lacks(),
-        "dit_model_name": model_name,
-        "loras": [],
-        "visual_relay_mode": "off",
+        **redraw_settings(descriptor, model_name),
         "workflow": mode_settings.get("workflow", "standard"),
         "reference_mode": ref_mode_id,
         "references": cfg_refs,
         "reference_source_size": bool(ref_mode.source_canvas) if ref_mode is not None else False,
         "reference_resolution": None,
-        "run_tiled_redraw": False,
-        "run_color_match": False,
-        "run_model_upscale": False,
-        "run_seedvr2": False,
-        "run_blend": False,
-        "run_dlss5": False,
-        "run_final_cleanup": False,
-        "run_tonal_balance": False,
         "width": target_w,
         "height": target_h,
         "batch_size": 1,
@@ -700,10 +673,6 @@ def _run_crop_edit(
         "seed": seed,
         "negative_prompt": neg_prompt,
     }
-    if "magic_prompt" in descriptor.backend_params:
-        edit_settings["magic_prompt"] = False
-    if "snapback" in descriptor.backend_params:
-        edit_settings["snapback"] = True
 
     edit_cfg = replace(base_cfg.without_references(), **edit_settings)
     effective_prompt = edit_cfg.apply_edit_prompt_prefix(prompt)

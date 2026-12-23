@@ -60,6 +60,8 @@ class FeatureSettings:
     #: Whether a configuration uses the feature (by default, whether a field
     #: differs from ``off``); a backend that does not take it rejects it.
     used: Callable[[Any], bool] | None = field(default=None, compare=False)
+    #: Whether a redraw pass keeps the job's value instead of turning it off.
+    redraw_keeps: bool = field(default=False, compare=False)
 
     def in_use(self, cfg: Any) -> bool:
         if self.used is not None:
@@ -70,7 +72,7 @@ class FeatureSettings:
 #: The configuration each of :data:`FEATURES` and each backend toggle
 #: (``backend_params``) owns. Planning rejects what the selected backend does
 #: not take, a job switching models turns off what the new one lacks, and a
-#: redraw runs without the base render's generation features.
+#: redraw pass turns off all but what it keeps (``redraw_keeps``).
 FEATURE_SETTINGS: Mapping[str, FeatureSettings] = {
     "loras": FeatureSettings(
         "LoRAs", {"loras": [], "lora_trigger_buckets": ()},
@@ -85,7 +87,9 @@ FEATURE_SETTINGS: Mapping[str, FeatureSettings] = {
         "negative-conditioning guidance", {"negative_guidance_strength": 0.0},
     ),
     # Models without the toggle decode as they always do, so it is never rejected.
-    "vae_degrid": FeatureSettings("VAE degridding", {"vae_degrid": True}, used=lambda _cfg: False),
+    "vae_degrid": FeatureSettings(
+        "VAE degridding", {"vae_degrid": True}, used=lambda _cfg: False, redraw_keeps=True,
+    ),
     "magic_prompt": FeatureSettings("Magic Prompt", {"magic_prompt": False}),
     # Models without diff snapback never run it, so a default True is never rejected.
     "snapback": FeatureSettings("Diff snapback", {"snapback": True}, used=lambda _cfg: False),
@@ -94,6 +98,12 @@ FEATURE_SETTINGS: Mapping[str, FeatureSettings] = {
 #: declaration order. Each is a boolean job parameter and configuration field
 #: of the same name, defaulting to the configuration's own default.
 BACKEND_TOGGLES: tuple[str, ...] = tuple(name for name in FEATURE_SETTINGS if name not in FEATURES)
+
+
+def redraw_features_off() -> dict[str, Any]:
+    """The configuration turning off every feature and toggle a redraw pass
+    does not keep from the job."""
+    return features_off(name for name, settings in FEATURE_SETTINGS.items() if not settings.redraw_keeps)
 
 
 def features_off(names: Iterable[str]) -> dict[str, Any]:

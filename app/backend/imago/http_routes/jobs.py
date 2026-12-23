@@ -10,7 +10,6 @@ from typing import Any
 from ..http_api import DEFAULT_PAGE_SIZE, InvalidImageRequest, logger
 from ..jobs import (
     InvalidJobRequest,
-    JobNotCancellableError,
     JobNotFoundError,
     SubmittedJobSchemaError,
 )
@@ -126,13 +125,6 @@ class JobRoutes:
                         else None
                     ),
                 )
-        except InvalidJobRequest as exc:
-            self._error(
-                HTTPStatus.BAD_REQUEST,
-                "invalid_job",
-                str(exc),
-            )
-            return
         except (
             OSError,
             sqlite3.DatabaseError,
@@ -174,28 +166,21 @@ class JobRoutes:
         except JobNotFoundError:
             self._error(HTTPStatus.NOT_FOUND, "job_not_found", "submitted job not found")
             return
-        except InvalidJobRequest as exc:
-            self._error(HTTPStatus.BAD_REQUEST, "invalid_job", str(exc))
-            return
         self._json(HTTPStatus.ACCEPTED, {"job": job.as_json()})
         return
 
     def _post_generation_preview(self, is_program_preview: Any, payload: Any) -> None:
-        try:
-            if not isinstance(payload, dict):
-                raise InvalidJobRequest("request body must be a JSON object")
-            with self.api._defaults_lock:
-                output = self.recipes.default_output()
-                if is_program_preview and not payload.get("prompt"):
-                    payload = {**payload, "prompt": "program preview"}
-                preview = self.submitted_jobs.preview(
-                    payload, self.job_config,
-                    self.identity_references.resolve if self.identity_references is not None else None,
-                    (output.get("subdir", ""), output.get("format")),
-                )
-        except InvalidJobRequest as exc:
-            self._error(HTTPStatus.BAD_REQUEST, "invalid_job", str(exc))
-            return
+        if not isinstance(payload, dict):
+            raise InvalidJobRequest("request body must be a JSON object")
+        with self.api._defaults_lock:
+            output = self.recipes.default_output()
+            if is_program_preview and not payload.get("prompt"):
+                payload = {**payload, "prompt": "program preview"}
+            preview = self.submitted_jobs.preview(
+                payload, self.job_config,
+                self.identity_references.resolve if self.identity_references is not None else None,
+                (output.get("subdir", ""), output.get("format")),
+            )
         self._json(HTTPStatus.OK, preview)
         return
 
@@ -214,33 +199,18 @@ class JobRoutes:
                 "job cancellation does not accept query parameters",
             )
             return
-        try:
-            job = self.submitted_jobs.get(job_id)
-            if job.state == "running":
-                if not self.runtime.request_cancel(job_id):
-                    self._error(HTTPStatus.CONFLICT, "job_not_cancellable", "job is not active in this worker")
-                    return
-                if not self.submitted_jobs.request_cancel(job_id):
-                    self.runtime.clear_cancel(job_id)
-                    self._error(HTTPStatus.CONFLICT, "job_not_cancellable", "job is not active in this worker")
-                    return
-                self._json(HTTPStatus.ACCEPTED, {"cancelling": True})
+        job = self.submitted_jobs.get(job_id)
+        if job.state == "running":
+            if not self.runtime.request_cancel(job_id):
+                self._error(HTTPStatus.CONFLICT, "job_not_cancellable", "job is not active in this worker")
                 return
-            self.submitted_jobs.cancel(job_id)
-        except JobNotFoundError as exc:
-            self._error(
-                HTTPStatus.NOT_FOUND,
-                "job_not_found",
-                str(exc),
-            )
+            if not self.submitted_jobs.request_cancel(job_id):
+                self.runtime.clear_cancel(job_id)
+                self._error(HTTPStatus.CONFLICT, "job_not_cancellable", "job is not active in this worker")
+                return
+            self._json(HTTPStatus.ACCEPTED, {"cancelling": True})
             return
-        except JobNotCancellableError as exc:
-            self._error(
-                HTTPStatus.CONFLICT,
-                "job_not_cancellable",
-                str(exc),
-            )
-            return
+        self.submitted_jobs.cancel(job_id)
         self._headers(HTTPStatus.NO_CONTENT, "application/json", 0)
 
     def _clear_queued_jobs(self, raw_query: str) -> None:
@@ -251,15 +221,7 @@ class JobRoutes:
                 "endpoint not found",
             )
             return
-        try:
-            query = self._query(raw_query, {"state"})
-        except InvalidImageRequest as exc:
-            self._error(
-                HTTPStatus.BAD_REQUEST,
-                "invalid_request",
-                str(exc),
-            )
-            return
+        query = self._query(raw_query, {"state"})
         # Clearing the backlog is destructive, so the caller has to
         # name the state it means to drop instead of relying on a
         # bare DELETE on the collection.
