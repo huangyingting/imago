@@ -3,7 +3,7 @@
 ## Purpose
 
 Worker provisioning turns an Azure GPU VM and four empty managed disks into a
-repeatable Krea 2 execution host. It creates infrastructure, configures an
+repeatable Imago execution host. It creates infrastructure, configures an
 Ubuntu guest, validates GPU and storage readiness, installs ComfyUI and its
 assets, and finally hands application installation to the Imago-owned
 installer.

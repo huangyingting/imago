@@ -1,6 +1,6 @@
 # Worker provisioning
 
-This component will automate creation and configuration of Krea 2 worker VMs.
+This component will automate creation and configuration of Imago worker VMs.
 It stays separate from the application and monitor so each has one owner:
 
 - `azure/` creates Azure worker resources such as the VM, data disks, network,
@@ -312,7 +312,7 @@ The playbook also installs:
   by default. Set `comfyui_service_enabled=true` as an Ansible extra variable
   to enable it; it starts only after all custom nodes and model downloads have
   completed.
-- Twenty-one custom-node repositories under `/data/ComfyUI/custom_nodes`, each
+- Twenty custom-node repositories under `/data/ComfyUI/custom_nodes`, each
   pinned to the reviewed blueprint-worker commit. Recursive Git submodules are
   initialized at the revisions recorded by the pinned superproject, and every
   checkout is verified against its requested `origin` and revision. Existing
@@ -322,13 +322,13 @@ The playbook also installs:
   If an optional `kernels` package is installed, provisioning constrains it to
   `0.9.0`: newer releases require Hugging Face Hub 1.x, incompatible with the
   pinned custom nodes' Transformers 4.x dependency.
-- 227 pinned model and LoRA assets plus 19 versioned catalog sidecars
-  under `/data/ComfyUI/models`. The 43 model assets cover the Krea 2, MOSS,
-  Z-Image, and Qwen Image 2.1 checkpoints with their text encoders and VAEs,
-  depth control and preprocessing, the image upscalers, and the SeedVR2
-  files. The 184 LoRAs are organized by model family (`loras/krea2/`,
+- 230 pinned model and LoRA assets plus 19 versioned catalog sidecars
+  under `/data/ComfyUI/models`. The 46 model assets cover the Krea 2, MOSS,
+  Z-Image, Qwen Image 2.1, and Ideogram 4.6 checkpoints with their text
+  encoders and VAEs, the MOSS DMD and Ideogram Magic Prompt adapters, depth
+  control and preprocessing, the image upscalers, and the SeedVR2 files. The 184 LoRAs are organized by model family (`loras/krea2/`,
   `loras/moss_image/`) plus the internal adapters under `loras/_internal/`.
-  Together the binary assets require 193,295,195,187 bytes (about 180.0 GiB),
+  Together the binary assets require 223,171,340,107 bytes (about 207.8 GiB),
   excluding temporary and application files.
 
 The cloned custom nodes are Comfyroll, Impact Subpack, rgthree, KJNodes, Use

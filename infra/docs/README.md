@@ -1,6 +1,6 @@
 # Worker provisioning engineering documentation
 
-These documents describe the Azure and Ansible system that builds Krea 2 GPU
+These documents describe the Azure and Ansible system that builds Imago GPU
 workers. They are organized by engineering question so readers can distinguish
 resource ownership, guest configuration, data safety, supply-chain behavior,
 and day-two operations without reconstructing the process from a long

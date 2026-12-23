@@ -418,7 +418,7 @@ switch reuses loaded weights, LoRAs and compiled graphs wherever they match.
 
 MOSS SFT and its eight-step DMD variant have separate lazy runtime factories
 and bundle identities. Their bundle components use the same typed model-root
-layout and one shared `diffusion_models/moss_image_sft/` base directory.
+layout and one shared `diffusion_models/moss_image/moss-image-sft/` base directory.
 Selectable model IDs belong to the bundle catalog, not component filenames.
 A bundle may also declare `loras` (a name under `loras/` and a strength) that a
 configuration starting from it applies; the default bundle's become the default
@@ -727,8 +727,10 @@ listing are checked in the registry; a redraw runs through
 partial denoise of one frame); and turbo quantizes through
 `int8.quantize_turbo`.
 
-Planning is equally backend-scoped: `register_capabilities` binds a capability
-table to a pure render compiler returning `CompiledRender`. A backend cannot
+Planning is equally backend-scoped: the descriptor declares its capability
+contracts (`capabilities`) and its pure `render_compiler` returning
+`CompiledRender`, and `planning.capabilities_for` reads them together with the
+shared finishing contracts. A backend cannot
 select another backend's conditioning or denoising contracts. The current plan
 schema includes foundation backend/bundle identity and explicit guidance in
 the fingerprint. Krea's configured,

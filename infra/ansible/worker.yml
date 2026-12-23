@@ -1,5 +1,5 @@
 ---
-- name: Verify Krea 2 worker access
+- name: Verify Imago worker access
   hosts: workers
   gather_facts: false
   become: true

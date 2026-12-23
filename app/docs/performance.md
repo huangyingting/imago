@@ -147,16 +147,17 @@ baselines.
 ## 4. Conditioning, caching & memory residency
 
 ### 4.1 Prompt embedding LRU caches
-- Cache text-encoder outputs with a bounded LRU cache (`max_entries=16`) across
-  all families (`Krea2Pipeline`, `MossRuntime`, `QwenImageRuntime` text-only,
-  `ZImageRuntime`).
+- Cache text-encoder outputs in a bounded LRU role cache
+  (`ComponentRuntime.role_cache`) in every family: `max_entries=16` in
+  `MossRuntime`, `QwenImageRuntime`, `ZImageRuntime` and `Ideogram46Runtime`;
+  8 entries and 256 MiB in `Krea2Pipeline`.
 - On MOSS-Image with the INT8 Qwen3.5-9B text encoder, caching eliminates
   repeated encoding of the built-in anatomy negative prompt (`92.6 ms → 0.015 ms`,
   6,000× faster on cache hit).
-- **Carry caches across DiT/LoRA swaps:** Preserve `_prompt_cache` whenever the
-  text encoder component itself is reused (`MossBackend.runtime()` and
-  `Krea2Pipeline.inherit_conditioning()`), and clear it whenever
-  `release_component("text_encoder")` runs.
+- **Carry caches across DiT/LoRA swaps:** a role cache names the components it
+  derives from. `RuntimeCache.get` passes it to the next runtime through
+  `ComponentRuntime.inherit` when that runtime shares all of those components,
+  and the component cache empties it whenever one of them leaves the GPU.
 
 ### 4.2 Precomputed RoPE & Prefix KV Caching
 - **MOSS-Image (`prepare_conditioning`):** Precompute RoPE embeddings and run
@@ -202,7 +203,7 @@ baselines.
 
 ## 5. Model-specific sampling & pipeline practices
 
-### 5.1 MOSS-Image universal vs. fast workflow (`moss_profiles.py`)
+### 5.1 MOSS-Image universal vs. fast workflow (`moss_profile` in `backends/moss_image_contract.py`)
 - **Universal baseline (quality):** `25 steps`, `er_sde`, `beta`, `CFG 3.0`,
   `2.0 MP` (`1184 × 1760` or `1440 × 1440`), no layer skipping, default-on
   anatomy negative prompt (~11–13 s base on H100, ~21.5 s total 4K with

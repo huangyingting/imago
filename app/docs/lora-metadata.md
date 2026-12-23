@@ -10,8 +10,8 @@ Imago separates LoRA behavior, descriptive metadata, and evaluation:
   constraints without affecting ordinary Studio discovery or generation.
 - Markdown documents provide the longer human-readable audit trail.
 
-All sidecars live beside the weights in each public one-level collection
-directory. Top and subcategories are manifest metadata, not additional
+All sidecars live beside the weights in each public
+`loras/<family>/<collection>/` directory. Top and subcategories are manifest metadata, not additional
 folders. The service joins metadata by stable item id. No adapter-specific
 trigger or guidance text is embedded in Python or TypeScript.
 
@@ -22,16 +22,19 @@ Character items also expose a weight slider, using `default_strength`,
 not replace the selected character or reset its trigger bucket; zero disables
 its rendering contribution without removing the selection.
 
-Krea2 catalogs verify tensor targets and shapes, not just filenames or
-collection labels. When `compatibility.base_models`, `compatibility.families`,
-or `compatibility.backends` is declared, each must include `"krea2"`.
-Without those declarations, recognizable Krea2 tensor pairs are still required.
-An optional `format` must be `native_diffusion_model`, `peft_transformer`,
-`kohya_lora_unet`, or `lokr`; optional `targets` must be `["dit"]`.
-Conflicting declarations, unsupported targets, incomplete pairs, and mismatched
-shapes exclude that item from Studio and Compare and reject direct job
-selection. Invalid collection/metadata structure still rejects the whole
-collection, as before.
+Catalogs verify tensor targets and shapes, not just filenames or collection
+labels. An item's `compatibility` may declare only `base_models`, `format`,
+`targets`, and `style_reference`. A declared `base_models` list must include
+the family whose `loras/<family>/` folder holds the item; without it, the item
+belongs to that folder's family. An unknown compatibility field, a
+`base_models` list without the folder's family, or any other invalid
+collection/metadata structure rejects the whole collection. That family's
+backend still requires recognizable tensor pairs. An optional `format` must be
+one of the family descriptor's `lora_formats` (Krea 2:
+`native_diffusion_model`, `peft_transformer`, `kohya_lora_unet`, or `lokr`);
+optional `targets` must be `["dit"]`. Unsupported formats or targets,
+incomplete pairs, and mismatched shapes exclude that item from Studio and
+Compare and reject direct job selection.
 
 Control items in `.imago-collection.json` use `min_strength` and
 `max_strength` as the validated full range. `recommended_min_strength` and
