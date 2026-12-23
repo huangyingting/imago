@@ -2,13 +2,18 @@ import {
   AlertCircle,
   ArrowLeft,
   ArrowRight,
+  Brush,
   Check,
   Copy,
+  Download,
+  FileJson2,
   FileText,
   ImagePlus,
+  Images,
   Pencil,
   Play,
   Plus,
+  RotateCcw,
   Sparkles,
   Trash2,
   Upload,
@@ -16,7 +21,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { useI18n, type Translate } from "../../../i18n";
+import { isMessageKey, useI18n, type Translate } from "../../../i18n";
 import { api } from "../../../lib/api";
 import type {
   IdentityReference,
@@ -29,6 +34,7 @@ import type {
   WorkflowSeedStrategy,
   WorkflowTemplate,
   WorkflowTemplateCategory,
+  WorkflowTemplateDraft,
   WorkflowTemplateShot,
   WorkflowTemplateSlot,
 } from "../../../types/api";
@@ -37,13 +43,28 @@ import {
   defaultVariableValues,
   estimateItemCount,
   modelDisplayName,
+  parseImportedTemplateJson,
   parsePromptFileLines,
   referenceModeForTemplate,
   referenceThumbnailUrl,
+  SHOT_ASPECT_PRESETS,
+  shotAspectPresetId,
+  shotLabel,
+  slotDescription,
+  slotLabel,
   slotValidationIssues,
+  templateDescription,
+  templateTitle,
+  templateToExportJson,
   uploadKindForSlot,
+  variableDescription,
+  variableLabel,
+  variableOptionLabel,
+  variablePlaceholder,
   WORKFLOW_CATEGORIES,
 } from "../domain";
+import { GalleryPickerModal } from "./GalleryPickerModal";
+import { MaskPainterModal } from "./MaskPainterModal";
 
 export interface WizardReusePayload {
   templateId: string;
@@ -60,10 +81,13 @@ interface WorkflowWizardProps {
   modelBackends: Record<string, ModelBackend>;
   sizes: SizePresetOption[];
   recentReferences: IdentityReference[];
+  stagedImageIds?: string[];
+  onClearStagedImages?: () => void;
   reusePayload: WizardReusePayload | null;
   onReuseHandled: (token: number) => void;
   onReferenceUploaded: (ref: IdentityReference) => void;
   onCreateTemplate: () => void;
+  onImportTemplate?: (draft: WorkflowTemplateDraft) => void;
   onEditTemplate: (template: WorkflowTemplate) => void;
   onDuplicateTemplate: (template: WorkflowTemplate) => void;
   onDeleteTemplate: (template: WorkflowTemplate) => void;
@@ -97,17 +121,20 @@ export function WorkflowWizard({
   modelBackends,
   sizes,
   recentReferences,
+  stagedImageIds = [],
+  onClearStagedImages,
   reusePayload,
   onReuseHandled,
   onReferenceUploaded,
   onCreateTemplate,
+  onImportTemplate,
   onEditTemplate,
   onDuplicateTemplate,
   onDeleteTemplate,
   onRunCreated,
   onNotify,
 }: WorkflowWizardProps) {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   const [step, setStep] = useState<WizardStep>(1);
   const [categoryFilter, setCategoryFilter] = useState<
     "all" | WorkflowTemplateCategory
@@ -125,6 +152,11 @@ export function WorkflowWizard({
   const [uploadingSlot, setUploadingSlot] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [pickerSlot, setPickerSlot] = useState<string | null>(null);
+  const [galleryPickerSlot, setGalleryPickerSlot] =
+    useState<WorkflowTemplateSlot | null>(null);
+  const [maskPainterSlot, setMaskPainterSlot] =
+    useState<WorkflowTemplateSlot | null>(null);
+  const [importingStaged, setImportingStaged] = useState(false);
   const [promptText, setPromptText] = useState("");
   const [perImagePrompt, setPerImagePrompt] = useState("");
   const [shots, setShots] = useState<WorkflowTemplateShot[]>([]);
@@ -188,7 +220,7 @@ export function WorkflowWizard({
       setPromptText("");
       setPerImagePrompt(template.default_prompt ?? "");
       setShots(template.shots.map((shot) => ({ ...shot })));
-      setRunName(overrides?.name ?? template.name);
+      setRunName(overrides?.name ?? templateTitle(template, locale));
       setSelectedModel(nextModel);
       const settings = overrides?.settings ?? {};
       setUseSourceSize(
@@ -223,8 +255,10 @@ export function WorkflowWizard({
       setSubmitError(null);
       setPreview(null);
       setPickerSlot(null);
+      setGalleryPickerSlot(null);
+      setMaskPainterSlot(null);
     },
-    [],
+    [locale],
   );
 
   useEffect(() => {
@@ -243,9 +277,94 @@ export function WorkflowWizard({
     onReuseHandled(reusePayload.token);
   }, [reusePayload, templates, initializeTemplateState, onReuseHandled]);
 
-  const handleSelectTemplate = (template: WorkflowTemplate) => {
+  useEffect(() => {
+    if (stagedImageIds.length > 0) {
+      setStep(1);
+    }
+  }, [stagedImageIds]);
+
+  const handleSelectTemplate = async (template: WorkflowTemplate) => {
+    if (stagedImageIds.length > 0) {
+      const primarySlot =
+        template.slots.find((slot) => !slot.mask && slot.multiple && slot.required) ??
+        template.slots.find((slot) => !slot.mask && slot.required) ??
+        template.slots.find((slot) => !slot.mask) ??
+        template.slots[0];
+      if (primarySlot) {
+        const uploadKind = uploadKindForSlot(
+          primarySlot,
+          template.required_reference_mode,
+        );
+        const idsToImport = primarySlot.multiple
+          ? stagedImageIds.slice(0, primarySlot.max_items)
+          : stagedImageIds.slice(0, 1);
+        setImportingStaged(true);
+        try {
+          const response = await api.importCatalogImagesAsReferences({
+            image_ids: idsToImport,
+            kind: uploadKind,
+          });
+          for (const ref of response.references) {
+            onReferenceUploaded(ref);
+          }
+          const boundIds = response.references.map((ref) => ref.id);
+          initializeTemplateState(template, {
+            slots: boundIds.length > 0 ? { [primarySlot.key]: boundIds } : {},
+          });
+          onClearStagedImages?.();
+          setStep(2);
+          if (boundIds.length > 0) {
+            onNotify(
+              "success",
+              t("Loaded gallery photos"),
+              t("Bound {count} image(s) into {slot}.", {
+                count: boundIds.length,
+                slot: slotLabel(primarySlot, locale),
+              }),
+            );
+          }
+          return;
+        } catch (error) {
+          onNotify(
+            "error",
+            t("Could not import gallery photos"),
+            error instanceof Error ? error.message : String(error),
+          );
+        } finally {
+          setImportingStaged(false);
+        }
+      }
+    }
     initializeTemplateState(template);
     setStep(2);
+  };
+
+  const handleExportTemplateJson = (template: WorkflowTemplate) => {
+    const json = templateToExportJson(template);
+    const blob = new Blob([json], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `${template.id}.json`;
+    document.body.append(anchor);
+    anchor.click();
+    anchor.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    onNotify("info", t("Exported template JSON"), `${template.id}.json`);
+  };
+
+  const handleImportTemplateFile = async (file: File) => {
+    try {
+      const content = await file.text();
+      const draft = parseImportedTemplateJson(content);
+      onImportTemplate?.(draft);
+    } catch (error) {
+      onNotify(
+        "error",
+        t("Could not import template JSON"),
+        error instanceof Error ? error.message : String(error),
+      );
+    }
   };
 
   const filteredTemplates = useMemo(() => {
@@ -255,13 +374,26 @@ export function WorkflowWizard({
         return false;
       }
       if (!query) return true;
+      const locName = templateTitle(item, locale).toLowerCase();
+      const locDesc = templateDescription(item, locale).toLowerCase();
       return (
         item.name.toLowerCase().includes(query) ||
         item.description.toLowerCase().includes(query) ||
+        locName.includes(query) ||
+        locDesc.includes(query) ||
         item.category.toLowerCase().includes(query)
       );
     });
-  }, [templates, categoryFilter, searchQuery]);
+  }, [templates, categoryFilter, searchQuery, locale]);
+
+  const availableTemplates = useMemo(
+    () => filteredTemplates.filter((item) => item.eligible_models.length > 0),
+    [filteredTemplates],
+  );
+  const unavailableTemplates = useMemo(
+    () => filteredTemplates.filter((item) => item.eligible_models.length === 0),
+    [filteredTemplates],
+  );
 
   const validationIssues = useMemo(() => {
     if (!selectedTemplate) return [];
@@ -271,8 +403,16 @@ export function WorkflowWizard({
       promptText,
       perImagePrompt,
       variableValues,
+      locale,
     );
-  }, [selectedTemplate, slotBindings, promptText, perImagePrompt, variableValues]);
+  }, [
+    selectedTemplate,
+    slotBindings,
+    promptText,
+    perImagePrompt,
+    variableValues,
+    locale,
+  ]);
 
   const buildSubmission = useCallback((): WorkflowRunSubmission | null => {
     if (!selectedTemplate) return null;
@@ -531,6 +671,174 @@ export function WorkflowWizard({
     [promptText],
   );
 
+  const firstSourceRefForMask = useMemo(() => {
+    if (!selectedTemplate) return null;
+    for (const slot of selectedTemplate.slots) {
+      if (slot.mask) continue;
+      const ids = slotBindings[slot.key];
+      if (ids && ids.length > 0) {
+        return ids[0];
+      }
+    }
+    return null;
+  }, [selectedTemplate, slotBindings]);
+
+  const renderTemplateCard = (template: WorkflowTemplate) => {
+    const eligibleCount = template.eligible_models.length;
+    const unavailable = eligibleCount === 0;
+    const title = templateTitle(template, locale);
+    const description = templateDescription(template, locale);
+    const shotPreviews =
+      template.execution_mode === "fanout" ? template.shots.slice(0, 3) : [];
+    const extraShots =
+      template.execution_mode === "fanout"
+        ? Math.max(0, template.shots.length - shotPreviews.length)
+        : 0;
+    return (
+      <article
+        key={template.id}
+        className={`workflow-card ${unavailable ? "is-unavailable" : ""}`}
+      >
+        <div className="workflow-card__top">
+          <span className="workflow-badge">
+            {t(
+              categoryLabelKey(template.category) as Parameters<typeof t>[0],
+            )}
+          </span>
+          <span className="workflow-badge workflow-badge--muted">
+            {modeBadgeText(template, t)}
+          </span>
+          {!template.builtin && (
+            <span className="workflow-badge workflow-badge--custom">
+              {t("Custom")}
+            </span>
+          )}
+        </div>
+
+        <h3 className="workflow-card__title">{title}</h3>
+        <p className="workflow-card__desc">{description}</p>
+
+        <div className="workflow-card__slots">
+          {template.slots.map((slot) => (
+            <span
+              key={slot.key}
+              className={`workflow-slot-chip ${slot.required ? "is-required" : ""}`}
+            >
+              {slotLabel(slot, locale)}
+              {slot.multiple ? ` (1–${slot.max_items})` : ""}
+            </span>
+          ))}
+        </div>
+
+        {shotPreviews.length > 0 && (
+          <div
+            className="workflow-card__shots"
+            aria-label={t("Included shots")}
+          >
+            {shotPreviews.map((shot) => (
+              <span key={shot.id} className="workflow-shot-preview-chip">
+                {shotLabel(shot, locale)}
+              </span>
+            ))}
+            {extraShots > 0 && (
+              <span className="workflow-shot-preview-chip workflow-shot-preview-chip--more">
+                +{extraShots}
+              </span>
+            )}
+          </div>
+        )}
+
+        <div className="workflow-card__meta">
+          {unavailable ? (
+            <span className="workflow-card__warn">
+              <AlertCircle size={13} aria-hidden="true" />
+              {t("No compatible model installed")}
+            </span>
+          ) : (
+            <span className="workflow-card__ready">
+              <Sparkles size={13} aria-hidden="true" />
+              {template.recommended_model
+                ? modelDisplayName(template.recommended_model, modelBackends)
+                : t("{count} compatible models", {
+                    count: eligibleCount,
+                  })}
+            </span>
+          )}
+        </div>
+
+        <div className="workflow-card__foot">
+          <button
+            type="button"
+            className="button button--primary button--sm"
+            disabled={unavailable || importingStaged}
+            onClick={() => void handleSelectTemplate(template)}
+          >
+            <span>
+              {importingStaged ? t("Loading…") : t("Use template")}
+            </span>
+            <ArrowRight size={14} aria-hidden="true" />
+          </button>
+
+          <div className="workflow-card__icon-actions">
+            <button
+              type="button"
+              className="icon-button"
+              title={t("Export template JSON")}
+              aria-label={t("Export template JSON")}
+              onClick={() => handleExportTemplateJson(template)}
+            >
+              <Download size={14} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className="icon-button"
+              title={t("Duplicate as custom")}
+              aria-label={t("Duplicate as custom")}
+              onClick={() => onDuplicateTemplate(template)}
+            >
+              <Copy size={14} aria-hidden="true" />
+            </button>
+            {!template.builtin && (
+              <>
+                <button
+                  type="button"
+                  className="icon-button"
+                  title={t("Edit template")}
+                  aria-label={t("Edit template")}
+                  onClick={() => onEditTemplate(template)}
+                >
+                  <Pencil size={14} aria-hidden="true" />
+                </button>
+                {confirmDeleteId === template.id ? (
+                  <button
+                    type="button"
+                    className="button button--danger button--sm"
+                    onClick={() => {
+                      setConfirmDeleteId(null);
+                      onDeleteTemplate(template);
+                    }}
+                  >
+                    {t("Confirm delete")}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="icon-button"
+                    title={t("Delete template")}
+                    aria-label={t("Delete template")}
+                    onClick={() => setConfirmDeleteId(template.id)}
+                  >
+                    <Trash2 size={14} aria-hidden="true" />
+                  </button>
+                )}
+              </>
+            )}
+          </div>
+        </div>
+      </article>
+    );
+  };
+
   const steps: Array<{ id: WizardStep; label: string }> = [
     { id: 1, label: t("1. Choose template") },
     { id: 2, label: t("2. Upload photos") },
@@ -600,6 +908,23 @@ export function WorkflowWizard({
                 placeholder={t("Search templates…")}
                 aria-label={t("Search templates…")}
               />
+              {onImportTemplate && (
+                <label className="button button--ghost workflow-file-button">
+                  <FileJson2 size={15} aria-hidden="true" />
+                  <span>{t("Import JSON")}</span>
+                  <input
+                    type="file"
+                    accept=".json,application/json"
+                    onChange={(event) => {
+                      const file = event.target.files?.[0];
+                      if (file) {
+                        void handleImportTemplateFile(file);
+                        event.target.value = "";
+                      }
+                    }}
+                  />
+                </label>
+              )}
               <button
                 type="button"
                 className="button button--primary"
@@ -611,138 +936,63 @@ export function WorkflowWizard({
             </div>
           </div>
 
+          {stagedImageIds.length > 0 && (
+            <div className="workflow-staged-banner">
+              <div className="workflow-staged-banner__text">
+                <Images size={15} aria-hidden="true" />
+                <span>
+                  {t(
+                    "{count} photo(s) selected from Gallery — pick a template below to auto-fill them.",
+                    { count: stagedImageIds.length },
+                  )}
+                </span>
+              </div>
+              {onClearStagedImages && (
+                <button
+                  type="button"
+                  className="button button--ghost button--sm"
+                  onClick={onClearStagedImages}
+                >
+                  {t("Clear")}
+                </button>
+              )}
+            </div>
+          )}
+
           {filteredTemplates.length === 0 ? (
             <div className="workflow-empty">
               <p>{t("No templates match your filter.")}</p>
             </div>
           ) : (
-            <div className="workflow-card-grid">
-              {filteredTemplates.map((template) => {
-                const eligibleCount = template.eligible_models.length;
-                const unavailable = eligibleCount === 0;
-                return (
-                  <article
-                    key={template.id}
-                    className={`workflow-card ${unavailable ? "is-unavailable" : ""}`}
-                  >
-                    <div className="workflow-card__top">
-                      <span className="workflow-badge">
-                        {t(
-                          categoryLabelKey(template.category) as Parameters<
-                            typeof t
-                          >[0],
-                        )}
-                      </span>
-                      <span className="workflow-badge workflow-badge--muted">
-                        {modeBadgeText(template, t)}
-                      </span>
-                      {!template.builtin && (
-                        <span className="workflow-badge workflow-badge--custom">
-                          {t("Custom")}
-                        </span>
-                      )}
-                    </div>
+            <>
+              {availableTemplates.length > 0 && (
+                <div className="workflow-card-grid">
+                  {availableTemplates.map((template) =>
+                    renderTemplateCard(template),
+                  )}
+                </div>
+              )}
 
-                    <h3 className="workflow-card__title">{template.name}</h3>
-                    <p className="workflow-card__desc">
-                      {template.description}
-                    </p>
-
-                    <div className="workflow-card__slots">
-                      {template.slots.map((slot) => (
-                        <span
-                          key={slot.key}
-                          className={`workflow-slot-chip ${slot.required ? "is-required" : ""}`}
-                        >
-                          {slot.label}
-                          {slot.multiple ? ` (1–${slot.max_items})` : ""}
-                        </span>
-                      ))}
-                    </div>
-
-                    <div className="workflow-card__meta">
-                      {unavailable ? (
-                        <span className="workflow-card__warn">
-                          <AlertCircle size={13} aria-hidden="true" />
-                          {t("No compatible model installed")}
-                        </span>
-                      ) : (
-                        <span className="workflow-card__ready">
-                          <Sparkles size={13} aria-hidden="true" />
-                          {template.recommended_model
-                            ? modelDisplayName(
-                                template.recommended_model,
-                                modelBackends,
-                              )
-                            : t("{count} compatible models", {
-                                count: eligibleCount,
-                              })}
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="workflow-card__foot">
-                      <button
-                        type="button"
-                        className="button button--primary button--sm"
-                        disabled={unavailable}
-                        onClick={() => handleSelectTemplate(template)}
-                      >
-                        <span>{t("Use template")}</span>
-                        <ArrowRight size={14} aria-hidden="true" />
-                      </button>
-
-                      <div className="workflow-card__icon-actions">
-                        <button
-                          type="button"
-                          className="icon-button"
-                          title={t("Duplicate as custom")}
-                          aria-label={t("Duplicate as custom")}
-                          onClick={() => onDuplicateTemplate(template)}
-                        >
-                          <Copy size={14} aria-hidden="true" />
-                        </button>
-                        {!template.builtin && (
-                          <>
-                            <button
-                              type="button"
-                              className="icon-button"
-                              title={t("Edit template")}
-                              aria-label={t("Edit template")}
-                              onClick={() => onEditTemplate(template)}
-                            >
-                              <Pencil size={14} aria-hidden="true" />
-                            </button>
-                            {confirmDeleteId === template.id ? (
-                              <button
-                                type="button"
-                                className="button button--danger button--sm"
-                                onClick={() => {
-                                  setConfirmDeleteId(null);
-                                  onDeleteTemplate(template);
-                                }}
-                              >
-                                {t("Confirm delete")}
-                              </button>
-                            ) : (
-                              <button
-                                type="button"
-                                className="icon-button"
-                                title={t("Delete template")}
-                                aria-label={t("Delete template")}
-                                onClick={() => setConfirmDeleteId(template.id)}
-                              >
-                                <Trash2 size={14} aria-hidden="true" />
-                              </button>
-                            )}
-                          </>
-                        )}
-                      </div>
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
+              {unavailableTemplates.length > 0 && (
+                <details
+                  className="workflow-unavailable-group"
+                  open={availableTemplates.length === 0}
+                >
+                  <summary className="workflow-unavailable-group__summary">
+                    <span>
+                      {t("Unavailable templates ({count}) — missing required model", {
+                        count: unavailableTemplates.length,
+                      })}
+                    </span>
+                  </summary>
+                  <div className="workflow-card-grid">
+                    {unavailableTemplates.map((template) =>
+                      renderTemplateCard(template),
+                    )}
+                  </div>
+                </details>
+              )}
+            </>
           )}
         </section>
       )}
@@ -751,8 +1001,8 @@ export function WorkflowWizard({
         <section className="workflow-stage">
           <div className="workflow-stage__head">
             <div>
-              <h2>{selectedTemplate.name}</h2>
-              <p>{selectedTemplate.description}</p>
+              <h2>{templateTitle(selectedTemplate, locale)}</h2>
+              <p>{templateDescription(selectedTemplate, locale)}</p>
             </div>
             <button
               type="button"
@@ -777,21 +1027,23 @@ export function WorkflowWizard({
                 ? boundIds.length < slot.max_items
                 : boundIds.length === 0;
               const isUploading = uploadingSlot === slot.key;
+              const displaySlotLabel = slotLabel(slot, locale);
+              const displaySlotDesc = slotDescription(slot, locale);
               return (
                 <div key={slot.key} className="workflow-slot-card">
                   <div className="workflow-slot-card__head">
                     <div>
                       <h3>
-                        {slot.label}
+                        {displaySlotLabel}
                         <span
                           className={`workflow-slot-req ${slot.required ? "is-required" : ""}`}
                         >
                           {slot.required ? t("Required") : t("Optional")}
                         </span>
                       </h3>
-                      {slot.description && (
+                      {displaySlotDesc && (
                         <p className="workflow-slot-card__desc">
-                          {slot.description}
+                          {displaySlotDesc}
                         </p>
                       )}
                     </div>
@@ -806,7 +1058,7 @@ export function WorkflowWizard({
                         <div key={`${refId}-${index}`} className="workflow-thumb">
                           <img
                             src={referenceThumbnailUrl(refId)}
-                            alt={`${slot.label} ${index + 1}`}
+                            alt={`${displaySlotLabel} ${index + 1}`}
                           />
                           <span className="workflow-thumb__index">
                             {index + 1}
@@ -860,20 +1112,40 @@ export function WorkflowWizard({
                               : t("Drop a photo here or click to upload")}
                       </span>
                     </label>
-                    {recentReferences.length > 0 && (
+                    <div className="workflow-dropzone__buttons">
                       <button
                         type="button"
                         className="button button--ghost button--sm"
-                        onClick={() =>
-                          setPickerSlot((cur) =>
-                            cur === slot.key ? null : slot.key,
-                          )
-                        }
+                        onClick={() => setGalleryPickerSlot(slot)}
                       >
-                        <ImagePlus size={14} aria-hidden="true" />
-                        <span>{t("Pick recent")}</span>
+                        <Images size={14} aria-hidden="true" />
+                        <span>{t("From Gallery")}</span>
                       </button>
-                    )}
+                      {slot.mask && (
+                        <button
+                          type="button"
+                          className="button button--ghost button--sm"
+                          onClick={() => setMaskPainterSlot(slot)}
+                        >
+                          <Brush size={14} aria-hidden="true" />
+                          <span>{t("Paint mask")}</span>
+                        </button>
+                      )}
+                      {recentReferences.length > 0 && (
+                        <button
+                          type="button"
+                          className="button button--ghost button--sm"
+                          onClick={() =>
+                            setPickerSlot((cur) =>
+                              cur === slot.key ? null : slot.key,
+                            )
+                          }
+                        >
+                          <ImagePlus size={14} aria-hidden="true" />
+                          <span>{t("Pick recent")}</span>
+                        </button>
+                      )}
+                    </div>
                   </div>
 
                   {pickerSlot === slot.key && recentReferences.length > 0 && (
@@ -915,13 +1187,16 @@ export function WorkflowWizard({
                 {(selectedTemplate.variables ?? []).map((variable) => {
                   const currentValue =
                     variableValues[variable.key] ?? variable.default ?? "";
+                  const varLabel = variableLabel(variable, locale);
+                  const varDesc = variableDescription(variable, locale);
+                  const varPlaceholder = variablePlaceholder(variable, locale);
                   return (
                     <label
                       key={variable.key}
                       className="workflow-field workflow-variable-field"
                     >
                       <span className="workflow-variable-field__label">
-                        <span>{variable.label}</span>
+                        <span>{varLabel}</span>
                         <span
                           className={`workflow-slot-req ${variable.required ? "is-required" : ""}`}
                         >
@@ -940,8 +1215,8 @@ export function WorkflowWizard({
                           }
                         >
                           {(variable.options ?? []).map((opt) => (
-                            <option key={opt} value={opt}>
-                              {opt}
+                            <option key={opt.value} value={opt.value}>
+                              {variableOptionLabel(opt, locale)}
                             </option>
                           ))}
                         </select>
@@ -949,7 +1224,7 @@ export function WorkflowWizard({
                         <input
                           type="text"
                           value={currentValue}
-                          placeholder={variable.placeholder || ""}
+                          placeholder={varPlaceholder || ""}
                           onChange={(event) =>
                             setVariableValues((prev) => ({
                               ...prev,
@@ -958,9 +1233,9 @@ export function WorkflowWizard({
                           }
                         />
                       )}
-                      {variable.description && (
+                      {varDesc && (
                         <small className="workflow-variable-field__desc">
-                          {variable.description} (<code>{`{{${variable.key}}}`}</code>)
+                          {varDesc}
                         </small>
                       )}
                     </label>
@@ -1050,30 +1325,36 @@ export function WorkflowWizard({
           )}
 
           {selectedTemplate.execution_mode === "per_image" && (
-            <div className="workflow-prompt-panel">
-              <div className="workflow-prompt-panel__head">
-                <div>
-                  <h3>{t("Batch edit instruction")}</h3>
-                  <p>
-                    {selectedTemplate.required_reference_mode ===
-                    "remove_background"
-                      ? t(
-                          "Optional note — background removal runs automatically on each uploaded photo.",
-                        )
-                      : t(
-                          "Applied to every uploaded photo. Use {{source}} to refer to each photo.",
-                        )}
-                  </p>
-                </div>
+            <details
+              className="workflow-prompt-panel workflow-prompt-details"
+              open={
+                !selectedTemplate.default_prompt &&
+                selectedTemplate.required_reference_mode !== "remove_background"
+              }
+            >
+              <summary className="workflow-prompt-details__summary">
+                <span>{t("Advanced: customize batch edit prompt")}</span>
+              </summary>
+              <div className="workflow-prompt-details__body">
+                <p className="workflow-muted">
+                  {selectedTemplate.required_reference_mode ===
+                  "remove_background"
+                    ? t(
+                        "Optional note — background removal runs automatically on each uploaded photo.",
+                      )
+                    : t(
+                        "Applied to every uploaded photo. Use {{source}} to refer to each photo.",
+                      )}
+                </p>
+                <textarea
+                  className="workflow-prompt-textarea"
+                  rows={3}
+                  value={perImagePrompt}
+                  onChange={(event) => setPerImagePrompt(event.target.value)}
+                  placeholder={t("Describe the edit to run on each photo…")}
+                />
               </div>
-              <textarea
-                className="workflow-prompt-textarea"
-                rows={3}
-                value={perImagePrompt}
-                onChange={(event) => setPerImagePrompt(event.target.value)}
-                placeholder={t("Describe the edit to run on each photo…")}
-              />
-            </div>
+            </details>
           )}
 
           <footer className="workflow-stage__foot">
@@ -1145,6 +1426,16 @@ export function WorkflowWizard({
                   const compiled = preview?.items.find(
                     (item) => item.shot_id === shot.id,
                   );
+                  const originalShot = selectedTemplate.shots.find(
+                    (item) => item.id === shot.id,
+                  );
+                  const promptModified =
+                    originalShot != null && shot.prompt !== originalShot.prompt;
+                  const dimsText = compiled?.use_source_size
+                    ? t("Source size")
+                    : compiled?.width && compiled?.height
+                      ? `${compiled.width}×${compiled.height}`
+                      : null;
                   return (
                     <div
                       key={shot.id}
@@ -1165,13 +1456,77 @@ export function WorkflowWizard({
                               )
                             }
                           />
-                          <strong>{shot.label}</strong>
+                          <strong>{shotLabel(shot, locale)}</strong>
                         </label>
-                        {compiled && (
-                          <span className="workflow-shot-row__seed">
-                            {t("Seed")} {compiled.seed}
-                          </span>
-                        )}
+                        <div className="workflow-shot-row__controls">
+                          <select
+                            className="workflow-shot-aspect"
+                            aria-label={t("Shot aspect ratio")}
+                            disabled={!shot.enabled}
+                            value={shotAspectPresetId(shot)}
+                            onChange={(event) => {
+                              const preset = SHOT_ASPECT_PRESETS.find(
+                                (p) => p.id === event.target.value,
+                              );
+                              if (!preset) return;
+                              setShots((prev) =>
+                                prev.map((item, i) =>
+                                  i === idx
+                                    ? {
+                                        ...item,
+                                        width: preset.width,
+                                        height: preset.height,
+                                        use_source_size: Boolean(
+                                          preset.use_source_size,
+                                        ),
+                                      }
+                                    : item,
+                                ),
+                              );
+                            }}
+                          >
+                            {SHOT_ASPECT_PRESETS.filter(
+                              (preset) =>
+                                preset.id !== "source" ||
+                                Boolean(activeRefMode?.source_canvas),
+                            ).map((preset) => (
+                              <option key={preset.id} value={preset.id}>
+                                {isMessageKey(preset.label)
+                                  ? t(preset.label)
+                                  : preset.label}
+                              </option>
+                            ))}
+                          </select>
+                          {promptModified && originalShot && (
+                            <button
+                              type="button"
+                              className="icon-button"
+                              title={t("Reset prompt to default")}
+                              aria-label={t("Reset prompt to default")}
+                              onClick={() =>
+                                setShots((prev) =>
+                                  prev.map((item, i) =>
+                                    i === idx
+                                      ? { ...item, prompt: originalShot.prompt }
+                                      : item,
+                                  ),
+                                )
+                              }
+                            >
+                              <RotateCcw size={13} aria-hidden="true" />
+                            </button>
+                          )}
+                          {dimsText && (
+                            <span className="workflow-shot-row__seed">
+                              {dimsText}
+                            </span>
+                          )}
+                          {compiled && (
+                            <span className="workflow-shot-row__seed">
+                              {t("Seed")} {compiled.seed}
+                            </span>
+                          )}
+                        </div>
                       </div>
                       <textarea
                         rows={2}
@@ -1201,30 +1556,44 @@ export function WorkflowWizard({
                 {previewLoading && !preview && (
                   <p className="workflow-muted">{t("Building job preview…")}</p>
                 )}
-                {(preview?.items ?? []).map((item) => (
-                  <div key={item.index} className="workflow-preview-row">
-                    {item.source_reference_id && (
-                      <img
-                        className="workflow-preview-row__thumb"
-                        src={referenceThumbnailUrl(item.source_reference_id)}
-                        alt={item.label}
-                      />
-                    )}
-                    <div className="workflow-preview-row__body">
-                      <div className="workflow-preview-row__head">
-                        <strong>
-                          #{item.index + 1} · {item.label}
-                        </strong>
-                        <span className="workflow-shot-row__seed">
-                          {t("Seed")} {item.seed}
-                        </span>
+                {(preview?.items ?? []).map((item) => {
+                  const dimsText = item.use_source_size
+                    ? t("Source size")
+                    : item.width && item.height
+                      ? `${item.width}×${item.height}`
+                      : null;
+                  return (
+                    <div key={item.index} className="workflow-preview-row">
+                      {item.source_reference_id && (
+                        <img
+                          className="workflow-preview-row__thumb"
+                          src={referenceThumbnailUrl(item.source_reference_id)}
+                          alt={item.label}
+                        />
+                      )}
+                      <div className="workflow-preview-row__body">
+                        <div className="workflow-preview-row__head">
+                          <strong>
+                            #{item.index + 1} · {item.label}
+                          </strong>
+                          <div className="workflow-shot-row__controls">
+                            {dimsText && (
+                              <span className="workflow-shot-row__seed">
+                                {dimsText}
+                              </span>
+                            )}
+                            <span className="workflow-shot-row__seed">
+                              {t("Seed")} {item.seed}
+                            </span>
+                          </div>
+                        </div>
+                        <p className="workflow-preview-row__prompt">
+                          {item.prompt || t("(Automatic background removal)")}
+                        </p>
                       </div>
-                      <p className="workflow-preview-row__prompt">
-                        {item.prompt || t("(Automatic background removal)")}
-                      </p>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
@@ -1466,6 +1835,58 @@ export function WorkflowWizard({
             </button>
           </aside>
         </section>
+      )}
+
+      {selectedTemplate && galleryPickerSlot && (
+        <GalleryPickerModal
+          open={true}
+          kind={uploadKindForSlot(
+            galleryPickerSlot,
+            selectedTemplate.required_reference_mode,
+          )}
+          multiple={galleryPickerSlot.multiple}
+          maxSelect={
+            galleryPickerSlot.multiple
+              ? Math.max(
+                  1,
+                  galleryPickerSlot.max_items -
+                    (slotBindings[galleryPickerSlot.key]?.length ?? 0),
+                )
+              : 1
+          }
+          slotTitle={slotLabel(galleryPickerSlot, locale)}
+          onClose={() => setGalleryPickerSlot(null)}
+          onImported={(references) => {
+            for (const ref of references) {
+              onReferenceUploaded(ref);
+            }
+            const newIds = references.map((ref) => ref.id);
+            setSlotBindings((prev) => ({
+              ...prev,
+              [galleryPickerSlot.key]: galleryPickerSlot.multiple
+                ? [
+                    ...(prev[galleryPickerSlot.key] ?? []),
+                    ...newIds,
+                  ].slice(0, galleryPickerSlot.max_items)
+                : newIds.slice(0, 1),
+            }));
+          }}
+        />
+      )}
+
+      {selectedTemplate && maskPainterSlot && (
+        <MaskPainterModal
+          open={true}
+          sourceRefId={firstSourceRefForMask}
+          onClose={() => setMaskPainterSlot(null)}
+          onSaved={(reference) => {
+            onReferenceUploaded(reference);
+            setSlotBindings((prev) => ({
+              ...prev,
+              [maskPainterSlot.key]: [reference.id],
+            }));
+          }}
+        />
       )}
     </div>
   );

@@ -1,6 +1,7 @@
 import {
   ArrowRight,
   Ban,
+  Download,
   ExternalLink,
   Pencil,
   RefreshCw,
@@ -11,6 +12,7 @@ import {
 import { useEffect, useMemo, useState } from "react";
 
 import { useI18n } from "../../../i18n";
+import { api } from "../../../lib/api";
 import { formatDate } from "../../../lib/format";
 import type {
   ModelBackend,
@@ -24,6 +26,7 @@ import {
   modelDisplayName,
   referenceThumbnailUrl,
   runCompletedCount,
+  templateTitle,
 } from "../domain";
 
 interface WorkflowRunMonitorProps {
@@ -40,8 +43,17 @@ interface WorkflowRunMonitorProps {
   onCancelRun: (runId: string) => Promise<void>;
   onDeleteRun: (runId: string) => Promise<void>;
   onReuseRun: (run: WorkflowRun) => void;
-  onChainRun: (run: WorkflowRun, targetTemplate: WorkflowTemplate) => Promise<void>;
+  onChainRun: (
+    run: WorkflowRun,
+    targetTemplate: WorkflowTemplate,
+    itemIndices?: number[],
+  ) => Promise<void>;
   onOpenGallery: (outputPath: string) => void;
+  onNotify?: (
+    tone: "success" | "error" | "info",
+    title: string,
+    detail?: string,
+  ) => void;
 }
 
 function statusLabelKey(status: WorkflowRunStatus | string): string {
@@ -98,6 +110,7 @@ export function WorkflowRunMonitor({
   onReuseRun,
   onChainRun,
   onOpenGallery,
+  onNotify,
 }: WorkflowRunMonitorProps) {
   const { locale, t } = useI18n();
   const [search, setSearch] = useState("");
@@ -107,6 +120,32 @@ export function WorkflowRunMonitor({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [lightboxItem, setLightboxItem] = useState<WorkflowRunItem | null>(null);
   const [chainTargetId, setChainTargetId] = useState("");
+  const [selectedItemIndices, setSelectedItemIndices] = useState<number[]>([]);
+
+  const templateById = useMemo(
+    () => new Map(templates.map((tpl) => [tpl.id, tpl])),
+    [templates],
+  );
+
+  const succeededItems = useMemo(
+    () =>
+      (activeRun?.items ?? []).filter(
+        (item) => item.state === "succeeded" && item.outputs.length > 0,
+      ),
+    [activeRun],
+  );
+
+  useEffect(() => {
+    setSelectedItemIndices([]);
+  }, [activeRun?.id]);
+
+  useEffect(() => {
+    const valid = new Set(succeededItems.map((item) => item.index));
+    setSelectedItemIndices((prev) => {
+      const next = prev.filter((idx) => valid.has(idx));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [succeededItems]);
 
   const chainTargets = useMemo(
     () => (activeRun ? chainTargetTemplates(activeRun, templates) : []),
@@ -123,13 +162,71 @@ export function WorkflowRunMonitor({
     );
   }, [chainTargets]);
 
+  const toggleItemSelection = (index: number) => {
+    setSelectedItemIndices((prev) =>
+      prev.includes(index) ? prev.filter((i) => i !== index) : [...prev, index],
+    );
+  };
+
+  const targetSucceededItems = useMemo(() => {
+    if (selectedItemIndices.length === 0) return succeededItems;
+    const picked = new Set(selectedItemIndices);
+    return succeededItems.filter((item) => picked.has(item.index));
+  }, [succeededItems, selectedItemIndices]);
+
+  const downloadableImageIds = useMemo(
+    () =>
+      targetSucceededItems
+        .map((item) => item.outputs[0]?.image?.id)
+        .filter((id): id is string => Boolean(id)),
+    [targetSucceededItems],
+  );
+
   const handleChain = async () => {
     if (!activeRun || !chainTargetId) return;
     const target = chainTargets.find((tpl) => tpl.id === chainTargetId);
     if (!target) return;
     setBusyKey("chain");
     try {
-      await onChainRun(activeRun, target);
+      await onChainRun(
+        activeRun,
+        target,
+        selectedItemIndices.length > 0 ? selectedItemIndices : undefined,
+      );
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleDownloadZip = async () => {
+    if (!activeRun || downloadableImageIds.length === 0) return;
+    setBusyKey("zip");
+    try {
+      const archive = await api.archiveImages(downloadableImageIds);
+      const url = URL.createObjectURL(archive);
+      const anchor = document.createElement("a");
+      const safeName = activeRun.name
+        .toLowerCase()
+        .replace(/[^a-z0-9_-]+/g, "-")
+        .replace(/^-+|-+$/g, "") || "workflow-run";
+      anchor.href = url;
+      anchor.download = `${safeName}-${downloadableImageIds.length}.zip`;
+      document.body.append(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
+      onNotify?.(
+        "success",
+        t("Downloading {count} image(s) as ZIP", {
+          count: downloadableImageIds.length,
+        }),
+      );
+    } catch (error) {
+      onNotify?.(
+        "error",
+        t("Could not download ZIP"),
+        error instanceof Error ? error.message : String(error),
+      );
     } finally {
       setBusyKey(null);
     }
@@ -276,8 +373,11 @@ export function WorkflowRunMonitor({
                   </span>
                 </div>
                 <p className="workflow-run-head__meta">
-                  {activeRun.template_name} ·{" "}
-                  {modelDisplayName(activeRun.model, modelBackends)} ·{" "}
+                  {(() => {
+                    const tpl = templateById.get(activeRun.template_id);
+                    return tpl ? templateTitle(tpl, locale) : activeRun.template_name;
+                  })()}{" "}
+                  · {modelDisplayName(activeRun.model, modelBackends)} ·{" "}
                   {formatDate(activeRun.created_at, {}, locale)}
                 </p>
                 {activeRun.variables &&
@@ -295,6 +395,25 @@ export function WorkflowRunMonitor({
               </div>
 
               <div className="workflow-run-head__actions">
+                {downloadableImageIds.length > 0 && (
+                  <button
+                    type="button"
+                    className="button button--ghost button--sm"
+                    disabled={busyKey === "zip"}
+                    onClick={() => void handleDownloadZip()}
+                  >
+                    <Download size={14} aria-hidden="true" />
+                    <span>
+                      {busyKey === "zip"
+                        ? t("Zipping…")
+                        : selectedItemIndices.length > 0
+                          ? t("Download {count} ZIP", {
+                              count: downloadableImageIds.length,
+                            })
+                          : t("Download ZIP")}
+                    </span>
+                  </button>
+                )}
                 <button
                   type="button"
                   className="button button--ghost button--sm"
@@ -375,42 +494,70 @@ export function WorkflowRunMonitor({
               </div>
             </div>
 
-            {activeRun.counts.succeeded > 0 && chainTargets.length > 0 && (
+            {succeededItems.length > 0 && (
               <div className="workflow-chain-bar">
                 <div className="workflow-chain-bar__label">
                   <ArrowRight size={14} aria-hidden="true" />
                   <span>
-                    {t("Chain {count} output(s) to next template", {
-                      count: activeRun.counts.succeeded,
-                    })}
+                    {selectedItemIndices.length > 0
+                      ? t("{selected} of {total} outputs selected", {
+                          selected: selectedItemIndices.length,
+                          total: succeededItems.length,
+                        })
+                      : t("Chain {count} output(s) to next template", {
+                          count: succeededItems.length,
+                        })}
                   </span>
+                  <div className="workflow-chain-bar__select-tools">
+                    <button
+                      type="button"
+                      className="text-button"
+                      onClick={() =>
+                        setSelectedItemIndices(
+                          selectedItemIndices.length === succeededItems.length
+                            ? []
+                            : succeededItems.map((item) => item.index),
+                        )
+                      }
+                    >
+                      {selectedItemIndices.length === succeededItems.length
+                        ? t("Clear selection")
+                        : t("Select all")}
+                    </button>
+                  </div>
                 </div>
-                <div className="workflow-chain-bar__controls">
-                  <select
-                    aria-label={t("Next workflow template")}
-                    value={chainTargetId}
-                    onChange={(event) => setChainTargetId(event.target.value)}
-                    disabled={busyKey === "chain"}
-                  >
-                    {chainTargets.map((tpl) => (
-                      <option key={tpl.id} value={tpl.id}>
-                        {tpl.name}
-                      </option>
-                    ))}
-                  </select>
-                  <button
-                    type="button"
-                    className="button button--primary button--sm"
-                    disabled={busyKey === "chain" || !chainTargetId}
-                    onClick={handleChain}
-                  >
-                    <span>
-                      {busyKey === "chain"
-                        ? t("Preparing…")
-                        : t("Chain outputs")}
-                    </span>
-                  </button>
-                </div>
+                {chainTargets.length > 0 && (
+                  <div className="workflow-chain-bar__controls">
+                    <select
+                      aria-label={t("Next workflow template")}
+                      value={chainTargetId}
+                      onChange={(event) => setChainTargetId(event.target.value)}
+                      disabled={busyKey === "chain"}
+                    >
+                      {chainTargets.map((tpl) => (
+                        <option key={tpl.id} value={tpl.id}>
+                          {templateTitle(tpl, locale)}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      className="button button--primary button--sm"
+                      disabled={busyKey === "chain" || !chainTargetId}
+                      onClick={handleChain}
+                    >
+                      <span>
+                        {busyKey === "chain"
+                          ? t("Preparing…")
+                          : selectedItemIndices.length > 0
+                            ? t("Chain {count} selected", {
+                                count: selectedItemIndices.length,
+                              })
+                            : t("Chain outputs")}
+                      </span>
+                    </button>
+                  </div>
+                )}
               </div>
             )}
 
@@ -423,9 +570,30 @@ export function WorkflowRunMonitor({
                 const fullUrl = primaryOutput?.image?.urls.image;
                 const retrying = busyKey === `retry:${item.index}`;
                 const isEditing = editingIndex === item.index;
+                const canSelect =
+                  item.state === "succeeded" && item.outputs.length > 0;
+                const isSelected = selectedItemIndices.includes(item.index);
                 return (
-                  <article key={item.index} className="workflow-output-card">
+                  <article
+                    key={item.index}
+                    className={`workflow-output-card ${isSelected ? "is-selected" : ""}`}
+                  >
                     <div className="workflow-output-card__media">
+                      {canSelect && (
+                        <label
+                          className="workflow-output-card__select"
+                          onClick={(event) => event.stopPropagation()}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={isSelected}
+                            aria-label={t("Select {label}", {
+                              label: item.label,
+                            })}
+                            onChange={() => toggleItemSelection(item.index)}
+                          />
+                        </label>
+                      )}
                       {imageUrl ? (
                         <button
                           type="button"

@@ -25,6 +25,8 @@ import type {
   JobsResponse,
   JobSubmission,
   ServiceStatus,
+  WorkflowReferencesFromImagesRequest,
+  WorkflowReferencesFromImagesResponse,
   WorkflowRunCancelResponse,
   WorkflowRunExportReferencesRequest,
   WorkflowRunExportReferencesResponse,
@@ -807,6 +809,18 @@ export const api = {
         signal,
       },
     );
+  },
+
+  importCatalogImagesAsReferences(
+    payload: WorkflowReferencesFromImagesRequest,
+    signal?: AbortSignal,
+  ): Promise<WorkflowReferencesFromImagesResponse> {
+    return requestJson("/v1/workflow-references/from-images", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: serializeExactJson(payload),
+      signal,
+    });
   },
 
   async deleteWorkflowRun(

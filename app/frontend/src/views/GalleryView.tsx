@@ -9,9 +9,11 @@ import {
   RefreshCw,
   Search,
   Trash2,
+  Wand2,
   X,
 } from "lucide-react";
 import {
+  Fragment,
   type KeyboardEvent,
   memo,
   useCallback,
@@ -71,6 +73,8 @@ interface GalleryViewProps {
   onFocusHandled?: (token: number) => void;
   /** Sends embedded generation settings back to the Studio composer. */
   onRemix?: (remix: GenerationRemix) => void;
+  /** Sends one or more selected gallery image IDs into the Workflows wizard. */
+  onSendToWorkflow?: (imageIds: string[]) => void;
   onNotify: (input: NotificationInput) => void;
 }
 
@@ -336,6 +340,7 @@ function GalleryViewComponent({
   focus = null,
   onFocusHandled,
   onRemix,
+  onSendToWorkflow,
   onNotify,
 }: GalleryViewProps) {
   const { locale, t } = useI18n();
@@ -1351,7 +1356,7 @@ function GalleryViewComponent({
           </button>
           <span className="gallery-selection__spacer" />
           {confirmBulkDelete ? (
-            <>
+            <Fragment key="bulk-delete-confirm">
               <span
                 className="gallery-selection__confirm"
                 id={bulkDeleteQuestionId}
@@ -1385,9 +1390,25 @@ function GalleryViewComponent({
                 )}
                 {t("Delete")}
               </button>
-            </>
+            </Fragment>
           ) : (
-            <>
+            <Fragment key="bulk-actions">
+              {onSendToWorkflow && (
+                <button
+                  type="button"
+                  className="button button--primary button--small"
+                  onClick={() => {
+                    const ids = [...selectedIds];
+                    if (ids.length === 0) return;
+                    exitSelection();
+                    onSendToWorkflow(ids);
+                  }}
+                  disabled={selectedIds.size === 0 || bulkBusy !== null}
+                >
+                  <Wand2 size={14} aria-hidden="true" />
+                  {t("Run in Workflows")}
+                </button>
+              )}
               <button
                 type="button"
                 className="button button--secondary button--small"
@@ -1412,7 +1433,7 @@ function GalleryViewComponent({
                 <Trash2 size={14} aria-hidden="true" />
                 {t("Delete")}
               </button>
-            </>
+            </Fragment>
           )}
         </div>
       )}
@@ -1591,6 +1612,7 @@ function GalleryViewComponent({
           onToggleFavorite={handleToggleFavorite}
           favoritePending={favoritePendingIds.has(selected.id)}
           onRemix={onRemix}
+          onSendToWorkflow={onSendToWorkflow}
           onNotify={onNotify}
           onPrevious={
             previousImage ? () => selectImage(previousImage.id) : null

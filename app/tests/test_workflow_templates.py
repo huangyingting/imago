@@ -26,6 +26,7 @@ from imago.workflow_templates import (
     WorkflowTemplateStore,
     compile_workflow_run,
     parse_prompt_file_lines,
+    preview_workflow_run,
     recommend_model_for_template,
 )
 
@@ -766,13 +767,27 @@ def test_template_variables_substitution_validation_and_persistence(tmp_path: Pa
             "category": "creative",
             "execution_mode": "fanout",
             "required_reference_mode": "instruction",
+            "produces": ["portrait"],
+            "accepts": ["photo", "cutout"],
+            "i18n": {"zh-CN": {"name": "自定义变量套系"}},
             "slots": [{"key": "hero", "label": "Hero", "role": "source", "required": True}],
             "variables": [
                 {
                     "key": "mood",
                     "label": "Mood",
                     "kind": "select",
-                    "options": ["Cyberpunk neon", "Warm film"],
+                    "options": [
+                        {
+                            "value": "Cyberpunk neon",
+                            "label": "Cyberpunk neon",
+                            "i18n": {"zh-CN": {"label": "赛博朋克霓虹"}},
+                        },
+                        {
+                            "value": "Warm film",
+                            "label": "Warm film",
+                            "i18n": {"zh-CN": {"label": "温暖胶片"}},
+                        },
+                    ],
                     "default": "Warm film",
                 },
                 {
@@ -794,7 +809,11 @@ def test_template_variables_substitution_validation_and_persistence(tmp_path: Pa
     reloaded = WorkflowTemplateStore(tmp_path)
     loaded = reloaded.get(custom.template_id)
     assert len(loaded.variables) == 2
-    assert loaded.variables[0].options == ("Cyberpunk neon", "Warm film")
+    assert tuple(opt.value for opt in loaded.variables[0].options) == ("Cyberpunk neon", "Warm film")
+    assert loaded.variables[0].options[0].i18n["zh-CN"]["label"] == "赛博朋克霓虹"
+    assert loaded.produces == ("portrait",)
+    assert loaded.accepts == ("photo", "cutout")
+    assert loaded.i18n["zh-CN"]["name"] == "自定义变量套系"
 
     # Conditional {{#extra}} omitted when empty, expanded (with nested slot token!) when provided
     _, reqs_empty = compile_workflow_run(
@@ -929,5 +948,74 @@ def test_http_api_export_references_for_chaining_preserves_rgba(tmp_path: Path):
             payload={"kind": "source", "item_indices": [99]},
         )
         assert code == 400
+
+        # Run payload preserves declarative produces tags for chaining
+        code, fetched_run = _http_json(f"{base}/v1/workflow-runs/{run_id}")
+        assert code == 200
+        assert "cutout" in fetched_run["run"]["produces"]
+
+        # Import catalog images directly into workflow references (server-side, preserves RGBA)
+        catalog_record = catalog.resolve_output_path(str(cutout_path))
+        code, imported = _http_json(
+            f"{base}/v1/workflow-references/from-images",
+            method="POST",
+            payload={
+                "image_ids": [catalog_record.image_id, "missing-image-id"],
+                "kind": "source",
+            },
+        )
+        assert code == 200, imported
+        assert imported["kind"] == "source"
+        assert len(imported["references"]) == 1
+        assert imported["references"][0]["source_image_id"] == catalog_record.image_id
+        assert imported["skipped_ids"] == ["missing-image-id"]
+        imp_path = api.identity_references.resolve(imported["references"][0]["id"])
+        with Image.open(imp_path) as loaded_img:
+            assert loaded_img.mode == "RGBA"
+            assert loaded_img.getpixel((0, 0))[3] == 0
+
+        code, _ = _http_json(
+            f"{base}/v1/workflow-references/from-images",
+            method="POST",
+            payload={"image_ids": ["nonexistent"], "kind": "source"},
+        )
+        assert code == 400
+
+
+def test_builtin_catalog_has_complete_i18n_tags_and_preview_dimensions(tmp_path: Path):
+    for tpl in BUILTIN_TEMPLATES:
+        assert tpl.produces, f"{tpl.template_id} missing produces tags"
+        assert tpl.accepts, f"{tpl.template_id} missing accepts tags"
+        assert tpl.i18n.get("zh-CN", {}).get("name"), f"{tpl.template_id} missing zh-CN name"
+        assert tpl.i18n.get("zh-CN", {}).get("description"), f"{tpl.template_id} missing zh-CN description"
+        for slot in tpl.slots:
+            assert slot.i18n.get("zh-CN", {}).get("label"), f"{tpl.template_id}.{slot.key} missing zh-CN label"
+        for var in tpl.variables:
+            assert var.i18n.get("zh-CN", {}).get("label"), f"{tpl.template_id}.{var.key} missing zh-CN label"
+            for opt in var.options:
+                assert opt.label and opt.value
+                assert opt.i18n.get("zh-CN", {}).get("label"), f"{tpl.template_id}.{var.key} option missing zh-CN label"
+        for shot in tpl.shots:
+            assert shot.i18n.get("zh-CN", {}).get("label"), f"{tpl.template_id}.{shot.shot_id} missing zh-CN label"
+
+    cfg = _base_config(tmp_path)
+    store = WorkflowTemplateStore(tmp_path)
+    preview = preview_workflow_run(
+        {
+            "template_id": "ecommerce-product-scenes",
+            "model": IDEOGRAM_MODEL,
+            "slots": {"product": [REF_1]},
+        },
+        store,
+        cfg,
+    )
+    assert preview["items"][0]["width"] == 1024
+    assert preview["items"][0]["height"] == 1024
+    assert preview["items"][1]["width"] == 1024
+    assert preview["items"][1]["height"] == 1280
+    assert preview["items"][2]["width"] == 1280
+    assert preview["items"][2]["height"] == 1024
+    assert preview["items"][0]["use_source_size"] is False
+
 
 

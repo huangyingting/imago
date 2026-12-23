@@ -1,0 +1,199 @@
+{
+  "templates": [
+    {
+      "id": "character-turnaround-set",
+      "name": "Character / Pet Turnaround & Merch Pack",
+      "description": "Turn one character, mascot, or pet photo into a 6-piece design pack: front/side/back views, expression sheet, desk figurine, and sticker sheet.",
+      "i18n": {
+        "zh-CN": {
+          "name": "角色/萌宠三视图与周边套系",
+          "description": "上传一张角色、IP 形象或宠物照片，一次生成正/侧/背三视图、四宫格表情包、盲盒手办和模切贴纸共 6 套衍生图。"
+        }
+      },
+      "category": "creative",
+      "execution_mode": "fanout",
+      "required_reference_mode": "instruction",
+      "produces": ["character", "art", "product"],
+      "accepts": ["character", "portrait", "art", "cutout", "photo", "any"],
+      "slots": [
+        {
+          "key": "character",
+          "label": "Character or pet reference",
+          "role": "source",
+          "required": true,
+          "multiple": false,
+          "max_items": 1,
+          "mask": false,
+          "fallback_text": "the character",
+          "description": "Clear photo or illustration of your character, mascot, or pet.",
+          "i18n": {
+            "zh-CN": {
+              "label": "角色或宠物参考图",
+              "description": "清晰的角色立绘、IP 吉祥物或宠物照片。"
+            }
+          }
+        }
+      ],
+      "variables": [
+        {
+          "key": "art_style",
+          "label": "Rendering style",
+          "kind": "select",
+          "default": "clean studio 3D collectible blind-box vinyl figure style",
+          "required": true,
+          "description": "Visual style applied across the turnaround and merch assets.",
+          "i18n": {
+            "zh-CN": {
+              "label": "渲染材质风格",
+              "description": "统一应用于三视图、表情表与周边衍生品的画风。"
+            }
+          },
+          "options": [
+            {
+              "value": "clean studio 3D collectible blind-box vinyl figure style",
+              "label": "3D blind-box vinyl figure",
+              "i18n": { "zh-CN": { "label": "3D 潮玩盲盒手办质感" } }
+            },
+            {
+              "value": "crisp Japanese anime character production sheet style",
+              "label": "Japanese anime sheet",
+              "i18n": { "zh-CN": { "label": "日系动漫角色设定稿" } }
+            },
+            {
+              "value": "charming hand-painted gouache picture-book illustration style",
+              "label": "Gouache picture-book",
+              "i18n": { "zh-CN": { "label": "治愈系手绘水粉绘本" } }
+            },
+            {
+              "value": "clean studio photorealistic photography",
+              "label": "Clean studio photorealism",
+              "i18n": { "zh-CN": { "label": "高清商业棚拍写实风格" } }
+            }
+          ]
+        }
+      ],
+      "shots": [
+        {
+          "id": "char-front",
+          "label": "Front Reference View",
+          "i18n": { "zh-CN": { "label": "正面标准设定视图" } },
+          "prompt": "Full-body front-facing character reference turnaround of the exact subject in {{character}}, rendered in {{art_style}}, centered on a clean neutral light gray background, balanced even studio illumination, strictly preserve distinctive markings, colors, proportions, and outfit details.",
+          "width": 1024,
+          "height": 1280,
+          "enabled": true
+        },
+        {
+          "id": "char-side",
+          "label": "Side Profile View",
+          "i18n": { "zh-CN": { "label": "侧面标准轮廓视图" } },
+          "prompt": "Full-body crisp side-profile turnaround view of the exact subject in {{character}}, rendered in {{art_style}}, clean neutral light gray background, matching scale, silhouette, colors, and details consistently.",
+          "width": 1024,
+          "height": 1280,
+          "enabled": true
+        },
+        {
+          "id": "char-back",
+          "label": "Back View",
+          "i18n": { "zh-CN": { "label": "背面标准细节视图" } },
+          "prompt": "Full-body rear turnaround view of the exact subject in {{character}}, rendered in {{art_style}}, clean neutral light gray background, consistent outfit, hair or fur pattern, and silhouette from behind.",
+          "width": 1024,
+          "height": 1280,
+          "enabled": true
+        },
+        {
+          "id": "char-expressions",
+          "label": "4-Panel Expression Sheet",
+          "i18n": { "zh-CN": { "label": "四宫格情绪表情表 (1:1)" } },
+          "prompt": "Clean 2x2 four-panel expression sheet of the exact subject in {{character}}, rendered in {{art_style}}, showing four distinct expressive close-ups: joyful smile, surprised wide eyes, shy blush, and confident determined grin, crisp uniform studio background, consistent character identity across all four panels.",
+          "width": 1024,
+          "height": 1024,
+          "enabled": true
+        },
+        {
+          "id": "char-figurine",
+          "label": "Collector Desk Figurine",
+          "i18n": { "zh-CN": { "label": "桌面潮玩实体手办图" } },
+          "prompt": "Macro product photograph of a finely crafted matte vinyl desk figurine modeled faithfully after {{character}}, displayed on a minimal pale wooden display stand on a softly blurred sunlit studio desk, realistic tactile plastic sheen and miniature shadow.",
+          "width": 1024,
+          "height": 1280,
+          "enabled": true
+        },
+        {
+          "id": "char-stickers",
+          "label": "Die-Cut Sticker Sheet",
+          "i18n": { "zh-CN": { "label": "可爱模切贴纸套装 (1:1)" } },
+          "prompt": "Clean die-cut vinyl sticker sheet featuring 6 playful mini poses of the exact subject in {{character}}, rendered in {{art_style}}, crisp white sticker borders with subtle drop shadows neatly arranged on a clean pale pastel sheet.",
+          "width": 1024,
+          "height": 1024,
+          "enabled": true
+        }
+      ],
+      "defaults": {
+        "use_source_size": false,
+        "width": 1024,
+        "height": 1024,
+        "toggles": { "snapback": false },
+        "seed_strategy": "incremental"
+      }
+    },
+    {
+      "id": "batch-text-localize",
+      "name": "Batch Poster & Packaging Text Replacement",
+      "description": "Translate or replace visible text across a batch of posters, banners, or product packaging while keeping artwork and backgrounds locked.",
+      "i18n": {
+        "zh-CN": {
+          "name": "海报与包装文字批量翻译/替换",
+          "description": "批量翻译或改写海报、电商详情图或商品包装上的文字，严格保留原有字体气质、透视、光影与视觉画面的原像素。"
+        }
+      },
+      "category": "creative",
+      "execution_mode": "per_image",
+      "required_reference_mode": "instruction",
+      "produces": ["poster", "design", "product"],
+      "accepts": ["poster", "design", "product", "photo", "any"],
+      "slots": [
+        {
+          "key": "photo",
+          "label": "Posters or images with text",
+          "role": "source",
+          "required": true,
+          "multiple": true,
+          "max_items": 100,
+          "mask": false,
+          "fallback_text": "the image",
+          "description": "Upload one or many posters, slides, signs, or packaging images.",
+          "i18n": {
+            "zh-CN": {
+              "label": "含文字的海报或包装图（可批量）",
+              "description": "上传一张或多张需要翻译或替换文案的海报、Banner 或包装图。"
+            }
+          }
+        }
+      ],
+      "variables": [
+        {
+          "key": "text_instruction",
+          "label": "Text edit or translation instruction",
+          "kind": "text",
+          "default": "Translate all visible text into natural Simplified Chinese while matching the original font style, weight, color, perspective, and layout",
+          "required": true,
+          "placeholder": "e.g. Translate all text to English, or replace the headline with 'AUTUMN EDITION'",
+          "description": "Exact text replacement or target language rule applied to each image.",
+          "i18n": {
+            "zh-CN": {
+              "label": "文字修改或翻译规则",
+              "placeholder": "例如：将全部文字翻译为自然中文，或把主标题替换为「秋季新品」",
+              "description": "填写应用于每张图片的文字替换或目标语种翻译指令。"
+            }
+          }
+        }
+      ],
+      "default_prompt": "In {{photo}}, {{text_instruction}}. Keep the typography crisp, legible, and accurately aligned with surface lighting and perspective, while leaving all artwork, photography, subjects, colors, and untouched regions completely unchanged.",
+      "defaults": {
+        "use_source_size": true,
+        "toggles": { "snapback": true },
+        "seed_strategy": "fixed"
+      }
+    }
+  ]
+}

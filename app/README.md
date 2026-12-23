@@ -2449,11 +2449,12 @@ library, thumbnail cache, or release environments.
 | `GET /v1/comparisons/{id}` | Reconcile a stored comparison plan with its durable jobs and resolve completed outputs into normal catalog image records |
 | `PUT /v1/comparisons/{id}` | Rename only the retained run's mutable display name |
 | `DELETE /v1/comparisons/{id}` | Delete one terminal run and its exact comparison output tree; active runs return HTTP 409 |
-| `GET /v1/workflow-templates` | List built-in and user-created guided workflow templates along with dynamically resolved `eligible_models`, capability-ranked `recommended_model`, size presets, and backend descriptors |
-| `POST /v1/workflow-templates` | Save a custom guided workflow template (`fanout`, `per_image`, or `prompt_file`) with optional `variables` (`text`/`select`) and default `reference_variant` / `reference_strength` |
+| `GET /v1/workflow-templates` | List built-in (loaded declaratively from `backend/imago/workflow_catalog/*.json` with full `i18n` and `produces`/`accepts` chaining tags) and user-created guided workflow templates along with dynamically resolved `eligible_models`, capability-ranked `recommended_model`, size presets, and backend descriptors |
+| `POST /v1/workflow-templates` | Save a custom guided workflow template (`fanout`, `per_image`, or `prompt_file`) with optional `variables` (`text`/`select` using `{value, label, i18n?}` options), per-shot canvas dimensions, `produces`/`accepts` tags, and default `reference_variant` / `reference_strength` |
 | `PUT /v1/workflow-templates/{id}` | Update a user-created workflow template; built-in templates are immutable |
 | `DELETE /v1/workflow-templates/{id}` | Delete a user-created workflow template; built-in templates return HTTP 409 |
-| `POST /v1/workflow-runs/preview` | Compile a template submission (including `variables`, `reference_variant`, and `reference_strength`) into resolved per-item prompts, seeds, and references without enqueueing jobs |
+| `POST /v1/workflow-references/from-images` | Promote one or more existing Gallery catalog image IDs directly into `IdentityReferenceStore` as `source`, `identity`, or `mask` references (server-side, without re-uploading from the browser) |
+| `POST /v1/workflow-runs/preview` | Compile a template submission (including `variables`, per-shot aspect/size overrides, `reference_variant`, and `reference_strength`) into resolved per-item prompts, dimensions, seeds, and references without enqueueing jobs |
 | `POST /v1/workflow-runs` | Atomically create a workflow run and submit all compiled items to `SubmittedJobQueue` under `workflows/<run_id>/` while protecting bound references from eviction |
 | `GET /v1/workflow-runs?limit=20` | List newest workflow runs with live reconciled status counts; `limit` accepts 1–100 |
 | `GET /v1/workflow-runs/{id}` | Return a single workflow run with per-item live states, compiled prompts, seeds, bound variables, and resolved output catalog image records |
