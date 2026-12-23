@@ -15,7 +15,7 @@ from typing import Any
 import torch
 from torch import Tensor
 
-from .. import image_ops, loaders, sampling
+from .. import image_ops, loaders, sampling, snapback
 from ..components import COMPONENTS, Component, ComponentCache, ComponentRuntime
 from ..resolution import fit_dimensions, longest_side_dimensions
 from ..models.ideogram46 import (
@@ -26,7 +26,6 @@ from ..models.ideogram46 import (
     MAX_REFERENCE_TOKENS,
     QWEN3_VL_ACTIVATION_LAYERS,
     build_sequence_positions,
-    diff_snapback,
     load_ideogram46_transformer,
     normalize_and_pack_reference_latent,
     patch_and_normalize_latent,
@@ -462,7 +461,7 @@ class Ideogram46RenderSession:
             self.snapback_source is not None
             and decoded.shape[1:3] == self.snapback_source.shape[1:3]
         ):
-            return diff_snapback(self.snapback_source, decoded)
+            return snapback.diff_snapback(self.snapback_source, decoded)
         return decoded
 
 
@@ -518,12 +517,9 @@ class Ideogram46Backend(ComponentBackend):
                         resolution,
                     )
                 if inputs.snapback and len(raw_refs) == 1:
-                    if prepared_refs[0].shape[1:3] == (height, width):
-                        snapback_source = prepared_refs[0]
-                    elif use_source_size:
-                        snapback_source = image_ops.resize_bhwc(
-                            raw_refs[0][:, :, :, :3], "lanczos", width, height,
-                        )
+                    snapback_source = snapback.snapback_source(
+                        raw_refs[0], prepared_refs[0], width, height, source_size=use_source_size,
+                    )
                 for prepared in prepared_refs:
                     tokens, grid = runtime.encode_reference_image(prepared, resolution=None)
                     ref_tokens_list.append(tokens)

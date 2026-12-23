@@ -12,10 +12,9 @@ from typing import Sequence
 
 import torch
 import torch.nn.functional as F
-from einops import rearrange
 from torch import Tensor
 
-from ..models.krea2_dit import ReferenceAttentionBias, SingleStreamDiT, image_position_ids, timestep_embedding
+from ..models.krea2_dit import ReferenceAttentionBias, SingleStreamDiT, image_position_ids
 
 @dataclass(frozen=True)
 class ReferenceGeometry:
@@ -356,6 +355,20 @@ def prepare_edit(
     )
 
 
+def prepared_target(
+    model: SingleStreamDiT, x: Tensor, context: Tensor, prepared: PreparedSources | PreparedEdit, label: str,
+) -> tuple[Tensor, int, int]:
+    """The noisy target's tokens and grid, checked against what ``label``
+    prepared its references and conditioning for."""
+    patches, grid_height, grid_width = model.process_img(x, padding_mode="replicate")
+    target = model.first(patches)
+    if target.shape[1] != prepared.target_tokens or (grid_height, grid_width) != prepared.target_grid:
+        raise ValueError(f"sampled latent resolution changed after {label} preparation")
+    if context.shape[0] != x.shape[0]:
+        raise ValueError(f"{label} conditioning must match the latent batch")
+    return target, grid_height, grid_width
+
+
 def edit_forward(
     model: SingleStreamDiT,
     x: Tensor,
@@ -364,27 +377,9 @@ def edit_forward(
     prepared: PreparedEdit,
 ) -> Tensor:
     """Run Krea2 as ``[text | clean references | noisy target]``."""
-    batch_size, _, original_height, original_width = x.shape
-    patch = model.config.patch
-    patches, grid_height, grid_width = model.process_img(
-        x,
-        padding_mode="replicate",
-    )
-    target = model.first(patches)
-    if (
-        target.shape[1] != prepared.target_tokens
-        or (grid_height, grid_width) != prepared.target_grid
-    ):
-        raise ValueError("sampled latent resolution changed after edit preparation")
-    if context.shape[0] != batch_size:
-        raise ValueError("prepared edit conditioning must match the latent batch")
-
-    time = model.tmlp(
-        timestep_embedding(
-            timesteps,
-            model.config.tdim,
-        ).unsqueeze(1).to(target.dtype)
-    )
+    _, _, original_height, original_width = x.shape
+    target, grid_height, grid_width = prepared_target(model, x, context, prepared, "edit")
+    time = model.embed_time(timesteps, target.dtype)
     time_vector = model.tproj(time)
     combined = torch.cat(
         [context, *prepared.source_tokens, target],
@@ -401,13 +396,4 @@ def edit_forward(
     text_length = context.shape[1]
     start = text_length + prepared.source_length
     output = model.last(combined[:, start : start + prepared.target_tokens], time)
-    output = rearrange(
-        output,
-        "b (h w) (c ph pw) -> b c (h ph) (w pw)",
-        h=grid_height,
-        w=grid_width,
-        ph=patch,
-        pw=patch,
-        c=model.config.channels,
-    )
-    return output[:, :, :original_height, :original_width]
+    return model.unpatchify(output, grid_height, grid_width, original_height, original_width)

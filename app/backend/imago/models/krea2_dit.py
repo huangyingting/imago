@@ -611,13 +611,12 @@ class SingleStreamDiT(nn.Module):
     ) -> Tensor:
         """x: (B, C, H, W) latent; context: (B, seq, txtlayers*txtdim); timesteps: (B,)."""
         bs, _, h_orig, w_orig = x.shape
-        patch = self.config.patch
 
         img, h_, w_ = self.process_img(x)
         img_tokens = img.shape[1]
         img = self.first(img)
 
-        t = self.tmlp(timestep_embedding(timesteps, self.config.tdim).unsqueeze(1).to(img.dtype))
+        t = self.embed_time(timesteps, img.dtype)
         tvec = self.tproj(t)
 
         if context_is_prepared:
@@ -650,14 +649,24 @@ class SingleStreamDiT(nn.Module):
 
         final = self.last(combined, t)
         del combined
-        out = final[:, txtlen : txtlen + img_tokens, :]
-        out = rearrange(
-            out,
+        return self.unpatchify(final[:, txtlen : txtlen + img_tokens, :], h_, w_, h_orig, w_orig)
+
+    def embed_time(self, timesteps: Tensor, dtype: torch.dtype) -> Tensor:
+        """The timestep embedding every token stream conditions on."""
+        return self.tmlp(timestep_embedding(timesteps, self.config.tdim).unsqueeze(1).to(dtype))
+
+    def unpatchify(
+        self, tokens: Tensor, grid_height: int, grid_width: int, height: int, width: int,
+    ) -> Tensor:
+        """Output tokens of one image back to its ``(B, C, height, width)`` latent."""
+        patch = self.config.patch
+        latent = rearrange(
+            tokens,
             "b (h w) (c ph pw) -> b c (h ph) (w pw)",
-            h=h_,
-            w=w_,
+            h=grid_height,
+            w=grid_width,
             ph=patch,
             pw=patch,
             c=self.config.channels,
         )
-        return out[:, :, :h_orig, :w_orig]
+        return latent[:, :, :height, :width]

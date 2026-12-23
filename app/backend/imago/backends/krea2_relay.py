@@ -10,14 +10,13 @@ from typing import Callable
 
 import torch
 import torch.nn.functional as F
-from einops import rearrange
 from safetensors import safe_open
 from torch import Tensor, nn
 
 from .krea2_contract import DESCRIPTOR
 from ..depth_estimation import estimate_depth
 from ..models import krea2_vae
-from ..models.krea2_dit import SingleStreamDiT, timestep_embedding
+from ..models.krea2_dit import SingleStreamDiT
 from ..quantization import attach_low_rank_adapter
 from . import krea2_edit as edit
 from .krea2_pipeline import Krea2Pipeline, RuntimeAdapterWindow
@@ -172,7 +171,6 @@ def _control_forward(
     prepared_edit: edit.PreparedEdit | None,
 ) -> Tensor:
     batch_size, _, original_height, original_width = x.shape
-    patch = model.config.patch
     patches, grid_height, grid_width = model.process_img(x)
     control_patches, control_height, control_width = model.process_img(
         control_latent,
@@ -185,12 +183,7 @@ def _control_forward(
         control_patches.to(control_projection.dtype),
         control_projection,
     ).to(first_out.dtype)
-    time = model.tmlp(
-        timestep_embedding(
-            timesteps,
-            model.config.tdim,
-        ).unsqueeze(1).to(target.dtype)
-    )
+    time = model.embed_time(timesteps, target.dtype)
     time_vector = model.tproj(time)
 
     if prepared_edit is None:
@@ -229,16 +222,7 @@ def _control_forward(
         )
     start = context.shape[1] + source_length
     output = model.last(combined[:, start : start + target_tokens], time)
-    output = rearrange(
-        output,
-        "b (h w) (c ph pw) -> b c (h ph) (w pw)",
-        h=grid_height,
-        w=grid_width,
-        ph=patch,
-        pw=patch,
-        c=model.config.channels,
-    )
-    return output[:, :, :original_height, :original_width]
+    return model.unpatchify(output, grid_height, grid_width, original_height, original_width)
 
 
 @torch.no_grad()

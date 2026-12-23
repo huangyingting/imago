@@ -1,4 +1,4 @@
-"""Ideogram 4.6 DiT model, latent normalization, logit-normal schedule, and snapback.
+"""Ideogram 4.6 DiT model, latent normalization and logit-normal schedule.
 
 Implements the ``ideogram-ai/Ideogram-4.6-dev-Comfy`` diffusion transformer
 architecture (34 sandwich-norm blocks, hidden dim 4608, 18 heads, shared
@@ -24,7 +24,6 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from safetensors import safe_open
-from scipy.ndimage import distance_transform_edt
 from scipy.special import expit, ndtri
 
 from .. import accel
@@ -946,65 +945,3 @@ def schedule_sigmas(
 # ---------------------------------------------------------------------------
 # Snapback (preserves untouched pixels during single-image edits)
 # ---------------------------------------------------------------------------
-
-def diff_snapback(
-    source_bhwc: torch.Tensor,
-    edited_bhwc: torch.Tensor,
-    *,
-    change_threshold: float = 15.0,
-    blur: float = 8.0,
-    feather: float = 60.0,
-    shade_match: bool = True,
-) -> torch.Tensor:
-    """Blend unchanged pixels from ``source_bhwc`` back into ``edited_bhwc``.
-
-    Matches Ideogram 4.6 diff snapback: mean RGB difference on the 0-255 scale,
-    Gaussian smoothing, Euclidean distance transform + cubic smoothstep feather,
-    and optional CIE LAB shade matching across the transition ring.
-    Inputs are BHWC float32 tensors in ``[0, 1]``.
-    """
-    import cv2
-
-    if source_bhwc.shape[1:] != edited_bhwc.shape[1:]:
-        return edited_bhwc
-
-    ref_np = source_bhwc[0].detach().cpu().float().clamp(0.0, 1.0).numpy()
-    ref_lab = cv2.cvtColor(ref_np, cv2.COLOR_RGB2LAB) if shade_match else None
-
-    out_frames: list[torch.Tensor] = []
-    for idx in range(edited_bhwc.shape[0]):
-        ed_np = edited_bhwc[idx].detach().cpu().float().clamp(0.0, 1.0).numpy()
-        diff = np.abs(ed_np - ref_np).mean(axis=-1) * 255.0
-        if blur > 0:
-            k = int(round(blur * 8 + 1)) | 1
-            diff = cv2.GaussianBlur(
-                diff.astype(np.float32),
-                (k, k),
-                sigmaX=blur,
-                sigmaY=blur,
-                borderType=cv2.BORDER_REFLECT,
-            )
-        core = diff >= change_threshold
-        if not np.any(core):
-            out_frames.append(torch.from_numpy(ref_np.copy()))
-            continue
-        dist = distance_transform_edt(~core).astype(np.float32)
-        if feather > 0:
-            alpha = np.clip(1.0 - dist / float(feather), 0.0, 1.0)
-            alpha = alpha * alpha * (3.0 - 2.0 * alpha)
-        else:
-            alpha = core.astype(np.float32)
-        frame = ed_np
-        if shade_match and ref_lab is not None:
-            ring = (dist > 0.0) & (dist <= max(round(feather), 1))
-            if int(ring.sum()) > 50:
-                ed_lab = cv2.cvtColor(ed_np, cv2.COLOR_RGB2LAB)
-                shift = (ref_lab - ed_lab)[ring].mean(axis=0)
-                frame = np.clip(
-                    cv2.cvtColor(ed_lab + shift[None, None, :], cv2.COLOR_LAB2RGB),
-                    0.0,
-                    1.0,
-                )
-        blended = ref_np * (1.0 - alpha[..., None]) + frame * alpha[..., None]
-        out_frames.append(torch.from_numpy(blended.astype(np.float32)))
-    return torch.stack(out_frames, dim=0).to(device=edited_bhwc.device, dtype=edited_bhwc.dtype)

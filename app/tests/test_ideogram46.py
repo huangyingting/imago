@@ -37,7 +37,6 @@ from imago.models.ideogram46 import (
     Ideogram46Config,
     Ideogram46Transformer,
     build_sequence_positions,
-    diff_snapback,
     fuse_diffusers_attention_keys,
     load_ideogram46_transformer,
     normalize_and_pack_reference_latent,
@@ -401,6 +400,8 @@ def test_logit_normal_schedule_and_denoise_slice():
 
 
 def test_diff_snapback_preserves_unedited_pixels():
+    from imago.snapback import diff_snapback
+
     src = torch.full((1, 128, 128, 3), 0.2, dtype=torch.float32)
     edited = src.clone()
     # Edit a 40x40 bright patch in the center, plus slight global quantization drift
