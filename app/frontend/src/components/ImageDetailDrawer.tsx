@@ -10,6 +10,7 @@ import {
   LoaderCircle,
   Maximize2,
   MessageSquareText,
+  ScanFace,
   Scissors,
   Sparkles,
   Trash2,
@@ -61,6 +62,7 @@ import type {
   ImageRecord,
   StudioWorkflowDefinition,
 } from "../types/api";
+import { RedrawEditorModal } from "../features/redraw/RedrawEditorModal";
 import { Modal } from "./Modal";
 import { Tooltip } from "./Tooltip";
 
@@ -265,6 +267,9 @@ export function ImageDetailDrawer({
   const [metadata, setMetadata] = useState<GenerationData | null>(null);
   const [promoting, setPromoting] = useState(false);
   const [sendingEdit, setSendingEdit] = useState<string | null>(null);
+  const [redrawOpen, setRedrawOpen] = useState(false);
+  const redrawOpenRef = useRef(false);
+  redrawOpenRef.current = redrawOpen;
   // The installed workflows that edit an existing image, as the service publishes them.
   const [editWorkflows, setEditWorkflows] = useState<StudioWorkflowDefinition[]>([]);
   useEffect(() => {
@@ -568,9 +573,8 @@ export function ImageDetailDrawer({
       if (deletingRef.current) {
         return;
       }
-      // The nested confirmation modal owns Escape, arrows, and its own focus
-      // trap while it is open.
-      if (confirmingDeleteRef.current) {
+      // Nested modals own Escape, arrows, and their own focus handling while open.
+      if (confirmingDeleteRef.current || redrawOpenRef.current) {
         return;
       }
       if (event.key === "Escape") {
@@ -917,152 +921,168 @@ export function ImageDetailDrawer({
                   </button>
                 </div>
               )}
-              {remix && onRemix && (
-                <Tooltip label={t("Remix in Studio")} placement="bottom">
-                  <button
-                    type="button"
-                    className="button button--primary button--small image-detail__remix"
-                    onClick={() => onRemix(remix)}
-                    aria-label={t("Remix in Studio")}
-                  >
-                    <Sparkles size={15} aria-hidden="true" />
-                    <span>{t("Remix")}</span>
-                  </button>
-                </Tooltip>
-              )}
-              {onRemix && (
-                <>
-                  {editWorkflows.map((workflow) => {
-                    const label = serviceLabel(workflow.label, locale, t);
-                    return (
-                      <Tooltip key={workflow.id} label={label} placement="bottom">
-                        <button
-                          type="button"
-                          className="icon-button icon-button--quiet"
-                          disabled={sendingEdit !== null}
-                          aria-busy={sendingEdit === workflow.id}
-                          aria-label={label}
-                          onClick={() => void sendToEditWorkflow(workflow.id)}
-                        >
-                          {sendingEdit === workflow.id ? (
-                            <LoaderCircle className="spin" size={16} aria-hidden="true" />
-                          ) : workflow.canvas === "single-source-cutout" ? (
-                            <Scissors size={16} aria-hidden="true" />
-                          ) : (
-                            <ImagePlus size={16} aria-hidden="true" />
-                          )}
-                        </button>
-                      </Tooltip>
-                    );
-                  })}
-                </>
-              )}
-              {onSendToWorkflow && (
-                <Tooltip label={t("Run in Workflows")} placement="bottom">
-                  <button
-                    type="button"
-                    className="icon-button icon-button--quiet"
-                    aria-label={t("Run in Workflows")}
-                    onClick={() => {
-                      onClose();
-                      onSendToWorkflow([image.id]);
-                    }}
-                  >
-                    <Wand2 size={16} aria-hidden="true" />
-                  </button>
-                </Tooltip>
-              )}
-              {onToggleFavorite && (
-                <Tooltip
-                  label={
-                    image.favorite ? t("Remove from saved") : t("Save this image")
-                  }
-                  placement="bottom"
-                >
-                  <button
-                    type="button"
-                    className={`icon-button icon-button--quiet ${
-                      image.favorite ? "is-favorite" : ""
-                    }`.trim()}
-                    onClick={() => onToggleFavorite(image)}
-                    disabled={favoritePending}
-                    aria-busy={favoritePending}
-                    aria-pressed={image.favorite === true}
-                    aria-label={
-                      image.favorite
-                        ? t("Remove from saved")
-                        : t("Save this image")
-                    }
-                  >
-                    <Heart size={17} aria-hidden="true" />
-                  </button>
-                </Tooltip>
-              )}
-              <Tooltip
-                label={t("Describe this image")}
-                placement="bottom"
-              >
-                <button
-                  type="button"
-                  className="icon-button icon-button--quiet"
-                  onClick={handleDescribe}
-                  disabled={describing}
-                  aria-busy={describing}
-                  aria-label={t("Describe this image")}
-                >
-                  {describing ? (
-                    <LoaderCircle
-                      size={17}
-                      className="spin"
-                      aria-hidden="true"
-                    />
-                  ) : (
-                    <MessageSquareText size={17} aria-hidden="true" />
+
+              <div className="image-detail__head-row image-detail__head-row--primary">
+                {remix && onRemix && (
+                  <Tooltip label={t("Remix in Studio")} placement="bottom">
+                    <button
+                      type="button"
+                      className="button button--primary button--small image-detail__remix"
+                      onClick={() => onRemix(remix)}
+                      aria-label={t("Remix in Studio")}
+                    >
+                      <Sparkles size={14} aria-hidden="true" />
+                      <span>{t("Remix")}</span>
+                    </button>
+                  </Tooltip>
+                )}
+
+                <div className="image-detail__head-utilities">
+                  {onToggleFavorite && (
+                    <Tooltip
+                      label={
+                        image.favorite ? t("Remove from saved") : t("Save this image")
+                      }
+                      placement="bottom"
+                    >
+                      <button
+                        type="button"
+                        className={`icon-button icon-button--quiet ${
+                          image.favorite ? "is-favorite" : ""
+                        }`.trim()}
+                        onClick={() => onToggleFavorite(image)}
+                        disabled={favoritePending}
+                        aria-busy={favoritePending}
+                        aria-pressed={image.favorite === true}
+                        aria-label={
+                          image.favorite
+                            ? t("Remove from saved")
+                            : t("Save this image")
+                        }
+                      >
+                        <Heart size={16} aria-hidden="true" />
+                      </button>
+                    </Tooltip>
                   )}
-                </button>
-              </Tooltip>
-              {(offersFullResolution || previewFailed) && !fullLoaded && (
-                <Tooltip
-                  label={t("Load full resolution · {size}", {
-                    size: formatBytes(image.size),
-                  })}
-                  placement="bottom"
-                >
-                  <button
-                    type="button"
-                    className="icon-button icon-button--quiet"
-                    onClick={() => setFullRequestedFor(imageRevision)}
-                    disabled={fullRequested}
-                    aria-busy={fullRequested}
-                    aria-label={t("Load full resolution, {size}", {
-                      size: formatBytes(image.size),
-                    })}
-                  >
-                    {fullRequested ? (
-                      <LoaderCircle
-                        size={17}
-                        className="spin"
-                        aria-hidden="true"
-                      />
-                    ) : (
-                      <Maximize2 size={17} aria-hidden="true" />
-                    )}
-                  </button>
-                </Tooltip>
-              )}
-              <Tooltip label={t("Delete image")} placement="bottom">
+                  {(offersFullResolution || previewFailed) && !fullLoaded && (
+                    <Tooltip
+                      label={t("Load full resolution · {size}", {
+                        size: formatBytes(image.size),
+                      })}
+                      placement="bottom"
+                    >
+                      <button
+                        type="button"
+                        className="icon-button icon-button--quiet"
+                        onClick={() => setFullRequestedFor(imageRevision)}
+                        disabled={fullRequested}
+                        aria-busy={fullRequested}
+                        aria-label={t("Load full resolution, {size}", {
+                          size: formatBytes(image.size),
+                        })}
+                      >
+                        {fullRequested ? (
+                          <LoaderCircle
+                            size={16}
+                            className="spin"
+                            aria-hidden="true"
+                          />
+                        ) : (
+                          <Maximize2 size={16} aria-hidden="true" />
+                        )}
+                      </button>
+                    </Tooltip>
+                  )}
+                  <Tooltip label={t("Delete image")} placement="bottom">
+                    <button
+                      type="button"
+                      className="icon-button icon-button--quiet icon-button--danger"
+                      onClick={() => setConfirmingDelete(true)}
+                      disabled={deleting}
+                      aria-label={t("Delete image")}
+                      aria-keyshortcuts="Delete"
+                    >
+                      <Trash2 size={16} aria-hidden="true" />
+                    </button>
+                  </Tooltip>
+                </div>
+              </div>
+
+              <div className="image-detail__head-row image-detail__head-row--studio">
                 <button
                   type="button"
-                  className="icon-button icon-button--quiet icon-button--danger"
-                  onClick={() => setConfirmingDelete(true)}
-                  disabled={deleting}
-                  aria-label={t("Delete image")}
-                  aria-keyshortcuts="Delete"
+                  className="button button--secondary button--small image-detail__redraw-btn"
+                  aria-label={t("Region redraw")}
+                  onClick={() => setRedrawOpen(true)}
                 >
-                  <Trash2 size={17} aria-hidden="true" />
+                  <ScanFace size={14} aria-hidden="true" />
+                  <span>{t("Region redraw")}</span>
                 </button>
-              </Tooltip>
+
+                <div className="image-detail__studio-icons">
+                  {onRemix &&
+                    editWorkflows.map((workflow) => {
+                      const label = serviceLabel(workflow.label, locale, t);
+                      return (
+                        <Tooltip key={workflow.id} label={label} placement="bottom">
+                          <button
+                            type="button"
+                            className="icon-button icon-button--quiet"
+                            disabled={sendingEdit !== null}
+                            aria-busy={sendingEdit === workflow.id}
+                            aria-label={label}
+                            onClick={() => void sendToEditWorkflow(workflow.id)}
+                          >
+                            {sendingEdit === workflow.id ? (
+                              <LoaderCircle className="spin" size={15} aria-hidden="true" />
+                            ) : workflow.canvas === "single-source-cutout" ? (
+                              <Scissors size={15} aria-hidden="true" />
+                            ) : (
+                              <ImagePlus size={15} aria-hidden="true" />
+                            )}
+                          </button>
+                        </Tooltip>
+                      );
+                    })}
+                  {onSendToWorkflow && (
+                    <Tooltip label={t("Run in Workflows")} placement="bottom">
+                      <button
+                        type="button"
+                        className="icon-button icon-button--quiet"
+                        aria-label={t("Run in Workflows")}
+                        onClick={() => {
+                          onClose();
+                          onSendToWorkflow([image.id]);
+                        }}
+                      >
+                        <Wand2 size={15} aria-hidden="true" />
+                      </button>
+                    </Tooltip>
+                  )}
+                  <Tooltip label={t("Describe this image")} placement="bottom">
+                    <button
+                      type="button"
+                      className="icon-button icon-button--quiet"
+                      onClick={handleDescribe}
+                      disabled={describing}
+                      aria-busy={describing}
+                      aria-label={t("Describe this image")}
+                    >
+                      {describing ? (
+                        <LoaderCircle
+                          size={15}
+                          className="spin"
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        <MessageSquareText size={15} aria-hidden="true" />
+                      )}
+                    </button>
+                  </Tooltip>
+                </div>
+              </div>
             </div>
+
             <button
               type="button"
               className="icon-button icon-button--quiet image-detail__close"
@@ -1071,7 +1091,7 @@ export function ImageDetailDrawer({
               ref={closeRef}
               disabled={deleting}
             >
-              <X size={17} aria-hidden="true" />
+              <X size={16} aria-hidden="true" />
             </button>
           </header>
 
@@ -1460,6 +1480,14 @@ export function ImageDetailDrawer({
           </footer>
         </aside>
       </section>
+      {redrawOpen && (
+        <RedrawEditorModal
+          image={image}
+          initialPrompt={summary.positivePrompt ?? ""}
+          onClose={() => setRedrawOpen(false)}
+          onNotify={onNotify}
+        />
+      )}
     </div>,
     document.body,
   );
