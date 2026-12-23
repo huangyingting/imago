@@ -1747,7 +1747,7 @@ def _run_workflow(config: WorkflowConfig | None = None,
             return session.decode(latent)
 
     seed = cfg.seed
-    say(progress_label(2, f"sampling {cfg.steps} steps @ {width}x{height} (seed {seed})"))
+    say(progress_label(2, f"sampling {plan.render.denoise.steps} steps @ {width}x{height} (seed {seed})"))
     with _stage(timings, "base_sample", cfg, width, height):
         base = _sample_base(seed)
     stages["base"] = base
@@ -1927,13 +1927,15 @@ def _save_workflow(output: _WorkflowOutput) -> None:
     cfg, result = output.config, output.result
     if not cfg.save:
         return
+    # The plan's program is what sampled, whatever the request asked for.
+    denoise = output.plan.render.denoise
     width, height = cfg.resolve_size()
     # Serialize filename allocation through publication, outside GPU ownership.
     with _OUTPUT_LOCK, _Timer(result.timings, "save", model=cfg.dit_model_name, width=width, height=height, batch=cfg.batch_size):
         # Each image records the seed it was rendered from (see sampling.item_seed).
         meta = [
             image_output.build_a1111_parameters(
-                result.prompt, cfg.negative_prompt, cfg.steps, cfg.sampler_name, cfg.cfg,
+                result.prompt, cfg.negative_prompt, denoise.steps, denoise.sampler, denoise.cfg,
                 sampling.item_seed(cfg.seed, index), width, height, cfg.dit_model_name,
             )
             for index in range(result.image.shape[0])

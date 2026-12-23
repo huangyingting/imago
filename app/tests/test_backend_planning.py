@@ -251,3 +251,34 @@ def test_moss_tables_include_all_main_pixel_finishes_but_no_krea_latent_controls
         assert "finish.tiled-redraw" not in table
     assert "conditioning.identity" not in table
     assert "render.visual-relay" not in table
+
+
+def test_krea_samples_the_plans_program_not_the_requested_sampling():
+    """A fixed workflow is a complete program: requested steps, CFG and
+    sampler give way to it when Krea 2 samples."""
+    from imago.backends.base import RenderInputs, RenderRequest
+    from imago.backends.krea2 import Krea2RenderSession
+
+    cfg = _cfg(workflow="fast", steps=30, cfg=4.0, sampler_name="er_sde", scheduler="beta")
+    plan = resolve_execution_plan(cfg)
+    calls = []
+
+    class Runtime:
+        def empty_latent(self, width, height, batch_size):
+            return None
+
+        def sample(self, conditioning, latent, seed, steps, cfg_scale, sampler, scheduler, **_options):
+            calls.append((steps, cfg_scale, sampler, scheduler))
+            return "samples"
+
+    request = RenderRequest(
+        plan=plan, prompt="a harbour", width=64, height=64,
+        inputs=RenderInputs.from_config(cfg, plan.render.conditioning.protocol),
+    )
+    session = Krea2RenderSession(
+        runtime=Runtime(), request=request, conditioning=None, negative_conditioning=None, rendered_prompt="a harbour",
+    )
+    session.sample_latent(1)
+    denoise = plan.render.denoise
+    assert calls == [(denoise.steps, denoise.cfg, denoise.sampler, denoise.scheduler)]
+    assert (denoise.steps, denoise.cfg) != (30, 4.0)
