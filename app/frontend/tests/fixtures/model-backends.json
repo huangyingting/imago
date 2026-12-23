@@ -1,7 +1,6 @@
 {
   "ideogram46/ideogram46-local-finetune__bf16.safetensors": {
     "backend_params": [
-      "vae_degrid",
       "magic_prompt"
     ],
     "capabilities": [
@@ -152,7 +151,6 @@
   },
   "ideogram46/ideogram_4.6_bf16.safetensors": {
     "backend_params": [
-      "vae_degrid",
       "magic_prompt"
     ],
     "capabilities": [
@@ -303,7 +301,6 @@
   },
   "ideogram46/ideogram_4.6_int8_convrot.safetensors": {
     "backend_params": [
-      "vae_degrid",
       "magic_prompt"
     ],
     "capabilities": [
@@ -1434,9 +1431,7 @@
     ]
   },
   "moss_image/moss-local-finetune__bf16.safetensors": {
-    "backend_params": [
-      "vae_degrid"
-    ],
+    "backend_params": [],
     "capabilities": [
       "finish.model-upscale",
       "finish.seedvr2",
@@ -1695,9 +1690,7 @@
     ]
   },
   "moss_image_sft": {
-    "backend_params": [
-      "vae_degrid"
-    ],
+    "backend_params": [],
     "capabilities": [
       "finish.model-upscale",
       "finish.seedvr2",
@@ -1956,9 +1949,7 @@
     ]
   },
   "moss_image_sft_dmd": {
-    "backend_params": [
-      "vae_degrid"
-    ],
+    "backend_params": [],
     "capabilities": [
       "finish.model-upscale",
       "finish.seedvr2",

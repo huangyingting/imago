@@ -366,7 +366,6 @@ class Ideogram46Runtime(ComponentRuntime):
         *,
         grid_h: int,
         grid_w: int,
-        degrid: bool = True,
     ) -> Tensor:
         vae = self._ensure_vae()
         vae_dtype = next(vae.parameters()).dtype
@@ -376,7 +375,7 @@ class Ideogram46Runtime(ComponentRuntime):
 
         return decode_flux2(
             vae, z_lat, device=self.models.device, label="Ideogram 4.6",
-            bytes_per_pixel=DESCRIPTOR.memory.decode_per_pixel, degrid=degrid,
+            bytes_per_pixel=DESCRIPTOR.memory.decode_per_pixel,
         )
 
     @torch.inference_mode()
@@ -483,7 +482,7 @@ class Ideogram46Runtime(ComponentRuntime):
         """Partially denoise one BHWC ``[0, 1]`` frame (RefineRuntime); the
         model takes no negative conditioning."""
         del negative
-        steps, denoise, sampler_name, degrid = settings.steps, settings.denoise, settings.sampler, settings.degrid
+        steps, denoise, sampler_name = settings.steps, settings.denoise, settings.sampler
         image_bhwc, llm_features = frame[..., :3], conditioning
         _, h, w, _ = image_bhwc.shape
         init_lat = self.encode_output_latent(image_bhwc)
@@ -498,7 +497,7 @@ class Ideogram46Runtime(ComponentRuntime):
             init_latent=init_lat,
             denoise=denoise,
         )
-        return self.decode_vae(sampled, grid_h=h // 16, grid_w=w // 16, degrid=degrid)
+        return self.decode_vae(sampled, grid_h=h // 16, grid_w=w // 16)
 
 
 @dataclass
@@ -514,7 +513,6 @@ class Ideogram46RenderSession:
     ref_tokens: Tensor | None = None
     ref_grids: tuple[tuple[int, int], ...] = ()
     snapback_source: Tensor | None = None
-    vae_degrid: bool = True
 
     def sample_latent(self, seed: int) -> Tensor:
         return self.runtime.sample_latent(
@@ -534,7 +532,6 @@ class Ideogram46RenderSession:
             samples,
             grid_h=self.height // 16,
             grid_w=self.width // 16,
-            degrid=self.vae_degrid,
         )
         if (
             self.snapback_source is not None
@@ -640,6 +637,5 @@ class Ideogram46Backend(ComponentBackend):
             ref_tokens=ref_tokens,
             ref_grids=tuple(ref_grids),
             snapback_source=snapback_source,
-            vae_degrid=inputs.vae_degrid,
         )
 
