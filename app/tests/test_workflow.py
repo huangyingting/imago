@@ -2,6 +2,7 @@ import pytest
 import torch
 from PIL import Image
 
+from imago.backends.krea2_pipeline import Krea2Pipeline
 from imago import limits, workflow, workflow_config
 from imago.backends.base import EDIT_GROUNDING_PX
 from imago.backends.krea2_contract import IDENTITY_EDIT_PROMPT_PREFIX
@@ -71,6 +72,8 @@ def test_workflow_encodes_and_reports_the_effective_prompt(monkeypatch):
             encoded.append(prompt)
             return torch.zeros(1)
 
+        sample_latent = Krea2Pipeline.sample_latent
+
         @staticmethod
         def empty_latent(width, height, batch_size):
             return torch.zeros(batch_size, 16, height // 8, width // 8)
@@ -80,7 +83,7 @@ def test_workflow_encodes_and_reports_the_effective_prompt(monkeypatch):
             return torch.zeros(1, 16, 4, 4)
 
         @staticmethod
-        def vae_decode(_samples, *, degrid=True):
+        def decode_vae(_samples, *, degrid=True):
             return torch.zeros(1, 32, 32, 3)
 
     monkeypatch.setattr(workflow, "preflight", lambda _cfg: None)
@@ -154,6 +157,8 @@ def test_workflow_routes_style_references_through_the_ostris_protocol(
             )
             return [torch.zeros(1) for _reference in references]
 
+        sample_latent = Krea2Pipeline.sample_latent
+
         @staticmethod
         def empty_latent(width, height, batch_size):
             return torch.zeros(batch_size, 16, height // 8, width // 8)
@@ -184,7 +189,7 @@ def test_workflow_routes_style_references_through_the_ostris_protocol(
             return torch.zeros(1, 16, 4, 4)
 
         @staticmethod
-        def vae_decode(_samples, *, degrid=True):
+        def decode_vae(_samples, *, degrid=True):
             return torch.zeros(1, 32, 32, 3)
 
     monkeypatch.setattr(workflow.accel, "tune_backends", lambda: None)
@@ -322,6 +327,8 @@ def test_workflow_runs_cleanup_then_restoration_then_tonal_balance(monkeypatch):
         def encode_prompt(_prompt):
             return torch.zeros(1)
 
+        sample_latent = Krea2Pipeline.sample_latent
+
         @staticmethod
         def empty_latent(width, height, batch_size):
             return torch.zeros(batch_size, 16, height // 8, width // 8)
@@ -331,7 +338,7 @@ def test_workflow_runs_cleanup_then_restoration_then_tonal_balance(monkeypatch):
             return torch.zeros(1, 16, 4, 4)
 
         @staticmethod
-        def vae_decode(_samples, *, degrid=True):
+        def decode_vae(_samples, *, degrid=True):
             return torch.zeros(1, 32, 32, 3)
 
     def cleanup(image, strength):
@@ -523,6 +530,8 @@ def test_workflow_routes_grounded_references_through_edit_sampler(
             calls.append(("prepare", len(references), width, height))
             return [torch.zeros(1, 16, height // 8, width // 8)]
 
+        sample_latent = Krea2Pipeline.sample_latent
+
         @staticmethod
         def empty_latent(width, height, batch_size):
             return torch.zeros(batch_size, 16, height // 8, width // 8)
@@ -532,7 +541,7 @@ def test_workflow_routes_grounded_references_through_edit_sampler(
             return torch.zeros(1, 16, 4, 4)
 
         @staticmethod
-        def vae_decode(_samples, *, degrid=True):
+        def decode_vae(_samples, *, degrid=True):
             return torch.zeros(1, 32, 32, 3)
 
     monkeypatch.setattr(workflow, "preflight", lambda _cfg: None)
@@ -612,6 +621,8 @@ def test_workflow_metadata_uses_exact_loaded_edit_input_bytes(
             mask.unlink()
             return loaded_mask
 
+        sample_latent = Krea2Pipeline.sample_latent
+
         @staticmethod
         def empty_latent(width, height, batch_size):
             return torch.zeros(batch_size, 16, height // 8, width // 8)
@@ -621,7 +632,7 @@ def test_workflow_metadata_uses_exact_loaded_edit_input_bytes(
             return torch.zeros(1, 16, 4, 4)
 
         @staticmethod
-        def vae_decode(_samples, *, degrid=True):
+        def decode_vae(_samples, *, degrid=True):
             return torch.zeros(1, 32, 32, 3)
 
     def save_image_batch(*_args, generation_manifest, **_kwargs):

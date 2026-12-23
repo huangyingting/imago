@@ -962,32 +962,9 @@ def _run_multipass(
     stages["tiled_redraw"] = stages["color_match"] = image
     say(progress_label(3, "Tiled redraw skipped"))
     say(progress_label(4, "ColorMatch skipped"))
-    final = _run_nondiffusion_enhancements(
-        cfg,
-        plan,
-        image,
-        stages,
-        timings,
-        say,
-        width,
-        height,
-    )
-    final, stages = _images_to_cpu(final, stages)
-    out_width, out_height, _ = image_dimensions(final)
-    return _WorkflowOutput(
-        WorkflowResult(
-            image=final,
-            prompt=prompt,
-            width=out_width,
-            height=out_height,
-            stages=stages,
-            timings=timings,
-            seed=cfg.seed,
-        ),
-        cfg,
-        plan,
-        refs.ids,
-        rendered.rendered_prompt,
+    return _finished_output(
+        cfg, plan, image, None, stages, timings, say, width, height,
+        prompt=prompt, rendered_prompt=rendered.rendered_prompt, reference_ids=refs.ids,
     )
 
 
@@ -1170,6 +1147,56 @@ def _tiled_redraw_params(cfg: WorkflowConfig) -> tiled_redraw.TiledRedrawParams:
     )
 
 
+def _color_match_stage(
+    cfg: WorkflowConfig,
+    finish_ids: set[str],
+    source: Tensor,
+    redrawn: Tensor,
+    timings: dict[str, float],
+    say: Callable[[str], None],
+    width: int,
+    height: int,
+) -> Tensor:
+    """``redrawn`` matched to ``source``'s colors when the plan runs ColorMatch."""
+    if "color-match" not in finish_ids:
+        say(progress_label(4, "ColorMatch skipped"))
+        return redrawn
+    say(progress_label(4, f"ColorMatch {cfg.color_match_method} @ {cfg.color_match_strength}"))
+    with _stage(timings, "color_match", cfg, width, height):
+        return color_match.color_match(source, redrawn, cfg.color_match_method, cfg.color_match_strength)
+
+
+def _finished_output(
+    cfg: WorkflowConfig,
+    plan: ExecutionPlan,
+    image: Tensor,
+    base_alpha: Tensor | None,
+    stages: dict[str, Tensor],
+    timings: dict[str, float],
+    say: Callable[[str], None],
+    width: int,
+    height: int,
+    *,
+    prompt: str,
+    rendered_prompt: str,
+    reference_ids: Any,
+) -> _WorkflowOutput:
+    """Run the non-diffusion finish on ``image``, re-attach ``base_alpha``,
+    and return the result with its stages on the CPU."""
+    final = _run_nondiffusion_enhancements(cfg, plan, image, stages, timings, say, width, height)
+    if base_alpha is not None:
+        final = _reattach_alpha(final, base_alpha)
+    final, stages = _images_to_cpu(final, stages)
+    out_width, out_height, _ = image_dimensions(final)
+    return _WorkflowOutput(
+        WorkflowResult(
+            image=final, prompt=prompt, width=out_width, height=out_height,
+            stages=stages, timings=timings, seed=cfg.seed,
+        ),
+        cfg, plan, reference_ids, rendered_prompt,
+    )
+
+
 def _run_promotion(
     cfg: WorkflowConfig,
     plan: ExecutionPlan,
@@ -1216,24 +1243,16 @@ def _run_promotion(
             gc.collect()
             torch.cuda.empty_cache()
         stages["tiled_redraw"] = upscaled
-        if "color-match" in finish_ids:
-            say(progress_label(4, f"ColorMatch {cfg.color_match_method} @ {cfg.color_match_strength}"))
-            with _stage(timings, "color_match", cfg, width, height):
-                matched = color_match.color_match(
-                    finishing_input, upscaled, cfg.color_match_method, cfg.color_match_strength
-                )
-        else:
-            matched = upscaled
+        matched = _color_match_stage(cfg, finish_ids, finishing_input, upscaled, timings, say, width, height)
         stages["color_match"] = matched
         finishing_input = matched
-    final = _run_nondiffusion_enhancements(cfg, plan, finishing_input, stages, timings, say, width, height)
-    if base_alpha is not None:
-        final = _reattach_alpha(final, base_alpha)
-    out_w, out_h, _ = image_dimensions(final)
     # The draft's inputs were reloaded, so the final's manifest records the
     # same reference provenance as an unpromoted render.
     refs = _resolve_render_references(cfg, inputs)
-    return _WorkflowOutput(WorkflowResult(final.cpu(), prompt=rendered_prompt, width=out_w, height=out_h, stages={key: value.cpu() for key,value in stages.items()}, timings=timings, seed=cfg.seed), cfg, plan, refs.ids, rendered_prompt)
+    return _finished_output(
+        cfg, plan, finishing_input, base_alpha, stages, timings, say, width, height,
+        prompt=rendered_prompt, rendered_prompt=rendered_prompt, reference_ids=refs.ids,
+    )
 
 
 def _run_workflow(config: WorkflowConfig | None = None,
@@ -1328,15 +1347,7 @@ def _run_workflow(config: WorkflowConfig | None = None,
         upscaled = finishing_rgb
     stages["tiled_redraw"] = upscaled
 
-    if "color-match" in finish_ids:
-        say(progress_label(4, f"ColorMatch {cfg.color_match_method} @ {cfg.color_match_strength}"))
-        with _stage(timings, "color_match", cfg, width, height):
-            matched = color_match.color_match(
-                finishing_rgb, upscaled, cfg.color_match_method, cfg.color_match_strength
-            )
-    else:
-        say(progress_label(4, "ColorMatch skipped"))
-        matched = upscaled
+    matched = _color_match_stage(cfg, finish_ids, finishing_rgb, upscaled, timings, say, width, height)
     stages["color_match"] = matched
 
     # Release temporary diffusion allocations; resident weights stay cached.
@@ -1348,26 +1359,9 @@ def _run_workflow(config: WorkflowConfig | None = None,
     if base_alpha is None:
         matched_rgb, base_alpha = _split_alpha(matched)
 
-    final = _run_nondiffusion_enhancements(
-        cfg,
-        plan,
-        matched_rgb,
-        stages,
-        timings,
-        say,
-        width,
-        height,
-    )
-    if base_alpha is not None:
-        final = _reattach_alpha(final, base_alpha)
-    final, stages = _images_to_cpu(final, stages)
-    out_w, out_h, _ = image_dimensions(final)
-    return _WorkflowOutput(
-        WorkflowResult(
-            image=final, prompt=prompt, width=out_w, height=out_h,
-            stages=stages, timings=timings, seed=seed,
-        ),
-        cfg, plan, refs.ids, rendered_prompt,
+    return _finished_output(
+        cfg, plan, matched_rgb, base_alpha, stages, timings, say, width, height,
+        prompt=prompt, rendered_prompt=rendered_prompt, reference_ids=refs.ids,
     )
 
 

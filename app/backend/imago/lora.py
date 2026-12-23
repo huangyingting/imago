@@ -33,6 +33,7 @@ from safetensors import safe_open
 from torch import Tensor
 from .quantization import (
     FLOAT8_DTYPES,
+    FP8_KERNEL_BACKENDS,
     KroneckerAdapter,
     add_kronecker_adapter,
     add_low_rank_adapter,
@@ -320,7 +321,7 @@ def _attach_to_stored_quantized(
     float8 = weight.dtype in FLOAT8_DTYPES
     plan = getattr(model, "_fp8_load_plan" if float8 else "_int8_load_plan", None)
     module = model.get_submodule(base)
-    if float8 and (plan is None or plan.backend not in {"native", "marlin"}):
+    if float8 and (plan is None or plan.backend not in FP8_KERNEL_BACKENDS):
         raise RuntimeError("LoRA on an FP8 base requires the native or Marlin backend")
     if not float8 and (plan is None or plan.backend != "kernel"):
         raise RuntimeError("LoRA on an INT8 base requires the ConvRot kernel backend")

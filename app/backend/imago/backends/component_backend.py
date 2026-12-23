@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Hashable
+from collections.abc import Callable, Hashable, Mapping
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, ClassVar
 
-from .. import performance
+from torch import Tensor
+
+from .. import performance, snapback
 from ..components import COMPONENTS, ComponentCache, ComponentRuntime, RuntimeCache
 from .configuration import RuntimeEnvironment
 from ..planning import resolve_execution_plan
@@ -14,6 +17,31 @@ from ..planning import resolve_execution_plan
 if TYPE_CHECKING:
     from ..planning import ExecutionPlan
     from .base import BackendDescriptor
+
+
+@dataclass
+class RuntimeSession:
+    """A render session that forwards to its runtime: ``sample_latent``
+    calls ``runtime.sample_latent(conditioning, seed=seed, **sample_args)``
+    and ``decode`` calls ``runtime.decode_vae(latent, **decode_args)``. With a
+    ``snapback_source`` of the decoded size, the decode keeps the source's
+    pixels wherever the render left them unchanged."""
+
+    runtime: Any
+    conditioning: Any
+    rendered_prompt: str
+    sample_args: Mapping[str, Any] = field(default_factory=dict)
+    decode_args: Mapping[str, Any] = field(default_factory=dict)
+    snapback_source: Tensor | None = None
+
+    def sample_latent(self, seed: int) -> Tensor:
+        return self.runtime.sample_latent(self.conditioning, seed=seed, **self.sample_args)
+
+    def decode(self, latent: Tensor) -> Tensor:
+        decoded = self.runtime.decode_vae(latent, **self.decode_args)
+        if self.snapback_source is not None and decoded.shape[1:3] == self.snapback_source.shape[1:3]:
+            return snapback.diff_snapback(self.snapback_source, decoded)
+        return decoded
 
 
 class ComponentBackend:
@@ -35,7 +63,6 @@ class ComponentBackend:
         return self.runtime_class(models, self.components)
 
     def models_for(self, cfg: Any, plan: ExecutionPlan | None = None) -> Hashable:
-
         return self.model_config(RuntimeEnvironment.from_config(cfg), plan or resolve_execution_plan(cfg))
 
     def runtime(self, cfg: Any, plan: ExecutionPlan | None = None) -> Any:

@@ -198,7 +198,7 @@ def test_moss_decode_vae_decodes_and_never_encodes(tmp_path):
     assert runtime.components["decode_vae"].assets == (tmp_path / "decode-vae",)
     runtime.install("vae", vae("vae"))
     runtime.install("decode_vae", vae("decode_vae"))
-    runtime.decode(runtime.encode_image(torch.zeros(1, 32, 32, 3)))
+    runtime.decode_vae(runtime.encode_image(torch.zeros(1, 32, 32, 3)))
     assert used == [("vae", "encode"), ("decode_vae", "decode")]
 
 

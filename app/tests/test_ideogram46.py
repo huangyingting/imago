@@ -735,7 +735,7 @@ def test_backend_prepare_render_sample_and_redraw_with_mocks(tmp_path: Path):
         runtime, edit_req, stage=lambda _name: nullcontext(), say=lambda _msg: None,
     )
     assert edit_session.snapback_source is not None
-    assert edit_session.ref_grids == ((8, 8),)
+    assert edit_session.sample_args["ref_grids"] == ((8, 8),)
     edited = edit_session.decode(edit_session.sample_latent(7))
     assert edited.shape == (1, 256, 256, 3)
 
@@ -1491,7 +1491,7 @@ def test_rubber_duck_fixes_prepare_render_redraw_validation_and_planning(tmp_pat
         stage=lambda _n: nullcontext(),
         say=lambda _m: None,
     )
-    assert (session.width, session.height) == (992, 496)
+    assert (session.sample_args["width"], session.sample_args["height"]) == (992, 496)
     assert session.snapback_source is not None
     assert session.snapback_source.shape == (1, 496, 992, 3)
 
@@ -1513,7 +1513,7 @@ def test_rubber_duck_fixes_prepare_render_redraw_validation_and_planning(tmp_pat
         stage=lambda _n: nullcontext(),
         say=lambda _m: None,
     )
-    assert (session_no_snapback.width, session_no_snapback.height) == (992, 496)
+    assert (session_no_snapback.sample_args["width"], session_no_snapback.sample_args["height"]) == (992, 496)
     assert session_no_snapback.snapback_source is None
 
     # 6. redraw: disabled / denoise=0 skip sampling; invalid sampler/scheduler/size raise

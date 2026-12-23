@@ -40,7 +40,7 @@ from ..models.flux2_vae import decode_flux2, flux2_vae_component, load_flux2_vae
 from ..models.qwen_chat import chat_conversation
 from ..models.text_encoder import Qwen3VLTextEncoder, load_qwen3vl_8b_from, qwen3vl_8b_component
 from ..planning import ExecutionPlan
-from .component_backend import ComponentBackend
+from .component_backend import ComponentBackend, RuntimeSession
 from .base import RefineSettings, RenderRequest, StageTimer, progress_label
 from .configuration import RuntimeEnvironment, bundle_assets, runtime_settings, settings_options
 from .ideogram46_contract import DENOISE_PROGRAM_ID, DESCRIPTOR
@@ -421,47 +421,6 @@ class Ideogram46Runtime(ComponentRuntime):
         return self.decode_vae(sampled, grid_h=h // scale, grid_w=w // scale)
 
 
-@dataclass
-class Ideogram46RenderSession:
-    runtime: Ideogram46Runtime
-    conditioning: Tensor
-    rendered_prompt: str
-    width: int
-    height: int
-    steps: int
-    sampler_name: str = "euler"
-    batch_size: int = 1
-    ref_tokens: Tensor | None = None
-    ref_grids: tuple[tuple[int, int], ...] = ()
-    snapback_source: Tensor | None = None
-
-    def sample_latent(self, seed: int) -> Tensor:
-        return self.runtime.sample_latent(
-            self.conditioning,
-            width=self.width,
-            height=self.height,
-            steps=self.steps,
-            seed=seed,
-            batch_size=self.batch_size,
-            sampler_name=self.sampler_name,
-            ref_tokens=self.ref_tokens,
-            ref_grids=self.ref_grids,
-        )
-
-    def decode(self, samples: Tensor) -> Tensor:
-        decoded = self.runtime.decode_vae(
-            samples,
-            grid_h=self.height // DESCRIPTOR.latent_downsample,
-            grid_w=self.width // DESCRIPTOR.latent_downsample,
-        )
-        if (
-            self.snapback_source is not None
-            and decoded.shape[1:3] == self.snapback_source.shape[1:3]
-        ):
-            return snapback.diff_snapback(self.snapback_source, decoded)
-        return decoded
-
-
 class Ideogram46Backend(ComponentBackend):
     descriptor = DESCRIPTOR
     model_config = staticmethod(model_config)
@@ -476,7 +435,7 @@ class Ideogram46Backend(ComponentBackend):
         *,
         stage: StageTimer,
         say,
-    ) -> Ideogram46RenderSession:
+    ) -> RuntimeSession:
         inputs = request.inputs
         denoise = request.plan.render.denoise
         raw_refs = list(request.references)
@@ -544,17 +503,23 @@ class Ideogram46Backend(ComponentBackend):
                 has_references=bool(raw_refs),
             )
 
-        return Ideogram46RenderSession(
-            runtime=runtime,
-            conditioning=conditioning,
-            rendered_prompt=effective_prompt,
-            width=width,
-            height=height,
-            steps=denoise.steps,
-            sampler_name=denoise.sampler,
-            batch_size=request.plan.intent.batch_size,
-            ref_tokens=ref_tokens,
-            ref_grids=tuple(ref_grids),
+        return RuntimeSession(
+            runtime,
+            conditioning,
+            effective_prompt,
+            sample_args={
+                "width": width,
+                "height": height,
+                "steps": denoise.steps,
+                "batch_size": request.plan.intent.batch_size,
+                "sampler_name": denoise.sampler,
+                "ref_tokens": ref_tokens,
+                "ref_grids": tuple(ref_grids),
+            },
+            decode_args={
+                "grid_h": height // DESCRIPTOR.latent_downsample,
+                "grid_w": width // DESCRIPTOR.latent_downsample,
+            },
             snapback_source=snapback_source,
         )
 

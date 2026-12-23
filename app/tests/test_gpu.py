@@ -79,14 +79,14 @@ def test_vae_round_trip(pipeline):
     image = torch.rand(1, 128, 128, 3)
     latent = pipeline.vae_encode(image)
     assert latent.shape == (1, 16, 16, 16)
-    decoded = pipeline.vae_decode(latent)
+    decoded = pipeline.decode_vae(latent)
     assert decoded.shape == image.shape
     assert 0.0 <= float(decoded.min()) and float(decoded.max()) <= 1.0
 
 
 def test_txt2img_small(pipeline):
     cond = pipeline.encode_prompt(PROMPT)
-    image = pipeline.vae_decode(pipeline.sample(
+    image = pipeline.decode_vae(pipeline.sample(
         cond, pipeline.empty_latent(256, 256), 7, 4, 1.0, "euler_ancestral", "sgm_uniform",
         latent_is_empty=True,
     ))
@@ -623,7 +623,7 @@ def test_public_int8_convrot_pipeline_runs_end_to_end(model_root):
     )
     try:
         conditioning = pipeline.encode_prompt(PROMPT)
-        image = pipeline.vae_decode(pipeline.sample(
+        image = pipeline.decode_vae(pipeline.sample(
             conditioning, pipeline.empty_latent(256, 256), 7, 2, 1.0, "euler_ancestral", "sgm_uniform",
             latent_is_empty=True,
         ))

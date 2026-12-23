@@ -32,7 +32,7 @@ from .fields import bool_field
 from .lru import LruCache
 from . import accel, asset_checks, int8, marlin, native_fp8, quantization
 from .int8 import ConvRotSpec
-from .quantization import FLOAT8_DTYPES, CheckpointState
+from .quantization import FLOAT8_DTYPES, FP8_KERNEL_BACKENDS, CheckpointState
 
 logger = logging.getLogger(__name__)
 
@@ -936,11 +936,11 @@ def load_quantized_into(
                 if value.dtype in FLOAT8_DTYPES else value
                 for key, value in state.items()
             }
-        _load_into(model, state, dtype, device, preserve_float8=backend in {"native", "marlin"})
+        _load_into(model, state, dtype, device, preserve_float8=backend in FP8_KERNEL_BACKENDS)
     finally:
         if reservation is not None:
             reservation.release()
-    if backend in {"native", "marlin"}:
+    if backend in FP8_KERNEL_BACKENDS:
         model._fp8_load_plan = FP8LoadPlan(backend, dtype, checkpoint.fp8_scales, checkpoint.scaled_fp8)
     return model
 

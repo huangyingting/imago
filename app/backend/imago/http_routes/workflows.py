@@ -9,6 +9,7 @@ import sqlite3
 from typing import Any
 
 from ..image_catalog import ImageNotFoundError, InvalidImageRequest
+from ..image_description import CONTENT_TYPES_BY_FORMAT
 from ..identity_references import InvalidIdentityReference
 from ..jobs import JobNotFoundError
 from ..job_requests import InvalidJobRequest, SubmittedJobSchemaError
@@ -33,11 +34,6 @@ from ..workflow_runs import (
     retry_workflow_run_item,
 )
 
-_IMAGE_FORMAT_CONTENT_TYPES = {
-    "PNG": "image/png",
-    "JPEG": "image/jpeg",
-    "WEBP": "image/webp",
-}
 
 
 
@@ -421,7 +417,7 @@ class WorkflowRoutes:
             return None
         try:
             record = self.catalog.resolve_output_path(job.result_paths[0])
-            content_type = _IMAGE_FORMAT_CONTENT_TYPES.get(record.image_format.upper())
+            content_type = CONTENT_TYPES_BY_FORMAT.get(record.image_format.upper())
             if content_type is None:
                 return None
             data = record.path.read_bytes()
@@ -563,7 +559,7 @@ class WorkflowRoutes:
         for image_id in deduped_ids:
             try:
                 record = self.catalog.get(image_id)
-                content_type = _IMAGE_FORMAT_CONTENT_TYPES.get(
+                content_type = CONTENT_TYPES_BY_FORMAT.get(
                     record.image_format.upper()
                 )
                 if content_type is None:

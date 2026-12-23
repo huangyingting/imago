@@ -722,7 +722,7 @@ def test_z_image_decodes_pipeline_latents_per_image_without_vae_retiling():
     runtime.install("vae", vae := VAE())
     latents = torch.full((2, 16, 4, 6), 1.0)
 
-    images = runtime.decode_latents(latents)
+    images = runtime.decode_vae(latents)
 
     assert images.shape == (2, 32, 48, 3)
     # (1 / 2 + 0.5) = 1.0 in [-1, 1] -> 1.0 after mapping to [0, 1].

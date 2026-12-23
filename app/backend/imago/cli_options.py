@@ -8,6 +8,7 @@ import math
 import os
 import secrets
 from collections.abc import Callable, Collection
+from dataclasses import fields
 from pathlib import Path
 
 import torch
@@ -810,6 +811,10 @@ def _resolve_media_dir(args: argparse.Namespace) -> None:
     args.probe_output_dir = os.fspath(media / "evaluations")
 
 
+#: Configuration fields ``with_references`` sets from the parsed settings.
+_REFERENCE_FIELDS = frozenset({"references", "reference_mode", "reference_strength", "reference_variant"})
+
+
 def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
     _resolve_media_dir(args)
     defaults = WorkflowConfig()
@@ -867,127 +872,37 @@ def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
         device=args.device,
         dtype=dtype_name,
     )
-    cfg = WorkflowConfig(
-        config_schema=args.config_schema,
-        pipeline_profile=args.pipeline_profile,
-        profile_revision=args.profile_revision,
-        enhancement_preset=profile.enhancement_preset,
-        enhancement_revision=profile.enhancement_revision,
-        default_recipe_id=args.default_recipe_id,
-        prompt=args.prompt,
-        negative_prompt=args.negative_prompt,
-        prompt_style=args.prompt_style,
-        prompt_prefix=args.prompt_prefix,
-        theme_system_prompt=args.theme_system_prompt,
-        model_root=model_root,
-        dit_model_name=args.dit_model_name,
-        text_encoder_model_name=args.text_encoder_model_name,
-        vae_name=args.vae_name,
-        decode_vae_name=args.decode_vae_name,
-        vae_degrid=args.vae_degrid,
-        magic_prompt=args.magic_prompt,
-        snapback=args.snapback,
-        fp8_backend=args.fp8_backend,
-        int8_backend=args.int8_backend,
-        loras=loras,
-        lora_trigger_buckets=lora_trigger_buckets,
-        upscale_model_name=args.upscale_model_name,
-        blend_upscale_model_name=args.blend_upscale_model_name,
-        blend_refiner_model_name=args.blend_refiner_model_name or None,
-        aspect_ratio=args.aspect_ratio,
-        megapixels=args.megapixels,
-        multiple_of=args.multiple_of,
-        batch_size=args.batch_size,
-        width=args.width,
-        height=args.height,
-        seed=resolve_seed(args.seed, "seed"),
-        acceleration_mode=args.acceleration_mode,
-        workflow=args.workflow,
-        steps=args.steps,
-        cfg=args.cfg,
-        sampler_name=sampler_name,
-        scheduler=scheduler,
-        seed_variance_strength=args.seed_variance_strength,
-        seed_variance_percent=args.seed_variance_percent,
-        seed_variance_distribution=args.seed_variance_distribution,
-        seed_variance_granularity=args.seed_variance_granularity,
-        seed_variance_mask_percent=args.seed_variance_mask_percent,
-        seed_variance_mask_starts_at=args.seed_variance_mask_starts_at,
-        prompt_adherence_strength=args.prompt_adherence_strength,
-        prompt_adherence_text_scale=args.prompt_adherence_text_scale,
-        negative_guidance_strength=args.negative_guidance_strength,
-        negative_guidance_steps=args.negative_guidance_steps,
-        edit_subject_boost=args.edit_subject_boost,
-        edit_scene_boost=args.edit_scene_boost,
-        edit_grounding_px=args.edit_grounding_px,
-        edit_system_prompt=args.edit_system_prompt,
-        edit_prompt_prefix=args.edit_prompt_prefix,
-        visual_relay_mode=args.visual_relay_mode,
-        visual_relay_source_prefix=args.visual_relay_source_prefix,
-        visual_relay_target_prefix=args.visual_relay_target_prefix,
-        visual_relay_source_longest_side=args.visual_relay_source_longest_side,
-        visual_relay_grounding_px=args.visual_relay_grounding_px,
-        visual_relay_grounding_system_prompt=(
-            args.visual_relay_grounding_system_prompt
-        ),
-        visual_relay_depth_strength=args.visual_relay_depth_strength,
-        visual_relay_clean_reference_boost=(
-            args.visual_relay_clean_reference_boost
-        ),
-        tiled_redraw_seed=resolve_seed(args.tiled_redraw_seed, "tiled-redraw-seed"),
-        tiled_redraw_steps=args.tiled_redraw_steps,
-        tiled_redraw_sampler_name=tiled_redraw_sampler,
-        tiled_redraw_scheduler=tiled_redraw_scheduler,
-        tiled_redraw_denoise=args.tiled_redraw_denoise,
-        tiled_redraw_upscale_by=args.tiled_redraw_upscale_by,
-        tiled_redraw_traversal=args.tiled_redraw_traversal,
-        color_match_method=color_method,
-        color_match_strength=color_strength,
-        run_color_match=args.run_color_match,
-        seedvr2=seedvr2,
-        blend_factor=blend_factor,
-        blend_mode=blend_mode,
-        run_final_cleanup=args.run_final_cleanup,
-        run_model_upscale=args.run_model_upscale,
-        model_upscale_name=args.model_upscale_name,
-        model_upscale_resolution=args.model_upscale_resolution,
-        run_dlss5=args.run_dlss5,
-        dlss5_position=args.dlss5_position,
-        dlss5_intensity=args.dlss5_intensity,
-        dlss5_style=args.dlss5_style,
-        dlss5_tone=args.dlss5_tone,
-        dlss5_structure=args.dlss5_structure,
-        dlss5_skin=args.dlss5_skin,
-        dlss5_auto_mask=args.dlss5_auto_mask,
-        dlss5_seed=dlss5.parse_seed(args.dlss5_seed),
-        final_cleanup_strength=final_cleanup_strength,
-        restoration_mode=args.restoration_mode,
-        restoration_strength=restoration_strength,
-        run_tonal_balance=args.run_tonal_balance,
-        tonal_balance_black_percentile=args.tonal_balance_black_percentile,
-        tonal_balance_white_percentile=args.tonal_balance_white_percentile,
-        tonal_balance_neutral_strength=args.tonal_balance_neutral_strength,
-        state_dir=args.state_dir,
-        output_dir=args.output_dir,
-        job_output_dir=args.job_output_dir,
-        filename=args.filename,
-        subdir=args.subdir,
-        extension=args.extension,
-        quality=args.quality,
-        save_intermediates=args.save_intermediates,
-        service_mode=args.service_mode,
-        api_host=args.api_host,
-        api_port=args.api_port,
-        mcp_enabled=args.mcp_enabled,
-        mcp_host=args.mcp_host,
-        mcp_port=args.mcp_port,
-        run_tiled_redraw=args.run_tiled_redraw,
-        run_seedvr2=args.run_seedvr2,
-        run_blend=args.run_blend,
-        save=args.save,
-        device=args.device,
-        dtype=DTYPES[dtype_name],
-    )
+    # Every configuration field takes the parsed setting of its name; the
+    # references apply below, and these are parsed or derived first.
+    copied = {
+        field.name: getattr(args, field.name)
+        for field in fields(WorkflowConfig)
+        if field.init and field.name not in _REFERENCE_FIELDS and hasattr(args, field.name)
+    }
+    cfg = WorkflowConfig(**{
+        **copied,
+        "enhancement_preset": profile.enhancement_preset,
+        "enhancement_revision": profile.enhancement_revision,
+        "model_root": model_root,
+        "loras": loras,
+        "lora_trigger_buckets": lora_trigger_buckets,
+        "blend_refiner_model_name": args.blend_refiner_model_name or None,
+        "seed": resolve_seed(args.seed, "seed"),
+        "sampler_name": sampler_name,
+        "scheduler": scheduler,
+        "tiled_redraw_seed": resolve_seed(args.tiled_redraw_seed, "tiled-redraw-seed"),
+        "tiled_redraw_sampler_name": tiled_redraw_sampler,
+        "tiled_redraw_scheduler": tiled_redraw_scheduler,
+        "color_match_method": color_method,
+        "color_match_strength": color_strength,
+        "seedvr2": seedvr2,
+        "blend_factor": blend_factor,
+        "blend_mode": blend_mode,
+        "dlss5_seed": dlss5.parse_seed(args.dlss5_seed),
+        "final_cleanup_strength": final_cleanup_strength,
+        "restoration_strength": restoration_strength,
+        "dtype": DTYPES[dtype_name],
+    })
     try:
         if args.reference_mode:
             cfg = cfg.with_references(

@@ -29,6 +29,8 @@ from ..lru import LruCache, tensor_version
 if TYPE_CHECKING:
     # Imported where used: the encoder module loads transformers.
     from ..models.text_encoder import Qwen3VLTextEncoder
+    from ..planning import ExecutionPlan
+    from .base import RenderRequest
 
 #: Pixel budget of each style image the vision tower reads.
 STYLE_REFERENCE_VLM_PIXELS = 384 * 384
@@ -152,6 +154,16 @@ class RuntimeAdapterWindow:
     adapter_id: str
     start_step: int
     end_step: int
+
+
+def runtime_adapter_windows(
+    plan: ExecutionPlan,
+) -> tuple[RuntimeAdapterWindow, ...]:
+    return tuple(
+        RuntimeAdapterWindow(adapter_id, phase.start_step, phase.end_step)
+        for phase in plan.render.denoise.phases
+        for adapter_id in phase.active_runtime_adapters
+    )
 
 
 OWNER = "krea2"
@@ -294,7 +306,7 @@ class Krea2Pipeline(ComponentRuntime):
         )
 
     @property
-    def decode_vae(self) -> WanVAE:
+    def decode_vae_model(self) -> WanVAE:
         if self.models.decode_vae_name == self.models.vae_name:
             return self.vae
         return self.component("decode_vae", self._load_decode_vae)
@@ -449,6 +461,67 @@ class Krea2Pipeline(ComponentRuntime):
         """Answer ``prompt`` about ``images`` with the vision-language encoder."""
         return self.text_encoder.analyze_images(images, prompt, **kwargs)
 
+    def sample_latent(
+        self,
+        conditioning: Any,
+        *,
+        seed: int,
+        request: RenderRequest,
+        negative: Any = None,
+        source_latents: list[Tensor] | None = None,
+        subject_boost_mask: Tensor | None = None,
+    ) -> Tensor:
+        """Sample ``request``'s latent with the plan's denoise program: its
+        sampling replaces whatever the request asked for, and the request's
+        conditioning protocol chooses plain, identity-edit or style-reference
+        sampling."""
+        cfg = request.inputs
+        denoise = request.plan.render.denoise
+        width, height = request.width, request.height
+        latent = self.empty_latent(width, height, cfg.batch_size)
+        if cfg.conditioning == "style-reference":
+            return self.sample_style_reference(
+                conditioning,
+                source_latents,
+                latent,
+                seed,
+                denoise.steps,
+                denoise.sampler,
+                denoise.scheduler,
+                source_cache_key=request.reference_keys,
+            )
+        if cfg.conditioning == "identity":
+            return self.sample_edit(
+                conditioning,
+                source_latents,
+                latent,
+                seed,
+                denoise.steps,
+                denoise.cfg,
+                denoise.sampler,
+                denoise.scheduler,
+                negative_cond=negative,
+                subject_boost=cfg.edit_subject_boost,
+                scene_boost=cfg.edit_scene_boost,
+                subject_boost_mask=subject_boost_mask,
+                prompt_adherence_strength=cfg.prompt_adherence_strength,
+                prompt_adherence_text_scale=cfg.prompt_adherence_text_scale,
+                source_cache_key=(request.reference_keys, width, height),
+                negative_guidance_strength=cfg.negative_guidance_strength,
+                negative_guidance_steps=cfg.negative_guidance_steps,
+            )
+        return self.sample(
+            conditioning, latent, seed, denoise.steps, denoise.cfg,
+            denoise.sampler, denoise.scheduler,
+            latent_is_empty=True,
+            prompt_adherence_strength=cfg.prompt_adherence_strength,
+            prompt_adherence_text_scale=cfg.prompt_adherence_text_scale,
+            negative_cond=negative,
+            negative_guidance_strength=cfg.negative_guidance_strength,
+            negative_guidance_steps=cfg.negative_guidance_steps,
+            runtime_adapter_windows=runtime_adapter_windows(request.plan),
+        )
+
     @staticmethod
     def empty_latent(width: int, height: int, batch_size: int = 1) -> Tensor:
         """Create an empty latent batch."""
@@ -474,7 +547,7 @@ class Krea2Pipeline(ComponentRuntime):
         return latent.squeeze(2).float()
 
     @torch.no_grad()
-    def vae_decode(self, latent: Tensor, *, degrid: bool = True) -> Tensor:
+    def decode_vae(self, latent: Tensor, *, degrid: bool = True) -> Tensor:
         """Decode ``(B, 16, h, w)`` latents to BHWC pixels in ``[0, 1]``.
 
         Items decode one at a time: VAE activation memory grows with the
@@ -484,7 +557,7 @@ class Krea2Pipeline(ComponentRuntime):
         z = latent.to(self.device, self.dtype)
         if z.ndim == 4:
             z = z.unsqueeze(2)
-        vae = self.decode_vae
+        vae = self.decode_vae_model
 
         def finish(pixels: Tensor) -> Tensor:
             pixels = pixels.squeeze(2)
@@ -514,7 +587,7 @@ class Krea2Pipeline(ComponentRuntime):
             negative_guidance_strength=settings.negative_guidance_strength,
             negative_guidance_steps=settings.negative_guidance_steps,
         )
-        return self.vae_decode(samples, degrid=settings.degrid)
+        return self.decode_vae(samples, degrid=settings.degrid)
 
     def _prepare_context(
         self,

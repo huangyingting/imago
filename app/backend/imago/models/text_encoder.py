@@ -45,7 +45,7 @@ from ..lru import LruCache
 from .qwen_chat import IMAGE_PAD, chat_conversation, chat_template
 from ..loaders import attach_checkpoint_metadata
 from ..lora import load_lora_file, lora_pairs, lora_scale
-from ..quantization import FLOAT8_DTYPES, parse_quantized_checkpoint
+from ..quantization import FLOAT8_DTYPES, FP8_KERNEL_BACKENDS, parse_quantized_checkpoint
 from .. import int8, loaders, marlin, native_fp8, quantization
 from ..marlin import MarlinFP8Linear, ScaledFP8Embedding
 from ..native_fp8 import NativeFP8Linear
@@ -416,7 +416,6 @@ class Qwen3VLTextEncoder(torch.nn.Module):
             model = Qwen3VLTextModel(self.config.text_config)
         model = model.to(dtype)
 
-
         checkpoint_state = parse_quantized_checkpoint(
             loaders.attach_checkpoint_metadata(checkpoint, load_file(checkpoint)),
             label="Qwen",
@@ -438,9 +437,50 @@ class Qwen3VLTextEncoder(torch.nn.Module):
             expected_keys,
             label="Qwen",
         )
-        text_sd = checkpoint_state.state
         text_int8_specs = checkpoint_state.int8_specs
         text_scales = checkpoint_state.fp8_scales
+        backend, reservation = self._select_backend(checkpoint_state, fp8_backend, int8_backend)
+        self._conversion_reservation = reservation
+        converted = self._converted_weights(checkpoint_state, backend)
+        model.requires_grad_(False)
+        missing, unexpected = model.load_state_dict(
+            converted,
+            strict=False,
+            assign=True,
+        )
+        missing = [m for m in missing if "rotary_emb.inv_freq" not in m]
+        if missing or unexpected:
+            raise RuntimeError(f"text encoder weight mismatch: missing={missing[:5]} unexpected={unexpected[:5]}")
+        del checkpoint_state, converted
+
+        if backend in {"kernel", "native", "marlin"}:
+            self._install_quantized_layers(model, backend, text_int8_specs, text_scales)
+            self._on_device = True
+        else:
+            model = model.to(dtype=dtype)
+            self._on_device = bool(text_int8_specs)
+        # Non-persistent RoPE buffers stay on meta after assign loading.
+        model.rotary_emb = type(model.rotary_emb)(self.config.text_config)
+        if backend in FP8_KERNEL_BACKENDS or text_int8_specs:
+            model.rotary_emb.to(self.device)
+        meta = [n for n, t in list(model.named_parameters()) + list(model.named_buffers()) if t.is_meta]
+        if meta:
+            raise RuntimeError(f"text encoder tensors left on meta device: {meta[:5]}")
+
+        self.model = model.eval().requires_grad_(False)
+        self.keep_loaded = keep_loaded
+        if text_int8_specs and reservation is not None:
+            reservation.release()
+            self._conversion_reservation = None
+
+    def _select_backend(
+        self, checkpoint_state: Any, fp8_backend: str, int8_backend: str,
+    ) -> tuple[str, Any]:
+        """The weight backend for ``checkpoint_state`` (``convert``, the INT8
+        ``kernel``, or ``native``/``marlin`` FP8) and the device memory an
+        ``auto`` conversion reserved, if any."""
+        dtype = self.dtype
+        text_int8_specs = checkpoint_state.int8_specs
         uses_float8 = checkpoint_state.kind == "fp8"
         converted_bytes = checkpoint_state.converted_nbytes(dtype)
         selected_int8_backend = (
@@ -475,26 +515,34 @@ class Qwen3VLTextEncoder(torch.nn.Module):
             )
             else None
         )
-        self._conversion_reservation = reservation
         if text_int8_specs:
             assert selected_int8_backend is not None
-            backend = selected_int8_backend
-        else:
-            backend = (
-                "convert"
-                if reservation is not None
-                else loaders._resolve_weight_only_fp8_backend(
-                    fp8_backend,
-                    self.device,
-                    dtype,
-                    converted_bytes,
-                    available_bytes=0 if fp8_backend == "auto" else None,
-                )
-                if uses_float8
-                else "convert"
+            return selected_int8_backend, reservation
+        backend = (
+            "convert"
+            if reservation is not None
+            else loaders._resolve_weight_only_fp8_backend(
+                fp8_backend,
+                self.device,
+                dtype,
+                converted_bytes,
+                available_bytes=0 if fp8_backend == "auto" else None,
             )
+            if uses_float8
+            else "convert"
+        )
+        return backend, reservation
+
+    def _converted_weights(self, checkpoint_state: Any, backend: str) -> dict[str, torch.Tensor]:
+        """The checkpoint's tensors as ``backend`` loads them: quantized
+        weights kept for a kernel backend, else dequantized to the compute
+        dtype; dense weights stage on the CPU unless the encoder stays on
+        its device."""
+        dtype = self.dtype
+        text_int8_specs = checkpoint_state.int8_specs
+        text_scales = checkpoint_state.fp8_scales
         converted = {}
-        for key, value in text_sd.items():
+        for key, value in checkpoint_state.state.items():
             if key in text_int8_specs and backend == "convert":
                 converted[key] = int8.dequantize_int8_convrot(
                     value,
@@ -506,7 +554,7 @@ class Qwen3VLTextEncoder(torch.nn.Module):
                 converted[key] = value.to(self.device)
             elif (
                 value.dtype in FLOAT8_DTYPES
-                and backend in {"native", "marlin"}
+                and backend in FP8_KERNEL_BACKENDS
             ):
                 converted[key] = value.to(self.device)
             elif value.dtype in FLOAT8_DTYPES:
@@ -519,26 +567,23 @@ class Qwen3VLTextEncoder(torch.nn.Module):
                 converted[key] = value.to(
                     device=(
                         self.device
-                        if backend in {"native", "marlin"} or text_int8_specs
+                        if backend in FP8_KERNEL_BACKENDS or text_int8_specs
                         else "cpu"
                     ),
                     dtype=dtype,
                 )
-        model.requires_grad_(False)
-        missing, unexpected = model.load_state_dict(
-            converted,
-            strict=False,
-            assign=True,
-        )
-        missing = [m for m in missing if "rotary_emb.inv_freq" not in m]
-        if missing or unexpected:
-            raise RuntimeError(f"text encoder weight mismatch: missing={missing[:5]} unexpected={unexpected[:5]}")
-        del checkpoint_state, text_sd, converted
+        return converted
 
-        if text_int8_specs and backend == "kernel":
+    def _install_quantized_layers(
+        self, model: torch.nn.Module, backend: str, int8_specs: Any, fp8_scales: Any,
+    ) -> None:
+        """Swap ``model``'s linears (and FP8 embedding, plus the tied LM
+        head) for ``backend``'s kernel layers."""
+        dtype = self.dtype
+        if backend == "kernel":
             converted_count = int8.convert_int8_linears(
                 model,
-                text_int8_specs,
+                int8_specs,
                 dtype,
             )
             if not converted_count:
@@ -546,61 +591,43 @@ class Qwen3VLTextEncoder(torch.nn.Module):
                     "INT8 ConvRot selected but no compatible Qwen linear "
                     "layers were found"
                 )
-            self._on_device = True
-        elif backend in {"native", "marlin"}:
-            embedding = model.embed_tokens
-            embedding_scale = text_scales.get("embed_tokens.weight")
-            if embedding.weight.dtype in FLOAT8_DTYPES:
-                if getattr(self.config.text_config, "tie_word_embeddings", True):
-                    linear_type = (
-                        NativeFP8Linear if backend == "native" else MarlinFP8Linear
-                    )
-                    self.lm_head = linear_type.from_weight(
-                        embedding.weight,
-                        dtype,
-                        weight_scale=embedding_scale,
-                    )
-                model.embed_tokens = ScaledFP8Embedding(
+            return
+        embedding = model.embed_tokens
+        embedding_scale = fp8_scales.get("embed_tokens.weight")
+        if embedding.weight.dtype in FLOAT8_DTYPES:
+            if getattr(self.config.text_config, "tie_word_embeddings", True):
+                linear_type = (
+                    NativeFP8Linear if backend == "native" else MarlinFP8Linear
+                )
+                self.lm_head = linear_type.from_weight(
                     embedding.weight,
-                    embedding_scale,
                     dtype,
+                    weight_scale=embedding_scale,
                 )
-            conversion = (
-                native_fp8.convert_native_fp8_linears(model, dtype, text_scales)
-                if backend == "native"
-                else marlin.convert_fp8_linears(model, dtype, text_scales)
+            model.embed_tokens = ScaledFP8Embedding(
+                embedding.weight,
+                embedding_scale,
+                dtype,
             )
-            if (
-                conversion.converted == 0
-                and not (
-                    backend == "native"
-                    and (
-                        conversion.skipped
-                        or isinstance(self.lm_head, NativeFP8Linear)
-                    )
+        conversion = (
+            native_fp8.convert_native_fp8_linears(model, dtype, fp8_scales)
+            if backend == "native"
+            else marlin.convert_fp8_linears(model, dtype, fp8_scales)
+        )
+        if (
+            conversion.converted == 0
+            and not (
+                backend == "native"
+                and (
+                    conversion.skipped
+                    or isinstance(self.lm_head, NativeFP8Linear)
                 )
-            ):
-                raise RuntimeError(
-                    f"{backend} FP8 selected but no compatible Qwen linear "
-                    "layers were found"
-                )
-            self._on_device = True
-        else:
-            model = model.to(dtype=dtype)
-            self._on_device = bool(text_int8_specs)
-        # Non-persistent RoPE buffers stay on meta after assign loading.
-        model.rotary_emb = type(model.rotary_emb)(self.config.text_config)
-        if backend in {"native", "marlin"} or text_int8_specs:
-            model.rotary_emb.to(self.device)
-        meta = [n for n, t in list(model.named_parameters()) + list(model.named_buffers()) if t.is_meta]
-        if meta:
-            raise RuntimeError(f"text encoder tensors left on meta device: {meta[:5]}")
-
-        self.model = model.eval().requires_grad_(False)
-        self.keep_loaded = keep_loaded
-        if text_int8_specs and reservation is not None:
-            reservation.release()
-            self._conversion_reservation = None
+            )
+        ):
+            raise RuntimeError(
+                f"{backend} FP8 selected but no compatible Qwen linear "
+                "layers were found"
+            )
 
     def _load_visual(self):
         if self._visual is not None:

@@ -376,7 +376,7 @@ def test_moss_workflow_loads_dit_after_text_encoder_without_prefetch(monkeypatch
             self.dit
             return torch.zeros(1, 128, 2, 2)
 
-        def decode(self, latent, degrid=True):
+        def decode_vae(self, latent, degrid=True):
             return torch.zeros(latent.shape[0], 32, 32, 3)
 
     monkeypatch.setattr(workflow, "preflight", lambda _cfg: None)
@@ -575,7 +575,7 @@ def test_moody_v2_single_pass_uses_beta_sigmas_and_full_model_cfg(shared_bundle)
         decode=lambda z, **kwargs: (torch.zeros(1, 3, 32, 32),),
     ))
     conditioning = torch.zeros(1, 3, 16)
-    pipe.decode(pipe.sample_latent(
+    pipe.decode_vae(pipe.sample_latent(
         conditioning,
         conditioning,
         width=32,
@@ -657,7 +657,7 @@ def test_moss_er_sde_uses_simple_sigmas_and_early_negative_skip(shared_bundle, m
         decode=lambda z, **kwargs: (torch.zeros(1, 3, 32, 32),),
     ))
     conditioning = torch.zeros(1, 3, 16)
-    pipe.decode(pipe.sample_latent(
+    pipe.decode_vae(pipe.sample_latent(
         conditioning,
         conditioning,
         width=32,
@@ -1071,7 +1071,7 @@ def test_moss_sampler_uses_fp32_noise_cfg_and_negative_block_22(shared_bundle):
         decode=lambda z, **kwargs: (captured.append(z) or torch.zeros(z.shape[0], 3, 48, 32),),
     ))
     cond = torch.zeros(1, 3, 16)
-    output = pipe.decode(pipe.sample_latent(
+    output = pipe.decode_vae(pipe.sample_latent(
         cond, cond, width=32, height=48, seed=42, steps=2, cfg=3, batch_size=2, sampler_name="euler",
         scheduler="moss", uncond_skip_layers=(22,), uncond_skip_percent=(0.0, 1.0),
     ))
@@ -1106,7 +1106,7 @@ def test_moss_decode_undoes_flux2_normalization_and_patch_packing(shared_bundle,
         config=SimpleNamespace(batch_norm_eps=0),
         decode=decode,
     ))
-    output = pipe.decode(pipe.sample_latent(
+    output = pipe.decode_vae(pipe.sample_latent(
         torch.zeros(1, 3, 16), None, width=48, height=32, seed=42, steps=1, cfg=1, batch_size=1,
         sampler_name="euler", scheduler="moss", uncond_skip_layers=(), uncond_skip_percent=(0.0, 0.0),
     ))

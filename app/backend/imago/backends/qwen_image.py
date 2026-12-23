@@ -29,7 +29,7 @@ from ..models.text_encoder import (
 from ..degrid import suppress_vae_nyquist_grid
 from ..vae_decode import decode_items
 from ..components import COMPONENTS, Component, ComponentCache, ComponentRuntime
-from .component_backend import ComponentBackend
+from .component_backend import ComponentBackend, RuntimeSession
 from .base import RefineSettings, RenderRequest, StageTimer, progress_label
 from .configuration import RuntimeEnvironment, bundle_assets, runtime_settings, settings_options
 from .qwen_image_contract import DENOISE_PROGRAM_ID, DESCRIPTOR, REMOVE_BACKGROUND_PROMPT
@@ -453,50 +453,6 @@ class QwenImageRuntime(ComponentRuntime):
         return self.decode_vae(samples, preserve_alpha=(out_ch == 4), degrid=settings.degrid)[..., :out_ch]
 
 
-@dataclass
-class QwenImageRenderSession:
-    runtime: QwenImageRuntime
-    conditioning: Tensor
-    negative_conditioning: Tensor | None
-    image_slots: tuple[int, ...]
-    negative_image_slots: tuple[int, ...]
-    ref_latents: tuple[Tensor, ...]
-    rendered_prompt: str
-    width: int
-    height: int
-    steps: int
-    cfg: float
-    sampler_name: str
-    scheduler: str
-    batch_size: int = 1
-    preserve_alpha: bool = False
-    vae_degrid: bool = True
-
-    def sample_latent(self, seed: int) -> Tensor:
-        return self.runtime.sample_latent(
-            self.conditioning,
-            negative=self.negative_conditioning,
-            ref_latents=self.ref_latents,
-            image_slots=self.image_slots,
-            negative_image_slots=self.negative_image_slots,
-            width=self.width,
-            height=self.height,
-            steps=self.steps,
-            cfg=self.cfg,
-            sampler_name=self.sampler_name,
-            scheduler=self.scheduler,
-            seed=seed,
-            batch_size=self.batch_size,
-        )
-
-    def decode(self, samples: Tensor) -> Tensor:
-        return self.runtime.decode_vae(
-            samples,
-            preserve_alpha=self.preserve_alpha,
-            degrid=self.vae_degrid,
-        )
-
-
 class QwenImageBackend(ComponentBackend):
     descriptor = DESCRIPTOR
     model_config = staticmethod(model_config)
@@ -511,7 +467,7 @@ class QwenImageBackend(ComponentBackend):
         *,
         stage: StageTimer,
         say,
-    ) -> QwenImageRenderSession:
+    ) -> RuntimeSession:
         inputs = request.inputs
         denoise = request.plan.render.denoise
         edit_mode = inputs.reference_mode
@@ -554,22 +510,23 @@ class QwenImageBackend(ComponentBackend):
             edit_mode == "remove_background"
             or prompt_requests_alpha(prompt)
         )
-        return QwenImageRenderSession(
-            runtime=runtime,
-            conditioning=pos,
-            negative_conditioning=neg,
-            image_slots=tuple(pos_slots),
-            negative_image_slots=tuple(neg_slots),
-            ref_latents=tuple(ref_latents),
-            rendered_prompt=prompt,
-            width=width,
-            height=height,
-            steps=denoise.steps,
-            cfg=float(denoise.cfg),
-            sampler_name=denoise.sampler,
-            scheduler=denoise.scheduler,
-            batch_size=request.plan.intent.batch_size,
-            preserve_alpha=preserve_alpha,
-            vae_degrid=inputs.vae_degrid,
+        return RuntimeSession(
+            runtime,
+            pos,
+            prompt,
+            sample_args={
+                "negative": neg,
+                "ref_latents": tuple(ref_latents),
+                "image_slots": tuple(pos_slots),
+                "negative_image_slots": tuple(neg_slots),
+                "width": width,
+                "height": height,
+                "steps": denoise.steps,
+                "cfg": float(denoise.cfg),
+                "sampler_name": denoise.sampler,
+                "scheduler": denoise.scheduler,
+                "batch_size": request.plan.intent.batch_size,
+            },
+            decode_args={"preserve_alpha": preserve_alpha, "degrid": inputs.vae_degrid},
         )
 

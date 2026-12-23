@@ -9,7 +9,7 @@ from urllib.parse import quote
 
 from ..image_catalog import DEFAULT_PAGE_SIZE, IMAGE_ID_PATTERN, ImageNotFoundError, InvalidImageRequest, _build_image_archive, _deployment_active
 from ..image_description import (
-    CONTENT_TYPES_BY_FORMAT as IMAGE_DESCRIPTION_FORMATS,
+    CONTENT_TYPES_BY_FORMAT,
     InvalidImageDescription,
     MAX_UPLOAD_BYTES as MAX_IMAGE_DESCRIPTION_BYTES,
 )
@@ -94,11 +94,7 @@ class ImageRoutes:
             query = self._query(target.query, {"rev"})
             requested_revision = query.get("rev")
             record = self.catalog.get(image_id, revision=requested_revision)
-            media_type = {
-                "PNG": "image/png",
-                "JPEG": "image/jpeg",
-                "WEBP": "image/webp",
-            }[record.image_format]
+            media_type = CONTENT_TYPES_BY_FORMAT[record.image_format]
             disposition = (
                 "inline; filename*=UTF-8''"
                 + quote(record.path.name, safe="")
@@ -274,7 +270,7 @@ class ImageRoutes:
             )
             return
         record = self.catalog.get(image_id)
-        content_type = IMAGE_DESCRIPTION_FORMATS.get(
+        content_type = CONTENT_TYPES_BY_FORMAT.get(
             record.image_format
         )
         if content_type is None:
