@@ -41,25 +41,19 @@ def _auto_limit(grid: Tensor) -> Tensor:
     return (torch.quantile(flat, 0.75, dim=1) * 3.0).clamp(*_AUTO_LIMIT_RANGE)
 
 
-def suppress_vae_nyquist_grid(
-    pixels_bchw: Tensor,
-    *,
-    limit: float | None = None,
-) -> Tensor:
+def suppress_vae_nyquist_grid(pixels_bchw: Tensor) -> Tensor:
     """Suppress the faint 2px Nyquist lattice produced by Wan/Qwen-Image VAEs.
 
     Uses a separable 9-tap alternating binomial notch with 2D response
     ``(1 - sin^8(wx/2))(1 - sin^8(wy/2))`` — an exact zero at 2px horizontal,
     vertical, and checkerboard frequencies and flat 8th-order unity at DC and
-    lower frequencies. The removed component is clamped to ``[-limit, limit]``
-    (per image from the residual when ``limit`` is None) so real high-contrast
+    lower frequencies. The removed component is clamped to a per-image cap
+    taken from the residual, so real high-contrast
     edges pass through, and images without a measurable phase-locked lattice
     are returned untouched. Detection and auto limit follow the DeGrid node
     (lunaaispace-eng, Apache-2.0).
     """
     if pixels_bchw.shape[-1] < 5 or pixels_bchw.shape[-2] < 5:
-        return pixels_bchw
-    if limit is not None and limit <= 0.0:
         return pixels_bchw
     x = pixels_bchw.float()
     channels = x.shape[1]
@@ -73,11 +67,7 @@ def suppress_vae_nyquist_grid(
     present = _lattice_amplitude(grid) >= NYQUIST_GRID_FLOOR
     if not bool(present.any()):
         return pixels_bchw
-    cap = (
-        _auto_limit(grid)
-        if limit is None
-        else torch.full((x.shape[0],), float(limit), device=x.device)
-    ).view(-1, 1, 1, 1)
+    cap = _auto_limit(grid).view(-1, 1, 1, 1)
     grid = torch.maximum(torch.minimum(grid, cap), -cap)
     grid = grid * present.view(-1, 1, 1, 1)
     out = (x - grid).clamp_(0.0, 1.0)
