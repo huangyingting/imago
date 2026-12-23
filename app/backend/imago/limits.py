@@ -4,8 +4,11 @@ proxy. This module imports nothing so the proxy can use it without torch."""
 MAX_PROMPT_LENGTH = 32_768
 #: The enhancement preset that returns the base render unchanged.
 BASE_ONLY_PRESET = "base-only"
+#: The thumbnail sides the Studio asks for (gallery tiles and the preview),
+#: which the service encodes in the background as soon as an image appears.
+THUMBNAIL_SIDES = (256, 512, 1024)
 #: The longest side ``GET /v1/images/{id}/thumbnail`` renders.
-MAX_THUMBNAIL_SIDE = 1024
+MAX_THUMBNAIL_SIDE = THUMBNAIL_SIDES[-1]
 MAX_SAMPLING_STEPS = 100
 #: Generation and tiled-redraw seeds are unsigned 64-bit integers.
 MAX_SEED = (1 << 64) - 1

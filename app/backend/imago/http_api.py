@@ -26,7 +26,7 @@ from hashlib import blake2b
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Callable, Iterable
+from typing import TYPE_CHECKING, Any, Callable, Iterable, NamedTuple
 from urllib.parse import parse_qs, quote, urlsplit
 
 from PIL import Image, ImageOps, UnidentifiedImageError
@@ -81,6 +81,7 @@ from .limits import (
     MAX_PROMPT_LENGTH,
     MAX_SAMPLING_STEPS,
     MAX_THUMBNAIL_SIDE,
+    THUMBNAIL_SIDES,
     NEGATIVE_GUIDANCE_CFG,
     REFERENCE_RESOLUTION_CHOICES,
 )
@@ -135,9 +136,10 @@ DEFAULT_THUMBNAIL_SIDE = 512
 # page opens at once, and the overflow is dropped rather than refused, costing
 # the client a full SYN-retransmission timeout.
 LISTEN_BACKLOG = 128
-# Sides warmed in the background as soon as an image is published, so a gallery
-# tile is served from cache instead of paying for a decode of the original.
-WARM_THUMBNAIL_SIDES = (256, 512)
+# Sides warmed in the background as soon as an image is published, so gallery
+# tiles and the detail preview are served from cache instead of paying for a
+# decode of the original.
+WARM_THUMBNAIL_SIDES = THUMBNAIL_SIDES
 THUMBNAIL_WARM_WORKERS = 2
 THUMBNAIL_ENCODE_WORKERS = 4
 # WebP effort. 4 encodes a 512px tile in roughly half the time of 6 and costs
@@ -164,6 +166,8 @@ MAX_CACHED_MANIFESTS = 128
 IMAGE_CACHE_CONTROL = "private, max-age=300"
 THUMBNAIL_CACHE_CONTROL = "private, max-age=31536000, immutable"
 MAX_JOB_REQUEST_BYTES = 64 * 1024
+#: Region detection, segmentation and redraw requests carry images inline.
+MAX_REGION_REQUEST_BYTES = 40 * 1024 * 1024
 # A 32-case review can contain 68,000 Unicode characters of valid notes.
 MAX_COMPARISON_REVIEW_REQUEST_BYTES = 512 * 1024
 # Bulk gallery actions are interactive, so they are bounded to what a reader
@@ -473,6 +477,7 @@ def composer_limits() -> dict[str, Any]:
         "image_upload_types": list(IMAGE_DESCRIPTION_CONTENT_TYPES),
         # The longest side GET /v1/images/{id}/thumbnail renders.
         "max_thumbnail_side": MAX_THUMBNAIL_SIDE,
+        "thumbnail_sides": list(THUMBNAIL_SIDES),
         "reference_id_pattern": ID_PATTERN,
         "alpha_output_format": ALPHA_OUTPUT_FORMAT,
         "negative_guidance_cfg": NEGATIVE_GUIDANCE_CFG,
@@ -1982,7 +1987,7 @@ class ImageCatalog:
         decoding a cached tile costs a few. `thumbnail` never upscales, so a
         cached tile is a faithful source whenever its side is the larger one.
         """
-        for side in sorted(WARM_THUMBNAIL_SIDES + (MAX_THUMBNAIL_SIDE,)):
+        for side in WARM_THUMBNAIL_SIDES:
             if side <= max_side:
                 continue
             candidate = self._thumbnail_path(record, side)
@@ -2529,6 +2534,33 @@ def _matches_server_authority(
     return request_address == server_address
 
 
+class BodyRequest(NamedTuple):
+    """A POST or PUT request after its body was read: JSON or the raw upload."""
+
+    target: Any
+    parts: list[str]
+    body: Any
+    content_type: str
+
+
+@dataclass(frozen=True)
+class BodyRoute:
+    """One POST or PUT endpoint: the paths it serves, the call it makes, the
+    services it needs, its body kind (``json`` or an ``image`` upload), its
+    size limit and the query keys it accepts."""
+
+    matches: Callable[[str, list[str]], bool]
+    call: Callable[[Any, BodyRequest], None]
+    requires: tuple[str, ...] = ()
+    body: str = "json"
+    max_bytes: int = MAX_JOB_REQUEST_BYTES
+    query: frozenset[str] = frozenset()
+
+
+#: The services every job-producing endpoint needs.
+_JOB_SERVICES = ("submitted_jobs", "job_config")
+
+
 class HandlerCore(BaseHTTPRequestHandler):
     """Shared HTTP plumbing and routing; endpoints live in ``imago.http_routes``."""
 
@@ -3018,6 +3050,128 @@ class HandlerCore(BaseHTTPRequestHandler):
         (lambda parts: len(parts) == 3 and parts[:2] == ["v1", "jobs"], "_get_job"),
         (lambda parts: len(parts) >= 3 and parts[:2] == ["v1", "images"], "_get_image"),
     )
+    #: ``(predicate(target, parts), call)`` for DELETE paths, in order.
+    _DELETE_ROUTES = (
+        (lambda _, parts: len(parts) == 3 and parts[:2] == ["v1", "comparisons"],
+         lambda h, target, parts: h._delete_comparison(parts=parts, target=target)),
+        (lambda _, parts: len(parts) == 3 and parts[:2] == ["v1", "workflow-runs"],
+         lambda h, target, parts: h._delete_workflow_run(parts=parts, target=target)),
+        (lambda target, parts: len(parts) == 3 and parts[:2] == ["v1", "workflow-templates"] and not target.query,
+         lambda h, _, parts: h._delete_workflow_template(parts=parts)),
+        (lambda target, parts: len(parts) == 3 and parts[:2] == ["v1", "recipes"] and not target.query,
+         lambda h, _, parts: h._delete_recipe(parts=parts)),
+        (lambda target, _: target.path == "/v1/jobs",
+         lambda h, target, _: h._clear_queued_jobs(target.query)),
+        (lambda _, parts: len(parts) == 3 and parts[:2] == ["v1", "jobs"],
+         lambda h, target, parts: h._cancel_job(parts[2], target.query)),
+        (lambda target, parts: len(parts) == 4 and parts[:2] == ["v1", "images"] and parts[3] == "favorite" and not target.query,
+         lambda h, _, parts: h._set_favorite(parts[2], False)),
+        (lambda target, parts: len(parts) == 3 and parts[:2] == ["v1", "images"] and not target.query,
+         lambda h, _, parts: h._delete_image(parts=parts)),
+    )
+    #: PUT endpoints in match order (``/v1/images/<id>/favorite`` takes no body).
+    _PUT_ROUTES: tuple[BodyRoute, ...] = (
+        BodyRoute(
+            lambda path, _: path == "/v1/defaults",
+            lambda h, r: h._put_recipe_or_defaults(is_defaults=True, parts=r.parts, payload=r.body),
+        ),
+        BodyRoute(
+            lambda _, parts: len(parts) == 3 and parts[:2] == ["v1", "recipes"],
+            lambda h, r: h._put_recipe_or_defaults(is_defaults=False, parts=r.parts, payload=r.body),
+        ),
+        BodyRoute(
+            lambda _, parts: len(parts) == 3 and parts[:2] == ["v1", "workflow-templates"],
+            lambda h, r: h._put_workflow_template(parts=r.parts, payload=r.body),
+        ),
+        BodyRoute(
+            lambda _, parts: len(parts) == 3 and parts[:2] == ["v1", "comparisons"],
+            lambda h, r: h._put_comparison(parts=r.parts, payload=r.body), requires=_JOB_SERVICES,
+        ),
+        BodyRoute(
+            lambda _, parts: len(parts) == 4 and parts[:2] == ["v1", "comparisons"] and parts[3] == "review",
+            lambda h, r: h._put_comparison_review(parts=r.parts, payload=r.body),
+            requires=_JOB_SERVICES, max_bytes=MAX_COMPARISON_REVIEW_REQUEST_BYTES,
+        ),
+    )
+    #: POST endpoints in match order: a route serves only when every
+    #: service it ``requires`` is configured; otherwise the next matches.
+    _POST_ROUTES: tuple[BodyRoute, ...] = (
+        BodyRoute(
+            lambda path, _: path in {"/v1/generation/validate", "/v1/program/preview"},
+            lambda h, r: h._post_generation_preview(
+                is_program_preview=r.target.path == "/v1/program/preview", payload=r.body,
+            ),
+            requires=_JOB_SERVICES,
+        ),
+        BodyRoute(lambda path, _: path == "/v1/jobs", lambda h, r: h._post_jobs(payload=r.body), requires=("submitted_jobs",)),
+        BodyRoute(
+            lambda _, parts: len(parts) == 4 and parts[:2] == ["v1", "jobs"] and parts[3] == "promote",
+            lambda h, r: h._post_promote(parts=r.parts, payload=r.body),
+            requires=_JOB_SERVICES,
+        ),
+        BodyRoute(lambda path, _: path == "/v1/images/delete", lambda h, r: h._post_bulk_delete(payload=r.body)),
+        BodyRoute(lambda path, _: path == "/v1/images/archive", lambda h, r: h._post_archive(payload=r.body)),
+        BodyRoute(lambda path, _: path == "/v1/recipes", lambda h, r: h._post_recipes(payload=r.body)),
+        BodyRoute(
+            lambda path, _: path == "/v1/comparisons",
+            lambda h, r: h._post_comparisons(payload=r.body), requires=_JOB_SERVICES,
+        ),
+        BodyRoute(
+            lambda path, _: path == "/v1/comparisons/preview",
+            lambda h, r: h._post_comparison_preview(payload=r.body), requires=_JOB_SERVICES,
+        ),
+        BodyRoute(lambda path, _: path == "/v1/workflow-templates", lambda h, r: h._post_workflow_templates(payload=r.body)),
+        BodyRoute(
+            lambda path, _: path == "/v1/workflow-runs/preview",
+            lambda h, r: h._post_workflow_run_preview(payload=r.body), requires=_JOB_SERVICES,
+        ),
+        BodyRoute(
+            lambda path, _: path == "/v1/workflow-runs",
+            lambda h, r: h._post_workflow_runs(payload=r.body), requires=_JOB_SERVICES,
+        ),
+        BodyRoute(
+            lambda _, parts: len(parts) == 6 and parts[:2] == ["v1", "workflow-runs"] and parts[3] == "items" and parts[5] == "retry",
+            lambda h, r: h._post_workflow_run_item_retry(parts=r.parts, payload=r.body),
+            requires=_JOB_SERVICES,
+        ),
+        BodyRoute(
+            lambda _, parts: len(parts) == 4 and parts[:2] == ["v1", "workflow-runs"] and parts[3] == "cancel",
+            lambda h, r: h._post_workflow_run_cancel(parts=r.parts), requires=_JOB_SERVICES,
+        ),
+        BodyRoute(
+            lambda _, parts: len(parts) == 4 and parts[:2] == ["v1", "workflow-runs"] and parts[3] == "export-references",
+            lambda h, r: h._post_workflow_run_export_references(parts=r.parts, payload=r.body),
+            requires=(*_JOB_SERVICES, "identity_references"),
+        ),
+        BodyRoute(
+            lambda path, _: path == "/v1/workflow-references/from-images",
+            lambda h, r: h._post_workflow_references_from_images(payload=r.body), requires=("identity_references",),
+        ),
+        *(
+            BodyRoute(
+                lambda path, _, endpoint=endpoint: path == f"/v1/regions/{endpoint}",
+                lambda h, r, endpoint=endpoint: getattr(h, f"_post_regions_{endpoint}")(payload=r.body),
+                requires=("job_config",), max_bytes=MAX_REGION_REQUEST_BYTES,
+            )
+            for endpoint in ("detect", "segment", "redraw", "save")
+        ),
+        BodyRoute(
+            lambda path, _: path == "/v1/images/describe",
+            lambda h, r: h._post_image_description(content_type=r.content_type, raw=r.body),
+            requires=("image_describer",), body="image", max_bytes=MAX_IMAGE_DESCRIPTION_BYTES,
+        ),
+        *(
+            BodyRoute(
+                lambda path, _, endpoint=endpoint: path == endpoint,
+                lambda h, r, edit=edit: h._post_reference_upload(
+                    content_type=r.content_type, is_edit_reference=edit, raw=r.body, target=r.target,
+                ),
+                requires=("identity_references",), body="image", max_bytes=MAX_IMAGE_DESCRIPTION_BYTES,
+                query=frozenset({"kind"}) if edit else frozenset(),
+            )
+            for endpoint, edit in (("/v1/edit-references", True), ("/v1/identity-references", False))
+        ),
+    )
 
     def do_GET(self) -> None:
         target = urlsplit(self.path)
@@ -3165,86 +3319,135 @@ class HandlerCore(BaseHTTPRequestHandler):
             return True
         return False
 
-    def do_DELETE(self) -> None:
+    def _accepts_mutation(self) -> bool:
+        """Whether a POST, PUT or DELETE may proceed: same origin and no
+        deployment under way. Otherwise the refusal is already sent."""
         if self._reject_cross_origin_mutation():
-            return
-        if _deployment_active(
-            self.deployment_marker,
-            self.deployment_journal,
-        ):
+            return False
+        if _deployment_active(self.deployment_marker, self.deployment_journal):
             self._error(
                 HTTPStatus.SERVICE_UNAVAILABLE,
                 "service_unavailable",
                 "updates are paused during deployment",
             )
+            return False
+        return True
+
+    def do_DELETE(self) -> None:
+        if not self._accepts_mutation():
             return
         target = urlsplit(self.path)
         parts = [part for part in target.path.split("/") if part]
-        if (
-            len(parts) == 3
-            and parts[:2] == ["v1", "comparisons"]
-        ):
-            self._delete_comparison(parts=parts, target=target)
-            return
-        if (
-            len(parts) == 3
-            and parts[:2] == ["v1", "workflow-runs"]
-        ):
-            self._delete_workflow_run(parts=parts, target=target)
-            return
-        if (
-            len(parts) == 3
-            and parts[:2] == ["v1", "workflow-templates"]
-            and not target.query
-        ):
-            self._delete_workflow_template(parts=parts)
-            return
-        if (
-            len(parts) == 3
-            and parts[:2] == ["v1", "recipes"]
-            and not target.query
-        ):
-            self._delete_recipe(parts=parts)
-            return
-        if target.path == "/v1/jobs":
-            self._clear_queued_jobs(target.query)
-            return
-        if len(parts) == 3 and parts[:2] == ["v1", "jobs"]:
-            self._cancel_job(parts[2], target.query)
-            return
-        if (
-            len(parts) == 4
-            and parts[:2] == ["v1", "images"]
-            and parts[3] == "favorite"
-            and not target.query
-        ):
-            self._set_favorite(parts[2], False)
-            return
-        if (
-            len(parts) != 3
-            or parts[:2] != ["v1", "images"]
-            or target.query
-        ):
+        route = next((call for matches, call in self._DELETE_ROUTES if matches(target, parts)), None)
+        if route is None:
             self._error(
                 HTTPStatus.NOT_FOUND,
                 "not_found",
                 "endpoint not found",
             )
             return
-        self._delete_image(parts=parts)
+        route(self, target, parts)
 
-    def do_POST(self) -> None:
-        if self._reject_cross_origin_mutation():
-            return
-        if _deployment_active(
-            self.deployment_marker,
-            self.deployment_journal,
+    def _route(self, routes: tuple[BodyRoute, ...], path: str, parts: list[str]) -> BodyRoute | None:
+        """The first of ``routes`` serving ``path`` whose services are configured."""
+        return next(
+            (
+                route for route in routes
+                if route.matches(path, parts)
+                and all(getattr(self, service) is not None for service in route.requires)
+            ),
+            None,
+        )
+
+    def _read_route_body(self, route: BodyRoute, target: Any, parts: list[str]) -> BodyRequest | None:
+        """Check ``route``'s query, content type and length, then read its
+        body: parsed JSON or the raw upload. ``None`` once an error is sent."""
+        if target.query and (not route.query or set(parse_qs(target.query)) != route.query):
+            self._error(
+                HTTPStatus.BAD_REQUEST,
+                "invalid_request",
+                "this endpoint does not accept these query parameters",
+            )
+            return None
+        if self.headers.get("Transfer-Encoding") is not None:
+            self._error(
+                HTTPStatus.BAD_REQUEST,
+                "invalid_request",
+                "transfer encoding is not supported",
+            )
+            return None
+        upload = route.body == "image"
+        content_type = self.headers.get_content_type()
+        if content_type not in (IMAGE_DESCRIPTION_CONTENT_TYPES if upload else {"application/json"}):
+            self._error(
+                HTTPStatus.UNSUPPORTED_MEDIA_TYPE,
+                "unsupported_media_type",
+                (
+                    "Content-Type must be image/png, image/jpeg, or image/webp"
+                    if upload
+                    else "Content-Type must be application/json"
+                ),
+            )
+            return None
+        raw_length = self.headers.get("Content-Length")
+        if raw_length is None:
+            self._error(
+                HTTPStatus.LENGTH_REQUIRED,
+                "length_required",
+                "Content-Length is required",
+            )
+            return None
+        try:
+            length = int(raw_length)
+        except ValueError:
+            self._error(
+                HTTPStatus.BAD_REQUEST,
+                "invalid_request",
+                "Content-Length must be an integer",
+            )
+            return None
+        if length < 0:
+            self._error(
+                HTTPStatus.BAD_REQUEST,
+                "invalid_request",
+                "Content-Length must not be negative",
+            )
+            return None
+        if length > route.max_bytes:
+            self._error(
+                HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
+                "request_too_large",
+                f"{'image upload' if upload else 'job request'} must be at most {route.max_bytes} bytes",
+            )
+            return None
+        raw = self.rfile.read(length)
+        if len(raw) != length:
+            self._error(
+                HTTPStatus.BAD_REQUEST,
+                "invalid_request",
+                "request body ended before Content-Length bytes arrived",
+            )
+            return None
+        if upload:
+            return BodyRequest(target, parts, raw, content_type)
+        try:
+            payload = json.loads(raw.decode("utf-8"))
+        except (
+            UnicodeDecodeError,
+            json.JSONDecodeError,
+            RecursionError,
+            ValueError,
         ):
             self._error(
-                HTTPStatus.SERVICE_UNAVAILABLE,
-                "service_unavailable",
-                "updates are paused during deployment",
+                HTTPStatus.BAD_REQUEST,
+                "invalid_json",
+                "request body must be valid UTF-8 JSON",
             )
+            return None
+        return BodyRequest(target, parts, payload, content_type)
+
+    def do_POST(self) -> None:
+        if not self._accepts_mutation():
             return
         target = urlsplit(self.path)
         parts = [part for part in target.path.split("/") if part]
@@ -3269,290 +3472,16 @@ class HandlerCore(BaseHTTPRequestHandler):
             # skips the upload machinery below entirely.
             self._describe_catalog_image(parts[2], target.query)
             return
-        is_program_preview = target.path == "/v1/program/preview"
-        is_generation_preview = target.path in {"/v1/generation/validate", "/v1/program/preview"} and self.submitted_jobs is not None and self.job_config is not None
-        is_jobs = target.path == "/v1/jobs" and self.submitted_jobs is not None
-        is_promote = len(parts) == 4 and parts[:2] == ["v1", "jobs"] and parts[3] == "promote" and self.submitted_jobs is not None and self.job_config is not None
-        is_bulk_delete = target.path == "/v1/images/delete"
-        is_archive = target.path == "/v1/images/archive"
-        is_recipes = target.path == "/v1/recipes"
-        is_comparisons = (
-            target.path == "/v1/comparisons"
-            and self.submitted_jobs is not None
-            and self.job_config is not None
-        )
-        is_comparison_preview = (
-            target.path == "/v1/comparisons/preview"
-            and self.submitted_jobs is not None
-            and self.job_config is not None
-        )
-        is_workflow_templates = target.path == "/v1/workflow-templates"
-        is_workflow_run_preview = (
-            target.path == "/v1/workflow-runs/preview"
-            and self.submitted_jobs is not None
-            and self.job_config is not None
-        )
-        is_workflow_runs = (
-            target.path == "/v1/workflow-runs"
-            and self.submitted_jobs is not None
-            and self.job_config is not None
-        )
-        is_workflow_run_item_retry = (
-            len(parts) == 6
-            and parts[:2] == ["v1", "workflow-runs"]
-            and parts[3] == "items"
-            and parts[5] == "retry"
-            and self.submitted_jobs is not None
-            and self.job_config is not None
-        )
-        is_workflow_run_cancel = (
-            len(parts) == 4
-            and parts[:2] == ["v1", "workflow-runs"]
-            and parts[3] == "cancel"
-            and self.submitted_jobs is not None
-            and self.job_config is not None
-        )
-        is_workflow_run_export_references = (
-            len(parts) == 4
-            and parts[:2] == ["v1", "workflow-runs"]
-            and parts[3] == "export-references"
-            and self.submitted_jobs is not None
-            and self.job_config is not None
-            and self.identity_references is not None
-        )
-        is_workflow_references_from_images = (
-            target.path == "/v1/workflow-references/from-images"
-            and self.identity_references is not None
-        )
-        is_region_detect = (
-            target.path == "/v1/regions/detect"
-            and self.job_config is not None
-        )
-        is_region_segment = (
-            target.path == "/v1/regions/segment"
-            and self.job_config is not None
-        )
-        is_region_redraw = (
-            target.path == "/v1/regions/redraw"
-            and self.job_config is not None
-        )
-        is_region_save = (
-            target.path == "/v1/regions/save"
-            and self.job_config is not None
-        )
-        is_region_post = (
-            is_region_detect
-            or is_region_segment
-            or is_region_redraw
-            or is_region_save
-        )
-        is_description = (
-            target.path == "/v1/images/describe"
-            and self.image_describer is not None
-        )
-        is_edit_reference = target.path == "/v1/edit-references" and self.identity_references is not None
-        is_identity_reference = (
-            target.path == "/v1/identity-references"
-            and self.identity_references is not None
-        )
-        if not (
-            is_jobs
-            or is_promote
-            or is_generation_preview
-            or is_description
-            or is_identity_reference
-            or is_edit_reference
-            or is_bulk_delete
-            or is_archive
-            or is_recipes
-            or is_comparisons
-            or is_comparison_preview
-            or is_workflow_templates
-            or is_workflow_run_preview
-            or is_workflow_runs
-            or is_workflow_run_item_retry
-            or is_workflow_run_cancel
-            or is_workflow_run_export_references
-            or is_workflow_references_from_images
-            or is_region_post
-        ):
+        route = self._route(self._POST_ROUTES, target.path, parts)
+        if route is None:
             self._method_not_allowed()
             return
-        if target.query and (not is_edit_reference or set(parse_qs(target.query)) != {"kind"}):
-            self._error(
-                HTTPStatus.BAD_REQUEST,
-                "invalid_request",
-                "this endpoint does not accept these query parameters",
-            )
-            return
-        if self.headers.get("Transfer-Encoding") is not None:
-            self._error(
-                HTTPStatus.BAD_REQUEST,
-                "invalid_request",
-                "transfer encoding is not supported",
-            )
-            return
-        content_type = self.headers.get_content_type()
-        supported_content_types = (
-            IMAGE_DESCRIPTION_CONTENT_TYPES
-            if is_description or is_identity_reference or is_edit_reference
-            else {"application/json"}
-        )
-        if content_type not in supported_content_types:
-            self._error(
-                HTTPStatus.UNSUPPORTED_MEDIA_TYPE,
-                "unsupported_media_type",
-                (
-                    "Content-Type must be image/png, image/jpeg, or "
-                    "image/webp"
-                    if is_description or is_identity_reference or is_edit_reference
-                    else "Content-Type must be application/json"
-                ),
-            )
-            return
-        raw_length = self.headers.get("Content-Length")
-        if raw_length is None:
-            self._error(
-                HTTPStatus.LENGTH_REQUIRED,
-                "length_required",
-                "Content-Length is required",
-            )
-            return
-        try:
-            length = int(raw_length)
-        except ValueError:
-            self._error(
-                HTTPStatus.BAD_REQUEST,
-                "invalid_request",
-                "Content-Length must be an integer",
-            )
-            return
-        if length < 0:
-            self._error(
-                HTTPStatus.BAD_REQUEST,
-                "invalid_request",
-                "Content-Length must not be negative",
-            )
-            return
-        max_length = (
-            MAX_REGION_REQUEST_BYTES
-            if is_region_post
-            else (
-                MAX_IMAGE_DESCRIPTION_BYTES
-                if is_description or is_identity_reference or is_edit_reference
-                else MAX_JOB_REQUEST_BYTES
-            )
-        )
-        if length > max_length:
-            self._error(
-                HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
-                "request_too_large",
-                (
-                    (
-                        "image upload"
-                        if is_description or is_identity_reference or is_edit_reference
-                        else "job request"
-                    )
-                    + f" must be at most {max_length} bytes"
-                ),
-            )
-            return
-        raw = self.rfile.read(length)
-        if len(raw) != length:
-            self._error(
-                HTTPStatus.BAD_REQUEST,
-                "invalid_request",
-                "request body ended before Content-Length bytes arrived",
-            )
-            return
-        if is_description:
-            self._post_image_description(content_type=content_type, raw=raw)
-            return
-        if is_identity_reference or is_edit_reference:
-            self._post_reference_upload(content_type=content_type, is_edit_reference=is_edit_reference, raw=raw, target=target)
-            return
-        try:
-            payload = json.loads(raw.decode("utf-8"))
-        except (
-            UnicodeDecodeError,
-            json.JSONDecodeError,
-            RecursionError,
-            ValueError,
-        ):
-            self._error(
-                HTTPStatus.BAD_REQUEST,
-                "invalid_json",
-                "request body must be valid UTF-8 JSON",
-            )
-            return
-        if is_promote:
-            self._post_promote(parts=parts, payload=payload)
-            return
-        if is_generation_preview:
-            self._post_generation_preview(is_program_preview=is_program_preview, payload=payload)
-            return
-        if is_bulk_delete:
-            self._post_bulk_delete(payload=payload)
-            return
-        if is_archive:
-            self._post_archive(payload=payload)
-            return
-        if is_recipes:
-            self._post_recipes(payload=payload)
-            return
-        if is_comparison_preview:
-            self._post_comparison_preview(payload=payload)
-            return
-        if is_comparisons:
-            self._post_comparisons(payload=payload)
-            return
-        if is_workflow_templates:
-            self._post_workflow_templates(payload=payload)
-            return
-        if is_workflow_run_preview:
-            self._post_workflow_run_preview(payload=payload)
-            return
-        if is_workflow_runs:
-            self._post_workflow_runs(payload=payload)
-            return
-        if is_workflow_run_item_retry:
-            self._post_workflow_run_item_retry(parts=parts, payload=payload)
-            return
-        if is_workflow_run_cancel:
-            self._post_workflow_run_cancel(parts=parts)
-            return
-        if is_workflow_run_export_references:
-            self._post_workflow_run_export_references(parts=parts, payload=payload)
-            return
-        if is_workflow_references_from_images:
-            self._post_workflow_references_from_images(payload=payload)
-            return
-        if is_region_detect:
-            self._post_regions_detect(payload=payload)
-            return
-        if is_region_segment:
-            self._post_regions_segment(payload=payload)
-            return
-        if is_region_redraw:
-            self._post_regions_redraw(payload=payload)
-            return
-        if is_region_save:
-            self._post_regions_save(payload=payload)
-            return
-        self._post_jobs(payload=payload)
+        request = self._read_route_body(route, target, parts)
+        if request is not None:
+            route.call(self, request)
 
     def do_PUT(self) -> None:
-        if self._reject_cross_origin_mutation():
-            return
-        if _deployment_active(
-            self.deployment_marker,
-            self.deployment_journal,
-        ):
-            self._error(
-                HTTPStatus.SERVICE_UNAVAILABLE,
-                "service_unavailable",
-                "updates are paused during deployment",
-            )
+        if not self._accepts_mutation():
             return
         target = urlsplit(self.path)
         parts = [part for part in target.path.split("/") if part]
@@ -3564,121 +3493,13 @@ class HandlerCore(BaseHTTPRequestHandler):
         ):
             self._set_favorite(parts[2], True)
             return
-        is_defaults = target.path == "/v1/defaults"
-        is_recipe = (
-            len(parts) == 3
-            and parts[:2] == ["v1", "recipes"]
-        )
-        is_workflow_template = (
-            len(parts) == 3
-            and parts[:2] == ["v1", "workflow-templates"]
-        )
-        is_comparison = (
-            len(parts) == 3
-            and parts[:2] == ["v1", "comparisons"]
-            and self.submitted_jobs is not None
-            and self.job_config is not None
-        )
-        is_comparison_review = (
-            len(parts) == 4
-            and parts[:2] == ["v1", "comparisons"]
-            and parts[3] == "review"
-            and self.submitted_jobs is not None
-            and self.job_config is not None
-        )
-        if not (
-            is_defaults
-            or is_recipe
-            or is_workflow_template
-            or is_comparison
-            or is_comparison_review
-        ):
+        route = self._route(self._PUT_ROUTES, target.path, parts)
+        if route is None:
             self._method_not_allowed()
             return
-        if target.query:
-            self._error(
-                HTTPStatus.BAD_REQUEST,
-                "invalid_request",
-                "this endpoint does not accept query parameters",
-            )
-            return
-        if self.headers.get_content_type() != "application/json":
-            self._error(
-                HTTPStatus.UNSUPPORTED_MEDIA_TYPE,
-                "unsupported_media_type",
-                "Content-Type must be application/json",
-            )
-            return
-        raw_length = self.headers.get("Content-Length")
-        if raw_length is None:
-            self._error(
-                HTTPStatus.LENGTH_REQUIRED,
-                "length_required",
-                "Content-Length is required",
-            )
-            return
-        try:
-            length = int(raw_length)
-        except ValueError:
-            self._error(
-                HTTPStatus.BAD_REQUEST,
-                "invalid_request",
-                "Content-Length must be an integer",
-            )
-            return
-        request_limit = (
-            MAX_COMPARISON_REVIEW_REQUEST_BYTES
-            if is_comparison_review
-            else MAX_JOB_REQUEST_BYTES
-        )
-        if length < 0 or length > request_limit:
-            too_large = length > request_limit
-            self._error(
-                (
-                    HTTPStatus.REQUEST_ENTITY_TOO_LARGE
-                    if too_large
-                    else HTTPStatus.BAD_REQUEST
-                ),
-                (
-                    "request_too_large"
-                    if too_large
-                    else "invalid_request"
-                ),
-                "request body has an invalid size",
-            )
-            return
-        raw = self.rfile.read(length)
-        if len(raw) != length:
-            self._error(
-                HTTPStatus.BAD_REQUEST,
-                "invalid_request",
-                "request body ended before Content-Length bytes arrived",
-            )
-            return
-        try:
-            payload = json.loads(raw.decode("utf-8"))
-        except (
-            UnicodeDecodeError,
-            json.JSONDecodeError,
-            RecursionError,
-            ValueError,
-        ):
-            self._error(
-                HTTPStatus.BAD_REQUEST,
-                "invalid_json",
-                "request body must be valid UTF-8 JSON",
-            )
-            return
-        if is_comparison_review:
-            self._put_comparison_review(parts=parts, payload=payload)
-            return
-        if is_comparison:
-            self._put_comparison(parts=parts, payload=payload)
-            return
-        if is_workflow_template:
-            self._put_workflow_template(parts=parts, payload=payload)
-            return
-        self._put_recipe_or_defaults(is_defaults=is_defaults, parts=parts, payload=payload)
+        request = self._read_route_body(route, target, parts)
+        if request is not None:
+            route.call(self, request)
 
     def _method_not_allowed(self) -> None:
         self._error(
@@ -4081,10 +3902,14 @@ class HttpApiServer:
         return self._comparison_options_cache.get(cfg)
 
     def _warm_composer_options(self) -> None:
+        """Build the Studio's and the comparison view's options before the
+        first request asks for them."""
         try:
             with self._defaults_lock:
                 snapshot = replace(self.job_config, loras=list(self.job_config.loras))
             self._composer_options_for(snapshot)
+            if self.submitted_jobs is not None:
+                self._comparison_options_for(snapshot)
         except Exception:
             logger.warning("could not pre-build composer options", exc_info=True)
 
@@ -4338,11 +4163,7 @@ from .http_routes.images import ImageRoutes  # noqa: E402
 from .http_routes.jobs import JobRoutes  # noqa: E402
 from .http_routes.recipes import RecipeRoutes  # noqa: E402
 from .http_routes.references import ReferenceRoutes  # noqa: E402
-from .http_routes.regions import (  # noqa: E402
-    MAX_REGION_REQUEST_BYTES,
-    RedrawPreviewStore,
-    RegionRoutes,
-)
+from .http_routes.regions import RedrawPreviewStore, RegionRoutes  # noqa: E402
 from .http_routes.service import ServiceRoutes  # noqa: E402
 from .http_routes.workflows import WorkflowRoutes  # noqa: E402
 

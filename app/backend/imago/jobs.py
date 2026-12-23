@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import copy
 import json
 import logging
@@ -62,6 +63,7 @@ from .workflow import (
     LoraTriggerBucket,
     WorkflowConfig,
 )
+from .text_fields import text_field
 
 logger = logging.getLogger(__name__)
 
@@ -170,22 +172,7 @@ def _boolean(value: object, name: str) -> bool:
     return value
 
 
-def _text(
-    value: object,
-    name: str,
-    *,
-    allow_empty: bool = False,
-) -> str:
-    if not isinstance(value, str):
-        raise InvalidJobRequest(f"{name} must be a string")
-    normalized = value.strip()
-    if not normalized and not allow_empty:
-        raise InvalidJobRequest(f"{name} must not be empty")
-    try:
-        normalized.encode("utf-8")
-    except UnicodeEncodeError as exc:
-        raise InvalidJobRequest(f"{name} must contain valid Unicode") from exc
-    return normalized
+_text = functools.partial(text_field, error=InvalidJobRequest)
 
 
 def _model_id(

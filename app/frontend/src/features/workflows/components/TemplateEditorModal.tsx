@@ -1,6 +1,7 @@
 import { Plus, Trash2, X } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
+import { useDialogFocus, useScrollLock } from "../../../hooks/useOverlay";
 import { isMessageKey, serviceLabel, useI18n } from "../../../i18n";
 import type {
   ModelBackend,
@@ -356,16 +357,12 @@ export function TemplateEditorModal({
     }
   }, [open, initialTemplate, initialDraft, mode, discoveredModes, maxSlotItems]);
 
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !saving) {
-        onClose();
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, saving, onClose]);
+  // Escape closes only the top-most dialog; focus stays inside it.
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useScrollLock(open);
+  useDialogFocus(open, () => {
+    if (!saving) onClose();
+  }, dialogRef);
 
   if (!open) {
     return null;
@@ -568,6 +565,7 @@ export function TemplateEditorModal({
     >
       <div
         className="modal workflow-editor-modal"
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="workflow-editor-title"

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import json
 import os
 import threading
@@ -28,6 +29,7 @@ from .workflow import (
     WorkflowConfig,
     assemble_effective_prompt,
 )
+from .text_fields import text_field
 
 MAX_RECIPES = 100
 MAX_RECIPE_NAME = 80
@@ -67,23 +69,7 @@ def _now() -> str:
     return datetime.now(tz=timezone.utc).isoformat()
 
 
-def _text(
-    value: object,
-    field: str,
-    maximum: int,
-    *,
-    allow_empty: bool = False,
-) -> str:
-    if not isinstance(value, str):
-        raise InvalidRecipeRequest(f"{field} must be a string")
-    normalized = value.strip()
-    if not normalized and not allow_empty:
-        raise InvalidRecipeRequest(f"{field} must not be empty")
-    if len(normalized) > maximum:
-        raise InvalidRecipeRequest(
-            f"{field} must be at most {maximum} characters"
-        )
-    return normalized
+_text = functools.partial(text_field, error=InvalidRecipeRequest)
 
 
 def _output(value: object) -> dict[str, str]:

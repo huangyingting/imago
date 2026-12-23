@@ -150,6 +150,11 @@
     "max": 1.0,
     "min": 0.0
   },
+  "thumbnail_sides": [
+    256,
+    512,
+    1024
+  ],
   "timing_stages": {
     "base_sample": "Base",
     "blend": "Blend",

@@ -220,6 +220,20 @@ function serializeExactJson(payload: unknown): string {
   );
 }
 
+/** The error a failed response reports, from its JSON body when it has one. */
+async function responseError(response: Response): Promise<ApiError> {
+  const text = await response.text();
+  let payload: unknown;
+  if (text) {
+    try {
+      payload = parseApiJson(text);
+    } catch {
+      /* A non-JSON failure still reports through its status. */
+    }
+  }
+  return parseApiError(response.status, response.statusText, payload);
+}
+
 async function requestJson<T>(
   path: string,
   init: RequestInit = {},
@@ -413,16 +427,7 @@ export const api = {
       },
     );
     if (!response.ok) {
-      const text = await response.text();
-      let payload: unknown;
-      if (text) {
-        try {
-          payload = parseApiJson(text);
-        } catch {
-          /* A non-JSON failure still reports through its status. */
-        }
-      }
-      throw parseApiError(response.status, response.statusText, payload);
+      throw await responseError(response);
     }
     return response.blob();
   },
@@ -679,16 +684,7 @@ export const api = {
       signal,
     });
     if (!response.ok) {
-      const text = await response.text();
-      let payload: unknown;
-      if (text) {
-        try {
-          payload = parseApiJson(text);
-        } catch {
-          /* A non-JSON failure still reports through its status. */
-        }
-      }
-      throw parseApiError(response.status, response.statusText, payload);
+      throw await responseError(response);
     }
     return response.blob();
   },

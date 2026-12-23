@@ -9,8 +9,10 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { useDialogFocus, useScrollLock } from "../../../hooks/useOverlay";
 import { useI18n } from "../../../i18n";
 import { api } from "../../../lib/api";
+import { type CanvasRect, copyCanvas, strokeRect } from "../../../lib/canvas";
 import type { IdentityReference } from "../../../types/api";
 import { referenceFullUrl } from "../domain";
 
@@ -35,7 +37,7 @@ export function MaskPainterModal({
   const imageRef = useRef<HTMLImageElement | null>(null);
   const drawingRef = useRef(false);
   const lastPointRef = useRef<{ x: number; y: number } | null>(null);
-  const undoStackRef = useRef<ImageData[]>([]);
+  const undoStackRef = useRef<HTMLCanvasElement[]>([]);
 
   const [tool, setTool] = useState<"brush" | "eraser">("brush");
   const [brushSize, setBrushSize] = useState(48);
@@ -48,12 +50,19 @@ export function MaskPainterModal({
   const [error, setError] = useState<string | null>(null);
   const [canUndo, setCanUndo] = useState(false);
 
-  const redrawDisplay = useCallback(() => {
+  /** Repaint the photo and its mask, only inside ``rect`` when given. */
+  const redrawDisplay = useCallback((rect?: CanvasRect) => {
     const display = displayCanvasRef.current;
     const mask = maskCanvasRef.current;
     if (!display || !mask) return;
     const ctx = display.getContext("2d");
     if (!ctx) return;
+    ctx.save();
+    if (rect) {
+      ctx.beginPath();
+      ctx.rect(rect.x, rect.y, rect.width, rect.height);
+      ctx.clip();
+    }
     ctx.clearRect(0, 0, display.width, display.height);
     if (imageRef.current) {
       ctx.drawImage(imageRef.current, 0, 0, display.width, display.height);
@@ -61,7 +70,6 @@ export function MaskPainterModal({
       ctx.fillStyle = "#18181b";
       ctx.fillRect(0, 0, display.width, display.height);
     }
-    ctx.save();
     ctx.globalAlpha = 0.52;
     ctx.drawImage(mask, 0, 0, display.width, display.height);
     ctx.restore();
@@ -70,10 +78,7 @@ export function MaskPainterModal({
   const pushUndo = useCallback(() => {
     const mask = maskCanvasRef.current;
     if (!mask) return;
-    const ctx = mask.getContext("2d");
-    if (!ctx) return;
-    const snap = ctx.getImageData(0, 0, mask.width, mask.height);
-    undoStackRef.current.push(snap);
+    undoStackRef.current.push(copyCanvas(mask));
     if (undoStackRef.current.length > MAX_UNDO_STEPS) {
       undoStackRef.current.shift();
     }
@@ -132,16 +137,12 @@ export function MaskPainterModal({
     };
   }, [open, sourceRefId, initCanvases, t]);
 
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !saving) {
-        onClose();
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, saving, onClose]);
+  // Escape closes only the top-most dialog; focus stays inside it.
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useScrollLock(open);
+  useDialogFocus(open, () => {
+    if (!saving) onClose();
+  }, dialogRef);
 
   if (!open) return null;
 
@@ -183,7 +184,7 @@ export function MaskPainterModal({
     ctx.lineTo(to.x, to.y);
     ctx.stroke();
     ctx.restore();
-    redrawDisplay();
+    redrawDisplay(strokeRect(from, to, scaledBrush));
   };
 
   const handlePointerDown = (event: React.PointerEvent<HTMLCanvasElement>) => {
@@ -215,7 +216,9 @@ export function MaskPainterModal({
     if (!mask || !prev) return;
     const ctx = mask.getContext("2d");
     if (!ctx) return;
-    ctx.putImageData(prev, 0, 0);
+    // The mask is paint on transparency: clear before drawing the copy.
+    ctx.clearRect(0, 0, mask.width, mask.height);
+    ctx.drawImage(prev, 0, 0);
     redrawDisplay();
   };
 
@@ -316,6 +319,7 @@ export function MaskPainterModal({
     >
       <div
         className="modal workflow-mask-painter"
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="workflow-mask-painter-title"

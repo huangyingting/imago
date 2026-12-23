@@ -8,6 +8,7 @@ prompt reference citation syntax are resolved solely from registered
 
 from __future__ import annotations
 
+import functools
 import json
 import os
 import re
@@ -38,6 +39,7 @@ from .limits import ID_PATTERN, MAX_PROMPT_LENGTH, MAX_SEED as MAX_JOB_SEED
 from .loaders import available_generation_models
 from .output_paths import WORKFLOW_OUTPUT_DIRECTORY
 from . import restoration
+from .text_fields import text_field
 
 if TYPE_CHECKING:
     from .workflow import WorkflowConfig
@@ -121,22 +123,7 @@ def _now() -> str:
     return datetime.now(tz=timezone.utc).isoformat()
 
 
-def _text(
-    value: object,
-    field: str,
-    maximum: int,
-    *,
-    allow_empty: bool = False,
-    error_cls: type[ValueError] = InvalidWorkflowTemplateRequest,
-) -> str:
-    if not isinstance(value, str):
-        raise error_cls(f"{field} must be a string")
-    normalized = value.strip()
-    if not normalized and not allow_empty:
-        raise error_cls(f"{field} must not be empty")
-    if len(normalized) > maximum:
-        raise error_cls(f"{field} must be at most {maximum} characters")
-    return normalized
+_text = functools.partial(text_field, error=InvalidWorkflowTemplateRequest)
 
 
 def _bool(
@@ -530,7 +517,7 @@ def _format_reference_token(
 
 
 def _validate_reference_id(value: object, field: str) -> str:
-    ref_id = _text(value, field, 64, error_cls=InvalidWorkflowRunRequest)
+    ref_id = _text(value, field, 64, error=InvalidWorkflowRunRequest)
     if not _REFERENCE_ID_PATTERN.fullmatch(ref_id):
         raise InvalidWorkflowRunRequest(f"{field} is not a valid reference ID")
     return ref_id
@@ -1261,7 +1248,7 @@ def _resolve_model_and_descriptor(
         )
 
     if requested_model is not None and requested_model != "":
-        chosen = _text(requested_model, "model", 256, error_cls=InvalidWorkflowRunRequest)
+        chosen = _text(requested_model, "model", 256, error=InvalidWorkflowRunRequest)
         if chosen not in eligible:
             raise InvalidWorkflowRunRequest(
                 f"model {chosen!r} does not support template {template.template_id!r}"
@@ -1354,7 +1341,7 @@ def _parse_variable_values(
                 f"variables.{var.key}",
                 MAX_VARIABLE_VALUE,
                 allow_empty=True,
-                error_cls=InvalidWorkflowRunRequest,
+                error=InvalidWorkflowRunRequest,
             )
             if not value and var.default and not var.required:
                 value = ""
@@ -1565,7 +1552,7 @@ def _normalize_run_settings(
             variant_raw,
             "settings.reference_variant",
             32,
-            error_cls=InvalidWorkflowRunRequest,
+            error=InvalidWorkflowRunRequest,
         )
         if variant not in ref_mode.variants:
             raise InvalidWorkflowRunRequest(
@@ -1594,7 +1581,7 @@ def _normalize_run_settings(
         raw_settings.get("seed_strategy", defaults.get("seed_strategy", "incremental")),
         "settings.seed_strategy",
         24,
-        error_cls=InvalidWorkflowRunRequest,
+        error=InvalidWorkflowRunRequest,
     )
     if seed_strategy not in SEED_STRATEGIES:
         raise InvalidWorkflowRunRequest(
@@ -1616,7 +1603,7 @@ def _normalize_run_settings(
     if ref_mode is not None and ref_mode.alpha_output:
         settings["output_format"] = ALPHA_OUTPUT_FORMAT
     elif output_format_raw is not None:
-        fmt = _text(output_format_raw, "settings.output_format", 16, error_cls=InvalidWorkflowRunRequest).lower()
+        fmt = _text(output_format_raw, "settings.output_format", 16, error=InvalidWorkflowRunRequest).lower()
         if fmt not in OUTPUT_FORMATS:
             raise InvalidWorkflowRunRequest(
                 f"settings.output_format must be one of: {', '.join(OUTPUT_FORMATS)}"
@@ -1646,7 +1633,7 @@ def _normalize_run_settings(
     # Optional finishing controls.
     restoration_mode = raw_settings.get("restoration_mode", defaults.get("restoration_mode"))
     if restoration_mode is not None:
-        mode = _text(restoration_mode, "settings.restoration_mode", 32, error_cls=InvalidWorkflowRunRequest)
+        mode = _text(restoration_mode, "settings.restoration_mode", 32, error=InvalidWorkflowRunRequest)
         try:
             restoration.validate_mode(mode)
         except ValueError as exc:
@@ -1758,12 +1745,12 @@ def compile_workflow_run(
     if not isinstance(payload, Mapping):
         raise InvalidWorkflowRunRequest("workflow run request must be a JSON object")
 
-    template_id = _text(payload.get("template_id"), "template_id", MAX_TEMPLATE_ID, error_cls=InvalidWorkflowRunRequest)
+    template_id = _text(payload.get("template_id"), "template_id", MAX_TEMPLATE_ID, error=InvalidWorkflowRunRequest)
     template = templates.get(template_id)
 
     name_raw = payload.get("name")
     run_name = (
-        _text(name_raw, "name", MAX_RUN_NAME, error_cls=InvalidWorkflowRunRequest)
+        _text(name_raw, "name", MAX_RUN_NAME, error=InvalidWorkflowRunRequest)
         if name_raw is not None and str(name_raw).strip()
         else template.name
     )
@@ -1847,7 +1834,7 @@ def compile_workflow_run(
             )
         raw_prompt = payload.get("prompt")
         prompt_template = (
-            _text(raw_prompt, "prompt", MAX_PROMPT_LENGTH, allow_empty=True, error_cls=InvalidWorkflowRunRequest)
+            _text(raw_prompt, "prompt", MAX_PROMPT_LENGTH, allow_empty=True, error=InvalidWorkflowRunRequest)
             if raw_prompt is not None
             else template.default_prompt
         )
@@ -2319,7 +2306,7 @@ def retry_workflow_run_item(
 
     if "prompt" in override and override["prompt"] is not None:
         new_prompt = _text(
-            override["prompt"], "prompt", MAX_PROMPT_LENGTH, error_cls=InvalidWorkflowRunRequest
+            override["prompt"], "prompt", MAX_PROMPT_LENGTH, error=InvalidWorkflowRunRequest
         )
         req["prompt"] = new_prompt
         item["prompt"] = new_prompt
