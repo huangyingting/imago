@@ -13,8 +13,11 @@ import type {
 import type { GuidanceCanvasMode } from "../components/GuidanceCanvas";
 import { enhancementTypeFields, isActiveVisualRelayMode } from "../domain/presentation";
 import type { RecipeConfirmation } from "../recipes/RecipeDialogs";
+import type { RecipeDialogs } from "./useRecipeDialogs";
 
 export interface UseGuidanceWorkflowsInputs {
+  /** The recipe dialogs' shared state (``useRecipeDialogs``). */
+  dialogs: RecipeDialogs;
   activeWorkflow: StudioWorkflowDefinition | null;
   applyRecipe: (recipeId: string, restoreFocus?: boolean) => void;
   defaultRecipeId: string;
@@ -29,10 +32,7 @@ export interface UseGuidanceWorkflowsInputs {
   options: ComposerOptions | null;
   preferredVisualRelayMode: () => Exclude<VisualRelayMode, "off"> | null;
   recipes: Recipe[];
-  setConfirmingRecipeAction: Dispatch<SetStateAction<RecipeConfirmation>>;
   setField: <K extends keyof GenerationFormValues>(field: K, value: GenerationFormValues[K]) => void;
-  setPendingRecipeId: Dispatch<SetStateAction<string | null>>;
-  setRecipeMenuOpen: Dispatch<SetStateAction<boolean>>;
   setSelectedRecipeId: Dispatch<SetStateAction<string>>;
   setStructureUploadError: Dispatch<SetStateAction<string | null>>;
   setStyleReferenceEnabled: Dispatch<SetStateAction<boolean>>;
@@ -56,6 +56,7 @@ export interface UseGuidanceWorkflowsInputs {
 
 /** Studio workflow switching and visual-guidance mode changes, including recipe restoration. */
 export function useGuidanceWorkflows({
+  dialogs,
   activeWorkflow,
   applyRecipe,
   defaultRecipeId,
@@ -69,10 +70,7 @@ export function useGuidanceWorkflows({
   options,
   preferredVisualRelayMode,
   recipes,
-  setConfirmingRecipeAction,
   setField,
-  setPendingRecipeId,
-  setRecipeMenuOpen,
   setSelectedRecipeId,
   setStructureUploadError,
   setStyleReferenceEnabled,
@@ -92,6 +90,11 @@ export function useGuidanceWorkflows({
   visualGuidanceSource,
   visualRelayModes,
 }: UseGuidanceWorkflowsInputs) {
+  const {
+    setConfirmingRecipeAction,
+    setPendingRecipeId,
+    setRecipeMenuOpen,
+  } = dialogs;
 
   const preferredGuidanceMode = (): GuidanceCanvasMode =>
     structureReference && structureControlCapability?.available

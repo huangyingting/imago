@@ -115,6 +115,7 @@ import { ComposerFooter } from "../features/studio/components/ComposerFooter";
 import { CharacterSettings } from "../features/studio/components/CharacterSettings";
 import { useStudioSubmission } from "../features/studio/hooks/useStudioSubmission";
 import { useRecipeActions } from "../features/studio/hooks/useRecipeActions";
+import { useRecipeDialogs } from "../features/studio/hooks/useRecipeDialogs";
 import { useImageDescriptionActions } from "../features/studio/hooks/useImageDescriptionActions";
 import { useEnhancementActions } from "../features/studio/hooks/useEnhancementActions";
 import { useVisualRelayActions } from "../features/studio/hooks/useVisualRelayActions";
@@ -195,18 +196,29 @@ function CreateViewComponent({
   const recipeSelectionEstablishedRef = useRef(
     Boolean(initialRemix || initialDraft),
   );
-  const [recipeEditorOpen, setRecipeEditorOpen] = useState(false);
-  const [recipeName, setRecipeName] = useState("");
-  const [recipeDescription, setRecipeDescription] = useState("");
-  const [recipeBusy, setRecipeBusy] = useState(false);
-  const [recipeError, setRecipeError] = useState<string | null>(null);
-  const [confirmingRecipeAction, setConfirmingRecipeAction] =
-    useState<RecipeConfirmation>(null);
-  const [pendingRecipeId, setPendingRecipeId] = useState<string | null>(
-    null,
-  );
-  const [switchCopyEditorOpen, setSwitchCopyEditorOpen] = useState(false);
-  const [recipeMenuOpen, setRecipeMenuOpen] = useState(false);
+  const recipeDialogs = useRecipeDialogs();
+  const {
+    recipeEditorOpen,
+    setRecipeEditorOpen,
+    recipeName,
+    setRecipeName,
+    recipeDescription,
+    setRecipeDescription,
+    recipeBusy,
+    recipeError,
+    setRecipeError,
+    confirmingRecipeAction,
+    setConfirmingRecipeAction,
+    pendingRecipeId,
+    switchCopyEditorOpen,
+    setSwitchCopyEditorOpen,
+    recipeMenuOpen,
+    setRecipeMenuOpen,
+    recipeEditorReturnTargetRef,
+    recipeSwitchCancelRef,
+    recipeManagementCancelRef,
+    restoreRecipeFocusRef,
+  } = recipeDialogs;
   const [openSettings, setOpenSettings] = useState<Set<StudioSettingsGroup>>(
     () =>
       new Set(
@@ -435,10 +447,6 @@ function CreateViewComponent({
     initialFocusSelector: '[role="menuitem"]:not(:disabled)',
     keyboardNavigation: true,
   });
-  const recipeEditorReturnTargetRef = useRef<"save" | "more">("save");
-  const recipeSwitchCancelRef = useRef<HTMLButtonElement>(null);
-  const recipeManagementCancelRef = useRef<HTMLButtonElement>(null);
-  const restoreRecipeFocusRef = useRef(false);
   const deploymentSizes = options?.sizes ?? [];
   const standardSizes = selectedBackend?.sizes ?? deploymentSizes;
   const visualRelayModes = useMemo(
@@ -1202,12 +1210,7 @@ function CreateViewComponent({
   };
 
   const leaveRecipeDialogsForInvalidSettings = () => {
-    restoreRecipeFocusRef.current = false;
-    setRecipeEditorOpen(false);
-    setSwitchCopyEditorOpen(false);
-    setConfirmingRecipeAction(null);
-    setPendingRecipeId(null);
-    setRecipeError(null);
+    recipeDialogs.closeRecipeDialogs();
     revealSettingsErrors();
   };
 
@@ -1253,6 +1256,7 @@ function CreateViewComponent({
     setAsDefault,
     updateRecipe,
   } = useRecipeActions({
+    dialogs: recipeDialogs,
     activeWorkflow,
     c,
     defaultRecipeId,
@@ -1269,42 +1273,26 @@ function CreateViewComponent({
     onNotify,
     options,
     originalRecipeId,
-    pendingRecipeId,
-    recipeBusy,
     recipeDataReady,
-    recipeDescription,
     recipeDirty,
     recipeDisplayName,
-    recipeEditorReturnTargetRef,
     recipeMenuButtonRef,
-    recipeName,
     recipeSelectionEstablishedRef,
-    recipeSwitchCancelRef,
     recipes,
-    restoreRecipeFocusRef,
     restoredSeedRef,
     revealSettingsErrors,
     selectedRecipe,
     selectedRecipeId,
     setAttempted,
-    setConfirmingRecipeAction,
     setDefaultRecipeId,
     setDefaults,
     setOptions,
     setOriginalRecipeId,
-    setPendingRecipeId,
-    setRecipeBusy,
-    setRecipeDescription,
-    setRecipeEditorOpen,
-    setRecipeError,
-    setRecipeMenuOpen,
-    setRecipeName,
     setRecipes,
     setSelectedRecipeId,
     setStructureReference,
     setStyleReferenceEnabled,
     setSubmitError,
-    setSwitchCopyEditorOpen,
     setTouched,
     setVisualGuidanceSource,
     settingsValidation,
@@ -1318,6 +1306,7 @@ function CreateViewComponent({
     guidanceCanvasMode,
     selectStudioWorkflow,
   } = useGuidanceWorkflows({
+    dialogs: recipeDialogs,
     activeWorkflow,
     applyRecipe,
     defaultRecipeId,
@@ -1331,10 +1320,7 @@ function CreateViewComponent({
     options,
     preferredVisualRelayMode,
     recipes,
-    setConfirmingRecipeAction,
     setField,
-    setPendingRecipeId,
-    setRecipeMenuOpen,
     setSelectedRecipeId,
     setStructureUploadError,
     setStyleReferenceEnabled,
