@@ -1,4 +1,4 @@
-import type { Locale, Translate } from "../../../i18n";
+import type { Locale } from "../../../i18n";
 import type { GenerationFormValues } from "../../../lib/generation";
 import type { ComposerChoiceOption, ComposerOptions, SizePresetOption, VisualRelayMode } from "../../../types/api";
 import { composerText } from "../text";
@@ -60,13 +60,6 @@ export function composeVisualRelayModes(
       label: composerText(locale, option.label.trim() || option.id),
       description: composerText(locale, option.description ?? ""),
     }));
-}
-
-export function localizedImageError(error: string | null, t: Translate): string | null {
-  if (error === "Choose a PNG, JPEG, or WebP image." || error === "The selected image is empty." || error === "Choose an image no larger than 20 MB.") {
-    return t(error);
-  }
-  return error;
 }
 
 export function sizeKey(width: number | string, height: number | string): string {

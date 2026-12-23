@@ -30,7 +30,7 @@ from .evaluations import (
     select_scenarios,
     stable_seed,
 )
-from .limits import MAX_PROMPT_LENGTH
+from .limits import MAX_PROMPT_LENGTH, MAX_SAMPLING_STEPS
 from .jobs import (
     SUBMITTED_JOB_QUEUE_DATABASE_NAME,
     InvalidJobRequest,
@@ -42,7 +42,7 @@ from .output_paths import COMPARISON_OUTPUT_DIRECTORY
 if TYPE_CHECKING:
     from .workflow import WorkflowConfig
 
-COMPARISON_STORE_VERSION = 2
+COMPARISON_STORE_VERSION = 3
 COMPARISON_REVIEW_VERSION = 1
 MAX_COMPARISON_RUNS = 200
 MAX_COMPARISON_NAME = 80
@@ -282,6 +282,7 @@ def comparison_options(cfg: WorkflowConfig) -> dict[str, Any]:
             "max_sweep_strengths": MAX_SWEEP_STRENGTHS,
             "max_sweep_batches": MAX_SWEEP_BATCHES,
             "max_suite_seed_batches": MAX_SUITE_SEED_BATCHES,
+            "max_steps": MAX_SAMPLING_STEPS,
         },
         "review": {
             "schema": COMPARISON_REVIEW_VERSION,
@@ -2106,8 +2107,6 @@ def _plan_unified_comparison(
         "id": run_id,
         "name": name,
         "kind": selection.kind,
-        "category": selection.kind,
-        "suite": selection.protocol,
         "protocol": selection.protocol,
         "catalog_version": EVALUATION_CATALOG_VERSION,
         "profile": selection.profile.as_json(),
@@ -2822,8 +2821,7 @@ def comparison_summary(run: dict[str, Any]) -> dict[str, Any]:
             "id",
             "name",
             "kind",
-            "category",
-            "suite",
+            "protocol",
             "base_model",
             "base_loras",
             "target_model",
@@ -2840,7 +2838,6 @@ def comparison_summary(run: dict[str, Any]) -> dict[str, Any]:
         {
             key: run[key]
             for key in (
-                "protocol",
                 "catalog_version",
                 "profile",
                 "effect_mode",

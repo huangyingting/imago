@@ -1,10 +1,12 @@
-import { useI18n } from "../../i18n";
+import { type Locale, serviceLabel, useI18n } from "../../i18n";
 import { fileName } from "../../lib/format";
 import type {
   ComparisonCase,
   ComparisonCaseReview,
   ComparisonCategory,
+  ComparisonEvaluationProfile,
   ComparisonLoraTarget,
+  ComparisonOptions,
   ComparisonPrompt,
   ComparisonReview,
   ComparisonReviewSummary,
@@ -15,7 +17,6 @@ import type {
   ComparisonSuite,
   ComparisonVariant,
 } from "../../types/api";
-import { REVIEW_HARD_FAILURE_DEFECTS } from "./components/ReviewPanel";
 
 /** A request to open one comparison run, e.g. from a job notification. */
 export interface ComparisonFocus {
@@ -302,88 +303,27 @@ export function emptyReview(runId: string): ComparisonReview {
   };
 }
 
-export function reviewSummaryValues(
-  summary: ComparisonReviewSummary | undefined,
-  review: ComparisonReview | null,
-  totalCases: number,
-) {
-  const cases = Object.values(review?.cases ?? {});
-  const decisions = {
-    a: summary?.decision_counts?.a
-      ?? cases.filter((item) => item.decision === "a").length,
-    b: summary?.decision_counts?.b
-      ?? cases.filter((item) => item.decision === "b").length,
-    same: summary?.decision_counts?.same
-      ?? cases.filter((item) => item.decision === "same").length,
-  };
-  const allDefects = cases.flatMap((item) => Object.values(item.defects).flat());
+/** The display values of the review summary the service computes. */
+export function reviewSummaryValues(summary: ComparisonReviewSummary) {
   return {
-    reviewed: summary?.reviewed_cases ?? cases.filter(
-      (item) =>
-        item.decision !== null
-        || item.preferred_variant_id !== null
-        || Object.values(item.defects).some((defects) => defects.length > 0)
-        || Boolean(item.notes),
-    ).length,
-    total: summary?.total_cases ?? totalCases,
-    ...decisions,
-    defects: summary?.defect_count ?? allDefects.length,
-    hardFailures: summary?.hard_failure_count
-      ?? allDefects.filter((defect) =>
-        REVIEW_HARD_FAILURE_DEFECTS.includes(defect)
-      ).length,
-    overall: summary?.overall ?? review?.overall ?? null,
+    reviewed: summary.reviewed_cases,
+    total: summary.total_cases,
+    ...summary.decision_counts,
+    defects: summary.defect_count,
+    hardFailures: summary.hard_failure_count,
+    overall: summary.overall,
   };
 }
 
-function summarizeReview(
-  review: ComparisonReview,
-  totalCases: number,
-): ComparisonReviewSummary {
-  const values = reviewSummaryValues(undefined, review, totalCases);
-  const cases = Object.values(review.cases);
-  const defectCounts = cases.reduce<Record<string, number>>(
-    (counts, item) => {
-      Object.values(item.defects).flat().forEach((defect) => {
-        counts[defect] = (counts[defect] ?? 0) + 1;
-      });
-      return counts;
-    },
-    {},
-  );
-  const hardFailureTags = Object.keys(defectCounts).filter((defect) =>
-    REVIEW_HARD_FAILURE_DEFECTS.includes(defect)
-  );
-  const completedCases = cases.filter(
-    (item) => item.decision !== null || item.preferred_variant_id !== null,
+/** How many cases a review being edited has touched. */
+export function reviewedCaseCount(review: ComparisonReview): number {
+  return Object.values(review.cases).filter(
+    (item) =>
+      item.decision !== null
+      || item.preferred_variant_id !== null
+      || Object.values(item.defects).some((defects) => defects.length > 0)
+      || Boolean(item.notes),
   ).length;
-  return {
-    reviewed_cases: values.reviewed,
-    unreviewed_cases: Math.max(0, totalCases - values.reviewed),
-    completed_cases: completedCases,
-    remaining_cases: Math.max(0, totalCases - completedCases),
-    total_cases: values.total,
-    decision_counts: {
-      a: values.a,
-      b: values.b,
-      same: values.same,
-    },
-    defect_count: values.defects,
-    defect_case_count: cases.filter((item) =>
-      Object.values(item.defects).some((defects) => defects.length > 0)
-    ).length,
-    defect_counts: defectCounts,
-    hard_failure_count: values.hardFailures,
-    hard_failure_case_count: cases.filter((item) =>
-      Object.values(item.defects).some((defects) =>
-        defects.some((defect) => hardFailureTags.includes(defect))
-      )
-    ).length,
-    hard_failure_defect_tags: hardFailureTags,
-    overall: values.overall,
-    updated_at: review.updated_at,
-    revision: review.revision,
-  };
 }
 
 export function localizedPurpose(
@@ -446,8 +386,6 @@ export function comparisonSearchText(item: ComparisonRunSummary): string {
   return [
     item.name,
     item.kind,
-    item.category,
-    item.suite,
     item.protocol,
     item.progress.state,
     item.base_model,
@@ -495,41 +433,23 @@ export function comparisonSearchText(item: ComparisonRunSummary): string {
     .toLocaleLowerCase();
 }
 
+/** A protocol's label as the service publishes it. */
 export function protocolLabel(
   protocol: ComparisonSuite,
+  protocols: ComparisonOptions["protocols"],
+  locale: Locale,
   t: ReturnType<typeof useI18n>["t"],
 ): string {
-  return {
-    quick: t("Quick"),
-    standard: t("Standard"),
-    deep: t("Deep"),
-  }[protocol];
+  const option = protocols.find((item) => item.id === protocol);
+  return option ? serviceLabel(option.label, locale, t) : protocol;
 }
 
+/** What a template covers, in the reader's language. */
 export function templateDescription(
-  id: string,
-  t: ReturnType<typeof useI18n>["t"],
+  template: Pick<ComparisonEvaluationProfile, "description" | "native_description">,
+  locale: Locale,
 ): string {
-  return {
-    "template.visual-content@1": t(
-      "People, clothing, mechanical objects, motion, and complex-scene retention.",
-    ),
-    "template.people-consistency@1": t(
-      "Faces, age, hair, full bodies, and multi-person consistency.",
-    ),
-    "template.human-expressions@1": t(
-      "The same face across 32 observable expressions, from subtle social cues to intense emotion.",
-    ),
-    "template.adult-intimate-expressions@1": t(
-      "One clearly adult face across 32 stages of flirtation, desire, arousal, pleasure, climax, and afterglow.",
-    ),
-    "template.chinese-woman-poses@1": t(
-      "One adult Chinese woman across 32 intimate poses, including body and contact accuracy.",
-    ),
-    "template.adult-capability@1": t(
-      "Adult nudity, anatomy, partnered and group interaction, and bondage coverage.",
-    ),
-  }[id] ?? t("Reusable built-in prompt coverage.");
+  return locale === "zh-CN" ? template.native_description : template.description;
 }
 
 export function variantRoleLabel(
@@ -557,8 +477,6 @@ export function runSummary(run: ComparisonRun): ComparisonRunSummary {
   const { cases, schema: _schema, review: _review, ...summary } = run;
   return {
     ...summary,
-    review_summary: summary.review_summary
-      ?? (_review ? summarizeReview(_review, cases.length) : undefined),
     case_count: cases.length,
     job_count: cases.reduce(
       (count, item) => count + item.variants.length,

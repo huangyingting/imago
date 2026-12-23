@@ -109,12 +109,12 @@ export function SuitePlanner({
               label: locale === "zh-CN"
                 ? template.native_label
                 : template.label,
-              hint: templateDescription(template.id, t),
+              hint: templateDescription(template, locale) || undefined,
             }))}
           />
-          {selectedTemplate && (
+          {selectedTemplate?.description && (
             <p className="field__hint">
-              {templateDescription(selectedTemplate.id, t)}
+              {templateDescription(selectedTemplate, locale)}
             </p>
           )}
         </div>
@@ -127,8 +127,8 @@ export function SuitePlanner({
             </small>
           </div>
           <div className="segmented comparison-planner__suite">
-            {(["quick", "standard", "deep"] as ComparisonSuite[]).map(
-              (value) => (
+            {(options?.protocols ?? []).map(
+              ({ id: value }) => (
                 <button
                   type="button"
                   className={`segmented__option ${protocol === value ? "is-active" : ""}`}
@@ -137,7 +137,7 @@ export function SuitePlanner({
                   onClick={() => setProtocol(value)}
                   key={value}
                 >
-                  {protocolLabel(value, t)}
+                  {protocolLabel(value, options?.protocols ?? [], locale, t)}
                   <small>
                     {selectedTemplate?.budgets[value] ?? 0}
                   </small>

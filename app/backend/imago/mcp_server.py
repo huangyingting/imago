@@ -27,7 +27,7 @@ from starlette.requests import Request as StarletteRequest
 from starlette.responses import JSONResponse, Response
 from starlette.types import ASGIApp
 
-from .limits import MAX_PROMPT_LENGTH, MAX_SEED
+from .limits import MAX_PROMPT_LENGTH, MAX_SEED, MAX_THUMBNAIL_SIDE
 
 logger = logging.getLogger(__name__)
 
@@ -678,7 +678,7 @@ def build_mcp_server(client: ImagoApiClient) -> MCPServer:
     def get_generation_image(
         job_id: str,
         variant: Literal["preview", "full"] = "preview",
-        max_side: Annotated[int, Field(ge=128, le=2048)] = 1024,
+        max_side: Annotated[int, Field(ge=1, le=MAX_THUMBNAIL_SIDE)] = MAX_THUMBNAIL_SIDE,
     ) -> CallToolResult:
         """Return this job's preview or full image as inline MCP image content."""
 

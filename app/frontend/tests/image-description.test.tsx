@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../src/lib/api";
 import type { PendingGenerationRemix } from "../src/lib/generation";
 import { CreateView } from "../src/views/CreateView";
+import { GENERATION_DEFAULTS, composerOptions } from "./backendFixtures";
 import { render } from "./harness";
 
 function view(remix: PendingGenerationRemix | null = null) {
@@ -223,6 +224,11 @@ describe("image description", () => {
   });
 
   it("leaves ordinary text paste alone and rejects unsupported image files", async () => {
+    // The service publishes the image types it accepts with its defaults.
+    vi.spyOn(api, "defaults").mockResolvedValue({
+      ...GENERATION_DEFAULTS,
+      options: composerOptions(),
+    });
     const describeImage = vi.spyOn(api, "describeImage");
     const harness = render(view());
     await harness.act(async () => {

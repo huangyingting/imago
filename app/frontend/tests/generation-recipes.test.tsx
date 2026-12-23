@@ -8,7 +8,15 @@ import type {
   Recipe,
 } from "../src/types/api";
 import { CreateView } from "../src/views/CreateView";
-import { COMPOSER_LIMITS, DEFAULT_ENHANCEMENT, DEFAULT_FINISHING_PARAMS, DEFAULT_TOGGLES } from "./backendFixtures";
+import {
+  COMPOSER_LIMITS,
+  DEFAULT_ENHANCEMENT,
+  DEFAULT_FINISHING_PARAMS,
+  DEFAULT_TOGGLES,
+  KREA2_MODEL,
+  backendLike,
+  composerOptions,
+} from "./backendFixtures";
 import { overlay, render, type RenderHarness } from "./harness";
 
 const DEFAULTS: GenerationDefaults = {
@@ -38,7 +46,7 @@ const DEFAULTS: GenerationDefaults = {
     format: "jpg",
     root: "/data/imago/jobs",
   },
-  options: {
+  options: composerOptions({
     limits: COMPOSER_LIMITS,
     sizes: [
       {
@@ -57,6 +65,11 @@ const DEFAULTS: GenerationDefaults = {
       },
     ],
     models: ["base.safetensors", "portrait.safetensors"],
+    // The service describes every model it lists.
+    model_backends: {
+      "base.safetensors": { ...backendLike(KREA2_MODEL), model_label: "Base", model_badge: "" },
+      "portrait.safetensors": { ...backendLike(KREA2_MODEL), model_label: "Portrait", model_badge: "" },
+    },
     lora_collections: [],
     visual_relay_modes: [
       {
@@ -75,7 +88,7 @@ const DEFAULTS: GenerationDefaults = {
         description: "Slower, adding Identity + 1024 clean-latent.",
       },
     ],
-  },
+  }),
   enhancement: DEFAULT_ENHANCEMENT,
 };
 
@@ -671,7 +684,7 @@ describe("Studio recipes", () => {
       harness.container.querySelector<HTMLInputElement>("#steps")?.value,
     ).toBe("10");
     expect(harness.container.querySelector("#model")?.textContent).toContain(
-      "portrait",
+      "Portrait",
     );
     expect(harness.container.querySelector("#output-subdir")).toBeNull();
     expect(harness.container.textContent).not.toContain("campaign/portraits");
@@ -720,7 +733,7 @@ describe("Studio recipes", () => {
       harness.container.querySelector<HTMLTextAreaElement>("#prompt")?.value,
     ).toBe("A current composition");
     expect(harness.container.querySelector("#model")?.textContent)
-      .toContain("base");
+      .toContain("Base");
     expect(harness.container.querySelector(".seed-note")).toBeNull();
     harness.unmount();
   });

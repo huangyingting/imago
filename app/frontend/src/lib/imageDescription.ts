@@ -1,25 +1,24 @@
-export const MAX_DESCRIPTION_IMAGE_BYTES = 20 * 1024 * 1024;
+import type { Translate } from "../i18n";
+import type { ComposerLimits } from "../types/api";
+import { formatBytes } from "./format";
 
-const SUPPORTED_TYPES = new Set([
-  "image/jpeg",
-  "image/png",
-  "image/webp",
-]);
-
-export function descriptionImageError(file: File): string | null {
-  const locale =
-    typeof document !== "undefined" &&
-    document.documentElement.lang.toLowerCase().startsWith("zh")
-      ? "zh-CN"
-      : "en-US";
-  if (!SUPPORTED_TYPES.has(file.type)) {
-    return translate(locale, "Choose a PNG, JPEG, or WebP image.");
+/** Why the service would refuse ``file`` as an uploaded image, by the media
+ * types and size it publishes in ``limits``. */
+export function imageUploadError(
+  file: File,
+  limits: Pick<ComposerLimits, "image_upload_types" | "max_image_upload_bytes">,
+  t: Translate,
+): string | null {
+  if (!limits.image_upload_types.includes(file.type)) {
+    return t("Choose a PNG, JPEG, or WebP image.");
   }
   if (file.size === 0) {
-    return translate(locale, "The selected image is empty.");
+    return t("The selected image is empty.");
   }
-  if (file.size > MAX_DESCRIPTION_IMAGE_BYTES) {
-    return translate(locale, "Choose an image no larger than 20 MB.");
+  if (file.size > limits.max_image_upload_bytes) {
+    return t("Choose an image no larger than {size}.", {
+      size: formatBytes(limits.max_image_upload_bytes),
+    });
   }
   return null;
 }
@@ -44,4 +43,3 @@ export function clipboardImage(
   }
   return null;
 }
-import { translate } from "../i18n";

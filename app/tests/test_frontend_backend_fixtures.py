@@ -38,3 +38,11 @@ def test_frontend_defaults_fixture_matches_server_defaults():
         "frontend/tests/fixtures/generation-defaults.json is stale; run "
         "`.venv/bin/python tools/export_backend_fixtures.py` from app/"
     )
+
+
+def test_frontend_options_fixture_matches_server_options():
+    module = _tool()
+    assert module.OPTIONS_FIXTURE.read_text(encoding="utf-8") == module.render_options(), (
+        "frontend/tests/fixtures/composer-options.json is stale; run "
+        "`.venv/bin/python tools/export_backend_fixtures.py` from app/"
+    )

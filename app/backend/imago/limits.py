@@ -2,6 +2,8 @@
 proxy. This module imports nothing so the proxy can use it without torch."""
 
 MAX_PROMPT_LENGTH = 32_768
+#: The longest side ``GET /v1/images/{id}/thumbnail`` renders.
+MAX_THUMBNAIL_SIDE = 1024
 MAX_SAMPLING_STEPS = 100
 #: Generation and tiled-redraw seeds are unsigned 64-bit integers.
 MAX_SEED = (1 << 64) - 1

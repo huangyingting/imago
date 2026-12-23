@@ -35,7 +35,7 @@ export function GenerationControls({
   values, options, allowedModels, styleReferenceEnabled, onFieldChange,
   onRandomizeSeed, onBlur, errorFor, framing, text: c,
 }: Props) {
-  const backend = options?.model_backends?.[values.model];
+  const backend = options?.model_backends[values.model];
   const cfgHint = options
     ? c("Must be {cfg} when negative guidance is enabled.", { cfg: String(options.limits.negative_guidance_cfg) })
     : undefined;
@@ -66,10 +66,15 @@ export function GenerationControls({
     ? allowedModels
     : (options?.models ?? []);
   const effectiveModel = modelChoices.includes(values.model) ? values.model : (modelChoices[0] ?? values.model);
-  const rawDecodeVaeChoices = options?.decode_vaes ?? (values.decodeVae ? [values.decodeVae] : []);
-  const decodeVaeChoices =
-    backend ? backend.decode_vaes ?? [] : rawDecodeVaeChoices;
-  const effectiveDecodeVae = compatibleDecodeVae(backend, values.decodeVae) || (decodeVaeChoices[0] ?? "");
+  // The decoders a model takes, as the server labels them.
+  const decodeVaeChoices = backend
+    ? backend.decode_vaes.map((name) => ({
+      value: name,
+      label: backend.decode_vae_labels[name],
+      hint: /\.[^.]+$/.exec(name)?.[0],
+    }))
+    : [];
+  const effectiveDecodeVae = compatibleDecodeVae(backend, values.decodeVae) || (decodeVaeChoices[0]?.value ?? "");
   const modelHint = options
     ? c(modelChoices.length === 1
       ? "{count} base model is available on this machine."
@@ -113,14 +118,12 @@ export function GenerationControls({
             value={effectiveModel}
             onChange={(value) => onFieldChange("model", value)}
             options={modelChoices.map((name) => {
-              const meta = options.model_backends?.[name];
-              const fallbackStem = name.split("/").pop()?.replace(/\.[^.]+$/, "") ?? name;
-              const fallbackExt = /\.[^.]+$/.exec(name)?.[0];
+              const meta = options.model_backends[name];
               return {
                 value: name,
-                label: meta?.model_label || fallbackStem,
-                hint: meta?.model_badge || fallbackExt,
-                group: meta?.family_label,
+                label: meta.model_label,
+                hint: meta.model_badge || undefined,
+                group: meta.family_label,
               };
             })}
           />
@@ -325,11 +328,7 @@ export function GenerationControls({
                 c("Controls final pixel decoding only. The model's own VAE still encodes images and references."))}
               value={effectiveDecodeVae}
               onChange={(value) => onFieldChange("decodeVae", value)}
-              options={decodeVaeChoices.map((name) => ({
-                value: name,
-                label: backend?.decode_vae_labels?.[name] ?? name.replace(/\.[^.]+$/, ""),
-                hint: /\.[^.]+$/.exec(name)?.[0],
-              }))}
+              options={decodeVaeChoices}
             />
           ) : <p className="field__hint">{c("Loading decode VAEs…")}</p>}
         </Field>}

@@ -41,7 +41,8 @@ export interface UseGuidanceWorkflowsInputs {
   setStyleReferenceUploadError: Dispatch<SetStateAction<string | null>>;
   setSubmitError: Dispatch<SetStateAction<string | null>>;
   setVisualGuidanceSource: Dispatch<SetStateAction<VisualGuidanceSource>>;
-  structureControlCapability: ComposerOptions["structure_control"];
+  /** Absent until the composer options load. */
+  structureControlCapability: ComposerOptions["structure_control"] | undefined;
   structureControlSourceAvailable: boolean;
   structureReference: IdentityReference | null;
   studioWorkflows: StudioWorkflowDefinition[];
@@ -176,7 +177,7 @@ export function useGuidanceWorkflows({
             outputFormat: options.limits.alpha_output_format,
           }),
           ...stages,
-          ...enhancementTypeFields(options?.enhancement?.presets ?? [], { ...latestValuesRef.current, ...stages }),
+          ...enhancementTypeFields(options?.enhancement.presets ?? [], { ...latestValuesRef.current, ...stages }),
           negativePrompt: "",
           // Remove background hides the finishing controls; none may run unseen.
           ...(workflowId === "remove-background"
@@ -252,7 +253,7 @@ export function useGuidanceWorkflows({
           tiledRedrawEnabled: false,
           colorMatchEnabled: false,
           negativeGuidanceStrength: "0",
-          ...enhancementTypeFields(options?.enhancement?.presets ?? [], {
+          ...enhancementTypeFields(options?.enhancement.presets ?? [], {
             ...latestValuesRef.current,
             tiledRedrawEnabled: false,
             colorMatchEnabled: false,
@@ -273,7 +274,7 @@ export function useGuidanceWorkflows({
     } else if (nextMode === "depth") {
       setStyleReferenceEnabled(false);
       const compatibleModel = !structureControlSourceAvailable
-        ? structureControlCapability?.compatible_models?.[0]
+        ? structureControlCapability?.compatible_models[0]
         : undefined;
       if (compatibleModel) {
         setField("model", compatibleModel);

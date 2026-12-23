@@ -17,7 +17,6 @@ import {
   QWEN_MODEL,
   backendFor,
 } from "./backendFixtures";
-import type { ModelBackend } from "../src/types/api";
 
 const FORM: GenerationFormValues = {
   ...DEFAULT_FORM,
@@ -196,41 +195,8 @@ describe("planPromptQueue", () => {
 });
 
 describe("Qwen Image 2.1 multi-image edit and remove background", () => {
-  const qwenBackend: ModelBackend = {
-    id: "qwen_image",
-    family: "qwen_image",
-    variant: "2.1",
-    display_name: "Qwen Image 2.1",
-    visual_relay_modes: [],
-    tasks: ["text_to_image", "edit", "refine"],
-    features: [], workflows: ["standard"],
-    capabilities: ["denoise.qwen-image"],
-    guidance_modes: ["none", "cfg"],
-    backend_params: ["model", "steps", "seed", "cfg", "sampler", "scheduler"],
-    samplers: ["euler"],
-    schedulers: ["simple"],
-    default_steps: 25,
-    default_cfg: 1,
-    default_sampler: "euler",
-    default_scheduler: "simple",
-    composer: {
-      steps_min: 4,
-      steps_max: 50,
-      workflow_label: "",
-      workflow_hint: "",
-      steps_hint: "",
-      steps_hints: {},
-      workflows: [],
-    },
-    output_alpha: true,
-    reference_modes: backendFor(QWEN_MODEL).reference_modes,
-    lora_families: [],
-    lora_formats: [],
-    resolution: backendFor(QWEN_MODEL).resolution,
-    redraw_multiple: backendFor(QWEN_MODEL).redraw_multiple,
-    cfg_free_tasks: backendFor(QWEN_MODEL).cfg_free_tasks,
-    translations: {},
-  };
+  // Qwen Image 2.1 as the service publishes it.
+  const qwenBackend = backendFor(QWEN_MODEL);
 
   it("submits multi-image edit references and sizing metadata", () => {
     const result = validateGenerationForm(

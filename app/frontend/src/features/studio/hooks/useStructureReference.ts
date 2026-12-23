@@ -53,7 +53,7 @@ export function useStructureReference({
       );
       return;
     }
-    if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
+    if (!options?.limits.image_upload_types.includes(file.type)) {
       setStructureUploadError(c("Choose a PNG, JPEG, or WebP image."));
       return;
     }
@@ -68,7 +68,7 @@ export function useStructureReference({
     setStructureUploadBusy(true);
     setStructureUploadError(null);
     try {
-      const response = await api.uploadStructureReference(file);
+      const response = await api.uploadReferenceImage(file);
       setStructureReference(response.reference);
       const currentValues = latestValuesRef.current;
       const currentGuidanceSource =

@@ -15,10 +15,11 @@ import {
   KREA2_MODEL,
   MOSS_MODEL,
   backendFor,
+  composerOptions,
 } from "./backendFixtures";
 import { render } from "./harness";
 
-const OPTIONS: ComposerOptions = {
+const OPTIONS: ComposerOptions = composerOptions({
   limits: COMPOSER_LIMITS,
   sizes: [
     {
@@ -70,7 +71,7 @@ const OPTIONS: ComposerOptions = {
       description: "Slower, adding Identity + 1024 clean-latent.",
     },
   ],
-};
+});
 
 const DEFAULTS: GenerationDefaults = {
   default_recipe_id: "default",
