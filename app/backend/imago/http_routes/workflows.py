@@ -8,8 +8,9 @@ from http import HTTPStatus
 import sqlite3
 from typing import Any
 
-from ..http_api import InvalidImageRequest, logger
-from ..jobs import InvalidJobRequest, SubmittedJobSchemaError
+from ..http_api import ImageNotFoundError, InvalidImageRequest, logger
+from ..identity_references import InvalidIdentityReference
+from ..jobs import InvalidJobRequest, JobNotFoundError, SubmittedJobSchemaError
 from ..workflow_templates import (
     InvalidWorkflowRunRequest,
     InvalidWorkflowTemplateRequest,
@@ -22,8 +23,15 @@ from ..workflow_templates import (
     compile_workflow_run,
     eligible_models_for_template,
     preview_workflow_run,
+    recommend_model_for_template,
     retry_workflow_run_item,
 )
+
+_IMAGE_FORMAT_CONTENT_TYPES = {
+    "PNG": "image/png",
+    "JPEG": "image/jpeg",
+    "WEBP": "image/webp",
+}
 
 
 class WorkflowRoutes:
@@ -48,13 +56,12 @@ class WorkflowRoutes:
             if snapshot is not None
             else []
         )
-        preferred = template.defaults.get("model")
-        if isinstance(preferred, str) and preferred in eligible:
-            recommended = preferred
-        elif snapshot is not None and snapshot.dit_model_name in eligible:
-            recommended = snapshot.dit_model_name
-        else:
-            recommended = eligible[0] if eligible else None
+        recommended = recommend_model_for_template(
+            template,
+            eligible,
+            model_backends,
+            default_model=snapshot.dit_model_name if snapshot is not None else None,
+        )
         payload["eligible_models"] = eligible
         payload["recommended_model"] = recommended
         return payload
@@ -448,6 +455,152 @@ class WorkflowRoutes:
             {
                 "run": self.api._workflow_run_payload(updated, include_items=True),
                 "cancelled_job_ids": cancelled,
+            },
+        )
+
+    def _post_workflow_run_export_references(
+        self,
+        parts: list[str],
+        payload: Any,
+    ) -> None:
+        if self.identity_references is None:
+            self._error(
+                HTTPStatus.NOT_FOUND,
+                "not_found",
+                "reference storage is not enabled",
+            )
+            return
+        if payload is None:
+            payload = {}
+        if not isinstance(payload, dict):
+            self._error(
+                HTTPStatus.BAD_REQUEST,
+                "invalid_workflow_run",
+                "export payload must be a JSON object",
+            )
+            return
+        kind = payload.get("kind", "source")
+        if kind not in {"source", "identity"}:
+            self._error(
+                HTTPStatus.BAD_REQUEST,
+                "invalid_workflow_run",
+                "kind must be 'source' or 'identity'",
+            )
+            return
+        raw_indices = payload.get("item_indices")
+        selected_indices: list[int] | None = None
+        if raw_indices is not None:
+            if not isinstance(raw_indices, list) or not raw_indices:
+                self._error(
+                    HTTPStatus.BAD_REQUEST,
+                    "invalid_workflow_run",
+                    "item_indices must be a non-empty list of integers",
+                )
+                return
+            seen: set[int] = set()
+            selected_indices = []
+            for entry in raw_indices:
+                if isinstance(entry, bool) or not isinstance(entry, int) or entry < 0:
+                    self._error(
+                        HTTPStatus.BAD_REQUEST,
+                        "invalid_workflow_run",
+                        "item_indices must contain non-negative integers",
+                    )
+                    return
+                if entry not in seen:
+                    seen.add(entry)
+                    selected_indices.append(entry)
+        try:
+            run = self.workflow_runs.get(parts[2])
+        except WorkflowRunNotFoundError as exc:
+            self._error(
+                HTTPStatus.NOT_FOUND,
+                "workflow_run_not_found",
+                str(exc.args[0]),
+            )
+            return
+        except (OSError, sqlite3.DatabaseError):
+            logger.exception("workflow run lookup failed during reference export")
+            self._error(
+                HTTPStatus.INTERNAL_SERVER_ERROR,
+                "workflow_run_store_error",
+                "workflow run could not be loaded",
+            )
+            return
+
+        items = list(run.get("items") or ())
+        if selected_indices is not None:
+            if any(idx >= len(items) for idx in selected_indices):
+                self._error(
+                    HTTPStatus.BAD_REQUEST,
+                    "invalid_workflow_run",
+                    "item index out of range for workflow run",
+                )
+                return
+            chosen_items = [items[idx] for idx in selected_indices]
+        else:
+            chosen_items = items
+
+        references: list[dict[str, Any]] = []
+        skipped_indices: list[int] = []
+        for item in chosen_items:
+            idx = int(item.get("index", 0))
+            job_id = item.get("job_id")
+            if not isinstance(job_id, str):
+                skipped_indices.append(idx)
+                continue
+            try:
+                job = self.submitted_jobs.get(job_id)
+            except JobNotFoundError:
+                skipped_indices.append(idx)
+                continue
+            if job.state != "succeeded" or not job.result_paths:
+                skipped_indices.append(idx)
+                continue
+            try:
+                record = self.catalog.resolve_output_path(job.result_paths[0])
+                content_type = _IMAGE_FORMAT_CONTENT_TYPES.get(
+                    record.image_format.upper()
+                )
+                if content_type is None:
+                    skipped_indices.append(idx)
+                    continue
+                data = record.path.read_bytes()
+                if kind == "source":
+                    ref = self.identity_references.put_edit(data, content_type, "source")
+                else:
+                    ref = self.identity_references.put(data, content_type)
+            except (
+                ImageNotFoundError,
+                InvalidImageRequest,
+                InvalidIdentityReference,
+                OSError,
+            ):
+                skipped_indices.append(idx)
+                continue
+            references.append(
+                {
+                    **ref.as_json(),
+                    "source_item_index": idx,
+                    "source_label": str(item.get("label") or f"Item {idx + 1}"),
+                }
+            )
+
+        if not references:
+            self._error(
+                HTTPStatus.BAD_REQUEST,
+                "invalid_workflow_run",
+                "no completed output images are available to chain into a next workflow",
+            )
+            return
+
+        self._json(
+            HTTPStatus.OK,
+            {
+                "run_id": run["id"],
+                "kind": kind,
+                "references": references,
+                "skipped_indices": skipped_indices,
             },
         )
 

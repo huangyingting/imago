@@ -17,8 +17,11 @@ export const WORKFLOW_CATEGORIES: ReadonlyArray<{
 }> = [
   { id: "all", label: "All templates" },
   { id: "portrait-set", label: "Portrait sets" },
+  { id: "ecommerce", label: "E-commerce" },
   { id: "restoration", label: "Restoration" },
   { id: "cutout", label: "Cutout" },
+  { id: "style-structure", label: "Style & structure" },
+  { id: "creative", label: "Creative & IP" },
   { id: "batch-edit", label: "Batch edit" },
   { id: "custom", label: "Custom" },
 ];
@@ -66,6 +69,9 @@ export interface DiscoveredReferenceMode {
   roles: Array<{ role: string; min: number; max: number; mask: boolean }>;
   source_canvas: boolean;
   alpha_output: boolean;
+  variants: string[];
+  variant_text?: Record<string, { label: string; description: string }>;
+  strength: [number, number] | null;
 }
 
 /** Collect every reference mode declared by currently installed backends. */
@@ -83,6 +89,9 @@ export function availableReferenceModes(
           roles: mode.roles.map((role) => ({ ...role })),
           source_canvas: mode.source_canvas,
           alpha_output: mode.alpha_output,
+          variants: [...(mode.variants ?? [])],
+          ...(mode.variant_text ? { variant_text: { ...mode.variant_text } } : {}),
+          strength: mode.strength ? [mode.strength[0], mode.strength[1]] : null,
         });
       }
     }
@@ -102,17 +111,37 @@ export function parsePromptFileLines(raw: string): string[] {
   return lines;
 }
 
+export function defaultVariableValues(
+  template: WorkflowTemplate,
+  overrides?: Record<string, string>,
+): Record<string, string> {
+  const values: Record<string, string> = {};
+  for (const variable of template.variables ?? []) {
+    const candidate = overrides?.[variable.key];
+    values[variable.key] =
+      candidate !== undefined ? candidate : (variable.default ?? "");
+  }
+  return values;
+}
+
 export function slotValidationIssues(
   template: WorkflowTemplate,
   slotBindings: Record<string, string[]>,
   promptText: string,
   perImagePrompt: string,
+  variableValues: Record<string, string> = {},
 ): string[] {
   const issues: string[] = [];
   for (const slot of template.slots) {
     const count = (slotBindings[slot.key] ?? []).length;
     if (slot.required && count === 0) {
       issues.push(slot.label);
+    }
+  }
+  for (const variable of template.variables ?? []) {
+    const val = (variableValues[variable.key] ?? variable.default ?? "").trim();
+    if (variable.required && !val) {
+      issues.push(variable.label);
     }
   }
   if (template.execution_mode === "prompt_file") {
@@ -128,6 +157,31 @@ export function slotValidationIssues(
     issues.push("Batch prompt");
   }
   return issues;
+}
+
+/** Suggest logical next-stage templates when chaining outputs from a completed run. */
+export function chainTargetTemplates(
+  run: WorkflowRun,
+  templates: WorkflowTemplate[],
+): WorkflowTemplate[] {
+  const available = templates.filter((tpl) => tpl.eligible_models.length > 0 && tpl.slots.length > 0);
+  const preferredIdsBySourceCategory: Record<string, string[]> = {
+    cutout: ["ecommerce-product-scenes", "batch-studio-relight", "fashion-lookbook-set"],
+    restoration: ["batch-photo-colorize", "batch-relight-atmosphere", "batch-object-cleanup", "batch-remove-background"],
+    "portrait-set": ["batch-relight-atmosphere", "subtle-photo-cleanup", "batch-remove-background"],
+    ecommerce: ["batch-remove-background", "batch-relight-atmosphere", "batch-text-localize"],
+  };
+  const preferred = preferredIdsBySourceCategory[run.category] ?? [];
+  return [...available].sort((a, b) => {
+    const aRank = preferred.indexOf(a.id);
+    const bRank = preferred.indexOf(b.id);
+    const aScore = aRank === -1 ? 999 : aRank;
+    const bScore = bRank === -1 ? 999 : bRank;
+    if (aScore !== bScore) return aScore - bScore;
+    if (a.id === run.template_id && b.id !== run.template_id) return 1;
+    if (b.id === run.template_id && a.id !== run.template_id) return -1;
+    return 0;
+  });
 }
 
 export function estimateItemCount(

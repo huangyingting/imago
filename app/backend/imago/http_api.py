@@ -3322,6 +3322,14 @@ class HandlerCore(BaseHTTPRequestHandler):
             and self.submitted_jobs is not None
             and self.job_config is not None
         )
+        is_workflow_run_export_references = (
+            len(parts) == 4
+            and parts[:2] == ["v1", "workflow-runs"]
+            and parts[3] == "export-references"
+            and self.submitted_jobs is not None
+            and self.job_config is not None
+            and self.identity_references is not None
+        )
         is_description = (
             target.path == "/v1/images/describe"
             and self.image_describer is not None
@@ -3348,6 +3356,7 @@ class HandlerCore(BaseHTTPRequestHandler):
             or is_workflow_runs
             or is_workflow_run_item_retry
             or is_workflow_run_cancel
+            or is_workflow_run_export_references
         ):
             self._method_not_allowed()
             return
@@ -3489,6 +3498,9 @@ class HandlerCore(BaseHTTPRequestHandler):
             return
         if is_workflow_run_cancel:
             self._post_workflow_run_cancel(parts=parts)
+            return
+        if is_workflow_run_export_references:
+            self._post_workflow_run_export_references(parts=parts, payload=payload)
             return
         self._post_jobs(payload=payload)
 

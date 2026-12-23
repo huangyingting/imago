@@ -9289,6 +9289,30 @@ textarea:focus-visible {
   color: var(--muted);
 }
 
+.workflow-variables-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 12px;
+}
+
+.workflow-variable-field__label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.workflow-variable-field__desc {
+  font-size: var(--step-0);
+  color: var(--muted);
+  line-height: 1.4;
+}
+
+.workflow-variable-field__desc code {
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+}
+
 .workflow-token-bar {
   display: flex;
   align-items: center;
@@ -9730,6 +9754,63 @@ textarea:focus-visible {
 
 .workflow-progress__err {
   color: var(--hot);
+}
+
+.workflow-run-head__vars {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.workflow-var-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--ink-soft);
+  font-size: var(--step-0);
+}
+
+.workflow-chain-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--accent-line);
+  background: var(--accent-soft);
+}
+
+.workflow-chain-bar__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--step-1);
+  font-weight: 600;
+  color: var(--accent-ink);
+}
+
+.workflow-chain-bar__controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.workflow-chain-bar__controls select {
+  min-width: 210px;
+  max-width: 320px;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: var(--step-1);
 }
 
 .workflow-output-grid {
