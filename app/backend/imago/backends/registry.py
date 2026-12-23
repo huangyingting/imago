@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Callable
 
 from pathlib import Path
 
+from ..lru import LruCache
 from .base import AssetCheckingBackend, BackendDescriptor, ExpansionPrompt, LoraBackend, ModelBackend
 from .descriptors import BUILTIN_DESCRIPTORS
 
@@ -172,15 +173,43 @@ def validate_bundle(model_root: str, bundle) -> None:
         backend.validate_assets(model_root, bundle)
 
 
+#: LoRAs a backend accepted, keyed by the files the check read: listing the
+#: catalog checks every LoRA, and reading each header again costs ~4 ms.
+_VALID_LORAS: LruCache[tuple, Path] = LruCache(4096)
+
+
+def _file_identity(path: str | Path) -> tuple | None:
+    try:
+        stat = Path(path).stat()
+    except OSError:
+        return None
+    return (str(path), stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns)
+
+
 def validate_lora(
     backend_id: str, name: str, model_root: str, *, model_path: str | Path | None = None,
 ) -> Path:
     """``name`` as a LoRA of ``backend_id``'s model; models whose descriptor
-    does not implement ``loras`` take none."""
+    does not implement ``loras`` take none. An accepted LoRA is remembered
+    until its file, its collection manifest or the model file changes."""
+    from ..loaders import LORA_COLLECTION_MANIFEST, resolve_model
+
     backend = get_backend(backend_id)
     if not backend.descriptor.implements("loras") or not isinstance(backend, LoraBackend):
         raise ValueError(f"{backend.descriptor.display_name} does not support LoRAs")
-    return backend.validate_lora(name, model_root, model_path=model_path)
+    lora = Path(resolve_model("loras", name, model_root))
+    key = (
+        backend_id, name, model_root,
+        _file_identity(lora), _file_identity(lora.parent / LORA_COLLECTION_MANIFEST),
+        None if model_path is None else _file_identity(model_path),
+    )
+    cached = _VALID_LORAS.get(key) if key[3] is not None else None
+    if cached is not None:
+        return cached
+    path = backend.validate_lora(name, model_root, model_path=model_path)
+    if key[3] is not None:
+        _VALID_LORAS.put(key, path)
+    return path
 
 
 def _runtime_factory(descriptor: BackendDescriptor) -> Callable[[], ModelBackend]:

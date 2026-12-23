@@ -92,6 +92,33 @@ def test_backend_validate_lora_rejects_unsupported_families(backend_id: str, tmp
             validate_lora(backend_id, "any.safetensors", str(tmp_path))
 
 
+def test_accepted_loras_are_rechecked_only_when_their_file_changes(monkeypatch, tmp_path):
+    import os
+
+    from imago.backends import registry
+
+    backend_id = next(
+        backend_id for backend_id in registered_backends()
+        if get_backend(backend_id).descriptor.implements("loras")
+    )
+    backend = get_backend(backend_id)
+    lora = tmp_path / "loras" / "style.safetensors"
+    lora.parent.mkdir()
+    lora.write_bytes(b"one")
+    checks = []
+    monkeypatch.setattr(
+        type(backend), "validate_lora",
+        lambda self, name, model_root, *, model_path=None: checks.append(name) or lora,
+    )
+    for _ in range(2):
+        assert registry.validate_lora(backend_id, "style.safetensors", str(tmp_path)) == lora
+    assert len(checks) == 1
+    stat = lora.stat()
+    os.utime(lora, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000))
+    registry.validate_lora(backend_id, "style.safetensors", str(tmp_path))
+    assert len(checks) == 2
+
+
 @pytest.mark.parametrize("backend_id", registered_backends())
 def test_optional_backend_hooks_follow_the_descriptor(backend_id: str):
     """A backend implements an optional hook when its descriptor declares

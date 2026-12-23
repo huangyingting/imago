@@ -12,7 +12,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useDialogFocus, useScrollLock } from "../../../hooks/useOverlay";
 import { useI18n } from "../../../i18n";
 import { api } from "../../../lib/api";
-import { type CanvasRect, copyCanvas, newCanvas, strokeRect } from "../../../lib/canvas";
+import { type CanvasRect, canvasPngBlob, copyCanvas, newCanvas, strokeRect } from "../../../lib/canvas";
 import type { IdentityReference } from "../../../types/api";
 import { referenceFullUrl } from "../domain";
 
@@ -285,15 +285,7 @@ export function MaskPainterModal({
         return;
       }
       outCtx.putImageData(dst, 0, 0);
-      const blob = await new Promise<Blob>((resolve, reject) => {
-        out.toBlob(
-          (result) =>
-            result
-              ? resolve(result)
-              : reject(new Error("Could not encode mask PNG.")),
-          "image/png",
-        );
-      });
+      const blob = await canvasPngBlob(out);
       const response = await api.uploadEditReference(blob, "mask");
       onSaved(response.reference);
       onClose();
