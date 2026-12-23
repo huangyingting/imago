@@ -180,16 +180,13 @@ jobs:
             echo "::add-mask::$assignment"
             echo "TEMP_ROLE_ASSIGNMENT_ID=$assignment" >> "$GITHUB_ENV"
           fi
-          runner_ip="$(curl -fsS https://api.ipify.org)"
-          echo "::add-mask::$runner_ip"
-          echo "RUNNER_IP=$runner_ip" >> "$GITHUB_ENV"
+          # Hosted runners run in Azure, where a same-region request bypasses
+          # IP rules, so the firewall opens for the job; shared keys stay off,
+          # so only this job's temporary Entra role can read or write.
           echo "STORAGE_OPENED=true" >> "$GITHUB_ENV"
           az storage account update \
             --name "$STATE_ACCOUNT_NAME" --resource-group "$AZURE_RESOURCE_GROUP" \
-            --public-network-access Enabled --default-action Deny --output none
-          az storage account network-rule add \
-            --account-name "$STATE_ACCOUNT_NAME" --resource-group "$AZURE_RESOURCE_GROUP" \
-            --ip-address "$runner_ip" --output none
+            --public-network-access Enabled --default-action Allow --output none
 
       - name: Dry run (waits for the temporary access to propagate)
         run: |
@@ -235,10 +232,7 @@ jobs:
         run: |
           az storage account update \
             --name "$STATE_ACCOUNT_NAME" --resource-group "$AZURE_RESOURCE_GROUP" \
-            --public-network-access Enabled --default-action Deny --output none
-          az storage account network-rule add \
-            --account-name "$STATE_ACCOUNT_NAME" --resource-group "$AZURE_RESOURCE_GROUP" \
-            --ip-address "$RUNNER_IP" --output none
+            --public-network-access Enabled --default-action Allow --output none
 
       - name: Convert the state
         if: inputs.apply
@@ -272,9 +266,6 @@ jobs:
         if: always()
         run: |
           if [ "${STORAGE_OPENED:-}" = true ]; then
-            az storage account network-rule remove \
-              --account-name "$STATE_ACCOUNT_NAME" --resource-group "$AZURE_RESOURCE_GROUP" \
-              --ip-address "$RUNNER_IP" --output none || true
             az storage account update \
               --name "$STATE_ACCOUNT_NAME" --resource-group "$AZURE_RESOURCE_GROUP" \
               --public-network-access Disabled --default-action Deny --output none
