@@ -30,12 +30,18 @@ class AutoQueueTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)
         self.config_path = self.root / "queue.toml"
+        imago_config = self.root / "service" / "imago.toml"
+        imago_config.parent.mkdir()
+        imago_config.write_text(
+            f'model-root = "{self.root / "models"}"\n',
+            encoding="utf-8",
+        )
         self.config_path.write_text(
             auto_queue.config_template("trainer")
             .replace("/data/imago/training/inbox", str(self.root / "inbox"))
             .replace("/data/imago/training/auto-queue", str(self.root / "state"))
             .replace("/data/imago/training", str(self.root / "training"))
-            .replace("/data/ComfyUI/models", str(self.root / "models"))
+            .replace("/data/imago/imago.toml", str(imago_config))
             .replace(
                 "/data/imago/runtime/current/.venv/bin/imago",
                 str(self.root / "imago"),
@@ -53,14 +59,31 @@ class AutoQueueTests(unittest.TestCase):
         self.assertEqual(self.config.settle_seconds, 120)
 
     def test_evaluation_defaults_use_the_active_release(self):
-        for source in (
-            auto_queue.config_template("trainer"),
-            (ROOT / "auto-queue.example.toml").read_text(encoding="utf-8"),
-        ):
-            self.assertEqual(
-                tomllib.loads(source)["evaluation"]["imago_executable"],
-                "/data/imago/runtime/current/.venv/bin/imago",
+        self.assertEqual(
+            tomllib.loads(auto_queue.config_template("trainer"))["evaluation"][
+                "imago_executable"
+            ],
+            "/data/imago/runtime/current/.venv/bin/imago",
+        )
+
+    def test_evaluation_models_come_from_the_declared_bundle(self):
+        bundle = pipeline.declared_bundle(pipeline.training_profile()["bundle"])
+        self.assertEqual(self.config.family, bundle["family"])
+        self.assertEqual(self.config.model_root, self.root / "models")
+        self.assertEqual(self.config.diffusion_model, bundle["model"])
+        self.assertTrue(
+            pipeline.bundle_component(bundle, "text_encoder").endswith(
+                "/" + self.config.text_encoder
             )
+        )
+        self.assertEqual(
+            pipeline.bundle_component(bundle, "vae"), f"vae/{self.config.vae}"
+        )
+        self.config_path.write_text(
+            self.config_path.read_text().replace(bundle["id"], "unknown-bundle"),
+        )
+        with self.assertRaisesRegex(pipeline.PipelineError, "unknown-bundle"):
+            auto_queue.load_config(self.config_path)
 
     def test_evaluation_executable_follows_release_switches_without_reloading(self):
         current = self.root / "current"

@@ -121,7 +121,9 @@ export function ComposerFooter({
               ) : (
                 <Sparkles size={15} aria-hidden="true" />
               )}
-              {queueEachLine
+              {activeWorkflowId === "remove-background"
+                ? c("Remove background")
+                : queueEachLine
                 ? promptQueueOverLimit
                   ? c("Review prompt size")
                   : c(
@@ -133,9 +135,7 @@ export function ComposerFooter({
                           promptQueue.prompts.length.toLocaleString(locale),
                       },
                     )
-                : activeWorkflowId === "remove-background"
-                  ? c("Remove background")
-                  : repeatCount > 1
+                : repeatCount > 1
                     ? c("Generate ×{count}", { count: repeatCount })
                     : draftOnly
                       ? c("Generate draft")

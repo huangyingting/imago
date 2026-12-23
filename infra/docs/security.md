@@ -16,19 +16,19 @@ claim that a default worker is a multi-tenant hardened service.
 flowchart LR
     Operator[Operator workstation] -->|Azure CLI token| ARM[Azure control plane]
     Operator -->|Private key / optional certificate| WSL[Ephemeral WSL staging]
-    WSL -->|SSH <ssh-port>| VM[Worker admin boundary]
+    WSL -->|SSH custom port| VM[Worker admin boundary]
     WSL -->|Civitai token file path| Ansible[Ansible tasks]
     Ansible -->|Temporary Bearer header| Sources[Model source]
     Sources --> Data[/data artifacts]
     Internet[Internet] -->|80/443 only| Caddy[Caddy boundary]
-    Caddy -->|127.0.0.1:8080| Comfy[ComfyUI]
+    Caddy -->|127.0.0.1:8787 / 8790| Imago[Imago]
 ```
 
 Primary trust domains are:
 
 - the operator's Azure and local Windows account;
 - the WSL distribution used to stage credentials and run Ansible;
-- SSH host identity and the `azureuser` account;
+- SSH host identity and the administrator account;
 - Azure-managed VM/network/disk resources;
 - third-party package, Git, and model sources;
 - operator-owned Caddy configuration; and
@@ -38,27 +38,27 @@ Primary trust domains are:
 
 Both subnet and NIC NSGs permit:
 
-- TCP <ssh-port> from `sshSourceAddressPrefix`;
+- the configured SSH TCP port from `sshSourceAddressPrefix`;
 - TCP 80 from `Internet`; and
 - TCP 443 from `Internet`.
 
-No rule permits TCP 22 or 8080. Cloud-init disables `ssh.socket`, configures
-`ssh.service` for only <ssh-port>, validates effective sshd ports, and fails if 22
-still listens.
+No rule permits TCP 22 or any application port. Cloud-init disables
+`ssh.socket`, configures `ssh.service` for only the configured port, validates
+effective sshd ports, and fails if 22 still listens.
 
-ComfyUI starts with `--listen 127.0.0.1 --port 8080`. Any public access must
-pass through an operator-supplied Caddy policy. Do not modify `run.sh` to bind
-all interfaces or add an NSG 8080 rule as a shortcut.
+Imago's HTTP API (`127.0.0.1:8787`) and MCP server (`127.0.0.1:8790`) accept
+only loopback addresses. Any public access must pass through an
+operator-supplied Caddy policy. Do not bind Imago to all interfaces or add an
+NSG rule for its ports as a shortcut.
 
 ### SSH source policy
 
 The generic deployment requires an explicit IPv4 CIDR. Prefer the operator's
 current public `/32` or a controlled VPN/egress range.
 
-The VM01 and VM03 profiles require an operator-supplied source CIDR and have
-no Internet-wide default. The VM02 profile uses `0.0.0.0/0` as an explicit
-exception. That permits Internet-wide SSH connection attempts and should be
-narrowed whenever operationally possible. All three profiles disable password
+A deployment profile may pin `0.0.0.0/0` as an explicit exception. That
+permits Internet-wide SSH connection attempts and should be narrowed whenever
+operationally possible. Every deployment disables password
 authentication and require the configured public key, but changing the port
 and requiring a key do not replace network access control. Review SSH logs and
 rotate the key if its confidentiality is uncertain.
@@ -83,7 +83,7 @@ trusts the first observed key. For high-assurance deployments, verify the host
 key through an independent channel or prepopulate the expected key.
 
 The VM disables password authentication and provisions the supplied public key
-for `azureuser`.
+for the administrator account.
 
 ## Civitai token path
 
@@ -130,22 +130,6 @@ Any member loss destroys the filesystem.
 
 ## Service hardening
 
-### ComfyUI
-
-The systemd unit uses:
-
-- unprivileged `azureuser` rather than root;
-- loopback binding;
-- `NoNewPrivileges`;
-- private `/tmp`;
-- read-only system paths through `ProtectSystem=strict`;
-- protected home directories; and
-- a single `/data/ComfyUI` writable path.
-
-Custom nodes execute in the same process and trust domain as ComfyUI. Installing
-a node is equivalent to authorizing third-party Python code with the service
-user's access to ComfyUI data and models.
-
 ### Caddy
 
 Caddy runs as a dedicated non-login user with restricted state paths and a
@@ -170,7 +154,6 @@ second unit definition.
 - Go archive URL/version/size/SHA-256;
 - Oh My Zsh and plugins by commit;
 - Caddy, xcaddy, and caddy-security versions;
-- ComfyUI and all custom nodes by reviewed full Git commit;
 - model and LoRA URLs, exact sizes, and SHA-256 values.
 
 ### Rolling inputs
@@ -178,55 +161,30 @@ second unit definition.
 - Ubuntu image `latest` at creation;
 - NVIDIA `cuda` package repository;
 - Node.js current 24.x release;
-- GitHub Copilot CLI current package when installed;
-- custom-node and ComfyUI Python dependency resolution; and
+- GitHub Copilot CLI current package when installed; and
 - Imago monorepo remote default branch.
 
 Rolling inputs are a deliberate operational tradeoff and prevent fully
 reproducible rebuilds. Update every third-party Git revision only after
-reviewing the exact new commit. For stronger Python dependency assurance,
-introduce reviewed hash-locked requirement sets instead of accepting fresh
-resolution from the pinned source trees.
+reviewing the exact new commit. Imago's Python dependencies are locked by the
+application (`app/uv.lock`).
 
-## Named deployment profiles
+## Deployment profiles
 
-`infra/deploy-vm01.ps1` contains fixed production-like values including:
-
-- a known subscription/resource group;
-- H100 Spot SKU in Indonesia Central;
-- local key paths under `C:\Tools`;
-- a required operator-supplied SSH source CIDR; and
-- `CostControl=Ignore` and `SecurityControl=Ignore` tags.
-
-This profile is operational policy encoded in source. Review subscription,
-capacity, key ownership, source CIDR, and tag semantics before every use.
-Remove exception tags when their justification no longer applies.
-
-`infra/deploy-vm03.ps1` similarly encodes:
-
-- the same fixed subscription and local key paths;
-- an A100 Spot SKU in Southeast Asia;
-- regional, non-zonal placement;
-- a required operator-supplied SSH source CIDR; and
-- workload/region tags.
+Fixed per-worker values (subscription, resource group, VM name, administrator
+account, SSH port, key paths, source CIDR, and tags) are operational policy and
+access details. They live only in git-ignored `infra/azure/hosts/*.psd1` files;
+the repository carries the placeholder `infra/azure/host.example.psd1`. Review
+subscription, capacity, key ownership, source CIDR, and tag semantics before
+every use, and remove exception tags when their justification no longer
+applies.
 
 Spot eviction and regional capacity are separate availability risks:
 `Deallocate` preserves the VM and detached data disks but does not guarantee
-that Spot capacity will be available for restart. Review key ownership,
-current capacity/quota, and the recovery plan before every use.
-
-`infra/deploy-vm02.ps1` encodes the same operational pattern for an H100 Spot
-worker in Malaysia West: fixed local key paths, regional non-zonal placement,
-SSH source `0.0.0.0/0`, and `Region=MalaysiaWest`/`Workload=Imago` tags. Its
-all-address SSH rule is also an explicit exception. Confirm H100 Spot quota and
-live allocation capacity, key ownership, and the recovery plan before use;
-successful ARM validation does not reserve capacity.
-
-`infra/deploy-vm06.ps1` intentionally mirrors that VM02 security posture for a
-separate subscription and `VM06` resource names. Its `0.0.0.0/0` SSH source is
-an explicit exception, not a safe default for new profiles. Confirm the active
-Azure identity and local key ownership before deployment, and narrow the source
-CIDR whenever operationally possible.
+that Spot capacity will be available for restart. A profile that pins
+`SshSourceAddressPrefix = '0.0.0.0/0'` is an explicit exception, not a safe
+default for new profiles; narrow the source CIDR whenever operationally
+possible.
 
 ## Logging and sensitive output
 
@@ -249,12 +207,12 @@ Before production deployment:
 - [ ] Civitai token has least necessary scope and rotation plan.
 - [ ] Azure deployer permissions are appropriate.
 - [ ] VM managed identity has no unintended role assignments.
-- [ ] Public 8080 and port 22 remain closed at subnet and NIC scopes.
+- [ ] Port 22 and the Imago ports remain closed at subnet and NIC scopes.
 - [ ] Caddyfile has reviewed TLS/auth/proxy policy before service start.
 - [ ] `caddy.env` and other secret files have restrictive ownership/mode.
 - [ ] MCP API keys terminate at Caddy, are stripped before loopback proxying,
       and have tested revocation/rotation procedures.
-- [ ] New custom nodes and models have source/license/supply-chain review.
+- [ ] New models have source/license/supply-chain review.
 - [ ] Detached disk retention and deletion policy is defined.
 - [ ] Backups or rebuild assumptions reflect RAID 0 loss characteristics.
 - [ ] Exception tags and all-address SSH in special profiles remain justified.
@@ -270,6 +228,6 @@ If credential exposure is suspected:
 5. replace authorized SSH keys or the VM if trust is uncertain; and
 6. review Azure activity logs and role assignments.
 
-If a third-party node or dependency is compromised, stop ComfyUI and Imago,
+If a third-party dependency or model is compromised, stop Imago,
 isolate public access, preserve evidence, and rebuild from reviewed manifests
 rather than relying on an in-place cleanup.

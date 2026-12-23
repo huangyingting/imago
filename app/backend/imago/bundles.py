@@ -15,10 +15,13 @@ validation, not while loading tensors, when:
 - the file belongs to a different model family.
 
 Checkpoints that are installed but not declared stay usable. Their family is
-read from the safetensors key layout. Krea2-shaped files become implicit
-``local:<file>`` bundles that require only the checkpoint itself, which keeps
-earlier behavior; preflight still reports a missing text encoder or VAE.
-Files positively identified as another family are kept out of Krea2 choices.
+read from the safetensors key layout each backend descriptor declares
+(``checkpoint_signature``) and they become implicit ``local:<file>`` bundles of
+that family's backend. Files no backend recognizes are not offered.
+
+The catalog also publishes, under ``training``, the training profile of every
+family whose descriptor declares one (:mod:`imago.backends.training`), for the
+training pipeline in ``app/training``.
 """
 
 from __future__ import annotations
@@ -26,7 +29,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import re
 import struct
 import sys
 from dataclasses import dataclass, field
@@ -43,19 +45,9 @@ PROVISIONING_MANIFEST = (
 )
 BUNDLE_SCHEMA_VERSION = 2
 LOCAL_BUNDLE_PREFIX = "local:"
-REQUIRED_ROLES = {
-    "krea2": ("dit", "text_encoder", "vae"),
-    "moss_image": ("dit", "text_encoder", "tokenizer", "vae"),
-    "moss_image_dmd": ("dit", "text_encoder", "tokenizer", "vae", "adapter"),
-    "z_image": ("dit", "text_encoder", "tokenizer", "vae"),
-    "qwen_image": ("dit", "text_encoder", "vae"),
-}
 
 _HEADER_LIMIT = 64 * 1024 * 1024
-_STRIPPED_PREFIXES = ("model.diffusion_model.", "diffusion_model.")
-_KREA2_KEY = re.compile(r"^blocks\.\d+\.attn\.qknorm\.")
-_ZIMAGE_KEY = re.compile(r"^cap_embedder\.")
-_QWEN_IMAGE_KEY = re.compile(r"^txt_in\.text_norm\.")
+_STRIPPED_PREFIXES = ("model.diffusion_model.", "diffusion_model.", "transformer.")
 
 
 @dataclass(frozen=True)
@@ -128,6 +120,10 @@ class ModelBundle:
     components: tuple[BundleComponent, ...]
     requirements: dict[str, Any] = field(default_factory=dict)
     declared: bool = True
+    default: bool = False
+    #: (name under ``loras/``, strength) a configuration starting from this
+    #: bundle applies until a request chooses its own.
+    loras: tuple[tuple[str, float], ...] = ()
 
     def component(self, role: str) -> BundleComponent:
         for component in self.components:
@@ -202,6 +198,8 @@ def _bundle_from_json(value: dict[str, Any]) -> ModelBundle:
         license=_license(value.get("license")),
         components=components,
         requirements=dict(value.get("requirements") or {}),
+        default=bool(value.get("default", False)),
+        loras=tuple((entry["name"], float(entry["strength"])) for entry in value.get("loras", ())),
     )
     return bundle
 
@@ -215,17 +213,17 @@ def declared_bundles() -> tuple[ModelBundle, ...]:
 
 
 @lru_cache(maxsize=256)
-def _sniff_family(path: str, size: int, mtime_ns: int) -> str | None:
+def _header_keys(path: str, size: int, mtime_ns: int) -> frozenset[str]:
+    """Tensor names in a safetensors header, without wrapper prefixes."""
     del size, mtime_ns  # cache key only
     try:
         with open(path, "rb") as handle:
             (length,) = struct.unpack("<Q", handle.read(8))
             if not 0 < length <= _HEADER_LIMIT:
-                return None
+                return frozenset()
             header = json.loads(handle.read(length))
     except (OSError, ValueError, struct.error):
-        return None
-    zimage = False
+        return frozenset()
     keys = set()
     for key in header:
         for prefix in _STRIPPED_PREFIXES:
@@ -233,40 +231,92 @@ def _sniff_family(path: str, size: int, mtime_ns: int) -> str | None:
                 key = key[len(prefix):]
                 break
         keys.add(key)
-        if _KREA2_KEY.match(key):
-            return "krea2"
-        if _ZIMAGE_KEY.match(key):
-            zimage = True
-        if _QWEN_IMAGE_KEY.match(key):
-            return "qwen_image"
-    if {
-        "video_embedder.weight", "text_embedder.proj.weight",
-        "shared_block_modulation.weight", "video_head_modulation.weight",
-    } <= keys and any(
-        name in keys for name in ("layers.0.proj.q.weight", "layers.0.proj.qkv.weight")
-    ):
-        return "moss_image"
-    return "z_image" if zimage else None
+    return frozenset(keys)
+
+
+def _sniff_family(paths: Iterable[Path]) -> str | None:
+    """The one family whose declared key layout matches the checkpoint's
+    tensors (across every shard of a sharded checkpoint)."""
+    from .backends.registry import registered_descriptors
+
+    keys: frozenset[str] = frozenset()
+    for path in paths:
+        try:
+            stat = path.stat()
+        except OSError:
+            return None
+        keys |= _header_keys(str(path), stat.st_size, stat.st_mtime_ns)
+    families = {
+        descriptor.family
+        for descriptor in registered_descriptors()
+        if descriptor.checkpoint_signature is not None
+        and descriptor.checkpoint_signature.matches(keys)
+    }
+    return families.pop() if len(families) == 1 else None
+
+
+def checkpoint_weights_dir(path: Path) -> Path:
+    """Diffusers repositories keep the transformer weights under ``transformer/``."""
+    return path / "transformer" if (path / "transformer").is_dir() else path
+
+
+def directory_checkpoint_files(path: Path) -> tuple[str, ...]:
+    """The weight files of a directory checkpoint, relative to
+    :func:`checkpoint_weights_dir`: the shards its index names, else its safetensors."""
+    base = checkpoint_weights_dir(path)
+    for index_name in ("diffusion_pytorch_model.safetensors.index.json", "model.safetensors.index.json"):
+        try:
+            weight_map = json.loads((base / index_name).read_text(encoding="utf-8")).get("weight_map")
+        except (OSError, ValueError, AttributeError):
+            continue
+        if isinstance(weight_map, dict):
+            files = tuple(dict.fromkeys(
+                name for name in weight_map.values()
+                if isinstance(name, str) and Path(name).name == name
+            ))
+            if files:
+                return files
+    return tuple(sorted(p.name for p in base.glob("*.safetensors") if p.is_file()))
+
+
+def checkpoint_weight_files(path: Path) -> tuple[Path, ...]:
+    """A checkpoint's weight files: the file itself, or a directory
+    checkpoint's shards (see :func:`directory_checkpoint_files`)."""
+    if not path.is_dir():
+        return (path,)
+    base = checkpoint_weights_dir(path)
+    return tuple(base / name for name in directory_checkpoint_files(path))
 
 
 def checkpoint_family(model_root: str, name: str) -> str | None:
     """Return the family a diffusion checkpoint's directory + key layout identifies."""
+    from .backends.registry import registered_descriptors
     from .model_layout import family_from_model_path
 
     path = Path(normalize_model_root(model_root)) / "diffusion_models" / name
     if path.is_dir():
+        base = checkpoint_weights_dir(path)
         try:
-            config = json.loads((path / "config.json").read_text(encoding="utf-8"))
+            config = json.loads((base / "config.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            return family_from_model_path(name)
-        return "moss_image" if isinstance(config, dict) and config.get("_class_name") == "MOSSImageTransformer" else family_from_model_path(name)
+            config = None
+        class_name = config.get("_class_name") if isinstance(config, dict) else None
+        family = next(
+            (
+                descriptor.family for descriptor in registered_descriptors()
+                if class_name in descriptor.checkpoint_class_names
+            ),
+            None,
+        )
+        files = directory_checkpoint_files(path)
+        return (
+            family
+            or (_sniff_family(base / file for file in files) if files else None)
+            or family_from_model_path(name)
+        )
     if path.suffix.lower() not in {".safetensors", ".sft"}:
         return family_from_model_path(name)
-    try:
-        stat = path.stat()
-    except OSError:
-        return family_from_model_path(name)
-    return _sniff_family(str(path), stat.st_size, stat.st_mtime_ns) or family_from_model_path(name)
+    return _sniff_family((path,)) or family_from_model_path(name)
 
 
 def _family_backends(family: str) -> tuple[str, ...]:
@@ -286,7 +336,13 @@ def _local_bundle(cfg: Any, name: str, backend_id: str) -> ModelBundle:
     from .backends.registry import descriptor_for
 
     descriptor = descriptor_for(backend_id)
-    components = [BundleComponent("dit", f"diffusion_models/{name}")]
+    path = Path(normalize_model_root(cfg.model_root)) / "diffusion_models" / name
+    if path.is_dir():
+        weights = checkpoint_weights_dir(path).relative_to(path.parent.parent)
+        dit = BundleComponent("dit", f"diffusion_models/{weights}", files=directory_checkpoint_files(path))
+    else:
+        dit = BundleComponent("dit", f"diffusion_models/{name}")
+    components = [dit]
     requirements = {}
     if descriptor.local_finetune_assets == "configured":
         # An undeclared checkpoint makes no completeness promise: only the
@@ -322,9 +378,21 @@ def _local_bundle(cfg: Any, name: str, backend_id: str) -> ModelBundle:
     )
 
 
+def _directory_checkpoints(model_root: Path) -> set[str]:
+    """``family/name`` directories under ``diffusion_models`` that hold weights."""
+    found = set()
+    for family_dir in sorted((model_root / "diffusion_models").glob("*/")):
+        if family_dir.name.startswith((".", "_")):
+            continue
+        for child in family_dir.iterdir():
+            if child.is_dir() and not child.name.startswith((".", "_")) and directory_checkpoint_files(child):
+                found.add(f"{family_dir.name}/{child.name}")
+    return found
+
+
 def installed_bundles(
     cfg: Any,
-    backend_id: str = "krea2",
+    backend_id: str,
 ) -> list[ModelBundle]:
     """Bundles whose diffusion checkpoint is installed, in picker order.
 
@@ -348,25 +416,20 @@ def installed_bundles(
         name
         for name in available_models("diffusion_models", cfg.model_root, recursive=True)
         if len(name.split("/")) == 2 and not name.split("/")[0].startswith((".", "_"))
-    }
+    } | _directory_checkpoints(model_root)
     for name in sorted(names, key=str.casefold):
         if name in declared_assets:
             continue
-        family = checkpoint_family(cfg.model_root, name) or "krea2"
-        if _finetune_backends(family) == (backend_id,):
+        family = checkpoint_family(cfg.model_root, name)
+        if family is not None and _finetune_backends(family) == (backend_id,):
             bundles.append(_local_bundle(cfg, name, backend_id))
     return sorted(bundles, key=lambda bundle: bundle.model.casefold())
-
-
-def installed_model_names(cfg: Any, backend_id: str = "krea2") -> list[str]:
-    """Diffusion checkpoint names a composer may offer for ``backend_id``."""
-    return [bundle.model for bundle in installed_bundles(cfg, backend_id)]
 
 
 def resolve_bundle(
     cfg: Any,
     model: str,
-    backend_id: str = "krea2",
+    backend_id: str,
 ) -> ModelBundle:
     """Resolve declared or local component identities without requiring weights."""
     for bundle in declared_bundles():
@@ -391,40 +454,23 @@ def resolve_bundle(
     return bundle
 
 
-def bundle_for_model(
-    cfg: Any,
-    model: str,
-    backend_id: str = "krea2",
-) -> ModelBundle:
-    """Resolve ``model`` to a complete bundle for ``backend_id`` or raise."""
-    bundle = resolve_bundle(cfg, model, backend_id)
-    missing = bundle.missing(cfg.model_root)
-    if missing:
-        detail = ", ".join(f"{c.role} ({c.asset})" for c in missing)
-        raise BundleError(
-            "model.bundle_incomplete",
-            f"model bundle {bundle.bundle_id!r} is incomplete: missing {detail}",
-        )
-    return bundle
-
-
 def backend_for_model(model_root: str, model: str | None) -> str:
     """Backend that renders ``model``: its declared bundle's, else its layout's.
 
-    Unrecognized or missing checkpoints stay on the default Krea 2 backend so
-    existing requests keep their plans.
+    A missing checkpoint resolves by its ``<family>/`` directory so stored
+    jobs naming a deleted finetune still load and fail at render time.
     """
     if not model:
-        return "krea2"
+        raise BundleError("model.missing", "no diffusion model selected")
     for bundle in declared_bundles():
         if model == bundle.model:
             return bundle.backend
     family = checkpoint_family(model_root, model)
-    if family and (
+    if family and not (
         Path(normalize_model_root(model_root)) / "diffusion_models" / model
-    ).is_file():
+    ).is_dir():
         # A standalone finetune resolves to the one variant that accepts
-        # local finetunes (e.g. MOSS SFT, never an implicit DMD adapter).
+        # local finetunes (never a variant that needs a specific adapter).
         finetune = _finetune_backends(family)
         if len(finetune) == 1:
             return finetune[0]
@@ -435,9 +481,16 @@ def backend_for_model(model_root: str, model: str | None) -> str:
             f"{model} has the {family} architecture but its variant is unknown; "
             "declare a model bundle with the correct backend before using it",
         )
-    if family and not candidates:
+    if not family:
+        if not (Path(normalize_model_root(model_root)) / "diffusion_models" / model).exists():
+            raise FileNotFoundError(f"diffusion model not found: {model}")
+        raise BundleError(
+            "model.unrecognized",
+            f"{model} is not a diffusion checkpoint any registered backend recognizes",
+        )
+    if not candidates:
         raise BundleError("model.backend_unavailable", f"{model} is a {family} checkpoint but no backend is registered for it")
-    return candidates[0] if candidates else "krea2"
+    return candidates[0]
 
 
 def declared_bundle(bundle_id: str) -> ModelBundle | None:
@@ -445,6 +498,15 @@ def declared_bundle(bundle_id: str) -> ModelBundle | None:
         if bundle.bundle_id == bundle_id:
             return bundle
     return None
+
+
+def default_bundle() -> ModelBundle:
+    """The declared bundle marked ``default``: what a configuration renders
+    with until a recipe or request chooses another model."""
+    defaults = [bundle for bundle in declared_bundles() if bundle.default]
+    if len(defaults) != 1:
+        raise ValueError("exactly one declared model bundle must be the default")
+    return defaults[0]
 
 
 def template_bundle(backend_id: str) -> ModelBundle | None:
@@ -455,21 +517,21 @@ def template_bundle(backend_id: str) -> ModelBundle | None:
     return None
 
 
-def component_sha256(model: str, role: str, name: str | None) -> str | None:
-    """Pinned SHA-256 for a declared component, when ``name`` matches it."""
-    if name is None:
-        return None
-    for bundle in declared_bundles():
-        if model != bundle.model:
-            continue
-        # A decode VAE that falls back to the encoding VAE shares its asset.
-        for component in bundle.components:
-            if component.name == name and (
-                component.role == role
-                or {component.role, role} == {"vae", "decode_vae"}
-            ):
-                return component.sha256
-    return None
+def required_template_bundle(backend_id: str) -> ModelBundle:
+    """:func:`template_bundle` for a backend whose own assets (adapters,
+    controls, default components) come from its declared bundle."""
+    bundle = template_bundle(backend_id)
+    if bundle is None:
+        raise BundleError(
+            "model.bundle_undeclared", f"the {backend_id} backend requires a declared model bundle",
+        )
+    return bundle
+
+
+def default_loras(model: str | None) -> tuple[tuple[str, float], ...]:
+    """The LoRAs ``model``'s declared bundle applies by default; none for any
+    other model."""
+    return next((bundle.loras for bundle in declared_bundles() if bundle.model == model), ())
 
 
 def bundle_id_for_model(model: str | None) -> str | None:
@@ -487,11 +549,12 @@ def bundle_id_for_model(model: str | None) -> str | None:
 def generate(manifest_text: str) -> dict[str, Any]:
     import yaml
 
+    from .backends.registry import descriptor_for
+
     manifest = yaml.safe_load(manifest_text)
     assets = {
         asset["destination"]: asset
-        for asset in (*manifest.get("model_assets", []), *manifest.get("comfyui_model_assets", []),
-                      *manifest.get("lora_assets", []), *manifest.get("comfyui_lora_assets", []))
+        for asset in (*manifest.get("model_assets", []), *manifest.get("lora_assets", []))
     }
     bundles = []
     seen = set()
@@ -524,7 +587,8 @@ def generate(manifest_text: str) -> dict[str, Any]:
         roles = [component["role"] for component in components]
         if roles.count("dit") != 1:
             raise ValueError(f"bundle {entry['id']!r} needs exactly one dit")
-        for role in entry.get("required_roles", REQUIRED_ROLES.get(entry["backend"], ("dit",))):
+        required = entry.get("required_roles") or descriptor_for(entry["backend"]).required_roles
+        for role in required:
             if role not in roles:
                 raise ValueError(f"bundle {entry['id']!r} lacks {role}")
         model = entry.get("model")
@@ -533,6 +597,11 @@ def generate(manifest_text: str) -> dict[str, Any]:
         if model in models:
             raise ValueError(f"duplicate model ID: {model}")
         models.add(model)
+        loras = []
+        for lora in entry.get("loras") or ():
+            if f"loras/{lora['name']}" not in assets:
+                raise ValueError(f"bundle {entry['id']!r} names unknown LoRA {lora['name']!r}")
+            loras.append({"name": lora["name"], "strength": float(lora["strength"])})
         license_value = entry.get("license") or {}
         bundles.append({
             "id": entry["id"],
@@ -549,12 +618,62 @@ def generate(manifest_text: str) -> dict[str, Any]:
             },
             "requirements": dict(entry.get("requirements") or {}),
             "components": components,
+            **({"loras": loras} if loras else {}),
+            **({"default": True} if entry.get("default") else {}),
         })
-    return {"schema_version": BUNDLE_SCHEMA_VERSION, "bundles": bundles}
+    return {
+        "schema_version": BUNDLE_SCHEMA_VERSION,
+        "bundles": bundles,
+        "training": _training_profiles(bundles),
+    }
+
+
+def _training_profiles(bundles: list[dict[str, Any]]) -> dict[str, Any]:
+    """Training profiles by family, for the training pipeline, which runs
+    outside this environment. A family trains from its backend's first
+    declared bundle, so a family without one is not published."""
+    from .backends.registry import registered_descriptors
+
+    profiles: dict[str, Any] = {}
+    for descriptor in registered_descriptors():
+        profile = descriptor.training
+        if profile is None:
+            continue
+        if descriptor.family in profiles:
+            raise ValueError(f"family {descriptor.family!r} declares two training profiles")
+        bundle = next((item for item in bundles if item["backend"] == descriptor.backend_id), None)
+        if bundle is None:
+            continue
+        roles = {component["role"] for component in bundle["components"]}
+        for asset in profile.assets:
+            if asset.bundle_role and asset.bundle_role not in roles:
+                raise ValueError(
+                    f"{descriptor.backend_id} trains with the {asset.bundle_role} of bundle "
+                    f"{bundle['id']!r}, which declares none"
+                )
+        profiles[descriptor.family] = {
+            "backend": descriptor.backend_id,
+            "family_label": descriptor.family_label or descriptor.display_name,
+            "bundle": bundle["id"],
+            **profile.as_json(),
+        }
+    return profiles
+
+
+def _sorted_keys(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {key: _sorted_keys(value[key]) for key in sorted(value)}
+    if isinstance(value, list):
+        return [_sorted_keys(item) for item in value]
+    return value
 
 
 def render(manifest_text: str) -> str:
-    return json.dumps(generate(manifest_text), indent=2, sort_keys=True) + "\n"
+    catalog = generate(manifest_text)
+    # Training profiles keep their declared key order: trainers receive their
+    # configuration templates exactly as the family wrote them.
+    training = catalog.pop("training")
+    return json.dumps({**_sorted_keys(catalog), "training": training}, indent=2) + "\n"
 
 
 def main(argv: Iterable[str] | None = None) -> int:

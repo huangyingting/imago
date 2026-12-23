@@ -3,17 +3,15 @@
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 import subprocess
-import sys
 import urllib.error
 from pathlib import Path
 
 import pytest
-from PIL import Image
 
 from imago import deployment
-from imago.http_api import ImageCatalog
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -26,6 +24,7 @@ def rendered_unit() -> str:
         check=True,
         capture_output=True,
         text=True,
+        env={**os.environ, "IMAGO_SERVICE_USER": "admin"},
     )
     return result.stdout
 
@@ -34,6 +33,50 @@ def test_service_installer_has_valid_bash_syntax():
     assert INSTALLER.stat().st_mode & 0o111
     subprocess.run(["bash", "-n", str(INSTALLER)], check=True)
     assert "set -Eeuo pipefail" in INSTALLER.read_text()
+
+
+def test_service_driver_exposes_the_source_drain_check_to_any_caller():
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if key not in {"IMAGO_SERVICE_USER", "SUDO_USER"}
+    }
+    result = subprocess.run(
+        [str(INSTALLER), "--check-source-drained", "extra"],
+        capture_output=True, text=True, env=env,
+    )
+    assert result.returncode != 0
+    assert "--check-source-drained does not accept arguments" in result.stderr
+    assert 'service_run --check-source-drained' in INSTALLER.read_text()
+
+
+def test_service_user_comes_from_the_environment_or_sudo():
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if key not in {"IMAGO_SERVICE_USER", "SUDO_USER"}
+    }
+    missing = subprocess.run(
+        [str(INSTALLER), "--print-unit"], capture_output=True, text=True, env=env
+    )
+    assert missing.returncode != 0
+    assert "IMAGO_SERVICE_USER" in missing.stderr
+    via_sudo = subprocess.run(
+        [str(INSTALLER), "--print-unit"],
+        check=True,
+        capture_output=True,
+        text=True,
+        env={**env, "SUDO_USER": "operator"},
+    ).stdout
+    assert "User=operator" in via_sudo
+    explicit = subprocess.run(
+        [str(INSTALLER), "--print-unit"],
+        check=True,
+        capture_output=True,
+        text=True,
+        env={**env, "SUDO_USER": "operator", "IMAGO_SERVICE_USER": "renderer"},
+    ).stdout
+    assert "User=renderer" in explicit
 
 
 def test_service_installer_preserves_existing_deploy_behaviors():
@@ -53,7 +96,8 @@ def test_service_installer_preserves_existing_deploy_behaviors():
     assert 'RELEASE_B="${RELEASES_DIR}/release-b"' in script
     assert 'CURRENT_LINK="${RUNTIME_DIR}/current"' in script
     assert 'MODEL_ROOT="/data/ComfyUI/models"' in script
-    assert 'SERVICE_USER="azureuser"' in script
+    assert 'SERVICE_USER="${IMAGO_SERVICE_USER:-}"' in script
+    assert 'SERVICE_USER="${SUDO_USER}"' in script
     assert "dpkg-query -W -f='${Status}' python3-dev" in script
     assert "apt-get update" in script
     assert "DEBIAN_FRONTEND=noninteractive apt-get install" in script
@@ -90,7 +134,6 @@ def test_service_installer_preserves_existing_deploy_behaviors():
     assert '".imago-idle-job-queue.sqlite3"' in script
     assert "Idle output directory:" in script
     assert "Probe output directory:" in script
-    assert "set_config_value" not in script
     assert "require_approved_runtime_path" in script
     assert "secure_shared_config" in script
     assert "os.O_NOFOLLOW" in script
@@ -98,9 +141,8 @@ def test_service_installer_preserves_existing_deploy_behaviors():
     assert 'chmod 0660 "${CONFIG_PATH}"' not in script
     assert "--pipeline PROFILE" in script
     assert "--upgrade-profile" in script
-    assert "--identity-reference FILE" in script
-    assert "--enable-identity-edit" in script
-    assert "--disable-identity-edit" in script
+    # A reference mode is ordinary configuration, not an installer option.
+    assert "identity" not in script
     assert 'PROFILE_COMMAND+=(--apply-profile "${PIPELINE_PROFILE}")' in script
     assert '"${STAGED_RELEASE}/.venv/bin/imago"' in script
     assert "--show-effective-config >/dev/null" in script
@@ -444,6 +486,16 @@ def test_transaction_journal_is_durable_and_recovers_before_replacement(
     assert "journal_record=" in clear
     assert '>"${TRANSACTION_JOURNAL_TEMP}"' in clear
 
+    recovery = script[
+        script.index("recover_interrupted_deployment()") :
+        script.index("choose_inactive_release()")
+    ]
+    # Recovery owns the journal before the rollback restarts the service, so
+    # the service does not see the interrupted installer's dead PID.
+    assert recovery.index("mark_transaction_state transaction-active") < recovery.index(
+        'rollback_deployment "Interrupted deployment detected."'
+    )
+
     main_flow = script[script.index('[[ "${EUID}" -eq 0 ]]') :]
     recover = main_flow.index("recover_interrupted_deployment")
     replace_snapshot = main_flow.index("snapshot_existing_installation", recover)
@@ -467,6 +519,9 @@ def test_transaction_journal_is_durable_and_recovers_before_replacement(
         "QUEUE_BACKUP_READY=0\n"
         + recover_function
         + r'''
+mark_transaction_state() {
+    printf 'journal owned: %s\n' "$1" >&2
+}
 rollback_deployment() {
     printf '%s %s %s\n' \
         "${RECOVERING_INTERRUPTED}" \
@@ -491,9 +546,10 @@ recover_interrupted_deployment
     )
     assert recovered.stdout.strip() == "1 1 1"
     assert "interrupted Imago deployment detected" in recovered.stderr
+    assert "journal owned: transaction-active" in recovered.stderr
 
 
-def test_rollback_restores_previous_or_legacy_layout_without_uv():
+def test_rollback_restores_the_previous_release_without_uv():
     script = INSTALLER.read_text()
     rollback = script[
         script.index("rollback_deployment()") : script.index("fail()")
@@ -613,8 +669,9 @@ def test_generated_systemd_unit_has_one_restart_path_and_stable_defaults():
     unit = rendered_unit()
 
     assert unit == rendered_unit()
-    assert "User=azureuser" in unit
-    assert "Group=azureuser" in unit
+    assert "User=admin" in unit
+    assert "Group=admin" in unit
+    assert "Environment=IMAGO_SERVICE_USER=admin" in unit
     assert (
         "After=cloud-init.service data.mount local-fs.target "
         "nvidia-persistenced.service"
@@ -635,6 +692,9 @@ def test_generated_systemd_unit_has_one_restart_path_and_stable_defaults():
         "Environment=IMAGO_DEPLOY_JOURNAL="
         "/var/lib/imago-deploy/transaction"
     ) in unit
+    assert "Environment=PYTORCH_ALLOC_CONF=expandable_segments:True" in unit
+    assert "Environment=TORCHINDUCTOR_FX_GRAPH_CACHE=1" in unit
+    assert "Environment=CUDA_CACHE_MAXSIZE=2147483648" in unit
     assert "RuntimeDirectory=" not in unit
     assert "StartLimitIntervalSec=300" in unit
     assert "StartLimitBurst=5" in unit
@@ -660,8 +720,8 @@ def test_rendered_unit_uses_effective_configured_sandbox_paths():
         'APP_HOME="/data/imago"\n'
         'RUNTIME_DIR="/data/imago/runtime"\n'
         'CACHE_DIR="/data/imago/runtime/cache"\n'
-        'SERVICE_USER="azureuser"\n'
-        'SERVICE_GROUP="azureuser"\n'
+        'SERVICE_USER="admin"\n'
+        'SERVICE_GROUP="admin"\n'
         'SERVICE_DRIVER="/usr/local/libexec/imago-service"\n'
         'DEPLOY_MARKER="/run/imago-deploying"\n'
         'TRANSACTION_JOURNAL="/var/lib/imago-deploy/transaction"\n'
@@ -824,14 +884,39 @@ resolve_snapshot_state_dir
     assert 'HOME="${APP_HOME}"' in resolver
 
 
-def test_legacy_runtime_is_never_recursively_deleted():
+def test_runtime_home_requires_an_installed_release(tmp_path):
     script = INSTALLER.read_text()
+    resolver = script[
+        script.index("resolve_runtime_home()") :
+        script.index("require_approved_runtime_path()")
+    ]
+    harness = (
+        "set -Eeuo pipefail\n"
+        "fail() { printf '%s\\n' \"$*\" >&2; exit 1; }\n"
+        'CURRENT_LINK="$1"\n'
+        + resolver
+        + "resolve_runtime_home\n"
+    )
+    link = tmp_path / "current"
 
-    assert "cleanup_legacy_runtime" not in script
-    assert 'find "${APP_HOME}/src"' not in script
-    assert 'find "${APP_HOME}/.venv"' not in script
-    assert "legacy process may lack drain support" not in script
-    assert "subsequent release-slot upgrades drain before cutover" not in script
+    missing = subprocess.run(
+        ["bash", "-c", harness, "resolver", str(link)],
+        capture_output=True,
+        text=True,
+    )
+    assert missing.returncode == 1
+    assert "not a symbolic link to an installed release" in missing.stderr
+
+    release = tmp_path / "release-a"
+    release.mkdir()
+    link.symlink_to(release)
+    installed = subprocess.run(
+        ["bash", "-c", harness, "resolver", str(link)],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert installed.stdout.strip() == str(release.resolve())
 
 
 def test_preflight_consolidates_mount_cuda_and_runtime_readiness():
@@ -865,13 +950,6 @@ def test_preflight_consolidates_mount_cuda_and_runtime_readiness():
     assert '|| fail "NVIDIA GPU initialization failed."' in preflight
 
 
-def test_installer_removes_the_legacy_retry_unit():
-    script = INSTALLER.read_text()
-
-    assert 'systemctl disable --now "${SERVICE_NAME}-retry.service"' in script
-    assert 'rm -f "/etc/systemd/system/${SERVICE_NAME}-retry.service"' in script
-
-
 def test_installer_verifies_the_uv_bootstrap_script():
     script = INSTALLER.read_text()
 
@@ -894,3 +972,67 @@ def test_installer_resets_only_an_existing_failed_service():
     assert failed_check in script
     assert reset in script
     assert script.index(failed_check) < script.index(reset)
+
+
+def test_sync_gpu_cache_arch_clears_compiled_caches_only_on_arch_change(tmp_path):
+    script = INSTALLER.read_text()
+    sync_fn = script[
+        script.index("sync_gpu_cache_arch()") :
+        script.index("log_gpu_acceleration_profile()")
+    ]
+    cache_dir = tmp_path / "cache"
+    inductor_dir = tmp_path / "inductor"
+    for sub in (cache_dir / "triton", cache_dir / "nv", inductor_dir):
+        sub.mkdir(parents=True)
+        (sub / "artifact.bin").write_text("cached")
+
+    harness = (
+        "set -Eeuo pipefail\n"
+        'CACHE_DIR="$1"\n'
+        'INDUCTOR_CACHE_DIR="$2"\n'
+        'MOCK_ARCH="$3"\n'
+        "PROBE_TIMEOUT=5\n"
+        'SERVICE_USER="$(id -un)"\n'
+        'SERVICE_GROUP="$(id -gn)"\n'
+        "service_log() { printf '%s\\n' \"$*\"; }\n"
+        "timeout() { shift; \"$@\"; }\n"
+        "nvidia-smi() { printf '%s\\n' \"${MOCK_ARCH}\"; }\n"
+        "runuser() { while [[ \"$#\" -gt 0 && \"$1\" != \"--\" ]]; do shift; done; shift; \"$@\"; }\n"
+        + sync_fn
+        + "\nsync_gpu_cache_arch\n"
+    )
+
+    # First run records 9.0 without deleting existing caches
+    subprocess.run(
+        ["bash", "-c", harness, "arch-test", str(cache_dir), str(inductor_dir), "9.0"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert (cache_dir / "gpu-arch").read_text().strip() == "9.0"
+    assert (inductor_dir / "artifact.bin").exists()
+    assert (cache_dir / "triton" / "artifact.bin").exists()
+    assert (cache_dir / "nv" / "artifact.bin").exists()
+
+    # Same arch (9.0) preserves warm caches
+    subprocess.run(
+        ["bash", "-c", harness, "arch-test", str(cache_dir), str(inductor_dir), "9.0"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert (inductor_dir / "artifact.bin").exists()
+
+    # Changed arch (9.0 -> 8.0) wipes stale compiled caches and updates marker
+    res = subprocess.run(
+        ["bash", "-c", harness, "arch-test", str(cache_dir), str(inductor_dir), "8.0"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert "9.0 -> 8.0" in res.stdout
+    assert (cache_dir / "gpu-arch").read_text().strip() == "8.0"
+    assert not (inductor_dir / "artifact.bin").exists()
+    assert not (cache_dir / "triton" / "artifact.bin").exists()
+    assert not (cache_dir / "nv" / "artifact.bin").exists()
+

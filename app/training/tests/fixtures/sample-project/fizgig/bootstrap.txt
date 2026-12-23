@@ -1,0 +1,3 @@
++ git clone --filter=blob:none --no-checkout https://github.com/shootthesound/Fizgig.git {root}/fizgig/tools/Fizgig
++ git -C {root}/fizgig/tools/Fizgig checkout --detach f320f2b301904114b4b7ebac8ff3ac068c079f01
++ {python} install_fizgig.py

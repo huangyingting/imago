@@ -2,18 +2,24 @@ import { describe, expect, it } from "vitest";
 
 import { canonicalRecipeFingerprint } from "../src/features/studio/domain/recipeFingerprint";
 import {
-  MAX_MULTILINE_PROMPT_BYTES,
   planPromptQueue,
 } from "../src/features/studio/domain/promptQueue";
+import { formatBytes } from "../src/lib/format";
 import {
   INITIAL_GENERATION_FORM,
   validateGenerationForm,
   type GenerationFormValues,
 } from "../src/lib/generation";
-import type { ModelBackend } from "../src/types/api";
+import {
+  COMPOSER_LIMITS,
+  DEFAULT_FORM,
+  KREA2_MODEL,
+  QWEN_MODEL,
+  backendFor,
+} from "./backendFixtures";
 
 const FORM: GenerationFormValues = {
-  ...INITIAL_GENERATION_FORM,
+  ...DEFAULT_FORM,
   prompt: "  portrait in rain  ",
   negativePrompt: " text ",
   width: "1376",
@@ -27,7 +33,6 @@ const FORM: GenerationFormValues = {
   scheduler: "simple",
   negativeGuidanceStrength: "0",
   negativeGuidanceSteps: "5",
-  anatomyReview: false,
   finalCleanup: true,
   finalCleanupStrength: "0.35",
   restorationMode: "scunet-real-gan",
@@ -81,7 +86,7 @@ describe("canonicalRecipeFingerprint", () => {
   });
 
   it("distinguishes MOSS workflows and every DLSS setting", () => {
-    expect(canonicalRecipeFingerprint({ ...FORM, mossWorkflow: "two-pass" }))
+    expect(canonicalRecipeFingerprint({ ...FORM, workflow: "two-pass" }))
       .not.toBe(canonicalRecipeFingerprint(FORM));
     const dlss = {
       ...FORM, dlss5Enabled: true, dlss5Position: "final", dlss5Intensity: "0.7",
@@ -105,7 +110,6 @@ describe("planPromptQueue", () => {
   const queueForm: GenerationFormValues = {
     ...FORM,
     visualRelayMode: "off",
-    anatomyReview: false,
     loras: [],
   };
 
@@ -116,9 +120,9 @@ describe("planPromptQueue", () => {
     );
     const prompt = lines.join("\n");
 
-    const plan = planPromptQueue({ ...queueForm, prompt }, true, "en-US");
+    const plan = planPromptQueue({ ...queueForm, prompt }, true, "en-US", { limits: COMPOSER_LIMITS });
 
-    expect(plan.totalBytes).toBe(MAX_MULTILINE_PROMPT_BYTES);
+    expect(plan.totalBytes).toBe(COMPOSER_LIMITS.max_multiline_prompt_bytes);
     expect(plan.payloads).toHaveLength(64);
     expect(plan.validation.errors.prompt).toBeUndefined();
   });
@@ -134,12 +138,13 @@ describe("planPromptQueue", () => {
       { ...queueForm, prompt: lines.join("\n") },
       true,
       "en-US",
+      { limits: COMPOSER_LIMITS },
     );
 
-    expect(plan.totalBytes).toBe(MAX_MULTILINE_PROMPT_BYTES + 1);
+    expect(plan.totalBytes).toBe(COMPOSER_LIMITS.max_multiline_prompt_bytes + 1);
     expect(plan.payloads).toEqual([]);
     expect(plan.validation.errors.prompt).toBe(
-      "Multiline prompt text must be at most 2 MB.",
+      `Multiline prompt text must be at most ${formatBytes(COMPOSER_LIMITS.max_multiline_prompt_bytes)}.`,
     );
   });
 
@@ -148,14 +153,14 @@ describe("planPromptQueue", () => {
       { length: 700 },
       () => "你".repeat(1_000),
     ).join("\n");
-    expect(prompt.length).toBeLessThan(MAX_MULTILINE_PROMPT_BYTES);
+    expect(prompt.length).toBeLessThan(COMPOSER_LIMITS.max_multiline_prompt_bytes);
 
-    const plan = planPromptQueue({ ...queueForm, prompt }, true, "zh-CN");
+    const plan = planPromptQueue({ ...queueForm, prompt }, true, "zh-CN", { limits: COMPOSER_LIMITS });
 
-    expect(plan.totalBytes).toBeGreaterThan(MAX_MULTILINE_PROMPT_BYTES);
+    expect(plan.totalBytes).toBeGreaterThan(COMPOSER_LIMITS.max_multiline_prompt_bytes);
     expect(plan.payloads).toEqual([]);
     expect(plan.validation.errors.prompt).toBe(
-      "多行提示词文本总大小最多为 2 MB。",
+      `多行提示词文本总大小最多为 ${formatBytes(COMPOSER_LIMITS.max_multiline_prompt_bytes)}。`,
     );
   });
 
@@ -165,10 +170,16 @@ describe("planPromptQueue", () => {
       url: `/v1/identity-references/${"d".repeat(32)}`,
     };
     const plan = planPromptQueue(
-      { ...queueForm, prompt: "first scene\n\nsecond scene" },
+      {
+        ...queueForm, model: KREA2_MODEL, decodeVae: "", prompt: "first scene\n\nsecond scene",
+        // Hydration selects the server's default structure mode and strength.
+        structureControlMode: "fast",
+        structureControlStrength: "1",
+      },
       true,
       "en-US",
       {
+        backend: backendFor(KREA2_MODEL),
         structureControlAvailable: true,
         structureControlReference: reference,
       },
@@ -176,45 +187,16 @@ describe("planPromptQueue", () => {
 
     expect(plan.payloads).toHaveLength(2);
     expect(plan.sourceLines).toEqual([1, 3]);
-    expect(plan.payloads.map((payload) => payload.control)).toEqual([
-      { image: reference.id, type: "depth", mode: "fast", strength: 1 },
-      { image: reference.id, type: "depth", mode: "fast", strength: 1 },
-    ]);
+    const structure = {
+      mode: "structure", images: { structure: [reference.id] }, variant: "fast", strength: 1,
+    };
+    expect(plan.payloads.map((payload) => payload.references)).toEqual([structure, structure]);
   });
 });
 
 describe("Qwen Image 2.1 multi-image edit and remove background", () => {
-  const qwenBackend: ModelBackend = {
-    id: "qwen_image",
-    family: "qwen_image",
-    variant: "2.1",
-    display_name: "Qwen Image 2.1",
-    tasks: ["text_to_image", "edit", "refine"],
-    capabilities: ["denoise.qwen-image"],
-    guidance_modes: ["none", "cfg"],
-    backend_params: ["model", "steps", "seed", "cfg", "sampler", "scheduler"],
-    samplers: ["euler"],
-    schedulers: ["simple"],
-    default_steps: 25,
-    default_cfg: 1,
-    default_sampler: "euler",
-    default_scheduler: "simple",
-    composer: {
-      steps_min: 4,
-      steps_max: 50,
-      workflow_label: "",
-      workflow_hint: "",
-      steps_hint: "",
-      steps_hints: {},
-      workflows: [],
-    },
-    max_references: { edit: 10 },
-    output_alpha: true,
-    edit_modes: ["instruction", "remove_background"],
-    edit_mask: false,
-    lora_formats: [],
-    resolution: { multiple: 32, max_dimension: 4096, max_pixels: 16_777_216 },
-  };
+  // Qwen Image 2.1 as the service publishes it.
+  const qwenBackend = backendFor(QWEN_MODEL);
 
   it("submits multi-image edit references and sizing metadata", () => {
     const result = validateGenerationForm(
@@ -230,7 +212,6 @@ describe("Qwen Image 2.1 multi-image edit and remove background", () => {
         sampler: "euler",
         scheduler: "simple",
         loras: [],
-        anatomyReview: false,
         visualRelayMode: "off",
         tiledRedrawEnabled: false,
         negativeGuidanceStrength: "0",
@@ -245,13 +226,39 @@ describe("Qwen Image 2.1 multi-image edit and remove background", () => {
       { backend: qwenBackend },
     );
     expect(result.errors).toEqual({});
-    expect(result.payload?.edit).toEqual({
-      source: "ref1",
+    // The panel's first image is the declared source; the rest are references.
+    expect(result.payload?.references).toEqual({
       mode: "instruction",
-      references: ["ref2", "ref3"],
+      images: { source: ["ref1"], reference: ["ref2", "ref3"] },
       resolution: 1024,
       use_source_size: true,
     });
+  });
+
+  it("checks the edit reference resolution against the service's bound", () => {
+    const { max, multiple } = COMPOSER_LIMITS.reference_resolution;
+    const edit = (editResolution: string) => validateGenerationForm(
+      {
+        ...FORM,
+        model: "qwen_image_2.1_bf16.safetensors",
+        decodeVae: "",
+        width: "1024",
+        height: "1024",
+        steps: "25",
+        loras: [],
+        editMode: "instruction",
+        editSource: "ref1",
+        editResolution,
+      },
+      "en-US",
+      { backend: qwenBackend, limits: COMPOSER_LIMITS },
+    ).errors.editResolution;
+    const message = `Reference resolution must be 0 or a multiple of ${multiple} up to ${max}.`;
+    expect(edit(String(max))).toBeUndefined();
+    expect(edit("0")).toBeUndefined();
+    expect(edit(String(max + multiple))).toBe(message);
+    expect(edit(String(multiple + 1))).toBe(message);
+    expect(edit("1024.5")).toBe("Reference resolution must be a whole number.");
   });
 
   it("allows blank prompt and promotes PNG format for remove_background", () => {
@@ -268,7 +275,6 @@ describe("Qwen Image 2.1 multi-image edit and remove background", () => {
         sampler: "euler",
         scheduler: "simple",
         loras: [],
-        anatomyReview: false,
         visualRelayMode: "off",
         tiledRedrawEnabled: false,
         negativeGuidanceStrength: "0",
@@ -280,10 +286,10 @@ describe("Qwen Image 2.1 multi-image edit and remove background", () => {
         editUseSourceSize: true,
       },
       "en-US",
-      { backend: qwenBackend },
+      { backend: qwenBackend, limits: COMPOSER_LIMITS },
     );
     expect(result.errors).toEqual({});
-    expect(result.payload?.output?.format).toBe("png");
-    expect(result.payload?.edit?.mode).toBe("remove_background");
+    expect(result.payload?.output?.format).toBe(COMPOSER_LIMITS.alpha_output_format);
+    expect(result.payload?.references?.mode).toBe("remove_background");
   });
 });

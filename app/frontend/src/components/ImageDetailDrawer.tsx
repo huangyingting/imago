@@ -28,13 +28,18 @@ import type { NotificationInput } from "../hooks/useNotifications";
 import { lockScroll, unlockScroll } from "../hooks/useOverlay";
 import { useSwipe } from "../hooks/useSwipe";
 import {
+  type Locale,
   type MessageKey,
+  serviceLabel,
   type Translate,
   translate,
   useI18n,
+  workflowLabel,
 } from "../i18n";
 import { ApiError, api, errorMessage } from "../lib/api";
+import { enhancementTypeFields } from "../features/studio/domain/presentation";
 import {
+  INITIAL_GENERATION_FORM,
   generationRemixFromMetadata,
   type GenerationRemix,
 } from "../lib/generation";
@@ -133,8 +138,7 @@ export function describeNegativeUse(
     base && isRecord(base.negative_guidance) ? base.negative_guidance : null;
   const cfg = numberValue(base?.cfg);
   const strength = numberValue(guidance?.strength) ?? 0;
-  const steps =
-    numberValue(guidance?.effective_steps) ?? numberValue(guidance?.steps) ?? 0;
+  const steps = numberValue(guidance?.effective_steps) ?? 0;
 
   if (guidance?.enabled === true && strength > 0 && steps > 0) {
     return {
@@ -164,7 +168,7 @@ export function describeNegativeUse(
 function summarizeMetadata(
   data: GenerationData | null,
   image: ImageRecord,
-  locale: string,
+  locale: Locale,
   t: Translate,
 ): MetadataSummary {
   const prompt = data && isRecord(data.prompt) ? data.prompt : null;
@@ -181,11 +185,12 @@ function summarizeMetadata(
   const width = imageData?.width ?? base?.width ?? image.width;
   const height = imageData?.height ?? base?.height ?? image.height;
   const negative = describeNegativeUse(base, t);
-  const styleReference =
-    base && isRecord(base.style_reference) ? base.style_reference : null;
-  const styleReferenceCount = Array.isArray(styleReference?.references)
-    ? styleReference.references.length
+  const references =
+    base && isRecord(base.references) ? base.references : null;
+  const referenceCount = isRecord(references?.images)
+    ? Object.keys(references.images).length
     : 0;
+  const referenceLabel = typeof references?.label === "string" ? references.label : "";
 
   return {
     positivePrompt: stringValue(prompt?.positive),
@@ -197,37 +202,22 @@ function summarizeMetadata(
         ? `${width} × ${height}`
         : null,
     rows: [
-      ...(intent
+      ...(typeof intent?.workflow === "string"
         ? [
             {
-              label: t("Performance"),
-              value: t(intent.performance === "fast" ? "Fast" : "Standard"),
-            },
-            {
-              label: t("Variation"),
-              value: t(intent.variation === "explore" ? "Explore" : "Stable"),
+              label: t("Workflow"),
+              value: workflowLabel(intent.workflow, locale, t),
             },
           ]
         : []),
-      ...(styleReference?.enabled === true
+      ...(referenceLabel && referenceCount
         ? [
             {
               label: t("Conditioning"),
               value: t(
-                styleReferenceCount === 1
-                  ? "Style Reference · {count} reference"
-                  : "Style Reference · {count} references",
-                { count: styleReferenceCount },
+                referenceCount === 1 ? "{mode} · {count} reference" : "{mode} · {count} references",
+                { mode: serviceLabel(referenceLabel, locale, t), count: referenceCount },
               ),
-            },
-            {
-              label: t("Reference protocol"),
-              value: displayValue(
-                styleReference.protocol,
-                locale,
-                t,
-              ),
-              wide: true,
             },
           ]
         : []),
@@ -270,13 +260,46 @@ export function ImageDetailDrawer({
   const { locale, t } = useI18n();
   const [metadata, setMetadata] = useState<GenerationData | null>(null);
   const [promoting, setPromoting] = useState(false);
-  const [sendingEdit, setSendingEdit] = useState<"instruction" | "remove_background" | null>(null);
-  const [promoteMode, setPromoteMode] = useState<"default" | "seedvr2-blend" | "model-upscale" | "z-image-4k">("default");
+  const [sendingEdit, setSendingEdit] = useState<"image-edit" | "remove-background" | null>(null);
+  // "refine:<model>" refines the draft with that installed refinement model.
+  const [promoteMode, setPromoteMode] = useState<string>("default");
+  const [refineModels, setRefineModels] = useState<Array<{ id: string; label: string }>>([]);
+  // The service's enhancement presets that upscale without a redraw; redraws
+  // are offered per refinement model.
+  const [finishPresets, setFinishPresets] = useState<Array<{ id: string; label: string }>>([]);
+  useEffect(() => {
+    if (metadata?.draft !== true) return undefined;
+    let live = true;
+    void (async () => {
+      const defaults = api.cachedDefaults() ?? (await api.defaults());
+      if (!live) return;
+      const backends = defaults.options.model_backends;
+      setRefineModels(defaults.options.enhancement.refinement_models.map((id) => ({
+        id,
+        label: backends[id].model_label,
+      })));
+      setFinishPresets(defaults.options.enhancement.presets
+        .filter(({ settings }) =>
+          !settings.tiled_redraw.enabled &&
+          (settings.seedvr2.enabled || settings.model_upscale.enabled))
+        .map(({ id, label }) => ({ id, label })));
+    })().catch(() => undefined);
+    return () => { live = false; };
+  }, [metadata?.draft]);
 
-  const sendToEditWorkflow = async (mode: "instruction" | "remove_background") => {
+  const sendToEditWorkflow = async (workflowId: "image-edit" | "remove-background") => {
     if (!onRemix) return;
-    setSendingEdit(mode);
+    setSendingEdit(workflowId);
     try {
+      // The Studio workflow names the edit mode; its model comes from the
+      // installed workflows, which differ per node.
+      const defaults = api.cachedDefaults() ?? (await api.defaults());
+      const workflow = defaults.options.workflows.find((item) => item.id === workflowId);
+      const model = workflow?.models[0];
+      const mode = workflow?.edit_mode;
+      if (!model || !mode) {
+        throw new Error(t("No installed model supports this edit"));
+      }
       const resp = await fetch(image.urls.image);
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       const blob = await resp.blob();
@@ -286,28 +309,50 @@ export function ImageDetailDrawer({
         { type: blob.type || "image/png" },
       );
       const uploaded = await api.uploadEditReference(file, "source");
+      const stages = {
+        tiledRedrawEnabled: false,
+        colorMatchEnabled: false,
+        seedvr2Enabled: false,
+        blendEnabled: false,
+        modelUpscaleEnabled: false,
+      };
       onRemix({
         source: image.path,
         values: {
           prompt: "",
           // Steps, CFG, sampler, and scheduler come from this model's
           // published presets when the Studio loads it.
-          model: "qwen_image/qwen-image-2.1__bf16.safetensors",
+          model,
+          // Features of the default recipe's model do not carry over to
+          // the edit model (mirrors the Studio's model-switch reset).
+          loras: [],
+          negativeGuidanceStrength: "0",
+          workflow: "standard",
+          visualRelayMode: "off",
           editMode: mode,
           editSource: uploaded.reference.id,
           editReferences: [],
-          editResolution: "1024",
+          editResolution: String(defaults.options.limits.reference_resolution.default),
           editUseSourceSize: true,
-          outputFormat: "png",
-          enhancementPreset: "base-only",
-          enhancementRevision: "1",
-          tiledRedrawEnabled: false,
-          colorMatchEnabled: false,
-          seedvr2Enabled: false,
-          blendEnabled: false,
-          modelUpscaleEnabled: false,
+          outputFormat: defaults.options.limits.alpha_output_format,
+          ...stages,
+          ...enhancementTypeFields(
+            defaults.options.enhancement.presets,
+            { ...INITIAL_GENERATION_FORM, ...stages },
+          ),
           negativePrompt: "",
+          // A workflow without finishing hides those controls; none may run unseen.
+          ...(!workflow.supports_finishing
+            ? {
+                finalCleanup: false,
+                restorationMode: "off" as const,
+                tonalBalance: false,
+                dlss5Enabled: false,
+              }
+            : {}),
         },
+        // The session's Style Reference cannot combine with an edit.
+        styleReference: { enabled: false, references: [] },
       });
     } catch (error) {
       onNotify?.({
@@ -795,13 +840,20 @@ export function ImageDetailDrawer({
                     aria-label={t("Refinish pipeline")}
                     value={promoteMode}
                     disabled={promoting}
-                    onChange={(event) => setPromoteMode(event.target.value as typeof promoteMode)}
+                    onChange={(event) => setPromoteMode(event.target.value)}
                     className="image-detail__promote-select"
                   >
                     <option value="default">{t("Default 4K")}</option>
-                    <option value="seedvr2-blend">{t("Standard 4K")}</option>
-                    <option value="model-upscale">{t("Direct upscale 4K")}</option>
-                    <option value="z-image-4k">{t("Z-Image refine + 4K")}</option>
+                    {finishPresets.map((preset) => (
+                      <option key={preset.id} value={`preset:${preset.id}`}>
+                        {serviceLabel(preset.label, locale, t)}
+                      </option>
+                    ))}
+                    {refineModels.map((model) => (
+                      <option key={model.id} value={`refine:${model.id}`}>
+                        {t("Refine with {model} + 4K", { model: model.label })}
+                      </option>
+                    ))}
                   </select>
                   <button
                     type="button"
@@ -810,25 +862,28 @@ export function ImageDetailDrawer({
                     onClick={async () => {
                       setPromoting(true);
                       try {
+                        // A preset without a revision runs the service's current one.
                         const enhancement =
                           promoteMode === "default"
                             ? undefined
-                            : promoteMode === "seedvr2-blend"
-                              ? { preset: "seedvr2-blend", revision: 1 }
-                              : promoteMode === "model-upscale"
-                                ? { preset: "model-upscale", revision: 1 }
-                                : {
+                            : promoteMode.startsWith("preset:")
+                              ? { preset: promoteMode.slice("preset:".length) }
+                              : {
                                     preset: "custom",
                                     model_upscale: { enabled: false },
                                     tiled_redraw: {
                                       enabled: true,
-                                      // The service fills steps/denoise/sampler/scheduler
-                                      // from the refine model's published presets.
-                                      model: "z_image/z-image-turbo__bf16.safetensors",
+                                      // The service fills steps, denoise, sampler,
+                                      // scheduler and CFG from the refine model's
+                                      // published preset.
+                                      model: promoteMode.slice("refine:".length),
+                                      // The default recipe's Refine LoRAs may belong
+                                      // to another family; refine without them.
+                                      loras: [],
                                       upscale_by: 1,
                                       seed: "random",
                                     },
-                                    color_match: { enabled: true },
+
                                     seedvr2: { enabled: true },
                                     blend: { enabled: true },
                                   };
@@ -865,11 +920,11 @@ export function ImageDetailDrawer({
                       type="button"
                       className="icon-button icon-button--quiet"
                       disabled={sendingEdit !== null}
-                      aria-busy={sendingEdit === "instruction"}
+                      aria-busy={sendingEdit === "image-edit"}
                       aria-label={t("Edit in Studio")}
-                      onClick={() => void sendToEditWorkflow("instruction")}
+                      onClick={() => void sendToEditWorkflow("image-edit")}
                     >
-                      {sendingEdit === "instruction" ? (
+                      {sendingEdit === "image-edit" ? (
                         <LoaderCircle className="spin" size={16} aria-hidden="true" />
                       ) : (
                         <ImagePlus size={16} aria-hidden="true" />
@@ -881,11 +936,11 @@ export function ImageDetailDrawer({
                       type="button"
                       className="icon-button icon-button--quiet"
                       disabled={sendingEdit !== null}
-                      aria-busy={sendingEdit === "remove_background"}
+                      aria-busy={sendingEdit === "remove-background"}
                       aria-label={t("Remove background")}
-                      onClick={() => void sendToEditWorkflow("remove_background")}
+                      onClick={() => void sendToEditWorkflow("remove-background")}
                     >
-                      {sendingEdit === "remove_background" ? (
+                      {sendingEdit === "remove-background" ? (
                         <LoaderCircle className="spin" size={16} aria-hidden="true" />
                       ) : (
                         <Scissors size={16} aria-hidden="true" />
@@ -921,7 +976,7 @@ export function ImageDetailDrawer({
                 </Tooltip>
               )}
               <Tooltip
-                label={t("Describe this image with Qwen")}
+                label={t("Describe this image")}
                 placement="bottom"
               >
                 <button
@@ -1215,7 +1270,7 @@ export function ImageDetailDrawer({
                         className="spin"
                         aria-hidden="true"
                       />
-                      {t("Qwen is reading this image. It takes about a minute.")}
+                      {t("Reading this image. It takes about a minute.")}
                     </p>
                   ) : descriptionError ? (
                     <>
@@ -1249,7 +1304,6 @@ export function ImageDetailDrawer({
                                 source: image.path,
                                 values: {
                                   prompt: description ?? "",
-                                  anatomyReview: false,
                                 },
                               })
                             }

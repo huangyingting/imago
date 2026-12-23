@@ -3,35 +3,32 @@ import torch
 from PIL import Image
 
 from imago import workflow
+from imago.backends.base import EDIT_GROUNDING_PX
 
 
-def test_edit_prompt_prefix_is_applied_once_and_is_edit_only():
+def _identity(**changes):
+    return workflow.WorkflowConfig(**changes).with_references(
+        "identity", (("subject", "reference.png", ""),),
+    )
+
+
+def _prefixed(cfg):
+    return cfg.apply_edit_prompt_prefix(cfg.resolve_user_prompt())
+
+
+def test_edit_prompt_prefix_is_applied_once_and_only_in_modes_that_take_it():
     original = "Three people walking through a rainy city."
-    prefix = workflow.DEFAULT_EDIT_PROMPT_PREFIX
+    prefix = workflow.WorkflowConfig().edit_prompt_prefix
 
-    assert workflow.WorkflowConfig(prompt=original).resolve_prompt() == original
-    assert (
-        workflow.WorkflowConfig(
-            prompt=original,
-            edit_subject_image="reference.png",
-        ).resolve_prompt()
-        == f"{prefix}. {original}"
+    assert _prefixed(workflow.WorkflowConfig(prompt=original)) == original
+    assert _prefixed(_identity(prompt=original)) == f"{prefix}. {original}"
+    assert _prefixed(_identity(prompt=f"{prefix}. {original}")) == f"{prefix}. {original}"
+    assert _prefixed(_identity(prompt=original, edit_prompt_prefix="")) == original
+    # Style Reference does not declare a prompt prefix.
+    style = workflow.WorkflowConfig(prompt=original).with_references(
+        "style", (("style", "style.png", ""),),
     )
-    assert (
-        workflow.WorkflowConfig(
-            prompt=f"{prefix}. {original}",
-            edit_subject_image="reference.png",
-        ).resolve_prompt()
-        == f"{prefix}. {original}"
-    )
-    assert (
-        workflow.WorkflowConfig(
-            prompt=original,
-            edit_subject_image="reference.png",
-            edit_prompt_prefix="",
-        ).resolve_prompt()
-        == original
-    )
+    assert _prefixed(style) == original
 
 
 def test_effective_prompt_preserves_bucket_order_and_user_text():
@@ -79,7 +76,7 @@ def test_workflow_encodes_and_reports_the_effective_prompt(monkeypatch):
             return torch.zeros(1, 16, 4, 4)
 
         @staticmethod
-        def vae_decode(_samples):
+        def vae_decode(_samples, *, degrid=True):
             return torch.zeros(1, 32, 32, 3)
 
     monkeypatch.setattr(workflow, "preflight", lambda _cfg: None)
@@ -183,7 +180,7 @@ def test_workflow_routes_style_references_through_the_ostris_protocol(
             return torch.zeros(1, 16, 4, 4)
 
         @staticmethod
-        def vae_decode(_samples):
+        def vae_decode(_samples, *, degrid=True):
             return torch.zeros(1, 32, 32, 3)
 
     monkeypatch.setattr(workflow.accel, "tune_backends", lambda: None)
@@ -203,25 +200,21 @@ def test_workflow_routes_style_references_through_the_ostris_protocol(
         run_blend=False,
         device="cpu",
         dtype=torch.float32,
-    ).with_style_references(
-        ("first.png", "second.png"),
-        ("first-id", "second-id"),
+    ).with_references(
+        "style", (("style", "first.png", "first-id"), ("style", "second.png", "second-id")),
     )
     loaded = (
-        workflow.LoadedInput(
-            torch.zeros(1, 8, 8, 3),
-            {"name": "first.png", "sha256": "hash-one"},
+        (
+            "style", "first-id",
+            workflow.LoadedInput(torch.zeros(1, 8, 8, 3), {"name": "first.png", "sha256": "hash-one"}),
         ),
-        workflow.LoadedInput(
-            torch.zeros(1, 8, 8, 3),
-            {"name": "second.png", "sha256": "hash-two"},
+        (
+            "style", "second-id",
+            workflow.LoadedInput(torch.zeros(1, 8, 8, 3), {"name": "second.png", "sha256": "hash-two"}),
         ),
     )
 
-    output = workflow._run_workflow(
-        cfg,
-        inputs=(None, None, None, loaded),
-    )
+    output = workflow._run_workflow(cfg, inputs=loaded)
 
     assert calls == [
         (
@@ -243,12 +236,12 @@ def test_workflow_routes_style_references_through_the_ostris_protocol(
     ]
     assert output.plan.render.conditioning.protocol == "style-reference"
     assert output.reference_ids == {
-        "style-reference-1": {
+        "style-1": {
             "id": "first-id",
             "name": "first.png",
             "sha256": "hash-one",
         },
-        "style-reference-2": {
+        "style-2": {
             "id": "second-id",
             "name": "second.png",
             "sha256": "hash-two",
@@ -280,7 +273,7 @@ def test_style_reference_policy_keeps_only_catalogued_character_state(
         ),
     )
 
-    result = cfg.with_style_references(("style.png",))
+    result = cfg.with_references("style", (("style", "style.png", ""),))
 
     assert result.loras == [(character, 0.8)]
     assert result.lora_trigger_buckets == (
@@ -309,7 +302,7 @@ def test_style_reference_policy_keeps_explicitly_compatible_loras(
         ),
     )
 
-    result = cfg.with_style_references(("style.png",))
+    result = cfg.with_references("style", (("style", "style.png", ""),))
 
     assert result.loras == [(control, 1.5), (style, 3.0)]
     assert result.lora_trigger_buckets == cfg.lora_trigger_buckets
@@ -334,7 +327,7 @@ def test_workflow_runs_cleanup_then_restoration_then_tonal_balance(monkeypatch):
             return torch.zeros(1, 16, 4, 4)
 
         @staticmethod
-        def vae_decode(_samples):
+        def vae_decode(_samples, *, degrid=True):
             return torch.zeros(1, 32, 32, 3)
 
     def cleanup(image, strength):
@@ -391,6 +384,17 @@ def test_workflow_runs_cleanup_then_restoration_then_tonal_balance(monkeypatch):
     assert "tonal_balance" in result.stages
 
 
+def test_prefetch_imports_transformers_before_starting_its_worker(monkeypatch):
+    import imago.backends.base as base
+
+    events = []
+    monkeypatch.setattr(base, "import_model_libraries", lambda: events.append("import"))
+
+    base.prefetch(lambda: events.append("worker"))()
+
+    assert events == ["import", "worker"]
+
+
 def test_prefetch_retains_and_reraises_worker_exception():
     error = RuntimeError("prefetch failed")
     calls = 0
@@ -400,7 +404,9 @@ def test_prefetch_retains_and_reraises_worker_exception():
         calls += 1
         raise error
 
-    wait = workflow._prefetch(fail)
+    from imago.backends.base import prefetch
+
+    wait = prefetch(fail)
 
     for _ in range(2):
         with pytest.raises(RuntimeError, match="prefetch failed") as raised:
@@ -411,7 +417,6 @@ def test_prefetch_retains_and_reraises_worker_exception():
 
 
 def test_upscale_cache_keeps_blend_and_refiner_models(monkeypatch):
-    workflow._UPSCALERS.clear()
     loaded = []
 
     def fake_load(name, device, root):
@@ -428,7 +433,6 @@ def test_upscale_cache_keeps_blend_and_refiner_models(monkeypatch):
         ("4x.pth", "cpu", "/models"),
         ("1x.pth", "cpu", "/models"),
     ]
-    workflow._UPSCALERS.clear()
 
 
 def test_workflow_does_not_sample_after_prefetch_failure(monkeypatch):
@@ -524,7 +528,7 @@ def test_workflow_routes_grounded_references_through_edit_sampler(
             return torch.zeros(1, 16, 4, 4)
 
         @staticmethod
-        def vae_decode(_samples):
+        def vae_decode(_samples, *, degrid=True):
             return torch.zeros(1, 32, 32, 3)
 
     monkeypatch.setattr(workflow, "preflight", lambda _cfg: None)
@@ -536,8 +540,6 @@ def test_workflow_routes_grounded_references_through_edit_sampler(
     )
     cfg = workflow.WorkflowConfig(
         prompt="Change her coat to red.",
-        edit_subject_image=str(subject),
-        edit_scene_image=str(scene),
         edit_subject_boost=4.0,
         width=32,
         height=32,
@@ -549,7 +551,7 @@ def test_workflow_routes_grounded_references_through_edit_sampler(
         run_blend=False,
         device="cpu",
         dtype=torch.float32,
-    )
+    ).with_references("identity", (("subject", str(subject), ""), ("scene", str(scene), "")))
 
     result = workflow.run_workflow(cfg)
 
@@ -557,9 +559,9 @@ def test_workflow_routes_grounded_references_through_edit_sampler(
     assert calls == [
         (
             "ground",
-            f"{workflow.DEFAULT_EDIT_PROMPT_PREFIX}. Change her coat to red.",
+            f"{workflow.WorkflowConfig().edit_prompt_prefix}. Change her coat to red.",
             (0, 2),
-            768,
+            EDIT_GROUNDING_PX,
             "",
         ),
         ("prepare", 2, 32, 32),
@@ -615,7 +617,7 @@ def test_workflow_metadata_uses_exact_loaded_edit_input_bytes(
             return torch.zeros(1, 16, 4, 4)
 
         @staticmethod
-        def vae_decode(_samples):
+        def vae_decode(_samples, *, degrid=True):
             return torch.zeros(1, 32, 32, 3)
 
     def save_image_batch(*_args, generation_manifest, **_kwargs):
@@ -637,9 +639,6 @@ def test_workflow_metadata_uses_exact_loaded_edit_input_bytes(
     )
     cfg = workflow.WorkflowConfig(
         prompt="Change her coat to red.",
-        edit_subject_image=str(source),
-        edit_scene_image=str(scene),
-        edit_subject_boost_mask=str(mask),
         width=32,
         height=32,
         loras=[],
@@ -650,15 +649,15 @@ def test_workflow_metadata_uses_exact_loaded_edit_input_bytes(
         run_blend=False,
         device="cpu",
         dtype=torch.float32,
-    )
+    ).with_references("identity", (
+        ("subject", str(source), ""), ("scene", str(scene), ""), ("subject_mask", str(mask), ""),
+    ))
 
     workflow.run_workflow(cfg)
 
-    assert saved_manifest["base"]["edit"]["references"] == {
-        "subject": expected_source,
+    assert saved_manifest["base"]["references"]["mode"] == "identity"
+    assert saved_manifest["base"]["references"]["images"] == {
         "scene": expected_scene,
+        "subject": expected_source,
+        "subject_mask": expected_mask,
     }
-    assert (
-        saved_manifest["base"]["edit"]["subject_boost_mask"]
-        == expected_mask
-    )

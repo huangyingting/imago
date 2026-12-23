@@ -14,7 +14,7 @@ flowchart TD
     Exists -->|Yes| UpdateFlags[Omit create-only properties]
     CreateFlags --> ARM[Deploy Bicep]
     UpdateFlags --> ARM
-    ARM --> Outputs[Read public IP and SSH port <ssh-port>]
+    ARM --> Outputs[Read public IP and SSH port]
     Outputs --> Stage[Stage ephemeral key, certificate, token, and inventory]
     Stage --> Play[Run ansible/worker.yml]
     Play --> Verify[Verify services and listeners]
@@ -31,7 +31,7 @@ not run a partial guest play without RAID.
 - subscription GUID, resource group, region, VM name, and VM size;
 - Spot or Regular priority;
 - disk size and allowed storage SKU;
-- the fixed `azureuser` account contract;
+- an administrator account name and an SSH port of 1024 or higher;
 - OpenSSH or RFC4716 Ed25519/RSA public key;
 - an IPv4 CIDR for SSH exposure;
 - matching private key when guest configuration is enabled;
@@ -62,7 +62,7 @@ in a `finally` block.
 The Bicep deployment creates or reconciles network, public IP, four disks, NIC,
 and VM. It outputs the public IP, admin username, VM identity principal ID,
 priority, disk settings, LUN list, and SSH port. The wrapper refuses an output
-port other than <ssh-port>.
+port other than the requested `SshPort`.
 
 ## First boot
 
@@ -71,7 +71,7 @@ Cloud-init changes SSH before Ansible connects. Ansible then:
 1. waits up to ten minutes for connection;
 2. gathers facts;
 3. waits for cloud-init to report completion;
-4. requires Linux, Debian-family packaging, and `azureuser`; and
+4. requires Linux and Debian-family packaging; and
 5. records the administrator home and primary group.
 
 ## Temporary controller boundary
@@ -98,16 +98,13 @@ flowchart TD
     RAID --> Dev[4. Go, NVM, Node, Copilot]
     Dev --> Shell[5. Zsh and plugins]
     Shell --> Caddy[6. Caddy binary and unit]
-    Caddy --> Comfy[7. ComfyUI and CUDA Python environment]
-    Comfy --> Nodes[8. Custom nodes]
-    Nodes --> Models[9. Verified model assets]
-    Models --> ComfySvc[10. Enforce ComfyUI service state]
-    ComfySvc --> Krea[11. Install imago last]
+    Caddy --> Models[7. Verified model assets]
+    Models --> Krea[8. Install imago last]
 ```
 
 The numbered list counts imported task groups after preflight. Tags use the
 same boundaries: `system`, `nvidia`, `raid`, `developer-tools`, `shell`,
-`caddy`, `comfyui`, `custom-nodes`, `models`, `services`, and `imago`.
+`caddy`, `models`, `imago`, and `services` (on the Imago handoff).
 
 ### 1. System dependencies
 
@@ -150,7 +147,7 @@ UUID/type.
 ### 4. Developer tools
 
 Requires x86-64, installs exact Go from a size- and SHA-256-verified archive,
-exposes `go` and `gofmt` system-wide, installs NVM for `azureuser`, resolves the
+exposes `go` and `gofmt` system-wide, installs NVM for the administrator, resolves the
 current Node.js 24 release, and installs GitHub Copilot CLI if absent.
 
 No GitHub authentication token is installed. Operators authenticate `gh` and
@@ -172,49 +169,22 @@ not match, verifies the new binary, and atomically installs it.
 The task creates the unprivileged account/directories, installs the hardened
 unit, and enables it. It does not create a Caddyfile or start/restart the unit.
 
-### 7. ComfyUI
-
-Disables and stops an existing `comfy.service` when the default is in effect,
-requires `/data`, checks out the reviewed ComfyUI commit without force reset,
-and requires local `HEAD` to match.
-
-It creates `.venv`, installs current CUDA 13.0 PyTorch wheels plus ComfyUI
-requirements, writes a loopback-only `run.sh`, and executes a PyTorch CUDA
-availability check.
-
-### 8. Custom nodes
-
-Validates manifest version, exact count, unique/safe destinations, GitHub HTTPS
-repositories, and full immutable revisions. Each repository is cloned or
-updated recursively without force reset, checked against its requested origin
-and reviewed commit, and has a root `requirements.txt` installed into the
-shared ComfyUI virtual environment. A final `pip check` rejects dependency
-conflicts.
-
-### 9. Models
+### 7. Models
 
 Skipped only when `model_downloads_enabled` is false. The task validates the
-VM02-derived manifest schema, rejects duplicate destinations, and checks paths,
+reference-worker manifest schema, rejects duplicate destinations, and checks paths,
 sizes, hashes, authentication values, and the protected controller token file.
 Each asset is revalidated, resumed through `.part`, checked, and atomically
-published. Versioned LoRA collection sidecars are copied only after every
-requested weight has passed verification, making first deployment and later
-repair runs use the same catalog. See [Manifests](manifests.md).
+published under `/data/ComfyUI/models`. Versioned LoRA collection sidecars are
+copied only after every requested weight has passed verification, making first
+deployment and later repair runs use the same catalog. See
+[Manifests](manifests.md).
 
-### 10. ComfyUI service
+### 8. Imago handoff
 
-Installs the hardened unit and leaves it disabled and stopped by default.
-Set `comfyui_service_enabled=true` to enable it and restart it when ComfyUI,
-custom-node, dependency, launcher, or unit content changed. Restart intent is
-persisted on the data volume before later validation, retained across failed
-provisioning runs, and cleared after the service state is enforced. When
-enabled, the play waits up to ten minutes for `127.0.0.1:8080` and verifies
-active state.
-
-### 11. Imago handoff
-
-Requires `azureuser` and `/data`, updates the persistent monorepo checkout without
-force reset, verifies `HEAD == origin/HEAD`, invokes the application installer,
+Requires `/data`, updates the persistent monorepo checkout without
+force reset, verifies `HEAD == origin/HEAD`, invokes the application installer
+with `IMAGO_SERVICE_USER` set to the administrator account,
 and requires `imago.service` to be enabled and active.
 
 This is the final imported task by contract.
@@ -232,8 +202,7 @@ Expected no-op/reuse behavior includes:
 
 - existing healthy RAID assembled or reused;
 - valid model files retained;
-- matching Go/Caddy builds retained;
-- existing venv retained; and
+- matching Go/Caddy builds retained; and
 - pinned Git checkouts retained when unchanged.
 
 A failed Git update caused by local modifications is intentional. Resolve or
@@ -244,12 +213,10 @@ playbook green.
 
 Tags are useful for diagnosis but do not remove dependencies. For example:
 
-- `comfyui` assumes CUDA and `/data` already exist;
-- `custom-nodes` assumes the ComfyUI checkout and virtual environment exist;
 - `models` assumes `/data/ComfyUI/models` is safe and token material is
-  available when required;
-- `services` assumes all application files/assets are complete; and
-- `imago` assumes models, CUDA, and data preflight can succeed.
+  available when required; and
+- `imago` (and `services`) assumes models, CUDA, and data preflight can
+  succeed.
 
 Use a full playbook for first provisioning. Use tags only on an already
 converged worker after reviewing task prerequisites.
@@ -259,13 +226,12 @@ converged worker after reviewing task prerequisites.
 A successful full run means:
 
 - Azure resources exist with expected network and disk policy;
-- SSH is reachable on <ssh-port> and not 22;
+- SSH is reachable on the configured port and not 22;
 - NVIDIA driver/toolkit is active;
 - `/data` is the verified four-member RAID 0 mount;
 - requested tools and shell configuration are installed;
 - Caddy binary/unit is ready but operator configuration may still be absent;
-- ComfyUI, custom nodes, dependencies, and requested models are installed;
-- ComfyUI listens on loopback and its service is active; and
+- requested models are installed and verified; and
 - Imago's application-owned service is enabled and active.
 
 Caddy active state is intentionally not part of completion until the operator

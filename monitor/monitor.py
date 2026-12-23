@@ -38,7 +38,7 @@ from azure_client import (
     build_credential,
 )
 from command_store import CommandStore, CommandStoreError, FileCommandStore, utc_now
-from control_store import ControlStoreError
+from control_store import ControlStoreError, default_vm_control
 from guest_actions import (
     BUILTIN_GUEST_ACTIONS,
     command_service_name,
@@ -68,9 +68,27 @@ _SHOULD_STOP = False
 _SYSTEMD_UNIT_RE = re.compile(r"^[A-Za-z0-9_.@:-]+$")
 _RESTART_ACCEPTED_MARKER = "IMAGO_MONITOR_RESTART_ACCEPTED"
 _UNKNOWN_SERVICE_STATE = "unknown"
-_CONTROL_MODES = frozenset({"managed", "observe", "suspended"})
+_IDLE_SERVICE_REASON_SUFFIX = " active but not performing work"
 _GUEST_ACTION_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,99}$")
 _COMMAND_DISPATCH_GRACE_SECONDS = 120
+
+
+# Every global setting except control_file and notifications has a default.
+# validate_config fills these in, so consumers index the validated config.
+GLOBAL_DEFAULTS: Dict[str, Any] = {
+    "poll_interval_seconds": 60,
+    "start_retry_interval_seconds": 900,
+    "start_retry_max_interval_seconds": 1800,
+    "recovery_timeout_seconds": 900,
+    "max_concurrent_vms": 4,
+    "state_file": "/var/lib/imago-monitor/state.json",
+    "log_file": "/var/log/imago-monitor/monitor.log",
+    "log_level": "INFO",
+    "command_store_dir": "/var/lib/imago-monitor/commands",
+    "command_ttl_seconds": 3600,
+    "command_retention_seconds": 604800,
+}
+_OPTIONAL_GLOBAL_KEYS = frozenset({"control_file", "notifications"})
 
 
 class ConfigError(ValueError):
@@ -186,37 +204,33 @@ def validate_config(config: Any) -> Dict[str, Any]:
     global_cfg = config.get("global", {})
     if not isinstance(global_cfg, dict):
         raise ConfigError("global must be a mapping")
-    _positive_int(
-        global_cfg.get("poll_interval_seconds", 60),
-        "global.poll_interval_seconds",
-    )
-    start_retry_interval = _positive_int(
-        global_cfg.get("start_retry_interval_seconds", 900),
-        "global.start_retry_interval_seconds",
-    )
-    start_retry_max_interval = _positive_int(
-        global_cfg.get("start_retry_max_interval_seconds", 1800),
-        "global.start_retry_max_interval_seconds",
-    )
-    if start_retry_max_interval < start_retry_interval:
+    unknown_global = set(global_cfg) - set(GLOBAL_DEFAULTS) - _OPTIONAL_GLOBAL_KEYS
+    if unknown_global:
+        raise ConfigError(
+            "global contains unknown fields: " + ", ".join(sorted(map(str, unknown_global)))
+        )
+    global_cfg = {**GLOBAL_DEFAULTS, **global_cfg}
+    config["global"] = global_cfg
+    for key in (
+        "poll_interval_seconds",
+        "start_retry_interval_seconds",
+        "start_retry_max_interval_seconds",
+        "recovery_timeout_seconds",
+        "max_concurrent_vms",
+        "command_ttl_seconds",
+        "command_retention_seconds",
+    ):
+        _positive_int(global_cfg[key], f"global.{key}")
+    if (
+        global_cfg["start_retry_max_interval_seconds"]
+        < global_cfg["start_retry_interval_seconds"]
+    ):
         raise ConfigError(
             "global.start_retry_max_interval_seconds must be greater than or "
             "equal to global.start_retry_interval_seconds"
         )
-    _positive_int(
-        global_cfg.get("recovery_timeout_seconds", 900),
-        "global.recovery_timeout_seconds",
-    )
-    _positive_int(
-        global_cfg.get("max_concurrent_vms", 4),
-        "global.max_concurrent_vms",
-    )
-    for key, default in (
-        ("state_file", "/var/lib/imago-monitor/state.json"),
-        ("log_file", "/var/log/imago-monitor/monitor.log"),
-        ("command_store_dir", "/var/lib/imago-monitor/commands"),
-    ):
-        value = global_cfg.get(key, default)
+    for key in ("state_file", "log_file", "command_store_dir"):
+        value = global_cfg[key]
         if not isinstance(value, str) or not value.strip():
             raise ConfigError(f"global.{key} must be a non-empty string")
     if "control_file" in global_cfg:
@@ -240,7 +254,7 @@ def validate_config(config: Any) -> Dict[str, Any]:
         for key in ("marker_dir", "credential"):
             if key in value and (not isinstance(value[key], str) or not value[key].strip()):
                 raise ConfigError(f"global.notifications.{key} must be a non-empty string")
-    log_level = global_cfg.get("log_level", "INFO")
+    log_level = global_cfg["log_level"]
     if not isinstance(log_level, str) or log_level.upper() not in {
         "CRITICAL",
         "ERROR",
@@ -252,14 +266,6 @@ def validate_config(config: Any) -> Dict[str, Any]:
             "global.log_level must be CRITICAL, ERROR, WARNING, INFO, or DEBUG"
         )
 
-    _positive_int(
-        global_cfg.get("command_ttl_seconds", 3600),
-        "global.command_ttl_seconds",
-    )
-    _positive_int(
-        global_cfg.get("command_retention_seconds", 604800),
-        "global.command_retention_seconds",
-    )
     guest_actions = config.get("guest_actions", {})
     if not isinstance(guest_actions, dict):
         raise ConfigError("guest_actions must be a mapping")
@@ -320,10 +326,7 @@ def validate_config(config: Any) -> Dict[str, Any]:
             raise ConfigError("Credential names must be non-empty strings")
         if not isinstance(credential_cfg, dict):
             raise ConfigError(f"{context} must be a mapping")
-        auth_type = credential_cfg.get(
-            "auth_type",
-            "client_secret" if "client_secret" in credential_cfg else "device_code",
-        )
+        auth_type = credential_cfg.get("auth_type")
         if (
             not isinstance(auth_type, str)
             or auth_type not in required_by_auth_type
@@ -514,13 +517,9 @@ def restart_service(vm_ctrl: VmController, service_name: str) -> bool:
 def _start_retry_delay_seconds(
     vm_state: Dict[str, Any], global_cfg: Dict[str, Any]
 ) -> int:
-    initial_interval = int(
-        global_cfg.get("start_retry_interval_seconds", 900)
-    )
-    max_interval = int(
-        global_cfg.get("start_retry_max_interval_seconds", 1800)
-    )
-    attempts = max(1, int(vm_state.get("start_retry_attempts", 1)))
+    initial_interval = global_cfg["start_retry_interval_seconds"]
+    max_interval = global_cfg["start_retry_max_interval_seconds"]
+    attempts = max(1, int(vm_state["start_retry_attempts"]))
     multiplier = 1 << min(attempts - 1, 30)
     return min(max_interval, initial_interval * multiplier)
 
@@ -528,7 +527,7 @@ def _start_retry_delay_seconds(
 def _start_retry_due(
     vm_state: Dict[str, Any], global_cfg: Dict[str, Any], now: float
 ) -> bool:
-    last_attempt = vm_state.get("start_retry_last_attempt_at")
+    last_attempt = vm_state["start_retry_last_attempt_at"]
     if not isinstance(last_attempt, (int, float)):
         return True
     retry_interval = _start_retry_delay_seconds(vm_state, global_cfg)
@@ -544,7 +543,7 @@ def _attempt_vm_start(
     now: float,
 ) -> None:
     """Persist a start intent, then retain it only for retryable outcomes."""
-    attempts = int(vm_state.get("start_retry_attempts", 0)) + 1
+    attempts = int(vm_state["start_retry_attempts"]) + 1
     intent = {
         "start_retry_pending": True,
         "start_retry_attempts": attempts,
@@ -604,9 +603,9 @@ def _retry_pending_vm_start(
     now: float,
 ) -> bool:
     """Handle a durable start intent when Azure power state is indeterminate."""
-    if not vm_state.get("start_retry_pending"):
+    if not vm_state["start_retry_pending"]:
         return False
-    if vm_state.get("recovery_lockout") or vm_state.get("permanently_disabled"):
+    if vm_state["recovery_lockout"] or vm_state["permanently_disabled"]:
         log.warning(
             "[%s] Clearing stale VM start retry because containment blocks auto-start",
             name,
@@ -618,10 +617,7 @@ def _retry_pending_vm_start(
     if not _start_retry_due(vm_state, global_cfg, now):
         log.info("[%s] VM start retry is pending but not due yet", name)
         return True
-    if not _has_pending_job_while_stopped(
-        vm_ctrl,
-        vm_cfg.get("job_check"),
-    ):
+    if not has_pending_job(vm_cfg.get("job_check")):
         log.info("[%s] Pending work cleared; cancelling VM start retry", name)
         updates = cleared_start_retry_state()
         state.update(**updates)
@@ -632,8 +628,8 @@ def _retry_pending_vm_start(
         "[%s] Retrying previously confirmed retryable VM start failure "
         "(attempt=%d, code=%s)",
         name,
-        int(vm_state.get("start_retry_attempts", 0)) + 1,
-        vm_state.get("start_retry_error_code"),
+        int(vm_state["start_retry_attempts"]) + 1,
+        vm_state["start_retry_error_code"],
     )
     _attempt_vm_start(name, vm_ctrl, state, vm_state, now)
     return True
@@ -650,7 +646,7 @@ def _apply_recovery_reset_token(
     if reset_token is None:
         return vm_state
     token_hash = hashlib.sha256(reset_token.encode("utf-8")).hexdigest()
-    if token_hash == vm_state.get("recovery_reset_token_hash"):
+    if token_hash == vm_state["recovery_reset_token_hash"]:
         return vm_state
     updates = {
         **cleared_all_recovery_state(),
@@ -666,6 +662,18 @@ def _apply_recovery_reset_token(
     return vm_state
 
 
+def _idle_service_disabled_reason(service_name: str) -> str:
+    """Return the permanent-disable reason for a service that stopped working."""
+    return service_name + _IDLE_SERVICE_REASON_SUFFIX
+
+
+def _idle_service_from_disabled_reason(reason: str | None) -> str | None:
+    """Return the service named by an idle-service disable reason, if any."""
+    if reason is None or not reason.endswith(_IDLE_SERVICE_REASON_SUFFIX):
+        return None
+    return reason[: -len(_IDLE_SERVICE_REASON_SUFFIX)]
+
+
 def _discard_disabled_service_recoveries(
     state: VmStateView,
     vm_state: Dict[str, Any],
@@ -676,7 +684,7 @@ def _discard_disabled_service_recoveries(
     if not disabled:
         return vm_state
     updates: Dict[str, Any] = {}
-    service_states = vm_state.get("service_states", {})
+    service_states = vm_state["service_states"]
     removed = {
         service: incident
         for service, incident in service_states.items()
@@ -690,25 +698,19 @@ def _discard_disabled_service_recoveries(
     if removed:
         updates["service_states"] = remaining
         removed_reasons = {
-            incident.get("recovery_lockout_reason")
+            incident["recovery_lockout_reason"]
             for incident in removed.values()
-            if incident.get("recovery_lockout")
+            if incident["recovery_lockout"]
         }
         if (
-            vm_state.get("recovery_lockout_reason") in removed_reasons
+            vm_state["recovery_lockout_reason"] in removed_reasons
             and not any(
-                incident.get("recovery_lockout") for incident in remaining.values()
+                incident["recovery_lockout"] for incident in remaining.values()
             )
         ):
             updates.update(recovery_lockout=False, recovery_lockout_reason=None)
-    if any(
-        vm_state.get("disabled_reason")
-        in {
-            f"{service} active but not performing work",
-            f"{service}.service active but not performing work",
-        }
-        for service in disabled
-    ):
+    idle_service = _idle_service_from_disabled_reason(vm_state["disabled_reason"])
+    if idle_service is not None and idle_service.removesuffix(".service") in disabled:
         updates.update(permanently_disabled=False, disabled_reason=None)
     if updates:
         state.update(**updates)
@@ -720,18 +722,9 @@ def _service_recovery_state(
     vm_state: Dict[str, Any],
     service_name: str,
 ) -> Dict[str, Any]:
-    service_states = vm_state.get("service_states", {})
-    if not isinstance(service_states, dict):
-        raise StateStoreError("VM service_states must be a mapping")
-    stored = service_states.get(service_name, {})
-    if not isinstance(stored, dict):
-        raise StateStoreError(
-            f"Service state for {service_name!r} must be a mapping"
-        )
-    return {
-        key: stored.get(key, default)
-        for key, default in cleared_recovery_state().items()
-    }
+    """Return one service's recovery state; a service without one has no incident."""
+    stored = vm_state["service_states"].get(service_name)
+    return cleared_recovery_state() if stored is None else dict(stored)
 
 
 def _update_service_recovery_state(
@@ -740,10 +733,9 @@ def _update_service_recovery_state(
     service_name: str,
     **updates: Any,
 ) -> None:
-    service_states = dict(vm_state.get("service_states", {}))
+    service_states = dict(vm_state["service_states"])
     service_states[service_name] = {
-        **cleared_recovery_state(),
-        **service_states.get(service_name, {}),
+        **_service_recovery_state(vm_state, service_name),
         **updates,
     }
     state.update(service_states=service_states)
@@ -760,14 +752,15 @@ def _reserve_service_recovery(
 
     def reserve(current: Dict[str, Any]) -> bool:
         recovery = _service_recovery_state(current, service_name)
-        if current.get("recovery_lockout") or recovery.get(
-            "recovery_lockout"
-        ) or recovery.get("cloud_recovery_issued"):
+        if (
+            current["recovery_lockout"]
+            or recovery["recovery_lockout"]
+            or recovery["cloud_recovery_issued"]
+        ):
             return False
-        service_states = dict(current.get("service_states", {}))
+        service_states = dict(current["service_states"])
         service_states[service_name] = {
-            **cleared_recovery_state(),
-            **service_states.get(service_name, {}),
+            **recovery,
             "cloud_recovery_issued": True,
             "recovery_started_at": now,
         }
@@ -801,19 +794,6 @@ def _deallocate_locked_vm(
         )
 
 
-def _has_pending_job_while_stopped(
-    vm_ctrl: VmController,
-    job_check: Dict[str, Any] | None,
-) -> bool:
-    if (job_check or {}).get("type", "always") == "command":
-        log.error(
-            "job_check type=command cannot run while the VM is stopped; "
-            "leaving the VM stopped"
-        )
-        return False
-    return has_pending_job(vm_ctrl, job_check)
-
-
 def _lock_recovery_and_deallocate(
     name: str,
     reason: str,
@@ -827,50 +807,6 @@ def _lock_recovery_and_deallocate(
     )
     log.error("[%s] Recovery locked out: %s", name, reason)
     _deallocate_locked_vm(name, vm_ctrl, state)
-
-
-def _normalized_control(
-    name: str,
-    control: Dict[str, Any] | None,
-) -> Dict[str, Any]:
-    """Normalize already-validated durable control and fail closed if invalid."""
-    if control is None:
-        return {
-            "mode": "managed",
-            "desired_power": None,
-            "generation": 0,
-        }
-    if not isinstance(control, dict):
-        raise StateStoreError(f"VM {name!r} has invalid durable control")
-    mode = control.get("mode")
-    desired_power = control.get("desired_power")
-    generation = control.get("generation")
-    if mode not in _CONTROL_MODES:
-        raise StateStoreError(
-            f"VM {name!r} has invalid durable control mode {mode!r}"
-        )
-    if desired_power not in {None, "deallocated"}:
-        raise StateStoreError(
-            f"VM {name!r} has invalid desired power {desired_power!r}"
-        )
-    if desired_power is not None and mode != "suspended":
-        raise StateStoreError(
-            f"VM {name!r} has desired power outside suspended mode"
-        )
-    if (
-        isinstance(generation, bool)
-        or not isinstance(generation, int)
-        or generation < 0
-    ):
-        raise StateStoreError(
-            f"VM {name!r} has invalid control generation {generation!r}"
-        )
-    return {
-        **control,
-        "mode": mode,
-        "desired_power": desired_power,
-        "generation": generation,
-    }
 
 
 def _control_applied_updates(
@@ -892,10 +828,9 @@ def _lock_service_recovery_and_deallocate(
     state: VmStateView,
     vm_state: Dict[str, Any],
 ) -> None:
-    service_states = dict(vm_state.get("service_states", {}))
+    service_states = dict(vm_state["service_states"])
     service_states[service_name] = {
-        **cleared_recovery_state(),
-        **service_states.get(service_name, {}),
+        **_service_recovery_state(vm_state, service_name),
         "recovery_lockout": True,
         "recovery_lockout_reason": reason,
     }
@@ -927,7 +862,7 @@ def _process_monitored_service(
     service_name = service_cfg["name"]
     recovery = _service_recovery_state(vm_state, service_name)
     if recovery["recovery_lockout"]:
-        reason = recovery.get("recovery_lockout_reason") or (
+        reason = recovery["recovery_lockout_reason"] or (
             f"{service_name} has a durable recovery lockout"
         )
         if observe_only:
@@ -999,7 +934,7 @@ def _process_monitored_service(
     if service_state == "active":
         if (
             recovery["cloud_recovery_issued"]
-            or recovery.get("recovery_started_at") is not None
+            or recovery["recovery_started_at"] is not None
         ):
             if control_mode == "observe":
                 log.info(
@@ -1024,7 +959,6 @@ def _process_monitored_service(
         working = is_imago_working(
             vm_ctrl,
             service_cfg.get("work_check"),
-            service_name,
             service_state,
         )
         if working is None:
@@ -1049,9 +983,7 @@ def _process_monitored_service(
                     vm_name,
                     service_name,
                 )
-                disabled_reason = (
-                    f"{service_name} active but not performing work"
-                )
+                disabled_reason = _idle_service_disabled_reason(service_name)
                 state.update(
                     **cleared_start_retry_state(),
                     permanently_disabled=True,
@@ -1084,7 +1016,7 @@ def _process_monitored_service(
         return False
 
     if recovery["cloud_recovery_issued"]:
-        started_at = recovery.get("recovery_started_at")
+        started_at = recovery["recovery_started_at"]
         if not isinstance(started_at, (int, float)):
             _update_service_recovery_state(
                 state,
@@ -1151,20 +1083,20 @@ def process_vm(
     name = vm_cfg["name"]
     state = VmStateView(store, vm_state_key(vm_cfg))
     vm_state = state.get()
-    control = _normalized_control(name, control)
+    control = default_vm_control() if control is None else control
     control_mode = control["mode"]
     control_generation = control["generation"]
     now = time.time()
 
     if control_mode == "suspended":
-        if vm_state.get("start_retry_pending"):
+        if vm_state["start_retry_pending"]:
             updates = cleared_start_retry_state()
             state.update(**updates)
             vm_state.update(updates)
 
         already_applied = (
-            vm_state.get("control_generation_applied") == control_generation
-            and vm_state.get("control_mode_applied") == "suspended"
+            vm_state["control_generation_applied"] == control_generation
+            and vm_state["control_mode_applied"] == "suspended"
         )
         if already_applied:
             log.info(
@@ -1259,11 +1191,11 @@ def process_vm(
         return
 
     if (
-        vm_state.get("control_generation_applied") != control_generation
-        or vm_state.get("control_mode_applied") != control_mode
+        vm_state["control_generation_applied"] != control_generation
+        or vm_state["control_mode_applied"] != control_mode
     ):
         updates = _control_applied_updates(control, now)
-        if control_mode == "observe" and vm_state.get("start_retry_pending"):
+        if control_mode == "observe" and vm_state["start_retry_pending"]:
             updates.update(cleared_start_retry_state())
         state.update(**updates)
         vm_state.update(updates)
@@ -1281,18 +1213,19 @@ def process_vm(
     services = monitored_services(
         vm_cfg, overrides, control.get("service_set_managed", False)
     )
-    recovery_timeout = int(global_cfg.get("recovery_timeout_seconds", 900))
+    recovery_timeout = global_cfg["recovery_timeout_seconds"]
     observe_only = vm_cfg.get("observe_only", False) or control_mode == "observe"
     monitor_service = bool(services)
     if control_mode == "managed":
         recovery_overrides = dict(overrides)
         if control.get("service_set_managed", False):
             known_services = configured_service_names(vm_cfg)
-            known_services.extend(vm_state.get("service_states", {}))
-            reason = vm_state.get("disabled_reason") or ""
-            suffix = " active but not performing work"
-            if reason.endswith(suffix):
-                known_services.append(reason[:-len(suffix)])
+            known_services.extend(vm_state["service_states"])
+            idle_service = _idle_service_from_disabled_reason(
+                vm_state["disabled_reason"]
+            )
+            if idle_service is not None:
+                known_services.append(idle_service)
             for service in known_services:
                 recovery_overrides.setdefault(canonical_service_name(service), False)
         vm_state = _discard_disabled_service_recoveries(
@@ -1303,7 +1236,7 @@ def process_vm(
     if control_mode == "managed" and not monitor_service and not overrides and (
         vm_state["recovery_lockout"]
         or vm_state["permanently_disabled"]
-        or vm_state.get("service_states")
+        or vm_state["service_states"]
     ):
         updates = {
             **cleared_all_recovery_state(),
@@ -1357,7 +1290,7 @@ def process_vm(
                 "[%s] VM stopped with recovery lockout (reason=%s); "
                 "auto-start is blocked until an operator reset",
                 name,
-                vm_state.get("recovery_lockout_reason"),
+                vm_state["recovery_lockout_reason"],
             )
             state.update(
                 **cleared_start_retry_state(),
@@ -1369,7 +1302,7 @@ def process_vm(
             log.info(
                 "[%s] VM stopped and permanently disabled (reason=%s); leaving stopped",
                 name,
-                vm_state.get("disabled_reason"),
+                vm_state["disabled_reason"],
             )
             state.update(
                 **cleared_start_retry_state(),
@@ -1377,19 +1310,16 @@ def process_vm(
             )
             return
 
-        was_stopped_by_monitor = vm_state.get("stopped_by_monitor", False)
-        was_already_stopped = vm_state.get("last_power_state") in {
+        was_stopped_by_monitor = vm_state["stopped_by_monitor"]
+        was_already_stopped = vm_state["last_power_state"] in {
             "PowerState/stopped",
             "PowerState/deallocated",
         }
         if not was_stopped_by_monitor and not was_already_stopped:
             log.warning("[%s] Unexpected shutdown detected", name)
 
-        if _has_pending_job_while_stopped(
-            vm_ctrl,
-            vm_cfg.get("job_check"),
-        ):
-            if vm_state.get("start_retry_pending") and not _start_retry_due(
+        if has_pending_job(vm_cfg.get("job_check")):
+            if vm_state["start_retry_pending"] and not _start_retry_due(
                 vm_state, global_cfg, now
             ):
                 log.info("[%s] VM start retry is pending but not due yet", name)
@@ -1429,7 +1359,7 @@ def process_vm(
         "last_power_state": power_state.code,
         "stopped_by_monitor": False,
     }
-    if vm_state.get("start_retry_pending"):
+    if vm_state["start_retry_pending"]:
         running_updates.update(cleared_start_retry_state())
     state.update(**running_updates)
     vm_state.update(running_updates)
@@ -1551,7 +1481,7 @@ def process_guest_command(
         log.warning("[%s] Guest command %s expired before dispatch", name, command_id)
         return
 
-    control = _normalized_control(name, control)
+    control = default_vm_control() if control is None else control
     if control["mode"] == "observe":
         command_store.mark_dispatching(command_id, now_text)
         command_store.complete(
@@ -1728,16 +1658,16 @@ def run_once(
     controls: Dict[str, Dict[str, Any]] | None = None,
     command_store: CommandStore | None = None,
 ) -> None:
-    global_cfg = config.get("global", {})
-    credentials_cfg = config.get("credentials", {})
-    vms = config.get("vms", [])
+    global_cfg = config["global"]
+    credentials_cfg = config["credentials"]
+    vms = config["vms"]
     controls = controls or {}
     pending_commands: Dict[str, Dict[str, Any]] = {}
     busy_command_vms: set[str] = set()
     if command_store is not None:
         command_now = datetime.now(timezone.utc)
         retention_cutoff = command_now - timedelta(
-            seconds=int(global_cfg.get("command_retention_seconds", 604800))
+            seconds=global_cfg["command_retention_seconds"]
         )
         command_store.prune(
             retention_cutoff.isoformat().replace("+00:00", "Z")
@@ -1818,7 +1748,7 @@ def run_once(
                 and target_name not in pending_commands
             ):
                 pending_commands[target_name] = command
-    max_workers = min(int(global_cfg.get("max_concurrent_vms", 4)), len(vms))
+    max_workers = min(global_cfg["max_concurrent_vms"], len(vms))
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
         futures = [
@@ -1892,7 +1822,7 @@ def authenticate_device_code_credential(
 
 def load_local_controls(config: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
     """Load one consistent control snapshot for the local action owner."""
-    path = config.get("global", {}).get("control_file")
+    path = config["global"].get("control_file")
     if path is None:
         return {}
     from file_control_store import FileControlStore
@@ -1926,11 +1856,8 @@ def main() -> int:
         print(f"Configuration error: {exc}", file=sys.stderr)
         return 2
 
-    global_cfg = config.get("global", {})
-    setup_logging(
-        global_cfg.get("log_file", "/var/log/imago-monitor/monitor.log"),
-        global_cfg.get("log_level", "INFO"),
-    )
+    global_cfg = config["global"]
+    setup_logging(global_cfg["log_file"], global_cfg["log_level"])
 
     log.info("imago-monitor starting, config=%s", args.config)
 
@@ -1943,21 +1870,14 @@ def main() -> int:
         return 0
 
     try:
-        state = StateStore(
-            global_cfg.get("state_file", "/var/lib/imago-monitor/state.json")
-        )
+        state = StateStore(global_cfg["state_file"])
     except StateStoreError as exc:
         log.critical("%s", exc)
         return 2
     cred_cache = TenantCredentialCache()
     command_store = None
     if commands_enabled(config):
-        command_store = FileCommandStore(
-            global_cfg.get(
-                "command_store_dir",
-                "/var/lib/imago-monitor/commands",
-            )
-        )
+        command_store = FileCommandStore(global_cfg["command_store_dir"])
 
     notifier = None
     if global_cfg.get("notifications"):
@@ -1971,7 +1891,7 @@ def main() -> int:
     signal.signal(signal.SIGTERM, _handle_signal)
     signal.signal(signal.SIGINT, _handle_signal)
 
-    poll_interval = int(global_cfg.get("poll_interval_seconds", 60))
+    poll_interval = global_cfg["poll_interval_seconds"]
 
     if args.once:
         try:

@@ -23,14 +23,12 @@ from torch import Tensor
 from .. import enhancers
 from ..int8 import (
     ConvRotInt8Linear,
-    device_supports_int8,
     device_supports_int8_attention,
-    fuse_convrot_int8_linears,
+    fuse_parallel_linears,
     int8_attention,
-    quantize_blocks_to_int8_convrot,
+    quantize_turbo,
 )
 from ..native_fp8 import NativeFP8Linear, linear_group
-from ..quantization import get_low_rank_adapters
 
 
 @dataclass(frozen=True)
@@ -168,51 +166,6 @@ class QKNorm(nn.Module):
         return self.qnorm(q), self.knorm(k)
 
 
-def _fuse_plain_linears(linears: tuple[nn.Linear, ...]) -> nn.Linear | None:
-    """Concatenate parallel compute-dtype nn.Linear layers sharing one input."""
-    if len(linears) < 2 or any(type(layer) is not nn.Linear for layer in linears):
-        return None
-    if any(get_low_rank_adapters(layer) is not None for layer in linears):
-        return None
-    first = linears[0]
-    if any(
-        layer.in_features != first.in_features
-        or layer.weight.device != first.weight.device
-        or layer.weight.dtype != first.weight.dtype
-        for layer in linears[1:]
-    ):
-        return None
-    has_bias = any(layer.bias is not None for layer in linears)
-    total_out = sum(layer.out_features for layer in linears)
-    fused = nn.Linear(
-        first.in_features,
-        total_out,
-        bias=has_bias,
-        device=first.weight.device,
-        dtype=first.weight.dtype,
-    )
-    with torch.no_grad():
-        fused.weight.copy_(torch.cat([layer.weight for layer in linears], dim=0))
-        if has_bias and fused.bias is not None:
-            fused.bias.copy_(
-                torch.cat(
-                    [
-                        layer.bias
-                        if layer.bias is not None
-                        else torch.zeros(
-                            layer.out_features,
-                            device=first.weight.device,
-                            dtype=first.weight.dtype,
-                        )
-                        for layer in linears
-                    ],
-                    dim=0,
-                )
-            )
-    fused.requires_grad_(False)
-    return fused
-
-
 class SwiGLU(nn.Module):
     def __init__(self, features: int, multiplier: int, bias: bool = False, multiple: int = 128):
         super().__init__()
@@ -227,13 +180,7 @@ class SwiGLU(nn.Module):
 
     def fuse_projections(self) -> bool:
         if self._fused_gate_up is None and self.gate is not None and self.up is not None:
-            fused: nn.Module | None = None
-            if isinstance(self.gate, ConvRotInt8Linear) and isinstance(
-                self.up, ConvRotInt8Linear
-            ):
-                fused = fuse_convrot_int8_linears((self.gate, self.up))
-            elif type(self.gate) is nn.Linear and type(self.up) is nn.Linear:
-                fused = _fuse_plain_linears((self.gate, self.up))
+            fused = fuse_parallel_linears((self.gate, self.up))
             if fused is not None:
                 self._fused_gate_up = fused
                 self.gate = None  # type: ignore[assignment]
@@ -301,11 +248,7 @@ class Attention(nn.Module):
         ):
             return False
         layers = (self.wq, self.wk, self.wv, self.gate)
-        fused: nn.Module | None = None
-        if all(isinstance(layer, ConvRotInt8Linear) for layer in layers):
-            fused = fuse_convrot_int8_linears(layers)  # type: ignore[arg-type]
-        elif all(type(layer) is nn.Linear for layer in layers):
-            fused = _fuse_plain_linears(layers)
+        fused = fuse_parallel_linears(layers)
         if fused is None:
             return False
         self._fused_qkvg = fused
@@ -494,19 +437,7 @@ class SingleStreamDiT(nn.Module):
                 param = next(self.buffers(), None)
             if param is not None and param.is_cuda:
                 compute_dtype = self.first.weight.dtype
-                already_quantized = bool(
-                    getattr(self, "_uses_int8", False)
-                    or getattr(self, "_uses_native_fp8", False)
-                    or getattr(self, "_uses_marlin", False)
-                )
-                if not already_quantized and device_supports_int8(
-                    param.device, compute_dtype
-                ):
-                    converted = quantize_blocks_to_int8_convrot(self.blocks)
-                    if converted > 0:
-                        self._uses_int8 = True
-                        torch.cuda.empty_cache()
-
+                quantize_turbo(self, self.blocks, param.device, compute_dtype, label="Krea 2")
                 if device_supports_int8_attention(param.device, compute_dtype):
                     for block in self.blocks:
                         block.attn._use_int8_attention = True

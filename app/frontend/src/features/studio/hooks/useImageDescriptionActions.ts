@@ -3,14 +3,16 @@ import type { ImageDescriptionSession } from "../../../components/ImageDescripti
 import type { Translate } from "../../../i18n";
 import { api, errorMessage } from "../../../lib/api";
 import type { GenerationFormValues } from "../../../lib/generation";
-import { clipboardImage, descriptionImageError } from "../../../lib/imageDescription";
-import { localizedImageError } from "../domain/presentation";
+import { clipboardImage, imageUploadError } from "../../../lib/imageDescription";
+import type { ComposerLimits } from "../../../types/api";
 
 export interface UseImageDescriptionActionsInputs {
   descriptionAbortRef: RefObject<AbortController | null>;
   descriptionDialog: ImageDescriptionSession & { open: boolean; };
   descriptionRequestRef: RefObject<number>;
   formRef: RefObject<HTMLFormElement | null>;
+  /** The service's upload rules; absent until the composer options load. */
+  limits: ComposerLimits | undefined;
   setDescriptionDialog: Dispatch<SetStateAction<ImageDescriptionSession & { open: boolean; }>>;
   setField: <K extends keyof GenerationFormValues>(field: K, value: GenerationFormValues[K]) => void;
   t: Translate;
@@ -22,12 +24,13 @@ export function useImageDescriptionActions({
   descriptionDialog,
   descriptionRequestRef,
   formRef,
+  limits,
   setDescriptionDialog,
   setField,
   t,
 }: UseImageDescriptionActionsInputs) {
   const describeFile = async (file: File) => {
-    const validationError = localizedImageError(descriptionImageError(file), t);
+    const validationError = limits ? imageUploadError(file, limits, t) : null;
     if (validationError) {
       descriptionRequestRef.current += 1;
       descriptionAbortRef.current?.abort();

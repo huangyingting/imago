@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
@@ -445,8 +446,10 @@ class ConvRotInt8Linear(nn.Module):
                 ]
             )
         else:
-            self._merged_down = None
-            self._merged_up = None
+            # Registered (not plain attributes) so a later add_adapter can
+            # re-register them with merged tensors.
+            self.register_buffer("_merged_down", None, persistent=False)
+            self.register_buffer("_merged_up", None, persistent=False)
             self._extra_adapters = self.adapters
 
     def add_adapter(self, adapter: nn.Module) -> None:
@@ -520,7 +523,7 @@ def quantize_linear_to_int8_convrot(
         or weight.ndim != 2
         or weight.shape[0] % 16 != 0
         or get_low_rank_adapters(linear) is not None
-        or hasattr(linear, "_moss_adapters")
+        or hasattr(linear, "_hooked_adapters")
     ):
         return None
     if group_size is None:
@@ -579,6 +582,34 @@ def quantize_blocks_to_int8_convrot(
 
     for block in blocks:
         recurse(block)
+    return converted
+
+
+def prequantized(model: nn.Module) -> bool:
+    """Whether ``model`` already runs quantized weights (INT8, native FP8 or Marlin)."""
+    return any(getattr(model, flag, False) for flag in ("_uses_int8", "_uses_native_fp8", "_uses_marlin"))
+
+
+def quantize_turbo(
+    model: nn.Module,
+    blocks: nn.ModuleList | Sequence[nn.Module],
+    device: torch.device | str,
+    dtype: torch.dtype,
+    *,
+    label: str,
+) -> int:
+    """The turbo acceleration mode for every model: ConvRot INT8 for the
+    linears of ``blocks`` when ``model`` is not already quantized and the
+    device supports INT8. Returns how many linears were converted."""
+    if prequantized(model) or not device_supports_int8(device, dtype):
+        return 0
+    converted = quantize_blocks_to_int8_convrot(blocks)
+    if converted:
+        model._uses_int8 = True
+        torch.cuda.empty_cache()
+        logging.getLogger(__name__).info(
+            "%s: quantized %d linears to ConvRot INT8 (turbo)", label, converted,
+        )
     return converted
 
 
@@ -667,6 +698,45 @@ def fuse_convrot_int8_linears(
         bias,
         adapters=adapters,
     )
+
+
+def fuse_parallel_linears(linears: Sequence[nn.Module]) -> nn.Module | None:
+    """One layer computing parallel projections that share an input, so they
+    run as a single GEMM: ConvRot INT8 layers or compute-dtype ``nn.Linear``.
+    ``None`` when they cannot fuse (mixed kinds, adapters, hooks, shapes)."""
+    if len(linears) < 2:
+        return None
+    if all(isinstance(layer, ConvRotInt8Linear) for layer in linears):
+        return fuse_convrot_int8_linears(linears)  # type: ignore[arg-type]
+    first = linears[0]
+    if any(
+        type(layer) is not nn.Linear
+        or get_low_rank_adapters(layer) is not None
+        or hasattr(layer, "_hooked_adapters")
+        or bool(layer._forward_hooks)
+        or layer.in_features != first.in_features
+        or layer.weight.device != first.weight.device
+        or layer.weight.dtype != first.weight.dtype
+        for layer in linears
+    ):
+        return None
+    has_bias = any(layer.bias is not None for layer in linears)
+    fused = nn.Linear(
+        first.in_features,
+        sum(layer.out_features for layer in linears),
+        bias=has_bias,
+        device=first.weight.device,
+        dtype=first.weight.dtype,
+    )
+    with torch.no_grad():
+        fused.weight.copy_(torch.cat([layer.weight for layer in linears], dim=0))
+        if fused.bias is not None:
+            fused.bias.copy_(torch.cat([
+                layer.bias if layer.bias is not None
+                else torch.zeros(layer.out_features, device=first.weight.device, dtype=first.weight.dtype)
+                for layer in linears
+            ]))
+    return fused.requires_grad_(False)
 
 
 def convert_int8_linears(

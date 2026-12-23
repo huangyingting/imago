@@ -27,6 +27,8 @@ from starlette.requests import Request as StarletteRequest
 from starlette.responses import JSONResponse, Response
 from starlette.types import ASGIApp
 
+from .limits import MAX_PROMPT_LENGTH, MAX_SEED, MAX_THUMBNAIL_SIDE
+
 logger = logging.getLogger(__name__)
 
 DEFAULT_REQUEST_TIMEOUT = 15.0
@@ -34,20 +36,18 @@ BASE_LONG_EDGE = 1024
 MAX_SCALE_FACTOR = 2
 MIN_BASE_SHORT_EDGE = 256
 MCP_ENHANCEMENT_PRESET = "base-only"
+#: Exactly the parameters ``imago_generate`` sends.
 MCP_BASE_PARAM_FIELDS = frozenset(
     {
         "seed",
         "width",
         "height",
+        "workflow",
         "loras",
-        "anatomy_review",
         "visual_relay_mode",
         "final_cleanup",
         "tonal_balance",
     }
-)
-MCP_SEMANTIC_PARAM_FIELDS = frozenset(
-    {"performance_mode", "variation_mode"}
 )
 MAX_JSON_RESPONSE_BYTES = 16 * 1024 * 1024
 MAX_PREVIEW_BYTES = 8 * 1024 * 1024
@@ -321,6 +321,19 @@ class ImagoApiClient:
     def create_generation(self, payload: dict[str, Any]) -> dict[str, Any]:
         return self.request_json("POST", "/v1/jobs", payload=payload)
 
+    def canvas_multiple(self) -> int:
+        """The side multiple of the model a generation that names no model
+        renders with: the default recipe's model, as its descriptor declares."""
+        defaults = self.request_json("GET", "/v1/defaults")
+        try:
+            model = defaults["params"]["model"]
+            multiple = defaults["options"]["model_backends"][model]["resolution"]["multiple"]
+        except (KeyError, TypeError) as exc:
+            raise ImagoApiUnavailable("Imago API returned malformed generation defaults") from exc
+        if isinstance(multiple, bool) or not isinstance(multiple, int) or multiple <= 0:
+            raise ImagoApiUnavailable("Imago API returned malformed generation defaults")
+        return multiple
+
     def get_job(self, job_id: str) -> dict[str, Any]:
         return self.request_json(
             "GET",
@@ -347,8 +360,11 @@ def _call_api(operation: Callable[[], dict[str, Any]]) -> dict[str, Any]:
 def base_dimensions(
     aspect_ratio: str,
     scale_factor: Literal[1, 2] = 1,
+    *,
+    multiple: int,
 ) -> tuple[int, int]:
-    """Resolve an aspect ratio at a 1024 or 2048 pixel long edge."""
+    """Resolve an aspect ratio at a 1024 or 2048 pixel long edge, with the
+    short edge rounded to the model's side ``multiple``."""
 
     parts = aspect_ratio.split(":")
     if len(parts) != 2:
@@ -369,8 +385,8 @@ def base_dimensions(
         raise ValueError("scale_factor must be 1 or 2")
     long_edge = BASE_LONG_EDGE * scale_factor
     short_edge = round(
-        long_edge * short_ratio / long_ratio / 8
-    ) * 8
+        long_edge * short_ratio / long_ratio / multiple
+    ) * multiple
     if short_edge < MIN_BASE_SHORT_EDGE:
         raise ValueError(
             f"aspect_ratio produces an edge below {MIN_BASE_SHORT_EDGE} pixels"
@@ -409,18 +425,11 @@ def _validate_mcp_base_job(job: dict[str, Any]) -> None:
     height = params.get("height") if isinstance(params, dict) else None
     if (
         not isinstance(params, dict)
-        or frozenset(params)
-        not in {
-            MCP_BASE_PARAM_FIELDS,
-            MCP_BASE_PARAM_FIELDS | MCP_SEMANTIC_PARAM_FIELDS,
-        }
-        or params.get("performance_mode", "standard") != "standard"
-        or params.get("variation_mode", "stable") != "stable"
+        or frozenset(params) != MCP_BASE_PARAM_FIELDS
+        or params["workflow"] != "standard"
         or not isinstance(effective_params, dict)
-        or effective_params.get("performance_mode", "standard") != "standard"
-        or effective_params.get("variation_mode", "stable") != "stable"
+        or effective_params.get("workflow", "standard") != "standard"
         or params.get("loras") != []
-        or params.get("anatomy_review") is not False
         or params.get("visual_relay_mode") != "off"
         or params.get("final_cleanup") is not False
         or params.get("tonal_balance") is not False
@@ -428,8 +437,6 @@ def _validate_mcp_base_job(job: dict[str, Any]) -> None:
         or not isinstance(height, int)
         or max(width, height) not in {BASE_LONG_EDGE, BASE_LONG_EDGE * 2}
         or min(width, height) < MIN_BASE_SHORT_EDGE
-        or width % 8
-        or height % 8
         or not isinstance(enhancement, dict)
         or enhancement.get("preset") != MCP_ENHANCEMENT_PRESET
     ):
@@ -610,7 +617,7 @@ def build_mcp_server(client: ImagoApiClient) -> MCPServer:
             str,
             Field(
                 min_length=1,
-                max_length=32_768,
+                max_length=MAX_PROMPT_LENGTH,
                 description="Positive generation prompt.",
             ),
         ],
@@ -626,14 +633,15 @@ def build_mcp_server(client: ImagoApiClient) -> MCPServer:
         ] = "1:1",
         scale_factor: Literal[1, 2] = 1,
         seed: (
-            Annotated[int, Field(ge=0, le=(1 << 64) - 1)]
+            Annotated[int, Field(ge=0, le=MAX_SEED)]
             | Literal["random"]
         ) = "random",
     ) -> dict[str, Any]:
         """Queue one Base-only image with a 1024 or 2048 pixel long edge."""
 
+        multiple = _call_api(lambda: {"multiple": client.canvas_multiple()})["multiple"]
         try:
-            width, height = base_dimensions(aspect_ratio, scale_factor)
+            width, height = base_dimensions(aspect_ratio, scale_factor, multiple=multiple)
         except ValueError as exc:
             raise ToolError(str(exc)) from exc
         payload = {
@@ -642,18 +650,13 @@ def build_mcp_server(client: ImagoApiClient) -> MCPServer:
                 "seed": seed,
                 "width": width,
                 "height": height,
-                "performance_mode": "standard",
-                "variation_mode": "stable",
+                "workflow": "standard",
                 "loras": [],
-                "anatomy_review": False,
                 "visual_relay_mode": "off",
                 "final_cleanup": False,
                 "tonal_balance": False,
             },
-            "enhancement": {
-                "preset": MCP_ENHANCEMENT_PRESET,
-                "revision": 1,
-            },
+            "enhancement": {"preset": MCP_ENHANCEMENT_PRESET},
         }
         return _call_generation(lambda: client.create_generation(payload))
 
@@ -675,7 +678,7 @@ def build_mcp_server(client: ImagoApiClient) -> MCPServer:
     def get_generation_image(
         job_id: str,
         variant: Literal["preview", "full"] = "preview",
-        max_side: Annotated[int, Field(ge=128, le=2048)] = 1024,
+        max_side: Annotated[int, Field(ge=1, le=MAX_THUMBNAIL_SIDE)] = MAX_THUMBNAIL_SIDE,
     ) -> CallToolResult:
         """Return this job's preview or full image as inline MCP image content."""
 

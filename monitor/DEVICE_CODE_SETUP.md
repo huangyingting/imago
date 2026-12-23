@@ -141,7 +141,7 @@ sudo -u imagomonitor -H \
   /opt/imago-monitor/venv/bin/python \
   /opt/imago-monitor/monitor.py \
   --config /etc/imago-monitor/config.yaml \
-  --authenticate vm01-account
+  --authenticate account-one
 ```
 
 Repeat the command with each configured device-code credential name. For each

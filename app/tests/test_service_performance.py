@@ -19,7 +19,6 @@ from imago import http_api, metadata
 from imago.favorites import FavoriteStore
 from imago.http_api import HttpApiServer, ImageCatalog, RuntimeStatus
 from imago.jobs import SubmittedJobQueue
-from imago.labels import Label, LabelStore
 
 
 def image(path, prompt="amber forest"):
@@ -615,7 +614,7 @@ def test_job_count_cache_tracks_commits_and_external_changes(tmp_path):
         assert queue.counts()["queued"] == 2
         queue.claim_next()
         queue.complete(first.job_id, ["result.png"])
-        queue.cancel_queued()
+        queue.cancel_queued_jobs()
         assert queue.counts() == {
             "queued": 0, "running": 0, "succeeded": 1, "failed": 0,
         }
@@ -664,57 +663,7 @@ def test_favorite_reads_do_not_wait_for_snapshot_write_and_failures_rollback(tmp
     assert FavoriteStore(tmp_path).contains("first")
 
 
-def test_identical_labels_skip_snapshot_and_thumbnail_rewrites(tmp_path, monkeypatch):
-    store = LabelStore(tmp_path / "state")
-    source = tmp_path / "tile.webp"
-    source.write_bytes(b"tile")
-    label = Label("a.jpg", "clean")
-    store.record([label], thumbnails={"a.jpg": source})
-    recorded = store.get("a.jpg")
-
-    def unexpected(*_args):
-        raise AssertionError("unchanged label should not rewrite the dataset")
-
-    monkeypatch.setattr(store, "_save_locked", unexpected)
-    monkeypatch.setattr("imago.labels.shutil.copyfile", unexpected)
-    assert store.record([label, label], thumbnails={"a.jpg": source}) == 2
-    assert store.get("a.jpg") == recorded
-    assert store.summary()["total"] == 1
 
 
-def test_label_snapshot_failure_does_not_publish_in_memory(tmp_path, monkeypatch):
-    store = LabelStore(tmp_path)
-    store.record([Label("a.jpg", "clean")])
-
-    def failed(_labels):
-        raise OSError("write failed")
-
-    monkeypatch.setattr(store, "_save_locked", failed)
-    with pytest.raises(OSError):
-        store.record([Label("a.jpg", "defect")])
-    assert store.get("a.jpg").verdict == "clean"
-    assert LabelStore(tmp_path).get("a.jpg").verdict == "clean"
 
 
-def test_label_reads_do_not_wait_for_disk_snapshot(tmp_path, monkeypatch):
-    store = LabelStore(tmp_path)
-    store.record([Label("a.jpg", "clean")])
-    started = threading.Event()
-    release = threading.Event()
-    original = store._save_locked
-
-    def paused(labels):
-        started.set()
-        assert release.wait(5)
-        original(labels)
-
-    monkeypatch.setattr(store, "_save_locked", paused)
-    with ThreadPoolExecutor(2) as pool:
-        write = pool.submit(store.record, [Label("a.jpg", "defect")])
-        try:
-            assert started.wait(5)
-            assert pool.submit(store.get, "a.jpg").result(2).verdict == "clean"
-        finally:
-            release.set()
-        assert write.result(5) == 1
-    assert store.get("a.jpg").verdict == "defect"

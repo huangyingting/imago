@@ -15,7 +15,6 @@ import type {
   RecipeDraft,
   RecipeResponse,
   RecipesResponse,
-  HealthResponse,
   ImageFilters,
   ImageDescriptionResponse,
   ImagesResponse,
@@ -27,7 +26,7 @@ import type {
   JobSubmission,
   ServiceStatus,
 } from "../types/api";
-import { translate } from "../i18n";
+import { registerServiceTranslations, translate } from "../i18n";
 
 interface ApiErrorPayload {
   error?: {
@@ -252,9 +251,30 @@ function remember<T>(
   return previous?.key === key ? previous : { value, key };
 }
 
+// Bumped whenever a configuration mutation starts or settles, so a read that
+// was in flight across a mutation is retried instead of reporting stale data.
+let configurationGeneration = 0;
+
 export function invalidateStudioConfiguration(): void {
+  configurationGeneration += 1;
   cachedDefaults = null;
   cachedRecipes = null;
+}
+
+function mutateStudioConfiguration<T>(request: () => Promise<T>): Promise<T> {
+  invalidateStudioConfiguration();
+  return request().finally(invalidateStudioConfiguration);
+}
+
+async function readStudioConfiguration<T>(
+  path: string,
+  signal?: AbortSignal,
+): Promise<T> {
+  for (let attempt = 1; ; attempt += 1) {
+    const generation = configurationGeneration;
+    const response = await requestJson<T>(path, { signal });
+    if (generation === configurationGeneration || attempt >= 3) return response;
+  }
 }
 
 function paginatedPath(
@@ -276,10 +296,6 @@ function paginatedPath(
 }
 
 export const api = {
-  health(signal?: AbortSignal): Promise<HealthResponse> {
-    return requestJson("/health", { signal });
-  },
-
   status(signal?: AbortSignal): Promise<ServiceStatus> {
     return requestJson("/v1/status", { signal });
   },
@@ -391,7 +407,10 @@ export const api = {
 
   /** Unchanged responses keep the previously returned object identity. */
   async defaults(signal?: AbortSignal): Promise<GenerationDefaults> {
-    const response = await requestJson<GenerationDefaults>("/v1/defaults", { signal });
+    const response = await readStudioConfiguration<GenerationDefaults>("/v1/defaults", signal);
+    for (const backend of Object.values(response.options.model_backends)) {
+      registerServiceTranslations(backend.translations);
+    }
     cachedDefaults = remember(cachedDefaults, response);
     return cachedDefaults.value;
   },
@@ -404,17 +423,16 @@ export const api = {
     recipeId: string,
     signal?: AbortSignal,
   ): Promise<AppliedGenerationDefaults> {
-    invalidateStudioConfiguration();
-    return requestJson("/v1/defaults", {
+    return mutateStudioConfiguration(() => requestJson("/v1/defaults", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: serializeExactJson({ recipe_id: recipeId }),
       signal,
-    });
+    }));
   },
 
   async recipes(signal?: AbortSignal): Promise<RecipesResponse> {
-    const response = await requestJson<RecipesResponse>("/v1/recipes", { signal });
+    const response = await readStudioConfiguration<RecipesResponse>("/v1/recipes", signal);
     cachedRecipes = remember(cachedRecipes, response);
     return cachedRecipes.value;
   },
@@ -427,13 +445,12 @@ export const api = {
     recipe: RecipeDraft,
     signal?: AbortSignal,
   ): Promise<RecipeResponse> {
-    invalidateStudioConfiguration();
-    return requestJson("/v1/recipes", {
+    return mutateStudioConfiguration(() => requestJson("/v1/recipes", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: serializeExactJson(recipe),
       signal,
-    });
+    }));
   },
 
   updateRecipe(
@@ -441,40 +458,19 @@ export const api = {
     recipe: RecipeDraft,
     signal?: AbortSignal,
   ): Promise<RecipeResponse> {
-    invalidateStudioConfiguration();
-    return requestJson(`/v1/recipes/${encodeURIComponent(id)}`, {
+    return mutateStudioConfiguration(() => requestJson(`/v1/recipes/${encodeURIComponent(id)}`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: serializeExactJson(recipe),
       signal,
-    });
+    }));
   },
 
   async deleteRecipe(id: string, signal?: AbortSignal): Promise<void> {
-    invalidateStudioConfiguration();
-    await requestJson<undefined>(
+    await mutateStudioConfiguration(() => requestJson<undefined>(
       `/v1/recipes/${encodeURIComponent(id)}`,
       { method: "DELETE", signal },
-    );
-  },
-
-  models(signal?: AbortSignal): Promise<{ root: string; models: import("../types/api").ModelCatalogEntry[] }> {
-    return requestJson("/v1/models", { signal });
-  },
-
-  capabilities(signal?: AbortSignal): Promise<{ schema: number; models: Record<string, import("../types/api").ModelBackend>; stages: Record<string, unknown> }> {
-    return requestJson("/v1/capabilities", { signal });
-  },
-
-  previewGeneration(payload: JobSubmission, signal?: AbortSignal): Promise<{ valid: boolean; plan: import("../types/api").GenerationPlanPreview }> {
-    return requestJson("/v1/generation/validate", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: serializeJobSubmission(payload), signal,
-    });
-  },
-
-  previewProgram(payload: JobSubmission, signal?: AbortSignal): Promise<{ valid: boolean; plan: import("../types/api").GenerationPlanPreview }> {
-    return requestJson("/v1/program/preview", { method: "POST", headers: { "Content-Type": "application/json" }, body: serializeJobSubmission(payload), signal });
+    ));
   },
 
   submitJob(
@@ -493,31 +489,8 @@ export const api = {
     return requestJson(`/v1/edit-references?kind=${kind}`, { method: "POST", headers: { "Content-Type": image.type }, body: image, signal });
   },
 
-  uploadIdentityReference(
-    image: Blob,
-    signal?: AbortSignal,
-  ): Promise<IdentityReferenceResponse> {
-    return requestJson("/v1/identity-references", {
-      method: "POST",
-      headers: { "Content-Type": image.type },
-      body: image,
-      signal,
-    });
-  },
-
-  uploadStructureReference(
-    image: Blob,
-    signal?: AbortSignal,
-  ): Promise<IdentityReferenceResponse> {
-    return requestJson("/v1/identity-references", {
-      method: "POST",
-      headers: { "Content-Type": image.type },
-      body: image,
-      signal,
-    });
-  },
-
-  uploadStyleReference(
+  /** Uploads a style or structure reference into the reference store. */
+  uploadReferenceImage(
     image: Blob,
     signal?: AbortSignal,
   ): Promise<IdentityReferenceResponse> {

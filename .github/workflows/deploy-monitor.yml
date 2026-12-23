@@ -8,7 +8,6 @@ on:
     paths:
       - .github/workflows/deploy-monitor.yml
       - monitor/*.py
-      - monitor/function.config.production.json
       - monitor/hooks/**
       - monitor/host.json
       - monitor/infra/**
@@ -29,9 +28,10 @@ jobs:
     timeout-minutes: 45
 
     env:
-      AZURE_CLIENT_ID: ***REMOVED-CLIENT-ID***
-      AZURE_TENANT_ID: ***REMOVED-TENANT***
-      AZURE_SUBSCRIPTION_ID: ***REMOVED-SUBSCRIPTION***
+      # Access identifiers and the production inventory are repository secrets.
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
       AZURE_RESOURCE_GROUP: IMAGO
       AZURE_LOCATION: southeastasia
       ENVIRONMENT_NAME: prod
@@ -70,6 +70,33 @@ jobs:
           python -m compileall -q .
           bash -n infra/deploy.sh
 
+      - name: Write the production configuration from its secret
+        env:
+          MONITOR_FUNCTION_CONFIG: ${{ secrets.MONITOR_FUNCTION_CONFIG }}
+        run: |
+          if [ -z "$MONITOR_FUNCTION_CONFIG" ]; then
+            echo "::error::The MONITOR_FUNCTION_CONFIG secret is not set."
+            exit 1
+          fi
+          umask 077
+          printf '%s\n' "$MONITOR_FUNCTION_CONFIG" > "$RUNNER_TEMP/function.config.production.json"
+          # Mask inventory values that later commands may echo.
+          python - "$RUNNER_TEMP/function.config.production.json" <<'PY'
+          import json, sys
+          config = json.load(open(sys.argv[1], encoding="utf-8"))
+          for vm in config.get("vms", []):
+              for key in ("name", "subscription_id", "resource_group", "vm_name"):
+                  if vm.get(key):
+                      print(f"::add-mask::{vm[key]}")
+          PY
+
+      - name: Require the Function App name secret
+        run: |
+          if [ -z "$FUNCTION_APP_NAME" ]; then
+            echo "::error::The MONITOR_FUNCTION_APP_NAME secret is not set."
+            exit 1
+          fi
+
       - name: Sign in to Azure with GitHub OIDC
         uses: azure/login@v3
         with:
@@ -81,7 +108,13 @@ jobs:
         run: az bicep build --file infra/main.bicep --stdout > /dev/null
 
       - name: Deploy infrastructure, configuration, and Function code
+        env:
+          MONITOR_NOTIFICATION_RECIPIENTS: ${{ secrets.MONITOR_NOTIFICATION_RECIPIENTS }}
         run: |
+          if [ -z "$MONITOR_NOTIFICATION_RECIPIENTS" ]; then
+            echo "::error::The MONITOR_NOTIFICATION_RECIPIENTS secret is not set."
+            exit 1
+          fi
           chmod +x infra/deploy.sh
           ./infra/deploy.sh \
             --subscription "$AZURE_SUBSCRIPTION_ID" \
@@ -90,7 +123,8 @@ jobs:
             --location "$AZURE_LOCATION" \
             --environment-name "$ENVIRONMENT_NAME" \
             --function-app-name "$FUNCTION_APP_NAME" \
-            --config ./function.config.production.json \
+            --config "$RUNNER_TEMP/function.config.production.json" \
+            --notification-recipients "$MONITOR_NOTIFICATION_RECIPIENTS" \
             --schedule "$MONITOR_SCHEDULE"
 
       - name: Sign out of Azure

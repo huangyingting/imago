@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import json
 import tempfile
 import unittest
@@ -19,7 +20,9 @@ from command_store import (
 )
 from guest_actions import resolve_guest_action
 import monitor
-from state_store import DEFAULT_VM_STATE
+from state_store import (
+    DEFAULT_VM_STATE, cleared_recovery_state, state_document, validate_state_data,
+)
 
 VM_RESOURCE_ID = (
     "/subscriptions/subscription-one/resourceGroups/rg-one"
@@ -28,7 +31,7 @@ VM_RESOURCE_ID = (
 
 
 def command_config():
-    return {
+    return monitor.validate_config({
         "global": {
             "poll_interval_seconds": 60,
             "recovery_timeout_seconds": 900,
@@ -56,7 +59,7 @@ def command_config():
                 "services": [{"name": "imago", "work_check": {"type": "systemd_only"}}],
             }
         ],
-    }
+    })
 
 
 def pending_command():
@@ -72,22 +75,30 @@ def pending_command():
 
 
 class FakeState:
+    """One VM's state, held to the stored record contract."""
+
     def __init__(self, initial=None):
-        self.data = dict(DEFAULT_VM_STATE)
-        self.data.update(initial or {})
+        self.data = {**copy.deepcopy(DEFAULT_VM_STATE), **(initial or {})}
+        self.validate(self.data)
         self.updates = []
 
+    @staticmethod
+    def validate(data):
+        validate_state_data(state_document({"vm": data}), "Fake state")
+
     def get_vm_state(self, _name):
-        return dict(self.data)
+        return copy.deepcopy(self.data)
 
     def update_vm_state(self, _name, **kwargs):
+        self.validate({**self.data, **kwargs})
         self.data.update(kwargs)
         self.updates.append(kwargs)
 
     def mutate_vm_state(self, _name, mutator):
-        candidate = dict(self.data)
+        candidate = copy.deepcopy(self.data)
         changed = mutator(candidate)
         if changed:
+            self.validate(candidate)
             self.data = candidate
             self.updates.append(candidate)
         return changed
@@ -847,10 +858,12 @@ class MultiServiceRuntimeTests(unittest.TestCase):
             {
                 "service_states": {
                     "service-one": {
+                        **cleared_recovery_state(),
                         "cloud_recovery_issued": True,
                         "recovery_started_at": 1000,
                     },
                     "service-two": {
+                        **cleared_recovery_state(),
                         "cloud_recovery_issued": False,
                         "recovery_started_at": None,
                     },
@@ -886,6 +899,7 @@ class MultiServiceRuntimeTests(unittest.TestCase):
             {
                 "service_states": {
                     "service-one": {
+                        **cleared_recovery_state(),
                         "cloud_recovery_issued": True,
                         "recovery_started_at": 1000,
                     }

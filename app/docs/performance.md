@@ -31,8 +31,9 @@ baselines.
 ## 2. Backend & compiler practices (`accel.py`)
 
 ### 2.1 Zero-cost global CUDA flags (`accel.tune_backends()`)
-- Enable `torch.backends.cudnn.benchmark = True` so cuDNN selects the fastest
-  convolution algorithm for repeated VAE, upscaler, and restoration shapes.
+- Keep `torch.backends.cudnn.benchmark = False` and one Inductor compile
+  thread: the same seed must render the same image after a restart (see the
+  rejected parallel compile and benchmark search below).
 - Enable `torch.backends.cuda.matmul.allow_tf32 = True` and
   `torch.backends.cudnn.allow_tf32 = True` to accelerate FP32 projections and
   embeddings on Ampere/Hopper without changing BF16/FP16 paths.
@@ -44,6 +45,21 @@ baselines.
   `dynamic=True`. All layers share one Inductor graph, cutting cold-compile
   time from minutes to ~3–10 s while keeping one graph across aspect ratios and
   tile sizes.
+- **Every compiled module gets one dynamic graph from the first call, with
+  duck sizing off** (`accel.compile_module`). The FLUX.2 VAE decoder compiled
+  with default specialization ran different kernels for the same latent
+  after other sizes had been decoded (a first square input built a
+  square-only graph that later calls bypassed; max `0.002`); the dynamic
+  graph is history-independent and decodes as fast (`0.62 s` vs `0.64 s` at
+  2048 px). What remains between a fresh and a long mixed session is
+  kernel-level rounding: about `0.4%` of 8-bit values differ by one level on
+  MOSS and Ideogram. Traced: conditioning and the sampled latent are
+  bit-identical across processes and sessions, and inside one process the
+  decode repeats exactly; the difference comes from the compiled FLUX.2 VAE
+  decoder kernels each process builds (max `~0.001`). Inductor
+  `deterministic = True` plus a canonical warm-up decode made isolated
+  decoder runs bit-identical but not workflow renders (two fresh render
+  processes then differed more), so neither is used.
 - **Keep persistent Inductor disk caches** (`/tmp/torchinductor_$USER` or
   `TORCHINDUCTOR_CACHE_DIR`) across service restarts.
 - **Compile cached-step paths too:** For models with a separate KV-cached step
@@ -52,6 +68,13 @@ baselines.
   Qwen-Image-2.1 blocks improves steady-state 15-step `1024 × 1024` sampling
   from `5.67 s` (`2.65 it/s`) to **`4.81 s` (`3.14 it/s`, 1.18× speedup)** with
   `<1%` relative latent delta.
+- **Compile VAE decoders.** The FLUX.2 VAE that MOSS and Ideogram share is
+  loaded once by `models/flux2_vae.load_flux2_vae` (channels-last, compiled
+  decoder) under one loader identity, so both use one resident copy. On H100 at
+  `1024²` Ideogram's decode drops `0.187 → 0.095 s`. The Qwen-Image-2.1 VAE
+  decoder compiles too: `127 → 76 ms` at `1024²` and `520 → 373 ms` at `2048²`
+  (`57 dB` vs eager, `63–64 dB` end to end), with peak memory `54.3 → 48.6 GiB`
+  at `2048²`. Channels-last is slower for that VAE (see section 6).
 - **Avoid Python forward hooks inside compiled blocks:** TorchDynamo can
   silently drop `nn.Module.register_forward_hook` when adjacent blocks differ
   in hook presence (e.g., partial-layer MOSS LoRAs that skip block 22). Wrap
@@ -63,9 +86,13 @@ baselines.
 ## 3. Quantization & projection fusion (`int8.py`, `native_fp8.py`, `dit.py`)
 
 ### 3.1 Quantize first, fuse second
-- In `optimize_for_inference(int8_turbo=True)` (Krea 2 `SingleStreamDiT` and
-  `MOSSImageTransformer`), **always run `quantize_blocks_to_int8_convrot`
-  before `fuse_projections()`**.
+- In `optimize_for_inference(int8_turbo=True)` (Krea 2 `SingleStreamDiT`,
+  `MOSSImageTransformer` and Ideogram 4.6), **always run
+  `quantize_blocks_to_int8_convrot` before `fuse_projections()`**. Every model
+  fuses through `int8.fuse_parallel_linears`, which joins ConvRot INT8 or
+  compute-dtype projections that share an input. Ideogram's gate (`w1`) and up
+  (`w3`) projections run as one GEMM with the SwiGLU INT8 epilogue on `w2`
+  (`1024²`, 12 steps on H100: sampling `2.31 → 2.29 s`, peak `35.8 → 34.3 GiB`).
 - Fusing first converts `q, k, v` or `gate, up` into a larger `nn.Linear` and
   previously missed re-fusing attention QKV after dynamic INT8 conversion.
   Quantizing first guarantees both `attn._fused_qkvg` / `_qkv_fused` and
@@ -91,6 +118,17 @@ baselines.
   `LowRankAdapter` instances attach to one `ConvRotInt8Linear`, concatenate
   their `down` and scaled `up` factors (`_refresh_adapters`) into one pair of
   batched GEMMs.
+- **Keep INT8 `auto` backend selection consistent across loaders:**
+  `Qwen3VLTextEncoder` resolves `resolve_int8_backend(...)` before
+  `try_reserve_conversion(...)` (matching `loaders.py` and MOSS), so 80 GB GPUs
+  run native INT8 kernels instead of dequantizing INT8 text checkpoints to BF16.
+- **Hardware-adaptive service runtime & cache management (`install-imago-service.sh`, `accel.py`):**
+  The systemd unit configures `PYTORCH_ALLOC_CONF=expandable_segments:True`,
+  `TORCHINDUCTOR_FX_GRAPH_CACHE=1`, and `CUDA_CACHE_MAXSIZE=2147483648` across
+  all GPUs. `service_preflight` records `nvidia-smi --query-gpu=compute_cap` in
+  `${CACHE_DIR}/gpu-arch` and automatically clears stale Inductor/Triton/CUDA
+  caches if a disk moves between architectures (e.g., H100 ↔ A100), then logs
+  the detected hardware profile via `python -m imago.accel`.
 
 ### 3.3 Hardware-specific attention dispatch (`device_supports_int8_attention`)
 - **A100 / Ampere & Ada (SM80–SM89):** Enable `int8_attention` for ~1.5–2×
@@ -109,16 +147,17 @@ baselines.
 ## 4. Conditioning, caching & memory residency
 
 ### 4.1 Prompt embedding LRU caches
-- Cache text-encoder outputs with a bounded LRU cache (`max_entries=16`) across
-  all families (`Krea2Pipeline`, `MossRuntime`, `QwenImageRuntime` text-only,
-  `ZImageRuntime`).
+- Cache text-encoder outputs in a bounded LRU role cache
+  (`ComponentRuntime.role_cache`) in every family: `max_entries=16` in
+  `MossRuntime`, `QwenImageRuntime`, `ZImageRuntime` and `Ideogram46Runtime`;
+  8 entries and 256 MiB in `Krea2Pipeline`.
 - On MOSS-Image with the INT8 Qwen3.5-9B text encoder, caching eliminates
   repeated encoding of the built-in anatomy negative prompt (`92.6 ms → 0.015 ms`,
   6,000× faster on cache hit).
-- **Carry caches across DiT/LoRA swaps:** Preserve `_prompt_cache` whenever the
-  text encoder component itself is reused (`MossBackend.runtime()` and
-  `Krea2Pipeline.inherit_conditioning()`), and clear it whenever
-  `release_component("text_encoder")` runs.
+- **Carry caches across DiT/LoRA swaps:** a role cache names the components it
+  derives from. `RuntimeCache.get` passes it to the next runtime through
+  `ComponentRuntime.inherit` when that runtime shares all of those components,
+  and the component cache empties it whenever one of them leaves the GPU.
 
 ### 4.2 Precomputed RoPE & Prefix KV Caching
 - **MOSS-Image (`prepare_conditioning`):** Precompute RoPE embeddings and run
@@ -139,21 +178,41 @@ baselines.
 - Validate per-component `(path, size, mtime_ns, dev, ino)` asset identities on
   cached runtimes so in-place checkpoint or LoRA updates never serve stale
   weights.
+- **Park evicted components in pinned host memory (`HOST_TIER`).** A component
+  evicted from the GPU keeps its prepared state (merged LoRAs, INT8/fused
+  weights, compiled blocks) in page-locked RAM, and the next job that needs it
+  gets a host-to-device copy at about 50 GB/s instead of a reload and re-prepare.
+  - The budget is `min(96 GiB, 35% of RAM)`. The least recently parked entries go first.
+  - Entries are keyed by the runtime's full model identity, so changed assets
+    or adapters never restore stale weights.
+  - Arenas are ordinary allocations pinned with `cudaHostRegister`, about 0.1 s/GiB
+    against 0.5 s/GiB for PyTorch's pinned allocator, and they are reused.
+  - Measured on an H100 NVL, alternating Krea 2, MOSS, Krea 2 Explore, Qwen-Image-2.1
+    and Z-Image at 1024² with every repeat render bit-identical:
+    - per-switch wall time: Krea 2 `4.93 → 3.34 s`, Explore `5.21 → 3.48 s`,
+      Z-Image `4.29 → 2.67 s`, Qwen `6.77 → 6.28 s`;
+    - steady-state cycle `58.1 → 50.4 s`.
+    - Parking 24 GiB takes 0.45 s and restoring it 0.45 s.
+  - The move must keep strides (compiled graphs), the inference-tensor status
+    (Krea adapter gates are written in place under `no_grad`), and shared
+    buffers. `module.to()` splits a buffer registered in several modules; the
+    tier does not. It must also return buffers that a module's own `_apply`
+    rebuilds on the CPU (MOSS `RoPE.bands`).
 
 ---
 
 ## 5. Model-specific sampling & pipeline practices
 
-### 5.1 MOSS-Image universal vs. fast workflow (`moss_profiles.py`)
+### 5.1 MOSS-Image universal vs. fast workflow (`moss_profile` in `backends/moss_image_contract.py`)
 - **Universal baseline (quality):** `25 steps`, `er_sde`, `beta`, `CFG 3.0`,
   `2.0 MP` (`1184 × 1760` or `1440 × 1440`), no layer skipping, default-on
   anatomy negative prompt (~11–13 s base on H100, ~21.5 s total 4K with
   `SeedVR2 + Blend`).
-- **Fast 12-step DMD (`moss_workflow="fast"`):** Auto-attaches the internal
+- **Fast 12-step DMD (`workflow="fast"`):** Auto-attaches the internal
   8-step DMD LoRA at `0.50` strength (`12 steps`, `er_sde`, `simple`, `CFG 3.0`,
   skip layer 22 in `0..0.5`), cutting base sampling roughly in half (~4.5 s)
   while preserving user LoRA compatibility and prompt responsiveness.
-- **Whole-frame 2K self-refine (`MossRuntime.refine_image`):** Run seamless
+- **Whole-frame 2K self-refine (MOSS's `refine_tiling`):** Run seamless
   whole-frame img2img up to `4.72 MP` (~2176 × 2176, ~7.2 s, zero tile seams)
   and switch to cosine-feathered overlapping tiles only above that threshold.
 
@@ -177,25 +236,49 @@ baselines.
   reserve), not total VRAM, so a crowded GPU falls back to fewer tiles. A CUDA
   OOM halves the batch and retries, which gives identical results.
   `vae_tile_batch_size` still pins a fixed value.
+- **Still-frame `InflatedCausalConv3d` 2D fast path (`causal_inflation_lib.py`):**
+  For `T=1` images with `MemoryState.DISABLED`, checking the single-frame padded
+  footprint against `self.memory_limit` (`_fits_still_frame_memory_limit`)
+  enables the temporal-summed `F.conv2d` fast path even when `memory_limit` is
+  finite (`0.5 GiB` / `4.0 GiB`), which previously fell back to `F.conv3d` on
+  every VAE layer. End-to-end A/B verified on A100 80GB (`2048² → 4096²`,
+  FP16): steady-state drops `13.62 s → 8.84 s` (**1.54×, −35.1%**: `vae_encode`
+  `2.88 → 1.47 s`, `vae_decode` `6.06 → 2.83 s`, warmup `41.16 → 24.36 s`),
+  peak allocated VRAM drops **`33.95 → 26.16 GiB` (−7.79 GiB)**, and visual
+  parity holds at **`PSNR 53.34 dB` / `SSIM 0.9979` / `ΔE mean 0.24`**.
+- **Fused eager RMSNorm (`F.rms_norm`) in SeedVR2 DiT (`seedvr2/dit/normalization.py`):**
+  Because the SeedVR2 DiT runs eagerly, replacing the multi-op `FusedRMSNormCompat`
+  implementation with `F.rms_norm(x.float(), ..., None, eps).to(x.dtype) * weight`
+  cuts SeedVR2 4K DiT time `4.50 s → 4.36 s` (**−3.1%**) while preserving
+  `53.34 dB` end-to-end output parity.
 
 ---
 
 ## 6. Empirically rejected anti-patterns (do not re-introduce)
 
-| Idea tested | Measured outcome on H100 | Why it was rejected |
+| Idea tested | Measured outcome on H100 / A100 | Why it was rejected |
 | --- | --- | --- |
 | **MOSS Spectrum / solver-space step skipping** | Fast on paper, severe limb melting on tight poses | ER-SDE is a 3rd-order stochastic solver; linear/Chebyshev hidden-state extrapolation overshoots finite differences and corrupts anatomy. |
 | **MOSS Batched CFG (`batch=2` + `attn_mask`)** | `425 ms → 635 ms` (**0.67× slower**) + `12.6%` numerical drift | Passing a boolean `attn_mask` to pad unequal positive/negative text lengths forces SDPA off the fast unmasked FlashAttention kernel. Two unmasked `batch=1` calls are strictly faster and exact. |
 | **Two-pass MOSS 4 MP base sampling** | Softer detail, slower than 2 MP + SeedVR2 | Coarse-to-fine latent upscaling blurs fine skin pores and fabrics compared to 2.0 MP native + `SeedVR2 + Blend`. |
 | **8-step MOSS DMD at `strength=1.0`** | Fast (~3 s) but blurry and flat | Full distillation strength discards fine textures; semi-distilled `12 steps @ 0.50` retains sharp realism. |
+| **Parallel Inductor compile workers (`compile_threads` 32)** | Faster cold compiles (first MOSS render `26.8 s` vs `37.4 s`, Krea and Ideogram within `1 s`), same steady state | The same seed rendered differently from process to process once several models shared a run (max `4/255` on a refine, amplified up to `0.6` by later stages); `accel.compile_module` pins one compile thread, which made every Krea 2, Qwen-Image and Z-Image case of the 117-case matrix bit-identical across processes. The compile cache persists across restarts, so only a new release or new shapes pay the slower compile. |
+| **`cudnn.benchmark = True`** | No measurable gain on H100 (base renders of all five model families and SeedVR2 + blend within ±0.5%), but Ideogram 4.6 renders of one seed differed across processes (mean 0.002, max 0.57) | The search times convolution algorithms per process and may pick different ones each start; compiled sampling amplifies the numeric difference. With the heuristic choice, renders are bit-identical across processes. |
 | **SM80 `int8_attention` on H100 (SM90)** | Slower than native BF16 SDPA | Tuned specifically for Ampere/Ada; Hopper cuDNN WGMMA BF16 SDPA wins in both latency and precision. |
 | **Whole-block `torch.compile` of the SeedVR2 DiT** | >30 min of CPU-side retracing with the GPU idle; never finished | Blocks call the RoPE `lru_cache` (`get_axial_freqs`) and mutate a Python `Cache`, so Dynamo retraces endlessly. Compiling only the tensor submodules (`mlp`, norms) works but saves just `0.11 s` (`0.5%`) for ~`4 s` of cold compile — not worth it. |
+| **`comfy_kitchen.adaln` inside compiled Qwen-Image-2.1 blocks** | A100: `0.167 ms → 0.240 ms` (**1.44× slower**) | Opaque custom-op barrier prevents Inductor from fusing `LayerNorm * (1 + s)` and forces a `zeros_like` shift allocation; compiled eager `LayerNorm * (1 + s)` is strictly faster. |
+| **CUTLASS INT8 residual epilogue (`residual` / `residual_scale`) inside compiled DiT blocks** | A100 end-to-end steady-state: Krea 2 1024×1280 `-0.62%` (`26.45 dB`), Krea 2 2048² `-0.23%` (`17.47 dB` framing shift), MOSS `-0.81%` (`26.20 dB`), Qwen-2.1 Turbo `-0.82%` (`44.03 dB`) | Standalone eager microbenchmarks improved `1.2–2.1×`, but under `torch.compile` Inductor already fuses `x + gate * out` with the following Norm. Moving the add into an opaque custom op breaks Inductor post-fusion (net `<0.9%`) while changing FP32/BF16 residual accumulation order and breaking seed reproducibility. |
+| **MOSS `input_act="situ"` + `F.rms_norm` inside compiled blocks** | A100 end-to-end MOSS 25-step: `9.43 s → 9.49 s` (`+0.65%`, noise) and `PSNR 24.38 dB` | Under `torch.compile`, Inductor already compiles manual `RMSNorm + modulation` to the exact same latency (`0.171 ms` vs `0.172 ms`), and `input_act="situ"` adds divergence without measurable end-to-end speedup. |
+| **Double-compiling `QwenImage21TransformerBlock.forward_cached`** | Redundant nested Dynamo wrappers | `backends/qwen_image.py` compiles `_forward_cached_impl`; do not also wrap `block.forward_cached` inside `optimize_for_inference()`. Removing the duplicate preserves `68.89 dB` parity (`SSIM 0.99997`) on both Turbo INT8 and Standard BF16. |
 | **`torch.compile` of SeedVR2 VAE `ResnetBlock3D`s** | `7.56 s → 9.21 s` (**22% slower**), `148 s` cold compile | Inductor's conv3d + GroupNorm graphs lose to cuDNN eager kernels. |
+| **Channels-last Qwen-Image-2.1 VAE** | Decode `127.8 → 151.5 ms`, encode `35.0 → 39.1 ms` at `1024²` on H100 | Its causal 2D convolutions take a singleton time axis; NHWC adds layout conversions. The compiled decoder alone is the win. |
 | **`channels_last_3d` SeedVR2 VAE** | `7.90 s → 10.84 s` (**37% slower**) | cuDNN's 3D convolutions are faster in the default NCDHW layout here. |
 | **2112 px SeedVR2 VAE tiles** (2×2 grid) | `8.73 s`, slower than 1088 px tiles; `45 dB` PSNR vs baseline | Larger tiles are slower per pixel and visibly change the output. |
 | **Raising SeedVR2 VAE `conv_max_mem` to 16 GiB** | `7.90 s → 7.86 s` (noise) | Convolutions are not split at the default 4 GiB budget for 1088² tiles. |
 | **Removing workflow `gc.collect()` / `empty_cache()`** | `18.71 s → 18.38 s` end to end (`−0.34 s`) but **+2.6 GiB** peak reserved | The earlier `1.2–2.0 s` estimate did not hold; the memory cost is the wrong trade on A100s that keep several models resident. |
 | **FlashAttention-3 for Krea 2 / SeedVR2** | Not installed: attention is `22%` of GPU time and already runs cuDNN's Hopper WGMMA flash kernel | FA3-class kernels are already in use on H100 (best case `~0.4–0.8 s`), and FA3 does not run on A100. |
+| **Parking through PyTorch's pinned allocator (`pin_memory=True` per tensor)** | First park of a 32 GiB Krea 2 runtime `21.7 s` (vs. `3 s` to reload it) | `cudaHostAlloc` pins at ~0.5 s/GiB and rounds blocks up to powers of two. One registered arena per component pins about 5× faster, and its bytes are exactly accounted. |
+| **Pageable (unpinned) host parking** | 8 GiB in `0.43 s` / out `0.39 s`, vs. `0.15 s` pinned | Copies from pageable memory are about 3× slower, which loses most of the gain over a reload for 30 GiB models. |
 | **MOSS `register_forward_hook` LoRAs under `torch.compile`** | Partial-layer LoRA delta dropped from `4.51%` to `0.53%` | TorchDynamo drops Python forward hooks when layers differ in hook presence (e.g., LoRAs skipping layer 22). Always use `_AdaptedLinear` / native `self.adapters`. |
 
 ---
@@ -212,6 +295,16 @@ baselines.
 | MOSS-Image Fast 12-step DMD | `1184 × 1760` (2 MP), 12 steps | `~4.5 s` | Internal DMD LoRA @ `0.50` + user LoRAs |
 | Qwen-Image-2.1 BF16 | `1024 × 1024`, 15 steps | `~4.8 s` | Compiled blocks + `PrefixKVCache` (1.18× vs eager) |
 
+### Reference (NVIDIA A100 80 GB PCIe, SM80)
+
+| Workload | Resolution / Steps | Steady-state latency | Notes |
+| --- | --- | --- | --- |
+| SeedVR2 4K (`ema_7b_fp16` + `ema_vae_fp16`) | `2048² → 4096²` | **`8.84 s`** (was `13.62 s`) | **1.54× (−35.1%)**, **−7.79 GiB** peak VRAM (`33.95 → 26.16 GiB`), `PSNR 53.34 dB / ΔE 0.24` (`vae_encode 1.47 s`, `dit 4.36 s`, `vae_decode 2.83 s`) |
+| Krea 2 INT8 ConvRot (Moody V8) | `1024 × 1280`, 24 steps | `10.89 s` | Compiled blocks + `int8_attention` + fused SwiGLU |
+| Krea 2 INT8 ConvRot (Moody V8) | `2048 × 2048`, 8 steps | `17.24 s` | Peak `29.0 GiB` |
+| Qwen-Image-2.1 Turbo INT8 | `1024 × 1024`, 15 steps | `3.54 s` | Compiled `_forward_cached_impl` + dynamic INT8 + `int8_attention` |
+| Qwen-Image-2.1 Standard BF16 | `1024 × 1024`, 15 steps | `5.22 s` | Compiled `_forward_cached_impl` + `PrefixKVCache` |
+
 ---
 
 ## 8. High-value next optimization opportunities
@@ -223,10 +316,7 @@ busy `97%` of the time between jobs. Kernel-level tuning is close to
 exhausted, so the remaining levers change precision or work and need a visual
 quality review:
 
-1. **SeedVR2 FP8 DiT weights** (`seedvr2_ema_7b_fp8_e4m3fn_mixed_block35_fp16`):
-   halves DiT VRAM (`16.5 → 8.5 GB`), which matters most on A100s, and may
-   shorten the `2.5 s` DiT pass with native FP8 on H100.
-2. **Native pre-quantized FP8/INT8 loading for Qwen-Image-2.1:** Eliminates
+1. **Native pre-quantized FP8/INT8 loading for Qwen-Image-2.1:** Eliminates
    load-time dynamic quantization overhead and halves DiT VRAM.
 
 Asynchronous output encoding/saving is already in place (`OutputWriter`

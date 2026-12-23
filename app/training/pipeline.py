@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
-"""Reproducible Krea 2 character LoKR training orchestration."""
+"""Reproducible character LoKR training orchestration for any model family
+whose descriptor declares a training profile."""
 
 from __future__ import annotations
 
 import array
 import argparse
 import contextlib
+import decimal
 import fcntl
+import functools
 import hashlib
 import json
 import math
@@ -25,33 +28,19 @@ from typing import Any, Callable, Iterable
 
 import tomllib
 
+from prepare_dataset import (
+    FACE_MODEL_IDENTITY_PREFIX,
+    FACE_MODEL_NAME,
+    IMAGE_EXTENSIONS,
+    MANAGED_IMAGE_PATTERN,
+    PREPARATION_CONTRACT_VERSION,
+)
 
-FIZGIG_REPOSITORY = "https://github.com/shootthesound/Fizgig.git"
-FIZGIG_REVISION = "f320f2b301904114b4b7ebac8ff3ac068c079f01"
-ONETRAINER_REPOSITORY = "https://github.com/ifmylove2011/OneTrainer.git"
-ONETRAINER_REVISION = "0bba10c8c7cc795fade3e0c7492b9937f36b7152"
-ONETRAINER_PRESET = "training_presets/krea2_lokr_xxx_am_full24.json"
-IMAGO_REPOSITORY = "krea/Krea-2-Raw"
-IMAGO_REVISION = "6b0ece7fffb640c5e3bcbe0a7f10f66b8e60a603"
-ONETRAINER_DEPENDENCIES = {
-    "diffusers": (
-        "https://github.com/huggingface/diffusers.git",
-        "1ffa4236a48af8d1d2eaeed6c84027af19acfc39",
-    ),
-    "mgds": (
-        "https://github.com/Nerogar/mgds.git",
-        "3a6994ad18a490acc4f3876658167525b7d88da7",
-    ),
-    "muon-optimizer": (
-        "https://github.com/KellerJordan/Muon.git",
-        "f90a42b28e00b8d9d2d05865fe90d9f39abcbcbd",
-    ),
-}
-PREPARATION_CONTRACT_VERSION = 2
-FACE_MODEL_NAME = "buffalo_l"
-FACE_MODEL_IDENTITY_PREFIX = "IMAGO_FACE_MODEL_IDENTITY="
+
+#: Trainers this pipeline drives. A model family's training profile declares
+#: which of them it supports, with their pins and recipes.
+TRAINING_BACKENDS = ("onetrainer", "fizgig")
 RESUME_CONTRACT_FILENAME = "pipeline-contract.json"
-IMAGE_EXTENSIONS = {".bmp", ".jpeg", ".jpg", ".png", ".webp"}
 FIZGIG_IMAGE_EXTENSIONS = IMAGE_EXTENSIONS | {".avif", ".jxl"}
 FIZGIG_EXACT_IMAGE_EXTENSIONS = {
     ".png",
@@ -67,44 +56,290 @@ FIZGIG_EXACT_IMAGE_EXTENSIONS = {
     ".avif",
     ".AVIF",
 }
-MANAGED_IMAGE_PATTERN = re.compile(
-    r"^prep-(?:portrait|half-body|full-body)-[0-9a-f]{16}-"
-    r"[0-9a-f]{12}(?:-crop)?\.jpg$"
+#: Imago's packaged bundle catalog, which also publishes every model family's
+#: training profile, and the provisioning manifest it is generated from.
+BUNDLE_CATALOG = (
+    Path(__file__).resolve().parents[1] / "backend" / "imago" / "model_bundles.json"
 )
-MODEL_SPECS = {
-    "raw_dit": {
-        "filename": "krea2_raw_bf16.safetensors",
-        "remote_path": "diffusion_models/krea2_raw_bf16.safetensors",
-        "revision": "5ea0b6cb7e43749e5202aed076e8ecbe04d2deee",
-        "size": 26_283_332_608,
-        "sha256": "f99bb0ff8e362b77342bc4994e0c50906fe7ef7074864b181b7d48d2fa6d03d7",
-    },
-    "turbo_lora": {
-        "filename": "krea2_turbo_lora_rank_64_bf16.safetensors",
-        "remote_path": "loras/krea2_turbo_lora_rank_64_bf16.safetensors",
-        "revision": "67751d8bd092b59c4398ad05634d605f1d8b6a2f",
-        "size": 469_423_778,
-        "sha256": "db8c5bae0a415d448da9d842111d6e51f7d32e47143a3118eb267e5c4773de87",
-    },
-    "vae": {
-        "filename": "qwen_image_vae.safetensors",
-        "remote_path": "vae/qwen_image_vae.safetensors",
-        "revision": "a0a28f7e5b645c950ad56fc2e45bfd3e0044c06e",
-        "size": 253_806_246,
-        "sha256": "a70580f0213e67967ee9c95f05bb400e8fb08307e017a924bf3441223e023d1f",
-    },
-    "text_encoder": {
-        "filename": "qwen3vl_4b_fp8_scaled.safetensors",
-        "remote_path": "text_encoders/qwen3vl_4b_fp8_scaled.safetensors",
-        "revision": "4aa0eed112bd2780ceea37583edbdcd2df6c2c09",
-        "size": 5_242_467_968,
-        "sha256": "54bd5144df0bbc25dd6ccadfcb826b521445a1b06ae5a42570bdd2974ca87094",
-    },
+MODEL_MANIFEST = Path(__file__).resolve().parents[2] / "infra" / "models.yml"
+#: The only adapter format the pipeline verifies.
+ADAPTER_FORMAT = "lokr"
+#: Model roles the Fizgig trainer maps to a family's training assets.
+FIZGIG_ASSET_ROLES = ("dit", "vae", "text_encoder", "preview_adapter")
+#: Fizgig scripts a family names for its architecture.
+FIZGIG_SCRIPTS = ("train", "cache_latents", "cache_text")
+#: Settings every OneTrainer profile declares.
+ONETRAINER_SETTINGS = (
+    "preset",
+    "dependencies",
+    "base_model",
+    "config",
+    "concept",
+    "recipe_keys",
+    "metadata",
+    "modules",
+    "defaults",
+)
+#: Project values a OneTrainer template may place as ``"$name"``.
+ONETRAINER_CONFIG_VALUES = frozenset(
+    {
+        "workspace",
+        "cache",
+        "base_model",
+        "output",
+        "concepts",
+        "resolution",
+        "epochs",
+        "backup_every",
+        "rolling_backup",
+        "rolling_backup_count",
+        "filename_prefix",
+    }
+)
+ONETRAINER_CONCEPT_VALUES = frozenset({"name", "images", "seed"})
+TEMPLATE_VALUE = re.compile(r"\$([a-z_]+)")
+#: Fizgig ``[training]`` knobs that are not part of a family's recipe.
+FIZGIG_DEFAULTS = {
+    "auto_recaption": False,
+    "save_every_epochs": 1,
+    "keep_last_states": 2,
+    "compile_blocks": "auto",
 }
-MODEL_FILENAMES = {
-    key: value["filename"]
-    for key, value in MODEL_SPECS.items()
+#: ``[training]`` knobs shared by every trainer; the family's profile adds
+#: ``minimum_free_vram_gib``.
+SHARED_DEFAULTS = {
+    "seed": 42,
+    "minimum_free_disk_gib": 40,
+    "manage_inference_service": False,
 }
+
+
+class PipelineError(RuntimeError):
+    """An actionable training-pipeline error."""
+
+
+@functools.lru_cache(maxsize=1)
+def bundle_catalog() -> dict[str, Any]:
+    """Imago's bundle catalog with the published training profiles."""
+    return json.loads(BUNDLE_CATALOG.read_text(encoding="utf-8"))
+
+
+@functools.lru_cache(maxsize=1)
+def manifest_assets() -> dict[str, dict[str, Any]]:
+    """The provisioning manifest's model assets by destination."""
+    import yaml
+
+    manifest = yaml.safe_load(MODEL_MANIFEST.read_text(encoding="utf-8"))
+    return {item["destination"]: item for item in manifest["model_assets"]}
+
+
+def declared_bundle(
+    bundle_id: str,
+    catalog: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """The declared model bundle ``bundle_id``."""
+    bundles = (catalog or bundle_catalog())["bundles"]
+    for bundle in bundles:
+        if bundle["id"] == bundle_id:
+            return bundle
+    declared = ", ".join(bundle["id"] for bundle in bundles)
+    raise PipelineError(
+        f"model bundle {bundle_id!r} is not declared ({declared})"
+    )
+
+
+def bundle_component(bundle: dict[str, Any], role: str) -> str:
+    """Asset path of ``bundle``'s ``role`` component, relative to the model root."""
+    for component in bundle["components"]:
+        if component["role"] == role:
+            return component["asset"]
+    raise PipelineError(f"model bundle {bundle['id']!r} declares no {role} component")
+
+
+def manifest_model_spec(asset: str) -> dict[str, Any]:
+    """Download spec of the pinned Hugging Face file the manifest declares as
+    ``asset``."""
+    entry = manifest_assets().get(asset)
+    if entry is None:
+        raise PipelineError(f"{asset}: the provisioning manifest does not declare it")
+    match = re.fullmatch(
+        r"https://huggingface\.co/([^/]+/[^/]+)/resolve/([0-9a-f]{40})/(.+)",
+        entry["url"],
+    )
+    if match is None:
+        raise PipelineError(f"{asset}: manifest URL is not a pinned Hugging Face file")
+    repository, revision, remote_path = match.groups()
+    return {
+        "filename": Path(remote_path).name,
+        "repository": repository,
+        "remote_path": remote_path,
+        "revision": revision,
+        "size": entry["size_bytes"],
+        "sha256": entry["sha256"],
+    }
+
+
+def pinned_file_spec(value: dict[str, Any]) -> dict[str, Any]:
+    """Download spec of a pinned file a training profile declares."""
+    return {
+        "filename": Path(value["path"]).name,
+        "repository": value["repository"],
+        "remote_path": value["path"],
+        "revision": value["revision"],
+        "size": value["size_bytes"],
+        "sha256": value["sha256"],
+    }
+
+
+def training_profile(
+    family: str | None = None,
+    *,
+    catalog: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """The training profile of model ``family``, by default of the only family
+    that declares one, with its model files resolved to download specs."""
+    catalog = catalog or bundle_catalog()
+    profiles = catalog.get("training") or {}
+    supported = ", ".join(sorted(profiles)) or "none"
+    if family is None:
+        if len(profiles) != 1:
+            raise PipelineError(
+                "name the model family to train; families that support "
+                f"training: {supported}"
+            )
+        family = next(iter(profiles))
+    if family not in profiles:
+        raise PipelineError(
+            f"model family {family!r} has no training profile; families that "
+            f"support training: {supported}"
+        )
+    return resolve_profile(family, profiles[family], catalog)
+
+
+def template_values(value: Any) -> set[str]:
+    """Names of the ``"$name"`` values in a configuration template."""
+    if isinstance(value, dict):
+        return set().union(*(template_values(item) for item in value.values()))
+    if isinstance(value, list):
+        return set().union(*(template_values(item) for item in value))
+    if isinstance(value, str) and (match := TEMPLATE_VALUE.fullmatch(value)):
+        return {match.group(1)}
+    return set()
+
+
+def fill_template(value: Any, values: dict[str, Any]) -> Any:
+    """``value`` with each ``"$name"`` replaced by ``values[name]``."""
+    if isinstance(value, dict):
+        return {key: fill_template(item, values) for key, item in value.items()}
+    if isinstance(value, list):
+        return [fill_template(item, values) for item in value]
+    if isinstance(value, str) and (match := TEMPLATE_VALUE.fullmatch(value)):
+        return values[match.group(1)]
+    return value
+
+
+def resolve_profile(
+    family: str,
+    raw: dict[str, Any],
+    catalog: dict[str, Any],
+) -> dict[str, Any]:
+    """Check a published training profile against the trainers this pipeline
+    drives and resolve its model files."""
+
+    def invalid(message: str) -> PipelineError:
+        return PipelineError(f"training profile of {family!r}: {message}")
+
+    try:
+        bundle = declared_bundle(raw["bundle"], catalog)
+        specs: dict[str, dict[str, Any]] = {}
+        for asset in raw["assets"]:
+            specs[asset["key"]] = (
+                manifest_model_spec(bundle_component(bundle, asset["bundle_role"]))
+                if "bundle_role" in asset
+                else pinned_file_spec(asset["file"])
+            )
+        trainers = {trainer["kind"]: trainer for trainer in raw["trainers"]}
+        adapter_format = raw["adapter"]["format"]
+        captioner = raw["captioner"]["asset"]
+    except (KeyError, TypeError) as exc:
+        raise invalid(f"missing {exc}") from exc
+    unsupported = sorted(set(trainers) - set(TRAINING_BACKENDS))
+    if unsupported or not trainers:
+        raise invalid(
+            f"declares trainers {', '.join(unsupported) or 'none'}; this pipeline "
+            f"drives {', '.join(TRAINING_BACKENDS)}"
+        )
+    if adapter_format != ADAPTER_FORMAT:
+        raise invalid(
+            f"trains {adapter_format!r} adapters; this pipeline verifies only "
+            f"{ADAPTER_FORMAT!r}"
+        )
+    if captioner not in specs:
+        raise invalid(f"the captioner loads undeclared asset {captioner!r}")
+    fizgig = trainers.get("fizgig")
+    if fizgig is not None:
+        settings = fizgig.get("settings", {})
+        roles = settings.get("assets", {})
+        if set(roles) != set(FIZGIG_ASSET_ROLES) or not set(roles.values()) <= set(specs):
+            raise invalid(
+                "the Fizgig trainer must map "
+                f"{', '.join(FIZGIG_ASSET_ROLES)} to declared assets"
+            )
+        missing = [
+            key
+            for key in ("architecture", "scripts", "flow_shift", "modules", "preview_steps", "defaults")
+            if key not in settings
+        ] + [
+            f"scripts.{name}"
+            for name in FIZGIG_SCRIPTS
+            if name not in settings.get("scripts", {})
+        ]
+        if missing:
+            raise invalid(f"the Fizgig trainer lacks {', '.join(missing)}")
+    onetrainer = trainers.get("onetrainer")
+    if onetrainer is not None:
+        settings = onetrainer.get("settings", {})
+        missing = [key for key in ONETRAINER_SETTINGS if key not in settings]
+        if "checkout" not in onetrainer:
+            missing.insert(0, "checkout")
+        if missing:
+            raise invalid(f"the OneTrainer trainer lacks {', '.join(missing)}")
+        for name, allowed in (
+            ("config", ONETRAINER_CONFIG_VALUES),
+            ("concept", ONETRAINER_CONCEPT_VALUES),
+        ):
+            unknown = sorted(template_values(settings[name]) - allowed)
+            if unknown:
+                raise invalid(
+                    f"the OneTrainer {name} template uses unknown values: "
+                    + ", ".join(f"${value}" for value in unknown)
+                )
+    return {
+        **raw,
+        "family": family,
+        "model_specs": specs,
+        "trainers": trainers,
+        "trainer_order": [trainer["kind"] for trainer in raw["trainers"]],
+    }
+
+
+def training_defaults(profile: dict[str, Any]) -> dict[str, Any]:
+    """Defaults of a project's ``[training]`` knobs, in configuration order:
+    the family's Fizgig recipe, Fizgig's own knobs, then the shared ones."""
+    fizgig = profile["trainers"].get("fizgig")
+    return {
+        **(
+            {**fizgig["settings"]["defaults"], **FIZGIG_DEFAULTS}
+            if fizgig is not None
+            else {}
+        ),
+        "seed": SHARED_DEFAULTS["seed"],
+        "minimum_free_vram_gib": profile["minimum_free_vram_gib"],
+        "minimum_free_disk_gib": SHARED_DEFAULTS["minimum_free_disk_gib"],
+        "manage_inference_service": SHARED_DEFAULTS["manage_inference_service"],
+    }
+
+
 PRECISIONS = {"fp8", "int8", "nf4", "bf16"}
 FLOAT_DTYPES = {
     "BF16": ("H", 2, 0x7F80),
@@ -112,10 +347,6 @@ FLOAT_DTYPES = {
     "F32": ("I", 4, 0x7F800000),
     "F64": ("Q", 8, 0x7FF0000000000000),
 }
-
-
-class PipelineError(RuntimeError):
-    """An actionable training-pipeline error."""
 
 
 def now() -> str:
@@ -220,10 +451,37 @@ class Config:
     backend: str
     onetrainer: dict[str, Any] | None
     prompts_file: Path
+    #: The model family trained and its training profile (:func:`training_profile`).
+    family: str
+    profile: dict[str, Any]
 
     @property
     def tool_python(self) -> Path:
         return self.tool_root / "venv" / "bin" / "python"
+
+    @property
+    def model_specs(self) -> dict[str, dict[str, Any]]:
+        """Pinned download specs of the family's training models, by key."""
+        return self.profile["model_specs"]
+
+    @property
+    def trainer(self) -> dict[str, Any]:
+        """The profile's entry for the selected trainer."""
+        return self.profile["trainers"][self.backend]
+
+    @property
+    def defaults(self) -> dict[str, Any]:
+        """Defaults of the ``[training]`` knobs."""
+        return training_defaults(self.profile)
+
+    @property
+    def caption_model(self) -> str:
+        """Key of the model the toolkit captions with."""
+        return self.profile["captioner"]["asset"]
+
+    def fizgig_model(self, role: str) -> str:
+        """Key of the model the Fizgig trainer uses as ``role``."""
+        return self.profile["trainers"]["fizgig"]["settings"]["assets"][role]
 
     @property
     def onetrainer_root(self) -> Path:
@@ -255,7 +513,17 @@ class Config:
 
     @property
     def onetrainer_preset_path(self) -> Path:
-        return self.onetrainer_root / ONETRAINER_PRESET
+        return self.onetrainer_root / self.onetrainer_trainer["settings"]["preset"]
+
+    @property
+    def onetrainer_trainer(self) -> dict[str, Any]:
+        """The profile's OneTrainer entry: pinned fork, recipe and contract."""
+        trainer = self.profile["trainers"].get("onetrainer")
+        if trainer is None:
+            raise PipelineError(
+                f"model family {self.family!r} does not support the OneTrainer backend"
+            )
+        return trainer
 
     @property
     def output(self) -> Path:
@@ -411,9 +679,18 @@ def load_config(path: Path) -> Config:
     caption = require_table(raw, "caption")
     training = require_table(raw, "training")
     preview = require_table(raw, "preview")
-    backend = str(training.get("backend", "fizgig")).strip().lower()
-    if backend not in {"fizgig", "onetrainer"}:
-        raise PipelineError("[training].backend must be fizgig or onetrainer")
+    family = (
+        require_string(project, "family", "project")
+        if "family" in project
+        else None
+    )
+    profile = training_profile(family)
+    defaults = training_defaults(profile)
+    backend = require_string(training, "backend", "training").lower()
+    if backend not in profile["trainers"]:
+        raise PipelineError(
+            f"[training].backend must be one of: {', '.join(profile['trainer_order'])}"
+        )
     onetrainer = raw.get("onetrainer")
     base = path.parent
 
@@ -433,18 +710,19 @@ def load_config(path: Path) -> Config:
     if backend == "onetrainer":
         if not isinstance(onetrainer, dict):
             raise PipelineError("[onetrainer] is required for the OneTrainer backend")
+        checkout = profile["trainers"]["onetrainer"]["checkout"]
         repository = require_string(onetrainer, "repository", "onetrainer")
         revision = require_string(onetrainer, "revision", "onetrainer")
         if repository.rstrip("/") not in {
-            ONETRAINER_REPOSITORY,
-            ONETRAINER_REPOSITORY.removesuffix(".git"),
+            checkout["repository"],
+            checkout["repository"].removesuffix(".git"),
         }:
             raise PipelineError(
-                f"[onetrainer].repository must be {ONETRAINER_REPOSITORY}"
+                f"[onetrainer].repository must be {checkout['repository']}"
             )
-        if revision != ONETRAINER_REVISION:
+        if revision != checkout["revision"]:
             raise PipelineError(
-                f"[onetrainer].revision must be {ONETRAINER_REVISION}"
+                f"[onetrainer].revision must be {checkout['revision']}"
             )
         onetrainer = dict(onetrainer)
         onetrainer["root"] = resolve_path(
@@ -461,13 +739,14 @@ def load_config(path: Path) -> Config:
     )
     tool_repository = require_string(tool, "repository", "tool")
     tool_revision = require_string(tool, "revision", "tool")
-    if tool_repository.rstrip("/") != FIZGIG_REPOSITORY.rstrip("/"):
+    toolkit = profile["toolkit"]
+    if tool_repository.rstrip("/") != toolkit["repository"].rstrip("/"):
         raise PipelineError(
-            f"[tool].repository must remain pinned to {FIZGIG_REPOSITORY}"
+            f"[tool].repository must remain pinned to {toolkit['repository']}"
         )
-    if tool_revision != FIZGIG_REVISION:
+    if tool_revision != toolkit["revision"]:
         raise PipelineError(
-            f"[tool].revision must remain pinned to {FIZGIG_REVISION}"
+            f"[tool].revision must remain pinned to {toolkit['revision']}"
         )
     models_directory = resolve_path(
         require_string(tool, "models_directory", "tool"),
@@ -478,10 +757,10 @@ def load_config(path: Path) -> Config:
             require_string(models_raw, key, "models"),
             relative_to=base,
         )
-        for key in MODEL_FILENAMES
+        for key in profile["model_specs"]
     }
 
-    resolution_raw = dataset.get("resolution", [1024, 1024])
+    resolution_raw = dataset.get("resolution", list(profile["resolution"]))
     if (
         not isinstance(resolution_raw, list)
         or len(resolution_raw) != 2
@@ -492,19 +771,22 @@ def load_config(path: Path) -> Config:
     if any(item < 256 or item > 2048 or item % 64 for item in resolution):
         raise PipelineError("dataset resolution values must be 256..2048 and divisible by 64")
 
-    precision = require_string(training, "precision", "training").lower()
-    if precision not in PRECISIONS:
-        raise PipelineError(
-            f"[training].precision must be one of: {', '.join(sorted(PRECISIONS))}"
-        )
     training = dict(training)
-    training["precision"] = precision
-    compile_blocks = str(training.get("compile_blocks", "auto")).lower()
-    if compile_blocks not in {"auto", "on", "outside", "off"}:
-        raise PipelineError(
-            "[training].compile_blocks must be auto, on, outside, or off"
-        )
-    training["compile_blocks"] = compile_blocks
+    if "fizgig" in profile["trainers"]:
+        precision = require_string(training, "precision", "training").lower()
+        if precision not in PRECISIONS:
+            raise PipelineError(
+                f"[training].precision must be one of: {', '.join(sorted(PRECISIONS))}"
+            )
+        training["precision"] = precision
+        compile_blocks = str(
+            training.get("compile_blocks", defaults["compile_blocks"])
+        ).lower()
+        if compile_blocks not in {"auto", "on", "outside", "off"}:
+            raise PipelineError(
+                "[training].compile_blocks must be auto, on, outside, or off"
+            )
+        training["compile_blocks"] = compile_blocks
     batch_size = integer(dataset, "batch_size", 1)
     num_repeats = integer(dataset, "num_repeats", 1)
     minimum_images = integer(dataset, "minimum_images", 12)
@@ -520,14 +802,16 @@ def load_config(path: Path) -> Config:
         raise PipelineError(
             "dataset image limits must satisfy 1 <= minimum <= recommended <= maximum"
         )
-    if require_string(caption, "backend", "caption").lower() != "qwen":
-        raise PipelineError("[caption].backend must be qwen")
-    if integer(training, "lokr_factor", 8) < 1:
-        raise PipelineError("[training].lokr_factor must be at least 1")
-    if integer(training, "target_image_steps", 1200) < 1:
-        raise PipelineError("[training].target_image_steps must be at least 1")
-    if number(training, "learning_rate", 5e-5) <= 0:
-        raise PipelineError("[training].learning_rate must be positive")
+    caption_backend = profile["captioner"]["backend"]
+    if require_string(caption, "backend", "caption").lower() != caption_backend:
+        raise PipelineError(f"[caption].backend must be {caption_backend}")
+    if "fizgig" in profile["trainers"]:
+        if integer(training, "lokr_factor", defaults["lokr_factor"]) < 1:
+            raise PipelineError("[training].lokr_factor must be at least 1")
+        if integer(training, "target_image_steps", defaults["target_image_steps"]) < 1:
+            raise PipelineError("[training].target_image_steps must be at least 1")
+        if number(training, "learning_rate", defaults["learning_rate"]) <= 0:
+            raise PipelineError("[training].learning_rate must be positive")
     preparation = dict(preparation_raw)
     source_directory = validate_preparation_settings(
         preparation,
@@ -535,11 +819,12 @@ def load_config(path: Path) -> Config:
         minimum_images=minimum_images,
         maximum_images=maximum_images,
     )
-    boolean(training, "adaptive_learning_rate", True)
-    boolean(training, "auto_recaption", False)
-    boolean(training, "manage_inference_service", False)
+    if "fizgig" in profile["trainers"]:
+        boolean(training, "adaptive_learning_rate", defaults["adaptive_learning_rate"])
+        boolean(training, "auto_recaption", defaults["auto_recaption"])
+    boolean(training, "manage_inference_service", defaults["manage_inference_service"])
     boolean(preview, "enabled", True)
-    if number(training, "minimum_free_disk_gib", 40) < 1:
+    if number(training, "minimum_free_disk_gib", defaults["minimum_free_disk_gib"]) < 1:
         raise PipelineError("[training].minimum_free_disk_gib must be at least 1")
 
     return Config(
@@ -588,7 +873,26 @@ def load_config(path: Path) -> Config:
             require_string(preview, "prompts_file", "preview"),
             relative_to=base,
         ),
+        family=profile["family"],
+        profile=profile,
     )
+
+
+def toml_value(value: Any) -> str:
+    """``value`` as a TOML literal; decimals keep their positional form."""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, float):
+        return format(decimal.Decimal(repr(value)), "f")
+    if isinstance(value, str):
+        return toml_string(value)
+    raise PipelineError(f"cannot write {value!r} to a training configuration")
+
+
+def toml_lines(values: dict[str, Any]) -> str:
+    return "\n".join(f"{key} = {toml_value(value)}" for key, value in values.items())
 
 
 def config_text(
@@ -596,16 +900,22 @@ def config_text(
     trigger: str,
     workspace: Path,
     *,
-    backend: str = "fizgig",
+    backend: str,
+    profile: dict[str, Any],
 ) -> str:
     root = workspace.parent
     models = root / "models"
     tool_root = root / "tools" / "Fizgig"
     model_lines = "\n".join(
-        f"{key} = {toml_string(models / filename)}"
-        for key, filename in MODEL_FILENAMES.items()
+        f"{key} = {toml_string(models / spec['filename'])}"
+        for key, spec in profile["model_specs"].items()
     )
-    return f"""schema_version = 1
+    width, height = profile["resolution"]
+    fizgig = profile["trainers"].get("fizgig")
+    preview_steps = (
+        f"steps = {fizgig['settings']['preview_steps']}\n" if fizgig is not None else ""
+    )
+    text = f"""schema_version = 1
 
 [project]
 name = {toml_string(name)}
@@ -613,11 +923,12 @@ trigger = {toml_string(trigger)}
 workspace = {toml_string(workspace)}
 author = ""
 license = "other"
-description = "Krea 2 character LoKR trained from a consented dataset."
+description = {toml_string(f"{profile['family_label']} character LoKR trained from a consented dataset.")}
+family = {toml_string(profile["family"])}
 
 [tool]
-repository = {toml_string(FIZGIG_REPOSITORY)}
-revision = {toml_string(FIZGIG_REVISION)}
+repository = {toml_string(profile["toolkit"]["repository"])}
+revision = {toml_string(profile["toolkit"]["revision"])}
 root = {toml_string(tool_root)}
 models_directory = {toml_string(models)}
 
@@ -656,7 +967,7 @@ derived_portrait_face_fraction = 0.32
 [dataset]
 image_directory = {toml_string(workspace / "images")}
 cache_directory = {toml_string(workspace / "cache")}
-resolution = [1024, 1024]
+resolution = [{width}, {height}]
 batch_size = 1
 num_repeats = 1
 minimum_images = 12
@@ -664,63 +975,38 @@ recommended_images = 20
 maximum_images = 80
 
 [caption]
-backend = "qwen"
+backend = {toml_string(profile["captioner"]["backend"])}
 instruction_file = {toml_string(workspace / "caption-instruction.txt")}
 maximum_tokens = 160
 
 [training]
 backend = {toml_string(backend)}
-# OneTrainer generates the fixed GirlsLike recipe documented in README.md:
-# factor 24, constant 3e-4 LR, Automagic3, INT_W8A8, and BF16. The
-# factor/LR/optimizer/precision knobs below configure only the Fizgig fallback;
-# seed and minimum_free_vram_gib are shared by both backends.
-lokr_factor = 8
-target_image_steps = 1200
-minimum_epochs = 20
-maximum_epochs = 60
-learning_rate = 0.00005
-adaptive_learning_rate = true
-adaptive_minimum = 0.00005
-adaptive_maximum = 0.0001
-auto_recaption = false
-ema_decay = 0.98
-optimizer = "adamw8bit"
-precision = "fp8"
-blocks_to_swap = 0
-gradient_accumulation_steps = 1
-maximum_gradient_norm = 1.0
-save_every_epochs = 1
-keep_last_states = 2
-seed = 42
-compile_blocks = "auto"
-minimum_free_vram_gib = 48
-minimum_free_disk_gib = 40
-manage_inference_service = false
+# Each trainer's recipe comes from the model family's training profile.
+# OneTrainer's is fixed (see README.md); the recipe knobs below configure only
+# the Fizgig trainer. seed and minimum_free_vram_gib are shared by both
+# backends.
+{toml_lines(training_defaults(profile))}
 
 [preview]
 enabled = true
 prompts_file = {toml_string(workspace / "sample-prompts.txt")}
 every_epochs = 1
-width = 1024
-height = 1024
-steps = 8
-seed = 42
-""" + (
-        f"""
+width = {width}
+height = {height}
+{preview_steps}seed = 42
+"""
+    if backend == "onetrainer":
+        trainer = profile["trainers"]["onetrainer"]
+        text += f"""
 
 [onetrainer]
-repository = {toml_string(ONETRAINER_REPOSITORY)}
-revision = {toml_string(ONETRAINER_REVISION)}
+repository = {toml_string(trainer["checkout"]["repository"])}
+revision = {toml_string(trainer["checkout"]["revision"])}
 root = {toml_string(workspace.parent / "tools" / "OneTrainer")}
-base_model = {toml_string(workspace.parent / "models" / "Krea-2-Raw")}
-epochs = 31
-backup_every_epochs = 1
-rolling_backup = true
-rolling_backup_count = 8
+base_model = {toml_string(models / trainer["settings"]["base_model"]["directory"])}
+{toml_lines(trainer["settings"]["defaults"])}
 """
-        if backend == "onetrainer"
-        else ""
-    )
+    return text
 
 
 def initialize(
@@ -728,7 +1014,9 @@ def initialize(
     trigger: str,
     workspace: Path,
     force: bool,
-    backend: str = "fizgig",
+    *,
+    backend: str | None = None,
+    family: str | None = None,
 ) -> Path:
     workspace = workspace.expanduser().resolve()
     if not re.fullmatch(r"[a-z0-9][a-z0-9._-]*", name):
@@ -737,8 +1025,13 @@ def initialize(
         )
     if not trigger.strip() or "\n" in trigger or "," in trigger:
         raise PipelineError("trigger must be non-empty and cannot contain a newline or comma")
-    if backend not in {"fizgig", "onetrainer"}:
-        raise PipelineError("backend must be fizgig or onetrainer")
+    profile = training_profile(family)
+    backend = backend or profile["trainer_order"][0]
+    if backend not in profile["trainers"]:
+        raise PipelineError(
+            f"model family {profile['family']!r} trains with "
+            f"{', '.join(profile['trainer_order'])}, not the {backend} backend"
+        )
     config_path = workspace / "training.toml"
     managed = [
         config_path,
@@ -762,7 +1055,7 @@ def initialize(
         directory.mkdir(parents=True, exist_ok=True)
     atomic_write(
         config_path,
-        config_text(name, trigger.strip(), workspace, backend=backend),
+        config_text(name, trigger.strip(), workspace, backend=backend, profile=profile),
     )
     atomic_write(
         workspace / "caption-instruction.txt",
@@ -775,10 +1068,8 @@ def initialize(
         ),
     )
     prompts = [
-        f"{trigger}, photorealistic neutral studio headshot, plain background, soft daylight",
-        f"{trigger}, photorealistic half-body portrait, casual clothing, outdoor overcast light",
-        f"{trigger}, photorealistic full-body photo, standing on a city street, natural daylight",
-        f"{trigger}, photorealistic three-quarter portrait, formal clothing, warm window light",
+        prompt.replace("{trigger}", trigger)
+        for prompt in profile["sample_prompts"]
     ]
     atomic_write(workspace / "sample-prompts.txt", "\n".join(prompts) + "\n")
     return config_path
@@ -1470,16 +1761,33 @@ def validate_float_tensor(
     return expected
 
 
+def config_value(values: dict[str, Any], path: str) -> Any:
+    """The value at dotted ``path`` of nested configuration ``values``."""
+    value: Any = values
+    for part in path.split("."):
+        value = value.get(part) if isinstance(value, dict) else None
+    return value
+
+
 def verify_lokr(
     adapter: Path,
     base_model: Path | None,
+    profile: dict[str, Any],
+    trainer: str,
     *,
-    expected_modules: int = 264,
+    expected_modules: int | None = None,
     require_unit_alpha: bool = True,
     expected_factor: int | None = None,
     expected_alpha: float | None = None,
-    metadata_scheme: str = "fizgig",
 ) -> dict[str, Any]:
+    """Verify ``adapter`` as the LoKR output of ``trainer`` for the family of
+    training ``profile``: module layout, finite weights, alpha, factor, the
+    trainer's metadata and, given ``base_model``, the base tensor shapes."""
+    entry = profile["trainers"][trainer]
+    settings = entry["settings"]
+    module_prefix = profile["adapter"]["module_prefix"]
+    if expected_modules is None:
+        expected_modules = settings["modules"]
     header, data_start = safetensors_header(adapter)
     metadata = header.get("__metadata__")
     if not isinstance(metadata, dict):
@@ -1522,8 +1830,10 @@ def verify_lokr(
     scanned_bytes = 0
     missing_base: list[str] = []
     for module, tensors in groups.items():
-        if not module.startswith("diffusion_model."):
-            raise PipelineError(f"non-Comfy LoKR module name: {module}")
+        if not module.startswith(module_prefix):
+            raise PipelineError(
+                f"LoKR module name does not start with {module_prefix!r}: {module}"
+            )
         if set(tensors) != {"lokr_w1", "lokr_w2", "alpha"}:
             raise PipelineError(f"incomplete LoKR tensor pair: {module}")
         shape1 = tensors["lokr_w1"].get("shape")
@@ -1568,7 +1878,7 @@ def verify_lokr(
                 f"{module} has alpha {alpha:g}; expected {expected_alpha:g}"
             )
         if base_header is not None:
-            target = module.removeprefix("diffusion_model.")
+            target = module.removeprefix(module_prefix)
             candidates = (
                 f"model.diffusion_model.{target}.weight",
                 f"model.diffusion_model.{target}",
@@ -1606,7 +1916,7 @@ def verify_lokr(
         "finite_weight_bytes": scanned_bytes,
         "verified_at": now(),
     }
-    if metadata_scheme == "fizgig":
+    if trainer == "fizgig":
         report.update(
             {
                 "architecture": metadata.get("ss_architecture"),
@@ -1614,47 +1924,40 @@ def verify_lokr(
                 "lokr_factor": metadata.get("ss_lokr_factor"),
             }
         )
-        if metadata.get("ss_architecture") != "krea2":
+        architecture = settings["architecture"]
+        if metadata.get("ss_architecture") != architecture:
             raise PipelineError(
-                f"adapter architecture is {metadata.get('ss_architecture')!r}, not krea2"
+                f"adapter architecture is {metadata.get('ss_architecture')!r}, "
+                f"not {architecture}"
             )
         if "lokr" not in str(metadata.get("ss_network_module", "")).lower():
             raise PipelineError("adapter metadata does not identify a LoKR network")
         factor_value = metadata.get("ss_lokr_factor", "0")
-    elif metadata_scheme == "onetrainer":
-        if metadata.get("modelspec.architecture") != "Krea-2/lora":
-            raise PipelineError("OneTrainer adapter metadata is not Krea-2/lora")
-        if metadata.get("ot_revision") != ONETRAINER_REVISION[:8]:
+    elif trainer == "onetrainer":
+        checkout = entry["checkout"]
+        architecture = settings["metadata"]["architecture"]
+        if metadata.get("modelspec.architecture") != architecture:
+            raise PipelineError(f"OneTrainer adapter metadata is not {architecture}")
+        if metadata.get("ot_revision") != checkout["revision"][:8]:
             raise PipelineError(
-                "OneTrainer adapter was not produced by the pinned GirlsLike fork"
+                "OneTrainer adapter was not produced by the pinned fork"
             )
-        if metadata.get("ot_branch") != "krea2_lora":
+        if "branch" in checkout and metadata.get("ot_branch") != checkout["branch"]:
             raise PipelineError("OneTrainer adapter has an unexpected branch identity")
         try:
             ot_config = json.loads(str(metadata["ot_config"]))
         except (KeyError, TypeError, json.JSONDecodeError) as exc:
             raise PipelineError("OneTrainer adapter has invalid ot_config metadata") from exc
-        required = {
-            "training_method": "LORA",
-            "model_type": "KREA_2",
-            "output_model_format": "COMFY_LORA",
-            "peft_type": "LOKR",
-            "lokr_dim": 100000,
-            "lora_alpha": 100000.0,
-            "lokr_full_matrix": False,
-            "lokr_vec_trick": True,
-            "timestep_distribution": "NEG_SQUARE",
-        }
+        if not isinstance(ot_config, dict):
+            raise PipelineError("OneTrainer adapter has invalid ot_config metadata")
         mismatches = [
-            key for key, expected in required.items()
-            if ot_config.get(key) != expected
+            key.split(".", 1)[0]
+            for key in settings["metadata"]["config_keys"]
+            if config_value(ot_config, key) != config_value(settings["config"], key)
         ]
-        optimizer = ot_config.get("optimizer")
-        if not isinstance(optimizer, dict) or optimizer.get("optimizer") != "AUTOMAGIC3":
-            mismatches.append("optimizer")
         if mismatches:
             raise PipelineError(
-                "OneTrainer adapter metadata does not match the GirlsLike recipe: "
+                "OneTrainer adapter metadata does not match the pinned recipe: "
                 + ", ".join(mismatches)
             )
         factor_value = ot_config.get("lokr_decompose_factor", 0)
@@ -1667,7 +1970,7 @@ def verify_lokr(
             }
         )
     else:
-        raise PipelineError(f"unknown LoKR metadata scheme: {metadata_scheme}")
+        raise PipelineError(f"unknown trainer: {trainer}")
     try:
         actual_factor = int(factor_value)
         if actual_factor < 1:
@@ -1681,15 +1984,31 @@ def verify_lokr(
     return report
 
 
-def verify_onetrainer_lokr(adapter: Path) -> dict[str, Any]:
+def verify_onetrainer_lokr(profile: dict[str, Any], adapter: Path) -> dict[str, Any]:
+    recipe = profile["trainers"]["onetrainer"]["settings"]["config"]
     return verify_lokr(
         adapter,
         None,
-        expected_modules=256,
+        profile,
+        "onetrainer",
         require_unit_alpha=False,
-        expected_factor=24,
-        expected_alpha=100000.0,
-        metadata_scheme="onetrainer",
+        expected_factor=recipe["lokr_decompose_factor"],
+        expected_alpha=recipe["lora_alpha"],
+    )
+
+
+def verify_trained_adapter(config: Config) -> dict[str, Any]:
+    """Verify the project's final adapter against its trainer's contract."""
+    if config.backend == "onetrainer":
+        return verify_onetrainer_lokr(config.profile, config.final_lokr)
+    return verify_lokr(
+        config.final_lokr,
+        config.models[config.fizgig_model("dit")],
+        config.profile,
+        "fizgig",
+        expected_factor=integer(
+            config.training, "lokr_factor", config.defaults["lokr_factor"]
+        ),
     )
 
 
@@ -1743,23 +2062,29 @@ def file_identity(path: Path) -> dict[str, Any]:
     }
 
 
-def cache_inputs(config: Config) -> dict[str, Any]:
-    def model_contract(key: str) -> dict[str, Any]:
-        spec = MODEL_SPECS[key]
-        return {
-            "path": str(config.models[key]),
-            "size": spec["size"],
-            "sha256": spec["sha256"],
-            "revision": spec["revision"],
-            "remote_path": spec["remote_path"],
-        }
+def model_contract(config: Config, key: str) -> dict[str, Any]:
+    """The configured path and pinned identity of training model ``key``."""
+    spec = config.model_specs[key]
+    return {
+        "path": str(config.models[key]),
+        "size": spec["size"],
+        "sha256": spec["sha256"],
+        "revision": spec["revision"],
+        "remote_path": spec["remote_path"],
+    }
 
+
+def fizgig_architecture(config: Config) -> str:
+    return config.profile["trainers"]["fizgig"]["settings"]["architecture"]
+
+
+def cache_inputs(config: Config) -> dict[str, Any]:
     return {
         "schema": 1,
-        "architecture": "krea2",
+        "architecture": fizgig_architecture(config),
         "resolution": list(config.resolution),
-        "vae": model_contract("vae"),
-        "text_encoder": model_contract("text_encoder"),
+        "vae": model_contract(config, config.fizgig_model("vae")),
+        "text_encoder": model_contract(config, config.fizgig_model("text_encoder")),
         "items": {
             image.name: {
                 "stem": image.stem,
@@ -1798,6 +2123,8 @@ def invalidate_stale_caches(
         or previous.get("text_encoder") != current["text_encoder"]
     )
     targets: set[Path] = set()
+    # Fizgig names caches after the stem and its architecture.
+    architecture = current["architecture"]
     for name, item in current_items.items():
         old = previous_items.get(name)
         image_changed = (
@@ -1812,7 +2139,7 @@ def invalidate_stale_caches(
         if invalidate_all_latents or image_changed:
             if config.cache.is_dir():
                 pattern = re.compile(
-                    rf"{re.escape(stem)}_[0-9]+x[0-9]+_krea2\.safetensors"
+                    rf"{re.escape(stem)}_[0-9]+x[0-9]+_{re.escape(architecture)}\.safetensors"
                 )
                 targets.update(
                     path
@@ -1820,7 +2147,7 @@ def invalidate_stale_caches(
                     if path.is_file() and pattern.fullmatch(path.name)
                 )
         if invalidate_all_text or caption_changed:
-            targets.add(config.cache / f"{stem}_krea2_te.safetensors")
+            targets.add(config.cache / f"{stem}_{architecture}_te.safetensors")
     existing = sorted(path for path in targets if path.is_file())
     for path in existing:
         print(f"{'Would invalidate' if dry_run else 'Invalidating'} stale cache: {path}")
@@ -1962,20 +2289,28 @@ def ensure_pinned_checkout(
         )
 
 
+def onetrainer_dependencies(config: Config) -> list[dict[str, str]]:
+    """Editable dependencies the pinned OneTrainer checkout installs."""
+    return config.onetrainer_trainer["settings"]["dependencies"]
+
+
 def bootstrap_onetrainer(config: Config, *, dry_run: bool) -> None:
+    checkout = config.onetrainer_trainer["checkout"]
     ensure_pinned_checkout(
         config.onetrainer_root,
-        ONETRAINER_REPOSITORY,
-        ONETRAINER_REVISION,
+        checkout["repository"],
+        checkout["revision"],
         label="OneTrainer",
         dry_run=dry_run,
     )
+    # The fork records its local branch in adapter metadata.
+    expected_branch = checkout.get("branch")
     branch = (
         ""
         if dry_run and not config.onetrainer_root.exists()
         else git_output(config.onetrainer_root, "branch", "--show-current")
     )
-    if branch != "krea2_lora":
+    if expected_branch and branch != expected_branch:
         run_command(
             [
                 "git",
@@ -1983,8 +2318,8 @@ def bootstrap_onetrainer(config: Config, *, dry_run: bool) -> None:
                 str(config.onetrainer_root),
                 "checkout",
                 "-B",
-                "krea2_lora",
-                ONETRAINER_REVISION,
+                expected_branch,
+                checkout["revision"],
             ],
             cwd=config.onetrainer_root.parent,
             dry_run=dry_run,
@@ -2020,12 +2355,12 @@ def bootstrap_onetrainer(config: Config, *, dry_run: bool) -> None:
             cwd=config.onetrainer_root.parent,
             dry_run=dry_run,
         )
-    for name, (repository, revision) in ONETRAINER_DEPENDENCIES.items():
+    for dependency in onetrainer_dependencies(config):
         ensure_pinned_checkout(
-            config.onetrainer_root / "src" / name,
-            repository,
-            revision,
-            label=f"OneTrainer dependency {name}",
+            config.onetrainer_root / "src" / dependency["name"],
+            dependency["repository"],
+            dependency["revision"],
+            label=f"OneTrainer dependency {dependency['name']}",
             dry_run=dry_run,
         )
     if not config.onetrainer_python.is_file():
@@ -2075,8 +2410,10 @@ def fetch_models(config: Config, *, dry_run: bool) -> None:
             str(config.models_directory),
             "--manifest",
             str(config.generated / "model-verification.json"),
+            "--family",
+            config.family,
             *(
-                ["--key", "text_encoder"]
+                ["--key", config.caption_model]
                 if config.backend == "onetrainer"
                 else []
             ),
@@ -2087,6 +2424,7 @@ def fetch_models(config: Config, *, dry_run: bool) -> None:
         dry_run=False,
     )
     if config.backend == "onetrainer":
+        base_model = config.onetrainer_trainer["settings"]["base_model"]
         script = (
             "import json,sys\n"
             "from pathlib import Path\n"
@@ -2105,12 +2443,12 @@ def fetch_models(config: Config, *, dry_run: bool) -> None:
                 str(config.onetrainer_python),
                 "-c",
                 script,
-                IMAGO_REPOSITORY,
-                IMAGO_REVISION,
+                base_model["repository"],
+                base_model["revision"],
                 str(config.onetrainer_base_model),
             ],
             cwd=config.onetrainer_root,
-            log_path=None if dry_run else config.workspace / "logs" / "krea2-base.log",
+            log_path=None if dry_run else config.workspace / "logs" / "base-model.log",
             dry_run=dry_run,
             env={
                 **os.environ,
@@ -2127,14 +2465,10 @@ def fetch_models(config: Config, *, dry_run: bool) -> None:
 
 def verify_onetrainer_base_model(config: Config) -> list[str]:
     root = config.onetrainer_base_model
+    base_model = config.onetrainer_trainer["settings"]["base_model"]
     if not root.is_dir():
-        return [f"OneTrainer Krea 2 base model is missing: {root}"]
-    required = (
-        root / "model_index.json",
-        root / "transformer" / "config.json",
-        root / "vae" / "config.json",
-        root / "text_encoder" / "config.json",
-    )
+        return [f"OneTrainer base model is missing: {root}"]
+    required = tuple(root / name for name in base_model["files"])
     errors = [f"OneTrainer base model file is missing: {path}" for path in required if not path.is_file()]
     weights = [
         path
@@ -2150,11 +2484,14 @@ def verify_onetrainer_base_model(config: Config) -> list[str]:
         except (OSError, json.JSONDecodeError) as exc:
             errors.append(f"invalid OneTrainer base model source manifest: {exc}")
         else:
-            if manifest.get("repository") != IMAGO_REPOSITORY:
-                errors.append("OneTrainer base model source repository does not match Krea-2-Raw")
-            if manifest.get("revision") != IMAGO_REVISION:
+            if manifest.get("repository") != base_model["repository"]:
                 errors.append(
-                    f"OneTrainer base model revision is not pinned to {IMAGO_REVISION}"
+                    "OneTrainer base model source repository does not match "
+                    f"{base_model['repository']}"
+                )
+            if manifest.get("revision") != base_model["revision"]:
+                errors.append(
+                    f"OneTrainer base model revision is not pinned to {base_model['revision']}"
                 )
             recorded_files = manifest.get("files")
             if not isinstance(recorded_files, dict):
@@ -2215,7 +2552,9 @@ def accelerator_report(config: Config, *, enforce_availability: bool) -> dict[st
     errors: list[str] = []
     gpu = gpu_report()
     service_state = production_service_state()
-    minimum_free = number(config.training, "minimum_free_vram_gib", 48)
+    minimum_free = number(
+        config.training, "minimum_free_vram_gib", config.defaults["minimum_free_vram_gib"]
+    )
     if not gpu["name"]:
         errors.append("NVIDIA GPU is not visible")
     elif enforce_availability and gpu["free_gib"] < minimum_free:
@@ -2241,7 +2580,9 @@ def storage_report(config: Config) -> dict[str, Any]:
         path = path.parent
     usage = shutil.disk_usage(path)
     free_gib = usage.free / (1024**3)
-    minimum_free = number(config.training, "minimum_free_disk_gib", 40)
+    minimum_free = number(
+        config.training, "minimum_free_disk_gib", config.defaults["minimum_free_disk_gib"]
+    )
     errors = []
     if free_gib < minimum_free:
         errors.append(
@@ -2257,6 +2598,42 @@ def storage_report(config: Config) -> dict[str, Any]:
     }
 
 
+def check_model_file(path: Path, spec: dict[str, Any]) -> str:
+    """SHA-256 of ``path`` once its size and digest match the pinned ``spec``."""
+    size = path.stat().st_size
+    if size != spec["size"]:
+        raise PipelineError(f"expected {spec['size']} bytes, found {size} at {path}")
+    print(f"Hashing model for reproducibility: {path}")
+    digest = sha256(path)
+    if digest != spec["sha256"]:
+        raise PipelineError(
+            f"SHA-256 mismatch at {path}; expected {spec['sha256']}, found {digest}"
+        )
+    return digest
+
+
+def model_record(path: Path, spec: dict[str, Any], digest: str) -> dict[str, Any]:
+    """The model-verification entry for the file at ``path`` checked against
+    the pinned ``spec``."""
+    return {
+        "identity": file_identity(path),
+        "sha256": digest,
+        "repository": spec["repository"],
+        "remote_path": spec["remote_path"],
+        "revision": spec["revision"],
+    }
+
+
+def trainer_models(config: Config) -> list[str]:
+    """Keys of the models the selected trainer and its previews load."""
+    if config.backend == "onetrainer":
+        return [config.caption_model]
+    roles = ["dit", "vae", "text_encoder"]
+    if boolean(config.preview, "enabled", True):
+        roles.append("preview_adapter")
+    return [config.fizgig_model(role) for role in roles]
+
+
 def verify_models(
     config: Config,
     required: Iterable[str] | None = None,
@@ -2264,43 +2641,18 @@ def verify_models(
     manifest_path = config.generated / "model-verification.json"
 
     if required is None:
-        if config.backend == "onetrainer":
-            required = ["text_encoder"]
-        else:
-            required = ["raw_dit", "vae", "text_encoder"]
-            if boolean(config.preview, "enabled", True):
-                required.append("turbo_lora")
+        required = trainer_models(config)
     verified: dict[str, Any] = {}
     errors: list[str] = []
     for key in required:
         path = config.models[key]
-        spec = MODEL_SPECS[key]
         try:
             safetensors_header(path)
-            identity = file_identity(path)
+            digest = check_model_file(path, config.model_specs[key])
         except (OSError, PipelineError) as exc:
             errors.append(f"{key}: {exc}")
             continue
-        if identity["size"] != spec["size"]:
-            errors.append(
-                f"{key}: expected {spec['size']} bytes, found {identity['size']} at {path}"
-            )
-            continue
-        print(f"Hashing model for reproducibility: {path}")
-        digest = sha256(path)
-        if digest != spec["sha256"]:
-            errors.append(
-                f"{key}: SHA-256 mismatch at {path}; expected {spec['sha256']}, "
-                f"found {digest}"
-            )
-            continue
-        verified[key] = {
-            "identity": identity,
-            "sha256": digest,
-            "repository": "Comfy-Org/Krea-2",
-            "remote_path": spec.get("remote_path"),
-            "revision": spec.get("revision"),
-        }
+        verified[key] = model_record(path, config.model_specs[key], digest)
     if not errors:
         atomic_json(
             manifest_path,
@@ -2348,6 +2700,8 @@ def validate(
                 if dirty:
                     errors.append("Fizgig has modified tracked files")
         if config.backend == "onetrainer":
+            checkout = config.onetrainer_trainer["checkout"]
+            expected_branch = checkout.get("branch")
             if not config.onetrainer_python.is_file():
                 errors.append("OneTrainer environment is missing; run setup")
             elif not (config.onetrainer_root / ".git").is_dir():
@@ -2362,19 +2716,19 @@ def validate(
                 except subprocess.CalledProcessError:
                     errors.append("cannot read OneTrainer revision")
                 else:
-                    if revision != ONETRAINER_REVISION:
+                    if revision != checkout["revision"]:
                         errors.append(
-                            f"OneTrainer is at {revision}, expected {ONETRAINER_REVISION}"
+                            f"OneTrainer is at {revision}, expected {checkout['revision']}"
                         )
                     branch = git_output(
                         config.onetrainer_root,
                         "branch",
                         "--show-current",
                     )
-                    if branch != "krea2_lora":
+                    if expected_branch and branch != expected_branch:
                         errors.append(
-                            "OneTrainer must be on local branch krea2_lora so output "
-                            "metadata identifies the GirlsLike compatibility fork"
+                            f"OneTrainer must be on local branch {expected_branch} so "
+                            "output metadata identifies the pinned fork"
                         )
                     abbreviation = subprocess.run(
                         [
@@ -2403,7 +2757,9 @@ def validate(
                     )
                     if dirty:
                         errors.append("OneTrainer has modified tracked files")
-            for name, (_, expected_revision) in ONETRAINER_DEPENDENCIES.items():
+            for dependency_entry in onetrainer_dependencies(config):
+                name = dependency_entry["name"]
+                expected_revision = dependency_entry["revision"]
                 dependency = config.onetrainer_root / "src" / name
                 if not (dependency / ".git").is_dir():
                     errors.append(f"OneTrainer dependency is missing: {dependency}")
@@ -2524,7 +2880,7 @@ def caption_images(config: Config, *, overwrite: bool, dry_run: bool) -> int:
         str(config.tool_python),
         "src/fizgig/scripts/batch_caption.py",
         "--backend",
-        "qwen",
+        config.profile["captioner"]["backend"],
         "--list_file",
         str(list_path),
         "--trigger",
@@ -2532,7 +2888,7 @@ def caption_images(config: Config, *, overwrite: bool, dry_run: bool) -> int:
         "--max_new_tokens",
         str(config.caption_tokens),
         "--text_encoder",
-        str(config.models["text_encoder"]),
+        str(config.models[config.caption_model]),
         "--instruction_file",
         str(config.caption_instruction),
         "--device",
@@ -2653,9 +3009,10 @@ def automatic_epochs(config: Config, image_count: int) -> int:
     explicit = integer(config.training, "epochs", 0)
     if explicit > 0:
         return explicit
-    target = integer(config.training, "target_image_steps", 1200)
-    minimum = integer(config.training, "minimum_epochs", 20)
-    maximum = integer(config.training, "maximum_epochs", 60)
+    defaults = config.defaults
+    target = integer(config.training, "target_image_steps", defaults["target_image_steps"])
+    minimum = integer(config.training, "minimum_epochs", defaults["minimum_epochs"])
+    maximum = integer(config.training, "maximum_epochs", defaults["maximum_epochs"])
     if minimum < 1 or maximum < minimum:
         raise PipelineError("training epoch bounds are invalid")
     presentations = max(
@@ -2684,19 +3041,7 @@ def training_contract(
 ) -> dict[str, Any]:
     if not config.dataset_config.is_file():
         raise PipelineError("dataset configuration is missing")
-    model_keys = ["raw_dit", "vae", "text_encoder"]
-    if boolean(config.preview, "enabled", True):
-        model_keys.append("turbo_lora")
-    models = {
-        key: {
-            "path": str(config.models[key]),
-            "size": MODEL_SPECS[key]["size"],
-            "sha256": MODEL_SPECS[key]["sha256"],
-            "revision": MODEL_SPECS[key]["revision"],
-            "remote_path": MODEL_SPECS[key]["remote_path"],
-        }
-        for key in model_keys
-    }
+    models = {key: model_contract(config, key) for key in trainer_models(config)}
     preparation_report = load_preparation_report(
         config.generated / "preparation-report.json"
     )
@@ -2822,153 +3167,72 @@ def latest_state(
     return latest
 
 
+def onetrainer_settings(config: Config) -> dict[str, Any]:
+    """The ``[onetrainer]`` knobs with the family's defaults, validated."""
+    defaults = config.onetrainer_trainer["settings"]["defaults"]
+    table = config.onetrainer or {}
+    values = {
+        "epochs": integer(table, "epochs", defaults["epochs"]),
+        "backup_every_epochs": integer(
+            table, "backup_every_epochs", defaults["backup_every_epochs"]
+        ),
+        "rolling_backup": boolean(table, "rolling_backup", defaults["rolling_backup"]),
+        "rolling_backup_count": integer(
+            table, "rolling_backup_count", defaults["rolling_backup_count"]
+        ),
+    }
+    if values["epochs"] < 1:
+        raise PipelineError("[onetrainer].epochs must be positive")
+    if values["backup_every_epochs"] < 1:
+        raise PipelineError("[onetrainer].backup_every_epochs must be positive")
+    if values["rolling_backup_count"] < 2:
+        raise PipelineError("[onetrainer].rolling_backup_count must be at least 2")
+    return values
+
+
 def write_onetrainer_configs(config: Config) -> dict[str, Any]:
+    """Write the family's OneTrainer recipe and concept for this project."""
     if config.backend != "onetrainer" or config.onetrainer is None:
         raise PipelineError("OneTrainer configuration requested for a different backend")
-    concept = {
-        "__version": 2,
-        "name": config.name,
-        "path": str(config.images),
-        "seed": integer(config.training, "seed", 42),
-        "enabled": True,
-        "type": "STANDARD",
-        "include_subdirectories": False,
-        "image_variations": 1,
-        "text_variations": 1,
-        "balancing": 1.0,
-        "balancing_strategy": "REPEATS",
-        "loss_weight": 1.0,
-        "image": {
-            "__version": 0,
-            "enable_crop_jitter": False,
-            "enable_random_flip": False,
+    settings = config.onetrainer_trainer["settings"]
+    concept = fill_template(
+        settings["concept"],
+        {
+            "name": config.name,
+            "images": str(config.images),
+            "seed": integer(config.training, "seed", config.defaults["seed"]),
         },
-        "text": {
-            "__version": 0,
-            "prompt_source": "sample",
-            "prompt_path": "",
-            "enable_tag_shuffling": False,
-            "tag_dropout_enable": False,
+    )
+    values = onetrainer_settings(config)
+    training = fill_template(
+        settings["config"],
+        {
+            "workspace": str(config.onetrainer_workspace),
+            "cache": str(config.cache / "onetrainer"),
+            "base_model": str(config.onetrainer_base_model),
+            "output": str(config.final_lokr),
+            "concepts": str(config.onetrainer_concepts_path),
+            "resolution": str(config.resolution[0]),
+            "epochs": values["epochs"],
+            "backup_every": values["backup_every_epochs"],
+            "rolling_backup": values["rolling_backup"],
+            "rolling_backup_count": values["rolling_backup_count"],
+            "filename_prefix": f"{config.name}-",
         },
-    }
-    epochs = integer(config.onetrainer, "epochs", 31)
-    backup_every = integer(config.onetrainer, "backup_every_epochs", 1)
-    rolling_backup = boolean(config.onetrainer, "rolling_backup", True)
-    rolling_backup_count = integer(config.onetrainer, "rolling_backup_count", 8)
-    if epochs < 1:
-        raise PipelineError("[onetrainer].epochs must be positive")
-    if backup_every < 1:
-        raise PipelineError("[onetrainer].backup_every_epochs must be positive")
-    if rolling_backup_count < 2:
-        raise PipelineError("[onetrainer].rolling_backup_count must be at least 2")
-    training = {
-        "__version": 11,
-        "training_method": "LORA",
-        "model_type": "KREA_2",
-        "workspace_dir": str(config.onetrainer_workspace),
-        "cache_dir": str(config.cache / "onetrainer"),
-        "base_model_name": str(config.onetrainer_base_model),
-        "output_dtype": "BFLOAT_16",
-        "output_model_format": "COMFY_LORA",
-        "output_model_destination": str(config.final_lokr),
-        "concept_file_name": str(config.onetrainer_concepts_path),
-        "concepts": None,
-        "continue_last_backup": False,
-        "prevent_overwrites": False,
-        "include_train_config": "COMPACT",
-        "validation": False,
-        "tensorboard": True,
-        "clear_cache_before_training": False,
-        "latent_caching": True,
-        "aspect_ratio_bucketing": True,
-        "resolution": str(config.resolution[0]),
-        "epochs": epochs,
-        "batch_size": 1,
-        "gradient_accumulation_steps": 1,
-        "dataloader_threads": 1,
-        "train_dtype": "BFLOAT_16",
-        "fallback_train_dtype": "BFLOAT_16",
-        "learning_rate": 0.0003,
-        "learning_rate_scheduler": "CONSTANT",
-        "learning_rate_warmup_steps": 0.0,
-        "timestep_distribution": "NEG_SQUARE",
-        "peft_type": "LOKR",
-        "lokr_dim": 100000,
-        "lora_alpha": 100000.0,
-        "lokr_decompose_factor": 24,
-        "lokr_full_matrix": False,
-        "lokr_vec_trick": True,
-        "lora_weight_dtype": "BFLOAT_16",
-        "compile": True,
-        "transformer": {
-            "__version": 0,
-            "weight_dtype": "INT_W8A8",
-            "gradient_checkpointing": True,
-            "offload_fraction": 0.4,
-        },
-        "optimizer": {
-            "__version": 0,
-            "optimizer": "AUTOMAGIC3",
-            "fused_back_pass": True,
-            "stochastic_rounding": True,
-            "eps": 1e-30,
-            "weight_decay": 0.0,
-            "use_schedulefree": False,
-        },
-        "backup_after": backup_every,
-        "backup_after_unit": "EPOCH",
-        "backup_before_save": True,
-        "rolling_backup": rolling_backup,
-        "rolling_backup_count": rolling_backup_count,
-        "save_every": 0,
-        "save_every_unit": "NEVER",
-        "sample_after": 0,
-        "sample_after_unit": "NEVER",
-        "samples": [],
-        "save_filename_prefix": f"{config.name}-",
-    }
+    )
     atomic_json(config.onetrainer_concepts_path, [concept])
     atomic_json(config.onetrainer_config_path, training)
     return training
 
 
-def onetrainer_recipe_matches(saved: dict[str, Any], expected: dict[str, Any]) -> bool:
-    scalar_keys = (
-        "training_method",
-        "model_type",
-        "base_model_name",
-        "epochs",
-        "batch_size",
-        "gradient_accumulation_steps",
-        "train_dtype",
-        "resolution",
-        "learning_rate",
-        "learning_rate_scheduler",
-        "timestep_distribution",
-        "peft_type",
-        "lokr_dim",
-        "lora_alpha",
-        "lokr_decompose_factor",
-        "lokr_full_matrix",
-        "lokr_vec_trick",
-    )
-    if any(saved.get(key) != expected.get(key) for key in scalar_keys):
-        return False
-    saved_transformer = saved.get("transformer")
-    expected_transformer = expected.get("transformer")
-    saved_optimizer = saved.get("optimizer")
-    expected_optimizer = expected.get("optimizer")
-    return (
-        isinstance(saved_transformer, dict)
-        and isinstance(expected_transformer, dict)
-        and saved_transformer.get("weight_dtype")
-        == expected_transformer.get("weight_dtype")
-        and isinstance(saved_optimizer, dict)
-        and isinstance(expected_optimizer, dict)
-        and saved_optimizer.get("optimizer") == expected_optimizer.get("optimizer")
-        and saved_optimizer.get("fused_back_pass")
-        == expected_optimizer.get("fused_back_pass")
-    )
+def onetrainer_recipe_matches(
+    saved: dict[str, Any],
+    expected: dict[str, Any],
+    keys: Iterable[str],
+) -> bool:
+    """Whether a backup's saved configuration shares the recipe ``keys``
+    (dotted for nested values) with the expected configuration."""
+    return all(config_value(saved, key) == config_value(expected, key) for key in keys)
 
 
 def onetrainer_contract(
@@ -2986,6 +3250,8 @@ def onetrainer_contract(
             "image_sha256": sha256(image),
             "caption_sha256": sha256(sidecar),
         }
+    trainer = config.onetrainer_trainer
+    base_model = trainer["settings"]["base_model"]
     return seal_contract(
         {
             "schema": 1,
@@ -2998,16 +3264,16 @@ def onetrainer_contract(
             "concepts_sha256": sha256(config.onetrainer_concepts_path),
             "dataset": dataset,
             "tools": {
-                "onetrainer": ONETRAINER_REVISION,
+                "onetrainer": trainer["checkout"]["revision"],
                 "fizgig": config.tool_revision,
                 "dependencies": {
-                    name: revision
-                    for name, (_, revision) in ONETRAINER_DEPENDENCIES.items()
+                    dependency["name"]: dependency["revision"]
+                    for dependency in onetrainer_dependencies(config)
                 },
             },
             "base_model": {
-                "repository": IMAGO_REPOSITORY,
-                "revision": IMAGO_REVISION,
+                "repository": base_model["repository"],
+                "revision": base_model["revision"],
                 "path": str(config.onetrainer_base_model),
             },
         }
@@ -3066,7 +3332,11 @@ def onetrainer_backup_progress(
         )
         if (
             not isinstance(saved_config, dict)
-            or not onetrainer_recipe_matches(saved_config, expected_config)
+            or not onetrainer_recipe_matches(
+                saved_config,
+                expected_config,
+                config.onetrainer_trainer["settings"]["recipe_keys"],
+            )
             or saved_concepts != expected_concepts
         ):
             return None
@@ -3213,11 +3483,19 @@ def training_commands(
 ) -> list[tuple[str, list[str]]]:
     count = len(images(config))
     epochs = automatic_epochs(config, count)
+    settings = config.profile["trainers"]["fizgig"]["settings"]
+    scripts = settings["scripts"]
+    defaults = config.defaults
+    width, height = config.profile["resolution"]
+
+    def model(role: str) -> str:
+        return str(config.models[config.fizgig_model(role)])
+
     train = [
         str(config.tool_python),
-        "src/fizgig/scripts/krea2_train.py",
+        scripts["train"],
         "--dit",
-        str(config.models["raw_dit"]),
+        model("dit"),
         "--dataset_config",
         str(config.dataset_config),
         "--output_dir",
@@ -3225,35 +3503,47 @@ def training_commands(
         "--output_name",
         config.name,
         "--network_type",
-        "lokr",
+        ADAPTER_FORMAT,
         "--lokr_factor",
-        str(integer(config.training, "lokr_factor", 8)),
+        str(integer(config.training, "lokr_factor", defaults["lokr_factor"])),
         "--learning_rate",
-        str(number(config.training, "learning_rate", 5e-5)),
+        str(number(config.training, "learning_rate", defaults["learning_rate"])),
         "--max_train_epochs",
         str(epochs),
         "--save_every_n_epochs",
-        str(integer(config.training, "save_every_epochs", 1)),
+        str(integer(config.training, "save_every_epochs", defaults["save_every_epochs"])),
         "--save_state",
         "--save_state_on_train_end",
         "--keep_last_n_states",
-        str(integer(config.training, "keep_last_states", 2)),
+        str(integer(config.training, "keep_last_states", defaults["keep_last_states"])),
         "--seed",
-        str(integer(config.training, "seed", 42)),
+        str(integer(config.training, "seed", defaults["seed"])),
         "--discrete_flow_shift",
-        "2.5",
+        str(settings["flow_shift"]),
         "--gradient_accumulation_steps",
-        str(integer(config.training, "gradient_accumulation_steps", 1)),
+        str(
+            integer(
+                config.training,
+                "gradient_accumulation_steps",
+                defaults["gradient_accumulation_steps"],
+            )
+        ),
         "--max_grad_norm",
-        str(number(config.training, "maximum_gradient_norm", 1.0)),
+        str(
+            number(
+                config.training,
+                "maximum_gradient_norm",
+                defaults["maximum_gradient_norm"],
+            )
+        ),
         "--ema_decay",
-        str(number(config.training, "ema_decay", 0.98)),
+        str(number(config.training, "ema_decay", defaults["ema_decay"])),
         "--optimizer_type",
         require_string(config.training, "optimizer", "training"),
         "--compile_blocks",
         require_string(config.training, "compile_blocks", "training"),
         "--blocks_to_swap",
-        str(integer(config.training, "blocks_to_swap", 0)),
+        str(integer(config.training, "blocks_to_swap", defaults["blocks_to_swap"])),
         "--log_per_image_loss",
         "--per_image_lr",
         "--trigger_word",
@@ -3265,22 +3555,24 @@ def training_commands(
         "--metadata_license",
         config.license,
         "--text_encoder",
-        str(config.models["text_encoder"]),
+        model("text_encoder"),
     ]
     if config.author:
         train.extend(["--metadata_author", config.author])
     if config.description:
         train.extend(["--metadata_description", config.description])
-    if boolean(config.training, "auto_recaption", False):
+    if boolean(config.training, "auto_recaption", defaults["auto_recaption"]):
         train.append("--auto_recaption")
-    if boolean(config.training, "adaptive_learning_rate", True):
+    if boolean(
+        config.training, "adaptive_learning_rate", defaults["adaptive_learning_rate"]
+    ):
         train.extend(
             [
                 "--adaptive_lr",
                 "--adaptive_lr_min",
-                str(number(config.training, "adaptive_minimum", 5e-5)),
+                str(number(config.training, "adaptive_minimum", defaults["adaptive_minimum"])),
                 "--adaptive_lr_max",
-                str(number(config.training, "adaptive_maximum", 1e-4)),
+                str(number(config.training, "adaptive_maximum", defaults["adaptive_maximum"])),
             ]
         )
     precision = require_string(config.training, "precision", "training")
@@ -3298,18 +3590,18 @@ def training_commands(
                 "--sample_every_n_epochs",
                 str(integer(config.preview, "every_epochs", 1)),
                 "--sample_width",
-                str(integer(config.preview, "width", 1024)),
+                str(integer(config.preview, "width", width)),
                 "--sample_height",
-                str(integer(config.preview, "height", 1024)),
+                str(integer(config.preview, "height", height)),
                 "--sample_steps",
-                str(integer(config.preview, "steps", 8)),
+                str(integer(config.preview, "steps", settings["preview_steps"])),
                 "--sample_seed",
                 str(integer(config.preview, "seed", 42)),
                 "--sample_at_first",
                 "--turbo_lora",
-                str(config.models["turbo_lora"]),
+                model("preview_adapter"),
                 "--vae",
-                str(config.models["vae"]),
+                model("vae"),
             ]
         )
     if resume is not None:
@@ -3319,11 +3611,11 @@ def training_commands(
             "cache-latents",
             [
                 str(config.tool_python),
-                "src/fizgig/scripts/krea2_cache_latents.py",
+                scripts["cache_latents"],
                 "--dataset_config",
                 str(config.dataset_config),
                 "--vae",
-                str(config.models["vae"]),
+                model("vae"),
                 "--skip_existing",
             ],
         ),
@@ -3331,11 +3623,11 @@ def training_commands(
             "cache-text",
             [
                 str(config.tool_python),
-                "src/fizgig/scripts/krea2_cache_text.py",
+                scripts["cache_text"],
                 "--dataset_config",
                 str(config.dataset_config),
                 "--text_encoder",
-                str(config.models["text_encoder"]),
+                model("text_encoder"),
                 "--skip_existing",
             ],
         ),
@@ -3381,7 +3673,7 @@ def add_artifact_context(config: Config, report: dict[str, Any]) -> dict[str, An
     report["fizgig_revision"] = config.tool_revision
     report["training_backend"] = config.backend
     if config.backend == "onetrainer":
-        report["onetrainer_revision"] = ONETRAINER_REVISION
+        report["onetrainer_revision"] = config.onetrainer_trainer["checkout"]["revision"]
     report["model_identities"] = {
         key: file_identity(path)
         for key, path in config.models.items()
@@ -3509,7 +3801,7 @@ def run_preparation(
             require_models=True,
             require_captions=False,
             require_free_gpu=not allow_busy_gpu,
-            model_keys=("text_encoder",),
+            model_keys=(config.caption_model,),
         )
         assert_valid(preflight)
         caption_images(config, overwrite=overwrite_captions, dry_run=False)
@@ -3521,7 +3813,7 @@ def run_preparation(
                 require_models=True,
                 require_captions=True,
                 require_free_gpu=not allow_busy_gpu,
-                model_keys=("text_encoder",),
+                model_keys=(config.caption_model,),
             )
         )
 
@@ -3539,7 +3831,7 @@ def run_standalone_caption(
             require_models=True,
             require_captions=False,
             require_free_gpu=True,
-            model_keys=("text_encoder",),
+            model_keys=(config.caption_model,),
         )
         assert_valid(report)
         caption_images(config, overwrite=overwrite, dry_run=dry_run)
@@ -3711,14 +4003,7 @@ def run_training(
             update_journal(config, stage=stage, status="done", command=command)
             if stage == "cache-text":
                 atomic_json(config.generated / "cache-inputs.json", current_cache_inputs)
-        report = add_artifact_context(
-            config,
-            verify_lokr(
-                config.final_lokr,
-                config.models["raw_dit"],
-                expected_factor=integer(config.training, "lokr_factor", 8),
-            ),
-        )
+        report = add_artifact_context(config, verify_trained_adapter(config))
         atomic_json(config.generated / "artifact-report.json", report)
         update_journal(config, stage="verify", status="done")
         print(json.dumps(report, ensure_ascii=False, indent=2))
@@ -3832,10 +4117,7 @@ def run_onetrainer_training(
             )
             raise
         update_journal(config, stage="train", status="done", command=command)
-        report = add_artifact_context(
-            config,
-            verify_onetrainer_lokr(config.final_lokr),
-        )
+        report = add_artifact_context(config, verify_trained_adapter(config))
         atomic_json(config.generated / "artifact-report.json", report)
         update_journal(config, stage="verify", status="done")
         print(json.dumps(report, ensure_ascii=False, indent=2))
@@ -3844,7 +4126,7 @@ def run_onetrainer_training(
 def plan(config: Config) -> dict[str, Any]:
     if config.backend == "onetrainer":
         write_dataset_config(config)
-        write_onetrainer_configs(config)
+        recipe = write_onetrainer_configs(config)
         resume = latest_onetrainer_backup(
             config,
             validate_optimizer=False,
@@ -3855,12 +4137,12 @@ def plan(config: Config) -> dict[str, Any]:
             "trigger": config.trigger,
             "images": len(images(config)),
             "resolution": list(config.resolution),
-            "epochs": integer(config.onetrainer or {}, "epochs", 31),
-            "network_type": "lokr",
-            "lokr_factor": 24,
-            "lokr_dim": 100000,
-            "optimizer": "AUTOMAGIC3",
-            "timestep_distribution": "NEG_SQUARE",
+            "epochs": onetrainer_settings(config)["epochs"],
+            "network_type": ADAPTER_FORMAT,
+            "lokr_factor": recipe["lokr_decompose_factor"],
+            "lokr_dim": recipe["lokr_dim"],
+            "optimizer": recipe["optimizer"]["optimizer"],
+            "timestep_distribution": recipe["timestep_distribution"],
             "resume_state": str(resume) if resume is not None else None,
             "commands": [
                 {
@@ -3882,9 +4164,11 @@ def plan(config: Config) -> dict[str, Any]:
         "images": count,
         "resolution": list(config.resolution),
         "epochs": epochs,
-        "target_image_steps": integer(config.training, "target_image_steps", 1200),
-        "network_type": "lokr",
-        "lokr_factor": integer(config.training, "lokr_factor", 8),
+        "target_image_steps": integer(
+            config.training, "target_image_steps", config.defaults["target_image_steps"]
+        ),
+        "network_type": ADAPTER_FORMAT,
+        "lokr_factor": integer(config.training, "lokr_factor", config.defaults["lokr_factor"]),
         "commands": [
             {"stage": stage, "argv": command}
             for stage, command in commands
@@ -4016,7 +4300,10 @@ def run_service(
 
 def parser() -> argparse.ArgumentParser:
     result = argparse.ArgumentParser(
-        description="Automate Krea 2 character LoKR dataset preparation and training."
+        description=(
+            "Automate character LoKR dataset preparation and training for a "
+            "model family that declares a training profile."
+        )
     )
     sub = result.add_subparsers(dest="command", required=True)
 
@@ -4025,18 +4312,22 @@ def parser() -> argparse.ArgumentParser:
     init.add_argument("--trigger", required=True)
     init.add_argument("--workspace", type=Path, required=True)
     init.add_argument(
+        "--family",
+        help="Model family to train (default: the only family with a training profile)",
+    )
+    init.add_argument(
         "--backend",
-        choices=("onetrainer", "fizgig"),
-        default="onetrainer",
+        choices=TRAINING_BACKENDS,
+        help="Trainer (default: the first one the family's profile declares)",
     )
     init.add_argument("--force", action="store_true")
 
     for command, help_text in (
         ("setup", "Install the pinned preparation and training backends"),
-        ("fetch-models", "Download the Krea 2 training model bundle"),
+        ("fetch-models", "Download the model family's pinned training models"),
         ("doctor", "Validate tools, models, dataset, captions, and GPU"),
         ("prepare", "Prepare raw images and optionally caption the selection"),
-        ("caption", "Generate missing Qwen3-VL caption sidecars"),
+        ("caption", "Generate missing caption sidecars"),
         ("plan", "Write and print the exact training plan"),
         ("run", "Caption, cache, train, preview, checkpoint, and verify"),
         ("verify", "Verify the final LoKR tensor and base-shape contract"),
@@ -4084,6 +4375,7 @@ def main(argv: Iterable[str] | None = None) -> int:
                 args.workspace,
                 args.force,
                 backend=args.backend,
+                family=args.family,
             )
             print(path)
             return 0
@@ -4130,15 +4422,7 @@ def main(argv: Iterable[str] | None = None) -> int:
                 dry_run=args.dry_run,
             )
         elif args.command == "verify":
-            if config.backend == "onetrainer":
-                verified = verify_onetrainer_lokr(config.final_lokr)
-            else:
-                verified = verify_lokr(
-                    config.final_lokr,
-                    config.models["raw_dit"],
-                    expected_factor=integer(config.training, "lokr_factor", 8),
-                )
-            report = add_artifact_context(config, verified)
+            report = add_artifact_context(config, verify_trained_adapter(config))
             atomic_json(config.generated / "artifact-report.json", report)
             print(json.dumps(report, ensure_ascii=False, indent=2))
         elif args.command == "pause":

@@ -425,25 +425,11 @@ class VideoDiffusionInfer():
             accel.tune_backends()
 
         if acceleration_mode == "turbo" and self.device.type == "cuda":
-            from imago.int8 import (
-                device_supports_int8,
-                device_supports_int8_attention,
-                quantize_blocks_to_int8_convrot,
-            )
+            from imago.int8 import device_supports_int8_attention, quantize_turbo
             from imago.seedvr2.dit.attention import FlashAttentionVarlen
 
-            if (
-                selected_backend not in ("native", "marlin")
-                and hasattr(self.dit, "blocks")
-                and device_supports_int8(self.device, dtype)
-            ):
-                converted = quantize_blocks_to_int8_convrot(self.dit.blocks)
-                if converted > 0:
-                    torch.cuda.empty_cache()
-                    get_logger(__name__).info(
-                        "quantized %d SeedVR2 DiT linears to ConvRot INT8 (turbo)",
-                        converted,
-                    )
+            if selected_backend not in ("native", "marlin") and hasattr(self.dit, "blocks"):
+                quantize_turbo(self.dit, self.dit.blocks, self.device, dtype, label="SeedVR2")
             if device_supports_int8_attention(self.device, dtype):
                 attn_count = 0
                 for module in self.dit.modules():

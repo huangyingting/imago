@@ -100,8 +100,8 @@ export function UpscaleSettings({
                   },
                 ]
               : []),
-            ...(options?.enhancement?.presets ?? [])
-              .filter((preset) => latentControlsAvailable || (options?.enhancement?.refinement_models?.length ?? 0) > 0 || !preset.settings.tiled_redraw.enabled).map(
+            ...(options?.enhancement.presets ?? [])
+              .filter((preset) => latentControlsAvailable || (options?.enhancement.refinement_models.length ?? 0) > 0 || !preset.settings.tiled_redraw.enabled).map(
               (preset) => ({
                 value: preset.id,
                 label: c(preset.label),
@@ -123,7 +123,7 @@ export function UpscaleSettings({
           >
             {(() => {
               const upscaleModelChoices =
-                options?.enhancement?.upscale_model_options?.map(
+                options?.enhancement.upscale_model_options?.map(
                   (model) => ({
                     value: model.id,
                     label: c(model.label),
@@ -132,26 +132,34 @@ export function UpscaleSettings({
                       : undefined,
                   }),
                 ) ??
-                (options?.enhancement?.upscale_models ?? []).map(
+                (options?.enhancement.upscale_models ?? []).map(
                   (model) => ({ value: model, label: model }),
                 );
-              const effectiveUpscaleModel = upscaleModelChoices.some(
+              // Show the value that will be sent; a recipe from another node
+              // may name an upscaler this node does not have.
+              const installed = upscaleModelChoices.some(
                 (item) => item.value === values.modelUpscaleModel,
-              )
-                ? values.modelUpscaleModel
-                : (upscaleModelChoices[0]?.value ?? values.modelUpscaleModel);
+              );
+              if (!installed && values.modelUpscaleModel) {
+                upscaleModelChoices.push({
+                  value: values.modelUpscaleModel,
+                  label: c("{model} (not installed)", {
+                    model: values.modelUpscaleModel,
+                  }),
+                });
+              }
               return (
                 <Select
                   id="model-upscale-model"
                   compact
-                  value={effectiveUpscaleModel}
+                  value={values.modelUpscaleModel}
                   onChange={(value) =>
                     setEnhancementField("modelUpscaleModel", value)
                   }
                   options={upscaleModelChoices}
-                  invalid={Boolean(
-                    displayedError("modelUpscaleModel"),
-                  )}
+                  invalid={
+                    !installed || Boolean(displayedError("modelUpscaleModel"))
+                  }
                   describedBy={controlDescription(
                     "model-upscale-model",
                     displayedError("modelUpscaleModel"),
@@ -173,8 +181,8 @@ export function UpscaleSettings({
             <input
               id="model-upscale-resolution"
               type="number"
-              min="64"
-              max="4096"
+              min={options?.limits.enhancement.model_upscale.resolution.min}
+              max={options?.limits.enhancement.model_upscale.resolution.max}
               step="1"
               value={values.modelUpscaleResolution}
               onChange={(event) =>

@@ -1,9 +1,10 @@
+import { GENERATION_DEFAULTS, composerOptions } from "./backendFixtures";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ImageDetailDrawer } from "../src/components/ImageDetailDrawer";
 import { api } from "../src/lib/api";
 import type { NotificationInput } from "../src/hooks/useNotifications";
-import type { GenerationData, ImageRecord } from "../src/types/api";
+import type { GenerationData, ImageRecord, StudioWorkflowDefinition } from "../src/types/api";
 import { overlay, render, type RenderHarness } from "./harness";
 
 const record: ImageRecord = {
@@ -24,7 +25,7 @@ const record: ImageRecord = {
 };
 
 const metadata: GenerationData = {
-  prompt: { positive: "A quiet harbour.", negative: "blurry" },
+  prompt: { positive: "A quiet harbour.", user: "A quiet harbour.", negative: "blurry" },
   base: { seed: 42, steps: 30, cfg: 1 },
   image: { width: 2048, height: 2048, stage: "seedvr2" },
 };
@@ -133,10 +134,13 @@ describe("Image detail dialog", () => {
       ...metadata,
       base: {
         ...metadata.base as Record<string, unknown>,
-        style_reference: {
-          enabled: true,
-          protocol: "ostris-krea2-style-reference",
-          references: ids.map((id) => ({ id, sha256: `${id}-sha` })),
+        references: {
+          mode: "style",
+          task: "style_reference",
+          label: "Style Reference",
+          images: Object.fromEntries(
+            ids.map((id, index) => [`style-${index + 1}`, { id, sha256: `${id}-sha` }]),
+          ),
         },
       },
     });
@@ -156,9 +160,6 @@ describe("Image detail dialog", () => {
 
     expect(overlay().textContent).toContain(
       "ConditioningStyle Reference · 2 references",
-    );
-    expect(overlay().textContent).toContain(
-      "Reference protocolostris-krea2-style-reference",
     );
     await harness.act(() => {
       overlay()
@@ -184,10 +185,11 @@ describe("Image detail dialog", () => {
       ...metadata,
       base: {
         ...metadata.base as Record<string, unknown>,
-        style_reference: {
-          enabled: true,
-          protocol: "ostris-krea2-style-reference",
-          references: [{ name: "reference.png", sha256: "sha" }],
+        references: {
+          mode: "style",
+          task: "style_reference",
+          label: "Style Reference",
+          images: { "style-1": { name: "reference.png", sha256: "sha" } },
         },
       },
     });
@@ -638,6 +640,53 @@ describe("Image detail dialog", () => {
         ),
       ].map((node) => node.textContent),
     ).not.toContain("Rendered at");
+    harness.unmount();
+  });
+
+  it("sends edits to the installed model for that edit mode", async () => {
+    vi.spyOn(api, "cachedDefaults").mockReturnValue({
+      ...GENERATION_DEFAULTS,
+      options: composerOptions({
+        workflows: [
+          { id: "image-edit", edit_mode: "instruction", models: ["edit/model-a.safetensors"], supports_finishing: true },
+          { id: "remove-background", edit_mode: "remove_background", models: ["cutout/model-b.safetensors"], supports_finishing: false },
+        ] as unknown as StudioWorkflowDefinition[],
+      }),
+    });
+    vi.spyOn(api, "uploadEditReference").mockResolvedValue({
+      reference: { id: "source-ref" },
+    } as unknown as Awaited<ReturnType<typeof api.uploadEditReference>>);
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(new Blob(["png"]))));
+    const remix = vi.fn();
+    const harness = render(
+      <ImageDetailDrawer
+        image={record}
+        onClose={() => {}}
+        onDeleted={() => {}}
+        onRemix={remix}
+        onNotify={() => {}}
+      />,
+    );
+    await harness.act(async () => {
+      await Promise.resolve();
+    });
+
+    await harness.act(async () => {
+      overlay()
+        .querySelector<HTMLButtonElement>('[aria-label="Remove background"]')
+        ?.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(remix).toHaveBeenCalledWith(
+      expect.objectContaining({
+        values: expect.objectContaining({
+          model: "cutout/model-b.safetensors",
+          editMode: "remove_background",
+          editSource: "source-ref",
+        }),
+      }),
+    );
     harness.unmount();
   });
 });

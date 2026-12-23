@@ -7,10 +7,20 @@ import { INITIAL_GENERATION_FORM, type PendingGenerationRemix } from "../src/lib
 import type { ComposerOptions, GenerationDefaults, Recipe } from "../src/types/api";
 import { formFromDefaults, formFromRecipe } from "../src/features/studio/domain/hydration";
 import { CreateView } from "../src/views/CreateView";
-import { KREA2_MODEL, MOSS_MODEL, backendFor } from "./backendFixtures";
+import {
+  COMPOSER_LIMITS,
+  DEFAULT_ENHANCEMENT,
+  DEFAULT_FINISHING_PARAMS,
+  DEFAULT_TOGGLES,
+  KREA2_MODEL,
+  MOSS_MODEL,
+  backendFor,
+  composerOptions,
+} from "./backendFixtures";
 import { render } from "./harness";
 
-const OPTIONS: ComposerOptions = {
+const OPTIONS: ComposerOptions = composerOptions({
+  limits: COMPOSER_LIMITS,
   sizes: [
     {
       ratio: "1:1",
@@ -61,25 +71,16 @@ const OPTIONS: ComposerOptions = {
       description: "Slower, adding Identity + 1024 clean-latent.",
     },
   ],
-  identity_edit: {
-    available: true,
-    sizes: [{
-      ratio: "1:1",
-      label: "Square",
-      width: 1408,
-      height: 1408,
-      orientation: "square",
-    }],
-    max_upload_bytes: 20 * 1024 * 1024,
-  },
-};
+});
 
 const DEFAULTS: GenerationDefaults = {
   default_recipe_id: "default",
   original_recipe_id: "default",
   prompt: "",
+  toggles: DEFAULT_TOGGLES,
   params: {
     seed: 12_345,
+    ...DEFAULT_FINISHING_PARAMS,
     width: 2048,
     height: 2048,
     steps: 28,
@@ -90,7 +91,6 @@ const DEFAULTS: GenerationDefaults = {
     cfg: 1,
     sampler: "euler",
     scheduler: "simple",
-    anatomy_review: false,
     tonal_balance: false,
     visual_relay_mode: "fast",
     loras: [{ name: "grain.safetensors", strength: 0.5, triggers: [] }],
@@ -100,25 +100,40 @@ const DEFAULTS: GenerationDefaults = {
     format: "jpg",
     root: "/data/imago/jobs",
   },
+  enhancement: DEFAULT_ENHANCEMENT,
   options: OPTIONS,
 };
 
 it("hydrates separate MOSS two-pass defaults and recipes without clamping custom checkpoints to Krea steps", () => {
   const params = {
     ...DEFAULTS.params, model: "pornmasterMoss_v1.safetensors",
-    moss_workflow: "two-pass" as const, steps: 25, cfg: 3,
+    workflow: "two-pass" as const, steps: 25, cfg: 3,
     sampler: "er_sde" as const, scheduler: "beta" as const,
   };
   expect(formFromDefaults(INITIAL_GENERATION_FORM, { ...DEFAULTS, params })).toMatchObject({
-    mossWorkflow: "two-pass", steps: "25", decodeVae: "",
+    workflow: "two-pass", steps: "25", decodeVae: "",
   });
   const recipe: Recipe = {
-    id: "two-pass", name: "Two-pass", description: "", params,
+    id: "two-pass", name: "Two-pass", description: "", params, enhancement: DEFAULT_ENHANCEMENT,
     output: { subdir: "" }, created_at: "", updated_at: "",
   };
   expect(formFromRecipe(INITIAL_GENERATION_FORM, recipe)).toMatchObject({
-    mossWorkflow: "two-pass", steps: "25", decodeVae: "",
+    workflow: "two-pass", steps: "25", decodeVae: "",
   });
+});
+
+it("restores any relay mode a model publishes and turns a missing one off", () => {
+  const params = { ...DEFAULTS.params, visual_relay_mode: "balanced" };
+  expect(formFromDefaults(INITIAL_GENERATION_FORM, { ...DEFAULTS, params }))
+    .toMatchObject({ visualRelayMode: "balanced" });
+  const recipe: Recipe = {
+    id: "no-relay", name: "No relay", description: "",
+    params: { ...DEFAULTS.params, visual_relay_mode: "" },
+    enhancement: DEFAULT_ENHANCEMENT,
+    output: { subdir: "" }, created_at: "", updated_at: "",
+  };
+  expect(formFromRecipe(INITIAL_GENERATION_FORM, recipe))
+    .toMatchObject({ visualRelayMode: "off" });
 });
 
 function view(
@@ -190,7 +205,7 @@ describe("CreateView defaults", () => {
       model: params.model, steps: "50", cfg: "3", scheduler: "moss", decodeVae: "",
     });
     const recipe: Recipe = {
-      id: "moss", name: "MOSS", description: "", params,
+      id: "moss", name: "MOSS", description: "", params, enhancement: DEFAULT_ENHANCEMENT,
       output: { subdir: "" }, created_at: "", updated_at: "",
     };
     expect(formFromRecipe(
@@ -246,8 +261,6 @@ describe("CreateView defaults", () => {
     expect(JSON.parse(window.sessionStorage.getItem(STUDIO_DRAFT_KEY)!)).toEqual({
       recipeId: "saved-recipe",
       values: { negativePrompt: "", cfg: "", prompt: "edit 19" },
-      identityEnabled: false,
-      identity: { subject: null, scene: null },
       structureControl: { reference: null },
       styleReference: { enabled: false, references: [] },
       visualGuidance: {
@@ -421,51 +434,20 @@ describe("CreateView defaults", () => {
     harness.unmount();
   });
 
-  it("starts on the tuned step default without a service", async () => {
+  it("leaves the step range open without the service's description", async () => {
     const harness = await mount(async () => {
       throw new Error("404 not found");
     });
     await openSection(harness, "settings-generation");
     await openSection(harness, "settings-upscale");
 
-    expect(field<HTMLInputElement>(harness.container, "steps").value).toBe("8");
+    // Step presets are per model and come from the service.
+    const steps = field<HTMLInputElement>(harness.container, "steps");
+    expect([steps.min, steps.max, steps.value]).toEqual(["1", "", "1"]);
     expect(harness.container.querySelector("#size-preset")).toBeNull();
     expect(harness.container.textContent).toContain(
       "No framing choices are available",
     );
-    harness.unmount();
-  });
-
-  it("mirrors the service anatomy review switch", async () => {
-    const harness = await mount(async () => ({
-      ...DEFAULTS,
-      params: { ...DEFAULTS.params, anatomy_review: true },
-    }));
-
-    await harness.act(async () => {
-      harness.container
-        .querySelector<HTMLButtonElement>(".advanced__toggle")
-        ?.click();
-    });
-
-    const toggle = field<HTMLInputElement>(harness.container, "anatomy-review");
-    expect(toggle.type).toBe("checkbox");
-    expect(toggle.checked).toBe(true);
-    harness.unmount();
-  });
-
-  it("leaves the anatomy review switch off when the service has it off", async () => {
-    const harness = await mount(async () => DEFAULTS);
-
-    await harness.act(async () => {
-      harness.container
-        .querySelector<HTMLButtonElement>(".advanced__toggle")
-        ?.click();
-    });
-
-    expect(
-      field<HTMLInputElement>(harness.container, "anatomy-review").checked,
-    ).toBe(false);
     harness.unmount();
   });
 

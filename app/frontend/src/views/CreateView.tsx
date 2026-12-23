@@ -29,6 +29,7 @@ import { WorkflowCanvas } from "../features/studio/components/WorkflowCanvas";
 import {
   GuidanceCanvas,
 } from "../features/studio/components/GuidanceCanvas";
+import { styleReferenceSettings } from "../lib/generation/references";
 import {
   StudioField as Field,
   studioControlDescription as controlDescription,
@@ -51,9 +52,8 @@ import type { NotificationInput } from "../hooks/useNotifications";
 import { useI18n } from "../i18n";
 import { composerText, type ComposerTextParams } from "../features/studio/text";
 import { canonicalRecipeFingerprint } from "../features/studio/domain/recipeFingerprint";
-import { NEGATIVE_PROMPT_SUGGESTION, composeVisualRelayModes, enhancementTypeFields, isActiveVisualRelayMode, matchingEnhancementType, matchingSize, remapFraming, sizeKey } from "../features/studio/domain/presentation";
+import { NEGATIVE_PROMPT_SUGGESTION, composeVisualRelayModes, enhancementTypeFields, isActiveVisualRelayMode, matchingEnhancementType, matchingSize, outputFormatName, remapFraming, restorationModeLabel, sizeKey } from "../features/studio/domain/presentation";
 import {
-  MAX_MULTILINE_PROMPT_BYTES,
   planPromptQueue,
 } from "../features/studio/domain/promptQueue";
 import {
@@ -73,15 +73,17 @@ import {
 import { api, errorMessage } from "../lib/api";
 import { fileName } from "../lib/format";
 import {
-  DEFAULT_COMPOSER_STEPS,
   INITIAL_GENERATION_FORM,
   dlss5FormValues,
-  MAX_LORAS,
-  OUTPUT_FORMATS,
   clampSteps,
   resolveBackendCapabilities,
   composerWorkflow,
   expectedOutputSize,
+  outputSizeRules,
+  lorasCarryOver,
+  compatibleDecodeVae,
+  modelPresetFields,
+  offersFinishStage,
   type GenerationErrors,
   type GenerationDraft,
   type GenerationField,
@@ -89,7 +91,10 @@ import {
   type ActiveVisualGuidanceSource,
   type PendingGenerationRemix,
   type VisualGuidanceSource,
+  refinePresetFields,
   validateGenerationSettings,
+  panelImageLimit,
+  referenceMode,
 } from "../lib/generation";
 import type {
   ComposerChoiceOption,
@@ -115,7 +120,6 @@ import { useImageDescriptionActions } from "../features/studio/hooks/useImageDes
 import { useEnhancementActions } from "../features/studio/hooks/useEnhancementActions";
 import { useVisualRelayActions } from "../features/studio/hooks/useVisualRelayActions";
 import { useStructureReference } from "../features/studio/hooks/useStructureReference";
-import { useSamplingModes } from "../features/studio/hooks/useSamplingModes";
 import { useStyleReferences } from "../features/studio/hooks/useStyleReferences";
 import { useGuidanceWorkflows } from "../features/studio/hooks/useGuidanceWorkflows";
 
@@ -158,6 +162,10 @@ function CreateViewComponent({
   const initialDraft = initialDraftRef.current;
   const initialOverrides =
     initialRemix?.values ?? initialDraft?.values ?? {};
+  // Set when Visual guidance is entered through a recipe or a model switch;
+  // the guidance source is chosen after those values render
+  // (see useGuidanceWorkflows).
+  const guidanceAfterRenderRef = useRef(false);
   const restoredSeedRef = useRef(
     initialOverrides.seed && initialOverrides.seed !== "random"
       ? initialOverrides.seed
@@ -245,11 +253,12 @@ function CreateViewComponent({
           ? "reference"
           : "generated"),
   );
-  const lastVisualRelayModeRef = useRef<Exclude<VisualRelayMode, "off">>(
+  // The relay mode last used, preferred when relay turns back on ("" until one is).
+  const lastVisualRelayModeRef = useRef<VisualRelayMode>(
     initialDraft?.visualGuidance?.lastRelayMode ??
-      (initialOverrides.visualRelayMode === "fidelity"
-        ? "fidelity"
-        : "fast"),
+      (initialOverrides.visualRelayMode && initialOverrides.visualRelayMode !== "off"
+        ? initialOverrides.visualRelayMode
+        : ""),
   );
   const [structureUploadBusy, setStructureUploadBusy] = useState(false);
   const [structureUploadError, setStructureUploadError] =
@@ -301,18 +310,18 @@ function CreateViewComponent({
     [],
   );
   const latestValuesRef = useRef(values);
-  const selectedBackend = options?.model_backends?.[values.model];
+  const selectedBackend = options?.model_backends[values.model];
+  const redrawBackend = options?.model_backends[values.tiledRedrawModel || values.model];
+  const limits = options?.limits;
   const backendCaps = resolveBackendCapabilities(selectedBackend);
   // A non-standard workflow is summarized by its published preset label.
-  const activeWorkflowPreset = backendCaps.usesMossWorkflow && values.mossWorkflow !== "standard"
-    ? composerWorkflow(selectedBackend, values.mossWorkflow)
+  const activeWorkflowPreset = backendCaps.hasWorkflows && values.workflow !== "standard"
+    ? composerWorkflow(selectedBackend, values.workflow)
     : undefined;
   const latentControlsAvailable = backendCaps.supportsRefine;
   const loraControlsAvailable = backendCaps.supportsLoras;
   const cfgAvailable = backendCaps.supportsCfg;
   const negativeGuidanceAvailable = backendCaps.supportsNegativeGuidance;
-  const anatomyReviewAvailable = backendCaps.supportsAnatomyReview;
-  const genericEditModes = selectedBackend?.edit_modes?.filter((mode) => mode !== "identity") ?? [];
   latestValuesRef.current = values;
   const latestVisualGuidanceSourceRef = useRef(visualGuidanceSource);
   latestVisualGuidanceSourceRef.current = visualGuidanceSource;
@@ -346,15 +355,7 @@ function CreateViewComponent({
   );
   const structureControlModes = useMemo(() => {
     if (!structureControlCapability?.available) return [];
-    const modes = structureControlCapability.modes ?? [{
-      id: "fast" as const,
-      label: "Fast",
-      description:
-        "Preserve composition and pose with visual grounding and Depth.",
-      available: true,
-      compatible_models: structureControlCapability.compatible_models,
-    }];
-    return modes
+    return structureControlCapability.modes
       .filter(
         (mode) =>
           mode.available !== false &&
@@ -376,7 +377,8 @@ function CreateViewComponent({
     () =>
       planPromptQueue(values, queueEachLine, locale, {
         backend: selectedBackend,
-        identityEnabled: false,
+        redrawBackend,
+        limits,
         structureControlAvailable,
         structureControlReference: activeStructureReference,
         styleReferenceAvailable,
@@ -399,11 +401,14 @@ function CreateViewComponent({
       queueEachLine,
       values,
       selectedBackend,
+      redrawBackend,
+      limits,
     ],
   );
   const promptQueueOverLimit =
     queueEachLine &&
-    promptQueue.totalBytes > MAX_MULTILINE_PROMPT_BYTES;
+    limits !== undefined &&
+    promptQueue.totalBytes > limits.max_multiline_prompt_bytes;
   const validation = promptQueue.validation;
   const settingsValidationValuesRef = useRef<GenerationFormValues>(values);
   const settingsOnlyKey = useMemo(() => {
@@ -412,8 +417,8 @@ function CreateViewComponent({
   }, [values]);
   settingsValidationValuesRef.current = values;
   const settingsValidation = useMemo(
-    () => validateGenerationSettings(settingsValidationValuesRef.current, locale, selectedBackend),
-    [settingsOnlyKey, locale, selectedBackend],
+    () => validateGenerationSettings(settingsValidationValuesRef.current, locale, selectedBackend, limits, redrawBackend),
+    [settingsOnlyKey, locale, selectedBackend, limits, redrawBackend],
   );
   const formRef = useRef<HTMLFormElement>(null);
   const recipeNameRef = useRef<HTMLInputElement>(null);
@@ -455,8 +460,8 @@ function CreateViewComponent({
     [options, values.model, visualRelayModes],
   );
   const visualRelayPresets = options?.visual_relay_presets;
-  const selectedEnhancementPreset = matchingEnhancementType(options?.enhancement?.presets ?? [], values);
-  const carriedPresetSizes = options?.enhancement?.presets
+  const selectedEnhancementPreset = matchingEnhancementType(options?.enhancement.presets ?? [], values);
+  const carriedPresetSizes = options?.enhancement.presets
     .map((preset) => preset.sizes)
     .find(
       (presetSizes) =>
@@ -496,11 +501,6 @@ function CreateViewComponent({
       },
       recipeId: selectedRecipeId,
       ...(draftOnly ? {draftOnly: true} : {}),
-      identityEnabled: false,
-      identity: {
-        subject: null,
-        scene: null,
-      },
       structureControl: {
         reference: structureReference,
       },
@@ -583,11 +583,7 @@ function CreateViewComponent({
       ...latestOverridesRef.current,
     };
     standardSamplingRef.current = {
-      steps:
-        hydratedValues.performanceMode === "standard" &&
-          hydratedValues.variationMode === "stable"
-          ? hydratedValues.steps
-          : String(DEFAULT_COMPOSER_STEPS),
+      steps: hydratedValues.steps,
       cfg: hydratedValues.cfg,
       sampler: hydratedValues.sampler,
       scheduler: hydratedValues.scheduler,
@@ -683,17 +679,17 @@ function CreateViewComponent({
       field: K,
       value: GenerationFormValues[K],
     ) => {
-      const nextBackend = typeof value === "string" ? options?.model_backends?.[value] : undefined;
+      const nextBackend = typeof value === "string" ? options?.model_backends[value] : undefined;
       // Unknown models (list not loaded yet) keep their current settings.
-      const backendId = (model: string) => options?.model_backends?.[model]?.id ?? "";
+      const backendId = (model: string) => options?.model_backends[model]?.id ?? "";
       const samplingProfile = (model: string) =>
-        options?.model_backends?.[model]?.sampling_profile ?? "";
+        options?.model_backends[model]?.sampling_profile ?? "";
       const backendChanged = typeof value === "string"
         && backendId(value) !== backendId(latestValuesRef.current.model);
       const samplingProfileChanged = typeof value === "string"
         && samplingProfile(value) !== samplingProfile(latestValuesRef.current.model);
       if (field === "model" && typeof value === "string" && (backendChanged || samplingProfileChanged)) {
-        const prevBackend = options?.model_backends?.[latestValuesRef.current.model];
+        const prevBackend = options?.model_backends[latestValuesRef.current.model];
         const withoutCfg = nextBackend ? !nextBackend.guidance_modes.includes("cfg") : false;
         const nextSizes = nextBackend?.sizes ?? deploymentSizes;
         const remapped = remapFraming(latestValuesRef.current, sizes, nextSizes);
@@ -703,25 +699,12 @@ function CreateViewComponent({
           if (!Number.isFinite(n) || n <= 0) return dim;
           return String(Math.max(multiple, Math.round(n / multiple) * multiple));
         };
-        const sameLoraFamily = Boolean(
-          nextBackend &&
-          prevBackend &&
-          nextBackend.family === prevBackend.family &&
-          nextBackend.lora_formats.length > 0,
-        );
-        const nextDecodeVae = (() => {
-          if (nextBackend && !nextBackend.backend_params.includes("decode_vae")) return "";
-          const allowed = nextBackend?.decode_vaes ?? [];
-          const currentVae = latestValuesRef.current.decodeVae;
-          if (allowed.length > 0) {
-            if (currentVae && allowed.includes(currentVae)) return currentVae;
-            if (defaults?.params.decode_vae && allowed.includes(defaults.params.decode_vae)) {
-              return defaults.params.decode_vae;
-            }
-            return allowed[0];
-          }
-          return nextBackend ? "" : latestValuesRef.current.decodeVae;
-        })();
+        const sameLoraFamily = lorasCarryOver(prevBackend, nextBackend);
+        // Keep the current or default decode VAE where the new model lists
+        // it, else take the model's first.
+        const nextDecodeVae = compatibleDecodeVae(
+          nextBackend, latestValuesRef.current.decodeVae, defaults?.params.decode_vae,
+        ) || (nextBackend?.decode_vaes[0] ?? "");
         dispatchForm({
           type: "patch-fields",
           values: {
@@ -729,20 +712,15 @@ function CreateViewComponent({
             width: snap(remapped.width),
             height: snap(remapped.height),
             // Each model's sampling presets come from the service.
-            ...(nextBackend ? {
-              steps: String(nextBackend.default_steps),
-              cfg: String(nextBackend.default_cfg),
-              sampler: nextBackend.default_sampler,
-              scheduler: nextBackend.default_scheduler,
-            } : {}),
-            performanceMode: "standard", variationMode: "stable",
-            mossWorkflow: "standard",
+            ...(nextBackend ? modelPresetFields(nextBackend) : {}),
             workflow: "standard",
-            ...(latestValuesRef.current.editMode && !nextBackend?.edit_modes?.includes(latestValuesRef.current.editMode)
+            ...(latestValuesRef.current.editMode && !referenceMode(nextBackend, latestValuesRef.current.editMode)
               ? { editMode: "", editSource: "", editReferences: [], editMask: "", editResolution: "", editUseSourceSize: false } : {}),
             ...(sameLoraFamily ? {} : { loras: [] }),
+            // Refine LoRAs follow the main model when Refine reuses it.
+            ...(sameLoraFamily || latestValuesRef.current.tiledRedrawModel ? {} : { tiledRedrawLoras: [] }),
             decodeVae: nextDecodeVae,
-            negativeGuidanceStrength: "0", anatomyReview: false,
+            negativeGuidanceStrength: "0",
             visualRelayMode: "off",
             ...(() => {
               const currentNeg = latestValuesRef.current.negativePrompt.trim();
@@ -764,57 +742,63 @@ function CreateViewComponent({
               return {};
             })(),
             ...(latestValuesRef.current.tiledRedrawEnabled && !latestValuesRef.current.tiledRedrawModel
-              && !(nextBackend?.capabilities.includes("finish.tiled-redraw"))
+              && !offersFinishStage(nextBackend, "tiled-redraw")
               ? {
                   tiledRedrawEnabled: false, colorMatchEnabled: false,
-                  ...enhancementTypeFields(options?.enhancement?.presets ?? [], {
+                  ...enhancementTypeFields(options?.enhancement.presets ?? [], {
                     ...latestValuesRef.current, tiledRedrawEnabled: false, colorMatchEnabled: false,
                   }),
                 }
               : latestValuesRef.current.tiledRedrawEnabled && !latestValuesRef.current.tiledRedrawModel
                 && nextBackend?.refine_defaults
-                ? {
-                    tiledRedrawSteps: String(nextBackend.refine_defaults.steps),
-                    tiledRedrawDenoise: String(nextBackend.refine_defaults.denoise),
-                    tiledRedrawSampler: nextBackend.refine_defaults.sampler,
-                    tiledRedrawScheduler: nextBackend.refine_defaults.scheduler,
-                    tiledRedrawUpscaleBy: String(nextBackend.refine_defaults.upscale_by),
-                    colorMatchEnabled: nextBackend.refine_defaults.color_match,
-                  }
+                ? refinePresetFields(nextBackend, latestValuesRef.current.width, latestValuesRef.current.height)
                 : {}),
           },
         });
         setStyleReferenceEnabled(false);
         setVisualGuidanceSource("off");
         setStructureReference(null);
-      } else if ((field === "mossWorkflow" || field === "workflow") && typeof value === "string") {
-        const workflow = selectedBackend?.composer?.workflows.find((item) => item.id === value);
+      } else if (field === "workflow" && typeof value === "string") {
+        const current = latestValuesRef.current;
+        const leaving = composerWorkflow(selectedBackend, current.workflow);
+        const workflow = composerWorkflow(selectedBackend, value);
+        // A fixed workflow is a complete sampling program: remember the
+        // sampling it replaces and restore it when the user leaves.
+        if (workflow?.fixed_steps && !leaving?.fixed_steps) {
+          standardSamplingRef.current = {
+            steps: current.steps, cfg: current.cfg, sampler: current.sampler, scheduler: current.scheduler,
+          };
+        }
         dispatchForm({
           type: "patch-fields",
           values: {
             [field]: value,
-            ...(field === "mossWorkflow" ? { workflow: value } : {}),
-            // Workflow presets come from the service.
-            ...(workflow ? {
-              ...(workflow.steps != null ? { steps: String(workflow.steps) } : {}),
-              ...(workflow.sampler ? { sampler: workflow.sampler as GenerationFormValues["sampler"] } : {}),
-              ...(workflow.scheduler ? { scheduler: workflow.scheduler as GenerationFormValues["scheduler"] } : {}),
-            } : {}),
+            ...(leaving?.fixed_steps && !workflow?.fixed_steps
+              ? standardSamplingRef.current
+              : workflow ? {
+                // Workflow presets come from the service.
+                ...(workflow.steps != null ? { steps: String(workflow.steps) } : {}),
+                ...(workflow.sampler ? { sampler: workflow.sampler as GenerationFormValues["sampler"] } : {}),
+                ...(workflow.scheduler ? { scheduler: workflow.scheduler as GenerationFormValues["scheduler"] } : {}),
+                ...(workflow.cfg != null ? { cfg: String(workflow.cfg) } : {}),
+              } : {}),
+            ...(workflow?.creative_adapters === false ? { loras: [] } : {}),
           },
         });
       } else {
         dispatchForm({ type: "patch-fields", values: { [field]: value } });
       }
-      if (field === "model" && latestValuesRef.current.editMode && nextBackend && !nextBackend.edit_modes?.includes(latestValuesRef.current.editMode)) {
+      if (field === "model" && latestValuesRef.current.editMode && nextBackend && !referenceMode(nextBackend, latestValuesRef.current.editMode)) {
         setSubmitError(c("The selected model does not support the current edit mode; edit inputs were cleared."));
       } else {
         setSubmitError(null);
       }
     },
     [
+      c,
       defaults?.params.decode_vae,
       deploymentSizes,
-      options?.enhancement?.presets,
+      options?.enhancement.presets,
       options?.model_backends,
       selectedBackend,
       sizes,
@@ -846,20 +830,9 @@ function CreateViewComponent({
     styleReferenceGuidanceRestoreRef,
     styleReferenceRestoreRef,
     styleReferences,
+    styleSettings: styleReferenceSettings(selectedBackend),
     values,
     visualGuidanceSource,
-  });
-
-  const {
-    restoreStandardModes,
-    selectPerformanceMode,
-    selectVariationMode,
-  } = useSamplingModes({
-    dispatchForm,
-    setSubmitError,
-    setVisualGuidanceSource,
-    standardSamplingRef,
-    values,
   });
 
   useEffect(() => {
@@ -870,21 +843,6 @@ function CreateViewComponent({
       setVisualGuidanceSource("generated");
     }
   }, [values.visualRelayMode, visualGuidanceSource]);
-
-  useEffect(() => {
-    if (
-      visualGuidanceSource !== "off" &&
-      (values.performanceMode !== "standard" ||
-        values.variationMode !== "stable")
-    ) {
-      restoreStandardModes();
-    }
-  }, [
-    restoreStandardModes,
-    values.performanceMode,
-    values.variationMode,
-    visualGuidanceSource,
-  ]);
 
   useEffect(() => {
     if (!options || visualGuidanceSource === "off") return;
@@ -1052,6 +1010,7 @@ function CreateViewComponent({
     descriptionDialog,
     descriptionRequestRef,
     formRef,
+    limits: options?.limits,
     setDescriptionDialog,
     setField,
     t,
@@ -1078,9 +1037,10 @@ function CreateViewComponent({
       type: "patch-fields",
       values: {
         loras,
-        ...(loras.length > 0 && values.variationMode === "explore"
+        // Adding LoRAs leaves a workflow that runs without them.
+        ...(loras.length > 0 && composerWorkflow(selectedBackend, values.workflow)?.creative_adapters === false
           ? {
-              variationMode: "stable" as const,
+              workflow: "standard",
               ...standardSamplingRef.current,
             }
           : {}),
@@ -1091,26 +1051,13 @@ function CreateViewComponent({
 
   const compatibleLoraCollections = useMemo(() => {
     const raw = options?.lora_collections ?? [];
-    const families = selectedBackend?.lora_families;
-    if (!families || families.length === 0) return raw;
+    const families = selectedBackend?.lora_families ?? [];
+    if (families.length === 0) return raw;
     const allowed = new Set(families);
     return raw
       .map((collection) => ({
         ...collection,
-        items: collection.items.filter((item) => {
-          const compat = item.compatibility ?? {};
-          const declared: string[] = [];
-          for (const key of ["families", "base_models", "backends"] as const) {
-            const val = compat[key];
-            if (Array.isArray(val)) {
-              for (const entry of val) {
-                if (typeof entry === "string") declared.push(entry);
-              }
-            }
-          }
-          const targets = declared.length > 0 ? declared : ["krea2"];
-          return targets.some((family) => allowed.has(family));
-        }),
+        items: collection.items.filter((item) => item.families.some((family) => allowed.has(family))),
       }))
       .filter((collection) => collection.items.length > 0);
   }, [options?.lora_collections, selectedBackend?.lora_families]);
@@ -1184,7 +1131,7 @@ function CreateViewComponent({
       recipe,
       visualRelayPresets,
       undefined,
-      options?.model_backends?.[recipe.params.model],
+      options?.model_backends[recipe.params.model],
     ),
     ...(recipe.id === originalRecipeId && restoredSeedRef.current !== null
       ? { seed: restoredSeedRef.current }
@@ -1267,65 +1214,12 @@ function CreateViewComponent({
     revealSettingsErrors();
   };
 
-  const studioWorkflows = useMemo(() => {
-    if (options?.workflows && options.workflows.length > 0) {
-      return options.workflows;
-    }
-    if (!options) return [];
-    const list: NonNullable<ComposerOptions["workflows"]> = [
-      {
-        id: "text-to-image",
-        label: "Text to image",
-        description: "Generate an image from a prompt.",
-        canvas: "prompt",
-        allowed_families: ["krea2", "moss_image", "qwen_image", "z_image"],
-        models: options.models ?? [],
-        sections: ["generation", "style", "character", "negative", "checks", "upscale", "finishing", "delivery"],
-        edit_mode: null,
-        max_references: 0,
-        prompt_optional: false,
-        supports_alpha: false,
-        forces_png: false,
-        supports_refine: true,
-        supports_finishing: true,
-      },
-    ];
-    const guidanceModels = Array.from(
-      new Set([
-        ...(options.structure_control?.compatible_models ?? []),
-        ...(options.visual_relay_modes ?? []).flatMap((m) => m.compatible_models ?? []),
-      ]),
-    );
-    if (
-      options.style_reference?.available ||
-      options.structure_control?.available ||
-      (options.visual_relay_modes ?? []).some((m) => m.id !== "off")
-    ) {
-      list.push({
-        id: "visual-guidance",
-        label: "Visual guidance",
-        description: "Guide composition or style using references or two-stage relay.",
-        canvas: "guidance-references",
-        allowed_families: ["krea2"],
-        models: guidanceModels.length > 0 ? guidanceModels : (options.models ?? []),
-        sections: ["generation", "style", "character", "negative", "checks", "upscale", "finishing", "delivery"],
-        edit_mode: null,
-        max_references: 2,
-        prompt_optional: false,
-        supports_alpha: false,
-        forces_png: false,
-        supports_refine: false,
-        supports_finishing: true,
-      });
-    }
-    return list;
-  }, [options]);
+  // The service publishes the workflows its installed models can run.
+  const studioWorkflows = useMemo(() => options?.workflows ?? [], [options]);
   const activeWorkflowId: StudioWorkflowId =
-    values.editMode === "remove_background"
-      ? "remove-background"
-      : values.editMode
-        ? "image-edit"
-        : visualGuidanceSource !== "off" || styleReferenceEnabled
+    values.editMode
+      ? (studioWorkflows.find((item) => item.edit_mode === values.editMode)?.id ?? "image-edit") as StudioWorkflowId
+      : visualGuidanceSource !== "off" || styleReferenceEnabled
           ? "visual-guidance"
           : "text-to-image";
   const activeWorkflow = studioWorkflows.find((wf) => wf.id === activeWorkflowId) ?? null;
@@ -1363,6 +1257,7 @@ function CreateViewComponent({
     activeWorkflowId,
     c,
     defaultRecipeId,
+    guidanceAfterRenderRef,
     defaults,
     dispatchForm,
     formForRecipe,
@@ -1427,6 +1322,8 @@ function CreateViewComponent({
     activeWorkflowId,
     applyRecipe,
     defaultRecipeId,
+    guidanceAfterRenderRef,
+    hasUnsavedRecipeChanges,
     dispatchForm,
     generatedVisualRelayModes,
     lastVisualGuidanceSourceRef,
@@ -1459,15 +1356,15 @@ function CreateViewComponent({
     visualRelayModes,
   });
 
-  const maxEditRefs = selectedBackend?.max_references?.edit ?? 1;
-  const multiEditRefsEnabled = maxEditRefs > 1 && values.editMode !== "remove_background";
+  const editReferenceMode = referenceMode(selectedBackend, values.editMode);
+  const maxEditRefs = panelImageLimit(editReferenceMode);
+  const multiEditRefsEnabled = maxEditRefs > 1;
   const allEditRefs = [
     ...(values.editSource ? [values.editSource] : []),
     ...(multiEditRefsEnabled ? (values.editReferences ?? []) : []),
   ];
 
   const {
-    handleEditModeChange,
     handleSubmit,
     insertEditTag,
     removeEditRef,
@@ -1481,12 +1378,14 @@ function CreateViewComponent({
     editUploadSeqRef,
     formRef,
     latestValuesRef,
+    limits,
     locale,
     maxEditRefs,
     multiEditRefsEnabled,
     onAccepted,
     onNotify,
     queueEachLine,
+    redrawBackend,
     repeatCount,
     revealInvalidSettings,
     selectedBackend,
@@ -1535,12 +1434,9 @@ function CreateViewComponent({
     : status && !status.ready && status.state !== "running"
       ? c("The service is not ready yet. Prompts will queue until it recovers.")
       : null;
-  const stepsValue =
-    values.performanceMode === "fast"
-      ? 4
-      : values.variationMode === "explore"
-      ? 8
-      : clampSteps(Number(values.steps) || DEFAULT_COMPOSER_STEPS, selectedBackend, values.mossWorkflow);
+  const stepsValue = clampSteps(
+    Number(values.steps || Number.NaN), selectedBackend, values.workflow,
+  );
   // A remix can carry a size this deployment no longer offers, so it gets an
   // entry of its own rather than leaving the control looking unset.
   const sizeChoices = useMemo(() => {
@@ -1573,8 +1469,8 @@ function CreateViewComponent({
     return listed;
   }, [selectedSize, sizes, values.height, values.width, c]);
   const styleHint =
-    stack.length >= MAX_LORAS
-      ? c("Adapter stack full at {count}.", { count: MAX_LORAS })
+    limits && stack.length >= limits.max_loras
+      ? c("Adapter stack full at {count}.", { count: limits.max_loras })
       : c("Selected visual styles are blended after character controls.");
   const characterSummary = selectedCharacter
     ? (semanticItemsByPath.get(selectedCharacter.name)?.label ??
@@ -1600,21 +1496,19 @@ function CreateViewComponent({
             strength: values.negativeGuidanceStrength,
           })
         : c("Negative guidance off");
-  const outputFormatLabel =
-    values.outputFormat === "jpg" ? "JPEG" : values.outputFormat.toUpperCase();
+  const outputFormatLabel = outputFormatName(values.outputFormat);
   const visibleSettingsGroups = STUDIO_SETTINGS_GROUPS.filter((group) => {
-    if (activeWorkflowId === "remove-background" && ["style", "character", "negative", "checks"].includes(group)) return false;
+    if (activeWorkflowId === "remove-background" && ["style", "character", "negative"].includes(group)) return false;
     if (!cfgAvailable && group === "negative") return false;
     if (group === "negative" && activeWorkflowId === "image-edit" && (Number(values.cfg) || 1) <= 1 && !values.negativePrompt.trim()) return false;
     if (!loraControlsAvailable && ["style", "character"].includes(group)) return false;
-    if (!anatomyReviewAvailable && group === "checks") return false;
     if (group === "character") return characterItems.length > 0;
     return true;
   });
   const allVisibleSettingsOpen = visibleSettingsGroups.every((group) =>
     openSettings.has(group),
   );
-  const finalSize = expectedOutputSize(values);
+  const finalSize = expectedOutputSize(values, outputSizeRules(limits, redrawBackend));
   const imagePipelineSummary =
     values.editMode && values.editUseSourceSize
       ? `${c("Match source")} · ${c(selectedEnhancementPreset?.label ?? "Custom")}`
@@ -1702,6 +1596,7 @@ function CreateViewComponent({
             <GuidanceCanvas
               mode={guidanceCanvasMode}
               styleAvailable={styleReferenceAvailable}
+              styleSettings={styleReferenceSettings(selectedBackend)}
               depthAvailable={structureControlCapability?.available === true}
               relayAvailable={visualRelayModes.some(isActiveVisualRelayMode)}
               onModeChange={applyGuidanceMode}
@@ -1709,7 +1604,7 @@ function CreateViewComponent({
               unavailableStyleReferenceIds={unavailableStyleReferenceIds}
               styleUploadBusy={styleReferenceUploadBusy}
               styleError={styleReferenceError}
-              onAddStyleReference={(file, replaceIndex) => void uploadStyleFile(file, replaceIndex)}
+              onAddStyleReference={uploadStyleFile}
               onRemoveStyleReference={removeStyleReference}
               onSwapStyleReferences={swapStyleReferences}
               onStylePreviewAvailability={setStyleReferencePreviewAvailable}
@@ -1734,6 +1629,7 @@ function CreateViewComponent({
               targetPrefix={values.visualRelayTargetPrefix}
               sourcePrefixError={displayedError("visualRelaySourcePrefix")}
               targetPrefixError={displayedError("visualRelayTargetPrefix")}
+              prefixMaxLength={limits?.max_visual_relay_prefix_length}
               sourcePresets={visualRelayPresets?.source ?? []}
               targetPresets={visualRelayPresets?.target ?? []}
               onRelayModeChange={(mode) => {
@@ -1752,7 +1648,7 @@ function CreateViewComponent({
 
           {values.editMode && (
             <WorkflowCanvas
-              mode={values.editMode}
+              referenceMode={editReferenceMode}
               backend={selectedBackend}
               references={allEditRefs}
               maxReferences={maxEditRefs}
@@ -1780,7 +1676,7 @@ function CreateViewComponent({
                     : "transparent background, output a PNG image";
                 dispatchForm({
                   type: "patch-fields",
-                  values: { prompt: nextPrompt, outputFormat: "png" },
+                  values: { prompt: nextPrompt, ...(options && { outputFormat: options.limits.alpha_output_format }) },
                 });
               }}
               text={c}
@@ -1789,6 +1685,7 @@ function CreateViewComponent({
 
           <PromptField
             c={c}
+            editReferenceMode={editReferenceMode}
             draft={draft}
             draftOnly={draftOnly}
             handlePromptPaste={handlePromptPaste}
@@ -1816,6 +1713,7 @@ function CreateViewComponent({
             <ImageDescriptionPanel
               session={descriptionDialog}
               hasPrompt={Boolean(values.prompt.trim())}
+              maxPromptLength={limits?.max_prompt_length}
               onClose={() => {
                 setDescriptionDialog((current) => ({
                   ...current,
@@ -1904,30 +1802,6 @@ function CreateViewComponent({
               {c(allVisibleSettingsOpen ? "Collapse all" : "Expand all")}
             </button>
           </div>
-          {genericEditModes.length > 0 && !(options?.workflows && options.workflows.length > 0) && (
-            <section className="advanced-grid" aria-label={c("Image editing")}>
-              <Field id="edit-mode" label={c("Image editing")} inline error={displayedError("editMode")}>
-                <Select
-                  id="edit-mode"
-                  compact
-                  value={values.editMode ?? ""}
-                  onChange={handleEditModeChange}
-                  options={[
-                    { value: "", label: c("Off") },
-                    ...genericEditModes.map((mode) => ({
-                      value: mode,
-                      label:
-                        mode === "instruction"
-                          ? c("Instruction edit")
-                          : mode === "remove_background"
-                            ? c("Remove background")
-                            : c(mode),
-                    })),
-                  ]}
-                />
-              </Field>
-            </section>
-          )}
           <div className="composer__rail-scroll">
             <div id="advanced-controls">
               <StudioSettingsOrder text={c}>
@@ -1935,14 +1809,7 @@ function CreateViewComponent({
                 id="settings-generation"
                 title={c("Base generation")}
                 summary={[
-                  activeWorkflowPreset
-                    ? c(activeWorkflowPreset.label)
-                    : selectedBackend?.capabilities.includes("denoise.fast-4")
-                      ? c(values.performanceMode === "fast" ? "Fast" : "Standard")
-                      : null,
-                  selectedBackend?.capabilities.includes("denoise.explore-8")
-                    ? c(values.variationMode === "explore" ? "Explore" : "Stable")
-                    : null,
+                  activeWorkflowPreset ? c(activeWorkflowPreset.label) : null,
                   values.accelerationMode === "turbo" &&
                   !/int8/i.test(selectedBackend?.model_badge ?? values.model)
                     ? c("INT8 Turbo")
@@ -1962,8 +1829,6 @@ function CreateViewComponent({
                   allowedModels={activeWorkflow?.models}
                   styleReferenceEnabled={styleReferenceEnabled}
                   onFieldChange={setField}
-                  onPerformanceChange={selectPerformanceMode}
-                  onVariationChange={selectVariationMode}
                   onRandomizeSeed={() => {
                     restoredSeedRef.current = null;
                     setField("seed", "random");
@@ -2035,13 +1900,7 @@ function CreateViewComponent({
                 summary={[
                   values.finalCleanup ? c("Artifact cleanup") : "",
                   values.restorationMode !== "off"
-                    ? c(values.restorationMode === "smart-sharpen"
-                      ? "Smart sharpen"
-                      : values.restorationMode === "scunet-real-psnr"
-                        ? "SCUNet quality"
-                        : values.restorationMode === "scunet-real-gan"
-                          ? "SCUNet texture"
-                          : "DnCNN fast")
+                    ? c(restorationModeLabel(values.restorationMode))
                     : "",
                   values.tonalBalance ? c("Tonal correction") : "",
                   values.dlss5Enabled
@@ -2060,6 +1919,8 @@ function CreateViewComponent({
                   onBlur={touch}
                   errorFor={displayedError}
                   text={c}
+                  limits={limits}
+                  brightNatural={options?.enhancement.dlss5_bright_natural}
                 />
               </SettingsSection>
               )}
@@ -2114,6 +1975,7 @@ function CreateViewComponent({
                 displayedError={displayedError}
                 guidanceSummary={guidanceSummary}
                 handleNegativePromptPaste={handleNegativePromptPaste}
+                limits={limits}
                 negativeGuidanceAvailable={negativeGuidanceAvailable}
                 openSettings={openSettings}
                 prefillNegativePrompt={prefillNegativePrompt}
@@ -2125,49 +1987,6 @@ function CreateViewComponent({
               />
                 )}
 
-              {anatomyReviewAvailable && <SettingsSection
-                id="settings-checks"
-                title={c("Generation checks")}
-                summary={c(values.anatomyReview ? "Anatomy check on" : "Off by default")}
-                open={openSettings.has("checks")}
-                onToggle={() => toggleSettings("checks")}
-              >
-                <div className="advanced-grid">
-                  <Field
-                    id="anatomy-review"
-                    label={c("Check anatomy and retry")}
-                    inline
-                    optional
-                    error={displayedError("anatomyReview")}
-                    hint={c(
-                      "Screens the base render with the vision model and retries with a new seed, or aborts, when anatomy is clearly broken.",
-                    )}
-                    className="field--wide"
-                  >
-                    <label className="field__switch" htmlFor="anatomy-review">
-                      <input
-                        id="anatomy-review"
-                        type="checkbox"
-                        checked={values.anatomyReview}
-                        onChange={(event) =>
-                          setField("anatomyReview", event.target.checked)
-                        }
-                        aria-invalid={Boolean(
-                          displayedError("anatomyReview"),
-                        )}
-                        aria-describedby={controlDescription(
-                          "anatomy-review",
-                          displayedError("anatomyReview"),
-                          c(
-                            "Screens the base render with the vision model and retries with a new seed, or aborts, when anatomy is clearly broken.",
-                          ),
-                        )}
-                      />
-                      <span>{c(values.anatomyReview ? "On" : "Off")}</span>
-                    </label>
-                  </Field>
-                </div>
-              </SettingsSection>}
 
               <SettingsSection
                 id="settings-delivery"
@@ -2187,15 +2006,10 @@ function CreateViewComponent({
                       id="output-format"
                       compact
                       value={values.outputFormat}
-                      onChange={(value) =>
-                        setField(
-                          "outputFormat",
-                          value as GenerationFormValues["outputFormat"],
-                        )
-                      }
-                      options={OUTPUT_FORMATS.map((format) => ({
+                      onChange={(value) => setField("outputFormat", value)}
+                      options={(limits?.output_formats ?? [values.outputFormat]).map((format) => ({
                         value: format,
-                        label: format === "jpg" ? "JPEG" : format.toUpperCase(),
+                        label: outputFormatName(format),
                       }))}
                     />
                   </Field>

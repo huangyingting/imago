@@ -1,16 +1,457 @@
 {
-  "krea2/krea2-moody-mix__v7.0-bf16.safetensors": {
+  "ideogram46/ideogram46-local-finetune__bf16.safetensors": {
     "backend_params": [
-      "model",
-      "decode_vae",
-      "vae_degrid",
-      "steps",
-      "cfg",
-      "sampler",
-      "scheduler",
-      "negative_guidance_strength",
-      "negative_guidance_steps",
-      "loras"
+      "magic_prompt"
+    ],
+    "capabilities": [
+      "finish.model-upscale",
+      "finish.seedvr2",
+      "finish.blend",
+      "finish.cleanup",
+      "finish.restoration",
+      "finish.tonal-balance",
+      "finish.dlss5",
+      "conditioning.text",
+      "conditioning.edit",
+      "denoise.ideogram-4.6",
+      "guidance.none",
+      "finish.tiled-redraw",
+      "finish.color-match"
+    ],
+    "cfg_free_tasks": [],
+    "composer": {
+      "fixed_steps": null,
+      "steps_hint": "Ideogram 4.6 dev: 12 steps, logit-normal schedule, CFG-free (Euler, RES Multistep, ER-SDE, or SA-Solver PECE).",
+      "steps_hints": {},
+      "steps_max": 32,
+      "steps_min": 4,
+      "workflow_hint": "",
+      "workflow_label": "Workflow",
+      "workflow_param": null,
+      "workflows": []
+    },
+    "decode_vae_labels": {},
+    "decode_vaes": [],
+    "default_cfg": 1.0,
+    "default_negative_prompt": "",
+    "default_sampler": "euler",
+    "default_scheduler": "logit_normal",
+    "default_steps": 12,
+    "display_name": "Ideogram 4.6 dev",
+    "family": "ideogram46",
+    "family_label": "Ideogram 4.6",
+    "features": [],
+    "fixed_steps": null,
+    "guidance_modes": [
+      "none"
+    ],
+    "id": "ideogram46",
+    "latent": {
+      "channels": 128,
+      "downsample": 16
+    },
+    "latent_arch": "flux2_32ch",
+    "license": {
+      "commercial_use": true,
+      "id": "ideogram-4-6-non-commercial",
+      "terms": "Non-commercial use and commercial use under USD 1M trailing annual revenue; higher revenue requires an Ideogram commercial license.",
+      "url": "https://huggingface.co/ideogram-ai/Ideogram-4.6-dev-Comfy"
+    },
+    "lora_families": [],
+    "lora_formats": [],
+    "minimum_cfg": 1,
+    "model_badge": "BF16",
+    "model_label": "Local Finetune",
+    "output_alpha": false,
+    "redraw_multiple": 16,
+    "reference_modes": [
+      {
+        "alpha_output": false,
+        "default_prompt": "",
+        "id": "instruction",
+        "keeps_loras": true,
+        "label": "Image edit",
+        "roles": [
+          {
+            "mask": false,
+            "max": 1,
+            "min": 1,
+            "role": "source"
+          },
+          {
+            "mask": false,
+            "max": 9,
+            "min": 0,
+            "role": "reference"
+          }
+        ],
+        "settings": {},
+        "source_canvas": true,
+        "strength": null,
+        "task": "edit",
+        "variant_text": {},
+        "variants": []
+      }
+    ],
+    "refine_defaults": {
+      "cfg": 1.0,
+      "color_match": true,
+      "denoise": 0.35,
+      "large_canvas_threshold": 1536,
+      "large_canvas_upscale_by": 1.0,
+      "sampler": "euler",
+      "scheduler": "logit_normal",
+      "steps": 4,
+      "upscale_by": 1.5
+    },
+    "render_stages": [
+      "conditioning",
+      "sampling",
+      "decode"
+    ],
+    "required_roles": [
+      "dit",
+      "text_encoder",
+      "vae"
+    ],
+    "resolution": {
+      "max_aspect": 6.0,
+      "max_dimension": 8192,
+      "max_pixels": 16777216,
+      "min_dimension": 256,
+      "multiple": 16,
+      "task_max_pixels": {}
+    },
+    "samplers": [
+      "euler",
+      "res_multistep",
+      "er_sde",
+      "sa_solver_pece"
+    ],
+    "schedulers": [
+      "logit_normal"
+    ],
+    "schema_version": 1,
+    "tasks": [
+      "edit",
+      "refine",
+      "text_to_image"
+    ],
+    "translations": {
+      "zh-CN": {
+        "Ideogram 4.6 dev: 12 steps, logit-normal schedule, CFG-free (Euler, RES Multistep, ER-SDE, or SA-Solver PECE).": "Ideogram 4.6 dev：12 步，logit-normal 调度，无需 CFG（Euler、RES Multistep、ER-SDE 或 SA-Solver PECE）。"
+      }
+    },
+    "variant": "dev",
+    "version": "1",
+    "visual_relay_modes": [],
+    "workflows": [
+      "standard"
+    ]
+  },
+  "ideogram46/ideogram_4.6_bf16.safetensors": {
+    "backend_params": [
+      "magic_prompt"
+    ],
+    "capabilities": [
+      "finish.model-upscale",
+      "finish.seedvr2",
+      "finish.blend",
+      "finish.cleanup",
+      "finish.restoration",
+      "finish.tonal-balance",
+      "finish.dlss5",
+      "conditioning.text",
+      "conditioning.edit",
+      "denoise.ideogram-4.6",
+      "guidance.none",
+      "finish.tiled-redraw",
+      "finish.color-match"
+    ],
+    "cfg_free_tasks": [],
+    "composer": {
+      "fixed_steps": null,
+      "steps_hint": "Ideogram 4.6 dev: 12 steps, logit-normal schedule, CFG-free (Euler, RES Multistep, ER-SDE, or SA-Solver PECE).",
+      "steps_hints": {},
+      "steps_max": 32,
+      "steps_min": 4,
+      "workflow_hint": "",
+      "workflow_label": "Workflow",
+      "workflow_param": null,
+      "workflows": []
+    },
+    "decode_vae_labels": {},
+    "decode_vaes": [],
+    "default_cfg": 1.0,
+    "default_negative_prompt": "",
+    "default_sampler": "euler",
+    "default_scheduler": "logit_normal",
+    "default_steps": 12,
+    "display_name": "Ideogram 4.6 dev",
+    "family": "ideogram46",
+    "family_label": "Ideogram 4.6",
+    "features": [],
+    "fixed_steps": null,
+    "guidance_modes": [
+      "none"
+    ],
+    "id": "ideogram46",
+    "latent": {
+      "channels": 128,
+      "downsample": 16
+    },
+    "latent_arch": "flux2_32ch",
+    "license": {
+      "commercial_use": true,
+      "id": "ideogram-4-6-non-commercial",
+      "terms": "Non-commercial use and commercial use under USD 1M trailing annual revenue; higher revenue requires an Ideogram commercial license.",
+      "url": "https://huggingface.co/ideogram-ai/Ideogram-4.6-dev-Comfy"
+    },
+    "lora_families": [],
+    "lora_formats": [],
+    "minimum_cfg": 1,
+    "model_badge": "",
+    "model_label": "Ideogram 4.6 dev",
+    "output_alpha": false,
+    "redraw_multiple": 16,
+    "reference_modes": [
+      {
+        "alpha_output": false,
+        "default_prompt": "",
+        "id": "instruction",
+        "keeps_loras": true,
+        "label": "Image edit",
+        "roles": [
+          {
+            "mask": false,
+            "max": 1,
+            "min": 1,
+            "role": "source"
+          },
+          {
+            "mask": false,
+            "max": 9,
+            "min": 0,
+            "role": "reference"
+          }
+        ],
+        "settings": {},
+        "source_canvas": true,
+        "strength": null,
+        "task": "edit",
+        "variant_text": {},
+        "variants": []
+      }
+    ],
+    "refine_defaults": {
+      "cfg": 1.0,
+      "color_match": true,
+      "denoise": 0.35,
+      "large_canvas_threshold": 1536,
+      "large_canvas_upscale_by": 1.0,
+      "sampler": "euler",
+      "scheduler": "logit_normal",
+      "steps": 4,
+      "upscale_by": 1.5
+    },
+    "render_stages": [
+      "conditioning",
+      "sampling",
+      "decode"
+    ],
+    "required_roles": [
+      "dit",
+      "text_encoder",
+      "vae"
+    ],
+    "resolution": {
+      "max_aspect": 6.0,
+      "max_dimension": 8192,
+      "max_pixels": 16777216,
+      "min_dimension": 256,
+      "multiple": 16,
+      "task_max_pixels": {}
+    },
+    "samplers": [
+      "euler",
+      "res_multistep",
+      "er_sde",
+      "sa_solver_pece"
+    ],
+    "schedulers": [
+      "logit_normal"
+    ],
+    "schema_version": 1,
+    "tasks": [
+      "edit",
+      "refine",
+      "text_to_image"
+    ],
+    "translations": {
+      "zh-CN": {
+        "Ideogram 4.6 dev: 12 steps, logit-normal schedule, CFG-free (Euler, RES Multistep, ER-SDE, or SA-Solver PECE).": "Ideogram 4.6 dev：12 步，logit-normal 调度，无需 CFG（Euler、RES Multistep、ER-SDE 或 SA-Solver PECE）。"
+      }
+    },
+    "variant": "dev",
+    "version": "1",
+    "visual_relay_modes": [],
+    "workflows": [
+      "standard"
+    ]
+  },
+  "ideogram46/ideogram_4.6_int8_convrot.safetensors": {
+    "backend_params": [
+      "magic_prompt"
+    ],
+    "capabilities": [
+      "finish.model-upscale",
+      "finish.seedvr2",
+      "finish.blend",
+      "finish.cleanup",
+      "finish.restoration",
+      "finish.tonal-balance",
+      "finish.dlss5",
+      "conditioning.text",
+      "conditioning.edit",
+      "denoise.ideogram-4.6",
+      "guidance.none",
+      "finish.tiled-redraw",
+      "finish.color-match"
+    ],
+    "cfg_free_tasks": [],
+    "composer": {
+      "fixed_steps": null,
+      "steps_hint": "Ideogram 4.6 dev: 12 steps, logit-normal schedule, CFG-free (Euler, RES Multistep, ER-SDE, or SA-Solver PECE).",
+      "steps_hints": {},
+      "steps_max": 32,
+      "steps_min": 4,
+      "workflow_hint": "",
+      "workflow_label": "Workflow",
+      "workflow_param": null,
+      "workflows": []
+    },
+    "decode_vae_labels": {},
+    "decode_vaes": [],
+    "default_cfg": 1.0,
+    "default_negative_prompt": "",
+    "default_sampler": "euler",
+    "default_scheduler": "logit_normal",
+    "default_steps": 12,
+    "display_name": "Ideogram 4.6 dev",
+    "family": "ideogram46",
+    "family_label": "Ideogram 4.6",
+    "features": [],
+    "fixed_steps": null,
+    "guidance_modes": [
+      "none"
+    ],
+    "id": "ideogram46",
+    "latent": {
+      "channels": 128,
+      "downsample": 16
+    },
+    "latent_arch": "flux2_32ch",
+    "license": {
+      "commercial_use": true,
+      "id": "ideogram-4-6-non-commercial",
+      "terms": "Non-commercial use and commercial use under USD 1M trailing annual revenue; higher revenue requires an Ideogram commercial license.",
+      "url": "https://huggingface.co/ideogram-ai/Ideogram-4.6-dev-Comfy"
+    },
+    "lora_families": [],
+    "lora_formats": [],
+    "minimum_cfg": 1,
+    "model_badge": "",
+    "model_label": "Ideogram 4.6 dev INT8",
+    "output_alpha": false,
+    "redraw_multiple": 16,
+    "reference_modes": [
+      {
+        "alpha_output": false,
+        "default_prompt": "",
+        "id": "instruction",
+        "keeps_loras": true,
+        "label": "Image edit",
+        "roles": [
+          {
+            "mask": false,
+            "max": 1,
+            "min": 1,
+            "role": "source"
+          },
+          {
+            "mask": false,
+            "max": 9,
+            "min": 0,
+            "role": "reference"
+          }
+        ],
+        "settings": {},
+        "source_canvas": true,
+        "strength": null,
+        "task": "edit",
+        "variant_text": {},
+        "variants": []
+      }
+    ],
+    "refine_defaults": {
+      "cfg": 1.0,
+      "color_match": true,
+      "denoise": 0.35,
+      "large_canvas_threshold": 1536,
+      "large_canvas_upscale_by": 1.0,
+      "sampler": "euler",
+      "scheduler": "logit_normal",
+      "steps": 4,
+      "upscale_by": 1.5
+    },
+    "render_stages": [
+      "conditioning",
+      "sampling",
+      "decode"
+    ],
+    "required_roles": [
+      "dit",
+      "text_encoder",
+      "vae"
+    ],
+    "resolution": {
+      "max_aspect": 6.0,
+      "max_dimension": 8192,
+      "max_pixels": 16777216,
+      "min_dimension": 256,
+      "multiple": 16,
+      "task_max_pixels": {}
+    },
+    "samplers": [
+      "euler",
+      "res_multistep",
+      "er_sde",
+      "sa_solver_pece"
+    ],
+    "schedulers": [
+      "logit_normal"
+    ],
+    "schema_version": 1,
+    "tasks": [
+      "edit",
+      "refine",
+      "text_to_image"
+    ],
+    "translations": {
+      "zh-CN": {
+        "Ideogram 4.6 dev: 12 steps, logit-normal schedule, CFG-free (Euler, RES Multistep, ER-SDE, or SA-Solver PECE).": "Ideogram 4.6 dev：12 步，logit-normal 调度，无需 CFG（Euler、RES Multistep、ER-SDE 或 SA-Solver PECE）。"
+      }
+    },
+    "variant": "dev",
+    "version": "1",
+    "visual_relay_modes": [],
+    "workflows": [
+      "standard"
+    ]
+  },
+  "krea2/krea2-local-finetune__bf16.safetensors": {
+    "backend_params": [
+      "vae_degrid"
     ],
     "capabilities": [
       "finish.model-upscale",
@@ -29,40 +470,85 @@
       "denoise.fast-4",
       "denoise.explore-8",
       "denoise.style-reference-8",
-      "review.anatomy",
       "guidance.none",
       "guidance.cfg",
       "guidance.krea2-negative",
       "finish.tiled-redraw",
       "finish.color-match"
     ],
+    "cfg_free_tasks": [
+      "structure_control",
+      "style_reference",
+      "visual_relay"
+    ],
     "composer": {
       "fixed_steps": null,
-      "steps_hint": "",
+      "steps_hint": "8 steps is the tuned default; fewer render sooner, more sharpen detail.",
       "steps_hints": {},
       "steps_max": 12,
       "steps_min": 6,
-      "workflow_hint": "",
-      "workflow_label": "Workflow",
-      "workflow_param": null,
-      "workflows": []
+      "workflow_hint": "Standard keeps the recipe's sampling; Fast uses a fixed 4-step distilled program; Explore uses 8 steps without LoRAs for wider variation.",
+      "workflow_label": "Sampling",
+      "workflow_param": "workflow",
+      "workflows": [
+        {
+          "cfg": 1.0,
+          "creative_adapters": true,
+          "description": "",
+          "fixed_steps": false,
+          "id": "standard",
+          "label": "Standard",
+          "sampler": "er_sde",
+          "scheduler": "simple",
+          "steps": 8
+        },
+        {
+          "cfg": 1.0,
+          "creative_adapters": true,
+          "description": "",
+          "fixed_steps": true,
+          "id": "fast",
+          "label": "Fast · 4-step distilled",
+          "sampler": "euler",
+          "scheduler": "simple",
+          "steps": 4
+        },
+        {
+          "cfg": 1.0,
+          "creative_adapters": false,
+          "description": "",
+          "fixed_steps": true,
+          "id": "explore",
+          "label": "Explore · 8 steps",
+          "sampler": "euler",
+          "scheduler": "simple",
+          "steps": 8
+        }
+      ]
+    },
+    "decode_vae_labels": {
+      "qwen-image-16ch__bf16.safetensors": "Qwen Image 16ch · BF16",
+      "wan2.1-vae__f16.pth": "Wan2.1 VAE · FP16"
     },
     "decode_vaes": [
-      "qwen-image-16ch__bf16.safetensors"
+      "qwen-image-16ch__bf16.safetensors",
+      "wan2.1-vae__f16.pth"
     ],
-    "default_cfg": 1,
+    "default_cfg": 1.0,
     "default_negative_prompt": "",
     "default_sampler": "er_sde",
     "default_scheduler": "simple",
     "default_steps": 8,
     "display_name": "Krea 2",
-    "edit_mask": false,
-    "edit_modes": [
-      "identity"
-    ],
-    "edit_preserve_unedited": false,
     "family": "krea2",
     "family_label": "Krea 2",
+    "features": [
+      "decode_vae",
+      "loras",
+      "negative_guidance",
+      "prompt_adherence",
+      "seed_variance"
+    ],
     "fixed_steps": null,
     "guidance_modes": [
       "none",
@@ -71,7 +557,6 @@
     ],
     "id": "krea2",
     "latent": {
-      "arch": "krea2_16ch",
       "channels": 16,
       "downsample": 8
     },
@@ -91,16 +576,120 @@
       "kohya_lora_unet",
       "lokr"
     ],
-    "max_references": {
-      "edit": 2,
-      "structure_control": 1,
-      "style_reference": 2
-    },
     "minimum_cfg": null,
-    "model_badge": "V7.0 · BF16",
-    "model_label": "Moody Mix",
+    "model_badge": "BF16",
+    "model_label": "Local Finetune",
     "output_alpha": false,
+    "redraw_multiple": 16,
+    "reference_modes": [
+      {
+        "alpha_output": false,
+        "default_prompt": "",
+        "id": "identity",
+        "keeps_loras": false,
+        "label": "Identity Edit",
+        "roles": [
+          {
+            "mask": false,
+            "max": 1,
+            "min": 0,
+            "role": "scene"
+          },
+          {
+            "mask": false,
+            "max": 1,
+            "min": 1,
+            "role": "subject"
+          },
+          {
+            "mask": true,
+            "max": 1,
+            "min": 0,
+            "role": "subject_mask"
+          }
+        ],
+        "settings": {
+          "sampler_name": "euler",
+          "scheduler": "simple"
+        },
+        "source_canvas": false,
+        "strength": null,
+        "task": "edit",
+        "variant_text": {},
+        "variants": []
+      },
+      {
+        "alpha_output": false,
+        "default_prompt": "",
+        "id": "style",
+        "keeps_loras": false,
+        "label": "Style Reference",
+        "roles": [
+          {
+            "mask": false,
+            "max": 2,
+            "min": 1,
+            "role": "style"
+          }
+        ],
+        "settings": {
+          "batch_size": 1,
+          "cfg": 1.0,
+          "negative_guidance_strength": 0.0,
+          "prompt_adherence_strength": 0.0,
+          "prompt_adherence_text_scale": 1.0,
+          "run_color_match": false,
+          "run_tiled_redraw": false,
+          "seed_variance_strength": 0.0,
+          "steps": 8,
+          "visual_relay_mode": "off",
+          "workflow": "standard"
+        },
+        "source_canvas": false,
+        "strength": null,
+        "task": "style_reference",
+        "variant_text": {},
+        "variants": []
+      },
+      {
+        "alpha_output": false,
+        "default_prompt": "",
+        "id": "structure",
+        "keeps_loras": true,
+        "label": "Structure control",
+        "roles": [
+          {
+            "mask": false,
+            "max": 1,
+            "min": 1,
+            "role": "structure"
+          }
+        ],
+        "settings": {},
+        "source_canvas": false,
+        "strength": [
+          0.01,
+          2.0
+        ],
+        "task": "structure_control",
+        "variant_text": {
+          "fast": {
+            "description": "Preserve composition and pose with visual grounding and Depth.",
+            "label": "Fast"
+          },
+          "fidelity": {
+            "description": "Also use Identity guidance and a clean source latent to retain the subject more closely.",
+            "label": "High fidelity"
+          }
+        },
+        "variants": [
+          "fast",
+          "fidelity"
+        ]
+      }
+    ],
     "refine_defaults": {
+      "cfg": 1.0,
       "color_match": true,
       "denoise": 0.1,
       "large_canvas_threshold": 1536,
@@ -121,14 +710,13 @@
       "vae"
     ],
     "resolution": {
+      "max_aspect": null,
       "max_dimension": 4096,
       "max_pixels": 16777216,
+      "min_dimension": 0,
       "multiple": 8,
-      "preset_long_side": {
-        "edit": 1408
-      },
-      "presets": [],
       "task_max_pixels": {
+        "edit": 2000000,
         "structure_control": 4300000,
         "visual_relay": 4300000
       }
@@ -161,19 +749,689 @@
       "text_to_image",
       "visual_relay"
     ],
+    "translations": {
+      "zh-CN": {
+        "8 steps is the tuned default; fewer render sooner, more sharpen detail.": "8 步是调优后的默认值；更少步数更快，更多步数细节更锐利。",
+        "Also use Identity guidance and a clean source latent to retain the subject more closely.": "同时使用身份引导和原图 clean latent，更准确地保留主体。",
+        "Explore": "探索",
+        "Explore · 8 steps": "探索 · 8 步",
+        "Fast · 4-step distilled": "快速 · 4 步加速",
+        "Faster. Preserves composition with a reference image and depth guidance.": "速度更快；使用参考图和深度引导保留构图。",
+        "High fidelity": "高保真",
+        "Identity Edit": "身份编辑",
+        "Preserve composition and pose with visual grounding and Depth.": "通过视觉定位和 Depth 保留构图与姿势。",
+        "Slower. Adds identity guidance to preserve the subject more closely.": "速度较慢；增加身份引导，更准确地保留主体。",
+        "Standard keeps the recipe's sampling; Fast uses a fixed 4-step distilled program; Explore uses 8 steps without LoRAs for wider variation.": "标准保留配方的采样设置；快速使用固定的 4 步加速程序；探索使用 8 步且不加载 LoRA，以获得更大的变化。"
+      }
+    },
     "variant": "",
-    "version": "1"
-  },
-  "moss_image/moss-moody-mix__v7.2-fp8.safetensors": {
-    "backend_params": [
-      "model",
-      "decode_vae",
-      "steps",
-      "seed",
-      "cfg",
-      "loras",
-      "moss_workflow"
+    "version": "1",
+    "visual_relay_modes": [
+      "fast",
+      "fidelity"
     ],
+    "workflows": [
+      "standard",
+      "fast",
+      "explore"
+    ]
+  },
+  "krea2/krea2-moody-mix__v7.0-bf16.safetensors": {
+    "backend_params": [
+      "vae_degrid"
+    ],
+    "capabilities": [
+      "finish.model-upscale",
+      "finish.seedvr2",
+      "finish.blend",
+      "finish.cleanup",
+      "finish.restoration",
+      "finish.tonal-balance",
+      "finish.dlss5",
+      "conditioning.text",
+      "conditioning.identity",
+      "conditioning.structure",
+      "conditioning.style-reference",
+      "render.visual-relay",
+      "denoise.standard",
+      "denoise.fast-4",
+      "denoise.explore-8",
+      "denoise.style-reference-8",
+      "guidance.none",
+      "guidance.cfg",
+      "guidance.krea2-negative",
+      "finish.tiled-redraw",
+      "finish.color-match"
+    ],
+    "cfg_free_tasks": [
+      "structure_control",
+      "style_reference",
+      "visual_relay"
+    ],
+    "composer": {
+      "fixed_steps": null,
+      "steps_hint": "8 steps is the tuned default; fewer render sooner, more sharpen detail.",
+      "steps_hints": {},
+      "steps_max": 12,
+      "steps_min": 6,
+      "workflow_hint": "Standard keeps the recipe's sampling; Fast uses a fixed 4-step distilled program; Explore uses 8 steps without LoRAs for wider variation.",
+      "workflow_label": "Sampling",
+      "workflow_param": "workflow",
+      "workflows": [
+        {
+          "cfg": 1.0,
+          "creative_adapters": true,
+          "description": "",
+          "fixed_steps": false,
+          "id": "standard",
+          "label": "Standard",
+          "sampler": "er_sde",
+          "scheduler": "simple",
+          "steps": 8
+        },
+        {
+          "cfg": 1.0,
+          "creative_adapters": true,
+          "description": "",
+          "fixed_steps": true,
+          "id": "fast",
+          "label": "Fast · 4-step distilled",
+          "sampler": "euler",
+          "scheduler": "simple",
+          "steps": 4
+        },
+        {
+          "cfg": 1.0,
+          "creative_adapters": false,
+          "description": "",
+          "fixed_steps": true,
+          "id": "explore",
+          "label": "Explore · 8 steps",
+          "sampler": "euler",
+          "scheduler": "simple",
+          "steps": 8
+        }
+      ]
+    },
+    "decode_vae_labels": {
+      "qwen-image-16ch__bf16.safetensors": "Qwen Image 16ch · BF16",
+      "wan2.1-vae__f16.pth": "Wan2.1 VAE · FP16"
+    },
+    "decode_vaes": [
+      "qwen-image-16ch__bf16.safetensors",
+      "wan2.1-vae__f16.pth"
+    ],
+    "default_cfg": 1.0,
+    "default_negative_prompt": "",
+    "default_sampler": "er_sde",
+    "default_scheduler": "simple",
+    "default_steps": 8,
+    "display_name": "Krea 2",
+    "family": "krea2",
+    "family_label": "Krea 2",
+    "features": [
+      "decode_vae",
+      "loras",
+      "negative_guidance",
+      "prompt_adherence",
+      "seed_variance"
+    ],
+    "fixed_steps": null,
+    "guidance_modes": [
+      "none",
+      "cfg",
+      "krea2_negative"
+    ],
+    "id": "krea2",
+    "latent": {
+      "channels": 16,
+      "downsample": 8
+    },
+    "latent_arch": "krea2_16ch",
+    "license": {
+      "commercial_use": true,
+      "id": "krea-2-community-license",
+      "terms": "Commercial use is permitted while trailing annual revenue is below USD 1M; above that an Enterprise License from Krea is required.",
+      "url": "https://huggingface.co/krea/Krea-2-Raw"
+    },
+    "lora_families": [
+      "krea2"
+    ],
+    "lora_formats": [
+      "peft_transformer",
+      "native_diffusion_model",
+      "kohya_lora_unet",
+      "lokr"
+    ],
+    "minimum_cfg": null,
+    "model_badge": "V7.0 · BF16",
+    "model_label": "Moody Krea 2 Mix V7",
+    "output_alpha": false,
+    "redraw_multiple": 16,
+    "reference_modes": [
+      {
+        "alpha_output": false,
+        "default_prompt": "",
+        "id": "identity",
+        "keeps_loras": false,
+        "label": "Identity Edit",
+        "roles": [
+          {
+            "mask": false,
+            "max": 1,
+            "min": 0,
+            "role": "scene"
+          },
+          {
+            "mask": false,
+            "max": 1,
+            "min": 1,
+            "role": "subject"
+          },
+          {
+            "mask": true,
+            "max": 1,
+            "min": 0,
+            "role": "subject_mask"
+          }
+        ],
+        "settings": {
+          "sampler_name": "euler",
+          "scheduler": "simple"
+        },
+        "source_canvas": false,
+        "strength": null,
+        "task": "edit",
+        "variant_text": {},
+        "variants": []
+      },
+      {
+        "alpha_output": false,
+        "default_prompt": "",
+        "id": "style",
+        "keeps_loras": false,
+        "label": "Style Reference",
+        "roles": [
+          {
+            "mask": false,
+            "max": 2,
+            "min": 1,
+            "role": "style"
+          }
+        ],
+        "settings": {
+          "batch_size": 1,
+          "cfg": 1.0,
+          "negative_guidance_strength": 0.0,
+          "prompt_adherence_strength": 0.0,
+          "prompt_adherence_text_scale": 1.0,
+          "run_color_match": false,
+          "run_tiled_redraw": false,
+          "seed_variance_strength": 0.0,
+          "steps": 8,
+          "visual_relay_mode": "off",
+          "workflow": "standard"
+        },
+        "source_canvas": false,
+        "strength": null,
+        "task": "style_reference",
+        "variant_text": {},
+        "variants": []
+      },
+      {
+        "alpha_output": false,
+        "default_prompt": "",
+        "id": "structure",
+        "keeps_loras": true,
+        "label": "Structure control",
+        "roles": [
+          {
+            "mask": false,
+            "max": 1,
+            "min": 1,
+            "role": "structure"
+          }
+        ],
+        "settings": {},
+        "source_canvas": false,
+        "strength": [
+          0.01,
+          2.0
+        ],
+        "task": "structure_control",
+        "variant_text": {
+          "fast": {
+            "description": "Preserve composition and pose with visual grounding and Depth.",
+            "label": "Fast"
+          },
+          "fidelity": {
+            "description": "Also use Identity guidance and a clean source latent to retain the subject more closely.",
+            "label": "High fidelity"
+          }
+        },
+        "variants": [
+          "fast",
+          "fidelity"
+        ]
+      }
+    ],
+    "refine_defaults": {
+      "cfg": 1.0,
+      "color_match": true,
+      "denoise": 0.1,
+      "large_canvas_threshold": 1536,
+      "large_canvas_upscale_by": 2.0,
+      "sampler": "euler",
+      "scheduler": "simple",
+      "steps": 2,
+      "upscale_by": 2.0
+    },
+    "render_stages": [
+      "conditioning",
+      "sampling",
+      "decode"
+    ],
+    "required_roles": [
+      "dit",
+      "text_encoder",
+      "vae"
+    ],
+    "resolution": {
+      "max_aspect": null,
+      "max_dimension": 4096,
+      "max_pixels": 16777216,
+      "min_dimension": 0,
+      "multiple": 8,
+      "task_max_pixels": {
+        "edit": 2000000,
+        "structure_control": 4300000,
+        "visual_relay": 4300000
+      }
+    },
+    "samplers": [
+      "dpm_2_ancestral",
+      "dpmpp_2s_ancestral",
+      "dpmpp_sde_gpu",
+      "er_sde",
+      "euler",
+      "euler_ancestral",
+      "exp_heun_2_x0",
+      "heun",
+      "heunpp2",
+      "res_multistep",
+      "sa_solver_pece"
+    ],
+    "schedulers": [
+      "beta",
+      "normal",
+      "sgm_uniform",
+      "simple"
+    ],
+    "schema_version": 1,
+    "tasks": [
+      "edit",
+      "refine",
+      "structure_control",
+      "style_reference",
+      "text_to_image",
+      "visual_relay"
+    ],
+    "translations": {
+      "zh-CN": {
+        "8 steps is the tuned default; fewer render sooner, more sharpen detail.": "8 步是调优后的默认值；更少步数更快，更多步数细节更锐利。",
+        "Also use Identity guidance and a clean source latent to retain the subject more closely.": "同时使用身份引导和原图 clean latent，更准确地保留主体。",
+        "Explore": "探索",
+        "Explore · 8 steps": "探索 · 8 步",
+        "Fast · 4-step distilled": "快速 · 4 步加速",
+        "Faster. Preserves composition with a reference image and depth guidance.": "速度更快；使用参考图和深度引导保留构图。",
+        "High fidelity": "高保真",
+        "Identity Edit": "身份编辑",
+        "Preserve composition and pose with visual grounding and Depth.": "通过视觉定位和 Depth 保留构图与姿势。",
+        "Slower. Adds identity guidance to preserve the subject more closely.": "速度较慢；增加身份引导，更准确地保留主体。",
+        "Standard keeps the recipe's sampling; Fast uses a fixed 4-step distilled program; Explore uses 8 steps without LoRAs for wider variation.": "标准保留配方的采样设置；快速使用固定的 4 步加速程序；探索使用 8 步且不加载 LoRA，以获得更大的变化。"
+      }
+    },
+    "variant": "",
+    "version": "1",
+    "visual_relay_modes": [
+      "fast",
+      "fidelity"
+    ],
+    "workflows": [
+      "standard",
+      "fast",
+      "explore"
+    ]
+  },
+  "krea2/krea2-turbo__bf16.safetensors": {
+    "backend_params": [
+      "vae_degrid"
+    ],
+    "capabilities": [
+      "finish.model-upscale",
+      "finish.seedvr2",
+      "finish.blend",
+      "finish.cleanup",
+      "finish.restoration",
+      "finish.tonal-balance",
+      "finish.dlss5",
+      "conditioning.text",
+      "conditioning.identity",
+      "conditioning.structure",
+      "conditioning.style-reference",
+      "render.visual-relay",
+      "denoise.standard",
+      "denoise.fast-4",
+      "denoise.explore-8",
+      "denoise.style-reference-8",
+      "guidance.none",
+      "guidance.cfg",
+      "guidance.krea2-negative",
+      "finish.tiled-redraw",
+      "finish.color-match"
+    ],
+    "cfg_free_tasks": [
+      "structure_control",
+      "style_reference",
+      "visual_relay"
+    ],
+    "composer": {
+      "fixed_steps": null,
+      "steps_hint": "8 steps is the tuned default; fewer render sooner, more sharpen detail.",
+      "steps_hints": {},
+      "steps_max": 12,
+      "steps_min": 6,
+      "workflow_hint": "Standard keeps the recipe's sampling; Fast uses a fixed 4-step distilled program; Explore uses 8 steps without LoRAs for wider variation.",
+      "workflow_label": "Sampling",
+      "workflow_param": "workflow",
+      "workflows": [
+        {
+          "cfg": 1.0,
+          "creative_adapters": true,
+          "description": "",
+          "fixed_steps": false,
+          "id": "standard",
+          "label": "Standard",
+          "sampler": "er_sde",
+          "scheduler": "simple",
+          "steps": 8
+        },
+        {
+          "cfg": 1.0,
+          "creative_adapters": true,
+          "description": "",
+          "fixed_steps": true,
+          "id": "fast",
+          "label": "Fast · 4-step distilled",
+          "sampler": "euler",
+          "scheduler": "simple",
+          "steps": 4
+        },
+        {
+          "cfg": 1.0,
+          "creative_adapters": false,
+          "description": "",
+          "fixed_steps": true,
+          "id": "explore",
+          "label": "Explore · 8 steps",
+          "sampler": "euler",
+          "scheduler": "simple",
+          "steps": 8
+        }
+      ]
+    },
+    "decode_vae_labels": {
+      "qwen-image-16ch__bf16.safetensors": "Qwen Image 16ch · BF16",
+      "wan2.1-vae__f16.pth": "Wan2.1 VAE · FP16"
+    },
+    "decode_vaes": [
+      "qwen-image-16ch__bf16.safetensors",
+      "wan2.1-vae__f16.pth"
+    ],
+    "default_cfg": 1.0,
+    "default_negative_prompt": "",
+    "default_sampler": "er_sde",
+    "default_scheduler": "simple",
+    "default_steps": 8,
+    "display_name": "Krea 2",
+    "family": "krea2",
+    "family_label": "Krea 2",
+    "features": [
+      "decode_vae",
+      "loras",
+      "negative_guidance",
+      "prompt_adherence",
+      "seed_variance"
+    ],
+    "fixed_steps": null,
+    "guidance_modes": [
+      "none",
+      "cfg",
+      "krea2_negative"
+    ],
+    "id": "krea2",
+    "latent": {
+      "channels": 16,
+      "downsample": 8
+    },
+    "latent_arch": "krea2_16ch",
+    "license": {
+      "commercial_use": true,
+      "id": "krea-2-community-license",
+      "terms": "Commercial use is permitted while trailing annual revenue is below USD 1M; above that an Enterprise License from Krea is required.",
+      "url": "https://huggingface.co/krea/Krea-2-Raw"
+    },
+    "lora_families": [
+      "krea2"
+    ],
+    "lora_formats": [
+      "peft_transformer",
+      "native_diffusion_model",
+      "kohya_lora_unet",
+      "lokr"
+    ],
+    "minimum_cfg": null,
+    "model_badge": "BF16",
+    "model_label": "Krea 2 Turbo",
+    "output_alpha": false,
+    "redraw_multiple": 16,
+    "reference_modes": [
+      {
+        "alpha_output": false,
+        "default_prompt": "",
+        "id": "identity",
+        "keeps_loras": false,
+        "label": "Identity Edit",
+        "roles": [
+          {
+            "mask": false,
+            "max": 1,
+            "min": 0,
+            "role": "scene"
+          },
+          {
+            "mask": false,
+            "max": 1,
+            "min": 1,
+            "role": "subject"
+          },
+          {
+            "mask": true,
+            "max": 1,
+            "min": 0,
+            "role": "subject_mask"
+          }
+        ],
+        "settings": {
+          "sampler_name": "euler",
+          "scheduler": "simple"
+        },
+        "source_canvas": false,
+        "strength": null,
+        "task": "edit",
+        "variant_text": {},
+        "variants": []
+      },
+      {
+        "alpha_output": false,
+        "default_prompt": "",
+        "id": "style",
+        "keeps_loras": false,
+        "label": "Style Reference",
+        "roles": [
+          {
+            "mask": false,
+            "max": 2,
+            "min": 1,
+            "role": "style"
+          }
+        ],
+        "settings": {
+          "batch_size": 1,
+          "cfg": 1.0,
+          "negative_guidance_strength": 0.0,
+          "prompt_adherence_strength": 0.0,
+          "prompt_adherence_text_scale": 1.0,
+          "run_color_match": false,
+          "run_tiled_redraw": false,
+          "seed_variance_strength": 0.0,
+          "steps": 8,
+          "visual_relay_mode": "off",
+          "workflow": "standard"
+        },
+        "source_canvas": false,
+        "strength": null,
+        "task": "style_reference",
+        "variant_text": {},
+        "variants": []
+      },
+      {
+        "alpha_output": false,
+        "default_prompt": "",
+        "id": "structure",
+        "keeps_loras": true,
+        "label": "Structure control",
+        "roles": [
+          {
+            "mask": false,
+            "max": 1,
+            "min": 1,
+            "role": "structure"
+          }
+        ],
+        "settings": {},
+        "source_canvas": false,
+        "strength": [
+          0.01,
+          2.0
+        ],
+        "task": "structure_control",
+        "variant_text": {
+          "fast": {
+            "description": "Preserve composition and pose with visual grounding and Depth.",
+            "label": "Fast"
+          },
+          "fidelity": {
+            "description": "Also use Identity guidance and a clean source latent to retain the subject more closely.",
+            "label": "High fidelity"
+          }
+        },
+        "variants": [
+          "fast",
+          "fidelity"
+        ]
+      }
+    ],
+    "refine_defaults": {
+      "cfg": 1.0,
+      "color_match": true,
+      "denoise": 0.1,
+      "large_canvas_threshold": 1536,
+      "large_canvas_upscale_by": 2.0,
+      "sampler": "euler",
+      "scheduler": "simple",
+      "steps": 2,
+      "upscale_by": 2.0
+    },
+    "render_stages": [
+      "conditioning",
+      "sampling",
+      "decode"
+    ],
+    "required_roles": [
+      "dit",
+      "text_encoder",
+      "vae"
+    ],
+    "resolution": {
+      "max_aspect": null,
+      "max_dimension": 4096,
+      "max_pixels": 16777216,
+      "min_dimension": 0,
+      "multiple": 8,
+      "task_max_pixels": {
+        "edit": 2000000,
+        "structure_control": 4300000,
+        "visual_relay": 4300000
+      }
+    },
+    "samplers": [
+      "dpm_2_ancestral",
+      "dpmpp_2s_ancestral",
+      "dpmpp_sde_gpu",
+      "er_sde",
+      "euler",
+      "euler_ancestral",
+      "exp_heun_2_x0",
+      "heun",
+      "heunpp2",
+      "res_multistep",
+      "sa_solver_pece"
+    ],
+    "schedulers": [
+      "beta",
+      "normal",
+      "sgm_uniform",
+      "simple"
+    ],
+    "schema_version": 1,
+    "tasks": [
+      "edit",
+      "refine",
+      "structure_control",
+      "style_reference",
+      "text_to_image",
+      "visual_relay"
+    ],
+    "translations": {
+      "zh-CN": {
+        "8 steps is the tuned default; fewer render sooner, more sharpen detail.": "8 步是调优后的默认值；更少步数更快，更多步数细节更锐利。",
+        "Also use Identity guidance and a clean source latent to retain the subject more closely.": "同时使用身份引导和原图 clean latent，更准确地保留主体。",
+        "Explore": "探索",
+        "Explore · 8 steps": "探索 · 8 步",
+        "Fast · 4-step distilled": "快速 · 4 步加速",
+        "Faster. Preserves composition with a reference image and depth guidance.": "速度更快；使用参考图和深度引导保留构图。",
+        "High fidelity": "高保真",
+        "Identity Edit": "身份编辑",
+        "Preserve composition and pose with visual grounding and Depth.": "通过视觉定位和 Depth 保留构图与姿势。",
+        "Slower. Adds identity guidance to preserve the subject more closely.": "速度较慢；增加身份引导，更准确地保留主体。",
+        "Standard keeps the recipe's sampling; Fast uses a fixed 4-step distilled program; Explore uses 8 steps without LoRAs for wider variation.": "标准保留配方的采样设置；快速使用固定的 4 步加速程序；探索使用 8 步且不加载 LoRA，以获得更大的变化。"
+      }
+    },
+    "variant": "",
+    "version": "1",
+    "visual_relay_modes": [
+      "fast",
+      "fidelity"
+    ],
+    "workflows": [
+      "standard",
+      "fast",
+      "explore"
+    ]
+  },
+  "moss_image/moss-local-finetune__bf16.safetensors": {
+    "backend_params": [],
     "capabilities": [
       "finish.model-upscale",
       "finish.seedvr2",
@@ -185,11 +1443,12 @@
       "conditioning.text",
       "denoise.moss-image",
       "denoise.moss-image-fast-dmd",
-      "finish.tiled-redraw",
-      "finish.color-match",
       "guidance.none",
-      "guidance.cfg"
+      "guidance.cfg",
+      "finish.tiled-redraw",
+      "finish.color-match"
     ],
+    "cfg_free_tasks": [],
     "composer": {
       "fixed_steps": null,
       "steps_hint": "MOSS Universal: 25 steps, CFG 3, ER-SDE, beta schedule, 2 MP (works across all MOSS models).",
@@ -200,9 +1459,11 @@
       "steps_min": 1,
       "workflow_hint": "Standard (25 steps) is recommended for maximum stability; Fast (12-step DMD) halves sampling time using the built-in DMD LoRA at 0.5 strength.",
       "workflow_label": "MOSS workflow",
-      "workflow_param": "moss_workflow",
+      "workflow_param": "workflow",
       "workflows": [
         {
+          "cfg": 3.0,
+          "creative_adapters": true,
           "description": "",
           "fixed_steps": false,
           "id": "standard",
@@ -212,6 +1473,8 @@
           "steps": 25
         },
         {
+          "cfg": 3.0,
+          "creative_adapters": true,
           "description": "",
           "fixed_steps": false,
           "id": "fast",
@@ -222,8 +1485,11 @@
         }
       ]
     },
+    "decode_vae_labels": {
+      "flux2-vae__f32.safetensors": "Flux2 VAE · FP32"
+    },
     "decode_vaes": [
-      "flux2-vae__bf16.safetensors"
+      "flux2-vae__f32.safetensors"
     ],
     "default_cfg": 3.0,
     "default_negative_prompt": "Amputee, severed hands, severed feet, twisted arms, twisted legs, multiple arms, multiple thighs, extra fingers, fused fingers, melted limbs, worst quality, bad anatomy, watermark, jpeg artifacts",
@@ -231,11 +1497,12 @@
     "default_scheduler": "beta",
     "default_steps": 25,
     "display_name": "MOSS-Image SFT",
-    "edit_mask": false,
-    "edit_modes": [],
-    "edit_preserve_unedited": false,
     "family": "moss_image",
     "family_label": "MOSS-Image",
+    "features": [
+      "decode_vae",
+      "loras"
+    ],
     "fixed_steps": null,
     "guidance_modes": [
       "none",
@@ -243,7 +1510,6 @@
     ],
     "id": "moss_image",
     "latent": {
-      "arch": "flux2_32ch",
       "channels": 128,
       "downsample": 16
     },
@@ -261,20 +1527,21 @@
       "peft_transformer",
       "kohya_lora_unet"
     ],
-    "max_references": {},
     "minimum_cfg": 1,
-    "model_badge": "V7.2 · FP8",
-    "model_label": "Moody Mix",
+    "model_badge": "BF16",
+    "model_label": "Local Finetune",
     "output_alpha": false,
+    "redraw_multiple": 16,
+    "reference_modes": [],
     "refine_defaults": {
+      "cfg": 2.5,
       "color_match": false,
-      "default_cfg": 2.5,
       "denoise": 0.2,
       "large_canvas_threshold": 1536,
       "large_canvas_upscale_by": 1.5,
       "sampler": "er_sde",
       "scheduler": "beta",
-      "steps": 25,
+      "steps": 5,
       "upscale_by": 1.5
     },
     "render_stages": [
@@ -289,11 +1556,11 @@
       "vae"
     ],
     "resolution": {
+      "max_aspect": null,
       "max_dimension": 4096,
       "max_pixels": 16777216,
+      "min_dimension": 0,
       "multiple": 16,
-      "preset_long_side": {},
-      "presets": [],
       "task_max_pixels": {}
     },
     "samplers": [
@@ -404,262 +1671,26 @@
       "refine",
       "text_to_image"
     ],
-    "variant": "sft",
-    "version": "1"
-  },
-  "moss_image/moss-pornmaster__v2-int8_convrot.safetensors": {
-    "backend_params": [
-      "model",
-      "decode_vae",
-      "steps",
-      "seed",
-      "cfg",
-      "loras",
-      "moss_workflow"
-    ],
-    "capabilities": [
-      "finish.model-upscale",
-      "finish.seedvr2",
-      "finish.blend",
-      "finish.cleanup",
-      "finish.restoration",
-      "finish.tonal-balance",
-      "finish.dlss5",
-      "conditioning.text",
-      "denoise.moss-image",
-      "denoise.moss-image-fast-dmd",
-      "finish.tiled-redraw",
-      "finish.color-match",
-      "guidance.none",
-      "guidance.cfg"
-    ],
-    "composer": {
-      "fixed_steps": null,
-      "steps_hint": "MOSS Universal: 25 steps, CFG 3, ER-SDE, beta schedule, 2 MP (works across all MOSS models).",
-      "steps_hints": {
-        "fast": "Fast 12-step DMD: attaches built-in DMD LoRA at 0.50 with CFG 3, ER-SDE, simple schedule (~4.5s base). Raise steps to 16-20 when pairing with character LoRAs."
-      },
-      "steps_max": 100,
-      "steps_min": 1,
-      "workflow_hint": "Standard (25 steps) is recommended for maximum stability; Fast (12-step DMD) halves sampling time using the built-in DMD LoRA at 0.5 strength.",
-      "workflow_label": "MOSS workflow",
-      "workflow_param": "moss_workflow",
-      "workflows": [
-        {
-          "description": "",
-          "fixed_steps": false,
-          "id": "standard",
-          "label": "Standard (25 steps)",
-          "sampler": "er_sde",
-          "scheduler": "beta",
-          "steps": 25
-        },
-        {
-          "description": "",
-          "fixed_steps": false,
-          "id": "fast",
-          "label": "Fast · 12-step DMD",
-          "sampler": "er_sde",
-          "scheduler": "simple",
-          "steps": 12
-        }
-      ]
-    },
-    "decode_vaes": [
-      "flux2-vae__bf16.safetensors"
-    ],
-    "default_cfg": 3.0,
-    "default_negative_prompt": "Amputee, severed hands, severed feet, twisted arms, twisted legs, multiple arms, multiple thighs, extra fingers, fused fingers, melted limbs, worst quality, bad anatomy, watermark, jpeg artifacts",
-    "default_sampler": "er_sde",
-    "default_scheduler": "beta",
-    "default_steps": 25,
-    "display_name": "MOSS-Image SFT",
-    "edit_mask": false,
-    "edit_modes": [],
-    "edit_preserve_unedited": false,
-    "family": "moss_image",
-    "family_label": "MOSS-Image",
-    "fixed_steps": null,
-    "guidance_modes": [
-      "none",
-      "cfg"
-    ],
-    "id": "moss_image",
-    "latent": {
-      "arch": "flux2_32ch",
-      "channels": 128,
-      "downsample": 16
-    },
-    "latent_arch": "flux2_32ch",
-    "license": {
-      "commercial_use": true,
-      "id": "apache-2.0",
-      "url": "https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT"
-    },
-    "lora_families": [
-      "moss_image"
-    ],
-    "lora_formats": [
-      "native_diffusion_model",
-      "peft_transformer",
-      "kohya_lora_unet"
-    ],
-    "max_references": {},
-    "minimum_cfg": 1,
-    "model_badge": "V2 · INT8",
-    "model_label": "PornMaster",
-    "output_alpha": false,
-    "refine_defaults": {
-      "color_match": false,
-      "default_cfg": 2.5,
-      "denoise": 0.2,
-      "large_canvas_threshold": 1536,
-      "large_canvas_upscale_by": 1.5,
-      "sampler": "er_sde",
-      "scheduler": "beta",
-      "steps": 25,
-      "upscale_by": 1.5
-    },
-    "render_stages": [
-      "conditioning",
-      "sampling",
-      "decode"
-    ],
-    "required_roles": [
-      "dit",
-      "text_encoder",
-      "tokenizer",
-      "vae"
-    ],
-    "resolution": {
-      "max_dimension": 4096,
-      "max_pixels": 16777216,
-      "multiple": 16,
-      "preset_long_side": {},
-      "presets": [],
-      "task_max_pixels": {}
-    },
-    "samplers": [
-      "er_sde",
-      "euler"
-    ],
-    "sampling_profile": "universal",
-    "schedulers": [
-      "beta",
-      "simple",
-      "moss"
-    ],
-    "schema_version": 1,
-    "sizes": [
-      {
-        "height": 1440,
-        "label": "Square",
-        "orientation": "square",
-        "ratio": "1:1",
-        "width": 1440
-      },
-      {
-        "height": 1760,
-        "label": "Portrait Photo",
-        "orientation": "portrait",
-        "ratio": "2:3",
-        "width": 1184
-      },
-      {
-        "height": 1184,
-        "label": "Photo",
-        "orientation": "landscape",
-        "ratio": "3:2",
-        "width": 1760
-      },
-      {
-        "height": 1664,
-        "label": "Portrait Standard",
-        "orientation": "portrait",
-        "ratio": "3:4",
-        "width": 1248
-      },
-      {
-        "height": 1248,
-        "label": "Standard",
-        "orientation": "landscape",
-        "ratio": "4:3",
-        "width": 1664
-      },
-      {
-        "height": 1632,
-        "label": "Portrait Social",
-        "orientation": "portrait",
-        "ratio": "4:5",
-        "width": 1280
-      },
-      {
-        "height": 1280,
-        "label": "Social",
-        "orientation": "landscape",
-        "ratio": "5:4",
-        "width": 1632
-      },
-      {
-        "height": 1856,
-        "label": "Tall Portrait",
-        "orientation": "portrait",
-        "ratio": "3:5",
-        "width": 1120
-      },
-      {
-        "height": 1120,
-        "label": "Wide Photo",
-        "orientation": "landscape",
-        "ratio": "5:3",
-        "width": 1856
-      },
-      {
-        "height": 1920,
-        "label": "Portrait Widescreen",
-        "orientation": "portrait",
-        "ratio": "9:16",
-        "width": 1088
-      },
-      {
-        "height": 1088,
-        "label": "Widescreen",
-        "orientation": "landscape",
-        "ratio": "16:9",
-        "width": 1920
-      },
-      {
-        "height": 2208,
-        "label": "Portrait Ultrawide",
-        "orientation": "portrait",
-        "ratio": "9:21",
-        "width": 960
-      },
-      {
-        "height": 960,
-        "label": "Ultrawide",
-        "orientation": "landscape",
-        "ratio": "21:9",
-        "width": 2208
+    "translations": {
+      "zh-CN": {
+        "Fast 12-step DMD: attaches built-in DMD LoRA at 0.50 with CFG 3, ER-SDE, simple schedule (~4.5s base). Raise steps to 16-20 when pairing with character LoRAs.": "快速 12 步 DMD：自动启用内置 DMD LoRA（0.50），CFG 3，ER-SDE，simple 调度（底图约 4.5s）；搭配人物 LoRA 时可调高至 16-20 步。",
+        "Fast · 12-step DMD": "快速 · 12 步 DMD",
+        "MOSS Universal: 25 steps, CFG 3, ER-SDE, beta schedule, 2 MP (works across all MOSS models).": "MOSS 通用设定：25 步，CFG 3，ER-SDE，beta 调度，2 MP（全 MOSS 模型通用）。",
+        "MOSS workflow": "MOSS 工作流",
+        "Standard (25 steps)": "标准（25 步推荐）",
+        "Standard (25 steps) is recommended for maximum stability; Fast (12-step DMD) halves sampling time using the built-in DMD LoRA at 0.5 strength.": "标准（25 步）为全 MOSS 通用稳定设定；快速（12 步 DMD）自动启用内置 DMD LoRA（强度 0.5），速度翻倍。"
       }
-    ],
-    "tasks": [
-      "refine",
-      "text_to_image"
-    ],
+    },
     "variant": "sft",
-    "version": "1"
+    "version": "1",
+    "visual_relay_modes": [],
+    "workflows": [
+      "standard",
+      "fast"
+    ]
   },
   "moss_image_sft": {
-    "backend_params": [
-      "model",
-      "decode_vae",
-      "steps",
-      "seed",
-      "cfg",
-      "loras",
-      "moss_workflow"
-    ],
+    "backend_params": [],
     "capabilities": [
       "finish.model-upscale",
       "finish.seedvr2",
@@ -671,11 +1702,12 @@
       "conditioning.text",
       "denoise.moss-image",
       "denoise.moss-image-fast-dmd",
-      "finish.tiled-redraw",
-      "finish.color-match",
       "guidance.none",
-      "guidance.cfg"
+      "guidance.cfg",
+      "finish.tiled-redraw",
+      "finish.color-match"
     ],
+    "cfg_free_tasks": [],
     "composer": {
       "fixed_steps": null,
       "steps_hint": "MOSS Universal: 25 steps, CFG 3, ER-SDE, beta schedule, 2 MP (works across all MOSS models).",
@@ -686,9 +1718,11 @@
       "steps_min": 1,
       "workflow_hint": "Standard (25 steps) is recommended for maximum stability; Fast (12-step DMD) halves sampling time using the built-in DMD LoRA at 0.5 strength.",
       "workflow_label": "MOSS workflow",
-      "workflow_param": "moss_workflow",
+      "workflow_param": "workflow",
       "workflows": [
         {
+          "cfg": 3.0,
+          "creative_adapters": true,
           "description": "",
           "fixed_steps": false,
           "id": "standard",
@@ -698,6 +1732,8 @@
           "steps": 25
         },
         {
+          "cfg": 3.0,
+          "creative_adapters": true,
           "description": "",
           "fixed_steps": false,
           "id": "fast",
@@ -708,8 +1744,11 @@
         }
       ]
     },
+    "decode_vae_labels": {
+      "flux2-vae__f32.safetensors": "Flux2 VAE · FP32"
+    },
     "decode_vaes": [
-      "flux2-vae__bf16.safetensors"
+      "flux2-vae__f32.safetensors"
     ],
     "default_cfg": 3.0,
     "default_negative_prompt": "Amputee, severed hands, severed feet, twisted arms, twisted legs, multiple arms, multiple thighs, extra fingers, fused fingers, melted limbs, worst quality, bad anatomy, watermark, jpeg artifacts",
@@ -717,11 +1756,12 @@
     "default_scheduler": "beta",
     "default_steps": 25,
     "display_name": "MOSS-Image SFT",
-    "edit_mask": false,
-    "edit_modes": [],
-    "edit_preserve_unedited": false,
     "family": "moss_image",
     "family_label": "MOSS-Image",
+    "features": [
+      "decode_vae",
+      "loras"
+    ],
     "fixed_steps": null,
     "guidance_modes": [
       "none",
@@ -729,7 +1769,6 @@
     ],
     "id": "moss_image",
     "latent": {
-      "arch": "flux2_32ch",
       "channels": 128,
       "downsample": 16
     },
@@ -747,20 +1786,21 @@
       "peft_transformer",
       "kohya_lora_unet"
     ],
-    "max_references": {},
     "minimum_cfg": 1,
     "model_badge": "",
-    "model_label": "Moss Image SFT",
+    "model_label": "MOSS-Image SFT",
     "output_alpha": false,
+    "redraw_multiple": 16,
+    "reference_modes": [],
     "refine_defaults": {
+      "cfg": 2.5,
       "color_match": false,
-      "default_cfg": 2.5,
       "denoise": 0.2,
       "large_canvas_threshold": 1536,
       "large_canvas_upscale_by": 1.5,
       "sampler": "er_sde",
       "scheduler": "beta",
-      "steps": 25,
+      "steps": 5,
       "upscale_by": 1.5
     },
     "render_stages": [
@@ -775,11 +1815,11 @@
       "vae"
     ],
     "resolution": {
+      "max_aspect": null,
       "max_dimension": 4096,
       "max_pixels": 16777216,
+      "min_dimension": 0,
       "multiple": 16,
-      "preset_long_side": {},
-      "presets": [],
       "task_max_pixels": {}
     },
     "samplers": [
@@ -890,17 +1930,26 @@
       "refine",
       "text_to_image"
     ],
+    "translations": {
+      "zh-CN": {
+        "Fast 12-step DMD: attaches built-in DMD LoRA at 0.50 with CFG 3, ER-SDE, simple schedule (~4.5s base). Raise steps to 16-20 when pairing with character LoRAs.": "快速 12 步 DMD：自动启用内置 DMD LoRA（0.50），CFG 3，ER-SDE，simple 调度（底图约 4.5s）；搭配人物 LoRA 时可调高至 16-20 步。",
+        "Fast · 12-step DMD": "快速 · 12 步 DMD",
+        "MOSS Universal: 25 steps, CFG 3, ER-SDE, beta schedule, 2 MP (works across all MOSS models).": "MOSS 通用设定：25 步，CFG 3，ER-SDE，beta 调度，2 MP（全 MOSS 模型通用）。",
+        "MOSS workflow": "MOSS 工作流",
+        "Standard (25 steps)": "标准（25 步推荐）",
+        "Standard (25 steps) is recommended for maximum stability; Fast (12-step DMD) halves sampling time using the built-in DMD LoRA at 0.5 strength.": "标准（25 步）为全 MOSS 通用稳定设定；快速（12 步 DMD）自动启用内置 DMD LoRA（强度 0.5），速度翻倍。"
+      }
+    },
     "variant": "sft",
-    "version": "1"
+    "version": "1",
+    "visual_relay_modes": [],
+    "workflows": [
+      "standard",
+      "fast"
+    ]
   },
   "moss_image_sft_dmd": {
-    "backend_params": [
-      "model",
-      "decode_vae",
-      "steps",
-      "seed",
-      "cfg"
-    ],
+    "backend_params": [],
     "capabilities": [
       "finish.model-upscale",
       "finish.seedvr2",
@@ -910,9 +1959,10 @@
       "finish.tonal-balance",
       "finish.dlss5",
       "conditioning.text",
-      "guidance.none",
-      "denoise.moss-image-dmd-8"
+      "denoise.moss-image-dmd-8",
+      "guidance.none"
     ],
+    "cfg_free_tasks": [],
     "composer": {
       "fixed_steps": 8,
       "steps_hint": "MOSS DMD: 8 steps, no CFG, Euler, shift 5.",
@@ -924,27 +1974,29 @@
       "workflow_param": null,
       "workflows": []
     },
+    "decode_vae_labels": {
+      "flux2-vae__f32.safetensors": "Flux2 VAE · FP32"
+    },
     "decode_vaes": [
-      "flux2-vae__bf16.safetensors"
+      "flux2-vae__f32.safetensors"
     ],
-    "default_cfg": 1,
+    "default_cfg": 1.0,
     "default_negative_prompt": "",
     "default_sampler": "euler",
     "default_scheduler": "moss",
     "default_steps": 8,
     "display_name": "MOSS-Image SFT (8-step DMD)",
-    "edit_mask": false,
-    "edit_modes": [],
-    "edit_preserve_unedited": false,
     "family": "moss_image",
     "family_label": "MOSS-Image",
+    "features": [
+      "decode_vae"
+    ],
     "fixed_steps": 8,
     "guidance_modes": [
       "none"
     ],
     "id": "moss_image_dmd",
     "latent": {
-      "arch": "flux2_32ch",
       "channels": 128,
       "downsample": 16
     },
@@ -956,11 +2008,12 @@
     },
     "lora_families": [],
     "lora_formats": [],
-    "max_references": {},
     "minimum_cfg": 1,
     "model_badge": "",
-    "model_label": "Moss Image SFT DMD",
+    "model_label": "MOSS-Image SFT 8-step DMD",
     "output_alpha": false,
+    "redraw_multiple": 16,
+    "reference_modes": [],
     "refine_defaults": null,
     "render_stages": [
       "conditioning",
@@ -975,11 +2028,11 @@
       "adapter"
     ],
     "resolution": {
+      "max_aspect": null,
       "max_dimension": 4096,
       "max_pixels": 16777216,
+      "min_dimension": 0,
       "multiple": 16,
-      "preset_long_side": {},
-      "presets": [],
       "task_max_pixels": {}
     },
     "samplers": [
@@ -992,18 +2045,21 @@
     "tasks": [
       "text_to_image"
     ],
+    "translations": {
+      "zh-CN": {
+        "MOSS DMD: 8 steps, no CFG, Euler, shift 5.": "MOSS DMD：8 步，无 CFG，Euler，偏移 5。"
+      }
+    },
     "variant": "dmd",
-    "version": "1"
+    "version": "1",
+    "visual_relay_modes": [],
+    "workflows": [
+      "standard"
+    ]
   },
   "qwen_image/qwen-image-2.1__bf16.safetensors": {
     "backend_params": [
-      "model",
-      "vae_degrid",
-      "steps",
-      "seed",
-      "cfg",
-      "sampler",
-      "scheduler"
+      "vae_degrid"
     ],
     "capabilities": [
       "finish.model-upscale",
@@ -1021,6 +2077,7 @@
       "finish.tiled-redraw",
       "finish.color-match"
     ],
+    "cfg_free_tasks": [],
     "composer": {
       "fixed_steps": null,
       "steps_hint": "Qwen Image 2.1: 25 steps, Euler, simple schedule, CFG 1 (raise CFG only when using negative prompt).",
@@ -1032,21 +2089,17 @@
       "workflow_param": null,
       "workflows": []
     },
+    "decode_vae_labels": {},
     "decode_vaes": [],
-    "default_cfg": 1,
+    "default_cfg": 1.0,
     "default_negative_prompt": "",
     "default_sampler": "euler",
     "default_scheduler": "simple",
     "default_steps": 25,
     "display_name": "Qwen Image 2.1",
-    "edit_mask": false,
-    "edit_modes": [
-      "instruction",
-      "remove_background"
-    ],
-    "edit_preserve_unedited": false,
     "family": "qwen_image",
     "family_label": "Qwen Image 2.1",
+    "features": [],
     "fixed_steps": null,
     "guidance_modes": [
       "none",
@@ -1054,7 +2107,6 @@
     ],
     "id": "qwen_image",
     "latent": {
-      "arch": "qwen_image_64ch_rgba",
       "channels": 64,
       "downsample": 16
     },
@@ -1066,14 +2118,63 @@
     },
     "lora_families": [],
     "lora_formats": [],
-    "max_references": {
-      "edit": 10
-    },
     "minimum_cfg": 1,
     "model_badge": "BF16",
-    "model_label": "2.1",
+    "model_label": "Qwen Image 2.1",
     "output_alpha": true,
+    "redraw_multiple": 32,
+    "reference_modes": [
+      {
+        "alpha_output": false,
+        "default_prompt": "",
+        "id": "instruction",
+        "keeps_loras": true,
+        "label": "Image edit",
+        "roles": [
+          {
+            "mask": false,
+            "max": 1,
+            "min": 1,
+            "role": "source"
+          },
+          {
+            "mask": false,
+            "max": 9,
+            "min": 0,
+            "role": "reference"
+          }
+        ],
+        "settings": {},
+        "source_canvas": true,
+        "strength": null,
+        "task": "edit",
+        "variant_text": {},
+        "variants": []
+      },
+      {
+        "alpha_output": true,
+        "default_prompt": "Remove the background, and output a PNG image",
+        "id": "remove_background",
+        "keeps_loras": true,
+        "label": "Remove background",
+        "roles": [
+          {
+            "mask": false,
+            "max": 1,
+            "min": 1,
+            "role": "source"
+          }
+        ],
+        "settings": {},
+        "source_canvas": true,
+        "strength": null,
+        "task": "edit",
+        "variant_text": {},
+        "variants": []
+      }
+    ],
     "refine_defaults": {
+      "cfg": 1.0,
       "color_match": true,
       "denoise": 0.35,
       "large_canvas_threshold": 1536,
@@ -1094,11 +2195,11 @@
       "vae"
     ],
     "resolution": {
+      "max_aspect": null,
       "max_dimension": 4096,
       "max_pixels": 16777216,
+      "min_dimension": 0,
       "multiple": 32,
-      "preset_long_side": {},
-      "presets": [],
       "task_max_pixels": {}
     },
     "samplers": [
@@ -1117,16 +2218,193 @@
       "refine",
       "text_to_image"
     ],
+    "translations": {
+      "zh-CN": {
+        "Qwen Image 2.1: 25 steps, Euler, simple schedule, CFG 1 (raise CFG only when using negative prompt).": "Qwen Image 2.1：25 步，Euler，simple 调度，CFG 1（仅在使用负面提示词时调高 CFG）。"
+      }
+    },
     "variant": "base",
-    "version": "1"
+    "version": "1",
+    "visual_relay_modes": [],
+    "workflows": [
+      "standard"
+    ]
   },
-  "z_image/z-image-turbo__bf16.safetensors": {
+  "qwen_image/qwen-image-local-finetune__bf16.safetensors": {
     "backend_params": [
-      "model",
-      "steps",
-      "seed",
+      "vae_degrid"
+    ],
+    "capabilities": [
+      "finish.model-upscale",
+      "finish.seedvr2",
+      "finish.blend",
+      "finish.cleanup",
+      "finish.restoration",
+      "finish.tonal-balance",
+      "finish.dlss5",
+      "conditioning.text",
+      "conditioning.edit",
+      "denoise.qwen-image-2.1",
+      "guidance.none",
+      "guidance.cfg",
+      "finish.tiled-redraw",
+      "finish.color-match"
+    ],
+    "cfg_free_tasks": [],
+    "composer": {
+      "fixed_steps": null,
+      "steps_hint": "Qwen Image 2.1: 25 steps, Euler, simple schedule, CFG 1 (raise CFG only when using negative prompt).",
+      "steps_hints": {},
+      "steps_max": 50,
+      "steps_min": 4,
+      "workflow_hint": "",
+      "workflow_label": "Workflow",
+      "workflow_param": null,
+      "workflows": []
+    },
+    "decode_vae_labels": {},
+    "decode_vaes": [],
+    "default_cfg": 1.0,
+    "default_negative_prompt": "",
+    "default_sampler": "euler",
+    "default_scheduler": "simple",
+    "default_steps": 25,
+    "display_name": "Qwen Image 2.1",
+    "family": "qwen_image",
+    "family_label": "Qwen Image 2.1",
+    "features": [],
+    "fixed_steps": null,
+    "guidance_modes": [
+      "none",
       "cfg"
     ],
+    "id": "qwen_image",
+    "latent": {
+      "channels": 64,
+      "downsample": 16
+    },
+    "latent_arch": "qwen_image_64ch_rgba",
+    "license": {
+      "commercial_use": true,
+      "id": "apache-2.0",
+      "url": "https://huggingface.co/Comfy-Org/Qwen-Image-2.1"
+    },
+    "lora_families": [],
+    "lora_formats": [],
+    "minimum_cfg": 1,
+    "model_badge": "BF16",
+    "model_label": "Local Finetune",
+    "output_alpha": true,
+    "redraw_multiple": 32,
+    "reference_modes": [
+      {
+        "alpha_output": false,
+        "default_prompt": "",
+        "id": "instruction",
+        "keeps_loras": true,
+        "label": "Image edit",
+        "roles": [
+          {
+            "mask": false,
+            "max": 1,
+            "min": 1,
+            "role": "source"
+          },
+          {
+            "mask": false,
+            "max": 9,
+            "min": 0,
+            "role": "reference"
+          }
+        ],
+        "settings": {},
+        "source_canvas": true,
+        "strength": null,
+        "task": "edit",
+        "variant_text": {},
+        "variants": []
+      },
+      {
+        "alpha_output": true,
+        "default_prompt": "Remove the background, and output a PNG image",
+        "id": "remove_background",
+        "keeps_loras": true,
+        "label": "Remove background",
+        "roles": [
+          {
+            "mask": false,
+            "max": 1,
+            "min": 1,
+            "role": "source"
+          }
+        ],
+        "settings": {},
+        "source_canvas": true,
+        "strength": null,
+        "task": "edit",
+        "variant_text": {},
+        "variants": []
+      }
+    ],
+    "refine_defaults": {
+      "cfg": 1.0,
+      "color_match": true,
+      "denoise": 0.35,
+      "large_canvas_threshold": 1536,
+      "large_canvas_upscale_by": 1.0,
+      "sampler": "euler",
+      "scheduler": "simple",
+      "steps": 12,
+      "upscale_by": 1.5
+    },
+    "render_stages": [
+      "conditioning",
+      "sampling",
+      "decode"
+    ],
+    "required_roles": [
+      "dit",
+      "text_encoder",
+      "vae"
+    ],
+    "resolution": {
+      "max_aspect": null,
+      "max_dimension": 4096,
+      "max_pixels": 16777216,
+      "min_dimension": 0,
+      "multiple": 32,
+      "task_max_pixels": {}
+    },
+    "samplers": [
+      "euler",
+      "er_sde",
+      "res_multistep"
+    ],
+    "schedulers": [
+      "simple",
+      "beta",
+      "normal"
+    ],
+    "schema_version": 1,
+    "tasks": [
+      "edit",
+      "refine",
+      "text_to_image"
+    ],
+    "translations": {
+      "zh-CN": {
+        "Qwen Image 2.1: 25 steps, Euler, simple schedule, CFG 1 (raise CFG only when using negative prompt).": "Qwen Image 2.1：25 步，Euler，simple 调度，CFG 1（仅在使用负面提示词时调高 CFG）。"
+      }
+    },
+    "variant": "base",
+    "version": "1",
+    "visual_relay_modes": [],
+    "workflows": [
+      "standard"
+    ]
+  },
+  "z_image/z-image-local-finetune__bf16.safetensors": {
+    "backend_params": [],
     "capabilities": [
       "finish.model-upscale",
       "finish.seedvr2",
@@ -1141,6 +2419,7 @@
       "finish.tiled-redraw",
       "finish.color-match"
     ],
+    "cfg_free_tasks": [],
     "composer": {
       "fixed_steps": null,
       "steps_hint": "Z-Image Turbo: 9 steps, Euler, no CFG (CFG 1).",
@@ -1152,25 +2431,23 @@
       "workflow_param": null,
       "workflows": []
     },
+    "decode_vae_labels": {},
     "decode_vaes": [],
-    "default_cfg": 1,
+    "default_cfg": 1.0,
     "default_negative_prompt": "",
     "default_sampler": "euler",
     "default_scheduler": "simple",
     "default_steps": 9,
     "display_name": "Z-Image Turbo",
-    "edit_mask": false,
-    "edit_modes": [],
-    "edit_preserve_unedited": false,
     "family": "z_image",
     "family_label": "Z-Image Turbo",
+    "features": [],
     "fixed_steps": null,
     "guidance_modes": [
       "none"
     ],
     "id": "z_image",
     "latent": {
-      "arch": "flux1_16ch",
       "channels": 16,
       "downsample": 8
     },
@@ -1182,19 +2459,21 @@
     },
     "lora_families": [],
     "lora_formats": [],
-    "max_references": {},
     "minimum_cfg": 1,
     "model_badge": "BF16",
-    "model_label": "Turbo",
+    "model_label": "Local Finetune",
     "output_alpha": false,
+    "redraw_multiple": 16,
+    "reference_modes": [],
     "refine_defaults": {
+      "cfg": 1.0,
       "color_match": true,
       "denoise": 0.35,
       "large_canvas_threshold": 1536,
       "large_canvas_upscale_by": 1.0,
       "sampler": "euler",
       "scheduler": "simple",
-      "steps": 9,
+      "steps": 3,
       "upscale_by": 1.5
     },
     "render_stages": [
@@ -1208,11 +2487,11 @@
       "vae"
     ],
     "resolution": {
+      "max_aspect": null,
       "max_dimension": 4096,
       "max_pixels": 16777216,
+      "min_dimension": 0,
       "multiple": 16,
-      "preset_long_side": {},
-      "presets": [],
       "task_max_pixels": {}
     },
     "samplers": [
@@ -1226,7 +2505,130 @@
       "refine",
       "text_to_image"
     ],
+    "translations": {
+      "zh-CN": {
+        "Z-Image Turbo: 9 steps, Euler, no CFG (CFG 1).": "Z-Image Turbo：9 步，Euler，无 CFG（CFG 1）。"
+      }
+    },
     "variant": "turbo",
-    "version": "1"
+    "version": "1",
+    "visual_relay_modes": [],
+    "workflows": [
+      "standard"
+    ]
+  },
+  "z_image/z-image-turbo__bf16.safetensors": {
+    "backend_params": [],
+    "capabilities": [
+      "finish.model-upscale",
+      "finish.seedvr2",
+      "finish.blend",
+      "finish.cleanup",
+      "finish.restoration",
+      "finish.tonal-balance",
+      "finish.dlss5",
+      "conditioning.text",
+      "denoise.z-image-turbo",
+      "guidance.none",
+      "finish.tiled-redraw",
+      "finish.color-match"
+    ],
+    "cfg_free_tasks": [],
+    "composer": {
+      "fixed_steps": null,
+      "steps_hint": "Z-Image Turbo: 9 steps, Euler, no CFG (CFG 1).",
+      "steps_hints": {},
+      "steps_max": 16,
+      "steps_min": 4,
+      "workflow_hint": "",
+      "workflow_label": "Workflow",
+      "workflow_param": null,
+      "workflows": []
+    },
+    "decode_vae_labels": {},
+    "decode_vaes": [],
+    "default_cfg": 1.0,
+    "default_negative_prompt": "",
+    "default_sampler": "euler",
+    "default_scheduler": "simple",
+    "default_steps": 9,
+    "display_name": "Z-Image Turbo",
+    "family": "z_image",
+    "family_label": "Z-Image Turbo",
+    "features": [],
+    "fixed_steps": null,
+    "guidance_modes": [
+      "none"
+    ],
+    "id": "z_image",
+    "latent": {
+      "channels": 16,
+      "downsample": 8
+    },
+    "latent_arch": "flux1_16ch",
+    "license": {
+      "commercial_use": true,
+      "id": "apache-2.0",
+      "url": "https://huggingface.co/Tongyi-MAI/Z-Image-Turbo"
+    },
+    "lora_families": [],
+    "lora_formats": [],
+    "minimum_cfg": 1,
+    "model_badge": "BF16",
+    "model_label": "Z-Image Turbo",
+    "output_alpha": false,
+    "redraw_multiple": 16,
+    "reference_modes": [],
+    "refine_defaults": {
+      "cfg": 1.0,
+      "color_match": true,
+      "denoise": 0.35,
+      "large_canvas_threshold": 1536,
+      "large_canvas_upscale_by": 1.0,
+      "sampler": "euler",
+      "scheduler": "simple",
+      "steps": 3,
+      "upscale_by": 1.5
+    },
+    "render_stages": [
+      "conditioning",
+      "sample"
+    ],
+    "required_roles": [
+      "dit",
+      "text_encoder",
+      "tokenizer",
+      "vae"
+    ],
+    "resolution": {
+      "max_aspect": null,
+      "max_dimension": 4096,
+      "max_pixels": 16777216,
+      "min_dimension": 0,
+      "multiple": 16,
+      "task_max_pixels": {}
+    },
+    "samplers": [
+      "euler"
+    ],
+    "schedulers": [
+      "simple"
+    ],
+    "schema_version": 1,
+    "tasks": [
+      "refine",
+      "text_to_image"
+    ],
+    "translations": {
+      "zh-CN": {
+        "Z-Image Turbo: 9 steps, Euler, no CFG (CFG 1).": "Z-Image Turbo：9 步，Euler，无 CFG（CFG 1）。"
+      }
+    },
+    "variant": "turbo",
+    "version": "1",
+    "visual_relay_modes": [],
+    "workflows": [
+      "standard"
+    ]
   }
 }

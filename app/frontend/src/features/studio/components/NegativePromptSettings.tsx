@@ -1,7 +1,7 @@
 import type { ClipboardEvent } from "react";
 import { SettingsSection } from "../../../components/SettingsSection";
 import type { GenerationField, GenerationFormValues } from "../../../lib/generation";
-import type { ModelBackend } from "../../../types/api";
+import type { ComposerLimits, ModelBackend } from "../../../types/api";
 import { NEGATIVE_PROMPT_SUGGESTION } from "../domain/presentation";
 import type { StudioSettingsGroup } from "../domain/sections";
 import type { ComposerTextParams } from "../text";
@@ -17,6 +17,8 @@ interface NegativePromptSettingsProps {
   displayedError: (field: GenerationField) => string | undefined;
   guidanceSummary: string;
   handleNegativePromptPaste: (event: ClipboardEvent<HTMLInputElement>) => void;
+  /** The service's bounds; the controls leave them open until it answers. */
+  limits: ComposerLimits | undefined;
   negativeGuidanceAvailable: boolean;
   openSettings: Set<StudioSettingsGroup>;
   prefillNegativePrompt: () => void;
@@ -34,6 +36,7 @@ export function NegativePromptSettings({
   displayedError,
   guidanceSummary,
   handleNegativePromptPaste,
+  limits,
   negativeGuidanceAvailable,
   openSettings,
   prefillNegativePrompt,
@@ -45,11 +48,10 @@ export function NegativePromptSettings({
 }: NegativePromptSettingsProps) {
       const defaultNegGuard = selectedBackend?.default_negative_prompt ?? "";
       const negTrimmed = values.negativePrompt.trim();
+      // Match exactly what the toggle inserts and strips, so turning it off
+      // always takes effect.
       const guardEnabled = Boolean(
-        defaultNegGuard &&
-          (negTrimmed === defaultNegGuard ||
-            negTrimmed.toLowerCase().includes("severed hands") ||
-            negTrimmed.toLowerCase().includes("melted limbs")),
+        defaultNegGuard && negTrimmed.includes(defaultNegGuard),
       );
       const toggleNegGuard = (enabled: boolean) => {
         if (!defaultNegGuard) return;
@@ -84,17 +86,17 @@ export function NegativePromptSettings({
       <div className="advanced-grid">
         {defaultNegGuard && (
           <Field
-            id="moss-negative-guard"
+            id="default-negative-guard"
             label={c("Built-in anatomy filter")}
             inline
             className="field--wide"
             hint={c(
-              "Applies tested anti-distortion negative terms automatically on MOSS CFG runs (zero extra render time).",
+              "Applies the model's tested anti-distortion negative terms automatically on CFG runs (zero extra render time).",
             )}
           >
-            <label className="field__switch" htmlFor="moss-negative-guard">
+            <label className="field__switch" htmlFor="default-negative-guard">
               <input
-                id="moss-negative-guard"
+                id="default-negative-guard"
                 type="checkbox"
                 checked={guardEnabled}
                 onChange={(event) => toggleNegGuard(event.target.checked)}
@@ -145,8 +147,8 @@ export function NegativePromptSettings({
             disabled={!negativeGuidanceAvailable}
             type="number"
             inputMode="decimal"
-            min="0"
-            max="1"
+            min={limits?.negative_guidance_strength.min}
+            max={limits?.negative_guidance_strength.max}
             step="0.05"
             value={values.negativeGuidanceStrength}
             onChange={(event) =>
@@ -185,7 +187,7 @@ export function NegativePromptSettings({
             type="number"
             inputMode="numeric"
             min="1"
-            max="100"
+            max={limits?.max_steps}
             step="1"
             value={values.negativeGuidanceSteps}
             onChange={(event) =>

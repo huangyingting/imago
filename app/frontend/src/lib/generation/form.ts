@@ -4,32 +4,23 @@ import type {
   RecipeSettings,
   IdentityReference,
   StructureControlMode,
-  StructureControlType,
   LoraSelection,
   OutputFormat,
   AccelerationMode,
-  PerformanceMode,
   RestorationMode,
   VisualRelayMode,
-  VariationMode,
   Sampler,
   Scheduler,
   ModelBackend,
-  MossWorkflow,
+  ComposerLimits,
+  Dlss5Preset,
 } from "../../types/api";
-import {
-  DEFAULT_COMPOSER_STEPS,
-  DEFAULT_VISUAL_RELAY_SOURCE_PREFIX,
-  DEFAULT_VISUAL_RELAY_TARGET_PREFIX,
-} from "./capabilities";
 
 export interface GenerationFormValues {
   prompt: string;
-  performanceMode: PerformanceMode;
   accelerationMode: AccelerationMode;
-  variationMode: VariationMode;
-  mossWorkflow: MossWorkflow;
-  workflow?: string;
+  /** The selected model's workflow; every model offers "standard". */
+  workflow: string;
   editSource?: string;
   editReferences?: string[];
   editMask?: string;
@@ -44,13 +35,13 @@ export interface GenerationFormValues {
   model: string;
   decodeVae?: string;
   vaeDegrid: boolean;
+  magicPrompt: boolean;
   negativePrompt: string;
   cfg: string;
   sampler: "" | Sampler;
   scheduler: "" | Scheduler;
   negativeGuidanceStrength: string;
   negativeGuidanceSteps: string;
-  anatomyReview: boolean;
   finalCleanup: boolean;
   finalCleanupStrength: string;
   restorationMode: RestorationMode;
@@ -63,11 +54,11 @@ export interface GenerationFormValues {
   visualRelaySourcePrefix: string;
   visualRelayTargetPreset: string;
   visualRelayTargetPrefix: string;
-  structureControlType: StructureControlType;
   structureControlMode: StructureControlMode;
   structureControlStrength: string;
   outputSubdir: string;
-  outputFormat: OutputFormat;
+  /** Empty until the service's defaults load. */
+  outputFormat: "" | OutputFormat;
   loras: LoraSelection[];
   enhancementPreset: string;
   enhancementRevision: string;
@@ -80,6 +71,7 @@ export interface GenerationFormValues {
   tiledRedrawSampler: string;
   tiledRedrawScheduler: string;
   tiledRedrawDenoise: string;
+  tiledRedrawCfg: string;
   tiledRedrawTraversal: string;
   tiledRedrawSeed: string;
   colorMatchEnabled: boolean;
@@ -111,15 +103,28 @@ export interface GenerationFormValues {
   dlss5Seed: string;
 }
 
-export const DLSS5_BRIGHT_NATURAL_FORM = {
-  dlss5Intensity: "0.5",
-  dlss5Style: "0",
-  dlss5Tone: "1.5",
-  dlss5Structure: "1",
-  dlss5Skin: "-1",
-  dlss5AutoMask: true,
-  dlss5Seed: "0",
-};
+/** The DLSS 5 form fields of a published DLSS 5 preset, such as the
+ * service's bright natural settings. */
+export function dlss5PresetForm(preset: Dlss5Preset): Pick<
+  GenerationFormValues,
+  | "dlss5Intensity"
+  | "dlss5Style"
+  | "dlss5Tone"
+  | "dlss5Structure"
+  | "dlss5Skin"
+  | "dlss5AutoMask"
+  | "dlss5Seed"
+> {
+  return {
+    dlss5Intensity: String(preset.intensity),
+    dlss5Style: String(preset.style),
+    dlss5Tone: String(preset.tone),
+    dlss5Structure: String(preset.structure),
+    dlss5Skin: String(preset.skin),
+    dlss5AutoMask: preset.auto_mask,
+    dlss5Seed: String(preset.seed),
+  };
+}
 
 export function dlss5FormValues(values: GenerationFormValues) {
   return {
@@ -156,8 +161,31 @@ function roundTiesToEven(value: number): number {
   return Math.round(value);
 }
 
+/** The size rules the service publishes for the finishing stages: a redraw
+ * scales to its model's ``redraw_multiple`` and SeedVR2 crops to
+ * ``limits.enhancement.seedvr2.output_multiple``. Unknown until the service
+ * describes them. */
+export interface OutputSizeRules {
+  redrawMultiple: number | undefined;
+  seedvr2Multiple: number | undefined;
+}
+
+/** The output size rules of ``limits`` and the redraw model ``redrawBackend``. */
+export function outputSizeRules(
+  limits: ComposerLimits | undefined,
+  redrawBackend: ModelBackend | undefined,
+): OutputSizeRules {
+  return {
+    redrawMultiple: redrawBackend?.redraw_multiple,
+    seedvr2Multiple: limits?.enhancement.seedvr2.output_multiple,
+  };
+}
+
+/** The size the configured pipeline writes, as the service computes it;
+ * null when a stage's settings or size rule are unknown. */
 export function expectedOutputSize(
   values: OutputSizeValues,
+  rules: OutputSizeRules,
 ): { width: number; height: number } | null {
   let width = Number(values.width);
   let height = Number(values.height);
@@ -171,13 +199,14 @@ export function expectedOutputSize(
   }
   if (values.tiledRedrawEnabled) {
     const factor = Number(values.tiledRedrawUpscaleBy);
-    if (!Number.isFinite(factor) || factor <= 0) return null;
-    width = roundTiesToEven((width * factor) / 8) * 8;
-    height = roundTiesToEven((height * factor) / 8) * 8;
+    const multiple = rules.redrawMultiple;
+    if (!Number.isFinite(factor) || factor <= 0 || multiple === undefined) return null;
+    width = Math.max(multiple, roundTiesToEven((width * factor) / multiple) * multiple);
+    height = Math.max(multiple, roundTiesToEven((height * factor) / multiple) * multiple);
   }
   if (values.modelUpscaleEnabled) {
     const target = Number(values.modelUpscaleResolution);
-    if (!Number.isInteger(target) || target < 64 || target > 4096) return null;
+    if (!Number.isInteger(target) || target <= 0) return null;
     const scale = target / Math.max(width, height);
     width = Math.max(1, roundTiesToEven(width * scale));
     height = Math.max(1, roundTiesToEven(height * scale));
@@ -185,11 +214,13 @@ export function expectedOutputSize(
   if (values.seedvr2Enabled) {
     const target = Number(values.seedvr2Resolution);
     const maximum = Number(values.seedvr2MaxResolution);
+    const multiple = rules.seedvr2Multiple;
     if (
       !Number.isFinite(target) ||
       !Number.isFinite(maximum) ||
       target <= 0 ||
-      maximum <= 0
+      maximum <= 0 ||
+      multiple === undefined
     ) {
       return null;
     }
@@ -205,8 +236,8 @@ export function expectedOutputSize(
       width = Math.floor((target * width) / height);
       height = target;
     }
-    width -= width % 16;
-    height -= height % 16;
+    width -= width % multiple;
+    height -= height % multiple;
   }
   return { width, height };
 }
@@ -214,7 +245,6 @@ export function expectedOutputSize(
 export type GenerationField =
   | keyof GenerationFormValues
   | "dimensions"
-  | "identity"
   | "structureControl"
   | "styleReference";
 export type VisualGuidanceSource = "off" | "generated" | "reference";
@@ -226,11 +256,6 @@ export interface GenerationDraft {
   values: Partial<GenerationFormValues>;
   recipeId: string;
   draftOnly?: boolean;
-  identityEnabled?: boolean;
-  identity?: {
-    subject: IdentityReference | null;
-    scene: IdentityReference | null;
-  };
   structureControl?: {
     reference: IdentityReference | null;
   };
@@ -241,7 +266,8 @@ export interface GenerationDraft {
   visualGuidance?: {
     source: VisualGuidanceSource;
     lastSource: ActiveVisualGuidanceSource;
-    lastRelayMode: Exclude<VisualRelayMode, "off">;
+    /** The relay mode last used, or "" before any. */
+    lastRelayMode: VisualRelayMode;
   };
 }
 
@@ -254,7 +280,11 @@ export interface GenerationValidation {
 
 export interface GenerationValidationContext {
   backend?: ModelBackend;
-  identityEnabled?: boolean;
+  /** The tiled redraw model's description (the selected model's when the
+   * redraw uses it). */
+  redrawBackend?: ModelBackend;
+  /** The service's request bounds; absent until its options load. */
+  limits?: ComposerLimits;
   structureControlAvailable?: boolean;
   structureControlReference?: IdentityReference | null;
   styleReferenceAvailable?: boolean;
@@ -273,10 +303,6 @@ export interface GenerationSettingsValidation {
 export interface GenerationRemix {
   source: string;
   values: Partial<GenerationFormValues>;
-  identity?: {
-    subject: IdentityReference;
-    scene: IdentityReference | null;
-  };
   structureControl?: {
     reference: IdentityReference;
   };
@@ -290,102 +316,94 @@ export interface PendingGenerationRemix extends GenerationRemix {
   token: number;
 }
 
+/**
+ * The form before the service's defaults load. Every value the service
+ * supplies (the default recipe's params, enhancement and output, and the
+ * selected model's presets) is empty or off until ``formFromDefaults`` fills
+ * it, and the composer does not submit until then.
+ */
 export const INITIAL_GENERATION_FORM: GenerationFormValues = {
   prompt: "",
-  performanceMode: "standard",
   accelerationMode: "standard",
-  variationMode: "stable",
-  mossWorkflow: "standard",
+  workflow: "standard",
   width: "",
   height: "",
-  steps: String(DEFAULT_COMPOSER_STEPS),
-  seed: "random",
+  steps: "",
+  seed: "",
   model: "",
   decodeVae: "",
-  vaeDegrid: true,
+  vaeDegrid: false,
+  magicPrompt: false,
   negativePrompt: "",
   cfg: "",
   sampler: "",
   scheduler: "",
   negativeGuidanceStrength: "",
   negativeGuidanceSteps: "",
-  anatomyReview: false,
   finalCleanup: false,
-  finalCleanupStrength: "0.4",
+  finalCleanupStrength: "",
   restorationMode: "off",
-  restorationStrength: "1",
+  restorationStrength: "",
   tonalBalance: false,
   promptStyle: "off",
   promptPrefix: "",
   visualRelayMode: "off",
-  visualRelaySourcePreset: "editorial-caricature",
-  visualRelaySourcePrefix: DEFAULT_VISUAL_RELAY_SOURCE_PREFIX,
-  visualRelayTargetPreset: "cinematic-photo",
-  visualRelayTargetPrefix: DEFAULT_VISUAL_RELAY_TARGET_PREFIX,
-  structureControlType: "depth",
-  structureControlMode: "fast",
-  structureControlStrength: "1",
+  visualRelaySourcePreset: "custom",
+  visualRelaySourcePrefix: "",
+  visualRelayTargetPreset: "custom",
+  visualRelayTargetPrefix: "",
+  structureControlMode: "",
+  structureControlStrength: "",
   outputSubdir: "",
-  outputFormat: "jpg",
+  outputFormat: "",
   loras: [],
-  enhancementPreset: "seedvr2-blend",
-  enhancementRevision: "1",
+  enhancementPreset: "",
+  enhancementRevision: "",
   tiledRedrawEnabled: false,
   tiledRedrawModel: "",
   tiledRedrawLoras: [],
-  tiledRedrawUpscaleModel: "4x-UltraSharpV2_Lite.pth",
-  tiledRedrawUpscaleBy: "2",
-  tiledRedrawSteps: "2",
-  tiledRedrawSampler: "euler",
-  tiledRedrawScheduler: "simple",
-  tiledRedrawDenoise: "0.1",
-  tiledRedrawTraversal: "checkerboard",
-  tiledRedrawSeed: "82616517812345",
+  tiledRedrawUpscaleModel: "",
+  tiledRedrawUpscaleBy: "",
+  tiledRedrawSteps: "",
+  tiledRedrawSampler: "",
+  tiledRedrawScheduler: "",
+  tiledRedrawDenoise: "",
+  tiledRedrawCfg: "",
+  tiledRedrawTraversal: "",
+  tiledRedrawSeed: "",
   colorMatchEnabled: false,
-  colorMatchMethod: "hm-mkl-hm",
-  colorMatchStrength: "0.22",
-  seedvr2Enabled: true,
-  seedvr2Model: "seedvr2_ema_7b_fp16.safetensors",
-  seedvr2Resolution: "4096",
-  seedvr2MaxResolution: "4096",
-  seedvr2ColorCorrection: "lab",
-  seedvr2Seed: "1234567892",
-  seedvr2Degrid: true,
-  blendEnabled: true,
-  blendUpscaleModel: "4x-UltraSharpV2_Lite.pth",
+  colorMatchMethod: "",
+  colorMatchStrength: "",
+  seedvr2Enabled: false,
+  seedvr2Model: "",
+  seedvr2Resolution: "",
+  seedvr2MaxResolution: "",
+  seedvr2ColorCorrection: "",
+  seedvr2Seed: "",
+  seedvr2Degrid: false,
+  blendEnabled: false,
+  blendUpscaleModel: "",
   blendRefinerModel: "",
-  blendFactor: "0.4",
-  blendMode: "normal",
+  blendFactor: "",
+  blendMode: "",
   modelUpscaleEnabled: false,
-  modelUpscaleModel: "4x-UltraSharpV2_Lite.pth",
-  modelUpscaleResolution: "4096",
+  modelUpscaleModel: "",
+  modelUpscaleResolution: "",
   dlss5Enabled: false,
-  dlss5Position: "final",
-  ...DLSS5_BRIGHT_NATURAL_FORM,
+  dlss5Position: "",
+  dlss5Intensity: "",
+  dlss5Style: "",
+  dlss5Tone: "",
+  dlss5Structure: "",
+  dlss5Skin: "",
+  dlss5AutoMask: false,
+  dlss5Seed: "",
 };
 
-/** Model upscale and DLSS 5 as the initial form leaves them: off. */
-export const INITIAL_OPTIONAL_STAGES: Pick<EnhancementSettings, "model_upscale" | "dlss5"> = {
-  model_upscale: {
-    enabled: INITIAL_GENERATION_FORM.modelUpscaleEnabled,
-    model: INITIAL_GENERATION_FORM.modelUpscaleModel,
-    resolution: Number(INITIAL_GENERATION_FORM.modelUpscaleResolution),
-  },
-  dlss5: {
-    enabled: INITIAL_GENERATION_FORM.dlss5Enabled,
-    position: INITIAL_GENERATION_FORM.dlss5Position,
-    intensity: Number(INITIAL_GENERATION_FORM.dlss5Intensity),
-    style: Number(INITIAL_GENERATION_FORM.dlss5Style),
-    tone: Number(INITIAL_GENERATION_FORM.dlss5Tone),
-    structure: Number(INITIAL_GENERATION_FORM.dlss5Structure),
-    skin: Number(INITIAL_GENERATION_FORM.dlss5Skin),
-    auto_mask: INITIAL_GENERATION_FORM.dlss5AutoMask,
-    seed: Number(INITIAL_GENERATION_FORM.dlss5Seed),
-  },
-};
-
-export function generationFormFromEnhancement(
-  enhancement: EnhancementSettings,
+/** The form fields of the tiled redraw, ColorMatch, SeedVR2 and blend stages
+ * and of the preset they came from. */
+export function upscaleFormFromEnhancement(
+  enhancement: Omit<EnhancementSettings, "model_upscale" | "dlss5">,
 ): Pick<
   GenerationFormValues,
   | "enhancementPreset"
@@ -399,6 +417,7 @@ export function generationFormFromEnhancement(
   | "tiledRedrawSampler"
   | "tiledRedrawScheduler"
   | "tiledRedrawDenoise"
+  | "tiledRedrawCfg"
   | "tiledRedrawTraversal"
   | "tiledRedrawSeed"
   | "colorMatchEnabled"
@@ -416,18 +435,6 @@ export function generationFormFromEnhancement(
   | "blendRefinerModel"
   | "blendFactor"
   | "blendMode"
-  | "modelUpscaleEnabled"
-  | "modelUpscaleModel"
-  | "modelUpscaleResolution"
-  | "dlss5Enabled"
-  | "dlss5Position"
-  | "dlss5Intensity"
-  | "dlss5Style"
-  | "dlss5Tone"
-  | "dlss5Structure"
-  | "dlss5Skin"
-  | "dlss5AutoMask"
-  | "dlss5Seed"
 > {
   return {
     enhancementPreset: enhancement.preset,
@@ -448,6 +455,7 @@ export function generationFormFromEnhancement(
     tiledRedrawSampler: enhancement.tiled_redraw.sampler,
     tiledRedrawScheduler: enhancement.tiled_redraw.scheduler,
     tiledRedrawDenoise: String(enhancement.tiled_redraw.denoise),
+    tiledRedrawCfg: String(enhancement.tiled_redraw.cfg),
     tiledRedrawTraversal: enhancement.tiled_redraw.traversal,
     tiledRedrawSeed: String(enhancement.tiled_redraw.seed),
     colorMatchEnabled: enhancement.color_match.enabled,
@@ -465,17 +473,56 @@ export function generationFormFromEnhancement(
     blendRefinerModel: enhancement.blend.refiner_model ?? "",
     blendFactor: String(enhancement.blend.factor),
     blendMode: enhancement.blend.mode,
+  };
+}
+
+export function generationFormFromEnhancement(
+  enhancement: EnhancementSettings,
+) {
+  return {
+    ...upscaleFormFromEnhancement(enhancement),
     modelUpscaleEnabled: enhancement.model_upscale.enabled,
     modelUpscaleModel: enhancement.model_upscale.model,
     modelUpscaleResolution: String(enhancement.model_upscale.resolution),
     dlss5Enabled: enhancement.dlss5.enabled,
     dlss5Position: enhancement.dlss5.position,
-    dlss5Intensity: String(enhancement.dlss5.intensity),
-    dlss5Style: String(enhancement.dlss5.style),
-    dlss5Tone: String(enhancement.dlss5.tone),
-    dlss5Structure: String(enhancement.dlss5.structure),
-    dlss5Skin: String(enhancement.dlss5.skin),
-    dlss5AutoMask: enhancement.dlss5.auto_mask,
-    dlss5Seed: String(enhancement.dlss5.seed),
+    ...dlss5PresetForm(enhancement.dlss5),
+  };
+}
+
+/** The base sampling fields of ``backend``'s published preset. */
+export function modelPresetFields(
+  backend: ModelBackend,
+): Pick<GenerationFormValues, "steps" | "cfg" | "sampler" | "scheduler"> {
+  return {
+    steps: String(backend.default_steps),
+    cfg: String(backend.default_cfg),
+    sampler: backend.default_sampler,
+    scheduler: backend.default_scheduler,
+  };
+}
+
+/** Refine form fields from ``backend``'s published refine preset for a
+ * ``width`` x ``height`` base. The service applies the same preset when a
+ * request leaves these settings out. */
+export function refinePresetFields(
+  backend: ModelBackend | undefined,
+  width: string,
+  height: string,
+): Partial<GenerationFormValues> {
+  const preset = backend?.refine_defaults;
+  if (!preset) return {};
+  const longestSide = Math.max(Number(width) || 0, Number(height) || 0);
+  const upscaleBy = longestSide >= preset.large_canvas_threshold
+    ? preset.large_canvas_upscale_by
+    : preset.upscale_by;
+  return {
+    tiledRedrawSteps: String(preset.steps),
+    tiledRedrawDenoise: String(preset.denoise),
+    tiledRedrawCfg: String(preset.cfg),
+    tiledRedrawSampler: preset.sampler,
+    tiledRedrawScheduler: preset.scheduler,
+    tiledRedrawUpscaleBy: String(upscaleBy),
+    colorMatchEnabled: preset.color_match,
   };
 }

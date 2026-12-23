@@ -1,0 +1,28 @@
+[
+  {
+    "__version": 2,
+    "name": "alice",
+    "path": "{root}/onetrainer/alice/images",
+    "seed": 42,
+    "enabled": true,
+    "type": "STANDARD",
+    "include_subdirectories": false,
+    "image_variations": 1,
+    "text_variations": 1,
+    "balancing": 1.0,
+    "balancing_strategy": "REPEATS",
+    "loss_weight": 1.0,
+    "image": {
+      "__version": 0,
+      "enable_crop_jitter": false,
+      "enable_random_flip": false
+    },
+    "text": {
+      "__version": 0,
+      "prompt_source": "sample",
+      "prompt_path": "",
+      "enable_tag_shuffling": false,
+      "tag_dropout_enable": false
+    }
+  }
+]

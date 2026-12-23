@@ -1,3 +1,4 @@
+import { imageTypeNames } from "../../../lib/imageDescription";
 import type { ChangeEvent, Dispatch, RefObject, SetStateAction } from "react";
 import { api, errorMessage } from "../../../lib/api";
 import { formatBytes } from "../../../lib/format";
@@ -53,8 +54,10 @@ export function useStructureReference({
       );
       return;
     }
-    if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
-      setStructureUploadError(c("Choose a PNG, JPEG, or WebP image."));
+    if (!options?.limits.image_upload_types.includes(file.type)) {
+      setStructureUploadError(c("Choose an image in one of these formats: {types}.", {
+        types: imageTypeNames(options?.limits.image_upload_types ?? []),
+      }));
       return;
     }
     if (file.size > capability.max_upload_bytes) {
@@ -68,20 +71,12 @@ export function useStructureReference({
     setStructureUploadBusy(true);
     setStructureUploadError(null);
     try {
-      const response = await api.uploadStructureReference(file);
+      const response = await api.uploadReferenceImage(file);
       setStructureReference(response.reference);
       const currentValues = latestValuesRef.current;
       const currentGuidanceSource =
         latestVisualGuidanceSourceRef.current;
-      const referenceStillAvailable = (
-        capability.modes ?? [{
-          id: "fast" as const,
-          label: "Fast",
-          description: "",
-          available: true,
-          compatible_models: capability.compatible_models,
-        }]
-      ).some(
+      const referenceStillAvailable = capability.modes.some(
         (mode) =>
           mode.available !== false &&
           mode.compatible_models.includes(currentValues.model),
@@ -104,12 +99,8 @@ export function useStructureReference({
       }
       lastVisualGuidanceSourceRef.current = "reference";
       setField(
-        "structureControlType",
-        capability.default_type,
-      );
-      setField(
         "structureControlMode",
-        capability.default_mode ?? "fast",
+        capability.default_mode ?? capability.modes[0]?.id ?? "",
       );
       setField("visualRelayMode", "off");
       setTouched((current) => {

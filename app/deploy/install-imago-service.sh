@@ -14,7 +14,12 @@ CONFIG_PATH="${APP_HOME}/imago.toml"
 MODEL_ROOT="/data/ComfyUI/models"
 DATA_MOUNT="/data"
 SERVICE_NAME="imago"
-SERVICE_USER="azureuser"
+# The service account: IMAGO_SERVICE_USER, else the account that invoked sudo.
+# The rendered unit exports it so the installed service driver sees it too.
+SERVICE_USER="${IMAGO_SERVICE_USER:-}"
+if [[ -z "${SERVICE_USER}" && "${SUDO_USER:-root}" != "root" ]]; then
+    SERVICE_USER="${SUDO_USER}"
+fi
 SERVICE_GROUP="${SERVICE_USER}"
 UNIT_PATH="/etc/systemd/system/${SERVICE_NAME}.service"
 SERVICE_DRIVER="/usr/local/libexec/imago-service"
@@ -39,8 +44,6 @@ RETRY_INTERVAL=30
 PROBE_TIMEOUT=30
 START_SERVICE=1
 PIPELINE_PROFILE=""
-IDENTITY_REFERENCE=""
-IDENTITY_MODE=""
 UPGRADE_PROFILE=0
 ROLLBACK_RUNNING=0
 DEPLOY_ACTIVE=0
@@ -76,17 +79,16 @@ modifying shell profiles.
 Options:
   --pipeline PROFILE        Apply the latest packaged profile revision.
   --upgrade-profile         Upgrade the configured profile to its latest revision.
-  --identity-reference FILE Enable Identity Edit with this reference.
-  --enable-identity-edit    Enable Identity Edit using the configured reference.
-  --disable-identity-edit   Disable Identity Edit but retain its reference path.
   --no-start                Install and validate without starting the service.
   -h, --help                Show this help.
 
-If no profile or Identity Edit option is supplied, the existing pipeline
+If no profile option is supplied, the existing pipeline
 configuration is preserved. Operational settings such as sources, state,
 output, API, and logging remain independent of profile updates.
 
 Environment:
+  IMAGO_SERVICE_USER
+              Account that runs the service (default: the user that invoked sudo).
   UV_BIN      Use a specific existing uv executable.
   UV_VERSION  Bootstrap this uv version when installation is needed (default: 0.12.3).
   UV_INSTALLER_SHA256
@@ -153,15 +155,6 @@ rollback_deployment() {
     else
         rm -f -- "${UNIT_PATH}" || rollback_failed=1
     fi
-    if [[ -f "${DEPLOY_BACKUP}/had-retry-unit" ]]; then
-        cp -a \
-            "${DEPLOY_BACKUP}/retry-unit" \
-            "/etc/systemd/system/${SERVICE_NAME}-retry.service" \
-            || rollback_failed=1
-    else
-        rm -f -- "/etc/systemd/system/${SERVICE_NAME}-retry.service" \
-            || rollback_failed=1
-    fi
 
     if [[ "${QUEUE_BACKUP_READY}" -eq 1 \
         || -f "${DEPLOY_BACKUP}/queue-ready" ]] \
@@ -182,12 +175,6 @@ rollback_deployment() {
     fi
     if [[ -f "${DEPLOY_BACKUP}/service-was-active" ]]; then
         systemctl start "${SERVICE_NAME}.service" || rollback_failed=1
-    fi
-    if [[ -f "${DEPLOY_BACKUP}/retry-was-enabled" ]]; then
-        systemctl enable "${SERVICE_NAME}-retry.service" || rollback_failed=1
-    fi
-    if [[ -f "${DEPLOY_BACKUP}/retry-was-active" ]]; then
-        systemctl start "${SERVICE_NAME}-retry.service" || rollback_failed=1
     fi
 
     if [[ "${rollback_failed}" -ne 0 ]]; then
@@ -330,17 +317,13 @@ clear_fixed_tree() {
 resolve_runtime_home() {
     local resolved
 
-    if [[ -e "${CURRENT_LINK}" || -L "${CURRENT_LINK}" ]]; then
-        [[ -L "${CURRENT_LINK}" ]] || fail \
-            "${CURRENT_LINK} exists but is not a symbolic link."
-        resolved="$(readlink -f -- "${CURRENT_LINK}")" || fail \
-            "Could not resolve ${CURRENT_LINK}."
-        [[ -d "${resolved}" ]] || fail \
-            "Current release is unavailable: ${resolved}"
-        printf '%s\n' "${resolved}"
-    else
-        printf '%s\n' "${APP_HOME}"
-    fi
+    [[ -L "${CURRENT_LINK}" ]] || fail \
+        "${CURRENT_LINK} is not a symbolic link to an installed release."
+    resolved="$(readlink -f -- "${CURRENT_LINK}")" || fail \
+        "Could not resolve ${CURRENT_LINK}."
+    [[ -d "${resolved}" ]] || fail \
+        "Current release is unavailable: ${resolved}"
+    printf '%s\n' "${resolved}"
 }
 
 require_approved_runtime_path() {
@@ -495,10 +478,14 @@ Environment=HOME=${RUNTIME_DIR}
 Environment=XDG_CACHE_HOME=${CACHE_DIR}
 Environment=TRITON_CACHE_DIR=${CACHE_DIR}/triton
 Environment=CUDA_CACHE_PATH=${CACHE_DIR}/nv
+Environment=CUDA_CACHE_MAXSIZE=2147483648
 Environment=PYTHONUNBUFFERED=1
+Environment=PYTORCH_ALLOC_CONF=expandable_segments:True
 Environment=TORCHINDUCTOR_CACHE_DIR=/var/cache/imago/inductor
+Environment=TORCHINDUCTOR_FX_GRAPH_CACHE=1
 Environment=IMAGO_DEPLOY_MARKER=${DEPLOY_MARKER}
 Environment=IMAGO_DEPLOY_JOURNAL=${TRANSACTION_JOURNAL}
+Environment=IMAGO_SERVICE_USER=${SERVICE_USER}
 CacheDirectory=imago
 ExecStartPre=+${SERVICE_DRIVER} --service-preflight
 ExecStart=${SERVICE_DRIVER} --service-run
@@ -602,12 +589,14 @@ service_preflight() {
         "${runtime_home}/.venv/bin/python" \
         -c 'import torch; torch.cuda.init()' >/dev/null 2>&1 \
         || fail "PyTorch CUDA initialization failed."
+    sync_gpu_cache_arch
     if [[ -e /var/cache/imago/.inductor-cache-dirty ]]; then
         if [[ -d /var/cache/imago/inductor ]]; then
             find /var/cache/imago/inductor -mindepth 1 -delete
         fi
         rm -f /var/cache/imago/.inductor-cache-dirty
     fi
+    log_gpu_acceleration_profile "${runtime_home}"
     service_log "data mount, runtime, configured model root, and CUDA are ready"
 }
 
@@ -619,7 +608,63 @@ service_run() {
         "Runtime executable is unavailable in ${runtime_home}."
     cd "${APP_HOME}"
     exec "${runtime_home}/.venv/bin/imago" \
-        --config "${CONFIG_PATH}"
+        --config "${CONFIG_PATH}" "$@"
+}
+
+sync_gpu_cache_arch() {
+    local detected_arch
+    local marker="${CACHE_DIR}/gpu-arch"
+    local previous_arch=""
+    local cache_path
+
+    detected_arch="$(
+        timeout "${PROBE_TIMEOUT}" nvidia-smi \
+            --query-gpu=compute_cap \
+            --format=csv,noheader 2>/dev/null \
+            | tr -d ' \r' \
+            | paste -sd, -
+    )" || return 0
+    [[ -n "${detected_arch}" ]] || return 0
+
+    if [[ -f "${marker}" ]]; then
+        previous_arch="$(tr -d ' \r\n' <"${marker}" 2>/dev/null || true)"
+    fi
+    if [[ -n "${previous_arch}" && "${previous_arch}" != "${detected_arch}" ]]; then
+        service_log "GPU compute capability changed (${previous_arch} -> ${detected_arch}); clearing compiled caches"
+        for cache_path in \
+            "${INDUCTOR_CACHE_DIR:-/var/cache/imago/inductor}" \
+            "${CACHE_DIR}/triton" \
+            "${CACHE_DIR}/nv"; do
+            if [[ -d "${cache_path}" ]]; then
+                find "${cache_path}" -mindepth 1 -delete
+            fi
+        done
+    fi
+    install -d -m 0750 -o "${SERVICE_USER}" -g "${SERVICE_GROUP}" "${CACHE_DIR}"
+    runuser -u "${SERVICE_USER}" -- sh -c \
+        'printf "%s\n" "$1" >"$2.tmp" && mv -f -- "$2.tmp" "$2"' \
+        _ "${detected_arch}" "${marker}" || true
+}
+
+log_gpu_acceleration_profile() {
+    local runtime_home="$1"
+    local summary=""
+
+    summary="$(
+        timeout "${PROBE_TIMEOUT}" runuser -u "${SERVICE_USER}" -- env \
+            HOME="${RUNTIME_DIR}" \
+            XDG_CACHE_HOME="${CACHE_DIR}" \
+            TRITON_CACHE_DIR="${CACHE_DIR}/triton" \
+            CUDA_CACHE_PATH="${CACHE_DIR}/nv" \
+            CUDA_CACHE_MAXSIZE=2147483648 \
+            PYTORCH_ALLOC_CONF=expandable_segments:True \
+            TORCHINDUCTOR_FX_GRAPH_CACHE=1 \
+            "${runtime_home}/.venv/bin/python" \
+            -m imago.accel 2>/dev/null
+    )" || return 0
+    if [[ -n "${summary}" ]]; then
+        service_log "GPU optimization profile: ${summary}"
+    fi
 }
 
 resolve_snapshot_state_dir() {
@@ -785,23 +830,11 @@ snapshot_existing_installation() {
         : >"${DEPLOY_BACKUP}/had-service-unit"
         cp -a "${UNIT_PATH}" "${DEPLOY_BACKUP}/service-unit"
     fi
-    if [[ -f "/etc/systemd/system/${SERVICE_NAME}-retry.service" ]]; then
-        : >"${DEPLOY_BACKUP}/had-retry-unit"
-        cp -a \
-            "/etc/systemd/system/${SERVICE_NAME}-retry.service" \
-            "${DEPLOY_BACKUP}/retry-unit"
-    fi
     if systemctl is-active --quiet "${SERVICE_NAME}.service"; then
         : >"${DEPLOY_BACKUP}/service-was-active"
     fi
     if systemctl is-enabled --quiet "${SERVICE_NAME}.service"; then
         : >"${DEPLOY_BACKUP}/service-was-enabled"
-    fi
-    if systemctl is-active --quiet "${SERVICE_NAME}-retry.service"; then
-        : >"${DEPLOY_BACKUP}/retry-was-active"
-    fi
-    if systemctl is-enabled --quiet "${SERVICE_NAME}-retry.service"; then
-        : >"${DEPLOY_BACKUP}/retry-was-enabled"
     fi
 
     : >"${DEPLOY_BACKUP}/snapshot-ready"
@@ -824,6 +857,11 @@ recover_interrupted_deployment() {
     if [[ -f "${DEPLOY_BACKUP}/queue-ready" ]]; then
         QUEUE_BACKUP_READY=1
     fi
+    # The journal names the interrupted installer, which is gone (for example
+    # after a reboot). Take it over before restarting the restored service:
+    # a service that sees a dead owner treats the transaction as abandoned
+    # and exits, which left the rollback incomplete.
+    mark_transaction_state transaction-active
     rollback_deployment "Interrupted deployment detected."
 }
 
@@ -882,19 +920,33 @@ configure_runtime_directories() {
         "${SERVICE_USER} cannot access model root ${UNIT_MODEL_ROOT}."
 }
 
+require_service_user() {
+    [[ -n "${SERVICE_USER}" ]] || fail \
+        "Set IMAGO_SERVICE_USER or run the installer with sudo from the service account."
+}
+
 case "${1:-}" in
     --service-preflight)
         [[ "$#" -eq 1 ]] || fail "--service-preflight does not accept arguments."
+        require_service_user
         service_preflight
         exit
         ;;
     --service-run)
         [[ "$#" -eq 1 ]] || fail "--service-run does not accept arguments."
+        require_service_user
         service_run
+        exit
+        ;;
+    --check-source-drained)
+        # The queue-stop probe's one supported check; it runs as the caller.
+        [[ "$#" -eq 1 ]] || fail "--check-source-drained does not accept arguments."
+        service_run --check-source-drained
         exit
         ;;
     --print-unit)
         [[ "$#" -eq 1 ]] || fail "--print-unit does not accept arguments."
+        require_service_user
         render_unit
         exit
         ;;
@@ -918,23 +970,6 @@ while [[ "$#" -gt 0 ]]; do
             UPGRADE_PROFILE=1
             shift
             ;;
-        --identity-reference)
-            [[ "$#" -ge 2 ]] || fail "--identity-reference requires a file."
-            IDENTITY_REFERENCE="$2"
-            shift 2
-            ;;
-        --enable-identity-edit)
-            [[ -z "${IDENTITY_MODE}" ]] || fail \
-                "Choose only one Identity Edit enable/disable option."
-            IDENTITY_MODE="enable"
-            shift
-            ;;
-        --disable-identity-edit)
-            [[ -z "${IDENTITY_MODE}" ]] || fail \
-                "Choose only one Identity Edit enable/disable option."
-            IDENTITY_MODE="disable"
-            shift
-            ;;
         -h|--help)
             usage
             exit 0
@@ -948,8 +983,6 @@ done
 
 [[ -z "${PIPELINE_PROFILE}" || "${UPGRADE_PROFILE}" -eq 0 ]] || fail \
     "--pipeline and --upgrade-profile cannot be combined."
-[[ -z "${IDENTITY_REFERENCE}" || "${IDENTITY_MODE}" != "disable" ]] || fail \
-    "--identity-reference and --disable-identity-edit cannot be combined."
 
 [[ "${EUID}" -eq 0 ]] || fail "Run this installer as root, for example with sudo."
 
@@ -987,6 +1020,7 @@ if [[ -L "${CURRENT_LINK}" ]]; then
     esac
 fi
 
+require_service_user
 getent passwd "${SERVICE_USER}" >/dev/null || fail \
     "Required service user does not exist: ${SERVICE_USER}"
 SERVICE_GROUP="$(id -gn "${SERVICE_USER}")"
@@ -1097,7 +1131,9 @@ else
 fi
 runuser -u "${SERVICE_USER}" -- "${BIN_DIR}/uv" --version
 
-PREVIOUS_RUNTIME="$(resolve_runtime_home)"
+if [[ -e "${CURRENT_LINK}" || -L "${CURRENT_LINK}" ]]; then
+    PREVIOUS_RUNTIME="$(resolve_runtime_home)"
+fi
 choose_inactive_release
 clear_fixed_tree "${STAGED_RELEASE}"
 install -d -m 0750 -o "${SERVICE_USER}" -g "${SERVICE_GROUP}" \
@@ -1140,13 +1176,6 @@ if [[ -n "${PIPELINE_PROFILE}" ]]; then
 elif [[ "${UPGRADE_PROFILE}" -eq 1 ]]; then
     PROFILE_COMMAND+=(--upgrade-profile)
 fi
-if [[ -n "${IDENTITY_REFERENCE}" ]]; then
-    PROFILE_COMMAND+=(--identity-reference "${IDENTITY_REFERENCE}")
-elif [[ "${IDENTITY_MODE}" == "enable" ]]; then
-    PROFILE_COMMAND+=(--enable-identity-edit)
-elif [[ "${IDENTITY_MODE}" == "disable" ]]; then
-    PROFILE_COMMAND+=(--disable-identity-edit)
-fi
 
 if systemctl is-active --quiet "${SERVICE_NAME}.service"; then
     systemctl stop "${SERVICE_NAME}.service"
@@ -1172,8 +1201,6 @@ install -d -m 0755 /usr/local/libexec
 install -m 0755 "${BASH_SOURCE[0]}" "${SERVICE_DRIVER}"
 install -m 0644 <(render_unit) "${UNIT_PATH}"
 systemctl daemon-reload
-systemctl disable --now "${SERVICE_NAME}-retry.service" >/dev/null 2>&1 || true
-rm -f "/etc/systemd/system/${SERVICE_NAME}-retry.service"
 
 sync -f "${STAGED_RELEASE}"
 sync -f "${DEPLOY_BACKUP}"
@@ -1270,3 +1297,17 @@ printf 'Output directory: %s\n' "${UNIT_OUTPUT_DIR}"
 printf 'Job output directory: %s\n' "${UNIT_JOB_OUTPUT_DIR}"
 printf 'Idle output directory: %s\n' "${UNIT_IDLE_OUTPUT_DIR}"
 printf 'Probe output directory: %s\n' "${UNIT_PROBE_OUTPUT_DIR}"
+if gpu_summary="$(
+    timeout "${PROBE_TIMEOUT}" runuser -u "${SERVICE_USER}" -- env \
+        HOME="${RUNTIME_DIR}" \
+        XDG_CACHE_HOME="${CACHE_DIR}" \
+        TRITON_CACHE_DIR="${CACHE_DIR}/triton" \
+        CUDA_CACHE_PATH="${CACHE_DIR}/nv" \
+        CUDA_CACHE_MAXSIZE=2147483648 \
+        PYTORCH_ALLOC_CONF=expandable_segments:True \
+        TORCHINDUCTOR_FX_GRAPH_CACHE=1 \
+        "${STAGED_RELEASE}/.venv/bin/python" \
+        -m imago.accel 2>/dev/null
+)" && [[ -n "${gpu_summary}" ]]; then
+    printf 'GPU acceleration: %s\n' "${gpu_summary}"
+fi

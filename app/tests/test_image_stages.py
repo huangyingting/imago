@@ -15,8 +15,8 @@ from imago import (
     image_output,
     metadata,
     resolution,
-    tiled_redraw,
 )
+from imago.planning import resolve_execution_plan
 
 
 # --- resolution ---------------------------------------------------------------------
@@ -203,6 +203,35 @@ def test_save_image_tokens_and_batch(tmp_path):
         assert "renders" in path
 
 
+def test_batch_images_record_their_own_seeds(tmp_path):
+    """Batch item i was rendered from seed + i, so its parameters and manifest
+    must name that seed for the image to be reproducible on its own."""
+    import json
+
+    from PIL import Image
+
+    manifest = {
+        "base": {"seed": 100, "steps": 8},
+        "stages": {"tiled_redraw": {"enabled": True, "seed": 7}},
+    }
+    paths = image_output.save_image_batch(
+        torch.rand(3, 8, 8, 3),
+        str(tmp_path),
+        "batch",
+        extension="png",
+        metadata=[f"Seed: {100 + index}" for index in range(3)],
+        generation_manifest=manifest,
+    )
+    for index, path in enumerate(paths):
+        with Image.open(path) as image:
+            assert image.info["parameters"] == f"Seed: {100 + index}"
+            recorded = json.loads(image.info[metadata.PNG_KEY])
+        assert recorded["base"]["seed"] == 100 + index
+        assert recorded["stages"]["tiled_redraw"]["seed"] == 7 + index
+        assert recorded["image"]["batch_index"] == index
+    assert manifest["base"]["seed"] == 100  # the shared run manifest is untouched
+
+
 def test_save_image_resolves_hostname_subdirectory(tmp_path, monkeypatch):
     monkeypatch.setattr(
         image_output.socket,
@@ -258,7 +287,7 @@ def test_save_image_jpeg_truncates_oversized_prompt_metadata(tmp_path, caplog):
 
     prompt = "highly detailed subject " * 1_000
     cfg = WorkflowConfig(prompt=prompt)
-    manifest = metadata.build_generation_manifest(cfg, prompt, 64, 64)
+    manifest = metadata.build_generation_manifest(cfg, prompt, 64, 64, execution_plan=resolve_execution_plan(cfg))
     parameters = image_output.build_a1111_parameters(
         prompt, "", cfg.steps, cfg.sampler_name, cfg.cfg, cfg.seed,
         64, 64, cfg.dit_model_name,
@@ -301,7 +330,7 @@ def test_save_image_png_keeps_oversized_prompt_metadata(tmp_path):
 
     prompt = "highly detailed subject " * 1_000
     cfg = WorkflowConfig(prompt=prompt)
-    manifest = metadata.build_generation_manifest(cfg, prompt, 64, 64)
+    manifest = metadata.build_generation_manifest(cfg, prompt, 64, 64, execution_plan=resolve_execution_plan(cfg))
     parameters = image_output.build_a1111_parameters(
         prompt, "", cfg.steps, cfg.sampler_name, cfg.cfg, cfg.seed,
         64, 64, cfg.dit_model_name,
@@ -382,8 +411,12 @@ def test_save_image_rejects_a_subdirectory_outside_output_root(tmp_path):
 
 @pytest.mark.parametrize("extension", ["png", "jpg", "webp"])
 def test_generation_manifest_round_trips_in_every_output_format(tmp_path, extension):
+    from model_fixtures import write_krea2_checkpoint
+
     from imago.workflow import WorkflowConfig
 
+    private_model = tmp_path / "private" / "models" / "krea2.safetensors"
+    write_krea2_checkpoint(private_model)
     cfg = WorkflowConfig(
         config_schema=3,
         pipeline_profile="balanced",
@@ -393,7 +426,7 @@ def test_generation_manifest_round_trips_in_every_output_format(tmp_path, extens
         prompt_index=7,
         prompt_seed=108,
         theme_system_prompt="Use a compact cinematic style.",
-        dit_model_name="/private/models/krea2.safetensors",
+        dit_model_name=str(private_model),
         loras=[("style-a.safetensors", 0.4), ("style-b.safetensors", 0.7)],
         batch_size=2,
         seed=101,
@@ -403,8 +436,8 @@ def test_generation_manifest_round_trips_in_every_output_format(tmp_path, extens
         blend_factor=0.3,
         extension=extension,
     )
-    manifest = metadata.build_generation_manifest(cfg, cfg.prompt, 640, 384)
-    assert "/private/models" not in metadata.encode_manifest(manifest)
+    manifest = metadata.build_generation_manifest(cfg, cfg.prompt, 640, 384, execution_plan=resolve_execution_plan(cfg))
+    assert str(private_model.parent) not in metadata.encode_manifest(manifest)
     assert "model_root" not in metadata.encode_manifest(manifest)
     parameters = image_output.build_a1111_parameters(
         cfg.prompt, "", cfg.steps, cfg.sampler_name, cfg.cfg, cfg.seed,
@@ -423,7 +456,7 @@ def test_generation_manifest_round_trips_in_every_output_format(tmp_path, extens
     for index, path in enumerate(paths):
         restored = metadata.read_generation_manifest(path)
         assert restored is not None
-        assert restored["schema_version"] == 16
+        assert restored["schema_version"] == 19
         assert restored["profile"] == {
             "config_schema": 3,
             "name": "balanced",
@@ -447,11 +480,12 @@ def test_generation_manifest_round_trips_in_every_output_format(tmp_path, extens
             "strength": 0.7,
             "triggers": [],
         }
-        assert restored["base"]["seed"] == 101
+        # Batch item i was rendered from seed + i (see sampling.item_seed).
+        assert restored["base"]["seed"] == 101 + index
         assert restored["base"]["scheduler"] == "simple"
         assert restored["base"]["seed_variance"]["enabled"] is False
         assert restored["base"]["prompt_adherence"]["enabled"] is False
-        assert restored["stages"]["tiled_redraw"]["seed"] == 202
+        assert restored["stages"]["tiled_redraw"]["seed"] == 202 + index
         assert restored["stages"]["color_match"]["method"] == "mkl"
         assert restored["stages"]["blend"]["factor"] == 0.3
         assert restored["stages"]["final_cleanup"] == {
@@ -496,40 +530,40 @@ def test_generation_manifest_identifies_edit_inputs_without_local_paths(tmp_path
     source.write_bytes(b"reference pixels")
     cfg = WorkflowConfig(
         prompt="edit instruction",
-        edit_subject_image=str(source),
         loras=[],
-    )
+        width=512,
+        height=512,
+    ).with_references("identity", (("subject", str(source), ""),))
 
-    manifest = metadata.build_generation_manifest(cfg, cfg.prompt, 512, 512)
+    manifest = metadata.build_generation_manifest(cfg, cfg.prompt, 512, 512, execution_plan=resolve_execution_plan(cfg))
     encoded = metadata.encode_manifest(manifest)
 
     assert str(source.parent) not in encoded
-    assert manifest["base"]["edit"]["enabled"]
-    assert (
-        manifest["base"]["edit"]["prompt_prefix"]
-        == "Use only the reference person's facial identity "
+    assert manifest["base"]["references"] == {
+        "mode": "identity",
+        "task": "edit",
+        "label": "Identity Edit",
+        "images": {
+            "subject": {
+                "name": "reference.png",
+                "sha256": (
+                    "d67d33dcda6257789075099e71dcada6fd9de719ff92805afa"
+                    "dd9a575cd789cd"
+                ),
+            },
+        },
+    }
+    identity = manifest["base"]["krea2"]["identity"]
+    assert identity["prompt_prefix"] == (
+        "Use only the reference person's facial identity "
         "for the main female character"
     )
-    assert manifest["base"]["edit"]["references"] == {
-        "subject": {
-            "name": "reference.png",
-            "sha256": (
-                "d67d33dcda6257789075099e71dcada6fd9de719ff92805afa"
-                "dd9a575cd789cd"
-            ),
-        },
-        "scene": None,
+    assert identity["adapter"] == {
+        "name": "_internal/krea2/conradlocke-identity-edit__v2.0.0.safetensors",
+        "strength": 1.0,
     }
-    assert manifest["models"]["loras"] == [
-        {
-            "name": (
-                "_internal/krea2/"
-                "conradlocke-identity-edit__v2.0.0.safetensors"
-            ),
-            "strength": 1.0,
-            "triggers": [],
-        }
-    ]
+    # The identity adapter is the mode's, not one of the user's LoRAs.
+    assert manifest["models"]["loras"] == []
 
 
 def test_generation_manifest_records_style_reference_provenance(tmp_path):
@@ -542,17 +576,16 @@ def test_generation_manifest_records_style_reference_provenance(tmp_path):
     cfg = WorkflowConfig(
         prompt="editorial portrait",
         loras=[],
-    ).with_style_references(
-        (first, second),
-        ("first-id", "second-id"),
+    ).with_references(
+        "style", (("style", first, "first-id"), ("style", second, "second-id")),
     )
     reference_ids = {
-        "style-reference-1": {
+        "style-1": {
             "id": "first-id",
             "name": "first.png",
             "sha256": "first-hash",
         },
-        "style-reference-2": {
+        "style-2": {
             "id": "second-id",
             "name": "second.png",
             "sha256": "second-hash",
@@ -564,11 +597,17 @@ def test_generation_manifest_records_style_reference_provenance(tmp_path):
         cfg.prompt,
         1_024,
         1_024,
-        edit_reference_ids=reference_ids,
+        reference_ids=reference_ids,
+        execution_plan=resolve_execution_plan(cfg),
     )
 
-    assert manifest["base"]["style_reference"] == {
-        "enabled": True,
+    assert manifest["base"]["references"] == {
+        "mode": "style",
+        "task": "style_reference",
+        "label": "Style Reference",
+        "images": reference_ids,
+    }
+    assert manifest["base"]["krea2"]["style_reference"] == {
         "protocol": "ostris-krea2-style-reference",
         "adapter": {
             "name": (
@@ -577,10 +616,6 @@ def test_generation_manifest_records_style_reference_provenance(tmp_path):
             ),
             "strength": 1.0,
         },
-        "references": [
-            reference_ids["style-reference-1"],
-            reference_ids["style-reference-2"],
-        ],
     }
     assert str(tmp_path) not in metadata.encode_manifest(manifest)
 
@@ -608,7 +643,7 @@ def test_generation_manifest_records_raw_and_effective_lora_prompts():
         cfg.resolve_lora_trigger_buckets(),
     )
 
-    manifest = metadata.build_generation_manifest(cfg, effective, 512, 512)
+    manifest = metadata.build_generation_manifest(cfg, effective, 512, 512, execution_plan=resolve_execution_plan(cfg))
 
     assert manifest["prompt"]["positive"] == (
         "alpha, shared, beta, an untouched user phrase, alpha"
@@ -639,7 +674,7 @@ def test_png_keeps_a1111_parameters_alongside_generation_manifest(tmp_path):
         "metadata",
         extension="png",
         metadata="A1111 parameters",
-        generation_manifest=metadata.build_generation_manifest(cfg, cfg.prompt, 8, 8),
+        generation_manifest=metadata.build_generation_manifest(cfg, cfg.prompt, 8, 8, execution_plan=resolve_execution_plan(cfg)),
     )
     with Image.open(path) as image:
         assert image.info["parameters"] == "A1111 parameters"
@@ -682,13 +717,8 @@ def test_workflow_defaults_match_the_json():
     assert cfg.seed == 1099257494857840
     assert cfg.steps == 8 and cfg.cfg == 1.0
     assert cfg.sampler_name == "er_sde" and cfg.scheduler == "simple"
-    assert cfg.resolve_loras() == [
-        (
-            "krea2/styles/"
-            "krea2-atmospheric-photography__v1.0.0.safetensors",
-            0.5,
-        )
-    ]
+    # LoRAs belong to the model a profile or config selects.
+    assert cfg.resolve_loras() == []
     assert cfg.tiled_redraw_upscale_by == 2.0 and cfg.tiled_redraw_seed == 82616517812345
     assert (
         cfg.tiled_redraw_denoise == pytest.approx(0.1)
@@ -703,11 +733,6 @@ def test_workflow_defaults_match_the_json():
     assert cfg.seedvr2.resolution == 4096 and cfg.seedvr2.max_resolution == 4096
     assert cfg.seedvr2.seed == 1234567892
     assert cfg.seedvr2.color_correction == "lab"
-
-
-def test_tiled_upscale_dimension_includes_padding():
-    width, _ = resolution.resolve_dimensions("1:1 (Square)", 1.5, 32)
-    assert tiled_redraw.calculate_tile_dimension(width, 2.0, 96) == 1344
 
 
 def test_resolve_dimensions_accepts_short_aspect_ratio():
@@ -732,10 +757,9 @@ def test_config_parses_workflow_defaults(tmp_path):
 
     file = tmp_path / "settings.toml"
     file.write_text(
-        "config-schema = 3\n"
+        "config-schema = 5\n"
         'pipeline-profile = "balanced"\n'
         "profile-revision = 1\n"
-        "identity-edit = false\n"
         "save = false\n"
         "\n[pipeline-overrides]\n"
         "width = 512\n"
@@ -756,10 +780,9 @@ def test_config_dtype_choice(tmp_path):
 
     file = tmp_path / "settings.toml"
     file.write_text(
-        "config-schema = 3\n"
+        "config-schema = 5\n"
         'pipeline-profile = "balanced"\n'
         "profile-revision = 1\n"
-        "identity-edit = false\n"
         'dtype = "float32"\n'
     )
     cfg = config_from_args(parse_args(["--config", str(file)]))

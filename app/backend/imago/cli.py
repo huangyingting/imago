@@ -1,4 +1,4 @@
-"""Command-line front end for the standalone Krea 2 pipeline."""
+"""Command-line front end for the standalone image-generation pipeline."""
 
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ import sqlite3
 import sys
 import threading
 import time
+import urllib.request
 from collections.abc import Callable, Collection
 from contextlib import ExitStack, nullcontext
 from dataclasses import replace
@@ -33,10 +34,11 @@ from . import (
     loaders,
     performance,
     restoration,
-    sampling,
+    visual_relay,
 )
-from .anatomy_review import ON_REJECT_ACTIONS as ANATOMY_ON_REJECT_ACTIONS
-from .backends.registry import registered_descriptors
+from .backends.base import import_model_libraries
+from .backends.registry import known_samplers, known_schedulers
+from .bundles import default_loras
 from .config import (
     apply_pipeline_profile,
     config_options,
@@ -59,27 +61,38 @@ from .http_api import (
 )
 from .idle_prompt import TemplatePromptGenerator, load_bundled_generator
 from .int8 import INT8_BACKENDS
-from .labels import LabelStore
 from .marlin import WEIGHT_ONLY_FP8_BACKENDS
 from .mcp_server import McpHttpServer, loopback_http_url
-from .planning import ACCELERATION_MODES, PERFORMANCE_MODES, VARIATION_MODES
+from .planning import ACCELERATION_MODES
 from .prompting import EXPANSION_SYSTEM_PROMPT
 from .profiles import (
+    CONFIG_SCHEMA,
     DEFAULT_PROFILE,
     get_profile,
-    identity_edit_values,
     latest_revision,
     profile_names,
     resolve_profile,
 )
 from .seedvr2 import FP8_BACKENDS, SeedVR2Config
+from .seedvr2.color_fix import COLOR_CORRECTIONS
 from .recipes import RecipeStore, InvalidRecipeRequest
+from .resolution import ASPECT_RATIOS
+from .residency import RESIDENCY
 from .state import atomic_write_text
 from .validation import (
-    DeviceConfigurationError, preflight, prepare_writable_directory, validate_settings,
+    MODEL_UPSCALE_RESOLUTION_RANGE,
+    PROMPT_ADHERENCE_STRENGTH_RANGE,
+    PROMPT_ADHERENCE_TEXT_SCALE_RANGE,
+    DeviceConfigurationError,
+    preflight,
+    prepare_writable_directory,
+    validate_settings,
 )
+from .defaults import DLSS5_BRIGHT_NATURAL
+from .image_output import OUTPUT_EXTENSIONS
+from .limits import MAX_PROMPT_LENGTH, MAX_SEED, MAX_SEEDVR2_SEED
+from .tiled_redraw import TRAVERSALS
 from .workflow import (
-    AnatomyReviewRejected,
     LoraTriggerBucket,
     OutputWriter,
     PipelineOutOfMemoryError,
@@ -87,12 +100,11 @@ from .workflow import (
     WorkflowCancelled,
     describe_image,
     expand_theme,
+    job_owners,
     run_workflow,
 )
 
 DTYPES = {"bfloat16": torch.bfloat16, "float16": torch.float16, "float32": torch.float32}
-MAX_SEED = (1 << 64) - 1
-MAX_SEEDVR2 = (1 << 32) - 1
 DEFAULT_SOURCE_RECONCILE_INTERVAL = 300.0
 DEFAULT_THEME_PROMPT_COUNT = 0
 SERVICE_READINESS_RETRY_SECONDS = 5.0
@@ -476,10 +488,10 @@ def _parse_lora_config(
                     "non-empty string"
                 )
             trigger = raw_trigger.strip()
-            if len(trigger) > jobs.MAX_PROMPT_CHARS:
+            if len(trigger) > MAX_PROMPT_LENGTH:
                 raise SystemExit(
                     f"loras[{index}].triggers[{trigger_index}]: must be at "
-                    f"most {jobs.MAX_PROMPT_CHARS} characters"
+                    f"most {MAX_PROMPT_LENGTH} characters"
                 )
             if trigger in seen:
                 raise SystemExit(
@@ -490,11 +502,6 @@ def _parse_lora_config(
         result.append((name, numeric_strength))
         buckets.append(LoraTriggerBucket(name, tuple(triggers)))
     return result, tuple(buckets)
-
-
-def _parse_loras(value: object) -> list[tuple[str, float]] | None:
-    parsed = _parse_lora_config(value)
-    return parsed[0] if parsed is not None else None
 
 
 class _AppendLoRA(argparse.Action):
@@ -526,7 +533,7 @@ def _unit_float(value: object, option: str) -> float:
 
 def _add_pipeline_profile_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> None:
     g.add_argument("--config-schema", type=int, default=d.config_schema,
-                   help="configuration schema version; must be 3")
+                   help=f"configuration schema version; must be {CONFIG_SCHEMA}")
     g.add_argument("--pipeline-profile", default=d.pipeline_profile,
                    help="versioned packaged profile controlling pixel-affecting settings")
     g.add_argument("--profile-revision", type=int, default=d.profile_revision,
@@ -536,8 +543,6 @@ def _add_pipeline_profile_options(g: argparse._ArgumentGroup, d: WorkflowConfig)
         default=d.default_recipe_id,
         help="stable internal ID of the immutable Original recipe",
     )
-    g.add_argument("--identity-edit", action="store_true",
-                   help="enable the Identity Edit layer; requires edit-subject-image")
 
 
 def _add_input_mode_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> None:
@@ -549,9 +554,9 @@ def _add_input_mode_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> No
                    help="SOURCE MODE ONLY: full-scan safety interval; omitted uses 300 "
                         "seconds, while 0 processes the current queue and exits")
     g.add_argument("--theme", default=None,
-                   help="THEME MODE: use resident Qwen to expand this theme into prompts")
+                   help="THEME MODE: use the resident vision-language encoder to expand this theme into prompts")
     g.add_argument("--theme-system-prompt", default=EXPANSION_SYSTEM_PROMPT,
-                   help="THEME MODE ONLY: Qwen system instructions used to expand themes")
+                   help="THEME MODE ONLY: system instructions used to expand themes")
     g.add_argument("--prompt-count", default=None,
                    help="THEME MODE ONLY: prompt limit; omitted or 0 runs continuously")
     g.add_argument(
@@ -577,7 +582,7 @@ def _add_idle_generation_options(g: argparse._ArgumentGroup, d: WorkflowConfig) 
 
 def _add_resolution_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> None:
     g.add_argument("--aspect-ratio", default=d.aspect_ratio,
-                   help="1:1, 2:3, 3:2, 3:4, 4:3, 9:16, 16:9, or 21:9")
+                   help=", ".join(label.split(" ", 1)[0] for label in ASPECT_RATIOS))
     g.add_argument("--megapixels", type=float, default=d.megapixels,
                    help="approximate base-image area before tiled redraw and SeedVR2 upscaling")
     g.add_argument("--multiple-of", type=int, default=d.multiple_of,
@@ -594,41 +599,28 @@ def _add_sampling_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> None
     g.add_argument("--seed", type=_seed_argument, default="random",
                    help="integer seed or 'random' (chosen once at startup)")
     g.add_argument(
-        "--performance-mode",
-        default=d.performance_mode,
-        choices=sorted(PERFORMANCE_MODES),
-        help="semantic performance intent: standard or fast",
-    )
-    g.add_argument(
         "--acceleration-mode",
         default=d.acceleration_mode,
         choices=sorted(ACCELERATION_MODES),
         help="compute acceleration mode: standard (lossless) or turbo (INT8 ConvRot + INT8 attention)",
     )
-    g.add_argument(
-        "--variation-mode",
-        default=d.variation_mode,
-        choices=sorted(VARIATION_MODES),
-        help="semantic variation intent: stable or explore",
-    )
     g.add_argument("--steps", type=int, default=d.steps,
-                   help="base diffusion steps (Krea 2: 8; MOSS-Image-SFT: 50)")
-    g.add_argument("--moss-workflow", default=d.moss_workflow,
-                   choices=("standard", "fast"),
-                   help="MOSS SFT workflow: universal 25-step standard or 12-step semi-distilled fast")
+                   help="base diffusion steps (each model publishes its default)")
+    g.add_argument("--workflow", default=d.workflow,
+                   help="model workflow ID the selected model offers (standard for all; "
+                        "see /v1/defaults model_backends workflows)")
     g.add_argument("--prompt-style", default=d.prompt_style,
                    help="optional style prefix preset (off, custom, or a curated preset id)")
     g.add_argument("--prompt-prefix", default=d.prompt_prefix,
                    help="custom style prompt prefix used when --prompt-style=custom")
     g.add_argument("--cfg", type=float, default=d.cfg,
-                   help="base guidance scale; 1 matches Krea 2 and skips standard "
-                        "negative-conditioning evaluation")
+                   help="base guidance scale; 1 skips the negative-conditioning pass")
     g.add_argument("--sampler", dest="sampler_name", default=d.sampler_name,
-                   choices=sorted(sampling.SAMPLERS),
-                   help="base sampler; all native finalist samplers are supported")
+                   choices=sorted(known_samplers()),
+                   help="base sampler; each model accepts the samplers its preset lists")
     g.add_argument("--scheduler", default=d.scheduler,
-                   choices=sorted({name for backend in registered_descriptors() for name in backend.schedulers}),
-                   help="base scheduler: beta, normal, sgm_uniform, simple, or moss (MOSS only)")
+                   choices=sorted(known_schedulers()),
+                   help="base scheduler; each model accepts the schedulers its preset lists")
 
 
 def _add_conditioning_enhancers_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> None:
@@ -656,10 +648,12 @@ def _add_conditioning_enhancers_options(g: argparse._ArgumentGroup, d: WorkflowC
                    help="protect tokens at the beginning or end of the prompt")
     g.add_argument("--prompt-adherence-strength", type=float,
                    default=d.prompt_adherence_strength,
-                   help="Krea 2 text-fusion enhancement from 0 (off) to 2")
+                   help="text-fusion enhancement from {:g} (off) to {:g}, for models with "
+                        "text fusion".format(*PROMPT_ADHERENCE_STRENGTH_RANGE))
     g.add_argument("--prompt-adherence-text-scale", type=float,
                    default=d.prompt_adherence_text_scale,
-                   help="post-fusion text scale from 0.25 to 4")
+                   help="post-fusion text scale from {:g} to {:g}".format(
+                       *PROMPT_ADHERENCE_TEXT_SCALE_RANGE))
     g.add_argument(
         "--negative-guidance-strength",
         type=float,
@@ -674,23 +668,24 @@ def _add_conditioning_enhancers_options(g: argparse._ArgumentGroup, d: WorkflowC
     )
 
 
-def _add_identity_edit_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> None:
+def _add_reference_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> None:
     g.add_argument(
-        "--edit-subject-image",
-        default=d.edit_subject_image,
-        help="subject reference for identity editing; omitted disables edit mode",
+        "--reference-mode",
+        default=d.reference_mode,
+        help="one of the selected model's reference modes; omitted renders from text alone",
     )
     g.add_argument(
-        "--edit-scene-image",
-        default=d.edit_scene_image,
-        help="optional scene reference used before the subject reference",
+        "--reference",
+        dest="references",
+        action="append",
+        default=None,
+        metavar="ROLE=PATH",
+        help="reference image for a role the reference mode takes; repeat for several",
     )
-    g.add_argument("--edit-lora", dest="edit_lora_name",
-                   default=d.edit_lora_name,
-                   help="identity-edit adapter under model-root/loras")
-    g.add_argument("--edit-lora-strength", type=float,
-                   default=d.edit_lora_strength,
-                   help="identity-edit adapter strength")
+    g.add_argument("--reference-strength", type=float, default=None,
+                   help="strength for reference modes that take one")
+    g.add_argument("--reference-variant", default=None,
+                   help="variant for reference modes that offer several")
     g.add_argument(
         "--edit-subject-boost",
         type=float,
@@ -703,16 +698,11 @@ def _add_identity_edit_options(g: argparse._ArgumentGroup, d: WorkflowConfig) ->
         default=d.edit_scene_boost,
         help="target-to-scene-reference multiplier in two-reference edits",
     )
-    g.add_argument(
-        "--edit-subject-boost-mask",
-        default=d.edit_subject_boost_mask,
-        help="optional grayscale region mask for the subject reference",
-    )
     g.add_argument("--edit-grounding-px", type=int,
                    default=d.edit_grounding_px,
-                   help="Qwen grounding longest-side cap; 0 keeps native resolution")
+                   help="image-grounding longest-side cap; 0 keeps native resolution")
     g.add_argument("--edit-system-prompt", default=d.edit_system_prompt,
-                   help="optional Qwen image-grounding system prompt override")
+                   help="optional image-grounding system prompt override")
     g.add_argument("--edit-prompt-prefix", default=d.edit_prompt_prefix,
                    help="text prepended once to prompts while edit mode is enabled")
 
@@ -721,20 +711,8 @@ def _add_visual_relay_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> 
     g.add_argument(
         "--visual-relay-mode",
         default=d.visual_relay_mode,
-        choices=("off", "fast", "fidelity"),
-        help="two-stage visual translation; fidelity adds Identity clean-latent",
-    )
-    g.add_argument(
-        "--visual-relay-control",
-        dest="visual_relay_control_name",
-        default=d.visual_relay_control_name,
-        help="Krea 2 depth ControlNet-LoRA under model-root/controlnet",
-    )
-    g.add_argument(
-        "--visual-relay-depth-model",
-        dest="visual_relay_depth_model_name",
-        default=d.visual_relay_depth_model_name,
-        help="Depth Anything snapshot directory under model-root/depth_anything",
+        choices=visual_relay.modes(),
+        help="two-stage visual translation through a model that declares relay modes",
     )
     g.add_argument(
         "--visual-relay-source-prefix",
@@ -756,18 +734,18 @@ def _add_visual_relay_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> 
         "--visual-relay-grounding-px",
         type=int,
         default=d.visual_relay_grounding_px,
-        help="Qwen grounding longest-side cap for the source intermediate",
+        help="image-grounding longest-side cap for the source intermediate",
     )
     g.add_argument(
         "--visual-relay-grounding-system-prompt",
         default=d.visual_relay_grounding_system_prompt,
-        help="Qwen system instruction for target-medium grounding",
+        help="system instruction for target-medium grounding",
     )
     g.add_argument(
         "--visual-relay-depth-strength",
         type=float,
         default=d.visual_relay_depth_strength,
-        help="depth ControlNet-LoRA strength",
+        help="depth control adapter strength",
     )
     g.add_argument(
         "--visual-relay-clean-reference-boost",
@@ -785,16 +763,16 @@ def _add_models_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> None:
         "--dit-model",
         dest="dit_model_name",
         default=d.dit_model_name,
-        help="Krea 2 checkpoint under model-root/diffusion_models",
+        help="diffusion checkpoint under model-root/diffusion_models; its weights select the backend",
     )
     g.add_argument(
         "--text-encoder-model",
         dest="text_encoder_model_name",
         default=d.text_encoder_model_name,
-        help="Qwen text encoder under model-root/text_encoders",
+        help="text encoder under model-root/text_encoders",
     )
     g.add_argument("--vae", dest="vae_name", default=d.vae_name,
-                   help="Qwen Image VAE used for encoding under model-root/vae")
+                   help="VAE used for encoding under model-root/vae")
     g.add_argument(
         "--decode-vae",
         dest="decode_vae_name",
@@ -805,11 +783,17 @@ def _add_models_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> None:
         "--vae-degrid",
         action=argparse.BooleanOptionalAction,
         default=d.vae_degrid,
-        help="suppress the faint 2px Nyquist grid left by Wan/Qwen-Image VAE decodes",
+        help="suppress the faint 2px Nyquist grid some VAE decodes leave",
+    )
+    g.add_argument(
+        "--magic-prompt",
+        action=argparse.BooleanOptionalAction,
+        default=d.magic_prompt,
+        help="expand the prompt into the model's own structured caption with its Magic Prompt adapter (models that declare magic_prompt)",
     )
     g.add_argument("--fp8-backend", default=d.fp8_backend,
                    choices=WEIGHT_ONLY_FP8_BACKENDS,
-                   help="Krea2 DiT/Qwen weight-only FP8 execution: auto uses "
+                   help="weight-only FP8 execution: auto uses "
                         "native FP8 on supported GPUs and compute-dtype "
                         "conversion elsewhere")
     g.add_argument("--int8-backend", default=d.int8_backend,
@@ -834,17 +818,17 @@ def _add_tiled_redraw_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> 
     g.add_argument("--tiled-redraw-steps", type=int, default=d.tiled_redraw_steps,
                    help="diffusion steps per redraw tile")
     g.add_argument("--tiled-redraw-sampler", dest="tiled_redraw_sampler_name",
-                   default=d.tiled_redraw_sampler_name, choices=sorted(sampling.SAMPLERS),
-                   help="upscale sampler; all native finalist samplers are supported")
+                   default=d.tiled_redraw_sampler_name, choices=sorted(known_samplers()),
+                   help="upscale sampler; each model accepts the samplers its preset lists")
     g.add_argument("--tiled-redraw-scheduler", default=d.tiled_redraw_scheduler,
-                   choices=sorted(sampling.SCHEDULERS),
-                   help="upscale scheduler: beta, normal, sgm_uniform, or simple")
+                   choices=sorted(known_schedulers()),
+                   help="upscale scheduler; each model accepts the schedulers its preset lists")
     g.add_argument("--tiled-redraw-denoise", type=float, default=d.tiled_redraw_denoise,
                    help="tile denoise strength from 0 to 1; higher values alter more detail")
     g.add_argument(
         "--tiled-redraw-traversal",
         default=d.tiled_redraw_traversal,
-        choices=["checkerboard", "linear", "disabled"],
+        choices=TRAVERSALS,
         help="tile traversal order; disabled performs only the initial whole-image upscale",
     )
 
@@ -855,8 +839,7 @@ def _add_colormatch_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> No
                    help="skip the standalone ColorMatch stage")
     g.add_argument("--color-match-method", default=d.color_match_method,
                    choices=color_match.METHODS,
-                   help="color transfer: default, hm, reinhard, mvgd, mkl, "
-                        "hm-mvgd-hm, or hm-mkl-hm")
+                   help="color transfer: %(choices)s")
     g.add_argument("--color-match-strength", type=float, default=d.color_match_strength,
                    help="transfer strength from 0 (off) to 1 (full)")
 
@@ -876,8 +859,8 @@ def _add_seedvr2_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> None:
                         "capability 8.9+, otherwise conversion when memory safely "
                         "fits it and Marlin as the lower-memory fallback")
     g.add_argument("--seedvr2-color-correction", default=d.seedvr2.color_correction,
-                   choices=["none", "wavelet", "adain", "lab"],
-                   help="SeedVR2-internal correction: none, wavelet, adain, or lab")
+                   choices=COLOR_CORRECTIONS,
+                   help="SeedVR2-internal correction: %(choices)s")
     g.add_argument("--seedvr2-degrid", action=argparse.BooleanOptionalAction,
                    default=d.seedvr2.degrid,
                    help="suppress residual 2px Nyquist micro-grid on SeedVR2 / spatial upscaler outputs")
@@ -897,7 +880,7 @@ def _add_upscale_blend_options(g: argparse._ArgumentGroup, d: WorkflowConfig) ->
     g.add_argument("--blend-factor", type=float, default=d.blend_factor,
                    help="blend strength from 0 to 1")
     g.add_argument("--blend-mode", default=d.blend_mode, choices=blend.MODES,
-                   help="normal, multiply, screen, overlay, soft_light, or difference")
+                   help="blend mode: %(choices)s")
 
 
 def _add_model_upscale_and_dlss_5_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> None:
@@ -909,21 +892,25 @@ def _add_model_upscale_and_dlss_5_options(g: argparse._ArgumentGroup, d: Workflo
                    help="direct upscaler under model-root/upscale_models")
     g.add_argument("--model-upscale-resolution", type=int,
                    default=d.model_upscale_resolution,
-                   help="direct upscale output longest side (64 to 4096)")
+                   help="direct upscale output longest side ({} to {})".format(
+                       *MODEL_UPSCALE_RESOLUTION_RANGE))
     g.add_argument("--run-dlss5", action="store_true", default=d.run_dlss5,
                    help="apply DLSS5NR same-resolution enhancement")
     g.add_argument("--dlss5-position", choices=dlss5.POSITIONS, default=d.dlss5_position,
-                   help="run DLSS5NR before upscaling or after all processing (default: final)")
+                   help="run DLSS5NR before upscaling or after all processing (default: %(default)s)")
     g.add_argument("--dlss5-intensity", type=float, default=d.dlss5_intensity,
-                   help="DLSS5NR residual strength from 0 to 2")
-    g.add_argument("--dlss5-style", type=int, choices=(0, 1, 2), default=d.dlss5_style,
-                   help="DLSS5NR learned style index (0, 1, or 2)")
+                   help="DLSS5NR residual strength from {:g} to {:g}".format(*dlss5.INTENSITY_RANGE))
+    g.add_argument("--dlss5-style", type=int, choices=dlss5.STYLES, default=d.dlss5_style,
+                   help="DLSS5NR learned style index")
     g.add_argument("--dlss5-tone", type=float, default=d.dlss5_tone,
-                   help="DLSS5NR tone conditioning from 0 to 2; bright-natural uses 1.5")
+                   help="DLSS5NR tone conditioning from {:g} to {:g}; bright-natural uses {:g}".format(
+                       *dlss5.CONTROL_RANGES["tone"], DLSS5_BRIGHT_NATURAL["tone"]))
     g.add_argument("--dlss5-structure", type=float, default=d.dlss5_structure,
-                   help="DLSS5NR structure conditioning from 0 to 2")
+                   help="DLSS5NR structure conditioning from {:g} to {:g}".format(
+                       *dlss5.CONTROL_RANGES["structure"]))
     g.add_argument("--dlss5-skin", type=float, default=d.dlss5_skin,
-                   help="DLSS5NR skin response from -1 (automatic) to 2; not exposure")
+                   help="DLSS5NR skin response from {:g} (automatic) to {:g}; not exposure".format(
+                       *dlss5.CONTROL_RANGES["skin"]))
     g.add_argument("--dlss5-auto-mask", action=argparse.BooleanOptionalAction,
                    default=d.dlss5_auto_mask, help="automatic DLSS5NR mask conditioning")
     g.add_argument("--dlss5-seed", default=d.dlss5_seed,
@@ -990,8 +977,8 @@ def _add_output_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> None:
     g.add_argument("--subdir", default=d.subdir,
                    help="subdirectory below media-dir/source; supports %%hostname; empty writes to the source root")
     g.add_argument("--extension", default=d.extension,
-                   choices=["png", "jpg", "jpeg", "webp"],
-                   help="output image format: png, jpg, jpeg, or webp")
+                   choices=OUTPUT_EXTENSIONS,
+                   help="output image format: %(choices)s")
     g.add_argument("--quality", type=int, default=d.quality,
                    help="JPEG/WebP quality from 1 to 100")
     g.add_argument("--save-intermediates", action="store_true",
@@ -1027,34 +1014,6 @@ def _add_http_service_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> 
     )
 
 
-def _add_anatomy_review_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> None:
-    g.add_argument("--anatomy-review", action="store_true",
-                   help="review the base render with the vision model and "
-                        "retry or abort when anatomy is clearly broken")
-    g.add_argument("--anatomy-review-attempts", type=int,
-                   default=d.anatomy_review_attempts,
-                   help="base renders to try before giving up; 1 gates without "
-                        "retrying")
-    g.add_argument("--anatomy-review-on-reject",
-                   default=d.anatomy_review_on_reject,
-                   choices=sorted(ANATOMY_ON_REJECT_ACTIONS),
-                   help="what to do once every attempt was flagged")
-    g.add_argument("--anatomy-review-grounding-px", type=int,
-                   default=d.anatomy_review_grounding_px,
-                   help="longest edge the reviewed image is resized to")
-    g.add_argument("--anatomy-review-max-new-tokens", type=int,
-                   default=d.anatomy_review_max_new_tokens,
-                   help="token budget for each review pass")
-    g.add_argument("--anatomy-review-instruction",
-                   default=d.anatomy_review_instruction,
-                   help="instruction sent to the vision model for each review")
-    g.add_argument("--no-anatomy-review-head-match",
-                   dest="anatomy_review_head_match", action="store_false",
-                   default=d.anatomy_review_head_match,
-                   help="skip the multi-view vote that catches a head grossly "
-                        "mismatched to its body")
-
-
 def _add_stages_runtime_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> None:
     g.add_argument("--no-tiled-redraw", dest="run_tiled_redraw", action="store_false",
                    default=d.run_tiled_redraw,
@@ -1087,7 +1046,7 @@ _CONFIG_OPTION_GROUPS: tuple[
     ("resolution", _add_resolution_options),
     ("sampling", _add_sampling_options),
     ("conditioning enhancers", _add_conditioning_enhancers_options),
-    ("Identity edit", _add_identity_edit_options),
+    ("Reference images", _add_reference_options),
     ("visual relay", _add_visual_relay_options),
     ("models", _add_models_options),
     ("Tiled redraw", _add_tiled_redraw_options),
@@ -1097,7 +1056,6 @@ _CONFIG_OPTION_GROUPS: tuple[
     ("Model upscale and DLSS 5", _add_model_upscale_and_dlss_5_options),
     ("output", _add_output_options),
     ("HTTP service", _add_http_service_options),
-    ("anatomy review", _add_anatomy_review_options),
     ("stages / runtime", _add_stages_runtime_options),
 )
 
@@ -1119,7 +1077,7 @@ def build_parser() -> argparse.ArgumentParser:
     """Build the public command-line interface."""
     p = argparse.ArgumentParser(
         prog="imago",
-        description="Standalone Krea 2 image-generation and upscaling pipeline.",
+        description="Standalone image-generation and upscaling pipeline.",
     )
     p.add_argument(
         "--config",
@@ -1167,6 +1125,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="print the fully merged configuration and exit",
     )
     action.add_argument(
+        "--check-source-drained",
+        action="store_true",
+        help="print whether the running source service has no queued, running, "
+             "or unindexed work as JSON {\"empty\": bool, \"instance_id\": str} and exit",
+    )
+    action.add_argument(
         "--apply-profile",
         metavar="NAME",
         help="atomically apply the latest profile revision to --config and exit",
@@ -1180,22 +1144,6 @@ def build_parser() -> argparse.ArgumentParser:
         "--negative-prompt",
         default=argparse.SUPPRESS,
         help="override the configured global negative prompt",
-    )
-    identity = p.add_mutually_exclusive_group()
-    identity.add_argument(
-        "--identity-reference",
-        metavar="FILE",
-        help="enable Identity Edit with this subject reference while applying a profile",
-    )
-    identity.add_argument(
-        "--enable-identity-edit",
-        action="store_true",
-        help="enable Identity Edit using the configured edit-subject-image",
-    )
-    identity.add_argument(
-        "--disable-identity-edit",
-        action="store_true",
-        help="disable Identity Edit while preserving configured reference paths",
     )
     p.add_argument(
         "--keep-pipeline-overrides",
@@ -1231,29 +1179,32 @@ def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
     _resolve_media_dir(args)
     defaults = WorkflowConfig()
     profile = get_profile(args.pipeline_profile, args.profile_revision)
-    if args.identity_edit and not args.edit_subject_image:
-        raise SystemExit("identity-edit requires edit-subject-image")
+    references = []
+    for entry in args.references or ():
+        role, separator, path = str(entry).partition("=")
+        if not separator or not role or not path:
+            raise SystemExit(f"reference must be ROLE=PATH (got {entry!r})")
+        references.append((role, path, ""))
+    if references and not args.reference_mode:
+        raise SystemExit("reference images require reference-mode")
     try:
         model_root = loaders.normalize_model_root(args.model_root)
     except ValueError as exc:
         raise SystemExit(str(exc)) from exc
     parsed_loras = _parse_lora_config(args.loras)
     if parsed_loras is None:
-        loras = list(defaults.loras)
+        # Without configured LoRAs, the selected model's bundle defaults apply.
+        loras = list(default_loras(args.dit_model_name))
         lora_trigger_buckets = defaults.lora_trigger_buckets
     else:
         loras, lora_trigger_buckets = parsed_loras
-    sampler_name = _require_choice(args.sampler_name, sampling.SAMPLERS, "sampler")
-    scheduler = _require_choice(
-        args.scheduler,
-        {name for backend in registered_descriptors() for name in backend.schedulers},
-        "scheduler",
-    )
+    sampler_name = _require_choice(args.sampler_name, known_samplers(), "sampler")
+    scheduler = _require_choice(args.scheduler, known_schedulers(), "scheduler")
     tiled_redraw_sampler = _require_choice(
-        args.tiled_redraw_sampler_name, sampling.SAMPLERS, "tiled-redraw-sampler"
+        args.tiled_redraw_sampler_name, known_samplers(), "tiled-redraw-sampler"
     )
     tiled_redraw_scheduler = _require_choice(
-        args.tiled_redraw_scheduler, sampling.SCHEDULERS, "tiled-redraw-scheduler"
+        args.tiled_redraw_scheduler, known_schedulers(), "tiled-redraw-scheduler"
     )
     color_method = _require_choice(
         args.color_match_method, color_match.METHODS, "color-match-method"
@@ -1274,7 +1225,7 @@ def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
         dit_model=args.seedvr2_model,
         fp8_backend=args.seedvr2_fp8_backend,
         model_dir=os.path.join(model_root, "SEEDVR2"),
-        seed=_resolve_seed(args.seedvr2_seed, "seedvr2-seed", MAX_SEEDVR2),
+        seed=_resolve_seed(args.seedvr2_seed, "seedvr2-seed", MAX_SEEDVR2_SEED),
         resolution=args.seedvr2_resolution,
         max_resolution=args.seedvr2_max_resolution,
         color_correction=args.seedvr2_color_correction,
@@ -1300,6 +1251,7 @@ def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
         vae_name=args.vae_name,
         decode_vae_name=args.decode_vae_name,
         vae_degrid=args.vae_degrid,
+        magic_prompt=args.magic_prompt,
         fp8_backend=args.fp8_backend,
         int8_backend=args.int8_backend,
         loras=loras,
@@ -1314,10 +1266,8 @@ def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
         width=args.width,
         height=args.height,
         seed=_resolve_seed(args.seed, "seed"),
-        performance_mode=args.performance_mode,
         acceleration_mode=args.acceleration_mode,
-        variation_mode=args.variation_mode,
-        moss_workflow=args.moss_workflow,
+        workflow=args.workflow,
         steps=args.steps,
         cfg=args.cfg,
         sampler_name=sampler_name,
@@ -1332,23 +1282,12 @@ def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
         prompt_adherence_text_scale=args.prompt_adherence_text_scale,
         negative_guidance_strength=args.negative_guidance_strength,
         negative_guidance_steps=args.negative_guidance_steps,
-        edit_subject_image=(
-            args.edit_subject_image if args.identity_edit else None
-        ),
-        edit_scene_image=(
-            args.edit_scene_image if args.identity_edit else None
-        ),
-        edit_lora_name=args.edit_lora_name,
-        edit_lora_strength=args.edit_lora_strength,
         edit_subject_boost=args.edit_subject_boost,
         edit_scene_boost=args.edit_scene_boost,
-        edit_subject_boost_mask=args.edit_subject_boost_mask,
         edit_grounding_px=args.edit_grounding_px,
         edit_system_prompt=args.edit_system_prompt,
         edit_prompt_prefix=args.edit_prompt_prefix,
         visual_relay_mode=args.visual_relay_mode,
-        visual_relay_control_name=args.visual_relay_control_name,
-        visual_relay_depth_model_name=args.visual_relay_depth_model_name,
         visual_relay_source_prefix=args.visual_relay_source_prefix,
         visual_relay_target_prefix=args.visual_relay_target_prefix,
         visual_relay_source_longest_side=args.visual_relay_source_longest_side,
@@ -1407,13 +1346,6 @@ def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
         mcp_enabled=args.mcp_enabled,
         mcp_host=args.mcp_host,
         mcp_port=args.mcp_port,
-        anatomy_review=args.anatomy_review,
-        anatomy_review_attempts=args.anatomy_review_attempts,
-        anatomy_review_on_reject=args.anatomy_review_on_reject,
-        anatomy_review_grounding_px=args.anatomy_review_grounding_px,
-        anatomy_review_max_new_tokens=args.anatomy_review_max_new_tokens,
-        anatomy_review_instruction=args.anatomy_review_instruction,
-        anatomy_review_head_match=args.anatomy_review_head_match,
         run_tiled_redraw=args.run_tiled_redraw,
         run_seedvr2=args.run_seedvr2,
         run_blend=args.run_blend,
@@ -1422,6 +1354,11 @@ def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
         dtype=DTYPES[dtype_name],
     )
     try:
+        if args.reference_mode:
+            cfg = cfg.with_references(
+                args.reference_mode, references,
+                strength=args.reference_strength, variant=args.reference_variant,
+            )
         validate_settings(cfg)
     except ValueError as exc:
         raise SystemExit(str(exc)) from exc
@@ -1436,9 +1373,6 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         or cli_args.show_profile
         or cli_args.apply_profile
         or cli_args.upgrade_profile
-        or cli_args.identity_reference
-        or cli_args.enable_identity_edit
-        or cli_args.disable_identity_edit
     ):
         return cli_args
     settings_parser = build_config_parser()
@@ -1551,13 +1485,7 @@ def _fail_runtime(runtime, error, token) -> None:
 
 
 def _pending_source_ids(writer) -> frozenset[bytes]:
-    if writer is None:
-        return frozenset()
-    sources = getattr(writer, "pending_sources", None)
-    if sources is not None:
-        return frozenset(sources)
-    single = getattr(writer, "pending_source", None)
-    return frozenset((single,)) if single is not None else frozenset()
+    return writer.pending_sources if writer else frozenset()
 
 
 def _next_source_prompt(queue, runtime):
@@ -1626,8 +1554,6 @@ def _render_next_submitted(
         _fail_runtime(runtime, exc, token)
         if isinstance(exc, (PipelineOutOfMemoryError, torch.cuda.OutOfMemoryError)):
             logger.error("%s job %s ran out of CUDA memory: %s", source, job.job_id, exc)
-        elif isinstance(exc, AnatomyReviewRejected):
-            logger.info("%s job %s rejected: %s", source, job.job_id, exc)
         else:
             logger.exception("%s job %s failed", source, job.job_id)
 
@@ -1638,6 +1564,10 @@ def _render_next_submitted(
             else cfg
         )
         render_cfg = job.render_config(render_base)
+        queued = submitted_jobs.peek_next()
+        RESIDENCY.plan_next_job(
+            job_owners(queued.render_config(render_base)) if queued is not None else None
+        )
         result = (
             _render(render_cfg, runtime)
             if runtime is not None
@@ -1738,7 +1668,7 @@ def _apply_source_profile(
         else:
             updates[destination] = value
     return replace(
-        cfg.without_identity_references(),
+        cfg.without_references(),
         **updates,
         pipeline_profile=profile.name,
         profile_revision=profile.revision,
@@ -1822,7 +1752,7 @@ def _render_pending(
             ) & MAX_SEED,
             seedvr2=replace(
                 current_cfg.seedvr2,
-                seed=(current_cfg.seedvr2.seed + offset) & MAX_SEEDVR2,
+                seed=(current_cfg.seedvr2.seed + offset) & MAX_SEEDVR2_SEED,
             ),
         )
         try:
@@ -1884,12 +1814,6 @@ def _render_pending(
                     if runtime is not None:
                         _update_source_status(queue, runtime)
                     logger.warning("source prompt %s:%d ran out of CUDA memory (%s): %s", prompt.file, prompt.line, "retry scheduled" if retry else "retries exhausted", exc)
-                elif isinstance(exc, AnatomyReviewRejected):
-                    queue.reject(prompt, str(exc))
-                    _fail_runtime(runtime, exc, token)
-                    if runtime is not None:
-                        _update_source_status(queue, runtime)
-                    logger.info("source prompt %s:%d rejected: %s", prompt.file, prompt.line, exc)
                 else:
                     if runtime is not None:
                         runtime.fail(exc)
@@ -1908,20 +1832,6 @@ def _render_pending(
                 prompt.file,
                 prompt.line,
                 "retry scheduled" if retry else "retries exhausted",
-                exc,
-            )
-            if max_prompts is not None and rendered >= max_prompts:
-                break
-            continue
-        except AnatomyReviewRejected as exc:
-            queue.reject(prompt, str(exc))
-            if runtime is not None:
-                runtime.job_failed(exc)
-                _update_source_status(queue, runtime)
-            logger.info(
-                "source prompt %s:%d rejected: %s",
-                prompt.file,
-                prompt.line,
                 exc,
             )
             if max_prompts is not None and rendered >= max_prompts:
@@ -2369,7 +2279,7 @@ def _render_theme(
             tiled_redraw_seed=(theme_cfg.tiled_redraw_seed + index) & MAX_SEED,
             seedvr2=replace(
                 theme_cfg.seedvr2,
-                seed=(theme_cfg.seedvr2.seed + index) & MAX_SEEDVR2,
+                seed=(theme_cfg.seedvr2.seed + index) & MAX_SEEDVR2_SEED,
             ),
         )
         try:
@@ -2648,7 +2558,7 @@ def _run_backup_command(args: argparse.Namespace) -> int:
     ):
         manifest = json.loads((Path(args.restore_backup) / "manifest.json").read_text(encoding="utf-8"))
         state = manifest["state"]
-        roots = manifest.get("roots", {})
+        roots = manifest["roots"]
     else:
         cfg = config_from_args(args)
         state = cfg.state_dir
@@ -2684,7 +2594,6 @@ def _print_profile(name: str) -> int:
                     profile.name,
                     profile.revision,
                 ),
-                "identity_edit_layer": identity_edit_values(),
             },
             ensure_ascii=False,
             indent=2,
@@ -2693,15 +2602,15 @@ def _print_profile(name: str) -> int:
     return 0
 
 
-def _run_profile_update(args: argparse.Namespace, identity_update: bool) -> int:
-    """Apply or upgrade a packaged pipeline profile (and the Identity Edit
-    layer) in the config file, restoring it if the merged result is invalid."""
+def _run_profile_update(args: argparse.Namespace) -> int:
+    """Apply or upgrade a packaged pipeline profile in the config file,
+    restoring it if the merged result is invalid."""
     if not args.config:
         raise SystemExit("profile updates require --config FILE")
     profile_name = args.apply_profile
     configured_profile = None
     configured_revision = None
-    if args.upgrade_profile or identity_update and not args.apply_profile:
+    if args.upgrade_profile:
         configured = load_config(
             args.config,
             config_options(build_config_parser()),
@@ -2725,8 +2634,7 @@ def _run_profile_update(args: argparse.Namespace, identity_update: bool) -> int:
             and configured_revision == revision
         ):
             print(f"{profile_name}@{revision} is already the latest revision")
-            if not identity_update:
-                return 0
+            return 0
         else:
             current = resolve_profile(
                 configured_profile,
@@ -2754,13 +2662,9 @@ def _run_profile_update(args: argparse.Namespace, identity_update: bool) -> int:
         config_options(build_config_parser()),
         profile_name=profile_name,
         revision=revision,
-        identity_reference=args.identity_reference,
-        enable_identity_edit=args.enable_identity_edit,
-        disable_identity_edit=args.disable_identity_edit,
         keep_overrides=(
             args.keep_pipeline_overrides
             or bool(args.upgrade_profile)
-            or identity_update and not args.apply_profile
         ),
     )
     # Validate the merged value types and cross-setting invariants before
@@ -2772,9 +2676,7 @@ def _run_profile_update(args: argparse.Namespace, identity_update: bool) -> int:
         shutil.copy2(result.backup, result.path)
         raise
     print(
-        f"applied {result.profile}@{result.revision} "
-        f"(identity-edit={'on' if result.identity_edit else 'off'}) "
-        f"to {result.path}"
+        f"applied {result.profile}@{result.revision} to {result.path}"
     )
     print(f"backup: {result.backup}")
     if result.removed_pipeline_keys:
@@ -2894,7 +2796,6 @@ def _start_service_endpoints(
             runtime,
             submitted_jobs,
             cfg,
-            labels=LabelStore(cfg.state_dir),
             image_describer=lambda data, content_type: describe_image(
                 _generation_config_snapshot(cfg),
                 data,
@@ -2964,6 +2865,58 @@ def _log_startup(cfg: WorkflowConfig) -> None:
     )
 
 
+def _source_service_idle(base_url: str) -> tuple[str, bool]:
+    """Return the running source service's instance ID and whether its source
+    queue, submitted jobs, and current render are all idle."""
+    def get(path: str) -> dict:
+        with urllib.request.urlopen(base_url + path, timeout=8) as response:
+            value = json.load(response)
+        if not isinstance(value, dict):
+            raise ValueError(f"{path} did not return an object")
+        return value
+
+    status = get("/v1/status")
+    counts = get("/v1/jobs?limit=1").get("counts")
+    if status.get("mode") != "source" or status.get("ready") is not True:
+        raise ValueError("the source service is not ready")
+    instance_id = status.get("instance_id")
+    if not isinstance(instance_id, str) or not instance_id:
+        raise ValueError("the service reported no instance ID")
+    queue = status.get("queue")
+    if not isinstance(queue, dict) or not isinstance(counts, dict):
+        raise ValueError("the service reported no queue counts")
+    values = (queue.get("pending"), counts.get("queued"), counts.get("running"))
+    if any(type(value) is not int or value < 0 for value in values):
+        raise ValueError("the service reported an invalid queue count")
+    current = status.get("current") or {}
+    return instance_id, not any(values) and current.get("source") not in ("file", "submitted")
+
+
+def _check_source_drained(args: argparse.Namespace) -> int:
+    """Report whether the running source service is drained.
+
+    The service status and job counts are read before and after a read-only
+    check of the source index, so work that arrives meanwhile is not missed."""
+    if _resolve_input_mode(args) != "source":
+        raise SystemExit("--check-source-drained requires prompt-mode 'source'")
+    try:
+        base_url = loopback_http_url(args.api_host, args.api_port)
+        instance_id, empty = _source_service_idle(base_url)
+        if empty:
+            with batch.SourceQueue(
+                _source_spec(args), args.state_dir, read_only=True
+            ) as queue:
+                empty = queue.drained()
+        if empty:
+            after, empty = _source_service_idle(base_url)
+            if after != instance_id:
+                raise ValueError("the service restarted during the check")
+    except (OSError, ValueError, sqlite3.DatabaseError, batch.SourceQueueSchemaError) as exc:
+        raise SystemExit(f"source drain check failed: {exc}") from exc
+    print(json.dumps({"empty": empty, "instance_id": instance_id}))
+    return 0
+
+
 def _show_effective_config(args: argparse.Namespace) -> int:
     """Print the merged configuration after the checks a run would apply."""
     cfg = config_from_args(args)
@@ -3003,13 +2956,8 @@ def main(argv: list[str] | None = None) -> int:
         return _print_profiles()
     if args.show_profile:
         return _print_profile(args.show_profile)
-    identity_update = bool(
-        args.identity_reference
-        or args.enable_identity_edit
-        or args.disable_identity_edit
-    )
-    if args.apply_profile or args.upgrade_profile or identity_update:
-        return _run_profile_update(args, identity_update)
+    if args.apply_profile or args.upgrade_profile:
+        return _run_profile_update(args)
     if args.keep_pipeline_overrides:
         raise SystemExit(
             "--keep-pipeline-overrides requires a profile update"
@@ -3026,6 +2974,8 @@ def main(argv: list[str] | None = None) -> int:
         )
     if args.show_effective_config:
         return _show_effective_config(args)
+    if args.check_source_drained:
+        return _check_source_drained(args)
     _configure_logging(args.log_level, args.verbose, args.log_file)
     mode = _resolve_input_mode(args)
     source_spec = _source_spec(args) if mode == "source" else None
@@ -3081,6 +3031,8 @@ def main(argv: list[str] | None = None) -> int:
                     runtime,
                     idle_scheduler,
                 )
+                # Before the HTTP, warm-up, and render threads can race into it.
+                import_model_libraries()
                 _start_service_endpoints(
                     stack,
                     args,

@@ -8,9 +8,12 @@ from pathlib import Path
 import pytest
 import torch
 
-from imago import metadata, visual_relay, workflow
+from imago import depth_estimation, metadata, visual_relay, workflow
+from imago.backends import krea2_relay
 from imago.backends import krea2 as krea2_backend
+from imago.backends.krea2_contract import bundled_asset
 from imago.workflow import WorkflowConfig
+from imago.planning import resolve_execution_plan
 
 
 @pytest.fixture
@@ -34,9 +37,9 @@ def dlss_upscale_order(monkeypatch):
 
 
 def test_source_dimensions_preserve_aspect_ratio_and_model_alignment():
-    assert visual_relay.source_dimensions(2048, 2048) == (1024, 1024)
-    assert visual_relay.source_dimensions(2048, 1024) == (1024, 512)
-    assert visual_relay.source_dimensions(768, 1024) == (768, 1024)
+    assert krea2_relay.source_dimensions(2048, 2048) == (1024, 1024)
+    assert krea2_relay.source_dimensions(2048, 1024) == (1024, 512)
+    assert krea2_relay.source_dimensions(768, 1024) == (768, 1024)
 
 
 def test_relay_presets_match_exact_prefixes_and_detect_custom_values():
@@ -59,14 +62,14 @@ def test_relay_presets_match_exact_prefixes_and_detect_custom_values():
 def test_validate_depth_model_requires_the_complete_snapshot(tmp_path):
     model = tmp_path / "depth_anything" / "depth"
     model.mkdir(parents=True)
-    for name in visual_relay.DEPTH_MODEL_FILES:
+    for name in depth_estimation.DEPTH_MODEL_FILES:
         (model / name).touch()
 
-    assert visual_relay.validate_depth_model(str(tmp_path), "depth") == model
+    assert depth_estimation.validate_depth_model(str(tmp_path), "depth") == model
 
     (model / "model.safetensors").unlink()
     try:
-        visual_relay.validate_depth_model(str(tmp_path), "depth")
+        depth_estimation.validate_depth_model(str(tmp_path), "depth")
     except FileNotFoundError as exc:
         assert "model.safetensors" in str(exc)
     else:
@@ -79,12 +82,12 @@ def test_workflow_routes_visual_relay_through_normal_finish(monkeypatch, dlss_up
     source = torch.full((1, 32, 32, 3), 0.25)
     depth = torch.full((1, 32, 32, 3), 0.5)
     observed = {}
-    real_run = visual_relay.run
+    real_run = krea2_relay.run
 
     def fake_run(_pipe, **kwargs):
         inspect.signature(real_run).bind(_pipe, **kwargs)
         observed.update(kwargs)
-        return visual_relay.RelayResult(
+        return krea2_relay.RelayResult(
             image=image,
             source=source,
             depth=depth,
@@ -94,9 +97,9 @@ def test_workflow_routes_visual_relay_through_normal_finish(monkeypatch, dlss_up
             source_height=32,
         )
 
-    monkeypatch.setattr(visual_relay, "run", fake_run)
+    monkeypatch.setattr(krea2_relay, "run", fake_run)
     monkeypatch.setattr(
-        visual_relay,
+        depth_estimation,
         "validate_depth_model",
         lambda *_args: Path("/models/depth"),
     )
@@ -158,12 +161,12 @@ def test_manifest_records_both_relay_prompts_and_atomic_fidelity():
         rendered_prompt=(
             f"{cfg.visual_relay_target_prefix} {cfg.resolve_effective_prompt()}"
         ),
+        execution_plan=resolve_execution_plan(cfg),
     )
     relay = manifest["base"]["visual_relay"]
 
     assert relay["mode"] == "fidelity"
-    assert relay["identity_edit"] is True
-    assert relay["identity_adapter"] == {
+    assert manifest["base"]["krea2"]["visual_relay"]["identity_adapter"] == {
         "name": "_internal/krea2/conradlocke-identity-edit__v2.0.0.safetensors",
         "strength": 1.0,
     }
@@ -191,9 +194,11 @@ def test_workflow_uses_uploaded_image_directly_for_structure_control(
     depth = torch.full((1, 32, 48, 3), 0.5)
     image = torch.full((1, 64, 64, 3), 0.75)
     observed = {}
-    real_run_from_image = visual_relay.run_from_image
+    real_run_from_image = krea2_relay.run_from_image
 
     class FakePipeline:
+        components = {}
+
         def __init__(self, config, **_kwargs):
             self.config = config
 
@@ -203,24 +208,16 @@ def test_workflow_uses_uploaded_image_directly_for_structure_control(
     def fake_run_from_image(_pipe, **kwargs):
         inspect.signature(real_run_from_image).bind(_pipe, **kwargs)
         observed.update(kwargs)
-        return visual_relay.StructureControlResult(
+        return krea2_relay.StructureControlResult(
             image=image,
             source=kwargs["source"],
             control=depth,
         )
 
     monkeypatch.setattr(krea2_backend, "Krea2Pipeline", FakePipeline)
+    monkeypatch.setattr(krea2_relay, "run_from_image", fake_run_from_image)
     monkeypatch.setattr(
-        workflow,
-        "_load_input_image",
-        lambda _path: workflow.LoadedInput(
-            source,
-            {"sha256": "source-hash"},
-        ),
-    )
-    monkeypatch.setattr(visual_relay, "run_from_image", fake_run_from_image)
-    monkeypatch.setattr(
-        visual_relay,
+        depth_estimation,
         "validate_depth_model",
         lambda *_args: Path("/models/depth"),
     )
@@ -234,9 +231,6 @@ def test_workflow_uses_uploaded_image_directly_for_structure_control(
         prompt="turn this pose into a bronze sculpture",
         width=64,
         height=64,
-        structure_control_image="/state/reference.png",
-        structure_control_mode="fidelity",
-        structure_control_strength=0.8,
         loras=[],
         run_seedvr2=False,
         run_blend=False,
@@ -246,10 +240,13 @@ def test_workflow_uses_uploaded_image_directly_for_structure_control(
         dlss5_position=position,
         save=False,
         device="cpu",
+    ).with_references(
+        "structure", (("structure", "/state/reference.png", "ref"),),
+        strength=0.8, variant="fidelity",
     )
     output = workflow._run_workflow(
         cfg,
-        inputs=(None, None, None),
+        inputs=(("structure", "ref", workflow.LoadedInput(source, {"sha256": "source-hash"})),),
     )
 
     assert observed["source"] is source
@@ -276,11 +273,8 @@ def test_workflow_uses_uploaded_image_directly_for_structure_control(
 def test_manifest_records_structure_input_and_pinned_depth_models(tmp_path):
     reference = tmp_path / "reference.png"
     reference.write_bytes(b"normalized reference pixels")
-    cfg = WorkflowConfig(
-        prompt="a bronze sculpture",
-        structure_control_image=str(reference),
-        structure_control_mode="fidelity",
-        structure_control_strength=0.75,
+    cfg = WorkflowConfig(prompt="a bronze sculpture").with_references(
+        "structure", (("structure", str(reference), ""),), strength=0.75, variant="fidelity",
     )
 
     manifest = metadata.build_generation_manifest(
@@ -288,17 +282,18 @@ def test_manifest_records_structure_input_and_pinned_depth_models(tmp_path):
         cfg.resolve_effective_prompt(),
         1024,
         1024,
+        execution_plan=resolve_execution_plan(cfg),
     )
-    control = manifest["base"]["structure_control"]
+    references = manifest["base"]["references"]
+    control = manifest["base"]["krea2"]["structure_control"]
 
-    assert control["enabled"] is True
+    assert references["mode"] == "structure"
+    assert references["variant"] == "fidelity"
+    assert references["strength"] == 0.75
+    assert references["images"]["structure"]["sha256"]
     assert control["type"] == "depth"
-    assert control["mode"] == "fidelity"
-    assert control["strength"] == 0.75
-    assert control["input"]["sha256"]
-    assert control["control_model"] == cfg.visual_relay_control_name
-    assert control["depth_model"] == cfg.visual_relay_depth_model_name
-    assert control["identity_edit"] is True
+    assert control["control_model"] == bundled_asset("depth_control")
+    assert control["depth_model"] == bundled_asset("depth_estimator")
     assert control["identity_adapter"] == {
         "name": "_internal/krea2/conradlocke-identity-edit__v2.0.0.safetensors",
         "strength": 1.0,
@@ -328,12 +323,12 @@ def test_uploaded_structure_mode_selects_fidelity_layers(
         return source, source
 
     monkeypatch.setattr(
-        visual_relay,
+        krea2_relay,
         "_run_controlled_target",
         fake_controlled_target,
     )
 
-    visual_relay.run_from_image(
+    krea2_relay.run_from_image(
         object(),
         source=source,
         prompt="translate this image",
@@ -408,13 +403,13 @@ def test_install_depth_control_and_apply_lora_support_quantized_linears(tmp_path
     assert len(model.blocks[0].attn.wq.adapters) == 1
 
     control_tensors = {"first.weight": torch.ones(8, 8)}
-    for suffix in visual_relay.CONTROL_TARGETS:
+    for suffix in krea2_relay.CONTROL_TARGETS:
         control_tensors[f"blocks.0.{suffix}.A"] = torch.ones(2, 8)
         control_tensors[f"blocks.0.{suffix}.B"] = torch.ones(8, 2)
     control_path = tmp_path / "depth_ctrl.safetensors"
     save_file(control_tensors, control_path)
 
-    proj = visual_relay.install_depth_control(model, str(control_path), 0.75)
+    proj = krea2_relay.install_depth_control(model, str(control_path), 0.75)
     assert proj.shape == (8, 4)
     assert proj.dtype == model.first.weight.dtype
 

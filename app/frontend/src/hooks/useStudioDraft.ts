@@ -6,7 +6,7 @@ import {
 } from "../lib/generation";
 import type { NotificationInput } from "./useNotifications";
 
-export const STUDIO_DRAFT_KEY = "imago-studio-draft-v8";
+export const STUDIO_DRAFT_KEY = "imago-studio-draft-v13";
 export const STUDIO_DRAFT_DELAY_MS = 400;
 
 function isIdentityReference(value: unknown): boolean {
@@ -42,25 +42,6 @@ function isDraft(value: unknown): value is GenerationDraft {
     return false;
   }
   if ("draftOnly" in value && typeof value.draftOnly !== "boolean") return false;
-  if (
-    "identityEnabled" in value &&
-    typeof value.identityEnabled !== "boolean"
-  ) {
-    return false;
-  }
-  if (
-    "identity" in value &&
-    (
-      typeof value.identity !== "object" ||
-      value.identity === null ||
-      !("subject" in value.identity) ||
-      !("scene" in value.identity) ||
-      !isIdentityReference(value.identity.subject) ||
-      !isIdentityReference(value.identity.scene)
-    )
-  ) {
-    return false;
-  }
   if (
     "structureControl" in value &&
     (
@@ -101,25 +82,14 @@ function isDraft(value: unknown): value is GenerationDraft {
         String(value.visualGuidance.lastSource),
       ) ||
       !("lastRelayMode" in value.visualGuidance) ||
-      !["fast", "fidelity"].includes(
-        String(value.visualGuidance.lastRelayMode),
-      )
+      typeof value.visualGuidance.lastRelayMode !== "string"
     )
   ) {
     return false;
   }
   return Object.entries(value.values).every(([field, entry]) => {
-    if (field === "performanceMode") {
-      return entry === "standard" || entry === "fast";
-    }
     if (field === "accelerationMode") {
       return entry === "standard" || entry === "turbo";
-    }
-    if (field === "variationMode") {
-      return entry === "stable" || entry === "explore";
-    }
-    if (field === "mossWorkflow") {
-      return entry === "standard" || entry === "fast";
     }
     if (
       field === "workflow" ||
@@ -137,11 +107,9 @@ function isDraft(value: unknown): value is GenerationDraft {
     if (field === "editUseSourceSize") {
       return typeof entry === "boolean";
     }
-    if (field === "structureControlType") {
-      return entry === "depth";
-    }
     if (field === "structureControlMode") {
-      return entry === "fast" || entry === "fidelity";
+      // The Studio snaps it to a variant the selected model declares.
+      return typeof entry === "string" && /^[a-z][a-z0-9_-]*$/.test(entry);
     }
     if (field === "loras" || field === "tiledRedrawLoras") {
       return (

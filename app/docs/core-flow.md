@@ -170,7 +170,7 @@ interval.
 
 ## Theme flow
 
-Theme mode expands each indexed item with the resident Qwen text encoder before
+Theme mode expands each indexed item with the resident vision-language text encoder before
 running the image workflow.
 
 ```mermaid
@@ -268,12 +268,12 @@ into the SeedVR2 result.
 
 Tiled redraw and standalone color matching are disabled in this profile.
 
-`balanced@1` with Identity Edit uses the same post-processing flow but replaces
-the base stage's ER-SDE/style-LoRA policy with the composed Identity Edit layer:
-Euler/simple, no style LoRAs, the v1.2 edit adapter, fit geometry, 512 px
-grounding, and neutral reference boost. It requires a top-level
-`edit-subject-image`; an optional `edit-scene-image` is ordered before the
-subject for two-reference edits.
+`balanced@1` with Krea 2's `identity` reference mode uses the same
+post-processing flow; the mode replaces the base stage's ER-SDE/style-LoRA
+policy with what it declares: Euler/simple, no LoRAs, the bundled identity
+adapter, 512 px grounding, and neutral reference boost. The service selects it
+with `reference-mode = "identity"` and `reference = ["subject=..."]`; a
+`scene=...` reference is conditioned before the subject, as the mode declares.
 
 `maximum-detail@3` keeps the tuned ER-SDE/simple base sampler but uses the
 source workflow's 1.5 MP resolution budget. It runs 2x tiled redraw,

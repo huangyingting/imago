@@ -1,0 +1,97 @@
+{
+  "default_recipe_id": "default",
+  "enhancement": {
+    "blend": {
+      "enabled": true,
+      "factor": 0.4,
+      "mode": "normal",
+      "refiner_model": null,
+      "upscale_model": "4x-UltraSharpV2_Lite.pth"
+    },
+    "color_match": {
+      "enabled": false,
+      "method": "hm-mkl-hm",
+      "strength": 0.22
+    },
+    "dlss5": {
+      "auto_mask": true,
+      "enabled": false,
+      "intensity": 0.5,
+      "position": "final",
+      "seed": 0,
+      "skin": -1.0,
+      "structure": 1.0,
+      "style": 0,
+      "tone": 1.5
+    },
+    "model_upscale": {
+      "enabled": false,
+      "model": "4x-UltraSharpV2_Lite.pth",
+      "resolution": 4096
+    },
+    "preset": "seedvr2-blend",
+    "revision": 1,
+    "seedvr2": {
+      "color_correction": "lab",
+      "degrid": true,
+      "enabled": true,
+      "max_resolution": 4096,
+      "model": "seedvr2_ema_7b_fp16.safetensors",
+      "resolution": 4096,
+      "seed": 1234567892
+    },
+    "tiled_redraw": {
+      "cfg": 1.0,
+      "denoise": 0.1,
+      "enabled": false,
+      "loras": [],
+      "model": null,
+      "sampler": "euler",
+      "scheduler": "simple",
+      "seed": "82616517812345",
+      "steps": 2,
+      "traversal": "checkerboard",
+      "upscale_by": 2.0,
+      "upscale_model": "4x-UltraSharpV2_Lite.pth"
+    }
+  },
+  "original_recipe_id": "default",
+  "output": {
+    "format": "jpg",
+    "root": "/data/imago/output",
+    "subdir": ""
+  },
+  "params": {
+    "acceleration_mode": "standard",
+    "cfg": 1.0,
+    "decode_vae": "qwen-image-16ch__bf16.safetensors",
+    "final_cleanup": false,
+    "final_cleanup_strength": 0.4,
+    "height": 2048,
+    "loras": [],
+    "model": "krea2/krea2-moody-mix__v7.0-bf16.safetensors",
+    "negative_guidance_steps": 5,
+    "negative_guidance_strength": 0.0,
+    "negative_prompt": "",
+    "prompt_prefix": "",
+    "prompt_style": "off",
+    "restoration_mode": "off",
+    "restoration_strength": 1.0,
+    "sampler": "er_sde",
+    "scheduler": "simple",
+    "seed": "random",
+    "steps": 8,
+    "tonal_balance": false,
+    "vae_degrid": true,
+    "visual_relay_mode": "off",
+    "visual_relay_source_prefix": "Flat 2D editorial satirical caricature, bold contours, deliberately distorted faces and bodies, muted print colors, minimal shading.",
+    "visual_relay_target_prefix": "A realistic cinematic photograph of the same scene, preserving the exact composition, character count, poses, gestures, expressions, framing, and deliberately exaggerated proportions from the reference.",
+    "width": 2048,
+    "workflow": "standard"
+  },
+  "prompt": "",
+  "toggles": {
+    "magic_prompt": false,
+    "vae_degrid": true
+  }
+}

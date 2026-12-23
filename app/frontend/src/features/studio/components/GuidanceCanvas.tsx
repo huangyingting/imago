@@ -2,7 +2,6 @@ import { useState } from "react";
 import { ArrowLeftRight, ChevronDown, Compass, Layers, LoaderCircle, Palette, Upload, X } from "lucide-react";
 
 import { Select } from "../../../components/Select";
-import { MAX_VISUAL_RELAY_PREFIX_LENGTH } from "../../../lib/generation";
 import type {
   IdentityReference,
   StructureControlMode,
@@ -16,6 +15,8 @@ export type GuidanceCanvasMode = "style" | "depth" | "relay";
 interface GuidanceCanvasProps {
   mode: GuidanceCanvasMode;
   styleAvailable: boolean;
+  /** What the model's Style Reference mode fixes for the base render. */
+  styleSettings: { steps?: number; cfg?: number };
   depthAvailable: boolean;
   relayAvailable: boolean;
   onModeChange: (mode: GuidanceCanvasMode) => void;
@@ -24,7 +25,7 @@ interface GuidanceCanvasProps {
   unavailableStyleReferenceIds?: ReadonlySet<string>;
   styleUploadBusy: boolean;
   styleError?: string;
-  onAddStyleReference: (file: File, replaceIndex?: number) => void;
+  onAddStyleReference: (file: File, replaceIndex?: number) => Promise<void>;
   onRemoveStyleReference: (index: number) => void;
   onSwapStyleReferences: () => void;
   onStylePreviewAvailability?: (id: string, available: boolean) => void;
@@ -51,6 +52,8 @@ interface GuidanceCanvasProps {
   targetPrefix: string;
   sourcePrefixError?: string;
   targetPrefixError?: string;
+  /** The service's instruction length limit; unknown until its options load. */
+  prefixMaxLength?: number;
   sourcePresets: VisualRelayPresetOption[];
   targetPresets: VisualRelayPresetOption[];
   onRelayModeChange: (mode: Exclude<VisualRelayMode, "off">) => void;
@@ -66,6 +69,7 @@ interface GuidanceCanvasProps {
 export function GuidanceCanvas({
   mode,
   styleAvailable,
+  styleSettings,
   depthAvailable,
   relayAvailable,
   onModeChange,
@@ -84,8 +88,8 @@ export function GuidanceCanvas({
   depthModes,
   depthStrength,
   depthStrengthError,
-  depthMinStrength = 0.05,
-  depthMaxStrength = 2,
+  depthMinStrength,
+  depthMaxStrength,
   onUploadDepthReference,
   onRemoveDepthReference,
   onDepthModeChange,
@@ -98,6 +102,7 @@ export function GuidanceCanvas({
   targetPrefix,
   sourcePrefixError,
   targetPrefixError,
+  prefixMaxLength,
   sourcePresets,
   targetPresets,
   onRelayModeChange,
@@ -117,14 +122,15 @@ export function GuidanceCanvas({
     targetPreset === "custom" ||
     Boolean(sourcePrefixError || targetPrefixError);
 
-  const handleDrop = (event: React.DragEvent<HTMLElement>) => {
+  const handleDrop = async (event: React.DragEvent<HTMLElement>) => {
     event.preventDefault();
     setDragActive(false);
     const files = Array.from(event.dataTransfer.files ?? []);
     if (files.length === 0) return;
     if (mode === "style" && !styleUploadBusy) {
+      // One at a time, so the busy state covers every upload.
       for (const file of files.slice(0, Math.max(0, 2 - styleReferences.length))) {
-        onAddStyleReference(file);
+        await onAddStyleReference(file);
       }
     } else if (mode === "depth" && !depthUploadBusy) {
       onUploadDepthReference(files[0]);
@@ -194,7 +200,8 @@ export function GuidanceCanvas({
         <>
           <p className="field__hint">
             {c(
-              "Style Reference keeps the selected model, sampler, and scheduler while using 8 steps and CFG 1. One character and compatible Style, Human, or Image adapters can remain active; strong adapters may soften the transferred style.",
+              "Style Reference keeps the selected model, sampler, and scheduler while using {steps} steps and CFG {cfg}. One character and compatible Style, Human, or Image adapters can remain active; strong adapters may soften the transferred style.",
+              { steps: styleSettings.steps ?? "", cfg: styleSettings.cfg ?? "" },
             )}
           </p>
           {styleError && (
@@ -452,7 +459,7 @@ export function GuidanceCanvas({
                 <Select
                   id="visual-relay-mode"
                   compact
-                  value={relayMode === "off" ? (relayModes[0]?.id ?? "fast") : relayMode}
+                  value={relayMode === "off" ? relayModes[0].id : relayMode}
                   onChange={(value) => onRelayModeChange(value as Exclude<VisualRelayMode, "off">)}
                   options={relayModes.map((item) => ({
                     value: item.id,
@@ -520,7 +527,7 @@ export function GuidanceCanvas({
                   <textarea
                     id="visual-relay-source-prefix"
                     rows={2}
-                    maxLength={MAX_VISUAL_RELAY_PREFIX_LENGTH + 1}
+                    maxLength={prefixMaxLength === undefined ? undefined : prefixMaxLength + 1}
                     value={sourcePrefix}
                     onChange={(event) => onSourcePrefixChange(event.target.value)}
                     onBlur={onBlurSourcePrefix}
@@ -537,7 +544,7 @@ export function GuidanceCanvas({
                   <textarea
                     id="visual-relay-target-prefix"
                     rows={2}
-                    maxLength={MAX_VISUAL_RELAY_PREFIX_LENGTH + 1}
+                    maxLength={prefixMaxLength === undefined ? undefined : prefixMaxLength + 1}
                     value={targetPrefix}
                     onChange={(event) => onTargetPrefixChange(event.target.value)}
                     onBlur={onBlurTargetPrefix}

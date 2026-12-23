@@ -5,6 +5,7 @@ import { ApiError, api } from "../src/lib/api";
 import type {
   ComparisonEvaluationProfile,
   ComparisonLoraTarget,
+  ComparisonModelSampling,
   ComparisonOptions,
   ComparisonPlan,
   ComparisonRun,
@@ -14,6 +15,7 @@ import {
   CompareView,
   type ComparisonFocus,
 } from "../src/views/CompareView";
+import { COMPOSER_LIMITS } from "./backendFixtures";
 import { render, type RenderHarness } from "./harness";
 
 const target: ComparisonLoraTarget = {
@@ -40,6 +42,8 @@ const target: ComparisonLoraTarget = {
       id: "character.identity@1",
       label: "Character identity",
       native_label: "角色身份一致性",
+      description: "",
+      native_description: "",
       category: "character",
       effect_mode: "identity-triggered",
       protocols: ["quick", "standard", "deep"],
@@ -53,11 +57,6 @@ const target: ComparisonLoraTarget = {
         "material.fabric-detail@1",
       ],
       recommended_scenario_ids: ["portrait.contemporary-headshot@1"],
-      canonical_sampling: {
-        sampler: "euler",
-        scheduler: "beta",
-        steps: 8,
-      },
     },
     effect_mode: "identity-triggered",
     trigger_strategy: "selected-one",
@@ -199,43 +198,12 @@ function comparisonImage(id: string) {
   };
 }
 
-const options: ComparisonOptions = {
-  models: ["base.safetensors", "target.safetensors"],
-  default_model: "base.safetensors",
-  loras: [target],
-  catalog_version: "evaluation-catalog@1",
-  scenarios: [scenario, textureScenario],
-  profiles: [target.evaluation.profile!],
-  templates: [
-    {
-      ...target.evaluation.profile!,
-      id: "template.visual-content@1",
-      label: "Visual effect and content retention",
-      native_label: "画面效果与内容保持",
-      category: "suite",
-      effect_mode: "configuration-comparison",
-      scenario_count: 1,
-      budgets: { quick: 1, standard: 1, deep: 1 },
-    },
-  ],
-  limits: {
-    max_lora_stack: 4,
-    max_configurations: 8,
-    max_renders: 64,
-    max_pixels: 128 * 1024 * 1024,
-    max_sweep_strengths: 12,
-    max_sweep_batches: 4,
-  },
-  protocols: [
-    { id: "quick", label: "Quick", native_label: "快速", description: "Four paired cases.", budget: 4 },
-    { id: "standard", label: "Standard", native_label: "标准", description: "Eight paired cases.", budget: 8 },
-    { id: "deep", label: "Deep", native_label: "深度", description: "Full coverage.", budget: 12 },
-  ],
-  sampling_profiles: [
-    { id: "canonical", label: "Canonical", native_label: "标准", description: "One pair." },
-    { id: "robustness", label: "Robustness", native_label: "稳健性", description: "Four pairs." },
-  ],
-  sampling_presets: [
+const modelSampling: ComparisonModelSampling = {
+  default: { sampler: "euler", scheduler: "beta", steps: 8 },
+  samplers: ["euler", "heunpp2"],
+  schedulers: ["beta", "simple"],
+  robustness: true,
+  presets: [
     {
       id: "best-1mp",
       label: "Best at 1 MP",
@@ -257,6 +225,52 @@ const options: ComparisonOptions = {
       size: 2048,
     },
   ],
+};
+
+const options: ComparisonOptions = {
+  models: ["base.safetensors", "target.safetensors"],
+  default_model: "base.safetensors",
+  loras: [target],
+  catalog_version: "evaluation-catalog@1",
+  scenarios: [scenario, textureScenario],
+  profiles: [target.evaluation.profile!],
+  templates: [
+    {
+      ...target.evaluation.profile!,
+      id: "template.visual-content@1",
+      description: "People, clothing, mechanical objects, motion, and complex-scene retention.",
+      native_description: "用人物、服装、机械物体、动作和复杂场景，检查画面效果以及原内容是否被改坏。",
+      label: "Visual effect and content retention",
+      native_label: "画面效果与内容保持",
+      category: "suite",
+      effect_mode: "configuration-comparison",
+      scenario_count: 1,
+      budgets: { quick: 1, standard: 1, deep: 1 },
+    },
+  ],
+  limits: {
+    max_lora_stack: 4,
+    max_configurations: 8,
+    max_renders: 64,
+    max_pixels: 128 * 1024 * 1024,
+    max_sweep_strengths: 12,
+    max_sweep_batches: 4,
+    max_suite_seed_batches: 4,
+    max_steps: COMPOSER_LIMITS.max_steps,
+  },
+  protocols: [
+    { id: "quick", label: "Quick", native_label: "快速", description: "Four paired cases.", budget: 4 },
+    { id: "standard", label: "Standard", native_label: "标准", description: "Eight paired cases.", budget: 8 },
+    { id: "deep", label: "Deep", native_label: "深度", description: "Full coverage.", budget: 12 },
+  ],
+  sampling_profiles: [
+    { id: "canonical", label: "Canonical", native_label: "标准", description: "One pair." },
+    { id: "robustness", label: "Robustness", native_label: "稳健性", description: "Four pairs." },
+  ],
+  model_sampling: {
+    "base.safetensors": modelSampling,
+    "target.safetensors": modelSampling,
+  },
   review: {
     schema: 1,
     decisions: ["a", "b", "same"],
@@ -289,12 +303,10 @@ const options: ComparisonOptions = {
 };
 
 const run: ComparisonRun = {
-  schema: 1,
+  schema: 3,
   id: "0123456789abcdef0123456789abcdef",
   name: "IU · Quick",
   kind: "suite",
-  category: "suite",
-  suite: "quick",
   protocol: "quick",
   catalog_version: "evaluation-catalog@1",
   profile: target.evaluation.profile,
@@ -319,6 +331,34 @@ const run: ComparisonRun = {
     total: 2,
     succeeded: 0,
     failed: 0,
+  },
+  // The service sends every run with its review, empty until one is saved.
+  review: {
+    schema: 1,
+    run_id: "0123456789abcdef0123456789abcdef",
+    revision: 0,
+    updated_at: "",
+    blind: false,
+    cases: {},
+    overall: null,
+    notes: "",
+  },
+  review_summary: {
+    reviewed_cases: 0,
+    unreviewed_cases: 1,
+    completed_cases: 0,
+    remaining_cases: 1,
+    total_cases: 1,
+    decision_counts: { a: 0, b: 0, same: 0 },
+    defect_count: 0,
+    defect_case_count: 0,
+    defect_counts: {},
+    hard_failure_count: 0,
+    hard_failure_case_count: 0,
+    hard_failure_defect_tags: options.review.hard_failure_defect_tags,
+    overall: null,
+    updated_at: "",
+    revision: 0,
   },
   cases: [
     {
@@ -369,6 +409,8 @@ const preview = {
 const poseTemplateProfile: ComparisonEvaluationProfile = {
   ...target.evaluation.profile!,
   id: "template.chinese-woman-poses@1",
+  description: "One adult Chinese woman across 32 intimate poses, including body and contact accuracy.",
+  native_description: "用同一名成年中国女性测试 32 种成人姿势中的人数、肢体和接触位置。",
   label: "Adult Chinese woman · 32 intimate poses",
   native_label: "成年中国女性 · 32 种成人姿势",
   category: "template",
@@ -386,8 +428,6 @@ const poseTemplatePreview = {
   ...preview,
   name: "Adult Chinese woman · 32 intimate poses",
   kind: "suite",
-  category: "suite",
-  suite: "deep",
   protocol: "deep",
   profile: poseTemplateProfile,
   base_loras: [],
@@ -421,6 +461,8 @@ const poseTemplatePreview = {
 const expressionTemplateProfile: ComparisonEvaluationProfile = {
   ...target.evaluation.profile!,
   id: "template.human-expressions@1",
+  description: "The same face across 32 observable expressions, from subtle social cues to intense emotion.",
+  native_description: "用同一张脸测试 32 种可观察表情，覆盖细微社交信号到强烈情绪，并检查身份与面部结构是否稳定。",
   label: "Human facial expressions · 32",
   native_label: "人类面部表情 · 32 种",
   category: "template",
@@ -439,6 +481,8 @@ const expressionTemplateProfile: ComparisonEvaluationProfile = {
 const intimateExpressionTemplateProfile: ComparisonEvaluationProfile = {
   ...expressionTemplateProfile,
   id: "template.adult-intimate-expressions@1",
+  description: "One clearly adult face across 32 stages of flirtation, desire, arousal, pleasure, climax, and afterglow.",
+  native_description: "用同一张明确成年人的脸测试 32 种亲密表情，覆盖调情、欲望、性兴奋、快感、高潮和余韵。",
   label: "Adult intimate expressions · 32",
   native_label: "成年亲密表情 · 32 种",
   supports_sensitive: true,
@@ -1010,7 +1054,6 @@ describe("CompareView", () => {
     const modelRun: ComparisonRun = {
       ...run,
       kind: "suite",
-      category: "suite",
       base_loras: [],
       target_model: "target.safetensors",
       target_loras: [],
@@ -1081,7 +1124,6 @@ describe("CompareView", () => {
         preview: {
           ...poseTemplatePreview,
           kind: "suite",
-          category: "suite",
           target_model: "target.safetensors",
           template_id: poseTemplate.id,
           render_count: 64,
@@ -1092,8 +1134,6 @@ describe("CompareView", () => {
       ...run,
       name: poseTemplatePreview.name,
       kind: "suite",
-      category: "suite",
-      suite: "deep",
       protocol: "deep",
       profile: poseTemplateProfile,
       base_loras: [],
@@ -1290,6 +1330,8 @@ describe("CompareView", () => {
     const peopleTemplate: ComparisonTemplate = {
       ...target.evaluation.profile!,
       id: "template.people-consistency@1",
+      description: "Faces, age, hair, full bodies, and multi-person consistency.",
+      native_description: "检查面部、年龄、发型、全身、双人和多人场景中的人物是否稳定。",
       label: "People and character consistency",
       native_label: "人物与角色稳定性",
       category: "suite",
@@ -1401,7 +1443,6 @@ describe("CompareView", () => {
       preview: {
         ...preview,
         kind: "sweep",
-        category: "sweep",
         target_model: "base.safetensors",
         sweep: {
           lora_id: target.id,
@@ -1483,7 +1524,6 @@ describe("CompareView", () => {
       preview: {
         ...preview,
         kind: "sweep",
-        category: "sweep",
         fingerprint: "trigger-fingerprint",
       },
     });
@@ -3539,7 +3579,6 @@ describe("CompareView", () => {
       ...run,
       name: "IU · trigger isolation",
       kind: "sweep",
-      category: "sweep",
       target_model: "base.safetensors",
       target_loras: [{ ...target, strengths: [1] }],
       sweep: {
@@ -3924,7 +3963,6 @@ describe("CompareView", () => {
       ...run,
       name: "IU · strength sweep",
       kind: "sweep",
-      category: "sweep",
       base_loras: [],
       target_model: "base.safetensors",
       target_loras: [{ ...target, strengths: [0.4, 0.7, 1] }],
@@ -4040,8 +4078,6 @@ describe("CompareView", () => {
       ...run,
       id: "fedcba9876543210fedcba9876543210",
       name: "Material texture · Standard",
-      category: "image-control",
-      suite: "standard",
       protocol: "standard",
       profile: detailTarget.evaluation.profile,
       target_loras: [{ ...detailTarget, strengths: [0.8] }],

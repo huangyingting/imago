@@ -23,11 +23,6 @@ global:
   #   marker_dir: /var/lib/imago-monitor/notifications
   recovery_timeout_seconds: 900    # max time to remain non-active after the one cloud recovery
   max_concurrent_vms: 4            # monitor independent VMs in parallel
-  # Command used to talk to a VM without SSH / opening network ports.
-  # "run-command" uses Azure VM RunCommand (via the VM agent) which works
-  # across tenants/subscriptions as long as the credential below has the
-  # "Virtual Machine Contributor" (or equivalent) role.
-  remote_exec_method: run-command
 
 # Built-in actions are service-status, service-restart,
 # system-summary, gpu-summary, and process-summary. They are implemented by
@@ -98,7 +93,7 @@ credentials:
 # VM inventory. Add one block per VM you want monitored, each can live in a
 # different tenant/subscription/resource group.
 #
-# job_check / work_check are PLUGGABLE HOOKS (see hooks/README.md). They let
+# job_check / work_check are PLUGGABLE HOOKS (see hooks/__init__.py). They let
 # you plug in the *real* business logic for:
 #   - job_check: "does this VM still have pending work, i.e. should it ever
 #                 be auto-started again?"

@@ -29,15 +29,12 @@ export interface ServiceStatus {
   storage?: Array<{path:string; total:number; free:number; used:number; level:string}>;
 }
 
-export interface HealthResponse {
-  status: string;
-  ready: boolean;
-}
-
 export type Sampler = string;
 export type Scheduler = string;
-export type OutputFormat = "png" | "jpg" | "webp";
-export type VisualRelayMode = "off" | "fast" | "fidelity";
+/** An image format the service writes (``options.limits.output_formats``). */
+export type OutputFormat = string;
+/** ``off`` or a visual relay mode a model declares (composer options list them). */
+export type VisualRelayMode = string;
 
 export interface VisualRelayPresetOption {
   id: string;
@@ -93,6 +90,8 @@ export interface LoraCollectionItem {
   };
   sensitive: boolean;
   compatibility: Record<string, unknown>;
+  /** Model families a registered backend validated this LoRA for. */
+  families: string[];
 }
 
 export interface LoraCollectionItemTranslation {
@@ -134,6 +133,7 @@ export interface TiledRedrawSettings {
   sampler: string;
   scheduler: string;
   denoise: number;
+  cfg: number;
   traversal: string;
   seed: number | string;
 }
@@ -174,36 +174,31 @@ export interface EnhancementSettings {
     model: string;
     resolution: number;
   };
-  dlss5: {
+  dlss5: Dlss5Preset & {
     enabled: boolean;
     position: string;
-    intensity: number;
-    style: number;
-    tone: number;
-    structure: number;
-    skin: number;
-    auto_mask: boolean;
-    seed: number | "generation";
   };
 }
 
-export type PerformanceMode = "standard" | "fast";
+/** DLSS 5's response settings, as a stage records them and as the service
+ * publishes its bright natural preset. */
+export interface Dlss5Preset {
+  intensity: number;
+  style: number;
+  tone: number;
+  structure: number;
+  skin: number;
+  auto_mask: boolean;
+  seed: number | "generation";
+}
+
 export type AccelerationMode = "standard" | "turbo";
-export type VariationMode = "stable" | "explore";
-export type MossWorkflow = string;
-export type RestorationMode =
-  | "off"
-  | "smart-sharpen"
-  | "scunet-real-psnr"
-  | "scunet-real-gan"
-  | "dncnn-color-blind";
+/** A restoration mode the service offers (``options.limits.restoration_modes``). */
+export type RestorationMode = string;
 
 export interface JobSubmitParams {
   seed?: number | bigint | "random";
-  performance_mode?: PerformanceMode;
   acceleration_mode?: AccelerationMode;
-  variation_mode?: VariationMode;
-  moss_workflow?: MossWorkflow;
   workflow?: string;
   width?: number;
   height?: number;
@@ -211,13 +206,13 @@ export interface JobSubmitParams {
   model?: string;
   decode_vae?: string;
   vae_degrid?: boolean;
+  magic_prompt?: boolean;
   negative_prompt?: string;
   negative_guidance_strength?: number;
   negative_guidance_steps?: number;
   cfg?: number;
   sampler?: Sampler;
   scheduler?: Scheduler;
-  anatomy_review?: boolean;
   final_cleanup?: boolean;
   final_cleanup_strength?: number;
   restoration_mode?: RestorationMode;
@@ -231,28 +226,42 @@ export interface JobSubmitParams {
   loras?: LoraSelection[];
 }
 
-export type StructureControlType = "depth";
-export type StructureControlMode = "fast" | "fidelity";
+/** A structure reference mode variant, as the selected model declares it. */
+export type StructureControlMode = string;
 
-export interface ImageControlReference {
-  image: string;
-  type: StructureControlType;
-  mode?: StructureControlMode;
-  strength: number;
-}
-
-export interface StyleReferenceRequest {
-  images: string[];
-}
-
-export interface JobEditRequest {
-  source: string;
+/** Uploaded images for one of the model's reference modes, by role. */
+export interface JobReferences {
   mode: string;
-  mask?: string;
+  images: Record<string, string[]>;
   strength?: number;
-  references?: string[];
+  variant?: string;
   resolution?: number;
   use_source_size?: boolean;
+}
+
+/** One kind of input image a reference mode takes. */
+export interface ReferenceRole {
+  role: string;
+  min: number;
+  max: number;
+  mask: boolean;
+}
+
+/** A way a model conditions on uploaded images, as its descriptor declares it. */
+export interface ReferenceMode {
+  id: string;
+  task: string;
+  label: string;
+  roles: ReferenceRole[];
+  strength: [number, number] | null;
+  variants: string[];
+  variant_text?: Record<string, { label: string; description: string }>;
+  source_canvas: boolean;
+  default_prompt: string;
+  alpha_output: boolean;
+  keeps_loras: boolean;
+  /** Configuration selecting the mode fixes (workflow, steps, CFG, ...). */
+  settings: Record<string, string | number | boolean>;
 }
 
 export interface JobSubmission {
@@ -261,13 +270,7 @@ export interface JobSubmission {
   promote?: string;
   params?: JobSubmitParams;
   enhancement?: EnhancementSettings;
-  identity?: {
-    subject: string;
-    scene?: string;
-  };
-  control?: ImageControlReference;
-  style_reference?: StyleReferenceRequest;
-  edit?: JobEditRequest;
+  references?: JobReferences;
   output?: {
     subdir: string;
     format?: OutputFormat;
@@ -285,13 +288,7 @@ export interface JobRequest {
   promote?: string;
   params?: JobRequestParams;
   enhancement?: EnhancementSettings;
-  identity?: {
-    subject: string;
-    scene?: string;
-  };
-  control?: ImageControlReference;
-  style_reference?: StyleReferenceRequest;
-  edit?: JobEditRequest;
+  references?: JobReferences;
   output?: {
     subdir: string;
     format?: OutputFormat;
@@ -301,23 +298,21 @@ export interface JobRequest {
 export interface EffectiveJob {
   params: {
     seed: number | string;
-    performance_mode?: PerformanceMode;
     acceleration_mode?: AccelerationMode;
-    variation_mode?: VariationMode;
-    moss_workflow?: MossWorkflow;
+    workflow?: string;
     width: number;
     height: number;
     steps: number;
     model: string;
     decode_vae?: string;
     vae_degrid?: boolean;
+    magic_prompt?: boolean;
     negative_prompt: string;
     negative_guidance_strength: number;
     negative_guidance_steps: number;
     cfg: number;
     sampler: Sampler;
     scheduler: Scheduler;
-    anatomy_review: boolean;
     final_cleanup?: boolean;
     final_cleanup_strength?: number;
     restoration_mode?: RestorationMode;
@@ -330,12 +325,15 @@ export interface EffectiveJob {
     visual_relay_target_prefix?: string;
     loras: LoraSelection[];
   };
+  /** The reference mode the job used, as the model declares it. */
+  references?: ReferenceMode;
   enhancement?: EnhancementSettings;
+  /** The format and the size the job writes, as the service computes it. */
   output: {
     subdir: string;
-    format?: OutputFormat;
-    width?: number;
-    height?: number;
+    format: OutputFormat;
+    width: number;
+    height: number;
   };
 }
 
@@ -357,13 +355,6 @@ export interface Job {
   url: string;
   effective?: EffectiveJob;
   program?: { version: number; fingerprint: string; backend: string; bundle: string; stages: string[] };
-}
-
-export interface ModelCatalogEntry {
-  id: string; name: string; model: string; backend: string; family: string; variant: string;
-  installed: boolean; selectable: boolean; missing: string[]; tasks: string[]; edit_modes: string[]; render_stages: string[];
-  license: { id?: string | null; commercial_use?: boolean | null; url?: string | null };
-  components: Array<{ role: string; asset: string; optional?: boolean }>;
 }
 
 export interface JobCounts {
@@ -388,7 +379,9 @@ export interface WorkflowOption {
   steps?: number | null;
   sampler?: string | null;
   scheduler?: string | null;
+  cfg?: number | null;
   fixed_steps?: boolean;
+  creative_adapters?: boolean;
 }
 
 export interface ModelComposerPolicy {
@@ -403,26 +396,6 @@ export interface ModelComposerPolicy {
   steps_hints: Record<string, string>;
 }
 
-export interface StageRef {
-  node: string;
-  port: string;
-}
-
-export interface StageGraph {
-  inputs: Record<string, string>;
-  nodes: Array<{ id: string; stage: string; revision: number; inputs: Record<string, StageRef> }>;
-  outputs: Record<string, StageRef>;
-}
-
-export interface GenerationPlanPreview {
-  fingerprint: string;
-  program_version?: number;
-  finish: Array<{ id: string }>;
-  render_graph?: StageGraph;
-  finish_graph?: StageGraph;
-  program_graph?: StageGraph;
-}
-
 export interface RefineDefaults {
   steps: number;
   denoise: number;
@@ -432,19 +405,28 @@ export interface RefineDefaults {
   large_canvas_upscale_by: number;
   large_canvas_threshold: number;
   color_match: boolean;
+  cfg: number;
 }
 
 export interface ModelBackend {
+  /** The visual relay modes the model declares (``off`` is implied). */
+  visual_relay_modes: string[];
   id: string;
   family: string;
-  family_label?: string;
-  model_label?: string;
-  model_badge?: string;
-  latent_arch?: string;
-  decode_vaes?: string[];
+  family_label: string;
+  model_label: string;
+  model_badge: string;
+  latent_arch: string;
+  decode_vaes: string[];
+  /** Display labels the server publishes for ``decode_vaes``. */
+  decode_vae_labels: Record<string, string>;
   variant: string;
   display_name: string;
   tasks: string[];
+  /** Optional generation features the backend implements (loras, decode_vae, ...). */
+  features: string[];
+  /** Model workflows a request may select; always includes "standard". */
+  workflows: string[];
   capabilities: string[];
   guidance_modes: string[];
   backend_params: string[];
@@ -452,27 +434,36 @@ export interface ModelBackend {
   schedulers: Scheduler[];
   default_steps: number;
   default_cfg: number;
-  default_negative_prompt?: string | null;
-  refine_defaults?: RefineDefaults | null;
+  default_negative_prompt: string;
+  refine_defaults: RefineDefaults | null;
+  /** A redraw on this model scales to multiples of this. */
+  redraw_multiple: number;
+  /** Tasks (visual_relay or a reference mode's task) the model renders
+   * without classifier-free guidance: they require CFG 1. */
+  cfg_free_tasks: string[];
+  /** Translations of the model's labels and hints, by locale then English text. */
+  translations: Record<string, Record<string, string>>;
   minimum_cfg?: number | null;
-  fixed_steps?: number | null;
   sampling_profile?: string;
   default_sampler: Sampler;
   default_scheduler: Scheduler;
-  composer?: ModelComposerPolicy;
-  max_references?: Record<string, number>;
+  composer: ModelComposerPolicy;
   output_alpha?: boolean;
-  edit_modes?: string[];
-  edit_mask?: boolean;
-  edit_preserve_unedited?: boolean;
+  reference_modes?: ReferenceMode[];
   render_stages?: string[];
-  lora_families?: string[];
+  lora_families: string[];
   lora_formats: string[];
   sizes?: SizePresetOption[];
+  /** Canvas constraints of the model's renderer. */
   resolution: {
     multiple: number;
+    min_dimension: number;
     max_dimension: number;
     max_pixels: number;
+    /** Longest over shortest side; null allows any aspect ratio. */
+    max_aspect: number | null;
+    /** Tighter pixel budgets by task (visual_relay, edit, ...). */
+    task_max_pixels: Record<string, number>;
   };
 }
 
@@ -490,7 +481,6 @@ export interface StudioWorkflowDefinition {
   models: string[];
   sections: string[];
   edit_mode: string | null;
-  max_references: number;
   prompt_optional: boolean;
   supports_alpha: boolean;
   forces_png: boolean;
@@ -507,48 +497,105 @@ export interface PromptStyleOption {
   prefix: string;
 }
 
+/** An inclusive bound; without ``max`` only the minimum applies. */
+export interface NumericRange {
+  min: number;
+  max?: number;
+}
+
+/** The request bounds and choices the service's job validation enforces,
+ * and the size rules of its finishing stages. */
+export interface ComposerLimits {
+  max_prompt_length: number;
+  max_prompt_prefix_length: number;
+  max_steps: number;
+  max_loras: number;
+  max_lora_strength: number;
+  max_visual_relay_prefix_length: number;
+  max_output_subdir_length: number;
+  max_model_id_length: number;
+  /** How many "/"-separated parts each kind of model ID may have. */
+  max_model_id_parts: number;
+  max_lora_id_parts: number;
+  max_decode_vae_id_parts: number;
+  output_formats: OutputFormat[];
+  restoration_modes: RestorationMode[];
+  reference_resolution: Required<NumericRange> & { multiple: number; default: number };
+  /** Largest generation seed, as an exact decimal string. */
+  max_seed: string;
+  /** Prompt text one multiline paste may queue, in UTF-8 bytes. */
+  max_multiline_prompt_bytes: number;
+  /** The size and media types of an uploaded image: one to describe, or a
+   * style or structure reference. */
+  max_image_upload_bytes: number;
+  image_upload_types: string[];
+  /** The longest side ``GET /v1/images/{id}/thumbnail`` renders. */
+  max_thumbnail_side: number;
+  /** Regular expression an uploaded reference's ID matches. */
+  reference_id_pattern: string;
+  /** The CFG negative guidance runs at. */
+  negative_guidance_cfg: number;
+  /** The format images with an alpha channel are written in. */
+  alpha_output_format: OutputFormat;
+  negative_guidance_strength: Required<NumericRange>;
+  final_cleanup_strength: Required<NumericRange> & { recommended: number };
+  restoration_strength: Required<NumericRange>;
+  min_dlss5_input_side: number;
+  /** Keyed like the request's enhancement stages and their fields. */
+  enhancement: {
+    tiled_redraw: { denoise: Required<NumericRange>; cfg: NumericRange; traversals: string[] };
+    color_match: { strength: Required<NumericRange> };
+    /** SeedVR2 crops its output to multiples of ``output_multiple``. */
+    seedvr2: { seed: Required<NumericRange>; output_multiple: number };
+    blend: { factor: Required<NumericRange> };
+    model_upscale: { resolution: Required<NumericRange> };
+    dlss5: {
+      positions: string[];
+      intensity: Required<NumericRange>;
+      style: Required<NumericRange>;
+      tone: Required<NumericRange>;
+      structure: Required<NumericRange>;
+      skin: Required<NumericRange>;
+      seed: Required<NumericRange>;
+    };
+  };
+}
+
 export interface ComposerOptions {
+  limits: ComposerLimits;
   sizes: SizePresetOption[];
   models: string[];
-  model_backends?: Record<string, ModelBackend>;
-  workflows?: StudioWorkflowDefinition[];
-  prompt_styles?: PromptStyleOption[];
-  program_preview?: boolean;
-  decode_vaes?: string[];
+  model_backends: Record<string, ModelBackend>;
+  workflows: StudioWorkflowDefinition[];
+  prompt_styles: PromptStyleOption[];
+  decode_vaes: string[];
   lora_collections: LoraCollection[];
   visual_relay_modes: ComposerChoiceOption<VisualRelayMode>[];
-  visual_relay_presets?: {
+  visual_relay_presets: {
     source: VisualRelayPresetOption[];
     target: VisualRelayPresetOption[];
   };
-  identity_edit: {
-    available: boolean;
-    sizes: SizePresetOption[];
-    max_upload_bytes: number;
-  };
-  style_reference?: {
+  style_reference: {
     available: boolean;
     min_images: number;
     max_images: number;
     max_upload_bytes: number;
   };
-  structure_control?: {
+  structure_control: {
     available: boolean;
     compatible_models: string[];
-    modes?: Array<
+    modes: Array<
       ComposerChoiceOption<StructureControlMode> & {
         compatible_models: string[];
       }
     >;
-    types: Array<ComposerChoiceOption<StructureControlType>>;
-    default_type: StructureControlType;
-    default_mode?: StructureControlMode;
+    default_mode: StructureControlMode | null;
     default_strength: number;
     min_strength: number;
     max_strength: number;
     max_upload_bytes: number;
   };
-  enhancement?: {
+  enhancement: {
     presets: Array<{
       id: string;
       revision: number;
@@ -557,17 +604,18 @@ export interface ComposerOptions {
       sizes?: SizePresetOption[];
       settings: EnhancementSettings;
     }>;
-    refinement_models?: string[];
+    refinement_models: string[];
     upscale_models: string[];
-    refiner_models?: string[];
-    blend_presets?: Array<{
+    refiner_models: string[];
+    blend_presets: Array<{
       id: string;
       label: string;
       description: string;
       upscale_model: string;
       refiner_model: string | null;
+      mode: string;
     }>;
-    upscale_model_options?: Array<{
+    upscale_model_options: Array<{
       id: string;
       label: string;
       description: string;
@@ -578,6 +626,8 @@ export interface ComposerOptions {
     color_match_methods: string[];
     color_corrections: string[];
     blend_modes: string[];
+    /** DLSS 5's recommended settings, which "Restore recommended" applies. */
+    dlss5_bright_natural: Dlss5Preset;
   };
 }
 
@@ -606,10 +656,7 @@ export interface GenerationDefaults {
   prompt: string;
   params: {
     seed: number | string;
-    performance_mode?: PerformanceMode;
     acceleration_mode?: AccelerationMode;
-    variation_mode?: VariationMode;
-    moss_workflow?: MossWorkflow;
     workflow?: string;
     width: number;
     height: number;
@@ -617,17 +664,17 @@ export interface GenerationDefaults {
     model: string;
     decode_vae?: string;
     vae_degrid?: boolean;
+    magic_prompt?: boolean;
     negative_prompt: string;
     negative_guidance_strength: number;
     negative_guidance_steps: number;
     cfg: number;
     sampler: Sampler;
     scheduler: Scheduler;
-    anatomy_review: boolean;
-    final_cleanup?: boolean;
-    final_cleanup_strength?: number;
-    restoration_mode?: RestorationMode;
-    restoration_strength?: number;
+    final_cleanup: boolean;
+    final_cleanup_strength: number;
+    restoration_mode: RestorationMode;
+    restoration_strength: number;
     tonal_balance: boolean;
     prompt_style?: string;
     prompt_prefix?: string;
@@ -636,7 +683,10 @@ export interface GenerationDefaults {
     visual_relay_target_prefix?: string;
     loras: LoraSelection[];
   };
-  enhancement?: EnhancementSettings;
+  /** Every backend toggle's configured value, which a model taking a toggle
+   * the default model does not starts from. */
+  toggles: { vae_degrid: boolean; magic_prompt: boolean };
+  enhancement: EnhancementSettings;
   output: {
     subdir: string;
     format: OutputFormat;
@@ -648,10 +698,7 @@ export interface GenerationDefaults {
 export interface RecipeSettings {
   params: {
     seed: number | bigint | "random";
-    performance_mode?: PerformanceMode;
     acceleration_mode?: AccelerationMode;
-    variation_mode?: VariationMode;
-    moss_workflow?: MossWorkflow;
     workflow?: string;
     width: number;
     height: number;
@@ -659,17 +706,17 @@ export interface RecipeSettings {
     model: string;
     decode_vae?: string;
     vae_degrid?: boolean;
+    magic_prompt?: boolean;
     negative_prompt: string;
     negative_guidance_strength: number;
     negative_guidance_steps: number;
     cfg: number;
     sampler: Sampler;
     scheduler: Scheduler;
-    anatomy_review: boolean;
-    final_cleanup?: boolean;
-    final_cleanup_strength?: number;
-    restoration_mode?: RestorationMode;
-    restoration_strength?: number;
+    final_cleanup: boolean;
+    final_cleanup_strength: number;
+    restoration_mode: RestorationMode;
+    restoration_strength: number;
     tonal_balance: boolean;
     prompt_style?: string;
     prompt_prefix?: string;
@@ -694,7 +741,7 @@ export interface RecipeDraft extends RecipeSettings {
 export interface Recipe
   extends Omit<RecipeDraft, "params" | "enhancement"> {
   id: string;
-  enhancement?: EnhancementSettings;
+  enhancement: EnhancementSettings;
   params: Omit<RecipeSettings["params"], "seed"> & {
     seed: number | string;
   };
@@ -854,6 +901,9 @@ export interface ComparisonEvaluationProfile {
   id: string;
   label: string;
   native_label: string;
+  /** What the profile covers; empty for profiles without a description. */
+  description: string;
+  native_description: string;
   category: string;
   effect_mode: string;
   protocols: ComparisonSuite[];
@@ -864,11 +914,6 @@ export interface ComparisonEvaluationProfile {
   artifact_checks: string[];
   scenario_ids?: string[];
   recommended_scenario_ids?: string[];
-  canonical_sampling: {
-    sampler: Sampler;
-    scheduler: Scheduler;
-    steps: number;
-  };
 }
 
 export interface ComparisonTemplate extends ComparisonEvaluationProfile {
@@ -981,9 +1026,7 @@ export interface ComparisonRunSummary {
   id: string;
   name: string;
   kind: ComparisonKind;
-  category: ComparisonCategory;
-  suite: ComparisonSuite;
-  protocol?: ComparisonSuite;
+  protocol: ComparisonSuite;
   catalog_version?: string;
   profile?: ComparisonEvaluationProfile;
   effect_mode?: string;
@@ -1035,7 +1078,7 @@ export interface ComparisonRunSummary {
   difference?: ComparisonDifference;
   differences?: ComparisonConfigurationDifference[];
   warnings?: ComparisonWarning[];
-  review_summary?: ComparisonReviewSummary;
+  review_summary: ComparisonReviewSummary;
   created_at: string;
   case_count: number;
   job_count: number;
@@ -1044,9 +1087,9 @@ export interface ComparisonRunSummary {
 
 export interface ComparisonRun
   extends Omit<ComparisonRunSummary, "case_count" | "job_count"> {
-  schema: 1 | 2;
+  schema: 3;
   cases: ComparisonCase[];
-  review?: ComparisonReview;
+  review: ComparisonReview;
 }
 
 export interface ComparisonPlanVariant
@@ -1058,9 +1101,32 @@ export interface ComparisonPlanCase
 }
 
 export interface ComparisonPlan
-  extends Omit<ComparisonRun, "progress" | "cases" | "review"> {
+  extends Omit<ComparisonRun, "progress" | "cases" | "review" | "review_summary"> {
   fingerprint: string;
   cases: ComparisonPlanCase[];
+}
+
+/** A sampler, scheduler and size benchmarked on one model. */
+export interface ComparisonSamplingPreset {
+  id: string;
+  label: string;
+  native_label: string;
+  description: string;
+  native_description: string;
+  sampler: Sampler;
+  scheduler: Scheduler;
+  size: 1024 | 2048;
+}
+
+/** One model's sampling choices for comparisons based on it. */
+export interface ComparisonModelSampling {
+  /** The model's own preset, used unless the comparison overrides it. */
+  default: { sampler: Sampler; scheduler: Scheduler; steps: number };
+  samplers: Sampler[];
+  schedulers: Scheduler[];
+  presets: ComparisonSamplingPreset[];
+  /** Whether the model declares robustness pairs. */
+  robustness: boolean;
 }
 
 export interface ComparisonOptions {
@@ -1073,12 +1139,14 @@ export interface ComparisonOptions {
   templates: ComparisonTemplate[];
   limits: {
     max_lora_stack: number;
-    max_configurations?: number;
+    max_configurations: number;
     max_renders: number;
     max_pixels: number;
     max_sweep_strengths: number;
     max_sweep_batches: number;
-    max_suite_seed_batches?: number;
+    max_suite_seed_batches: number;
+    /** The most sampling steps a comparison may override. */
+    max_steps: number;
   };
   protocols: Array<{
     id: ComparisonSuite;
@@ -1093,17 +1161,8 @@ export interface ComparisonOptions {
     native_label?: string;
     description: string;
   }>;
-  sampling_presets?: Array<{
-    id: string;
-    label: string;
-    native_label: string;
-    description: string;
-    native_description: string;
-    sampler: Sampler;
-    scheduler: Scheduler;
-    size: 1024 | 2048;
-  }>;
-  review?: {
+  model_sampling: Record<string, ComparisonModelSampling>;
+  review: {
     schema: 1;
     decisions: Array<Exclude<ComparisonReviewDecision, null>>;
     overall: Array<Exclude<ComparisonOverallDecision, null>>;
@@ -1239,7 +1298,7 @@ export type ComparisonSubmission = ComparisonSubmissionBase & (
   | {
       kind: "suite";
       protocol: ComparisonSuite;
-      seed_batches?: 1 | 2 | 3 | 4;
+      seed_batches?: number;
       strict_attribution?: boolean;
       template_id: string;
       configurations: ComparisonConfigurationSubmission[];

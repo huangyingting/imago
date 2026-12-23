@@ -2,21 +2,23 @@
 
 from __future__ import annotations
 
+import importlib
 import threading
 from typing import TYPE_CHECKING, Callable
 
-from .base import BackendDescriptor, ModelBackend
+from pathlib import Path
+
+from .base import AssetCheckingBackend, BackendDescriptor, LoraBackend, ModelBackend
 from .descriptors import BUILTIN_DESCRIPTORS
 
 if TYPE_CHECKING:
     from ..planning import ExecutionPlan
 
-DEFAULT_BACKEND_ID = "krea2"
-
 _LOCK = threading.Lock()
 _FACTORIES: dict[str, Callable[[], ModelBackend]] = {}
 _INSTANCES: dict[str, ModelBackend] = {}
 _DESCRIPTORS: dict[str, BackendDescriptor] = {}
+_BUILTINS_LOADED = False
 
 
 class UnknownBackend(ValueError):
@@ -48,8 +50,8 @@ def register_backend(
 
 
 def unregister_backend(backend_id: str) -> None:
-    if backend_id == DEFAULT_BACKEND_ID:
-        raise ValueError("the default backend cannot be unregistered")
+    if backend_id in BUILTIN_DESCRIPTORS:
+        raise ValueError("built-in backends cannot be unregistered")
     with _LOCK:
         _FACTORIES.pop(backend_id, None)
         _INSTANCES.pop(backend_id, None)
@@ -68,7 +70,7 @@ def instantiated_backends() -> tuple[ModelBackend, ...]:
         return tuple(_INSTANCES.values())
 
 
-def descriptor_for(backend_id: str = DEFAULT_BACKEND_ID) -> BackendDescriptor:
+def descriptor_for(backend_id: str) -> BackendDescriptor:
     """Describe built-in backends without importing their runtime modules."""
     with _LOCK:
         instance = _INSTANCES.get(backend_id)
@@ -87,7 +89,17 @@ def registered_descriptors() -> tuple[BackendDescriptor, ...]:
     return tuple(descriptor_for(backend_id) for backend_id in registered_backends())
 
 
-def get_backend(backend_id: str = DEFAULT_BACKEND_ID) -> ModelBackend:
+def known_samplers() -> frozenset[str]:
+    """Every sampler some registered backend takes."""
+    return frozenset(name for descriptor in registered_descriptors() for name in descriptor.samplers)
+
+
+def known_schedulers() -> frozenset[str]:
+    """Every scheduler some registered backend takes."""
+    return frozenset(name for descriptor in registered_descriptors() for name in descriptor.schedulers)
+
+
+def get_backend(backend_id: str) -> ModelBackend:
     _ensure_builtin()
     with _LOCK:
         backend = _INSTANCES.get(backend_id)
@@ -109,50 +121,52 @@ def get_backend(backend_id: str = DEFAULT_BACKEND_ID) -> ModelBackend:
         return backend
 
 
-def resolve_backend(plan: ExecutionPlan | None = None) -> ModelBackend:
+def resolve_backend(plan: ExecutionPlan) -> ModelBackend:
     """Return the backend that must execute ``plan``."""
-    backend_id = DEFAULT_BACKEND_ID
-    if plan is not None:
-        backend_id = getattr(
-            plan.render.foundation,
-            "backend_id",
-            DEFAULT_BACKEND_ID,
+    return get_backend(plan.render.foundation.backend_id)
+
+
+def validate_bundle(model_root: str, bundle) -> None:
+    """Every required file of ``bundle`` is installed and loadable by its
+    backend. A backend whose text encoder and VAE follow the service
+    configuration needs only its own parts here; preflight checks the rest."""
+    backend = get_backend(bundle.backend)
+    descriptor = backend.descriptor
+    configured = {"text_encoder", "vae"} if descriptor.local_finetune_assets == "configured" else set()
+    missing = [component for component in bundle.missing(model_root) if component.role not in configured]
+    if missing:
+        detail = ", ".join(f"{component.role} ({component.asset})" for component in missing)
+        raise FileNotFoundError(
+            f"{descriptor.display_name} bundle {bundle.bundle_id!r} is incomplete: missing {detail}"
         )
-    return get_backend(backend_id)
+    if isinstance(backend, AssetCheckingBackend):
+        backend.validate_assets(model_root, bundle)
+
+
+def validate_lora(
+    backend_id: str, name: str, model_root: str, *, model_path: str | Path | None = None,
+) -> Path:
+    """``name`` as a LoRA of ``backend_id``'s model; models whose descriptor
+    does not implement ``loras`` take none."""
+    backend = get_backend(backend_id)
+    if not backend.descriptor.implements("loras") or not isinstance(backend, LoraBackend):
+        raise ValueError(f"{backend.descriptor.display_name} does not support LoRAs")
+    return backend.validate_lora(name, model_root, model_path=model_path)
+
+
+def _runtime_factory(descriptor: BackendDescriptor) -> Callable[[], ModelBackend]:
+    def build() -> ModelBackend:
+        module, _, name = descriptor.runtime.partition(":")
+        return getattr(importlib.import_module(module), name)()
+
+    return build
 
 
 def _ensure_builtin() -> None:
+    global _BUILTINS_LOADED
     with _LOCK:
-        if DEFAULT_BACKEND_ID in _FACTORIES:
+        if _BUILTINS_LOADED:
             return
-    def krea2_backend() -> ModelBackend:
-        from .krea2 import Krea2Backend
-
-        return Krea2Backend()
-
-    def moss_backend() -> ModelBackend:
-        from .moss_image import MossBackend
-
-        return MossBackend()
-
-    def moss_dmd_backend() -> ModelBackend:
-        from .moss_image import MossDmdBackend
-
-        return MossDmdBackend()
-
-    def z_image_backend() -> ModelBackend:
-        from .z_image import ZImageBackend
-
-        return ZImageBackend()
-
-    def qwen_image_backend() -> ModelBackend:
-        from .qwen_image import QwenImageBackend
-
-        return QwenImageBackend()
-
-    with _LOCK:
-        _FACTORIES.setdefault(DEFAULT_BACKEND_ID, krea2_backend)
-        _FACTORIES.setdefault("moss_image", moss_backend)
-        _FACTORIES.setdefault("moss_image_dmd", moss_dmd_backend)
-        _FACTORIES.setdefault("z_image", z_image_backend)
-        _FACTORIES.setdefault("qwen_image", qwen_image_backend)
+        for descriptor in BUILTIN_DESCRIPTORS.values():
+            _FACTORIES.setdefault(descriptor.backend_id, _runtime_factory(descriptor))
+        _BUILTINS_LOADED = True

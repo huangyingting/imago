@@ -10,6 +10,8 @@ import math
 import os
 import shutil
 import subprocess
+import tempfile
+import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterable
@@ -19,6 +21,10 @@ from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 import pipeline
 import prepare_dataset
+
+
+#: Template keys that pin a configuration to the release's schema and profile.
+RELEASE_PROFILE_KEYS = ("config-schema", "pipeline-profile", "profile-revision")
 
 
 class EvaluationError(RuntimeError):
@@ -71,9 +77,25 @@ def cleanup_adapters(directory: Path, project: str) -> None:
             path.unlink()
 
 
+def release_profile(executable: Path) -> dict[str, Any]:
+    """Configuration schema and pipeline profile of the installed release, read
+    from the template it generates."""
+    with tempfile.TemporaryDirectory() as directory:
+        template = Path(directory) / "imago.toml"
+        subprocess.run(
+            [str(executable), "--generate-config", str(template)],
+            check=True,
+            stdout=subprocess.DEVNULL,
+        )
+        with template.open("rb") as handle:
+            values = tomllib.load(handle)
+    return {key: values[key] for key in RELEASE_PROFILE_KEYS}
+
+
 def evaluation_config(
     destination: Path,
     *,
+    release: dict[str, Any],
     model_root: Path,
     media_dir: Path,
     state: Path,
@@ -84,14 +106,17 @@ def evaluation_config(
     diffusion_model: str,
     text_encoder: str,
     vae: str,
+    resolution: tuple[int, int],
 ) -> None:
+    # Sampling settings are left to the diffusion model's own preset; the
+    # canvas is the family's training resolution.
+    width, height = resolution
     pipeline.atomic_write(
         destination,
-        f"""config-schema = 3
-pipeline-profile = "balanced"
-profile-revision = 1
+        f"""config-schema = {release["config-schema"]}
+pipeline-profile = {pipeline.toml_string(release["pipeline-profile"])}
+profile-revision = {release["profile-revision"]}
 default-recipe-id = "default"
-identity-edit = false
 prompt-mode = "source"
 sources = [{pipeline.toml_string(prompts_file)}]
 reconcile-interval = 0
@@ -118,12 +143,8 @@ tonal-balance = false
 text-encoder-model = {pipeline.toml_string(text_encoder)}
 vae = {pipeline.toml_string(vae)}
 dit-model = {pipeline.toml_string(diffusion_model)}
-width = 1024
-height = 1024
-steps = 8
-cfg = 1.0
-sampler = "euler"
-scheduler = "beta"
+width = {width}
+height = {height}
 loras = [{{ name = {pipeline.toml_string(adapter_name)}, strength = {strength} }}]
 run-tiled-redraw = false
 run-color-match = false
@@ -274,6 +295,7 @@ def evaluate(
     root = config.workspace / "evaluation"
     render_root = root / "renders"
     temporary = model_root / "loras" / "_evaluation"
+    release = release_profile(imago_executable)
     app = prepare_dataset.load_validated_face_app()
     reference = reference_embedding(app, pipeline.images(config))
     rows: list[dict[str, Any]] = []
@@ -294,6 +316,7 @@ def evaluate(
             config_path = root / "configs" / f"epoch-{checkpoint.epoch}.toml"
             evaluation_config(
                 config_path,
+                release=release,
                 model_root=model_root,
                 media_dir=media_dir,
                 state=state,
@@ -304,6 +327,7 @@ def evaluate(
                 diffusion_model=diffusion_model,
                 text_encoder=text_encoder,
                 vae=vae,
+                resolution=tuple(config.profile["resolution"]),
             )
             render_checkpoint(
                 imago_executable,
@@ -409,7 +433,11 @@ def parser() -> argparse.ArgumentParser:
     result.add_argument("--text-encoder", required=True)
     result.add_argument("--vae", required=True)
     result.add_argument("--maximum-checkpoints", type=int, default=8)
-    result.add_argument("--strength", type=float, default=1.2)
+    result.add_argument(
+        "--strength",
+        type=float,
+        help="LoRA strength (default: the model family's evaluation strength)",
+    )
     result.add_argument("--seed", type=int, default=424242)
     return result
 
@@ -426,7 +454,11 @@ def main(argv: Iterable[str] | None = None) -> int:
             text_encoder=args.text_encoder,
             vae=args.vae,
             maximum_checkpoints=args.maximum_checkpoints,
-            strength=args.strength,
+            strength=(
+                args.strength
+                if args.strength is not None
+                else config.profile["evaluation_strength"]
+            ),
             seed=args.seed,
         )
         print(json.dumps(report["winner"], indent=2))

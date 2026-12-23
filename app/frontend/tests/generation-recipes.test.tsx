@@ -8,14 +8,25 @@ import type {
   Recipe,
 } from "../src/types/api";
 import { CreateView } from "../src/views/CreateView";
+import {
+  COMPOSER_LIMITS,
+  DEFAULT_ENHANCEMENT,
+  DEFAULT_FINISHING_PARAMS,
+  DEFAULT_TOGGLES,
+  KREA2_MODEL,
+  backendLike,
+  composerOptions,
+} from "./backendFixtures";
 import { overlay, render, type RenderHarness } from "./harness";
 
 const DEFAULTS: GenerationDefaults = {
   default_recipe_id: "default",
   original_recipe_id: "default",
   prompt: "",
+  toggles: DEFAULT_TOGGLES,
   params: {
     seed: "random",
+    ...DEFAULT_FINISHING_PARAMS,
     width: 2048,
     height: 2048,
     steps: 8,
@@ -26,7 +37,6 @@ const DEFAULTS: GenerationDefaults = {
     cfg: 1,
     sampler: "er_sde",
     scheduler: "simple",
-    anatomy_review: false,
     tonal_balance: false,
     visual_relay_mode: "off",
     loras: [],
@@ -36,7 +46,8 @@ const DEFAULTS: GenerationDefaults = {
     format: "jpg",
     root: "/data/imago/jobs",
   },
-  options: {
+  options: composerOptions({
+    limits: COMPOSER_LIMITS,
     sizes: [
       {
         ratio: "1:1",
@@ -54,6 +65,11 @@ const DEFAULTS: GenerationDefaults = {
       },
     ],
     models: ["base.safetensors", "portrait.safetensors"],
+    // The service describes every model it lists.
+    model_backends: {
+      "base.safetensors": { ...backendLike(KREA2_MODEL), model_label: "Base", model_badge: "" },
+      "portrait.safetensors": { ...backendLike(KREA2_MODEL), model_label: "Portrait", model_badge: "" },
+    },
     lora_collections: [],
     visual_relay_modes: [
       {
@@ -72,27 +88,8 @@ const DEFAULTS: GenerationDefaults = {
         description: "Slower, adding Identity + 1024 clean-latent.",
       },
     ],
-    identity_edit: {
-      available: true,
-      sizes: [
-        {
-          ratio: "1:1",
-          label: "Square",
-          width: 1408,
-          height: 1408,
-          orientation: "square",
-        },
-        {
-          ratio: "2:3",
-          label: "Portrait",
-          width: 928,
-          height: 1408,
-          orientation: "portrait",
-        },
-      ],
-      max_upload_bytes: 20 * 1024 * 1024,
-    },
-  },
+  }),
+  enhancement: DEFAULT_ENHANCEMENT,
 };
 
 const RECIPE: Recipe = {
@@ -100,6 +97,7 @@ const RECIPE: Recipe = {
   name: "Editorial portrait",
   description: "Warm portrait setup",
   params: {
+    ...DEFAULT_FINISHING_PARAMS,
     seed: "random",
     width: 1376,
     height: 2048,
@@ -111,11 +109,11 @@ const RECIPE: Recipe = {
     cfg: 1,
     sampler: "euler",
     scheduler: "simple",
-    anatomy_review: false,
     tonal_balance: false,
     visual_relay_mode: "fidelity",
     loras: [{ name: "grain.safetensors", strength: -0.4, triggers: [] }],
   },
+  enhancement: DEFAULT_ENHANCEMENT,
   output: { subdir: "campaign/portraits" },
   created_at: "2026-09-01T00:00:00Z",
   updated_at: "2026-09-01T00:00:00Z",
@@ -129,6 +127,7 @@ const DEFAULT_RECIPE: Recipe = {
     ...DEFAULTS.params,
     seed: DEFAULTS.params.seed,
   },
+  enhancement: DEFAULTS.enhancement,
   output: {
     subdir: DEFAULTS.output.subdir,
     format: DEFAULTS.output.format,
@@ -178,7 +177,7 @@ function multiTriggerDefaults(): GenerationDefaults {
           max_strength: 1.5,
           step: 0.05,
           sensitive: false,
-          compatibility: { base_models: ["krea2"] },
+          compatibility: { base_models: ["krea2"] }, families: ["krea2"],
           trigger_policy: "required_one",
           trigger_words: [DOWNBLOUSE_TRIGGER, WINDOWSPY_TRIGGER],
         }],
@@ -685,7 +684,7 @@ describe("Studio recipes", () => {
       harness.container.querySelector<HTMLInputElement>("#steps")?.value,
     ).toBe("10");
     expect(harness.container.querySelector("#model")?.textContent).toContain(
-      "portrait",
+      "Portrait",
     );
     expect(harness.container.querySelector("#output-subdir")).toBeNull();
     expect(harness.container.textContent).not.toContain("campaign/portraits");
@@ -734,7 +733,7 @@ describe("Studio recipes", () => {
       harness.container.querySelector<HTMLTextAreaElement>("#prompt")?.value,
     ).toBe("A current composition");
     expect(harness.container.querySelector("#model")?.textContent)
-      .toContain("base");
+      .toContain("Base");
     expect(harness.container.querySelector(".seed-note")).toBeNull();
     harness.unmount();
   });

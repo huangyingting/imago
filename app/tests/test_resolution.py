@@ -156,7 +156,23 @@ def test_expected_output_dimensions_follow_enabled_pipeline_stages(
             else 2_048
         ),
         tiled_redraw_upscale_by=2,
+        tiled_redraw_multiple=16,
         seedvr2_resolution=4_096,
         seedvr2_max_resolution=maximum,
         **settings,
+    ) == expected
+
+
+@pytest.mark.parametrize(("multiple", "expected"), [(16, (1_520, 1_008)), (32, (1_504, 1_024))])
+def test_a_redraw_rounds_to_its_model_tile_multiple(multiple, expected):
+    # 1012 x 676 scaled 1.5x is 1518 x 1014: the redraw model's refine tiling
+    # fixes the canvas.
+    assert expected_output_dimensions(
+        1_012, 676,
+        tiled_redraw_enabled=True,
+        tiled_redraw_upscale_by=1.5,
+        tiled_redraw_multiple=multiple,
+        seedvr2_enabled=False,
+        seedvr2_resolution=4_096,
+        seedvr2_max_resolution=4_096,
     ) == expected

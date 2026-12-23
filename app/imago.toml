@@ -33,17 +33,16 @@
 
 # --- Pipeline profile ---
 # Profiles own pixel-affecting generation and enhancement settings.
-# Identity Edit is an independent layer and requires edit-subject-image when enabled.
+# Reference-mode applies one of the model's reference modes to every render and
+# requires the reference images it declares.
 # Use [pipeline-overrides] at the end of this file for intentional deviations.
 #
-# Configuration schema version; must be 3
-config-schema = 3
+# Configuration schema version; must be 5
+config-schema = 5
 # Versioned packaged profile controlling pixel-affecting settings
 pipeline-profile = "balanced"
 # Pinned packaged profile revision
 profile-revision = 1
-# Enable the Identity Edit layer; requires edit-subject-image
-identity-edit = false
 
 # --- Input mode ---
 # Only the block selected by prompt-mode is validated and used.
@@ -72,10 +71,11 @@ prompt-mode = "source"
 # scan recovers missed events, and 0 consumes current files then exits
 # reconcile-interval = 300
 
-# THEME MODE: subject and requirements that resident Qwen expands into image prompts
-# theme = "A visual theme for Qwen to expand into varied prompts"
-# THEME MODE ONLY: editable Qwen expansion instructions; the generated value is Krea
-# 2's official system prompt
+# THEME MODE: subject and requirements that the resident vision-language model expands
+# into image prompts
+# theme = "A visual theme for the resident vision-language model to expand into varied prompts"
+# THEME MODE ONLY: editable expansion instructions; the generated value is the
+# official Krea 2 prompt-expansion system prompt
 theme-system-prompt = '''
 You are an expert prompt engineer for text-to-image models. Your task is to expand the user's prompt into a highly effective image-generation prompt.
 
@@ -136,22 +136,20 @@ batch-size = 1
 # Integer seed or 'random' (chosen once at startup)
 seed = "random"
 
-# --- Identity edit ---
-# Edit mode is opt-in and automatically adds the configured identity-edit adapter.
-# The subject image enters both Qwen3-VL for semantic grounding and the DiT as clean
-# RoPE-frame reference tokens.
-# Add edit-scene-image for two-reference placement; runtime ordering is scene first,
-# subject last.
+# --- Reference images ---
+# reference-mode selects one of the model's declared modes; each reference entry is
+# ROLE=PATH for a role that mode takes.
+# A mode fixes the sampling, adapters and LoRAs it declares; an identity mode adds the
+# identity adapter its bundle declares.
+# Roles enter conditioning in the order the mode declares them, independent of the
+# order they are listed.
 #
-# IDENTITY EDIT ONLY: subject image used for both clean VAE reference tokens and
-# Qwen3-VL grounding; omitted disables edit mode
-# edit-subject-image = "/data/imago/subject.jpg"
-# IDENTITY EDIT ONLY: optional scene image placed before the required subject
-# reference
-# edit-scene-image = "/data/imago/scene.jpg"
-# IDENTITY EDIT ONLY: optional grayscale mask limiting the subject-reference fidelity
-# boost
-# edit-subject-boost-mask = "/data/imago/subject-boost-mask.png"
+# One of the model's reference modes (for example an identity edit) applied to every
+# service render; omitted renders from text alone
+# reference-mode = "identity"
+# ROLE=PATH images for reference-mode, by the roles the mode declares (for example
+# subject=..., scene=...)
+# reference = ["subject=/data/imago/subject.jpg", "scene=/data/imago/scene.jpg"]
 
 # --- Models ---
 # Model-root must be absolute; individual checkpoint values may be absolute or
@@ -160,7 +158,6 @@ seed = "random"
 # Absolute model-library root containing diffusion_models, text_encoders, vae, loras,
 # upscale_models, and SEEDVR2
 model-root = "/data/ComfyUI/models"
-decode-vae = "qwen_image_vae.safetensors"
 
 # --- Tiled redraw ---
 # Integer seed or 'random' (chosen once at startup)
@@ -254,26 +251,6 @@ mcp-enabled = true
 mcp-host = "127.0.0.1"
 # Unused TCP port from 1 to 65535 for MCP; it must differ from api-port
 mcp-port = 8790
-# --- Anatomy review ---
-# The review reuses the Qwen3-VL text encoder already resident for prompt encoding, so
-# it costs a short generation rather than a model load.
-# It runs on the base render only, before tiled redraw, SeedVR2 and blend, so a
-# rejected image is discarded before the expensive stages run.
-# A first-pass flag is re-checked with a stricter verification prompt and only a
-# confirmed flag rejects the candidate.
-#
-# Review the base render with the vision model and retry or abort when anatomy is
-# clearly broken
-anatomy-review = false
-# Base renders to try before giving up; 1 gates without retrying
-anatomy-review-attempts = 3
-# What to do once every attempt was flagged
-anatomy-review-on-reject = "abort"
-# Longest edge the reviewed image is resized to
-anatomy-review-grounding-px = 768
-# Token budget for each review pass
-anatomy-review-max-new-tokens = 128
-
 # --- Stages / runtime ---
 # Disabled stages are skipped entirely, including their model validation and loading.
 #

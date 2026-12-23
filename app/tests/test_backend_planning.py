@@ -5,16 +5,20 @@ from dataclasses import replace
 import pytest
 
 from imago import bundles, planning
-from imago.backends.render_planning import CompiledRender, compile_standard_render
+from imago.backends import registry
+from imago.backends.base import BackendDescriptor
+from imago.backends.render_planning import CompiledRender
+from imago.sampling import SAMPLERS, SCHEDULERS
 from imago.planning import (
+    PLAN_SCHEMA,
     CapabilityContract,
     GuidancePlan,
     capabilities_for,
-    register_capabilities,
     resolve_execution_plan,
     validate_execution_plan,
 )
 from imago.workflow import WorkflowConfig
+from model_fixtures import TEST_RENDER_COMPILER, compile_text_render
 
 
 def _cfg(**kwargs):
@@ -25,15 +29,39 @@ def _cfg(**kwargs):
     return WorkflowConfig(**values)
 
 
+COMPILE_CALLS = []
+
+
+def compile_recorded(cfg):
+    COMPILE_CALLS.append(cfg)
+    compiled = compile_text_render(cfg)
+    assert isinstance(compiled, CompiledRender)
+    return compiled
+
+
+def _fake_descriptor(**overrides):
+    values = dict(
+        backend_id="fake", family="fake", display_name="Fake",
+        tasks=frozenset({"text_to_image"}), guidance_modes=("none",),
+        latent_channels=4, latent_downsample=8,
+        samplers=tuple(SAMPLERS), schedulers=tuple(SCHEDULERS),
+        capabilities=(
+            CapabilityContract("conditioning.text", 7, "conditioning", "Fake text"),
+            CapabilityContract("denoise.standard", 1, "denoise", "Fake denoise"),
+            CapabilityContract("guidance.none", 1, "guidance", "No CFG"),
+        ),
+        render_compiler=TEST_RENDER_COMPILER,
+    )
+    values.update(overrides)
+    return BackendDescriptor(**values)
+
+
 @pytest.fixture
 def fake_backend(monkeypatch):
-    monkeypatch.setattr(planning, "_CAPABILITY_TABLES", dict(planning._CAPABILITY_TABLES))
-    monkeypatch.setattr(planning, "_RENDER_PLANNERS", dict(planning._RENDER_PLANNERS))
-    register_capabilities("fake", [
-        CapabilityContract("conditioning.text", 7, "conditioning", "Fake text"),
-        CapabilityContract("denoise.standard", 1, "denoise", "Fake denoise"),
-        CapabilityContract("guidance.none", 1, "guidance", "No CFG"),
-    ])
+    registry.registered_backends()
+    for name in ("_FACTORIES", "_INSTANCES", "_DESCRIPTORS"):
+        monkeypatch.setattr(registry, name, dict(getattr(registry, name)))
+    registry.register_backend("fake", lambda: None, descriptor=_fake_descriptor())
     return "fake"
 
 
@@ -48,17 +76,13 @@ def _retarget(plan, backend_id, capability_ids=None):
     )
 
 
-def test_krea_foundation_preserves_configured_components_without_installed_bundles(monkeypatch):
-    monkeypatch.setattr(
-        bundles, "bundle_for_model",
-        lambda *_args: pytest.fail("pure planning checked installed weights"),
-    )
+def test_krea_foundation_preserves_configured_components_without_installed_bundles():
     cfg = _cfg(
-        dit_model_name="custom.safetensors", text_encoder_model_name="custom-text.safetensors",
+        dit_model_name="krea2/custom.safetensors", text_encoder_model_name="custom-text.safetensors",
         vae_name="custom-vae.safetensors", decode_vae_name="custom-decode.safetensors",
     )
     plan = resolve_execution_plan(cfg)
-    assert plan.schema == 2
+    assert plan.schema == PLAN_SCHEMA
     assert plan.render.foundation.backend_id == "krea2"
     assert plan.render.foundation.model == cfg.dit_model_name
     assert plan.render.foundation.text_encoder == cfg.text_encoder_model_name
@@ -101,7 +125,7 @@ def test_krea_uses_its_declared_bundle_identity_without_overriding_components():
 def test_capability_contracts_are_scoped_to_the_selected_backend(fake_backend):
     plan = resolve_execution_plan(_cfg())
     validate_execution_plan(_retarget(plan, fake_backend))
-    fast = resolve_execution_plan(_cfg(performance_mode="fast"))
+    fast = resolve_execution_plan(_cfg(workflow="fast"))
     with pytest.raises(ValueError, match="not registered for backend 'fake'"):
         validate_execution_plan(_retarget(fast, fake_backend))
     moss = (
@@ -111,45 +135,39 @@ def test_capability_contracts_are_scoped_to_the_selected_backend(fake_backend):
         validate_execution_plan(_retarget(plan, "krea2", moss))
 
 
-def test_explicit_backend_uses_its_registered_compiler(fake_backend):
-    calls = []
-
-    def compile_fake(cfg):
-        calls.append(cfg)
-        compiled = compile_standard_render(cfg)
-        assert isinstance(compiled, CompiledRender)
-        return compiled
-
-    register_capabilities(
-        fake_backend, list(capabilities_for(fake_backend).values()),
-        replace=True, render_planner=compile_fake,
+def test_explicit_backend_uses_its_declared_compiler(fake_backend):
+    COMPILE_CALLS.clear()
+    registry.register_backend(
+        fake_backend, lambda: None, replace=True,
+        descriptor=_fake_descriptor(render_compiler=f"{__name__}:compile_recorded"),
     )
     cfg = _cfg(dit_model_name="fake.safetensors")
     cfg.backend_id = fake_backend
     cfg.bundle_id = "fake-bundle"
     plan = resolve_execution_plan(cfg)
-    assert calls == [cfg]
+    assert COMPILE_CALLS == [cfg]
     assert plan.render.foundation.backend_id == fake_backend
     assert plan.render.foundation.bundle_id == "fake-bundle"
-    cfg.performance_mode = "fast"
-    with pytest.raises(ValueError, match="does not implement Fast"):
+    cfg.workflow = "fast"
+    with pytest.raises(ValueError, match="Fake does not offer the 'fast' workflow"):
         resolve_execution_plan(cfg)
 
 
-def test_capability_registration_rejects_unknown_and_duplicate_tables(fake_backend):
+def test_capability_contracts_come_only_from_registered_descriptors(fake_backend):
     cfg = _cfg()
     cfg.backend_id = "missing"
-    with pytest.raises(ValueError, match="no capability contracts"):
+    with pytest.raises(registry.UnknownBackend, match="unknown backend 'missing'"):
         resolve_execution_plan(cfg)
-    with pytest.raises(ValueError, match="already registered"):
-        register_capabilities(fake_backend, [])
+    registry.register_backend(
+        fake_backend, lambda: None, replace=True, descriptor=_fake_descriptor(capabilities=()),
+    )
+    with pytest.raises(ValueError, match="no capability contracts"):
+        capabilities_for(fake_backend)
     contract = CapabilityContract("conditioning.text", 1, "conditioning", "Text")
-    with pytest.raises(ValueError, match="duplicate capability"):
-        register_capabilities("duplicate", [contract, contract])
-    with pytest.raises(ValueError, match="permanent"):
-        planning.unregister_capabilities("krea2")
-    planning.unregister_capabilities(fake_backend)
-    assert fake_backend not in planning._RENDER_PLANNERS
+    with pytest.raises(ValueError, match="declares a capability twice"):
+        _fake_descriptor(capabilities=(contract, contract))
+    with pytest.raises(ValueError, match="built-in backends cannot be unregistered"):
+        registry.unregister_backend("krea2")
 
 
 @pytest.mark.parametrize(
@@ -161,8 +179,8 @@ def test_capability_registration_rejects_unknown_and_duplicate_tables(fake_backe
             {"negative_guidance_strength": 0.5, "negative_guidance_steps": 99},
             {"mode": "krea2_negative", "scale": 1.0, "negative_strength": 0.5, "negative_steps": 28},
         ),
-        ({"performance_mode": "fast", "cfg": 3.5}, {"mode": "none", "scale": 1.0}),
-        ({"visual_relay_mode": "fast", "cfg": 3.5}, {"mode": "none", "scale": 1.0}),
+        ({"workflow": "fast", "cfg": 3.5}, {"mode": "none", "scale": 1.0}),
+        ({"visual_relay_mode": "fast"}, {"mode": "none", "scale": 1.0}),
     ],
 )
 def test_guidance_is_explicit_without_changing_the_krea_kernel(kwargs, expected):
@@ -182,8 +200,8 @@ def test_guidance_must_be_known_and_declared():
     )
     with pytest.raises(ValueError, match="not declared"):
         validate_execution_plan(undeclared)
-    with pytest.raises(ValueError, match="unknown guidance mode"):
-        GuidancePlan("magic")
+    with pytest.raises(ValueError, match="guidance mode is required"):
+        GuidancePlan("")
 
 
 @pytest.mark.parametrize(

@@ -27,8 +27,56 @@
           "role": "decode_vae",
           "sha256": "38071ab59bd94681c686fa51d75a1968f64e470262043be31f7a094e442fd981",
           "size_bytes": 507609880
+        },
+        {
+          "asset": "loras/_internal/krea2/krea2-turbo-distill-4step__v1.1.0.safetensors",
+          "optional": true,
+          "role": "distillation",
+          "sha256": "27a3d1644fa1a8c137b8549591e50acc4746f8e9bc736fccff80e506a8ee8ac7",
+          "size_bytes": 438141176
+        },
+        {
+          "asset": "loras/_internal/krea2/krea2-turbo-sda__v1.0.0.safetensors",
+          "optional": true,
+          "role": "diversity",
+          "sha256": "50002747327d3e315f34233df9b5a779bdee487bc06c4a3cdb7129d291046053",
+          "size_bytes": 469289928
+        },
+        {
+          "asset": "loras/_internal/krea2/ostris-krea2-style-reference__v1.0.0.safetensors",
+          "optional": true,
+          "role": "style_reference",
+          "sha256": "f50df5a9e62e4be8aa926a63dd5bb1a64770c4004f763c1208007ae13daa82b8",
+          "size_bytes": 457111760
+        },
+        {
+          "asset": "loras/_internal/krea2/conradlocke-identity-edit__v2.0.0.safetensors",
+          "optional": true,
+          "role": "identity",
+          "sha256": "c53843f9451963a6cb3c22dc4975205056b93a6575fb9347dd2bc6e055ef9877",
+          "size_bytes": 1828285728
+        },
+        {
+          "asset": "controlnet/krea2/krea2-depth-control-lora__21889413.safetensors",
+          "optional": true,
+          "role": "depth_control",
+          "sha256": "fb80547ed79b47c1e3fea7bb9d36297e3917b2115fab6700ca1501350f9f483c",
+          "size_bytes": 861995928
+        },
+        {
+          "asset": "depth_anything/Depth-Anything-V2-Large-hf__7581137e",
+          "files": [
+            "config.json",
+            "model.safetensors",
+            "preprocessor_config.json"
+          ],
+          "optional": true,
+          "role": "depth_estimator",
+          "sha256": null,
+          "size_bytes": 1341325074
         }
       ],
+      "default": true,
       "family": "krea2",
       "id": "krea2-moody-v70",
       "license": {
@@ -37,6 +85,12 @@
         "terms": "Commercial use is permitted while trailing annual revenue is below USD 1M; above that an Enterprise License from Krea is required.",
         "url": "https://huggingface.co/krea/Krea-2-Raw"
       },
+      "loras": [
+        {
+          "name": "krea2/styles/krea2-atmospheric-photography__v1.0.0.safetensors",
+          "strength": 0.5
+        }
+      ],
       "model": "krea2/krea2-moody-mix__v7.0-bf16.safetensors",
       "name": "Moody Krea 2 Mix V7",
       "requirements": {
@@ -73,6 +127,53 @@
           "role": "decode_vae",
           "sha256": "38071ab59bd94681c686fa51d75a1968f64e470262043be31f7a094e442fd981",
           "size_bytes": 507609880
+        },
+        {
+          "asset": "loras/_internal/krea2/krea2-turbo-distill-4step__v1.1.0.safetensors",
+          "optional": true,
+          "role": "distillation",
+          "sha256": "27a3d1644fa1a8c137b8549591e50acc4746f8e9bc736fccff80e506a8ee8ac7",
+          "size_bytes": 438141176
+        },
+        {
+          "asset": "loras/_internal/krea2/krea2-turbo-sda__v1.0.0.safetensors",
+          "optional": true,
+          "role": "diversity",
+          "sha256": "50002747327d3e315f34233df9b5a779bdee487bc06c4a3cdb7129d291046053",
+          "size_bytes": 469289928
+        },
+        {
+          "asset": "loras/_internal/krea2/ostris-krea2-style-reference__v1.0.0.safetensors",
+          "optional": true,
+          "role": "style_reference",
+          "sha256": "f50df5a9e62e4be8aa926a63dd5bb1a64770c4004f763c1208007ae13daa82b8",
+          "size_bytes": 457111760
+        },
+        {
+          "asset": "loras/_internal/krea2/conradlocke-identity-edit__v2.0.0.safetensors",
+          "optional": true,
+          "role": "identity",
+          "sha256": "c53843f9451963a6cb3c22dc4975205056b93a6575fb9347dd2bc6e055ef9877",
+          "size_bytes": 1828285728
+        },
+        {
+          "asset": "controlnet/krea2/krea2-depth-control-lora__21889413.safetensors",
+          "optional": true,
+          "role": "depth_control",
+          "sha256": "fb80547ed79b47c1e3fea7bb9d36297e3917b2115fab6700ca1501350f9f483c",
+          "size_bytes": 861995928
+        },
+        {
+          "asset": "depth_anything/Depth-Anything-V2-Large-hf__7581137e",
+          "files": [
+            "config.json",
+            "model.safetensors",
+            "preprocessor_config.json"
+          ],
+          "optional": true,
+          "role": "depth_estimator",
+          "sha256": null,
+          "size_bytes": 1341325074
         }
       ],
       "family": "krea2",
@@ -318,7 +419,384 @@
         ]
       },
       "variant": "base"
+    },
+    {
+      "backend": "ideogram46",
+      "components": [
+        {
+          "asset": "diffusion_models/ideogram46/ideogram_4.6_bf16.safetensors",
+          "role": "dit",
+          "sha256": "33efa1039530cd9e1545fd8d169e11c2d68dcac6988f447b2f4be53cf7b30d29",
+          "size_bytes": 18563372656
+        },
+        {
+          "asset": "text_encoders/qwen3-vl-8b__bf16.safetensors",
+          "role": "text_encoder",
+          "sha256": "68bdc82bc1b66851162ae656225e7e2068166b603db19bd5d5a3b90eb12669a9",
+          "size_bytes": 17534334616
+        },
+        {
+          "asset": "vae/flux2-vae__f32.safetensors",
+          "role": "vae",
+          "sha256": "868fe7b343cc8f3a19dbcfcafbc3d5f888802be3f89bd81b65b3621a066ce8f3",
+          "size_bytes": 336211292
+        },
+        {
+          "asset": "loras/_internal/ideogram46/qwen3vl_8b_ideogram_4.6_magic_prompt_lora_bf16.safetensors",
+          "optional": true,
+          "role": "magic_prompt_lora",
+          "sha256": "6619532aa6cd3ee869a5efeb7f808b35fbdf48c0e96e52bcba24fdcedf2670c0",
+          "size_bytes": 840052936
+        }
+      ],
+      "family": "ideogram46",
+      "id": "ideogram-46-dev",
+      "license": {
+        "commercial_use": true,
+        "id": "ideogram-4-6-non-commercial",
+        "terms": "Non-commercial use and commercial use under USD 1M trailing annual revenue; higher revenue requires an Ideogram commercial license.",
+        "url": "https://huggingface.co/ideogram-ai/Ideogram-4.6-dev-Comfy"
+      },
+      "model": "ideogram46/ideogram_4.6_bf16.safetensors",
+      "name": "Ideogram 4.6 dev",
+      "requirements": {
+        "dtypes": [
+          "bfloat16"
+        ],
+        "revision": "d93b2476272e07ca999f8931ed950b7d8691c2ac"
+      },
+      "variant": "dev"
+    },
+    {
+      "backend": "ideogram46",
+      "components": [
+        {
+          "asset": "diffusion_models/ideogram46/ideogram_4.6_int8_convrot.safetensors",
+          "role": "dit",
+          "sha256": "065b12b2ccd96cf7a79a89d8bb8bd932e7fd756b24ed249c980d1a712042d5af",
+          "size_bytes": 9588217306
+        },
+        {
+          "asset": "text_encoders/qwen3-vl-8b__int8_convrot.safetensors",
+          "role": "text_encoder",
+          "sha256": "8bfd0f6e12abf2d2d697ecc888e5e90b0d6741d6708f05799f53afa560452e8f",
+          "size_bytes": 9350798360
+        },
+        {
+          "asset": "vae/flux2-vae__f32.safetensors",
+          "role": "vae",
+          "sha256": "868fe7b343cc8f3a19dbcfcafbc3d5f888802be3f89bd81b65b3621a066ce8f3",
+          "size_bytes": 336211292
+        },
+        {
+          "asset": "loras/_internal/ideogram46/qwen3vl_8b_ideogram_4.6_magic_prompt_lora_bf16.safetensors",
+          "optional": true,
+          "role": "magic_prompt_lora",
+          "sha256": "6619532aa6cd3ee869a5efeb7f808b35fbdf48c0e96e52bcba24fdcedf2670c0",
+          "size_bytes": 840052936
+        }
+      ],
+      "family": "ideogram46",
+      "id": "ideogram-46-dev-int8",
+      "license": {
+        "commercial_use": true,
+        "id": "ideogram-4-6-non-commercial",
+        "terms": "Non-commercial use and commercial use under USD 1M trailing annual revenue; higher revenue requires an Ideogram commercial license.",
+        "url": "https://huggingface.co/ideogram-ai/Ideogram-4.6-dev-Comfy"
+      },
+      "model": "ideogram46/ideogram_4.6_int8_convrot.safetensors",
+      "name": "Ideogram 4.6 dev INT8",
+      "requirements": {
+        "dtypes": [
+          "bfloat16"
+        ],
+        "revision": "d93b2476272e07ca999f8931ed950b7d8691c2ac"
+      },
+      "variant": "dev"
     }
   ],
-  "schema_version": 2
+  "schema_version": 2,
+  "training": {
+    "krea2": {
+      "backend": "krea2",
+      "family_label": "Krea 2",
+      "bundle": "krea2-moody-v70",
+      "resolution": [
+        1024,
+        1024
+      ],
+      "assets": [
+        {
+          "key": "raw_dit",
+          "file": {
+            "repository": "Comfy-Org/Krea-2",
+            "revision": "5ea0b6cb7e43749e5202aed076e8ecbe04d2deee",
+            "path": "diffusion_models/krea2_raw_bf16.safetensors",
+            "size_bytes": 26283332608,
+            "sha256": "f99bb0ff8e362b77342bc4994e0c50906fe7ef7074864b181b7d48d2fa6d03d7"
+          }
+        },
+        {
+          "key": "turbo_lora",
+          "file": {
+            "repository": "Comfy-Org/Krea-2",
+            "revision": "67751d8bd092b59c4398ad05634d605f1d8b6a2f",
+            "path": "loras/krea2_turbo_lora_rank_64_bf16.safetensors",
+            "size_bytes": 469423778,
+            "sha256": "db8c5bae0a415d448da9d842111d6e51f7d32e47143a3118eb267e5c4773de87"
+          }
+        },
+        {
+          "key": "vae",
+          "bundle_role": "vae"
+        },
+        {
+          "key": "text_encoder",
+          "file": {
+            "repository": "Comfy-Org/Krea-2",
+            "revision": "4aa0eed112bd2780ceea37583edbdcd2df6c2c09",
+            "path": "text_encoders/qwen3vl_4b_fp8_scaled.safetensors",
+            "size_bytes": 5242467968,
+            "sha256": "54bd5144df0bbc25dd6ccadfcb826b521445a1b06ae5a42570bdd2974ca87094"
+          }
+        }
+      ],
+      "toolkit": {
+        "repository": "https://github.com/shootthesound/Fizgig.git",
+        "revision": "f320f2b301904114b4b7ebac8ff3ac068c079f01"
+      },
+      "captioner": {
+        "backend": "qwen",
+        "asset": "text_encoder"
+      },
+      "adapter": {
+        "format": "lokr",
+        "module_prefix": "diffusion_model.",
+        "targets": [
+          "dit"
+        ]
+      },
+      "trainers": [
+        {
+          "kind": "onetrainer",
+          "checkout": {
+            "repository": "https://github.com/ifmylove2011/OneTrainer.git",
+            "revision": "0bba10c8c7cc795fade3e0c7492b9937f36b7152",
+            "branch": "krea2_lora"
+          },
+          "settings": {
+            "preset": "training_presets/krea2_lokr_xxx_am_full24.json",
+            "dependencies": [
+              {
+                "name": "diffusers",
+                "repository": "https://github.com/huggingface/diffusers.git",
+                "revision": "1ffa4236a48af8d1d2eaeed6c84027af19acfc39"
+              },
+              {
+                "name": "mgds",
+                "repository": "https://github.com/Nerogar/mgds.git",
+                "revision": "3a6994ad18a490acc4f3876658167525b7d88da7"
+              },
+              {
+                "name": "muon-optimizer",
+                "repository": "https://github.com/KellerJordan/Muon.git",
+                "revision": "f90a42b28e00b8d9d2d05865fe90d9f39abcbcbd"
+              }
+            ],
+            "base_model": {
+              "repository": "krea/Krea-2-Raw",
+              "revision": "6b0ece7fffb640c5e3bcbe0a7f10f66b8e60a603",
+              "directory": "Krea-2-Raw",
+              "files": [
+                "model_index.json",
+                "transformer/config.json",
+                "vae/config.json",
+                "text_encoder/config.json"
+              ]
+            },
+            "config": {
+              "__version": 11,
+              "training_method": "LORA",
+              "model_type": "KREA_2",
+              "workspace_dir": "$workspace",
+              "cache_dir": "$cache",
+              "base_model_name": "$base_model",
+              "output_dtype": "BFLOAT_16",
+              "output_model_format": "COMFY_LORA",
+              "output_model_destination": "$output",
+              "concept_file_name": "$concepts",
+              "concepts": null,
+              "continue_last_backup": false,
+              "prevent_overwrites": false,
+              "include_train_config": "COMPACT",
+              "validation": false,
+              "tensorboard": true,
+              "clear_cache_before_training": false,
+              "latent_caching": true,
+              "aspect_ratio_bucketing": true,
+              "resolution": "$resolution",
+              "epochs": "$epochs",
+              "batch_size": 1,
+              "gradient_accumulation_steps": 1,
+              "dataloader_threads": 1,
+              "train_dtype": "BFLOAT_16",
+              "fallback_train_dtype": "BFLOAT_16",
+              "learning_rate": 0.0003,
+              "learning_rate_scheduler": "CONSTANT",
+              "learning_rate_warmup_steps": 0.0,
+              "timestep_distribution": "NEG_SQUARE",
+              "peft_type": "LOKR",
+              "lokr_dim": 100000,
+              "lora_alpha": 100000.0,
+              "lokr_decompose_factor": 24,
+              "lokr_full_matrix": false,
+              "lokr_vec_trick": true,
+              "lora_weight_dtype": "BFLOAT_16",
+              "compile": true,
+              "transformer": {
+                "__version": 0,
+                "weight_dtype": "INT_W8A8",
+                "gradient_checkpointing": true,
+                "offload_fraction": 0.4
+              },
+              "optimizer": {
+                "__version": 0,
+                "optimizer": "AUTOMAGIC3",
+                "fused_back_pass": true,
+                "stochastic_rounding": true,
+                "eps": 1e-30,
+                "weight_decay": 0.0,
+                "use_schedulefree": false
+              },
+              "backup_after": "$backup_every",
+              "backup_after_unit": "EPOCH",
+              "backup_before_save": true,
+              "rolling_backup": "$rolling_backup",
+              "rolling_backup_count": "$rolling_backup_count",
+              "save_every": 0,
+              "save_every_unit": "NEVER",
+              "sample_after": 0,
+              "sample_after_unit": "NEVER",
+              "samples": [],
+              "save_filename_prefix": "$filename_prefix"
+            },
+            "concept": {
+              "__version": 2,
+              "name": "$name",
+              "path": "$images",
+              "seed": "$seed",
+              "enabled": true,
+              "type": "STANDARD",
+              "include_subdirectories": false,
+              "image_variations": 1,
+              "text_variations": 1,
+              "balancing": 1.0,
+              "balancing_strategy": "REPEATS",
+              "loss_weight": 1.0,
+              "image": {
+                "__version": 0,
+                "enable_crop_jitter": false,
+                "enable_random_flip": false
+              },
+              "text": {
+                "__version": 0,
+                "prompt_source": "sample",
+                "prompt_path": "",
+                "enable_tag_shuffling": false,
+                "tag_dropout_enable": false
+              }
+            },
+            "recipe_keys": [
+              "training_method",
+              "model_type",
+              "base_model_name",
+              "epochs",
+              "batch_size",
+              "gradient_accumulation_steps",
+              "train_dtype",
+              "resolution",
+              "learning_rate",
+              "learning_rate_scheduler",
+              "timestep_distribution",
+              "peft_type",
+              "lokr_dim",
+              "lora_alpha",
+              "lokr_decompose_factor",
+              "lokr_full_matrix",
+              "lokr_vec_trick",
+              "transformer.weight_dtype",
+              "optimizer.optimizer",
+              "optimizer.fused_back_pass"
+            ],
+            "metadata": {
+              "architecture": "Krea-2/lora",
+              "config_keys": [
+                "training_method",
+                "model_type",
+                "output_model_format",
+                "peft_type",
+                "lokr_dim",
+                "lora_alpha",
+                "lokr_full_matrix",
+                "lokr_vec_trick",
+                "timestep_distribution",
+                "optimizer.optimizer"
+              ]
+            },
+            "modules": 256,
+            "defaults": {
+              "epochs": 31,
+              "backup_every_epochs": 1,
+              "rolling_backup": true,
+              "rolling_backup_count": 8
+            }
+          }
+        },
+        {
+          "kind": "fizgig",
+          "settings": {
+            "architecture": "krea2",
+            "scripts": {
+              "train": "src/fizgig/scripts/krea2_train.py",
+              "cache_latents": "src/fizgig/scripts/krea2_cache_latents.py",
+              "cache_text": "src/fizgig/scripts/krea2_cache_text.py"
+            },
+            "assets": {
+              "dit": "raw_dit",
+              "vae": "vae",
+              "text_encoder": "text_encoder",
+              "preview_adapter": "turbo_lora"
+            },
+            "flow_shift": 2.5,
+            "modules": 264,
+            "preview_steps": 8,
+            "defaults": {
+              "lokr_factor": 8,
+              "target_image_steps": 1200,
+              "minimum_epochs": 20,
+              "maximum_epochs": 60,
+              "learning_rate": 5e-05,
+              "adaptive_learning_rate": true,
+              "adaptive_minimum": 5e-05,
+              "adaptive_maximum": 0.0001,
+              "ema_decay": 0.98,
+              "optimizer": "adamw8bit",
+              "precision": "fp8",
+              "blocks_to_swap": 0,
+              "gradient_accumulation_steps": 1,
+              "maximum_gradient_norm": 1.0
+            }
+          }
+        }
+      ],
+      "sample_prompts": [
+        "{trigger}, photorealistic neutral studio headshot, plain background, soft daylight",
+        "{trigger}, photorealistic half-body portrait, casual clothing, outdoor overcast light",
+        "{trigger}, photorealistic full-body photo, standing on a city street, natural daylight",
+        "{trigger}, photorealistic three-quarter portrait, formal clothing, warm window light"
+      ],
+      "minimum_free_vram_gib": 48,
+      "evaluation_strength": 1.2
+    }
+  }
 }

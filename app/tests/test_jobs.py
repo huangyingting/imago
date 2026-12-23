@@ -12,12 +12,15 @@ from safetensors.torch import save_file
 from model_fixtures import write_krea2_checkpoint, write_krea2_lora, write_model_root
 
 from imago import batch, cli, jobs as jobs_module
+from imago.backends.krea2_contract import bundled_asset
+from imago.planning import resolve_execution_plan
 from imago.comparisons import (
     COMPARISON_STORE_VERSION,
     ComparisonNotFoundError,
     ComparisonStore,
 )
 from imago.identity_references import IdentityReferenceStore
+from imago.limits import MAX_PROMPT_LENGTH
 from imago.jobs import (
     IDLE_JOB_QUEUE_DATABASE_NAME,
     IdleJobQueue,
@@ -25,14 +28,13 @@ from imago.jobs import (
     JobNotCancellableError,
     JobNotFoundError,
     JobEnhancement,
-    JobImageControl,
     JobLora,
     JobParameters,
-    JobStyleReferences,
+    JobReferences,
     SUBMITTED_JOB_QUEUE_DATABASE_NAME,
     SubmittedJobQueue,
 )
-from imago.anatomy_review import AnatomyReviewRejected, AnatomyVerdict
+from imago.bundles import default_bundle
 from imago.workflow import (
     LoraTriggerBucket,
     PipelineOutOfMemoryError,
@@ -432,14 +434,12 @@ def test_submitted_job_snapshots_durable_identity_references(tmp_path):
         height=1_408,
         run_tiled_redraw=False,
         loras=[("style.safetensors", 0.5)],
-        edit_lora_name="custom-identity.safetensors",
-        edit_lora_strength=0.8,
         edit_subject_boost=4.0,
         edit_scene_boost=2.0,
         edit_grounding_px=640,
         edit_prompt_prefix="Keep this person recognizable",
     )
-    identity_lora = model_root / "loras" / config.edit_lora_name
+    identity_lora = model_root / "loras" / bundled_asset("identity")
     identity_lora.parent.mkdir(parents=True)
     identity_lora.touch()
     text_encoder = (
@@ -450,26 +450,20 @@ def test_submitted_job_snapshots_durable_identity_references(tmp_path):
         {"model.visual.layer.weight": torch.zeros(1, dtype=torch.bfloat16)},
         text_encoder,
     )
+    images = {"subject": [subject.reference_id], "scene": [scene.reference_id]}
 
     with SubmittedJobQueue(state) as queue:
         submitted = queue.submit(
             {
                 "prompt": "restage this person at a night market",
-                "identity": {
-                    "subject": subject.reference_id,
-                    "scene": scene.reference_id,
-                },
+                "references": {"mode": "identity", "images": images},
             },
             config,
             reference_store.resolve,
         )
-        assert submitted.as_json()["request"]["identity"] == {
-            "subject": subject.reference_id,
-            "scene": scene.reference_id,
+        assert submitted.as_json()["request"]["references"] == {
+            "mode": "identity", "images": images,
         }
-        assert submitted.as_json()["request"]["identity"]["subject"] == (
-            subject.reference_id
-        )
         assert queue.active_reference_ids() == {
             subject.reference_id,
             scene.reference_id,
@@ -479,13 +473,15 @@ def test_submitted_job_snapshots_durable_identity_references(tmp_path):
         restored = queue.get(submitted.job_id)
         render = restored.render_config(config)
 
-    assert render.edit_subject_image == str(subject.path)
-    assert render.edit_scene_image == str(scene.path)
+    assert render.reference_mode == "identity"
+    assert render.reference_paths("subject") == (str(subject.path),)
+    assert render.reference_paths("scene") == (str(scene.path),)
+    # The identity mode fixes its sampling, drops LoRAs and adds its adapter.
     assert render.sampler_name == "euler"
     assert render.scheduler == "simple"
     assert render.loras == []
-    assert render.edit_lora_name == "custom-identity.safetensors"
-    assert render.edit_lora_strength == 0.8
+    adapters = resolve_execution_plan(render).render.foundation.static_adapters
+    assert [adapter.model for adapter in adapters] == [bundled_asset("identity")]
     assert render.edit_subject_boost == 4.0
     assert render.edit_scene_boost == 2.0
     assert render.edit_grounding_px == 640
@@ -509,30 +505,26 @@ def test_submitted_job_snapshots_durable_structure_control(
     )
     monkeypatch.setattr(
         jobs_module,
-        "validate_structure_control_models",
+        "validate_reference_models",
         lambda _cfg: None,
     )
+    request = {
+        "mode": "structure",
+        "images": {"structure": [reference.reference_id]},
+        "strength": 0.85,
+        "variant": "fidelity",
+    }
 
     with SubmittedJobQueue(state) as queue:
         submitted = queue.submit(
             {
                 "prompt": "turn this composition into a paper diorama",
-                "control": {
-                    "image": reference.reference_id,
-                    "type": "depth",
-                    "mode": "fidelity",
-                    "strength": 0.85,
-                },
+                "references": request,
             },
             config,
             reference_store.resolve,
         )
-        assert submitted.as_json()["request"]["control"] == {
-            "image": reference.reference_id,
-            "type": "depth",
-            "mode": "fidelity",
-            "strength": 0.85,
-        }
+        assert submitted.as_json()["request"]["references"] == request
         assert queue.active_reference_ids() == {
             reference.reference_id,
         }
@@ -548,11 +540,10 @@ def test_submitted_job_snapshots_durable_structure_control(
         queue.complete(claimed.job_id, ["output.webp"])
         assert queue.active_reference_ids() == set()
 
-    assert render.structure_control_enabled is True
-    assert render.structure_control_image == str(reference.path)
-    assert render.structure_control_type == "depth"
-    assert render.structure_control_mode == "fidelity"
-    assert render.structure_control_strength == 0.85
+    assert render.reference_mode == "structure"
+    assert render.reference_paths("structure") == (str(reference.path),)
+    assert render.reference_variant == "fidelity"
+    assert render.reference_strength == 0.85
 
 
 def test_submitted_job_snapshots_style_references(
@@ -578,30 +569,24 @@ def test_submitted_job_snapshots_style_references(
     )
     monkeypatch.setattr(
         jobs_module,
-        "validate_style_reference_models",
+        "validate_reference_models",
         lambda _cfg: None,
     )
+    request = {
+        "mode": "style",
+        "images": {"style": [reference.reference_id for reference in references]},
+    }
 
     with SubmittedJobQueue(state) as queue:
         submitted = queue.submit(
             {
                 "prompt": "a quiet editorial portrait",
-                "style_reference": {
-                    "images": [
-                        reference.reference_id
-                        for reference in references
-                    ],
-                },
+                "references": request,
             },
             config,
             reference_store.resolve,
         )
-        assert submitted.as_json()["request"]["style_reference"] == {
-            "images": [
-                reference.reference_id
-                for reference in references
-            ],
-        }
+        assert submitted.as_json()["request"]["references"] == request
         assert queue.active_reference_ids() == {
             reference.reference_id for reference in references
         }
@@ -610,13 +595,10 @@ def test_submitted_job_snapshots_style_references(
         restored = queue.get(submitted.job_id)
         render = restored.render_config(config)
 
-    assert render.style_reference_images == tuple(
-        str(reference.path) for reference in references
+    assert render.references == tuple(
+        ("style", str(reference.path), reference.reference_id)
+        for reference in references
     )
-    assert render.style_reference_ids == tuple(
-        reference.reference_id for reference in references
-    )
-    assert render.style_reference_enabled is True
     assert render.dit_model_name == "krea2/krea2-moody-mix__v7.0-bf16.safetensors"
     assert render.loras == []
     assert render.sampler_name == "er_sde"
@@ -629,27 +611,44 @@ def test_submitted_job_snapshots_style_references(
     ("payload", "message"),
     [
         ([], "JSON object"),
-        ({}, "must be an array"),
-        ({"images": []}, "one or two"),
-        ({"images": ["a", "b", "c"]}, "one or two"),
-        ({"images": ["a", "a"]}, "unique"),
-        ({"images": ["a"], "strength": 1}, "unknown style_reference"),
+        ({"mode": "style"}, "must map roles"),
+        ({"mode": "style", "images": {"style": []}}, "non-empty list"),
+        ({"mode": "style", "images": {"style": ["a", "a"]}}, "unique"),
+        ({"mode": "style", "images": {"style": ["a"]}, "type": "depth"}, "unknown references field"),
+        ({"mode": "structure", "images": {"structure": ["a"]}, "strength": True}, "finite number"),
+        ({"mode": "instruction", "images": {"source": ["a"]}, "use_source_size": 1}, "boolean"),
     ],
 )
-def test_style_reference_rejects_invalid_json(payload, message):
+def test_references_reject_invalid_json(payload, message):
     with pytest.raises(InvalidJobRequest, match=message):
-        JobStyleReferences.from_json(payload)
+        JobReferences.from_json(payload)
 
 
-def test_style_reference_rejects_another_conditioning_mode(tmp_path):
+@pytest.mark.parametrize(
+    ("references", "message"),
+    [
+        ({"mode": "style", "images": {"style": ["a", "b", "c"]}}, "at most 2 'style'"),
+        ({"mode": "style", "images": {"subject": ["a"]}}, "does not take 'subject' images"),
+        ({"mode": "structure", "images": {"structure": ["a"]}, "strength": 2.1}, "between 0.01 and 2"),
+        ({"mode": "structure", "images": {"structure": ["a"]}, "variant": "quality"}, "fast, fidelity"),
+        ({"mode": "instruction", "images": {"source": ["a"]}}, "does not offer the 'instruction'"),
+    ],
+)
+def test_references_follow_the_selected_models_declaration(tmp_path, references, message):
     with SubmittedJobQueue(tmp_path / "state") as queue:
-        with pytest.raises(InvalidJobRequest, match="mutually exclusive"):
+        with pytest.raises(InvalidJobRequest, match=message):
             queue.submit(
-                {
-                    "prompt": "portrait",
-                    "identity": {"subject": "a"},
-                    "style_reference": {"images": ["b"]},
-                },
+                {"prompt": "portrait", "references": references},
+                WorkflowConfig(width=1024, height=1024),
+                lambda reference_id: f"{reference_id}.png",
+            )
+
+
+def test_requests_reject_the_superseded_reference_blocks(tmp_path):
+    with SubmittedJobQueue(tmp_path / "state") as queue:
+        with pytest.raises(InvalidJobRequest, match="identity"):
+            queue.submit(
+                {"prompt": "portrait", "identity": {"subject": "a"}},
                 WorkflowConfig(),
                 lambda reference_id: reference_id,
             )
@@ -661,7 +660,7 @@ def test_style_reference_normalizes_inherited_tiled_redraw(
 ):
     monkeypatch.setattr(
         jobs_module,
-        "validate_style_reference_models",
+        "validate_reference_models",
         lambda _cfg: None,
     )
     config = WorkflowConfig(
@@ -672,7 +671,7 @@ def test_style_reference_normalizes_inherited_tiled_redraw(
         submitted = queue.submit(
             {
                 "prompt": "portrait",
-                "style_reference": {"images": ["a" * 32]},
+                "references": {"mode": "style", "images": {"style": ["a" * 32]}},
             },
             config,
             lambda _reference_id: "style.png",
@@ -686,63 +685,31 @@ def test_style_reference_normalizes_inherited_tiled_redraw(
     assert render.run_color_match is False
 
 
-def test_style_reference_rejects_explicit_tiled_redraw(
+def test_a_reference_mode_fixes_the_finishing_it_declares(
     tmp_path,
     monkeypatch,
 ):
-    monkeypatch.setattr(
-        jobs_module,
-        "validate_enhancement_models",
-        lambda _cfg: None,
-    )
+    monkeypatch.setattr(jobs_module, "validate_enhancement_models", lambda _cfg: None)
+    monkeypatch.setattr(jobs_module, "validate_reference_models", lambda _cfg: None)
     with SubmittedJobQueue(tmp_path / "state") as queue:
-        with pytest.raises(InvalidJobRequest, match="no tiled redraw"):
-            queue.submit(
-                {
-                    "prompt": "portrait",
-                    "style_reference": {"images": ["a" * 32]},
-                    "enhancement": {
-                        "tiled_redraw": {"enabled": True},
-                    },
-                },
-                WorkflowConfig(),
-                lambda _reference_id: "style.png",
-            )
+        submitted = queue.submit(
+            {
+                "prompt": "portrait",
+                "references": {"mode": "style", "images": {"style": ["a" * 32]}},
+                "enhancement": {"tiled_redraw": {"enabled": True}},
+            },
+            WorkflowConfig(),
+            lambda _reference_id: "style.png",
+        )
+
+    assert submitted.enhancement.tiled_redraw.enabled is False
+    assert submitted.render_config(WorkflowConfig()).run_tiled_redraw is False
 
 
-@pytest.mark.parametrize(
-    ("payload", "message"),
-    [
-        ([], "JSON object"),
-        ({"image": "a" * 32}, "control.type must be a string"),
-        ({"image": "a" * 32, "method": "depth"}, "unknown control field"),
-        ({"image": "a" * 32, "type": "canny"}, "must be depth"),
-        (
-            {"image": "a" * 32, "type": "depth", "mode": "quality"},
-            "fast or fidelity",
-        ),
-        (
-            {"image": "a" * 32, "type": "depth", "strength": True},
-            "finite number",
-        ),
-        (
-            {"image": "a" * 32, "type": "depth", "strength": 2.1},
-            "at most 2",
-        ),
-    ],
-)
-def test_structure_control_rejects_invalid_json(payload, message):
-    with pytest.raises(InvalidJobRequest, match=message):
-        JobImageControl.from_json(payload)
+def test_structure_control_defaults_to_its_first_variant():
+    cfg = WorkflowConfig().with_references("structure", (("structure", "a.png", ""),))
 
-
-def test_structure_control_defaults_legacy_requests_to_fast():
-    control = JobImageControl.from_json(
-        {"image": "a" * 32, "type": "depth", "strength": 1}
-    )
-
-    assert control is not None
-    assert control.mode == "fast"
+    assert cfg.reference_variant == "fast"
 
 
 def test_submitted_job_rejects_identity_with_tiled_redraw(tmp_path):
@@ -758,7 +725,7 @@ def test_submitted_job_rejects_identity_with_tiled_redraw(tmp_path):
         height=1_024,
         run_tiled_redraw=True,
     )
-    identity_lora = model_root / "loras" / config.edit_lora_name
+    identity_lora = model_root / "loras" / bundled_asset("identity")
     identity_lora.parent.mkdir(parents=True)
     identity_lora.touch()
     text_encoder = (
@@ -778,7 +745,7 @@ def test_submitted_job_rejects_identity_with_tiled_redraw(tmp_path):
             queue.submit(
                 {
                     "prompt": "identity",
-                    "identity": {"subject": subject.reference_id},
+                    "references": {"mode": "identity", "images": {"subject": [subject.reference_id]}},
                 },
                 config,
                 reference_store.resolve,
@@ -865,6 +832,32 @@ def test_job_can_enable_neutral_tonal_balancing():
     assert parameters.as_json()["tonal_balance"] is True
 
 
+def test_job_can_request_a_batch_of_images_from_one_prompt():
+    parameters = JobParameters.from_json({"batch_size": 6})
+
+    rendered = parameters.apply_recipe(WorkflowConfig(), "six lighthouses")
+
+    assert rendered.batch_size == 6
+    assert parameters.as_json()["batch_size"] == 6
+    # Omitted means the service's configured batch size.
+    assert JobParameters.from_json({}).apply_recipe(
+        WorkflowConfig(batch_size=2), "two"
+    ).batch_size == 2
+
+
+@pytest.mark.parametrize("value", [0, 9, True, "4"])
+def test_job_batch_size_is_bounded(value):
+    with pytest.raises(InvalidJobRequest, match="batch_size"):
+        JobParameters.from_json({"batch_size": value})
+
+
+def test_job_batch_rejects_single_image_workflows():
+    with pytest.raises(InvalidJobRequest, match="batch-size=1"):
+        JobParameters.from_json(
+            {"batch_size": 4, "visual_relay_mode": "fast"}
+        ).apply_recipe(WorkflowConfig(), "relay")
+
+
 def test_job_can_select_a_decode_only_vae(tmp_path):
     model_root = tmp_path / "models"
     decoder = model_root / "vae" / "wan2.1-vae__f16.pth"
@@ -897,40 +890,29 @@ def test_job_rejects_non_boolean_tonal_balance_setting():
         JobParameters.from_json({"tonal_balance": 1})
 
 
-def test_job_parameters_preserve_semantic_generation_modes():
-    parameters = JobParameters.from_json(
-        {
-            "performance_mode": "fast",
-            "variation_mode": "stable",
-        }
-    )
+def test_job_parameters_preserve_the_selected_workflow():
+    parameters = JobParameters.from_json({"workflow": "fast"})
 
     rendered = parameters.apply_recipe(
         WorkflowConfig(loras=[], run_seedvr2=False, run_blend=False),
         "fast portrait",
     )
 
-    assert rendered.performance_mode == "fast"
-    assert rendered.variation_mode == "stable"
-    assert parameters.as_json() == {
-        "performance_mode": "fast",
-        "variation_mode": "stable",
-    }
-    assert JobParameters.effective_json(rendered)["performance_mode"] == "fast"
+    assert rendered.workflow == "fast"
+    assert parameters.as_json() == {"workflow": "fast"}
+    assert JobParameters.effective_json(rendered)["workflow"] == "fast"
     assert JobParameters.effective_json(rendered)["steps"] == 4
     assert JobParameters.effective_json(rendered)["sampler"] == "euler"
 
 
-@pytest.mark.parametrize(
-    ("name", "value"),
-    [
-        ("performance_mode", "turbo"),
-        ("variation_mode", "random"),
-    ],
-)
-def test_job_rejects_unknown_semantic_generation_mode(name, value):
-    with pytest.raises(InvalidJobRequest, match=f"params.{name} must be one of"):
-        JobParameters.from_json({name: value})
+def test_job_rejects_an_unknown_acceleration_mode():
+    with pytest.raises(InvalidJobRequest, match="params.acceleration_mode must be one of"):
+        JobParameters.from_json({"acceleration_mode": "fast"})
+
+
+def test_job_rejects_a_workflow_the_model_does_not_offer():
+    with pytest.raises(InvalidJobRequest, match="does not support workflow 'random'"):
+        JobParameters(workflow="random").apply_recipe(WorkflowConfig(), "portrait")
 
 
 def test_job_parameters_apply_visual_relay_settings():
@@ -968,7 +950,7 @@ def test_job_parameters_apply_visual_relay_settings():
 def test_job_rejects_unknown_visual_relay_mode():
     with pytest.raises(
         InvalidJobRequest,
-        match="visual_relay_mode must be off, fast, or fidelity",
+        match="visual_relay_mode must be one of: off, fast, fidelity",
     ):
         JobParameters.from_json({"visual_relay_mode": "satirical"})
 
@@ -1089,7 +1071,7 @@ def test_submitted_job_rejects_unsafe_identity_requests(tmp_path):
         width=2_048,
         height=2_048,
     )
-    identity_lora = model_root / "loras" / config.edit_lora_name
+    identity_lora = model_root / "loras" / bundled_asset("identity")
     identity_lora.parent.mkdir(parents=True)
     identity_lora.touch()
     resolver = IdentityReferenceStore(state).resolve
@@ -1099,7 +1081,7 @@ def test_submitted_job_rejects_unsafe_identity_requests(tmp_path):
             queue.submit(
                 {
                     "prompt": "identity",
-                    "identity": {"subject": "0" * 32},
+                    "references": {"mode": "identity", "images": {"subject": ["0" * 32]}},
                 },
                 config,
                 resolver,
@@ -1113,7 +1095,7 @@ def test_submitted_job_rejects_unsafe_identity_requests(tmp_path):
             queue.submit(
                 {
                     "prompt": "identity",
-                    "identity": {"subject": reference.reference_id},
+                    "references": {"mode": "identity", "images": {"subject": [reference.reference_id]}},
                 },
                 config,
                 resolver,
@@ -1237,7 +1219,7 @@ def test_submitted_job_snapshot_excludes_mcp_service_settings(tmp_path):
                 "prompt": "ok",
                 "params": {"width": 4104, "height": 1024},
             },
-            "must not exceed 4096",
+            "must be at most 4096px",
         ),
         (
             {"prompt": "ok", "params": {"steps": 101}},
@@ -1250,10 +1232,6 @@ def test_submitted_job_snapshot_excludes_mcp_service_settings(tmp_path):
         (
             {"prompt": "ok", "params": {"unknown": 1}},
             "unknown job parameter",
-        ),
-        (
-            {"prompt": "ok", "params": {"anatomy_review": "yes"}},
-            "anatomy_review must be a boolean",
         ),
         (
             {"prompt": "ok", "output": {"subdir": "../escape"}},
@@ -1277,7 +1255,7 @@ def test_submitted_job_snapshot_excludes_mcp_service_settings(tmp_path):
         ),
         (
             {"prompt": "ok", "output": {"format": "gif"}},
-            "output.format must be png, jpg, jpeg, or webp",
+            "output.format must be one of: png, jpg, webp, jpeg",
         ),
     ],
 )
@@ -1303,7 +1281,7 @@ def test_submitted_job_rejects_missing_model_override(tmp_path):
         job_output_dir=str(tmp_path / "jobs"),
     )
     with SubmittedJobQueue(tmp_path / "state") as queue:
-        with pytest.raises(InvalidJobRequest, match="checkpoint not found"):
+        with pytest.raises(InvalidJobRequest, match="not found"):
             queue.submit(
                 {
                     "prompt": "ok",
@@ -2285,71 +2263,14 @@ def test_theme_observes_a_recipe_change_after_the_previous_final_item(
     assert observed == [100, 500]
 
 
-def test_job_parameters_carry_the_anatomy_review_switch():
-    params = JobParameters.from_json({"anatomy_review": True})
-
-    assert params.anatomy_review is True
-    assert params.as_json() == {"anatomy_review": True}
 
 
-def test_job_parameters_can_turn_the_anatomy_review_switch_off():
-    params = JobParameters.from_json({"anatomy_review": False})
-
-    assert params.anatomy_review is False
-    assert params.as_json() == {"anatomy_review": False}
 
 
-def test_job_parameters_apply_the_anatomy_review_switch_to_the_config():
-    base = WorkflowConfig(job_output_dir="/tmp/jobs")
-
-    enabled = JobParameters(anatomy_review=True).apply(base, "p", "")
-    inherited = JobParameters().apply(base, "p", "")
-
-    assert enabled.anatomy_review is True
-    assert inherited.anatomy_review is base.anatomy_review
 
 
-def test_effective_job_parameters_report_the_anatomy_review_switch():
-    cfg = WorkflowConfig(anatomy_review=True)
-
-    assert JobParameters.effective_json(cfg)["anatomy_review"] is True
 
 
-def test_submitted_job_reports_an_anatomy_rejection_as_its_error(
-    tmp_path,
-    monkeypatch,
-):
-    base = WorkflowConfig(
-        output_dir=str(tmp_path / "source"),
-        job_output_dir=str(tmp_path / "jobs"),
-    )
-    rejection = AnatomyReviewRejected(
-        (
-            AnatomyVerdict(
-                attempt=1,
-                seed=7,
-                flagged=True,
-                analysis="RESULT: FLAG\nThe figure has three attached arms.",
-            ),
-        )
-    )
-
-    with SubmittedJobQueue(tmp_path / "state") as queue:
-        submitted = queue.submit(
-            {"prompt": "rejected render", "params": {"anatomy_review": True}},
-            base,
-        )
-
-        def reject(_cfg, _runtime=None):
-            raise rejection
-
-        monkeypatch.setattr(cli, "_render", reject)
-
-        assert cli._render_next_submitted(base, queue)
-        job = queue.get(submitted.job_id)
-
-    assert job.state == "failed"
-    assert "three attached arms" in job.error
 
 
 def test_submitted_job_oom_fails_only_the_job(
@@ -2434,8 +2355,8 @@ def test_clearing_the_backlog_leaves_running_and_finished_work(tmp_path):
         queue.submit("waiting two")
 
         assert queue.has_queued()
-        assert queue.cancel_queued() == 2
-        assert queue.cancel_queued() == 0
+        assert len(queue.cancel_queued_jobs()) == 2
+        assert queue.cancel_queued_jobs() == ()
         assert not queue.has_queued()
         assert queue.counts() == {
             "queued": 0,
@@ -2587,7 +2508,7 @@ def test_style_reference_snapshots_catalogued_character_and_control(
     )
     monkeypatch.setattr(
         jobs_module,
-        "validate_style_reference_models",
+        "validate_reference_models",
         lambda _cfg: None,
     )
 
@@ -2606,7 +2527,7 @@ def test_style_reference_snapshots_catalogued_character_and_control(
                         "triggers": [],
                     }],
                 },
-                "style_reference": {"images": ["a" * 32]},
+                "references": {"mode": "style", "images": {"style": ["a" * 32]}},
             },
             base,
             lambda _reference_id: "style.png",
@@ -2687,8 +2608,8 @@ def test_job_parameters_apply_a_lora_stack_in_listed_order(tmp_path):
 
 
 def test_an_empty_lora_stack_disables_every_adapter():
-    base = WorkflowConfig(job_output_dir="/tmp/jobs")
-    assert base.resolve_loras(), "the default config ships an adapter"
+    base = WorkflowConfig(job_output_dir="/tmp/jobs", loras=list(default_bundle().loras))
+    assert base.resolve_loras(), "the default model's config ships an adapter"
 
     cfg = JobParameters(loras=()).apply(base, "p", "")
 
@@ -2706,12 +2627,12 @@ def test_an_absent_lora_stack_inherits_the_service_adapters():
 def test_explore_clears_only_an_inherited_lora_stack():
     base = WorkflowConfig(job_output_dir="/tmp/jobs")
 
-    cfg = JobParameters(variation_mode="explore").apply_recipe(
+    cfg = JobParameters(workflow="explore").apply_recipe(
         base,
         "varied portrait",
     )
 
-    assert cfg.variation_mode == "explore"
+    assert cfg.workflow == "explore"
     assert cfg.resolve_loras() == []
 
 
@@ -2723,7 +2644,7 @@ def test_explore_rejects_an_explicit_lora_stack():
         match="cannot be combined with creative",
     ):
         JobParameters(
-            variation_mode="explore",
+            workflow="explore",
             loras=(JobLora("style.safetensors", 0.5, ()),),
         ).apply_recipe(base, "varied portrait")
 
@@ -2927,7 +2848,7 @@ def test_job_rejects_an_oversized_assembled_effective_prompt(tmp_path):
         job_output_dir=str(tmp_path / "jobs"),
         loras=[],
     )
-    prompt = "x" * (jobs_module.MAX_PROMPT_CHARS - len("alice, ") + 1)
+    prompt = "x" * (MAX_PROMPT_LENGTH - len("alice, ") + 1)
 
     with SubmittedJobQueue(tmp_path / "state") as queue:
         with pytest.raises(
@@ -2977,7 +2898,7 @@ def test_lora_trigger_buckets_survive_reopen_and_retry(tmp_path):
                 (submitted.job_id,),
             ).fetchone()["request_json"]
         )
-        assert stored["schema_version"] == jobs_module.JOB_REQUEST_SCHEMA_VERSION == 16
+        assert stored["schema_version"] == jobs_module.JOB_REQUEST_SCHEMA_VERSION == 21
         assert stored["params"]["loras"] == request["params"]["loras"]
         first = queue.claim_next()
         assert first is not None

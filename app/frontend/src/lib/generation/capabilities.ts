@@ -1,161 +1,129 @@
 import type {
-  OutputFormat,
-  RestorationMode,
-  VisualRelayMode,
-  Sampler,
-  Scheduler,
   ModelBackend,
+  WorkflowOption,
 } from "../../types/api";
-
-export const MAX_PROMPT_LENGTH = 32_768;
-export const MAX_DIMENSION = 4_096;
-export const MAX_PIXELS = 16_777_216;
-export const MAX_VISUAL_RELAY_PIXELS = 4_300_000;
-export const MIN_STRUCTURE_CONTROL_STRENGTH = 0.01;
-export const MAX_STRUCTURE_CONTROL_STRENGTH = 2;
-export const MAX_STEPS = 100;
-export const MAX_UINT64 = 18_446_744_073_709_551_615n;
-export const MAX_VISUAL_RELAY_PREFIX_LENGTH = 4_096;
-export const DEFAULT_VISUAL_RELAY_SOURCE_PREFIX =
-  "Flat 2D editorial satirical caricature, bold contours, deliberately " +
-  "distorted faces and bodies, muted print colors, minimal shading.";
-export const DEFAULT_VISUAL_RELAY_TARGET_PREFIX =
-  "A realistic cinematic photograph of the same scene, preserving the exact " +
-  "composition, character count, poses, gestures, expressions, framing, and " +
-  "deliberately exaggerated proportions from the reference.";
-
-/**
- * The composer offers a step slider rather than a number field, so it exposes
- * the band this pipeline is actually tuned for instead of the service's own
- * 1-100 safety limit.
- */
-export const MIN_COMPOSER_STEPS = 6;
-export const MAX_COMPOSER_STEPS = 12;
-export const DEFAULT_COMPOSER_STEPS = 8;
-
-export const MAX_LORAS = 16;
-export const MAX_LORA_STRENGTH = 10;
-
 
 /** UI capabilities read from the server's description of the selected
  * model. Without one, every control stays available and the service, which
  * owns all per-model presets, validates the submission. */
 export interface BackendCapabilities {
-  /** The backend accepts MOSS workflows (``moss_workflow``). */
-  usesMossWorkflow: boolean;
-  /** A distilled protocol: one fixed step count and no CFG. */
-  fixedProtocol: boolean;
+  /** The model offers workflows beyond "standard". */
+  hasWorkflows: boolean;
   supportsRefine: boolean;
   supportsLoras: boolean;
   supportsCfg: boolean;
   supportsNegativeGuidance: boolean;
-  supportsAnatomyReview: boolean;
   supportsDecodeVae: boolean;
   supportsVaeDegrid: boolean;
-  supportsFast: boolean;
-  supportsExplore: boolean;
-  usesFullStepRange: boolean;
-}
-
-/** A distilled protocol: one fixed step count and no classifier-free guidance. */
-export function isFixedProtocol(backend: ModelBackend): boolean {
-  const fixed = backend.composer?.fixed_steps ?? backend.fixed_steps;
-  return Boolean(fixed) && !backend.guidance_modes.includes("cfg");
+  supportsMagicPrompt: boolean;
 }
 
 export function resolveBackendCapabilities(backend?: ModelBackend): BackendCapabilities {
   if (!backend) {
     return {
-      usesMossWorkflow: false,
-      fixedProtocol: false,
+      hasWorkflows: false,
       supportsRefine: true,
       supportsLoras: true,
       supportsCfg: true,
       supportsNegativeGuidance: true,
-      supportsAnatomyReview: true,
       supportsDecodeVae: true,
       supportsVaeDegrid: true,
-      supportsFast: true,
-      supportsExplore: true,
-      usesFullStepRange: true,
+      supportsMagicPrompt: false,
     };
   }
   return {
-    usesMossWorkflow: backend.composer?.workflow_param === "moss_workflow",
-    fixedProtocol: isFixedProtocol(backend),
+    hasWorkflows: backend.workflows.length > 1,
     supportsRefine: backend.tasks.includes("refine"),
-    supportsLoras: backend.lora_formats.length > 0,
+    supportsLoras: supportsLoras(backend),
     supportsCfg: backend.guidance_modes.includes("cfg"),
-    supportsNegativeGuidance: backend.guidance_modes.includes("krea2_negative"),
-    supportsAnatomyReview: backend.capabilities.includes("review.anatomy"),
-    supportsDecodeVae: backend.backend_params.includes("decode_vae"),
+    supportsNegativeGuidance: backend.features.includes("negative_guidance"),
+    supportsDecodeVae: backend.features.includes("decode_vae"),
     supportsVaeDegrid: backend.backend_params.includes("vae_degrid"),
-    supportsFast: backend.capabilities.includes("denoise.fast-4"),
-    supportsExplore: backend.capabilities.includes("denoise.explore-8"),
-    usesFullStepRange: backend.composer
-      ? backend.composer.steps_max > MAX_COMPOSER_STEPS
-      : !backend.capabilities.includes("denoise.fast-4"),
+    supportsMagicPrompt: backend.backend_params.includes("magic_prompt"),
   };
+}
+
+/** Whether the selected model runs finishing stage ``stage`` (e.g.
+ * "tiled-redraw") itself. Without a server description every stage stays
+ * available and the service validates the submission. */
+export function offersFinishStage(backend: ModelBackend | undefined, stage: string): boolean {
+  return !backend || backend.capabilities.includes(`finish.${stage}`);
+}
+
+/** The first of ``candidates`` the selected model decodes with, or "" for
+ * the service's default. A model without a separate decode VAE takes none;
+ * without a server description the first candidate stands. */
+export function compatibleDecodeVae(
+  backend: ModelBackend | undefined,
+  ...candidates: Array<string | undefined>
+): string {
+  const wanted = candidates.filter((name): name is string => Boolean(name));
+  if (!backend) return wanted[0] ?? "";
+  if (!backend.features.includes("decode_vae")) return "";
+  const allowed = backend.decode_vaes;
+  return wanted.find((name) => allowed.includes(name)) ?? "";
+}
+
+/** Whether ``backend`` renders with LoRAs. */
+export function supportsLoras(backend: ModelBackend): boolean {
+  return backend.features.includes("loras");
+}
+
+/** Whether LoRAs chosen for ``from`` still apply on ``to``: both models take
+ * LoRAs and share a LoRA family. */
+export function lorasCarryOver(from: ModelBackend | undefined, to: ModelBackend | undefined): boolean {
+  if (!from || !to || !supportsLoras(from) || !supportsLoras(to)) return false;
+  return to.lora_families.some((family) => from.lora_families.includes(family));
 }
 
 /** The composer workflow preset with ``workflowId``, as the service publishes it. */
 export function composerWorkflow(backend: ModelBackend | undefined, workflowId: string | undefined) {
-  return backend?.composer?.workflows.find((item) => item.id === workflowId);
+  return backend?.composer.workflows.find((item) => item.id === workflowId);
 }
 
-/** Clamp steps to the selected model's published range. Without a server
- * description only the global bound applies. */
-export function clampSteps(value: number, backend?: ModelBackend, workflow: string = "standard"): number {
-  const policy = backend?.composer;
+/** How the selected model and workflow constrain steps and CFG, read from
+ * the composer policy the service publishes. */
+export interface StepPolicy {
+  /** The selected workflow when it is a complete, fixed sampling program. */
+  fixedWorkflow: WorkflowOption | null;
+  /** The step count the workflow or the model pins; null when steps are free. */
+  fixedSteps: number | null;
+  minimum: number;
+  /** The model's published maximum; null before the model is known. */
+  maximum: number | null;
+  /** Steps a form without a value takes; null before the model is known. */
+  defaultSteps: number | null;
+  /** A distilled model protocol: fixed steps without classifier-free guidance. */
+  distilled: boolean;
+  /** The CFG the workflow or the distilled protocol pins; null when CFG is free.
+   * A model without classifier-free guidance runs at CFG 1, the value that
+   * disables it; the service holds every such model to it. */
+  fixedCfg: number | null;
+}
+
+/** The step policy of ``workflow`` on the selected model. Without a server
+ * description the range stays open and the service validates the steps. */
+export function stepPolicy(backend: ModelBackend | undefined, workflow: string = "standard"): StepPolicy {
   const option = composerWorkflow(backend, workflow);
-  if (option?.fixed_steps && option.steps != null) return option.steps;
-  const fixed = policy ? policy.fixed_steps : backend?.fixed_steps;
-  if (fixed != null) return fixed;
-  if (!Number.isFinite(value)) {
-    return option?.steps ?? backend?.default_steps ?? DEFAULT_COMPOSER_STEPS;
-  }
-  const fullRange = resolveBackendCapabilities(backend).usesFullStepRange;
-  return Math.min(
-    policy?.steps_max ?? (fullRange ? MAX_STEPS : MAX_COMPOSER_STEPS),
-    Math.max(policy?.steps_min ?? (fullRange ? 1 : MIN_COMPOSER_STEPS), Math.round(value)),
-  );
+  const fixedWorkflow = option?.fixed_steps ? option : null;
+  const modelSteps = backend?.composer.fixed_steps ?? null;
+  const fixedSteps = fixedWorkflow?.steps ?? modelSteps;
+  const distilled = modelSteps != null && !backend?.guidance_modes.includes("cfg");
+  return {
+    fixedWorkflow,
+    fixedSteps,
+    minimum: fixedSteps ?? backend?.composer.steps_min ?? 1,
+    maximum: fixedSteps ?? backend?.composer.steps_max ?? null,
+    defaultSteps: fixedSteps ?? option?.steps ?? backend?.default_steps ?? null,
+    distilled,
+    fixedCfg: fixedWorkflow?.cfg ?? (distilled ? 1 : null),
+  };
 }
 
-export const SAMPLERS: readonly Sampler[] = [
-  "dpm_2_ancestral",
-  "dpmpp_2s_ancestral",
-  "dpmpp_sde_gpu",
-  "er_sde",
-  "euler",
-  "euler_ancestral",
-  "exp_heun_2_x0",
-  "heun",
-  "heunpp2",
-  "res_multistep",
-  "sa_solver_pece",
-];
-
-export const SCHEDULERS: readonly Scheduler[] = [
-  "beta",
-  "normal",
-  "sgm_uniform",
-  "simple",
-  "moss",
-];
-export const OUTPUT_FORMATS: readonly OutputFormat[] = [
-  "png",
-  "jpg",
-  "webp",
-];
-export const VISUAL_RELAY_MODES: readonly VisualRelayMode[] = [
-  "off",
-  "fast",
-  "fidelity",
-];
-export const RESTORATION_MODES: readonly RestorationMode[] = [
-  "off",
-  "smart-sharpen",
-  "scunet-real-psnr",
-  "scunet-real-gan",
-  "dncnn-color-blind",
-];
+/** Clamp steps to the selected model's published range; a missing value
+ * takes the workflow's published steps. */
+export function clampSteps(value: number, backend?: ModelBackend, workflow: string = "standard"): number {
+  const policy = stepPolicy(backend, workflow);
+  const steps = Number.isFinite(value) ? Math.round(value) : (policy.defaultSteps ?? policy.minimum);
+  return Math.min(policy.maximum ?? steps, Math.max(policy.minimum, steps));
+}

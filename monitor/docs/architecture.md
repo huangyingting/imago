@@ -231,11 +231,17 @@ services to clear only their own incidents.
 
 ## State backends
 
+Both backends store `{"schema_version": 1, "vms": {...}}` keyed by the
+normalized Azure resource ID. The reader accepts only that version and complete
+records: every VM record has every field in the table above and every
+`service_states` entry has all four incident fields. A VM without a record
+starts from the defaults; a service without an entry has no incident.
+
 ### Local JSON
 
-`StateStore` creates the parent directory, rejects malformed JSON or non-object
-entries, writes to a temporary file, flushes and fsyncs it, then atomically
-replaces the configured state file.
+`StateStore` creates the parent directory, rejects malformed JSON, other
+versions, and incomplete or unknown fields, writes to a temporary file, flushes
+and fsyncs it, then atomically replaces the configured state file.
 
 ### Azure Blob
 
@@ -281,7 +287,9 @@ case and suppresses VM shutdown in the second.
 Validation occurs before Azure clients are used. It rejects invalid numeric
 intervals, maximum retry below initial retry, malformed hooks, duplicate VM
 display names or Azure resource targets, unknown credential references, unsafe
-systemd unit names, and invalid observation/reset values.
+systemd unit names, and invalid observation/reset values. It also rejects
+unknown `global` settings and credentials without an `auth_type`, and fills
+every omitted `global` setting from one table of defaults.
 
 Function configuration is stored in an app setting and should contain resource
 identifiers and non-secret hook definitions only. Client secrets belong in

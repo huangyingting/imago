@@ -37,8 +37,29 @@ def validate_key(value: str) -> str:
     return "ssh-ed25519 " + parts[1]
 
 
+def write_proof(proof: bytes) -> None:
+    """Atomically install the root-owned proof program, replacing any
+    earlier revision."""
+    fd, temporary = tempfile.mkstemp(prefix=".imago-queue-proof-", dir=PROOF.parent)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            os.fchmod(f.fileno(), 0o755)
+            f.write(proof)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(temporary, PROOF)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+
+
 def install(
-    key: str, proof: bytes, expected_host: str, *, trusted_uid: int = 0
+    key: str,
+    proof: bytes,
+    expected_host: str,
+    user: str,
+    *,
+    trusted_uid: int = 0,
 ) -> None:
     if os.geteuid() != trusted_uid:
         raise RuntimeError("Installer must run as root")
@@ -48,7 +69,9 @@ def install(
     if not proof or len(proof) > 20000:
         raise ValueError("Invalid proof program")
     host_key = validate_key(HOST_KEY.read_text(encoding="ascii"))
-    account = pwd.getpwnam("azureuser")
+    if not re.fullmatch(r"[a-z_][a-z0-9_-]{0,31}", user):
+        raise ValueError("Invalid SSH account name")
+    account = pwd.getpwnam(user)
     directory = Path(account.pw_dir) / ".ssh"
     if directory.is_symlink():
         raise RuntimeError("Refusing symlinked SSH directory")
@@ -68,6 +91,7 @@ def install(
         0o600,
     )
     created_proof = False
+    previous_proof: bytes | None = None
     try:
         fcntl.flock(lock, fcntl.LOCK_EX)
         if auth.is_symlink():
@@ -94,21 +118,18 @@ def install(
         ]
         if existing and existing != [line]:
             raise RuntimeError("A different queue-stop key is already installed")
-        if PROOF.exists() or PROOF.is_symlink():
-            if PROOF.is_symlink() or PROOF.read_bytes() != proof:
-                raise RuntimeError("Existing proof program does not match")
+        if PROOF.is_symlink():
+            raise RuntimeError("Refusing symlinked proof program")
+        if PROOF.exists():
             mode = PROOF.stat()
             if mode.st_uid != trusted_uid or stat.S_IMODE(mode.st_mode) & 0o022:
                 raise RuntimeError("Existing proof program is not protected")
+            current = PROOF.read_bytes()
+            if current != proof:
+                write_proof(proof)
+                previous_proof = current
         else:
-            fd = os.open(
-                PROOF, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o755
-            )
-            with os.fdopen(fd, "wb") as f:
-                os.fchmod(f.fileno(), 0o755)
-                f.write(proof)
-                f.flush()
-                os.fsync(f.fileno())
+            write_proof(proof)
             created_proof = True
         if not existing:
             if BACKUPS.is_symlink():
@@ -166,6 +187,8 @@ def install(
     except BaseException:
         if created_proof:
             PROOF.unlink(missing_ok=True)
+        elif previous_proof is not None:
+            write_proof(previous_proof)
         raise
     finally:
         fcntl.flock(lock, fcntl.LOCK_UN)
@@ -177,4 +200,5 @@ if __name__ == "__main__":
         base64.b64decode(os.environ["IMAGO_QUEUE_PUBLIC_KEY"]).decode("ascii"),
         base64.b64decode(os.environ["IMAGO_QUEUE_PROOF"]),
         os.environ["IMAGO_QUEUE_EXPECTED_HOST"],
+        os.environ["IMAGO_QUEUE_SSH_USER"],
     )

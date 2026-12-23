@@ -3,19 +3,18 @@
   ansible.builtin.assert:
     that:
       - model_manifest_version | int == 1
-      - comfyui_model_assets is sequence
-      - comfyui_lora_assets is sequence
-      - comfyui_lora_catalog_files is sequence
-      - comfyui_obsolete_lora_directories is sequence
+      - model_assets is sequence
+      - lora_assets is sequence
+      - lora_catalog_files is sequence
       - (model_bundles | map(attribute='model') | unique | length) == (model_bundles | length)
       - model_download_authentications is sequence
       - model_download_authentications | length > 0
       - model_download_authentications | difference(['', 'civitai', 'huggingface']) | length == 0
-      - (comfyui_model_assets + comfyui_lora_assets) | length > 0
-      - comfyui_lora_catalog_files | length > 0
+      - (model_assets + lora_assets) | length > 0
+      - lora_catalog_files | length > 0
       - >-
         (
-          (comfyui_model_assets + comfyui_lora_assets)
+          (model_assets + lora_assets)
           | map(attribute='destination')
           | list
           | unique
@@ -23,17 +22,17 @@
         )
         ==
         (
-          (comfyui_model_assets + comfyui_lora_assets) | length
+          (model_assets + lora_assets) | length
         )
       - >-
         (
-          comfyui_lora_catalog_files
+          lora_catalog_files
           | map(attribute='destination')
           | list
           | unique
           | length
         )
-        == (comfyui_lora_catalog_files | length)
+        == (lora_catalog_files | length)
     fail_msg: >-
       infra/models.yml must contain a supported, non-empty
       manifest with unique destinations.
@@ -51,7 +50,7 @@
       - model_asset.authentication | default('') in ['', 'civitai', 'huggingface']
     fail_msg: "Invalid model manifest entry: {{ model_asset.name | default('unnamed') }}"
     quiet: true
-  loop: "{{ comfyui_model_assets + comfyui_lora_assets }}"
+  loop: "{{ model_assets + lora_assets }}"
   loop_control:
     loop_var: model_asset
     label: "{{ model_asset.name | default('unnamed') }}"
@@ -79,9 +78,9 @@
       - bundle_component.1.role is match('^[a-z_]+$')
       - >-
         bundle_component.1.asset in
-        ((comfyui_model_assets + comfyui_lora_assets) | map(attribute='destination') | list)
+        ((model_assets + lora_assets) | map(attribute='destination') | list)
         or
-        ((comfyui_model_assets + comfyui_lora_assets)
+        ((model_assets + lora_assets)
         | selectattr('destination', 'match', '^' ~ (bundle_component.1.asset | regex_escape) ~ '/')
         | list | length > 0)
     fail_msg: "Unknown bundle component: {{ bundle_component.1.asset }}"
@@ -107,24 +106,10 @@
       Invalid LoRA catalog file entry:
       {{ lora_catalog_file.name | default('unnamed') }}
     quiet: true
-  loop: "{{ comfyui_lora_catalog_files }}"
+  loop: "{{ lora_catalog_files }}"
   loop_control:
     loop_var: lora_catalog_file
     label: "{{ lora_catalog_file.name | default('unnamed') }}"
-
-- name: Validate obsolete LoRA directory entries
-  ansible.builtin.assert:
-    that:
-      - obsolete_lora_directory is string
-      - obsolete_lora_directory is match('^loras/[A-Za-z0-9._-]+$')
-      - "'..' not in obsolete_lora_directory.split('/')"
-    fail_msg: >-
-      Invalid obsolete LoRA directory: {{ obsolete_lora_directory }}
-    quiet: true
-  loop: "{{ comfyui_obsolete_lora_directories }}"
-  loop_control:
-    loop_var: obsolete_lora_directory
-    label: "{{ obsolete_lora_directory }}"
 
 - name: Require a controller-side Civitai token file
   ansible.builtin.assert:
@@ -139,7 +124,7 @@
   when: >-
     'civitai' in model_download_authentications
     and
-    (comfyui_model_assets + comfyui_lora_assets)
+    (model_assets + lora_assets)
     | selectattr('authentication', 'defined')
     | selectattr('authentication', 'equalto', 'civitai')
     | list
@@ -155,7 +140,7 @@
   when: >-
     'civitai' in model_download_authentications
     and
-    (comfyui_model_assets + comfyui_lora_assets)
+    (model_assets + lora_assets)
     | selectattr('authentication', 'defined')
     | selectattr('authentication', 'equalto', 'civitai')
     | list
@@ -187,7 +172,7 @@
   when: >-
     'huggingface' in model_download_authentications
     and
-    (comfyui_model_assets + comfyui_lora_assets)
+    (model_assets + lora_assets)
     | selectattr('authentication', 'defined')
     | selectattr('authentication', 'equalto', 'huggingface')
     | list
@@ -203,7 +188,7 @@
   when: >-
     'huggingface' in model_download_authentications
     and
-    (comfyui_model_assets + comfyui_lora_assets)
+    (model_assets + lora_assets)
     | selectattr('authentication', 'defined')
     | selectattr('authentication', 'equalto', 'huggingface')
     | list
@@ -230,9 +215,9 @@
     group: "{{ worker_admin_group }}"
     mode: '0755'
 
-- name: Install pinned ComfyUI model assets
+- name: Install pinned model assets
   ansible.builtin.include_tasks: download-model.yml
-  loop: "{{ comfyui_model_assets + comfyui_lora_assets }}"
+  loop: "{{ model_assets + lora_assets }}"
   loop_control:
     loop_var: model_asset
     label: "{{ model_asset.name }}"
@@ -248,7 +233,7 @@
     owner: "{{ worker_admin_user }}"
     group: "{{ worker_admin_group }}"
     mode: '0755'
-  loop: "{{ comfyui_lora_catalog_files }}"
+  loop: "{{ lora_catalog_files }}"
   loop_control:
     loop_var: lora_catalog_file
     label: "{{ lora_catalog_file.name }}"
@@ -263,7 +248,7 @@
     owner: "{{ worker_admin_user }}"
     group: "{{ worker_admin_group }}"
     mode: '0644'
-  loop: "{{ comfyui_lora_catalog_files }}"
+  loop: "{{ lora_catalog_files }}"
   loop_control:
     loop_var: lora_catalog_file
     label: "{{ lora_catalog_file.name }}"

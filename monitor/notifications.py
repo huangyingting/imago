@@ -227,13 +227,13 @@ class ContainmentNotifier:
             vm_state = state.get_vm_state(vm_key)
             incidents = {
                 "recovery_lockout": (
-                    bool(vm_state.get("recovery_lockout")),
-                    vm_state.get("recovery_lockout_reason")
+                    bool(vm_state["recovery_lockout"]),
+                    vm_state["recovery_lockout_reason"]
                     or "Recovery lockout activated",
                 ),
                 "permanent_disable": (
-                    bool(vm_state.get("permanently_disabled")),
-                    vm_state.get("disabled_reason")
+                    bool(vm_state["permanently_disabled"]),
+                    vm_state["disabled_reason"]
                     or "VM permanently disabled by useful-work policy",
                 ),
             }
@@ -245,7 +245,7 @@ class ContainmentNotifier:
 
 
 def build_local_notifier(config: Dict[str, Any]) -> ContainmentNotifier | None:
-    settings = config.get("global", {}).get("notifications")
+    settings = config["global"].get("notifications")
     if settings is None:
         return None
     from azure_client import build_credential
@@ -255,7 +255,7 @@ def build_local_notifier(config: Dict[str, Any]) -> ContainmentNotifier | None:
         credential = build_credential(credential_name, config.get("credentials", {})[credential_name])
     else:
         credential = build_credential("local-notifications", {"auth_type": "managed_identity"})
-    state_path = config.get("global", {}).get("state_file", "/var/lib/imago-monitor/state.json")
+    state_path = config["global"]["state_file"]
     return ContainmentNotifier(
         marker_directory=settings.get("marker_dir") or str(Path(state_path).parent / "notifications"),
         credential=credential, email_endpoint=settings["email_endpoint"],

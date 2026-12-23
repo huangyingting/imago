@@ -5,15 +5,14 @@ export const STUDIO_SETTINGS_SECTIONS = [
     group: "generation",
     id: "settings-generation",
     fields: [
-      "performanceMode", "accelerationMode", "variationMode", "mossWorkflow", "model", "decodeVae",
+      "accelerationMode", "workflow", "model", "decodeVae",
       "dimensions", "width", "height",
-      "steps", "seed", "sampler", "scheduler", "cfg", "editMode", "editSource", "editReferences", "editMask", "editStrength", "editResolution", "editUseSourceSize",
+      "steps", "seed", "sampler", "scheduler", "cfg", "promptStyle", "promptPrefix", "editMode", "editSource", "editReferences", "editMask", "editStrength", "editResolution", "editUseSourceSize",
     ],
   },
   { group: "style", id: "settings-style", fields: ["loras"] },
   { group: "character", id: "settings-character", fields: ["loras"] },
   { group: "negative", id: "settings-negative", fields: ["negativePrompt", "negativeGuidanceStrength", "negativeGuidanceSteps"] },
-  { group: "checks", id: "settings-checks", fields: ["anatomyReview", "identity"] },
   {
     group: "upscale",
     id: "settings-upscale",

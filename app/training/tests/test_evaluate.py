@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import contextlib
 import importlib.util
+import io
 import json
 import sys
 import tempfile
@@ -109,13 +111,36 @@ class EvaluateTests(unittest.TestCase):
         self.assertEqual(result["face_coverage"], 1.0)
         self.assertGreater(result["score"], 0.9)
 
-    def test_evaluation_config_has_a_valid_source_and_fixed_settings(self):
+    def release_profile(self) -> dict:
+        """The profile keys the current imago release writes into a template."""
+        from imago import cli
+
+        def generate(command, **_kwargs):
+            self.assertEqual(command[1], "--generate-config")
+            with contextlib.redirect_stdout(io.StringIO()):
+                cli.main(command[1:])
+
+        with mock.patch.object(evaluate.subprocess, "run", side_effect=generate):
+            return evaluate.release_profile(self.root / "imago")
+
+    def test_evaluation_config_loads_in_the_current_release(self):
+        from imago.backends.registry import descriptor_for
+        from imago.cli import build_config_parser
+        from imago.config import config_options, load_config
+        from imago.profiles import CONFIG_SCHEMA
+
         path = self.root / "evaluation.toml"
         prompts = self.root / "prompts.txt"
         prompts.write_text("portrait\n", encoding="utf-8")
+        bundle = pipeline.declared_bundle(pipeline.training_profile()["bundle"])
+        names = {
+            role: pipeline.bundle_component(bundle, role).split("/", 1)[1]
+            for role in ("text_encoder", "vae")
+        }
 
         evaluate.evaluation_config(
             path,
+            release=self.release_profile(),
             model_root=self.root / "models",
             media_dir=self.root / "media",
             state=self.root / "state",
@@ -123,20 +148,25 @@ class EvaluateTests(unittest.TestCase):
             adapter_name="_evaluation/alice.safetensors",
             strength=1.2,
             seed=424242,
-            diffusion_model="dit.safetensors",
-            text_encoder="text.safetensors",
-            vae="vae.safetensors",
+            diffusion_model=bundle["model"],
+            text_encoder=names["text_encoder"],
+            vae=names["vae"],
+            resolution=(1024, 1024),
         )
 
         with path.open("rb") as handle:
             generated = tomllib.load(handle)
+        self.assertEqual(generated["config-schema"], CONFIG_SCHEMA)
         self.assertEqual(generated["sources"], [str(prompts)])
         self.assertEqual(generated["media-dir"], str(self.root / "media"))
-        self.assertNotIn("output-dir", generated)
-        self.assertNotIn("job-output-dir", generated)
         self.assertEqual(generated["seed"], 424242)
-        self.assertEqual(generated["pipeline-overrides"]["steps"], 8)
         self.assertFalse(generated["pipeline-overrides"]["run-seedvr2"])
+        options = config_options(build_config_parser())
+        loaded = load_config(str(path), options)
+        preset = descriptor_for(bundle["backend"]).sampling_preset(bundle["model"])
+        for key in ("steps", "cfg", "sampler", "scheduler"):
+            self.assertNotIn(key, generated["pipeline-overrides"])
+            self.assertEqual(loaded[options[key]], preset[key])
 
     def test_cleanup_adapters_removes_only_project_evaluation_files(self):
         directory = self.root / "loras"

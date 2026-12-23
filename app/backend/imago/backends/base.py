@@ -2,20 +2,23 @@
 
 from __future__ import annotations
 
+import importlib
+import re
 import threading
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Callable, Mapping, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Any, Callable, Iterable, Mapping, Protocol, runtime_checkable
 
 from torch import Tensor
+
+from ..limits import MAX_SAMPLING_STEPS
+from .training import TrainingProfile
 
 if TYPE_CHECKING:
     from ..planning import ExecutionPlan
     from ..workflow import WorkflowConfig
     from ..tiled_redraw import TiledRedrawParams
-    from ..residency import MemoryReservation
-    from .configuration import RuntimeEnvironment
 
 #: ``stage(name)`` returns a context manager that records one timed stage.
 StageTimer = Callable[[str], AbstractContextManager[None]]
@@ -28,7 +31,143 @@ TASKS = frozenset({
     "structure_control",
     "refine",
 })
-GUIDANCE_MODES = frozenset({"none", "cfg", "true_cfg", "krea2_negative"})
+#: Optional generation features a backend may implement. Requests that use a
+#: feature the selected backend does not declare are rejected generically.
+FEATURES = frozenset({
+    "loras",
+    "decode_vae",
+    "seed_variance",
+    "prompt_adherence",
+    "negative_guidance",
+})
+
+
+@dataclass(frozen=True)
+class FeatureSettings:
+    """The configuration one optional feature or backend toggle owns."""
+
+    label: str
+    #: Each configuration field with the value that leaves the feature off.
+    off: Mapping[str, Any]
+    #: Whether a configuration uses the feature (by default, whether a field
+    #: differs from ``off``); a backend that does not take it rejects it.
+    used: Callable[[Any], bool] | None = field(default=None, compare=False)
+
+    def in_use(self, cfg: Any) -> bool:
+        if self.used is not None:
+            return self.used(cfg)
+        return any(getattr(cfg, name, value) != value for name, value in self.off.items())
+
+
+#: The configuration each of :data:`FEATURES` and each backend toggle
+#: (``backend_params``) owns. Planning rejects what the selected backend does
+#: not take, a job switching models turns off what the new one lacks, and a
+#: redraw runs without the base render's generation features.
+FEATURE_SETTINGS: Mapping[str, FeatureSettings] = {
+    "loras": FeatureSettings(
+        "LoRAs", {"loras": [], "lora_trigger_buckets": ()},
+        used=lambda cfg: any(strength for _, strength in cfg.loras),
+    ),
+    "decode_vae": FeatureSettings("a separate decode VAE", {"decode_vae_name": None}),
+    "seed_variance": FeatureSettings("seed variance", {"seed_variance_strength": 0.0}),
+    "prompt_adherence": FeatureSettings(
+        "prompt adherence", {"prompt_adherence_strength": 0.0, "prompt_adherence_text_scale": 1.0},
+    ),
+    "negative_guidance": FeatureSettings(
+        "negative-conditioning guidance", {"negative_guidance_strength": 0.0},
+    ),
+    # Models without the toggle decode as they always do, so it is never rejected.
+    "vae_degrid": FeatureSettings("VAE degridding", {"vae_degrid": True}, used=lambda _cfg: False),
+    "magic_prompt": FeatureSettings("Magic Prompt", {"magic_prompt": False}),
+}
+#: Request toggles a backend may honour through ``backend_params``, in
+#: declaration order. Each is a boolean job parameter and configuration field
+#: of the same name, defaulting to the configuration's own default.
+BACKEND_TOGGLES: tuple[str, ...] = tuple(name for name in FEATURE_SETTINGS if name not in FEATURES)
+
+
+def features_off(names: Iterable[str]) -> dict[str, Any]:
+    """The configuration that turns the named features and toggles off."""
+    return {
+        # Each configuration gets its own list.
+        field_name: list(value) if isinstance(value, list) else value
+        for name in names
+        for field_name, value in FEATURE_SETTINGS[name].off.items()
+    }
+
+CAPABILITY_SLOTS = frozenset({
+    "conditioning", "denoise", "render", "guidance", "finish",
+})
+
+
+@dataclass(frozen=True)
+class CapabilityContract:
+    """One explicitly registered capability and its composition slot."""
+
+    capability_id: str
+    revision: int
+    slot: str
+    description: str
+    allowed_conditioning: tuple[str, ...] = ()
+    exact_sampler: str | None = None
+    exact_scheduler: str | None = None
+    exact_steps: int | None = None
+    allows_creative_adapters: bool = True
+
+    def __post_init__(self) -> None:
+        if self.slot not in CAPABILITY_SLOTS:
+            raise ValueError(f"unknown capability slot {self.slot!r}")
+
+    def as_json(self) -> dict[str, Any]:
+        return {
+            "id": self.capability_id,
+            "revision": self.revision,
+            "slot": self.slot,
+            "description": self.description,
+            "allowed_conditioning": list(self.allowed_conditioning),
+            "exact_sampler": self.exact_sampler,
+            "exact_scheduler": self.exact_scheduler,
+            "exact_steps": self.exact_steps,
+            "allows_creative_adapters": self.allows_creative_adapters,
+        }
+
+
+def guidance_contracts(*modes: tuple[str, str]) -> tuple[CapabilityContract, ...]:
+    """``guidance.<mode>`` contracts for ``(mode, description)`` pairs."""
+    return tuple(
+        CapabilityContract(f"guidance.{mode.replace('_', '-')}", 1, "guidance", description)
+        for mode, description in modes
+    )
+
+
+GUIDANCE_NONE = ("none", "Positive prediction only")
+GUIDANCE_CFG = ("cfg", "Classifier-free guidance")
+REFINE_CAPABILITIES = (
+    CapabilityContract("finish.tiled-redraw", 1, "finish", "Tiled latent redraw"),
+    CapabilityContract("finish.color-match", 1, "finish", "Base-to-redraw color matching"),
+)
+
+
+@dataclass(frozen=True)
+class CheckpointSignature:
+    """Safetensors key layout that identifies one family's diffusion checkpoints.
+
+    ``any_key`` is a regular expression one key must match; ``all_keys`` must
+    all be present and, when given, at least one of ``any_of``.
+    """
+
+    any_key: str | None = None
+    all_keys: frozenset[str] = frozenset()
+    any_of: frozenset[str] = frozenset()
+
+    def matches(self, keys: frozenset[str]) -> bool:
+        if self.any_key is not None:
+            pattern = re.compile(self.any_key)
+            if not any(pattern.match(key) for key in keys):
+                return False
+        if not self.all_keys <= keys:
+            return False
+        return not self.any_of or bool(self.any_of & keys)
 
 
 @dataclass(frozen=True)
@@ -36,20 +175,21 @@ class ResolutionPolicy:
     """Canvas constraints for a model family's native renderer."""
 
     multiple: int = 8
+    min_dimension: int = 0
     max_dimension: int = 4_096
     max_pixels: int = 16_777_216
-    presets: tuple[tuple[int, int], ...] = ()
+    #: Longest over shortest side; ``None`` allows any aspect ratio.
+    max_aspect: float | None = None
     task_max_pixels: Mapping[str, int] = field(default_factory=dict)
-    preset_long_side: Mapping[str, int] = field(default_factory=dict)
 
     def as_json(self) -> dict[str, Any]:
         return {
             "multiple": self.multiple,
+            "min_dimension": self.min_dimension,
             "max_dimension": self.max_dimension,
             "max_pixels": self.max_pixels,
-            "presets": [list(item) for item in self.presets],
+            "max_aspect": self.max_aspect,
             "task_max_pixels": dict(self.task_max_pixels),
-            "preset_long_side": dict(self.preset_long_side),
         }
 
 
@@ -81,18 +221,97 @@ class WorkflowOption:
     steps: int | None = None
     sampler: str | None = None
     scheduler: str | None = None
+    cfg: float | None = None
     fixed_steps: bool = False
+    #: Whether the workflow keeps creative LoRAs; a job selecting one that
+    #: does not drops the LoRAs it would otherwise inherit.
+    creative_adapters: bool = True
 
     def as_json(self) -> dict[str, Any]:
         return {"id": self.id, "label": self.label, "description": self.description,
                 "steps": self.steps, "sampler": self.sampler, "scheduler": self.scheduler,
-                "fixed_steps": self.fixed_steps}
+                "cfg": self.cfg, "fixed_steps": self.fixed_steps,
+                "creative_adapters": self.creative_adapters}
+
+
+@dataclass(frozen=True)
+class ImageRole:
+    """One kind of input image a reference mode takes."""
+
+    role: str
+    min: int = 0
+    max: int = 1
+    #: Loaded as a single-channel mask rather than an image.
+    mask: bool = False
+
+    def as_json(self) -> dict[str, Any]:
+        return {"role": self.role, "min": self.min, "max": self.max, "mask": self.mask}
+
+
+@dataclass(frozen=True)
+class ReferenceMode:
+    """A way a model conditions on uploaded images.
+
+    ``roles`` lists the images the mode takes in the order the backend
+    conditions on them. Everything else a mode implies is declared here, so
+    requests, validation, provenance and the Studio treat every model's
+    modes alike.
+    """
+
+    id: str
+    #: The descriptor task this mode performs (``edit``, ``style_reference``...).
+    task: str
+    label: str
+    roles: tuple[ImageRole, ...]
+    #: Inclusive range of the mode's strength, when it takes one.
+    strength: tuple[float, float] | None = None
+    #: Named variants of the mode; the first is the default.
+    variants: tuple[str, ...] = ()
+    #: Label and description the Studio shows for each variant.
+    variant_text: Mapping[str, tuple[str, str]] = field(default_factory=dict)
+    #: The first role is the image being edited: requests may render at its
+    #: size or choose the resolution references are encoded at.
+    source_canvas: bool = False
+    #: Prepend the configured edit prompt prefix to the prompt.
+    prompt_prefix: bool = False
+    #: Prompt used when the request leaves the prompt empty.
+    default_prompt: str = ""
+    #: The result keeps an alpha channel, so it is saved as PNG.
+    alpha_output: bool = False
+    #: Configuration the mode fixes when a request selects it.
+    settings: Mapping[str, Any] = field(default_factory=dict)
+    #: Which configured LoRAs the mode keeps, judged by their catalog entry;
+    #: ``None`` keeps them all.
+    keeps_lora: Callable[[Any], bool] | None = field(default=None, compare=False, repr=False)
+
+    def role(self, name: str) -> ImageRole | None:
+        return next((item for item in self.roles if item.role == name), None)
+
+    def as_json(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "task": self.task,
+            "label": self.label,
+            "roles": [item.as_json() for item in self.roles],
+            "strength": list(self.strength) if self.strength is not None else None,
+            "variants": list(self.variants),
+            "variant_text": {
+                variant: {"label": label, "description": description}
+                for variant, (label, description) in self.variant_text.items()
+            },
+            "source_canvas": self.source_canvas,
+            "default_prompt": self.default_prompt,
+            "alpha_output": self.alpha_output,
+            "keeps_loras": self.keeps_lora is None,
+            # What selecting the mode fixes, so clients apply and check it.
+            "settings": dict(self.settings),
+        }
 
 
 @dataclass(frozen=True)
 class ComposerPolicy:
     steps_min: int = 1
-    steps_max: int = 100
+    steps_max: int = MAX_SAMPLING_STEPS
     fixed_steps: int | None = None
     workflow_param: str | None = None
     workflow_label: str = "Workflow"
@@ -110,33 +329,162 @@ class ComposerPolicy:
 
 
 @dataclass(frozen=True)
+class RefineTiling:
+    """How a backend refines a canvas larger than one pass
+    (:func:`imago.backends.refine_tiling.refine_tiled`). Every field shapes the
+    output, so each backend declares exactly what its images were made with."""
+
+    #: Canvases up to this many pixels are refined in one pass.
+    whole_frame_max_pixels: int = 4_200_000
+    max_tile: int = 1536
+    #: Tile sides are multiples of this (the latent patch).
+    multiple: int = 16
+    #: Tiles are half the side plus this many pixels, up to ``max_tile``.
+    tile_from_half: int | None = None
+    #: Tiles stop at the side rounded down to ``multiple`` (else at the side).
+    align_side: bool = True
+    overlap: int = 256
+    #: Overlap a quarter of the tile, within ``(low, high)``, instead.
+    overlap_quarter: tuple[int, int] | None = None
+    min_step: int = 16
+    #: Blend ramp across overlaps: ``cosine`` (inside the overlap),
+    #: ``cosine-full`` (end to end) or ``linear``.
+    feather: str = "cosine"
+    seed_modulus: int = 1 << 64
+    #: Tile each image of a batch on its own (else the batch together).
+    per_image: bool = True
+    accumulate_on_device: bool = True
+    #: Follows the requested tile traversal (linear or checkerboard).
+    honors_traversal: bool = False
+
+
+_GIB = 1 << 30
+
+
+@dataclass(frozen=True)
+class MemoryProfile:
+    """The working memory a render needs beyond its weights, from measured
+    H100 peaks with headroom (issue #220). The first image carries the
+    denoiser and VAE-decode peak (``decode_per_pixel``, which also decides
+    when a decode must tile); further batch images add only their own
+    latents and activations; each reference image adds its encoding."""
+
+    decode_per_pixel: int
+    base_bytes: int = 2 * _GIB
+    extra_per_pixel: int = 0
+    extra_per_image: int = 0
+    min_bytes: int = 0
+    reference_bytes: int = _GIB
+    reference_per_pixel: int = 0
+    #: Share of the DiT's stored weights that turbo (INT8) keeps on the GPU;
+    #: 1 for loaders that quantize there, which peak at the full weights.
+    turbo_dit_weight_fraction: float = 1.0
+
+    def activation_bytes(
+        self, width: int, height: int, batch: int, references: int = 0, reference_pixels: int = 1024 * 1024,
+    ) -> int:
+        pixels = width * height
+        activations = max(
+            self.min_bytes,
+            self.base_bytes
+            + pixels * self.decode_per_pixel
+            + max(0, batch - 1) * (pixels * self.extra_per_pixel + self.extra_per_image),
+        )
+        per_reference = max(self.reference_bytes, reference_pixels * self.reference_per_pixel)
+        return activations + references * per_reference
+
+
+class SamplingProfile(Protocol):
+    """A checkpoint's own sampling defaults for one workflow, as a backend's
+    ``sampling_profile`` returns them; shared code reads only these fields."""
+
+    @property
+    def profile_id(self) -> str: ...
+    #: The denoise program (``denoise.<program_id>`` capability) it runs.
+    @property
+    def program_id(self) -> str: ...
+    @property
+    def steps(self) -> int: ...
+    #: Whether ``steps`` is the only step count the workflow takes.
+    @property
+    def fixed_steps(self) -> bool: ...
+    @property
+    def cfg(self) -> float: ...
+    @property
+    def sampler(self) -> str: ...
+    @property
+    def scheduler(self) -> str: ...
+    #: Canvas budget and side multiple of the sizes the Studio offers.
+    @property
+    def megapixels(self) -> float: ...
+    @property
+    def multiple(self) -> int: ...
+
+
+@dataclass(frozen=True)
+class VisualRelayMode:
+    """One visual relay mode a backend offers."""
+
+    label: str
+    description: str
+    #: The target also conditions on a clean latent of the source.
+    clean_latent: bool = False
+
+
+@dataclass(frozen=True)
+class SamplingPreset:
+    """A sampler, scheduler and size benchmarked on this model, offered as
+    a comparison's tested combination."""
+
+    preset_id: str
+    label: str
+    native_label: str
+    description: str
+    native_description: str
+    sampler: str
+    scheduler: str
+    size: int
+
+    def as_json(self) -> dict[str, Any]:
+        return {
+            "id": self.preset_id, "label": self.label, "native_label": self.native_label,
+            "description": self.description, "native_description": self.native_description,
+            "sampler": self.sampler, "scheduler": self.scheduler, "size": self.size,
+        }
+
+
+@dataclass(frozen=True)
 class RefineDefaults:
-    """Recommended second-stage refinement parameters for one model backend."""
+    """The refine preset a backend publishes for redrawing as the second stage."""
 
     steps: int
     denoise: float
     sampler: str
     scheduler: str
+    cfg: float = 1.0
     upscale_by: float = 2.0
     large_canvas_upscale_by: float = 1.0
     large_canvas_threshold: int = 1536
     color_match: bool = True
-    default_cfg: float | None = None
+
+    def upscale_for(self, width: int, height: int) -> float:
+        """Redraw scale for a ``width`` x ``height`` base."""
+        if max(width, height) >= self.large_canvas_threshold:
+            return self.large_canvas_upscale_by
+        return self.upscale_by
 
     def as_json(self) -> dict[str, Any]:
-        payload = {
+        return {
             "steps": self.steps,
             "denoise": self.denoise,
             "sampler": self.sampler,
             "scheduler": self.scheduler,
+            "cfg": self.cfg,
             "upscale_by": self.upscale_by,
             "large_canvas_upscale_by": self.large_canvas_upscale_by,
             "large_canvas_threshold": self.large_canvas_threshold,
             "color_match": self.color_match,
         }
-        if self.default_cfg is not None:
-            payload["default_cfg"] = self.default_cfg
-        return payload
 
 
 @dataclass(frozen=True)
@@ -150,14 +498,18 @@ class BackendDescriptor:
     guidance_modes: tuple[str, ...]
     latent_channels: int
     latent_downsample: int
+    #: Tasks of ``tasks`` the backend renders without classifier-free
+    #: guidance (``visual_relay`` or a reference mode's task): a request
+    #: performing one must use CFG 1.
+    cfg_free_tasks: frozenset[str] = frozenset()
     latent_arch: str = ""
-    max_references: Mapping[str, int] = field(default_factory=dict)
     lora_formats: tuple[str, ...] = ()
     output_alpha: bool = False
     schema_version: int = 1
     variant: str = ""
     version: str = "1"
     resolution: ResolutionPolicy = field(default_factory=ResolutionPolicy)
+    #: Request toggles from :data:`BACKEND_TOGGLES` the backend honours.
     backend_params: tuple[str, ...] = ()
     samplers: tuple[str, ...] = ()
     schedulers: tuple[str, ...] = ()
@@ -169,26 +521,33 @@ class BackendDescriptor:
     lora_families: tuple[str, ...] = ()
     license: LicensePolicy = field(default_factory=LicensePolicy)
     composer: ComposerPolicy = field(default_factory=ComposerPolicy)
-    edit_modes: tuple[str, ...] = ()
-    edit_mask: bool = False
-    edit_preserve_unedited: bool = False
+    #: The ways the model conditions on uploaded images.
+    reference_modes: tuple[ReferenceMode, ...] = ()
     required_roles: tuple[str, ...] = ("dit",)
     render_stages: tuple[str, ...] = ("conditioning", "sample")
     refine_defaults: RefineDefaults | None = None
+    refine_tiling: RefineTiling = field(default_factory=RefineTiling)
+    #: Working memory beyond the weights (:meth:`MemoryProfile.activation_bytes`).
+    memory: MemoryProfile | None = None
     #: Negative prompt applied when a job switches to this backend without one.
     default_negative_prompt: str = ""
-    #: ``(model, workflow) -> profile`` with ``profile_id``/``steps``/``cfg``/
-    #: ``sampler``/``scheduler`` for backends whose checkpoints carry their own
-    #: sampling defaults; ``None`` uses the descriptor defaults above.
-    sampling_profile: Callable[[str | None, str], Any] | None = field(
+    #: Visual relay modes by id for a backend whose
+    #: tasks include ``visual_relay``; ``off`` is always available.
+    visual_relay_modes: Mapping[str, VisualRelayMode] = field(default_factory=dict, compare=False)
+    #: Benchmarked sampling combinations a comparison may offer.
+    sampling_presets: tuple[SamplingPreset, ...] = ()
+    #: ``(sampler, scheduler)`` pairs a robustness comparison rotates through.
+    robustness_pairs: tuple[tuple[str, str], ...] = ()
+    #: The shared auxiliary models (by kind, such as ``"depth"``) each of the
+    #: backend's render strategies loads besides the model itself.
+    strategy_auxiliary_models: Mapping[str, tuple[str, ...]] = field(
+        default_factory=dict, compare=False,
+    )
+    #: ``(model, workflow) -> profile`` for backends whose checkpoints carry
+    #: their own sampling defaults; ``None`` uses the descriptor defaults above.
+    sampling_profile: Callable[[str | None, str], SamplingProfile] | None = field(
         default=None, compare=False, repr=False,
     )
-    #: Workflows ``sampling_profile`` accepts; their profiles' denoise
-    #: programs are the capabilities a checkpoint of this backend offers.
-    sampling_workflows: tuple[str, ...] = ("standard",)
-    #: Pin the resolved decode VAE in recipes and effective job parameters
-    #: even when the request did not choose one explicitly.
-    records_decode_vae: bool = False
     #: Adapter roles the backend manages itself (validated as bundle assets,
     #: not as user LoRAs).
     builtin_adapter_roles: tuple[str, ...] = ()
@@ -199,41 +558,179 @@ class BackendDescriptor:
     #: Whether undeclared local checkpoints of this family may resolve here.
     #: Variants that need a specific adapter (e.g. 8-step DMD) opt out.
     local_finetunes: bool = True
+    #: Human name of the model family (shared by its variants).
+    family_label: str = ""
+    #: Optional generation features from :data:`FEATURES` this backend implements.
+    features: frozenset[str] = frozenset()
+    #: Capability contracts this backend owns; shared finishing contracts are
+    #: added by the planner.
+    capabilities: tuple[CapabilityContract, ...] = ()
+    #: ``"module:Class"`` constructing the backend runtime (a ``ModelBackend``).
+    runtime: str = ""
+    #: Whether the backend's conditioning runtime is a vision-language model
+    #: that can describe images and expand prompts for the service.
+    vision_language: bool = False
+    #: ``"module:function"`` compiling a ``WorkflowConfig`` into a ``CompiledRender``.
+    #: Required: every backend owns how its requests compile.
+    render_compiler: str = ""
+    #: ``"module:function"`` checking the service configuration settings this
+    #: backend owns (``WorkflowConfig -> None``, raising ``ValueError``); run
+    #: for every registered backend when a configuration is validated.
+    config_validator: str = ""
+    #: Translations of the labels and hints this descriptor publishes, by
+    #: locale and then by the English text; clients show them in place of
+    #: the English, so no client keeps a model's text.
+    translations: Mapping[str, Mapping[str, str]] = field(default_factory=dict, compare=False)
+    #: Key layout identifying this family's single-file checkpoints.
+    checkpoint_signature: CheckpointSignature | None = field(default=None, compare=False)
+    #: Diffusers ``_class_name`` values identifying this family's checkpoint folders.
+    checkpoint_class_names: tuple[str, ...] = ()
+    #: Checkpoint file-name prefixes trimmed when labelling models.
+    checkpoint_prefixes: tuple[str, ...] = ()
+    #: VAE file-name prefixes whose latents this backend decodes.
+    vae_prefixes: tuple[str, ...] = ()
+    #: How adapters for this family are trained (:mod:`.training`); ``None``
+    #: when the training pipeline does not support the family.
+    training: TrainingProfile | None = field(default=None, compare=False)
 
     def __post_init__(self) -> None:
         unknown_tasks = set(self.tasks) - TASKS
         if unknown_tasks:
             raise ValueError(f"unknown backend tasks: {sorted(unknown_tasks)}")
-        unknown_guidance = set(self.guidance_modes) - GUIDANCE_MODES
-        if unknown_guidance:
-            raise ValueError(
-                f"unknown guidance modes: {sorted(unknown_guidance)}"
-            )
+        undeclared = {mode.task for mode in self.reference_modes} - set(self.tasks)
+        if undeclared:
+            raise ValueError(f"reference modes perform undeclared tasks: {sorted(undeclared)}")
+        unknown_features = set(self.features) - FEATURES
+        if unknown_features:
+            raise ValueError(f"unknown backend features: {sorted(unknown_features)}")
+        if not self.samplers or not self.schedulers:
+            raise ValueError(f"backend {self.backend_id!r} must declare its samplers and schedulers")
+        for sampler, scheduler in (
+            *((preset.sampler, preset.scheduler) for preset in self.sampling_presets),
+            *self.robustness_pairs,
+        ):
+            if not self.accepts_sampling(sampler, scheduler):
+                raise ValueError(f"{self.backend_id} does not take {sampler}/{scheduler}")
+        if bool(self.visual_relay_modes) != ("visual_relay" in self.tasks):
+            raise ValueError("a backend declares visual relay modes exactly when it performs visual_relay")
+        if set(self.backend_params) & FEATURES:
+            raise ValueError("generation features are declared in features, not backend_params")
+        unknown_toggles = set(self.backend_params).difference(BACKEND_TOGGLES)
+        if unknown_toggles:
+            raise ValueError(f"unknown backend toggles: {sorted(unknown_toggles)}")
         if not self.backend_id or not self.family:
             raise ValueError("backend_id and family are required")
+        if not self.render_compiler:
+            raise ValueError(f"backend {self.backend_id!r} must declare its render compiler")
         if self.local_finetune_assets not in {"configured", "template"}:
             raise ValueError("local_finetune_assets must be 'configured' or 'template'")
+        if self.capabilities:
+            declared = {contract.capability_id for contract in self.capabilities}
+            if len(declared) != len(self.capabilities):
+                raise ValueError(f"backend {self.backend_id!r} declares a capability twice")
+            missing = {
+                f"guidance.{mode.replace('_', '-')}" for mode in self.guidance_modes
+            } - declared
+            if missing:
+                raise ValueError(
+                    f"backend {self.backend_id!r} declares guidance without contracts: {sorted(missing)}"
+                )
+            if self.supports("refine") != ("finish.tiled-redraw" in declared):
+                raise ValueError(
+                    f"backend {self.backend_id!r}: the refine task and the "
+                    "finish.tiled-redraw capability must be declared together"
+                )
+        if self.supports("refine") and self.refine_defaults is None:
+            raise ValueError(f"backend {self.backend_id!r} refines without a refine preset")
+        if not self.cfg_free_tasks <= self.tasks:
+            raise ValueError(f"backend {self.backend_id!r} declares CFG-free tasks it does not perform")
+        if self.training is not None:
+            # A trained adapter must pass the family's own LoRA validation.
+            adapter = self.training.adapter
+            if "loras" not in self.features or adapter.format not in self.lora_formats:
+                raise ValueError(
+                    f"backend {self.backend_id!r} trains {adapter.format!r} adapters it does not load"
+                )
+            if adapter.targets != ("dit",):
+                raise ValueError(f"backend {self.backend_id!r} trains adapters that target more than the DiT")
 
     def supports(self, task: str) -> bool:
         return task in self.tasks
+
+    def implements(self, feature: str) -> bool:
+        return feature in self.features
+
+    def takes(self, name: str) -> bool:
+        """Whether the backend implements feature ``name`` or honours the toggle."""
+        return name in self.features or name in self.backend_params
+
+    def settings_it_lacks(self) -> dict[str, Any]:
+        """The configuration turning off every feature and toggle the backend
+        does not take (:data:`FEATURE_SETTINGS`)."""
+        return features_off(name for name in FEATURE_SETTINGS if not self.takes(name))
+
+    def validate_config(self, cfg: Any) -> None:
+        """Check the service settings this backend owns, if it declares any."""
+        if self.config_validator:
+            module, _, name = self.config_validator.partition(":")
+            getattr(importlib.import_module(module), name)(cfg)
+
+    def compiler(self) -> Callable[[Any], Any]:
+        """The backend's render compiler, imported on first use."""
+        module, _, name = self.render_compiler.partition(":")
+        return getattr(importlib.import_module(module), name)
+
+    def decodes_vae(self, name: str | None) -> bool:
+        """Whether VAE asset ``name`` decodes this backend's latents."""
+        if not name:
+            return False
+        leaf = name.replace("\\", "/").rsplit("/", 1)[-1].casefold()
+        return leaf.startswith(self.vae_prefixes) if self.vae_prefixes else False
+
+    def workflow_ids(self) -> tuple[str, ...]:
+        """Model workflows a request may select (always including ``standard``)."""
+        return tuple(dict.fromkeys(("standard", *(option.id for option in self.composer.workflows))))
+
+    def reference_mode(self, mode_id: str | None) -> ReferenceMode | None:
+        return next((mode for mode in self.reference_modes if mode.id == mode_id), None)
+
+    def workflow_option(self, workflow_id: str) -> WorkflowOption | None:
+        return next((option for option in self.composer.workflows if option.id == workflow_id), None)
+
+    def sampling_preset(self, model: str | None, workflow: str = "standard") -> dict[str, Any]:
+        """``model``'s own steps, CFG, sampler and scheduler for ``workflow``."""
+        profile = self.sampling_profile(model, workflow) if self.sampling_profile else None
+        if profile is not None:
+            return {"steps": profile.steps, "cfg": float(profile.cfg), "sampler": profile.sampler, "scheduler": profile.scheduler}
+        return {
+            "steps": self.default_steps,
+            "cfg": None if self.default_cfg is None else float(self.default_cfg),
+            "sampler": self.default_sampler,
+            "scheduler": self.default_scheduler,
+        }
+
+    def accepts_sampling(self, sampler: str, scheduler: str) -> bool:
+        """Whether the backend samples with ``sampler`` and ``scheduler``.
+        The descriptor's lists are the only source of what a model takes."""
+        return sampler in self.samplers and scheduler in self.schedulers
 
     def as_json(self) -> dict[str, Any]:
         return {
             "id": self.backend_id,
             "family": self.family,
+            "family_label": self.family_label or self.display_name,
             "display_name": self.display_name,
             "variant": self.variant,
             "version": self.version,
             "schema_version": self.schema_version,
             "tasks": sorted(self.tasks),
+            "features": sorted(self.features),
             "guidance_modes": list(self.guidance_modes),
             "latent": {
                 "channels": self.latent_channels,
                 "downsample": self.latent_downsample,
-                "arch": self.latent_arch,
             },
             "latent_arch": self.latent_arch,
-            "max_references": dict(self.max_references),
             "resolution": self.resolution.as_json(),
             "lora_formats": list(self.lora_formats),
             "lora_families": list(self.lora_families),
@@ -248,9 +745,8 @@ class BackendDescriptor:
             "license": self.license.as_json(),
             "output_alpha": self.output_alpha,
             "composer": self.composer.as_json(),
-            "edit_modes": list(self.edit_modes),
-            "edit_mask": self.edit_mask,
-            "edit_preserve_unedited": self.edit_preserve_unedited,
+            "reference_modes": [mode.as_json() for mode in self.reference_modes],
+            "visual_relay_modes": list(self.visual_relay_modes),
             "required_roles": list(self.required_roles),
             "render_stages": list(self.render_stages),
             "refine_defaults": (
@@ -258,8 +754,17 @@ class BackendDescriptor:
                 if self.refine_defaults is not None
                 else None
             ),
+            # A redraw on this model scales to multiples of its tile multiple.
+            "redraw_multiple": self.refine_tiling.multiple,
+            "cfg_free_tasks": sorted(self.cfg_free_tasks),
             "default_negative_prompt": self.default_negative_prompt,
+            "workflows": list(self.workflow_ids()),
+            "translations": {locale: dict(text) for locale, text in self.translations.items()},
         }
+
+
+#: Longest side grounding images are encoded at for edits (0 keeps their size).
+EDIT_GROUNDING_PX = 512
 
 
 @dataclass(frozen=True)
@@ -283,23 +788,20 @@ class RenderInputs:
     seed_variance_granularity: str = "values"
     seed_variance_mask_percent: float = 0.0
     seed_variance_mask_starts_at: str = "beginning"
-    edit_grounding_px: int = 768
+    edit_grounding_px: int = EDIT_GROUNDING_PX
     edit_system_prompt: str = ""
     edit_subject_boost: float = 1.0
     edit_scene_boost: float = 1.0
-    tiled_redraw_cfg: float = 1.0
-    edit_mode: str | None = None
-    edit_strength: float = 1.0
-    edit_resolution: int | None = None
-    edit_use_source_size: bool = False
+    reference_mode: str | None = None
+    reference_resolution: int | None = None
+    reference_source_size: bool = False
     vae_degrid: bool = True
+    magic_prompt: bool = False
 
     @classmethod
     def from_config(cls, cfg: WorkflowConfig) -> RenderInputs:
         values = {name: getattr(cfg, name) for name in cls.__dataclass_fields__
                   if name != "conditioning" and hasattr(cfg, name)}
-        if values.get("workflow", "standard") == "standard" and cfg.moss_workflow != "standard":
-            values["workflow"] = cfg.moss_workflow
         for target, source in (("guidance_scale", "cfg"), ("sampler", "sampler_name")):
             if hasattr(cfg, source):
                 values[target] = getattr(cfg, source)
@@ -314,55 +816,101 @@ class RenderRequest:
     prompt: str
     width: int
     height: int
+    #: Images in the order the reference mode declares their roles.
     references: tuple[Tensor, ...] = ()
     reference_keys: tuple[str, ...] = ()
-    subject_mask: Tensor | None = None
-    edit_mask: Tensor | None = None
+    #: Mask roles of the reference mode, by role.
+    masks: Mapping[str, Tensor] = field(default_factory=dict)
     inputs: RenderInputs = field(default_factory=RenderInputs)
 
 
 @dataclass(frozen=True)
+class MultipassRender:
+    """The base image of a backend's multi-pass render strategy, with the
+    intermediate images it saves as stages."""
+
+    image: Tensor
+    stages: Mapping[str, Tensor]
+    rendered_prompt: str
+
+
+@dataclass(frozen=True)
 class RedrawRequest:
-    """Typed refinement/redraw input shared across every model backend."""
+    """One redraw of ``image``, the same for every model: ``conditioning``
+    and ``negative`` come from the refine runtime's own encoders."""
 
     image: Tensor
     conditioning: Any
     negative: Any
     upscale_model: Any
     params: TiledRedrawParams
-    prompt: str = ""
     negative_guidance_strength: float = 0.0
     negative_guidance_steps: int = 5
     vae_degrid: bool = True
     upscale_degrid: bool = True
 
 
+@dataclass(frozen=True)
+class RefineSettings:
+    """What one refined frame needs from a :class:`RedrawRequest`."""
+
+    steps: int
+    denoise: float
+    cfg: float
+    sampler: str
+    scheduler: str
+    degrid: bool = True
+    negative_guidance_strength: float = 0.0
+    negative_guidance_steps: int = 5
+
+    @classmethod
+    def from_request(cls, request: RedrawRequest) -> RefineSettings:
+        params = request.params
+        return cls(
+            steps=params.steps, denoise=params.denoise, cfg=params.cfg,
+            sampler=params.sampler_name, scheduler=params.scheduler,
+            degrid=request.vae_degrid,
+            negative_guidance_strength=request.negative_guidance_strength,
+            negative_guidance_steps=request.negative_guidance_steps,
+        )
+
+
 @runtime_checkable
 class ModelRuntime(Protocol):
-    """Uniform runtime contract shared by every model family."""
+    """Uniform runtime contract shared by every model family.
+
+    A runtime declares its model parts in ``components`` (role ->
+    :class:`imago.components.Component`) and loads them through the shared
+    component cache, which owns residency, eviction and host-memory parking
+    (see :class:`imago.components.ComponentRuntime`).
+    """
+
+    components: dict[str, Any]
 
     def encode_prompt(self, prompt: str) -> Any:
         """Encode a literal text prompt into backend-specific conditioning."""
 
-    def component_bytes(self, role: str) -> int:
-        """Return currently resident byte footprint of ``role``."""
-
-    def release_component(self, role: str) -> None:
-        """Evict a single resident component (``dit``, ``text_encoder``, ``vae``)."""
+    def encode_negative(self, prompt: str) -> Any:
+        """Encode a negative prompt (``encode_prompt`` unless the model
+        weighs negative text its own way)."""
 
     def release(self) -> None:
-        """Release all weights and caches held by this runtime."""
+        """Drop runtime-local caches; shared components stay until evicted."""
 
 
 @runtime_checkable
 class RenderSession(Protocol):
-    """Encoded conditioning that can render several seeds without re-encoding."""
+    """Encoded conditioning that can render several seeds without
+    re-encoding. A session renders through the stages its descriptor
+    declares: ``sampling`` and ``decode`` (:class:`RenderStages`), or one
+    ``sample`` stage (:class:`SampleStage`)."""
 
     runtime: Any
-    conditioning: Any
-    negative_conditioning: Any
     rendered_prompt: str
 
+
+@runtime_checkable
+class SampleStage(Protocol):
     def sample(self, seed: int) -> Tensor:
         """Return a BHWC float image in ``[0, 1]``."""
 
@@ -373,41 +921,8 @@ class ModelBackend(Protocol):
 
     descriptor: BackendDescriptor
 
-    def capabilities(self) -> dict[str, Any]:
-        """Return capability contracts owned by this backend."""
-
-    def compile_render(self, cfg: Any) -> Any:
-        """Compile ``cfg`` into a backend-owned ``CompiledRender``."""
-
-    def validate_assets(self, model_root: str, bundle: Any) -> None:
-        """Verify that every required file for ``bundle`` is installed."""
-
-    def validate_lora(
-        self,
-        name: str,
-        model_root: str,
-        *,
-        model_path: str | Path | None = None,
-    ) -> Path:
-        """Validate a LoRA reference against this backend's compatibility rules."""
-
-    def installed_models(self, model_root: str) -> list[str]:
-        """List complete, compatible checkpoints this backend can render."""
-
-    def edit_canvas_dimensions(
-        self,
-        width: int,
-        height: int,
-        resolution: int | None,
-    ) -> tuple[int, int] | None:
-        """Output canvas for an edit that keeps the source size, or ``None``
-        when the backend renders edits at the requested size."""
-
     def runtime(self, cfg: Any, plan: ExecutionPlan | None = None) -> Any:
         """Return the cached resident runtime for ``plan``'s foundation."""
-
-    def conditioning_runtime(self, cfg: Any) -> Any:
-        """Return a runtime for text/VLM work without evicting the active DiT."""
 
     def isolated_runtime(self, cfg: Any, plan: ExecutionPlan) -> Any:
         """Return an uncached runtime for multi-pass strategies."""
@@ -427,30 +942,104 @@ class ModelBackend(Protocol):
 
 
 @runtime_checkable
+class AssetCheckingBackend(Protocol):
+    """A backend that checks its installed files beyond their presence
+    (which :func:`imago.backends.registry.validate_bundle` checks for all)."""
+
+    def validate_assets(self, model_root: str, bundle: Any) -> None:
+        """Reject files of ``bundle`` this backend cannot load."""
+
+
+@runtime_checkable
+class LoraBackend(Protocol):
+    """A backend whose descriptor implements ``loras``."""
+
+    def validate_lora(
+        self,
+        name: str,
+        model_root: str,
+        *,
+        model_path: str | Path | None = None,
+    ) -> Path:
+        """Validate a LoRA reference against this backend's compatibility rules."""
+
+
+@runtime_checkable
+class SourceCanvasBackend(Protocol):
+    """A backend with reference modes that keep the source canvas."""
+
+    def edit_canvas_dimensions(self, width: int, height: int, resolution: int | None) -> tuple[int, int]:
+        """The output canvas for a ``width`` x ``height`` source."""
+
+
+@runtime_checkable
+class VisionLanguageBackend(Protocol):
+    """The backend of a ``vision_language`` descriptor."""
+
+    def conditioning_runtime(self, cfg: Any) -> Any:
+        """Return a runtime for text/VLM work without evicting the active DiT."""
+
+
+@runtime_checkable
+class PlanAssetBackend(Protocol):
+    """A backend whose render strategies or reference modes need deployment
+    assets beyond its bundle and adapters."""
+
+    def validate_plan_assets(self, cfg: Any, plan: ExecutionPlan) -> None:
+        """Reject ``plan`` when an asset it needs is not installed."""
+
+
+@runtime_checkable
+class MetadataBackend(Protocol):
+    """A backend that records model-specific generation details."""
+
+    def generation_metadata(self, cfg: Any, plan: ExecutionPlan) -> dict[str, Any]:
+        """``{"models": {...}, "base": {...}}`` merged into the image manifest."""
+
+
+@runtime_checkable
+class MultipassBackend(Protocol):
+    """A backend with render strategies other than ``single-pass``."""
+
+    def render_multipass(
+        self, runtime: Any, request: RenderRequest, *, cfg: Any, say: Callable[[str], None],
+    ) -> MultipassRender:
+        """Render ``request`` with its plan's multi-pass strategy."""
+
+
+@runtime_checkable
 class RenderStages(Protocol):
     def sample_latent(self, seed: int) -> Tensor: ...
     def decode(self, latent: Tensor) -> Tensor: ...
 
 
 @runtime_checkable
-class RedrawBackend(Protocol):
-    def redraw(self, runtime: Any, request: RedrawRequest) -> Tensor: ...
+class RefineRuntime(Protocol):
+    """A runtime that can redraw: everything else about a redraw (canvas,
+    tiling, seeds, traversal) is shared (:func:`imago.backends.refine_tiling.redraw`)."""
+
+    device: Any
+
+    def refine_frame(
+        self, frame: Tensor, conditioning: Any, negative: Any, seed: int, settings: RefineSettings,
+    ) -> Tensor:
+        """Partially denoise one BHWC ``[0, 1]`` frame at its size."""
 
 
-@runtime_checkable
-class MemoryPlanningBackend(Protocol):
-    """Optional native working-set estimate used before loading a runtime."""
+def import_model_libraries() -> None:
+    """Finish importing transformers on the calling thread.
 
-    def memory_reservation(
-        self,
-        environment: RuntimeEnvironment,
-        cfg: Any,
-        plan: ExecutionPlan,
-    ) -> MemoryReservation | None: ...
+    Its top-level module initializes lazily and is not safe to import from two
+    threads at once: the loser sees a partially initialized ``transformers``
+    and fails with "cannot import name ... (most likely due to a circular
+    import)". Call this before starting threads that may load models.
+    """
+    import transformers  # noqa: F401
 
 
 def prefetch(fn: Callable[[], object]) -> Callable[[], None]:
     """Run ``fn`` on a worker and return a waiter that re-raises its failure."""
+    import_model_libraries()
     failure: list[BaseException] = []
 
     def run() -> None:

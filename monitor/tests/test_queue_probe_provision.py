@@ -53,7 +53,7 @@ class QueueProbeProvisionTests(unittest.TestCase):
         self.stack.enter_context(
             patch.object(provision, "BACKUPS", self.root / "backups")
         )
-        self.stack.enter_context(
+        self.getpwnam = self.stack.enter_context(
             patch.object(provision.pwd, "getpwnam", return_value=self.account)
         )
         self.stack.enter_context(
@@ -66,8 +66,10 @@ class QueueProbeProvisionTests(unittest.TestCase):
                 key or public_key(),
                 b'print("read-only")\n',
                 "VM1",
+                "admin",
                 trusted_uid=os.getuid(),
             )
+        self.getpwnam.assert_called_with("admin")
         return out.getvalue()
 
     def test_installs_restricted_key_idempotently_without_changing_other_keys(self):
@@ -88,6 +90,34 @@ class QueueProbeProvisionTests(unittest.TestCase):
         self.assertEqual(backups[0].read_text(), "existing key\n")
         payload = json.loads(result.split("IMAGO_QUEUE_PROBE_READY ", 1)[1])
         self.assertEqual(payload["hostname"], "VM1")
+
+    def test_reinstall_replaces_an_earlier_proof_revision(self):
+        self.install()
+        auth = self.ssh / "authorized_keys"
+        before = auth.read_bytes()
+        with contextlib.redirect_stdout(io.StringIO()):
+            provision.install(
+                public_key(), b'print("revised")\n', "VM1", "admin",
+                trusted_uid=os.getuid(),
+            )
+        self.assertEqual(self.proof.read_bytes(), b'print("revised")\n')
+        self.assertEqual(self.proof.stat().st_mode & 0o777, 0o755)
+        self.assertEqual(auth.read_bytes(), before)
+
+    def test_failed_reinstall_restores_the_previous_proof(self):
+        self.install()
+        with (
+            patch.object(
+                provision.socket, "gethostname",
+                side_effect=["VM1", RuntimeError("late failure")],
+            ),
+            self.assertRaisesRegex(RuntimeError, "late failure"),
+        ):
+            provision.install(
+                public_key(), b'print("revised")\n', "VM1", "admin",
+                trusted_uid=os.getuid(),
+            )
+        self.assertEqual(self.proof.read_bytes(), b'print("read-only")\n')
 
     def test_conflicting_managed_key_is_not_replaced(self):
         self.install()
@@ -110,7 +140,13 @@ class QueueProbeProvisionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             provision.validate_key("ssh-ed25519 invalid")
         with self.assertRaisesRegex(RuntimeError, "hostname"):
-            provision.install(public_key(), b"proof", "OTHER", trusted_uid=os.getuid())
+            provision.install(
+                public_key(), b"proof", "OTHER", "admin", trusted_uid=os.getuid()
+            )
+        with self.assertRaisesRegex(ValueError, "account"):
+            provision.install(
+                public_key(), b"proof", "VM1", "bad;user", trusted_uid=os.getuid()
+            )
         self.assertFalse(self.proof.exists())
 
 
@@ -126,13 +162,16 @@ class QueueProbeBuilderTests(unittest.TestCase):
         )
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-        script = module.build(public_key(), "VM08")
-        self.assertIn("IMAGO_QUEUE_EXPECTED_HOST=VM08", script)
+        script = module.build(public_key(), "VM-A", "admin")
+        self.assertIn("IMAGO_QUEUE_EXPECTED_HOST=VM-A", script)
+        self.assertIn("IMAGO_QUEUE_SSH_USER=admin", script)
         self.assertNotIn("private-key", script)
         with self.assertRaises(ValueError):
-            module.build(public_key(), "VM08;reboot")
+            module.build(public_key(), "VM-A;reboot", "admin")
         with self.assertRaises(ValueError):
-            module.build('command="bad" ' + public_key(), "VM08")
+            module.build(public_key(), "VM-A", "admin;reboot")
+        with self.assertRaises(ValueError):
+            module.build('command="bad" ' + public_key(), "VM-A", "admin")
 
     def test_azure_result_requires_explicit_success_and_matching_host(self):
         path = ROOT / "infra/read_queue_probe_result.py"
@@ -144,13 +183,13 @@ class QueueProbeBuilderTests(unittest.TestCase):
             "value": [
                 {
                     "message": "Enable succeeded:\n[stdout]\nIMAGO_QUEUE_PROBE_READY "
-                    + json.dumps({"hostname": "VM08", "host_key": key})
+                    + json.dumps({"hostname": "VM-A", "host_key": key})
                     + "\n[stderr]\n"
                 }
             ]
         }
-        self.assertEqual(module.parse(data, "VM08")["host_key"], key)
+        self.assertEqual(module.parse(data, "VM-A")["host_key"], key)
         with self.assertRaisesRegex(ValueError, "hostname"):
-            module.parse(data, "VM09")
+            module.parse(data, "VM-B")
         with self.assertRaisesRegex(ValueError, "confirm"):
-            module.parse({"value": []}, "VM08")
+            module.parse({"value": []}, "VM-A")

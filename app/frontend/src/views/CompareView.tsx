@@ -174,25 +174,37 @@ function CompareViewComponent({
   const [triggerStrength, setTriggerStrength] = useState(1);
   const [triggerWord, setTriggerWord] = useState("");
   const [sweepBatches, setSweepBatches] = useState(1);
-  const [suiteSeedBatches, setSuiteSeedBatches] = useState<1 | 2 | 3 | 4>(1);
+  const [suiteSeedBatches, setSuiteSeedBatches] = useState<number>(1);
   const [strictAttribution, setStrictAttribution] = useState(false);
   const [protocol, setProtocol] = useState<ComparisonSuite>("quick");
   const [samplingProfile, setSamplingProfile] =
     useState<ComparisonSamplingProfile>("canonical");
   const [overrideSampling, setOverrideSampling] = useState(false);
-  const [sampler, setSampler] = useState<Sampler>("euler");
-  const [scheduler, setScheduler] = useState<Scheduler>("beta");
+  const [sampler, setSampler] = useState<Sampler>("");
+  const [scheduler, setScheduler] = useState<Scheduler>("");
   const [size, setSize] = useState<1024 | 2048>(1024);
-  const [steps, setSteps] = useState(8);
+  const [steps, setSteps] = useState(0);
+  // Until the comparison overrides it, sampling is the base model's own
+  // published preset.
+  const baseSampling = options?.model_sampling[baseModel]?.default;
+  useEffect(() => {
+    if (!baseSampling || overrideSampling) return;
+    setSampler(baseSampling.sampler);
+    setScheduler(baseSampling.scheduler);
+    setSteps(baseSampling.steps);
+  }, [baseSampling, overrideSampling]);
+  // Robustness rotates the base model's own pairs; a model without them
+  // compares canonically.
+  const baseRobustness = options?.model_sampling[baseModel]?.robustness;
+  useEffect(() => {
+    if (baseRobustness === false && samplingProfile === "robustness") {
+      setSamplingProfile("canonical");
+    }
+  }, [baseRobustness, samplingProfile]);
   const [sensitiveOptIn, setSensitiveOptIn] = useState(false);
-  const maxSuiteSeedBatches = Math.min(
-    4,
-    Math.max(1, options?.limits.max_suite_seed_batches ?? 4),
-  );
-  const maxConfigurations = Math.min(
-    8,
-    Math.max(1, options?.limits.max_configurations ?? 2),
-  );
+  // The service's bounds; nothing is clamped until it answers.
+  const maxSuiteSeedBatches = options?.limits.max_suite_seed_batches;
+  const maxConfigurations = options?.limits.max_configurations;
   const suiteConfigurationCount =
     1
     + (includeTargetConfiguration ? 1 : 0)
@@ -250,7 +262,7 @@ function CompareViewComponent({
 
   useEffect(() => {
     if (!run || reviewDirty) return;
-    const next = run.review ?? emptyReview(run.id);
+    const next = run.review;
     reviewRef.current = next;
     reviewDirtyRef.current = false;
     setReview(next);
@@ -363,6 +375,7 @@ function CompareViewComponent({
   }, [options]);
 
   useEffect(() => {
+      if (maxConfigurations === undefined) return;
       if (maxConfigurations === 1) {
         setIncludeTargetConfiguration(false);
         setAdditionalConfigurations([]);
@@ -397,9 +410,11 @@ function CompareViewComponent({
     const start = sweepTarget.recommended_min_strength;
     const end = sweepTarget.recommended_max_strength;
     const baseStep = sweepTarget.strength_step;
-    const maxStrengths = options?.limits.max_sweep_strengths ?? 12;
+    const maxStrengths = options?.limits.max_sweep_strengths;
     const baseCount = Math.floor((end - start) / baseStep + 1e-9) + 1;
-    const stride = Math.max(1, Math.ceil(baseCount / maxStrengths));
+    const stride = maxStrengths === undefined
+      ? 1
+      : Math.max(1, Math.ceil(baseCount / maxStrengths));
     setSweepStart(start);
     setSweepEnd(end);
     setSweepStep(Number((baseStep * stride).toFixed(6)));
@@ -737,7 +752,7 @@ function CompareViewComponent({
                 </span>
               )}
               <span>
-                {protocolLabel(displayedRun.protocol ?? displayedRun.suite, t)}
+                {protocolLabel(displayedRun.protocol, options?.protocols ?? [], locale, t)}
               </span>
               <span>
                 {displayedRun.cases.length} {t("scenarios")}
@@ -753,8 +768,6 @@ function CompareViewComponent({
               </span>
               <ReviewSummaryLine
                 summary={displayedRun.review_summary}
-                review={review}
-                totalCases={displayedRun.cases.length}
                 compact
               />
             </div>
@@ -1107,6 +1120,7 @@ function CompareViewComponent({
             )}
 
             <ComparisonPreviewPanel
+              protocols={options?.protocols ?? []}
               additionalConfigurationTargets={additionalConfigurationTargets}
               additionalConfigurations={additionalConfigurations}
               baseLoras={baseLoras}
@@ -1126,6 +1140,7 @@ function CompareViewComponent({
             />
 
             <ComparisonAdvancedSettings
+              baseModel={baseModel}
               kind={kind}
               locale={locale}
               options={options}
@@ -1175,6 +1190,7 @@ function CompareViewComponent({
           filteredRuns={filteredRuns}
           historyQuery={historyQuery}
           locale={locale}
+          protocols={options?.protocols ?? []}
           refreshIndex={refreshIndex}
           refreshing={refreshing}
           runs={runs}
@@ -1291,12 +1307,12 @@ function CompareViewComponent({
                 review={review ?? emptyReview(displayedRun.id)}
                 onOpen={openResult}
               />
-              {reviewOpen && (
+              {reviewOpen && options && (
                 <ReviewPanel
                   key={displayedRun.id}
                   run={displayedRun}
                   review={review ?? emptyReview(displayedRun.id)}
-                  reviewOptions={options?.review}
+                  reviewOptions={options.review}
                   dirty={reviewDirty}
                   saving={reviewSaving}
                   error={reviewError}

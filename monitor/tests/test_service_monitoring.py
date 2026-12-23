@@ -20,6 +20,7 @@ from function_app import (
     management_service_monitoring,
 )
 from service_config import monitored_services
+from state_store import DEFAULT_VM_STATE, cleared_recovery_state
 from test_management_api import FakeState, control_record, valid_config
 
 
@@ -154,6 +155,7 @@ class ServiceControlRuntimeTests(unittest.TestCase):
                 "recovery_lockout_reason": reason,
                 "service_states": {
                     "vllm": {
+                        **cleared_recovery_state(),
                         "recovery_lockout": True,
                         "recovery_lockout_reason": reason,
                     }
@@ -190,7 +192,6 @@ class ServiceControlRuntimeTests(unittest.TestCase):
             {
                 "recovery_lockout": True,
                 "recovery_lockout_reason": "unrelated incident",
-                "recovery_service_name": "other",
             }
         )
         with patch("monitor.check_service_state") as check:
@@ -243,7 +244,7 @@ class ServiceControlApiTests(unittest.TestCase):
         req.method = "PUT"
         req.headers = {}
         state = Mock()
-        state.get_vm_state.return_value = {}
+        state.get_vm_state.return_value = dict(DEFAULT_VM_STATE)
         with (
             patch("function_app.load_function_config", return_value=valid_config()),
             patch("function_app.build_blob_control_store", return_value=store),

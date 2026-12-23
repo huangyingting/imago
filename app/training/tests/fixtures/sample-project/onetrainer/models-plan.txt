@@ -1,0 +1,1 @@
+[plan] Comfy-Org/Krea-2@4aa0eed112bd2780ceea37583edbdcd2df6c2c09:text_encoders/qwen3vl_4b_fp8_scaled.safetensors -> {root}/onetrainer/models/qwen3vl_4b_fp8_scaled.safetensors

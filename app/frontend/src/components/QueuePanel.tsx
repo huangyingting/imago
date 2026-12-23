@@ -29,11 +29,10 @@ import { IdleLane, SourceLane } from "./SourceLane";
 import { Tooltip } from "./Tooltip";
 import { usePolling } from "../hooks/usePolling";
 import type { NotificationInput } from "../hooks/useNotifications";
-import { type MessageKey, useI18n } from "../i18n";
+import { type MessageKey, serviceLabel, type Translate, useI18n, workflowLabel } from "../i18n";
 import { api, errorMessage } from "../lib/api";
 import { mergeRecentJobs } from "../lib/jobs";
 import {
-  expectedOutputSize,
   generationRemixFromJob,
   jobResubmission,
   type GenerationRemix,
@@ -75,6 +74,15 @@ const EMPTY_COUNTS: JobCounts = {
   running: 0,
   succeeded: 0,
   failed: 0,
+};
+
+/** Display names of the finishing stages a job's program lists. */
+const FINISH_STAGE_LABELS: Record<string, (t: Translate) => string> = {
+  dlss5: () => "DLSS 5",
+  "tiled-redraw": (t) => t("Tiled redraw"),
+  "model-upscale": (t) => t("Model upscale"),
+  seedvr2: () => "SeedVR2",
+  blend: (t) => t("Blend"),
 };
 
 const FILTERS: Array<{ id: Filter; label: MessageKey }> = [
@@ -158,26 +166,9 @@ const JobRow = memo(function JobRow({
   const effective = job.effective?.params;
   const baseWidth = effective?.width;
   const baseHeight = effective?.height;
-  const enhancement =
-    job.effective?.enhancement ?? job.request.enhancement;
-  const calculatedOutput =
-    baseWidth !== undefined && baseHeight !== undefined
-      ? expectedOutputSize({
-          width: baseWidth,
-          height: baseHeight,
-          tiledRedrawEnabled: enhancement?.tiled_redraw.enabled ?? false,
-          tiledRedrawUpscaleBy: enhancement?.tiled_redraw.upscale_by ?? 1,
-          seedvr2Enabled: enhancement?.seedvr2.enabled ?? false,
-          seedvr2Resolution: enhancement?.seedvr2.resolution ?? 1,
-          seedvr2MaxResolution: enhancement?.seedvr2.max_resolution ?? 1,
-          modelUpscaleEnabled: enhancement?.model_upscale.enabled ?? false,
-          modelUpscaleResolution: enhancement?.model_upscale.resolution ?? 4096,
-        })
-      : null;
-  const outputWidth =
-    job.effective?.output.width ?? calculatedOutput?.width ?? baseWidth;
-  const outputHeight =
-    job.effective?.output.height ?? calculatedOutput?.height ?? baseHeight;
+  // The service computes the output size of every job it describes.
+  const outputWidth = job.effective?.output.width;
+  const outputHeight = job.effective?.output.height;
   const outputDiffersFromBase =
     outputWidth !== undefined &&
     outputHeight !== undefined &&
@@ -185,44 +176,38 @@ const JobRow = memo(function JobRow({
     baseHeight !== undefined &&
     (outputWidth !== baseWidth || outputHeight !== baseHeight);
   const steps = effective?.steps;
-  const performance =
-    effective?.performance_mode ??
-    job.request.params?.performance_mode ??
+  const workflow =
+    effective?.workflow ??
+    job.request.params?.workflow ??
     "standard";
-  const variation =
-    effective?.variation_mode ??
-    job.request.params?.variation_mode ??
-    "stable";
   const acceleration =
     effective?.acceleration_mode ??
     job.request.params?.acceleration_mode ??
     "standard";
-  const behavior = `${t(performance === "fast" ? "Fast" : "Standard")} · ${t(
-    variation === "explore" ? "Explore" : "Stable",
-  )}${acceleration === "turbo" ? ` · ${t("INT8 Turbo")}` : ""}`;
-  const styleReferenceCount =
-    job.request.style_reference?.images.length ?? 0;
-  const styleReferenceLabel = styleReferenceCount
+  const behavior = `${workflowLabel(workflow, locale, t)}${
+    acceleration === "turbo" ? ` · ${t("INT8 Turbo")}` : ""
+  }`;
+  // The reference mode as the job's model declared it, and its images.
+  const referenceMode = job.effective?.references;
+  const referenceCount = Object.values(job.request.references?.images ?? {})
+    .reduce((count, ids) => count + ids.length, 0);
+  const referenceLabel = referenceMode && referenceCount
     ? t(
-        styleReferenceCount === 1
-          ? "Style Reference · {count} reference"
-          : "Style Reference · {count} references",
-        { count: styleReferenceCount },
+        referenceCount === 1 ? "{mode} · {count} reference" : "{mode} · {count} references",
+        {
+          mode: serviceLabel(referenceMode.label, locale, t),
+          count: referenceCount,
+        },
       )
     : null;
   const seed = effective?.seed;
   const model = effective?.model;
-  const pipeline = enhancement
-    ? [
-        enhancement.dlss5.enabled && enhancement.dlss5.position === "before-upscale"
-          ? "DLSS 5" : null,
-        enhancement.tiled_redraw.enabled ? t("Tiled redraw") : null,
-        enhancement.model_upscale.enabled ? t("Model upscale") : null,
-        enhancement.seedvr2.enabled ? "SeedVR2" : null,
-        enhancement.blend.enabled ? t("Blend") : null,
-        enhancement.dlss5.enabled && enhancement.dlss5.position !== "before-upscale"
-          ? "DLSS 5" : null,
-      ].filter(Boolean).join(" → ") || t("Base only")
+  // The finishing stages the job's program runs, in the service's order.
+  const pipeline = job.program
+    ? job.program.stages
+      .filter((stage) => stage in FINISH_STAGE_LABELS)
+      .map((stage) => FINISH_STAGE_LABELS[stage](t))
+      .join(" → ") || t("Base only")
     : null;
   const subdir = job.effective?.output.subdir ?? "";
   const outputs = job.result?.paths ?? [];
@@ -239,13 +224,7 @@ const JobRow = memo(function JobRow({
 
   const detailFacts = [
     behavior,
-    job.request.identity ? t("Identity Edit") : null,
-    job.request.control
-      ? t("Depth reference {strength}", {
-          strength: job.request.control.strength,
-        })
-      : null,
-    styleReferenceLabel,
+    referenceLabel,
     outputWidth && outputHeight ? `${outputWidth}×${outputHeight}` : null,
     pipeline,
     steps ? t("{count} steps", { count: steps }) : null,
@@ -441,10 +420,10 @@ const JobRow = memo(function JobRow({
                 </div>
               );
             })()}
-            {styleReferenceCount > 0 && (
+            {referenceLabel && (
               <div>
                 <dt>{t("Conditioning")}</dt>
-                <dd>{styleReferenceLabel}</dd>
+                <dd>{referenceLabel}</dd>
               </div>
             )}
           </dl>

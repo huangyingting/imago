@@ -1,0 +1,28 @@
+"""Request bounds shared by job validation, model descriptors and the MCP
+proxy. This module imports nothing so the proxy can use it without torch."""
+
+MAX_PROMPT_LENGTH = 32_768
+#: The longest side ``GET /v1/images/{id}/thumbnail`` renders.
+MAX_THUMBNAIL_SIDE = 1024
+MAX_SAMPLING_STEPS = 100
+#: Generation and tiled-redraw seeds are unsigned 64-bit integers.
+MAX_SEED = (1 << 64) - 1
+#: The longest model ID (a path relative to its model directory) a request
+#: may name.
+MAX_MODEL_ID_LENGTH = 255
+#: How many ``/``-separated parts a model ID may have: a family directory and
+#: a file. LoRA IDs may add a subdirectory within their collection; decode
+#: VAEs are bare file names.
+MAX_MODEL_ID_PARTS = 2
+MAX_LORA_ID_PARTS = 3
+MAX_DECODE_VAE_ID_PARTS = 1
+#: SeedVR2 seeds are unsigned 32-bit integers.
+MAX_SEEDVR2_SEED = (1 << 32) - 1
+#: Size reference images are prepared at when a request names none.
+DEFAULT_REFERENCE_RESOLUTION = 1024
+#: The CFG negative guidance runs at; it replaces classifier-free guidance.
+NEGATIVE_GUIDANCE_CFG = 1.0
+#: Prompt text the Studio queues from one multiline paste, one job per line.
+MAX_MULTILINE_PROMPT_BYTES = 2 * 1024 * 1024
+#: Job, image and reference IDs: 32 lowercase hex digits.
+ID_PATTERN = r"^[0-9a-f]{32}$"

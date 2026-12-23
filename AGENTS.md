@@ -1,0 +1,57 @@
+# AGENTS.md — Imago Engineering Guide
+
+## 1. Repository
+- `huangyingting/imago`, branch `dev`. Commit and push completed work to `origin/dev`, with a `Co-authored-by` trailer.
+- The repository is public. Never commit host names, SSH details, keys, or other access information.
+- Layout (all under `app/` except `infra/`):
+  - `backend/imago/` — inference engine, HTTP API (`:8787`), MCP server (`:8790/mcp`), and the built Studio (`backend/imago/web/`)
+  - `frontend/` — Studio UI (React 19, TypeScript, Vite). `npm run build` writes into `backend/imago/web/`.
+  - `tests/`, `deploy/`, `tools/`
+  - `docs/performance.md` — verified H100 tuning, plus anti-patterns that were tested and rejected
+  - `infra/` (repo root) — provisioning and the asset manifest `infra/models.yml`
+- Per-model defaults (steps, sampler, scheduler) are server presets. The UI reads them from `/v1/defaults` and never hardcodes them.
+
+### Model contract
+A model family is one backend. Everything specific to it lives in its contract module plus its runtime module or package under `backend/imago/backends/`, with weight code in `backend/imago/models/`:
+- `<id>_contract.py`: the `BackendDescriptor`. It declares tasks, features, capability contracts, presets (sampling defaults, workflows via `sampling_profile`, `refine_defaults`), the checkpoint signature, VAE prefixes, edit-mode prompts, translations of the labels and hints it publishes, the render compiler, and the runtime class. The Studio keeps no text of its own for a model.
+- The runtime module or package: the `ModelBackend` that loads weights, renders, and redraws. The backend subclasses `ComponentBackend` and declares `model_config` and its runtime class. The runtime subclasses `ComponentRuntime`, declares each model part as a `Component` with a loader, and implements `refine_frame` for redraws. The shared code handles residency, eviction, host-memory parking, prefetch, GPU reservations, redraw tiling, bundle checks and metadata. Optional hooks (`validate_assets`, `validate_lora`, `edit_canvas_dimensions`, `conditioning_runtime`) are implemented only when the descriptor declares what they serve.
+
+To add a model, write the contract (including the descriptor's `translations` for every label and hint it publishes) and the runtime, list the descriptor in `backends/descriptors.py`, and declare its bundle in `infra/models.yml`. Planning, jobs, validation, Studio workflows, comparisons and the UI read the descriptor; never name a model family in them, so adding a family needs no Studio change. Then regenerate the two generated files, in this order (tests fail while either is stale):
+1. `backend/imago/model_bundles.json`, the packaged bundle catalog: `cd app && .venv/bin/python -m imago.bundles --write` after any change to `infra/models.yml`.
+2. `frontend/tests/fixtures/model-backends.json`: `cd app && .venv/bin/python tools/export_backend_fixtures.py` after a descriptor or bundle change. It exports every declared bundle's model plus one local finetune per backend.
+
+Install a declared bundle's pinned components on a machine with `cd app && .venv/bin/python tools/install_bundle.py --bundle <id>`.
+
+## 2. Build & Test
+Run these from the repo root:
+
+| What | Command |
+|---|---|
+| Backend, CPU-safe | `cd app && .venv/bin/python -m pytest -q --ignore=tests/test_gpu.py` |
+| Fast checks (contracts, naming, fonts) | `cd app && .venv/bin/python -m pytest -q tests/test_backend_contracts.py tests/test_naming.py tests/test_frontend_fonts.py` |
+| Frontend tests and build | `cd app && npm test && npm run build` |
+| Infra manifest | `cd app && .venv/bin/python -m pytest -q ../infra/tests/test_raid_contract.py` |
+
+`tests/test_naming.py` checks the backend, tests, docs, deploy, tools and README. It rejects `comfyui`, `usdu`, `negpip` and other legacy terms anywhere in text, comments included, and `comfy` in Python symbol names.
+
+## 3. Installing on a Node
+- `git pull` plus a restart does not update the running release.
+- Install from the repo: `cd app && sudo deploy/install-imago-service.sh`. This creates an A/B release under `/data/imago/runtime/releases/`, switches `/data/imago/runtime/current`, and restarts `imago.service`.
+- Check readiness: `curl -s http://127.0.0.1:8787/v1/status` must report `"ready":true`.
+
+## 4. Stored Data
+- **No compatibility code.** Do not add readers for old formats, back-fills, aliases, tombstones, or migrations.
+- Each store accepts only its current version. The versions are the `*_SCHEMA_VERSION` / `*_STORE_VERSION` constants in `jobs.py`, `metadata.py`, `comparisons.py`, `batch.py`, `recipes.py` and `bundles.py`.
+- **When a stored format changes, reset the job queues** on every node (nodes are independent, so in parallel):
+  1. Stop imago.
+  2. Export the queued and running jobs.
+  3. Move the job databases and idle-generation state aside. This drops completed jobs and comparison runs.
+  4. Install the new release.
+  5. Resubmit the exported jobs with `POST /v1/jobs`.
+- **Never reset the source index** (`.imago-source-queue.sqlite3`). It records which prompt-file lines have rendered; dropping it re-renders every prompt file.
+
+## 5. Images in Issues and PRs
+- Use `gh issue|pr create|edit|comment --body-file BODY.md --attach FILE …`, which needs gh 2.99 or newer.
+- Local image paths in the body file become `user-attachments` URLs.
+- Do not host images on a repo branch. GitHub MCP cannot upload attachments.
+- `--attach` takes only images and videos, so put scripts and data in `<details>` code blocks.

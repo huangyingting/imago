@@ -1,8 +1,10 @@
-"""Export the per-model backend JSON the Studio receives, for frontend tests.
+"""Export the backend JSON the Studio receives, for frontend tests.
 
 The Studio must not restate per-model presets (steps, samplers, schedulers,
-workflows), so its tests consume exactly what ``/v1/defaults`` publishes.
-Run after changing descriptors or sampling profiles:
+workflows, canvas limits), the service's request bounds or its default
+recipe, so its tests consume exactly what ``/v1/defaults`` publishes. Run
+after changing descriptors, sampling profiles, declared bundles, request
+bounds or the configuration defaults:
 
     cd app && .venv/bin/python tools/export_backend_fixtures.py
 """
@@ -11,42 +13,113 @@ from __future__ import annotations
 
 import json
 import sys
+import tempfile
 from pathlib import Path
 
 APP = Path(__file__).resolve().parents[1]
-FIXTURE = APP / "frontend" / "tests" / "fixtures" / "model-backends.json"
+FIXTURES = APP / "frontend" / "tests" / "fixtures"
+FIXTURE = FIXTURES / "model-backends.json"
+LIMITS_FIXTURE = FIXTURES / "composer-limits.json"
+DEFAULTS_FIXTURE = FIXTURES / "generation-defaults.json"
+OPTIONS_FIXTURE = FIXTURES / "composer-options.json"
+#: Where the exported service writes images; ``/v1/defaults`` reports it.
+OUTPUT_ROOT = "/data/imago/output"
+#: File name of the undeclared checkpoint exported for each backend that
+#: accepts local finetunes, after the family directory and checkpoint prefix.
+LOCAL_FINETUNE = "local-finetune__bf16.safetensors"
 
-#: Representative checkpoints: one per backend plus MOSS profile variants.
-MODELS = {
-    "krea2/krea2-moody-mix__v7.0-bf16.safetensors": "krea2",
-    "moss_image_sft": "moss_image",
-    "moss_image/moss-moody-mix__v7.2-fp8.safetensors": "moss_image",
-    "moss_image/moss-pornmaster__v2-int8_convrot.safetensors": "moss_image",
-    "moss_image_sft_dmd": "moss_image_dmd",
-    "qwen_image/qwen-image-2.1__bf16.safetensors": "qwen_image",
-    "z_image/z-image-turbo__bf16.safetensors": "z_image",
-}
+
+def models() -> dict[str, tuple[str, str | None]]:
+    """Checkpoint -> (backend, declared name): every declared bundle's model,
+    plus one undeclared local finetune of each backend that accepts them."""
+    sys.path.insert(0, str(APP / "backend"))
+    from imago.backends.registry import registered_descriptors
+    from imago.bundles import declared_bundles
+
+    selected = {bundle.model: (bundle.backend, bundle.name) for bundle in declared_bundles()}
+    for descriptor in registered_descriptors():
+        if descriptor.local_finetunes:
+            prefix = next(iter(descriptor.checkpoint_prefixes), "")
+            selected[f"{descriptor.family}/{prefix}{LOCAL_FINETUNE}"] = (descriptor.backend_id, None)
+    return selected
+
+
+def _dump(payload: object) -> str:
+    return json.dumps(payload, indent=2, ensure_ascii=False, sort_keys=True) + "\n"
+
+
+def declared_vaes() -> list[str]:
+    """File names of every declared VAE and decode VAE, as the service lists
+    the installed ones."""
+    sys.path.insert(0, str(APP / "backend"))
+    from imago.bundles import declared_bundles
+
+    return sorted({
+        component.name
+        for bundle in declared_bundles()
+        for component in bundle.components
+        if component.role in {"vae", "decode_vae"}
+    })
 
 
 def render() -> str:
     sys.path.insert(0, str(APP / "backend"))
     from imago.http_api import model_backend_payload
 
-    payload = {
+    decode_vaes = declared_vaes()
+    return _dump({
         model: model_backend_payload(
             model,
             backend_id,
-            decode_vaes=[
-                "qwen-image-16ch__bf16.safetensors",
-                "flux2-vae__bf16.safetensors",
-            ],
+            decode_vaes=decode_vaes,
+            declared_name=declared_name,
         )
-        for model, backend_id in MODELS.items()
-    }
-    return json.dumps(payload, indent=2, ensure_ascii=False, sort_keys=True) + "\n"
+        for model, (backend_id, declared_name) in models().items()
+    })
+
+
+def render_limits() -> str:
+    sys.path.insert(0, str(APP / "backend"))
+    from imago.http_api import composer_limits
+
+    return _dump(composer_limits())
+
+
+def render_options() -> str:
+    """``/v1/defaults`` options, without their limits, for a deployment with
+    no models installed: what the service publishes whatever its library."""
+    sys.path.insert(0, str(APP / "backend"))
+    from imago.http_api import _composer_options
+    from imago.workflow import WorkflowConfig
+
+    with tempfile.TemporaryDirectory() as model_root:
+        options = _composer_options(WorkflowConfig(model_root=model_root))
+    options.pop("limits")
+    return _dump(options)
+
+
+def render_defaults() -> str:
+    """``/v1/defaults`` without its options, for a service on the default
+    configuration whose seed is random."""
+    sys.path.insert(0, str(APP / "backend"))
+    from imago.http_api import generation_defaults
+    from imago.recipes import RecipeStore
+    from imago.workflow import WorkflowConfig
+
+    config = WorkflowConfig(job_output_dir=OUTPUT_ROOT)
+    with tempfile.TemporaryDirectory() as state:
+        recipes = RecipeStore(state, default_recipe_id=config.default_recipe_id, initial_config=config)
+        recipes.initialize(config, config.default_recipe_id, bootstrap_seed="random")
+        return _dump(generation_defaults(config, recipes))
 
 
 if __name__ == "__main__":
-    FIXTURE.parent.mkdir(parents=True, exist_ok=True)
-    FIXTURE.write_text(render(), encoding="utf-8")
-    print(f"wrote {FIXTURE.relative_to(APP)}")
+    FIXTURES.mkdir(parents=True, exist_ok=True)
+    for path, text in (
+        (FIXTURE, render()),
+        (LIMITS_FIXTURE, render_limits()),
+        (DEFAULTS_FIXTURE, render_defaults()),
+        (OPTIONS_FIXTURE, render_options()),
+    ):
+        path.write_text(text, encoding="utf-8")
+        print(f"wrote {path.relative_to(APP)}")

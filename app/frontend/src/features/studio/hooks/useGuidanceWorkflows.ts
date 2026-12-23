@@ -1,5 +1,5 @@
 import type { StudioFormEvent } from "../state/studioFormReducer";
-import type { ActionDispatch, Dispatch, RefObject, SetStateAction } from "react";
+import { useEffect, type ActionDispatch, type Dispatch, type RefObject, type SetStateAction } from "react";
 import type { ActiveVisualGuidanceSource, GenerationFormValues, VisualGuidanceSource } from "../../../lib/generation";
 import type {
   ComposerChoiceOption,
@@ -7,7 +7,6 @@ import type {
   IdentityReference,
   Recipe,
   StructureControlMode,
-  StructureControlType,
   StudioWorkflowDefinition,
   VisualRelayMode,
 } from "../../../types/api";
@@ -21,9 +20,12 @@ export interface UseGuidanceWorkflowsInputs {
   applyRecipe: (recipeId: string, restoreFocus?: boolean) => void;
   defaultRecipeId: string;
   dispatchForm: ActionDispatch<[event: StudioFormEvent]>;
-  generatedVisualRelayModes: ComposerChoiceOption<"fast" | "fidelity">[];
+  /** Set by applyRecipe for visual-guidance recipes; consumed after render. */
+  guidanceAfterRenderRef: RefObject<boolean>;
+  hasUnsavedRecipeChanges: boolean;
+  generatedVisualRelayModes: ComposerChoiceOption<VisualRelayMode>[];
   lastVisualGuidanceSourceRef: RefObject<ActiveVisualGuidanceSource>;
-  lastVisualRelayModeRef: RefObject<"fast" | "fidelity">;
+  lastVisualRelayModeRef: RefObject<VisualRelayMode>;
   latestValuesRef: RefObject<GenerationFormValues>;
   options: ComposerOptions | null;
   preferredVisualRelayMode: () => Exclude<VisualRelayMode, "off"> | null;
@@ -39,7 +41,8 @@ export interface UseGuidanceWorkflowsInputs {
   setStyleReferenceUploadError: Dispatch<SetStateAction<string | null>>;
   setSubmitError: Dispatch<SetStateAction<string | null>>;
   setVisualGuidanceSource: Dispatch<SetStateAction<VisualGuidanceSource>>;
-  structureControlCapability: { available: boolean; compatible_models: string[]; modes?: Array<ComposerChoiceOption<StructureControlMode> & { compatible_models: string[]; }>; types: Array<ComposerChoiceOption<StructureControlType>>; default_type: StructureControlType; default_mode?: StructureControlMode; default_strength: number; min_strength: number; max_strength: number; max_upload_bytes: number; } | undefined;
+  /** Absent until the composer options load. */
+  structureControlCapability: ComposerOptions["structure_control"] | undefined;
   structureControlSourceAvailable: boolean;
   structureReference: IdentityReference | null;
   studioWorkflows: StudioWorkflowDefinition[];
@@ -58,6 +61,8 @@ export function useGuidanceWorkflows({
   applyRecipe,
   defaultRecipeId,
   dispatchForm,
+  guidanceAfterRenderRef,
+  hasUnsavedRecipeChanges,
   generatedVisualRelayModes,
   lastVisualGuidanceSourceRef,
   lastVisualRelayModeRef,
@@ -88,6 +93,20 @@ export function useGuidanceWorkflows({
   visualGuidanceSource,
   visualRelayModes,
 }: UseGuidanceWorkflowsInputs) {
+
+  const preferredGuidanceMode = (): GuidanceCanvasMode =>
+    structureReference && structureControlCapability?.available
+      ? "depth"
+      : lastVisualGuidanceSourceRef.current === "reference" && structureControlCapability?.available
+        ? "depth"
+        : styleReferenceAvailable
+          ? "style"
+          : visualRelayModes.some(isActiveVisualRelayMode)
+            ? "relay"
+            : structureControlCapability?.available
+              ? "depth"
+              : "style";
+
   const selectStudioWorkflow = (workflowId: string) => {
     if (workflowId === activeWorkflowId) return;
     const target = studioWorkflows.find((wf) => wf.id === workflowId);
@@ -100,6 +119,14 @@ export function useGuidanceWorkflows({
       null;
 
     if (preferredRecipe) {
+      if (hasUnsavedRecipeChanges) {
+        // Same confirmation as the recipe picker: keep, save, or discard
+        // the unsaved changes before the workflow's recipe replaces them.
+        setRecipeMenuOpen(false);
+        setPendingRecipeId(preferredRecipe.id);
+        setConfirmingRecipeAction("switch");
+        return;
+      }
       applyRecipe(preferredRecipe.id, false);
       return;
     }
@@ -116,6 +143,10 @@ export function useGuidanceWorkflows({
       target && target.models.length > 0 && !target.models.includes(currentModel),
     );
     if (needsModelSwitch && target) {
+      // The Style Reference snapshot belongs to the previous model; restoring
+      // it when guidance turns off below would overwrite the new model's presets.
+      styleReferenceRestoreRef.current = null;
+      styleReferenceGuidanceRestoreRef.current = null;
       setField("model", target.models[0]);
     }
     if (workflowId === "text-to-image") {
@@ -124,26 +155,39 @@ export function useGuidanceWorkflows({
         type: "patch-fields",
         values: { editMode: "" },
       });
-    } else if (workflowId === "image-edit" || workflowId === "remove-background") {
+    } else if (target?.edit_mode) {
       applyGuidanceMode("off");
-      const editMode = workflowId === "remove-background" ? "remove_background" : "instruction";
+      const editMode = target.edit_mode;
+      // Clean starter defaults for edit/cutout: do not inherit heavy 4K upscaling from T2I recipes.
+      const stages = {
+        tiledRedrawEnabled: false,
+        colorMatchEnabled: false,
+        seedvr2Enabled: false,
+        blendEnabled: false,
+        modelUpscaleEnabled: false,
+      };
       dispatchForm({
         type: "patch-fields",
         values: {
           editMode,
           visualRelayMode: "off",
           editUseSourceSize: true,
-          editResolution: "1024",
-          outputFormat: "png",
-          // Clean starter defaults for edit/cutout: do not inherit heavy 4K upscaling from T2I recipes.
-          enhancementPreset: "base-only",
-          enhancementRevision: "1",
-          tiledRedrawEnabled: false,
-          colorMatchEnabled: false,
-          seedvr2Enabled: false,
-          blendEnabled: false,
-          modelUpscaleEnabled: false,
+          ...(options && {
+            editResolution: String(options.limits.reference_resolution.default),
+            outputFormat: options.limits.alpha_output_format,
+          }),
+          ...stages,
+          ...enhancementTypeFields(options?.enhancement.presets ?? [], { ...latestValuesRef.current, ...stages }),
           negativePrompt: "",
+          // Remove background hides the finishing controls; none may run unseen.
+          ...(workflowId === "remove-background"
+            ? {
+                finalCleanup: false,
+                restorationMode: "off" as const,
+                tonalBalance: false,
+                dlss5Enabled: false,
+              }
+            : {}),
         },
       });
     } else if (workflowId === "visual-guidance") {
@@ -151,19 +195,13 @@ export function useGuidanceWorkflows({
         type: "patch-fields",
         values: { editMode: "" },
       });
-      const preferred: GuidanceCanvasMode =
-        structureReference && structureControlCapability?.available
-          ? "depth"
-          : lastVisualGuidanceSourceRef.current === "reference" && structureControlCapability?.available
-            ? "depth"
-            : styleReferenceAvailable
-              ? "style"
-              : visualRelayModes.some(isActiveVisualRelayMode)
-                ? "relay"
-                : structureControlCapability?.available
-                  ? "depth"
-                  : "style";
-      applyGuidanceMode(preferred);
+      if (needsModelSwitch) {
+        // applyGuidanceMode snapshots the form for restoring later; wait
+        // until the new model's values have rendered.
+        guidanceAfterRenderRef.current = true;
+      } else {
+        applyGuidanceMode(preferredGuidanceMode());
+      }
     }
     setSubmitError(null);
   };
@@ -179,6 +217,10 @@ export function useGuidanceWorkflows({
     setStructureUploadError(null);
     setStyleReferenceUploadError(null);
     setSubmitError(null);
+
+    // Re-entering Style Reference would re-snapshot its own forced values
+    // (8 steps, CFG 1, filtered LoRAs) over the settings to restore.
+    if (nextMode === "style" && styleReferenceEnabled) return;
 
     if (nextMode === "off") {
       if (visualGuidanceSource !== "off") {
@@ -205,15 +247,13 @@ export function useGuidanceWorkflows({
     }
 
     const clearConflicting = latestValuesRef.current.tiledRedrawEnabled ||
-      latestValuesRef.current.anatomyReview ||
       Number(latestValuesRef.current.negativeGuidanceStrength) > 0;
     const conflictPatch: Partial<GenerationFormValues> = clearConflicting
       ? {
           tiledRedrawEnabled: false,
           colorMatchEnabled: false,
-          anatomyReview: false,
           negativeGuidanceStrength: "0",
-          ...enhancementTypeFields(options?.enhancement?.presets ?? [], {
+          ...enhancementTypeFields(options?.enhancement.presets ?? [], {
             ...latestValuesRef.current,
             tiledRedrawEnabled: false,
             colorMatchEnabled: false,
@@ -234,7 +274,7 @@ export function useGuidanceWorkflows({
     } else if (nextMode === "depth") {
       setStyleReferenceEnabled(false);
       const compatibleModel = !structureControlSourceAvailable
-        ? structureControlCapability?.compatible_models?.[0]
+        ? structureControlCapability?.compatible_models[0]
         : undefined;
       if (compatibleModel) {
         setField("model", compatibleModel);
@@ -256,7 +296,7 @@ export function useGuidanceWorkflows({
       }
       lastVisualGuidanceSourceRef.current = "generated";
       setVisualGuidanceSource("generated");
-      const modeId = preferredVisualRelayMode() ?? activeRelayModes[0]?.id ?? "fast";
+      const modeId = preferredVisualRelayMode() ?? activeRelayModes[0]?.id ?? "off";
       lastVisualRelayModeRef.current = modeId;
       dispatchForm({
         type: "patch-fields",
@@ -264,6 +304,14 @@ export function useGuidanceWorkflows({
       });
     }
   };
+
+  useEffect(() => {
+    if (!guidanceAfterRenderRef.current) return;
+    guidanceAfterRenderRef.current = false;
+    if (activeWorkflowId !== "visual-guidance") {
+      applyGuidanceMode(preferredGuidanceMode());
+    }
+  });
 
   return {
     applyGuidanceMode,

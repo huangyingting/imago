@@ -99,12 +99,7 @@ class JobRoutes:
                 self.identity_references.submission_guard()
                 if (
                     self.identity_references is not None
-                    and (
-                        payload.get("identity") is not None
-                        or payload.get("control") is not None
-                        or payload.get("style_reference") is not None
-                        or payload.get("edit") is not None
-                    )
+                    and payload.get("references") is not None
                 )
                 else nullcontext()
             )

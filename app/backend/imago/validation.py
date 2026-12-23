@@ -2,18 +2,15 @@
 
 from __future__ import annotations
 
-import functools
 import ipaddress
 import math
 import os
 import tempfile
-from dataclasses import replace
 from numbers import Integral, Real
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 import torch
-from safetensors import SafetensorError, safe_open
 
 from . import (
     blend,
@@ -25,27 +22,45 @@ from . import (
     image_output,
     loaders,
     resolution,
-    sampling,
+    tiled_redraw,
     tonal_balance,
     visual_relay,
 )
-from .anatomy_review import ON_REJECT_ACTIONS as ANATOMY_ON_REJECT_ACTIONS
 from .int8 import INT8_BACKENDS
+from .limits import MAX_PROMPT_LENGTH, MAX_SEED, MAX_SEEDVR2_SEED, NEGATIVE_GUIDANCE_CFG
 from .marlin import WEIGHT_ONLY_FP8_BACKENDS
 from .negative_prompt import validate_negative_prompt
 from .backends.registry import descriptor_for
 from .bundles import backend_for_model
-from .planning import (
-    ACCELERATION_MODES,
-    STYLE_REFERENCE_ADAPTER,
-    resolve_execution_plan,
-)
+from .planning import ACCELERATION_MODES, resolve_execution_plan
 from .profiles import CONFIG_SCHEMA
 from .seedvr2 import FP8_BACKENDS
+from .seedvr2.color_fix import COLOR_CORRECTIONS
 
 if TYPE_CHECKING:
     from .backends.base import BackendDescriptor
+    from .planning import ExecutionPlan
     from .workflow import WorkflowConfig
+
+
+# Request bounds this module enforces. http_api.composer_limits() publishes
+# them so the Studio checks a submission against the same numbers.
+MAX_REFERENCE_RESOLUTION = 4096
+REFERENCE_RESOLUTION_MULTIPLE = 32
+NEGATIVE_GUIDANCE_STRENGTH_RANGE = (0.0, 1.0)
+TILED_REDRAW_DENOISE_RANGE = (0.0, 1.0)
+MIN_TILED_REDRAW_CFG = 1.0
+COLOR_MATCH_STRENGTH_RANGE = (0.0, 1.0)
+BLEND_FACTOR_RANGE = (0.0, 1.0)
+MODEL_UPSCALE_RESOLUTION_RANGE = (64, 4096)
+PROMPT_ADHERENCE_STRENGTH_RANGE = (0.0, 2.0)
+PROMPT_ADHERENCE_TEXT_SCALE_RANGE = (0.25, 4.0)
+
+
+def _within(value: float, bounds: tuple[float, float], option: str) -> None:
+    low, high = bounds
+    if not low <= value <= high:
+        raise ValueError(f"{option} must be between {low:g} and {high:g}")
 
 
 class DeviceConfigurationError(RuntimeError):
@@ -104,12 +119,7 @@ def _validate_names_and_text(cfg: WorkflowConfig) -> None:
         ("tiled-redraw-traversal", cfg.tiled_redraw_traversal),
         ("color-match-method", cfg.color_match_method),
         ("blend-mode", cfg.blend_mode),
-        ("edit-lora", cfg.edit_lora_name),
         ("visual-relay-mode", cfg.visual_relay_mode),
-        ("visual-relay-control", cfg.visual_relay_control_name),
-        ("visual-relay-depth-model", cfg.visual_relay_depth_model_name),
-        ("structure-control-type", cfg.structure_control_type),
-        ("structure-control-mode", cfg.structure_control_mode),
         ("state-dir", cfg.state_dir),
         ("output-dir", cfg.output_dir),
         ("job-output-dir", cfg.job_output_dir),
@@ -154,30 +164,28 @@ def _validate_names_and_text(cfg: WorkflowConfig) -> None:
         "visual-relay-grounding-system-prompt",
         allow_empty=True,
     )
-    for option, value in (
-        ("edit-subject-image", cfg.edit_subject_image),
-        ("edit-scene-image", cfg.edit_scene_image),
-        ("edit-subject-boost-mask", cfg.edit_subject_boost_mask),
-        ("structure-control-image", cfg.structure_control_image),
-    ):
-        if value is not None:
-            _string(value, option)
-    if not isinstance(cfg.style_reference_images, tuple):
-        raise ValueError("style-reference-images must be an immutable tuple")
-    if not isinstance(cfg.style_reference_ids, tuple):
-        raise ValueError("style-reference-ids must be an immutable tuple")
-    for index, image in enumerate(cfg.style_reference_images, start=1):
-        _string(image, f"style-reference-image {index}")
-    for index, reference_id in enumerate(cfg.style_reference_ids, start=1):
-        _string(reference_id, f"style-reference-id {index}")
-    if cfg.style_reference_ids and (
-        len(cfg.style_reference_ids) != len(cfg.style_reference_images)
-    ):
-        raise ValueError(
-            "style-reference IDs must match the configured images"
-        )
-    if len(set(cfg.style_reference_ids)) != len(cfg.style_reference_ids):
-        raise ValueError("style-reference IDs must be unique")
+    if cfg.reference_mode is not None:
+        _string(cfg.reference_mode, "reference-mode")
+    if not isinstance(cfg.references, tuple):
+        raise ValueError("references must be an immutable tuple")
+    for index, reference in enumerate(cfg.references, start=1):
+        if not isinstance(reference, tuple) or len(reference) != 3:
+            raise ValueError(f"reference {index} must be (role, path, id)")
+        role, path, reference_id = reference
+        _string(role, f"reference {index} role")
+        _string(path, f"reference {index} path")
+        _string(reference_id, f"reference {index} id", allow_empty=True)
+    _string(cfg.reference_variant, "reference-variant", allow_empty=True)
+    if cfg.reference_resolution is not None:
+        _integer(cfg.reference_resolution, "reference-resolution")
+        if (
+            not 0 <= cfg.reference_resolution <= MAX_REFERENCE_RESOLUTION
+            or cfg.reference_resolution % REFERENCE_RESOLUTION_MULTIPLE
+        ):
+            raise ValueError(
+                "reference-resolution must be a multiple of "
+                f"{REFERENCE_RESOLUTION_MULTIPLE} between 0 and {MAX_REFERENCE_RESOLUTION}"
+            )
     if (
         not isinstance(cfg.default_recipe_id, str)
         or not cfg.default_recipe_id
@@ -248,10 +256,10 @@ def _validate_lora_entries(cfg: WorkflowConfig) -> None:
                     f"LoRA trigger bucket {index} trigger {trigger_index} "
                     "must be trimmed"
                 )
-            if len(trigger) > 32_768:
+            if len(trigger) > MAX_PROMPT_LENGTH:
                 raise ValueError(
                     f"LoRA trigger bucket {index} trigger {trigger_index} "
-                    "must be at most 32768 characters"
+                    f"must be at most {MAX_PROMPT_LENGTH} characters"
                 )
             if trigger in seen_triggers:
                 raise ValueError(
@@ -285,11 +293,10 @@ def _validate_value_types(cfg: WorkflowConfig) -> None:
         ("prompt-adherence-strength", cfg.prompt_adherence_strength),
         ("prompt-adherence-text-scale", cfg.prompt_adherence_text_scale),
         ("negative-guidance-strength", cfg.negative_guidance_strength),
-        ("edit-lora-strength", cfg.edit_lora_strength),
         ("edit-subject-boost", cfg.edit_subject_boost),
         ("edit-scene-boost", cfg.edit_scene_boost),
         ("visual-relay-depth-strength", cfg.visual_relay_depth_strength),
-        ("structure-control-strength", cfg.structure_control_strength),
+        ("reference-strength", cfg.reference_strength),
         (
             "visual-relay-clean-reference-boost",
             cfg.visual_relay_clean_reference_boost,
@@ -317,7 +324,8 @@ def _validate_value_types(cfg: WorkflowConfig) -> None:
         ("save-intermediates", cfg.save_intermediates),
         ("service-mode", cfg.service_mode),
         ("mcp-enabled", cfg.mcp_enabled),
-        ("anatomy-review", cfg.anatomy_review),
+        ("vae-degrid", cfg.vae_degrid),
+        ("seedvr2-degrid", cfg.seedvr2.degrid),
     ):
         if not isinstance(value, bool):
             raise ValueError(f"{option} must be true or false")
@@ -325,16 +333,7 @@ def _validate_value_types(cfg: WorkflowConfig) -> None:
 
 def _validate_backend_inputs(cfg: WorkflowConfig, descriptor: BackendDescriptor) -> None:
     """Inputs the selected backend must declare support for."""
-    if cfg.edit_source_image:
-        if cfg.edit_mode not in descriptor.edit_modes:
-            raise ValueError(f"model does not support edit mode {cfg.edit_mode!r}")
-        if cfg.edit_mask_image and not descriptor.edit_mask:
-            raise ValueError("model does not support edit masks")
-        if cfg.edit_mode == "inpaint" and not cfg.edit_mask_image:
-            raise ValueError("inpaint requires an edit mask")
-        if not 0 <= cfg.edit_strength <= 1:
-            raise ValueError("edit strength must be between 0 and 1")
-    if "krea2_negative" in descriptor.guidance_modes:
+    if descriptor.implements("negative_guidance"):
         validate_negative_prompt(cfg.negative_prompt)
 
 
@@ -348,36 +347,23 @@ def _validate_runtime_settings(cfg: WorkflowConfig) -> None:
     _positive(cfg.multiple_of, "multiple-of")
     if cfg.multiple_of % 8:
         raise ValueError("multiple-of must be divisible by 8")
-    if cfg.anatomy_review:
-        _positive(cfg.anatomy_review_attempts, "anatomy-review-attempts")
-        _positive(cfg.anatomy_review_grounding_px, "anatomy-review-grounding-px")
-        _positive(
-            cfg.anatomy_review_max_new_tokens,
-            "anatomy-review-max-new-tokens",
-        )
-        if cfg.anatomy_review_on_reject not in ANATOMY_ON_REJECT_ACTIONS:
-            choices = ", ".join(ANATOMY_ON_REJECT_ACTIONS)
-            raise ValueError(
-                f"anatomy-review-on-reject must be one of: {choices}"
-            )
-        if not cfg.anatomy_review_instruction.strip():
-            raise ValueError("anatomy-review-instruction must not be empty")
     _positive(cfg.quality, "quality")
     if cfg.quality > 100:
         raise ValueError("quality must be between 1 and 100")
     _positive(cfg.cfg, "cfg")
-    if not 0 <= cfg.negative_guidance_strength <= 1:
-        raise ValueError(
-            "negative-guidance-strength must be between 0 and 1"
-        )
+    _within(
+        cfg.negative_guidance_strength,
+        NEGATIVE_GUIDANCE_STRENGTH_RANGE,
+        "negative-guidance-strength",
+    )
     if cfg.negative_guidance_strength:
-        if cfg.cfg != 1.0:
+        if cfg.cfg != NEGATIVE_GUIDANCE_CFG:
             raise ValueError(
-                "negative-guidance-strength requires cfg=1"
+                f"negative-guidance-strength requires cfg={NEGATIVE_GUIDANCE_CFG:g}"
             )
-        if cfg.run_tiled_redraw and cfg.tiled_redraw_cfg != 1.0:
+        if cfg.run_tiled_redraw and cfg.tiled_redraw_cfg != NEGATIVE_GUIDANCE_CFG:
             raise ValueError(
-                "negative-guidance-strength requires tiled-redraw-cfg=1"
+                f"negative-guidance-strength requires tiled-redraw-cfg={NEGATIVE_GUIDANCE_CFG:g}"
             )
         if not cfg.negative_prompt.strip():
             raise ValueError(
@@ -393,8 +379,8 @@ def _validate_runtime_settings(cfg: WorkflowConfig) -> None:
         raise ValueError(
             f"unsupported acceleration mode {cfg.acceleration_mode!r}"
         )
-    if cfg.extension not in {"png", "jpg", "jpeg", "webp"}:
-        raise ValueError("extension must be png, jpg, jpeg, or webp")
+    if cfg.extension not in image_output.OUTPUT_EXTENSIONS:
+        raise ValueError(f"extension must be one of: {', '.join(image_output.OUTPUT_EXTENSIONS)}")
     try:
         api_address = ipaddress.ip_address(cfg.api_host)
     except ValueError as exc:
@@ -437,12 +423,9 @@ def _validate_runtime_settings(cfg: WorkflowConfig) -> None:
             )
 
 
-def _validate_sampling_and_edit(cfg: WorkflowConfig, descriptor: BackendDescriptor) -> None:
-    """Sampler, seed variance, prompt adherence, and identity edit settings."""
-    if cfg.sampler_name not in sampling.SAMPLERS:
-        raise ValueError(f"unsupported sampler {cfg.sampler_name!r}")
-    if cfg.scheduler not in descriptor.schedulers:
-        raise ValueError(f"unsupported scheduler {cfg.scheduler!r}")
+def _validate_sampling_and_edit(cfg: WorkflowConfig) -> None:
+    """Seed variance, prompt adherence, and identity edit settings (the
+    sampler and scheduler are the backend's, checked when planning)."""
     if not 0 <= cfg.seed_variance_strength <= 100:
         raise ValueError("seed-variance-strength must be between 0 and 100")
     if not 0 < cfg.seed_variance_percent <= 100:
@@ -459,226 +442,28 @@ def _validate_sampling_and_edit(cfg: WorkflowConfig, descriptor: BackendDescript
         raise ValueError(
             "seed-variance-mask-starts-at must be beginning or end"
         )
-    if not 0 <= cfg.prompt_adherence_strength <= 2:
-        raise ValueError("prompt-adherence-strength must be between 0 and 2")
-    if not 0.25 <= cfg.prompt_adherence_text_scale <= 4:
-        raise ValueError("prompt-adherence-text-scale must be between 0.25 and 4")
-    if not 0 <= cfg.edit_grounding_px <= 4096:
-        raise ValueError("edit-grounding-px must be between 0 and 4096")
-    if cfg.edit_lora_strength < 0:
-        raise ValueError("edit-lora-strength must be non-negative")
-    if cfg.edit_enabled and cfg.edit_lora_strength == 0:
-        raise ValueError(
-            "edit-lora-strength must be greater than zero in edit mode"
-        )
-    if not 0 <= cfg.edit_subject_boost <= 1000:
-        raise ValueError("edit-subject-boost must be between 0 and 1000")
-    if not 0 <= cfg.edit_scene_boost <= 1000:
-        raise ValueError("edit-scene-boost must be between 0 and 1000")
-    if cfg.edit_scene_image is not None and not cfg.edit_enabled:
-        raise ValueError("edit-scene-image requires edit-subject-image")
-    if cfg.edit_subject_boost_mask is not None and not cfg.edit_enabled:
-        raise ValueError(
-            "edit-subject-boost-mask requires edit-subject-image"
-        )
-    if cfg.edit_enabled and cfg.run_tiled_redraw:
-        raise ValueError(
-            "tiled redraw is not supported in identity edit mode"
-        )
+    _within(
+        cfg.prompt_adherence_strength,
+        PROMPT_ADHERENCE_STRENGTH_RANGE,
+        "prompt-adherence-strength",
+    )
+    _within(
+        cfg.prompt_adherence_text_scale,
+        PROMPT_ADHERENCE_TEXT_SCALE_RANGE,
+        "prompt-adherence-text-scale",
+    )
+    # Settings a backend owns (such as its reference modes' tuning) are
+    # checked by that backend.
+    from .backends.registry import registered_descriptors
+
+    for registered in registered_descriptors():
+        registered.validate_config(cfg)
 
 
 def _validate_visual_guidance(cfg: WorkflowConfig) -> None:
-    """Visual relay and structure control."""
-    if cfg.visual_relay_mode not in visual_relay.MODES:
-        raise ValueError(
-            "visual-relay-mode must be off, fast, or fidelity"
-        )
-    if cfg.visual_relay_mode != "off":
-        if cfg.edit_enabled:
-            raise ValueError(
-                "visual relay cannot be combined with uploaded Identity Edit "
-                "references"
-            )
-        if cfg.batch_size != 1:
-            raise ValueError("visual relay requires batch-size=1")
-        if cfg.cfg != 1.0:
-            raise ValueError("visual relay requires cfg=1")
-        if cfg.negative_guidance_strength:
-            raise ValueError(
-                "visual relay does not support negative-conditioning guidance"
-            )
-        if cfg.seed_variance_strength:
-            raise ValueError("visual relay does not support seed variance")
-        if (
-            cfg.prompt_adherence_strength
-            or cfg.prompt_adherence_text_scale != 1.0
-        ):
-            raise ValueError("visual relay requires prompt adherence to be disabled")
-        if cfg.anatomy_review:
-            raise ValueError("visual relay does not support anatomy review")
-        if cfg.run_tiled_redraw:
-            raise ValueError("visual relay does not support tiled redraw")
-        if not 256 <= cfg.visual_relay_source_longest_side <= 2048:
-            raise ValueError(
-                "visual-relay-source-longest-side must be between 256 and 2048"
-            )
-        if cfg.visual_relay_source_longest_side % 32:
-            raise ValueError(
-                "visual-relay-source-longest-side must be divisible by 32"
-            )
-        if not 0 <= cfg.visual_relay_grounding_px <= 4096:
-            raise ValueError(
-                "visual-relay-grounding-px must be between 0 and 4096"
-            )
-        if not 0 < cfg.visual_relay_depth_strength <= 2:
-            raise ValueError(
-                "visual-relay-depth-strength must be greater than 0 and at most 2"
-            )
-        if not 0 <= cfg.visual_relay_clean_reference_boost <= 1000:
-            raise ValueError(
-                "visual-relay-clean-reference-boost must be between 0 and 1000"
-            )
-        if (
-            cfg.visual_relay_mode == "fidelity"
-            and cfg.visual_relay_clean_reference_boost == 0
-        ):
-            raise ValueError(
-                "visual relay fidelity requires a positive clean-reference boost"
-            )
-    if cfg.structure_control_type != "depth":
-        raise ValueError("structure-control-type must be depth")
-    if cfg.structure_control_mode not in visual_relay.MODES - {"off"}:
-        raise ValueError(
-            "structure-control-mode must be fast or fidelity"
-        )
-    if not 0 < cfg.structure_control_strength <= 2:
-        raise ValueError(
-            "structure-control-strength must be greater than 0 and at most 2"
-        )
-    if cfg.structure_control_enabled:
-        if cfg.edit_enabled:
-            raise ValueError(
-                "structure control cannot be combined with uploaded Identity "
-                "Edit references"
-            )
-        if cfg.visual_relay_mode != "off":
-            raise ValueError(
-                "structure control cannot be combined with visual relay"
-            )
-        if cfg.batch_size != 1:
-            raise ValueError("structure control requires batch-size=1")
-        if cfg.cfg != 1.0:
-            raise ValueError("structure control requires cfg=1")
-        if cfg.negative_guidance_strength:
-            raise ValueError(
-                "structure control does not support negative-conditioning "
-                "guidance"
-            )
-        if cfg.seed_variance_strength:
-            raise ValueError(
-                "structure control does not support seed variance"
-            )
-        if (
-            cfg.prompt_adherence_strength
-            or cfg.prompt_adherence_text_scale != 1.0
-        ):
-            raise ValueError(
-                "structure control requires prompt adherence to be disabled"
-            )
-        if cfg.anatomy_review:
-            raise ValueError(
-                "structure control does not support anatomy review"
-            )
-        if cfg.run_tiled_redraw:
-            raise ValueError(
-                "structure control does not support tiled redraw"
-            )
-        if (
-            cfg.structure_control_mode == "fidelity"
-            and cfg.visual_relay_clean_reference_boost == 0
-        ):
-            raise ValueError(
-                "structure control fidelity requires a positive "
-                "clean-reference boost"
-            )
-
-
-def _validate_style_reference(cfg: WorkflowConfig) -> None:
-    """Style reference settings."""
-    if cfg.style_reference_enabled:
-        reference_count = len(cfg.style_reference_images)
-        if not 1 <= reference_count <= 2:
-            raise ValueError("Style Reference requires one or two images")
-        if cfg.steps != 8:
-            raise ValueError("Style Reference requires exactly 8 steps")
-        if cfg.cfg != 1.0:
-            raise ValueError("Style Reference requires CFG 1")
-        if cfg.edit_enabled:
-            raise ValueError(
-                "Style Reference cannot be combined with Identity Edit"
-            )
-        if cfg.structure_control_enabled:
-            raise ValueError(
-                "Style Reference cannot be combined with structure control"
-            )
-        if cfg.visual_relay_mode != "off":
-            raise ValueError(
-                "Style Reference cannot be combined with visual relay"
-            )
-        if cfg.performance_mode != "standard":
-            raise ValueError(
-                "Style Reference requires Standard performance"
-            )
-        if cfg.variation_mode != "stable":
-            raise ValueError("Style Reference requires Stable variation")
-        if cfg.batch_size != 1:
-            raise ValueError("Style Reference requires batch-size=1")
-        loras = cfg.resolve_loras()
-        lora_catalog = cfg.resolve_lora_catalog()
-        compatible_names = {
-            name
-            for name, entry in lora_catalog.items()
-            if (
-                entry.kind == "character"
-                or entry.style_reference_compatible
-            )
-        }
-        character_count = sum(
-            lora_catalog.get(name) is not None
-            and lora_catalog[name].kind == "character"
-            for name, _strength in loras
-        )
-        if character_count > 1 or any(
-            name not in compatible_names for name, _strength in loras
-        ):
-            raise ValueError(
-                "Style Reference supports at most one catalogued character "
-                "and only explicitly compatible LoRAs"
-            )
-        if cfg.negative_guidance_strength:
-            raise ValueError(
-                "Style Reference does not support negative-conditioning "
-                "guidance"
-            )
-        if cfg.seed_variance_strength:
-            raise ValueError(
-                "Style Reference does not support seed variance"
-            )
-        if (
-            cfg.prompt_adherence_strength
-            or cfg.prompt_adherence_text_scale != 1.0
-        ):
-            raise ValueError(
-                "Style Reference requires prompt adherence to be disabled"
-            )
-        if cfg.anatomy_review:
-            raise ValueError(
-                "Style Reference does not support anatomy review"
-            )
-        if cfg.run_tiled_redraw:
-            raise ValueError(
-                "Style Reference does not support tiled redraw"
-            )
+    """Visual relay mode; the backend offering relay validates the rest."""
+    if cfg.visual_relay_mode not in visual_relay.modes():
+        raise ValueError(f"visual-relay-mode must be one of: {', '.join(visual_relay.modes())}")
 
 
 def _validate_canvas_and_loras(cfg: WorkflowConfig) -> None:
@@ -699,17 +484,8 @@ def _validate_canvas_and_loras(cfg: WorkflowConfig) -> None:
         _integer(cfg.height, "height")
         _positive(cfg.width, "width")
         _positive(cfg.height, "height")
-        if cfg.width % 8 or cfg.height % 8:
-            raise ValueError("width and height must be multiples of 8")
     else:
         cfg.resolve_size()
-    if cfg.visual_relay_mode != "off" or cfg.structure_control_enabled:
-        relay_width, relay_height = cfg.resolve_size()
-        if relay_width * relay_height > 4_300_000:
-            raise ValueError(
-                "depth-controlled target must not exceed 4,300,000 pixels; "
-                "use SeedVR2 for larger output"
-            )
 
 
 def _validate_enhancements(cfg: WorkflowConfig) -> None:
@@ -717,47 +493,46 @@ def _validate_enhancements(cfg: WorkflowConfig) -> None:
     if cfg.run_tiled_redraw:
         _integer(cfg.tiled_redraw_steps, "tiled-redraw-steps")
         _integer(cfg.tiled_redraw_seed, "tiled-redraw-seed")
-        _integer(cfg.tiled_redraw_mask_blur, "tiled redraw mask blur")
-        _integer(cfg.tiled_redraw_tile_padding, "tiled redraw tile padding")
         _number(cfg.tiled_redraw_upscale_by, "tiled-redraw-upscale-by")
         _number(cfg.tiled_redraw_denoise, "tiled-redraw-denoise")
         _number(cfg.tiled_redraw_cfg, "tiled redraw cfg")
         _positive(cfg.tiled_redraw_steps, "tiled-redraw-steps")
         _positive(cfg.tiled_redraw_upscale_by, "tiled-redraw-upscale-by")
-        if cfg.tiled_redraw_sampler_name not in sampling.SAMPLERS:
+        refine = descriptor_for(backend_for_model(
+            cfg.model_root, cfg.tiled_redraw_model_name or cfg.dit_model_name,
+        ))
+        if not refine.supports("refine"):
+            raise ValueError(f"{refine.display_name} does not support refinement")
+        if cfg.tiled_redraw_sampler_name not in refine.samplers:
             raise ValueError(
-                f"unsupported tiled redraw sampler {cfg.tiled_redraw_sampler_name!r}"
+                f"{refine.display_name} refine does not support sampler "
+                f"{cfg.tiled_redraw_sampler_name!r}; choose one of: {', '.join(refine.samplers)}"
             )
-        if cfg.tiled_redraw_scheduler not in sampling.SCHEDULERS:
+        if cfg.tiled_redraw_scheduler not in refine.schedulers:
             raise ValueError(
-                f"unsupported tiled redraw scheduler {cfg.tiled_redraw_scheduler!r}"
+                f"{refine.display_name} refine does not support scheduler "
+                f"{cfg.tiled_redraw_scheduler!r}; choose one of: {', '.join(refine.schedulers)}"
             )
-        if cfg.tiled_redraw_traversal not in {
-            "checkerboard",
-            "linear",
-            "disabled",
-        }:
+        if cfg.tiled_redraw_cfg != 1.0 and "cfg" not in refine.guidance_modes:
+            raise ValueError(f"{refine.display_name} refine requires CFG 1")
+        if cfg.tiled_redraw_cfg < MIN_TILED_REDRAW_CFG:
+            raise ValueError(f"tiled redraw cfg must be at least {MIN_TILED_REDRAW_CFG:g}")
+        if cfg.tiled_redraw_traversal not in tiled_redraw.TRAVERSALS:
             raise ValueError(
                 "unsupported tiled redraw traversal "
                 f"{cfg.tiled_redraw_traversal!r}"
             )
-        if not 0 <= cfg.tiled_redraw_denoise <= 1:
-            raise ValueError("tiled-redraw-denoise must be between 0 and 1")
-        if cfg.tiled_redraw_cfg != 1.0:
-            raise ValueError(
-                "tiled redraw cfg must be 1.0; non-unit CFG is not implemented"
-            )
-        if not 0 <= cfg.tiled_redraw_seed <= (1 << 64) - 1:
+        _within(cfg.tiled_redraw_denoise, TILED_REDRAW_DENOISE_RANGE, "tiled-redraw-denoise")
+        if not 0 <= cfg.tiled_redraw_seed <= MAX_SEED:
             raise ValueError("tiled-redraw-seed must be an unsigned 64-bit integer")
-        if cfg.tiled_redraw_mask_blur < 0:
-            raise ValueError("tiled redraw mask blur must be non-negative")
-        if cfg.tiled_redraw_tile_padding < 0:
-            raise ValueError("tiled redraw tile padding must be non-negative")
     if cfg.run_model_upscale:
         _string(cfg.model_upscale_name, "model-upscale-model")
         _integer(cfg.model_upscale_resolution, "model-upscale-resolution")
-        if not 64 <= cfg.model_upscale_resolution <= 4096:
-            raise ValueError("model-upscale-resolution must be between 64 and 4096")
+        _within(
+            cfg.model_upscale_resolution,
+            MODEL_UPSCALE_RESOLUTION_RANGE,
+            "model-upscale-resolution",
+        )
         if cfg.run_seedvr2 or cfg.run_tiled_redraw or cfg.run_blend:
             raise ValueError(
                 "model upscale cannot be combined with tiled redraw, SeedVR2, or blend"
@@ -789,9 +564,9 @@ def _validate_enhancements(cfg: WorkflowConfig) -> None:
         _positive(cfg.seedvr2.resolution, "seedvr2-resolution")
         _positive(cfg.seedvr2.max_resolution, "seedvr2-max-resolution")
         _positive(cfg.seedvr2.sample_steps, "SeedVR2 sample steps")
-        if not 0 <= cfg.seedvr2.seed <= (1 << 32) - 1:
+        if not 0 <= cfg.seedvr2.seed <= MAX_SEEDVR2_SEED:
             raise ValueError("seedvr2-seed must be an unsigned 32-bit integer")
-        if cfg.seedvr2.color_correction not in {"none", "wavelet", "adain", "lab"}:
+        if cfg.seedvr2.color_correction not in COLOR_CORRECTIONS:
             raise ValueError(
                 f"unsupported SeedVR2 color correction {cfg.seedvr2.color_correction!r}"
             )
@@ -807,12 +582,10 @@ def _validate_enhancements(cfg: WorkflowConfig) -> None:
                 raise ValueError(
                     "SeedVR2 VAE tile overlap must be non-negative and smaller than the tile"
                 )
-    if not 0 <= cfg.color_match_strength <= 1:
-        raise ValueError("color-match-strength must be between 0 and 1")
+    _within(cfg.color_match_strength, COLOR_MATCH_STRENGTH_RANGE, "color-match-strength")
     if cfg.color_match_method not in color_match.METHODS:
         raise ValueError(f"unsupported color-match method {cfg.color_match_method!r}")
-    if not 0 <= cfg.blend_factor <= 1:
-        raise ValueError("blend-factor must be between 0 and 1")
+    _within(cfg.blend_factor, BLEND_FACTOR_RANGE, "blend-factor")
     if cfg.blend_mode not in blend.MODES:
         raise ValueError(f"unsupported blend mode {cfg.blend_mode!r}")
     final_cleanup.validate_strength(cfg.final_cleanup_strength)
@@ -828,39 +601,41 @@ def _validate_enhancements(cfg: WorkflowConfig) -> None:
         )
 
 
+def expected_output_size(cfg: WorkflowConfig) -> tuple[int, int]:
+    """The pixel dimensions the configured pipeline writes. A tiled redraw
+    scales to its refine model's tile multiple."""
+    redraw_multiple = (
+        descriptor_for(backend_for_model(
+            cfg.model_root, cfg.tiled_redraw_model_name or cfg.dit_model_name,
+        )).refine_tiling.multiple
+        if cfg.run_tiled_redraw
+        else 1
+    )
+    return resolution.expected_output_dimensions(
+        *cfg.resolve_size(),
+        tiled_redraw_enabled=cfg.run_tiled_redraw,
+        tiled_redraw_upscale_by=cfg.tiled_redraw_upscale_by,
+        tiled_redraw_multiple=redraw_multiple,
+        seedvr2_enabled=cfg.run_seedvr2,
+        seedvr2_resolution=cfg.seedvr2.resolution,
+        seedvr2_max_resolution=cfg.seedvr2.max_resolution,
+        model_upscale_enabled=cfg.run_model_upscale,
+        model_upscale_resolution=cfg.model_upscale_resolution,
+    )
+
+
 def _validate_mode_combinations(cfg: WorkflowConfig) -> None:
-    """Fast/Explore and DLSS5 combinations with other features."""
-    if cfg.performance_mode == "fast" or cfg.variation_mode == "explore":
-        if cfg.negative_guidance_strength:
-            raise ValueError(
-                "Fast performance and Explore variation do not support "
-                "negative guidance"
-            )
-        if cfg.seed_variance_strength:
-            raise ValueError(
-                "Fast performance and Explore variation do not support "
-                "seed variance"
-            )
-        if cfg.prompt_adherence_strength:
-            raise ValueError(
-                "Fast performance and Explore variation do not support "
-                "prompt-adherence shaping"
-            )
+    """DLSS5 combinations with other features."""
     if cfg.run_dlss5 and cfg.dlss5_intensity > 0:
-        output_size = resolution.expected_output_dimensions(
-            *cfg.resolve_size(),
-            tiled_redraw_enabled=cfg.run_tiled_redraw,
-            tiled_redraw_upscale_by=cfg.tiled_redraw_upscale_by,
-            seedvr2_enabled=cfg.run_seedvr2,
-            seedvr2_resolution=cfg.seedvr2.resolution,
-            seedvr2_max_resolution=cfg.seedvr2.max_resolution,
-            model_upscale_enabled=cfg.run_model_upscale,
-            model_upscale_resolution=cfg.model_upscale_resolution,
+        output_size = (
+            cfg.resolve_size()
+            if cfg.dlss5_position == "before-upscale"
+            else expected_output_size(cfg)
         )
-        if cfg.dlss5_position == "before-upscale":
-            output_size = cfg.resolve_size()
-        if min(output_size) < 33:
-            raise ValueError("DLSS 5 needs at least 33 pixels on each input side")
+        if min(output_size) < dlss5.MIN_INPUT_SIDE:
+            raise ValueError(
+                f"DLSS 5 needs at least {dlss5.MIN_INPUT_SIDE} pixels on each input side"
+            )
 
 
 def validate_settings(cfg: WorkflowConfig) -> None:
@@ -871,9 +646,8 @@ def validate_settings(cfg: WorkflowConfig) -> None:
     descriptor = descriptor_for(backend_for_model(cfg.model_root, cfg.dit_model_name))
     _validate_backend_inputs(cfg, descriptor)
     _validate_runtime_settings(cfg)
-    _validate_sampling_and_edit(cfg, descriptor)
+    _validate_sampling_and_edit(cfg)
     _validate_visual_guidance(cfg)
-    _validate_style_reference(cfg)
     _validate_canvas_and_loras(cfg)
     _validate_enhancements(cfg)
     _validate_mode_combinations(cfg)
@@ -910,274 +684,9 @@ def _required_input_file(name: str, label: str) -> Path:
     return path
 
 
-@functools.lru_cache(maxsize=128)
-def _inspect_edit_vision_weights(
-    path: str, mtime_ns: int, size: int,
-) -> str | None:
-    del mtime_ns, size
-    prefix = "model.visual."
-    with safe_open(path, framework="pt", device="cpu") as checkpoint:
-        visual_keys = [
-            key for key in checkpoint.keys()
-            if key.startswith(prefix)
-        ]
-        if not visual_keys:
-            return (
-                "identity edit requires a Qwen3-VL checkpoint with vision weights"
-            )
-        quantized = any(
-            key.endswith(".comfy_quant")
-            or checkpoint.get_slice(key).get_dtype().startswith("F8")
-            for key in visual_keys
-        )
-    if quantized:
-        return (
-            "grounded editing currently requires compute-dtype Qwen "
-            "vision weights"
-        )
-    return None
-
-
-def _validate_edit_vision_weights(text_encoder: Path) -> None:
-    st = text_encoder.stat()
-    error = _inspect_edit_vision_weights(
-        str(text_encoder), st.st_mtime_ns, st.st_size
-    )
-    if error is not None:
-        raise ValueError(error)
-
-
-@functools.lru_cache(maxsize=128)
-def _inspect_depth_control_dit_weights(
-    path: str, mtime_ns: int, size: int,
-) -> str | None:
-    del mtime_ns, size
-    with safe_open(path, framework="pt", device="cpu") as checkpoint:
-        keys = set(checkpoint.keys())
-    has_first = any(
-        key == "first.weight" or key.endswith(".first.weight")
-        for key in keys
-    )
-    has_block_q = any(
-        key == "blocks.0.attn.wq.weight"
-        or key.endswith(".blocks.0.attn.wq.weight")
-        for key in keys
-    )
-    if not (has_first and has_block_q):
-        return "depth control requires a Krea 2 DiT checkpoint"
-    return None
-
-
-def _validate_depth_control_dit_weights(dit: Path) -> None:
-    """Ensure the DiT checkpoint is a Krea 2 model (any supported precision)."""
-    st = dit.stat()
-    error = _inspect_depth_control_dit_weights(
-        str(dit), st.st_mtime_ns, st.st_size
-    )
-    if error is not None:
-        raise ValueError(error)
-
-
-def validate_identity_edit_models(cfg: WorkflowConfig) -> None:
-    """Validate the deployment resources required before queuing an edit."""
-    _required_model(
-        cfg,
-        "loras",
-        cfg.edit_lora_name,
-        "Identity Edit adapter",
-    )
-    text_encoder = _required_model(
-        cfg,
-        "text_encoders",
-        cfg.text_encoder_model_name,
-        "text encoder",
-    )
-    _validate_edit_vision_weights(text_encoder)
-
-
-def identity_edit_models_available(cfg: WorkflowConfig) -> bool:
-    """Return whether this deployment can execute Identity Edit jobs."""
-    try:
-        validate_identity_edit_models(cfg)
-    except (
-        FileNotFoundError,
-        PermissionError,
-        OSError,
-        SafetensorError,
-        ValueError,
-    ):
-        return False
-    return True
-
-
-def validate_visual_relay_models(cfg: WorkflowConfig) -> None:
-    """Validate the deployment resources required by the selected relay mode."""
-    dit = _required_model(
-        cfg,
-        "diffusion_models",
-        cfg.dit_model_name,
-        "Krea 2 checkpoint",
-    )
-    _validate_depth_control_dit_weights(dit)
-    _required_model(
-        cfg,
-        "controlnet",
-        cfg.visual_relay_control_name,
-        "visual relay depth ControlNet-LoRA",
-    )
-    visual_relay.validate_depth_model(
-        cfg.model_root,
-        cfg.visual_relay_depth_model_name,
-    )
-    text_encoder = _required_model(
-        cfg,
-        "text_encoders",
-        cfg.text_encoder_model_name,
-        "text encoder",
-    )
-    _validate_edit_vision_weights(text_encoder)
-    if cfg.visual_relay_mode == "fidelity":
-        _required_model(
-            cfg,
-            "loras",
-            cfg.edit_lora_name,
-            "visual relay Identity Edit adapter",
-        )
-
-
-def visual_relay_models_available(
-    cfg: WorkflowConfig,
-    mode: str,
-) -> bool:
-    """Return whether this deployment can execute one visual relay mode."""
-    try:
-        validate_visual_relay_models(
-            replace(cfg, visual_relay_mode=mode)
-        )
-    except (
-        FileNotFoundError,
-        PermissionError,
-        OSError,
-        SafetensorError,
-        ValueError,
-    ):
-        return False
-    return True
-
-
-def validate_structure_control_models(cfg: WorkflowConfig) -> None:
-    """Validate resources shared by uploaded depth-control jobs."""
-    dit = _required_model(
-        cfg,
-        "diffusion_models",
-        cfg.dit_model_name,
-        "Krea 2 checkpoint",
-    )
-    _validate_depth_control_dit_weights(dit)
-    _required_model(
-        cfg,
-        "controlnet",
-        cfg.visual_relay_control_name,
-        "structure depth ControlNet-LoRA",
-    )
-    visual_relay.validate_depth_model(
-        cfg.model_root,
-        cfg.visual_relay_depth_model_name,
-    )
-    text_encoder = _required_model(
-        cfg,
-        "text_encoders",
-        cfg.text_encoder_model_name,
-        "text encoder",
-    )
-    _validate_edit_vision_weights(text_encoder)
-    if cfg.structure_control_mode == "fidelity":
-        _required_model(
-            cfg,
-            "loras",
-            cfg.edit_lora_name,
-            "structure control Identity Edit adapter",
-        )
-
-
-def structure_control_models_available(
-    cfg: WorkflowConfig,
-    mode: str = "fast",
-) -> bool:
-    """Return whether uploaded depth control can execute on this deployment."""
-    try:
-        validate_structure_control_models(
-            replace(cfg, structure_control_mode=mode)
-        )
-    except (
-        FileNotFoundError,
-        PermissionError,
-        OSError,
-        SafetensorError,
-        ValueError,
-    ):
-        return False
-    return True
-
-
-def validate_style_reference_models(cfg: WorkflowConfig) -> None:
-    """Validate deployment assets used by Ostris Style Reference."""
-
-    _required_model(
-        cfg,
-        "diffusion_models",
-        cfg.dit_model_name,
-        "Style Reference checkpoint",
-    )
-    _required_model(
-        cfg,
-        "loras",
-        STYLE_REFERENCE_ADAPTER,
-        "Ostris Style Reference adapter",
-    )
-    for name, strength in cfg.resolve_loras():
-        if strength:
-            _required_model(
-                cfg,
-                "loras",
-                name,
-                "Style Reference character adapter",
-            )
-    text_encoder = _required_model(
-        cfg,
-        "text_encoders",
-        cfg.text_encoder_model_name,
-        "text encoder",
-    )
-    _validate_edit_vision_weights(text_encoder)
-    _required_model(cfg, "vae", cfg.vae_name, "image VAE")
-    _required_model(
-        cfg,
-        "vae",
-        cfg.decode_vae_name or cfg.vae_name,
-        "decode VAE",
-    )
-
-
-def style_reference_models_available(cfg: WorkflowConfig) -> bool:
-    """Return whether the deployment can execute Style Reference jobs."""
-
-    try:
-        validate_style_reference_models(cfg)
-    except (
-        FileNotFoundError,
-        PermissionError,
-        OSError,
-        SafetensorError,
-        ValueError,
-    ):
-        return False
-    return True
-
-
 def validate_models(cfg: WorkflowConfig) -> None:
     """Ensure every checkpoint needed by enabled stages exists and is readable."""
-    from .backends.registry import resolve_backend
+    from .backends.registry import resolve_backend, validate_bundle, validate_lora
     from .bundles import resolve_bundle
 
     plan = resolve_execution_plan(cfg)
@@ -1205,27 +714,19 @@ def validate_models(cfg: WorkflowConfig) -> None:
             raise FileNotFoundError(f"model-root directory not found: {root}")
 
     bundle = resolve_bundle(cfg, foundation.model, foundation.backend_id)
-    backend.validate_assets(cfg.model_root, bundle)
+    validate_bundle(cfg.model_root, bundle)
 
     dit_path = Path(
         loaders.resolve_model("diffusion_models", bundle.component("dit").name, cfg.model_root)
     )
-    text_encoder: Path | None = None
     descriptor = backend.descriptor
     if descriptor.local_finetune_assets == "configured":
         # Configured components are outside the bundle completeness check.
-        text_encoder = _required_model(
-            cfg, "text_encoders", foundation.text_encoder, "text encoder",
-        )
+        _required_model(cfg, "text_encoders", foundation.text_encoder, "text encoder")
         _required_model(cfg, "vae", foundation.vae, "image VAE")
         _required_model(cfg, "vae", foundation.decode_vae, "decode VAE")
-    else:
-        if cfg.edit_enabled:
-            text_encoder = _required_model(
-                cfg, "text_encoders", foundation.text_encoder, "text encoder",
-            )
-        if foundation.decode_vae != foundation.vae:
-            _required_model(cfg, "vae", foundation.decode_vae, "decode VAE")
+    elif foundation.decode_vae != foundation.vae:
+        _required_model(cfg, "vae", foundation.decode_vae, "decode VAE")
 
     for adapter in adapters:
         if not adapter.strength:
@@ -1235,46 +736,44 @@ def validate_models(cfg: WorkflowConfig) -> None:
             f"{adapter.role} adapter {adapter.model!r}",
         )
         if adapter.role not in descriptor.builtin_adapter_roles:
-            backend.validate_lora(
-                adapter.model, cfg.model_root, model_path=dit_path,
+            validate_lora(
+                foundation.backend_id, adapter.model, cfg.model_root, model_path=dit_path,
             )
 
-    if cfg.edit_source_image:
-        _required_input_file(cfg.edit_source_image, "edit source image")
-        for idx, ref_path in enumerate(cfg.edit_reference_images, start=2):
-            _required_input_file(ref_path, f"edit reference image {idx}")
-        if cfg.edit_mask_image:
-            _required_input_file(cfg.edit_mask_image, "edit mask image")
-    if cfg.edit_enabled:
-        _required_input_file(cfg.edit_subject_image, "edit subject image")
-        if cfg.edit_scene_image is not None:
-            _required_input_file(cfg.edit_scene_image, "edit scene image")
-        if cfg.edit_subject_boost_mask is not None:
-            _required_input_file(
-                cfg.edit_subject_boost_mask,
-                "edit subject boost mask",
-            )
-        if text_encoder is not None:
-            _validate_edit_vision_weights(text_encoder)
-    if cfg.visual_relay_mode != "off":
-        validate_visual_relay_models(cfg)
-    if cfg.structure_control_enabled:
-        _required_input_file(
-            cfg.structure_control_image,
-            "structure control image",
-        )
-        validate_structure_control_models(cfg)
-    if cfg.style_reference_enabled:
-        for index, image in enumerate(
-            cfg.style_reference_images,
-            start=1,
-        ):
-            _required_input_file(
-                image,
-                f"style reference image {index}",
-            )
-        validate_style_reference_models(cfg)
+    for role, path, _reference_id in cfg.references:
+        _required_input_file(path, f"{role} reference image")
+    validate_reference_models(cfg, plan, backend)
     validate_enhancement_models(cfg)
+
+
+def validate_reference_models(
+    cfg: WorkflowConfig,
+    plan: ExecutionPlan | None = None,
+    backend: object | None = None,
+) -> None:
+    """Deployment assets the planned conditioning needs beyond the model
+    bundle and its adapters, as the rendering backend declares them."""
+    from .backends.base import PlanAssetBackend
+    from .backends.registry import resolve_backend
+
+    plan = plan or resolve_execution_plan(cfg)
+    if not plan.render.conditioning.reference_roles:
+        return
+    backend = backend or resolve_backend(plan)
+    if isinstance(backend, PlanAssetBackend):
+        backend.validate_plan_assets(cfg, plan)
+
+
+def conditioning_available(cfg: WorkflowConfig) -> bool:
+    """Whether ``cfg``'s model plans its conditioning and this deployment
+    holds the assets that conditioning needs."""
+    from safetensors import SafetensorError
+
+    try:
+        validate_reference_models(cfg)
+    except (OSError, SafetensorError, ValueError):
+        return False
+    return True
 
 
 def validate_enhancement_models(cfg: WorkflowConfig) -> None:
@@ -1321,20 +820,18 @@ def validate_enhancement_models(cfg: WorkflowConfig) -> None:
             (name, strength) for name, strength in cfg.tiled_redraw_loras if strength
         ]
         if active_refine_loras:
-            from .backends.registry import descriptor_for, get_backend
+            from .backends.registry import descriptor_for, validate_lora
             from .bundles import backend_for_model
 
             refine_model = cfg.tiled_redraw_model_name or cfg.dit_model_name
             refine_backend_id = backend_for_model(cfg.model_root, refine_model)
-            refine_desc = descriptor_for(refine_backend_id)
-            if not refine_desc.lora_formats:
+            if not descriptor_for(refine_backend_id).implements("loras"):
                 raise ValueError(
                     f"tiled redraw model {refine_model!r} ({refine_backend_id}) does not support LoRAs"
                 )
-            refine_backend = get_backend(refine_backend_id)
             model_path = loaders.require_generation_model(refine_model, cfg.model_root)
             for name, _strength in active_refine_loras:
-                refine_backend.validate_lora(name, cfg.model_root, model_path=model_path)
+                validate_lora(refine_backend_id, name, cfg.model_root, model_path=model_path)
     if cfg.run_seedvr2:
         _required_seedvr2_model(
             cfg,

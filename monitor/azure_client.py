@@ -297,7 +297,7 @@ def build_credential(cred_name: str, cred_cfg: dict) -> TokenCredential:
     others only permit interactive user sign-in as a guest). `auth_type`
     lets each tenant in config.yaml pick whichever mode matches its access:
 
-      - client_secret (default if client_secret present): unattended,
+      - client_secret: unattended,
         recommended whenever you can create an App Registration.
       - certificate: unattended, using a client certificate instead of a
         shared secret.
@@ -312,9 +312,7 @@ def build_credential(cred_name: str, cred_cfg: dict) -> TokenCredential:
       - managed_identity: uses the identity assigned to the Azure host. No
         secret or interactive login is required.
     """
-    auth_type = cred_cfg.get(
-        "auth_type", "client_secret" if "client_secret" in cred_cfg else "device_code"
-    )
+    auth_type = cred_cfg["auth_type"]
 
     if auth_type == "client_secret":
         return ClientSecretCredential(

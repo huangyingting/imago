@@ -57,10 +57,6 @@ boundaries only. They are not Imago APIs or runtime stage names.
 - Idle prompt generation code, seed templates, and wildcard catalogs adapted
   from the local `wldga` tooling — MIT, copyright 2025 J Greely. The retained
   license is `backend/imago/idle_prompt_data/LICENSE`.
-- Tiled-redraw crop, traversal, and compositing behavior derives in part from
-  Ultimate SD Upscale and Stable Diffusion Web UI routines distributed under
-  GPL-3.0. See
-  <https://github.com/Coyote-A/ultimate-upscale-for-automatic1111>.
 - Krea 2 architecture reference — <https://github.com/krea-ai/krea-2>.
 - The bundled local interface uses React and React DOM
   (<https://react.dev/>) under the MIT License.

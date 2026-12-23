@@ -10,8 +10,8 @@ import type { StudioFormEvent } from "../state/studioFormReducer";
 
 export interface UseVisualRelayActionsInputs {
   dispatchForm: ActionDispatch<[event: StudioFormEvent]>;
-  generatedVisualRelayModes: ComposerChoiceOption<"fast" | "fidelity">[];
-  lastVisualRelayModeRef: RefObject<"fast" | "fidelity">;
+  generatedVisualRelayModes: ComposerChoiceOption<VisualRelayMode>[];
+  lastVisualRelayModeRef: RefObject<VisualRelayMode>;
   setSubmitError: Dispatch<SetStateAction<string | null>>;
   visualRelayPresets: { source: VisualRelayPresetOption[]; target: VisualRelayPresetOption[]; } | undefined;
 }

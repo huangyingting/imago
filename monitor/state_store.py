@@ -1,5 +1,11 @@
 """Simple file-backed, lock-protected JSON state store.
 
+The stored document is ``{"schema_version": STATE_SCHEMA_VERSION, "vms":
+{...}}``. Readers accept only the current version and complete records: every
+VM record has every ``DEFAULT_VM_STATE`` field and every service record has
+every ``cleared_recovery_state()`` field. A VM without a record starts from
+``DEFAULT_VM_STATE``; a service without a record has no incident.
+
 Tracks per-VM mutable state, keyed by the stable Azure VM key, that must
 survive restarts of the monitor process itself:
   - service_states: per-service recovery incidents. Each records whether Azure
@@ -29,6 +35,7 @@ import threading
 from contextlib import contextmanager
 from typing import Any, Callable, Dict
 
+from control_store import CONTROL_MODES
 from durability import fsync_directory
 
 try:
@@ -45,6 +52,8 @@ def _running_as_root() -> bool:
     get_effective_user_id = getattr(os, "geteuid", None)
     return get_effective_user_id is not None and get_effective_user_id() == 0
 
+
+STATE_SCHEMA_VERSION = 1
 
 DEFAULT_VM_STATE: Dict[str, Any] = {
     "recovery_lockout": False,
@@ -76,6 +85,10 @@ def cleared_recovery_state() -> Dict[str, Any]:
     }
 
 
+VM_STATE_FIELDS = frozenset(DEFAULT_VM_STATE)
+SERVICE_STATE_FIELDS = frozenset(cleared_recovery_state())
+
+
 def cleared_all_recovery_state() -> Dict[str, Any]:
     """Return VM fields that clear every service incident and the lockout."""
     return {
@@ -96,32 +109,43 @@ def cleared_start_retry_state() -> Dict[str, Any]:
     }
 
 
+def state_document(vms: Dict[str, Any]) -> Dict[str, Any]:
+    """Return the stored document for a mapping of VM key to VM state."""
+    return {"schema_version": STATE_SCHEMA_VERSION, "vms": vms}
+
+
 def validate_state_data(data: Any, source: str) -> Dict[str, Any]:
+    """Validate a stored state document and return its VM states."""
     if not isinstance(data, dict):
         raise StateStoreError(f"{source} must contain a JSON object")
-    if any(
-        not isinstance(vm_key, str) or not isinstance(vm_state, dict)
-        for vm_key, vm_state in data.items()
+    if data.get("schema_version") != STATE_SCHEMA_VERSION:
+        raise StateStoreError(
+            f"{source}.schema_version must be {STATE_SCHEMA_VERSION}"
+        )
+    if set(data) != {"schema_version", "vms"}:
+        raise StateStoreError(f"{source} must contain only schema_version and vms")
+    vms = data["vms"]
+    if not isinstance(vms, dict) or any(
+        not isinstance(vm_key, str) or not vm_key or not isinstance(vm_state, dict)
+        for vm_key, vm_state in vms.items()
     ):
         raise StateStoreError(f"{source} contains an invalid VM state entry")
-    for vm_key, vm_state in data.items():
+    for vm_key, vm_state in vms.items():
         _validate_vm_state(vm_state, f"{source} VM {vm_key!r}")
-        service_states = vm_state.get("service_states", {})
-        if not isinstance(service_states, dict) or any(
-            not isinstance(service_name, str)
-            or not service_name
-            or not isinstance(service_state, dict)
-            for service_name, service_state in service_states.items()
-        ):
-            raise StateStoreError(
-                f"{source} contains invalid service state for VM {vm_key!r}"
-            )
-        for service_name, service_state in service_states.items():
-            _validate_service_state(
-                service_state,
-                f"{source} VM {vm_key!r} service {service_name!r}",
-            )
-    return data
+    return vms
+
+
+def _require_fields(
+    state: Dict[str, Any],
+    fields: frozenset[str],
+    source: str,
+) -> None:
+    missing = sorted(fields - set(state))
+    if missing:
+        raise StateStoreError(f"{source} is missing {', '.join(missing)}")
+    unknown = sorted(set(state) - fields)
+    if unknown:
+        raise StateStoreError(f"{source} has unknown fields {', '.join(unknown)}")
 
 
 def _validate_bool_fields(
@@ -130,7 +154,7 @@ def _validate_bool_fields(
     source: str,
 ) -> None:
     for field in fields:
-        if field in state and not isinstance(state[field], bool):
+        if not isinstance(state[field], bool):
             raise StateStoreError(f"{source}.{field} must be boolean")
 
 
@@ -140,12 +164,8 @@ def _validate_non_negative_int_fields(
     source: str,
 ) -> None:
     for field in fields:
-        value = state.get(field)
-        if field in state and (
-            isinstance(value, bool)
-            or not isinstance(value, int)
-            or value < 0
-        ):
+        value = state[field]
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
             raise StateStoreError(
                 f"{source}.{field} must be a non-negative integer"
             )
@@ -157,8 +177,8 @@ def _validate_optional_number_fields(
     source: str,
 ) -> None:
     for field in fields:
-        value = state.get(field)
-        if field in state and value is not None and (
+        value = state[field]
+        if value is not None and (
             isinstance(value, bool) or not isinstance(value, (int, float))
         ):
             raise StateStoreError(f"{source}.{field} must be a number or null")
@@ -170,12 +190,13 @@ def _validate_optional_text_fields(
     source: str,
 ) -> None:
     for field in fields:
-        value = state.get(field)
-        if field in state and value is not None and not isinstance(value, str):
+        value = state[field]
+        if value is not None and not isinstance(value, str):
             raise StateStoreError(f"{source}.{field} must be a string or null")
 
 
 def _validate_service_state(state: Dict[str, Any], source: str) -> None:
+    _require_fields(state, SERVICE_STATE_FIELDS, source)
     _validate_bool_fields(
         state,
         ("cloud_recovery_issued", "recovery_lockout"),
@@ -190,6 +211,7 @@ def _validate_service_state(state: Dict[str, Any], source: str) -> None:
 
 
 def _validate_vm_state(state: Dict[str, Any], source: str) -> None:
+    _require_fields(state, VM_STATE_FIELDS, source)
     _validate_bool_fields(
         state,
         (
@@ -228,13 +250,22 @@ def _validate_vm_state(state: Dict[str, Any], source: str) -> None:
         ),
         source,
     )
-    if (
-        "control_mode_applied" in state
-        and state["control_mode_applied"]
-        not in {"managed", "observe", "suspended"}
-    ):
+    if state["control_mode_applied"] not in CONTROL_MODES:
         raise StateStoreError(
             f"{source}.control_mode_applied must be managed, observe, or suspended"
+        )
+    service_states = state["service_states"]
+    if not isinstance(service_states, dict) or any(
+        not isinstance(service_name, str)
+        or not service_name
+        or not isinstance(service_state, dict)
+        for service_name, service_state in service_states.items()
+    ):
+        raise StateStoreError(f"{source} contains invalid service state")
+    for service_name, service_state in service_states.items():
+        _validate_service_state(
+            service_state,
+            f"{source} service {service_name!r}",
         )
 
 
@@ -248,28 +279,18 @@ class BaseStateStore:
     def _save(self) -> None:
         raise NotImplementedError
 
+    def _serialized(self) -> str:
+        return json.dumps(state_document(self._data), indent=2, sort_keys=True)
+
     def get_vm_state(self, vm_key: str) -> Dict[str, Any]:
         with self._lock:
-            state = self._data.setdefault(vm_key, copy.deepcopy(DEFAULT_VM_STATE))
-            for key, value in DEFAULT_VM_STATE.items():
-                state.setdefault(key, copy.deepcopy(value))
-            return copy.deepcopy(state)
+            return _vm_state(self._data, vm_key)
 
     def update_vm_state(self, vm_key: str, **kwargs: Any) -> None:
         with self._lock:
             candidate = copy.deepcopy(self._data)
-            state = candidate.setdefault(
-                vm_key, copy.deepcopy(DEFAULT_VM_STATE)
-            )
-            state.update(kwargs)
-            validate_state_data(candidate, "Monitor state")
-            previous = self._data
-            self._data = candidate
-            try:
-                self._save()
-            except BaseException:
-                self._data = previous
-                raise
+            _apply_update(candidate, vm_key, kwargs)
+            self._commit(candidate)
 
     def mutate_vm_state(
         self,
@@ -279,26 +300,39 @@ class BaseStateStore:
         """Atomically inspect and conditionally update one VM state."""
         with self._lock:
             candidate = copy.deepcopy(self._data)
-            state = candidate.setdefault(
-                vm_key, copy.deepcopy(DEFAULT_VM_STATE)
-            )
-            for key, value in DEFAULT_VM_STATE.items():
-                state.setdefault(key, copy.deepcopy(value))
+            state = _vm_state(candidate, vm_key)
             if not mutator(state):
                 return False
-            validate_state_data(candidate, "Monitor state")
-            previous = self._data
-            self._data = candidate
-            try:
-                self._save()
-            except BaseException:
-                self._data = previous
-                raise
+            candidate[vm_key] = state
+            self._commit(candidate)
             return True
+
+    def _commit(self, candidate: Dict[str, Any]) -> None:
+        validate_state_data(state_document(candidate), "Monitor state")
+        previous = self._data
+        self._data = candidate
+        try:
+            self._save()
+        except BaseException:
+            self._data = previous
+            raise
 
     def all(self) -> Dict[str, Any]:
         with self._lock:
             return copy.deepcopy(self._data)
+
+
+def _vm_state(vms: Dict[str, Any], vm_key: str) -> Dict[str, Any]:
+    """Return a copy of one VM's state, or the initial state of a new VM."""
+    return copy.deepcopy(vms.get(vm_key, DEFAULT_VM_STATE))
+
+
+def _apply_update(
+    vms: Dict[str, Any],
+    vm_key: str,
+    updates: Dict[str, Any],
+) -> None:
+    vms[vm_key] = {**_vm_state(vms, vm_key), **updates}
 
 
 class VmStateView:
@@ -387,28 +421,13 @@ class StateStore(BaseStateStore):
     def get_vm_state(self, vm_key: str) -> Dict[str, Any]:
         with self._lock, self._file_locked():
             self._data = self._load()
-            state = self._data.setdefault(
-                vm_key, copy.deepcopy(DEFAULT_VM_STATE)
-            )
-            for key, value in DEFAULT_VM_STATE.items():
-                state.setdefault(key, copy.deepcopy(value))
-            return copy.deepcopy(state)
+            return _vm_state(self._data, vm_key)
 
     def update_vm_state(self, vm_key: str, **kwargs: Any) -> None:
         with self._lock, self._file_locked():
             current = self._load()
-            state = current.setdefault(
-                vm_key, copy.deepcopy(DEFAULT_VM_STATE)
-            )
-            state.update(kwargs)
-            validate_state_data(current, "Monitor state")
-            previous = self._data
-            self._data = current
-            try:
-                self._save()
-            except BaseException:
-                self._data = previous
-                raise
+            _apply_update(current, vm_key, kwargs)
+            self._commit(current)
 
     def mutate_vm_state(
         self,
@@ -417,22 +436,13 @@ class StateStore(BaseStateStore):
     ) -> bool:
         with self._lock, self._file_locked():
             current = self._load()
-            state = current.setdefault(
-                vm_key, copy.deepcopy(DEFAULT_VM_STATE)
-            )
-            for key, value in DEFAULT_VM_STATE.items():
-                state.setdefault(key, copy.deepcopy(value))
-            if not mutator(state):
-                self._data = current
-                return False
-            validate_state_data(current, "Monitor state")
-            previous = self._data
             self._data = current
-            try:
-                self._save()
-            except BaseException:
-                self._data = previous
-                raise
+            state = _vm_state(current, vm_key)
+            if not mutator(state):
+                return False
+            candidate = copy.deepcopy(current)
+            candidate[vm_key] = state
+            self._commit(candidate)
             return True
 
     def all(self) -> Dict[str, Any]:
@@ -457,7 +467,7 @@ class StateStore(BaseStateStore):
                     os.fchown(fh.fileno(), owner.st_uid, owner.st_gid)
                 if os.path.exists(self.path):
                     os.fchmod(fh.fileno(), stat.S_IMODE(owner.st_mode))
-                json.dump(self._data, fh, indent=2, sort_keys=True)
+                fh.write(self._serialized())
                 fh.flush()
                 os.fsync(fh.fileno())
             os.replace(tmp_path, self.path)

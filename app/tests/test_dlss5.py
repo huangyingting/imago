@@ -1,5 +1,4 @@
 from dataclasses import replace
-import json
 import os
 import weakref
 
@@ -12,8 +11,8 @@ from imago.dlss5nr import DLSS5NR, geometry_from_valid
 from imago.dlss5nr.preprocess import make_features
 from imago.gpu_memory import CudaMemorySnapshot
 from imago.jobs import InvalidJobRequest, JobEnhancement
-from imago.planning import CAPABILITIES, resolve_execution_plan
-from imago.profiles import enhancement_preset_options, resolve_profile
+from imago.planning import capabilities_for, resolve_execution_plan
+from imago.profiles import enhancement_preset_options
 from imago.recipes import RecipeStore
 from imago.validation import validate_enhancement_models, validate_settings
 
@@ -314,6 +313,7 @@ def test_direct_upscale_preserves_ratio_and_configured_device(monkeypatch):
     assert requested_sizes == [(128, 192)]
     assert resolution.expected_output_dimensions(
         64, 96, tiled_redraw_enabled=False, tiled_redraw_upscale_by=2,
+        tiled_redraw_multiple=16,
         seedvr2_enabled=False, seedvr2_resolution=4096,
         seedvr2_max_resolution=4096, model_upscale_enabled=True,
         model_upscale_resolution=192,
@@ -331,8 +331,8 @@ def test_dlss_is_last_after_upscale_cleanup_and_tonal_balance(monkeypatch):
     assert [stage.stage_id for stage in plan.finish] == [
         "model-upscale", "cleanup", "tonal-balance", "dlss5",
     ]
-    assert "finish.model-upscale" in CAPABILITIES
-    assert "finish.dlss5" in CAPABILITIES
+    assert "finish.model-upscale" in capabilities_for("krea2")
+    assert "finish.dlss5" in capabilities_for("krea2")
     calls = []
     monkeypatch.setattr(workflow, "_cached_upscale_model", lambda *_args: object())
 
@@ -393,7 +393,7 @@ def test_dlss_placement_runs_once_at_actual_resolution(
         def sample(self, *_args, **_kwargs):
             return torch.zeros(1)
 
-        def vae_decode(self, _samples):
+        def vae_decode(self, _samples, *, degrid=True):
             return base
 
     def resize(image):
@@ -428,7 +428,7 @@ def test_dlss_placement_runs_once_at_actual_resolution(
     monkeypatch.setattr(workflow, "_cached_upscale_model", lambda *_args: object())
     monkeypatch.setattr(upscale, "upscale_to_resolution", lambda _model, image, *_args, **_kw: resize(image))
     monkeypatch.setattr(seedvr2, "seedvr2_upscale", lambda image, _cfg: resize(image))
-    monkeypatch.setattr(workflow.tiled_redraw, "run_tiled_redraw", lambda _pipe, image, *_args, **_kw: resize(image))
+    monkeypatch.setattr(workflow, "_redraw", lambda _cfg, image, *_args, **_kw: resize(image))
     monkeypatch.setattr(workflow.color_match, "color_match", match)
     monkeypatch.setattr(workflow.blend, "upscale_and_blend", blend)
     monkeypatch.setattr(workflow.final_cleanup, "finish", finish("final_cleanup", 0.02))
@@ -629,7 +629,7 @@ def test_metadata_records_dlss_placement_and_direct_model_settings(seed, positio
     assert manifest["stages"]["dlss5"]["enabled"] is True
     assert manifest["stages"]["dlss5"]["intensity"] == 0.8
     stage = manifest["stages"]["dlss5"]
-    assert manifest["schema_version"] == 16
+    assert manifest["schema_version"] == 19
     assert stage["position"] == position
     assert stage["seed"] == (2**32 - 1 if seed == "generation" else seed)
     assert stage["configured_seed"] == seed
@@ -662,4 +662,4 @@ def test_real_weights_cuda_full_graph(controls):
     assert torch.equal(output[..., 3], image[..., 3])
     assert torch.equal(output, repeated)
     assert not torch.equal(output[..., :3], image[..., :3])
-    dlss5._load_model.cache_clear()
+    dlss5.release_model()

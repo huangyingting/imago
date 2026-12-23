@@ -14,7 +14,8 @@ from decimal import Decimal
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from . import sampling
+from . import asset_checks
+from .backends.registry import known_samplers, known_schedulers
 from .evaluations import (
     COMPARISON_TEMPLATE_PROFILE_IDS,
     EVALUATION_CATALOG_VERSION,
@@ -29,19 +30,19 @@ from .evaluations import (
     select_scenarios,
     stable_seed,
 )
+from .limits import MAX_PROMPT_LENGTH, MAX_SAMPLING_STEPS
 from .jobs import (
-    MAX_PROMPT_CHARS,
     SUBMITTED_JOB_QUEUE_DATABASE_NAME,
     InvalidJobRequest,
     JobParameters,
 )
-from .loaders import available_krea2_lora_collections, available_krea2_models
+from .loaders import available_generation_models, available_supported_lora_collections
 from .output_paths import COMPARISON_OUTPUT_DIRECTORY
 
 if TYPE_CHECKING:
     from .workflow import WorkflowConfig
 
-COMPARISON_STORE_VERSION = 2
+COMPARISON_STORE_VERSION = 3
 COMPARISON_REVIEW_VERSION = 1
 MAX_COMPARISON_RUNS = 200
 MAX_COMPARISON_NAME = 80
@@ -81,82 +82,9 @@ COMPARISON_HARD_FAILURE_DEFECT_TAGS = frozenset(
         "trigger-leakage",
     }
 )
-SAMPLING_PROFILES = {
-    "canonical": (),
-    "robustness": (
-        ("euler", "beta"),
-        ("heunpp2", "simple"),
-        ("exp_heun_2_x0", "sgm_uniform"),
-        ("dpmpp_sde_gpu", "simple"),
-    ),
-}
-SAMPLING_PRESETS = (
-    {
-        "id": "best-1mp",
-        "label": "Best at 1 MP",
-        "native_label": "1 MP 最佳",
-        "description": (
-            "Natural skin, a solid face, stable geometry, and balanced light."
-        ),
-        "native_description": "皮肤自然、面部稳定、结构可靠，光线均衡。",
-        "sampler": "heunpp2",
-        "scheduler": "simple",
-        "size": 1024,
-    },
-    {
-        "id": "best-2mp-base",
-        "label": "Best 2 MP base / quality-speed balance",
-        "native_label": "2 MP 基础最佳 / 质量速度最均衡",
-        "description": (
-            "Clean anatomy, realistic skin, coherent geometry, and controlled "
-            "reflections, with near-leading quality at substantially lower "
-            "LoRA render time."
-        ),
-        "native_description": (
-            "人体结构干净、皮肤真实、几何稳定、反射受控，叠加 LoRA 时兼顾高画质和速度。"
-        ),
-        "sampler": "euler",
-        "scheduler": "beta",
-        "size": 2048,
-    },
-    {
-        "id": "best-with-loras",
-        "label": "Best with LoRAs",
-        "native_label": "叠加 LoRA 最佳",
-        "description": (
-            "Strong natural detail in hair, skin, hands, eyes, clothing, and "
-            "hard surfaces."
-        ),
-        "native_description": "头发、皮肤、手、眼睛、服装和硬质表面的细节最自然。",
-        "sampler": "exp_heun_2_x0",
-        "scheduler": "sgm_uniform",
-        "size": 2048,
-    },
-    {
-        "id": "cleanest",
-        "label": "Cleanest result",
-        "native_label": "画面最干净",
-        "description": (
-            "A polished result with very few artifacts and strong fine detail."
-        ),
-        "native_description": "伪影很少，画面干净精致，同时保留良好细节。",
-        "sampler": "dpmpp_sde_gpu",
-        "scheduler": "simple",
-        "size": 2048,
-    },
-    {
-        "id": "fastest-acceptable",
-        "label": "Fastest acceptable option",
-        "native_label": "最快实用组合",
-        "description": (
-            "A softer but clean and stable result when generation time matters."
-        ),
-        "native_description": "细节稍柔和，但速度优先时仍能保持干净、稳定。",
-        "sampler": "er_sde",
-        "scheduler": "beta",
-        "size": 2048,
-    },
-)
+#: Canonical uses the profile's sampling; robustness rotates the base
+#: model's declared ``robustness_pairs`` across cases.
+SAMPLING_PROFILES = frozenset({"canonical", "robustness"})
 
 
 class InvalidComparisonRequest(ValueError):
@@ -260,7 +188,7 @@ def _classify_control(collection: dict[str, Any], item: dict[str, Any]) -> str:
 
 def _lora_targets(cfg: WorkflowConfig) -> list[dict[str, Any]]:
     targets: list[dict[str, Any]] = []
-    collections = available_krea2_lora_collections(cfg.model_root)
+    collections = available_supported_lora_collections(cfg.model_root)
     contracts = load_evaluation_contracts(cfg.model_root, collections)
     for collection in collections:
         kind = collection["kind"]
@@ -280,6 +208,7 @@ def _lora_targets(cfg: WorkflowConfig) -> list[dict[str, Any]]:
                     "collection_id": collection["id"],
                     "collection_label": collection["label"],
                     "category": category,
+                    "families": list(asset_checks.lora_declared_families(item)),
                     "description": item["description"],
                     "default_strength": item["default_strength"],
                     "min_strength": item["min_strength"],
@@ -316,8 +245,9 @@ def comparison_options(cfg: WorkflowConfig) -> dict[str, Any]:
     """Installed targets and versioned evaluation protocols."""
 
     targets = _lora_targets(cfg)
+    models = available_generation_models(cfg.model_root)
     return {
-        "models": available_krea2_models(cfg.model_root),
+        "models": models,
         "default_model": cfg.dit_model_name,
         "loras": [
             {
@@ -352,6 +282,7 @@ def comparison_options(cfg: WorkflowConfig) -> dict[str, Any]:
             "max_sweep_strengths": MAX_SWEEP_STRENGTHS,
             "max_sweep_batches": MAX_SWEEP_BATCHES,
             "max_suite_seed_batches": MAX_SUITE_SEED_BATCHES,
+            "max_steps": MAX_SAMPLING_STEPS,
         },
         "review": {
             "schema": COMPARISON_REVIEW_VERSION,
@@ -389,20 +320,52 @@ def comparison_options(cfg: WorkflowConfig) -> dict[str, Any]:
             {
                 "id": "canonical",
                 "label": "Canonical",
-                "description": "Use the profile or publisher sampling contract.",
+                "description": "Each model's own preset, or the LoRA's evaluation sampling.",
             },
             {
                 "id": "robustness",
                 "label": "Sampling robustness",
                 "description": (
-                    "Rotate four pairs on the selected semantic scenarios."
+                    "Rotate the base model's benchmarked sampler and scheduler "
+                    "pairs across the selected semantic scenarios."
                 ),
             },
         ],
-        "sampling_presets": [
-            dict(preset)
-            for preset in SAMPLING_PRESETS
-        ],
+        # Each model's own sampling choices. The comparison's sampling follows
+        # its base model; an override applies to the configurations whose
+        # model takes it.
+        "model_sampling": {
+            model: _model_sampling_options(cfg.model_root, model)
+            for model in models
+        },
+    }
+
+
+def _robustness_pairs(model_root: str, model: str) -> tuple[tuple[str, str], ...]:
+    from .backends.registry import descriptor_for
+    from .bundles import backend_for_model
+
+    descriptor = descriptor_for(backend_for_model(model_root, model))
+    if not descriptor.robustness_pairs:
+        raise InvalidComparisonRequest(
+            f"{descriptor.display_name} declares no sampling robustness pairs"
+        )
+    return descriptor.robustness_pairs
+
+
+def _model_sampling_options(model_root: str, model: str) -> dict[str, Any]:
+    from .backends.registry import descriptor_for
+    from .bundles import backend_for_model
+
+    descriptor = descriptor_for(backend_for_model(model_root, model))
+    preset = descriptor.sampling_preset(model)
+    return {
+        # What the model renders with when the comparison does not override it.
+        "default": {key: preset[key] for key in ("sampler", "scheduler", "steps")},
+        "samplers": list(descriptor.samplers),
+        "schedulers": list(descriptor.schedulers),
+        "presets": [preset.as_json() for preset in descriptor.sampling_presets],
+        "robustness": bool(descriptor.robustness_pairs),
     }
 
 
@@ -412,6 +375,24 @@ def _variant_slug(label: str) -> str:
         for char in label
     )
     return "-".join(part for part in slug.split("-") if part)[:48] or "target"
+
+
+def _require_family_compatible(
+    model_root: str, model: str, stack: list[dict[str, Any]],
+) -> None:
+    """Every LoRA in ``stack`` must belong to ``model``'s family."""
+    if not stack:
+        return
+    from .backends.registry import descriptor_for
+    from .bundles import backend_for_model
+
+    descriptor = descriptor_for(backend_for_model(model_root, model))
+    for target in stack:
+        if not descriptor.implements("loras") or descriptor.family not in target["families"]:
+            raise InvalidComparisonRequest(
+                f"{target['label']} cannot load on {model!r} "
+                f"({descriptor.family_label or descriptor.display_name})"
+            )
 
 
 def _fixed_lora_stack(
@@ -766,9 +747,9 @@ def _prompt_with_required_concepts(
 
 def _prepend_triggers(prompt: str, triggers: list[str]) -> str:
     resolved = ", ".join([*triggers, prompt])
-    if len(resolved) > MAX_PROMPT_CHARS:
+    if len(resolved) > MAX_PROMPT_LENGTH:
         raise InvalidComparisonRequest(
-            f"effective prompt must be at most {MAX_PROMPT_CHARS} characters"
+            f"effective prompt must be at most {MAX_PROMPT_LENGTH} characters"
         )
     return resolved
 
@@ -929,8 +910,10 @@ def _assign_review_pairs(
         }
 
 
-def _resolve_comparison_sampling(kind: Any, profile: Any, sweep_target: Any, value: Any) -> tuple[str, str, str, Any, Any, Any, dict[str, Any]]:
-    """Sampling profile, sampler/scheduler, canvas, steps, and the shared job params."""
+def _resolve_comparison_sampling(kind: Any, sweep_target: Any, value: Any) -> tuple[str, str | None, str | None, Any, Any, Any, dict[str, Any]]:
+    """Sampling profile, the sampler/scheduler override (``None`` renders
+    every model at its own preset), canvas, fixed steps, and the shared job
+    params. Only the request or a LoRA's evaluation contract fixes sampling."""
     sampling_profile = value.get("sampling_profile", "canonical")
     if sampling_profile not in SAMPLING_PROFILES:
         raise InvalidComparisonRequest(
@@ -951,35 +934,35 @@ def _resolve_comparison_sampling(kind: Any, profile: Any, sweep_target: Any, val
         if sweep_target is not None
         else {}
     )
-    sampler = value.get(
-        "sampler",
-        sampling_contract.get("sampler", profile.sampler),
-    )
-    scheduler = value.get(
-        "scheduler",
-        sampling_contract.get("scheduler", profile.scheduler),
-    )
-    if sampler not in sampling.SAMPLERS:
+    sampler = value.get("sampler", sampling_contract.get("sampler"))
+    scheduler = value.get("scheduler", sampling_contract.get("scheduler"))
+    if (sampler is None) != (scheduler is None):
+        raise InvalidComparisonRequest("a sampling override names both a sampler and a scheduler")
+    # The override applies to each compared model that takes it, so it must
+    # name a sampler and scheduler some model takes.
+    if sampler is not None and sampler not in known_samplers():
         raise InvalidComparisonRequest(f"unsupported sampler {sampler!r}")
-    if scheduler not in sampling.SCHEDULERS:
+    if scheduler is not None and scheduler not in known_schedulers():
         raise InvalidComparisonRequest(f"unsupported scheduler {scheduler!r}")
     width = value.get("width", 1024)
     height = value.get("height", 1024)
-    steps = value.get(
-        "steps",
-        sampling_contract.get("steps", profile.steps),
-    )
+    steps = value.get("steps", sampling_contract.get("steps"))
     common_params = {
         "width": width,
         "height": height,
-        "performance_mode": "standard",
-        "variation_mode": "stable",
-        "steps": steps,
+        # One image per case, whatever the service's batch size.
+        "batch_size": 1,
+        "workflow": "standard",
+        # Steps the request or the LoRA's evaluation contract fixes; otherwise
+        # every model renders its own preset count.
+        **({"steps": steps} if steps is not None else {}),
         "negative_prompt": "",
         "negative_guidance_strength": 0,
         "negative_guidance_steps": 5,
-        "cfg": 1,
-        "anatomy_review": False,
+        # Neutralize the default recipe's prompt style so it cannot prefix
+        # every comparison prompt with a hidden style.
+        "prompt_style": "off",
+        "prompt_prefix": "",
     }
     return sampling_profile, sampler, scheduler, width, height, steps, common_params
 
@@ -1066,7 +1049,7 @@ def _parse_comparison_selection(
     if not isinstance(include_sensitive, bool):
         raise InvalidComparisonRequest("include_sensitive must be a boolean")
 
-    models = available_krea2_models(cfg.model_root)
+    models = available_generation_models(cfg.model_root)
     published = {target["id"]: target for target in _lora_targets(cfg)}
     if kind == "suite":
         suite_configurations = _explicit_configurations(
@@ -1149,6 +1132,16 @@ def _parse_comparison_selection(
         raise InvalidComparisonRequest(
             "the selected LoRA configuration requires include_sensitive=true"
         )
+    pairs = (
+        [(item["model"], item["stack"]) for item in suite_configurations]
+        if kind == "suite"
+        else [
+            (base_model, [*base_stack, *([sweep_target] if sweep_target else [])]),
+            (fields["target_model"] or base_model, target_stack),
+        ]
+    )
+    for model, stack in pairs:
+        _require_family_compatible(cfg.model_root, model, stack)
     return _ComparisonSelection(
         kind=kind,
         include_sensitive=include_sensitive,
@@ -1531,9 +1524,27 @@ def _sweep_prompt(
         sweep_scenario = scenario
     else:
         prompt_payload = _custom_prompt_json(
-            _text(raw_prompt, "prompt", MAX_PROMPT_CHARS)
+            _text(raw_prompt, "prompt", MAX_PROMPT_LENGTH)
         )
     return prompt_payload, scenario_ids, sweep_scenario
+
+
+def _model_sampling(
+    model_root: str, model: str, sampler: str | None, scheduler: str | None, steps: Any,
+) -> dict[str, Any]:
+    """``model``'s own preset, with the comparison's sampler and scheduler
+    override (and any fixed steps) where its backend takes them."""
+    from .backends.registry import descriptor_for
+    from .bundles import backend_for_model
+
+    descriptor = descriptor_for(backend_for_model(model_root, model))
+    preset = descriptor.sampling_preset(model)
+    fixed_steps = {"steps": steps} if steps is not None else {}
+    if sampler is None or scheduler is None:
+        return {**preset, **fixed_steps}
+    if not descriptor.accepts_sampling(sampler, scheduler):
+        return preset
+    return {**preset, "sampler": sampler, "scheduler": scheduler, **fixed_steps}
 
 
 def _plan_comparison_cases(
@@ -1541,8 +1552,10 @@ def _plan_comparison_cases(
     pairs: Any,
     run_id: str,
     selection: _ComparisonSelection,
+    model_root: str,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Expand the selection into review cases and the job requests that render them."""
+    base_sampling = _model_sampling(model_root, selection.base_model, None, None, common_params.get("steps"))
     cases: list[dict[str, Any]] = []
     requests: list[dict[str, Any]] = []
     case_sources: list[
@@ -1745,13 +1758,14 @@ def _plan_comparison_cases(
                     "prompt": request_prompt,
                     "params": {
                         **common_params,
+                        **_model_sampling(
+                            model_root, spec["model"], case_sampler, case_scheduler, common_params.get("steps"),
+                        ),
                         "seed": seed,
                         "model": spec["model"],
-                        "sampler": case_sampler,
-                        "scheduler": case_scheduler,
                         "loras": request_loras,
                     },
-                    "enhancement": {"preset": "base-only", "revision": 1},
+                    "enhancement": {"preset": "base-only"},
                     "output": {"subdir": subdir, "format": "webp"},
                     **(
                         {
@@ -1809,8 +1823,10 @@ def _plan_comparison_cases(
                     if scenario is not None
                     else {"seed_batch": batch_index + 1}
                 ),
-                "sampler": case_sampler,
-                "scheduler": case_scheduler,
+                # What the base model renders with (each model its own preset
+                # unless the comparison overrides sampling).
+                "sampler": case_sampler or base_sampling["sampler"],
+                "scheduler": case_scheduler or base_sampling["scheduler"],
                 "variants": variants,
             }
         )
@@ -1912,15 +1928,18 @@ def _plan_unified_comparison(
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     selection = _parse_comparison_selection(value, cfg)
 
-    sampling_profile, sampler, scheduler, width, height, steps, common_params = _resolve_comparison_sampling(selection.kind, selection.profile, selection.sweep_target, value)
+    sampling_profile, sampler, scheduler, width, height, steps, common_params = _resolve_comparison_sampling(
+        selection.kind, selection.sweep_target, value,
+    )
+    # The step count the base model renders with.
+    recorded_steps = _model_sampling(cfg.model_root, selection.base_model, None, None, steps)["steps"]
     try:
         JobParameters.from_json(
             {
                 **common_params,
                 "seed": 0,
                 "model": selection.base_model,
-                "sampler": sampler,
-                "scheduler": scheduler,
+                **({"sampler": sampler, "scheduler": scheduler} if sampler is not None else {}),
                 "loras": [],
             }
         )
@@ -1937,9 +1956,9 @@ def _plan_unified_comparison(
     pairs = (
         ((sampler, scheduler),)
         if sampling_profile == "canonical"
-        else SAMPLING_PROFILES["robustness"]
+        else _robustness_pairs(cfg.model_root, selection.base_model)
     )
-    cases, requests = _plan_comparison_cases(common_params, pairs, run_id, selection)
+    cases, requests = _plan_comparison_cases(common_params, pairs, run_id, selection, cfg.model_root)
 
     render_count = sum(len(case["variants"]) for case in cases)
     pixel_count = _enforce_resource_limits(
@@ -2048,7 +2067,7 @@ def _plan_unified_comparison(
         "sampling_profile": sampling_profile,
         "width": width,
         "height": height,
-        "steps": steps,
+        "steps": recorded_steps,
         "cases": [
             {
                 "id": case["id"],
@@ -2088,8 +2107,6 @@ def _plan_unified_comparison(
         "id": run_id,
         "name": name,
         "kind": selection.kind,
-        "category": selection.kind,
-        "suite": selection.protocol,
         "protocol": selection.protocol,
         "catalog_version": EVALUATION_CATALOG_VERSION,
         "profile": selection.profile.as_json(),
@@ -2108,7 +2125,7 @@ def _plan_unified_comparison(
         "sampling_profile": sampling_profile,
         "width": width,
         "height": height,
-        "steps": steps,
+        "steps": recorded_steps,
         "render_count": render_count,
         "pixel_count": pixel_count,
         "created_at": created_at,
@@ -2623,9 +2640,6 @@ class ComparisonStore:
             return empty_comparison_review(run_id)
         return self._decode_review(row[0])
 
-    def get_review(self, run_id: str) -> dict[str, Any]:
-        return self.get_review_for_run(self.get(run_id))
-
     def save_review(
         self,
         run_id: str,
@@ -2807,8 +2821,7 @@ def comparison_summary(run: dict[str, Any]) -> dict[str, Any]:
             "id",
             "name",
             "kind",
-            "category",
-            "suite",
+            "protocol",
             "base_model",
             "base_loras",
             "target_model",
@@ -2825,7 +2838,6 @@ def comparison_summary(run: dict[str, Any]) -> dict[str, Any]:
         {
             key: run[key]
             for key in (
-                "protocol",
                 "catalog_version",
                 "profile",
                 "effect_mode",

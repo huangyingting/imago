@@ -27,11 +27,11 @@ from imago.evaluations import (
     SCENARIOS,
     InvalidEvaluationPlan,
     compile_scenario,
-    load_evaluation_contracts,
     scenario_json,
     select_scenarios,
 )
 from imago.jobs import SubmittedJobQueue
+from imago.limits import MAX_SAMPLING_STEPS
 from imago.workflow import (
     LoraTriggerBucket,
     WorkflowConfig,
@@ -379,7 +379,9 @@ def test_provisioned_evaluation_sidecars_reference_supported_profiles():
         / "infra"
         / "lora-catalog"
     )
-    for sidecar in catalog.glob("*/.imago-evaluation.json"):
+    sidecars = sorted(catalog.glob("*/*/.imago-evaluation.json"))
+    assert sidecars, f"no evaluation sidecars under {catalog}"
+    for sidecar in sidecars:
         payload = json.loads(sidecar.read_text(encoding="utf-8"))
         contracts = [payload.get("defaults", {}), *payload.get("items", [])]
         for contract in contracts:
@@ -467,7 +469,11 @@ def test_comparison_options_publish_universal_templates_and_limits(tmp_path):
         "standard": 10,
         "deep": 17,
     }
-    presets = options["sampling_presets"]
+    # Sampling choices are the model's own: Krea 2 publishes its benchmarks.
+    krea = options["model_sampling"][options["default_model"]]
+    assert krea["robustness"] is True
+    assert "heunpp2" in krea["samplers"]
+    presets = krea["presets"]
     assert len(presets) == len(
         {
             (preset["sampler"], preset["scheduler"], preset["size"])
@@ -533,6 +539,7 @@ def test_comparison_options_publish_universal_templates_and_limits(tmp_path):
         "max_sweep_strengths": 12,
         "max_sweep_batches": 4,
         "max_suite_seed_batches": 4,
+        "max_steps": MAX_SAMPLING_STEPS,
     }
 
 
@@ -698,7 +705,6 @@ def test_suite_compares_arbitrary_model_and_lora_configurations(tmp_path):
     )
 
     assert plan["kind"] == "suite"
-    assert plan["category"] == "suite"
     assert plan["template_id"] == "template.visual-content@1"
     assert [item["id"] for item in plan["base_loras"]] == [base_lora]
     assert [item["id"] for item in plan["target_loras"]] == [target_lora]
@@ -715,8 +721,7 @@ def test_suite_compares_arbitrary_model_and_lora_configurations(tmp_path):
         assert candidate["params"]["model"] == "krea2/target.safetensors"
         assert baseline["params"]["seed"] == candidate["params"]["seed"]
         for request in (baseline, candidate):
-            assert request["params"]["performance_mode"] == "standard"
-            assert request["params"]["variation_mode"] == "stable"
+            assert request["params"]["workflow"] == "standard"
             buckets = tuple(
                 LoraTriggerBucket(item["name"], tuple(item["triggers"]))
                 for item in request["params"]["loras"]
@@ -2084,9 +2089,9 @@ def test_comparison_reviews_are_revisioned_validated_and_deleted(tmp_path):
     )
 
     assert review["revision"] == 1
-    assert store.get_review(plan["id"]) == review
+    assert store.get_review_for_run(store.get(plan["id"])) == review
     reopened = ComparisonStore(tmp_path / "state")
-    assert reopened.get_review(plan["id"]) == review
+    assert reopened.get_review_for_run(reopened.get(plan["id"])) == review
     with pytest.raises(ComparisonReviewConflictError):
         store.save_review(
             plan["id"],
@@ -2306,4 +2311,166 @@ def test_unpaired_review_rejects_decisions_and_accepts_preferred_variant(
     assert review["cases"][case["id"]]["decision"] is None
     assert review["cases"][case["id"]]["preferred_variant_id"] == (
         case["variants"][1]["id"]
+    )
+
+
+def test_suite_configurations_on_other_backends_render_their_own_presets(tmp_path, monkeypatch):
+    from imago import bundles
+    from imago.backends.registry import descriptor_for
+
+    cfg = _config(tmp_path)
+    installed = comparisons.available_generation_models(cfg.model_root)
+    monkeypatch.setattr(
+        comparisons, "available_generation_models",
+        lambda root: [*installed, "moss_image_sft", "ideogram46/ideogram_4.6_bf16.safetensors"],
+    )
+    backend_for_model = bundles.backend_for_model
+    monkeypatch.setattr(
+        bundles, "backend_for_model",
+        lambda root, model: {"moss_image_sft": "moss_image", "ideogram46/ideogram_4.6_bf16.safetensors": "ideogram46"}.get(model)
+        or backend_for_model(root, model),
+    )
+
+    plan, requests = plan_comparison(
+        {
+            "kind": "suite",
+            "configurations": [
+                {"model": "krea2/base.safetensors"},
+                {"model": "moss_image_sft"},
+                {"model": "ideogram46/ideogram_4.6_bf16.safetensors"},
+            ],
+            "template_id": "template.visual-content@1",
+            "protocol": "quick",
+            "sampler": "euler",
+            "scheduler": "beta",
+        },
+        cfg,
+    )
+
+    krea, moss, ideogram = requests[:3]
+    # The comparison's sampling where a backend takes it, with the model's own CFG.
+    assert {key: krea["params"][key] for key in ("sampler", "scheduler", "cfg")} == {
+        "sampler": "euler", "scheduler": "beta", "cfg": descriptor_for("krea2").sampling_preset("krea2/base.safetensors")["cfg"],
+    }
+    moss_preset = descriptor_for("moss_image").sampling_preset("moss_image_sft")
+    # Unfixed steps follow each model's own preset.
+    assert (moss["params"]["sampler"], moss["params"]["scheduler"], moss["params"]["cfg"], moss["params"]["steps"]) == (
+        "euler", "beta", moss_preset["cfg"], moss_preset["steps"],
+    )
+    assert krea["params"]["steps"] == descriptor_for("krea2").sampling_preset("krea2/base.safetensors")["steps"]
+    # Ideogram takes neither, so it renders its whole published preset.
+    ideogram_preset = descriptor_for("ideogram46").sampling_preset("ideogram46/ideogram_4.6_bf16.safetensors")
+    assert {key: ideogram["params"][key] for key in ideogram_preset} == ideogram_preset
+
+    _plan, fixed = plan_comparison(
+        {
+            "kind": "suite",
+            "configurations": [{"model": "krea2/base.safetensors"}, {"model": "moss_image_sft"}],
+            "template_id": "template.visual-content@1",
+            "protocol": "quick",
+            "sampler": "euler",
+            "scheduler": "beta",
+            "steps": 14,
+        },
+        cfg,
+    )
+    # Requested steps apply to every model that takes the sampling.
+    assert [request["params"]["steps"] for request in fixed[:2]] == [14, 14]
+
+
+def test_comparison_sampling_takes_a_model_specific_scheduler(tmp_path, monkeypatch):
+    from imago import bundles, comparisons
+    from imago.backends.registry import descriptor_for
+
+    cfg = _config(tmp_path)
+    installed = comparisons.available_generation_models(cfg.model_root)
+    ideogram_model = "ideogram46/ideogram_4.6_bf16.safetensors"
+    monkeypatch.setattr(comparisons, "available_generation_models", lambda root: [*installed, ideogram_model])
+    backend_for_model = bundles.backend_for_model
+    monkeypatch.setattr(
+        bundles, "backend_for_model",
+        lambda root, model: "ideogram46" if model == ideogram_model else backend_for_model(root, model),
+    )
+    ideogram = descriptor_for("ideogram46")
+    sampler = next(name for name in ideogram.samplers if name != ideogram.sampling_preset(ideogram_model)["sampler"])
+
+    _plan, requests = plan_comparison(
+        {
+            "kind": "suite",
+            "configurations": [{"model": "krea2/base.safetensors"}, {"model": ideogram_model}],
+            "template_id": "template.visual-content@1",
+            "protocol": "quick",
+            "sampler": sampler,
+            "scheduler": "logit_normal",
+        },
+        cfg,
+    )
+
+    krea, ideogram_request = requests[:2]
+    # Only the model that takes the scheduler renders with the override.
+    assert (ideogram_request["params"]["sampler"], ideogram_request["params"]["scheduler"]) == (sampler, "logit_normal")
+    krea_preset = descriptor_for("krea2").sampling_preset("krea2/base.safetensors")
+    assert (krea["params"]["sampler"], krea["params"]["scheduler"]) == (krea_preset["sampler"], krea_preset["scheduler"])
+
+    with pytest.raises(InvalidComparisonRequest, match="unsupported scheduler"):
+        plan_comparison(
+            {
+                "kind": "suite",
+                "target_model": "krea2/target.safetensors",
+                "template_id": "template.visual-content@1",
+                "sampler": "euler",
+                "scheduler": "no-such-scheduler",
+            },
+            cfg,
+        )
+
+
+def test_evaluation_sampling_contract_takes_a_model_specific_scheduler(tmp_path):
+    cfg = _config(tmp_path)
+    _control_lora(cfg)
+    sidecar = Path(cfg.model_root) / "loras" / "krea2" / "controls" / (
+        ".imago-evaluation.json"
+    )
+    payload = json.loads(sidecar.read_text())
+    payload["defaults"]["sampling"] = {"sampler": "euler", "scheduler": "moss"}
+    sidecar.write_text(json.dumps(payload), encoding="utf-8")
+    assert comparison_options(cfg)["loras"][0]["evaluation"]["status"] != "invalid"
+
+    payload["defaults"]["sampling"] = {"sampler": "euler", "scheduler": "no-such-scheduler"}
+    sidecar.write_text(json.dumps(payload), encoding="utf-8")
+    evaluation = comparison_options(cfg)["loras"][0]["evaluation"]
+    assert evaluation["status"] == "invalid"
+    assert "sampling.scheduler" in evaluation["error"]
+
+
+def test_robustness_requires_the_base_models_declared_pairs(tmp_path, monkeypatch):
+    from imago import bundles, comparisons
+
+    monkeypatch.setattr(bundles, "backend_for_model", lambda *_args: "z_image")
+    with pytest.raises(InvalidComparisonRequest, match="declares no sampling robustness pairs"):
+        comparisons._robustness_pairs(str(tmp_path), "z_image/z-image-turbo__bf16.safetensors")
+
+
+def test_canonical_sampling_renders_each_model_at_its_own_preset(tmp_path):
+    from imago.backends.registry import descriptor_for
+
+    cfg = _config(tmp_path)
+    plan, requests = plan_comparison(
+        {
+            "kind": "suite",
+            "target_model": "krea2/target.safetensors",
+            "template_id": "template.visual-content@1",
+            "protocol": "quick",
+        },
+        cfg,
+    )
+    preset = descriptor_for("krea2").sampling_preset("krea2/target.safetensors")
+    assert {(case["sampler"], case["scheduler"]) for case in plan["cases"]} == {
+        (preset["sampler"], preset["scheduler"]),
+    }
+    assert plan["steps"] == preset["steps"]
+    assert all(
+        (request["params"]["sampler"], request["params"]["scheduler"], request["params"]["steps"])
+        == (preset["sampler"], preset["scheduler"], preset["steps"])
+        for request in requests
     )

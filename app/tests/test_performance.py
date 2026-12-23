@@ -10,8 +10,9 @@ import torch
 
 from imago import batch, cli, http_api, jobs, performance, workflow
 from imago.backends.krea2 import Krea2Backend
-from imago.pipeline import Krea2Models
-from imago.residency import ResidencyManager
+from imago.backends.krea2_pipeline import Krea2Models, _components
+from imago.components import ComponentCache
+from imago.residency import HostTier, ResidencyManager
 
 
 def test_stage_timings_keep_inclusive_and_exclusive_without_double_counting():
@@ -100,25 +101,25 @@ def test_equivalent_model_paths_reuse_the_runtime():
     first = Krea2Models(model_root="/data/ComfyUI/models/../models", loras=[(lora, .5)])
     second = Krea2Models(model_root="/data/ComfyUI/models", loras=[(lora, .5)])
     assert first == second
-    assert first.dit_key == second.dit_key
+    assert _components(first)["dit"] == _components(second)["dit"]
     assert first.loras == ((lora, .5),)
 
 
 def test_krea_model_switch_records_reuse_and_lora_changes(monkeypatch):
     recorder = performance.PerformanceRecorder()
     monkeypatch.setattr(performance, "PERFORMANCE", recorder)
-    backend = Krea2Backend(residency=ResidencyManager())
+    backend = Krea2Backend(components=ComponentCache(ResidencyManager(), HostTier(budget_bytes=0)))
     cfg = workflow.WorkflowConfig(device="cpu", dtype=torch.float32, loras=[], save=False)
     first = backend.runtime(cfg)
-    first._dit = torch.nn.Linear(1, 1)
+    first.install("dit", (torch.nn.Linear(1, 1), {}))
     second = backend.runtime(replace(cfg, loras=[("style.safetensors", 0.5)]))
     assert second is not first
-    assert first._dit is None
+    assert second.loaded("dit") is None
     third = backend.runtime(replace(cfg, loras=[("style.safetensors", 0.5)], steps=12))
     assert third is second
     events = recorder.snapshot()["recent"]
-    assert events[-1]["reused_dit"] is False
-    assert events[-1]["adapters_changed"] is True
+    # The DiT carries the LoRAs; the encoder and VAEs are reused.
+    assert events[-1]["reused"] == "decode_vae,text_encoder,vae"
     assert events[-1]["kind"] == "model_switch"
 
 
@@ -165,3 +166,31 @@ def test_performance_http_endpoint_is_read_only_and_bounded(tmp_path, monkeypatc
         connection.request("GET", "/v1/performance?unknown=1")
         assert connection.getresponse().status == 400
         connection.close()
+
+
+def test_memory_endpoint_reports_residency_host_memory_and_component_traffic(tmp_path):
+    with http_api.HttpApiServer("127.0.0.1", 0, http_api.ImageCatalog(tmp_path, tmp_path / "state"), http_api.RuntimeStatus("source"), backfill_thumbnails=False) as api:
+        connection = HTTPConnection(*api.address, timeout=5)
+        connection.request("GET", "/v1/memory")
+        response = connection.getresponse()
+        assert response.status == 200
+        payload = json.loads(response.read())
+        assert {"resident", "admission", "host"} <= payload["residency"].keys()
+        assert {"loaded", "resident_hits", "host_restores", "loads"} <= payload["components"].keys()
+        connection.request("GET", "/v1/memory?unknown=1")
+        assert connection.getresponse().status == 400
+        connection.close()
+
+
+def test_a_submitted_job_tells_residency_what_the_queued_next_job_needs(tmp_path, monkeypatch):
+    planned = []
+    monkeypatch.setattr(cli.RESIDENCY, "plan_next_job", planned.append)
+    monkeypatch.setattr(cli, "job_owners", lambda cfg: frozenset({f"owner-of:{cfg.prompt}"}))
+    monkeypatch.setattr(cli, "_render", lambda cfg: SimpleNamespace(paths=["output.png"], timings={}))
+    with jobs.SubmittedJobQueue(tmp_path) as queue:
+        queue.submit("first")
+        queue.submit("second")
+        assert queue.peek_next().prompt == "first"
+        assert cli._render_next_submitted(workflow.WorkflowConfig(), queue)
+        assert cli._render_next_submitted(workflow.WorkflowConfig(), queue)
+    assert planned == [frozenset({"owner-of:second"}), None]

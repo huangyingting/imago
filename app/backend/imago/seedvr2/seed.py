@@ -17,6 +17,7 @@ from typing import Optional
 import numpy as np
 import torch
 
+from imago.limits import MAX_SEEDVR2_SEED
 from imago.seedvr2.parallel import get_global_rank
 
 
@@ -24,8 +25,8 @@ def set_seed(seed: Optional[int], same_across_ranks: bool = False):
     """Function that sets the seed for pseudo-random number generators."""
     if seed is not None:
         seed += get_global_rank() if not same_across_ranks else 0
-        if not 0 <= seed <= (1 << 32) - 1:
-            raise ValueError("SeedVR2 seed must be between 0 and 2**32 - 1")
+        if not 0 <= seed <= MAX_SEEDVR2_SEED:
+            raise ValueError(f"SeedVR2 seed must be between 0 and {MAX_SEEDVR2_SEED}")
         random.seed(seed)
         np.random.seed(seed)
         torch.manual_seed(seed)

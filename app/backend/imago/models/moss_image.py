@@ -10,16 +10,15 @@ Changes: local module names, typed inputs, tensor output, and standalone schedul
 from __future__ import annotations
 
 import torch
-import diffusers  # Initialize the lazy package before any concurrent submodule import.
+import diffusers  # noqa: F401 -- initialize the lazy package before any concurrent submodule import.
 from diffusers.configuration_utils import ConfigMixin, register_to_config
 from diffusers.models.modeling_utils import ModelMixin
 from torch import Tensor, nn
 from torch.nn import functional as F
 
 from ..int8 import (
-    ConvRotInt8Linear,
     device_supports_int8_attention,
-    fuse_convrot_int8_linears,
+    fuse_parallel_linears,
     int8_attention,
 )
 
@@ -68,31 +67,6 @@ def attention(
     else:
         out = F.scaled_dot_product_attention(q, k, v)
     return out.transpose(1, 2).flatten(2)
-
-
-def _fuse_plain_linears(layers: tuple[nn.Linear, ...]) -> nn.Linear | None:
-    first = layers[0]
-    if any(
-        type(layer) is not nn.Linear
-        or layer.bias is not None
-        or layer.in_features != first.in_features
-        or layer.weight.dtype != first.weight.dtype
-        or layer.weight.device != first.weight.device
-        or hasattr(layer, "_moss_adapters")
-        or bool(layer._forward_hooks)
-        for layer in layers
-    ):
-        return None
-    fused_weight = torch.cat([layer.weight.detach() for layer in layers], dim=0).contiguous()
-    fused = nn.Linear(
-        first.in_features,
-        fused_weight.shape[0],
-        bias=False,
-        device=first.weight.device,
-        dtype=first.weight.dtype,
-    )
-    fused.weight = nn.Parameter(fused_weight, requires_grad=False)
-    return fused
 
 
 class TextBlock(nn.Module):
@@ -148,13 +122,9 @@ class Block(nn.Module):
         if not all(name in self.proj for name in ("q", "k", "v")):
             return False
         layers = (self.proj["q"], self.proj["k"], self.proj["v"])
-        if any(hasattr(layer, "_moss_adapters") or bool(layer._forward_hooks) for layer in layers):
+        if any(hasattr(layer, "_hooked_adapters") or bool(layer._forward_hooks) for layer in layers):
             return False
-        fused: nn.Module | None = None
-        if all(isinstance(layer, ConvRotInt8Linear) for layer in layers):
-            fused = fuse_convrot_int8_linears(layers)  # type: ignore[arg-type]
-        elif all(type(layer) is nn.Linear for layer in layers):
-            fused = _fuse_plain_linears(layers)  # type: ignore[arg-type]
+        fused = fuse_parallel_linears(layers)
         if fused is None:
             return False
         self._qkv_fused = fused
@@ -258,20 +228,12 @@ class MOSSImageTransformer(ModelMixin, ConfigMixin):
 
     def optimize_for_inference(self, *, int8_turbo: bool = False) -> None:
         """Fuse QKV projections, optionally quantize BF16 blocks to ConvRot INT8, and enable INT8 attention."""
-        prequantized = bool(
-            getattr(self, "_uses_int8", False)
-            or getattr(self, "_uses_native_fp8", False)
-            or getattr(self, "_uses_marlin", False)
-        )
-        param = self.final_norm_video.weight
-        if int8_turbo and not prequantized and param.is_cuda:
-            from ..int8 import device_supports_int8, quantize_blocks_to_int8_convrot
+        from ..int8 import prequantized as is_prequantized, quantize_turbo
 
-            if device_supports_int8(param.device, param.dtype):
-                converted = quantize_blocks_to_int8_convrot(self.layers)
-                if converted > 0:
-                    self._uses_int8 = True
-                    torch.cuda.empty_cache()
+        prequantized = is_prequantized(self)
+        param = self.final_norm_video.weight
+        if int8_turbo and param.is_cuda:
+            quantize_turbo(self, self.layers, param.device, param.dtype, label="MOSS")
         for layer in self.layers:
             layer.fuse_projections()
         if not (int8_turbo or prequantized):
@@ -315,24 +277,7 @@ class MOSSImageTransformer(ModelMixin, ConfigMixin):
         embedding = torch.cat((phase.cos(), phase.sin()), -1).float()
         return self.time_embedding(embedding.to(dtype)).float()
 
-    def forward_head(
-        self,
-        video_hidden: Tensor,
-        timestep: Tensor,
-        height: int,
-        width: int,
-    ) -> Tensor:
-        """Run only the timestep-conditioned output head on forecasted hidden tokens."""
-        batch = video_hidden.shape[0]
-        dtype = self.final_norm_video.weight.dtype
-        time = self._time_embed(timestep, batch, video_hidden.device, dtype)
-        head = self.video_head_modulation(time.to(dtype)).view(batch, 2, -1)
-        x = self.final_norm_video(video_hidden.to(dtype))
-        x = x * (1 + head[:, 1:2]) + head[:, 0:1]
-        x = self.final_linear_video(x.to(dtype))
-        return x.transpose(1, 2).reshape(batch, -1, height, width)
-
-    def forward_features(
+    def forward(
         self,
         hidden_states: Tensor,
         timestep: Tensor,
@@ -341,8 +286,8 @@ class MOSSImageTransformer(ModelMixin, ConfigMixin):
         *,
         skip_layers: tuple[int, ...] = (),
         prepared: tuple[Tensor, Tensor] | None = None,
-    ) -> tuple[Tensor, Tensor]:
-        """Run full transformer backbone and return ``(velocity_prediction, video_hidden)``."""
+    ) -> Tensor:
+        """The velocity prediction for ``hidden_states``."""
         if any(type(i) is not int or not 0 <= i < len(self.layers) for i in skip_layers):
             raise ValueError("MOSS skip_layers contains an invalid layer index")
         if hidden_states.ndim != 4 or hidden_states.shape[1] != self.config.latent_channels:
@@ -381,15 +326,13 @@ class MOSSImageTransformer(ModelMixin, ConfigMixin):
             for layer_index, layer in enumerate(self.layers):
                 if layer_index not in skip_layers:
                     x = layer(x, rope, mod)
-            video_hidden = x[:, :height * width]
-            out = self.final_norm_video(video_hidden.to(dtype))
+            out = self.final_norm_video(x[:, :height * width].to(dtype))
             out = out * (1 + head[:, 1:2]) + head[:, 0:1]
             out = self.final_linear_video(out.to(dtype))
-            return out.transpose(1, 2).reshape(batch, -1, height, width), video_hidden
+            return out.transpose(1, 2).reshape(batch, -1, height, width)
 
         assert mask is not None
         outputs = []
-        hiddens = []
         for index in range(batch):
             context = encoder_hidden_states[index:index + 1, mask[index].bool()]
             if not context.shape[1]:
@@ -402,47 +345,8 @@ class MOSSImageTransformer(ModelMixin, ConfigMixin):
             for layer_index, layer in enumerate(self.layers):
                 if layer_index not in skip_layers:
                     x = layer(x, rope, mod[index:index + 1])
-            vh = x[:, :height * width]
-            hiddens.append(vh)
-            out = self.final_norm_video(vh.to(dtype))
+            out = self.final_norm_video(x[:, :height * width].to(dtype))
             out = out * (1 + head[index:index + 1, 1, None]) + head[index:index + 1, 0, None]
             out = self.final_linear_video(out.to(dtype))
             outputs.append(out.transpose(1, 2).reshape(1, -1, height, width))
-        return torch.cat(outputs), torch.cat(hiddens)
-
-    def forward(
-        self,
-        hidden_states: Tensor,
-        timestep: Tensor,
-        encoder_hidden_states: Tensor,
-        encoder_attention_mask: Tensor | None = None,
-        *,
-        skip_layers: tuple[int, ...] = (),
-        prepared: tuple[Tensor, Tensor] | None = None,
-    ) -> Tensor:
-        pred, _ = self.forward_features(
-            hidden_states,
-            timestep,
-            encoder_hidden_states,
-            encoder_attention_mask,
-            skip_layers=skip_layers,
-            prepared=prepared,
-        )
-        return pred
-
-
-def moss_sigmas(steps: int, shift: float = 5.0, total: int = 1000) -> Tensor:
-    """Official V2 shifted, nearest-training-grid schedule, followed by zero."""
-    if steps < 1 or shift <= 0:
-        raise ValueError("MOSS steps and shift must be positive")
-    lower = shift / (total + shift - 1)
-    values = torch.linspace(1, lower, steps)
-    sigmas = shift * values / (1 + (shift - 1) * values)
-    training = torch.linspace(1, 1 / total, total).flip(0)
-    upper = torch.searchsorted(training, sigmas).clamp(max=total - 1)
-    lower_index = (upper - 1).clamp(min=0)
-    nearest = torch.where(
-        (sigmas - training[lower_index]).abs() <= (training[upper] - sigmas).abs(),
-        lower_index, upper,
-    )
-    return torch.cat((torch.unique_consecutive(training[nearest]), torch.zeros(1)))
+        return torch.cat(outputs)

@@ -57,6 +57,15 @@ class ServiceRoutes:
         self._json(HTTPStatus.OK, performance.PERFORMANCE.snapshot())
         return
 
+    def _get_memory(self, target: Any, parts: list[str]) -> None:
+        if target.query:
+            raise InvalidImageRequest("memory does not accept query parameters")
+        from ..components import COMPONENTS
+        from ..residency import RESIDENCY
+
+        self._json(HTTPStatus.OK, {"residency": RESIDENCY.status(), "components": COMPONENTS.status()})
+        return
+
     def _get_defaults(self, target: Any, parts: list[str]) -> None:
         if target.query:
             raise InvalidImageRequest(
@@ -93,7 +102,7 @@ class ServiceRoutes:
         for model, bundle in sorted(bundles.items()):
             descriptor = descriptor_for(bundle.backend)
             models.append({**bundle.as_json(self.job_config.model_root), "selectable": model in installed,
-                           "tasks": sorted(descriptor.tasks), "edit_modes": list(descriptor.edit_modes),
+                           "tasks": sorted(descriptor.tasks), "reference_modes": [mode.id for mode in descriptor.reference_modes],
                            "render_stages": list(descriptor.render_stages)})
         self._json(HTTPStatus.OK, {"root": self.job_config.model_root, "models": models}, revalidate=True)
         return

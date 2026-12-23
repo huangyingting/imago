@@ -7,14 +7,12 @@ import json
 import os
 from pathlib import Path
 from struct import error as StructError
-from typing import TYPE_CHECKING, Any, Mapping, Protocol, Sequence, runtime_checkable
+from typing import TYPE_CHECKING, Any, Mapping
 
 import torch
 from PIL import Image
 
 from . import __version__, enhancers, restoration, visual_relay
-from .anatomy_review import AnatomyVerdict
-from .planning import STYLE_REFERENCE_ADAPTER
 from .prompting import EXPANSION_SOURCE, EXPANSION_SYSTEM_PROMPT
 
 if TYPE_CHECKING:
@@ -22,21 +20,29 @@ if TYPE_CHECKING:
     from .workflow import WorkflowConfig
 
 SCHEMA = "imago.generation"
-SCHEMA_VERSION = 16
+SCHEMA_VERSION = 19
 PNG_KEY = "imago"
-
-
-@runtime_checkable
-class _BackendMetadata(Protocol):
-    def generation_metadata(
-        self, cfg: WorkflowConfig, plan: ExecutionPlan | None = None,
-    ) -> dict[str, Any]: ...
 
 
 def _model_id(name: str) -> str:
     """Keep relative model identifiers but do not expose machine-local absolute paths."""
     expanded = Path(name).expanduser()
     return expanded.name if expanded.is_absolute() else name
+
+
+def _portable(value: Any) -> Any:
+    """``value`` with machine-local absolute paths, bare or after an ID
+    prefix such as ``local:``, reduced to their file names."""
+    if isinstance(value, dict):
+        return {key: _portable(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_portable(item) for item in value]
+    if isinstance(value, str):
+        prefix, separator, rest = value.partition(":")
+        if separator and rest.startswith(("/", "~")):
+            return f"{prefix}:{_model_id(rest)}"
+        return _model_id(value) if value.startswith(("/", "~")) else value
+    return value
 
 
 def input_id(name: str, data: bytes | None = None) -> dict[str, str]:
@@ -61,11 +67,9 @@ def build_generation_manifest(
     width: int,
     height: int,
     *,
-    execution_plan: ExecutionPlan | None = None,
-    edit_reference_ids: Mapping[str, Mapping[str, str]] | None = None,
-    edit_mask_id: Mapping[str, str] | None = None,
+    execution_plan: ExecutionPlan,
+    reference_ids: Mapping[str, Mapping[str, str]] | None = None,
     rendered_prompt: str | None = None,
-    anatomy_verdicts: Sequence[AnatomyVerdict] = (),
 ) -> dict[str, Any]:
     """Capture all settings that affect generated pixels in a JSON-safe mapping."""
     manifest = {
@@ -88,18 +92,16 @@ def build_generation_manifest(
             "device": cfg.device,
         },
         "prompt": _prompt_metadata(cfg, prompt, rendered_prompt),
-        "models": _model_metadata(cfg),
+        "models": _model_metadata(cfg, execution_plan),
         "base": _base_metadata(
             cfg,
+            execution_plan,
             prompt,
             width,
             height,
-            edit_reference_ids,
-            edit_mask_id,
-            anatomy_verdicts,
+            reference_ids,
         ),
         "stages": _stage_metadata(cfg),
-        **_edit_source_metadata(cfg, edit_reference_ids),
         "output": {
             "format": cfg.extension,
             "quality": cfg.quality,
@@ -121,7 +123,8 @@ def _prompt_metadata(
     }
     if cfg.prompt_style != "off":
         prompt_metadata["style"] = cfg.prompt_style
-    if cfg.prompt_prefix:
+    # Only the custom style renders the custom prefix.
+    if cfg.prompt_style == "custom" and cfg.prompt_prefix:
         prompt_metadata["prefix"] = cfg.prompt_prefix
     if rendered_prompt is not None and rendered_prompt != prompt:
         prompt_metadata["rendered_positive"] = rendered_prompt
@@ -140,15 +143,16 @@ def _prompt_metadata(
     return prompt_metadata
 
 
-def _model_metadata(cfg: WorkflowConfig) -> dict[str, Any]:
+def _model_metadata(cfg: WorkflowConfig, plan: ExecutionPlan) -> dict[str, Any]:
+    """The models that render the image: the planned foundation (the
+    selected model's own text encoder and VAEs) and the finish models."""
     seedvr2 = cfg.seedvr2
+    foundation = plan.render.foundation
     return {
-        "diffusion": _model_id(cfg.dit_model_name),
-        "text_encoder": _model_id(cfg.text_encoder_model_name),
-        "vae": _model_id(cfg.vae_name),
-        "decode_vae": _model_id(
-            cfg.decode_vae_name or cfg.vae_name
-        ),
+        "diffusion": _model_id(foundation.model),
+        "text_encoder": _model_id(foundation.text_encoder),
+        "vae": _model_id(foundation.vae),
+        "decode_vae": _model_id(foundation.decode_vae),
         "loras": [
             {
                 "name": _model_id(name),
@@ -171,12 +175,11 @@ def _model_metadata(cfg: WorkflowConfig) -> dict[str, Any]:
 
 def _base_metadata(
     cfg: WorkflowConfig,
+    plan: ExecutionPlan,
     prompt: str,
     width: int,
     height: int,
-    edit_reference_ids: Mapping[str, Mapping[str, str]] | None,
-    edit_mask_id: Mapping[str, str] | None,
-    anatomy_verdicts: Sequence[AnatomyVerdict],
+    reference_ids: Mapping[str, Mapping[str, str]] | None,
 ) -> dict[str, Any]:
     """Base-render settings, including every conditioning layer."""
     return {
@@ -192,6 +195,7 @@ def _base_metadata(
         "sampler": cfg.sampler_name,
         "scheduler": cfg.scheduler,
         "vae_degrid": cfg.vae_degrid,
+        "magic_prompt": cfg.magic_prompt,
         "dtype": str(cfg.dtype).removeprefix("torch."),
         "fp8_backend": cfg.fp8_backend,
         "int8_backend": cfg.int8_backend,
@@ -218,15 +222,6 @@ def _base_metadata(
             "strength": cfg.prompt_adherence_strength,
             "text_scale": cfg.prompt_adherence_text_scale,
         },
-        "anatomy_review": {
-            "enabled": cfg.anatomy_review,
-            "attempts": cfg.anatomy_review_attempts,
-            "on_reject": cfg.anatomy_review_on_reject,
-            "head_match": cfg.anatomy_review_head_match,
-            "verdicts": [
-                verdict.as_json() for verdict in anatomy_verdicts
-            ],
-        },
         "negative_guidance": {
             "enabled": bool(cfg.negative_guidance_strength),
             "strength": cfg.negative_guidance_strength,
@@ -237,108 +232,42 @@ def _base_metadata(
                 else 0
             ),
         },
-        "edit": _identity_edit_metadata(cfg, edit_reference_ids, edit_mask_id),
-        "style_reference": _style_reference_metadata(cfg, edit_reference_ids),
-        "visual_relay": _visual_relay_metadata(cfg, prompt),
-        "structure_control": _structure_control_metadata(cfg),
+        "references": _references_metadata(cfg, reference_ids),
+        "visual_relay": _visual_relay_metadata(cfg, plan, prompt),
     }
 
 
-def _identity_edit_metadata(
+def _references_metadata(
     cfg: WorkflowConfig,
-    edit_reference_ids: Mapping[str, Mapping[str, str]] | None,
-    edit_mask_id: Mapping[str, str] | None,
-) -> dict[str, Any]:
-    edit_system_prompt = cfg.edit_system_prompt
-    if cfg.edit_enabled and not edit_system_prompt.strip():
-        from .models.text_encoder import IDENTITY_EDIT_SYSTEM_PROMPT
-
-        edit_system_prompt = IDENTITY_EDIT_SYSTEM_PROMPT
+    reference_ids: Mapping[str, Mapping[str, str]] | None,
+) -> dict[str, Any] | None:
+    """The reference mode and the provenance of each image by its role."""
+    mode = cfg.reference_spec()
+    if mode is None:
+        return None
+    images: dict[str, Any] = {}
+    for role in mode.roles:
+        for index, path in enumerate(cfg.reference_paths(role.role), start=1):
+            label = role.role if role.max == 1 else f"{role.role}-{index}"
+            loaded = (reference_ids or {}).get(label)
+            images[label] = dict(loaded) if loaded is not None else input_id(path)
     return {
-        "enabled": cfg.edit_enabled,
-        "references": (
-            {
-                "subject": (
-                    dict(edit_reference_ids["subject"])
-                    if edit_reference_ids is not None
-                    else input_id(cfg.edit_subject_image)
-                ),
-                "scene": (
-                    dict(edit_reference_ids["scene"])
-                    if (
-                        edit_reference_ids is not None
-                        and "scene" in edit_reference_ids
-                    )
-                    else (
-                        input_id(cfg.edit_scene_image)
-                        if cfg.edit_scene_image is not None
-                        else None
-                    )
-                ),
-            }
-            if cfg.edit_enabled
-            else {"subject": None, "scene": None}
-        ),
-        "grounding_px": cfg.edit_grounding_px,
-        "prompt_prefix": cfg.edit_prompt_prefix,
-        "system_prompt": edit_system_prompt,
-        "system_prompt_source": (
-            "imago"
-            if cfg.edit_enabled and not cfg.edit_system_prompt.strip()
-            else None
-        ),
-        "subject_boost": cfg.edit_subject_boost,
-        "scene_boost": cfg.edit_scene_boost,
-        "subject_boost_mask": (
-            (
-                dict(edit_mask_id)
-                if edit_mask_id is not None
-                else input_id(cfg.edit_subject_boost_mask)
-            )
-            if cfg.edit_subject_boost_mask is not None
-            else None
-        ),
+        "mode": mode.id,
+        "task": mode.task,
+        "label": mode.label,
+        "images": images,
+        **({"strength": cfg.reference_strength} if mode.strength is not None else {}),
+        **({"variant": cfg.reference_variant} if mode.variants else {}),
+        **({"resolution": cfg.reference_resolution} if cfg.reference_resolution is not None else {}),
+        **({"use_source_size": True} if cfg.reference_source_size else {}),
     }
 
 
-def _style_reference_metadata(
-    cfg: WorkflowConfig,
-    edit_reference_ids: Mapping[str, Mapping[str, str]] | None,
-) -> dict[str, Any]:
-    return {
-        "enabled": cfg.style_reference_enabled,
-        "protocol": (
-            "ostris-krea2-style-reference"
-            if cfg.style_reference_enabled
-            else None
-        ),
-        "adapter": (
-            {
-                "name": _model_id(STYLE_REFERENCE_ADAPTER),
-                "strength": 1.0,
-            }
-            if cfg.style_reference_enabled
-            else None
-        ),
-        "references": [
-            (
-                dict(
-                    edit_reference_ids[
-                        f"style-reference-{index}"
-                    ]
-                )
-                if edit_reference_ids is not None
-                else input_id(image)
-            )
-            for index, image in enumerate(
-                cfg.style_reference_images,
-                start=1,
-            )
-        ],
-    }
+def _visual_relay_metadata(cfg: WorkflowConfig, plan: ExecutionPlan, prompt: str) -> dict[str, Any]:
+    from .backends.registry import descriptor_for
 
-
-def _visual_relay_metadata(cfg: WorkflowConfig, prompt: str) -> dict[str, Any]:
+    declared = descriptor_for(plan.render.foundation.backend_id).visual_relay_modes.get(cfg.visual_relay_mode)
+    clean_latent = declared is not None and declared.clean_latent
     return {
         "enabled": cfg.visual_relay_mode != "off",
         "mode": cfg.visual_relay_mode,
@@ -367,82 +296,9 @@ def _visual_relay_metadata(cfg: WorkflowConfig, prompt: str) -> dict[str, Any]:
         "grounding_system_prompt": (
             cfg.visual_relay_grounding_system_prompt
         ),
-        "control_model": _model_id(
-            cfg.visual_relay_control_name
-        ),
-        "depth_model": _model_id(
-            cfg.visual_relay_depth_model_name
-        ),
         "depth_strength": cfg.visual_relay_depth_strength,
-        "identity_edit": cfg.visual_relay_mode == "fidelity",
-        "identity_adapter": (
-            {
-                "name": _model_id(cfg.edit_lora_name),
-                "strength": 1.0,
-            }
-            if cfg.visual_relay_mode == "fidelity"
-            else None
-        ),
-        "clean_latent": cfg.visual_relay_mode == "fidelity",
-        "clean_reference_boost": (
-            cfg.visual_relay_clean_reference_boost
-            if cfg.visual_relay_mode == "fidelity"
-            else 0.0
-        ),
-    }
-
-
-def _structure_control_metadata(cfg: WorkflowConfig) -> dict[str, Any]:
-    return {
-        "enabled": cfg.structure_control_enabled,
-        "type": cfg.structure_control_type,
-        "mode": cfg.structure_control_mode,
-        "strength": cfg.structure_control_strength,
-        "input": (
-            input_id(cfg.structure_control_image)
-            if cfg.structure_control_enabled
-            else None
-        ),
-        "control_model": _model_id(
-            cfg.visual_relay_control_name
-        ),
-        "depth_model": _model_id(
-            cfg.visual_relay_depth_model_name
-        ),
-        "grounding_px": cfg.visual_relay_grounding_px,
-        "grounding_system_prompt": (
-            cfg.visual_relay_grounding_system_prompt
-        ),
-        "identity_edit": (
-            cfg.structure_control_enabled
-            and cfg.structure_control_mode == "fidelity"
-        ),
-        "identity_adapter": (
-            {
-                "name": _model_id(cfg.edit_lora_name),
-                "strength": 1.0,
-            }
-            if (
-                cfg.structure_control_enabled
-                and cfg.structure_control_mode == "fidelity"
-            )
-            else None
-        ),
-        "clean_latent": (
-            cfg.structure_control_enabled
-            and cfg.structure_control_mode == "fidelity"
-        ),
-        "clean_reference_boost": (
-            cfg.visual_relay_clean_reference_boost
-            if (
-                cfg.structure_control_enabled
-                and cfg.structure_control_mode == "fidelity"
-            )
-            else 0.0
-        ),
-        "clean_reference_longest_side": (
-            cfg.visual_relay_source_longest_side
-        ),
+        "clean_latent": clean_latent,
+        "clean_reference_boost": cfg.visual_relay_clean_reference_boost if clean_latent else 0.0,
     }
 
 
@@ -495,9 +351,6 @@ def _stage_metadata(cfg: WorkflowConfig) -> dict[str, Any]:
             "denoise": cfg.tiled_redraw_denoise,
             "upscale_by": cfg.tiled_redraw_upscale_by,
             "traversal": cfg.tiled_redraw_traversal,
-            "mask_blur": cfg.tiled_redraw_mask_blur,
-            "tile_padding": cfg.tiled_redraw_tile_padding,
-            "force_uniform_tiles": cfg.tiled_redraw_force_uniform_tiles,
         },
         "color_match": {
             "enabled": cfg.run_color_match,
@@ -555,67 +408,35 @@ def _stage_metadata(cfg: WorkflowConfig) -> dict[str, Any]:
     }
 
 
-def _edit_source_metadata(
-    cfg: WorkflowConfig,
-    edit_reference_ids: Mapping[str, Mapping[str, str]] | None,
-) -> dict[str, Any]:
-    """Source-image edit inputs; empty unless the job edits a source image."""
-    if not cfg.edit_source_image:
-        return {}
-    return {"edit": {
-        "mode": cfg.edit_mode, "strength": cfg.edit_strength,
-        "source": dict(edit_reference_ids.get("source", {})) if edit_reference_ids else {},
-        **(
-            {
-                "references": [
-                    dict(edit_reference_ids[key])
-                    for key in sorted(
-                        (k for k in edit_reference_ids if k.startswith("reference-")),
-                        key=lambda k: int(k.split("-", 1)[1]),
-                    )
-                ]
-            }
-            if edit_reference_ids and any(k.startswith("reference-") for k in edit_reference_ids)
-            else {}
-        ),
-        **({"resolution": cfg.edit_resolution} if cfg.edit_resolution is not None else {}),
-        **({"use_source_size": True} if cfg.edit_use_source_size else {}),
-        "mask": dict(edit_reference_ids.get("mask", {})) if edit_reference_ids else {},
-    }}
-
-
 def _attach_backend_metadata(
     manifest: dict[str, Any],
     cfg: WorkflowConfig,
-    execution_plan: ExecutionPlan | None,
+    execution_plan: ExecutionPlan,
 ) -> None:
     """Record the rendering backend, its model bundle, backend-specific model
     and base settings, and the resolved execution plan."""
+    from .backends.base import MetadataBackend
     from .backends.registry import get_backend
-    from .bundles import backend_for_model, bundle_id_for_model, declared_bundle, resolve_bundle
+    from .bundles import bundle_id_for_model, declared_bundle, resolve_bundle
 
-    backend_id = (
-        execution_plan.render.foundation.backend_id
-        if execution_plan is not None
-        else backend_for_model(cfg.model_root, cfg.dit_model_name)
-    )
+    foundation = execution_plan.render.foundation
+    backend_id = foundation.backend_id
     backend = get_backend(backend_id)
     manifest["backend"] = {
         "id": backend_id,
         "family": backend.descriptor.family,
         "version": backend.descriptor.version,
     }
-    bundle = declared_bundle(bundle_id_for_model(cfg.dit_model_name))
+    bundle = declared_bundle(bundle_id_for_model(foundation.model))
     if bundle is None and backend.descriptor.local_finetune_assets == "template":
-        bundle = resolve_bundle(cfg, _model_id(cfg.dit_model_name), backend_id)
+        bundle = resolve_bundle(cfg, _model_id(foundation.model), backend_id)
     if bundle is not None:
         manifest["model_bundle"] = bundle.as_json()
-    if isinstance(backend, _BackendMetadata):
+    if isinstance(backend, MetadataBackend):
         metadata = backend.generation_metadata(cfg, execution_plan)
         manifest["models"].update(metadata["models"])
         manifest["base"].update(metadata["base"])
-    if execution_plan is not None:
-        manifest["execution_plan"] = execution_plan.as_json()
+    manifest["execution_plan"] = _portable(execution_plan.as_json())
 
 
 def manifest_for_image(
@@ -627,7 +448,25 @@ def manifest_for_image(
     height: int,
     image_format: str,
 ) -> dict[str, Any]:
-    """Add file-specific details without mutating the shared run manifest."""
+    """Add file-specific details without mutating the shared run manifest.
+
+    Batch item ``i`` was rendered from ``seed + i`` in every seeded sampling
+    stage, so its manifest records those seeds and reproduces it alone.
+    """
+    from .sampling import item_seed
+
+    manifest = dict(manifest)
+    if batch_index:
+        base = manifest.get("base")
+        if isinstance(base, Mapping) and isinstance(base.get("seed"), int):
+            manifest["base"] = {**base, "seed": item_seed(base["seed"], batch_index)}
+        stages = manifest.get("stages")
+        redraw = stages.get("tiled_redraw") if isinstance(stages, Mapping) else None
+        if isinstance(redraw, Mapping) and isinstance(redraw.get("seed"), int):
+            manifest["stages"] = {
+                **stages,
+                "tiled_redraw": {**redraw, "seed": item_seed(redraw["seed"], batch_index)},
+            }
     return {
         **manifest,
         "image": {

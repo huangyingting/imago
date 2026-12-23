@@ -1,12 +1,14 @@
 import { RotateCcw } from "lucide-react";
 
 import {
-  DLSS5_BRIGHT_NATURAL_FORM,
+  dlss5PresetForm,
   type GenerationField,
   type GenerationFormValues,
 } from "../../../lib/generation";
 import { Select } from "../../../components/Select";
+import type { ComposerLimits, Dlss5Preset, NumericRange } from "../../../types/api";
 import type { ComposerTranslate } from "../text";
+import { dlss5PositionLabel, restorationModeLabel } from "../domain/presentation";
 import { StudioField as Field, studioControlDescription as description } from "./StudioField";
 import { StudioDisclosure } from "./StudioDisclosure";
 
@@ -16,6 +18,10 @@ interface Props {
   onBlur: (field: GenerationField) => void;
   errorFor: (field: GenerationField) => string | undefined;
   text: ComposerTranslate;
+  /** The service's bounds; the controls leave them open until it answers. */
+  limits: ComposerLimits | undefined;
+  /** The service's recommended DLSS 5 settings, once its options load. */
+  brightNatural: Dlss5Preset | undefined;
 }
 
 const ADVANCED_FIELDS = [
@@ -23,13 +29,30 @@ const ADVANCED_FIELDS = [
   "dlss5Skin", "dlss5AutoMask", "dlss5Seed",
 ] as const;
 
-export function FinishingControls({ values, onChange, onBlur, errorFor, text: c }: Props) {
+export function FinishingControls({
+  values, onChange, onBlur, errorFor, text: c, limits, brightNatural,
+}: Props) {
+  const dlss5 = limits?.enhancement.dlss5;
   const advancedError = ADVANCED_FIELDS.some((field) => errorFor(field));
   const dlssError = errorFor("dlss5Enabled") ?? errorFor("dlss5Intensity") ??
     errorFor("dlss5Position") ?? ADVANCED_FIELDS.map(errorFor).find(Boolean);
-  const recommended = values.dlss5Style === "0" && values.dlss5Intensity === "0.5" &&
-    values.dlss5Tone === "1.5" && values.dlss5Structure === "1" &&
-    values.dlss5Skin === "-1" && values.dlss5AutoMask && values.dlss5Seed === "0";
+  const brightNaturalForm = brightNatural && dlss5PresetForm(brightNatural);
+  const recommended = brightNaturalForm !== undefined &&
+    Object.entries(brightNaturalForm).every(
+      ([field, value]) => values[field as keyof typeof brightNaturalForm] === value,
+    );
+  const seedHint = brightNatural && dlss5 && c(
+    "Use {seed} for bright natural, any integer up to {max}, or generation to follow the image seed. Each batch image increments it.",
+    { seed: String(brightNatural.seed), max: String(dlss5.seed.max) },
+  );
+  const skinHint = dlss5 && c(
+    "Negative values use automatic skin conditioning. 0 to {max} sets a fixed response, not skin brightness.",
+    { max: dlss5.skin.max },
+  );
+  // The styles the service accepts; the form's own until it answers.
+  const styles = dlss5
+    ? Array.from({ length: dlss5.style.max - dlss5.style.min + 1 }, (_, index) => dlss5.style.min + index)
+    : [Number(values.dlss5Style)];
 
   const toggle = (
     id: string,
@@ -53,38 +76,39 @@ export function FinishingControls({ values, onChange, onBlur, errorFor, text: c 
     </Field>
   );
 
+  /** ``hint`` is translated text. */
   const strength = (
     id: string,
     field: "finalCleanupStrength" | "restorationStrength" | "dlss5Intensity",
-    label: string, maximum: number, hint: string,
+    label: string, range: NumericRange | undefined, hint: string | undefined,
   ) => (
-    <Field id={id} label={c(label)} hint={c(hint)} error={errorFor(field)} inline>
+    <Field id={id} label={c(label)} hint={hint} error={errorFor(field)} inline>
       <div className="finishing-strength">
         <input
           id={`${id}-slider`}
           className="slider"
           type="range"
-          min="0"
-          max={maximum}
+          min={range?.min}
+          max={range?.max}
           step="0.05"
           value={values[field]}
           onChange={(event) => onChange({ [field]: event.target.value })}
           onBlur={() => onBlur(field)}
           aria-label={c(label)}
           aria-invalid={Boolean(errorFor(field))}
-          aria-describedby={description(id, errorFor(field), c(hint))}
+          aria-describedby={description(id, errorFor(field), hint)}
         />
         <input
           id={id}
           type="number"
-          min="0"
-          max={maximum}
+          min={range?.min}
+          max={range?.max}
           step="0.05"
           value={values[field]}
           onChange={(event) => onChange({ [field]: event.target.value })}
           onBlur={() => onBlur(field)}
           aria-invalid={Boolean(errorFor(field))}
-          aria-describedby={description(id, errorFor(field), c(hint))}
+          aria-describedby={description(id, errorFor(field), hint)}
         />
       </div>
     </Field>
@@ -105,8 +129,12 @@ export function FinishingControls({ values, onChange, onBlur, errorFor, text: c 
         {(values.finalCleanup || errorFor("finalCleanupStrength")) && (
           <div className="finishing-card__body">
             {strength(
-              "final-cleanup-strength", "finalCleanupStrength", "Cleanup strength", 1,
-              "0.4 is validated for 4096-pixel output; stronger values may soften fine textures.",
+              "final-cleanup-strength", "finalCleanupStrength", "Cleanup strength",
+              limits?.final_cleanup_strength,
+              limits && c(
+                "{strength} is validated for 4096-pixel output; stronger values may soften fine textures.",
+                { strength: String(limits.final_cleanup_strength.recommended) },
+              ),
             )}
           </div>
         )}
@@ -137,13 +165,10 @@ export function FinishingControls({ values, onChange, onBlur, errorFor, text: c 
                 errorFor("restorationMode"),
                 c("Choose one same-resolution finishing method. Neural modes require locally installed weights."),
               )}
-              options={[
-                { value: "off", label: c("Off") },
-                { value: "smart-sharpen", label: c("Smart sharpen") },
-                { value: "scunet-real-psnr", label: c("SCUNet quality") },
-                { value: "scunet-real-gan", label: c("SCUNet texture") },
-                { value: "dncnn-color-blind", label: c("DnCNN fast") },
-              ]}
+              options={(limits?.restoration_modes ?? [values.restorationMode]).map((mode) => ({
+                value: mode,
+                label: c(restorationModeLabel(mode)),
+              }))}
             />
           </Field>
         </div>
@@ -153,8 +178,8 @@ export function FinishingControls({ values, onChange, onBlur, errorFor, text: c 
               "restoration-strength",
               "restorationStrength",
               "Restoration strength",
-              1,
-              "1 applies the full result; lower values blend more of the original image back in.",
+              limits?.restoration_strength,
+              c("1 applies the full result; lower values blend more of the original image back in."),
             )}
           </div>
         )}
@@ -185,8 +210,8 @@ export function FinishingControls({ values, onChange, onBlur, errorFor, text: c 
                 id="dlss5-bright-natural"
                 type="button"
                 className="finishing-card__reset"
-                disabled={recommended}
-                onClick={() => onChange({ ...DLSS5_BRIGHT_NATURAL_FORM })}
+                disabled={recommended || brightNaturalForm === undefined}
+                onClick={() => brightNaturalForm && onChange({ ...brightNaturalForm })}
                 aria-label={c("Reset to bright natural")}
               >
                 <RotateCcw size={13} aria-hidden="true" />
@@ -203,22 +228,25 @@ export function FinishingControls({ values, onChange, onBlur, errorFor, text: c 
               <Select
                 id="dlss5-position"
                 compact
-                value={values.dlss5Position === "before-upscale" ? "before-upscale" : "final"}
+                value={values.dlss5Position}
                 onChange={(value) => onChange({ dlss5Position: value })}
                 invalid={Boolean(errorFor("dlss5Position"))}
                 describedBy={description(
                   "dlss5-position", errorFor("dlss5Position"),
                   c("Before upscaling runs once on the base image, after generation checks. Final step runs after upscaling and all other enhancements."),
                 )}
-                options={[
-                  { value: "final", label: c("Final step (default)") },
-                  { value: "before-upscale", label: c("Before upscaling") },
-                ]}
+                options={(dlss5?.positions ?? [values.dlss5Position]).map((position) => ({
+                  value: position,
+                  label: c(dlss5PositionLabel(position)),
+                }))}
               />
             </Field>
             {strength(
-              "dlss5-intensity", "dlss5Intensity", "Intensity", 2,
-              "0.5 is the bright-natural default. Lower values preserve more of the source; 0 leaves it unchanged.",
+              "dlss5-intensity", "dlss5Intensity", "Intensity", dlss5?.intensity,
+              brightNatural && c(
+                "{intensity} is the bright-natural default. Lower values preserve more of the source; 0 leaves it unchanged.",
+                { intensity: brightNatural.intensity },
+              ),
             )}
             <StudioDisclosure
               id="dlss5-advanced"
@@ -229,35 +257,43 @@ export function FinishingControls({ values, onChange, onBlur, errorFor, text: c 
                 <Select
                   id="dlss5-style"
                   compact
-                  value={["0", "1", "2"].includes(values.dlss5Style) ? values.dlss5Style : "0"}
+                  value={values.dlss5Style}
                   onChange={(value) => onChange({ dlss5Style: value })}
                   invalid={Boolean(errorFor("dlss5Style"))}
                   describedBy={description("dlss5-style", errorFor("dlss5Style"))}
-                  options={[
-                    { value: "0", label: c("Style 0 (recommended)") },
-                    { value: "1", label: c("Style 1") },
-                    { value: "2", label: c("Style 2") },
-                  ]}
+                  options={styles.map((style) => ({
+                    value: String(style),
+                    label: style === brightNatural?.style
+                      ? c("Style {style} (recommended)", { style })
+                      : c("Style {style}", { style }),
+                  }))}
                 />
               </Field>
               {([
                 {
-                  id: "dlss5-tone", field: "dlss5Tone", label: "Tone", min: 0,
-                  hint: "Tone conditioning from 0 to 2. Bright natural uses 1.5; this is not an exposure adjustment.",
+                  id: "dlss5-tone", field: "dlss5Tone", label: "Tone", range: dlss5?.tone,
+                  hint: dlss5 && brightNatural && c(
+                    "Tone conditioning from {min} to {max}. Bright natural uses {tone}; this is not an exposure adjustment.",
+                    { min: dlss5.tone.min, max: dlss5.tone.max, tone: brightNatural.tone },
+                  ),
                 },
                 {
-                  id: "dlss5-structure", field: "dlss5Structure", label: "Structure", min: 0,
-                  hint: "Structure conditioning from 0 to 2. Keep 1 for the recommended natural response.",
+                  id: "dlss5-structure", field: "dlss5Structure", label: "Structure",
+                  range: dlss5?.structure,
+                  hint: dlss5 && brightNatural && c(
+                    "Structure conditioning from {min} to {max}. Keep {structure} for the recommended natural response.",
+                    { min: dlss5.structure.min, max: dlss5.structure.max, structure: brightNatural.structure },
+                  ),
                 },
-              ] as const).map(({ id, field, label, min, hint }) => (
-                <Field key={id} id={id} label={c(label)} inline hint={c(hint)} error={errorFor(field)}>
+              ] as const).map(({ id, field, label, range, hint }) => (
+                <Field key={id} id={id} label={c(label)} inline hint={hint} error={errorFor(field)}>
                   <input
-                    id={id} type="number" min={min} max="2" step="0.1"
+                    id={id} type="number" min={range?.min} max={range?.max} step="0.1"
                     value={values[field]}
                     onChange={(event) => onChange({ [field]: event.target.value })}
                     onBlur={() => onBlur(field)}
                     aria-invalid={Boolean(errorFor(field))}
-                    aria-describedby={description(id, errorFor(field), c(hint))}
+                    aria-describedby={description(id, errorFor(field), hint)}
                   />
                 </Field>
               ))}
@@ -267,30 +303,28 @@ export function FinishingControls({ values, onChange, onBlur, errorFor, text: c 
               )}
               <Field
                 id="dlss5-skin" label={c("Skin response")} inline error={errorFor("dlss5Skin")}
-                hint={c("Negative values use automatic skin conditioning. 0 to 2 sets a fixed response, not skin brightness.")}
+                hint={skinHint}
               >
                 <input
-                  id="dlss5-skin" type="number" min="-1" max="2" step="0.1"
+                  id="dlss5-skin" type="number" min={dlss5?.skin.min} max={dlss5?.skin.max} step="0.1"
                   disabled={!values.dlss5AutoMask && !errorFor("dlss5Skin")}
                   value={values.dlss5Skin}
                   onChange={(event) => onChange({ dlss5Skin: event.target.value })}
                   onBlur={() => onBlur("dlss5Skin")}
                   aria-invalid={Boolean(errorFor("dlss5Skin"))}
-                  aria-describedby={description("dlss5-skin", errorFor("dlss5Skin"),
-                    c("Negative values use automatic skin conditioning. 0 to 2 sets a fixed response, not skin brightness."))}
+                  aria-describedby={description("dlss5-skin", errorFor("dlss5Skin"), skinHint)}
                 />
               </Field>
               <Field
                 id="dlss5-seed" label={c("Seed")} inline error={errorFor("dlss5Seed")}
-                hint={c("Use 0 for bright natural, any integer up to 4294967295, or generation to follow the image seed. Each batch image increments it.")}
+                hint={seedHint}
               >
                 <input
                   id="dlss5-seed" type="text" value={values.dlss5Seed}
                   onChange={(event) => onChange({ dlss5Seed: event.target.value })}
                   onBlur={() => onBlur("dlss5Seed")}
                   aria-invalid={Boolean(errorFor("dlss5Seed"))}
-                  aria-describedby={description("dlss5-seed", errorFor("dlss5Seed"),
-                    c("Use 0 for bright natural, any integer up to 4294967295, or generation to follow the image seed. Each batch image increments it."))}
+                  aria-describedby={description("dlss5-seed", errorFor("dlss5Seed"), seedHint)}
                 />
               </Field>
             </StudioDisclosure>

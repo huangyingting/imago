@@ -4,13 +4,12 @@ import pytest
 import torch
 from safetensors import safe_open
 
-from imago import lora, style_reference
+from imago import image_ops, lora
+from imago.backends import krea2_style_reference as style_reference
 from imago.models.dit import Krea2Config, SingleStreamDiT
-from imago.models.text_encoder import (
-    IMAGE_PAD,
-    KREA2_TEMPLATE,
-    krea2_style_reference_template,
-)
+from imago.backends.krea2_contract import PROMPT_TEMPLATE
+from imago.backends.krea2_pipeline import style_reference_template
+from imago.models.text_encoder import IMAGE_PAD
 
 
 def tiny_dit():
@@ -35,7 +34,7 @@ def tiny_dit():
 def test_fit_area_pixels_matches_upstream_area_and_snap_protocol():
     image = torch.rand(1, 1600, 800, 3)
 
-    fitted = style_reference.fit_area_pixels(
+    fitted = image_ops.fit_area_pixels(
         image,
         style_reference.REFERENCE_MAX_PIXELS,
         style_reference.REFERENCE_SNAP,
@@ -48,7 +47,7 @@ def test_fit_area_pixels_matches_upstream_area_and_snap_protocol():
 def test_fit_area_pixels_does_not_resize_an_in_budget_image():
     image = torch.rand(1, 801, 401, 4)
 
-    fitted = style_reference.fit_area_pixels(image, 1024 * 1024, 16)
+    fitted = image_ops.fit_area_pixels(image, 1024 * 1024, 16)
 
     assert fitted.shape == (1, 801, 401, 3)
     assert fitted.data_ptr() == image.data_ptr()
@@ -57,7 +56,7 @@ def test_fit_area_pixels_does_not_resize_an_in_budget_image():
 def test_fit_area_pixels_keeps_snap_rounding_within_the_area_budget():
     image = torch.rand(1, 553, 1897, 3)
 
-    fitted = style_reference.fit_area_pixels(image, 1024 * 1024, 16)
+    fitted = image_ops.fit_area_pixels(image, 1024 * 1024, 16)
 
     assert fitted.shape[1] <= image.shape[1]
     assert fitted.shape[2] <= image.shape[2]
@@ -68,10 +67,10 @@ def test_fit_area_pixels_keeps_snap_rounding_within_the_area_budget():
 
 @pytest.mark.parametrize("count", [1, 2])
 def test_style_reference_template_uses_krea_prompt_and_picture_labels(count):
-    template = krea2_style_reference_template(count)
+    template = style_reference_template(count)
 
     assert template.count(IMAGE_PAD) == count
-    assert template.startswith(KREA2_TEMPLATE.split("{}")[0])
+    assert template.startswith(PROMPT_TEMPLATE.split("{}")[0])
     for index in range(1, count + 1):
         assert f"Picture {index}: " in template
     assert template.endswith(
@@ -81,9 +80,9 @@ def test_style_reference_template_uses_krea_prompt_and_picture_labels(count):
 
 def test_style_reference_template_rejects_unsupported_reference_counts():
     with pytest.raises(ValueError, match="one or two"):
-        krea2_style_reference_template(0)
+        style_reference_template(0)
     with pytest.raises(ValueError, match="one or two"):
-        krea2_style_reference_template(3)
+        style_reference_template(3)
 
 
 def test_style_reference_positions_put_target_before_independent_frames():

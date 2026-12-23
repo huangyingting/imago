@@ -3,25 +3,27 @@ from dataclasses import replace
 import pytest
 
 from imago.loaders import LoraCatalogEntry
+from imago.backends.krea2_contract import bundled_asset
+
+DISTILL_ADAPTER = bundled_asset("distillation")
+SDA_ADAPTER = bundled_asset("diversity")
+STYLE_REFERENCE_ADAPTER = bundled_asset("style_reference")
 from imago.planning import (
-    DISTILL_ADAPTER,
-    SDA_ADAPTER,
-    STYLE_REFERENCE_ADAPTER,
+    PLAN_SCHEMA,
     DenoisePhase,
-    ExecutionPlan,
     resolve_execution_plan,
     validate_execution_plan,
 )
+from imago.bundles import default_bundle
 from imago.workflow import WorkflowConfig
 
 
 def test_default_plan_preserves_configured_generation_and_finish_order():
-    cfg = WorkflowConfig()
+    cfg = WorkflowConfig(loras=list(default_bundle().loras))
 
     plan = resolve_execution_plan(cfg)
 
-    assert plan.intent.performance == "standard"
-    assert plan.intent.variation == "stable"
+    assert plan.intent.workflow == "standard"
     assert plan.render.strategy == "single-pass"
     assert plan.render.conditioning.protocol == "text"
     assert plan.render.denoise.program_id == "configured"
@@ -38,7 +40,7 @@ def test_default_plan_preserves_configured_generation_and_finish_order():
 def test_fast_plan_is_a_complete_four_step_kernel():
     plan = resolve_execution_plan(
         WorkflowConfig(
-            performance_mode="fast",
+            workflow="fast",
             loras=[],
             run_seedvr2=False,
             run_blend=False,
@@ -59,7 +61,7 @@ def test_fast_plan_is_a_complete_four_step_kernel():
 def test_explore_plan_uses_one_schedule_and_a_two_step_runtime_adapter():
     plan = resolve_execution_plan(
         WorkflowConfig(
-            variation_mode="explore",
+            workflow="explore",
             loras=[],
             run_seedvr2=False,
             run_blend=False,
@@ -82,20 +84,17 @@ def test_explore_plan_uses_one_schedule_and_a_two_step_runtime_adapter():
 
 def test_style_reference_plan_preserves_model_and_sampling_kernel():
     cfg = WorkflowConfig(
-        dit_model_name="moodyKrea2Mix_v50BF16.safetensors",
+        dit_model_name="krea2/moodyKrea2Mix_v50BF16.safetensors",
         sampler_name="er_sde",
         scheduler="beta",
         loras=[],
         run_seedvr2=False,
         run_blend=False,
-    ).with_style_references(("style-one.png", "style-two.png"))
+    ).with_references("style", (("style", "style-one.png", ""), ("style", "style-two.png", "")))
 
     plan = resolve_execution_plan(cfg)
 
-    assert plan.intent.reference_roles == (
-        "style-reference-1",
-        "style-reference-2",
-    )
+    assert plan.intent.reference_roles == ("style-1", "style-2")
     assert plan.render.strategy == "single-pass"
     assert plan.render.conditioning.protocol == "style-reference"
     assert plan.render.foundation.model == cfg.dit_model_name
@@ -129,7 +128,7 @@ def test_style_reference_plan_merges_one_catalogued_character_first(
         loras=[(character, 0.8)],
         run_seedvr2=False,
         run_blend=False,
-    ).with_style_references(("style.png",))
+    ).with_references("style", (("style", "style.png", ""),))
 
     plan = resolve_execution_plan(cfg)
 
@@ -159,7 +158,7 @@ def test_style_reference_plan_merges_explicitly_compatible_loras(
         loras=[(control, 1.5), (style, 3.0)],
         run_seedvr2=False,
         run_blend=False,
-    ).with_style_references(("style.png",))
+    ).with_references("style", (("style", "style.png", ""),))
 
     plan = resolve_execution_plan(cfg)
 
@@ -177,24 +176,12 @@ def test_style_reference_plan_merges_explicitly_compatible_loras(
     ("updates", "message"),
     [
         (
-            {"performance_mode": "fast", "variation_mode": "explore", "loras": []},
-            "requires Standard performance",
-        ),
-        (
-            {"variation_mode": "explore"},
+            {"workflow": "explore"},
             "cannot be combined with creative",
         ),
         (
             {
-                "performance_mode": "fast",
-                "edit_subject_image": "/tmp/subject.png",
-                "loras": [],
-            },
-            "supports text conditioning only",
-        ),
-        (
-            {
-                "performance_mode": "fast",
+                "workflow": "fast",
                 "visual_relay_mode": "fast",
                 "loras": [],
             },
@@ -202,7 +189,7 @@ def test_style_reference_plan_merges_explicitly_compatible_loras(
         ),
         (
             {
-                "variation_mode": "explore",
+                "workflow": "explore",
                 "visual_relay_mode": "fast",
                 "loras": [],
             },
@@ -210,7 +197,7 @@ def test_style_reference_plan_merges_explicitly_compatible_loras(
         ),
         (
             {
-                "performance_mode": "fast",
+                "workflow": "fast",
                 "run_tiled_redraw": True,
                 "loras": [],
             },
@@ -218,7 +205,7 @@ def test_style_reference_plan_merges_explicitly_compatible_loras(
         ),
         (
             {
-                "variation_mode": "explore",
+                "workflow": "explore",
                 "run_tiled_redraw": True,
                 "loras": [],
             },
@@ -228,7 +215,18 @@ def test_style_reference_plan_merges_explicitly_compatible_loras(
 )
 def test_incompatible_semantic_intents_fail_before_execution(updates, message):
     with pytest.raises(ValueError, match=message):
-        resolve_execution_plan(WorkflowConfig(**updates))
+        resolve_execution_plan(WorkflowConfig(**{"loras": list(default_bundle().loras), **updates}))
+
+
+def test_fixed_workflows_take_text_conditioning_only():
+    cfg = replace(
+        WorkflowConfig(width=1024, height=1024, loras=[]).with_references(
+            "identity", (("subject", "/tmp/subject.png", ""),),
+        ),
+        workflow="fast",
+    )
+    with pytest.raises(ValueError, match="supports text conditioning only"):
+        resolve_execution_plan(cfg)
 
 
 def test_visual_relay_is_an_explicit_multi_pass_render_strategy():
@@ -275,7 +273,7 @@ def test_plan_json_contains_versioned_capabilities_and_fingerprint():
 
     payload = plan.as_json()
 
-    assert payload["schema"] == 2
+    assert payload["schema"] == PLAN_SCHEMA
     assert payload["fingerprint"] == plan.fingerprint
     assert payload["capabilities"] == [
         {"id": "conditioning.text", "revision": 1},

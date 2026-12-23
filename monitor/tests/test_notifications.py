@@ -8,6 +8,7 @@ from unittest.mock import Mock, patch
 from azure.core.exceptions import ResourceExistsError, ResourceNotFoundError
 
 from notifications import ContainmentNotifier, NotificationError, build_local_notifier
+from state_store import DEFAULT_VM_STATE
 
 
 VM = {
@@ -20,7 +21,7 @@ VM = {
 
 class FakeState:
     def __init__(self, data):
-        self.data = data
+        self.data = {**DEFAULT_VM_STATE, **data}
 
     def get_vm_state(self, _name):
         return dict(self.data)
@@ -35,7 +36,7 @@ class ContainmentNotifierTests(unittest.TestCase):
             credential=Mock(),
             email_endpoint="https://email.example.test",
             sender="DoNotReply@example.azurecomm.net",
-            recipients=["ythuang@microsoft.com"],
+            recipients=["ops@example.com"],
             email_client=email_client or Mock(),
         )
 
@@ -65,7 +66,7 @@ class ContainmentNotifierTests(unittest.TestCase):
         send_options = email_client.begin_send.call_args.kwargs
         self.assertEqual(
             message["recipients"]["to"][0]["address"],
-            "ythuang@microsoft.com",
+            "ops@example.com",
         )
         self.assertIn("service failed twice", message["content"]["plainText"])
         self.assertFalse(send_options["polling"])

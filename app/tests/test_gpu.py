@@ -84,7 +84,9 @@ def test_vae_round_trip(pipeline):
 
 def test_txt2img_small(pipeline):
     cond = pipeline.encode_prompt(PROMPT)
-    image = pipeline.txt2img(cond, 256, 256, seed=7, steps=4)
+    image = pipeline.vae_decode(pipeline.sample(
+        cond, pipeline.empty_latent(256, 256), 7, 4, latent_is_empty=True,
+    ))
     assert image.shape == (1, 256, 256, 3)
     assert 0.0 <= float(image.min()) and float(image.max()) <= 1.0
     assert float(image.std()) > 0.02       # not a flat/black image
@@ -126,7 +128,7 @@ def test_gpu_factored_edit_attention_matches_dense_bias(batch, kvheads, mask_val
 def test_gpu_factored_edit_attention_stays_fused_at_generation_resolution():
     from torch.nn.attention import SDPBackend, sdpa_kernel
 
-    from imago import edit
+    from imago.backends import krea2_edit as edit
     from imago.models.dit import reference_attention
 
     bias = edit._reference_attention_bias(
@@ -346,6 +348,7 @@ def test_convrot_int8_linear_matches_dequantized_weight():
 
 def test_public_scaled_fp8_krea2_dit_matches_conversion_with_lora(model_root):
     from imago import loaders, lora
+    from imago.backends import krea2_loading
     from imago.marlin import MarlinFP8Linear
 
     checkpoint = (
@@ -364,7 +367,7 @@ def test_public_scaled_fp8_krea2_dit_matches_conversion_with_lora(model_root):
 
     outputs = {}
     for backend in ("convert", "marlin"):
-        model = loaders.load_dit(
+        model = krea2_loading.load_dit(
             checkpoint.name,
             "cuda",
             torch.bfloat16,
@@ -376,7 +379,7 @@ def test_public_scaled_fp8_krea2_dit_matches_conversion_with_lora(model_root):
             lora.load_lora_file(str(lora_path)),
             0.6,
         )
-        loaders.finalize_dit_quantization(model)
+        loaders.finalize_dit_quantization(model, label="Krea2")
         torch.manual_seed(10)
         outputs[backend] = model(
             torch.randn(1, 16, 8, 8, device="cuda", dtype=torch.bfloat16),
@@ -454,7 +457,8 @@ def test_native_fp8_linear_matches_dequantized_reference(width, output_width, wi
 
 def test_public_scaled_fp8_qwen_encodes_with_marlin(model_root):
     from imago.marlin import MarlinFP8Linear
-    from imago.models.text_encoder import Krea2TextEncoder
+    from imago.models.text_encoder import Qwen3VLTextEncoder
+    from imago.backends.krea2_contract import PROMPT_TEMPLATE, TEXT_TAP_LAYERS
 
     checkpoint = (
         Path(model_root)
@@ -464,14 +468,15 @@ def test_public_scaled_fp8_qwen_encodes_with_marlin(model_root):
     if not checkpoint.is_file():
         pytest.skip("public scaled FP8 Qwen checkpoint is not installed")
 
-    encoder = Krea2TextEncoder(
+    encoder = Qwen3VLTextEncoder(
         str(checkpoint),
         device="cuda",
         dtype=torch.bfloat16,
+        tap_layers=TEXT_TAP_LAYERS,
         fp8_backend="marlin",
     )
     try:
-        output = encoder.encode("a red fox in a snowy pine forest")
+        output = encoder.encode("a red fox in a snowy pine forest", PROMPT_TEMPLATE)
         assert output.ndim == 3 and output.shape[-1] == 12 * 2560
         assert torch.isfinite(output).all()
         assert sum(
@@ -486,6 +491,7 @@ def test_public_scaled_fp8_qwen_encodes_with_marlin(model_root):
 
 def test_public_int8_convrot_krea2_matches_conversion_with_lora(model_root):
     from imago import loaders, lora
+    from imago.backends import krea2_loading
     from imago.int8 import ConvRotInt8Linear
 
     checkpoint = (
@@ -508,7 +514,7 @@ def test_public_int8_convrot_krea2_matches_conversion_with_lora(model_root):
     context = torch.randn(1, 4, 12 * 2560, dtype=torch.bfloat16)
     outputs = {}
     for backend in ("convert", "kernel"):
-        model = loaders.load_dit(
+        model = krea2_loading.load_dit(
             checkpoint.name,
             "cuda",
             torch.bfloat16,
@@ -520,7 +526,7 @@ def test_public_int8_convrot_krea2_matches_conversion_with_lora(model_root):
             lora.load_lora_file(str(lora_path)),
             0.6,
         )
-        loaders.finalize_dit_quantization(model)
+        loaders.finalize_dit_quantization(model, label="Krea2")
         outputs[backend] = model(
             latent.cuda(),
             timestep.cuda(),
@@ -547,7 +553,8 @@ def test_public_int8_convrot_krea2_matches_conversion_with_lora(model_root):
 
 def test_public_int8_convrot_qwen_encodes(model_root):
     from imago.int8 import ConvRotInt8Linear
-    from imago.models.text_encoder import Krea2TextEncoder
+    from imago.models.text_encoder import Qwen3VLTextEncoder
+    from imago.backends.krea2_contract import PROMPT_TEMPLATE, TEXT_TAP_LAYERS
 
     checkpoint = (
         Path(model_root)
@@ -557,14 +564,15 @@ def test_public_int8_convrot_qwen_encodes(model_root):
     if not checkpoint.is_file():
         pytest.skip("public INT8 ConvRot Qwen checkpoint is not installed")
 
-    encoder = Krea2TextEncoder(
+    encoder = Qwen3VLTextEncoder(
         str(checkpoint),
         device="cuda",
         dtype=torch.bfloat16,
+        tap_layers=TEXT_TAP_LAYERS,
         int8_backend="kernel",
     )
     try:
-        output = encoder.encode("a red fox in a snowy pine forest")
+        output = encoder.encode("a red fox in a snowy pine forest", PROMPT_TEMPLATE)
         assert output.ndim == 3 and output.shape[-1] == 12 * 2560
         assert torch.isfinite(output).all()
         assert sum(
@@ -578,7 +586,7 @@ def test_public_int8_convrot_qwen_encodes(model_root):
 
 
 def test_public_int8_convrot_pipeline_runs_end_to_end(model_root):
-    from imago.pipeline import Krea2Models, Krea2Pipeline
+    from imago.backends.krea2_pipeline import Krea2Models, Krea2Pipeline
 
     dit = (
         Path(model_root)
@@ -612,13 +620,9 @@ def test_public_int8_convrot_pipeline_runs_end_to_end(model_root):
     )
     try:
         conditioning = pipeline.encode_prompt(PROMPT)
-        image = pipeline.txt2img(
-            conditioning,
-            256,
-            256,
-            seed=7,
-            steps=2,
-        )
+        image = pipeline.vae_decode(pipeline.sample(
+            conditioning, pipeline.empty_latent(256, 256), 7, 2, latent_is_empty=True,
+        ))
         assert image.shape == (1, 256, 256, 3)
         assert torch.isfinite(image).all()
         assert float(image.std()) > 0.02

@@ -6,7 +6,7 @@ It runs directly as a library, CLI, or persistent system service:
 ```
 prompt ─▶ Krea 2 txt2img (2048²) ───────────────▶ SeedVR2 (4096²)
                   │                                      │
-                  └─▶ 4×NomosWebPhoto + Lanczos ─────────┤
+                  └─▶ 4×UltraSharpV2 Lite + Lanczos ─────┤
                                                          ▼
                                               ImageBlend 0.4
                                                          │
@@ -57,26 +57,27 @@ Install the pinned official bundle (about 26 GiB) with:
 ```bash
 cd app
 uv sync
-uv run python tools/download_moss_image.py --model-root /data/ComfyUI/models
+uv run python tools/install_bundle.py --bundle moss-image-sft --model-root /data/ComfyUI/models
 ```
 
-Components use the same shared library categories as Krea, not a private
-Hugging Face snapshot nested inside a checkpoint directory:
+`tools/install_bundle.py --bundle <id>` installs any bundle declared in
+`infra/models.yml`. Components use the same shared library categories as Krea,
+not a private Hugging Face snapshot nested inside a checkpoint directory:
 
 ```text
 /data/ComfyUI/models/
-  diffusion_models/moss_image_sft/          # config, index, transformer shards
-  text_encoders/moss_image_qwen35_9b/       # config, index, encoder shards
-  text_encoders/moss_image_tokenizer/      # tokenizer and chat template
-  vae/moss_image_flux2/                    # config and VAE weights
-  loras/_internal/
+  diffusion_models/moss_image/moss-image-sft/  # config, index, transformer shards
+  text_encoders/qwen3.5-9b__bf16/              # config, index, encoder shards
+  text_encoders/qwen3.5-9b.tokenizer/          # tokenizer and chat template
+  vae/flux2-vae__f32.safetensors
+  loras/_internal/moss_image/
     lodestones-moss-image-sft-8step-dmd__v1.0.0.safetensors
 ```
 
 `infra/models.yml` declares each bundle and pins every component
 file's revision, size, and SHA-256. The installer verifies existing assets and
 downloads each shared component only once. Both model choices use the same
-`moss_image_sft/` transformer directory; the DMD bundle adds only its internal
+`moss_image/moss-image-sft/` transformer directory; the DMD bundle adds only its internal
 adapter. Model IDs are independent of component directory names.
 Regenerate the packaged catalog after manifest changes with
 `uv run python -m imago.bundles --write`.
@@ -145,16 +146,17 @@ needs room. Jobs use the same queue, enhancement stages, output roots, and
 generation metadata as Krea, with backend and bundle identities recorded.
 Krea LoRAs/LoKRs, Fast/Explore, Identity Edit, Style
 Reference, structural control, visual relay, tiled redraw, weighted negative
-guidance and anatomy review are explicitly unsupported on MOSS.
+guidance are explicitly unsupported on MOSS.
 
 #### Eight-step MOSS DMD
 
 [lodestones/MOSS-Image-SFT-8-steps-dmd](https://huggingface.co/lodestones/MOSS-Image-SFT-8-steps-dmd)
-is available as the `moss_image_dmd` backend. Install its pinned `lora.safetensors`
-(about 1.1 GiB) alongside the official base bundle:
+is available as the `moss_image_dmd` backend. Its bundle is the official base
+bundle plus the pinned `lora.safetensors` (about 1.1 GiB); installing it adds
+only the adapter when the base bundle is already present:
 
 ```bash
-uv run python tools/download_moss_image.py --variant dmd --model-root /data/ComfyUI/models
+uv run python tools/install_bundle.py --bundle moss-image-sft-dmd --model-root /data/ComfyUI/models
 ```
 
 Select **moss_image_sft_dmd** in Studio, or apply the CLI profile
@@ -190,187 +192,14 @@ second skeptical vision pass; any plausible overlap, occlusion, or ownership
 ambiguity downgrades it to a pass:
 
 ```bash
-imago-analyze /data/imago/media/source/VM01 \
+imago-analyze /data/imago/media/source/<hostname> \
   --limit 10 \
-  --output /data/imago/media/source/VM01-analysis.jsonl
+  --output /data/imago/media/source/<hostname>-analysis.jsonl
 ```
 
 Use explicit image paths instead of a directory to select a representative
 sample. The stock `qwen3vl_4b_bf16.safetensors` checkpoint is the default and
 recommended reviewer; `--temperature 0` makes the report deterministic.
-
-### Anatomy review gate
-
-The same reviewer can run inside a render instead of over a finished
-directory. It is off by default and enabled with `anatomy-review`:
-
-```toml
-anatomy-review = true
-anatomy-review-attempts = 3
-anatomy-review-on-reject = "abort"
-anatomy-review-head-match = true
-```
-
-The gate inspects the base render only, immediately after the VAE decode and
-before tiled redraw, SeedVR2, and blend. Those later stages dominate the cost
-of a render, so a candidate with obviously broken anatomy is discarded before
-any of them run. The reviewer is the Qwen3-VL text encoder that is already
-resident for prompt encoding, so a review costs a short generation rather than
-another model load, and a retry re-uses the conditioning already computed for
-the prompt: only the sampling seed changes.
-
-A first-pass flag is treated as a candidate, not a verdict. It is re-sent with
-the stricter verification prompt and dropped unless that pass confirms it, and
-malformed model output fails the render rather than silently passing.
-
-#### Head-to-body mismatch
-
-A render that clears the checks above is then voted on for a head that is
-grossly mismatched to the body it sits on — wrong scale, or joined through an
-impossible neck. This defect needs its own pass because the conservative
-single-pass detector is blind to it: asked directly, and even told that an
-error is present, the model reports normal proportions and will invent an
-unrelated finding rather than locate the real one.
-
-What does work is a short forced `MATCH`/`MISMATCH` judgement, repeated over
-several crops of the same render. A single view is far too noisy to act on, so
-a render is only rejected when **every** view agrees. On a 30-render control
-set no sound image ever reached unanimity, while a lone dissenting view was
-common. Voting stops at the first `MATCH`, since unanimity is then impossible;
-the most reliably-clean view runs first, so a sound render normally costs one
-extra call rather than three.
-
-Set `anatomy-review-head-match = false` to skip this vote. Each view's ballot
-is recorded in the manifest under `head_match_views`.
-
-`anatomy-review-attempts` bounds the number of base renders. Each retry draws
-a hashed, well-separated seed rather than an adjacent one, because neighbouring
-seeds tend to reproduce the composition that was just rejected. Set it to `1`
-to gate without ever retrying. When every attempt has been rejected,
-`anatomy-review-on-reject` decides between `abort` (fail the render, the
-default) and `keep` (upscale the last candidate anyway).
-An aborted source prompt is recorded as rejected, so the worker continues
-with the next prompt and does not retry the same rejection after a restart.
-
-Every verdict is recorded in the saved image's generation manifest under
-`base.anatomy_review`, and the seed the accepted render actually used is the
-one written to the manifest and the A1111 parameter string.
-
-Jobs submitted over the HTTP API can override the switch per job with the
-`anatomy_review` parameter, and Imago Studio exposes it under **Delivery &
-safety** in the configuration inspector.
-
-#### Labelled defect set
-
-Tuning a detector against renders nobody has adjudicated cannot work: an
-unlabelled control set makes a false flag and a real catch look identical, so
-every measured "detection rate" is unfalsifiable. The labelling implementation
-and `/v1/labels` API remain available for this work, but the **Label** page is
-temporarily hidden from Imago Studio navigation while its workflow is being
-reconsidered. The retained page draws 64 images at a time and stores what is
-flagged; its tests and server contract remain intact for later re-enablement.
-
-Two decisions are deliberate:
-
-- **The batch is sampled at random, not taken newest-first.** Consecutive
-  renders share a prompt and a composition, so a contiguous slice describes one
-  corner of the corpus rather than the corpus.
-- **Every tile in a saved batch is recorded, not just the flagged ones.**
-  Unflagged images are stored as `clean`, because a detection rate is
-  meaningless without negatives and the negatives are what make the false-flag
-  rate measurable. Images already labelled are excluded from later batches, and
-  a revisited `defect` stays pre-selected so re-saving cannot silently
-  downgrade it.
-
-Labels are keyed by the image's path relative to the output directory rather
-than by image id so the exported dataset keeps a human-readable source key.
-Saving a page also reuses or generates each image's 1024px
-WebP thumbnail and copies it into the stable
-`<state-dir>/anatomy-label-thumbnails/` tree. The version 2 manifest at `<state-dir>/anatomy-labels.json` records that
-state-relative file in each label's `thumbnail` field:
-
-```json
-{
-  "path": "VM01/2026-08-17-021019.jpg",
-  "verdict": "defect",
-  "thumbnail": "anatomy-label-thumbnails/VM01/2026-08-17-021019.jpg.webp"
-}
-```
-
-The captured copy is independent of both the evictable thumbnail cache and the
-original render, so it remains usable for training if either is later deleted.
-Each WebP is replaced atomically before the JSON manifest publishes the label.
-
-#### Surplus-limb census
-
-The defect the labelled set is dominated by is a limb that belongs to nobody:
-a third leg on one hip, a pelvis with no torso, an arm with no shoulder. Of 14
-human-flagged renders, 12 fail at the hip-to-leg junction.
-
-Nothing that *asks* the model about it works, and this was measured rather than
-guessed. Asked whether every limb can be traced to its body, it answered yes
-for all 14 known-bad renders; asked whether any limb cannot, it answered no for
-all 74 images in the set — the reply follows the polarity of the question, not
-the picture. Asked to list limbs with an owner it never gives anyone a third
-leg, it opens a new owner instead. Asked to draw a box around a loose part it
-returns none, on every image. Asked to count bodies and legs in one reply it
-returns exactly twice as many legs as bodies, because it is reciting that a
-body has two legs rather than looking.
-
-What survives measurement is a bare count with the decision taken in code:
-crop the band where hips and legs live, ask for the number of thighs as a
-single digit, and reject the render when there are more than two. Against 36
-human-flagged and all 796 human-cleared renders that detects **11 of 36 defects
-(31%) and costs 68 false flags in 796 clean renders (8.5%)**.
-
-That is the whole operating range, not a starting point. Raising the threshold
-to four thighs cuts false flags to 11 in 796 but detection to 3 of 36, and the
-model almost never reports five, so there is nothing above it. Raising the
-resolution does not help either — 1024 px, 1280 px and 2048 px each cost extra
-false flags for no extra detections — so the census runs at 768 px on one crop
-and costs a single call returning three tokens, which makes it the cheapest
-check in the gate.
-
-The implementation is retained for future work, but deliberately has **no CLI,
-configuration, HTTP, or Studio switch**. Production cannot enable it. The
-numbers above do not justify rejecting renders automatically with this model.
-
-#### Measuring a detector
-
-`python -m imago.image_analysis IMAGES --output report.jsonl` writes one
-JSON record per image, and
-
-```bash
-python -m imago.anatomy_score report.jsonl \
-  --labels /data/imago/state/anatomy-labels.json
-```
-
-grades that report against the labels collected by the retained labelling workflow, reporting
-the detection rate, the false-flag rate, and how many report entries nobody has
-labelled yet. Any change to a prompt or threshold should be justified by this
-number rather than by how the reply reads.
-
-## Engineering documentation
-
-- [Design](docs/design.md): goals, constraints, configuration ownership, and
-  reliability decisions.
-- [Architecture](docs/architecture.md): runtime components, state, model
-  boundaries, deployment, and dependencies.
-- [Core flow](docs/core-flow.md): CLI, queue, theme, service, generation, and
-  output lifecycles.
-- [Algorithms](docs/algorithms.md): numerical details for sampling, editing,
-  quantization, and image enhancement.
-
-Python API:
-
-```python
-from imago.workflow import WorkflowConfig, run_workflow
-
-result = run_workflow(WorkflowConfig(prompt="a red fox in a misty pine forest"))
-print(result.width, result.height, result.paths, result.timings)
-image = result.image            # torch.Tensor, (B, H, W, C) float32 in [0, 1]
-base = result.stages["base"]    # every intermediate stage is kept
-```
 
 ### Requirements
 
@@ -384,22 +213,21 @@ base = result.stages["base"]    # every intermediate stage is kept
 
 | Path (below `model-root`) | Purpose |
 | --- | --- |
-| `diffusion_models/moodyKrea2Mix_v50BF16.safetensors` | Krea 2 DiT |
-| `diffusion_models/krea2_turbo_fp8_scaled.safetensors` | Optional scaled-E4M3 Krea 2 Turbo DiT |
-| `diffusion_models/Krea2-Turbo-int8-ConvRot.safetensors` | Optional INT8 ConvRot Krea 2 Turbo DiT |
-| `text_encoders/qwen3vl_4b_bf16.safetensors` | Qwen3-VL-4B text encoder |
-| `text_encoders/qwen3vl_4b_fp8_scaled.safetensors` | Optional scaled-E4M3 Qwen3-VL-4B encoder |
-| `text_encoders/qwen3-vl-4b-heretic_int8.safetensors` | Optional INT8 ConvRot Qwen3-VL-4B encoder |
-| `vae/qwen_image_vae.safetensors` | VAE |
-| `vae/Wan2.1_VAE.pth` | Optional Wan2.1 final-image decode VAE |
-| `loras/styles/krea2-atmospheric-photography__v1.0.0.safetensors` | Default LoRA (strength 0.5) |
-| `loras/_internal/conradlocke-identity-edit__v1.2.0.safetensors` | Optional internal identity-edit adapter |
-| `loras/_internal/ostris-krea2-style-reference__v1.0.0.safetensors` | Internal Ostris Style Reference protocol adapter |
-| `upscale_models/4xNomosWebPhoto_RealPLKSR.pth` | 4× ESRGAN-style upscaler |
+| `diffusion_models/krea2/krea2-moody-mix__v7.0-bf16.safetensors` | Krea 2 DiT (default bundle `krea2-moody-v70`) |
+| `diffusion_models/krea2/krea2-turbo__bf16.safetensors` | Optional Krea 2 Turbo DiT (`krea2-turbo` bundle) |
+| `text_encoders/qwen3-vl-4b__bf16.safetensors` | Qwen3-VL-4B text encoder |
+| `vae/qwen-image-16ch__bf16.safetensors` | VAE |
+| `vae/wan2.1-vae__f16.pth` | Optional Wan2.1 final-image decode VAE |
+| `loras/krea2/styles/krea2-atmospheric-photography__v1.0.0.safetensors` | Default LoRA (strength 0.5) |
+| `loras/_internal/krea2/krea2-turbo-distill-4step__v1.1.0.safetensors` | Optional internal Fast workflow adapter |
+| `loras/_internal/krea2/krea2-turbo-sda__v1.0.0.safetensors` | Optional internal Explore workflow adapter |
+| `loras/_internal/krea2/conradlocke-identity-edit__v2.0.0.safetensors` | Optional internal identity-edit adapter |
+| `loras/_internal/krea2/ostris-krea2-style-reference__v1.0.0.safetensors` | Optional internal Ostris Style Reference protocol adapter |
+| `controlnet/krea2/krea2-depth-control-lora__21889413.safetensors` | Optional depth control for visual relay and structure references |
+| `depth_anything/Depth-Anything-V2-Large-hf__7581137e/` | Optional depth estimator |
+| `upscale_models/4x-UltraSharpV2_Lite.pth` | Default 4× upscaler |
 | `upscale_models/001_classicalSR_DF2K_s64w8_SwinIR-M_x4.pth` | Optional 4× SwinIR fidelity upscaler |
-| `upscale_models/1xSkinContrast-SuperUltraCompact.pth` | 1× portrait reference refiner |
 | `SEEDVR2/seedvr2_ema_7b_fp16.safetensors` | SeedVR2 7B DiT |
-| `SEEDVR2/seedvr2_ema_7b_fp8_e4m3fn_mixed_block35_fp16.safetensors` | Optional mixed-FP8 SeedVR2 7B DiT |
 | `SEEDVR2/ema_vae_fp16.safetensors` | SeedVR2 video VAE |
 | `DLSS5NR/dlss5nr.safetensors` | Optional locally supplied DLSS5NR weights |
 | `DLSS5NR/config.json` | Matching converted DLSS5NR architecture metadata |
@@ -408,11 +236,11 @@ LoRA files use
 `<publisher>-<adapter>__vMAJOR.MINOR.PATCH.safetensors`: lowercase ASCII
 kebab-case identifies the publisher and adapter, and a complete semantic
 version makes upgrades explicit and sortable. Studio discovers LoRAs only
-through valid `.imago-collection.json` manifests in non-reserved directories
-exactly one level below `loras/`; root files and nested directories are never
-published. The installed layout uses
-`characters/`, `human-controls/`, `image-controls/`, and `styles/`, while
-`_internal/` holds service-owned adapters. The two-level display taxonomy is
+through valid `.imago-collection.json` manifests in family-scoped
+`loras/<family>/<collection>/` directories; other files and nested directories
+are never published. The installed Krea 2 layout uses `characters/`,
+`independent-characters/`, `human-controls/`, `image-controls/`, and `styles/`
+below `loras/krea2/`, while `_internal/` holds service-owned adapters. The two-level display taxonomy is
 declared by collection and item categories in the sibling manifest rather
 than additional folders. Publisher identity stays in the filename (`girlslike-*`,
 `loraholic-*`) rather than creating another directory layer. Moving a file into
@@ -434,12 +262,13 @@ documented in the manifest but are omitted from the API. The service validates
 each manifest against the files on disk and publishes valid entries through
 `options.lora_collections`.
 
-Studio and Compare list only positively recognized Krea2 diffusion checkpoints
-and compatible LoRAs. Safetensors headers are checked without loading tensor
+Studio and Compare list only positively recognized diffusion checkpoints and
+compatible LoRAs. Safetensors headers are checked without loading tensor
 data: model names do not establish compatibility, and unknown architectures are
-not assumed to be Krea2. LoRA declarations must allow Krea2, and complete
-native, diffusers, Kohya, or full-matrix LoKR pairs must match Krea2 targets and
-shapes. Incompatible items are omitted with a server log message; empty
+not assumed to belong to any family. Each item must belong to the family whose
+`loras/<family>/` folder holds it, and that family's backend validates its
+tensor pairs; for Krea 2, complete native, diffusers, Kohya, or full-matrix
+LoKR pairs must match Krea 2 targets and shapes. Incompatible items are omitted with a server log message; empty
 collections are hidden. Explicit job submissions and default-recipe selection
 validate selected assets too, so manually supplying a hidden ID does not bypass
 these checks. Installed files and saved history are not modified.
@@ -507,19 +336,25 @@ in [Loraholic controls](docs/loraholic-controls.md).
 
 | Operation | Implementation |
 | --- | --- |
-| Model and LoRA loading | `loaders.py`, `lora.py` |
+| Model family contract (tasks, presets, reference modes, render compiler) | `backends/<id>_contract.py` |
+| Adapter training profile (training models, trainer pins and recipes, adapter format, evaluation defaults), published in `model_bundles.json` for `app/training` | `backends/training.py` types, declared as `training` in `backends/<id>_contract.py` |
+| Model family runtime (loading, rendering, redraw) | `backends/<id>.py` or `backends/<id>/`, with weight code in `models/` |
+| Execution plans and capabilities | `planning.py`, `backends/render_planning.py` |
+| Shared component residency, host parking, and derived caches | `components.py`, `residency.py`, `backends/component_backend.py` |
+| Model and LoRA loading | `loaders.py`, `lora.py`, `backends/krea2_loading.py` |
 | Shared quantized layers and adapters | `quantization.py`, `marlin.py`, `int8.py` |
 | Qwen3-VL text conditioning | `models/text_encoder.py` |
-| Krea 2 sampling and VAE | `pipeline.py`, `sampling.py`, `models/{dit,vae}.py` |
+| Krea 2 sampling and VAE | `backends/krea2_pipeline.py`, `sampling.py`, `models/{dit,vae}.py` |
 | Seed variance and prompt adherence | `enhancers.py` |
 | Weighted negative-conditioning guidance | `negative_prompt.py`, `models/text_encoder.py` |
-| Grounded identity editing | `edit.py`, `models/text_encoder.py` |
-| Depth-guided visual translation | `visual_relay.py`, `edit.py` |
+| Grounded identity editing | `backends/krea2_edit.py`, `models/text_encoder.py` |
+| Style Reference | `backends/krea2_style_reference.py` |
+| Depth-guided visual translation and structure control | `visual_relay.py`, `backends/krea2_relay.py` |
 | Resolution and image output | `resolution.py`, `image_output.py` |
 | Optional standalone color transfer | `color_match.py` |
 | Optional model upscale and final blend | `blend.py` |
 | Optional edge-aware final cleanup | `final_cleanup.py` |
-| Tensor conversion, resizing, and tiled scaling | `image_ops.py`, `upscale.py`, `tiled_redraw.py` |
+| Tensor conversion, resizing, and tiled scaling | `image_ops.py`, `upscale.py`, `tiled_redraw.py`, `backends/refine_tiling.py` |
 | SeedVR2 diffusion upscaling | `seedvr2/` |
 
 `workflow.py` orchestrates these independent stages. `WorkflowConfig` contains
@@ -531,13 +366,16 @@ pipeline orchestration. Compute-dtype LoRA side adapters use the shared
 `quantization.py` boundary, so FP8, INT8, and future packed linear backends can
 reuse them. DiT and Qwen loaders consume the same normalized checkpoint
 classification, prefix projection, conversion estimate, and memory-reservation
-policy. Backend constants drive both CLI choices and validation, and the model
-cache is keyed by the complete immutable `Krea2Models` configuration. An
-unchanged Qwen encoder and VAE stay resident across DiT/LoRA switches; replacing
-a DiT releases the old one rather than retaining several large checkpoints.
-Prompt and prepared-context caches are bounded by entry count and tensor
-bytes, and reference-image features are reused by content identity. Interactive
-description and theme expansion do not evict the active DiT.
+policy. Shared constants drive both CLI choices and validation. Each
+backend caches one runtime keyed by the immutable model configuration it
+projects from the plan; its parts are shared `Component`s, so an unchanged
+encoder and VAE stay resident across DiT/LoRA switches, and a replaced DiT
+stays loaded only until residency evicts it under memory pressure, parking it
+in pinned host memory. Encoded prompts and prepared sources live in role
+caches (`ComponentRuntime.role_cache`) bounded by entry count, and for Krea 2
+prompts also by tensor bytes; they empty when their components leave the GPU
+and carry over to the next runtime that shares them.
+Interactive description and theme expansion do not evict the active DiT.
 
 Native FP8 sibling projections share activation quantization while their LoRA
 branches retain compute-dtype inputs. Boosted edits use a broadcast key bias
@@ -747,8 +585,8 @@ their use and redistribution terms require separate approval.
 Studio's **Model upscale** path lists locally installed Spandrel-compatible
 weights. `SwinIR classical x4 · Fidelity` is the source-preserving choice for
 faces, text, diagrams, and archival-style reconstruction.
-`NomosWebPhoto · Fast photo` remains the faster photographic option and the
-default for existing recipes, but may alter fine texture. Install the SwinIR
+`NomosWebPhoto · Fast photo` remains a faster photographic option but may
+alter fine texture; the default upscaler is `4x-UltraSharpV2_Lite.pth`. Install the SwinIR
 checkpoint as:
 
 `<model-root>/upscale_models/001_classicalSR_DF2K_s64w8_SwinIR-M_x4.pth`
@@ -993,11 +831,27 @@ queue completion still waits for every output to be saved.
 JPEG/WebP metadata is included in the initial encode rather than inserted by
 rereading and rewriting the completed image.
 
-`batch-size=N` creates one independent latent per requested image: one prompt
-produces N different deterministic images. Krea2 samples the latent batch
-together, tiled redraw processes corresponding tiles together, and SeedVR2
-batches VAE work while preserving independent image trajectories. The saver
-writes `_00`, `_01`, … suffixes.
+`batch-size=N` (or a job's `params.batch_size`) renders N images of one prompt
+in one job. Image `i` draws its initial noise, every sampler step's noise, and
+its tiled-redraw noise from `seed + i`, and its saved parameters and generation
+manifest record that seed, so any image of a batch can be remixed on its own.
+Krea 2, Qwen Image 2.1, and MOSS denoise one image at a time, so every image
+runs the same compiled batch-1 graph as a single render and is bit-identical to
+it; batched sampling rounded differently (compiled graphs, low-rank LoRA GEMMs,
+turbo INT8) and gained at most ~5%, because one image already saturates an
+H100. Z-Image samples the batch together for its ~13% gain at 1024x1024; its
+images match their single renders in composition (28–40 dB PSNR) but not
+bit-for-bit. VAEs decode one image at a time because their memory grows with
+the batch while their throughput does not. A batch therefore mainly shares one
+prompt encoding and one model load across its images.
+
+Every model decodes through the same memory-checked path
+(`models.vae.decode_within_memory`): one pass when its measured working set
+fits in free GPU memory (Krea 2 1,261 B/px, Z-Image 1,792, MOSS 4,102, Qwen
+6,718; Qwen needs ~26 GiB at 2048x2048), otherwise straight to 1024-pixel
+overlapping tiles (`models.vae.decode_tiled`, 52–60 dB PSNR against one pass),
+and a one-pass attempt that still runs out of memory retries tiled. A finished
+render is therefore never lost to a decode out-of-memory error. The saver writes `_00`, `_01`, … suffixes.
 
 ### Conditioning diversity and prompt adherence
 
@@ -1110,10 +964,9 @@ preset ID, so a saved render remains reproducible if the built-in template
 catalog changes later. Each prefix is limited to 4,096 characters.
 
 ```toml
-config-schema = 3
+config-schema = 5
 pipeline-profile = "visual-relay"
 profile-revision = 1
-identity-edit = false
 ```
 
 `visual-relay-mode` has three values:
@@ -1128,7 +981,7 @@ Fidelity enables Identity and clean-latent together; the unsupported
 clean-latent-without-Identity combination is not representable. Relay jobs use
 one image per batch, full denoise, CFG 1, and at most 4.3 million target pixels.
 Use SeedVR2 after the relay for larger delivery sizes. Tiled redraw, prompt
-adherence, seed variance, negative guidance, anatomy review, and separately
+adherence, seed variance, negative guidance, and separately
 uploaded Identity references are rejected because they do not preserve the
 validated two-stage conditioning contract.
 
@@ -1146,33 +999,29 @@ semantic grounding and also enters the DiT as clean VAE tokens. Source tokens
 use RoPE frame 1 (and optional frame 2), while the noisy target remains frame 0.
 
 ```toml
-config-schema = 3
+config-schema = 5
 pipeline-profile = "balanced"
 profile-revision = 1
-identity-edit = true
-edit-subject-image = "/data/imago/faces/subject.jpg"
-# edit-scene-image = "/data/imago/scenes/scene.jpg" # optional two-reference mode
-# edit-subject-boost-mask = "/data/imago/faces/subject-mask.png"
+reference-mode = "identity"
+reference = [
+  "subject=/data/imago/faces/subject.jpg",
+  # "scene=/data/imago/scenes/scene.jpg",             # optional two-reference mode
+  # "subject_mask=/data/imago/faces/subject-mask.png", # optional boost mask
+]
 ```
 
-Identity Edit is an independent conditioning layer over a compatible service
-bundle. It selects Euler/simple, disables
-unrelated style LoRAs, and applies the v1.2 adapter with fit geometry, 512 px
-grounding, and neutral reference boost. Apply it atomically with:
+Identity Edit is one of Krea 2's declared reference modes, an independent
+conditioning layer over a compatible service bundle. `reference-mode` (CLI
+`--reference-mode`) selects it for every service render, and each `reference`
+entry (CLI `--reference ROLE=PATH`, repeatable) supplies an image for a role
+the mode declares. It selects Euler/simple, drops the configured LoRAs, and
+applies the bundle's identity adapter with fit geometry, 512 px grounding, and
+neutral reference boost. Tiled redraw is rejected in identity edit mode, so
+use it with profiles such as `fast` or `balanced`. Remove `reference-mode` to
+return to text-only rendering.
 
-```bash
-imago --config FILE \
-  --apply-profile balanced \
-  --identity-reference /data/imago/faces/reference.jpg
-```
-
-`--identity-reference`, `--enable-identity-edit`, and
-`--disable-identity-edit` are profile-management shortcuts. Identity can be
-enabled on `fast` or `balanced` while retaining the configured reference path
-when disabled; tiled-redraw bundles are rejected.
-
-In two-reference mode, `edit-scene-image` is optional and
-`edit-subject-image` remains required. The runtime orders the scene first and
+In two-reference mode, the `scene` reference is optional and the `subject`
+reference remains required. The runtime orders the scene first and
 the subject last. One subject reference is broadcast across the configured
 output batch. References use the training-matched v1.2 pixel-space geometry.
 `edit-subject-boost = 1` is neutral, `4` is a strong likeness preset, and
@@ -1261,23 +1110,27 @@ the reference's palette and geometry; sampling stayed near 5.1 seconds with
 the same 26.37 GiB peak allocation as the baseline.
 
 Upload each image through `POST /v1/identity-references`, then submit its opaque
-managed id in order:
+managed id in order under the `style` reference mode:
 
 ```json
 {
   "prompt": "A glass observatory at dusk",
-  "style_reference": {
-    "images": [
-      "32-character-first-reference-id",
-      "32-character-optional-second-id"
-    ]
+  "references": {
+    "mode": "style",
+    "images": {
+      "style": [
+        "32-character-first-reference-id",
+        "32-character-optional-second-id"
+      ]
+    }
   }
 }
 ```
 
-The request is mutually exclusive with Identity Edit and Structure Control.
+A request selects one reference mode, so Style Reference is mutually exclusive
+with Identity Edit and Structure Control.
 Fast, Explore, Visual Relay, negative guidance, seed variance, prompt-adherence
-shaping, anatomy review, tiled redraw, ColorMatch, and LoRAs without explicit
+shaping, tiled redraw, ColorMatch, and LoRAs without explicit
 Style Reference compatibility are also excluded. SeedVR2, Blend, final cleanup,
 and tonal balance remain available. Queue snapshots retain the ordered managed
 ids, compatible LoRA stack, and trigger buckets across restarts and protect
@@ -1333,7 +1186,8 @@ reduced that cost:
    rearrangements use PyTorch `movedim`/`permute` directly without changing
    tensor values.
 
-For the optional mixed-FP8 SeedVR2 checkpoint, `seedvr2-fp8-backend = "auto"`
+For a locally supplied mixed-FP8 SeedVR2 checkpoint (none is provisioned),
+`seedvr2-fp8-backend = "auto"`
 chooses native FP8 on Ada/Hopper/Blackwell (CUDA capability 8.9+). On older
 GPUs it chooses the faster BF16/FP16 conversion when the converted checkpoint
 plus 12 GiB of runtime headroom fit in currently available memory, then falls
@@ -1390,6 +1244,7 @@ The public CLI has generation, inspection, and profile-management forms:
 | `imago --list-profiles` | List packaged profiles and revisions |
 | `imago --show-profile NAME` | Inspect a packaged profile and its Identity Edit layer |
 | `imago --config FILE --show-effective-config` | Print the fully resolved TOML |
+| `imago --config FILE --check-source-drained` | Print `{"empty": bool, "instance_id": str}` for the running source service: empty when it has no pending, queued, running, or unindexed work; exits non-zero when it cannot tell. Installed nodes run it as `/usr/local/libexec/imago-service --check-source-drained` |
 | `imago --config FILE --apply-profile NAME` | Apply or switch to the latest named profile |
 | `imago --config FILE --upgrade-profile` | Upgrade the pinned profile revision |
 
@@ -1623,7 +1478,10 @@ sudo deploy/install-imago-service.sh
 journalctl -u imago -f
 ```
 
-The installer runs the service as `azureuser`, configures
+The installer runs the service as the account that invoked `sudo` (set
+`IMAGO_SERVICE_USER` to choose another, for example
+`sudo IMAGO_SERVICE_USER=<service-user> deploy/install-imago-service.sh`),
+records it in the unit, configures
 `/data/ComfyUI/models` as the model root, and enables the systemd service.
 Application code and its locked environment occupy alternating
 `/data/imago/runtime/releases/release-a` and `release-b` slots; the
@@ -1637,7 +1495,7 @@ written under `/data/imago/media/source/<hostname>`; submitted jobs use
 portable `%hostname` subdirectory token is resolved when each source/theme image
 is saved. Pass `--no-start` to
 install or update the service without starting it. The deployment script
-targets a Debian/Ubuntu systemd host; the `azureuser` account and
+targets a Debian/Ubuntu systemd host; the service account and
 `/data/ComfyUI/models` must already exist.
 
 Deployment does not change the selected pipeline unless requested. To switch
@@ -1645,12 +1503,12 @@ profiles after installing the new code:
 
 ```bash
 sudo deploy/install-imago-service.sh --pipeline balanced
-sudo deploy/install-imago-service.sh \
-  --pipeline balanced \
-  --identity-reference /data/imago/faces/reference.jpg
 sudo deploy/install-imago-service.sh --pipeline maximum-detail
 sudo deploy/install-imago-service.sh --upgrade-profile
 ```
+
+The installer does not configure reference modes; set `reference-mode` and
+`reference` in the configuration file for a service-wide Identity Edit.
 
 If the configured profile is no longer packaged, pass `--pipeline` with one of
 the current profile names. Explicit profile application replaces invalid
@@ -1690,7 +1548,7 @@ editing `fstab`; after a mount failure it re-probes the configured block device
 to restore missing udev filesystem links, reloads generated mount units, and
 retries `data.mount`. It initializes headless GPUs with `nvidia-smi`, loads
 NVIDIA Unified Virtual Memory, and verifies CUDA through the installed PyTorch.
-The renderer then starts as `azureuser` with `NoNewPrivileges=true`; systemd's
+The renderer then starts as the service account with `NoNewPrivileges=true`; systemd's
 single native restart policy handles later process failures.
 
 For a RAID-backed `/data`, define the array and filesystem persistently in
@@ -1708,7 +1566,7 @@ The installer does not require uv to be installed beforehand. It first reuses,
 in order, an explicit `UV_BIN`, `/data/imago/runtime/bin/uv`, uv from root's `PATH`, or
 the invoking sudo user's `~/.local/bin/uv`. If none exists, it downloads and
 SHA-256 verifies Astral's versioned standalone installer, then runs it as
-`azureuser` with `UV_UNMANAGED_INSTALL=/data/imago/runtime/bin` and
+the service account with `UV_UNMANAGED_INSTALL=/data/imago/runtime/bin` and
 `UV_NO_MODIFY_PATH=1`. This avoids root-owned uv state and does not alter shell
 profiles. Clean bootstrap requires `curl` or `wget`; later redeployments reuse
 the application-local binary and can run without downloading uv again. The
@@ -1858,7 +1716,7 @@ automatic trigger without disabling the LoRA. Optional triggers are explicit
 toggles, and removing a LoRA removes only its bucket. The user's prompt is
 never rewritten; validated buckets are prepended only when the render is
 encoded.
-Delivery & safety exposes anatomy review plus PNG, JPEG, and WebP per job.
+Delivery exposes PNG, JPEG, and WebP per job.
 The configured job output root and subfolder remain service-managed and are not
 shown in Studio. Saving Studio defaults also persists the selected image format.
 
@@ -2048,7 +1906,7 @@ and prunes the oldest terminal plan and output tree above 200 runs. `GET
 /v1/comparisons/{id}` reconciles current queue state and resolves completed
 images dynamically, so restarts do not require a second result database.
 
-Identity Edit remains available through the service API and profile tooling,
+Identity Edit remains available through the service API and configuration,
 but it is not exposed as a separate top-level web workspace. Historical
 Identity Edit job remixes return to Studio with their compatible generation
 settings and omit the identity references. The API accepts one required subject
@@ -2065,10 +1923,10 @@ server path. Duplicate prepared images share one stored file.
 
 Identity framing choices use a 1408 px maximum side and stay below the edit
 model's 2 MP base limit. The same queue, worker, model cache, sampler, output
-writer, SeedVR2, and blend pipeline are used; enabling the option only composes
-the packaged v1.2 Identity Edit layer into that configuration. It selects
-Euler/simple, neutral reference strength, no style LoRAs, and a pipeline preset
-without tiled redraw automatically. The normal checkpoint, prompt guidance,
+writer, SeedVR2, and blend pipeline are used; selecting the `identity` reference
+mode only adds the bundle's identity adapter to that configuration. It selects
+Euler/simple, neutral reference strength, and no configured LoRAs, and rejects
+tiled redraw. The normal checkpoint, prompt guidance,
 SeedVR2, Blend, and delivery behavior
 remain available. Retry preserves the original
 reference ids; recipes intentionally store creative settings rather than
@@ -2100,24 +1958,24 @@ Visual Relay generates an intermediate image first, while an upload replaces
 that first stage with the user's prepared image. References parked by an
 automatic compatibility change remain in the tab draft and return when the
 user re-enables the compatible source; explicitly choosing Two-stage still
-clears the uploaded reference. The current uploaded control type is `depth`:
-the image goes directly through Depth Anything V2 Large, grounded image
-conditioning, and the pinned Krea 2 Depth ControlNet-LoRA before target
-sampling. The per-job request is:
+clears the uploaded reference. An uploaded reference uses Krea 2's `structure`
+reference mode: the image goes directly through Depth Anything V2 Large,
+grounded image conditioning, and the pinned Krea 2 Depth ControlNet-LoRA
+before target sampling. The per-job request is:
 
 ```json
 {
   "prompt": "Turn this composition into a paper diorama",
-  "control": {
-    "image": "32-character-reference-id",
-    "type": "depth",
-    "mode": "fast",
+  "references": {
+    "mode": "structure",
+    "images": { "structure": ["32-character-reference-id"] },
+    "variant": "fast",
     "strength": 1.0
   }
 }
 ```
 
-`mode` accepts `fast` or `fidelity` and defaults to `fast` when omitted. Fast uses grounded image conditioning plus
+`variant` accepts `fast` or `fidelity` and defaults to `fast` when omitted. Fast uses grounded image conditioning plus
 Depth. Fidelity atomically adds the pinned Identity Edit adapter and a clean
 source latent with the configured reference boost, preserving identity and
 source detail more strongly at additional runtime and VRAM cost.
@@ -2125,11 +1983,11 @@ source detail more strongly at additional runtime and VRAM cost.
 Depth control uses batch size 1 and CFG 1, accepts strengths above 0 through
 2, and cannot be combined with generated-reference Visual Relay, a separate
 Identity Edit request, negative guidance, seed variance, prompt adherence,
-anatomy review, or tiled redraw. The direct target is capped at 4.3 million
+or tiled redraw. The direct target is capped at 4.3 million
 pixels; SeedVR2 can enlarge the result afterward. Queue snapshots retain the
-opaque reference id and fidelity mode across restarts and protect active
-references from pruning. Generation metadata records the input hash, control
-type, mode and strength, Identity/clean-latent settings, pinned models, and
+opaque reference id and variant across restarts and protect active
+references from pruning. Generation metadata records the input hash, reference
+mode, variant and strength, Identity/clean-latent settings, pinned models, and
 `control_source`, `control_depth`, and `base` stages.
 
 The optional scene is a composition and environment reference, not a second
@@ -2244,7 +2102,7 @@ stretched it to the full height of the gallery.
 The Studio treats reusable generation setups as **recipes**, not as another
 advanced-settings subsection. A compact recipe bar spans the prompt canvas and
 settings inspector: selecting one restores framing, step count, checkpoint,
-LoRA stack and trigger choices, guidance, sampler, scheduler, anatomy review,
+LoRA stack and trigger choices, guidance, sampler, scheduler,
 enhancement, and output settings. The positive prompt remains independent on
 the canvas, never marks a recipe as modified, is never saved in a recipe, and
 survives recipe switches. The negative prompt remains recipe data because it is
@@ -2502,19 +2360,18 @@ replaces the previous cached bundle instead of growing the cache without bound.
 | Job parameter | Accepted value |
 | --- | --- |
 | `seed` | Base-generation unsigned 64-bit integer or `"random"` |
-| `performance_mode` | `standard` or `fast`; Fast is a fixed direct-text Euler/simple four-step distillation kernel |
-| `variation_mode` | `stable` or `explore`; Explore requires Standard, no creative LoRAs or references, and gates SDA to the first two of eight Euler/simple steps |
-| `width`, `height` | Supplied together, multiples of 8, each at most 4096, base image at most 16,777,216 pixels |
+| `workflow` | A workflow the selected model publishes in `/v1/defaults` (`standard`, or a model's own such as Krea 2's `fast` and `explore`); switching it applies that workflow's sampling |
+| `width`, `height` | Supplied together, within the selected model's resolution policy (its side multiple, maximum side and pixel count; at most 4096 and 16,777,216 pixels by default) |
 | `steps` | Integer from 1 through 100 |
+| `batch_size` | Integer from 1 through 8: images rendered together from this prompt, seeds `seed` … `seed + n − 1`; defaults to the service's `batch-size`. Not accepted with drafts, Visual Relay, structure control, or Style Reference, and not stored in recipes |
 | `model` | Existing model ID under `diffusion_models`, not a path |
 | `loras` | Ordered array of at most 16 `{"name", "strength", "triggers", "trigger_disabled"}` objects; each name is an existing ID under `loras`, strength is finite with magnitude at most 10, and `triggers` is that LoRA's validated string bucket. `required_one` metadata requires exactly one published trigger unless the object explicitly supplies `triggers: []` with `trigger_disabled: true`; `optional` accepts an explicit subset. A top-level empty array disables every inherited adapter. |
 | `negative_prompt` | String up to 32,768 characters; an empty string clears the service default |
 | `negative_guidance_strength` | Number from 0 through 1 |
 | `negative_guidance_steps` | Integer from 1 through 100 |
 | `cfg` | Positive finite number subject to the existing negative-guidance compatibility rules |
-| `sampler` | `dpm_2_ancestral`, `dpmpp_2s_ancestral`, `dpmpp_sde_gpu`, `er_sde`, `euler`, `euler_ancestral`, `exp_heun_2_x0`, `heun`, `heunpp2`, `res_multistep`, or `sa_solver_pece` |
-| `scheduler` | `beta`, `normal`, `sgm_uniform`, or `simple` |
-| `anatomy_review` | Boolean enabling or disabling the anatomy review gate for this job |
+| `sampler` | One of the selected model's samplers (each model lists its own in `/v1/defaults`) |
+| `scheduler` | One of the selected model's schedulers |
 | `final_cleanup` | Boolean enabling edge-aware cleanup after blend and before tonal balance |
 | `final_cleanup_strength` | Finite number from 0 through 1; `0.4` is the validated 4096-pixel default |
 | `tonal_balance` | Boolean enabling color-preserving cast correction and conservative perceptual black/white-point mapping after all enhancement stages |
@@ -2575,6 +2432,7 @@ library, thumbnail cache, or release environments.
 | `GET /health` | Returns HTTP 200 when rendering prerequisites are ready and 503 while starting, degraded, or stopping; startup prerequisite failures include `readiness_error` |
 | `GET /v1/status` | Process instance ID, active mode, worker stage, current source/theme item, queue progress, uptime, last error, and `readiness_error` |
 | `GET /v1/performance` | Bounded process-local stage wall/CUDA timings, queue wait, and model load/switch samples with P50/P95/max; no prompt text or paths |
+| `GET /v1/memory` | GPU-resident model components, the last admissions, pinned host memory (parked components, kept copies, budget) and how component requests were served (resident, restored from host memory, loaded) |
 | `POST /v1/jobs/{id}/promote` | Enhance a succeeded lossless draft without rerunning diffusion; accepts optional `enhancement` |
 | `POST /v1/source/pause` / `POST /v1/source/resume` | Pause or resume source dispatch without interrupting the active render or foreground jobs |
 | `DELETE /v1/jobs/{id}` | Cancel queued work immediately or request running foreground cancellation at the next safe stage (HTTP 202) |
@@ -2592,9 +2450,9 @@ library, thumbnail cache, or release environments.
 | `PUT /v1/comparisons/{id}` | Rename only the retained run's mutable display name |
 | `DELETE /v1/comparisons/{id}` | Delete one terminal run and its exact comparison output tree; active runs return HTTP 409 |
 | `GET /v1/capabilities` | Model-specific composer policies and shared typed finish ports. |
-| `POST /v1/generation/validate` | Preview the same plan as submission without enqueueing or loading models; `/v1/plans/preview` is an alias. |
+| `POST /v1/generation/validate` | Preview the same plan as submission without enqueueing or loading models. |
 | `POST /v1/edit-references?kind=source\|mask` | Upload a lossless source or mask for generic editing; existing `/v1/identity-references/{id}` URLs can read either. |
-| `POST /v1/jobs` | Queue a prompt with optional `params`, complete normalized `enhancement`, one mutually exclusive managed conditioning request (`identity`, depth `control`, one/two ordered `style_reference.images` ids, or adapter-declared `edit` with `source`, `mode`, optional `mask` and `strength`), and `output.subdir`; return HTTP 202 with requested and effective settings. `effective.params.width/height` are the base render canvas, while `effective.output.width/height` are the final pipeline output dimensions. |
+| `POST /v1/jobs` | Queue a prompt with optional `params`, complete normalized `enhancement`, optional `references` selecting one of the model's declared reference modes (`mode`, uploaded ids by role in `images`, and optional `strength`, `variant`, `resolution` and `use_source_size`), and `output.subdir`; return HTTP 202 with requested and effective settings. `effective.params.width/height` are the base render canvas, while `effective.output.width/height` are the final pipeline output dimensions. |
 | `GET /v1/jobs?limit=50&cursor=ID` | Newest-first submitted jobs plus state counts; `limit` accepts 1–200 |
 | `GET /v1/jobs/{id}` | Return submitted job state, timestamps, attempts, output paths, or error |
 | `DELETE /v1/jobs/{id}` | Cancel a still-queued job; HTTP 409 once it is running or finished |
@@ -2615,9 +2473,6 @@ library, thumbnail cache, or release environments.
 | `PUT /v1/images/{id}/favorite` | Mark an image as saved; idempotent, and returns the record plus the new total |
 | `DELETE /v1/images/{id}/favorite` | Remove the mark; idempotent |
 | `DELETE /v1/images/{id}` | Permanently remove the image and cached thumbnails |
-| `GET /v1/labels/batch?size=64` | Random unlabelled images to review; `size` defaults to 64 and accepts 1–256. `include_labelled=true` draws from the whole catalog and returns each image's existing `verdict` |
-| `GET /v1/labels` | Every stored label plus per-verdict counts |
-| `POST /v1/labels` | Store a batch of `{"path":…,"verdict":…}` records and capture stable 1024px WebP training thumbnails; verdicts are `defect`, `clean`, or `skip` |
 
 The status instance ID changes on every service start. Studio watches it through
 the event stream and fallback status polling, then reloads itself after a
@@ -2644,14 +2499,14 @@ curl -X POST http://127.0.0.1:8787/v1/jobs \
   -H 'Content-Type: application/json' \
   --data "{
     \"prompt\":\"Create a photo of this person at a night market\",
-    \"identity\":{\"subject\":\"$IDENTITY_ID\"},
+    \"references\":{\"mode\":\"identity\",\"images\":{\"subject\":[\"$IDENTITY_ID\"]}},
     \"params\":{\"width\":1408,\"height\":1408}
   }"
 curl -X POST http://127.0.0.1:8787/v1/jobs \
   -H 'Content-Type: application/json' \
   --data "{
     \"prompt\":\"A glass observatory at dusk\",
-    \"style_reference\":{\"images\":[\"$STYLE_ID\"]}
+    \"references\":{\"mode\":\"style\",\"images\":{\"style\":[\"$STYLE_ID\"]}}
   }"
 curl 'http://127.0.0.1:8787/v1/jobs?limit=20'
 curl -X POST http://127.0.0.1:8787/v1/jobs \
@@ -2688,14 +2543,6 @@ curl -X POST http://127.0.0.1:8787/v1/images/delete \
 curl -X POST http://127.0.0.1:8787/v1/images/archive \
   -H 'Content-Type: application/json' -o selection.zip \
   --data '{"ids":["IMAGE_ID_A","IMAGE_ID_B"]}'
-curl 'http://127.0.0.1:8787/v1/labels/batch?size=64'
-curl http://127.0.0.1:8787/v1/labels
-curl -X POST http://127.0.0.1:8787/v1/labels \
-  -H 'Content-Type: application/json' \
-  --data '{"labels":[
-    {"path":"VM01/2026-08-17-041648.jpg","verdict":"defect"},
-    {"path":"VM01/2026-08-17-044933.jpg","verdict":"clean"}
-  ]}'
 ```
 
 JSON errors consistently use
@@ -2720,8 +2567,8 @@ state rather than a backlog, and the server accepts at most 8 concurrent
 streams, answering further attempts with HTTP 503 `too_many_streams`.
 Job states are `queued`, `running`, `succeeded`, and `failed`. Job requests
 must be UTF-8 JSON no larger than 64 KiB, contain only `prompt`, `params`,
-`enhancement`, one of `identity`, `control`, or `style_reference`, and `output`,
-and use a non-empty prompt of at most 32,768 characters. Submission can
+`enhancement`, `references`, `output`, `draft`, and `promote`, and use a
+non-empty prompt of at most 32,768 characters. Submission can
 temporarily return HTTP 503 while a deployment health check is in progress.
 
 The catalog is derived from complete PNG, JPEG, and WebP files beneath
@@ -2750,8 +2597,8 @@ Set `prompt-mode` to select one configured block; the other block is ignored.
 A one-shot `--prompt` ignores both blocks but retains every generation setting
 from the file.
 
-Configuration schema 3 and all three profile header fields are mandatory;
-implicit schema-1 flat files are rejected.
+Configuration schema 5 and all three profile header fields are mandatory;
+files with any other schema are rejected.
 
 Imago composes versioned base profiles with five enhancement presets:
 
@@ -2774,16 +2621,17 @@ preset:
 | `visual-relay@1` | `base-only@1` |
 | `visual-relay-4k@1` | `seedvr2-blend@1` |
 
-Historical revisions remain addressable for exact replay; new interactive jobs
-use the 1.5 MP source-workflow path in `maximum-detail@3`.
-Identity Edit is a separate overlay and cannot be combined with tiled redraw.
-The deployed default is:
+Only the revision listed for each profile is packaged; a configuration that
+pins any other revision is rejected. `maximum-detail@3` uses the 1.5 MP
+source-workflow path. Every other declared bundle also gets a base and service
+profile named after its bundle id, rendering that model with its own sampling
+preset at 1 MP without enhancement. Identity Edit is a separate reference mode
+and cannot be combined with tiled redraw. The deployed default is:
 
 ```toml
-config-schema = 3
+config-schema = 5
 pipeline-profile = "balanced"
 profile-revision = 1
-identity-edit = false
 ```
 
 Profiles are pinned: installing newer code does not silently change an
@@ -2791,8 +2639,9 @@ existing file. `--upgrade-profile` prints the packaged-setting diff, explicitly
 moves the pin to the newest revision, and retains `[pipeline-overrides]`;
 applying a named profile uses its latest revision and clears old overrides unless
 `--keep-pipeline-overrides` is supplied. Effective precedence is packaged
-service bundle, then the optional Identity Edit layer, then
-`[pipeline-overrides]`, then operational settings. Inspect before generation
+service bundle, then `[pipeline-overrides]`, then operational settings; a
+configured `reference-mode` then fixes the settings and LoRAs that mode
+declares. Inspect before generation
 with:
 
 ```bash
@@ -2864,12 +2713,12 @@ The tool surface is intentionally limited to generation and retrieval:
 accepts integer ratios from `1:4` through `4:1`, such as `3:2`, `4:3`, or
 `16:9`. `scale_factor` is simple base-resolution math: `1` (the default) fixes
 the long edge at 1024, while `2` fixes it at 2048; the short edge follows the
-ratio and is rounded to a multiple of 8. An optional `seed` accepts an unsigned
+ratio and is rounded to the default model's side multiple. An optional `seed` accepts an unsigned
 64-bit integer or `random`.
 
 Every MCP job uses the service's currently configured base model, an empty
 LoRA stack, Base-only output processing, one image, and no Visual Relay,
-anatomy review, final cleanup, or tonal balance. It cannot select another
+final cleanup, or tonal balance. It cannot select another
 model, LoRA, reference, or enhancement profile. An MCP-enabled service requires
 `batch-size = 1`; disable MCP before configuring larger native batches.
 
@@ -2877,7 +2726,8 @@ Generation creation returns a compact durable job ID rather than waiting for
 GPU work. Poll `imago_get_generation` until `image_ready` is true, then pass
 the same job ID to `imago_get_generation_image`; callers never need an image
 catalog ID. `preview` defaults to a 1024 px WebP thumbnail and accepts
-`max_side` from 128 to 2048; `full` returns the original PNG, JPEG, or WebP.
+`max_side` from 1 to 1024, the thumbnail endpoint's range; `full` returns
+the original PNG, JPEG, or WebP.
 Raw preview and full-image responses are capped at 8 MiB and 32 MiB
 respectively. The retrieval tools reject jobs that do not match the restricted
 MCP base profile. Status/configuration discovery, queue mutation, catalog
@@ -2888,7 +2738,7 @@ For private use without publishing another service, tunnel the loopback
 listener and configure the AI client with `http://127.0.0.1:8790/mcp`:
 
 ```bash
-ssh -N -L 8790:127.0.0.1:8790 -p <ssh-port> USER@WORKER
+ssh -N -L 8790:127.0.0.1:8790 -p <ssh-port> <admin-user>@<worker-host>
 ```
 
 For unattended shared access, use a revocable API key at the pinned
@@ -3053,10 +2903,15 @@ backend/imago/
   http_api.py      loopback monitoring and generated-image management API
   config.py        TOML service configuration
   accel.py         transparent backend tuning and regional torch.compile
-  pipeline.py      Imagoline: encode / sample / decode
+  planning.py      execution plans and capabilities read from backend descriptors
+  components.py    shared model components, residency, and derived caches
+  backends/        one backend per model family:
+    <id>_contract.py   the BackendDescriptor (tasks, presets, reference modes, render compiler, training profile)
+    training.py        training profile types; app/training reads the published profiles
+    <id>.py or <id>/   the runtime that loads weights, renders, and redraws (Krea 2 adds krea2_*.py helpers)
+    descriptors.py     the list of declared model families
+  models/          model weight code (Krea 2 DiT, VAEs, text encoder, other families)
   sampling.py      flow-model schedules and native samplers
-  models/          dit.py (Krea 2 single-stream DiT), vae.py (Wan VAE), text_encoder.py
-  edit.py          grounded-reference fitting, RoPE, attention bias, and edit forward
   loaders.py       model-root checkpoint loading
   lora.py          LoRA weight merging
   resolution.py    aspect-ratio-aware image dimension selection

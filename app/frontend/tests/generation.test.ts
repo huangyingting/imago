@@ -4,32 +4,47 @@ import { serializeJobSubmission } from "../src/lib/api";
 import type { Job } from "../src/types/api";
 import {
   expectedOutputSize,
+  outputSizeRules,
   clampSteps,
   generationRemixFromJob,
   generationRemixFromMetadata,
   INITIAL_GENERATION_FORM,
-  MAX_LORAS,
-  MAX_LORA_STRENGTH,
-  MAX_PROMPT_LENGTH,
-  MAX_UINT64,
+  compatibleDecodeVae,
   jobResubmission,
+  lorasCarryOver,
+  stepPolicy,
   validateGenerationForm,
   validateGenerationSettings,
 } from "../src/lib/generation";
 import {
+  COMPOSER_LIMITS,
+  DEFAULT_ENHANCEMENT,
+  DEFAULT_FORM,
+  IDEOGRAM_MODEL,
   KREA2_MODEL,
   MOSS_DMD_MODEL,
   MOSS_MODEL,
+  QWEN_MODEL,
   backendFor,
 } from "./backendFixtures";
 
+const {
+  max_loras: MAX_LORAS,
+  max_lora_strength: MAX_LORA_STRENGTH,
+  max_prompt_length: MAX_PROMPT_LENGTH,
+} = COMPOSER_LIMITS;
+
+const WITH_LIMITS = { limits: COMPOSER_LIMITS };
+const DLSS5_LIMITS = COMPOSER_LIMITS.enhancement.dlss5;
+
 const COMPLETE_FORM = {
-  ...INITIAL_GENERATION_FORM,
+  ...DEFAULT_FORM,
   width: "2048",
   height: "2048",
   seed: "random",
   model: "base.safetensors",
   decodeVae: "Wan2.1_VAE.pth",
+  steps: "8",
   cfg: "1",
   sampler: "er_sde" as const,
   scheduler: "simple" as const,
@@ -37,52 +52,7 @@ const COMPLETE_FORM = {
   negativeGuidanceSteps: "5",
 };
 
-const EXPECTED_ENHANCEMENT = {
-  model_upscale: {
-    enabled: false,
-    model: "4x-UltraSharpV2_Lite.pth",
-    resolution: 4096,
-  },
-  dlss5: {
-    enabled: false, position: "final", intensity: 0.5, style: 0, tone: 1.5,
-    structure: 1, skin: -1, auto_mask: true, seed: 0,
-  },
-  preset: "seedvr2-blend",
-  revision: 1,
-  tiled_redraw: {
-    enabled: false,
-    model: null,
-    upscale_model: "4x-UltraSharpV2_Lite.pth",
-    upscale_by: 2,
-    steps: 2,
-    sampler: "euler",
-    scheduler: "simple",
-    denoise: 0.1,
-    traversal: "checkerboard",
-    seed: "82616517812345",
-  },
-  color_match: {
-    enabled: false,
-    method: "hm-mkl-hm",
-    strength: 0.22,
-  },
-  seedvr2: {
-    enabled: true,
-    model: "seedvr2_ema_7b_fp16.safetensors",
-    resolution: 4096,
-    max_resolution: 4096,
-    color_correction: "lab",
-    seed: 1234567892,
-    degrid: true,
-  },
-  blend: {
-    enabled: true,
-    upscale_model: "4x-UltraSharpV2_Lite.pth",
-    refiner_model: null,
-    factor: 0.4,
-    mode: "normal",
-  },
-};
+const EXPECTED_ENHANCEMENT = DEFAULT_ENHANCEMENT;
 
 describe("MOSS generation settings", () => {
   // Presets come from the service's published descriptions, never the UI.
@@ -108,10 +78,46 @@ describe("MOSS generation settings", () => {
     expect(result.payload?.params).not.toHaveProperty("decode_vae");
   });
 
+  it("reads fixed steps and CFG from the published workflow and model protocol", () => {
+    const krea = backendFor(KREA2_MODEL);
+    const fast = krea.composer.workflows.find((item) => item.id === "fast")!;
+    expect(stepPolicy(krea, "fast")).toMatchObject({
+      fixedWorkflow: fast, fixedSteps: fast.steps, minimum: fast.steps, maximum: fast.steps,
+      distilled: false, fixedCfg: fast.cfg,
+    });
+    expect(stepPolicy(krea, "standard")).toMatchObject({
+      fixedWorkflow: null, fixedSteps: null, fixedCfg: null,
+      minimum: krea.composer.steps_min, maximum: krea.composer.steps_max,
+    });
+    expect(stepPolicy(dmdBackend)).toMatchObject({
+      fixedSteps: dmdBackend.composer.fixed_steps, distilled: true, fixedCfg: 1,
+    });
+    expect(stepPolicy(undefined)).toMatchObject({
+      fixedSteps: null, minimum: 1, maximum: null, defaultSteps: null, fixedCfg: null,
+    });
+  });
+
+  it("keeps only a decode VAE the selected model lists", () => {
+    const listed = moss.decode_vaes[0];
+    expect(compatibleDecodeVae(moss, "other.safetensors", listed)).toBe(listed);
+    expect(compatibleDecodeVae(moss, "other.safetensors")).toBe("");
+    expect(compatibleDecodeVae(backendFor(QWEN_MODEL), listed)).toBe("");
+    // Without the service's description the request stands as chosen.
+    expect(compatibleDecodeVae(undefined, "", "chosen.safetensors")).toBe("chosen.safetensors");
+  });
+
+  it("carries LoRAs only between models that take them and share a LoRA family", () => {
+    const krea = backendFor(KREA2_MODEL);
+    expect(lorasCarryOver(moss, backendFor("moss_image/moss-local-finetune__bf16.safetensors"))).toBe(true);
+    expect(lorasCarryOver(krea, moss)).toBe(false);
+    expect(lorasCarryOver(moss, dmdBackend)).toBe(false);
+    expect(lorasCarryOver(undefined, moss)).toBe(false);
+  });
+
   it("restores recorded settings verbatim from metadata and jobs", () => {
     const model = "custom_checkpoint.safetensors";
     const metadata = generationRemixFromMetadata({
-      prompt: { positive: "A geometric poster" },
+      prompt: { positive: "A geometric poster", user: "A geometric poster" },
       backend: { id: "moss_image", family: "moss_image" },
       models: { diffusion: model, decode_vae: "moss_image_flux2" },
       base: { steps: 50, cfg: 3, sampler: "euler", scheduler: "moss" },
@@ -136,15 +142,14 @@ describe("MOSS generation settings", () => {
 
   it("rejects incompatible controls and VAE overrides", () => {
     const result = validateGenerationForm({
-      ...form, prompt: "A poster", anatomyReview: true,
+      ...form, prompt: "A poster",
       decodeVae: "qwen_image_vae.safetensors", width: "1016",
-      performanceMode: "fast",
+      workflow: "explore",
     }, "en-US", { backend: moss });
     expect(result.payload).toBeNull();
-    expect(result.errors).toHaveProperty("anatomyReview");
     expect(result.errors).toHaveProperty("decodeVae");
     expect(result.errors).toHaveProperty("dimensions");
-    expect(result.errors).toHaveProperty("performanceMode");
+    expect(result.errors).toHaveProperty("workflow");
   });
 
   it("validates the published distilled eight-step protocol", () => {
@@ -163,7 +168,7 @@ describe("MOSS generation settings", () => {
     expect(invalid.errors).toHaveProperty("cfg");
     expect(invalid.errors).toHaveProperty("negativePrompt");
     const remix = generationRemixFromMetadata({
-      prompt: { positive: "A poster" },
+      prompt: { positive: "A poster", user: "A poster" },
       models: { diffusion: dmd.model },
       base: { steps: 8, cfg: 1, sampler: "euler", scheduler: "moss" },
     }, "dmd.png");
@@ -172,6 +177,13 @@ describe("MOSS generation settings", () => {
 });
 
 describe("expectedOutputSize", () => {
+  // Krea 2 redraws itself; its published tile multiple and SeedVR2's
+  // published output multiple size the output.
+  const rules = outputSizeRules(COMPOSER_LIMITS, backendFor(KREA2_MODEL));
+
+  it("knows no size before the service publishes its stage rules", () => {
+    expect(expectedOutputSize(COMPLETE_FORM, outputSizeRules(undefined, undefined))).toBeNull();
+  });
   it("reports direct model upscale dimensions without DLSS changing them", () => {
     expect(expectedOutputSize({
       ...COMPLETE_FORM,
@@ -180,10 +192,10 @@ describe("expectedOutputSize", () => {
       seedvr2Enabled: false,
       modelUpscaleEnabled: true,
       modelUpscaleResolution: "3072",
-    })).toEqual({ width: 2064, height: 3072 });
+    }, rules)).toEqual({ width: 2064, height: 3072 });
   });
   it("distinguishes the base canvas from the enhanced output", () => {
-    expect(expectedOutputSize(COMPLETE_FORM)).toEqual({
+    expect(expectedOutputSize(COMPLETE_FORM, rules)).toEqual({
       width: 4096,
       height: 4096,
     });
@@ -191,7 +203,7 @@ describe("expectedOutputSize", () => {
       ...COMPLETE_FORM,
       width: "1536",
       height: "1024",
-    })).toEqual({
+    }, rules)).toEqual({
       width: 4096,
       height: 2720,
     });
@@ -200,13 +212,27 @@ describe("expectedOutputSize", () => {
       width: "496",
       height: "264",
       seedvr2MaxResolution: "8192",
-    })).toEqual({
+    }, rules)).toEqual({
       width: 7680,
       height: 4096,
     });
   });
 
-  it("uses the runtime's ties-to-even tiled redraw snapping", () => {
+  it("snaps a tiled redraw to the redraw model's multiple, ties to even", () => {
+    // 1008 x 1.5 = 1512, halfway between two multiples of 16.
+    expect(rules.redrawMultiple).toBe(16);
+    expect(expectedOutputSize({
+      ...COMPLETE_FORM,
+      width: "1008",
+      height: "1008",
+      tiledRedrawEnabled: true,
+      tiledRedrawUpscaleBy: "1.5",
+      seedvr2Enabled: false,
+    }, rules)).toEqual({
+      width: 1504,
+      height: 1504,
+    });
+    // 1016 x 1.5 = 1524: 1520 on a 16-pixel redraw, 1536 on a 32-pixel one.
     expect(expectedOutputSize({
       ...COMPLETE_FORM,
       width: "1016",
@@ -214,20 +240,21 @@ describe("expectedOutputSize", () => {
       tiledRedrawEnabled: true,
       tiledRedrawUpscaleBy: "1.5",
       seedvr2Enabled: false,
-    })).toEqual({
-      width: 1520,
-      height: 1520,
+    }, { ...rules, redrawMultiple: 32 })).toEqual({
+      width: 1536,
+      height: 1536,
     });
   });
 });
 
 describe("validateGenerationForm", () => {
   it("validates DLSS intensity and rejects competing direct upscale paths", () => {
-    for (const intensity of ["-1", "2.1", "NaN", ""]) {
+    const { min, max } = DLSS5_LIMITS.intensity;
+    for (const intensity of [String(min - 1), String(max + 0.1), "NaN", ""]) {
       expect(validateGenerationForm({
         ...COMPLETE_FORM, prompt: "image", dlss5Enabled: true,
         dlss5Intensity: intensity,
-      }).errors.dlss5Intensity).toBeTruthy();
+      }, "en-US", WITH_LIMITS).errors.dlss5Intensity).toBeTruthy();
     }
     expect(validateGenerationForm({
       ...COMPLETE_FORM, prompt: "image", modelUpscaleEnabled: true,
@@ -248,7 +275,10 @@ describe("validateGenerationForm", () => {
       prompt: { user: "a synthetic image" },
       stages: {
         model_upscale: { enabled: true, model: "upscale.pth", resolution: 3072 },
-        dlss5: { enabled: true, intensity: 0.7 },
+        dlss5: {
+          enabled: true, position: "final", intensity: 0.7, style: 0, tone: 1,
+          structure: 1, skin: -1, auto_mask: true, configured_seed: "generation",
+        },
       },
     }, "image.png");
     expect(remix?.values).toMatchObject({
@@ -265,24 +295,26 @@ describe("validateGenerationForm", () => {
 
   it.each([
     ["dlss5Position", ""], ["dlss5Position", "after-upscale"],
-    ["dlss5Style", "-1"], ["dlss5Style", "3"], ["dlss5Style", "0.5"],
-    ["dlss5Tone", "-0.1"], ["dlss5Tone", "2.1"], ["dlss5Tone", ""],
-    ["dlss5Structure", "-1"], ["dlss5Structure", "NaN"],
-    ["dlss5Skin", "-1.1"], ["dlss5Skin", "2.1"],
-    ["dlss5Seed", "-1"], ["dlss5Seed", "4294967296"],
+    ["dlss5Style", "-1"], ["dlss5Style", String(DLSS5_LIMITS.style.max + 1)], ["dlss5Style", "0.5"],
+    ["dlss5Tone", String(DLSS5_LIMITS.tone.min - 0.1)],
+    ["dlss5Tone", String(DLSS5_LIMITS.tone.max + 0.1)], ["dlss5Tone", ""],
+    ["dlss5Structure", String(DLSS5_LIMITS.structure.min - 1)], ["dlss5Structure", "NaN"],
+    ["dlss5Skin", String(DLSS5_LIMITS.skin.min - 0.1)],
+    ["dlss5Skin", String(DLSS5_LIMITS.skin.max + 0.1)],
+    ["dlss5Seed", "-1"], ["dlss5Seed", String(DLSS5_LIMITS.seed.max + 1)],
     ["dlss5Seed", "0.5"], ["dlss5Seed", "random"],
   ] as const)("rejects invalid DLSS control %s=%s", (field, value) => {
     const result = validateGenerationForm({
       ...COMPLETE_FORM, prompt: "image", [field]: value,
-    });
+    }, "en-US", WITH_LIMITS);
     expect(result.errors[field]).toBeTruthy();
     expect(result.payload).toBeNull();
   });
 
-  it.each(["0", "4294967295", "generation"])("submits the independent DLSS seed %s", (seed) => {
+  it.each(["0", String(DLSS5_LIMITS.seed.max), "generation"])("submits the independent DLSS seed %s", (seed) => {
     const result = validateGenerationForm({
       ...COMPLETE_FORM, prompt: "image", dlss5Enabled: true, dlss5Seed: seed,
-    });
+    }, "en-US", WITH_LIMITS);
     expect(result.errors).toEqual({});
     expect(result.payload?.enhancement?.dlss5?.seed)
       .toBe(seed === "generation" ? seed : Number(seed));
@@ -310,18 +342,20 @@ describe("validateGenerationForm", () => {
   });
 
   it("validates the actual DLSS input size before or after upscaling", () => {
+    const side = COMPOSER_LIMITS.min_dlss5_input_side;
     const form = {
-      ...COMPLETE_FORM, prompt: "image", width: "32", height: "64",
+      ...COMPLETE_FORM, prompt: "image", width: String(side - 1), height: "64",
       dlss5Enabled: true, modelUpscaleEnabled: true, modelUpscaleResolution: "128",
       seedvr2Enabled: false, blendEnabled: false,
     };
-    expect(validateGenerationForm({ ...form, dlss5Position: "final" }).errors).toEqual({});
-    const early = validateGenerationForm({ ...form, dlss5Position: "before-upscale" });
-    expect(early.errors.dlss5Enabled).toContain("each input side");
+    expect(validateGenerationForm({ ...form, dlss5Position: "final" }, "en-US", WITH_LIMITS).errors)
+      .toEqual({});
+    const early = validateGenerationForm({ ...form, dlss5Position: "before-upscale" }, "en-US", WITH_LIMITS);
+    expect(early.errors.dlss5Enabled).toBe(`DLSS 5 needs at least ${side} pixels on each input side.`);
     expect(early.payload).toBeNull();
     expect(validateGenerationForm({
       ...form, dlss5Position: "before-upscale", dlss5Intensity: "0",
-    }).errors).toEqual({});
+    }, "en-US", WITH_LIMITS).errors).toEqual({});
   });
 
   it("submits a decode-only VAE independently of the diffusion model", () => {
@@ -348,6 +382,48 @@ describe("validateGenerationForm", () => {
 
     expect(result.errors.decodeVae).toContain("not a path");
     expect(result.payload).toBeNull();
+  });
+
+  it("holds model IDs to the part counts the service publishes", () => {
+    const parts = (count: number) => Array.from({ length: count }, (_, index) => `p${index}`).join("/");
+    const valid = validateGenerationForm({
+      ...COMPLETE_FORM,
+      prompt: "A quiet street",
+      model: parts(COMPOSER_LIMITS.max_model_id_parts),
+      loras: [{ name: parts(COMPOSER_LIMITS.max_lora_id_parts), strength: 1, triggers: [] }],
+    }, "en-US", WITH_LIMITS);
+    expect(valid.errors.model).toBeUndefined();
+    expect(valid.errors.loras).toBeUndefined();
+
+    const invalid = validateGenerationForm({
+      ...COMPLETE_FORM,
+      prompt: "A quiet street",
+      model: parts(COMPOSER_LIMITS.max_model_id_parts + 1),
+      decodeVae: parts(COMPOSER_LIMITS.max_decode_vae_id_parts + 1),
+      loras: [{ name: parts(COMPOSER_LIMITS.max_lora_id_parts + 1), strength: 1, triggers: [] }],
+    }, "en-US", WITH_LIMITS);
+    expect(invalid.errors.model).toContain("not a path");
+    expect(invalid.errors.decodeVae).toContain("not a path");
+    expect(invalid.errors.loras).toBe("Use a safe LoRA library identifier.");
+  });
+
+  it("accepts only the choices the service publishes", () => {
+    const result = validateGenerationForm({
+      ...COMPLETE_FORM,
+      prompt: "A quiet street",
+      outputFormat: "gif",
+      restorationMode: "unknown",
+      dlss5Position: "middle",
+      tiledRedrawTraversal: "spiral",
+    }, "en-US", WITH_LIMITS);
+
+    expect(result.errors).toMatchObject({
+      outputFormat: `Output format must be one of: ${COMPOSER_LIMITS.output_formats.join(", ")}.`,
+      restorationMode: "Choose a supported restoration mode.",
+      dlss5Position: `DLSS 5 position must be one of: ${DLSS5_LIMITS.positions.join(", ")}.`,
+      tiledRedrawTraversal:
+        `Tiled redraw traversal must be one of: ${COMPOSER_LIMITS.enhancement.tiled_redraw.traversals.join(", ")}.`,
+    });
   });
 
   it("returns localized validation messages without changing English defaults", () => {
@@ -382,21 +458,21 @@ describe("validateGenerationForm", () => {
         ...COMPLETE_FORM,
         prompt: "A quiet street",
         loras,
-      });
+      }, "en-US", { limits: COMPOSER_LIMITS });
       expect(result.errors).toEqual({});
       expect(result.payload?.params?.loras).toEqual(loras);
     },
   );
 
-  it.each([-10.01, 10.01, NaN, Infinity, -Infinity])(
+  it.each([-MAX_LORA_STRENGTH - 0.01, MAX_LORA_STRENGTH + 0.01, NaN, Infinity, -Infinity])(
     "rejects an invalid LoRA strength of %s",
     (strength) => {
       const result = validateGenerationForm({
         ...COMPLETE_FORM,
         prompt: "A quiet street",
         loras: [{ name: "grain.safetensors", strength, triggers: [] }],
-      });
-      expect(result.errors.loras).toContain("between -10 and 10");
+      }, "en-US", { limits: COMPOSER_LIMITS });
+      expect(result.errors.loras).toContain(`between -${MAX_LORA_STRENGTH} and ${MAX_LORA_STRENGTH}`);
       expect(result.payload).toBeNull();
     },
   );
@@ -469,7 +545,7 @@ describe("validateGenerationForm", () => {
     expect(contradictory.payload).toBeNull();
   });
 
-  it("accepts 16 LoRAs and rejects a seventeenth", () => {
+  it("accepts the published LoRA stack size and rejects one more", () => {
     const stack = Array.from({ length: MAX_LORAS }, (_, index) => ({
       name: `${index}.safetensors`,
       strength: 1,
@@ -479,7 +555,7 @@ describe("validateGenerationForm", () => {
       ...COMPLETE_FORM,
       prompt: "A quiet street",
       loras: stack,
-    });
+    }, "en-US", { limits: COMPOSER_LIMITS });
     const rejected = validateGenerationForm({
       ...COMPLETE_FORM,
       prompt: "A quiet street",
@@ -487,11 +563,11 @@ describe("validateGenerationForm", () => {
         ...stack,
         { name: `${MAX_LORAS}.safetensors`, strength: 1, triggers: [] },
       ],
-    });
+    }, "en-US", { limits: COMPOSER_LIMITS });
 
     expect(accepted.errors).toEqual({});
-    expect(accepted.payload?.params?.loras).toHaveLength(16);
-    expect(rejected.errors.loras).toBe("Use at most 16 LoRAs.");
+    expect(accepted.payload?.params?.loras).toHaveLength(MAX_LORAS);
+    expect(rejected.errors.loras).toBe(`Use at most ${MAX_LORAS} LoRAs.`);
     expect(rejected.payload).toBeNull();
   });
 
@@ -519,7 +595,6 @@ describe("validateGenerationForm", () => {
     const off = validateGenerationForm({
       ...COMPLETE_FORM,
       prompt: "test",
-      anatomyReview: false,
       finalCleanup: false,
       restorationMode: "off",
       tonalBalance: false,
@@ -528,19 +603,16 @@ describe("validateGenerationForm", () => {
     const on = validateGenerationForm({
       ...COMPLETE_FORM,
       prompt: "test",
-      anatomyReview: true,
       finalCleanup: true,
       restorationMode: "scunet-real-psnr",
       tonalBalance: true,
     });
 
-    expect(off.payload?.params?.anatomy_review).toBe(false);
     expect(off.payload?.params?.final_cleanup).toBe(false);
     expect(off.payload?.params?.final_cleanup_strength).toBe(0.4);
     expect(off.payload?.params?.restoration_mode).toBe("off");
     expect(off.payload?.params?.restoration_strength).toBe(1);
     expect(off.payload?.params?.tonal_balance).toBe(false);
-    expect(on.payload?.params?.anatomy_review).toBe(true);
     expect(on.payload?.params?.final_cleanup).toBe(true);
     expect(on.payload?.params?.restoration_mode).toBe(
       "scunet-real-psnr",
@@ -556,11 +628,6 @@ describe("validateGenerationForm", () => {
       "Visual Relay does not support negative guidance.",
     ],
     [
-      "anatomyReview",
-      { anatomyReview: true },
-      "Visual Relay does not support anatomy review.",
-    ],
-    [
       "tiledRedrawEnabled",
       { tiledRedrawEnabled: true },
       "Visual Relay does not support tiled redraw.",
@@ -568,48 +635,53 @@ describe("validateGenerationForm", () => {
   ] as const)(
     "reports the Visual Relay conflict on %s",
     (field, conflicting, message) => {
+      // Krea 2 publishes visual relay among its CFG-free tasks.
       const result = validateGenerationForm({
         ...COMPLETE_FORM,
         prompt: "A quiet street",
         visualRelayMode: "fast",
         ...conflicting,
-      });
+      }, "en-US", { backend: backendFor(KREA2_MODEL) });
 
       expect(result.errors[field]).toBe(message);
       expect(result.payload).toBeNull();
     },
   );
 
-  it("reports uploaded Identity Edit as a Visual Relay conflict", () => {
-    const result = validateGenerationForm(
-      {
-        ...COMPLETE_FORM,
-        prompt: "A quiet street",
-        visualRelayMode: "fidelity",
-      },
-      "en-US",
-      { identityEnabled: true },
-    );
-
-    expect(result.errors.identity).toBe(
-      "Visual Relay cannot be combined with uploaded Identity Edit references.",
-    );
-    expect(result.payload).toBeNull();
-  });
-
-  it("rejects Visual Relay canvases above the runtime pixel limit", () => {
+  it("leaves CFG free for visual relay on a model that guides it", () => {
+    const krea = backendFor(KREA2_MODEL);
     const result = validateGenerationForm({
       ...COMPLETE_FORM,
       prompt: "A quiet street",
-      width: "4096",
-      height: "4096",
       visualRelayMode: "fast",
-    });
+      cfg: "1.5",
+    }, "en-US", { backend: { ...krea, cfg_free_tasks: [] } });
+
+    expect(result.errors.cfg).toBeUndefined();
+  });
+
+  it("rejects canvases above the selected model's visual relay pixel budget", () => {
+    const krea = backendFor(KREA2_MODEL);
+    const budget = krea.resolution.task_max_pixels.visual_relay;
+    const height = 2048;
+    const width = Math.ceil((budget + 1) / height / krea.resolution.multiple) * krea.resolution.multiple;
+    const form = {
+      ...COMPLETE_FORM,
+      model: KREA2_MODEL,
+      prompt: "A quiet street",
+      width: String(width),
+      height: String(height),
+    };
+    const result = validateGenerationForm(
+      { ...form, visualRelayMode: "fast" }, "en-US", { backend: krea },
+    );
 
     expect(result.errors.dimensions).toBe(
-      "Visual Relay target must not exceed 4,300,000 pixels; use SeedVR2 for larger output.",
+      `Visual Relay target must not exceed ${budget.toLocaleString("en-US")} pixels; use SeedVR2 for larger output.`,
     );
     expect(result.payload).toBeNull();
+    // A direct render takes the model's full canvas.
+    expect(validateGenerationForm(form, "en-US", { backend: krea }).errors.dimensions).toBeUndefined();
   });
 
   it("submits an uploaded depth reference as per-job control", () => {
@@ -622,25 +694,52 @@ describe("validateGenerationForm", () => {
     const result = validateGenerationForm(
       {
         ...COMPLETE_FORM,
+        model: KREA2_MODEL,
+        decodeVae: "",
         prompt: "A paper city in this composition",
         structureControlMode: "fidelity",
         structureControlStrength: "0.85",
       },
       "en-US",
       {
+        backend: backendFor(KREA2_MODEL),
         structureControlAvailable: true,
         structureControlReference: reference,
       },
     );
 
     expect(result.errors).toEqual({});
-    expect(result.payload?.control).toEqual({
-      image: reference.id,
-      type: "depth",
-      mode: "fidelity",
+    // The panel's image fills the role the model's structure mode declares.
+    expect(result.payload?.references).toEqual({
+      mode: "structure",
+      images: { structure: [reference.id] },
+      variant: "fidelity",
       strength: 0.85,
     });
+
+    // Variants come from the model's declared structure mode.
+    const undeclared = validateGenerationForm(
+      {
+        ...COMPLETE_FORM,
+        model: KREA2_MODEL,
+        decodeVae: "",
+        prompt: "A paper city in this composition",
+        structureControlMode: "turbo",
+        structureControlStrength: "0.85",
+      },
+      "en-US",
+      {
+        backend: backendFor(KREA2_MODEL),
+        structureControlAvailable: true,
+        structureControlReference: reference,
+      },
+    );
+    expect(undeclared.errors.structureControl).toBe("Choose a structure control mode this model offers.");
   });
+
+  const kreaStructure = backendFor(KREA2_MODEL).reference_modes!
+    .find((mode) => mode.task === "structure_control")!;
+  const [minStructure, maxStructure] = kreaStructure.strength!;
 
   it.each([
     [
@@ -649,9 +748,9 @@ describe("validateGenerationForm", () => {
       "Structure control is unavailable on this worker.",
     ],
     [
-      { structureControlAvailable: true },
+      { structureControlAvailable: true, backend: backendFor(KREA2_MODEL) },
       "structureControlStrength",
-      "Structure strength must be between 0.01 and 2.",
+      `Structure strength must be between ${minStructure} and ${maxStructure}.`,
     ],
   ] as const)(
     "rejects unusable structure control",
@@ -660,7 +759,8 @@ describe("validateGenerationForm", () => {
         {
           ...COMPLETE_FORM,
           prompt: "A paper city",
-          structureControlStrength: "3",
+          structureControlMode: kreaStructure.variants[0],
+          structureControlStrength: String(maxStructure + 1),
         },
         "en-US",
         {
@@ -700,13 +800,41 @@ describe("validateGenerationForm", () => {
     );
   });
 
+  it("bounds enhancement values by the service's published limits", () => {
+    const { min, max } = COMPOSER_LIMITS.enhancement.model_upscale.resolution;
+    const cfgMin = COMPOSER_LIMITS.enhancement.tiled_redraw.cfg.min;
+    const form = {
+      ...COMPLETE_FORM, prompt: "image",
+      modelUpscaleResolution: String(max + 1), tiledRedrawCfg: String(cfgMin - 0.5),
+    };
+    const bounded = validateGenerationForm(form, "en-US", WITH_LIMITS);
+    expect(bounded.errors.modelUpscaleResolution).toBe(
+      `Model upscale target must be between ${min} and ${max}.`,
+    );
+    expect(bounded.errors.tiledRedrawCfg).toBe(`Tiled redraw CFG must be at least ${cfgMin}.`);
+    // Until the service answers, its bounds stay with the service.
+    const unbounded = validateGenerationForm(form);
+    expect(unbounded.errors.modelUpscaleResolution).toBeUndefined();
+    expect(unbounded.errors.tiledRedrawCfg).toBeUndefined();
+
+    const subdirLimit = COMPOSER_LIMITS.max_output_subdir_length;
+    expect(validateGenerationForm(
+      { ...COMPLETE_FORM, prompt: "image", outputSubdir: "a".repeat(subdirLimit + 1) },
+      "en-US",
+      WITH_LIMITS,
+    ).errors.outputSubdir).toBe(
+      `Output subdirectory must be at most ${subdirLimit.toLocaleString("en-US")} characters.`,
+    );
+  });
+
   it("validates final cleanup strength", () => {
+    const { min, max } = COMPOSER_LIMITS.final_cleanup_strength;
     const invalid = validateGenerationForm({
       ...COMPLETE_FORM,
       prompt: "test",
       finalCleanup: true,
-      finalCleanupStrength: "1.1",
-    });
+      finalCleanupStrength: String(max + 0.1),
+    }, "en-US", WITH_LIMITS);
     const valid = validateGenerationForm({
       ...COMPLETE_FORM,
       prompt: "test",
@@ -714,19 +842,22 @@ describe("validateGenerationForm", () => {
       finalCleanupStrength: "0.4",
     });
 
-    expect(invalid.errors.finalCleanupStrength).toMatch(/between 0 and 1/i);
+    expect(invalid.errors.finalCleanupStrength).toBe(
+      `Final cleanup strength must be between ${min} and ${max}.`,
+    );
     expect(valid.errors.finalCleanupStrength).toBeUndefined();
     expect(valid.payload?.params?.final_cleanup).toBe(true);
     expect(valid.payload?.params?.final_cleanup_strength).toBe(0.4);
   });
 
   it("validates restoration mode and strength", () => {
+    const { min, max } = COMPOSER_LIMITS.restoration_strength;
     const invalid = validateGenerationForm({
       ...COMPLETE_FORM,
       prompt: "test",
       restorationMode: "unknown" as never,
-      restorationStrength: "1.1",
-    });
+      restorationStrength: String(max + 0.1),
+    }, "en-US", WITH_LIMITS);
     const valid = validateGenerationForm({
       ...COMPLETE_FORM,
       prompt: "test",
@@ -735,7 +866,9 @@ describe("validateGenerationForm", () => {
     });
 
     expect(invalid.errors.restorationMode).toMatch(/supported/i);
-    expect(invalid.errors.restorationStrength).toMatch(/between 0 and 1/i);
+    expect(invalid.errors.restorationStrength).toBe(
+      `Restoration strength must be between ${min} and ${max}.`,
+    );
     expect(valid.errors.restorationMode).toBeUndefined();
     expect(valid.errors.restorationStrength).toBeUndefined();
     expect(valid.payload?.params?.restoration_mode).toBe(
@@ -746,22 +879,20 @@ describe("validateGenerationForm", () => {
 
   it("builds the complete supported job payload", () => {
     const result = validateGenerationForm({
-      ...INITIAL_GENERATION_FORM,
+      ...DEFAULT_FORM,
       prompt: "A quiet mountain observatory at dusk",
-      performanceMode: "standard",
-      variationMode: "stable",
       width: "1344",
       height: "768",
       steps: "12",
       seed: "18446744073709551615",
       model: "moodyKrea2Mix_v50BF16.safetensors",
+      decodeVae: "",
       negativePrompt: "text, watermark",
       cfg: "1",
       sampler: "er_sde",
       scheduler: "simple",
       negativeGuidanceStrength: "0",
       negativeGuidanceSteps: "5",
-      anatomyReview: false,
       visualRelayMode: "fast",
       outputSubdir: "editorial/dusk",
       loras: [{ name: "grain.safetensors", strength: 0.65, triggers: [] }],
@@ -771,13 +902,11 @@ describe("validateGenerationForm", () => {
     expect(result.payload).toEqual({
       prompt: "A quiet mountain observatory at dusk",
       params: {
-        performance_mode: "standard",
         acceleration_mode: "standard",
-        variation_mode: "stable",
         width: 1344,
         height: 768,
         steps: 12,
-        seed: MAX_UINT64,
+        seed: BigInt(COMPOSER_LIMITS.max_seed),
         model: "moodyKrea2Mix_v50BF16.safetensors",
         vae_degrid: true,
         negative_prompt: "text, watermark",
@@ -786,7 +915,6 @@ describe("validateGenerationForm", () => {
         scheduler: "simple",
         negative_guidance_strength: 0,
         negative_guidance_steps: 5,
-        anatomy_review: false,
         final_cleanup: false,
         final_cleanup_strength: 0.4,
         restoration_mode: "off",
@@ -794,10 +922,8 @@ describe("validateGenerationForm", () => {
         tonal_balance: false,
         prompt_style: "off",
         visual_relay_mode: "fast",
-        visual_relay_source_prefix:
-          INITIAL_GENERATION_FORM.visualRelaySourcePrefix,
-        visual_relay_target_prefix:
-          INITIAL_GENERATION_FORM.visualRelayTargetPrefix,
+        visual_relay_source_prefix: DEFAULT_FORM.visualRelaySourcePrefix,
+        visual_relay_target_prefix: DEFAULT_FORM.visualRelayTargetPrefix,
         loras: [{ name: "grain.safetensors", strength: 0.65, triggers: [] }],
       },
       enhancement: EXPECTED_ENHANCEMENT,
@@ -808,59 +934,58 @@ describe("validateGenerationForm", () => {
     });
   });
 
-  it("submits Fast as a fixed four-step semantic kernel", () => {
+  it("submits a fixed workflow with the sampling program it declares", () => {
+    const krea = backendFor(KREA2_MODEL);
+    const fast = krea.composer?.workflows.find((item) => item.id === "fast");
     const result = validateGenerationForm({
       ...COMPLETE_FORM,
+      model: KREA2_MODEL,
+      decodeVae: "",
       prompt: "Portrait in soft window light",
-      performanceMode: "fast",
-      variationMode: "stable",
-      steps: "4",
-      cfg: "1",
-      sampler: "euler",
-      scheduler: "simple",
+      workflow: "fast",
+      steps: String(fast?.steps),
+      cfg: String(fast?.cfg),
+      sampler: fast?.sampler as typeof COMPLETE_FORM.sampler,
+      scheduler: fast?.scheduler as typeof COMPLETE_FORM.scheduler,
       negativeGuidanceStrength: "0",
       visualRelayMode: "off",
-    });
+      loras: [],
+    }, "en-US", { backend: krea });
 
     expect(result.errors).toEqual({});
     expect(result.payload?.params).toMatchObject({
-      performance_mode: "fast",
-      variation_mode: "stable",
-      steps: 4,
-      cfg: 1,
-      sampler: "euler",
-      scheduler: "simple",
+      workflow: "fast",
+      steps: fast?.steps,
+      cfg: fast?.cfg,
+      sampler: fast?.sampler,
+      scheduler: fast?.scheduler,
     });
   });
 
-  it("rejects incompatible semantic mode combinations", () => {
-    const combined = validateGenerationForm({
-      ...COMPLETE_FORM,
-      performanceMode: "fast",
-      variationMode: "explore",
-      loras: [],
-    });
+  it("rejects what a fixed workflow declares it does not take", () => {
+    const krea = backendFor(KREA2_MODEL);
+    const explore = krea.composer?.workflows.find((item) => item.id === "explore");
     const styledExplore = validateGenerationForm({
       ...COMPLETE_FORM,
-      performanceMode: "standard",
-      variationMode: "explore",
+      model: KREA2_MODEL,
+      decodeVae: "",
+      workflow: "explore",
+      steps: String(explore?.steps),
       loras: [{ name: "style.safetensors", strength: 0.5, triggers: [] }],
-    });
-    const tiledFast = validateGenerationForm({
+    }, "en-US", { backend: krea });
+    const wrongCfg = validateGenerationForm({
       ...COMPLETE_FORM,
-      prompt: "Portrait in soft window light",
-      performanceMode: "fast",
-      variationMode: "stable",
-      steps: "4",
-      sampler: "euler",
-      tiledRedrawEnabled: true,
-    });
+      model: KREA2_MODEL,
+      decodeVae: "",
+      workflow: "explore",
+      steps: String(explore?.steps),
+      cfg: "2",
+      loras: [],
+    }, "en-US", { backend: krea });
 
-    expect(combined.errors.performanceMode).toMatch(/cannot be combined/i);
+    expect(explore?.creative_adapters).toBe(false);
     expect(styledExplore.errors.loras).toMatch(/base model without LoRAs/i);
-    expect(tiledFast.errors.tiledRedrawEnabled).toMatch(
-      /do not support tiled redraw/i,
-    );
+    expect(wrongCfg.errors.cfg).toMatch(/fixed CFG/i);
   });
 
   it("submits exact custom visual relay instructions", () => {
@@ -883,17 +1008,18 @@ describe("validateGenerationForm", () => {
   });
 
   it("rejects oversized visual relay instructions", () => {
+    const limit = COMPOSER_LIMITS.max_visual_relay_prefix_length;
     const result = validateGenerationForm({
       ...COMPLETE_FORM,
       prompt: "A relay scene",
       visualRelayMode: "fast",
       visualRelayTargetPreset: "custom",
-      visualRelayTargetPrefix: "x".repeat(4097),
-    });
+      visualRelayTargetPrefix: "x".repeat(limit + 1),
+    }, "en-US", { limits: COMPOSER_LIMITS });
 
     expect(result.payload).toBeNull();
-    expect(result.errors.visualRelayTargetPrefix).toMatch(
-      /at most 4,096 characters/,
+    expect(result.errors.visualRelayTargetPrefix).toBe(
+      `Visual Relay target instructions must be at most ${limit.toLocaleString("en-US")} characters.`,
     );
   });
 
@@ -907,24 +1033,59 @@ describe("validateGenerationForm", () => {
 
     expect(unpaired.errors.dimensions).toMatch(/framing/i);
 
+    const krea = backendFor(KREA2_MODEL);
+    const { multiple, max_dimension: maxDimension } = krea.resolution;
     const unaligned = validateGenerationForm({
       ...COMPLETE_FORM,
       prompt: "test",
-      width: "1025",
+      width: String(1024 + 1),
       height: "1024",
-    });
-    expect(unaligned.errors.dimensions).toMatch(/multiples of 8/i);
+    }, "en-US", { backend: krea });
+    expect(unaligned.errors.dimensions).toBe(
+      `${krea.display_name} dimensions must be multiples of ${multiple}.`,
+    );
 
     const oversized = validateGenerationForm({
       ...COMPLETE_FORM,
       prompt: "test",
-      width: "4096",
-      height: "4104",
-      steps: "101",
-    }, "en-US", { backend: backendFor(KREA2_MODEL) });
-    expect(oversized.errors.dimensions).toMatch(/cannot exceed 4,096 px/i);
+      width: String(maxDimension),
+      height: String(maxDimension + multiple),
+      steps: String(krea.composer.steps_max + 1),
+    }, "en-US", { backend: krea });
+    expect(oversized.errors.dimensions).toBe(
+      `${krea.display_name} dimensions cannot exceed ${maxDimension.toLocaleString("en-US")} px.`,
+    );
     // Krea 2's published composer range.
-    expect(oversized.errors.steps).toMatch(/between 6 and 12/i);
+    expect(oversized.errors.steps).toBe(
+      `Steps must be between ${krea.composer.steps_min} and ${krea.composer.steps_max}.`,
+    );
+  });
+
+  it("holds each model to its own published canvas", () => {
+    const ideogram = backendFor(IDEOGRAM_MODEL);
+    const krea = backendFor(KREA2_MODEL);
+    const { max_dimension: longest, max_pixels: pixels, max_aspect: aspect } = ideogram.resolution;
+    // Ideogram renders past the other models' longest side.
+    expect(longest).toBeGreaterThan(krea.resolution.max_dimension);
+    const wide = { ...COMPLETE_FORM, prompt: "test", width: String(longest), height: String(pixels / longest) };
+    expect(validateGenerationForm({ ...wide, model: IDEOGRAM_MODEL }, "en-US", { backend: ideogram }).errors.dimensions)
+      .toBeUndefined();
+    expect(validateGenerationForm({ ...wide, model: KREA2_MODEL }, "en-US", { backend: krea }).errors.dimensions)
+      .toBe(`${krea.display_name} dimensions cannot exceed ${krea.resolution.max_dimension.toLocaleString("en-US")} px.`);
+
+    const small = ideogram.resolution.min_dimension - ideogram.resolution.multiple;
+    expect(validateGenerationForm(
+      { ...COMPLETE_FORM, prompt: "test", model: IDEOGRAM_MODEL, width: String(small), height: String(small) },
+      "en-US", { backend: ideogram },
+    ).errors.dimensions).toBe(
+      `${ideogram.display_name} dimensions must be at least ${ideogram.resolution.min_dimension} px.`,
+    );
+    const narrow = ideogram.resolution.min_dimension;
+    const tall = Math.ceil((narrow * aspect! + 1) / ideogram.resolution.multiple) * ideogram.resolution.multiple;
+    expect(validateGenerationForm(
+      { ...COMPLETE_FORM, prompt: "test", model: IDEOGRAM_MODEL, width: String(narrow), height: String(tall) },
+      "en-US", { backend: ideogram },
+    ).errors.dimensions).toBe(`${ideogram.display_name} aspect ratio must be at most ${aspect}:1.`);
   });
 
   it("rejects enhancement stages whose prerequisites are disabled", () => {
@@ -954,10 +1115,12 @@ describe("validateGenerationForm", () => {
       cfg: "2",
       negativeGuidanceStrength: "0.4",
       outputSubdir: "../private",
-    });
+    }, "en-US", WITH_LIMITS);
 
     expect(result.errors.negativePrompt).toMatch(/negative prompt/i);
-    expect(result.errors.cfg).toMatch(/must be 1/i);
+    expect(result.errors.cfg).toBe(
+      `CFG must be ${COMPOSER_LIMITS.negative_guidance_cfg} when negative guidance is enabled.`,
+    );
     expect(result.errors.outputSubdir).toMatch(/cannot contain/i);
   });
 
@@ -985,7 +1148,7 @@ describe("validateGenerationForm", () => {
 
   it("requires an explicit negative prompt in reusable settings", () => {
     const result = validateGenerationSettings({
-      ...INITIAL_GENERATION_FORM,
+      ...DEFAULT_FORM,
       width: "2048",
       height: "2048",
       model: "base.safetensors",
@@ -1009,12 +1172,15 @@ describe("validateGenerationForm", () => {
     const result = validateGenerationForm(
       {
         ...COMPLETE_FORM,
+        model: KREA2_MODEL,
+        decodeVae: "",
         prompt: "A new composition in this visual language",
         steps: "8",
         loras: [],
       },
       "en-US",
       {
+        backend: backendFor(KREA2_MODEL),
         styleReferenceAvailable: true,
         styleReferenceEnabled: true,
         styleReferences: references,
@@ -1022,11 +1188,12 @@ describe("validateGenerationForm", () => {
     );
 
     expect(result.errors).toEqual({});
-    expect(result.payload?.style_reference).toEqual({
-      images: references.map((reference) => reference.id),
+    expect(result.payload?.references).toEqual({
+      mode: "style",
+      images: { style: references.map((reference) => reference.id) },
     });
     expect(result.payload?.params).toMatchObject({
-      model: "base.safetensors",
+      model: KREA2_MODEL,
       sampler: "er_sde",
       scheduler: "simple",
       steps: 8,
@@ -1042,6 +1209,8 @@ describe("validateGenerationForm", () => {
     const result = validateGenerationForm(
       {
         ...COMPLETE_FORM,
+        model: KREA2_MODEL,
+        decodeVae: "",
         prompt: "A styled character portrait",
         steps: "8",
         loras: [{
@@ -1052,6 +1221,7 @@ describe("validateGenerationForm", () => {
       },
       "en-US",
       {
+        backend: backendFor(KREA2_MODEL),
         styleReferenceAvailable: true,
         styleReferenceEnabled: true,
         styleReferences: [{
@@ -1079,6 +1249,8 @@ describe("validateGenerationForm", () => {
     const result = validateGenerationForm(
       {
         ...COMPLETE_FORM,
+        model: KREA2_MODEL,
+        decodeVae: "",
         prompt: "Styled portrait",
         steps: "8",
         loras: characters.map((name) => ({
@@ -1089,6 +1261,7 @@ describe("validateGenerationForm", () => {
       },
       "en-US",
       {
+        backend: backendFor(KREA2_MODEL),
         styleReferenceAvailable: true,
         styleReferenceEnabled: true,
         styleReferences: [{
@@ -1121,12 +1294,15 @@ describe("validateGenerationForm", () => {
     const result = validateGenerationForm(
       {
         ...COMPLETE_FORM,
+        model: KREA2_MODEL,
+        decodeVae: "",
         prompt: "A candid styled portrait",
         steps: "8",
         loras,
       },
       "en-US",
       {
+        backend: backendFor(KREA2_MODEL),
         styleReferenceAvailable: true,
         styleReferenceEnabled: true,
         styleReferences: [{
@@ -1146,12 +1322,15 @@ describe("validateGenerationForm", () => {
     const result = validateGenerationForm(
       {
         ...COMPLETE_FORM,
+        model: KREA2_MODEL,
+        decodeVae: "",
         prompt: "Styled portrait",
         steps: "9",
         loras: [{ name: "creative.safetensors", strength: 1, triggers: [] }],
       },
       "en-US",
       {
+        backend: backendFor(KREA2_MODEL),
         styleReferenceAvailable: true,
         styleReferenceEnabled: true,
         styleReferences: [{
@@ -1174,12 +1353,15 @@ describe("validateGenerationForm", () => {
     const result = validateGenerationForm(
       {
         ...COMPLETE_FORM,
+        model: KREA2_MODEL,
+        decodeVae: "",
         prompt: "Styled portrait",
         steps: "8",
         loras: [],
       },
       "en-US",
       {
+        backend: backendFor(KREA2_MODEL),
         styleReferenceAvailable: true,
         styleReferenceEnabled: true,
         styleReferences: [reference, { ...reference }],
@@ -1195,6 +1377,8 @@ describe("validateGenerationForm", () => {
     const result = validateGenerationForm(
       {
         ...COMPLETE_FORM,
+        model: KREA2_MODEL,
+        decodeVae: "",
         prompt: "Styled portrait",
         steps: "8",
         cfg: "1",
@@ -1202,6 +1386,7 @@ describe("validateGenerationForm", () => {
       },
       "en-US",
       {
+        backend: backendFor(KREA2_MODEL),
         styleReferenceAvailable: true,
         styleReferenceEnabled: true,
         styleReferences: [{
@@ -1220,13 +1405,11 @@ describe("validateGenerationForm", () => {
     const result = validateGenerationForm({
       ...COMPLETE_FORM,
       prompt: "test",
-      visualRelayMode: "turbo" as never,
-    });
+      visualRelayMode: "turbo",
+    }, "en-US", { backend: backendFor(KREA2_MODEL) });
 
     expect(result.payload).toBeNull();
-    expect(result.errors.visualRelayMode).toMatch(
-      /off, fast, or fidelity/i,
-    );
+    expect(result.errors.visualRelayMode).toBe("Choose a Visual Relay mode.");
   });
 });
 
@@ -1234,7 +1417,7 @@ describe("serializeJobSubmission", () => {
   it("preserves the full uint64 seed as an unquoted JSON integer", () => {
     const serialized = serializeJobSubmission({
       prompt: "exact seed",
-      params: { seed: MAX_UINT64 },
+      params: { seed: BigInt(COMPOSER_LIMITS.max_seed) },
     });
 
     expect(serialized).toBe(
@@ -1243,15 +1426,18 @@ describe("serializeJobSubmission", () => {
   });
 });
 
-describe("identity job reuse", () => {
+describe("reference job reuse", () => {
   const identityJob: Job = {
     id: "abc12345",
     state: "failed",
     request: {
       prompt: "Restage this person",
-      identity: {
-        subject: "0123456789abcdef0123456789abcdef",
-        scene: "fedcba9876543210fedcba9876543210",
+      references: {
+        mode: "identity",
+        images: {
+          subject: ["0123456789abcdef0123456789abcdef"],
+          scene: ["fedcba9876543210fedcba9876543210"],
+        },
       },
       params: {
         width: 1_408,
@@ -1271,8 +1457,8 @@ describe("identity job reuse", () => {
   };
 
   it("retries with the exact durable reference ids", () => {
-    expect(jobResubmission(identityJob)?.identity).toEqual(
-      identityJob.request.identity,
+    expect(jobResubmission(identityJob)?.references).toEqual(
+      identityJob.request.references,
     );
   });
 
@@ -1288,18 +1474,19 @@ describe("identity job reuse", () => {
     expect(remix?.values.dlss5Position).toBe(position ?? "final");
   });
 
-  it("reopens Identity Edit with prepared reference previews", () => {
-    const remix = generationRemixFromJob(identityJob);
-
-    expect(remix?.identity?.subject).toEqual({
-      id: identityJob.request.identity?.subject,
-      url:
-        "/v1/identity-references/" +
-        identityJob.request.identity?.subject,
+  it("reopens an edit-task mode in the edit panel by its declared roles", () => {
+    const mode = backendFor(KREA2_MODEL).reference_modes!.find((item) => item.id === "identity")!;
+    const remix = generationRemixFromJob({
+      ...identityJob,
+      effective: { params: {}, output: { subdir: "" }, references: mode } as unknown as Job["effective"],
     });
-    expect(remix?.identity?.scene?.id).toBe(
-      identityJob.request.identity?.scene,
-    );
+
+    // The panel shows the mode's required subject first, then the scene.
+    expect(remix?.values).toMatchObject({
+      editMode: "identity",
+      editSource: "0123456789abcdef0123456789abcdef",
+      editReferences: ["fedcba9876543210fedcba9876543210"],
+    });
   });
 });
 
@@ -1323,7 +1510,7 @@ describe("generationRemixFromMetadata", () => {
     { loras: [{ name: "grain.safetensors", strength: -0.75, triggers: [] }] },
   ])("restores an explicit LoRA stack from image metadata: $loras", ({ loras }) => {
     const remix = generationRemixFromMetadata(
-      { prompt: { positive: "A quiet street" }, models: { loras } },
+      { prompt: { positive: "A quiet street", user: "A quiet street" }, models: { loras } },
       "source.jpg",
     );
     expect(remix?.values.loras).toEqual(loras);
@@ -1344,7 +1531,7 @@ describe("generationRemixFromMetadata", () => {
     ],
   ].map((loras) => ({ loras })))("ignores an invalid metadata LoRA stack: $loras", ({ loras }) => {
     const remix = generationRemixFromMetadata(
-      { prompt: { positive: "A quiet street" }, models: { loras } },
+      { prompt: { positive: "A quiet street", user: "A quiet street" }, models: { loras } },
       "source.jpg",
     );
     expect(remix?.values.loras).toBeUndefined();
@@ -1354,7 +1541,7 @@ describe("generationRemixFromMetadata", () => {
     const remix = generationRemixFromMetadata(
       {
         prompt: {
-          positive: "  a quiet observatory at dusk  ",
+          positive: "  a quiet observatory at dusk  ", user: "  a quiet observatory at dusk  ",
           negative: "text, watermark",
         },
         models: {
@@ -1372,7 +1559,6 @@ describe("generationRemixFromMetadata", () => {
             strength: 0,
             steps: 5,
           },
-          anatomy_review: { enabled: true },
           visual_relay: {
             mode: "fidelity",
             source_prefix: "A custom line-art source.",
@@ -1391,10 +1577,9 @@ describe("generationRemixFromMetadata", () => {
       source: "editorial/result.jpg",
       values: {
         prompt: "a quiet observatory at dusk",
-        mossWorkflow: "standard",
+        workflow: "standard",
         modelUpscaleEnabled: false,
         dlss5Enabled: false,
-        dlss5Position: "final",
         negativePrompt: "text, watermark",
         width: "1344",
         height: "768",
@@ -1409,11 +1594,9 @@ describe("generationRemixFromMetadata", () => {
         model: "moodyKrea2Mix_v50BF16.safetensors",
         negativeGuidanceStrength: "0",
         negativeGuidanceSteps: "5",
-        anatomyReview: false,
         finalCleanup: true,
         finalCleanupStrength: "0.55",
         restorationMode: "off",
-        restorationStrength: "1",
         tonalBalance: true,
         promptStyle: "off",
         promptPrefix: "",
@@ -1426,26 +1609,26 @@ describe("generationRemixFromMetadata", () => {
     });
     expect(
       validateGenerationForm({
-        ...INITIAL_GENERATION_FORM,
+        ...DEFAULT_FORM,
         ...remix?.values,
       }).errors,
     ).toEqual({});
   });
 
-  it("omits invalid metadata values instead of creating an invalid form", () => {
+  it("omits malformed metadata values instead of creating an invalid form", () => {
     const remix = generationRemixFromMetadata(
       {
-        prompt: { positive: "safe prompt" },
+        prompt: { positive: "safe prompt", user: "safe prompt" },
         models: { diffusion: "../private/model.safetensors" },
         base: {
-          width: 1025,
-          height: 1024,
-          steps: 101,
-          seed: "18446744073709551616",
+          width: 1024.5,
+          height: 0,
+          steps: -1,
+          seed: "not-a-seed",
           cfg: 0,
-          sampler: "removed_sampler",
-          scheduler: "removed_scheduler",
-          negative_guidance: { strength: 4, steps: 200 },
+          sampler: "../escape",
+          scheduler: 7,
+          negative_guidance: { strength: "strong", steps: 0 },
         },
       },
       "unsupported.jpg",
@@ -1453,20 +1636,35 @@ describe("generationRemixFromMetadata", () => {
 
     expect(remix?.values).toEqual({
       prompt: "safe prompt",
-      mossWorkflow: "standard",
+      workflow: "standard",
       modelUpscaleEnabled: false,
       dlss5Enabled: false,
-      dlss5Position: "final",
-      anatomyReview: false,
       finalCleanup: false,
-      finalCleanupStrength: "0.4",
       restorationMode: "off",
-      restorationStrength: "1",
       tonalBalance: false,
       promptStyle: "off",
       promptPrefix: "",
       visualRelayMode: "off",
     });
+  });
+
+  it("restores out-of-range metadata for the selected model's validation to report", () => {
+    const krea = backendFor(KREA2_MODEL);
+    const steps = krea.composer.steps_max + 1;
+    const remix = generationRemixFromMetadata(
+      {
+        prompt: { positive: "safe prompt", user: "safe prompt" },
+        base: { width: 1025, height: 1024, steps },
+      },
+      "other-model.jpg",
+    );
+    expect(remix?.values).toMatchObject({ width: "1025", height: "1024", steps: String(steps) });
+
+    const result = validateGenerationForm(
+      { ...COMPLETE_FORM, ...remix!.values, model: KREA2_MODEL }, "en-US", { backend: krea },
+    );
+    expect(result.errors.dimensions).toBe(`${krea.display_name} dimensions must be multiples of ${krea.resolution.multiple}.`);
+    expect(result.errors.steps).toBe(`Steps must be between ${krea.composer.steps_min} and ${krea.composer.steps_max}.`);
   });
 
   it("does not offer remixing when no usable positive prompt exists", () => {
@@ -1479,12 +1677,15 @@ describe("generationRemixFromMetadata", () => {
     const ids = ["a".repeat(32), "b".repeat(32)];
     const remix = generationRemixFromMetadata(
       {
-        prompt: { positive: "A new composition" },
+        prompt: { positive: "A new composition", user: "A new composition" },
         base: {
-          style_reference: {
-            enabled: true,
-            protocol: "ostris-krea2-style-reference",
-            references: ids.map((id) => ({ id, sha256: `${id}-sha` })),
+          references: {
+            mode: "style",
+            task: "style_reference",
+            label: "Style Reference",
+            images: Object.fromEntries(
+              ids.map((id, index) => [`style-${index + 1}`, { id, sha256: `${id}-sha` }]),
+            ),
           },
         },
       },
@@ -1557,7 +1758,7 @@ describe("generationRemixFromJob", () => {
         seed: 1, width: 2048, height: 2048, steps: 8,
         model: "base.safetensors", negative_prompt: "Effective negative text",
         negative_guidance_strength: 0.2, negative_guidance_steps: 5,
-        cfg: 1, sampler: "euler", scheduler: "simple", anatomy_review: false,
+        cfg: 1, sampler: "euler", scheduler: "simple",
         final_cleanup: false, final_cleanup_strength: 0.4,
         tonal_balance: false,
         visual_relay_mode: "off",
@@ -1567,6 +1768,8 @@ describe("generationRemixFromJob", () => {
       output: {
         subdir: "",
         format: "jpg",
+        width: 2048,
+        height: 2048,
       },
     };
     expect(generationRemixFromJob({ ...job, effective })?.values).toMatchObject({
@@ -1600,7 +1803,6 @@ describe("generationRemixFromJob", () => {
         cfg: 1,
         sampler: "euler",
         scheduler: "simple",
-        anatomy_review: false,
         final_cleanup: false,
         final_cleanup_strength: 0.4,
         restoration_mode: "off",
@@ -1613,6 +1815,8 @@ describe("generationRemixFromJob", () => {
       output: {
         subdir: "",
         format: "jpg",
+        width: 2048,
+        height: 2048,
       },
     };
     expect(generationRemixFromJob({
@@ -1663,13 +1867,18 @@ describe("generationRemixFromJob", () => {
       state: "failed",
       request: {
         prompt: "A ceramic garden",
-        control: {
-          image: id,
-          type: "depth",
-          mode: "fidelity",
+        references: {
+          mode: "structure",
+          images: { structure: [id] },
+          variant: "fidelity",
           strength: 0.7,
         },
       },
+      effective: {
+        params: {},
+        output: { subdir: "" },
+        references: backendFor(KREA2_MODEL).reference_modes!.find((item) => item.id === "structure")!,
+      } as unknown as Job["effective"],
       attempts: 1,
       created_at: "2026-01-01T00:00:00Z",
       started_at: "2026-01-01T00:00:01Z",
@@ -1682,7 +1891,6 @@ describe("generationRemixFromJob", () => {
     const remix = generationRemixFromJob(job);
 
     expect(remix?.values).toMatchObject({
-      structureControlType: "depth",
       structureControlMode: "fidelity",
       structureControlStrength: "0.7",
     });
@@ -1691,8 +1899,8 @@ describe("generationRemixFromJob", () => {
       url: `/v1/identity-references/${id}`,
       thumbnail_url: `/v1/identity-references/${id}/thumbnail`,
     });
-    expect(jobResubmission(job)?.control).toEqual(
-      job.request.control,
+    expect(jobResubmission(job)?.references).toEqual(
+      job.request.references,
     );
   });
 
@@ -1703,8 +1911,13 @@ describe("generationRemixFromJob", () => {
       state: "failed",
       request: {
         prompt: "A new composition",
-        style_reference: { images: ids },
+        references: { mode: "style", images: { style: ids } },
       },
+      effective: {
+        params: {},
+        output: { subdir: "" },
+        references: backendFor(KREA2_MODEL).reference_modes!.find((item) => item.id === "style")!,
+      } as unknown as Job["effective"],
       attempts: 1,
       created_at: "2026-01-01T00:00:00Z",
       started_at: null,
@@ -1714,8 +1927,8 @@ describe("generationRemixFromJob", () => {
       url: "/v1/jobs/style-reference",
     };
 
-    expect(jobResubmission(job)?.style_reference).toEqual({
-      images: ids,
+    expect(jobResubmission(job)?.references).toEqual({
+      mode: "style", images: { style: ids },
     });
     expect(generationRemixFromJob(job)?.styleReference).toEqual({
       enabled: true,
@@ -1731,10 +1944,12 @@ describe("generationRemixFromJob", () => {
 describe("validateGenerationSettings", () => {
   it("captures a complete reusable setup even when prompt and negatives are blank", () => {
     const result = validateGenerationSettings({
-      ...INITIAL_GENERATION_FORM,
+      ...DEFAULT_FORM,
       width: "2048",
       height: "2048",
       model: "base.safetensors",
+      decodeVae: "",
+      steps: "8",
       cfg: "1",
       sampler: "er_sde",
       scheduler: "simple",
@@ -1747,9 +1962,7 @@ describe("validateGenerationSettings", () => {
     expect(result.settings).toEqual({
       params: {
         seed: "random",
-        performance_mode: "standard",
         acceleration_mode: "standard",
-        variation_mode: "stable",
         width: 2048,
         height: 2048,
         steps: 8,
@@ -1761,7 +1974,6 @@ describe("validateGenerationSettings", () => {
         cfg: 1,
         sampler: "er_sde",
         scheduler: "simple",
-        anatomy_review: false,
         final_cleanup: false,
         final_cleanup_strength: 0.4,
         restoration_mode: "off",
@@ -1779,7 +1991,7 @@ describe("validateGenerationSettings", () => {
     });
   });
 
-  it("submits independent vae_degrid and seedvr2.degrid toggles and omits vae_degrid for MOSS", () => {
+  it("submits vae_degrid only for models whose VAE declares it, and seedvr2.degrid for every model", () => {
     const kreaResult = validateGenerationForm({
       ...COMPLETE_FORM,
       prompt: "A quiet studio portrait",
@@ -1806,7 +2018,8 @@ describe("validateGenerationSettings", () => {
       seedvr2Degrid: false,
     }, "en-US", { backend: backendFor(MOSS_MODEL) });
     expect(mossResult.errors).toEqual({});
-    expect(mossResult.payload?.params).not.toHaveProperty("vae_degrid");
+    // The FLUX.2 VAE leaves no lattice, so MOSS does not declare the toggle.
+    expect(mossResult.payload?.params?.vae_degrid).toBeUndefined();
     expect(mossResult.payload?.enhancement?.seedvr2.degrid).toBe(false);
   });
 
@@ -1814,7 +2027,7 @@ describe("validateGenerationSettings", () => {
     const result = validateGenerationSettings({
       ...COMPLETE_FORM,
       prompt: "x".repeat(MAX_PROMPT_LENGTH + 1),
-    });
+    }, "en-US", undefined, COMPOSER_LIMITS);
 
     expect(result.errors.prompt).toBeUndefined();
     expect(result.settings).not.toBeNull();
@@ -1888,7 +2101,7 @@ describe("validateGenerationSettings", () => {
     const sft = validateGenerationSettings({
       ...COMPLETE_FORM,
       model: "moss_image/moss-moody-mix__v7.2-fp8.safetensors",
-      decodeVae: "flux2-vae__bf16.safetensors",
+      decodeVae: backendFor(MOSS_MODEL).decode_vaes[0],
       steps: "25",
       cfg: "3",
       sampler: "euler",

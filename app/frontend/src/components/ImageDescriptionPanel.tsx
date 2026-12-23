@@ -15,7 +15,6 @@ import { fileName, formatBytes } from "../lib/format";
 import {
   clipboardImage,
 } from "../lib/imageDescription";
-import { MAX_PROMPT_LENGTH } from "../lib/generation";
 import { useI18n } from "../i18n";
 import { Modal } from "./Modal";
 
@@ -29,6 +28,8 @@ export interface ImageDescriptionSession {
 interface ImageDescriptionPanelProps {
   session: ImageDescriptionSession;
   hasPrompt: boolean;
+  /** The service's prompt length limit; unknown until its options load. */
+  maxPromptLength?: number;
   onClose: () => void;
   onFile: (file: File) => void;
   onDescriptionChange: (description: string) => void;
@@ -39,6 +40,7 @@ interface ImageDescriptionPanelProps {
 export function ImageDescriptionPanel({
   session,
   hasPrompt,
+  maxPromptLength,
   onClose,
   onFile,
   onDescriptionChange,
@@ -168,7 +170,7 @@ export function ImageDescriptionPanel({
                 <div className="image-description__status" role="status">
                   <LoaderCircle className="spin" size={20} aria-hidden="true" />
                   <div>
-                    <strong>{t("Describing with Qwen")}</strong>
+                    <strong>{t("Describing image")}</strong>
                     <span>
                       {t(
                         "Runs after any active render, then extracts subject, composition, lighting, and style…",
@@ -189,7 +191,7 @@ export function ImageDescriptionPanel({
                   <textarea
                     id="image-description-result"
                     rows={8}
-                    maxLength={MAX_PROMPT_LENGTH}
+                    maxLength={maxPromptLength}
                     value={session.description}
                     onChange={(event) =>
                       onDescriptionChange(event.target.value)

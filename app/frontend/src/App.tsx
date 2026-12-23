@@ -12,6 +12,7 @@ import { NotificationCenter } from "./components/NotificationCenter";
 import { QueuePanel } from "./components/QueuePanel";
 import { SideDrawer } from "./components/SideDrawer";
 import { StatusBar } from "./components/StatusBar";
+import { ViewLoadBoundary } from "./components/ViewLoadBoundary";
 import { useEventStream } from "./hooks/useEventStream";
 import { useNotifications } from "./hooks/useNotifications";
 import { usePolling } from "./hooks/usePolling";
@@ -219,6 +220,9 @@ export default function App() {
         ...(remix.structureControl
           ? { structureControl: remix.structureControl }
           : {}),
+        ...(remix.styleReference
+          ? { styleReference: remix.styleReference }
+          : {}),
         token: studioRemixSequence.current,
       });
       setView("studio");
@@ -380,6 +384,16 @@ export default function App() {
     onImages: handleImages,
   });
 
+  // The models' translations of their labels arrive with the defaults; the
+  // queue and gallery show those labels on every page.
+  useEffect(() => {
+    const controller = new AbortController();
+    api.defaults(controller.signal).catch(() => {
+      // The Studio reports configuration failures where they matter.
+    });
+    return () => controller.abort();
+  }, []);
+
   const streamLive = stream.state === "live";
   const loadStatus = useCallback(
     (signal: AbortSignal) => api.status(signal),
@@ -477,25 +491,27 @@ export default function App() {
           onQueueEachLineChange={setQueueEachPromptLine}
         />
       )}
-      <Suspense fallback={<div className="view-loading" aria-busy="true" />}>
-        {view === "gallery" && (
-          <GalleryView
-            update={galleryUpdate}
-            onUpdateHandled={handleGalleryUpdateHandled}
-            focus={galleryFocus}
-            onFocusHandled={handleGalleryFocusHandled}
-            onRemix={handleRemix}
-            onNotify={notify}
-          />
-        )}
-        {view === "compare" && (
-          <CompareView
-            onNotify={notify}
-            focus={comparisonFocus}
-            onFocusHandled={handleComparisonFocusHandled}
-          />
-        )}
-      </Suspense>
+      <ViewLoadBoundary key={view}>
+        <Suspense fallback={<div className="view-loading" aria-busy="true" />}>
+          {view === "gallery" && (
+            <GalleryView
+              update={galleryUpdate}
+              onUpdateHandled={handleGalleryUpdateHandled}
+              focus={galleryFocus}
+              onFocusHandled={handleGalleryFocusHandled}
+              onRemix={handleRemix}
+              onNotify={notify}
+            />
+          )}
+          {view === "compare" && (
+            <CompareView
+              onNotify={notify}
+              focus={comparisonFocus}
+              onFocusHandled={handleComparisonFocusHandled}
+            />
+          )}
+        </Suspense>
+      </ViewLoadBoundary>
       <NotificationCenter
         notifications={notifications}
         onDismiss={dismiss}

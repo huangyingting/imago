@@ -36,8 +36,10 @@ from intent to implementation without reconstructing the system from code.
 
 - **Base image** means the image decoded directly from Krea 2 sampling.
 - **Reference image** means the lower-resolution image used to restore detail
-  during the final blend; it does not necessarily mean an identity-edit input.
-- **Edit reference** specifically means an image supplied to identity edit.
+  during the final blend; it does not necessarily mean an uploaded input.
+- **Reference mode** means one of a model's declared ways of conditioning on
+  uploaded images (for example Krea 2 `identity`, `style`, `structure`, or
+  Qwen Image `instruction`); its images are keyed by **role**.
 - Tensor layouts are written explicitly, for example `BHWC` for batch, height,
   width, channels.
 - Configuration names use canonical TOML spelling such as `dit-model`.

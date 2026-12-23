@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 from PIL import Image
@@ -16,10 +15,10 @@ from imago.backends.qwen_image import (
     prompt_requests_alpha,
 )
 from imago.backends.registry import descriptor_for
-from imago.bundles import declared_bundle, resolve_bundle
+from imago.bundles import declared_bundle
 from imago.image_ops import pil_to_tensor
 from imago.image_output import save_image_batch
-from imago.jobs import InvalidJobRequest, JobImageEdit, SubmittedJobQueue
+from imago.jobs import InvalidJobRequest, SubmittedJobQueue
 from imago.models.qwen_image21 import (
     PrefixKVCache,
     QwenImage21Transformer2DModel,
@@ -42,8 +41,12 @@ def test_qwen_image_descriptor_and_bundle_metadata():
     assert desc.backend_id == "qwen_image"
     assert desc.output_alpha is True
     assert desc.resolution.multiple == 32
-    assert desc.max_references["edit"] == 10
-    assert desc.edit_modes == ("instruction", "remove_background")
+    assert [mode.id for mode in desc.reference_modes] == ["instruction", "remove_background"]
+    instruction = desc.reference_mode("instruction")
+    assert [(role.role, role.min, role.max) for role in instruction.roles] == [
+        ("source", 1, 1), ("reference", 0, 9),
+    ]
+    assert desc.reference_mode("remove_background").alpha_output is True
     assert "text_to_image" in desc.tasks
     assert "edit" in desc.tasks
     assert "refine" in desc.tasks
@@ -165,9 +168,7 @@ def test_qwen_image_planning_and_validation(tmp_path: Path):
         scheduler="simple",
         loras=[],
         decode_vae_name=None,
-        edit_source_image=str(src),
-        edit_mode="instruction",
-    )
+    ).with_references("instruction", (("source", str(src), ""),))
     plan = resolve_execution_plan(cfg)
     assert plan.render.foundation.backend_id == "qwen_image"
     assert plan.render.conditioning.protocol == "edit"
@@ -226,10 +227,9 @@ def test_qwen_image_job_queue_multi_ref_and_remove_background(tmp_path: Path):
         {
             "prompt": "Combine <image1>, <image2>, and <image3>",
             "params": {"model": "qwen_image/qwen-image-2.1__bf16.safetensors"},
-            "edit": {
-                "source": "ref1",
+            "references": {
                 "mode": "instruction",
-                "references": ["ref2", "ref3"],
+                "images": {"source": ["ref1"], "reference": ["ref2", "ref3"]},
                 "resolution": 1024,
                 "use_source_size": True,
             },
@@ -239,20 +239,19 @@ def test_qwen_image_job_queue_multi_ref_and_remove_background(tmp_path: Path):
     )
     assert queue.active_reference_ids() >= {"ref1", "ref2", "ref3"}
     job_json = job.as_json()
-    assert job_json["request"]["edit"]["references"] == ["ref2", "ref3"]
-    assert job_json["request"]["edit"]["resolution"] == 1024
-    assert job_json["request"]["edit"]["use_source_size"] is True
+    assert job_json["request"]["references"]["images"]["reference"] == ["ref2", "ref3"]
+    assert job_json["request"]["references"]["resolution"] == 1024
+    assert job_json["request"]["references"]["use_source_size"] is True
 
-    # Reject more than 10 references (1 source + 10 extra = 11)
-    with pytest.raises(InvalidJobRequest, match="at most 10"):
+    # The instruction mode takes one source and at most nine more references.
+    with pytest.raises(InvalidJobRequest, match="at most 9 'reference'"):
         queue.submit(
             {
                 "prompt": "Too many images",
                 "params": {"model": "qwen_image/qwen-image-2.1__bf16.safetensors"},
-                "edit": {
-                    "source": "ref1",
+                "references": {
                     "mode": "instruction",
-                    "references": [f"ref{i}" for i in range(2, 12)],
+                    "images": {"source": ["ref1"], "reference": [f"ref{i}" for i in range(2, 12)]},
                 },
             },
             base_config=base,
@@ -264,9 +263,9 @@ def test_qwen_image_job_queue_multi_ref_and_remove_background(tmp_path: Path):
         {
             "prompt": "",
             "params": {"model": "qwen_image/qwen-image-2.1__bf16.safetensors"},
-            "edit": {
-                "source": "ref1",
+            "references": {
                 "mode": "remove_background",
+                "images": {"source": ["ref1"]},
                 "resolution": 1024,
                 "use_source_size": True,
             },
@@ -294,3 +293,38 @@ def test_save_image_batch_promotes_rgba_to_png(tmp_path: Path):
         assert img.mode == "RGBA"
         assert img.getpixel((4, 4))[3] == 255
         assert img.getpixel((4, 24))[3] == 0
+
+
+class _RecordingVAE:
+    def __init__(self):
+        self.calls = []
+
+    def decode(self, z):
+        self.calls.append(tuple(z.shape[-2:]))
+        batch, _, frames, height, width = z.shape
+        return type("Out", (), {"sample": torch.zeros(batch, 4, frames, height * 16, width * 16)})()
+
+
+@pytest.mark.parametrize("free_gib, one_pass", [(64, True), (8, False)])
+def test_qwen_decode_goes_straight_to_tiled_when_free_memory_is_short(monkeypatch, free_gib, one_pass):
+    """A 2048x2048 one-pass decode needs ~27 GiB; with less free memory it is
+    decoded in 1024 px tiles without a doomed one-pass attempt."""
+
+    from imago.backends.qwen_image import QwenImageModels, QwenImageRuntime
+    from imago.models import vae as vae_module
+
+    # The decision only needs the device's free memory, so the decode runs on
+    # the CPU with that reading faked.
+    runtime = QwenImageRuntime(QwenImageModels(
+        dit=Path("dit"), text_encoder=Path("te"), vae=Path("vae"), device="cpu", dtype=torch.float32,
+    ))
+    runtime.install("vae", vae := _RecordingVAE())
+    monkeypatch.setattr(vae_module, "free_device_memory", lambda _device: free_gib * 1024**3)
+
+    decoded = runtime.decode_vae(torch.zeros(1, 64, 128, 128), preserve_alpha=True)
+
+    assert decoded.shape == (1, 2048, 2048, 4)
+    if one_pass:
+        assert vae.calls == [(128, 128)]
+    else:
+        assert len(vae.calls) > 1 and all(h <= 64 and w <= 64 for h, w in vae.calls)

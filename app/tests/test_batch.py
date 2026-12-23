@@ -136,6 +136,45 @@ def test_source_queue_indexes_a_large_tree_incrementally(tmp_path, monkeypatch):
         assert queue.counts() == (10_000, 0, 10_000)
 
 
+def test_read_only_source_queue_is_drained_only_when_the_index_is_complete(
+    tmp_path,
+):
+    source = tmp_path / "source"
+    source.mkdir()
+    first = source / "a.txt"
+    first.write_text("alpha\n")
+    state = tmp_path / "state"
+
+    with pytest.raises(sqlite3.OperationalError):
+        batch.SourceQueue(source, state, read_only=True)
+    assert not state.exists()
+
+    def drained() -> bool:
+        with batch.SourceQueue(source, state, read_only=True) as check:
+            return check.drained()
+
+    with batch.SourceQueue(source, state) as queue:
+        queue.reconcile()
+        assert not drained()
+        queue.mark(queue.next_pending())
+        assert drained()
+
+        second = source / "b.txt"
+        second.write_text("bravo\n")
+        assert not drained()
+        queue.reconcile()
+        assert not drained()
+        queue.mark(queue.next_pending())
+        assert drained()
+
+        first.write_text("alpha\ncharlie\n")
+        assert not drained()
+
+    with batch.SourceQueue(source, state, read_only=True) as check:
+        with pytest.raises(sqlite3.OperationalError):
+            check._db.execute("CREATE TABLE written(value)")
+
+
 def test_interrupted_source_reconciliation_does_not_remove_unscanned_files(
     tmp_path,
 ):

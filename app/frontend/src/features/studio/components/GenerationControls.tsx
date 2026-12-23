@@ -3,14 +3,11 @@ import { Dices } from "lucide-react";
 
 import { Select } from "../../../components/Select";
 import {
-  DEFAULT_COMPOSER_STEPS,
-  MAX_COMPOSER_STEPS,
-  MIN_COMPOSER_STEPS,
-  MAX_STEPS,
-  SAMPLERS,
-  SCHEDULERS,
   clampSteps,
+  compatibleDecodeVae,
+  referenceMode,
   resolveBackendCapabilities,
+  stepPolicy,
   type GenerationField,
   type GenerationFormValues,
 } from "../../../lib/generation";
@@ -25,8 +22,6 @@ interface Props {
   allowedModels?: string[];
   styleReferenceEnabled: boolean;
   onFieldChange: <K extends keyof GenerationFormValues>(field: K, value: GenerationFormValues[K]) => void;
-  onPerformanceChange: (mode: GenerationFormValues["performanceMode"]) => void;
-  onVariationChange: (mode: GenerationFormValues["variationMode"]) => void;
   onRandomizeSeed: () => void;
   onBlur: (field: GenerationField) => void;
   errorFor: (field: GenerationField) => string | undefined;
@@ -37,55 +32,49 @@ interface Props {
 const ADVANCED_FIELDS = ["sampler", "scheduler", "cfg", "decodeVae", "vaeDegrid"] as const;
 
 export function GenerationControls({
-  values, options, allowedModels, styleReferenceEnabled, onFieldChange, onPerformanceChange,
-  onVariationChange, onRandomizeSeed, onBlur, errorFor, framing, text: c,
+  values, options, allowedModels, styleReferenceEnabled, onFieldChange,
+  onRandomizeSeed, onBlur, errorFor, framing, text: c,
 }: Props) {
-  const backend = options?.model_backends?.[values.model];
+  const backend = options?.model_backends[values.model];
+  const cfgHint = options
+    ? c("Must be {cfg} when negative guidance is enabled.", { cfg: String(options.limits.negative_guidance_cfg) })
+    : undefined;
   const caps = resolveBackendCapabilities(backend);
   const policy = backend?.composer;
   // Every per-model preset (workflows, steps, samplers, schedulers) is
   // published by the server.
   const workflowOptions = policy?.workflows ?? [];
-  const activeWorkflowId =
-    values.workflow && workflowOptions.some((item) => item.id === values.workflow)
-      ? values.workflow
-      : values.mossWorkflow && workflowOptions.some((item) => item.id === values.mossWorkflow)
-        ? values.mossWorkflow
-        : (workflowOptions[0]?.id ?? "standard");
+  const activeWorkflowId = workflowOptions.some((item) => item.id === values.workflow)
+    ? values.workflow
+    : (workflowOptions[0]?.id ?? "standard");
   const workflow = workflowOptions.find((item) => item.id === activeWorkflowId);
-  const protocolSteps = policy ? policy.fixed_steps : backend?.fixed_steps;
-  const fixedSteps = workflow?.fixed_steps ? workflow.steps : protocolSteps;
-  const fullStepRange = caps.usesFullStepRange;
-  const fastAvailable = caps.supportsFast;
-  const exploreAvailable = caps.supportsExplore;
+  const sampling = stepPolicy(backend, activeWorkflowId);
+  // A fixed workflow is a complete sampling program the model declares.
+  const fixedWorkflow = sampling.fixedWorkflow;
   const cfgAvailable = caps.supportsCfg;
   const decodeVaeAvailable = caps.supportsDecodeVae;
   const vaeDegridAvailable = caps.supportsVaeDegrid;
-  const samplers = workflow?.fixed_steps && workflow.sampler ? [workflow.sampler] : backend?.samplers ?? SAMPLERS;
-  const schedulers = workflow?.fixed_steps && workflow.scheduler ? [workflow.scheduler] : backend?.schedulers ?? SCHEDULERS.filter((scheduler) => scheduler !== "moss");
+  const magicPromptAvailable = caps.supportsMagicPrompt;
+  const samplers = fixedWorkflow?.sampler ? [fixedWorkflow.sampler] : backend?.samplers ?? [values.sampler];
+  const schedulers = fixedWorkflow?.scheduler ? [fixedWorkflow.scheduler] : backend?.schedulers ?? [values.scheduler];
   const effectiveSampler = samplers.includes(values.sampler) ? values.sampler : (samplers[0] ?? values.sampler);
   const effectiveScheduler = schedulers.includes(values.scheduler) ? values.scheduler : (schedulers[0] ?? values.scheduler);
-  const fixedMode = values.performanceMode === "fast" ? "Fast"
-    : values.variationMode === "explore" ? "Explore" : null;
-  const steps = fixedMode === "Fast" ? 4 : fixedMode === "Explore" ? 8
-    : clampSteps(Number(values.steps) || (backend?.default_steps ?? DEFAULT_COMPOSER_STEPS), backend, activeWorkflowId);
-  const minimumSteps = fixedSteps ?? (fixedMode === "Fast" ? 4 : policy?.steps_min ?? (fullStepRange ? 1 : MIN_COMPOSER_STEPS));
-  const maximumSteps = fixedSteps ?? (policy?.steps_max ?? (fullStepRange ? MAX_STEPS : MAX_COMPOSER_STEPS));
-  const samplingLocked = fixedMode !== null || fixedSteps != null;
-  // A fixed workflow preset pins steps and samplers; only a fixed model
-  // protocol (e.g. distilled DMD) or a fixed mode also pins CFG.
-  const cfgLocked = fixedMode !== null || protocolSteps != null;
+  const steps = clampSteps(Number(values.steps || Number.NaN), backend, activeWorkflowId);
+  const samplingLocked = sampling.fixedSteps != null;
+  const cfgLocked = sampling.fixedCfg != null;
   const modelChoices = allowedModels && allowedModels.length > 0
     ? allowedModels
     : (options?.models ?? []);
   const effectiveModel = modelChoices.includes(values.model) ? values.model : (modelChoices[0] ?? values.model);
-  const rawDecodeVaeChoices = options?.decode_vaes ?? (values.decodeVae ? [values.decodeVae] : []);
-  const decodeVaeChoices =
-    backend ? backend.decode_vaes ?? [] : rawDecodeVaeChoices;
-  const effectiveDecodeVae =
-    values.decodeVae && decodeVaeChoices.includes(values.decodeVae)
-      ? values.decodeVae
-      : (decodeVaeChoices[0] ?? values.decodeVae ?? "");
+  // The decoders a model takes, as the server labels them.
+  const decodeVaeChoices = backend
+    ? backend.decode_vaes.map((name) => ({
+      value: name,
+      label: backend.decode_vae_labels[name],
+      hint: /\.[^.]+$/.exec(name)?.[0],
+    }))
+    : [];
+  const effectiveDecodeVae = compatibleDecodeVae(backend, values.decodeVae) || (decodeVaeChoices[0]?.value ?? "");
   const modelHint = options
     ? c(modelChoices.length === 1
       ? "{count} base model is available on this machine."
@@ -93,41 +82,13 @@ export function GenerationControls({
     : c("Filename or model ID only; paths are not accepted.");
   const stepsHint = policy && (policy.steps_hints[workflow?.id ?? ""] || policy.steps_hint)
     ? c(policy.steps_hints[workflow?.id ?? ""] || policy.steps_hint)
-    : fixedMode
-    ? c("{mode} uses a fixed sampling program.", { mode: c(fixedMode) })
+    : fixedWorkflow
+    ? c("{mode} uses a fixed sampling program.", { mode: c(fixedWorkflow.label) })
     : styleReferenceEnabled
       ? c("Style Reference fixes steps and CFG; other sampling controls remain available.")
-      : steps === DEFAULT_COMPOSER_STEPS
-        ? c("8 is the tuned default for this pipeline.")
-        : c(steps < DEFAULT_COMPOSER_STEPS
-          ? "Fewer steps render sooner with looser detail."
-          : "More steps sharpen detail and take longer.");
+      : c("Fewer steps render sooner; more steps sharpen detail.");
 
-  const samplingMode: "standard" | "fast" | "explore" =
-    values.performanceMode === "fast"
-      ? "fast"
-      : values.variationMode === "explore"
-        ? "explore"
-        : "standard";
-  const samplingModeOptions: Array<{ id: "standard" | "fast" | "explore"; label: string }> = [
-    { id: "standard", label: "Standard" },
-    ...(fastAvailable ? [{ id: "fast" as const, label: "Fast" }] : []),
-    ...(exploreAvailable ? [{ id: "explore" as const, label: "Explore" }] : []),
-  ];
-  const selectSamplingMode = (mode: "standard" | "fast" | "explore") => {
-    if (mode === "fast") {
-      onPerformanceChange("fast");
-    } else if (mode === "explore") {
-      onVariationChange("explore");
-    } else {
-      if (values.performanceMode === "fast") onPerformanceChange("standard");
-      if (values.variationMode === "explore") onVariationChange("stable");
-    }
-  };
-  const samplingModeError = errorFor("performanceMode") ?? errorFor("variationMode");
-  const samplingModeHint = c(
-    "Standard preserves recipe sampling; Fast uses a fixed 4-step acceleration; Explore uses 8 steps without LoRAs for wider variation.",
-  );
+  const vaeDegridHint = c("Removes the faint 2px Nyquist lattice some VAE decoders leave before upscaling, without softening real detail.");
   const accelerationMode = values.accelerationMode ?? "standard";
   const accelerationModeError = errorFor("accelerationMode");
   const accelerationModeHint = c(
@@ -157,21 +118,19 @@ export function GenerationControls({
             value={effectiveModel}
             onChange={(value) => onFieldChange("model", value)}
             options={modelChoices.map((name) => {
-              const meta = options.model_backends?.[name];
-              const fallbackStem = name.split("/").pop()?.replace(/\.[^.]+$/, "") ?? name;
-              const fallbackExt = /\.[^.]+$/.exec(name)?.[0];
+              const meta = options.model_backends[name];
               return {
                 value: name,
-                label: meta?.model_label || fallbackStem,
-                hint: meta?.model_badge || fallbackExt,
-                group: meta?.family_label,
+                label: meta.model_label,
+                hint: meta.model_badge || undefined,
+                group: meta.family_label,
               };
             })}
           />
         ) : <p className="field__hint">{c("Loading checkpoints…")}</p>}
       </Field>
       {framing}
-      {promptStyles.length > 0 && values.editMode !== "remove_background" && (
+      {promptStyles.length > 0 && !referenceMode(backend, values.editMode)?.default_prompt && (
         <>
           <Field
             id="prompt-style" label={c("Style look")} inline
@@ -214,42 +173,17 @@ export function GenerationControls({
           )}
         </>
       )}
-      {samplingModeOptions.length > 1 && (
-        <Field
-          id="sampling-mode" label={c("Sampling mode")} groupLabel inline
-          error={samplingModeError}
-          hint={samplingModeHint}
-        >
-          <div
-            id="sampling-mode" className="segmented segmented--tight"
-            role="group" aria-labelledby="sampling-mode-label"
-            aria-describedby={description("sampling-mode", samplingModeError, samplingModeHint)}
-          >
-            {samplingModeOptions.map((option) => (
-              <button
-                key={option.id} type="button"
-                className={`segmented__option ${samplingMode === option.id ? "is-active" : ""}`}
-                aria-pressed={samplingMode === option.id}
-                disabled={styleReferenceEnabled}
-                onClick={() => selectSamplingMode(option.id)}
-              >
-                {c(option.label)}
-              </button>
-            ))}
-          </div>
-        </Field>
-      )}
       {workflowOptions.length > 0 && <Field
-        id="moss-workflow" label={c(policy?.workflow_label ?? "MOSS workflow")} inline
-        error={errorFor("mossWorkflow")}
-        hint={c(policy?.workflow_hint ?? "Standard is unchanged. Two-pass is experimental and does not replace existing recipes.")}
+        id="model-workflow" label={c(policy?.workflow_label ?? "Workflow")} inline
+        error={errorFor("workflow")}
+        hint={policy?.workflow_hint ? c(policy.workflow_hint) : undefined}
       >
         <Select
-          id="moss-workflow" compact value={activeWorkflowId}
-          invalid={Boolean(errorFor("mossWorkflow"))}
-          describedBy={description("moss-workflow", errorFor("mossWorkflow"),
-            c(policy?.workflow_hint ?? "Standard is unchanged. Two-pass is experimental and does not replace existing recipes."))}
-          onChange={(value) => onFieldChange(policy?.workflow_param === "workflow" ? "workflow" : "mossWorkflow", value)}
+          id="model-workflow" compact value={activeWorkflowId} disabled={styleReferenceEnabled}
+          invalid={Boolean(errorFor("workflow"))}
+          describedBy={description("model-workflow", errorFor("workflow"),
+            policy?.workflow_hint ? c(policy.workflow_hint) : "")}
+          onChange={(value) => onFieldChange("workflow", value)}
           options={workflowOptions.map((option) => ({ value: option.id, label: c(option.label) }))}
         />
       </Field>}
@@ -284,7 +218,7 @@ export function GenerationControls({
         <div className="generation-settings__steps">
           <input
             id="steps" className="slider" type="range"
-            min={minimumSteps} max={maximumSteps} step={1}
+            min={sampling.minimum} max={sampling.maximum ?? options?.limits.max_steps} step={1}
             disabled={samplingLocked || styleReferenceEnabled}
             value={steps}
             onChange={(event) => onFieldChange("steps", event.target.value)}
@@ -295,11 +229,38 @@ export function GenerationControls({
           <output htmlFor="steps">{steps}</output>
         </div>
       </Field>
-      {(fixedMode || styleReferenceEnabled) && (
+      {magicPromptAvailable && (
+        <Field
+          id="magic-prompt"
+          label={c("Magic Prompt")}
+          inline
+          error={errorFor("magicPrompt")}
+          hint={c("Expands a short prompt into the model's own structured caption, or an edit instruction when references are attached, before encoding.")}
+        >
+          <label className="field__switch" htmlFor="magic-prompt">
+            <input
+              id="magic-prompt"
+              type="checkbox"
+              checked={values.magicPrompt}
+              onChange={(event) => onFieldChange("magicPrompt", event.target.checked)}
+              aria-invalid={Boolean(errorFor("magicPrompt"))}
+              aria-describedby={description(
+                "magic-prompt",
+                errorFor("magicPrompt"),
+                c("Expands a short prompt into the model's own structured caption, or an edit instruction when references are attached, before encoding."),
+              )}
+            />
+            <span>{c(values.magicPrompt ? "On" : "Off")}</span>
+          </label>
+        </Field>
+      )}
+      {(fixedWorkflow || styleReferenceEnabled) && (
         <p className="generation-settings__mode-note" role="status">
-          {fixedMode
-            ? c("{mode}: {steps} steps, euler / simple, CFG 1. Controlled by mode.", {
-              mode: c(fixedMode), steps,
+          {fixedWorkflow
+            ? c("{mode}: {steps} steps, {sampler} / {scheduler}. Set by the workflow.", {
+              mode: c(fixedWorkflow.label), steps,
+              sampler: fixedWorkflow.sampler ?? effectiveSampler,
+              scheduler: fixedWorkflow.scheduler ?? effectiveScheduler,
             })
             : c("Style Reference fixes steps and CFG; other sampling controls remain available.")}
         </p>
@@ -315,9 +276,9 @@ export function GenerationControls({
         id="generation-advanced" title={c("Advanced settings")}
         forceOpen={ADVANCED_FIELDS.some((field) => Boolean(errorFor(field)))}
       >
-        {fixedMode && (
+        {fixedWorkflow && (
           <p className="generation-settings__mode-note">
-            {c("Switch to Standard and Stable to edit these advanced controls.")}
+            {c("Switch to the Standard workflow to edit these advanced controls.")}
           </p>
         )}
         <Field id="sampler" label={c("Sampler")} inline error={errorFor("sampler")}>
@@ -342,7 +303,7 @@ export function GenerationControls({
         </Field>
         <Field
           id="cfg" label="CFG" inline error={errorFor("cfg")}
-          hint={c("Must be 1 when negative guidance is enabled.")}
+          hint={cfgHint}
         >
           <input
             id="cfg" type="number" inputMode="decimal" min={backend?.minimum_cfg ?? 0.01} step="0.1"
@@ -352,32 +313,22 @@ export function GenerationControls({
             onBlur={() => onBlur("cfg")}
             placeholder={c("Required")}
             aria-invalid={Boolean(errorFor("cfg"))}
-            aria-describedby={description("cfg", errorFor("cfg"), c("Must be 1 when negative guidance is enabled."))}
+            aria-describedby={description("cfg", errorFor("cfg"), cfgHint)}
           />
         </Field>
         {decodeVaeAvailable && <Field
           id="decode-vae" label={c("Decode VAE")} inline error={errorFor("decodeVae")}
-          hint={c("Controls final pixel decoding only. Qwen Image VAE remains responsible for image and reference encoding.")}
+          hint={c("Controls final pixel decoding only. The model's own VAE still encodes images and references.")}
         >
           {options ? (
             <Select
               id="decode-vae" compact
               invalid={Boolean(errorFor("decodeVae"))}
               describedBy={description("decode-vae", errorFor("decodeVae"),
-                c("Controls final pixel decoding only. Qwen Image VAE remains responsible for image and reference encoding."))}
+                c("Controls final pixel decoding only. The model's own VAE still encodes images and references."))}
               value={effectiveDecodeVae}
               onChange={(value) => onFieldChange("decodeVae", value)}
-              options={decodeVaeChoices.map((name) => ({
-                value: name,
-                label: name === "qwen-image-16ch__bf16.safetensors"
-                  ? c("Qwen Image VAE (recommended)")
-                  : name === "flux2-vae__f32.safetensors"
-                    ? "FLUX.2 VAE (Full)"
-                    : name === "flux2-vae__moss-slim-f32.safetensors"
-                      ? "FLUX.2 VAE (MOSS Slim)"
-                      : name.replace(/\.[^.]+$/, ""),
-                hint: /\.[^.]+$/.exec(name)?.[0],
-              }))}
+              options={decodeVaeChoices}
             />
           ) : <p className="field__hint">{c("Loading decode VAEs…")}</p>}
         </Field>}
@@ -386,7 +337,7 @@ export function GenerationControls({
           label={c("VAE degrid")}
           inline
           error={errorFor("vaeDegrid")}
-          hint={c("Removes the faint 2px Nyquist lattice produced by Qwen/Wan VAEs before upscaling without softening real detail.")}
+          hint={vaeDegridHint}
         >
           <label className="field__switch" htmlFor="vae-degrid">
             <input
@@ -398,7 +349,7 @@ export function GenerationControls({
               aria-describedby={description(
                 "vae-degrid",
                 errorFor("vaeDegrid"),
-                c("Removes the faint 2px Nyquist lattice produced by Qwen/Wan VAEs before upscaling without softening real detail."),
+                vaeDegridHint,
               )}
             />
             <span>{c(values.vaeDegrid ? "On" : "Off")}</span>

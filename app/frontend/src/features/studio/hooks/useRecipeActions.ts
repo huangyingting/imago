@@ -15,6 +15,7 @@ import type {
   IdentityReference,
   Recipe,
   RecipeDraft,
+  VisualRelayMode,
   VisualRelayPresetOption,
 } from "../../../types/api";
 import { canonicalRecipeFingerprint } from "../domain/recipeFingerprint";
@@ -32,9 +33,10 @@ export interface UseRecipeActionsInputs {
   dispatchForm: ActionDispatch<[event: StudioFormEvent]>;
   formForRecipe: (recipe: Recipe, baseDefaults?: GenerationDefaults | null) => GenerationFormValues;
   formRef: RefObject<HTMLFormElement | null>;
+  guidanceAfterRenderRef: RefObject<boolean>;
   hasUnsavedRecipeChanges: boolean;
   lastVisualGuidanceSourceRef: RefObject<ActiveVisualGuidanceSource>;
-  lastVisualRelayModeRef: RefObject<"fast" | "fidelity">;
+  lastVisualRelayModeRef: RefObject<VisualRelayMode>;
   latestValuesRef: RefObject<GenerationFormValues>;
   leaveRecipeDialogsForInvalidSettings: () => void;
   onNotify: (input: NotificationInput) => void;
@@ -93,6 +95,7 @@ export function useRecipeActions({
   dispatchForm,
   formForRecipe,
   formRef,
+  guidanceAfterRenderRef,
   hasUnsavedRecipeChanges,
   lastVisualGuidanceSourceRef,
   lastVisualRelayModeRef,
@@ -193,20 +196,14 @@ export function useRecipeActions({
         recipe,
         visualRelayPresets,
         defaultDecodeVae,
-        options?.model_backends?.[recipe.params.model],
+        options?.model_backends[recipe.params.model],
       ),
       ...(recipe.id === originalRecipeId &&
       restoredSeedRef.current !== null
         ? { seed: restoredSeedRef.current }
         : {}),
     };
-    if (
-      recipeValues.performanceMode !== "standard" ||
-      recipeValues.variationMode !== "stable"
-    ) {
-      setVisualGuidanceSource("off");
-      setStructureReference(null);
-    } else if (recipeValues.visualRelayMode !== "off") {
+    if (recipeValues.visualRelayMode !== "off") {
       lastVisualRelayModeRef.current = recipeValues.visualRelayMode;
       lastVisualGuidanceSourceRef.current = "generated";
       setVisualGuidanceSource("generated");
@@ -214,19 +211,22 @@ export function useRecipeActions({
     } else if (!structureReference) {
       setVisualGuidanceSource("off");
     }
-    if (recipe.workflow === "image-edit") {
+    const recipeWorkflow = options?.workflows.find((item) => item.id === recipe.workflow);
+    if (recipeWorkflow?.edit_mode) {
       setStyleReferenceEnabled(false);
-      recipeValues.editMode = "instruction";
-    } else if (recipe.workflow === "remove-background") {
-      setStyleReferenceEnabled(false);
-      recipeValues.editMode = "remove_background";
-      recipeValues.outputFormat = "png";
+      recipeValues.editMode = recipeWorkflow.edit_mode;
+      if (recipeWorkflow.forces_png) recipeValues.outputFormat = "png";
     } else if (recipe.workflow === "text-to-image") {
       setStyleReferenceEnabled(false);
       setVisualGuidanceSource("off");
       setStructureReference(null);
       recipeValues.editMode = "";
+    } else if (recipe.workflow === "visual-guidance") {
+      recipeValues.editMode = "";
     }
+    // A visual-guidance recipe with Visual Relay off would otherwise leave
+    // every guidance source off and lose its workflow.
+    guidanceAfterRenderRef.current = recipe.workflow === "visual-guidance";
     dispatchForm({ type: "apply-recipe", values: recipeValues });
     setTouched(new Set());
     setAttempted(false);

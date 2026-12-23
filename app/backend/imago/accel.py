@@ -11,9 +11,11 @@ every later process on the same machine.
 
 from __future__ import annotations
 
+import json
 import logging
 import os
-from typing import TypeVar
+import sys
+from typing import Any, TypeVar
 
 import torch
 
@@ -21,7 +23,14 @@ logger = logging.getLogger(__name__)
 
 M = TypeVar("M", bound=torch.nn.Module)
 
-__all__ = ["tune_backends", "compile_module", "compile_repeated_blocks", "channels_last"]
+__all__ = [
+    "tune_backends",
+    "compile_module",
+    "compile_repeated_blocks",
+    "channels_last",
+    "detect_gpu_acceleration_profile",
+    "format_gpu_acceleration_summary",
+]
 
 _TUNED = False
 
@@ -32,14 +41,21 @@ def tune_backends() -> None:
     if _TUNED or not torch.cuda.is_available():
         return
     _TUNED = True
-    # Picks the best convolution algorithm per input shape.  Every stage here
-    # runs many convolutions at a handful of repeated shapes, so the one-off
-    # search pays for itself immediately.
-    torch.backends.cudnn.benchmark = True
+    # cuDNN's benchmark search times algorithms per process and can pick a
+    # different one each start, so the same seed rendered differently across
+    # restarts; its heuristic choice is reproducible and measured no slower.
+    torch.backends.cudnn.benchmark = False
     # Ampere+ (A100/H100) accelerates FP32 matmuls (e.g. projections/embeddings)
     # via TF32 tensor cores with zero effect on BF16/FP16 inference paths.
     torch.backends.cuda.matmul.allow_tf32 = True
     torch.backends.cudnn.allow_tf32 = True
+    try:
+        logger.info(
+            "GPU acceleration: %s",
+            format_gpu_acceleration_summary(detect_gpu_acceleration_profile()),
+        )
+    except Exception:  # pragma: no cover - defensive logging only
+        pass
 
 
 def _compile_disabled() -> bool:
@@ -127,6 +143,19 @@ def compile_module(module: M, **kwargs) -> M:
     """``torch.compile`` ``module``, falling back to eager on compile-time or lazy execution errors."""
     if _compile_disabled() or not torch.cuda.is_available():
         return module
+    import torch._inductor.config as inductor_config
+    import torch.fx.experimental._config as fx_config
+
+    # With Inductor's parallel compile workers, one seed rendered slightly
+    # differently from process to process; one thread makes it bit-identical.
+    inductor_config.compile_threads = 1
+    # One dynamic-shape graph from the first call, without duck sizing, so a
+    # module runs the same kernels for an input whatever shapes it saw
+    # before. Otherwise a first square input compiles a square-only graph
+    # that later inputs bypass, and the same latent decodes differently in a
+    # long mixed session than in a fresh one (MOSS and Ideogram's FLUX.2 VAE).
+    fx_config.use_duck_shape = False
+    kwargs.setdefault("dynamic", True)
     try:
         compiled = torch.compile(module, **kwargs)
     except Exception as exc:  # pragma: no cover - depends on the local toolchain
@@ -142,13 +171,14 @@ def compile_repeated_blocks(blocks: torch.nn.ModuleList) -> None:
 
     Compiling the blocks rather than the whole model keeps the compile to a
     single graph that is reused by every layer, which is what makes the cold
-    cost bearable, and ``dynamic=True`` keeps one graph across the several
-    sequence lengths the workflow uses (base resolution, upscale tiles).
+    cost bearable, and the dynamic graph (see :func:`compile_module`) is
+    reused across the sequence lengths the workflow uses (base resolution,
+    upscale tiles).
     """
     if _compile_disabled() or not torch.cuda.is_available():
         return
     for i, block in enumerate(blocks):
-        blocks[i] = compile_module(block, dynamic=True)
+        blocks[i] = compile_module(block)
 
 
 def channels_last(module: M) -> M:
@@ -157,3 +187,111 @@ def channels_last(module: M) -> M:
         return module.to(memory_format=torch.channels_last)
     except (TypeError, RuntimeError):  # pragma: no cover - some wrappers reject kwargs
         return module
+
+
+def detect_gpu_acceleration_profile(
+    device: str | torch.device = "cuda",
+    dtype: torch.dtype = torch.bfloat16,
+) -> dict[str, Any]:
+    """Detect the active hardware-supported acceleration features for ``device``."""
+    target = torch.device(device)
+    if target.type != "cuda" or not torch.cuda.is_available():
+        return {
+            "cuda": False,
+            "device": str(target),
+            "name": "cpu",
+            "compute_capability": None,
+            "arch": "cpu",
+            "vram_gib": 0.0,
+            "tf32": False,
+            "native_fp8": False,
+            "int8_convrot": False,
+            "int8_attention": False,
+            "marlin_fp8": False,
+            "recommended_quantization": "none",
+            "expandable_segments": False,
+            "fx_graph_cache": False,
+        }
+
+    from .int8 import device_supports_int8, device_supports_int8_attention
+    from .marlin import device_supports_marlin
+    from .native_fp8 import device_supports_native_fp8
+
+    index = target.index if target.index is not None else torch.cuda.current_device()
+    props = torch.cuda.get_device_properties(index)
+    cap = tuple(int(v) for v in torch.cuda.get_device_capability(index))
+    vram_gib = round(props.total_memory / (1024**3), 2)
+    native_fp8 = device_supports_native_fp8(target, dtype)
+    int8_convrot = device_supports_int8(target, dtype)
+    int8_attn = device_supports_int8_attention(target, dtype)
+    marlin_fp8 = device_supports_marlin(target, dtype)
+    if native_fp8:
+        recommended = "native_fp8"
+    elif int8_convrot:
+        recommended = "int8_convrot"
+    elif marlin_fp8:
+        recommended = "marlin_fp8"
+    else:
+        recommended = "bf16"
+    alloc_conf = (
+        os.environ.get("PYTORCH_ALLOC_CONF")
+        or os.environ.get("PYTORCH_CUDA_ALLOC_CONF")
+        or ""
+    )
+    return {
+        "cuda": True,
+        "device": f"cuda:{index}",
+        "name": props.name,
+        "compute_capability": [cap[0], cap[1]],
+        "arch": f"sm_{cap[0]}{cap[1]}",
+        "vram_gib": vram_gib,
+        "tf32": cap >= (8, 0),
+        "native_fp8": native_fp8,
+        "int8_convrot": int8_convrot,
+        "int8_attention": int8_attn,
+        "marlin_fp8": marlin_fp8,
+        "recommended_quantization": recommended,
+        "expandable_segments": "expandable_segments:true" in alloc_conf.lower(),
+        "fx_graph_cache": os.environ.get("TORCHINDUCTOR_FX_GRAPH_CACHE") == "1",
+    }
+
+
+def format_gpu_acceleration_summary(profile: dict[str, Any]) -> str:
+    """Format a compact one-line summary for deployment and startup logs."""
+    if not profile.get("cuda"):
+        return "GPU acceleration unavailable (CPU mode)"
+    features: list[str] = []
+    if profile.get("tf32"):
+        features.append("tf32")
+    if profile.get("native_fp8"):
+        features.append("native-fp8")
+    if profile.get("int8_convrot"):
+        features.append("int8-convrot")
+    if profile.get("int8_attention"):
+        features.append("int8-attn")
+    if profile.get("marlin_fp8"):
+        features.append("marlin-fp8")
+    if profile.get("expandable_segments"):
+        features.append("expandable-segments")
+    if profile.get("fx_graph_cache"):
+        features.append("fx-cache")
+    feature_text = ",".join(features) if features else "bf16-only"
+    return (
+        f"{profile['name']} ({profile['arch']}, {profile['vram_gib']:.1f} GiB): "
+        f"features=[{feature_text}] "
+        f"recommended={profile['recommended_quantization']}"
+    )
+
+
+def _main(argv: list[str] | None = None) -> int:
+    args = list(sys.argv[1:] if argv is None else argv)
+    profile = detect_gpu_acceleration_profile()
+    if "--json" in args:
+        print(json.dumps(profile, sort_keys=True))
+    else:
+        print(format_gpu_acceleration_summary(profile))
+    return 0
+
+
+if __name__ == "__main__":  # pragma: no cover - CLI entrypoint
+    raise SystemExit(_main())

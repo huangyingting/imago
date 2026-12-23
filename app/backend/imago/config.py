@@ -4,7 +4,7 @@ A config file keeps operational settings at the top level and may contain one
 ``[pipeline-overrides]`` table for explicit deviations from its selected
 versioned profile, e.g.::
 
-    config-schema = 3
+    config-schema = 5
     pipeline-profile = "balanced"
     profile-revision = 1
     sources = ["/data/prompts/**/*.txt", "!/data/prompts/archive/**"]
@@ -13,9 +13,9 @@ versioned profile, e.g.::
     reconcile-interval = 300 # Safety scan every five minutes
 
     [pipeline-overrides]
-    steps = 8
+    run-tiled-redraw = true
 
-Schema 3 is mandatory. Applying a profile replaces versioned profile intent
+Schema 5 is mandatory. Applying a profile replaces versioned profile intent
 while preserving operational values.
 ``imago --generate-config`` derives a complete template from the same
 argument parser, keeping the template and runtime defaults in sync.
@@ -40,10 +40,9 @@ from .profiles import (
     DEFAULT_PROFILE_REVISION,
     PROFILE_MANAGED_KEYS,
     get_profile,
-    identity_edit_values,
+    grounded_edit_values,
     latest_revision,
     resolve_profile,
-    validate_identity_edit_profile,
 )
 from .state import atomic_write_text, fsync_directory
 
@@ -63,17 +62,17 @@ _RECIPE_PARAMETER_KEYS = {
     "width": "width",
     "height": "height",
     "steps": "steps",
-    "moss_workflow": "moss-workflow",
+    "workflow": "workflow",
     "model": "dit-model",
     "decode_vae": "decode-vae",
     "vae_degrid": "vae-degrid",
+    "magic_prompt": "magic-prompt",
     "negative_prompt": "negative-prompt",
     "negative_guidance_strength": "negative-guidance-strength",
     "negative_guidance_steps": "negative-guidance-steps",
     "cfg": "cfg",
     "sampler": "sampler",
     "scheduler": "scheduler",
-    "anatomy_review": "anatomy-review",
     "visual_relay_mode": "visual-relay-mode",
     "visual_relay_source_prefix": "visual-relay-source-prefix",
     "visual_relay_target_prefix": "visual-relay-target-prefix",
@@ -140,18 +139,13 @@ _TEMPLATE_SKIP = {
     "show_effective_config",
     "apply_profile",
     "upgrade_profile",
-    "identity_reference",
-    "enable_identity_edit",
-    "disable_identity_edit",
     "keep_pipeline_overrides",
 }
 _TEMPLATE_HIDE: set[str] = {
     "seed",
     "tiled_redraw_seed",
     "seedvr2_seed",
-    "anatomy_review",
 }
-_TEMPLATE_COMMENTED_DEFAULTS: set[str] = {"anatomy_review_instruction"}
 _PLACEHOLDERS: dict[str, Any] = {
     "sources": [
         "/data/imago/prompts/**/*.txt",
@@ -159,22 +153,14 @@ _PLACEHOLDERS: dict[str, Any] = {
         "!/data/imago/prompts/archive/**",
         "!/data/imago/prompts/**/draft-?.txt",
     ],
-    "theme": "A visual theme for Qwen to expand into varied prompts",
+    "theme": "A visual theme for the resident vision-language model to expand into varied prompts",
     "prompt_count": 0,
     "reconcile_interval": 300,
     "width": 1248,
     "height": 1248,
     "log_file": "/data/imago/runtime/logs/imago.log",
-    "edit_subject_image": "/data/imago/subject.jpg",
-    "edit_scene_image": "/data/imago/scene.jpg",
-    "edit_subject_boost_mask": "/data/imago/subject-boost-mask.png",
-}
-_TEMPLATE_DEFAULTS: dict[str, Any] = {
-    "config_schema": CONFIG_SCHEMA,
-    "pipeline_profile": DEFAULT_PROFILE,
-    "profile_revision": DEFAULT_PROFILE_REVISION,
-    "default_recipe_id": "default",
-    "media_dir": "media",
+    "reference_mode": "identity",
+    "references": ["subject=/data/imago/subject.jpg", "scene=/data/imago/scene.jpg"],
 }
 _HELP_OVERRIDES = {
     "prompt_mode": "Select the active source or theme block; CLI --prompt ignores both",
@@ -182,24 +168,22 @@ _HELP_OVERRIDES = {
     "idle_prompt_seed": "Random seed for the wildcard/template sequence; use an integer for repeatable prompt order or 'random' at each service start",
     "sources": "SOURCE MODE: Git-style glob list where normal entries include and leading ! entries exclude; supports *, **, ?, and character classes; regex is not supported; concrete folders recursively include .txt, .text, .prompt, and .prompts files; concrete files are included regardless of extension; relative entries resolve from the process working directory",
     "reconcile_interval": "SOURCE MODE ONLY: filesystem events ingest new files immediately; this full metadata scan recovers missed events, and 0 consumes current files then exits",
-    "theme": "THEME MODE: subject and requirements that resident Qwen expands into image prompts",
-    "theme_system_prompt": "THEME MODE ONLY: editable Qwen expansion instructions; the generated value is Krea 2's official system prompt",
+    "theme": "THEME MODE: subject and requirements that the resident vision-language model expands into image prompts",
+    "theme_system_prompt": "THEME MODE ONLY: editable expansion instructions; the generated value is the bundled prompt-expansion system prompt",
     "negative_prompt": "Global weighted negative concepts applied to every prompt; comma, semicolon, or newline separates concepts",
     "negative_guidance_strength": "Negative-conditioning guidance strength; 0 disables and 0.2 adds 20% of the direction away from negative conditioning",
     "negative_guidance_steps": "Number of initial sampling steps that evaluate negative conditioning; values above total steps cover the full schedule",
     "prompt_count": "THEME MODE ONLY: total expansion count; omitted or 0 continues until interrupted, while a positive value is resumable and finite",
     "batch_size": "Number of independent images generated together for each prompt; larger values increase VRAM usage",
-    "performance_mode": "Semantic render performance intent; standard uses the configured schedule and fast uses the validated four-step distilled kernel",
     "acceleration_mode": "Compute acceleration mode; standard uses lossless compute precision and turbo enables dynamic ConvRot INT8 and INT8 attention on supported GPUs",
-    "variation_mode": "Semantic composition intent; stable preserves the configured model behavior and explore uses the validated early-step SDA program",
     "model_root": "Absolute model-library root containing diffusion_models, text_encoders, vae, loras, controlnet, depth_anything, upscale_models, restoration_models, SEEDVR2, and optional DLSS5NR",
     "decode_vae_name": "VAE used only for final image decoding; encoding continues to use vae",
-    "vae_degrid": "Suppress the faint 2px Nyquist lattice produced by Wan/Qwen-Image VAE decoders before upscaling",
+    "vae_degrid": "MODELS WITH VAE DEGRIDDING ONLY: suppress the faint 2px Nyquist lattice their VAE decoders produce before upscaling",
+    "magic_prompt": "MODELS WITH MAGIC PROMPT ONLY: expand the prompt into the model's own structured caption with its Magic Prompt adapter before encoding",
     "loras": "LoRAs under model-root/loras, applied in listed order with independent strengths; use an empty array to disable all LoRAs",
-    "edit_subject_image": "IDENTITY EDIT ONLY: subject image used for both clean VAE reference tokens and Qwen3-VL grounding; omitted disables edit mode",
-    "edit_scene_image": "IDENTITY EDIT ONLY: optional scene image placed before the required subject reference",
-    "edit_subject_boost_mask": "IDENTITY EDIT ONLY: optional grayscale mask limiting the subject-reference fidelity boost",
-    "edit_prompt_prefix": "IDENTITY EDIT ONLY: text prepended once to identify the reference person as the main character; an empty string disables it",
+    "reference_mode": "One of the model's reference modes (for example an identity edit) applied to every service render; omitted renders from text alone",
+    "references": "ROLE=PATH images for reference-mode, by the roles the mode declares (for example subject=..., scene=...)",
+    "edit_prompt_prefix": "Text prepended once in reference modes that take a prompt prefix, such as identifying the reference person as the main character; an empty string disables it",
     "state_dir": "Persistent operational state root containing the SQLite source queue, theme progress, and process lock; keep it separate from disposable image output; relative paths resolve from the working directory",
     "media_dir": "Media root: source, jobs, idle, and uncatalogued evaluations live in separate managed subdirectories; relative paths resolve from the working directory",
     "filename": "Filename template supporting %time, %date, %width, %height, and %counter; collisions are resolved safely",
@@ -229,7 +213,7 @@ _HELP_OVERRIDES = {
 _GROUP_INTROS = {
     "pipeline profile": (
         "Profiles own pixel-affecting generation and enhancement settings.",
-        "Identity Edit is an independent layer and requires edit-subject-image when enabled.",
+        "reference-mode applies one of the model's reference modes to every render and requires the reference images it declares.",
         "Use [pipeline-overrides] at the end of this file for intentional deviations.",
     ),
     "input mode": (
@@ -244,11 +228,6 @@ _GROUP_INTROS = {
         "A running render finishes safely, then newly arrived foreground work runs before the next idle job.",
         "Failed idle jobs use exponential backoff instead of creating a tight retry loop.",
     ),
-    "anatomy review": (
-        "The review reuses the Qwen3-VL text encoder already resident for prompt encoding, so it costs a short generation rather than a model load.",
-        "It runs on the base render only, before tiled redraw, SeedVR2 and blend, so a rejected image is discarded before the expensive stages run.",
-        "A first-pass flag is re-checked with a stricter verification prompt and only a confirmed flag rejects the candidate.",
-    ),
     "resolution": (
         "Width and height override aspect-ratio and megapixels only when both are set.",
         "Base dimensions are rounded to multiple-of before upscaling.",
@@ -260,13 +239,13 @@ _GROUP_INTROS = {
     "conditioning enhancers": (
         "Both enhancers are opt-in; their zero-strength defaults preserve the original conditioning exactly.",
         "Seed variance derives a separate deterministic conditioning-noise seed for every batch image.",
-        "Prompt adherence strengthens Krea 2's text-fusion path and can be combined cautiously with seed variance.",
+        "Prompt adherence strengthens the model's text-fusion path and can be combined cautiously with seed variance.",
         "Negative-conditioning guidance evaluates an independent weighted negative-conditioning branch.",
     ),
-    "Identity edit": (
-        "Edit mode is opt-in and automatically adds the configured identity-edit adapter.",
-        "The subject image enters both Qwen3-VL for semantic grounding and the DiT as clean RoPE-frame reference tokens.",
-        "Add edit-scene-image for two-reference placement; runtime ordering is scene first, subject last.",
+    "Reference images": (
+        "reference-mode selects one of the model's declared modes; each reference entry is ROLE=PATH for a role that mode takes.",
+        "A mode fixes the sampling, adapters and LoRAs it declares; an identity mode adds the identity adapter its bundle declares.",
+        "Roles enter conditioning in the order the mode declares them, independent of the order they are listed.",
     ),
     "visual relay": (
         "Visual relay uses one unchanged user prompt for both source- and target-medium stages.",
@@ -408,8 +387,6 @@ def render_config_template(parser: argparse.ArgumentParser) -> str:
             if help_text and help_text is not argparse.SUPPRESS:
                 lines.extend(_comment_lines(help_text))
             value = action.default
-            if action.dest in _TEMPLATE_DEFAULTS:
-                value = _TEMPLATE_DEFAULTS[action.dest]
             if value is None:
                 placeholder = _PLACEHOLDERS.get(action.dest)
                 if placeholder is not None:
@@ -423,11 +400,11 @@ def render_config_template(parser: argparse.ArgumentParser) -> str:
                     else:
                         lines.append(f"# {key} = {_toml_value(placeholder)}")
                 continue
-            if action.dest in _TEMPLATE_COMMENTED_DEFAULTS:
-                lines.append(f"# {key} = {_toml_value(value)}")
-                continue
             lines.append(f"{key} = {_toml_value(value)}")
     profile = get_profile(DEFAULT_PROFILE, DEFAULT_PROFILE_REVISION)
+    # Example overrides show the profile's own values (its sampling is the
+    # default model's preset).
+    values = resolve_profile(DEFAULT_PROFILE, DEFAULT_PROFILE_REVISION)
     lines.extend(
         (
             "",
@@ -437,9 +414,10 @@ def render_config_template(parser: argparse.ArgumentParser) -> str:
             "# Uncomment only settings that should intentionally differ from the profile.",
             "# Run `imago --config FILE --show-effective-config` to inspect the merge.",
             "# [pipeline-overrides]",
-            "# steps = 8",
-            "# sampler = \"er_sde\"",
-            "# run-tiled-redraw = false",
+            *(
+                f"# {key} = {_toml_value(values[key])}"
+                for key in ("steps", "sampler", "run-tiled-redraw")
+            ),
         )
     )
     return "\n".join(lines) + "\n"
@@ -465,6 +443,25 @@ def _read(path: Path) -> dict[str, Any]:
         raise SystemExit(f"{path}: configuration must be a .toml file")
     with open(path, "rb") as fh:
         return tomllib.load(fh)
+
+
+def _model_preset(model: str, model_root: object) -> dict[str, Any]:
+    """Profile values that belong to the profile's model, for ``model``: its
+    own sampling preset and default LoRAs."""
+    from .backends.registry import descriptor_for
+    from .bundles import BundleError, backend_for_model, default_loras
+    from .loaders import DEFAULT_MODEL_ROOT
+
+    values: dict[str, Any] = {
+        "loras": [{"name": name, "strength": strength} for name, strength in default_loras(model)],
+    }
+    try:
+        backend_id = backend_for_model(str(model_root or DEFAULT_MODEL_ROOT), model)
+    except (BundleError, FileNotFoundError, ValueError):
+        # Preflight reports a model that does not resolve.
+        return values
+    values.update((key, value) for key, value in descriptor_for(backend_id).sampling_preset(model).items() if value is not None)
+    return values
 
 
 def _map_entries(
@@ -515,7 +512,6 @@ def load_config(path: str, valid: dict[str, str]) -> dict[str, Any]:
         "config-schema",
         "pipeline-profile",
         "profile-revision",
-        "identity-edit",
     }
     for key in tuple(raw):
         if key not in metadata_keys:
@@ -523,22 +519,15 @@ def load_config(path: str, valid: dict[str, str]) -> dict[str, Any]:
         profile_metadata[key] = raw.pop(key)
 
     profile_name = profile_metadata.get("pipeline-profile")
-    required_metadata = {
-        "config-schema",
-        "pipeline-profile",
-        "profile-revision",
-        "identity-edit",
-    }
-    missing_metadata = required_metadata - profile_metadata.keys()
+    missing_metadata = metadata_keys - profile_metadata.keys()
     if missing_metadata:
         missing = ", ".join(sorted(missing_metadata))
         raise SystemExit(
-            f"{file}: schema-3 configuration requires {missing}"
+            f"{file}: schema-{CONFIG_SCHEMA} configuration requires {missing}"
         )
 
     schema = profile_metadata.get("config-schema")
     revision = profile_metadata.get("profile-revision")
-    configured_identity = profile_metadata["identity-edit"]
     if schema != CONFIG_SCHEMA:
         raise SystemExit(
             f"{file}: config-schema must be {CONFIG_SCHEMA}"
@@ -547,20 +536,9 @@ def load_config(path: str, valid: dict[str, str]) -> dict[str, Any]:
         raise SystemExit(f"{file}: pipeline-profile must be a non-empty string")
     if isinstance(revision, bool) or not isinstance(revision, int):
         raise SystemExit(f"{file}: profile-revision must be an integer")
-    if not isinstance(configured_identity, bool):
-        raise SystemExit(f"{file}: identity-edit must be true or false")
     try:
-        identity_edit = configured_identity
         profile_values = resolve_profile(profile_name, revision)
-        profile_values.update(
-            {
-                key: value
-                for key, value in identity_edit_values().items()
-                if key not in {"sampler", "scheduler", "loras"}
-            }
-        )
-        if identity_edit:
-            validate_identity_edit_profile(profile_name, revision)
+        profile_values.update(grounded_edit_values())
     except ValueError as exc:
         raise SystemExit(f"{file}: {exc}") from exc
 
@@ -585,6 +563,9 @@ def load_config(path: str, valid: dict[str, str]) -> dict[str, Any]:
                 "[pipeline-overrides]"
             )
 
+    model = overrides.get("dit-model")
+    if model is not None and model != profile_values.get("dit-model"):
+        profile_values.update(_model_preset(model, raw.get("model-root")))
     out = _map_entries(profile_values, valid, file, context="pipeline profile")
     out.update(
         _map_entries(overrides, valid, file, context="pipeline-overrides")
@@ -595,7 +576,6 @@ def load_config(path: str, valid: dict[str, str]) -> dict[str, Any]:
             "config_schema": schema,
             "pipeline_profile": profile_name,
             "profile_revision": revision,
-            "identity_edit": identity_edit,
         }
     )
     return out
@@ -609,7 +589,6 @@ class AppliedProfile:
     backup: Path
     profile: str
     revision: int
-    identity_edit: bool
     removed_pipeline_keys: tuple[str, ...]
 
 
@@ -692,72 +671,17 @@ def apply_pipeline_profile(
     *,
     profile_name: str | None = None,
     revision: int | None = None,
-    identity_reference: str | None = None,
-    enable_identity_edit: bool = False,
-    disable_identity_edit: bool = False,
     keep_overrides: bool = False,
 ) -> AppliedProfile:
     """Atomically apply profile intent while preserving operational values."""
     file = Path(path).expanduser()
     raw = _read(file)
-    if enable_identity_edit and disable_identity_edit:
-        raise SystemExit("cannot enable and disable Identity Edit together")
-    if identity_reference is not None and disable_identity_edit:
-        raise SystemExit(
-            "identity-reference cannot be combined with disable-identity-edit"
-        )
-
-    profile_requested = profile_name is not None
     if profile_name is None:
-        configured = load_config(str(file), valid)
-        profile_name = configured["pipeline_profile"]
-        existing_identity = configured["identity_edit"]
-    else:
-        required_metadata = {
-            "config-schema",
-            "pipeline-profile",
-            "profile-revision",
-            "identity-edit",
-        }
-        if not required_metadata.issubset(raw):
-            load_config(str(file), valid)
-        existing_identity = False
-
-    enable_requested = identity_reference is not None or enable_identity_edit
-    try:
-        if enable_requested:
-            validate_identity_edit_profile(profile_name, revision)
-    except ValueError as exc:
-        raise SystemExit(str(exc)) from exc
-
+        profile_name = load_config(str(file), valid)["pipeline_profile"]
+    elif not {"config-schema", "pipeline-profile", "profile-revision"}.issubset(raw):
+        load_config(str(file), valid)
     if revision is None:
         revision = latest_revision(profile_name)
-    if enable_requested:
-        identity_edit = True
-    elif disable_identity_edit:
-        identity_edit = False
-    elif profile_requested:
-        identity_edit = False
-    else:
-        identity_edit = existing_identity
-    if identity_edit and resolve_profile(
-        profile_name,
-        revision,
-    )["run-tiled-redraw"]:
-        raise SystemExit(
-            f"pipeline profile {profile_name!r} does not support Identity Edit"
-        )
-
-    if identity_reference is not None:
-        reference = Path(identity_reference).expanduser()
-        if not reference.is_file():
-            raise SystemExit(f"identity reference not found: {reference}")
-        raw["edit-subject-image"] = str(reference)
-    if identity_edit and not isinstance(raw.get("edit-subject-image"), str):
-        raise SystemExit(
-            f"pipeline profile {profile_name!r} requires edit-subject-image "
-            "or --identity-reference"
-        )
 
     removed = tuple(
         key
@@ -779,14 +703,12 @@ def apply_pipeline_profile(
         "config-schema",
         "pipeline-profile",
         "profile-revision",
-        "identity-edit",
     ):
         raw.pop(key, None)
     rendered_values = {
         "config-schema": CONFIG_SCHEMA,
         "pipeline-profile": profile_name,
         "profile-revision": revision,
-        "identity-edit": identity_edit,
         **raw,
     }
     rendered = _render_mapping(rendered_values, overrides)
@@ -812,7 +734,6 @@ def apply_pipeline_profile(
         backup=backup,
         profile=profile_name,
         revision=revision,
-        identity_edit=identity_edit,
         removed_pipeline_keys=removed,
     )
 

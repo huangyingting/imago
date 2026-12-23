@@ -4,7 +4,6 @@ import os
 import sqlite3
 import stat
 from dataclasses import replace
-from http.client import HTTPConnection
 from pathlib import Path
 
 import pytest
@@ -305,22 +304,21 @@ def test_updating_default_recipe_refreshes_live_modes_and_output_format(tmp_path
     created = server.recipes.create({
         "name": "Fast WebP",
         "description": "",
-        "params": {**original["params"], "performance_mode": "fast", "steps": 4},
+        "params": {**original["params"], "workflow": "fast", "steps": 4},
         "enhancement": original["enhancement"],
         "output": {"subdir": "", "format": "webp"},
     })
     server._select_default_recipe({"recipe_id": created.recipe_id})
-    assert cfg.performance_mode == "fast"
+    assert cfg.workflow == "fast"
     assert cfg.extension == "webp"
     server._update_generation_recipe(created.recipe_id, {
         "name": "Fast WebP",
         "description": "",
-        "params": {**created.settings["params"], "performance_mode": "standard", "variation_mode": "explore", "steps": 8},
+        "params": {**created.settings["params"], "workflow": "explore", "steps": 8},
         "enhancement": created.settings["enhancement"],
         "output": {"subdir": "", "format": "png"},
     })
-    assert cfg.performance_mode == "standard"
-    assert cfg.variation_mode == "explore"
+    assert cfg.workflow == "explore"
     assert cfg.extension == "png"
 
 

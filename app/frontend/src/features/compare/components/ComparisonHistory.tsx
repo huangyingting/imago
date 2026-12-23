@@ -3,7 +3,7 @@ import type { Dispatch, SetStateAction } from "react";
 import { RefreshCw, Search, X } from "lucide-react";
 import { Tooltip } from "../../../components/Tooltip";
 import { fileName } from "../../../lib/format";
-import type { ComparisonRunSummary } from "../../../types/api";
+import type { ComparisonOptions, ComparisonRunSummary } from "../../../types/api";
 import { categoryLabel, configurationLabel, formatRunDate, protocolLabel, runConfigurations, stateLabel } from "../domain";
 import { ReviewSummaryLine } from "./ReviewSummaryLine";
 
@@ -12,6 +12,8 @@ interface ComparisonHistoryProps {
   filteredRuns: ComparisonRunSummary[];
   historyQuery: string;
   locale: Locale;
+  /** The evaluation protocols the service publishes. */
+  protocols: ComparisonOptions["protocols"];
   refreshIndex: () => Promise<void>;
   refreshing: boolean;
   runs: ComparisonRunSummary[];
@@ -28,6 +30,7 @@ export function ComparisonHistory({
   filteredRuns,
   historyQuery,
   locale,
+  protocols,
   refreshIndex,
   refreshing,
   runs,
@@ -112,8 +115,8 @@ export function ComparisonHistory({
                 <span>
                   <strong>{item.name}</strong>
                   <small>
-                    {categoryLabel(item.category, t)} ·{" "}
-                    {protocolLabel(item.protocol ?? item.suite, t)} ·{" "}
+                    {categoryLabel(item.kind, t)} ·{" "}
+                    {protocolLabel(item.protocol, protocols, locale, t)} ·{" "}
                     {formatRunDate(item.created_at, locale)}
                   </small>
                   <small>
@@ -131,13 +134,10 @@ export function ComparisonHistory({
                     ·{" "}
                     {item.progress.completed}/{item.progress.total}
                   </small>
-                  {item.review_summary && (
-                    <ReviewSummaryLine
-                      summary={item.review_summary}
-                      totalCases={item.case_count}
-                      compact
-                    />
-                  )}
+                  <ReviewSummaryLine
+                    summary={item.review_summary}
+                    compact
+                  />
                 </span>
                 <i data-state={item.progress.state}>
                   {stateLabel(item.progress.state, t)}

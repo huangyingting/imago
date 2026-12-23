@@ -5,19 +5,51 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from .visual_relay import (
-    DEFAULT_GROUNDING_SYSTEM_PROMPT,
-    DEFAULT_SOURCE_PREFIX,
-    DEFAULT_TARGET_PREFIX,
-)
+from .backends.registry import descriptor_for
+from .backends.base import EDIT_GROUNDING_PX, BackendDescriptor
+from .bundles import declared_bundles, default_bundle, default_loras
+from .defaults import PIPELINE_DEFAULTS
+from .seedvr2 import SeedVR2Config
 
-CONFIG_SCHEMA = 3
-DEFAULT_BASE_PROFILE = "krea2-default"
-ORIGINAL_WORKFLOW_BASE_PROFILE = "krea2-original-1.5mp"
+CONFIG_SCHEMA = 5
+DEFAULT_BASE_PROFILE = "default"
+ORIGINAL_WORKFLOW_BASE_PROFILE = "original-1.5mp"
 VISUAL_RELAY_BASE_PROFILE = "visual-relay"
 DEFAULT_ENHANCEMENT_PRESET = "seedvr2-blend"
 DEFAULT_PROFILE = "balanced"
 DEFAULT_PROFILE_REVISION = 1
+
+
+def _sampling(descriptor: BackendDescriptor, model: str) -> dict[str, Any]:
+    """Base-profile sampling values taken from ``model``'s own preset."""
+    return {"dit-model": model, **descriptor.sampling_preset(model)}
+
+
+_DEFAULT_BUNDLE = default_bundle()
+#: The default model's own refine preset.
+_DEFAULT_REFINE = descriptor_for(_DEFAULT_BUNDLE.backend).refine_defaults
+#: The default model's first declared visual relay mode.
+_DEFAULT_VISUAL_RELAY_MODE = next(iter(descriptor_for(_DEFAULT_BUNDLE.backend).visual_relay_modes))
+#: SeedVR2's own defaults.
+_SEEDVR2 = SeedVR2Config()
+#: Profile keys whose ``WorkflowConfig`` field is not the key spelled with
+#: underscores; tests check every key against the CLI option table.
+_FIELD_FOR_KEY = {
+    "upscale-model": "upscale_model_name",
+    "blend-upscale-model": "blend_upscale_model_name",
+    "blend-refiner-model": "blend_refiner_model_name",
+    "model-upscale-model": "model_upscale_name",
+}
+
+
+def _field(key: str) -> str:
+    """The ``WorkflowConfig`` field a profile ``key`` sets."""
+    return _FIELD_FOR_KEY.get(key, key.replace("-", "_"))
+
+
+def _defaults(*keys: str) -> dict[str, Any]:
+    """The generic pipeline defaults for the profile ``keys``."""
+    return {key: PIPELINE_DEFAULTS[_field(key)] for key in keys}
 
 
 @dataclass(frozen=True)
@@ -70,150 +102,102 @@ class ResolvedProfile:
 
 
 _BASE_VALUES = {
-    "aspect-ratio": "1:1",
-    "megapixels": 4.0,
-    "multiple-of": 32,
-    "performance-mode": "standard",
-    "acceleration-mode": "standard",
-    "variation-mode": "stable",
-    "moss-workflow": "standard",
-    "prompt-style": "off",
-    "prompt-prefix": "",
-    "steps": 8,
-    "cfg": 1.0,
-    "sampler": "er_sde",
-    "scheduler": "simple",
-    "seed-variance-strength": 0.0,
-    "seed-variance-percent": 50.0,
-    "seed-variance-distribution": "uniform",
-    "seed-variance-granularity": "values",
-    "seed-variance-mask-percent": 0.0,
-    "seed-variance-mask-starts-at": "beginning",
-    "prompt-adherence-strength": 0.0,
-    "prompt-adherence-text-scale": 1.0,
-    "negative-guidance-strength": 0.0,
-    "negative-guidance-steps": 5,
-    "dit-model": "krea2/krea2-moody-mix__v7.0-bf16.safetensors",
-    "text-encoder-model": "qwen3-vl-4b__bf16.safetensors",
-    "vae": "qwen-image-16ch__bf16.safetensors",
-    "fp8-backend": "auto",
-    "int8-backend": "auto",
-    "loras": [
-        {
-            "name": (
-                "krea2/styles/"
-                "krea2-atmospheric-photography__v1.0.0.safetensors"
-            ),
-            "strength": 0.5,
-        },
-    ],
-    "visual-relay-mode": "off",
-    "visual-relay-control": "krea2/krea2-depth-control-lora__21889413.safetensors",
-    "visual-relay-depth-model": "Depth-Anything-V2-Large-hf__7581137e",
-    "visual-relay-source-prefix": DEFAULT_SOURCE_PREFIX,
-    "visual-relay-target-prefix": DEFAULT_TARGET_PREFIX,
-    "visual-relay-source-longest-side": 1024,
-    "visual-relay-grounding-px": 1024,
-    "visual-relay-grounding-system-prompt": DEFAULT_GROUNDING_SYSTEM_PROMPT,
-    "visual-relay-depth-strength": 1.0,
-    "visual-relay-clean-reference-boost": 0.5,
+    **_defaults(
+        "aspect-ratio",
+        "megapixels",
+        "multiple-of",
+        "acceleration-mode",
+        "workflow",
+        "prompt-style",
+        "prompt-prefix",
+    ),
+    **_sampling(descriptor_for(_DEFAULT_BUNDLE.backend), _DEFAULT_BUNDLE.model),
+    **_defaults(
+        "seed-variance-strength",
+        "seed-variance-percent",
+        "seed-variance-distribution",
+        "seed-variance-granularity",
+        "seed-variance-mask-percent",
+        "seed-variance-mask-starts-at",
+        "prompt-adherence-strength",
+        "prompt-adherence-text-scale",
+        "negative-guidance-strength",
+        "negative-guidance-steps",
+    ),
+    "text-encoder-model": _DEFAULT_BUNDLE.component("text_encoder").name,
+    "vae": _DEFAULT_BUNDLE.component("vae").name,
+    **_defaults("fp8-backend", "int8-backend"),
+    "loras": [{"name": name, "strength": strength} for name, strength in default_loras(_DEFAULT_BUNDLE.model)],
+    **_defaults(
+        "visual-relay-mode",
+        "visual-relay-source-prefix",
+        "visual-relay-target-prefix",
+        "visual-relay-source-longest-side",
+        "visual-relay-grounding-px",
+        "visual-relay-grounding-system-prompt",
+        "visual-relay-depth-strength",
+        "visual-relay-clean-reference-boost",
+    ),
 }
 
 _ENHANCEMENT_VALUES = {
-    "upscale-model": "4x-UltraSharpV2_Lite.pth",
-    "tiled-redraw-upscale-by": 2.0,
-    "tiled-redraw-steps": 2,
-    "tiled-redraw-sampler": "euler",
-    "tiled-redraw-scheduler": "simple",
-    "tiled-redraw-denoise": 0.1,
-    "tiled-redraw-traversal": "checkerboard",
-    "run-tiled-redraw": False,
-    "run-color-match": False,
-    "color-match-method": "hm-mkl-hm",
-    "color-match-strength": 0.22,
+    **_defaults("upscale-model"),
+    # The default model's refine preset; a job refining with another model
+    # takes that model's preset instead.
+    "tiled-redraw-upscale-by": _DEFAULT_REFINE.upscale_by,
+    "tiled-redraw-steps": _DEFAULT_REFINE.steps,
+    "tiled-redraw-sampler": _DEFAULT_REFINE.sampler,
+    "tiled-redraw-scheduler": _DEFAULT_REFINE.scheduler,
+    "tiled-redraw-denoise": _DEFAULT_REFINE.denoise,
+    **_defaults(
+        "tiled-redraw-traversal",
+        "run-tiled-redraw",
+        "run-color-match",
+        "color-match-method",
+        "color-match-strength",
+    ),
+    # Off here, unlike WorkflowConfig: each preset enables its own stages.
     "run-seedvr2": False,
-    "seedvr2-resolution": 4096,
-    "seedvr2-max-resolution": 4096,
-    "seedvr2-model": "seedvr2_ema_7b_fp16.safetensors",
-    "seedvr2-fp8-backend": "auto",
-    "seedvr2-color-correction": "lab",
+    "seedvr2-resolution": _SEEDVR2.resolution,
+    "seedvr2-max-resolution": _SEEDVR2.max_resolution,
+    "seedvr2-model": _SEEDVR2.dit_model,
+    "seedvr2-fp8-backend": _SEEDVR2.fp8_backend,
+    "seedvr2-color-correction": _SEEDVR2.color_correction,
     "run-blend": False,
-    "blend-upscale-model": "4x-UltraSharpV2_Lite.pth",
-    "blend-refiner-model": None,
-    "blend-factor": 0.4,
-    "blend-mode": "normal",
-    "run-model-upscale": False,
-    "model-upscale-model": "4x-UltraSharpV2_Lite.pth",
-    "model-upscale-resolution": 4096,
-    "run-dlss5": False,
-    "dlss5-position": "final",
-    "dlss5-intensity": 0.5,
-    "dlss5-style": 0,
-    "dlss5-tone": 1.5,
-    "dlss5-structure": 1.0,
-    "dlss5-skin": -1.0,
-    "dlss5-auto-mask": True,
-    "dlss5-seed": 0,
+    **_defaults(
+        "blend-upscale-model",
+        "blend-refiner-model",
+        "blend-factor",
+        "blend-mode",
+        "run-model-upscale",
+        "model-upscale-model",
+        "model-upscale-resolution",
+        "run-dlss5",
+        "dlss5-position",
+        "dlss5-intensity",
+        "dlss5-style",
+        "dlss5-tone",
+        "dlss5-structure",
+        "dlss5-skin",
+        "dlss5-auto-mask",
+        "dlss5-seed",
+    ),
 }
 
-_IDENTITY_EDIT = {
-    "sampler": "euler",
-    "scheduler": "simple",
-    "loras": [],
-    "edit-lora": (
-        "_internal/krea2/conradlocke-identity-edit__v2.0.0.safetensors"
-    ),
-    "edit-lora-strength": 1.0,
-    "edit-subject-boost": 1.0,
-    "edit-scene-boost": 1.0,
-    "edit-grounding-px": 512,
-    "edit-system-prompt": "",
-    "edit-prompt-prefix": (
-        "Use only the reference person's facial identity "
-        "for the main female character"
-    ),
+#: Grounded-edit tunables shared by every profile; a model's reference mode
+#: declares the sampling and adapters it needs.
+_GROUNDED_EDIT = {
+    **_defaults("edit-subject-boost", "edit-scene-boost"),
+    "edit-grounding-px": EDIT_GROUNDING_PX,
+    **_defaults("edit-system-prompt", "edit-prompt-prefix"),
 }
 
 _BASE_PROFILES: dict[str, dict[int, BaseProfile]] = {
-    "moss-image-sft-dmd": {
-        1: BaseProfile(
-            name="moss-image-sft-dmd",
-            revision=1,
-            description="MOSS-Image-SFT distilled with managed LoRA, 8 steps and no CFG",
-            values={
-                **_BASE_VALUES,
-                "dit-model": "moss_image_sft_dmd",
-                "megapixels": 1.0,
-                "steps": 8,
-                "cfg": 1.0,
-                "sampler": "euler",
-                "scheduler": "moss",
-                "loras": [],
-            },
-        ),
-    },
-    "moss-image-sft": {
-        1: BaseProfile(
-            name="moss-image-sft",
-            revision=1,
-            description="MOSS-Image-SFT with official 50-step Euler/shift-5 defaults",
-            values={
-                **_BASE_VALUES,
-                "dit-model": "moss_image_sft",
-                "megapixels": 1.0,
-                "steps": 50,
-                "cfg": 3.0,
-                "sampler": "euler",
-                "scheduler": "moss",
-                "loras": [],
-            },
-        ),
-    },
     DEFAULT_BASE_PROFILE: {
         1: BaseProfile(
             name=DEFAULT_BASE_PROFILE,
             revision=1,
-            description="Krea 2 base generation tuned for the installed model library",
+            description="Default-bundle base generation tuned for the installed model library",
             values=_BASE_VALUES,
         ),
     },
@@ -235,8 +219,8 @@ _BASE_PROFILES: dict[str, dict[int, BaseProfile]] = {
             ),
             values={
                 **_BASE_VALUES,
-                "visual-relay-mode": "fast",
-                "dit-model": "krea2/krea2-moody-mix__v7.0-bf16.safetensors",
+                "visual-relay-mode": _DEFAULT_VISUAL_RELAY_MODE,
+                "dit-model": _DEFAULT_BUNDLE.model,
                 "loras": [],
             },
         ),
@@ -325,28 +309,6 @@ _ENHANCEMENT_PRESETS: dict[str, dict[int, EnhancementPreset]] = {
 }
 
 _SERVICE_PROFILES: dict[str, dict[int, ServiceProfile]] = {
-    "moss-image-sft-dmd": {
-        1: ServiceProfile(
-            name="moss-image-sft-dmd",
-            revision=1,
-            description="Eight-step MOSS distillation without enhancement",
-            base_profile="moss-image-sft-dmd",
-            base_revision=1,
-            enhancement_preset="base-only",
-            enhancement_revision=1,
-        ),
-    },
-    "moss-image-sft": {
-        1: ServiceProfile(
-            name="moss-image-sft",
-            revision=1,
-            description="MOSS-Image-SFT text/layout generation without enhancement",
-            base_profile="moss-image-sft",
-            base_revision=1,
-            enhancement_preset="base-only",
-            enhancement_revision=1,
-        ),
-    },
     "visual-relay": {
         1: ServiceProfile(
             name="visual-relay",
@@ -412,6 +374,43 @@ _SERVICE_PROFILES: dict[str, dict[int, ServiceProfile]] = {
         ),
     },
 }
+
+
+def _bundle_profiles() -> None:
+    """Every other declared bundle gets a profile named after it: its own
+    models and sampling preset at native size, without enhancement."""
+    for bundle in declared_bundles():
+        if bundle.default:
+            continue
+        if bundle.bundle_id in _BASE_PROFILES or bundle.bundle_id in _SERVICE_PROFILES:
+            raise ValueError(f"bundle {bundle.bundle_id!r} collides with a profile name")
+        _BASE_PROFILES[bundle.bundle_id] = {
+            1: BaseProfile(
+                name=bundle.bundle_id,
+                revision=1,
+                description=f"{bundle.name} with its own sampling preset",
+                values={
+                    **_BASE_VALUES,
+                    **_sampling(descriptor_for(bundle.backend), bundle.model),
+                    "megapixels": 1.0,
+                    "loras": [{"name": name, "strength": strength} for name, strength in default_loras(bundle.model)],
+                },
+            ),
+        }
+        _SERVICE_PROFILES[bundle.bundle_id] = {
+            1: ServiceProfile(
+                name=bundle.bundle_id,
+                revision=1,
+                description=f"{bundle.name} without enhancement",
+                base_profile=bundle.bundle_id,
+                base_revision=1,
+                enhancement_preset="base-only",
+                enhancement_revision=1,
+            ),
+        }
+
+
+_bundle_profiles()
 
 
 def _get_revision(
@@ -538,21 +537,9 @@ def enhancement_preset_options() -> list[dict[str, Any]]:
     ]
 
 
-def validate_identity_edit_profile(
-    name: str,
-    revision: int | None = None,
-) -> None:
-    """Reject profiles whose enhancement path cannot run Identity Edit."""
-    profile = get_profile(name, revision)
-    if profile.values["run-tiled-redraw"]:
-        raise ValueError(
-            f"pipeline profile {name!r} does not support Identity Edit"
-        )
-
-
-def identity_edit_values() -> dict[str, Any]:
-    """Return the packaged Identity Edit layer for inspection."""
-    return dict(_IDENTITY_EDIT)
+def grounded_edit_values() -> dict[str, Any]:
+    """Return the grounded-edit tunables every profile applies."""
+    return dict(_GROUNDED_EDIT)
 
 
 # Width/height must be removed when applying a profile so its 4 MP selector
@@ -573,6 +560,6 @@ PROFILE_MANAGED_KEYS = frozenset(
             for preset in revisions.values()
             for key in preset.values
         },
-        *_IDENTITY_EDIT.keys(),
+        *_GROUNDED_EDIT.keys(),
     }
 )

@@ -6,11 +6,17 @@ temporal up/downsampling are unnecessary. Checkpoint key names remain unchanged.
 
 from __future__ import annotations
 
+import logging
+from contextlib import contextmanager
+from typing import Any, Callable, Iterator
+
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from einops import rearrange
 from torch import Tensor
+
+logger = logging.getLogger(__name__)
 
 
 class CausalConv3d(nn.Conv3d):
@@ -261,81 +267,155 @@ class WanVAE(nn.Module):
         return self.decoder(self.conv2(z))
 
 
-DEFAULT_UPSCALE_NYQUIST_DEGRID_LIMIT = 0.015
-_NYQUIST_KERNEL_9 = (1.0, -8.0, 28.0, -56.0, 70.0, -56.0, 28.0, -8.0, 1.0)
-#: Phase-locked lattice amplitude below which an image is treated as clean.
-NYQUIST_GRID_FLOOR = 0.5 / 255.0
-_AUTO_LIMIT_RANGE = (0.004, 0.05)
-_AUTO_LIMIT_SAMPLES = 1_000_000
+def _tile_starts(size: int, tile: int, overlap: int) -> list[int]:
+    if size <= tile:
+        return [0]
+    starts = list(range(0, size - tile + 1, tile - overlap))
+    if starts[-1] + tile < size:
+        starts.append(size - tile)
+    return starts
 
 
-def _lattice_amplitude(grid: Tensor) -> Tensor:
-    """Peak-to-peak amplitude of the phase-locked 2px lattice, per image.
-
-    The VAE grid is tied to the decoder's output stride, so its phase is the
-    same across the frame: averaging each ``(y % 2, x % 2)`` sublattice keeps
-    the grid while incoherent detail in the notch band cancels out.
-    """
-    h = grid.shape[-2] // 2 * 2
-    w = grid.shape[-1] // 2 * 2
-    cropped = grid[..., :h, :w]
-    means = torch.stack(
-        [cropped[..., i::2, j::2].mean(dim=(-2, -1)) for i in (0, 1) for j in (0, 1)],
-        dim=-1,
-    )
-    return (means.amax(-1) - means.amin(-1)).amax(-1)
+def _blend_ramp(length: int, ramp: int, start: bool, end: bool, device) -> Tensor:
+    weights = torch.ones(length, device=device)
+    rising = (torch.arange(ramp, device=device) + 0.5) / ramp
+    if start:
+        weights[:ramp] = rising
+    if end:
+        weights[-ramp:] = rising.flip(0)
+    return weights
 
 
-def _auto_limit(grid: Tensor) -> Tensor:
-    """Per-image correction cap: 3x the 75th percentile of the notch residual
-    (flat regions dominate, so it tracks the grid; edges are the outliers)."""
-    flat = grid.abs().reshape(grid.shape[0], -1)
-    if flat.shape[-1] > _AUTO_LIMIT_SAMPLES:
-        flat = flat[:, :: flat.shape[-1] // _AUTO_LIMIT_SAMPLES + 1]
-    return (torch.quantile(flat, 0.75, dim=1) * 3.0).clamp(*_AUTO_LIMIT_RANGE)
-
-
-def suppress_vae_nyquist_grid(
-    pixels_bchw: Tensor,
+def decode_tiled(
+    decode: Callable[[Tensor], Tensor],
+    z: Tensor,
     *,
-    limit: float | None = None,
+    scale: int = 8,
+    tile: int = 128,
+    overlap: int = 32,
 ) -> Tensor:
-    """Suppress the faint 2px Nyquist lattice produced by Wan/Qwen-Image VAEs.
+    """Decode ``(B, C, T, h, w)`` latents in overlapping spatial tiles.
 
-    Uses a separable 9-tap alternating binomial notch with 2D response
-    ``(1 - sin^8(wx/2))(1 - sin^8(wy/2))`` — an exact zero at 2px horizontal,
-    vertical, and checkerboard frequencies and flat 8th-order unity at DC and
-    lower frequencies. The removed component is clamped to ``[-limit, limit]``
-    (per image from the residual when ``limit`` is None) so real high-contrast
-    edges pass through, and images without a measurable phase-locked lattice
-    are returned untouched. Detection and auto limit follow the DeGrid node
-    (lunaaispace-eng, Apache-2.0).
+    Each tile decodes alone, which bounds activation memory at any size.
+    Overlaps blend with linear ramps over ``overlap * scale`` pixels so seams
+    fade; ``tile``/``overlap`` are in latent pixels.
     """
-    if pixels_bchw.shape[-1] < 5 or pixels_bchw.shape[-2] < 5:
-        return pixels_bchw
-    if limit is not None and limit <= 0.0:
-        return pixels_bchw
-    x = pixels_bchw.float()
-    channels = x.shape[1]
-    k1d = torch.tensor(_NYQUIST_KERNEL_9, device=x.device, dtype=torch.float32) / 256.0
-    kx = k1d.view(1, 1, 1, 9).expand(channels, 1, 1, 9)
-    ky = k1d.view(1, 1, 9, 1).expand(channels, 1, 9, 1)
-    bx = F.conv2d(F.pad(x, (4, 4, 0, 0), mode="reflect"), kx, groups=channels)
-    by = F.conv2d(F.pad(x, (0, 0, 4, 4), mode="reflect"), ky, groups=channels)
-    bxy = F.conv2d(F.pad(bx, (0, 0, 4, 4), mode="reflect"), ky, groups=channels)
-    grid = bx + by - bxy
-    present = _lattice_amplitude(grid) >= NYQUIST_GRID_FLOOR
-    if not bool(present.any()):
-        return pixels_bchw
-    cap = (
-        _auto_limit(grid)
-        if limit is None
-        else torch.full((x.shape[0],), float(limit), device=x.device)
-    ).view(-1, 1, 1, 1)
-    grid = torch.maximum(torch.minimum(grid, cap), -cap)
-    grid = grid * present.view(-1, 1, 1, 1)
-    out = (x - grid).clamp_(0.0, 1.0)
-    return out.to(pixels_bchw.dtype)
+    height, width = z.shape[-2:]
+    ramp = overlap * scale
+    output = weights = None
+    for top in _tile_starts(height, tile, overlap):
+        for left in _tile_starts(width, tile, overlap):
+            tile_h, tile_w = min(tile, height), min(tile, width)
+            pixels = decode(z[..., top : top + tile_h, left : left + tile_w])
+            if output is None:
+                output = torch.zeros(
+                    (*pixels.shape[:-2], height * scale, width * scale),
+                    device=pixels.device, dtype=torch.float32,
+                )
+                weights = torch.zeros(
+                    height * scale, width * scale, device=pixels.device
+                )
+            mask = (
+                _blend_ramp(tile_h * scale, ramp, top > 0, top + tile_h < height, pixels.device)[:, None]
+                * _blend_ramp(tile_w * scale, ramp, left > 0, left + tile_w < width, pixels.device)[None, :]
+            )
+            rows = slice(top * scale, (top + tile_h) * scale)
+            cols = slice(left * scale, (left + tile_w) * scale)
+            output[..., rows, cols] += pixels.float() * mask
+            weights[rows, cols] += mask
+    return (output / weights).to(pixels.dtype)
+
+
+@contextmanager
+def diffusers_tiling_suspended(vae: Any) -> Iterator[None]:
+    """Decode a diffusers VAE in one pass or through ``decode_tiled`` without
+    it re-tiling each piece; its own tiling stays on for encoding."""
+    enabled = bool(getattr(vae, "use_tiling", False))
+    if enabled:
+        vae.disable_tiling()
+    try:
+        yield
+    finally:
+        if enabled:
+            vae.enable_tiling()
+
+
+def free_device_memory(device: torch.device | str) -> int | None:
+    """Free bytes on a CUDA device, counting the allocator's cached blocks;
+    ``None`` off CUDA or when it cannot be read."""
+    device = torch.device(device)
+    if device.type != "cuda" or not torch.cuda.is_available():
+        return None
+    try:
+        free, _total = torch.cuda.mem_get_info(device)
+    except RuntimeError:
+        return None
+    return free + torch.cuda.memory_reserved(device) - torch.cuda.memory_allocated(device)
+
+
+def decode_within_memory(
+    z: Tensor,
+    *,
+    untiled: Callable[[Tensor], Tensor],
+    tiled: Callable[[Tensor], Tensor],
+    bytes_needed: int,
+    device: torch.device | str,
+    label: str,
+) -> Tensor:
+    """Decode in one pass when it fits, otherwise tiled.
+
+    Free memory is checked first, so a decode that cannot fit skips the
+    doomed attempt and its out-of-memory unwind; an estimate that proves
+    too small still falls back to tiles.
+    """
+    free = free_device_memory(device)
+    if free is None or bytes_needed <= free:
+        try:
+            return untiled(z)
+        except torch.cuda.OutOfMemoryError:
+            pass
+        # Retried outside the handler so the failed attempt's tensors are freed.
+        torch.cuda.empty_cache()
+        logger.warning(
+            "%s VAE decode ran out of memory at %dx%d latent; retrying tiled",
+            label, z.shape[-1], z.shape[-2],
+        )
+    else:
+        logger.info(
+            "%s VAE decode at %dx%d latent exceeds free memory; decoding tiled",
+            label, z.shape[-1], z.shape[-2],
+        )
+    return tiled(z)
+
+
+def decode_items(
+    latents: Tensor,
+    decode: Callable[[Tensor], Tensor],
+    *,
+    scale: int,
+    bytes_per_pixel: int,
+    device: torch.device | str,
+    label: str,
+    finish: Callable[[Tensor], Tensor] = lambda pixels: pixels,
+    tile: int = 128,
+    overlap: int = 32,
+) -> Tensor:
+    """Decode ``latents`` one item at a time (VAE activations grow with the
+    batch, throughput does not), each in one pass when it fits and otherwise
+    tiled. Pixels map from ``[-1, 1]`` to ``[0, 1]``; ``finish`` then runs on
+    the decoding device (degrid, layout) before each item moves to the CPU."""
+    images = []
+    for item in latents.split(1):
+        pixels = decode_within_memory(
+            item,
+            untiled=decode,
+            tiled=lambda latent: decode_tiled(decode, latent, scale=scale, tile=tile, overlap=overlap),
+            bytes_needed=item.shape[-2] * item.shape[-1] * scale * scale * bytes_per_pixel,
+            device=device,
+            label=label,
+        )
+        images.append(finish(((pixels.float() + 1.0) / 2.0).clamp(0.0, 1.0)).cpu())
+    return torch.cat(images)
 
 
 # --- Wan2.1 latent format --------------------------------------------------------------

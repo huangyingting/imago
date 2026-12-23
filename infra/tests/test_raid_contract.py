@@ -16,16 +16,9 @@ DEVELOPER_TASKS = (
     ROOT / "ansible" / "tasks" / "developer-tools.yml"
 ).read_text()
 SHELL_TASKS = (ROOT / "ansible" / "tasks" / "shell.yml").read_text()
-COMFYUI_TASKS = (ROOT / "ansible" / "tasks" / "comfyui.yml").read_text()
 CADDY_TASKS = (ROOT / "ansible" / "tasks" / "caddy.yml").read_text()
 CADDY_SERVICE = (
     ROOT / "ansible" / "templates" / "caddy.service.j2"
-).read_text()
-COMFY_SERVICE_TASKS = (
-    ROOT / "ansible" / "tasks" / "comfy-service.yml"
-).read_text()
-COMFY_SERVICE = (
-    ROOT / "ansible" / "templates" / "comfy.service.j2"
 ).read_text()
 IMAGO_TASKS = (
     ROOT / "ansible" / "tasks" / "imago.yml"
@@ -34,13 +27,6 @@ IMAGO_INSTALLER_PATH = (
     ROOT.parent / "app" / "deploy" / "install-imago-service.sh"
 )
 IMAGO_INSTALLER = IMAGO_INSTALLER_PATH.read_text()
-CUSTOM_NODE_TASKS = (
-    ROOT / "ansible" / "tasks" / "custom-nodes.yml"
-).read_text()
-CUSTOM_NODE_INSTALL_TASKS = (
-    ROOT / "ansible" / "tasks" / "install-custom-node.yml"
-).read_text()
-CUSTOM_NODE_MANIFEST = (ROOT / "custom-nodes.yml").read_text()
 MODEL_TASKS = (ROOT / "ansible" / "tasks" / "models.yml").read_text()
 MODEL_DOWNLOAD_TASKS = (
     ROOT / "ansible" / "tasks" / "download-model.yml"
@@ -66,46 +52,14 @@ STYLE_COLLECTION_PATH = (
 STYLE_METADATA_PATH = (
     ROOT / "lora-catalog" / "krea2" / "styles" / ".imago-metadata.json"
 )
-LORA_COLLECTION_PATHS = tuple(
-    ROOT / "lora-catalog" / directory / ".imago-collection.json"
-    for directory in (
-        "krea2/characters",
-        "krea2/human-controls",
-        "krea2/image-controls",
-        "krea2/independent-characters",
-        "krea2/styles",
-        "moss_image/human-controls",
-        "moss_image/styles",
-    )
-)
-LORA_METADATA_PATHS = tuple(
-    ROOT / "lora-catalog" / directory / ".imago-metadata.json"
-    for directory in (
-        "krea2/characters",
-        "krea2/human-controls",
-        "krea2/image-controls",
-        "krea2/independent-characters",
-        "krea2/styles",
-        "moss_image/human-controls",
-        "moss_image/styles",
-    )
-)
-LORA_EVALUATION_PATHS = tuple(
-    ROOT / "lora-catalog" / directory / ".imago-evaluation.json"
-    for directory in (
-        "krea2/characters",
-        "krea2/human-controls",
-        "krea2/image-controls",
-        "krea2/independent-characters",
-        "krea2/styles",
-    )
-)
+#: Every published LoRA collection: ``lora-catalog/<family>/<collection>/``.
+LORA_COLLECTION_PATHS = tuple(sorted(ROOT.glob("lora-catalog/*/*/.imago-collection.json")))
+LORA_METADATA_PATHS = tuple(sorted(ROOT.glob("lora-catalog/*/*/.imago-metadata.json")))
+LORA_EVALUATION_PATHS = tuple(sorted(ROOT.glob("lora-catalog/*/*/.imago-evaluation.json")))
 BICEP = (ROOT / "azure" / "main.bicep").read_text()
 DEPLOY = (ROOT / "azure" / "deploy.ps1").read_text()
-VM01_DEPLOY = (ROOT / "azure" / "deploy-vm01.ps1").read_text()
-VM03_DEPLOY = (ROOT / "azure" / "deploy-vm03.ps1").read_text()
-VM02_DEPLOY = (ROOT / "azure" / "deploy-vm02.ps1").read_text()
-VM06_DEPLOY = (ROOT / "azure" / "deploy-vm06.ps1").read_text()
+HOST_EXAMPLE = (ROOT / "azure" / "host.example.psd1").read_text()
+IGNORE_RULES = (ROOT.parent / ".gitignore").read_text()
 GITATTRIBUTES = (ROOT.parent / ".gitattributes").read_text()
 
 
@@ -150,119 +104,34 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn("[int]$OsDiskSizeGB = 64", DEPLOY)
         self.assertIn("osDiskSizeGB = @{ value = $OsDiskSizeGB }", DEPLOY)
 
-    def test_vm05_deployment_profile_pins_requested_disk_sizes(self):
-        profile = (ROOT / "azure" / "deploy-vm05.ps1").read_text()
+    def test_host_profiles_are_local_and_the_example_has_placeholders(self):
+        self.assertIn("infra/azure/hosts/", IGNORE_RULES)
+        self.assertEqual(
+            list((ROOT / "azure").glob("deploy-*.ps1")),
+            [],
+            "per-host wrappers belong in ignored hosts/<vm-name>.psd1 files",
+        )
+        self.assertIn("Import-PowerShellDataFile ./hosts/<vm-name>.psd1", HOST_EXAMPLE)
+        self.assertIn("./deploy.ps1 @p", HOST_EXAMPLE)
         for expected in (
-            "[string]$SubscriptionId = '***REMOVED-SUBSCRIPTION***'",
-            "SubscriptionId = $SubscriptionId",
-            "ResourceGroup = 'VM05'",
-            "Location = 'indonesiacentral'",
-            "VmName = 'VM05'",
-            "VmSize = 'Standard_NC40ads_H100_v5'",
-            "VmPriority = 'Spot'",
-            "DataDiskSizeGB = 256",
-            "DataDiskStorageAccountType = 'StandardSSD_LRS'",
-            "OsDiskSizeGB = 128",
+            "SubscriptionId = '00000000-0000-0000-0000-000000000000'",
             "AdminUsername = 'azureuser'",
-            "SshSourceAddressPrefix = $SshSourceAddressPrefix",
-            "SkipModelDownloads = $SkipModelDownloads",
+            "SshPort = 2222",
+            "SshPublicKeyFile = ",
+            "SshPrivateKeyFile = ",
+            "VmTags = @{",
         ):
-            self.assertIn(expected, profile)
+            self.assertIn(expected, HOST_EXAMPLE)
+        self.assertNotIn("SshSourceAddressPrefix =", HOST_EXAMPLE)
+        self.assertIn("-GuestConfigurationTags models", HOST_EXAMPLE)
 
-    def test_vm01_deployment_profile_pins_requested_infrastructure(self):
-        expected_values = (
-            "SubscriptionId = '***REMOVED-SUBSCRIPTION***'",
-            "ResourceGroup = 'VM01'",
-            "Location = 'indonesiacentral'",
-            "VmName = 'VM01'",
-            "VmSize = 'Standard_NC40ads_H100_v5'",
-            "VmPriority = 'Spot'",
-            "DataDiskSizeGB = 128",
-            "DataDiskStorageAccountType = 'StandardSSD_LRS'",
-            "AdminUsername = 'azureuser'",
-            "SshPublicKeyFile = 'C:\\path\\to\\worker-key.pub'",
-            "SshPrivateKeyFile = 'C:\\path\\to\\worker-key.pem'",
-            "[string]$SshSourceAddressPrefix",
-            "SshSourceAddressPrefix = $SshSourceAddressPrefix",
+    def test_deployment_prompts_for_missing_model_tokens(self):
+        self.assertIn("Read-Host 'Civitai API token' -AsSecureString", DEPLOY)
+        self.assertIn("Read-Host 'Hugging Face read token' -AsSecureString", DEPLOY)
+        self.assertLess(
+            DEPLOY.index("Read-Host 'Civitai API token'"),
+            DEPLOY.index("CivitaiToken is required for model downloads"),
         )
-        for expected_value in expected_values:
-            self.assertIn(expected_value, VM01_DEPLOY)
-        self.assertIn("Read-Host 'Civitai API token' -AsSecureString", VM01_DEPLOY)
-        self.assertIn("Join-Path $PSScriptRoot 'deploy.ps1'", VM01_DEPLOY)
-        self.assertIn("CostControl = 'Ignore'", VM01_DEPLOY)
-        self.assertIn("SecurityControl = 'Ignore'", VM01_DEPLOY)
-
-    def test_vm03_deployment_profile_pins_requested_infrastructure(self):
-        expected_values = (
-            "SubscriptionId = '***REMOVED-SUBSCRIPTION***'",
-            "ResourceGroup = 'VM03'",
-            "Location = 'southeastasia'",
-            "VmName = 'VM03'",
-            "VmSize = 'Standard_NC24ads_A100_v4'",
-            "VmPriority = 'Spot'",
-            "DataDiskSizeGB = 128",
-            "DataDiskStorageAccountType = 'StandardSSD_LRS'",
-            "AdminUsername = 'azureuser'",
-            "SshPublicKeyFile = 'C:\\path\\to\\worker-key.pub'",
-            "SshPrivateKeyFile = 'C:\\path\\to\\worker-key.pem'",
-            "[string]$SshSourceAddressPrefix",
-            "SshSourceAddressPrefix = $SshSourceAddressPrefix",
-        )
-        for expected_value in expected_values:
-            self.assertIn(expected_value, VM03_DEPLOY)
-        self.assertIn("Read-Host 'Civitai API token' -AsSecureString", VM03_DEPLOY)
-        self.assertIn("Join-Path $PSScriptRoot 'deploy.ps1'", VM03_DEPLOY)
-        self.assertIn("Region = 'SoutheastAsia'", VM03_DEPLOY)
-        self.assertIn("Workload = 'Imago'", VM03_DEPLOY)
-        self.assertNotIn("AvailabilityZone", VM03_DEPLOY)
-        self.assertNotIn("0.0.0.0/0", VM03_DEPLOY)
-        self.assertNotIn("0.0.0.0/0", VM01_DEPLOY)
-
-    def test_vm02_deployment_profile_pins_requested_infrastructure(self):
-        expected_values = (
-            "SubscriptionId = '***REMOVED-SUBSCRIPTION***'",
-            "ResourceGroup = 'VM02'",
-            "Location = 'malaysiawest'",
-            "VmName = 'VM02'",
-            "VmSize = 'Standard_NC40ads_H100_v5'",
-            "VmPriority = 'Spot'",
-            "DataDiskSizeGB = 128",
-            "DataDiskStorageAccountType = 'StandardSSD_LRS'",
-            "AdminUsername = 'azureuser'",
-            "SshPublicKeyFile = 'C:\\path\\to\\worker-key.pub'",
-            "SshPrivateKeyFile = 'C:\\path\\to\\worker-key.pem'",
-            "SshSourceAddressPrefix = '0.0.0.0/0'",
-        )
-        for expected_value in expected_values:
-            self.assertIn(expected_value, VM02_DEPLOY)
-        self.assertIn("Read-Host 'Civitai API token' -AsSecureString", VM02_DEPLOY)
-        self.assertIn("Join-Path $PSScriptRoot 'deploy.ps1'", VM02_DEPLOY)
-        self.assertIn("Region = 'MalaysiaWest'", VM02_DEPLOY)
-        self.assertIn("Workload = 'Imago'", VM02_DEPLOY)
-        self.assertNotIn("AvailabilityZone", VM02_DEPLOY)
-
-    def test_vm06_deployment_profile_pins_requested_infrastructure(self):
-        expected_values = (
-            "SubscriptionId = '***REMOVED-SUBSCRIPTION***'",
-            "ResourceGroup = 'VM06'",
-            "Location = 'malaysiawest'",
-            "VmName = 'VM06'",
-            "VmSize = 'Standard_NC40ads_H100_v5'",
-            "VmPriority = 'Spot'",
-            "DataDiskSizeGB = 128",
-            "DataDiskStorageAccountType = 'StandardSSD_LRS'",
-            "AdminUsername = 'azureuser'",
-            "SshPublicKeyFile = 'C:\\path\\to\\worker-key.pub'",
-            "SshPrivateKeyFile = 'C:\\path\\to\\worker-key.pem'",
-            "SshSourceAddressPrefix = '0.0.0.0/0'",
-        )
-        for expected_value in expected_values:
-            self.assertIn(expected_value, VM06_DEPLOY)
-        self.assertIn("Read-Host 'Civitai API token' -AsSecureString", VM06_DEPLOY)
-        self.assertIn("Join-Path $PSScriptRoot 'deploy.ps1'", VM06_DEPLOY)
-        self.assertIn("Region = 'MalaysiaWest'", VM06_DEPLOY)
-        self.assertIn("Workload = 'Imago'", VM06_DEPLOY)
-        self.assertNotIn("AvailabilityZone", VM06_DEPLOY)
 
     def test_vm_tags_are_forwarded_to_the_bicep_vm_resource(self):
         self.assertIn("param vmTags object = {}", BICEP)
@@ -364,8 +233,12 @@ class RaidContractTests(unittest.TestCase):
         self.assertNotIn("& $script:Wsl.Source chmod ", DEPLOY)
         self.assertNotIn("& $script:Wsl.Source rm ", DEPLOY)
 
-    def test_ssh_uses_port_2222_at_guest_subnet_and_nic(self):
-        self.assertIn("var sshPort = 2222", BICEP)
+    def test_ssh_uses_the_configured_port_at_guest_subnet_and_nic(self):
+        self.assertIn("@minValue(1024)\n@maxValue(65535)\nparam sshPort int\n", BICEP)
+        self.assertNotIn("var sshPort", BICEP)
+        self.assertIn("[int]$SshPort,", DEPLOY)
+        self.assertIn("sshPort = @{ value = $SshPort }", DEPLOY)
+        self.assertIn("$deployedSshPort -ne $SshPort", DEPLOY)
         self.assertIn("resource subnetNetworkSecurityGroup", BICEP)
         self.assertIn("resource nicNetworkSecurityGroup", BICEP)
         self.assertEqual(BICEP.count("securityRules: networkSecurityRules"), 2)
@@ -382,9 +255,9 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn("sport = :__SSH_PORT__", BICEP)
         self.assertIn("sport = :22", BICEP)
         self.assertIn("ansible_port: 2222", INVENTORY)
-        self.assertIn("ansible_port = $sshPort", DEPLOY)
+        self.assertIn("ansible_port = $deployedSshPort", DEPLOY)
 
-    def test_http_and_https_are_open_at_subnet_and_nic_but_8080_is_not(self):
+    def test_http_and_https_are_open_at_subnet_and_nic(self):
         self.assertIn("var networkSecurityRules = [", BICEP)
         self.assertIn("name: 'AllowHttpFromInternet'", BICEP)
         self.assertIn("name: 'AllowHttpsFromInternet'", BICEP)
@@ -393,7 +266,6 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn("sourceAddressPrefix: 'Internet'", BICEP)
         self.assertIn("destinationPortRange: '80'", BICEP)
         self.assertIn("destinationPortRange: '443'", BICEP)
-        self.assertNotIn("destinationPortRange: '8080'", BICEP)
         self.assertEqual(BICEP.count("securityRules: networkSecurityRules"), 2)
 
     def test_creation_requires_opt_in_and_pristine_disks(self):
@@ -435,19 +307,15 @@ class RaidContractTests(unittest.TestCase):
     def test_deployment_runs_raid_automation_after_azure(self):
         self.assertIn("[Alias('SkipRaidConfiguration')]", DEPLOY)
         self.assertIn("[switch]$SkipGuestConfiguration", DEPLOY)
-        self.assertIn("[ValidateSet('azureuser')]", DEPLOY)
+        self.assertIn("[string]$AdminUsername,", DEPLOY)
+        self.assertIn("param adminUsername string\n", BICEP)
         self.assertIn("$outputs.publicIpAddress.value", DEPLOY)
         self.assertIn("raid_allow_create = $true", DEPLOY)
         self.assertIn(
             "raid_allow_format_existing = [bool]$AllowExistingRaidFormat",
             DEPLOY,
         )
-        for profile in (VM01_DEPLOY, VM03_DEPLOY, VM02_DEPLOY, VM06_DEPLOY):
-            self.assertIn("[switch]$AllowExistingRaidFormat", profile)
-            self.assertIn(
-                "AllowExistingRaidFormat = $AllowExistingRaidFormat",
-                profile,
-            )
+        self.assertIn("[switch]$AllowExistingRaidFormat", DEPLOY)
         self.assertIn("$script:Wsl.Source --exec chmod 0600", DEPLOY)
         self.assertIn("$script:Wsl.Source --exec rm -rf", DEPLOY)
         self.assertIn("command -v ansible-playbook", DEPLOY)
@@ -464,7 +332,7 @@ class RaidContractTests(unittest.TestCase):
             ),
         )
 
-    def test_playbook_orders_raid_comfyui_custom_nodes_and_models(self):
+    def test_playbook_orders_raid_models_and_imago(self):
         imports = [
             "tasks/system.yml",
             "tasks/nvidia.yml",
@@ -472,10 +340,7 @@ class RaidContractTests(unittest.TestCase):
             "tasks/developer-tools.yml",
             "tasks/shell.yml",
             "tasks/caddy.yml",
-            "tasks/comfyui.yml",
-            "tasks/custom-nodes.yml",
             "tasks/models.yml",
-            "tasks/comfy-service.yml",
             "tasks/imago.yml",
         ]
         for task_file in imports:
@@ -494,22 +359,10 @@ class RaidContractTests(unittest.TestCase):
         )
         self.assertLess(
             PLAYBOOK.index("tasks/caddy.yml"),
-            PLAYBOOK.index("tasks/comfyui.yml"),
-        )
-        self.assertLess(
-            PLAYBOOK.index("tasks/comfyui.yml"),
-            PLAYBOOK.index("tasks/custom-nodes.yml"),
-        )
-        self.assertLess(
-            PLAYBOOK.index("tasks/custom-nodes.yml"),
             PLAYBOOK.index("tasks/models.yml"),
         )
         self.assertLess(
             PLAYBOOK.index("tasks/models.yml"),
-            PLAYBOOK.index("tasks/comfy-service.yml"),
-        )
-        self.assertLess(
-            PLAYBOOK.index("tasks/comfy-service.yml"),
             PLAYBOOK.index("tasks/imago.yml"),
         )
         self.assertEqual(
@@ -646,157 +499,6 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn('source "$NVM_DIR/nvm.sh"', SHELL_TASKS)
         self.assertNotIn("bash_completion", SHELL_TASKS)
 
-    def test_comfyui_is_pinned_under_data_with_cuda_pytorch(self):
-        self.assertIn("comfyui_path: /data/ComfyUI", PLAYBOOK)
-        self.assertIn("Comfy-Org/ComfyUI.git", PLAYBOOK)
-        self.assertIn(
-            "comfyui_revision: 3345662d7ab15b79fad722a618152b8d3d4dc7a7",
-            PLAYBOOK,
-        )
-        self.assertIn('version: "{{ comfyui_revision }}"', COMFYUI_TASKS)
-        self.assertIn("update: true", COMFYUI_TASKS)
-        self.assertIn("force: false", COMFYUI_TASKS)
-        self.assertNotIn("origin/HEAD", COMFYUI_TASKS)
-        self.assertIn("^[0-9a-f]{40}$", COMFYUI_TASKS)
-        self.assertIn("comfyui_local_revision.stdout", COMFYUI_TASKS)
-        self.assertIn("== comfyui_revision", COMFYUI_TASKS)
-        self.assertIn('virtualenv: "{{ comfyui_path }}/.venv"', COMFYUI_TASKS)
-        self.assertIn('requirements: "{{ comfyui_path }}/requirements.txt"', COMFYUI_TASKS)
-        self.assertIn('dest: "{{ comfyui_path }}/run.sh"', COMFYUI_TASKS)
-        self.assertIn("source .venv/bin/activate", COMFYUI_TASKS)
-        self.assertIn(
-            "exec python main.py --listen 127.0.0.1 --port 8080", COMFYUI_TASKS
-        )
-        self.assertNotIn("python main.py --listen --port 8080", COMFYUI_TASKS)
-        self.assertIn("mode: '0755'", COMFYUI_TASKS)
-        self.assertIn("https://download.pytorch.org/whl/cu130", COMFYUI_TASKS)
-        self.assertIn("torch.cuda.is_available()", COMFYUI_TASKS)
-
-    def test_custom_node_manifest_tracks_requested_repositories(self):
-        requested_repositories = (
-            "Suzie1/ComfyUI_Comfyroll_CustomNodes",
-            "ltdrdata/ComfyUI-Impact-Subpack",
-            "rgthree/rgthree-comfy",
-            "kijai/ComfyUI-KJNodes",
-            "chrisgoringe/cg-use-everywhere",
-            "cubiq/ComfyUI_essentials",
-            "sooxt98/comfyui_longcat_image",
-            "ssitu/ComfyUI_UltimateSDUpscale",
-            "lrzjason/Comfyui-LatentUtils",
-            "nkchocoai/ComfyUI-SaveImageWithMetaData",
-            "erosDiffusion/ComfyUI-EulerDiscreteScheduler",
-            "alexopus/ComfyUI-Image-Saver",
-            "ai-joe-git/ComfyUI-Simple-Prompt-Batcher",
-            "numz/ComfyUI-SeedVR2_VideoUpscaler",
-            "ltdrdata/was-node-suite-comfyui",
-            "martin-rizzo/ComfyUI-ZImagePowerNodes",
-            "BigStationW/ComfyUi-ConditioningNoiseInjection",
-            "ltdrdata/ComfyUI-Impact-Pack",
-            "harukimix/KreaSeedVarianceEnhancer",
-            "ClownsharkBatwing/RES4LYF",
-        )
-        requested_destinations = (
-            "ComfyUI_Comfyroll_CustomNodes",
-            "ComfyUI-Impact-Subpack",
-            "rgthree-comfy",
-            "ComfyUI-KJNodes",
-            "cg-use-everywhere",
-            "ComfyUI_essentials",
-            "comfyui_longcat_image",
-            "ComfyUI_UltimateSDUpscale",
-            "Comfyui-LatentUtils",
-            "ComfyUI-SaveImageWithMetaData",
-            "ComfyUI-EulerDiscreteScheduler",
-            "ComfyUI-Image-Saver",
-            "ComfyUI-Simple-Prompt-Batcher",
-            "ComfyUI-SeedVR2_VideoUpscaler",
-            "was-node-suite-comfyui",
-            "ComfyUI-ZImagePowerNodes",
-            "ComfyUi-ConditioningNoiseInjection",
-            "ComfyUI-Impact-Pack",
-            "KreaSeedVarianceEnhancer",
-            "RES4LYF",
-        )
-        for repository in requested_repositories:
-            self.assertIn(f"repository: https://github.com/{repository}", CUSTOM_NODE_MANIFEST)
-        for destination in requested_destinations:
-            self.assertIn(f"destination: {destination}", CUSTOM_NODE_MANIFEST)
-        revisions = re.findall(
-            r"(?m)^    revision: ([0-9a-f]{40})$",
-            CUSTOM_NODE_MANIFEST,
-        )
-        self.assertEqual(len(revisions), 20)
-        self.assertEqual(len(set(revisions)), 20)
-        self.assertNotIn("VibeVoice-ComfyUI", CUSTOM_NODE_MANIFEST)
-        self.assertNotIn("vibevoice", MODEL_MANIFEST)
-        self.assertIn(
-            'path: "{{ comfyui_path }}/custom_nodes/VibeVoice-ComfyUI"',
-            CUSTOM_NODE_TASKS,
-        )
-        self.assertIn(
-            'path: "{{ imago_model_root }}/vibevoice"',
-            CUSTOM_NODE_TASKS,
-        )
-
-    def test_custom_nodes_are_cloned_recursively_and_verified(self):
-        self.assertIn(
-            "ansible.builtin.include_tasks: install-custom-node.yml",
-            CUSTOM_NODE_TASKS,
-        )
-        self.assertIn("ansible.builtin.git:", CUSTOM_NODE_INSTALL_TASKS)
-        self.assertIn("force: false", CUSTOM_NODE_INSTALL_TASKS)
-        self.assertIn("update: true", CUSTOM_NODE_INSTALL_TASKS)
-        self.assertIn("recursive: true", CUSTOM_NODE_INSTALL_TASKS)
-        self.assertIn("track_submodules: false", CUSTOM_NODE_INSTALL_TASKS)
-        self.assertIn("retries: 3", CUSTOM_NODE_INSTALL_TASKS)
-        self.assertIn("until: custom_node_checkout is succeeded", CUSTOM_NODE_INSTALL_TASKS)
-        self.assertIn("remote\n      - get-url\n      - origin", CUSTOM_NODE_INSTALL_TASKS)
-        self.assertIn("rev-parse\n      - HEAD", CUSTOM_NODE_INSTALL_TASKS)
-        self.assertNotIn("origin/HEAD", CUSTOM_NODE_INSTALL_TASKS)
-        self.assertIn("custom_node.revision", CUSTOM_NODE_TASKS)
-        self.assertIn(
-            'version: "{{ custom_node.revision }}"',
-            CUSTOM_NODE_INSTALL_TASKS,
-        )
-        self.assertIn(
-            'become_user: "{{ worker_admin_user }}"', CUSTOM_NODE_INSTALL_TASKS
-        )
-        self.assertIn("Inspect custom node requirements", CUSTOM_NODE_INSTALL_TASKS)
-        self.assertIn("ansible.builtin.pip:", CUSTOM_NODE_INSTALL_TASKS)
-        self.assertIn("/requirements.txt", CUSTOM_NODE_INSTALL_TASKS)
-        self.assertIn('virtualenv: "{{ comfyui_path }}/.venv"', CUSTOM_NODE_INSTALL_TASKS)
-        self.assertIn("custom_node_requirements.stat.isreg", CUSTOM_NODE_INSTALL_TASKS)
-        self.assertNotIn("{{ custom_node.destination }}/.venv", CUSTOM_NODE_INSTALL_TASKS)
-        self.assertIn("Verify the combined ComfyUI Python environment", CUSTOM_NODE_TASKS)
-        self.assertIn("- check", CUSTOM_NODE_TASKS)
-
-    def test_optional_kernels_are_constrained_before_dependency_validation(self):
-        self.assertIn("pip\n      - show\n      - kernels", CUSTOM_NODE_TASKS)
-        self.assertIn("failed_when: comfyui_kernels_package.rc not in [0, 1]", CUSTOM_NODE_TASKS)
-        self.assertIn("name: kernels==0.9.0", CUSTOM_NODE_TASKS)
-        self.assertIn("when: comfyui_kernels_package.rc == 0", CUSTOM_NODE_TASKS)
-        self.assertIn("when: comfyui_kernels_constraint.changed", CUSTOM_NODE_TASKS)
-        self.assertLess(
-            CUSTOM_NODE_TASKS.index("name: kernels==0.9.0"),
-            CUSTOM_NODE_TASKS.index("Verify the combined ComfyUI Python environment"),
-        )
-
-    def test_custom_node_submodules_ignore_only_untracked_runtime_artifacts(self):
-        self.assertEqual(
-            CUSTOM_NODE_INSTALL_TASKS.count('"submodule.$name.ignore" untracked'),
-            2,
-        )
-        checkout_task = 'name: "Check out custom node | {{ custom_node.name }}"'
-        first_ignore = CUSTOM_NODE_INSTALL_TASKS.find(
-            '"submodule.$name.ignore" untracked'
-        )
-        second_ignore = CUSTOM_NODE_INSTALL_TASKS.rfind(
-            '"submodule.$name.ignore" untracked'
-        )
-        self.assertLess(first_ignore, CUSTOM_NODE_INSTALL_TASKS.index(checkout_task))
-        self.assertGreater(second_ignore, CUSTOM_NODE_INSTALL_TASKS.index(checkout_task))
-        self.assertNotIn('"submodule.$name.ignore" all', CUSTOM_NODE_INSTALL_TASKS)
-
     def test_model_manifest_pins_requested_assets_and_integrity(self):
         requested_destinations = (
             "diffusion_models/krea2/krea2-moody-mix__v7.0-bf16.safetensors",
@@ -814,7 +516,6 @@ class RaidContractTests(unittest.TestCase):
             "vae/qwen-image-16ch__bf16.safetensors",
             "text_encoders/qwen3-vl-4b__bf16.safetensors",
             "SEEDVR2/seedvr2_ema_7b_fp16.safetensors",
-            "SEEDVR2/seedvr2_ema_7b_fp8_e4m3fn_mixed_block35_fp16.safetensors",
             "SEEDVR2/ema_vae_fp16.safetensors",
             "upscale_models/4x-UltraSharpV2_Lite.pth",
             "upscale_models/2xNomosUni_esrgan_multijpg.safetensors",
@@ -854,7 +555,6 @@ class RaidContractTests(unittest.TestCase):
         )
         for destination in requested_destinations:
             self.assertIn(f"destination: {destination}", MODEL_MANIFEST)
-        self.assertNotIn("qwen3VL4BAbliteratedComfyui_v10.safetensors", MODEL_MANIFEST)
         self.assertIn("models/3339723?fileId=3226331", MODEL_MANIFEST)
         self.assertIn("models/3327891?fileId=3213802", MODEL_MANIFEST)
         self.assertIn("models/3166887?fileId=3047319", MODEL_MANIFEST)
@@ -913,32 +613,11 @@ class RaidContractTests(unittest.TestCase):
         self.assertNotIn("/resolve/main/", MODEL_MANIFEST)
         self.assertNotIn("token=", MODEL_MANIFEST.lower())
         self.assertIn(
-            'loop: "{{ comfyui_model_assets + comfyui_lora_assets }}"',
+            'loop: "{{ model_assets + lora_assets }}"',
             MODEL_TASKS,
         )
         self.assertNotIn("model-blueprint.yml", PLAYBOOK)
         self.assertIn("| unique", MODEL_TASKS)
-        self.assertIn(
-            "comfyui_obsolete_lora_directories is sequence",
-            MODEL_TASKS,
-        )
-        self.assertIn(
-            "obsolete_lora_directory is match"
-            "('^loras/[A-Za-z0-9._-]+$')",
-            MODEL_TASKS,
-        )
-        self.assertIn(
-            "Remove superseded LoRA collection directories",
-            IMAGO_TASKS,
-        )
-        self.assertLess(
-            IMAGO_TASKS.index(
-                "Install and start imago with its application-owned installer"
-            ),
-            IMAGO_TASKS.index(
-                "Remove superseded LoRA collection directories"
-            ),
-        )
 
     def test_independent_character_catalog_is_installed_after_weights(self):
         collection = json.loads(
@@ -1012,7 +691,7 @@ class RaidContractTests(unittest.TestCase):
                 "itsjust-stila",
             },
         )
-        self.assertIn("comfyui_lora_catalog_files is sequence", MODEL_TASKS)
+        self.assertIn("lora_catalog_files is sequence", MODEL_TASKS)
         self.assertIn(
             "Install verified LoRA catalog files",
             MODEL_TASKS,
@@ -1022,7 +701,7 @@ class RaidContractTests(unittest.TestCase):
             MODEL_TASKS,
         )
         self.assertLess(
-            MODEL_TASKS.index("Install pinned ComfyUI model assets"),
+            MODEL_TASKS.index("Install pinned model assets"),
             MODEL_TASKS.index("Install verified LoRA catalog files"),
         )
         self.assertIn(
@@ -1044,18 +723,16 @@ class RaidContractTests(unittest.TestCase):
             for path in LORA_METADATA_PATHS
         }
 
-        self.assertEqual(
-            set(collections),
-            {
-                "krea2/characters",
-                "krea2/human-controls",
-                "krea2/image-controls",
-                "krea2/independent-characters",
-                "krea2/styles",
-                "moss_image/human-controls",
-                "moss_image/styles",
-            },
-        )
+        catalogs = {
+            path.relative_to(ROOT / "lora-catalog").as_posix()
+            for path in ROOT.glob("lora-catalog/*/*/")
+        }
+        self.assertTrue(collections)
+        self.assertEqual(set(collections), catalogs)
+        self.assertEqual(set(metadata), catalogs)
+        # Collections belong to a family that a declared bundle renders.
+        families = set(re.findall(r"^    family: (\S+)$", MODEL_MANIFEST, re.M))
+        self.assertLessEqual({directory.split("/")[0] for directory in catalogs}, families)
         for directory, collection in collections.items():
             self.assertTrue(collection["items"], directory)
             self.assertEqual(
@@ -1128,28 +805,12 @@ class RaidContractTests(unittest.TestCase):
         )
         self.assertEqual(mjcn_source["trigger_policy"], "required_one")
         self.assertEqual(mjcn_source["trigger_words"], ["MJCN_Style"])
-        item_ids = {entry["id"] for entry in collection["items"]}
-        for retired in ("frosted-gothic", "kreakult", "kreapinup", "voyespy-epoch-16", "cyberpunk-krea2"):
-            self.assertNotIn(retired, item_ids)
         self.assertIn(
             "lora-catalog/krea2/styles/.imago-collection.json",
             MODEL_MANIFEST,
         )
         self.assertIn(
             "lora-catalog/krea2/styles/.imago-metadata.json",
-            MODEL_MANIFEST,
-        )
-        self.assertNotIn(
-            "destination: loras/authorized-styles",
-            MODEL_MANIFEST,
-        )
-        self.assertNotIn(
-            "source: lora-catalog/authorized-styles",
-            MODEL_MANIFEST,
-        )
-        self.assertIn(
-            "comfyui_obsolete_lora_directories:\n"
-            "  - loras/authorized-styles",
             MODEL_MANIFEST,
         )
 
@@ -1335,6 +996,10 @@ class RaidContractTests(unittest.TestCase):
             "krea2/independent-characters": ("independent-characters", 0),
             "krea2/styles": ("styles", 11),
         }
+        self.assertEqual(
+            {path.parent.relative_to(ROOT / "lora-catalog").as_posix() for path in LORA_EVALUATION_PATHS},
+            set(expected),
+        )
 
         for path in LORA_EVALUATION_PATHS:
             payload = json.loads(path.read_text(encoding="utf-8"))
@@ -1360,7 +1025,7 @@ class RaidContractTests(unittest.TestCase):
             IMAGO_TASKS,
         )
         self.assertIn(
-            'loop: "{{ comfyui_lora_catalog_files }}"',
+            'loop: "{{ lora_catalog_files }}"',
             IMAGO_TASKS,
         )
         self.assertIn(
@@ -1418,13 +1083,7 @@ class RaidContractTests(unittest.TestCase):
             "requested_model_download_authentications",
             PLAYBOOK,
         )
-        self.assertIn("[switch]$SkipHuggingFaceModels", VM06_DEPLOY)
-        self.assertIn(
-            "SkipHuggingFaceModels = $SkipHuggingFaceModels",
-            VM06_DEPLOY,
-        )
-        self.assertIn("[switch]$ModelDownloadsOnly", VM06_DEPLOY)
-        self.assertIn("GuestConfigurationTags = if ($ModelDownloadsOnly)", VM06_DEPLOY)
+        self.assertIn("[switch]$SkipHuggingFaceModels", DEPLOY)
         self.assertIn("[string[]]$GuestConfigurationTags = @()", DEPLOY)
         self.assertIn("'--tags'", DEPLOY)
         self.assertIn("($GuestConfigurationTags -join ',')", DEPLOY)
@@ -1472,90 +1131,37 @@ class RaidContractTests(unittest.TestCase):
             (ROOT / "ansible" / "templates" / "Caddyfile.j2").exists()
         )
 
-    def test_comfy_service_is_hardened_disabled_by_default_and_loopback_only(self):
-        self.assertIn(
-            "dest: /etc/systemd/system/comfy.service", COMFY_SERVICE_TASKS
+    def test_models_install_into_the_imago_model_root(self):
+        self.assertIn("imago_model_root: /data/ComfyUI/models", PLAYBOOK)
+        self.assertIn('path: "{{ imago_model_root }}"', MODEL_TASKS)
+
+    def test_hub_urls_keep_upstream_paths_not_local_names(self):
+        # Local destinations use the "<slug>__<variant>" layout, which upstream
+        # repositories do not. A Hub URL ending in such a destination means a
+        # rename rewrote the download path as well, and the pinned URL 404s.
+        entries = re.findall(
+            r"url:(?:[ \t]*>-)?\s+(\S+)\s+destination:[ \t]*([^\n]+)",
+            MODEL_MANIFEST,
         )
-        self.assertIn("name: comfy.service", COMFY_SERVICE_TASKS)
-        self.assertIn("comfyui_service_enabled: false", PLAYBOOK)
-        self.assertIn("enabled: \"{{ comfyui_service_enabled | default(false) | bool }}\"", COMFY_SERVICE_TASKS)
-        self.assertIn("state: \"{{ 'started' if (comfyui_service_enabled | default(false) | bool) else 'stopped' }}\"", COMFY_SERVICE_TASKS)
-        self.assertIn("when: comfyui_service_enabled | default(false) | bool", COMFY_SERVICE_TASKS)
-        self.assertIn("when: not (comfyui_service_enabled | default(false) | bool)", COMFY_SERVICE_TASKS)
-        self.assertIn("UnitFileState=disabled", COMFY_SERVICE_TASKS)
-        self.assertIn("ActiveState=inactive", COMFY_SERVICE_TASKS)
-        self.assertIn("notify: Restart ComfyUI", COMFY_SERVICE_TASKS)
-        self.assertIn("ansible.builtin.meta: flush_handlers", COMFY_SERVICE_TASKS)
-        self.assertIn("Disable an existing ComfyUI service before runtime updates", COMFYUI_TASKS)
-        self.assertIn("comfy_existing_unit.stat.exists", COMFYUI_TASKS)
-        self.assertLess(
-            COMFYUI_TASKS.index("Disable an existing ComfyUI service before runtime updates"),
-            COMFYUI_TASKS.index("Check out the reviewed ComfyUI revision"),
+        catalog_files = MODEL_MANIFEST.count("\n    source: lora-catalog/")
+        self.assertEqual(
+            len(entries),
+            MODEL_MANIFEST.count("\n    destination: ") - catalog_files,
         )
-        self.assertIn("comfyui_restart_marker_path", COMFYUI_TASKS)
-        self.assertIn("comfyui_restart_marker_path", CUSTOM_NODE_TASKS)
-        self.assertIn("comfyui_restart_marker_path", COMFY_SERVICE_TASKS)
-        self.assertIn(
-            ".comfyui-provisioning-restart-required", PLAYBOOK
-        )
-        self.assertIn("comfyui_restart_required: true", COMFYUI_TASKS)
-        self.assertLess(
-            COMFYUI_TASKS.index("Verify ComfyUI can use CUDA"),
-            COMFYUI_TASKS.index("Record a validated ComfyUI runtime change"),
-        )
-        self.assertLess(
-            COMFYUI_TASKS.index(
-                "Protect ComfyUI restart intent before runtime updates"
-            ),
-            COMFYUI_TASKS.index("Check out the reviewed ComfyUI revision"),
-        )
-        self.assertLess(
-            CUSTOM_NODE_TASKS.index(
-                "Protect ComfyUI restart intent before custom-node updates"
-            ),
-            CUSTOM_NODE_TASKS.index(
-                "Update ComfyUI custom-node repositories"
-            ),
-        )
-        self.assertLess(
-            CUSTOM_NODE_TASKS.index(
-                "Update ComfyUI custom-node repositories"
-            ),
-            CUSTOM_NODE_TASKS.index(
-                "Verify the combined ComfyUI Python environment"
-            ),
-        )
-        self.assertLess(
-            COMFY_SERVICE_TASKS.index(
-                "Protect ComfyUI restart intent before unit updates"
-            ),
-            COMFY_SERVICE_TASKS.index(
-                "Install the ComfyUI systemd service"
-            ),
-        )
-        self.assertIn(
-            "comfyui_restart_required: true", CUSTOM_NODE_INSTALL_TASKS
-        )
-        self.assertIn("notify: Restart ComfyUI", CUSTOM_NODE_TASKS)
-        self.assertIn("name: Restart ComfyUI", PLAYBOOK)
-        self.assertIn("enabled: \"{{ comfyui_service_enabled | default(false) | bool }}\"", PLAYBOOK)
-        self.assertIn("state: \"{{ 'restarted' if (comfyui_service_enabled | default(false) | bool) else 'stopped' }}\"", PLAYBOOK)
-        self.assertIn("notify: Clear ComfyUI restart request", PLAYBOOK)
-        self.assertIn("name: Clear ComfyUI restart request", PLAYBOOK)
-        self.assertIn("host: 127.0.0.1", COMFY_SERVICE_TASKS)
-        self.assertIn("port: 8080", COMFY_SERVICE_TASKS)
-        self.assertIn("User={{ worker_admin_user }}", COMFY_SERVICE)
-        self.assertIn("Group={{ worker_admin_group }}", COMFY_SERVICE)
-        self.assertIn("Environment=HOME={{ comfyui_path }}", COMFY_SERVICE)
-        self.assertIn("After=cloud-init.service data.mount", COMFY_SERVICE)
-        self.assertIn("ExecStart={{ comfyui_path }}/run.sh", COMFY_SERVICE)
-        self.assertIn("Restart=on-failure", COMFY_SERVICE)
-        self.assertIn("NoNewPrivileges=true", COMFY_SERVICE)
-        self.assertIn("ProtectSystem=strict", COMFY_SERVICE)
-        self.assertIn("imago_model_root", COMFY_SERVICE)
+        renamed = [
+            url
+            for url, destination in entries
+            if "huggingface.co/" in url
+            and "__" in destination.strip().rsplit("/", 1)[-1]
+            and url.endswith("/" + destination.strip())
+        ]
+        self.assertEqual(renamed, [])
 
     def test_imago_source_tracks_remote_default_and_installer_runs_last(self):
-        self.assertIn("worker_admin_user == 'azureuser'", IMAGO_TASKS)
+        self.assertIn(
+            'IMAGO_SERVICE_USER: "{{ worker_admin_user }}"', IMAGO_TASKS
+        )
+        self.assertIn("IMAGO_SERVICE_USER:-", IMAGO_INSTALLER)
         self.assertIn(
             "imago_repository: https://github.com/huangyingting/imago.git",
             PLAYBOOK,

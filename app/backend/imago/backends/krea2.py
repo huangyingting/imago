@@ -2,46 +2,32 @@
 
 from __future__ import annotations
 
-import gc
-import threading
-import time
-import weakref
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable
 
 from torch import Tensor
 
-from .. import enhancers, loaders, memory_admission, performance
-from ..pipeline import (
-    Krea2Models,
-    Krea2Pipeline,
-    RuntimeAdapterWindow,
-    SharedModels,
-)
+from .. import depth_estimation, enhancers, loaders
+from . import krea2_relay
+from . import krea2_loading
+from .krea2_pipeline import Krea2Models, Krea2Pipeline, RuntimeAdapterWindow
 from ..planning import resolve_execution_plan
-from ..residency import RESIDENCY, ComponentKey, MemoryReservation, tensor_bytes
-from .base import RedrawRequest, RenderRequest, StageTimer, prefetch
-from .configuration import RuntimeEnvironment
-from .descriptors import KREA2_DESCRIPTOR
+from .base import MultipassRender, RenderRequest, StageTimer, prefetch
+from .component_backend import ComponentBackend
+from .configuration import RuntimeEnvironment, model_dtype
+from .krea2_contract import DESCRIPTOR, IDENTITY, IDENTITY_EDIT_SYSTEM_PROMPT, STRUCTURE, STYLE, bundled_asset
 
 if TYPE_CHECKING:
     from ..planning import ExecutionPlan
 
 BACKEND_ID = "krea2"
 
-# The Krea 2 pipeline is this backend's ModelRuntime.
-Krea2Runtime = Krea2Pipeline
-
-DESCRIPTOR = KREA2_DESCRIPTOR
-
-
-def model_config(cfg: Any, plan: ExecutionPlan | None = None) -> Krea2Models:
+def model_config(environment: RuntimeEnvironment, plan: ExecutionPlan) -> Krea2Models:
     """Project a plan's foundation onto the Krea 2 model bundle key."""
-    resolved = plan or resolve_execution_plan(cfg)
-    foundation = resolved.render.foundation
+    foundation = plan.render.foundation
     return Krea2Models(
-        model_root=cfg.model_root,
+        model_root=environment.model_root,
         dit_model_name=foundation.model,
         text_encoder_model_name=foundation.text_encoder,
         vae_name=foundation.vae,
@@ -54,10 +40,10 @@ def model_config(cfg: Any, plan: ExecutionPlan | None = None) -> Krea2Models:
             (adapter.adapter_id, adapter.model, adapter.strength)
             for adapter in foundation.runtime_adapters
         ),
-        device=cfg.device,
-        dtype=cfg.dtype,
-        fp8_backend=cfg.fp8_backend,
-        int8_backend=cfg.int8_backend,
+        device=environment.device,
+        dtype=model_dtype(plan),
+        fp8_backend=foundation.fp8_backend,
+        int8_backend=foundation.int8_backend,
         acceleration_mode=foundation.acceleration_mode,
     )
 
@@ -85,12 +71,8 @@ class Krea2RenderSession:
     subject_boost_mask: Tensor | None = None
 
     def decode(self, latent: Tensor) -> Tensor:
-        if not self.request.inputs.vae_degrid:
-            return self.runtime.vae_decode(latent, degrid=False)
-        return self.runtime.vae_decode(latent)
+        return self.runtime.vae_decode(latent, degrid=self.request.inputs.vae_degrid)
 
-    def sample(self, seed: int) -> Tensor:
-        return self.decode(self.sample_latent(seed))
 
     def sample_latent(self, seed: int) -> Tensor:
         pipe = self.runtime
@@ -144,33 +126,16 @@ class Krea2RenderSession:
         return samples
 
 
-class Krea2Backend:
+class Krea2Backend(ComponentBackend):
     """The Krea 2 runtime keeps one primary pipeline bundle resident."""
 
     descriptor = DESCRIPTOR
-
-    def __init__(self, residency=RESIDENCY) -> None:
-        self.pipelines: dict[Krea2Models, Krea2Pipeline] = {}
-        self.shared_models = SharedModels()
-        self.residency = residency
-        self._runtimes: weakref.WeakSet[Krea2Pipeline] = weakref.WeakSet()
-        self._lock = threading.RLock()
-
-    @staticmethod
-    def capabilities() -> dict[str, Any]:
-        from ..planning import KREA2_CAPABILITIES
-
-        return dict(KREA2_CAPABILITIES)
-
-    @staticmethod
-    def compile_render(cfg: Any) -> Any:
-        from .render_planning import compile_krea2_render
-
-        return compile_krea2_render(cfg)
+    model_config = staticmethod(model_config)
+    runtime_class = Krea2Pipeline
 
     @staticmethod
     def validate_assets(model_root: str, bundle: Any) -> None:
-        loaders.require_krea2_model(bundle.component("dit").name, model_root)
+        krea2_loading.require_krea2_model(bundle.component("dit").name, model_root)
 
     @staticmethod
     def validate_lora(
@@ -179,160 +144,174 @@ class Krea2Backend:
         *,
         model_path: str | Path | None = None,
     ) -> Path:
-        return Path(loaders.require_krea2_lora(name, model_root, model_path=model_path))
+        return Path(krea2_loading.require_krea2_lora(name, model_root, model_path=model_path))
 
     @staticmethod
-    def installed_models(model_root: str) -> list[str]:
-        return loaders.available_krea2_models(model_root)
+    def generation_metadata(cfg: Any, plan: ExecutionPlan) -> dict[str, Any]:
+        """Krea 2's details of the selected reference mode: grounding,
+        boosts, depth control and the adapters it adds."""
+        from ..metadata import _model_id
+
+        details: dict[str, Any] = {}
+        if cfg.visual_relay_mode != "off":
+            details["visual_relay"] = {
+                "control_model": _model_id(bundled_asset("depth_control")),
+                "depth_model": _model_id(bundled_asset("depth_estimator")),
+                "identity_adapter": (
+                    {"name": _model_id(bundled_asset("identity")), "strength": 1.0}
+                    if cfg.visual_relay_mode == "fidelity" else None
+                ),
+            }
+        if cfg.reference_mode == IDENTITY.id:
+            details["identity"] = {
+                "adapter": {"name": _model_id(bundled_asset("identity")), "strength": 1.0},
+                "grounding_px": cfg.edit_grounding_px,
+                "prompt_prefix": cfg.edit_prompt_prefix,
+                "system_prompt": cfg.edit_system_prompt.strip() or IDENTITY_EDIT_SYSTEM_PROMPT,
+                "system_prompt_source": None if cfg.edit_system_prompt.strip() else "imago",
+                "subject_boost": cfg.edit_subject_boost,
+                "scene_boost": cfg.edit_scene_boost,
+            }
+        elif cfg.reference_mode == STYLE.id:
+            details["style_reference"] = {
+                "protocol": "ostris-krea2-style-reference",
+                "adapter": {"name": _model_id(bundled_asset("style_reference")), "strength": 1.0},
+            }
+        elif cfg.reference_mode == STRUCTURE.id:
+            fidelity = cfg.reference_variant == "fidelity"
+            details["structure_control"] = {
+                "type": "depth",
+                "control_model": _model_id(bundled_asset("depth_control")),
+                "depth_model": _model_id(bundled_asset("depth_estimator")),
+                "grounding_px": cfg.visual_relay_grounding_px,
+                "grounding_system_prompt": cfg.visual_relay_grounding_system_prompt,
+                "identity_adapter": (
+                    {"name": _model_id(bundled_asset("identity")), "strength": 1.0}
+                    if fidelity else None
+                ),
+                "clean_latent": fidelity,
+                "clean_reference_boost": cfg.visual_relay_clean_reference_boost if fidelity else 0.0,
+                "clean_reference_longest_side": cfg.visual_relay_source_longest_side,
+            }
+        return {"models": {}, "base": {DESCRIPTOR.family: details} if details else {}}
 
     @staticmethod
-    def edit_canvas_dimensions(width: int, height: int, resolution: int | None) -> None:
-        del width, height, resolution
-        return None
-
-    def memory_reservation(
-        self,
-        environment: RuntimeEnvironment,
+    def render_multipass(
+        runtime: Krea2Pipeline,
+        request: RenderRequest,
+        *,
         cfg: Any,
-        plan: ExecutionPlan,
-    ) -> MemoryReservation | None:
-        return memory_admission.render_reservation(environment, cfg, plan)
-
-    def _register_runtime(self, pipe: Krea2Pipeline) -> Krea2Pipeline:
-        self._runtimes.add(pipe)
-        models = pipe.config
-        reference = weakref.ref(pipe)
-        for role, asset, shared_key in (
-            ("dit", models.dit_model_name, models.dit_key),
-            ("text_encoder", models.text_encoder_model_name, models.text_encoder_key),
-            ("vae", models.vae_name, models.vae_key),
-            ("decode_vae", models.decode_vae_name, models.decode_vae_key),
-        ):
-            if role == "decode_vae" and models.decode_vae_name == models.vae_name:
-                continue
-
-            def measure(role=role, shared_key=shared_key) -> int:
-                current = reference()
-                direct = getattr(current, f"_{role}", None)
-                with self.shared_models._lock:
-                    entry = self.shared_models._models.get(role)
-                    shared = entry[1] if entry is not None and entry[0] == shared_key else None
-                return tensor_bytes(direct if direct is not None else shared)
-
-            def release(role=role, shared_key=shared_key) -> None:
-                if role == "dit":
-                    self.release_dits()
-                    return
-                with self._lock:
-                    self.shared_models.discard(role, shared_key)
-                    for runtime in self._runtimes:
-                        if getattr(runtime.config, f"{role}_key") == shared_key:
-                            setattr(runtime, f"_{role}", None)
-
-            precision = repr(shared_key)
-            self.residency.register(
-                ComponentKey(BACKEND_ID, role, asset, precision), release, measure,
+        say: Callable[[str], None],
+    ) -> MultipassRender:
+        """Krea 2's depth-controlled strategies: visual relay translates a
+        generated source; structure control follows an uploaded image."""
+        relay = request.plan.render.strategy == "visual-relay"
+        label = "visual relay" if relay else "structure"
+        control_path = loaders.require_model(
+            "controlnet", bundled_asset("depth_control"), cfg.model_root,
+            f"{label} depth ControlNet-LoRA",
+        )
+        depth_path = depth_estimation.validate_depth_model(cfg.model_root, bundled_asset("depth_estimator"))
+        fidelity = (cfg.visual_relay_mode if relay else cfg.reference_variant) == "fidelity"
+        identity_path = (
+            loaders.require_model(
+                "loras", bundled_asset("identity"), cfg.model_root,
+                f"{label} Identity Edit adapter",
             )
-        return pipe
-
-    # --- residency ----------------------------------------------------------
-    def runtime(self, cfg: Any, plan: ExecutionPlan | None = None) -> Krea2Pipeline:
-        models = model_config(cfg, plan)
-        with self._lock:
-            pipe = self.pipelines.get(models)
-            if pipe is None:
-                previous = next(iter(self.pipelines.values()), None)
-                reuse_dit = (
-                    previous is not None
-                    and previous.config.dit_key == models.dit_key
+            if fidelity
+            else None
+        )
+        shared = dict(
+            prompt=request.prompt,
+            width=request.width,
+            height=request.height,
+            seed=cfg.seed,
+            steps=cfg.steps,
+            sampler=cfg.sampler_name,
+            scheduler=cfg.scheduler,
+            grounding_px=cfg.visual_relay_grounding_px,
+            grounding_system_prompt=cfg.visual_relay_grounding_system_prompt,
+            depth_model=depth_path,
+            control_model=control_path,
+            identity_lora=identity_path,
+            clean_reference_boost=cfg.visual_relay_clean_reference_boost,
+            progress=say,
+            degrid=cfg.vae_degrid,
+        )
+        try:
+            if relay:
+                result = krea2_relay.run(
+                    runtime,
+                    mode=cfg.visual_relay_mode,
+                    source_prefix=cfg.visual_relay_source_prefix,
+                    target_prefix=cfg.visual_relay_target_prefix,
+                    source_longest_side=cfg.visual_relay_source_longest_side,
+                    depth_strength=cfg.visual_relay_depth_strength,
+                    **shared,
                 )
-                started = time.perf_counter()
-                if previous is not None and not reuse_dit:
-                    previous.release_dit()
-                self.pipelines.clear()
-                self.residency.forget_owner(BACKEND_ID, ("dit",))
-                gc.collect()
-                pipe = Krea2Pipeline(models, shared_models=self.shared_models)
-                if previous is not None:
-                    pipe.inherit_conditioning(previous)
-                    if reuse_dit:
-                        pipe.inherit_dit(previous)
-                self.pipelines[models] = pipe
-                if previous is not None:
-                    performance.PERFORMANCE.record(
-                        "model_switch", BACKEND_ID, time.perf_counter() - started,
-                        previous=previous.config.dit_model_name, model=models.dit_model_name,
-                        reused_dit=reuse_dit, adapters_changed=(
-                            previous.config.loras != models.loras
-                            or previous.config.runtime_loras != models.runtime_loras
-                        ),
-                    )
-            return self._register_runtime(pipe)
+                return MultipassRender(
+                    result.image,
+                    {"relay_source": result.source, "relay_depth": result.depth},
+                    result.target_prompt,
+                )
+            result = krea2_relay.run_from_image(
+                runtime,
+                source=request.references[0],
+                mode=cfg.reference_variant,
+                depth_strength=cfg.reference_strength,
+                clean_reference_longest_side=cfg.visual_relay_source_longest_side,
+                **shared,
+            )
+            return MultipassRender(
+                result.image,
+                {"control_source": result.source, "control_depth": result.control},
+                request.prompt,
+            )
+        finally:
+            runtime.release_dit()
+
+    @staticmethod
+    def validate_plan_assets(cfg: Any, plan: ExecutionPlan) -> None:
+        """The depth, grounding and adapter assets Krea 2's reference modes
+        and visual relay need beyond the bundle."""
+        from . import krea2_assets
+
+        render = plan.render
+        if render.strategy == "visual-relay":
+            krea2_assets.validate_visual_relay_models(cfg)
+        elif render.conditioning.protocol == "structure":
+            krea2_assets.validate_structure_control_models(cfg)
+        elif render.conditioning.protocol == "style-reference":
+            krea2_assets.validate_style_reference_models(cfg)
+        elif render.conditioning.protocol == "identity":
+            krea2_assets.validate_identity_edit_models(cfg)
 
     def conditioning_runtime(self, cfg: Any) -> Krea2Pipeline:
-        """Descriptions and expansion must not evict the active diffusion model."""
-        with self._lock:
-            models = Krea2Models(
-                model_root=cfg.model_root,
-                text_encoder_model_name=cfg.text_encoder_model_name,
-                device=cfg.device,
-                dtype=cfg.dtype,
-                fp8_backend=cfg.fp8_backend,
-                int8_backend=cfg.int8_backend,
-            )
-            current = next(iter(self.pipelines.values()), None)
-            if current is not None and current.config.text_encoder_key == models.text_encoder_key:
-                return self._register_runtime(current)
-            if current is None:
-                plan = resolve_execution_plan(cfg)
-                if plan.render.foundation.backend_id == BACKEND_ID:
-                    return self.runtime(cfg, plan)
-            return self._register_runtime(Krea2Pipeline(models, shared_models=self.shared_models))
+        """Descriptions and expansion share the text encoder without replacing
+        the active diffusion runtime."""
+        models = Krea2Models(
+            model_root=cfg.model_root,
+            text_encoder_model_name=cfg.text_encoder_model_name,
+            device=cfg.device,
+            dtype=cfg.dtype,
+            fp8_backend=cfg.fp8_backend,
+            int8_backend=cfg.int8_backend,
+        )
+        current = self.runtimes.current()
+        if current is not None and current.models.text_encoder_key == models.text_encoder_key:
+            return current
+        if current is None:
+            plan = resolve_execution_plan(cfg)
+            if plan.render.foundation.backend_id == BACKEND_ID:
+                return self.runtime(cfg, plan)
+        return self.new_runtime(models)
 
     def isolated_runtime(self, cfg: Any, plan: ExecutionPlan) -> Krea2Pipeline:
-        """Release the cached DiT and build an uncompiled multi-pass pipeline."""
-        self.release_dits()
-        models = replace(
-            model_config(cfg, plan),
-            compile_blocks=False,
-            optimize_dit=False,
-        )
-        return self._register_runtime(Krea2Pipeline(models, shared_models=self.shared_models))
-
-    def release_dits(self) -> None:
-        with self._lock:
-            for cached in self._runtimes:
-                cached.release_dit()
-            self.pipelines.clear()
-            self.residency.forget_owner(BACKEND_ID, ("dit",))
-        gc.collect()
-
-    def release(self) -> None:
-        with self._lock:
-            for runtime in self._runtimes:
-                runtime.release_dit()
-                runtime._text_encoder = runtime._vae = runtime._decode_vae = None
-            self.pipelines.clear()
-            self.shared_models.clear()
-            self.residency.forget_owner(BACKEND_ID)
+        """An uncompiled multi-pass pipeline; it shares everything but the DiT."""
+        models = replace(self.models_for(cfg, plan), compile_blocks=False, optimize_dit=False)
+        return self.new_runtime(models)
 
     # --- rendering ----------------------------------------------------------
-    def redraw(self, runtime, request: RedrawRequest) -> Tensor:
-        from .. import tiled_redraw
-
-        return tiled_redraw.run_tiled_redraw(
-            runtime,
-            request.image,
-            request.conditioning,
-            request.upscale_model,
-            request.params,
-            negative_cond=request.negative,
-            negative_guidance_strength=request.negative_guidance_strength,
-            negative_guidance_steps=request.negative_guidance_steps,
-            vae_degrid=request.vae_degrid,
-            upscale_degrid=request.upscale_degrid,
-        )
-
     def prepare_render(
         self,
         runtime: Any,
@@ -346,7 +325,6 @@ class Krea2Backend:
         prompt = request.prompt
         references = list(request.references)
         keys = request.reference_keys
-        finish_ids = {item.stage_id for item in request.plan.finish}
 
         # Loading the DiT is dominated by file IO and host->device copies, which
         # release the GIL, so it overlaps with the CPU-bound text-encoder import.
@@ -360,11 +338,7 @@ class Krea2Backend:
         try:
             say("[1/8] encoding prompt")
             with stage("text_encode"):
-                negative_required = bool(
-                    cfg.guidance_scale != 1.0
-                    or cfg.negative_guidance_strength
-                    or ("tiled-redraw" in finish_ids and cfg.tiled_redraw_cfg != 1.0)
-                )
+                negative_required = bool(cfg.guidance_scale != 1.0 or cfg.negative_guidance_strength)
                 if cfg.conditioning == "style-reference":
                     cond = pipe.encode_style_references(
                         prompt, references, reference_keys=keys,
@@ -392,7 +366,7 @@ class Krea2Backend:
                 else:
                     cond = pipe.encode_prompt(prompt)
                     negative_cond = (
-                        pipe.encode_prompt_weighted(cfg.negative_prompt)
+                        pipe.encode_negative(cfg.negative_prompt)
                         if negative_required
                         else None
                     )
@@ -438,9 +412,9 @@ class Krea2Backend:
                         request.height,
                         reference_keys=keys,
                     )
-                    if request.subject_mask is not None:
+                    if "subject_mask" in request.masks:
                         session.subject_boost_mask = pipe.prepare_edit_mask(
-                            request.subject_mask,
+                            request.masks["subject_mask"],
                             references[-1],
                             request.width,
                             request.height,

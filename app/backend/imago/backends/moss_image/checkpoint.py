@@ -14,12 +14,9 @@ from torch import Tensor
 
 from ...int8 import (
     ConvRotSpec,
-    convert_int8_linears,
-    dequantize_int8_convrot,
-    resolve_int8_backend,
 )
 from ...models.moss_image import MOSSImageTransformer
-from ...quantization import FLOAT8_DTYPES, QuantizedCheckpoint, parse_quantized_checkpoint
+from ...quantization import QuantizedCheckpoint, parse_quantized_checkpoint
 
 logger = logging.getLogger(__name__)
 _PREFIXES = ("model.diffusion_model.", "diffusion_model.")
@@ -158,42 +155,14 @@ def load_checkpoint(
     path: Path, *, device: str, dtype: torch.dtype, int8_backend: str = "auto",
     fp8_backend: str = "auto",
 ) -> MOSSImageTransformer:
-    from ...loaders import FP8LoadPlan, _load_into, _resolve_weight_only_fp8_backend, finalize_dit_quantization
-    from ...marlin import dequantize_fp8_weight
+    from ...loaders import finalize_dit_quantization, load_quantized_into
 
     logger.info("loading single-file MOSS diffusion model %s", path)
     checkpoint = _read(path)
     model = _model(checkpoint)
-    backend = (
-        resolve_int8_backend(int8_backend, device, dtype)
-        if checkpoint.kind == "int8"
-        else _resolve_weight_only_fp8_backend(fp8_backend, device, dtype, checkpoint.converted_nbytes(dtype))
-        if checkpoint.kind == "fp8" else "convert"
+    checkpoint = replace(checkpoint, state={**checkpoint.state, "rope.bands": model.rope._default_bands(torch.device("cpu"))})
+    load_quantized_into(
+        model, checkpoint, device=device, dtype=dtype, fp8_backend=fp8_backend, int8_backend=int8_backend,
     )
-    state = checkpoint.state
-    if backend == "convert":
-        state = {
-            key: dequantize_int8_convrot(value, checkpoint.int8_specs[key], dtype, device)
-            if key in checkpoint.int8_specs
-            else dequantize_fp8_weight(value, checkpoint.fp8_scales.get(key), dtype)
-            if value.dtype in FLOAT8_DTYPES else value
-            for key, value in state.items()
-        }
-    state = {**state, "rope.bands": model.rope._default_bands(torch.device("cpu"))}
-    _load_into(
-        model, state, dtype, device, preserve_int8=backend == "kernel",
-        preserve_float8=backend in {"native", "marlin"},
-    )
-    if backend in {"native", "marlin"}:
-        model._fp8_load_plan = FP8LoadPlan(
-            backend, dtype, checkpoint.fp8_scales, checkpoint.scaled_fp8,
-        )
-        finalize_dit_quantization(model, label="MOSS")
-    elif checkpoint.kind == "fp8":
-        logger.info("MOSS FP8 backend: converted scaled weights to %s", dtype)
-    if backend == "kernel":
-        count = convert_int8_linears(model, checkpoint.int8_specs, dtype)
-        logger.info("MOSS INT8 backend: ConvRot W8A8 (%d linears)", count)
-    elif checkpoint.kind == "int8":
-        logger.info("MOSS INT8 backend: converted ConvRot weights to %s", dtype)
+    finalize_dit_quantization(model, label="MOSS")
     return model

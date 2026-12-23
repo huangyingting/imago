@@ -1,15 +1,13 @@
 import pytest
 import torch
 
-from imago import edit
+from imago.backends import krea2_edit as edit
 from imago.models.dit import Krea2Config, SingleStreamDiT
+from imago.backends.krea2_contract import IDENTITY_EDIT_SYSTEM_PROMPT
+from imago.backends.krea2_pipeline import edit_template
 from imago.models.text_encoder import (
-    ANATOMY_VERIFICATION_SYSTEM_PROMPT,
     IMAGE_PAD,
-    IMAGE_ANALYSIS_SYSTEM_PROMPT,
-    IDENTITY_EDIT_SYSTEM_PROMPT,
     image_analysis_template,
-    krea2_edit_template,
     multimodal_position_ids,
     prepare_grounding_image,
 )
@@ -72,7 +70,7 @@ def test_grounding_preparation_caps_and_patchifies_image():
 
 
 def test_grounded_template_repeats_reference_slots():
-    template = krea2_edit_template(2, "Inspect both references.")
+    template = edit_template(2, "Inspect both references.")
 
     assert template.count(IMAGE_PAD) == 2
     assert "Inspect both references." in template
@@ -82,7 +80,7 @@ def test_grounded_template_repeats_reference_slots():
 
 
 def test_grounded_template_defaults_to_face_identity_system_prompt():
-    template = krea2_edit_template(1)
+    template = edit_template(1)
 
     assert IDENTITY_EDIT_SYSTEM_PROMPT in template
     assert "stable facial identity features" in template
@@ -90,25 +88,10 @@ def test_grounded_template_defaults_to_face_identity_system_prompt():
 
 
 def test_image_analysis_template_has_one_slot_per_image():
-    template = image_analysis_template(2)
+    template = image_analysis_template(2, "Describe the images.")
 
     assert template.count(IMAGE_PAD) == 2
-    assert IMAGE_ANALYSIS_SYSTEM_PROMPT in template
-    assert "RESULT: PASS" in template
-    assert "more than two arms" in template
-    assert "obvious stump" in template
-    assert "Never infer a missing limb" in template
-    assert "isolated human head" in template
-    assert "external genitalia attached to the chest" in template
-    assert "flag a penis only when its" in template
-    assert "another person's overlapping body must pass" in template
-    assert "Another person's overlapping anatomy" in template
-    assert "skeptical false-positive reviewer" in ANATOMY_VERIFICATION_SYSTEM_PROMPT
-    assert "VERIFICATION: REJECTED" in ANATOMY_VERIFICATION_SYSTEM_PROMPT
-    assert "multiple normal people" in template
-    assert template.endswith(
-        "{}<|im_end|>\n<|im_start|>assistant\n"
-    )
+    assert "Describe the images." in template
 
 
 def test_multimodal_positions_cover_image_grid_and_trailing_text():

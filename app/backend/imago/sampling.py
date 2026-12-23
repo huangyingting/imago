@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from typing import Callable
+from typing import Callable, Sequence
 
 import torch
 import torchsde
@@ -41,12 +41,7 @@ class FlowModelSampling:
             return 1.0
         if percent >= 1.0:
             return 0.0
-        return flux_time_shift(self.shift, 1.0, 1.0 - percent)
-
-    # --- CONST ---
-    @staticmethod
-    def calculate_input(sigma, noise):
-        return noise
+        return self.sigma(1.0 - percent)
 
     @staticmethod
     def calculate_denoised(sigma, model_output, model_input):
@@ -138,37 +133,72 @@ def calculate_sigmas(model_sampling: FlowModelSampling, scheduler: str, steps: i
     """Calculate a schedule, including partial-denoise sigma slicing."""
     if scheduler not in SCHEDULERS:
         raise ValueError(f"unsupported scheduler {scheduler!r}")
+    return executed_sigmas(lambda count: SCHEDULERS[scheduler](model_sampling, count), steps, denoise)
+
+
+def executed_sigmas(schedule: Callable[[int], Tensor], steps: int, denoise: float | None) -> Tensor:
+    """The sigmas of a partial denoise that runs exactly ``steps`` steps: the
+    ``schedule`` stretched to ``steps / denoise`` steps, of which the last
+    ``steps`` run. Every backend's refine uses this, so a refine step count
+    means the same work on every model."""
     if denoise is None or denoise > 0.9999:
-        return SCHEDULERS[scheduler](model_sampling, steps)
+        return schedule(steps)
     if denoise <= 0.0:
         return torch.FloatTensor([])
-    new_steps = int(steps / denoise)
-    sigmas = SCHEDULERS[scheduler](model_sampling, new_steps)
-    return sigmas[-(steps + 1):]
+    return schedule(int(steps / denoise))[-(steps + 1):]
 
 
 # --- noise --------------------------------------------------------------------------
 
+def item_seed(seed: int, index: int) -> int:
+    """Seed of batch item ``index``: every image in a batch equals the single
+    image rendered with its own seed, so each one can be reproduced alone."""
+    return seed if index == 0 else (seed + index) % (1 << 64)
+
+
+def batch_item(value: Tensor | None, index: int, batch: int) -> Tensor | None:
+    """Item ``index`` of a batch-sized tensor, for rendering a batch one
+    image at a time; tensors shared by every item pass through."""
+    if value is not None and value.shape[0] == batch:
+        return value[index : index + 1]
+    return value
+
+
+def seeded_noise(shape: Sequence[int], seed: int) -> Tensor:
+    """Deterministic CPU float32 noise; batch item ``i`` is drawn from ``seed + i``."""
+    item_shape = (1, *shape[1:])
+    return torch.cat([
+        torch.randn(
+            item_shape, dtype=torch.float32,
+            generator=torch.Generator("cpu").manual_seed(item_seed(seed, index)),
+        )
+        for index in range(shape[0])
+    ])
+
+
 def prepare_noise(latent_image: Tensor, seed: int) -> Tensor:
-    """Create deterministic CPU float32 noise from a manual seed."""
-    generator = torch.manual_seed(seed)
-    return torch.randn(
-        latent_image.size(), dtype=torch.float32, layout=latent_image.layout,
-        generator=generator, device="cpu",
-    ).to(dtype=latent_image.dtype)
+    """Create deterministic CPU float32 noise from a manual seed (per batch item)."""
+    return seeded_noise(latent_image.shape, seed).to(dtype=latent_image.dtype)
 
 
 def default_noise_sampler(x: Tensor, seed: int | None = None):
-    if seed is not None:
-        if x.device == torch.device("cpu"):
-            seed += 1
-        generator = torch.Generator(device=x.device)
-        generator.manual_seed(seed % (1 << 64))
-    else:
-        generator = None
-    return lambda sigma, sigma_next: torch.randn(
-        x.size(), dtype=x.dtype, layout=x.layout, device=x.device, generator=generator
-    )
+    if seed is None:
+        return lambda sigma, sigma_next: torch.randn(
+            x.size(), dtype=x.dtype, layout=x.layout, device=x.device
+        )
+    if x.device == torch.device("cpu"):
+        seed += 1
+    generators = [
+        torch.Generator(device=x.device).manual_seed(item_seed(seed, index) % (1 << 64))
+        for index in range(x.shape[0])
+    ]
+    item_shape = (1, *x.shape[1:])
+    return lambda sigma, sigma_next: torch.cat([
+        torch.randn(
+            item_shape, dtype=x.dtype, layout=x.layout, device=x.device, generator=generator
+        )
+        for generator in generators
+    ])
 
 
 class _BrownianTreeNoiseSampler:
@@ -187,17 +217,18 @@ class _BrownianTreeNoiseSampler:
         end = sigma_max.detach().to(
             device=x.device, dtype=torch.float32
         )
-        entropy = (
-            seed
-            if seed is not None
-            else int(torch.randint(0, 2**63 - 1, ()).item())
-        )
-        self._tree = torchsde.BrownianTree(
-            start,
-            torch.zeros_like(x),
-            end,
-            entropy=entropy,
-        )
+        if seed is None:
+            seed = int(torch.randint(0, 2**63 - 1, ()).item())
+        # One tree per batch item, seeded like the item's initial noise.
+        self._trees = [
+            torchsde.BrownianTree(
+                start,
+                torch.zeros_like(x[index : index + 1]),
+                end,
+                entropy=item_seed(seed, index),
+            )
+            for index in range(x.shape[0])
+        ]
 
     def __call__(self, sigma: Tensor, sigma_next: Tensor) -> Tensor:
         start = sigma.to(dtype=torch.float32)
@@ -206,7 +237,7 @@ class _BrownianTreeNoiseSampler:
         if float(start.detach()) > float(end.detach()):
             start, end = end, start
             sign = -1.0
-        increment = self._tree(start, end)
+        increment = torch.cat([tree(start, end) for tree in self._trees])
         return increment * sign / (end - start).abs().sqrt()
 
 
@@ -907,15 +938,9 @@ def sample_er_sde(
     )
     old_denoised = None
     old_denoised_d = None
-    spectrum_bridge = kwargs.get("spectrum_bridge")
 
     for i in trange(len(sigmas) - 1, disable=disable):
-        if spectrum_bridge is not None and spectrum_bridge.should_forecast(i):
-            denoised = spectrum_bridge.forecast(i, er_lambdas[i])
-        else:
-            denoised = model(x, sigmas[i] * s_in)
-            if spectrum_bridge is not None:
-                spectrum_bridge.record_actual(i, er_lambdas[i], denoised)
+        denoised = model(x, sigmas[i] * s_in)
         if callback is not None:
             callback(i, sigmas[i], denoised)
         if zero_steps[i]:
@@ -1047,17 +1072,3 @@ def sample(
     return model_sampling.inverse_noise_scaling(sigmas[-1].unsqueeze(0), samples)
 
 
-def slice_sigmas(sigmas: Tensor, start_step: int | None, last_step: int | None,
-                 force_full_denoise: bool = False) -> Tensor:
-    """Execute advanced sampling with optional start and final step bounds."""
-    sigmas = sigmas.clone()
-    if last_step is not None and last_step < (len(sigmas) - 1):
-        sigmas = sigmas[: last_step + 1]
-        if force_full_denoise:
-            sigmas[-1] = 0
-    if start_step is not None:
-        if start_step < (len(sigmas) - 1):
-            sigmas = sigmas[start_step:]
-        else:
-            return sigmas[:0]
-    return sigmas

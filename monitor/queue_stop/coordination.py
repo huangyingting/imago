@@ -7,11 +7,15 @@ import json
 import math
 import os
 import re
+import sys
 import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from durability import fsync_directory  # noqa: E402
 
 STATE_DIR = Path("/var/lib/imago-queue-stop")
 STATE_PATH = STATE_DIR / "state.json"
@@ -55,11 +59,7 @@ def atomic_json(path: Path, data: Any, *, mode: int = 0o640) -> None:
                 if os.geteuid() == 0:
                     os.fchown(fh.fileno(), st.st_uid, st.st_gid)
         os.replace(tmp, path)
-        dfd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
-        try:
-            os.fsync(dfd)
-        finally:
-            os.close(dfd)
+        fsync_directory(str(path.parent))
     finally:
         if os.path.exists(tmp):
             os.unlink(tmp)

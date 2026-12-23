@@ -97,7 +97,7 @@ def render_unit(
         else ""
     )
     return f"""[Unit]
-Description=Krea 2 character training ({config.name})
+Description={config.profile['family_label']} character training ({config.name})
 Wants=network-online.target
 After=network-online.target
 {inference_directives}\

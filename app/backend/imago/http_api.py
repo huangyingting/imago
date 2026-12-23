@@ -16,8 +16,7 @@ import tempfile
 import threading
 import time
 import zipfile
-from collections import OrderedDict, deque
-from concurrent.futures import ThreadPoolExecutor
+from collections import deque
 from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import dataclass, replace
@@ -32,7 +31,8 @@ from urllib.parse import parse_qs, quote, urlsplit
 
 from PIL import Image, ImageOps, UnidentifiedImageError
 
-from . import blend, color_match, sampling, visual_relay
+from .lru import LruCache
+from . import blend, color_match, visual_relay
 from .config import prune_recipe_generation_settings
 from .comparisons import (
     ComparisonNotFoundError,
@@ -52,6 +52,7 @@ from .output_paths import (
     comparison_run_id_from_subdir,
 )
 from .events import (
+    DEFAULT_MAX_SUBSCRIBERS,
     EventHub,
 )
 from .favorites import FavoriteStore
@@ -64,16 +65,27 @@ from .image_description import (
 from .identity_references import (
     IdentityReferenceStore,
 )
+from .backends.base import BACKEND_TOGGLES
+from .defaults import DLSS5_BRIGHT_NATURAL, PIPELINE_DEFAULTS
+from .limits import (
+    DEFAULT_REFERENCE_RESOLUTION,
+    ID_PATTERN,
+    MAX_MODEL_ID_LENGTH,
+    MAX_MULTILINE_PROMPT_BYTES,
+    MAX_SEED,
+    MAX_PROMPT_LENGTH,
+    MAX_SAMPLING_STEPS,
+    MAX_THUMBNAIL_SIDE,
+    NEGATIVE_GUIDANCE_CFG,
+)
 from .jobs import (
+    MAX_JOB_LORA_STRENGTH,
+    MAX_JOB_LORAS,
+    MAX_JOB_SUBDIR_CHARS,
     JobEnhancement,
     JobNotFoundError,
     SubmittedJobQueue,
     SubmittedJobSchemaError,
-)
-from .labels import (
-    InvalidLabelRequest,
-    Label,
-    LabelStore,
 )
 from .evaluations import EVALUATION_SIDECAR
 from .loaders import (
@@ -86,6 +98,7 @@ from .loaders import (
     upscale_model_scale_hint,
 )
 from .metadata import manifest_from_image, read_generation_manifest
+from .seedvr2.color_fix import COLOR_CORRECTIONS
 from .profiles import enhancement_preset_options, get_base_profile
 from .resolution import (
     aspect_ratio_presets,
@@ -97,12 +110,6 @@ from .recipes import (
     RecipeStore,
     InvalidRecipeRequest,
 )
-from .validation import (
-    identity_edit_models_available,
-    style_reference_models_available,
-    structure_control_models_available,
-    visual_relay_models_available,
-)
 
 if TYPE_CHECKING:
     from .workflow import OutputWriter, WorkflowConfig
@@ -110,14 +117,12 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp"}
-IMAGE_ID_PATTERN = re.compile(r"^[0-9a-f]{32}$")
+IMAGE_ID_PATTERN = re.compile(ID_PATTERN)
 DEFAULT_PAGE_SIZE = 50
 MAX_PAGE_SIZE = 200
 # Smaller JSON bodies fit a TCP window; compressing them only adds latency.
 JSON_GZIP_MIN_BYTES = 1_024
 DEFAULT_THUMBNAIL_SIDE = 512
-MAX_THUMBNAIL_SIDE = 1024
-LABEL_THUMBNAIL_WORKERS = 4
 # The kernel accept queue. The stdlib default of 5 is far below what a gallery
 # page opens at once, and the overflow is dropped rather than refused, costing
 # the client a full SYN-retransmission timeout.
@@ -157,7 +162,7 @@ MAX_COMPARISON_REVIEW_REQUEST_BYTES = 512 * 1024
 # can plausibly curate in one pass rather than to the whole catalog.
 MAX_BULK_IMAGE_IDS = 500
 MAX_ARCHIVE_BYTES = 1024 * 1024 * 1024
-MAX_EVENT_STREAMS = 8
+MAX_EVENT_STREAMS = DEFAULT_MAX_SUBSCRIBERS
 EVENT_HEARTBEAT_SECONDS = 15.0
 HTTP_SOCKET_TIMEOUT_SECONDS = 120.0
 EVENT_RETRY_MS = 3_000
@@ -318,7 +323,7 @@ def _blend_presets(
             continue
         if refiner is not None and refiner not in refiners:
             continue
-        presets.append(dict(preset))
+        presets.append({**preset, "mode": PIPELINE_DEFAULTS["blend_mode"]})
         if refiner is None:
             covered_models.add(upscaler)
     for name in upscale_models:
@@ -331,6 +336,7 @@ def _blend_presets(
             "description": meta.get("description", ""),
             "upscale_model": name,
             "refiner_model": None,
+            "mode": PIPELINE_DEFAULTS["blend_mode"],
         })
     return presets
 
@@ -410,6 +416,121 @@ class _ModelLibraryCache:
             return deepcopy(self._value)
 
 
+def _range(bounds: tuple[float, float]) -> dict[str, float]:
+    return {"min": bounds[0], "max": bounds[1]}
+
+
+def composer_limits() -> dict[str, Any]:
+    """The request bounds and choices job validation enforces, and the size
+    rules of the finishing stages, published so the Studio checks a
+    submission and sizes its output with the same values instead of
+    restating them."""
+    from . import dlss5, final_cleanup, restoration, tiled_redraw, validation
+    from .image_output import ALPHA_OUTPUT_FORMAT, OUTPUT_FORMATS
+    from .limits import (
+        MAX_DECODE_VAE_ID_PARTS,
+        MAX_LORA_ID_PARTS,
+        MAX_MODEL_ID_PARTS,
+        MAX_SEEDVR2_SEED,
+    )
+    from .prompt_styles import MAX_PROMPT_PREFIX_LENGTH
+    from .resolution import SEEDVR2_MULTIPLE
+
+    return {
+        "max_prompt_length": MAX_PROMPT_LENGTH,
+        "max_prompt_prefix_length": MAX_PROMPT_PREFIX_LENGTH,
+        "max_steps": MAX_SAMPLING_STEPS,
+        "max_loras": MAX_JOB_LORAS,
+        "max_lora_strength": MAX_JOB_LORA_STRENGTH,
+        "max_visual_relay_prefix_length": visual_relay.MAX_PREFIX_LENGTH,
+        "max_output_subdir_length": MAX_JOB_SUBDIR_CHARS,
+        "max_model_id_length": MAX_MODEL_ID_LENGTH,
+        # How many "/"-separated parts each kind of model ID may have.
+        "max_model_id_parts": MAX_MODEL_ID_PARTS,
+        "max_lora_id_parts": MAX_LORA_ID_PARTS,
+        "max_decode_vae_id_parts": MAX_DECODE_VAE_ID_PARTS,
+        "output_formats": list(OUTPUT_FORMATS),
+        "restoration_modes": list(restoration.MODES),
+        # A string: JSON numbers lose precision past 2**53.
+        "max_seed": str(MAX_SEED),
+        "max_multiline_prompt_bytes": MAX_MULTILINE_PROMPT_BYTES,
+        # The size and media types of an uploaded image: one to describe,
+        # a style or structure reference.
+        "max_image_upload_bytes": MAX_IMAGE_DESCRIPTION_BYTES,
+        "image_upload_types": list(IMAGE_DESCRIPTION_CONTENT_TYPES),
+        # The longest side GET /v1/images/{id}/thumbnail renders.
+        "max_thumbnail_side": MAX_THUMBNAIL_SIDE,
+        "reference_id_pattern": ID_PATTERN,
+        "alpha_output_format": ALPHA_OUTPUT_FORMAT,
+        "negative_guidance_cfg": NEGATIVE_GUIDANCE_CFG,
+        "reference_resolution": {
+            "default": DEFAULT_REFERENCE_RESOLUTION,
+            "min": 0,
+            "max": validation.MAX_REFERENCE_RESOLUTION,
+            "multiple": validation.REFERENCE_RESOLUTION_MULTIPLE,
+        },
+        "negative_guidance_strength": _range(validation.NEGATIVE_GUIDANCE_STRENGTH_RANGE),
+        # The strength tested on 4096-pixel output, which the Studio recommends.
+        "final_cleanup_strength": {
+            **_range(final_cleanup.STRENGTH_RANGE),
+            "recommended": final_cleanup.DEFAULT_STRENGTH,
+        },
+        "restoration_strength": _range(restoration.STRENGTH_RANGE),
+        "min_dlss5_input_side": dlss5.MIN_INPUT_SIDE,
+        # Keyed like the request's enhancement stages and their fields.
+        "enhancement": {
+            "tiled_redraw": {
+                "denoise": _range(validation.TILED_REDRAW_DENOISE_RANGE),
+                "cfg": {"min": validation.MIN_TILED_REDRAW_CFG},
+                "traversals": list(tiled_redraw.TRAVERSALS),
+            },
+            "color_match": {"strength": _range(validation.COLOR_MATCH_STRENGTH_RANGE)},
+            "seedvr2": {
+                "seed": {"min": 0, "max": MAX_SEEDVR2_SEED},
+                # SeedVR2 crops its output to multiples of this.
+                "output_multiple": SEEDVR2_MULTIPLE,
+            },
+            "blend": {"factor": _range(validation.BLEND_FACTOR_RANGE)},
+            "model_upscale": {
+                "resolution": _range(validation.MODEL_UPSCALE_RESOLUTION_RANGE),
+            },
+            "dlss5": {
+                "positions": list(dlss5.POSITIONS),
+                "intensity": _range(dlss5.INTENSITY_RANGE),
+                "style": {"min": min(dlss5.STYLES), "max": max(dlss5.STYLES)},
+                **{name: _range(bounds) for name, bounds in dlss5.CONTROL_RANGES.items()},
+                "seed": {"min": 0, "max": dlss5.MAX_SEED},
+            },
+        },
+    }
+
+
+def generation_defaults(job_config: WorkflowConfig, recipes: RecipeStore) -> dict[str, Any]:
+    """``/v1/defaults`` without its composer options: the default recipe's
+    params, enhancement and output, which the Studio's form starts from."""
+    default = recipes.get_default()
+    output = recipes.default_output()
+    output["root"] = str(Path(job_config.job_output_dir).expanduser().resolve())
+    params = deepcopy(default.settings["params"])
+    params.setdefault("acceleration_mode", job_config.acceleration_mode)
+    params.setdefault("decode_vae", job_config.decode_vae_name or job_config.vae_name)
+    params.setdefault("visual_relay_mode", job_config.visual_relay_mode)
+    params.setdefault("visual_relay_source_prefix", job_config.visual_relay_source_prefix)
+    params.setdefault("visual_relay_target_prefix", job_config.visual_relay_target_prefix)
+    return {
+        "default_recipe_id": recipes.default_recipe_id,
+        "original_recipe_id": recipes.original_recipe_id,
+        "prompt": job_config.prompt or "",
+        "params": params,
+        # Every backend toggle's configured value, which a model taking a
+        # toggle the default model does not starts from.
+        "toggles": {toggle: getattr(job_config, toggle) for toggle in BACKEND_TOGGLES},
+        # Every stored recipe carries its enhancement.
+        "enhancement": deepcopy(default.settings["enhancement"]),
+        "output": output,
+    }
+
+
 def model_backend_payload(
     model: str,
     backend_id: str,
@@ -422,7 +543,7 @@ def model_backend_payload(
     the checkpoint's own sampling profile. The UI never restates these."""
     from .backends.descriptors import composer_for_model
     from .backends.registry import descriptor_for
-    from .model_layout import FAMILY_LABELS, filter_decode_vaes, parse_checkpoint_display
+    from .model_layout import filter_decode_vaes, parse_checkpoint_display
     from .planning import capabilities_for
 
     descriptor = descriptor_for(backend_id)
@@ -433,7 +554,7 @@ def model_backend_payload(
         # A checkpoint offers the denoise programs of its own profiles.
         selected_denoise = {
             f"denoise.{sampling_profile(model, workflow).program_id}"
-            for workflow in descriptor.sampling_workflows
+            for workflow in descriptor.workflow_ids()
         }
         contracts = {
             capability_id: contract
@@ -453,23 +574,29 @@ def model_backend_payload(
         **descriptor.as_json(),
         "model_label": model_label,
         "model_badge": model_badge,
-        "family_label": FAMILY_LABELS.get(descriptor.family, descriptor.display_name),
         "decode_vaes": (
-            filter_decode_vaes(list(decode_vaes), descriptor.latent_arch)
-            if "decode_vae" in descriptor.backend_params and descriptor.latent_arch
+            compatible_vaes := filter_decode_vaes(list(decode_vaes), descriptor.latent_arch)
+            if descriptor.implements("decode_vae") and descriptor.latent_arch
             else []
         ),
+        "decode_vae_labels": {
+            name: " · ".join(part for part in parse_checkpoint_display(name) if part)
+            for name in compatible_vaes
+        },
         "composer": composer_for_model(descriptor, model),
         "capabilities": list(contracts),
         "fixed_steps": next(iter(exact_steps)) if len(exact_steps) == 1 else None,
     }
+    preset = descriptor.sampling_preset(model)
+    payload.update(
+        default_steps=preset["steps"],
+        default_cfg=preset["cfg"],
+        default_sampler=preset["sampler"],
+        default_scheduler=preset["scheduler"],
+    )
     if profile is not None:
         payload.update(
             sampling_profile=profile.profile_id,
-            default_steps=profile.steps,
-            default_cfg=profile.cfg,
-            default_sampler=profile.sampler,
-            default_scheduler=profile.scheduler,
             fixed_steps=profile.steps if profile.fixed_steps else None,
             sizes=megapixel_aspect_ratio_presets(profile.megapixels, profile.multiple),
         )
@@ -533,15 +660,22 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
     except OSError:
         seedvr2_models = []
     diffusion_models = available_generation_models(cfg.model_root)
+    from .backends.registry import descriptor_for, registered_descriptors
     from .bundles import backend_for_model, declared_bundles
-    from .model_layout import FAMILY_ORDER
+    from .validation import conditioning_available
+
+    family_order = {
+        family: index
+        for index, family in enumerate(dict.fromkeys(d.family for d in registered_descriptors()))
+    }
 
     declared_names = {bundle.model: bundle.name for bundle in declared_bundles()}
     decode_vaes = available_models("vae", cfg.model_root)
+    backend_ids = {model: backend_for_model(cfg.model_root, model) for model in diffusion_models}
     model_backends = {
         model: model_backend_payload(
             model,
-            backend_for_model(cfg.model_root, model),
+            backend_ids[model],
             decode_vaes=decode_vaes,
             declared_name=declared_names.get(model),
         )
@@ -550,55 +684,102 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
     diffusion_models = sorted(
         diffusion_models,
         key=lambda m: (
-            FAMILY_ORDER.get(model_backends[m]["family"], 99),
+            family_order.get(model_backends[m]["family"], len(family_order)),
             model_backends[m]["model_label"].casefold(),
             m.casefold(),
         ),
     )
+    def reference_models(task: str, variant: str = "") -> list[str]:
+        """Models whose declared ``task`` reference mode (and variant) this
+        deployment can render."""
+        found = []
+        for model in diffusion_models:
+            mode = next(
+                (m for m in descriptor_for(backend_ids[model]).reference_modes if m.task == task),
+                None,
+            )
+            if mode is None or variant not in (mode.variants or ("",)):
+                continue
+            probe = replace(
+                cfg,
+                dit_model_name=model,
+                loras=[],
+                visual_relay_mode="off",
+                reference_mode=mode.id,
+                reference_variant=variant,
+                reference_strength=1.0,
+                references=tuple(
+                    (role.role, f"{role.role}-{index}", "")
+                    for role in mode.roles
+                    for index in range(max(role.min, 1))
+                ),
+            )
+            if conditioning_available(probe):
+                found.append(model)
+        return found
+
+    def relay_models(mode: str) -> list[str]:
+        return [
+            model
+            for model in diffusion_models
+            if conditioning_available(
+                replace(
+                    cfg,
+                    dit_model_name=model,
+                    loras=[],
+                    visual_relay_mode=mode,
+                    reference_mode=None,
+                    references=(),
+                )
+            )
+        ]
+
+    # The structure variants the models declare, in declaration order.
+    structure_variants: dict[str, tuple[str, str]] = {}
+    for descriptor in registered_descriptors():
+        for mode in descriptor.reference_modes:
+            if mode.task == "structure_control":
+                for variant in mode.variants:
+                    structure_variants.setdefault(variant, mode.variant_text.get(variant, (variant, "")))
     structure_control_models_by_mode = {
-        mode: [
-            model
-            for model in diffusion_models
-            if structure_control_models_available(
-                replace(cfg, dit_model_name=model),
-                mode,
-            )
-        ]
-        for mode in ("fast", "fidelity")
+        variant: reference_models("structure_control", variant) for variant in structure_variants
     }
-    structure_control_models = structure_control_models_by_mode["fast"]
-    visual_relay_models_by_mode = {
-        mode: [
-            model
-            for model in diffusion_models
-            if visual_relay_models_available(
-                replace(cfg, dit_model_name=model),
-                mode,
-            )
-        ]
-        for mode in ("fast", "fidelity")
-    }
+    structure_control_models = sorted(
+        {model for models in structure_control_models_by_mode.values() for model in models},
+        key=diffusion_models.index,
+    )
+    # The visual relay modes the models declare, in declaration order.
+    relay_modes: dict[str, tuple[str, str]] = {}
+    for descriptor in registered_descriptors():
+        for mode, declared in descriptor.visual_relay_modes.items():
+            relay_modes.setdefault(mode, (declared.label, declared.description))
+    visual_relay_models_by_mode = {mode: relay_models(mode) for mode in relay_modes}
     upscale_models = available_models(
         "upscale_models",
         cfg.model_root,
     )
-    identity_available = identity_edit_models_available(cfg)
-    style_ref_available = style_reference_models_available(cfg)
+    style_ref_available = bool(reference_models("style_reference"))
+    # Option ranges come from the reference modes the models declare.
+    modes_by_task: dict[str, list] = {}
+    for descriptor in registered_descriptors():
+        for mode in descriptor.reference_modes:
+            modes_by_task.setdefault(mode.task, []).append(mode)
+    style_roles = [mode.roles[0] for mode in modes_by_task.get("style_reference", ())]
+    structure_modes = modes_by_task.get("structure_control", [])
     guidance_available = bool(
         structure_control_models
         or style_ref_available
-        or visual_relay_models_by_mode["fast"]
-        or visual_relay_models_by_mode["fidelity"]
+        or any(visual_relay_models_by_mode.values())
     )
     from .prompt_styles import prompt_style_options
     from .workflows import available_studio_workflows
     studio_workflows = available_studio_workflows(
         diffusion_models,
         model_backends,
-        identity_available=identity_available,
         guidance_available=guidance_available,
     )
     return {
+        "limits": composer_limits(),
         "sizes": aspect_ratio_presets(),
         "models": diffusion_models,
         "model_backends": model_backends,
@@ -606,15 +787,10 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
         "prompt_styles": prompt_style_options(),
         "decode_vaes": decode_vaes,
         "lora_collections": lora_collections,
-        "identity_edit": {
-            "available": identity_available,
-            "sizes": aspect_ratio_presets(long_side=1_408),
-            "max_upload_bytes": MAX_IMAGE_DESCRIPTION_BYTES,
-        },
         "style_reference": {
             "available": style_ref_available,
-            "min_images": 1,
-            "max_images": 2,
+            "min_images": min((role.min for role in style_roles), default=1),
+            "max_images": max((role.max for role in style_roles), default=1),
             "max_upload_bytes": MAX_IMAGE_DESCRIPTION_BYTES,
         },
         "structure_control": {
@@ -622,49 +798,18 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
             "compatible_models": structure_control_models,
             "modes": [
                 {
-                    "id": "fast",
-                    "label": "Fast",
-                    "description": (
-                        "Preserve composition and pose with visual grounding "
-                        "and Depth."
-                    ),
-                    "available": bool(
-                        structure_control_models_by_mode["fast"]
-                    ),
-                    "compatible_models": (
-                        structure_control_models_by_mode["fast"]
-                    ),
-                },
-                {
-                    "id": "fidelity",
-                    "label": "High fidelity",
-                    "description": (
-                        "Also use Identity guidance and a clean source latent "
-                        "to retain the subject more closely."
-                    ),
-                    "available": bool(
-                        structure_control_models_by_mode["fidelity"]
-                    ),
-                    "compatible_models": (
-                        structure_control_models_by_mode["fidelity"]
-                    ),
-                },
+                    "id": variant,
+                    "label": label,
+                    "description": description,
+                    "available": bool(structure_control_models_by_mode[variant]),
+                    "compatible_models": structure_control_models_by_mode[variant],
+                }
+                for variant, (label, description) in structure_variants.items()
             ],
-            "types": [
-                {
-                    "id": "depth",
-                    "label": "Depth",
-                    "description": (
-                        "Preserve the uploaded image's spatial structure "
-                        "while generating from the prompt."
-                    ),
-                },
-            ],
-            "default_type": "depth",
-            "default_mode": "fast",
+            "default_mode": next(iter(structure_variants), None),
             "default_strength": 1.0,
-            "min_strength": 0.01,
-            "max_strength": 2.0,
+            "min_strength": min((mode.strength[0] for mode in structure_modes), default=1.0),
+            "max_strength": max((mode.strength[1] for mode in structure_modes), default=1.0),
             "max_upload_bytes": MAX_IMAGE_DESCRIPTION_BYTES,
         },
         "visual_relay_modes": [
@@ -674,29 +819,16 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
                 "description": "Generate the requested image directly.",
                 "available": True,
             },
-            {
-                "id": "fast",
-                "label": "Fast",
-                "description": (
-                    "Translate a flat source through grounded reference and Depth."
-                ),
-                "available": bool(visual_relay_models_by_mode["fast"]),
-                "compatible_models": visual_relay_models_by_mode["fast"],
-            },
-            {
-                "id": "fidelity",
-                "label": "Fidelity",
-                "description": (
-                    "Add Identity and a 1024 clean-latent reference for stronger "
-                    "expression and pose fidelity."
-                ),
-                "available": bool(
-                    visual_relay_models_by_mode["fidelity"]
-                ),
-                "compatible_models": (
-                    visual_relay_models_by_mode["fidelity"]
-                ),
-            },
+            *(
+                {
+                    "id": mode,
+                    "label": label,
+                    "description": description,
+                    "available": bool(visual_relay_models_by_mode[mode]),
+                    "compatible_models": visual_relay_models_by_mode[mode],
+                }
+                for mode, (label, description) in relay_modes.items()
+            ),
         ],
         "visual_relay_presets": {
             "source": [
@@ -708,24 +840,26 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
                 for preset in visual_relay.TARGET_PRESETS
             ],
         },
-        "program_preview": True,
         "enhancement": {
             "presets": presets,
-            "refinement_models": [
+            "refinement_models": (refinement_models := [
                 model
                 for model in diffusion_models
                 if "refine" in model_backends[model]["tasks"]
-            ],
+            ]),
             "upscale_models": upscale_models,
             "upscale_model_options": _upscale_model_options(upscale_models),
             "refiner_models": (refiner_models := _refiner_models(upscale_models, cfg.model_root)),
             "blend_presets": _blend_presets(upscale_models, refiner_models),
             "seedvr2_models": seedvr2_models,
-            "samplers": sorted(sampling.SAMPLERS),
-            "schedulers": sorted(sampling.SCHEDULERS),
+            # What some redraw model takes; each model's own lists are in
+            # model_backends, and validation holds a redraw to its model's.
+            "samplers": sorted({name for model in refinement_models for name in model_backends[model]["samplers"]}),
+            "schedulers": sorted({name for model in refinement_models for name in model_backends[model]["schedulers"]}),
             "color_match_methods": list(color_match.METHODS),
-            "color_corrections": ["none", "wavelet", "adain", "lab"],
+            "color_corrections": list(COLOR_CORRECTIONS),
             "blend_modes": list(blend.MODES),
+            "dlss5_bright_natural": dict(DLSS5_BRIGHT_NATURAL),
         },
     }
 
@@ -922,9 +1056,9 @@ class ImageCatalog:
         self._ordered_positions: dict[str, int] = {}
         self._gallery_records: tuple[ImageRecord, ...] | None = None
         self._gallery_positions: dict[str, int] = {}
-        self._manifest_cache: OrderedDict[
+        self._manifest_cache: LruCache[
             str, tuple[str, dict[str, Any] | None, str | None]
-        ] = OrderedDict()
+        ] = LruCache(MAX_CACHED_MANIFESTS)
         # Encoding must not run under the catalog lock, so each thumbnail gets
         # its own gate: concurrent requests for different images proceed in
         # parallel while requests for the same one wait instead of duplicating
@@ -1558,12 +1692,7 @@ class ImageCatalog:
         manifest: dict[str, Any] | None,
         error: str | None = None,
     ) -> None:
-        self._manifest_cache[record.image_id] = (
-            record.revision, manifest, error,
-        )
-        self._manifest_cache.move_to_end(record.image_id)
-        while len(self._manifest_cache) > MAX_CACHED_MANIFESTS:
-            self._manifest_cache.popitem(last=False)
+        self._manifest_cache.put(record.image_id, (record.revision, manifest, error))
         self._search_documents[record.image_id] = (
             record.revision, self._document_for_record(record, manifest),
         )
@@ -1664,11 +1793,7 @@ class ImageCatalog:
         return page, next_cursor, len(records)
 
     def snapshot(self) -> list[ImageRecord]:
-        """Every Gallery-visible record, newest first.
-
-        Labelling samples across the whole corpus, which the paginated
-        ``list`` cannot express without walking every page.
-        """
+        """Every Gallery-visible record, newest first."""
         self.reconcile(max_age=RECONCILE_INTERVAL_SECONDS)
         return list(self._gallery_snapshot())
 
@@ -1780,7 +1905,6 @@ class ImageCatalog:
         with self._lock:
             cached = self._manifest_cache.get(record.image_id)
             if cached is not None and cached[0] == record.revision:
-                self._manifest_cache.move_to_end(record.image_id)
                 if cached[2] is not None:
                     raise ValueError(cached[2])
                 return cached[1]
@@ -2130,53 +2254,6 @@ def _build_image_archive(
     return archive, len(records), skipped
 
 
-def _label_thumbnail_sources(
-    catalog: ImageCatalog,
-    staged: list[Label],) -> dict[str, Path]:
-    """Resolve and prepare one 1024px cache thumbnail for every label."""
-    wanted = {label.path for label in staged}
-    if not wanted:
-        return {}
-    records: dict[str, ImageRecord] = {}
-    for record in catalog.snapshot():
-        if record.relative_path not in wanted:
-            continue
-        if record.relative_path in records:
-            raise InvalidLabelRequest(
-                "label image path exists in more than one output root: "
-                f"{record.relative_path}"
-            )
-        records[record.relative_path] = record
-    missing = wanted - records.keys()
-    if missing:
-        raise InvalidLabelRequest(
-            f"label image does not exist: {sorted(missing)[0]}"
-        )
-
-    workers = min(LABEL_THUMBNAIL_WORKERS, len(records))
-    with ThreadPoolExecutor(
-        max_workers=workers,
-        thread_name_prefix="label-thumbnail",
-    ) as executor:
-        pending = {
-            path: executor.submit(
-                catalog.thumbnail,
-                record.image_id,
-                MAX_THUMBNAIL_SIDE,
-            )
-            for path, record in records.items()
-        }
-        sources: dict[str, Path] = {}
-        for path, future in pending.items():
-            try:
-                sources[path] = future.result()
-            except ImageNotFoundError as exc:
-                raise InvalidLabelRequest(
-                    f"label image no longer exists: {path}"
-                ) from exc
-    return sources
-
-
 class RuntimeStatus:
     """Thread-safe snapshot of the source/theme worker's current activity."""
 
@@ -2200,7 +2277,6 @@ class RuntimeStatus:
         self._source_paused = False
         self._cancel_job: str | None = None
         self._finalizing_job: str | None = None
-        self._cancel_job: str | None = None
         self._eta: float | None = None
         self._eta_started = 0.0
 
@@ -2467,13 +2543,17 @@ class HandlerCore(BaseHTTPRequestHandler):
     #: ``HttpApiServer._handler_type``.
     api: "HttpApiServer"
 
+    def handle_one_request(self) -> None:
+        try:
+            super().handle_one_request()
+        except ConnectionError:
+            # The client closed the connection mid-response (a closed tab, an
+            # aborted fetch); there is nobody left to send an error to.
+            self.close_connection = True
+
     @property
     def catalog(self) -> Any:
         return self.api.catalog
-
-    @property
-    def labels(self) -> Any:
-        return self.api.labels
 
     @property
     def favorites(self) -> Any:
@@ -2910,6 +2990,7 @@ class HandlerCore(BaseHTTPRequestHandler):
         "/health": "_get_health",
         "/v1/status": "_get_status",
         "/v1/performance": "_get_performance",
+        "/v1/memory": "_get_memory",
         "/v1/defaults": "_get_defaults",
         "/v1/models": "_get_models",
         "/v1/capabilities": "_get_capabilities",
@@ -2918,8 +2999,6 @@ class HandlerCore(BaseHTTPRequestHandler):
         "/v1/identity-references": "_get_identity_references",
         "/v1/events": "_get_events",
         "/v1/jobs": "_get_jobs",
-        "/v1/labels": "_get_labels",
-        "/v1/labels/batch": "_get_labels",
         "/v1/images": "_get_images",
         "/v1/images/resolve": "_get_image_resolve",
     }
@@ -2970,12 +3049,6 @@ class HandlerCore(BaseHTTPRequestHandler):
                 "generation_data_not_found",
                 "image has no embedded imago generation data",
             )
-        except InvalidLabelRequest as exc:
-            self._error(
-                HTTPStatus.BAD_REQUEST,
-                "invalid_request",
-                str(exc),
-            )
         except InvalidImageRequest as exc:
             self._error(
                 HTTPStatus.BAD_REQUEST,
@@ -2994,6 +3067,10 @@ class HandlerCore(BaseHTTPRequestHandler):
                 "image_not_found",
                 "image no longer exists",
             )
+        except (ConnectionError, TimeoutError):
+            # A stalled client: the base handler logs it and closes the
+            # connection; writing an error after a partial body would not help.
+            raise
         except OSError as exc:
             logger.exception("image API request failed")
             self._error(
@@ -3174,10 +3251,9 @@ class HandlerCore(BaseHTTPRequestHandler):
             self._describe_catalog_image(parts[2], target.query)
             return
         is_program_preview = target.path == "/v1/program/preview"
-        is_generation_preview = target.path in {"/v1/generation/validate", "/v1/plans/preview", "/v1/program/preview"} and self.submitted_jobs is not None and self.job_config is not None
+        is_generation_preview = target.path in {"/v1/generation/validate", "/v1/program/preview"} and self.submitted_jobs is not None and self.job_config is not None
         is_jobs = target.path == "/v1/jobs" and self.submitted_jobs is not None
         is_promote = len(parts) == 4 and parts[:2] == ["v1", "jobs"] and parts[3] == "promote" and self.submitted_jobs is not None and self.job_config is not None
-        is_labels = target.path == "/v1/labels" and self.labels is not None
         is_bulk_delete = target.path == "/v1/images/delete"
         is_archive = target.path == "/v1/images/archive"
         is_recipes = target.path == "/v1/recipes"
@@ -3204,7 +3280,6 @@ class HandlerCore(BaseHTTPRequestHandler):
             is_jobs
             or is_promote
             or is_generation_preview
-            or is_labels
             or is_description
             or is_identity_reference
             or is_edit_reference
@@ -3339,9 +3414,6 @@ class HandlerCore(BaseHTTPRequestHandler):
             return
         if is_comparisons:
             self._post_comparisons(payload=payload)
-            return
-        if is_labels:
-            self._post_labels(payload=payload)
             return
         self._post_jobs(payload=payload)
 
@@ -3500,7 +3572,6 @@ class HttpApiServer:
         job_config: WorkflowConfig | None = None,
         deployment_marker: str | os.PathLike | None = None,
         max_event_streams: int = MAX_EVENT_STREAMS,
-        labels: LabelStore | None = None,
         favorites: FavoriteStore | None = None,
         image_describer: Callable[[bytes, str], ImageDescription] | None = None,
         backfill_thumbnails: bool = True,
@@ -3515,7 +3586,6 @@ class HttpApiServer:
         self.port = port
         self.catalog = catalog
         self.status = status
-        self.labels = labels
         # Favourites are cheap and always available: the store is a small JSON
         # document beside the thumbnail cache, so the gallery filter never has
         # to degrade because a dependency was not injected.
@@ -3778,13 +3848,10 @@ class HttpApiServer:
         for name in (
             "prompt",
             "seed",
-            "performance_mode",
             "acceleration_mode",
-            "variation_mode",
             "width",
             "height",
             "steps",
-            "moss_workflow",
             "workflow",
             "dit_model_name",
             "decode_vae_name",
@@ -3797,7 +3864,6 @@ class HttpApiServer:
             "cfg",
             "sampler_name",
             "scheduler",
-            "anatomy_review",
             "visual_relay_mode",
             "visual_relay_source_prefix",
             "visual_relay_target_prefix",
@@ -3807,6 +3873,7 @@ class HttpApiServer:
             "restoration_strength",
             "run_tonal_balance",
             "vae_degrid",
+            "magic_prompt",
             "loras",
             "lora_trigger_buckets",
             "enhancement_preset",
@@ -3820,6 +3887,7 @@ class HttpApiServer:
             "tiled_redraw_traversal",
             "tiled_redraw_seed",
             "tiled_redraw_model_name",
+            "tiled_redraw_loras",
             "run_tiled_redraw",
             "run_color_match",
             "color_match_method",
@@ -3868,51 +3936,9 @@ class HttpApiServer:
             raise InvalidRecipeRequest(
                 "generation defaults require a configured service"
             )
-        default = self.recipes.get_default()
-        output = self.recipes.default_output()
-        output["root"] = str(
-            Path(self.job_config.job_output_dir).expanduser().resolve()
-        )
-        params = deepcopy(default.settings["params"])
-        params.setdefault(
-            "performance_mode",
-            self.job_config.performance_mode,
-        )
-        params.setdefault(
-            "acceleration_mode",
-            self.job_config.acceleration_mode,
-        )
-        params.setdefault(
-            "variation_mode",
-            self.job_config.variation_mode,
-        )
-        params.setdefault(
-            "decode_vae",
-            self.job_config.decode_vae_name or self.job_config.vae_name,
-        )
-        params.setdefault(
-            "visual_relay_mode",
-            self.job_config.visual_relay_mode,
-        )
-        params.setdefault(
-            "visual_relay_source_prefix",
-            self.job_config.visual_relay_source_prefix,
-        )
-        params.setdefault(
-            "visual_relay_target_prefix",
-            self.job_config.visual_relay_target_prefix,
-        )
-        payload = {
-            "default_recipe_id": self.recipes.default_recipe_id,
-            "original_recipe_id": self.recipes.original_recipe_id,
-            "prompt": self.job_config.prompt or "",
-            "params": params,
-            "output": output,
-        }
+        payload = generation_defaults(self.job_config, self.recipes)
         if include_options:
             payload["options"] = self._composer_options_for(self.job_config)
-        if "enhancement" in default.settings:
-            payload["enhancement"] = deepcopy(default.settings["enhancement"])
         return payload
 
     def _comparison_run_payload(
@@ -4117,7 +4143,6 @@ class HttpApiServer:
 from .http_routes.comparisons import ComparisonRoutes  # noqa: E402
 from .http_routes.images import ImageRoutes  # noqa: E402
 from .http_routes.jobs import JobRoutes  # noqa: E402
-from .http_routes.labels import LabelRoutes  # noqa: E402
 from .http_routes.recipes import RecipeRoutes  # noqa: E402
 from .http_routes.references import ReferenceRoutes  # noqa: E402
 from .http_routes.service import ServiceRoutes  # noqa: E402
@@ -4125,6 +4150,6 @@ from .http_routes.service import ServiceRoutes  # noqa: E402
 
 class ApiRequestHandler(
     ServiceRoutes, RecipeRoutes, JobRoutes, ImageRoutes,
-    ComparisonRoutes, ReferenceRoutes, LabelRoutes, HandlerCore,
+    ComparisonRoutes, ReferenceRoutes, HandlerCore,
 ):
     """HTTP handler for one :class:`HttpApiServer`; state lives on ``self.api``."""

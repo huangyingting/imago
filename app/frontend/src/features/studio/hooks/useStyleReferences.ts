@@ -1,3 +1,4 @@
+import { imageTypeNames } from "../../../lib/imageDescription";
 import {
   type ActionDispatch,
   type ChangeEvent,
@@ -5,6 +6,7 @@ import {
   type RefObject,
   type SetStateAction,
   useCallback,
+  useRef,
 } from "react";
 import { api, errorMessage } from "../../../lib/api";
 import { formatBytes } from "../../../lib/format";
@@ -33,6 +35,8 @@ export interface UseStyleReferencesInputs {
   styleReferenceGuidanceRestoreRef: RefObject<VisualGuidanceSource | null>;
   styleReferenceRestoreRef: RefObject<Partial<GenerationFormValues> | null>;
   styleReferences: IdentityReference[];
+  /** What the model's Style Reference mode fixes for the base render. */
+  styleSettings: { workflow?: string; steps?: number; cfg?: number };
   values: GenerationFormValues;
   visualGuidanceSource: VisualGuidanceSource;
 }
@@ -57,9 +61,15 @@ export function useStyleReferences({
   styleReferenceGuidanceRestoreRef,
   styleReferenceRestoreRef,
   styleReferences,
+  styleSettings,
   values,
   visualGuidanceSource,
 }: UseStyleReferencesInputs) {
+  // Dropped files upload one after another through one render's closure;
+  // duplicate and limit checks must see the latest list.
+  const latestStyleReferencesRef = useRef(styleReferences);
+  latestStyleReferencesRef.current = styleReferences;
+
   const setStyleReferenceMode = useCallback(
     (enabled: boolean) => {
       if (enabled) {
@@ -70,12 +80,10 @@ export function useStyleReferences({
           return;
         }
         styleReferenceRestoreRef.current = {
-          performanceMode: values.performanceMode,
-          variationMode: values.variationMode,
+          workflow: values.workflow,
           steps: values.steps,
           cfg: values.cfg,
           negativeGuidanceStrength: values.negativeGuidanceStrength,
-          anatomyReview: values.anatomyReview,
           visualRelayMode: values.visualRelayMode,
           loras: values.loras,
           enhancementPreset: values.enhancementPreset,
@@ -87,18 +95,16 @@ export function useStyleReferences({
         dispatchForm({
           type: "patch-fields",
           values: {
-            performanceMode: "standard",
-            variationMode: "stable",
-            steps: "8",
-            cfg: "1",
+            workflow: styleSettings.workflow ?? values.workflow,
+            steps: styleSettings.steps !== undefined ? String(styleSettings.steps) : values.steps,
+            cfg: styleSettings.cfg !== undefined ? String(styleSettings.cfg) : values.cfg,
             negativeGuidanceStrength: "0",
-            anatomyReview: false,
             visualRelayMode: "off",
             loras: values.loras.filter(({ name }) =>
               styleReferenceCompatiblePaths.has(name)
             ),
             ...(values.tiledRedrawEnabled
-              ? enhancementTypeFields(options?.enhancement?.presets ?? [], {
+              ? enhancementTypeFields(options?.enhancement.presets ?? [], {
                   ...values, tiledRedrawEnabled: false, colorMatchEnabled: false,
                 })
               : {}),
@@ -128,7 +134,7 @@ export function useStyleReferences({
     },
     [
       c,
-      options?.enhancement?.presets,
+      options?.enhancement.presets,
       styleReferenceAvailable,
       styleReferenceCompatiblePaths,
       values,
@@ -149,9 +155,11 @@ export function useStyleReferences({
       );
       return;
     }
-    if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
+    if (!options?.limits.image_upload_types.includes(file.type)) {
       setStyleReferenceUploadError(
-        c("Choose a PNG, JPEG, or WebP image."),
+        c("Choose an image in one of these formats: {types}.", {
+          types: imageTypeNames(options?.limits.image_upload_types ?? []),
+        }),
       );
       return;
     }
@@ -163,7 +171,7 @@ export function useStyleReferences({
       );
       return;
     }
-    if (replaceIndex === undefined && styleReferences.length >= 2) {
+    if (replaceIndex === undefined && latestStyleReferencesRef.current.length >= 2) {
       setStyleReferenceUploadError(
         c("Style Reference accepts at most two images."),
       );
@@ -172,14 +180,13 @@ export function useStyleReferences({
     setStyleReferenceUploadBusy(true);
     setStyleReferenceUploadError(null);
     try {
-      const response = await api.uploadStyleReference(file);
-      if (
-        styleReferences.some(
-          (reference, index) =>
-            index !== replaceIndex &&
-            reference.id === response.reference.id,
-        )
-      ) {
+      const response = await api.uploadReferenceImage(file);
+      const duplicate = latestStyleReferencesRef.current.some(
+        (reference, index) =>
+          index !== replaceIndex &&
+          reference.id === response.reference.id,
+      );
+      if (duplicate) {
         setStyleReferenceUploadError(
           c("Choose a different second reference image."),
         );

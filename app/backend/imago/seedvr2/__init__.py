@@ -14,13 +14,17 @@ Derived from the official ByteDance-Seed/SeedVR repository (Apache-2.0; see
 * ``max_resolution`` caps the long edge for predictable memory use.
 """
 
-from .runner import (FP8_BACKENDS, SeedVR2Config, SeedVR2Upscaler,
-                     release_upscaler, seedvr2_upscale)
+from .runner import (FP8_BACKENDS, OWNER, SeedVR2Config, SeedVR2Upscaler, release_upscaler,
+                     seedvr2_upscale, upscaler_component, upscaler_loaded, weight_paths)
 
 __all__ = [
     "FP8_BACKENDS",
+    "OWNER",
     "SeedVR2Config",
     "SeedVR2Upscaler",
     "release_upscaler",
     "seedvr2_upscale",
+    "upscaler_component",
+    "upscaler_loaded",
+    "weight_paths",
 ]

@@ -1,0 +1,11 @@
+[general]
+resolution = [1024, 1024]
+caption_extension = ".txt"
+batch_size = 1
+num_repeats = 1
+enable_bucket = true
+bucket_no_upscale = true
+
+[[datasets]]
+image_directory = "{root}/onetrainer/alice/images"
+cache_directory = "{root}/onetrainer/alice/cache"

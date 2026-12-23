@@ -19,9 +19,8 @@ from .jobs import (
     normalize_job_output,
     validate_lora_trigger_policy,
 )
-from .sampling import SAMPLERS, SCHEDULERS
+from .backends.base import BACKEND_TOGGLES
 from .backends.registry import descriptor_for
-from .planning import capabilities_for
 from .bundles import BundleError, backend_for_model
 from .state import atomic_write_text
 from .workflow import (
@@ -33,8 +32,7 @@ from .workflow import (
 MAX_RECIPES = 100
 MAX_RECIPE_NAME = 80
 MAX_RECIPE_DESCRIPTION = 280
-FAST_RECIPE_STEPS = 4
-RECIPE_STORE_VERSION = 1
+RECIPE_STORE_VERSION = 3
 REQUIRED_RECIPE_PARAMS = frozenset(
     {
         "seed",
@@ -48,7 +46,6 @@ REQUIRED_RECIPE_PARAMS = frozenset(
         "cfg",
         "sampler",
         "scheduler",
-        "anatomy_review",
         "loras",
     }
 )
@@ -118,6 +115,10 @@ def normalize_settings(
     raw_params = value.get("params", {})
     if not isinstance(raw_params, dict):
         raise InvalidRecipeRequest("params must be a JSON object")
+    if "batch_size" in raw_params:
+        raise InvalidRecipeRequest(
+            "params.batch_size belongs to a job, not a recipe"
+        )
     missing = REQUIRED_RECIPE_PARAMS - raw_params.keys()
     if missing:
         raise InvalidRecipeRequest(
@@ -134,19 +135,17 @@ def normalize_settings(
     try:
         parsed = JobParameters.from_json(checked)
         backend = descriptor_for(backend_for_model(inherited.model_root, parsed.model))
-    except (InvalidJobRequest, BundleError) as exc:
+    except (InvalidJobRequest, BundleError, FileNotFoundError) as exc:
         raise InvalidRecipeRequest(str(exc)) from exc
-    supports_decode_vae = "decode_vae" in backend.backend_params
-    if backend.composer.workflow_param == "moss_workflow" and parsed.moss_workflow is None:
-        parsed = replace(parsed, moss_workflow="standard")
+    supports_decode_vae = backend.implements("decode_vae")
+    if backend.workflow_ids() != ("standard",) and parsed.workflow is None:
+        parsed = replace(parsed, workflow="standard")
     if not allow_runtime_steps:
-        if (
-            parsed.performance_mode == "fast"
-            and "denoise.fast-4" in capabilities_for(backend.backend_id)
-        ):
-            if parsed.steps != FAST_RECIPE_STEPS:
+        option = backend.workflow_option(parsed.workflow or "standard")
+        if option is not None and option.fixed_steps:
+            if parsed.steps != option.steps:
                 raise InvalidRecipeRequest(
-                    "params.steps must be 4 when performance_mode is fast"
+                    f"params.steps must be {option.steps} for the {option.id} workflow"
                 )
         elif not backend.composer.steps_min <= parsed.steps <= backend.composer.steps_max:
             raise InvalidRecipeRequest(
@@ -155,32 +154,12 @@ def normalize_settings(
             )
     if parsed.cfg is None or parsed.cfg <= 0:
         raise InvalidRecipeRequest("params.cfg must be greater than zero")
-    if parsed.sampler not in SAMPLERS:
-        raise InvalidRecipeRequest(
-            f"unsupported sampler {parsed.sampler!r}"
-        )
-    if parsed.scheduler not in SCHEDULERS and parsed.scheduler not in backend.schedulers:
-        raise InvalidRecipeRequest(
-            f"unsupported scheduler {parsed.scheduler!r}"
-        )
-    if (
-        parsed.negative_guidance_strength is None
-        or not 0 <= parsed.negative_guidance_strength <= 1
-    ):
-        raise InvalidRecipeRequest(
-            "params.negative_guidance_strength must be between 0 and 1"
-        )
-    if parsed.negative_guidance_strength:
-        if parsed.cfg != 1:
-            raise InvalidRecipeRequest(
-                "params.negative_guidance_strength requires cfg=1"
-            )
-        if not parsed.negative_prompt:
-            raise InvalidRecipeRequest(
-                "params.negative_guidance_strength requires a negative prompt"
-            )
     normalized = parsed.as_json()
-    if parsed.decode_vae is None and supports_decode_vae and backend.records_decode_vae:
+    if (
+        parsed.decode_vae is None and supports_decode_vae
+        # The decode VAE follows the service configuration, which can change.
+        and backend.local_finetune_assets == "configured"
+    ):
         decode_vae = inherited.decode_vae_name or inherited.vae_name
         parsed = replace(parsed, decode_vae=decode_vae)
         normalized["decode_vae"] = decode_vae
@@ -203,13 +182,14 @@ def normalize_settings(
     if parsed.tonal_balance is None:
         parsed = replace(parsed, tonal_balance=False)
         normalized["tonal_balance"] = False
-    if "vae_degrid" in backend.backend_params:
-        if parsed.vae_degrid is None:
-            parsed = replace(parsed, vae_degrid=True)
-            normalized["vae_degrid"] = True
-    else:
-        parsed = replace(parsed, vae_degrid=None)
-        normalized.pop("vae_degrid", None)
+    for toggle in BACKEND_TOGGLES:
+        if toggle not in backend.backend_params:
+            parsed = replace(parsed, **{toggle: None})
+            normalized.pop(toggle, None)
+        elif getattr(parsed, toggle) is None:
+            default = getattr(WorkflowConfig(), toggle)
+            parsed = replace(parsed, **{toggle: default})
+            normalized[toggle] = default
     if parsed.prompt_style is None:
         parsed = replace(parsed, prompt_style="off")
         normalized["prompt_style"] = "off"
@@ -239,7 +219,7 @@ def normalize_settings(
     preserved_redraw_random_seed = False
     try:
         resolved_recipe_cfg = runtime.apply_recipe(
-            inherited.without_identity_references(), ""
+            inherited.without_references(), ""
         )
     except InvalidJobRequest as exc:
         raise InvalidRecipeRequest(str(exc)) from exc
@@ -382,7 +362,7 @@ class RecipeStore:
         self,
         config: WorkflowConfig,
     ) -> Recipe:
-        normal = config.without_identity_references()
+        normal = config.without_references()
         validate_lora_trigger_policy(normal)
         model = Path(normal.dit_model_name).expanduser()
         if model.is_absolute():
@@ -693,17 +673,6 @@ class RecipeStore:
                     "is missing"
                 ) from exc
 
-    def get_original(self) -> Recipe:
-        with self._lock:
-            self._load_locked()
-            try:
-                return self._recipes[self.original_recipe_id]
-            except KeyError as exc:  # Defensive: _load_locked enforces this.
-                raise OSError(
-                    f"configured original recipe {self.original_recipe_id!r} "
-                    "is missing"
-                ) from exc
-
     @staticmethod
     def _resolve_recipe(
         recipe: Recipe,
@@ -713,14 +682,16 @@ class RecipeStore:
         validate_resources: bool = False,
     ) -> WorkflowConfig:
         params = JobParameters.from_json(recipe.settings["params"])
-        enhancement = JobEnhancement.from_json(
-            recipe.settings.get("enhancement"),
-            base,
-        )
         resolved = params.apply_recipe(
             base,
             base.prompt if prompt is None else prompt,
             validate_model=validate_resources,
+        )
+        enhancement = JobEnhancement.from_json(
+            recipe.settings.get("enhancement"),
+            replace(base, dit_model_name=resolved.dit_model_name),
+            source_model=base.dit_model_name,
+            canvas=resolved.resolve_size(),
         )
         resolved = enhancement.apply(
             resolved,

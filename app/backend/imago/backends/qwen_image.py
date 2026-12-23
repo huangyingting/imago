@@ -2,12 +2,8 @@
 
 from __future__ import annotations
 
-import gc
-import logging
 import math
 import re
-import threading
-from collections import OrderedDict
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Sequence
@@ -15,25 +11,31 @@ from typing import TYPE_CHECKING, Any, Sequence
 import torch
 from torch import Tensor
 
-from .. import accel, image_ops, loaders, performance, sampling, upscale
+from .. import accel, image_ops, sampling
 from ..bundles import resolve_bundle
 from ..loaders import normalize_model_root
-from ..memory_admission import GIB, weights_reservation
 from ..models.qwen_image21 import (
     QwenImage21Transformer2DModel,
     prefix_kv_cache,
     process_latent_in,
     process_latent_out,
 )
-from ..models.text_encoder import QWEN3VL_8B_CONFIG, Qwen3VLTextEncoder
-from ..models.vae import suppress_vae_nyquist_grid
-from ..residency import RESIDENCY, ComponentKey, MemoryReservation, tensor_bytes
-from .base import RedrawRequest, RenderRequest, StageTimer
+from ..models.text_encoder import (
+    IM_START,
+    IMAGE_SLOT,
+    Qwen3VLTextEncoder,
+    load_qwen3vl_8b,
+    qwen3vl_8b_component,
+)
+from ..degrid import suppress_vae_nyquist_grid
+from ..models.vae import decode_items
+from ..components import COMPONENTS, Component, ComponentCache, ComponentRuntime
+from .component_backend import ComponentBackend
+from .base import RefineSettings, RenderRequest, StageTimer
 from .configuration import RuntimeEnvironment, model_dtype
-from .descriptors import QWEN_IMAGE_DESCRIPTOR
-from .render_planning import CompiledRender
+from .qwen_image_contract import DENOISE_PROGRAM_ID, DESCRIPTOR, REMOVE_BACKGROUND_PROMPT
+from .render_planning import CompiledRender, single_pass
 
-logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from ..planning import ExecutionPlan
@@ -41,7 +43,6 @@ if TYPE_CHECKING:
 
 BACKEND_ID = "qwen_image"
 QWEN_IMAGE21_SHIFT = 0.69
-REMOVE_BACKGROUND_PROMPT = "Remove the background, and output a PNG image"
 _ALPHA_PROMPT_RE = re.compile(
     r"transparent|alpha\s+channel|\brgba\b|output\s+a\s+png|透明|去背景|无背景",
     re.IGNORECASE,
@@ -51,16 +52,69 @@ _ALPHA_PROMPT_RE = re.compile(
 def prompt_requests_alpha(prompt: str) -> bool:
     """Return True when the prompt explicitly asks for transparent/RGBA PNG output."""
     return bool(_ALPHA_PROMPT_RE.search(prompt or ""))
-TRANSPARENT_PROMPT_PREFIX = "This is an RGBA format image with transparency. "
-TRANSPARENT_PROMPT_SUFFIX = ". The image has an alpha channel and a transparent background."
 
-_FULL_FRAME_MAX_PIXELS = 4_200_000
-_REFINE_TILE_SIZE = 1536
-_REFINE_TILE_OVERLAP = 256
+
 _OPAQUE_ALPHA_THRESHOLD = 253.0 / 255.0
-# Fallback VAE decode tiles (pixels) when a one-pass decode does not fit.
-_DECODE_TILE = 1024
-_DECODE_TILE_STRIDE = 768
+
+SYSTEM_PROMPT = "Comprehend and analyze the provided prompt."
+#: Qwen-Image-2.1's chat template; ``{}`` takes the prompt.
+PROMPT_TEMPLATE = (
+    f"<|im_start|>system\n{SYSTEM_PROMPT}<|im_end|>\n"
+    "<|im_start|>user\n{}<|im_end|>\n<|im_start|>assistant\n"
+)
+
+
+def prompt_template(image_count: int) -> str:
+    """The chat template with ``<image1>...<imageN>`` reference slots before the prompt."""
+    if image_count <= 0:
+        return PROMPT_TEMPLATE
+    refs = " ".join(
+        f"<image{index}>{IMAGE_SLOT}"
+        for index in range(1, image_count + 1)
+    )
+    return PROMPT_TEMPLATE.replace("{}", refs + "{}", 1)
+
+
+def encode_text(
+    encoder: Qwen3VLTextEncoder,
+    prompt: str,
+    images: Sequence[Tensor] = (),
+    *,
+    reference_keys: tuple[str, ...] | None = None,
+) -> tuple[Tensor, list[int]]:
+    """Qwen-Image-2.1 conditioning for ``prompt`` and its reference images.
+
+    * Uses the last decoder layer output BEFORE final RMSNorm.
+    * Drops the system turn (everything before the second ``<|im_start|>``).
+    * Drops ``<|image_pad|>`` vision spans and returns their splice indices
+      (the image slots) so the DiT inserts reference VAE latents between
+      ``<|vision_start|>`` and ``<|vision_end|>``.
+    """
+    conversation = prompt_template(len(images)).format(prompt if prompt else " ")
+    (out,), tokens = encoder.decoder_layer_outputs(
+        conversation, (-1,), images=images, reference_keys=reference_keys,
+    )
+    im_starts = [i for i, tok in enumerate(tokens) if tok == IM_START]
+    keep = torch.ones(out.shape[1], dtype=torch.bool)
+    if len(im_starts) > 1:
+        keep[: im_starts[1]] = False
+
+    slots: list[int] = []
+    if images:
+        image_token = encoder.config.image_token_id
+        i = 0
+        total = len(tokens)
+        while i < total:
+            if tokens[i] == image_token:
+                start = i
+                while i < total and tokens[i] == image_token:
+                    i += 1
+                keep[start:i] = False
+                slots.append(int(keep[:start].sum()))
+            else:
+                i += 1
+
+    return out[:, keep.to(out.device)].contiguous(), slots
 
 
 @dataclass(frozen=True)
@@ -70,50 +124,44 @@ class QwenImageModels:
     vae: Path
     device: str
     dtype: torch.dtype
-    asset_identity: tuple[tuple[str, int, int, int, int], ...] = ()
     acceleration_mode: str = "standard"
+    fp8_backend: str = "auto"
+    int8_backend: str = "auto"
 
 
 def model_config(environment: RuntimeEnvironment, plan: ExecutionPlan) -> QwenImageModels:
     foundation = plan.render.foundation
     bundle = resolve_bundle(environment, foundation.model, foundation.backend_id)
     root = Path(normalize_model_root(environment.model_root))
-    files = dict.fromkeys(
-        path for component in bundle.components for path in component.paths(environment.model_root)
-    )
     return QwenImageModels(
         dit=root / bundle.component("dit").asset,
         text_encoder=root / bundle.component("text_encoder").asset,
         vae=root / bundle.component("vae").asset,
         device=environment.device,
         dtype=model_dtype(plan),
-        asset_identity=tuple(
-            (str(path), stat.st_size, stat.st_mtime_ns, stat.st_dev, stat.st_ino)
-            for path in files
-            if path.is_file()
-            for stat in (path.stat(),)
-        ),
         acceleration_mode=foundation.acceleration_mode,
+        fp8_backend=foundation.fp8_backend,
+        int8_backend=foundation.int8_backend,
     )
 
 
 def edit_canvas_dimensions(
-    source_width: int,
-    source_height: int,
+    width: int,
+    height: int,
     resolution: int | None = 1024,
 ) -> tuple[int, int]:
     """Compute 32-aligned edit dimensions matching the Qwen-Image-2.1 reference spec."""
-    if source_width <= 0 or source_height <= 0:
+    if width <= 0 or height <= 0:
         raise ValueError("source image dimensions must be positive")
     budget = 1024 if resolution is None else int(resolution)
     if budget > 0:
-        ratio = source_width / source_height
-        width = round(math.sqrt(budget * budget * ratio) / 32.0) * 32
-        height = round(math.sqrt(budget * budget / ratio) / 32.0) * 32
+        ratio = width / height
+        out_width = round(math.sqrt(budget * budget * ratio) / 32.0) * 32
+        out_height = round(math.sqrt(budget * budget / ratio) / 32.0) * 32
     else:
-        width = round(source_width / 32.0) * 32
-        height = round(source_height / 32.0) * 32
-    return max(32, min(4096, width)), max(32, min(4096, height))
+        out_width = round(width / 32.0) * 32
+        out_height = round(height / 32.0) * 32
+    return max(32, min(4096, out_width)), max(32, min(4096, out_height))
 
 
 def prepare_reference_image(
@@ -147,74 +195,8 @@ def prepare_reference_image(
     return vlm_rgb, vae_rgba
 
 
-def validate_settings(cfg: WorkflowConfig) -> None:
-    unsupported = {
-        "LoRAs": any(strength for _, strength in cfg.loras),
-        "Identity Edit": cfg.edit_enabled,
-        "Style Reference": cfg.style_reference_enabled,
-        "structure control": cfg.structure_control_enabled,
-        "visual relay": cfg.visual_relay_mode != "off",
-        "Fast performance": cfg.performance_mode != "standard",
-        "Explore variation": cfg.variation_mode != "stable",
-        "anatomy review": cfg.anatomy_review,
-        "seed variance": bool(cfg.seed_variance_strength),
-        "prompt adherence": bool(cfg.prompt_adherence_strength) or cfg.prompt_adherence_text_scale != 1,
-        "negative-conditioning guidance": bool(cfg.negative_guidance_strength),
-        "separate decode VAE": cfg.decode_vae_name is not None,
-    }
-    for feature, enabled in unsupported.items():
-        if enabled:
-            raise ValueError(f"Qwen Image 2.1 does not support {feature}")
-    if cfg.edit_mode is not None and cfg.edit_mode not in QWEN_IMAGE_DESCRIPTOR.edit_modes:
-        raise ValueError(f"Qwen Image 2.1 does not support edit mode {cfg.edit_mode!r}")
-    if cfg.edit_mask_image is not None:
-        raise ValueError("Qwen Image 2.1 does not use separate mask files; mark regions directly or describe them in the prompt")
-    if cfg.sampler_name not in QWEN_IMAGE_DESCRIPTOR.samplers:
-        raise ValueError(
-            f"Qwen Image 2.1 does not support sampler {cfg.sampler_name!r}; "
-            f"choose one of {', '.join(QWEN_IMAGE_DESCRIPTOR.samplers)}"
-        )
-    if cfg.scheduler not in QWEN_IMAGE_DESCRIPTOR.schedulers:
-        raise ValueError(
-            f"Qwen Image 2.1 does not support scheduler {cfg.scheduler!r}; "
-            f"choose one of {', '.join(QWEN_IMAGE_DESCRIPTOR.schedulers)}"
-        )
-    if cfg.cfg < 1.0:
-        raise ValueError("Qwen Image 2.1 requires CFG >= 1")
-    width, height = cfg.resolve_size()
-    if width % 32 or height % 32:
-        raise ValueError("Qwen Image 2.1 dimensions must be multiples of 32")
-
-
 def compile_render(cfg: WorkflowConfig) -> CompiledRender:
-    from ..planning import DenoisePhase, DenoiseProgram, GuidancePlan
-
-    validate_settings(cfg)
-    editing = bool(cfg.edit_source_image)
-    extra_refs = tuple(cfg.edit_reference_images)
-    roles = (
-        ("source", *(f"reference-{i}" for i in range(2, len(extra_refs) + 2)))
-        if editing
-        else ()
-    )
-    conditioning = "edit" if editing else "text"
-    guidance = GuidancePlan("cfg" if cfg.cfg != 1 else "none", float(cfg.cfg))
-    return CompiledRender(
-        strategy="single-pass",
-        conditioning=conditioning,
-        roles=roles,
-        denoise=DenoiseProgram(
-            "qwen-image-2.1",
-            1,
-            cfg.sampler_name,
-            cfg.scheduler,
-            cfg.steps,
-            float(cfg.cfg),
-            (DenoisePhase(0, cfg.steps),),
-            guidance=guidance,
-        ),
-        static_adapters=(),
-    )
+    return single_pass(cfg, DENOISE_PROGRAM_ID, cfg_scale=float(cfg.cfg))
 
 
 def _detect_dit_config(state_dict: dict[str, Tensor]) -> dict[str, Any]:
@@ -248,115 +230,83 @@ def _detect_dit_config(state_dict: dict[str, Tensor]) -> dict[str, Any]:
     }
 
 
-def _feather_mask(
-    tile_h: int,
-    tile_w: int,
-    top: int,
-    left: int,
-    full_h: int,
-    full_w: int,
-    overlap: int,
-) -> Tensor:
-    wy = torch.ones(tile_h, dtype=torch.float32)
-    wx = torch.ones(tile_w, dtype=torch.float32)
-    if top > 0 and overlap > 0:
-        r = min(overlap, tile_h)
-        wy[:r] = torch.linspace(0.0, 1.0, r + 2)[1:-1]
-    if top + tile_h < full_h and overlap > 0:
-        r = min(overlap, tile_h)
-        wy[-r:] = torch.linspace(1.0, 0.0, r + 2)[1:-1]
-    if left > 0 and overlap > 0:
-        r = min(overlap, tile_w)
-        wx[:r] = torch.linspace(0.0, 1.0, r + 2)[1:-1]
-    if left + tile_w < full_w and overlap > 0:
-        r = min(overlap, tile_w)
-        wx[-r:] = torch.linspace(1.0, 0.0, r + 2)[1:-1]
-    return (wy[:, None] * wx[None, :]).unsqueeze(-1)
-
-
-class QwenImageRuntime:
+class QwenImageRuntime(ComponentRuntime):
     """Lazy, residency-managed runtime for Qwen-Image-2.1."""
 
-    def __init__(self, models: QwenImageModels):
+    def __init__(self, models: QwenImageModels, components: ComponentCache = COMPONENTS):
+        super().__init__(components)
         self.models = models
-        self._dit: QwenImage21Transformer2DModel | None = None
-        self._text_encoder: Qwen3VLTextEncoder | None = None
-        self._vae = None
+        dtype = str(models.dtype)
+        self.components = {
+            "dit": Component(BACKEND_ID, "dit", (models.dit,), (dtype, models.acceleration_mode), models.device, immutable=True),
+            "text_encoder": qwen3vl_8b_component(
+                BACKEND_ID, models.text_encoder, device=models.device, dtype=models.dtype,
+                fp8_backend=models.fp8_backend, int8_backend=models.int8_backend,
+            ),
+            "vae": Component(BACKEND_ID, "vae", (models.vae,), (dtype,), models.device, immutable=True),
+        }
         self._model_sampling = sampling.FlowModelSampling(shift=QWEN_IMAGE21_SHIFT)
-        self._prompt_cache: OrderedDict[str, tuple[Tensor, list[int]]] = OrderedDict()
 
     @property
     def dit(self) -> QwenImage21Transformer2DModel:
-        if self._dit is None:
-            from safetensors.torch import load_file
+        return self.component("dit", self._load_dit)
 
-            with performance.PERFORMANCE.measure(
-                "model_load", "qwen_image:dit", model=self.models.dit.name
-            ):
-                raw = load_file(str(self.models.dit))
-                stripped: dict[str, Tensor] = {}
-                for key, val in raw.items():
-                    for prefix in ("model.diffusion_model.", "diffusion_model."):
-                        if key.startswith(prefix):
-                            key = key[len(prefix) :]
-                            break
-                    stripped[key] = val
-                del raw
-                cfg_dict = _detect_dit_config(stripped)
-                with torch.device("meta"):
-                    model = QwenImage21Transformer2DModel(**cfg_dict)
-                model.load_state_dict(stripped, strict=True, assign=True)
-                del stripped
-                model = model.to(self.models.device, dtype=self.models.dtype).eval().requires_grad_(False)
-                accel.tune_backends()
-                converted = model.optimize_for_inference(
-                    int8_turbo=(self.models.acceleration_mode == "turbo")
+    def _load_dit(self) -> QwenImage21Transformer2DModel:
+        from safetensors.torch import load_file
+
+        raw = load_file(str(self.models.dit))
+        stripped: dict[str, Tensor] = {}
+        for key, val in raw.items():
+            for prefix in ("model.diffusion_model.", "diffusion_model."):
+                if key.startswith(prefix):
+                    key = key[len(prefix) :]
+                    break
+            stripped[key] = val
+        del raw
+        cfg_dict = _detect_dit_config(stripped)
+        with torch.device("meta"):
+            model = QwenImage21Transformer2DModel(**cfg_dict)
+        model.load_state_dict(stripped, strict=True, assign=True)
+        del stripped
+        model = model.to(self.models.device, dtype=self.models.dtype).eval().requires_grad_(False)
+        accel.tune_backends()
+        model.optimize_for_inference(int8_turbo=(self.models.acceleration_mode == "turbo"))
+        if torch.device(self.models.device).type == "cuda":
+            for block in model.transformer_blocks:
+                block._compiled_cached = accel.compile_module(
+                    block._forward_cached_impl, dynamic=True
                 )
-                if converted > 0:
-                    logger.info(
-                        "Qwen-Image-2.1: quantized %d transformer linears to ConvRot INT8 (turbo)",
-                        converted,
-                    )
-                if torch.device(self.models.device).type == "cuda" and hasattr(model, "transformer_blocks"):
-                    for block in model.transformer_blocks:
-                        block._compiled_cached = accel.compile_module(
-                            block._forward_cached_impl, dynamic=True
-                        )
-                    accel.compile_repeated_blocks(model.transformer_blocks)
-                self._dit = model
-        return self._dit
+            accel.compile_repeated_blocks(model.transformer_blocks)
+        return model
 
     @property
     def text_encoder(self) -> Qwen3VLTextEncoder:
-        if self._text_encoder is None:
-            with performance.PERFORMANCE.measure(
-                "model_load", "qwen_image:text_encoder", model=self.models.text_encoder.name
-            ):
-                self._text_encoder = Qwen3VLTextEncoder(
-                    str(self.models.text_encoder),
-                    device=self.models.device,
-                    dtype=self.models.dtype,
-                    keep_loaded=True,
-                    model_config=QWEN3VL_8B_CONFIG,
-                )
-        return self._text_encoder
+        return self.component("text_encoder", self._load_text_encoder)
+
+    def _load_text_encoder(self) -> Qwen3VLTextEncoder:
+        return load_qwen3vl_8b(
+            self.models.text_encoder, device=self.models.device, dtype=self.models.dtype,
+            fp8_backend=self.models.fp8_backend, int8_backend=self.models.int8_backend,
+        )
 
     @property
     def vae(self):
-        if self._vae is None:
-            from diffusers import AutoencoderKLQwenImage21
-            from safetensors.torch import load_file
+        return self.component("vae", self._load_vae)
 
-            with performance.PERFORMANCE.measure(
-                "model_load", "qwen_image:vae", model=self.models.vae.name
-            ):
-                with torch.device("meta"):
-                    vae = AutoencoderKLQwenImage21()
-                state = load_file(str(self.models.vae))
-                vae.load_state_dict(state, strict=True, assign=True)
-                del state
-                self._vae = vae.to(self.models.device, dtype=self.models.dtype).eval().requires_grad_(False)
-        return self._vae
+    def _load_vae(self):
+        from diffusers import AutoencoderKLQwenImage21
+        from safetensors.torch import load_file
+
+        with torch.device("meta"):
+            vae = AutoencoderKLQwenImage21()
+        state = load_file(str(self.models.vae))
+        vae.load_state_dict(state, strict=True, assign=True)
+        del state
+        vae = vae.to(self.models.device, dtype=self.models.dtype).eval().requires_grad_(False)
+        if torch.device(self.models.device).type == "cuda":
+            # Compiled, the decoder runs ~1.4-1.7x faster; channels-last is slower here.
+            vae.decoder = accel.compile_module(vae.decoder)
+        return vae
 
     @torch.no_grad()
     def encode_vae(self, image_rgba_bhwc: Tensor) -> Tensor:
@@ -368,30 +318,6 @@ class QwenImageRuntime:
         latent = self.vae.encode(x).latent_dist.mode().squeeze(2)  # (B, 64, H//16, W//16)
         return process_latent_in(latent)
 
-    def _decode_latent(self, z: Tensor) -> Tensor:
-        """Decode in one pass when it fits; otherwise in overlapping tiles,
-        which bounds activation memory at any resolution."""
-        try:
-            return self.vae.decode(z).sample
-        except torch.cuda.OutOfMemoryError:
-            pass
-        # Retried outside the handler so the failed attempt's tensors are freed.
-        torch.cuda.empty_cache()
-        logger.warning(
-            "Qwen Image VAE decode ran out of memory at %dx%d latent; retrying tiled",
-            z.shape[-1], z.shape[-2],
-        )
-        self.vae.enable_tiling(
-            tile_sample_min_height=_DECODE_TILE,
-            tile_sample_min_width=_DECODE_TILE,
-            tile_sample_stride_height=_DECODE_TILE_STRIDE,
-            tile_sample_stride_width=_DECODE_TILE_STRIDE,
-        )
-        try:
-            return self.vae.decode(z).sample
-        finally:
-            self.vae.disable_tiling()
-
     @torch.no_grad()
     def decode_vae(
         self,
@@ -402,12 +328,20 @@ class QwenImageRuntime:
     ) -> Tensor:
         """Decode normalized 64-ch latent -> BHWC float32 [0, 1] (RGBA if transparent or requested, else RGB)."""
         z = process_latent_out(latent.to(self.models.device, dtype=self.models.dtype)).unsqueeze(2)
-        decoded = self._decode_latent(z).squeeze(2)  # (B, 4, H, W)
-        rgba_bchw = (decoded.float() * 0.5 + 0.5).clamp_(0.0, 1.0)
-        rgb = suppress_vae_nyquist_grid(rgba_bchw[:, :3]) if degrid else rgba_bchw[:, :3]
-        if preserve_alpha or float(rgba_bchw[:, 3].min().item()) < _OPAQUE_ALPHA_THRESHOLD:
-            return torch.cat([rgb, rgba_bchw[:, 3:4]], dim=1).movedim(1, -1).contiguous()
-        return rgb.movedim(1, -1).contiguous()
+
+        def finish(pixels: Tensor) -> Tensor:
+            pixels = pixels.squeeze(2)  # (1, 4, H, W): RGB plus alpha
+            rgb = suppress_vae_nyquist_grid(pixels[:, :3]) if degrid else pixels[:, :3]
+            return torch.cat([rgb, pixels[:, 3:4]], dim=1)
+
+        # 1024 px tiles (latent / 16) blending over 256 px.
+        rgba = decode_items(
+            z, lambda part: self.vae.decode(part).sample, scale=16, tile=64, overlap=16,
+            bytes_per_pixel=DESCRIPTOR.memory.decode_per_pixel, device=self.models.device, label="Qwen Image", finish=finish,
+        )
+        if preserve_alpha or float(rgba[:, 3].min()) < _OPAQUE_ALPHA_THRESHOLD:
+            return rgba.movedim(1, -1).contiguous()
+        return rgba[:, :3].movedim(1, -1).contiguous()
 
     @torch.no_grad()
     def encode_prompt(self, prompt: str) -> Tensor:
@@ -422,21 +356,19 @@ class QwenImageRuntime:
         *,
         reference_keys: tuple[str, ...] | None = None,
     ) -> tuple[Tensor, list[int]]:
+        prompts = self.role_cache("text_encoder", "prompts", max_entries=16)
         if not vlm_images:
-            cached = self._prompt_cache.get(prompt)
+            cached = prompts.get(prompt)
             if cached is not None:
-                self._prompt_cache.move_to_end(prompt)
                 return cached[0], list(cached[1])
-        cond, slots = self.text_encoder.encode_qwen_image21(
+        cond, slots = encode_text(
+            self.text_encoder,
             prompt,
             vlm_images,
-            keep_vision=False,
             reference_keys=reference_keys,
         )
         if not vlm_images:
-            self._prompt_cache[prompt] = (cond, list(slots))
-            if len(self._prompt_cache) > 16:
-                self._prompt_cache.popitem(last=False)
+            prompts.put(prompt, (cond, list(slots)))
         return cond, slots
 
     @torch.no_grad()
@@ -459,6 +391,23 @@ class QwenImageRuntime:
         init_latent: Tensor | None = None,
         denoise: float = 1.0,
     ) -> Tensor:
+        batch = init_latent.shape[0] if init_latent is not None else batch_size
+        if batch > 1:
+            # One image per sampling run, seeded seed + i: each runs the same
+            # compiled batch-1 graph as a single render (turbo's batched INT8
+            # rounded differently), and batching gained at most ~5% on an H100.
+            return torch.cat([
+                self.sample_latent(
+                    sampling.batch_item(positive, index, batch), negative=sampling.batch_item(negative, index, batch),
+                    ref_latents=ref_latents, image_slots=image_slots,
+                    negative_image_slots=negative_image_slots,
+                    width=width, height=height, steps=steps, cfg=cfg,
+                    sampler_name=sampler_name, scheduler=scheduler,
+                    seed=sampling.item_seed(seed, index), batch_size=1,
+                    init_latent=sampling.batch_item(init_latent, index, batch), denoise=denoise,
+                )
+                for index in range(batch)
+            ])
         accel.tune_backends()
         dit = self.dit
         device = self.models.device
@@ -466,14 +415,11 @@ class QwenImageRuntime:
 
         sigmas = sampling.calculate_sigmas(self._model_sampling, scheduler, steps, denoise=denoise).to(device)
         lat_h, lat_w = height // 16, width // 16
-        if init_latent is not None:
-            latent_image = init_latent.to(device=device, dtype=torch.float32)
-            noise = sampling.prepare_noise(latent_image, seed).to(device)
-            x = self._model_sampling.noise_scaling(sigmas[:1], noise, latent_image)
-        else:
-            empty = torch.zeros((batch_size, 64, lat_h, lat_w), device=device, dtype=torch.float32)
-            noise = sampling.prepare_noise(empty, seed).to(device)
-            x = noise * sigmas[0]
+        latent_image = (
+            init_latent.to(device=device, dtype=torch.float32) if init_latent is not None
+            else torch.zeros((batch_size, 64, lat_h, lat_w), device=device, dtype=torch.float32)
+        )
+        noise = sampling.prepare_noise(latent_image, seed).to(device)
 
         pos_cond = positive.to(device=device, dtype=dtype)
         if pos_cond.shape[0] != batch_size:
@@ -486,7 +432,7 @@ class QwenImageRuntime:
         refs = tuple(ref.to(device=device, dtype=dtype) for ref in ref_latents)
 
         with prefix_kv_cache() as kv_cache:
-            def denoiser(x_in: Tensor, sigma: Tensor) -> Tensor:
+            def velocity(x_in: Tensor, sigma: Tensor) -> Tensor:
                 sigma_1d = sigma.reshape(-1)
                 if sigma_1d.shape[0] == 1 and x_in.shape[0] > 1:
                     sigma_1d = sigma_1d.expand(x_in.shape[0])
@@ -510,127 +456,40 @@ class QwenImageRuntime:
                         prefix_cache=kv_cache,
                         cache_key="neg",
                     ).float()
-                    pred = pred_neg + float(cfg) * (pred_pos - pred_neg)
-                else:
-                    pred = pred_pos
-                return self._model_sampling.calculate_denoised(sigma_1d, pred, x_in.float())
+                    return pred_neg + float(cfg) * (pred_pos - pred_neg)
+                return pred_pos
 
-            sampler_fn = sampling.SAMPLERS[sampler_name]
-            return sampler_fn(
-                denoiser,
-                x.float(),
-                sigmas,
-                seed=seed,
-                model_sampling=self._model_sampling,
+            return sampling.sample(
+                velocity, noise, latent_image, sigmas, sampler_name, self._model_sampling,
+                seed=seed, disable_pbar=True,
             )
 
     @torch.no_grad()
-    def refine_image(
-        self,
-        image: Tensor,
-        prompt: str | Tensor,
-        *,
-        steps: int,
-        denoise: float,
-        seed: int,
-        sampler_name: str = "euler",
-        scheduler: str = "simple",
-        degrid: bool = True,
+    def refine_frame(
+        self, frame: Tensor, conditioning: Tensor, negative: Tensor | None, seed: int, settings: RefineSettings,
     ) -> Tensor:
-        _, full_h, full_w, channels = image.shape
-        positive = (
-            prompt
-            if isinstance(prompt, Tensor)
-            else self.encode_conditioning(prompt)[0]
+        """Partially denoise one BHWC ``[0, 1]`` frame, keeping its alpha (RefineRuntime)."""
+        _, height, width, channels = frame.shape
+        samples = self.sample_latent(
+            conditioning,
+            negative=negative,
+            ref_latents=(),
+            image_slots=(),
+            negative_image_slots=(),
+            width=width,
+            height=height,
+            steps=settings.steps,
+            cfg=settings.cfg,
+            sampler_name=settings.sampler,
+            scheduler=settings.scheduler,
+            seed=seed,
+            init_latent=self.encode_vae(frame),
+            denoise=settings.denoise,
         )
-
-        if full_h * full_w <= _FULL_FRAME_MAX_PIXELS:
-            init_latent = self.encode_vae(image)
-            samples = self.sample_latent(
-                positive,
-                negative=None,
-                ref_latents=(),
-                image_slots=(),
-                negative_image_slots=(),
-                width=full_w,
-                height=full_h,
-                steps=steps,
-                cfg=1.0,
-                sampler_name=sampler_name,
-                scheduler=scheduler,
-                seed=seed,
-                init_latent=init_latent,
-                denoise=denoise,
-            )
-            return self.decode_vae(
-                samples, preserve_alpha=(channels == 4), degrid=degrid
-            ).cpu()
-
-        tile_h = min(full_h, (_REFINE_TILE_SIZE // 32) * 32)
-        tile_w = min(full_w, (_REFINE_TILE_SIZE // 32) * 32)
-        step_y = max(32, tile_h - _REFINE_TILE_OVERLAP)
-        step_x = max(32, tile_w - _REFINE_TILE_OVERLAP)
-
-        def positions(full: int, size: int, step: int) -> list[int]:
-            if full <= size:
-                return [0]
-            coords = list(range(0, full - size, step))
-            if not coords or coords[-1] != full - size:
-                coords.append(full - size)
-            return coords
-
-        ys = positions(full_h, tile_h, step_y)
-        xs = positions(full_w, tile_w, step_x)
-        accum_device = self.models.device
+        # decode_vae adds alpha whenever the decode is not fully opaque;
+        # a refine returns exactly the channels it was given.
         out_ch = 4 if channels == 4 else 3
-        accum = torch.zeros((full_h, full_w, out_ch), dtype=torch.float32, device=accum_device)
-        weights = torch.zeros((full_h, full_w, 1), dtype=torch.float32, device=accum_device)
-        tile_index = 0
-        for top in ys:
-            for left in xs:
-                crop = image[:, top : top + tile_h, left : left + tile_w, :]
-                init_latent = self.encode_vae(crop)
-                samples = self.sample_latent(
-                    positive,
-                    negative=None,
-                    ref_latents=(),
-                    image_slots=(),
-                    negative_image_slots=(),
-                    width=tile_w,
-                    height=tile_h,
-                    steps=steps,
-                    cfg=1.0,
-                    sampler_name=sampler_name,
-                    scheduler=scheduler,
-                    seed=(seed + tile_index) % (1 << 63),
-                    init_latent=init_latent,
-                    denoise=denoise,
-                )
-                decoded = self.decode_vae(
-                    samples, preserve_alpha=(out_ch == 4), degrid=degrid
-                )[0].to(accum_device)
-                mask = _feather_mask(
-                    tile_h, tile_w, top, left, full_h, full_w, _REFINE_TILE_OVERLAP
-                ).to(accum_device)
-                accum[top : top + tile_h, left : left + tile_w, :] += decoded * mask
-                weights[top : top + tile_h, left : left + tile_w, :] += mask
-                tile_index += 1
-        blended = (accum / weights.clamp_min(1e-6)).clamp(0.0, 1.0)
-        return blended.unsqueeze(0).cpu()
-
-    def component_bytes(self, role: str) -> int:
-        return tensor_bytes(getattr(self, f"_{role}"))
-
-    def release(self) -> None:
-        self._dit = self._text_encoder = self._vae = None
-        self._prompt_cache.clear()
-
-    def release_component(self, role: str) -> None:
-        if role not in {"dit", "text_encoder", "vae"}:
-            raise ValueError(f"unknown Qwen-Image-2.1 component: {role}")
-        setattr(self, f"_{role}", None)
-        if role == "text_encoder":
-            self._prompt_cache.clear()
+        return self.decode_vae(samples, preserve_alpha=(out_ch == 4), degrid=settings.degrid)[..., :out_ch]
 
 
 @dataclass
@@ -676,131 +535,13 @@ class QwenImageRenderSession:
             degrid=self.vae_degrid,
         )
 
-    def sample(self, seed: int) -> Tensor:
-        return self.decode(self.sample_latent(seed))
 
+class QwenImageBackend(ComponentBackend):
+    descriptor = DESCRIPTOR
+    model_config = staticmethod(model_config)
+    runtime_class = QwenImageRuntime
 
-class QwenImageBackend:
-    descriptor = QWEN_IMAGE_DESCRIPTOR
-
-    def __init__(self, residency=RESIDENCY):
-        self._lock = threading.RLock()
-        self._runtimes: dict[QwenImageModels, QwenImageRuntime] = {}
-        self.residency = residency
-
-    def _register_runtime(self, runtime: QwenImageRuntime) -> QwenImageRuntime:
-        dtype_name = str(runtime.models.dtype).removeprefix("torch.")
-        for role, label in (
-            ("dit", runtime.models.dit.name),
-            ("text_encoder", runtime.models.text_encoder.name),
-            ("vae", runtime.models.vae.name),
-        ):
-            def release_role(rt=runtime, name=role):
-                with self._lock:
-                    rt.release_component(name)
-                    self.residency.forget_owner(BACKEND_ID, (name,))
-
-            self.residency.register(
-                ComponentKey(BACKEND_ID, role, label, dtype_name),
-                release_role,
-                lambda rt=runtime, name=role: rt.component_bytes(name),
-            )
-        return runtime
-
-    @staticmethod
-    def capabilities() -> dict[str, Any]:
-        from ..planning import QWEN_IMAGE_CAPABILITIES
-
-        return dict(QWEN_IMAGE_CAPABILITIES)
-
-    @staticmethod
-    def compile_render(cfg: Any) -> CompiledRender:
-        return compile_render(cfg)
-
-    def validate_assets(self, model_root: str, bundle) -> None:
-        missing = bundle.missing(model_root)
-        if missing:
-            detail = ", ".join(f"{c.role} ({c.asset})" for c in missing)
-            raise FileNotFoundError(
-                f"Qwen Image 2.1 bundle {bundle.bundle_id!r} is incomplete: missing {detail}"
-            )
-
-    def validate_lora(
-        self,
-        name: str,
-        model_root: str,
-        *,
-        model_path: str | Path | None = None,
-    ) -> Path:
-        del name, model_root, model_path
-        raise ValueError(f"{self.descriptor.display_name} does not support LoRAs")
-
-    def installed_models(self, model_root: str) -> list[str]:
-        return loaders.installed_bundle_models(self, model_root)
-
-    @staticmethod
-    def edit_canvas_dimensions(
-        width: int, height: int, resolution: int | None,
-    ) -> tuple[int, int]:
-        return edit_canvas_dimensions(width, height, resolution)
-
-    def memory_reservation(
-        self,
-        environment: RuntimeEnvironment,
-        cfg: Any,
-        plan: ExecutionPlan,
-    ) -> MemoryReservation | None:
-        del cfg
-        models = model_config(environment, plan)
-        res = weights_reservation(
-            BACKEND_ID,
-            environment,
-            (
-                ("dit", models.dit),
-                ("text_encoder", models.text_encoder),
-                ("vae", models.vae),
-            ),
-            element_bytes=2,
-            activation_bytes=4 * GIB,
-            signature=(
-                models.dit.name,
-                models.text_encoder.name,
-                models.vae.name,
-                str(models.dtype),
-                models.acceleration_mode,
-            ),
-        )
-        if res is not None and models.acceleration_mode == "turbo" and models.dit.is_file():
-            from dataclasses import replace
-            # ConvRot INT8 halves the 14.2 GB BF16 DiT linear weights on GPU.
-            saved = int(models.dit.stat().st_size * 0.48)
-            res = replace(res, weights_bytes=max(GIB, res.weights_bytes - saved))
-        return res
-
-    def runtime(self, cfg: Any, plan: ExecutionPlan | None = None) -> QwenImageRuntime:
-        from ..planning import resolve_execution_plan
-
-        environment = RuntimeEnvironment.from_config(cfg)
-        resolved = plan or resolve_execution_plan(cfg)
-        models = model_config(environment, resolved)
-        with self._lock:
-            runtime = self._runtimes.get(models)
-            if runtime is None:
-                for previous in self._runtimes.values():
-                    previous.release()
-                self._runtimes.clear()
-                self.residency.forget_owner(BACKEND_ID)
-                gc.collect()
-                runtime = QwenImageRuntime(models)
-                self._runtimes[models] = runtime
-            return self._register_runtime(runtime)
-
-    def conditioning_runtime(self, cfg: Any) -> QwenImageRuntime:
-        return self.runtime(cfg)
-
-    def isolated_runtime(self, cfg: Any, plan: ExecutionPlan) -> QwenImageRuntime:
-        models = model_config(RuntimeEnvironment.from_config(cfg), plan)
-        return QwenImageRuntime(models)
+    edit_canvas_dimensions = staticmethod(edit_canvas_dimensions)
 
     def prepare_render(
         self,
@@ -812,7 +553,7 @@ class QwenImageBackend:
     ) -> QwenImageRenderSession:
         inputs = request.inputs
         denoise = request.plan.render.denoise
-        edit_mode = inputs.edit_mode
+        edit_mode = inputs.reference_mode
         raw_refs = list(request.references)
         prompt = request.prompt
         if edit_mode == "remove_background" and not prompt.strip():
@@ -824,10 +565,10 @@ class QwenImageBackend:
         if raw_refs:
             say(f"[1/8] preparing {len(raw_refs)} reference image{'s' if len(raw_refs) != 1 else ''} (Qwen Image 2.1)")
             with stage("edit_source_encode"):
-                resolution = getattr(inputs, "edit_resolution", None)
+                resolution = inputs.reference_resolution
                 for index, ref in enumerate(raw_refs):
                     vlm_rgb, vae_rgba = prepare_reference_image(ref, resolution=resolution)
-                    if index == 0 and getattr(inputs, "edit_use_source_size", False):
+                    if index == 0 and inputs.reference_source_size:
                         height, width = int(vae_rgba.shape[1]), int(vae_rgba.shape[2])
                     vlm_images.append(vlm_rgb)
                     ref_latents.append(runtime.encode_vae(vae_rgba))
@@ -871,46 +612,3 @@ class QwenImageBackend:
             vae_degrid=inputs.vae_degrid,
         )
 
-    def redraw(self, runtime: QwenImageRuntime, request: RedrawRequest) -> Tensor:
-        image = request.image
-        params = request.params
-        _, src_h, src_w, _ = image.shape
-        target_w = max(32, int(round((src_w * float(params.upscale_by)) / 32.0)) * 32)
-        target_h = max(32, int(round((src_h * float(params.upscale_by)) / 32.0)) * 32)
-        prepared = image
-        if target_w != src_w or target_h != src_h:
-            if request.upscale_model is not None and prepared.shape[-1] == 3:
-                prepared = upscale.upscale_with_model(
-                    request.upscale_model,
-                    prepared,
-                    device=runtime.models.device,
-                    output_size=(target_w, target_h),
-                    **({} if request.upscale_degrid else {"degrid": False}),
-                )
-            else:
-                prepared = image_ops.resize_bhwc(prepared, "lanczos", target_w, target_h)
-        conditioning: str | Tensor = (
-            request.prompt
-            if request.prompt
-            else request.conditioning
-            if isinstance(request.conditioning, Tensor)
-            else str(request.conditioning or "")
-        )
-        return runtime.refine_image(
-            prepared,
-            conditioning,
-            steps=params.steps,
-            denoise=params.denoise,
-            seed=params.seed,
-            sampler_name=params.sampler_name if params.sampler_name in QWEN_IMAGE_DESCRIPTOR.samplers else "euler",
-            scheduler=params.scheduler if params.scheduler in QWEN_IMAGE_DESCRIPTOR.schedulers else "simple",
-            degrid=request.vae_degrid,
-        )
-
-    def release(self) -> None:
-        with self._lock:
-            for runtime in self._runtimes.values():
-                runtime.release()
-            self._runtimes.clear()
-            self.residency.forget_owner(BACKEND_ID)
-        gc.collect()

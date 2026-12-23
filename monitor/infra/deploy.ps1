@@ -28,6 +28,10 @@ param(
     [ValidateScript({ Test-Path -LiteralPath $_ -PathType Leaf })]
     [string]$ConfigFile,
 
+    [Parameter(Mandatory)]
+    [ValidateNotNullOrEmpty()]
+    [string]$NotificationRecipients,
+
     [string]$Schedule = '0 */10 * * * *',
 
     [switch]$ManagementRequireEntra,
@@ -135,6 +139,7 @@ try {
         '--function-app-name', $FunctionAppName,
         '--location', $Location,
         '--schedule', $Schedule,
+        '--notification-recipients', $NotificationRecipients,
         '--management-client-id', $ManagementClientId
     )
     if ($ManagementRequireEntra) { $prepareArguments += '--management-require-entra' }

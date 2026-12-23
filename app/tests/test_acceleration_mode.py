@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import numpy as np
 import pytest
 import torch
 import torch.nn as nn
@@ -16,7 +15,7 @@ from imago.planning import (
     validate_execution_plan,
 )
 from imago.quantization import LowRankAdapter
-from imago.residency import _device_budget
+from imago.residency import device_budget
 from imago.seedvr2.color_fix import lab_color_transfer
 from imago.seedvr2.vae.tiling import tiled_decode, tiled_encode
 from imago.workflow import WorkflowConfig
@@ -28,11 +27,11 @@ def test_gpu_budget_fraction_uses_90_percent_on_large_gpus(monkeypatch):
 
     total_80g = 80 * 1024**3
     monkeypatch.setattr(torch.cuda, "mem_get_info", lambda _dev=None: (79 * 1024**3, total_80g))
-    assert _device_budget("cuda") == pytest.approx(total_80g * 0.90)
+    assert device_budget("cuda") == pytest.approx(total_80g * 0.90)
 
     total_24g = 24 * 1024**3
     monkeypatch.setattr(torch.cuda, "mem_get_info", lambda _dev=None: (23 * 1024**3, total_24g))
-    assert _device_budget("cuda") == pytest.approx(total_24g * 0.85)
+    assert device_budget("cuda") == pytest.approx(total_24g * 0.85)
 
 
 def test_bf16_swiglu_and_attention_projection_fusion_matches_unfused():
@@ -88,6 +87,36 @@ def test_convrot_batches_multiple_static_low_rank_adapters():
     assert mod._merged_down is not None
     assert mod._merged_up is not None
     assert torch.allclose(out, expected, atol=2e-2, rtol=2e-2)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+def test_convrot_add_adapter_merges_incrementally_added_adapters():
+    dev = torch.device("cuda")
+    dtype = torch.bfloat16
+    spec = ConvRotSpec(scale=torch.ones(32, dtype=torch.float32, device=dev), group_size=64)
+    mod = ConvRotInt8Linear(
+        weight=torch.zeros(32, 64, dtype=torch.int8, device=dev),
+        spec=spec,
+        input_dtype=dtype,
+        bias=None,
+    )
+    adapters = [
+        LowRankAdapter(
+            down=torch.randn(4, 64, device=dev) * 0.1, up=torch.randn(32, 4, device=dev) * 0.1,
+            scale=scale, dtype=dtype, device=dev,
+        )
+        for scale in (0.5, 1.0, 1.25)
+    ]
+    for adapter in adapters:
+        mod.add_adapter(adapter)
+
+    x = torch.randn(2, 5, 64, dtype=dtype, device=dev)
+    expected = sum(
+        torch.nn.functional.linear(torch.nn.functional.linear(x, a.down), a.up) * a.scale
+        for a in adapters
+    )
+    assert mod._merged_down is not None
+    assert torch.allclose(mod(x), expected, atol=2e-2, rtol=2e-2)
 
 
 class _DummyVAE(nn.Module):
@@ -356,4 +385,223 @@ def test_seedvr2_tiled_vae_halves_batch_after_oom(monkeypatch):
     with pytest.raises(torch.cuda.OutOfMemoryError):
         runner._run_tiled(lambda **_k: (_ for _ in ()).throw(torch.cuda.OutOfMemoryError("x")),
                           {"tiled": True, "tile_batch_size": 1})
+
+
+def test_seedvr2_inflated_causal_conv3d_uses_2d_fast_path_with_finite_memory_limit(monkeypatch):
+    from imago.seedvr2.vae.causal_inflation_lib import (
+        InflatedCausalConv3d as LibInflatedCausalConv3d,
+        MemoryState,
+    )
+
+    torch.manual_seed(23)
+    conv = LibInflatedCausalConv3d(4, 6, kernel_size=3, padding=1, inflation_mode="tail").eval()
+    conv.set_memory_limit(0.5)
+    x = torch.randn(2, 4, 1, 16, 16)
+
+    orig_conv2d = torch.nn.functional.conv2d
+    conv2d_calls = 0
+
+    def spy_conv2d(*args, **kwargs):
+        nonlocal conv2d_calls
+        conv2d_calls += 1
+        return orig_conv2d(*args, **kwargs)
+
+    monkeypatch.setattr(torch.nn.functional, "conv2d", spy_conv2d)
+    with torch.no_grad():
+        fast = conv(x, memory_state=MemoryState.DISABLED)
+        ref = conv.basic_forward(x, memory_state=MemoryState.DISABLED)
+    assert conv2d_calls == 1
+    assert torch.allclose(fast, ref, atol=1e-5, rtol=1e-5)
+
+    # Tight memory limit smaller than the single frame must fall back safely to sliced 3D path.
+    conv2d_calls = 0
+    conv.set_memory_limit(6e-6)
+    with torch.no_grad():
+        sliced = conv(x, memory_state=MemoryState.DISABLED)
+    assert conv2d_calls == 0
+    assert torch.allclose(sliced, ref, atol=1e-5, rtol=1e-5)
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, torch.bfloat16, torch.float16])
+def test_seedvr2_fused_rmsnorm_compat_matches_reference(dtype):
+    from imago.seedvr2.dit.normalization import FusedRMSNormCompat
+
+    torch.manual_seed(29)
+    norm = FusedRMSNormCompat(16, eps=1e-6).to(dtype=dtype)
+    assert norm.weight is not None
+    norm.weight.data.uniform_(0.5, 1.5)
+    x = torch.randn(2, 7, 16, dtype=dtype)
+    x_float = x.float()
+    expected = (
+        x_float * torch.rsqrt(x_float.pow(2).mean((-1,), keepdim=True) + 1e-6)
+    ).to(dtype) * norm.weight
+    assert torch.allclose(norm(x), expected, atol=1e-4, rtol=1e-4)
+
+
+def test_qwen_image21_optimize_for_inference_does_not_double_compile():
+    from imago.models.qwen_image21 import QwenImage21Transformer2DModel
+
+    model = QwenImage21Transformer2DModel(
+        in_channels=16,
+        out_channels=16,
+        num_layers=1,
+        attention_head_dim=32,
+        num_attention_heads=2,
+        context_in_dim=64,
+        axes_dims_rope=(8, 12, 12),
+    ).eval()
+    block = model.transformer_blocks[0]
+    original_bound = block.forward_cached
+    model.optimize_for_inference(int8_turbo=False)
+    assert block.forward_cached == original_bound
+
+
+def test_qwen3vl_text_encoder_auto_int8_prefers_kernel_over_bf16_conversion(monkeypatch):
+    import json
+    import transformers
+    import imago.int8 as int8_mod
+    import imago.loaders as loaders_mod
+    import imago.models.text_encoder as te_mod
+    import imago.quantization as quant_mod
+
+    class _DummyRotary(nn.Module):
+        def __init__(self, _cfg):
+            super().__init__()
+
+    class _TinyTextModel(nn.Module):
+        def __init__(self, _cfg):
+            super().__init__()
+            self.proj = nn.Linear(64, 64, bias=False)
+            self.rotary_emb = _DummyRotary(_cfg)
+
+    state = {
+        "model.proj.weight": torch.ones((64, 64), dtype=torch.int8),
+        "model.proj.weight_scale": torch.ones((64,), dtype=torch.float32),
+        "model.proj.comfy_quant": torch.tensor(
+            list(
+                json.dumps(
+                    {
+                        "format": "int8_tensorwise",
+                        "convrot": True,
+                        "convrot_groupsize": 64,
+                    }
+                ).encode()
+            ),
+            dtype=torch.uint8,
+        ),
+    }
+    calls: list[str] = []
+
+    monkeypatch.setattr(
+        te_mod.Qwen2Tokenizer, "from_pretrained", classmethod(lambda cls, _p: object())
+    )
+    monkeypatch.setattr(transformers, "Qwen3VLTextModel", _TinyTextModel)
+    monkeypatch.setattr(te_mod, "load_file", lambda _p: dict(state))
+    monkeypatch.setattr(loaders_mod, "attach_checkpoint_metadata", lambda _p, sd: sd)
+    monkeypatch.setattr(
+        int8_mod,
+        "resolve_int8_backend",
+        lambda *_args, **_kwargs: (calls.append("resolve"), "kernel")[1],
+    )
+    monkeypatch.setattr(
+        quant_mod,
+        "try_reserve_conversion",
+        lambda *_args, **_kwargs: (calls.append("reserve"), True)[1],
+    )
+    monkeypatch.setattr(
+        int8_mod,
+        "convert_int8_linears",
+        lambda model, specs, *_args, **_kwargs: (calls.append(f"convert:{len(specs)}"), 1)[1],
+    )
+
+    te_mod.Qwen3VLTextEncoder(
+        checkpoint="fake.safetensors",
+        device="cpu",
+        dtype=torch.bfloat16,
+        int8_backend="auto",
+    )
+    assert calls == ["resolve", "convert:1"]
+
+
+def test_detect_gpu_acceleration_profile_adapts_to_hardware(monkeypatch):
+    import types
+    from imago import accel, int8, marlin, native_fp8
+
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    cpu_profile = accel.detect_gpu_acceleration_profile("cuda")
+    assert cpu_profile["cuda"] is False
+    assert cpu_profile["recommended_quantization"] == "none"
+    assert "CPU mode" in accel.format_gpu_acceleration_summary(cpu_profile)
+
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(torch.cuda, "current_device", lambda: 0)
+    monkeypatch.setenv("PYTORCH_ALLOC_CONF", "expandable_segments:True")
+    monkeypatch.setenv("TORCHINDUCTOR_FX_GRAPH_CACHE", "1")
+
+    # Simulated A100 80GB (SM 8.0)
+    monkeypatch.setattr(
+        torch.cuda,
+        "get_device_properties",
+        lambda _i: types.SimpleNamespace(name="NVIDIA A100 80GB PCIe", total_memory=80 * 1024**3),
+    )
+    monkeypatch.setattr(torch.cuda, "get_device_capability", lambda _i: (8, 0))
+    monkeypatch.setattr(native_fp8, "device_supports_native_fp8", lambda *_a: False)
+    monkeypatch.setattr(int8, "device_supports_int8", lambda *_a: True)
+    monkeypatch.setattr(int8, "device_supports_int8_attention", lambda *_a: True)
+    monkeypatch.setattr(marlin, "device_supports_marlin", lambda *_a: True)
+
+    a100 = accel.detect_gpu_acceleration_profile("cuda")
+    assert a100["arch"] == "sm_80"
+    assert a100["recommended_quantization"] == "int8_convrot"
+    assert a100["expandable_segments"] is True
+    assert a100["fx_graph_cache"] is True
+    summary_a100 = accel.format_gpu_acceleration_summary(a100)
+    assert "int8-convrot" in summary_a100 and "int8-attn" in summary_a100
+
+    # Simulated H100 80GB (SM 9.0)
+    monkeypatch.setattr(
+        torch.cuda,
+        "get_device_properties",
+        lambda _i: types.SimpleNamespace(name="NVIDIA H100 80GB HBM3", total_memory=80 * 1024**3),
+    )
+    monkeypatch.setattr(torch.cuda, "get_device_capability", lambda _i: (9, 0))
+    monkeypatch.setattr(native_fp8, "device_supports_native_fp8", lambda *_a: True)
+    monkeypatch.setattr(int8, "device_supports_int8_attention", lambda *_a: False)
+
+    h100 = accel.detect_gpu_acceleration_profile("cuda")
+    assert h100["arch"] == "sm_90"
+    assert h100["recommended_quantization"] == "native_fp8"
+    assert "native-fp8" in accel.format_gpu_acceleration_summary(h100)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+def test_seedvr2_inflated_causal_conv3d_channels_last_fast_path_on_cuda():
+    from imago.seedvr2.vae.causal_inflation_lib import (
+        InflatedCausalConv3d as LibInflatedCausalConv3d,
+        MemoryState,
+    )
+
+    torch.manual_seed(31)
+    dev = torch.device("cuda")
+    conv = (
+        LibInflatedCausalConv3d(16, 24, kernel_size=3, padding=1, inflation_mode="tail")
+        .to(dev, dtype=torch.bfloat16)
+        .eval()
+    )
+    conv.set_memory_limit(4.0)
+    x_nchw = torch.randn(2, 16, 1, 32, 32, device=dev, dtype=torch.bfloat16)
+    x_nhwc = x_nchw.squeeze(2).to(memory_format=torch.channels_last).unsqueeze(2)
+    with torch.no_grad():
+        ref = conv.basic_forward(x_nchw, memory_state=MemoryState.DISABLED)
+        out_nchw = conv(x_nchw, memory_state=MemoryState.DISABLED)
+        out_nhwc = conv(x_nhwc, memory_state=MemoryState.DISABLED)
+    assert torch.allclose(out_nchw, ref, atol=2e-2, rtol=2e-2)
+    assert torch.allclose(out_nhwc, ref, atol=2e-2, rtol=2e-2)
+    assert conv._weight_2d_channels_last is True
+    # Switching back to contiguous NCHW invalidates the cached NHWC weight layout.
+    with torch.no_grad():
+        out_nchw_again = conv(x_nchw, memory_state=MemoryState.DISABLED)
+    assert conv._weight_2d_channels_last is False
+    assert torch.allclose(out_nchw_again, ref, atol=2e-2, rtol=2e-2)
+
 

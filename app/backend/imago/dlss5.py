@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import logging
 import math
-from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
@@ -12,6 +11,7 @@ import torch
 from torch import Tensor
 
 from . import loaders
+from .components import COMPONENTS, Component, ComponentCache
 
 if TYPE_CHECKING:
     from .dlss5nr import DLSS5NR
@@ -22,6 +22,12 @@ MODEL_DIRECTORY = "DLSS5NR"
 MODEL_NAME = "dlss5nr.safetensors"
 CONFIG_NAME = "config.json"
 POSITIONS = ("before-upscale", "final")
+INTENSITY_RANGE = (0.0, 2.0)
+STYLES = (0, 1, 2)
+CONTROL_RANGES = {"tone": (0.0, 2.0), "structure": (0.0, 2.0), "skin": (-1.0, 2.0)}
+MAX_SEED = 2**32 - 1
+# The network needs this many pixels on each side of its input.
+MIN_INPUT_SIDE = 33
 
 
 def require_models(model_root: str) -> tuple[str, str]:
@@ -40,9 +46,10 @@ def validate_intensity(intensity: float) -> None:
         isinstance(intensity, bool)
         or not isinstance(intensity, (int, float))
         or not math.isfinite(intensity)
-        or not 0 <= intensity <= 2
+        or not INTENSITY_RANGE[0] <= intensity <= INTENSITY_RANGE[1]
     ):
-        raise ValueError("dlss5-intensity must be between 0 and 2")
+        low, high = INTENSITY_RANGE
+        raise ValueError(f"dlss5-intensity must be between {low:g} and {high:g}")
 
 
 def parse_seed(value: object) -> int | Literal["generation"]:
@@ -52,7 +59,7 @@ def parse_seed(value: object) -> int | Literal["generation"]:
             return "generation"
         if value.isdecimal():
             value = int(value)
-    if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value < 2**32:
+    if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= MAX_SEED:
         raise ValueError("dlss5-seed must be an unsigned 32-bit integer or 'generation'")
     return value
 
@@ -62,43 +69,56 @@ def validate_controls(
     skin: float, auto_mask: bool,
 ) -> None:
     validate_intensity(intensity)
-    if isinstance(style, bool) or not isinstance(style, int) or style not in (0, 1, 2):
-        raise ValueError("dlss5-style must be 0, 1, or 2")
-    for name, value, minimum in (
-        ("tone", tone, 0), ("structure", structure, 0), ("skin", skin, -1),
-    ):
+    if isinstance(style, bool) or not isinstance(style, int) or style not in STYLES:
+        raise ValueError(
+            f"dlss5-style must be {', '.join(map(str, STYLES[:-1]))}, or {STYLES[-1]}"
+        )
+    for name, value in (("tone", tone), ("structure", structure), ("skin", skin)):
+        low, high = CONTROL_RANGES[name]
         if (
             isinstance(value, bool)
             or not isinstance(value, (int, float))
             or not math.isfinite(value)
-            or not minimum <= value <= 2
+            or not low <= value <= high
         ):
-            raise ValueError(f"dlss5-{name} must be between {minimum} and 2")
+            raise ValueError(f"dlss5-{name} must be between {low:g} and {high:g}")
     if not isinstance(auto_mask, bool):
         raise ValueError("dlss5-auto-mask must be true or false")
 
 
-def _snapshot(path: str) -> tuple[int, int, int, int]:
-    stat = Path(path).stat()
-    return stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
+OWNER = "finish:dlss5"
 
 
-@lru_cache(maxsize=1)
-def _load_model(
-    weights: str,
-    config: str,
-    device: str,
-    snapshots: tuple[tuple[int, int, int, int], tuple[int, int, int, int]],
-) -> DLSS5NR:
+def model_component(model_root: str, device: str) -> Component:
+    weights, config = require_models(model_root)
+    return Component(OWNER, "model", (Path(weights), Path(config)), (), device)
+
+
+def _load_model(weights: str, config: str, device: str) -> DLSS5NR:
     from .dlss5nr import DLSS5NR
 
     logger.info("Loading DLSS5NR on %s (native FP16 on CUDA)", device)
     return DLSS5NR(weights, config, device=device)
 
 
-def release_model() -> None:
+def _resident_bytes(model: DLSS5NR) -> int:
+    """DLSS keeps its weights in a lazily filled store, not module parameters."""
+    store = getattr(getattr(model, "weights", None), "cache", {})
+    return sum(tensor.numel() * tensor.element_size() for tensor in store.values())
+
+
+def _model(model_root: str, device: str, components: ComponentCache = COMPONENTS) -> DLSS5NR:
+    weights, config = require_models(model_root)
+    # 0.15 GB: dropped rather than parked when evicted.
+    return components.get(
+        model_component(model_root, device), lambda: _load_model(weights, config, device),
+        modules=lambda _model: (), measure=_resident_bytes,
+    )
+
+
+def release_model(components: ComponentCache = COMPONENTS) -> None:
     """Drop the cached DLSS model and release its accelerator allocations."""
-    _load_model.cache_clear()
+    components.drop(OWNER)
 
 
 @torch.inference_mode()
@@ -139,10 +159,7 @@ def enhance(
     from .dlss5nr.preprocess import make_features
 
     geometry = geometry_from_valid(image.shape[2], image.shape[1])
-    weights, config = require_models(model_root)
-    model = _load_model(
-        weights, config, device, (_snapshot(weights), _snapshot(config))
-    )
+    model = _model(model_root, device)
     outputs = []
     # The upstream graph is single-image; don't multiply its 4K VRAM peak by
     # the generation batch size or retain one image's head during the next.

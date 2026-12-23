@@ -1,4 +1,6 @@
 import type { Locale } from "../../../i18n";
+import { formatBytes } from "../../../lib/format";
+import { composerText } from "../text";
 import {
   validateGenerationForm,
   type GenerationFormValues,
@@ -11,8 +13,6 @@ interface PromptQueueEntry {
   line: number;
   prompt: string;
 }
-
-export const MAX_MULTILINE_PROMPT_BYTES = 2 * 1_024 * 1_024;
 
 export interface PromptQueuePlan {
   prompts: string[];
@@ -27,10 +27,10 @@ function utf8ByteLength(value: string): number {
   return new TextEncoder().encode(value).byteLength;
 }
 
-function multilineSizeError(locale: Locale): string {
-  return locale === "zh-CN"
-    ? "多行提示词文本总大小最多为 2 MB。"
-    : "Multiline prompt text must be at most 2 MB.";
+function multilineSizeError(locale: Locale, maxBytes: number): string {
+  return composerText(locale, "Multiline prompt text must be at most {size}.", {
+    size: formatBytes(maxBytes),
+  });
 }
 
 function promptQueueEntries(value: string): PromptQueueEntry[] {
@@ -63,7 +63,8 @@ export function planPromptQueue(
     };
   }
 
-  if (totalBytes > MAX_MULTILINE_PROMPT_BYTES) {
+  const maxBytes = context.limits?.max_multiline_prompt_bytes;
+  if (maxBytes !== undefined && totalBytes > maxBytes) {
     const validation = validateGenerationForm(
       { ...values, prompt: "multiline prompt" },
       locale,
@@ -77,7 +78,7 @@ export function planPromptQueue(
       validation: {
         errors: {
           ...validation.errors,
-          prompt: multilineSizeError(locale),
+          prompt: multilineSizeError(locale, maxBytes),
         },
         payload: null,
       },

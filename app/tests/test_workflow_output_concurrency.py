@@ -39,7 +39,6 @@ def test_cpu_saves_serialize_without_blocking_the_next_inference(monkeypatch, tm
             cfg,
             workflow.resolve_execution_plan(cfg),
             {},
-            None,
             cfg.prompt,
         )
 
@@ -54,7 +53,7 @@ def test_cpu_saves_serialize_without_blocking_the_next_inference(monkeypatch, tm
 
     monkeypatch.setattr(image_output, "tensor_to_pil", convert)
     cfg = workflow.WorkflowConfig(
-        prompt="first", width=2, height=2, device="cpu",
+        prompt="first", width=8, height=8, device="cpu",
         output_dir=str(tmp_path), filename="same", subdir="", extension="png",
         save=True, save_intermediates=False,
     )
@@ -88,7 +87,7 @@ def test_service_writer_overlaps_next_inference_and_bounds_pending_saves(monkeyp
             inferred.set()
         image = torch.zeros(1, 2, 2, 3)
         result = workflow.WorkflowResult(image, image, cfg.prompt, 2, 2)
-        return workflow._WorkflowOutput(result, cfg, workflow.resolve_execution_plan(cfg), {}, None, cfg.prompt)
+        return workflow._WorkflowOutput(result, cfg, workflow.resolve_execution_plan(cfg), {}, cfg.prompt)
 
     monkeypatch.setattr(workflow, "_run_workflow", infer)
     original = image_output.tensor_to_pil
@@ -100,7 +99,7 @@ def test_service_writer_overlaps_next_inference_and_bounds_pending_saves(monkeyp
         return original(image, index)
 
     monkeypatch.setattr(image_output, "tensor_to_pil", convert)
-    cfg = workflow.WorkflowConfig(prompt="first", width=2, height=2, device="cpu", output_dir=str(tmp_path), filename="same", subdir="", save=True, save_intermediates=False)
+    cfg = workflow.WorkflowConfig(prompt="first", width=8, height=8, device="cpu", output_dir=str(tmp_path), filename="same", subdir="", save=True, save_intermediates=False)
     with workflow.OutputWriter() as writer:
         first = workflow.run_workflow(cfg, output_writer=writer)
         assert saving.wait(10)
@@ -127,10 +126,10 @@ def test_sync_and_async_saving_preserve_fixed_seed_pixels(monkeypatch, tmp_path)
     def infer(cfg, progress, *, inputs):
         image = torch.full((1, 2, 2, 3), (cfg.seed % 256) / 255)
         result = workflow.WorkflowResult(image, image, cfg.prompt, 2, 2, seed=cfg.seed)
-        return workflow._WorkflowOutput(result, cfg, workflow.resolve_execution_plan(cfg), {}, None, cfg.prompt)
+        return workflow._WorkflowOutput(result, cfg, workflow.resolve_execution_plan(cfg), {}, cfg.prompt)
 
     monkeypatch.setattr(workflow, "_run_workflow", infer)
-    cfg = workflow.WorkflowConfig(prompt="same", seed=73, width=2, height=2, device="cpu", output_dir=str(tmp_path / "sync"), filename="same", subdir="", save=True, save_intermediates=False)
+    cfg = workflow.WorkflowConfig(prompt="same", seed=73, width=8, height=8, device="cpu", output_dir=str(tmp_path / "sync"), filename="same", subdir="", save=True, save_intermediates=False)
     direct = workflow.run_workflow(cfg)
     with workflow.OutputWriter() as writer:
         queued = workflow.run_workflow(replace(cfg, output_dir=str(tmp_path / "async")), output_writer=writer)
@@ -152,7 +151,7 @@ def test_source_skips_inflight_save_and_marks_only_after_disk(monkeypatch, tmp_p
         inferred.append(cfg.prompt)
         image = torch.zeros(1, 2, 2, 3)
         result = workflow.WorkflowResult(image, image, cfg.prompt, 2, 2)
-        return workflow._WorkflowOutput(result, cfg, workflow.resolve_execution_plan(cfg), {}, None, cfg.prompt)
+        return workflow._WorkflowOutput(result, cfg, workflow.resolve_execution_plan(cfg), {}, cfg.prompt)
 
     monkeypatch.setattr(workflow, "_run_workflow", infer)
     original = image_output.tensor_to_pil
@@ -164,7 +163,7 @@ def test_source_skips_inflight_save_and_marks_only_after_disk(monkeypatch, tmp_p
         return original(image, index)
 
     monkeypatch.setattr(image_output, "tensor_to_pil", convert)
-    cfg = workflow.WorkflowConfig(width=2, height=2, device="cpu", output_dir=str(tmp_path / "output"), filename="image", subdir="", save=True, save_intermediates=False)
+    cfg = workflow.WorkflowConfig(width=8, height=8, device="cpu", output_dir=str(tmp_path / "output"), filename="image", subdir="", save=True, save_intermediates=False)
     runtime = http_api.RuntimeStatus("source")
     with batch.SourceQueue(source, tmp_path / "state") as queue, workflow.OutputWriter() as writer:
         runtime.output_writer = writer
@@ -172,8 +171,8 @@ def test_source_skips_inflight_save_and_marks_only_after_disk(monkeypatch, tmp_p
         assert cli._render_pending(cfg, queue, runtime=runtime, max_prompts=1) == 1
         assert saving.wait(10)
         assert queue.counts() == (2, 0, 2)
-        assert writer.pending_source is not None
-        assert queue.next_pending(exclude=writer.pending_source).text == "second"
+        assert writer.pending_sources
+        assert queue.next_pending(exclude=writer.pending_sources).text == "second"
         release.set()
         writer.wait()
         assert cli._render_pending(cfg, queue, runtime=runtime, max_prompts=1) == 1
@@ -189,14 +188,14 @@ def test_source_save_failure_remains_pending_and_stops_worker(monkeypatch, tmp_p
     def infer(cfg, progress, *, inputs):
         image = torch.zeros(1, 2, 2, 3)
         result = workflow.WorkflowResult(image, image, cfg.prompt, 2, 2)
-        return workflow._WorkflowOutput(result, cfg, workflow.resolve_execution_plan(cfg), {}, None, cfg.prompt)
+        return workflow._WorkflowOutput(result, cfg, workflow.resolve_execution_plan(cfg), {}, cfg.prompt)
     monkeypatch.setattr(workflow, "_run_workflow", infer)
     def fail(output):
         raise OSError("disk unavailable")
     monkeypatch.setattr(workflow, "_save_workflow", fail)
     runtime = http_api.RuntimeStatus("source")
     stop = Event()
-    cfg = workflow.WorkflowConfig(width=2, height=2, device="cpu", save=True)
+    cfg = workflow.WorkflowConfig(width=8, height=8, device="cpu", save=True)
     with batch.SourceQueue(source, tmp_path / "state") as queue, workflow.OutputWriter() as writer:
         runtime.output_writer = writer
         queue.reconcile()

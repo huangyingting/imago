@@ -24,21 +24,24 @@ def test_available_studio_workflows_filters_by_installed_families_and_capabiliti
     model_backends = {
         "krea2/krea2-moody-mix__v8-int8_convrot.safetensors": {
             "family": "krea2",
-            "edit_modes": ["identity"],
+            "tasks": ["edit", "refine", "structure_control", "style_reference", "text_to_image", "visual_relay"],
+            "reference_modes": [{"id": "identity"}, {"id": "style"}, {"id": "structure"}],
         },
         "moss_image/moss-moody-mix__v7.2-fp8.safetensors": {
             "family": "moss_image",
-            "edit_modes": [],
+            "tasks": ["refine", "text_to_image"],
+            "reference_modes": [],
         },
         "qwen_image/qwen-image-2.1__bf16.safetensors": {
             "family": "qwen_image",
-            "edit_modes": ["instruction", "remove_background"],
+            "tasks": ["edit", "refine", "text_to_image"],
+            "reference_modes": [{"id": "instruction"}, {"id": "remove_background"}],
         },
     }
     models = list(model_backends)
 
     wfs = available_studio_workflows(
-        models, model_backends, identity_available=True, guidance_available=True
+        models, model_backends, guidance_available=True
     )
     ids = [w["id"] for w in wfs]
     assert ids == [
@@ -57,7 +60,6 @@ def test_available_studio_workflows_filters_by_installed_families_and_capabiliti
     minimal = available_studio_workflows(
         ["qwen_image/qwen-image-2.1__bf16.safetensors"],
         model_backends,
-        identity_available=False,
         guidance_available=False,
     )
     assert [w["id"] for w in minimal] == ["text-to-image", "image-edit", "remove-background"]
@@ -211,3 +213,16 @@ def test_http_options_publishes_workflows(tmp_path: Path):
     opts = http_api._composer_options(cfg)
     assert "workflows" in opts
     assert any(w["id"] == "text-to-image" for w in opts["workflows"])
+
+
+def test_http_options_offer_redraw_sampling_the_redraw_models_take(tmp_path: Path):
+    model_root = tmp_path / "models"
+    write_model_root(model_root)
+    opts = http_api._composer_options(WorkflowConfig(model_root=str(model_root), loras=[]))
+    enhancement, backends = opts["enhancement"], opts["model_backends"]
+    assert enhancement["refinement_models"]
+    for key in ("samplers", "schedulers"):
+        # Each redraw model's own list is published with the model.
+        assert enhancement[key] == sorted(
+            {name for model in enhancement["refinement_models"] for name in backends[model][key]}
+        )

@@ -30,7 +30,7 @@ export interface UseComparisonNavigationInputs {
   detailRefreshVersion: number;
   focus: ComparisonFocus | null | undefined;
   locale: Locale;
-  maxSuiteSeedBatches: number;
+  maxSuiteSeedBatches: number | undefined;
   onFocusHandled: ((token: number) => void) | undefined;
   options: ComparisonOptions | null;
   restoreSidebarFocusRef: RefObject<boolean>;
@@ -55,7 +55,7 @@ export interface UseComparisonNavigationInputs {
   setSelectedResult: Dispatch<SetStateAction<SelectedComparisonResult | null>>;
   setSelectedRunId: Dispatch<SetStateAction<string | null>>;
   setSidebarTab: Dispatch<SetStateAction<"new" | "recent">>;
-  setSuiteSeedBatches: Dispatch<SetStateAction<2 | 1 | 3 | 4>>;
+  setSuiteSeedBatches: Dispatch<SetStateAction<number>>;
   setSweepLoraId: Dispatch<SetStateAction<string>>;
   setSweepScenarioId: Dispatch<SetStateAction<string>>;
   setTargetModel: Dispatch<SetStateAction<string>>;
@@ -270,8 +270,9 @@ export function useComparisonNavigation({
   }, [baseModel, options]);
 
   useEffect(() => {
+    if (maxSuiteSeedBatches === undefined) return;
     setSuiteSeedBatches((current) =>
-      Math.min(maxSuiteSeedBatches, Math.max(1, current)) as 1 | 2 | 3 | 4
+      Math.min(maxSuiteSeedBatches, Math.max(1, current))
     );
   }, [maxSuiteSeedBatches]);
 

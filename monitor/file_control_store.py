@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, Iterator
 
 from control_store import BlobControlStore, ControlStoreError, validate_control_data
+from durability import fsync_directory
 
 
 class FileControlStore(BlobControlStore):
@@ -22,7 +23,6 @@ class FileControlStore(BlobControlStore):
         self._lock_path = self.path.with_name(self.path.name + ".lock")
         self._lock = threading.Lock()
         self._etag = None
-        self._data: dict[str, Any] = {"schema_version": 1, "vms": {}}
         if not self.path.parent.is_dir():
             raise ControlStoreError(
                 f"Control directory does not exist: {self.path.parent}"
@@ -73,11 +73,7 @@ class FileControlStore(BlobControlStore):
                 f.flush()
                 os.fsync(f.fileno())
             os.replace(temporary, self.path)
-            directory_fd = os.open(self.path.parent, os.O_RDONLY | os.O_DIRECTORY)
-            try:
-                os.fsync(directory_fd)
-            finally:
-                os.close(directory_fd)
+            fsync_directory(str(self.path.parent))
         except (OSError, TypeError, ValueError) as exc:
             raise ControlStoreError(f"Cannot save local controls: {exc}") from exc
         finally:

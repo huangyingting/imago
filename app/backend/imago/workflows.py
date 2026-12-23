@@ -2,9 +2,11 @@
 
 Each workflow defines:
 - ``canvas``: what primary input surface Studio renders on the left canvas
-- ``allowed_families``: which model families can serve as the primary diffusion stage
+- ``required_tasks``: a model qualifies when its backend declares at least one of these tasks
 - ``sections``: ordered right-rail parameter sections owned by this workflow
-- ``edit_mode`` / ``max_references`` / ``supports_alpha`` / ``forces_png``: task contract
+- ``edit_mode``: the reference mode a model must declare to qualify; how many
+  images each role takes comes from that model's declaration
+- ``supports_alpha`` / ``forces_png``: output contract
 """
 
 from __future__ import annotations
@@ -19,29 +21,26 @@ class WorkflowDefinition:
     label: str
     description: str
     canvas: str
-    allowed_families: tuple[str, ...]
+    required_tasks: tuple[str, ...]
     sections: tuple[str, ...]
     edit_mode: str | None = None
-    max_references: int = 0
     prompt_optional: bool = False
     supports_alpha: bool = False
     forces_png: bool = False
     supports_refine: bool = True
     supports_finishing: bool = True
-    requires_identity_edit: bool = False
     requires_visual_guidance: bool = False
 
-    def as_json(self, models: list[str]) -> dict[str, Any]:
+    def as_json(self, models: list[str], families: list[str]) -> dict[str, Any]:
         return {
             "id": self.workflow_id,
             "label": self.label,
             "description": self.description,
             "canvas": self.canvas,
-            "allowed_families": list(self.allowed_families),
+            "allowed_families": families,
             "models": models,
             "sections": list(self.sections),
             "edit_mode": self.edit_mode,
-            "max_references": self.max_references,
             "prompt_optional": self.prompt_optional,
             "supports_alpha": self.supports_alpha,
             "forces_png": self.forces_png,
@@ -56,7 +55,7 @@ STUDIO_WORKFLOWS: tuple[WorkflowDefinition, ...] = (
         label="Text to image",
         description="Generate from a prompt with any installed model family, optional cross-family refinement, and 4K finishing.",
         canvas="prompt",
-        allowed_families=("krea2", "moss_image", "qwen_image", "z_image"),
+        required_tasks=("text_to_image",),
         sections=(
             "generation",
             "style",
@@ -74,12 +73,11 @@ STUDIO_WORKFLOWS: tuple[WorkflowDefinition, ...] = (
     WorkflowDefinition(
         workflow_id="image-edit",
         label="Image edit",
-        description="Edit or combine up to 10 reference images (<image1>..<image10>) with natural language instructions.",
+        description="Edit or combine reference images (<image1>, <image2>, ...) with natural language instructions.",
         canvas="multi-reference-prompt",
-        allowed_families=("qwen_image",),
+        required_tasks=("edit",),
         sections=("generation", "upscale", "finishing", "delivery"),
         edit_mode="instruction",
-        max_references=10,
         supports_alpha=True,
         supports_refine=True,
         supports_finishing=True,
@@ -89,10 +87,9 @@ STUDIO_WORKFLOWS: tuple[WorkflowDefinition, ...] = (
         label="Remove background",
         description="One-click subject extraction with native 4-channel RGBA transparent PNG output.",
         canvas="single-source-cutout",
-        allowed_families=("qwen_image",),
+        required_tasks=("edit",),
         sections=("generation", "delivery"),
         edit_mode="remove_background",
-        max_references=1,
         prompt_optional=True,
         supports_alpha=True,
         forces_png=True,
@@ -104,7 +101,7 @@ STUDIO_WORKFLOWS: tuple[WorkflowDefinition, ...] = (
         label="Visual guidance",
         description="Guide composition or aesthetics using depth structure control, Visual Relay, or Style Reference.",
         canvas="guidance-references",
-        allowed_families=("krea2",),
+        required_tasks=("style_reference", "visual_relay", "structure_control"),
         sections=(
             "generation",
             "guidance",
@@ -115,7 +112,6 @@ STUDIO_WORKFLOWS: tuple[WorkflowDefinition, ...] = (
             "finishing",
             "delivery",
         ),
-        max_references=2,
         supports_refine=False,
         supports_finishing=True,
         requires_visual_guidance=True,
@@ -133,28 +129,29 @@ def available_studio_workflows(
     models: list[str],
     model_backends: Mapping[str, Mapping[str, Any]],
     *,
-    identity_available: bool,
     guidance_available: bool,
 ) -> list[dict[str, Any]]:
     """Return all workflows that can execute with at least one installed model."""
     resolved: list[dict[str, Any]] = []
     for wf in STUDIO_WORKFLOWS:
-        if wf.requires_identity_edit and not identity_available:
-            continue
         if wf.requires_visual_guidance and not guidance_available:
             continue
         matching: list[str] = []
+        families: list[str] = []
         for model in models:
             meta = model_backends.get(model)
             if not meta:
                 continue
-            if meta.get("family") not in wf.allowed_families:
+            if not set(wf.required_tasks) & set(meta.get("tasks") or ()):
                 continue
-            if wf.edit_mode is not None and wf.edit_mode not in (meta.get("edit_modes") or ()):
+            modes = {mode.get("id") for mode in meta.get("reference_modes") or ()}
+            if wf.edit_mode is not None and wf.edit_mode not in modes:
                 continue
             matching.append(model)
+            if meta.get("family") not in families:
+                families.append(meta["family"])
         if matching:
-            resolved.append(wf.as_json(matching))
+            resolved.append(wf.as_json(matching, families))
     return resolved
 
 

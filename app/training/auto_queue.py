@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run a persistent drop-folder queue for Krea 2 LoKR training."""
+"""Run a persistent drop-folder queue for character LoKR training."""
 
 from __future__ import annotations
 
@@ -49,6 +49,8 @@ class QueueConfig:
     vae: str
     evaluation_strength: float
     evaluation_seed: int
+    #: The model family projects train: the evaluation bundle's.
+    family: str
 
 
 def utc_now() -> str:
@@ -90,14 +92,18 @@ def load_config(path: Path) -> QueueConfig:
     if not isinstance(queue, dict) or not isinstance(evaluation, dict):
         raise pipeline.PipelineError("queue config requires [queue] and [evaluation]")
     base = path.parent
-    strength = evaluation.get("strength", 1.2)
+    bundle = pipeline.declared_bundle(text(evaluation.get("bundle"), "evaluation.bundle"))
+    # Projects train the evaluation bundle's model family.
+    profile = pipeline.training_profile(bundle["family"])
+    defaults = onetrainer_defaults(profile)
+    strength = evaluation.get("strength", profile["evaluation_strength"])
     if isinstance(strength, bool) or not isinstance(strength, (int, float)):
         raise pipeline.PipelineError("evaluation.strength must be numeric")
     seed = evaluation.get("seed", 424242)
     if isinstance(seed, bool) or not isinstance(seed, int) or seed < 0:
         raise pipeline.PipelineError("evaluation.seed must be a non-negative integer")
     backups = positive_int(
-        queue.get("rolling_backup_count", 8),
+        queue.get("rolling_backup_count", defaults["rolling_backup_count"]),
         "queue.rolling_backup_count",
     )
     if backups < 2:
@@ -129,7 +135,7 @@ def load_config(path: Path) -> QueueConfig:
             queue.get("maximum_source_images", 500),
             "queue.maximum_source_images",
         ),
-        epochs=positive_int(queue.get("epochs", 31), "queue.epochs"),
+        epochs=positive_int(queue.get("epochs", defaults["epochs"]), "queue.epochs"),
         rolling_backup_count=backups,
         pipeline_python=absolute(
             queue.get("pipeline_python", sys.executable),
@@ -142,23 +148,42 @@ def load_config(path: Path) -> QueueConfig:
             base=base,
             resolve_symlinks=False,
         ),
-        model_root=absolute(
-            evaluation.get("model_root"),
-            "evaluation.model_root",
-            base=base,
+        model_root=imago_model_root(
+            absolute(evaluation.get("imago_config"), "evaluation.imago_config", base=base)
         ),
-        diffusion_model=text(
-            evaluation.get("diffusion_model"),
-            "evaluation.diffusion_model",
-        ),
-        text_encoder=text(
-            evaluation.get("text_encoder"),
-            "evaluation.text_encoder",
-        ),
-        vae=text(evaluation.get("vae"), "evaluation.vae"),
+        diffusion_model=bundle["model"],
+        text_encoder=component_name(bundle, "text_encoder"),
+        vae=component_name(bundle, "vae"),
         evaluation_strength=float(strength),
         evaluation_seed=seed,
+        family=bundle["family"],
     )
+
+
+def onetrainer_defaults(profile: dict[str, Any]) -> dict[str, Any]:
+    """The family's OneTrainer defaults; the queue trains and evaluates
+    OneTrainer checkpoints."""
+    trainer = profile["trainers"].get("onetrainer")
+    if trainer is None:
+        raise pipeline.PipelineError(
+            "the queue trains with OneTrainer, which model family "
+            f"{profile['family']!r} does not support"
+        )
+    return trainer["settings"]["defaults"]
+
+
+def imago_model_root(path: Path) -> Path:
+    """The model library root the Imago service configuration at ``path`` uses."""
+    try:
+        value = tomllib.loads(path.read_text(encoding="utf-8")).get("model-root")
+    except (OSError, tomllib.TOMLDecodeError) as exc:
+        raise pipeline.PipelineError(f"cannot read Imago configuration {path}: {exc}") from exc
+    return absolute(value, f"{path}: model-root", base=path.parent)
+
+
+def component_name(bundle: dict[str, Any], role: str) -> str:
+    """``bundle``'s ``role`` component, relative to its model category folder."""
+    return pipeline.bundle_component(bundle, role).split("/", 1)[1]
 
 
 def image_paths(folder: Path) -> list[Path]:
@@ -399,15 +424,12 @@ def configure_project(
     manually_curated: bool,
 ) -> None:
     source = config_path.read_text(encoding="utf-8")
-    source = source.replace(
-        "rolling_backup_count = 8",
+    source = re.sub(
+        r"(?m)^rolling_backup_count = .*$",
         f"rolling_backup_count = {backups}",
+        source,
     )
-    source = source.replace("epochs = 31", f"epochs = {epochs}")
-    source = source.replace(
-        "manage_inference_service = false",
-        "manage_inference_service = false",
-    )
+    source = re.sub(r"(?m)^epochs = .*$", f"epochs = {epochs}", source)
     if manually_curated:
         source = source.replace(
             "[preparation]\nenabled = true",
@@ -529,6 +551,7 @@ def prepare_project(
             workspace,
             False,
             backend="onetrainer",
+            family=config.family,
         )
         caption_stats = copy_sources(
             candidate["folder"],
@@ -796,7 +819,11 @@ def status(config: QueueConfig) -> dict[str, Any]:
     }
 
 
-def config_template(user: str) -> str:
+def config_template(user: str, family: str | None = None) -> str:
+    """The queue configuration for ``family``, by default the only family
+    with a training profile."""
+    profile = pipeline.training_profile(family)
+    defaults = onetrainer_defaults(profile)
     return f"""[queue]
 inbox = "/data/imago/training/inbox"
 training_root = "/data/imago/training"
@@ -806,17 +833,18 @@ poll_seconds = 30
 settle_seconds = 120
 retry_seconds = 300
 maximum_source_images = 500
-epochs = 31
-rolling_backup_count = 8
+epochs = {defaults["epochs"]}
+rolling_backup_count = {defaults["rolling_backup_count"]}
 pipeline_python = "/usr/bin/python3.12"
 
 [evaluation]
 imago_executable = "/data/imago/runtime/current/.venv/bin/imago"
-model_root = "/data/ComfyUI/models"
-diffusion_model = "moodyKrea2Mix_v50BF16.safetensors"
-text_encoder = "qwen3vl_4b_bf16.safetensors"
-vae = "qwen_image_vae.safetensors"
-strength = 1.2
+# The Imago service configuration whose model-root evaluation renders from.
+imago_config = "/data/imago/imago.toml"
+# The declared model bundle checkpoints are evaluated with; projects train
+# its model family.
+bundle = {pipeline.toml_string(profile["bundle"])}
+strength = {pipeline.toml_value(profile["evaluation_strength"])}
 seed = 424242
 """
 
@@ -830,13 +858,22 @@ def parser() -> argparse.ArgumentParser:
     template = sub.add_parser("init-config")
     template.add_argument("--output", type=Path, required=True)
     template.add_argument("--user", default=pwd.getpwuid(os.getuid()).pw_name)
+    template.add_argument(
+        "--family",
+        help="Model family to train (default: the only family with a training profile)",
+    )
     return result
 
 
 def main(argv: Iterable[str] | None = None) -> int:
     args = parser().parse_args(argv)
     if args.command == "init-config":
-        pipeline.atomic_write(args.output.expanduser().resolve(), config_template(args.user))
+        try:
+            template = config_template(args.user, args.family)
+        except pipeline.PipelineError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+        pipeline.atomic_write(args.output.expanduser().resolve(), template)
         print(args.output)
         return 0
     try:

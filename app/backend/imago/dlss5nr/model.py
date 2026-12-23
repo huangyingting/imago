@@ -24,11 +24,6 @@ def decode_e4m3(codes: torch.Tensor, dtype: torch.dtype = torch.float32) -> torc
     return codes.contiguous().view(torch.float8_e4m3fn).to(dtype)
 
 
-def publish_e4m3(values: torch.Tensor, dtype: torch.dtype) -> torch.Tensor:
-    bounded = torch.nan_to_num(values, nan=0.0, posinf=448.0, neginf=-448.0).clamp(-448.0, 448.0)
-    return bounded.to(torch.float8_e4m3fn).to(dtype)
-
-
 def mp_cubic_silu(values: torch.Tensor) -> torch.Tensor:
     source = values.to(torch.float16)
     bounded = source.clamp(-4.0, 4.0)
@@ -171,15 +166,27 @@ def _sum_softmax_block_core(values: torch.Tensor) -> torch.Tensor:
 
 @lru_cache(maxsize=1)
 def _compiled_cuda_ops():
-    """Fuse DLSS5NR's tree reductions & bit-level exp helpers into Triton kernels."""
+    """Fuse DLSS5NR's tree reductions & bit-level exp helpers into Triton kernels.
+
+    The helpers reproduce a fixed FP16 rounding order with explicit casts;
+    ``emulate_precision_casts`` keeps Inductor from eliding those roundings
+    when it fuses the chain into one FP32 kernel. ``mp_cubic_silu`` stays eager:
+    Inductor decomposes its FP16 ``addcmul`` into a separately rounded multiply
+    and add, which cannot match the single-rounding eager kernel.
+    """
     accel.tune_backends()
+    options = {"emulate_precision_casts": True}
+
+    def compiled(fn):
+        return accel.compile_module(fn, dynamic=True, options=options)
+
     return {
-        "cubic_silu": accel.compile_module(mp_cubic_silu, dynamic=True),
-        "half_tree_normalize": accel.compile_module(mp_half_tree_normalize, dynamic=True),
-        "global_tree_normalize": accel.compile_module(mp_global_tree_normalize, dynamic=True),
-        "global_exp_weight": accel.compile_module(mp_global_exp_weight, dynamic=True),
-        "window_softmax_core": accel.compile_module(_window_softmax_core, dynamic=True),
-        "sum_softmax_block": accel.compile_module(_sum_softmax_block_core, dynamic=True),
+        "cubic_silu": mp_cubic_silu,
+        "half_tree_normalize": compiled(mp_half_tree_normalize),
+        "global_tree_normalize": compiled(mp_global_tree_normalize),
+        "global_exp_weight": compiled(mp_global_exp_weight),
+        "window_softmax_core": compiled(_window_softmax_core),
+        "sum_softmax_block": compiled(_sum_softmax_block_core),
     }
 
 
@@ -762,7 +769,7 @@ class DLSS5NR(torch.nn.Module):
             (32, 66, 69, 0, skip32),
         )
         for c, first, last, li, skip in decoder:
-            low, high = geometry.levels[li + 1], geometry.levels[li]
+            high = geometry.levels[li]
             projected = self.mm(x, f"transitions.{first - 1}_{first}.weight")
             merged_raw = self._upsample_residual(
                 projected,

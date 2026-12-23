@@ -4,14 +4,18 @@ The gateway gives operators one local interface for VMs owned by the local
 monitor daemon and VMs owned by an Azure Function. It does not execute Azure
 VM actions. Each existing worker retains its own credentials, state and
 recovery responsibility; the gateway routes controls to that worker.
-The current Function endpoint is `https://<function-app>.azurewebsites.net/api`.
-The gateway CLI defaults to that endpoint when `--function-url` is omitted;
-the systemd unit can still pass an explicit URL for a controlled deployment.
+The Function endpoint, such as `https://<function-app>.azurewebsites.net/api`,
+comes from `IMAGO_GATEWAY_FUNCTION_URL` in `/etc/imago-monitor/gateway.env`
+(template: `systemd/gateway.env.example`); `--function-url` overrides it.
 
 The gateway's Unix socket has no Internet listener. By default, access to it
 grants all management operations; configure a permission policy for
 restricted operators. The Function key is read from a systemd
-encrypted credential and is never returned by the API.
+encrypted credential and is never returned by the API. The socket's runtime
+directory belongs to the service's `Group=`; set it to the operator account's
+group in a drop-in such as
+`/etc/systemd/system/unified-monitor-gateway.service.d/operator.conf`
+(`[Service]` / `Group=<operator-group>`).
 
 ## Ownership and availability
 
@@ -35,13 +39,13 @@ previous snapshot.
 
 ```bash
 python3 monitorctl.py list
-python3 monitorctl.py disable-service VM08 imago
-python3 monitorctl.py enable-service VM08 imago
-python3 monitorctl.py set-services VM08 imago
-python3 monitorctl.py control VM08 managed
-python3 monitorctl.py unlock-recovery VM08
-python3 monitorctl.py command submit VM08 service-status --reason diagnostics --idempotency-key diagnose-001
-python3 monitorctl.py command list --vm VM08
+python3 monitorctl.py disable-service <vm-name> imago
+python3 monitorctl.py enable-service <vm-name> imago
+python3 monitorctl.py set-services <vm-name> imago
+python3 monitorctl.py control <vm-name> managed
+python3 monitorctl.py unlock-recovery <vm-name>
+python3 monitorctl.py command submit <vm-name> service-status --reason diagnostics --idempotency-key diagnose-001
+python3 monitorctl.py command list --vm <vm-name>
 python3 monitorctl.py command status COMMAND_ID
 python3 monitorctl.py command cancel COMMAND_ID
 python3 monitorctl.py test-notification --owner function
@@ -114,7 +118,8 @@ data; authenticated principals without a role receive read access only. Configur
 the queue watcher as an Entra-authenticated automation principal with
 `monitor.control` before enabling this mode if it calls the Function directly.
 Set `IMAGO_QUEUE_STOP_ENTRA_SCOPE=api://CLIENT_ID/.default` for the watcher;
-it uses `az account get-access-token` as `azureuser`. For the gateway, set
+it uses `az account get-access-token` as the `IMAGO_QUEUE_STOP_ACCOUNT`
+operator account. For the gateway, set
 `IMAGO_GATEWAY_FUNCTION_ENTRA_SCOPE`; its service identity must be able to obtain
 that token via `DefaultAzureCredential`.
 

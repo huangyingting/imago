@@ -1,7 +1,10 @@
 import type {
+  ComposerLimits,
   EnhancementSettings,
+  JobReferences,
   JobSubmission,
   LoraSelection,
+  NumericRange,
   OutputFormat,
   VisualRelayMode,
   Sampler,
@@ -10,24 +13,14 @@ import type {
 } from "../../types/api";
 import type { Locale } from "../../i18n";
 import {
-  MAX_DIMENSION,
-  MAX_LORAS,
-  MAX_LORA_STRENGTH,
-  MAX_PIXELS,
-  MAX_PROMPT_LENGTH,
-  MAX_STEPS,
-  MAX_STRUCTURE_CONTROL_STRENGTH,
-  MAX_UINT64,
-  MAX_VISUAL_RELAY_PIXELS,
-  MAX_VISUAL_RELAY_PREFIX_LENGTH,
-  MIN_STRUCTURE_CONTROL_STRENGTH,
-  OUTPUT_FORMATS,
-  RESTORATION_MODES,
   composerWorkflow,
-  isFixedProtocol,
+  stepPolicy,
+  supportsLoras,
+  offersFinishStage,
 } from "./capabilities";
 import {
   expectedOutputSize,
+  outputSizeRules,
   type GenerationErrors,
   type GenerationField,
   type GenerationFormValues,
@@ -35,8 +28,38 @@ import {
   type GenerationValidation,
   type GenerationValidationContext,
 } from "./form";
+import {
+  maskRole,
+  panelImageLimit,
+  panelImages,
+  referenceMode,
+  referenceModeForTask,
+  styleReferenceSettings,
+} from "./references";
 import { compatibleModel, compatibleVisualRelayMode } from "./remix";
 import { localizeGenerationErrors } from "./errors";
+
+/** The limit on each kind of model ID's ``/``-separated parts. */
+const MAX_ID_PARTS = {
+  model: "max_model_id_parts",
+  lora: "max_lora_id_parts",
+  decodeVae: "max_decode_vae_id_parts",
+} as const;
+
+/** Whether ``id`` is not a model ID of ``kind`` the service accepts: a path,
+ * or, once the service's limits are known, too long or with too many parts. */
+function invalidModelId(
+  id: string,
+  limits: ComposerLimits | undefined,
+  kind: keyof typeof MAX_ID_PARTS = "model",
+): boolean {
+  return compatibleModel(id) === null || (
+    limits !== undefined && (
+      id.length > limits.max_model_id_length ||
+      id.split("/").length > limits[MAX_ID_PARTS[kind]]
+    )
+  );
+}
 
 function parseInteger(
   value: string,
@@ -70,17 +93,29 @@ function parseFiniteNumber(
   return parsed;
 }
 
+/** Whether ``value`` lies outside a bound the service publishes. */
+function outOfRange(value: number, range: NumericRange): boolean {
+  return value < range.min || (range.max !== undefined && value > range.max);
+}
+
+function rangeError(label: string, range: NumericRange): string {
+  return range.max === undefined
+    ? `${label} must be at least ${range.min}.`
+    : `${label} must be between ${range.min} and ${range.max}.`;
+}
+
 function validateOutputSubdir(
   raw: string,
   errors: GenerationErrors,
+  limits?: ComposerLimits,
 ): string | null {
   const value = raw.trim();
   if (!value) {
     return null;
   }
-  if (value.length > 1_024) {
+  if (limits && value.length > limits.max_output_subdir_length) {
     errors.outputSubdir =
-      "Output subdirectory must be at most 1,024 characters.";
+      `Output subdirectory must be at most ${limits.max_output_subdir_length.toLocaleString("en-US")} characters.`;
   } else if (
     value.includes("\0") ||
     value.startsWith("/") ||
@@ -103,25 +138,21 @@ function validateOutputSubdir(
   return errors.outputSubdir ? null : value;
 }
 
+/** Checks a LoRA stack; the service's ``limits`` bound its size, strengths
+ * and triggers once they are known. */
 export function validateLoras(
   stack: LoraSelection[],
   errors: GenerationErrors,
+  limits?: ComposerLimits,
 ): LoraSelection[] | null {
-  if (stack.length > MAX_LORAS) {
-    errors.loras = `Use at most ${MAX_LORAS} LoRAs.`;
+  if (limits && stack.length > limits.max_loras) {
+    errors.loras = `Use at most ${limits.max_loras} LoRAs.`;
     return null;
   }
   const seen = new Set<string>();
   for (const entry of stack) {
     const name = entry.name.trim();
-    if (
-      !name ||
-      name.length > 255 ||
-      name.includes("\\") ||
-      name.startsWith("/") ||
-      name.split("/").length > 3 ||
-      name.split("/").some((part) => !part || part === "." || part === "..")
-    ) {
+    if (!name || invalidModelId(name, limits, "lora")) {
       errors.loras = "Use a safe LoRA library identifier.";
       return null;
     }
@@ -132,11 +163,12 @@ export function validateLoras(
     seen.add(name);
     if (
       !Number.isFinite(entry.strength) ||
-      Math.abs(entry.strength) > MAX_LORA_STRENGTH
+      (limits && Math.abs(entry.strength) > limits.max_lora_strength)
     ) {
-      errors.loras =
-        `LoRA strength must be between -${MAX_LORA_STRENGTH} and ` +
-        `${MAX_LORA_STRENGTH}.`;
+      errors.loras = limits
+        ? `LoRA strength must be between -${limits.max_lora_strength} and ` +
+          `${limits.max_lora_strength}.`
+        : "LoRA strength must be a finite number.";
       return null;
     }
     if (
@@ -154,7 +186,7 @@ export function validateLoras(
     const triggers = new Set<string>();
     for (const trigger of entry.triggers) {
       const normalized = trigger.trim();
-      if (!normalized || trigger.length > MAX_PROMPT_LENGTH) {
+      if (!normalized || (limits && trigger.length > limits.max_prompt_length)) {
         errors.loras = "Use valid LoRA prompt triggers.";
         return null;
       }
@@ -173,10 +205,15 @@ export function validateLoras(
   }));
 }
 
+/** Checks the enhancement stages; the service's ``limits`` bound their
+ * values once they are known. */
 function validateEnhancement(
   values: GenerationFormValues,
   errors: GenerationErrors,
+  limits?: ComposerLimits,
+  redrawBackend?: ModelBackend,
 ): EnhancementSettings | null {
+  const bounds = limits?.enhancement;
   const requiredText = (
     field: keyof GenerationFormValues,
     label: string,
@@ -188,6 +225,19 @@ function validateEnhancement(
     }
     return value;
   };
+  /** One of the service's ``choices``, once they are known. */
+  const choice = (
+    field: keyof GenerationFormValues,
+    label: string,
+    choices: readonly string[] | undefined,
+  ): string | null => {
+    const value = requiredText(field, label);
+    if (value !== null && choices && !choices.includes(value)) {
+      errors[field] = `${label} must be one of: ${choices.join(", ")}.`;
+      return null;
+    }
+    return value;
+  };
   const model = (
     field: keyof GenerationFormValues,
     label: string,
@@ -195,17 +245,16 @@ function validateEnhancement(
   ): string | null => {
     const value = String(values[field]).trim();
     if (optional && !value) return null;
-    const compatible = compatibleModel(value);
-    if (compatible === null) {
+    if (invalidModelId(value, limits)) {
       errors[field] = `${label} must be a model ID, not a path.`;
+      return null;
     }
-    return compatible;
+    return value;
   };
   const number = (
     field: keyof GenerationFormValues,
     label: string,
-    minimum: number,
-    maximum?: number,
+    range?: NumericRange,
     integer = false,
   ): number | null => {
     const raw = String(values[field]);
@@ -213,10 +262,8 @@ function validateEnhancement(
       ? parseInteger(raw, field, label, errors)
       : parseFiniteNumber(raw, field, label, errors);
     if (parsed === null) return null;
-    if (parsed < minimum || (maximum !== undefined && parsed > maximum)) {
-      errors[field] = maximum === undefined
-        ? `${label} must be at least ${minimum}.`
-        : `${label} must be between ${minimum} and ${maximum}.`;
+    if (range && outOfRange(parsed, range)) {
+      errors[field] = rangeError(label, range);
       return null;
     }
     return parsed;
@@ -224,14 +271,14 @@ function validateEnhancement(
   const seed = (
     field: keyof GenerationFormValues,
     label: string,
-    maximum: bigint,
+    maximum: bigint | undefined,
   ): string | null => {
     const raw = String(values[field]).trim();
     if (!/^\d+$/.test(raw)) {
       errors[field] = `${label} must be an unsigned integer.`;
       return null;
     }
-    if (BigInt(raw) > maximum) {
+    if (maximum !== undefined && BigInt(raw) > maximum) {
       errors[field] = `${label} is too large.`;
       return null;
     }
@@ -245,13 +292,13 @@ function validateEnhancement(
   const tiledUpscale = number(
     "tiledRedrawUpscaleBy",
     "Tiled redraw scale",
-    0.01,
+    { min: 0.01 },
   );
+  // The service bounds redraw steps only from below.
   const tiledSteps = number(
     "tiledRedrawSteps",
     "Tiled redraw steps",
-    1,
-    MAX_STEPS,
+    { min: 1 },
     true,
   );
   const tiledSampler = requiredText(
@@ -265,17 +312,22 @@ function validateEnhancement(
   const tiledDenoise = number(
     "tiledRedrawDenoise",
     "Tiled redraw denoise",
-    0,
-    1,
+    bounds?.tiled_redraw.denoise,
   );
-  const tiledTraversal = requiredText(
+  const tiledCfg = number(
+    "tiledRedrawCfg",
+    "Tiled redraw CFG",
+    bounds?.tiled_redraw.cfg,
+  );
+  const tiledTraversal = choice(
     "tiledRedrawTraversal",
     "Tiled redraw traversal",
+    bounds?.tiled_redraw.traversals,
   );
   const tiledSeedRaw = values.tiledRedrawSeed.trim();
   const tiledSeed = tiledSeedRaw.toLowerCase() === "random"
     ? "random"
-    : seed("tiledRedrawSeed", "Tiled redraw seed", MAX_UINT64);
+    : seed("tiledRedrawSeed", "Tiled redraw seed", limits && BigInt(limits.max_seed));
   const colorMethod = requiredText(
     "colorMatchMethod",
     "ColorMatch method",
@@ -283,22 +335,20 @@ function validateEnhancement(
   const colorStrength = number(
     "colorMatchStrength",
     "ColorMatch strength",
-    0,
-    1,
+    bounds?.color_match.strength,
   );
   const seedvr2Model = model("seedvr2Model", "SeedVR2 model");
+  // The service requires positive SeedVR2 sizes and bounds them no further.
   const seedvr2Resolution = number(
     "seedvr2Resolution",
     "SeedVR2 target",
-    1,
-    undefined,
+    { min: 1 },
     true,
   );
   const seedvr2MaxResolution = number(
     "seedvr2MaxResolution",
     "SeedVR2 maximum",
-    1,
-    undefined,
+    { min: 1 },
     true,
   );
   const seedvr2Correction = requiredText(
@@ -308,7 +358,7 @@ function validateEnhancement(
   const seedvr2Seed = seed(
     "seedvr2Seed",
     "SeedVR2 seed",
-    4_294_967_295n,
+    bounds && BigInt(bounds.seedvr2.seed.max),
   );
   const blendModel = model("blendUpscaleModel", "Blend upscaler");
   const blendRefiner = model(
@@ -316,23 +366,25 @@ function validateEnhancement(
     "Blend refiner",
     true,
   );
-  const blendFactor = number("blendFactor", "Blend strength", 0, 1);
+  const blendFactor = number("blendFactor", "Blend strength", bounds?.blend.factor);
   const blendMode = requiredText("blendMode", "Blend mode");
   const directModel = model("modelUpscaleModel", "Direct upscaler");
   const directResolution = number(
-    "modelUpscaleResolution", "Model upscale target", 64, 4096, true,
+    "modelUpscaleResolution",
+    "Model upscale target",
+    bounds?.model_upscale.resolution,
+    true,
   );
-  const dlss5Intensity = number("dlss5Intensity", "DLSS 5 intensity", 0, 2);
-  if (!["before-upscale", "final"].includes(values.dlss5Position)) {
-    errors.dlss5Position = "Choose before upscaling or the final step for DLSS 5.";
-  }
-  const dlss5Style = number("dlss5Style", "DLSS 5 style", 0, 2, true);
-  const dlss5Tone = number("dlss5Tone", "DLSS 5 tone", 0, 2);
-  const dlss5Structure = number("dlss5Structure", "DLSS 5 structure", 0, 2);
-  const dlss5Skin = number("dlss5Skin", "DLSS 5 skin response", -1, 2);
+  const dlss5 = bounds?.dlss5;
+  const dlss5Intensity = number("dlss5Intensity", "DLSS 5 intensity", dlss5?.intensity);
+  const dlss5Position = choice("dlss5Position", "DLSS 5 position", dlss5?.positions);
+  const dlss5Style = number("dlss5Style", "DLSS 5 style", dlss5?.style, true);
+  const dlss5Tone = number("dlss5Tone", "DLSS 5 tone", dlss5?.tone);
+  const dlss5Structure = number("dlss5Structure", "DLSS 5 structure", dlss5?.structure);
+  const dlss5Skin = number("dlss5Skin", "DLSS 5 skin response", dlss5?.skin);
   const dlss5Seed = values.dlss5Seed.trim().toLowerCase() === "generation"
     ? "generation"
-    : seed("dlss5Seed", "DLSS 5 seed", 4_294_967_295n);
+    : seed("dlss5Seed", "DLSS 5 seed", dlss5 && BigInt(dlss5.seed.max));
   if (
     values.modelUpscaleEnabled &&
     (values.tiledRedrawEnabled || values.seedvr2Enabled || values.blendEnabled)
@@ -340,14 +392,16 @@ function validateEnhancement(
     errors.modelUpscaleEnabled =
       "Model upscale cannot be combined with tiled redraw, SeedVR2, or blend.";
   }
+  // DLSS 5 before upscaling runs on the base image.
   const dlssSize = values.dlss5Position === "before-upscale"
     ? { width: Number(values.width), height: Number(values.height) }
-    : expectedOutputSize(values);
+    : expectedOutputSize(values, outputSizeRules(limits, redrawBackend));
   if (
-    values.dlss5Enabled && Number(values.dlss5Intensity) > 0 &&
-    dlssSize && Math.min(dlssSize.width, dlssSize.height) < 33
+    limits && values.dlss5Enabled && Number(values.dlss5Intensity) > 0 &&
+    dlssSize && Math.min(dlssSize.width, dlssSize.height) < limits.min_dlss5_input_side
   ) {
-    errors.dlss5Enabled = "DLSS 5 needs at least 33 pixels on each input side.";
+    errors.dlss5Enabled =
+      `DLSS 5 needs at least ${limits.min_dlss5_input_side} pixels on each input side.`;
   }
   if (values.colorMatchEnabled && !values.tiledRedrawEnabled) {
     errors.colorMatchEnabled = "ColorMatch requires tiled redraw.";
@@ -360,8 +414,7 @@ function validateEnhancement(
     ? number(
         "enhancementRevision",
         "Pipeline preset revision",
-        1,
-        undefined,
+        { min: 1 },
         true,
       )
     : null;
@@ -373,6 +426,7 @@ function validateEnhancement(
     tiledSampler === null ||
     tiledScheduler === null ||
     tiledDenoise === null ||
+    tiledCfg === null ||
     tiledTraversal === null ||
     tiledSeed === null ||
     colorMethod === null ||
@@ -388,6 +442,7 @@ function validateEnhancement(
     directModel === null ||
     directResolution === null ||
     dlss5Intensity === null ||
+    dlss5Position === null ||
     dlss5Style === null ||
     dlss5Tone === null ||
     dlss5Structure === null ||
@@ -406,7 +461,7 @@ function validateEnhancement(
     },
     dlss5: {
       enabled: values.dlss5Enabled,
-      position: values.dlss5Position,
+      position: dlss5Position,
       intensity: dlss5Intensity,
       style: dlss5Style,
       tone: dlss5Tone,
@@ -418,22 +473,21 @@ function validateEnhancement(
     tiled_redraw: {
       enabled: values.tiledRedrawEnabled,
       model: values.tiledRedrawModel.trim() || null,
-      ...(values.tiledRedrawLoras.length > 0
-        ? {
-            loras: values.tiledRedrawLoras.map((entry) => ({
-              name: entry.name,
-              strength: entry.strength,
-              triggers: [...(entry.triggers ?? [])],
-              ...(entry.trigger_disabled ? { trigger_disabled: true } : {}),
-            })),
-          }
-        : {}),
+      // Always explicit: an omitted list makes the server keep the default
+      // recipe's Refine LoRAs, so clearing the stack must send [].
+      loras: values.tiledRedrawLoras.map((entry) => ({
+        name: entry.name,
+        strength: entry.strength,
+        triggers: [...(entry.triggers ?? [])],
+        ...(entry.trigger_disabled ? { trigger_disabled: true } : {}),
+      })),
       upscale_model: tiledModel,
       upscale_by: tiledUpscale,
       steps: tiledSteps,
       sampler: tiledSampler,
       scheduler: tiledScheduler,
       denoise: tiledDenoise,
+      cfg: tiledCfg,
       traversal: tiledTraversal,
       seed: tiledSeed,
     },
@@ -461,6 +515,57 @@ function validateEnhancement(
   };
 }
 
+/** The task whose pixel budget a request's canvas falls under, the way the
+ * service picks it: visual relay, else the active reference mode's task. */
+function canvasTask(
+  values: GenerationFormValues,
+  context: GenerationValidationContext,
+): string | null {
+  if (values.visualRelayMode !== "off") return "visual_relay";
+  if (context.structureControlReference) return "structure_control";
+  if (context.styleReferenceEnabled) return "style_reference";
+  return referenceMode(context.backend, values.editMode)?.task ?? null;
+}
+
+/** What the selected model's published resolution policy rejects about a
+ * ``width`` x ``height`` canvas for ``task``, if anything. */
+function canvasError(
+  backend: ModelBackend,
+  width: number,
+  height: number,
+  task: string | null,
+): string | null {
+  const { display_name: name, resolution: policy } = backend;
+  const pixels = width * height;
+  if (width % policy.multiple || height % policy.multiple) {
+    return `${name} dimensions must be multiples of ${policy.multiple}.`;
+  }
+  if (Math.min(width, height) < policy.min_dimension) {
+    return `${name} dimensions must be at least ${policy.min_dimension.toLocaleString("en-US")} px.`;
+  }
+  if (Math.max(width, height) > policy.max_dimension) {
+    return `${name} dimensions cannot exceed ${policy.max_dimension.toLocaleString("en-US")} px.`;
+  }
+  if (pixels > policy.max_pixels) {
+    return `${name} canvas cannot exceed ${policy.max_pixels.toLocaleString("en-US")} pixels.`;
+  }
+  if (policy.max_aspect !== null && Math.max(width, height) / Math.min(width, height) > policy.max_aspect) {
+    return `${name} aspect ratio must be at most ${policy.max_aspect}:1.`;
+  }
+  const limit = task ? policy.task_max_pixels[task] : undefined;
+  if (limit !== undefined && pixels > limit) {
+    const budget = limit.toLocaleString("en-US");
+    if (task === "visual_relay") {
+      return `Visual Relay target must not exceed ${budget} pixels; use SeedVR2 for larger output.`;
+    }
+    if (task === "structure_control") {
+      return `Structure-controlled target must not exceed ${budget} pixels; use SeedVR2 for larger output.`;
+    }
+    return `${name} cannot render this canvas above ${budget} pixels; use SeedVR2 for larger output.`;
+  }
+  return null;
+}
+
 export function validateGenerationForm(
   values: GenerationFormValues,
   locale: Locale = "en-US",
@@ -469,36 +574,27 @@ export function validateGenerationForm(
   // Every family rule below reads descriptor fields; ``backend`` is the
   // service's description, or a name-based stand-in before it loads.
   const backend = context.backend;
+  const limits = context.limits;
   const errors: GenerationErrors = {};
   const prompt = values.prompt.trim();
   const params: NonNullable<JobSubmission["params"]> = {};
-  let control: JobSubmission["control"];
+  let control: JobReferences | undefined;
 
-  if (!prompt && values.editMode !== "remove_background") {
+  // A mode that supplies its own prompt runs without one.
+  if (!prompt && !referenceMode(context.backend, values.editMode)?.default_prompt) {
     errors.prompt = "Enter a prompt to generate an image.";
-  } else if (prompt.length > MAX_PROMPT_LENGTH) {
-    errors.prompt = `Prompt must be at most ${MAX_PROMPT_LENGTH.toLocaleString()} characters.`;
+  } else if (limits && prompt.length > limits.max_prompt_length) {
+    errors.prompt = `Prompt must be at most ${limits.max_prompt_length.toLocaleString("en-US")} characters.`;
   }
 
-  params.performance_mode = values.performanceMode;
   params.acceleration_mode = values.accelerationMode;
-  params.variation_mode = values.variationMode;
-  const policy = backend?.composer;
-  const workflowOption = composerWorkflow(backend, values.workflow ?? values.mossWorkflow);
-  const acceptsMossWorkflow = policy?.workflow_param === "moss_workflow";
-  if (policy?.workflow_param === "workflow" && values.workflow) params.workflow = values.workflow;
-  else if (acceptsMossWorkflow) params.moss_workflow = values.mossWorkflow;
-  if (values.mossWorkflow === "fast" && !acceptsMossWorkflow) {
-    errors.mossWorkflow = "MOSS Fast requires a MOSS SFT model.";
+  const workflow = values.workflow || "standard";
+  const workflowOption = composerWorkflow(backend, workflow);
+  const sampling = stepPolicy(backend, workflow);
+  if (backend && !backend.workflows.includes(workflow)) {
+    errors.workflow = "Choose a workflow the selected model offers.";
   }
-  if (policy?.workflow_param === "workflow" && values.workflow && !workflowOption) errors.mossWorkflow = "Choose a supported workflow.";
-  if (
-    values.performanceMode === "fast" &&
-    values.variationMode === "explore"
-  ) {
-    errors.performanceMode =
-      "Fast performance and Explore variation cannot be combined.";
-  }
+  if (workflow !== "standard" || (backend?.workflows.length ?? 0) > 1) params.workflow = workflow;
 
   const widthRaw = values.width.trim();
   const heightRaw = values.height.trim();
@@ -518,14 +614,17 @@ export function validateGenerationForm(
       errors,
     );
     if (width !== null && height !== null) {
-      if (width < 1 || height < 1) {
-        errors.dimensions = "Dimensions must be greater than zero.";
-      } else if (width % 8 !== 0 || height % 8 !== 0) {
-        errors.dimensions = "Dimensions must be multiples of 8.";
-      } else if (width > MAX_DIMENSION || height > MAX_DIMENSION) {
-        errors.dimensions = `Dimensions cannot exceed ${MAX_DIMENSION.toLocaleString()} px.`;
-      } else if (width * height > MAX_PIXELS) {
-        errors.dimensions = "Base image cannot exceed 16,777,216 pixels.";
+      // An edit on the source canvas renders at the size the service
+      // derives from the source image, so only the selected model's policy
+      // for a requested canvas applies here.
+      const usingSourceCanvas = Boolean(values.editMode && values.editUseSourceSize);
+      const problem = width < 1 || height < 1
+        ? "Dimensions must be greater than zero."
+        : backend && !usingSourceCanvas
+          ? canvasError(backend, width, height, canvasTask(values, context))
+          : null;
+      if (problem) {
+        errors.dimensions = problem;
       } else {
         params.width = width;
         params.height = height;
@@ -544,17 +643,13 @@ export function validateGenerationForm(
       errors,
     );
     if (steps !== null) {
-      const fixedWorkflowSteps = workflowOption?.fixed_steps ? workflowOption.steps : undefined;
       // Ranges are published per model; without a description only the
-      // global bound applies and the service validates the rest.
-      const minimumSteps = fixedWorkflowSteps ?? (policy ? policy.fixed_steps ?? (values.performanceMode === "fast" ? 4 : policy.steps_min) :
-        backend?.fixed_steps ?? 1);
-      const maximumSteps = fixedWorkflowSteps ?? (policy ? policy.fixed_steps ?? policy.steps_max :
-        backend?.fixed_steps ?? MAX_STEPS);
-      if (steps < minimumSteps || steps > maximumSteps) {
-        errors.steps =
-          `Steps must be between ${minimumSteps} and ` +
-          `${maximumSteps}.`;
+      // service's own bound applies.
+      const maximum = sampling.maximum ?? limits?.max_steps;
+      if (steps < sampling.minimum || (maximum !== undefined && steps > maximum)) {
+        errors.steps = maximum === undefined
+          ? `Steps must be at least ${sampling.minimum}.`
+          : `Steps must be between ${sampling.minimum} and ${maximum}.`;
       } else {
         params.steps = steps;
       }
@@ -568,18 +663,18 @@ export function validateGenerationForm(
     if (seedRaw.toLowerCase() === "random") {
       params.seed = "random";
     } else if (!/^\d+$/.test(seedRaw)) {
-      errors.seed = "Seed must be “random” or an unsigned 64-bit integer.";
+      errors.seed = "Seed must be “random” or an unsigned integer.";
     } else {
       try {
         const seed = BigInt(seedRaw);
-        if (seed > MAX_UINT64) {
-          errors.seed =
-            "Seed must not exceed 18,446,744,073,709,551,615.";
+        const maxSeed = limits && BigInt(limits.max_seed);
+        if (maxSeed !== undefined && seed > maxSeed) {
+          errors.seed = `Seed must not exceed ${maxSeed.toLocaleString("en-US")}.`;
         } else {
           params.seed = seed;
         }
       } catch {
-        errors.seed = "Seed must be “random” or an unsigned 64-bit integer.";
+        errors.seed = "Seed must be “random” or an unsigned integer.";
       }
     }
   }
@@ -587,36 +682,20 @@ export function validateGenerationForm(
   const model = values.model.trim();
   if (!model) {
     errors.model = "Select a model.";
+  } else if (invalidModelId(model, limits)) {
+    errors.model = "Use a checkpoint ID or filename, not a path.";
   } else {
-    const modelParts = model.split("/");
-    if (
-      model.length > 255 ||
-      model === "." ||
-      model === ".." ||
-      model.includes("\\") ||
-      modelParts.length > 2 ||
-      modelParts.some((part) => !part || part === "." || part === "..")
-    ) {
-      errors.model = "Use a checkpoint ID or filename, not a path.";
-    } else {
-      params.model = model;
-    }
+    params.model = model;
   }
   const decodeVae = values.decodeVae?.trim() ?? "";
   if (decodeVae) {
-    if (backend && !backend.backend_params.includes("decode_vae")) {
+    if (backend && !backend.features.includes("decode_vae")) {
       errors.decodeVae = `${backend.display_name} does not support a separate decode VAE.`;
-    } else if (
-      decodeVae.length > 255 ||
-      decodeVae === "." ||
-      decodeVae === ".." ||
-      decodeVae.includes("/") ||
-      decodeVae.includes("\\")
-    ) {
+    } else if (invalidModelId(decodeVae, limits, "decodeVae")) {
       errors.decodeVae = "Use a checkpoint ID or filename, not a path.";
     } else if (
       // The service lists the decode VAEs compatible with this model.
-      backend?.decode_vaes &&
+      backend &&
       !backend.decode_vaes.includes(decodeVae)
     ) {
       errors.decodeVae = `${backend.display_name} does not support this decode VAE.`;
@@ -627,18 +706,20 @@ export function validateGenerationForm(
   if (backend ? backend.backend_params.includes("vae_degrid") : true) {
     params.vae_degrid = values.vaeDegrid;
   }
-  if (backend && isFixedProtocol(backend)) {
-    const fixedSteps = backend.composer?.fixed_steps ?? backend.fixed_steps;
-    const protocol = `${backend.display_name} requires ${fixedSteps} steps and CFG 1, without negative prompts.`;
-    if (Number(values.steps) !== fixedSteps) errors.steps = protocol;
-    if (Number(values.cfg) !== 1) errors.cfg = protocol;
+  if (backend && backend.backend_params.includes("magic_prompt")) {
+    params.magic_prompt = values.magicPrompt;
+  }
+  if (backend && sampling.distilled) {
+    const protocol = `${backend.display_name} requires ${sampling.fixedSteps} steps and CFG ${sampling.fixedCfg}, without negative prompts.`;
+    if (Number(values.steps) !== sampling.fixedSteps) errors.steps = protocol;
+    if (Number(values.cfg) !== sampling.fixedCfg) errors.cfg = protocol;
     if (values.negativePrompt.trim()) errors.negativePrompt = protocol;
   }
 
   const negativePrompt = values.negativePrompt.trim();
-  if (negativePrompt.length > MAX_PROMPT_LENGTH) {
+  if (limits && negativePrompt.length > limits.max_prompt_length) {
     errors.negativePrompt =
-      "Negative prompt must be at most 32,768 characters.";
+      `Negative prompt must be at most ${limits.max_prompt_length.toLocaleString("en-US")} characters.`;
   } else {
     params.negative_prompt = negativePrompt;
   }
@@ -657,8 +738,10 @@ export function validateGenerationForm(
       }
     }
   }
+  if (sampling.fixedWorkflow?.cfg != null && cfg !== null && cfg !== sampling.fixedWorkflow.cfg) {
+    errors.cfg = "This workflow uses a fixed CFG.";
+  }
 
-  params.anatomy_review = values.anatomyReview;
   params.final_cleanup = values.finalCleanup;
   params.restoration_mode = values.restorationMode;
   params.tonal_balance = values.tonalBalance;
@@ -666,8 +749,9 @@ export function validateGenerationForm(
   params.prompt_style = promptStyle;
   if (promptStyle === "custom") {
     const prefix = values.promptPrefix.trim();
-    if (prefix.length > 2_048) {
-      errors.promptPrefix = "Custom prefix must be at most 2,048 characters.";
+    if (limits && prefix.length > limits.max_prompt_prefix_length) {
+      errors.promptPrefix =
+        `Custom prefix must be at most ${limits.max_prompt_prefix_length.toLocaleString("en-US")} characters.`;
     } else {
       params.prompt_prefix = prefix;
     }
@@ -675,25 +759,29 @@ export function validateGenerationForm(
   const visualRelayMode = compatibleVisualRelayMode(
     values.visualRelayMode,
   );
-  if (visualRelayMode === null) {
+  if (
+    visualRelayMode === null
+    || (visualRelayMode !== "off" && backend && !backend.visual_relay_modes.includes(visualRelayMode))
+  ) {
     errors.visualRelayMode =
-      "Visual Relay mode must be off, fast, or fidelity.";
+      "Choose a Visual Relay mode.";
   } else {
     params.visual_relay_mode = visualRelayMode;
     if (visualRelayMode !== "off") {
       const sourcePrefix = values.visualRelaySourcePrefix.trim();
       const targetPrefix = values.visualRelayTargetPrefix.trim();
-      if (sourcePrefix.length > MAX_VISUAL_RELAY_PREFIX_LENGTH) {
+      const prefixLimit = limits?.max_visual_relay_prefix_length;
+      if (prefixLimit !== undefined && sourcePrefix.length > prefixLimit) {
         errors.visualRelaySourcePrefix =
           `Visual Relay source instructions must be at most ` +
-          `${MAX_VISUAL_RELAY_PREFIX_LENGTH.toLocaleString()} characters.`;
+          `${prefixLimit.toLocaleString("en-US")} characters.`;
       } else {
         params.visual_relay_source_prefix = sourcePrefix;
       }
-      if (targetPrefix.length > MAX_VISUAL_RELAY_PREFIX_LENGTH) {
+      if (prefixLimit !== undefined && targetPrefix.length > prefixLimit) {
         errors.visualRelayTargetPrefix =
           `Visual Relay target instructions must be at most ` +
-          `${MAX_VISUAL_RELAY_PREFIX_LENGTH.toLocaleString()} characters.`;
+          `${prefixLimit.toLocaleString("en-US")} characters.`;
       } else {
         params.visual_relay_target_prefix = targetPrefix;
       }
@@ -706,9 +794,9 @@ export function validateGenerationForm(
     errors,
   );
   if (finalCleanupStrength !== null) {
-    if (finalCleanupStrength < 0 || finalCleanupStrength > 1) {
+    if (limits && outOfRange(finalCleanupStrength, limits.final_cleanup_strength)) {
       errors.finalCleanupStrength =
-        "Final cleanup strength must be between 0 and 1.";
+        rangeError("Final cleanup strength", limits.final_cleanup_strength);
     } else {
       params.final_cleanup_strength = finalCleanupStrength;
     }
@@ -719,13 +807,13 @@ export function validateGenerationForm(
     "Restoration strength",
     errors,
   );
-  if (!RESTORATION_MODES.includes(values.restorationMode)) {
+  if (limits && !limits.restoration_modes.includes(values.restorationMode)) {
     errors.restorationMode = "Choose a supported restoration mode.";
   }
   if (restorationStrength !== null) {
-    if (restorationStrength < 0 || restorationStrength > 1) {
+    if (limits && outOfRange(restorationStrength, limits.restoration_strength)) {
       errors.restorationStrength =
-        "Restoration strength must be between 0 and 1.";
+        rangeError("Restoration strength", limits.restoration_strength);
     } else {
       params.restoration_strength = restorationStrength;
     }
@@ -747,9 +835,9 @@ export function validateGenerationForm(
       errors,
     );
     if (guidanceStrength !== null) {
-      if (guidanceStrength < 0 || guidanceStrength > 1) {
+      if (limits && outOfRange(guidanceStrength, limits.negative_guidance_strength)) {
         errors.negativeGuidanceStrength =
-          "Negative guidance strength must be between 0 and 1.";
+          rangeError("Negative guidance strength", limits.negative_guidance_strength);
       } else {
         params.negative_guidance_strength = guidanceStrength;
       }
@@ -767,9 +855,10 @@ export function validateGenerationForm(
       errors,
     );
     if (guidanceSteps !== null) {
-      if (guidanceSteps < 1 || guidanceSteps > MAX_STEPS) {
-        errors.negativeGuidanceSteps =
-          "Negative guidance steps must be between 1 and 100.";
+      if (guidanceSteps < 1 || (limits && guidanceSteps > limits.max_steps)) {
+        errors.negativeGuidanceSteps = limits
+          ? `Negative guidance steps must be between 1 and ${limits.max_steps}.`
+          : "Negative guidance steps must be at least 1.";
       } else {
         params.negative_guidance_steps = guidanceSteps;
       }
@@ -777,49 +866,29 @@ export function validateGenerationForm(
   }
 
   if (guidanceStrength !== null && guidanceStrength > 0) {
-    if (cfg !== null && cfg !== 1) {
-      errors.cfg = "CFG must be 1 when negative guidance is enabled.";
+    if (limits && cfg !== null && cfg !== limits.negative_guidance_cfg) {
+      errors.cfg = `CFG must be ${limits.negative_guidance_cfg} when negative guidance is enabled.`;
     }
     if (!negativePrompt) {
       errors.negativePrompt =
         "Add a negative prompt when negative guidance is enabled.";
     }
-    if (
-      values.performanceMode === "fast" ||
-      values.variationMode === "explore"
-    ) {
-      errors.negativeGuidanceStrength =
-        "Fast and Explore do not support negative guidance.";
-    }
   }
 
+  // The tasks the model renders without classifier-free guidance hold CFG at 1.
+  const cfgFree = (task: string) =>
+    cfg !== null && cfg !== 1 && Boolean(backend?.cfg_free_tasks.includes(task));
   if (values.visualRelayMode !== "off") {
-    if (
-      params.width !== undefined &&
-      params.height !== undefined &&
-      params.width * params.height > MAX_VISUAL_RELAY_PIXELS
-    ) {
-      errors.dimensions =
-        "Visual Relay target must not exceed 4,300,000 pixels; use SeedVR2 for larger output.";
-    }
-    if (cfg !== null && cfg !== 1) {
+    if (cfgFree("visual_relay")) {
       errors.cfg = "Visual Relay requires CFG 1.";
     }
     if (guidanceStrength !== null && guidanceStrength > 0) {
       errors.negativeGuidanceStrength =
         "Visual Relay does not support negative guidance.";
     }
-    if (values.anatomyReview) {
-      errors.anatomyReview =
-        "Visual Relay does not support anatomy review.";
-    }
     if (values.tiledRedrawEnabled) {
       errors.tiledRedrawEnabled =
         "Visual Relay does not support tiled redraw.";
-    }
-    if (context.identityEnabled) {
-      errors.identity =
-        "Visual Relay cannot be combined with uploaded Identity Edit references.";
     }
   }
 
@@ -829,19 +898,12 @@ export function validateGenerationForm(
       errors.structureControl =
         "Structure control is unavailable on this worker.";
     }
-    if (!/^[0-9a-f]{32}$/.test(structureReference.id)) {
+    if (limits && !new RegExp(limits.reference_id_pattern).test(structureReference.id)) {
       errors.structureControl = "Upload the structure reference again.";
     }
-    if (values.structureControlType !== "depth") {
-      errors.structureControl =
-        "Structure control type must be depth.";
-    }
-    if (
-      values.structureControlMode !== "fast" &&
-      values.structureControlMode !== "fidelity"
-    ) {
-      errors.structureControl =
-        "Structure control mode must be Fast or High fidelity.";
+    const structureMode = referenceModeForTask(context.backend, "structure_control");
+    if (structureMode && !(structureMode.variants.length ? structureMode.variants : [""]).includes(values.structureControlMode)) {
+      errors.structureControl = "Choose a structure control mode this model offers.";
     }
     const structureStrength = parseFiniteNumber(
       values.structureControlStrength.trim(),
@@ -850,58 +912,40 @@ export function validateGenerationForm(
       errors,
     );
     if (structureStrength !== null) {
-      if (
-        structureStrength < MIN_STRUCTURE_CONTROL_STRENGTH ||
-        structureStrength > MAX_STRUCTURE_CONTROL_STRENGTH
-      ) {
+      // The selected model declares the strength range of its mode.
+      const range = structureMode?.strength;
+      if (range && (structureStrength < range[0] || structureStrength > range[1])) {
         errors.structureControlStrength =
-          `Structure strength must be between ` +
-          `${MIN_STRUCTURE_CONTROL_STRENGTH} and ` +
-          `${MAX_STRUCTURE_CONTROL_STRENGTH}.`;
-      } else if (values.structureControlType === "depth") {
+          `Structure strength must be between ${range[0]} and ${range[1]}.`;
+      } else if (structureMode) {
         control = {
-          image: structureReference.id,
-          type: values.structureControlType,
-          mode: values.structureControlMode,
+          mode: structureMode.id,
+          images: panelImages(structureMode, [structureReference.id]),
+          variant: values.structureControlMode,
           strength: structureStrength,
         };
+      } else {
+        errors.structureControl ??= "This model does not offer structure control.";
       }
     }
     if (values.visualRelayMode !== "off") {
       errors.structureControl =
         "Structure control cannot be combined with Visual Relay.";
     }
-    if (context.identityEnabled) {
-      errors.structureControl =
-        "Structure control cannot be combined with Identity Edit.";
-    }
-    if (cfg !== null && cfg !== 1) {
+    if (cfgFree("structure_control")) {
       errors.cfg = "Structure control requires CFG 1.";
     }
     if (guidanceStrength !== null && guidanceStrength > 0) {
       errors.negativeGuidanceStrength =
         "Structure control does not support negative guidance.";
     }
-    if (values.anatomyReview) {
-      errors.anatomyReview =
-        "Structure control does not support anatomy review.";
-    }
     if (values.tiledRedrawEnabled) {
       errors.tiledRedrawEnabled =
         "Structure control does not support tiled redraw.";
     }
-    if (
-      params.width !== undefined &&
-      params.height !== undefined &&
-      params.width * params.height > MAX_VISUAL_RELAY_PIXELS
-    ) {
-      errors.dimensions =
-        "Structure-controlled target must not exceed 4,300,000 pixels; " +
-        "use SeedVR2 for larger output.";
-    }
   }
 
-  const loras = validateLoras(values.loras, errors);
+  const loras = validateLoras(values.loras, errors, limits);
   if (loras !== null) {
     params.loras = loras;
   }
@@ -918,7 +962,7 @@ export function validateGenerationForm(
       errors.styleReference = "Add one or two Style Reference images.";
     } else if (
       styleReferences.some(
-        (reference) => !/^[0-9a-f]{32}$/.test(reference.id),
+        (reference) => limits !== undefined && !new RegExp(limits.reference_id_pattern).test(reference.id),
       )
     ) {
       errors.styleReference = "Upload the Style Reference images again.";
@@ -936,26 +980,19 @@ export function validateGenerationForm(
       errors.styleReference =
         "Style Reference images must be different.";
     }
-    if (
-      context.identityEnabled ||
-      control !== undefined ||
-      visualRelayMode !== "off"
-    ) {
+    if (control !== undefined || visualRelayMode !== "off") {
       errors.styleReference =
         "Style Reference cannot be combined with another image-guidance mode.";
     }
-    if (
-      values.performanceMode !== "standard" ||
-      values.variationMode !== "stable"
-    ) {
-      errors.performanceMode =
-        "Style Reference uses Standard performance and Stable variation.";
+    const style = styleReferenceSettings(context.backend);
+    if (style.workflow !== undefined && workflow !== style.workflow) {
+      errors.workflow = "Style Reference uses the Standard workflow.";
     }
-    if (values.steps !== "8") {
-      errors.steps = "Style Reference requires exactly 8 base-render steps.";
+    if (style.steps !== undefined && Number(values.steps) !== style.steps) {
+      errors.steps = `Style Reference requires exactly ${style.steps} base-render steps.`;
     }
-    if (cfg !== 1) {
-      errors.cfg = "Style Reference requires CFG 1.";
+    if (style.cfg !== undefined && cfg !== style.cfg) {
+      errors.cfg = `Style Reference requires CFG ${style.cfg}.`;
     }
     if (
       loras !== null &&
@@ -976,65 +1013,34 @@ export function validateGenerationForm(
       errors.negativeGuidanceStrength =
         "Style Reference does not support negative guidance.";
     }
-    if (values.anatomyReview) {
-      errors.anatomyReview =
-        "Style Reference does not support anatomy review.";
-    }
     if (values.tiledRedrawEnabled) {
       errors.tiledRedrawEnabled =
         "Style Reference does not support tiled redraw.";
     }
   }
   if (
-    values.variationMode === "explore" &&
+    workflowOption?.creative_adapters === false &&
     loras !== null &&
     loras.length > 0
   ) {
-    errors.loras = "Explore variation uses the base model without LoRAs.";
-  }
-  if (
-    (values.performanceMode === "fast" ||
-      values.variationMode === "explore") &&
-    visualRelayMode !== null &&
-    visualRelayMode !== "off"
-  ) {
-    errors.visualRelayMode =
-      "Fast and Explore are available only for direct text generation.";
-  }
-  if (
-    (values.performanceMode === "fast" ||
-      values.variationMode === "explore") &&
-    control !== undefined
-  ) {
-    errors.structureControl =
-      "Fast and Explore are available only for direct text generation.";
-  }
-  if (
-    (values.performanceMode === "fast" ||
-      values.variationMode === "explore") &&
-    values.tiledRedrawEnabled
-  ) {
-    errors.tiledRedrawEnabled =
-      "Fast and Explore do not support tiled redraw.";
+    errors.loras = "This workflow uses the base model without LoRAs.";
   }
 
-  const subdir = validateOutputSubdir(values.outputSubdir, errors);
-  if (!OUTPUT_FORMATS.includes(values.outputFormat)) {
-    errors.outputFormat = "Choose PNG, JPEG, or WebP.";
+  const subdir = validateOutputSubdir(values.outputSubdir, errors, limits);
+  const outputFormat = values.outputFormat;
+  if (!outputFormat) {
+    errors.outputFormat = "Output format is required.";
+  } else if (limits && !limits.output_formats.includes(outputFormat)) {
+    errors.outputFormat = `Output format must be one of: ${limits.output_formats.join(", ")}.`;
   }
-  const enhancement = validateEnhancement(values, errors);
+  const enhancement = validateEnhancement(values, errors, limits, context.redrawBackend);
   if (backend) {
     const b = backend;
     const unsupported = `${b.display_name} does not support this feature.`;
     // A fixed workflow pins its own sampler and scheduler.
-    const samplers = workflowOption?.fixed_steps && workflowOption.sampler ? [workflowOption.sampler] : b.samplers;
-    const schedulers = workflowOption?.fixed_steps && workflowOption.scheduler ? [workflowOption.scheduler] : b.schedulers;
-    if (values.performanceMode !== "standard" && !b.capabilities.includes("denoise.fast-4")) {
-      errors.performanceMode = unsupported;
-    }
-    if (values.variationMode !== "stable" && !b.capabilities.includes("denoise.explore-8")) {
-      errors.variationMode = unsupported;
-    }
+    const fixedWorkflow = sampling.fixedWorkflow;
+    const samplers = fixedWorkflow?.sampler ? [fixedWorkflow.sampler] : b.samplers;
+    const schedulers = fixedWorkflow?.scheduler ? [fixedWorkflow.scheduler] : b.schedulers;
     if (samplers.length > 0 && !samplers.includes(values.sampler)) {
       errors.sampler = unsupported;
     }
@@ -1044,23 +1050,17 @@ export function validateGenerationForm(
     if (!b.guidance_modes.includes("cfg") && Number(values.cfg) !== 1) {
       errors.cfg ??= `${b.display_name} requires CFG 1.`;
     }
-    if (b.lora_formats.length === 0 && values.loras.some((entry) => entry.strength !== 0)) {
+    if (!supportsLoras(b) && values.loras.some((entry) => entry.strength !== 0)) {
       errors.loras = unsupported;
     }
-    if (values.tiledRedrawEnabled && !values.tiledRedrawModel.trim() && !b.capabilities.includes("finish.tiled-redraw")) {
+    if (values.tiledRedrawEnabled && !values.tiledRedrawModel.trim() && !offersFinishStage(b, "tiled-redraw")) {
       errors.tiledRedrawEnabled = unsupported;
     }
-    if (values.anatomyReview && !b.capabilities.includes("review.anatomy")) {
-      errors.anatomyReview = unsupported;
-    }
-    if (Number(values.negativeGuidanceStrength) !== 0 && !b.guidance_modes.includes("krea2_negative")) {
+    if (Number(values.negativeGuidanceStrength) !== 0 && !b.features.includes("negative_guidance")) {
       errors.negativeGuidanceStrength = unsupported;
     }
     if (values.visualRelayMode !== "off" && !b.tasks.includes("visual_relay")) {
       errors.visualRelayMode = unsupported;
-    }
-    if (context.identityEnabled && !b.edit_modes?.includes("identity")) {
-      errors.identity = unsupported;
     }
     if (context.structureControlReference && !b.tasks.includes("structure_control")) {
       errors.structureControl = unsupported;
@@ -1068,42 +1068,55 @@ export function validateGenerationForm(
     if (context.styleReferenceEnabled && !b.tasks.includes("style_reference")) {
       errors.styleReference = unsupported;
     }
-    const multiple = b.resolution.multiple;
-    const usingSourceCanvas = Boolean(values.editMode && values.editUseSourceSize);
-    if (!usingSourceCanvas && multiple > 1 && (Number(values.width) % multiple || Number(values.height) % multiple)) {
-      errors.dimensions = `${b.display_name} dimensions must be multiples of ${multiple}.`;
-    }
   }
-  const editModes = context.backend?.edit_modes ?? [];
-  const extraEditRefs = (values.editReferences ?? []).filter(Boolean);
+  // The edit panel's images fill the roles the selected mode declares.
+  const editMode = referenceMode(context.backend, values.editMode);
+  const editImages = [values.editSource ?? "", ...(values.editReferences ?? []).filter(Boolean)];
   const rawEditRes = values.editResolution?.trim();
   const parsedEditRes = rawEditRes !== undefined && rawEditRes !== "" ? Number(rawEditRes) : undefined;
-  const edit = values.editMode && editModes.includes(values.editMode) ? {
-    source: values.editSource ?? "",
-    mode: values.editMode,
-    ...(extraEditRefs.length > 0 && values.editMode !== "remove_background" ? { references: extraEditRefs } : {}),
-    ...(values.editMask ? { mask: values.editMask } : {}),
-    ...(values.editStrength ? { strength: Number(values.editStrength) } : {}),
-    ...(parsedEditRes !== undefined && Number.isFinite(parsedEditRes) ? { resolution: parsedEditRes } : {}),
-    ...(values.editUseSourceSize ? { use_source_size: true } : {}),
+  const editStrength = values.editStrength ? Number(values.editStrength) : undefined;
+  const edit: JobReferences | undefined = editMode ? {
+    mode: editMode.id,
+    images: panelImages(editMode, editImages.filter(Boolean), values.editMask || undefined),
+    ...(editMode.strength && editStrength !== undefined ? { strength: editStrength } : {}),
+    ...(editMode.source_canvas && parsedEditRes !== undefined && Number.isFinite(parsedEditRes) ? { resolution: parsedEditRes } : {}),
+    ...(editMode.source_canvas && values.editUseSourceSize ? { use_source_size: true } : {}),
   } : undefined;
-  if (values.editMode && !editModes.includes(values.editMode)) errors.editMode = "This model does not support this edit mode.";
-  if (edit && !edit.source) errors.editSource = "Upload a source image before editing.";
-  const maxEditRefs = context.backend?.max_references?.edit ?? 1;
-  if (edit && 1 + (edit.references?.length ?? 0) > maxEditRefs) {
+  if (values.editMode && !editMode) errors.editMode = "This model does not support this edit mode.";
+  if (editMode && !values.editSource) errors.editSource = "Upload a source image before editing.";
+  const maxEditRefs = panelImageLimit(editMode);
+  if (editMode && editImages.filter(Boolean).length > maxEditRefs) {
     errors.editReferences = `This model supports at most ${maxEditRefs} edit reference image(s).`;
   }
-  if (edit && parsedEditRes !== undefined && (!Number.isInteger(parsedEditRes) || parsedEditRes < 0 || parsedEditRes > 4096 || parsedEditRes % 32 !== 0)) {
-    errors.editResolution = "Reference resolution must be 0 or a multiple of 32 up to 4096.";
+  const referenceResolution = limits?.reference_resolution;
+  if (edit && parsedEditRes !== undefined) {
+    if (!Number.isInteger(parsedEditRes)) {
+      errors.editResolution = "Reference resolution must be a whole number.";
+    } else if (
+      referenceResolution &&
+      (outOfRange(parsedEditRes, referenceResolution) ||
+        parsedEditRes % referenceResolution.multiple !== 0)
+    ) {
+      errors.editResolution =
+        `Reference resolution must be ${referenceResolution.min} or a multiple of ` +
+        `${referenceResolution.multiple} up to ${referenceResolution.max}.`;
+    }
   }
-  if (edit?.mode === "inpaint" && !edit.mask) errors.editMask = "Inpainting requires a mask.";
-  if (edit?.mask && !context.backend?.edit_mask) errors.editMask = "This model does not support edit masks.";
-  if (edit?.strength !== undefined && (!Number.isFinite(edit.strength) || edit.strength < 0 || edit.strength > 1)) errors.editStrength = "Edit strength must be between 0 and 1.";
-  if (edit && (control || styleReferenceEnabled || context.identityEnabled || context.structureControlReference)) errors.editMode = "Image editing cannot be combined with other reference modes.";
+  const editMask = maskRole(editMode);
+  if (editMask && editMask.min > 0 && !values.editMask) errors.editMask = "This edit mode requires a mask.";
+  if (editMode?.strength && editStrength !== undefined
+    && (!Number.isFinite(editStrength) || editStrength < editMode.strength[0] || editStrength > editMode.strength[1])) {
+    errors.editStrength = `Edit strength must be between ${editMode.strength[0]} and ${editMode.strength[1]}.`;
+  }
+  if (edit && (control || styleReferenceEnabled || context.structureControlReference)) errors.editMode = "Image editing cannot be combined with other reference modes.";
   const effectiveFormat: OutputFormat =
-    edit?.mode === "remove_background" && context.backend?.output_alpha
-      ? "png"
-      : values.outputFormat;
+    editMode?.alpha_output && context.backend?.output_alpha && limits
+      ? limits.alpha_output_format
+      : outputFormat!;
+  const styleMode = referenceModeForTask(context.backend, "style_reference");
+  if (styleReferenceEnabled && !styleMode) {
+    errors.styleReference = "This model does not offer Style Reference.";
+  }
   const hasErrors = Object.keys(errors).length > 0;
   if (hasErrors) {
     return { errors: localizeGenerationErrors(errors, locale), payload: null };
@@ -1114,12 +1127,13 @@ export function validateGenerationForm(
     payload: {
       prompt,
       params,
-      ...(control ? { control } : {}),
-      ...(edit ? { edit } : {}),
-      ...(styleReferenceEnabled
+      ...(control ? { references: control } : {}),
+      ...(edit ? { references: edit } : {}),
+      ...(styleReferenceEnabled && styleMode
         ? {
-            style_reference: {
-              images: styleReferences.map((reference) => reference.id),
+            references: {
+              mode: styleMode.id,
+              images: panelImages(styleMode, styleReferences.map((reference) => reference.id)),
             },
           }
         : {}),
@@ -1136,13 +1150,24 @@ export function validateGenerationSettings(
   values: GenerationFormValues,
   locale: Locale = "en-US",
   backend?: ModelBackend,
+  limits?: ComposerLimits,
+  redrawBackend?: ModelBackend,
 ): GenerationSettingsValidation {
   const validation = validateGenerationForm({
     ...values,
     // Prompts are not persisted in recipes, so they must never block saving
     // an otherwise reusable settings snapshot.
     prompt: "recipe settings",
-  }, locale, { backend });
+    // Edit inputs are transient uploads, never stored in recipes either.
+    ...(values.editMode
+      ? {
+          editSource: values.editSource || "recipe-source",
+          ...(maskRole(referenceMode(backend, values.editMode)) && !values.editMask
+            ? { editMask: "recipe-mask" }
+            : {}),
+        }
+      : {}),
+  }, locale, { backend, limits, redrawBackend });
   const errors = { ...validation.errors };
   delete errors.prompt;
   if (!values.width.trim() || !values.height.trim()) {
@@ -1188,13 +1213,8 @@ export function validateGenerationSettings(
     settings: {
       params: {
         seed: params.seed ?? "random",
-        performance_mode: values.performanceMode,
         acceleration_mode: values.accelerationMode,
-        variation_mode: values.variationMode,
-        ...(params.moss_workflow ? { moss_workflow: params.moss_workflow } : {}),
-        ...(params.workflow && params.workflow !== "standard"
-          ? { workflow: params.workflow }
-          : {}),
+        ...(params.workflow ? { workflow: params.workflow } : {}),
         width: params.width ?? Number(values.width),
         height: params.height ?? Number(values.height),
         steps: params.steps ?? Number(values.steps),
@@ -1204,6 +1224,9 @@ export function validateGenerationSettings(
           : {}),
         ...(params.vae_degrid !== undefined
           ? { vae_degrid: params.vae_degrid }
+          : {}),
+        ...(params.magic_prompt !== undefined
+          ? { magic_prompt: params.magic_prompt }
           : {}),
         negative_prompt: values.negativePrompt.trim(),
         negative_guidance_strength:
@@ -1215,7 +1238,6 @@ export function validateGenerationSettings(
         cfg: params.cfg ?? Number(values.cfg),
         sampler: values.sampler as Sampler,
         scheduler: values.scheduler as Scheduler,
-        anatomy_review: values.anatomyReview,
         final_cleanup: values.finalCleanup,
         final_cleanup_strength: Number(values.finalCleanupStrength),
         restoration_mode: values.restorationMode,

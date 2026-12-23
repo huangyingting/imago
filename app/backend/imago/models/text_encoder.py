@@ -1,12 +1,18 @@
-"""Krea 2 text conditioning: Qwen3-VL-4B with a 12-layer hidden-state tap.
+"""Qwen3-VL text and vision-language conditioning shared by the families that
+condition on it.
 
-* prompt is wrapped in the Krea2 chat template (system + user, no ``<think>`` block),
-* hidden states ``[2, 5, 8, ..., 35]`` are stacked (12 layers),
-* the ``<|im_start|>system ... <|im_start|>user\\n`` prefix is stripped,
-* the stack is flattened to ``(B, seq, 12*2560)`` which is what the DiT consumes.
+The encoder knows the Qwen3-VL model, not any family's protocol: each family
+supplies its own chat template, the layers it taps and its token limit.
+
+* :meth:`Qwen3VLTextEncoder.encode` and its grounded and weighted variants
+  stack the hidden states named by the encoder's ``tap_layers``, strip the
+  ``<|im_start|>system ... <|im_start|>user\\n`` prefix and flatten them to
+  ``(B, seq, len(tap_layers) * hidden)``.
+* :meth:`Qwen3VLTextEncoder.decoder_layer_outputs` returns the raw outputs
+  (before the final RMSNorm) of any decoder layers for one conversation.
 
 Both ``model.language_model.*`` and compact ``model.*`` checkpoint key layouts
-are supported, including embedded ``.comfy_quant`` scale metadata.
+are supported, including embedded quantization scale metadata.
 """
 
 from __future__ import annotations
@@ -15,126 +21,36 @@ import os
 import re
 import math
 import threading
-from collections import OrderedDict
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
+from pathlib import Path
 
 import torch
 import torch.nn.functional as F
+from safetensors import safe_open
 from safetensors.torch import load_file
 # Imported from its submodule: resolving names through the lazy top-level
 # ``transformers`` module raced with other threads importing it at startup.
 from transformers.models.qwen2.tokenization_qwen2 import Qwen2Tokenizer
 
+from ..components import Component
+from ..lru import LruCache
 from ..negative_prompt import (
     TokenWeight,
     map_token_weights,
     parse_weighted_negative_prompt,
 )
 from ..prompting import EXPANSION_SYSTEM_PROMPT
-from ..style_reference import VLM_MAX_PIXELS, fit_area_pixels
 
 TOKENIZER_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "qwen_tokenizer")
 
-KREA2_TAP_LAYERS = (2, 5, 8, 11, 14, 17, 20, 23, 26, 29, 32, 35)
-
-KREA2_TEMPLATE = (
-    "<|im_start|>system\nDescribe the image by detailing the color, shape, size, texture, "
-    "quantity, text, spatial relationships of the objects and background:<|im_end|>\n"
-    "<|im_start|>user\n{}<|im_end|>\n<|im_start|>assistant\n"
-)
-
-IDENTITY_EDIT_SYSTEM_PROMPT = (
-    "Focus exclusively on the reference person's stable facial identity features: "
-    "facial structure and proportions, face shape, eyes, eyebrows, nose, lips, "
-    "jawline, skin tone, and distinctive facial details. Ignore expression, gaze, "
-    "hairstyle, hair color, hair accessories, makeup, jewelry, pose, body, clothing, "
-    "background, lighting, camera angle, and composition. Follow the user's generation "
-    "prompt for everything except facial identity."
-)
-IMAGE_ANALYSIS_SYSTEM_PROMPT = (
-    "You are an extremely conservative severe-anatomy detector. Flag an image only "
-    "when one clearly identifiable person or humanlike figure has one of these "
-    "visible defects: more than two arms connected to the same torso, more than two "
-    "legs connected to the same torso, or more than one head connected to the same "
-    "body; or an entire arm or leg is unmistakably absent. A missing limb is proven "
-    "only when the complete shoulder or hip and the full expected limb region are "
-    "inside the frame, unobstructed, and show an obvious stump, abrupt anatomical "
-    "termination, or exposed attachment point with no limb. Also flag an isolated "
-    "human head only when the complete head and surrounding area are visible, there is "
-    "clearly no neck or body connection, and it cannot belong to a cropped or obscured "
-    "person. Finally, flag a major external organ only when a continuous skin connection "
-    "clearly proves it grows from a grossly impossible body region, such as external "
-    "genitalia attached to the chest, upper abdomen, arm, or leg instead of the pelvis, "
-    "or a complete face growing from the torso. The person's torso, pelvis, organ, and "
-    "point of origin must all be unobstructed. Specifically, flag a penis only when its "
-    "visible root continuously emerges from a clearly non-groin location such as the "
-    "chest, upper abdomen, arm, knee, or outer thigh. A penis whose root is hidden by "
-    "legs, clothing, pose, or another person's overlapping body must pass. First "
-    "separate every "
-    "person by head and torso, especially in crowded or "
-    "overlapping scenes. Count a limb only when its continuous physical attachment from "
-    "shoulder or hip to that same torso is clearly visible; proximity, overlap, or a "
-    "floating hand or foot is not evidence. Do not flag multiple normal people whose "
-    "bodies overlap. Never infer a missing limb merely because it is not visible: a "
-    "limb behind the body, outside the frame, covered by clothing, or obscured by "
-    "another person or object must pass. Do not flag unusual poses, bent joints, hands, "
-    "fingers, feet, ordinary facial details, normal genital shape, body shape, "
-    "perspective, blur, clothing, or any other issue. Another person's overlapping "
-    "anatomy, a print, tattoo, reflection, statue, prop, or unclear origin must pass. "
-    "If attachment, ownership, or visibility is ambiguous, always pass. Return exactly "
-    "'RESULT: PASS' unless an allowed severe defect is proven. For a proven defect, "
-    "return 'RESULT: FLAG', then "
-    "'SEVERE ANATOMY:' and one concise bullet stating the person location, exact "
-    "extra-part count and same-body attachment, or the visible stump/termination that "
-    "proves an entire limb is absent, or the unobstructed impossible connection or "
-    "detachment. Return no other text."
-)
-ANATOMY_VERIFICATION_SYSTEM_PROMPT = (
-    "You are a skeptical false-positive reviewer for severe anatomy detection. "
-    "Review only the candidate finding supplied by the user; do not search for new "
-    "issues. Your job is to disprove the candidate whenever overlap, occlusion, "
-    "cropping, pose, perspective, clothing, another person's body, or uncertain "
-    "ownership could explain it. Confirm extra limbs or heads only when every counted "
-    "part has a continuous visible attachment to the same unobstructed torso or body. "
-    "Confirm a missing limb only when the full attachment region and expected limb area "
-    "are visible and an unmistakable stump or abrupt termination is present. Confirm a "
-    "detached head only when the complete head and surrounding area prove there is no "
-    "neck or body. Confirm a displaced penis only when the same person's torso, pelvis, "
-    "penis, and continuous root are all visible and the root unmistakably emerges from "
-    "a non-groin region; reject when bodies overlap or the root is hidden. A plausible "
-    "alternative explanation requires rejection. Return exactly 'VERIFICATION: "
-    "CONFIRMED' only when the candidate is proven beyond reasonable visual ambiguity. "
-    "Otherwise return exactly 'VERIFICATION: REJECTED'. Return no other text."
-)
-#: Head-to-body proportion check.
-#:
-#: The conservative detector above cannot see this defect class: asked directly,
-#: and even told an error was present, the model reports normal proportions and
-#: will confabulate an unrelated finding rather than locate it. A short forced
-#: binary judgement on one view does surface it, so this prompt is deliberately
-#: narrow and is only trustworthy as a unanimous vote across several views --
-#: see ``imago.anatomy_review.review_head_match``.
-HEAD_MATCH_SYSTEM_PROMPT = (
-    "You are a meticulous anatomy proofreader for AI-generated images. "
-    "Describe only anatomical structure and proportion, never clothing or "
-    "sexual content. Answer in at most 40 words."
-)
-
-#: System prompt for the thigh census in ``imago.anatomy_review``.
-#:
-#: The census asks for a bare digit, so this prompt exists to keep the reply
-#: free of the prose the other checks want, and to hold the model's attention
-#: on structure rather than on the scene.
-LIMB_CENSUS_SYSTEM_PROMPT = (
-    "You are a careful observer of human anatomy in photographs. "
-    "Answer only about bodies: how many limbs there are and which body each "
-    "one is attached to. Never mention clothing, identity, or sexual content. "
-    "Obey the answer format exactly and add nothing else."
-)
 VISION_START = "<|vision_start|>"
 VISION_END = "<|vision_end|>"
 IMAGE_PAD = "<|image_pad|>"
+#: One image's place in a conversation; the encoder expands its pad to the
+#: image's tokens.
+IMAGE_SLOT = f"{VISION_START}{IMAGE_PAD}{VISION_END}"
 
 IM_START = 151644
 TOKEN_USER = 872
@@ -190,12 +106,6 @@ QWEN3VL_4B_CONFIG = {
 }
 
 
-QWEN_IMAGE21_SYSTEM_PROMPT = "Comprehend and analyze the provided prompt."
-QWEN_IMAGE21_TEMPLATE = (
-    f"<|im_start|>system\n{QWEN_IMAGE21_SYSTEM_PROMPT}<|im_end|>\n"
-    "<|im_start|>user\n{}<|im_end|>\n<|im_start|>assistant\n"
-)
-
 # Qwen/Qwen3-VL-8B-Instruct config.json
 QWEN3VL_8B_CONFIG = {
     "architectures": ["Qwen3VLForConditionalGeneration"],
@@ -246,47 +156,44 @@ QWEN3VL_8B_CONFIG = {
 }
 
 
-def qwen_image21_template(image_count: int) -> str:
-    """Build the Qwen-Image-2.1 chat template with ``<image1>...<imageN>`` slots."""
-    if image_count <= 0:
-        return QWEN_IMAGE21_TEMPLATE
-    refs = " ".join(
-        f"<image{index}>{VISION_START}{IMAGE_PAD}{VISION_END}"
-        for index in range(1, image_count + 1)
-    )
-    return QWEN_IMAGE21_TEMPLATE.replace("{}", refs + "{}", 1)
+#: Loader name of the shared Qwen3-VL 8B encoder: backends that load it
+#: through :func:`load_qwen3vl_8b` share one copy (see ``imago.components``).
+QWEN3VL_8B_LOADER = "qwen3-vl-8b"
 
 
-def krea2_edit_template(image_count: int, system_prompt: str = "") -> str:
-    """Build the grounded edit chat template."""
-    if image_count < 1:
-        raise ValueError("grounded edit conditioning requires at least one image")
-    system = system_prompt.strip() or IDENTITY_EDIT_SYSTEM_PROMPT
-    vision = f"{VISION_START}{IMAGE_PAD}{VISION_END}" * image_count
-    return (
-        f"<|im_start|>system\n{system}<|im_end|>\n"
-        f"<|im_start|>user\n{vision}"
-        "{}<|im_end|>\n<|im_start|>assistant\n"
+def qwen3vl_8b_component(
+    owner: str, checkpoint: Path, *, device: str, dtype: torch.dtype, fp8_backend: str, int8_backend: str,
+) -> Component:
+    """The Qwen3-VL 8B encoder component: every backend that declares it
+    through here shares one copy loaded by :func:`load_qwen3vl_8b`."""
+    return Component(
+        owner, "text_encoder", (checkpoint,), (str(dtype), fp8_backend, int8_backend), device,
+        immutable=True, loader=QWEN3VL_8B_LOADER,
     )
 
 
-def krea2_style_reference_template(image_count: int) -> str:
-    """Build the Ostris style-reference prompt inside Krea's T2I template."""
-    if not 1 <= image_count <= 2:
-        raise ValueError("style reference requires one or two images")
-    vision = "".join(
-        f"Picture {index}: {VISION_START}{IMAGE_PAD}{VISION_END}"
-        for index in range(1, image_count + 1)
+def load_qwen3vl_8b(
+    checkpoint: str | Path, *, device: str, dtype: torch.dtype,
+    fp8_backend: str, int8_backend: str,
+) -> Qwen3VLTextEncoder:
+    """The Qwen3-VL 8B encoder as every backend that conditions on it loads it."""
+    return Qwen3VLTextEncoder(
+        str(checkpoint),
+        device=device,
+        dtype=dtype,
+        keep_loaded=True,
+        fp8_backend=fp8_backend,
+        int8_backend=int8_backend,
+        model_config=QWEN3VL_8B_CONFIG,
     )
-    return KREA2_TEMPLATE.format(vision + "{}")
 
 
 def image_analysis_template(image_count: int, system_prompt: str = "") -> str:
     """Build a Qwen3-VL image-analysis chat template."""
     if image_count < 1:
         raise ValueError("image analysis requires at least one image")
-    system = system_prompt.strip() or IMAGE_ANALYSIS_SYSTEM_PROMPT
-    vision = f"{VISION_START}{IMAGE_PAD}{VISION_END}" * image_count
+    system = system_prompt.strip()
+    vision = IMAGE_SLOT * image_count
     return (
         f"<|im_start|>system\n{system}<|im_end|>\n"
         f"<|im_start|>user\n{vision}"
@@ -465,9 +372,19 @@ def multimodal_position_ids(
     return positions.unsqueeze(1)
 
 
+def _check_token_count(tokens: Sequence[int], max_tokens: int | None) -> None:
+    if max_tokens is not None and len(tokens) > max_tokens:
+        raise ValueError(f"prompt exceeds {max_tokens} tokens (got {len(tokens)})")
+
+
 class Qwen3VLTextEncoder(torch.nn.Module):
+    """A Qwen3-VL encoder. ``tap_layers`` are the ``hidden_states`` indices
+    :meth:`encode` and its variants stack; the family that owns the encoder
+    supplies them, and an encoder shared between families leaves them empty
+    and is read through :meth:`decoder_layer_outputs`."""
+
     def __init__(self, checkpoint: str, device="cuda", dtype=torch.bfloat16,
-                 tap_layers=KREA2_TAP_LAYERS, keep_loaded: bool = True,
+                 tap_layers: Sequence[int] = (), keep_loaded: bool = True,
                  fp8_backend: str = "auto", int8_backend: str = "auto",
                  model_config: dict | None = None):
         super().__init__()
@@ -479,13 +396,15 @@ class Qwen3VLTextEncoder(torch.nn.Module):
         self.tokenizer = Qwen2Tokenizer.from_pretrained(TOKENIZER_DIR)
         self._offset_tokenizer = None
         self.lm_head = None
+        self._lm_head_lock = threading.Lock()
         self.checkpoint = checkpoint
+        self._fp8_backend = fp8_backend
+        self._int8_backend = int8_backend
         self.config = Qwen3VLConfig(**(model_config or QWEN3VL_4B_CONFIG))
         self._visual = None
         self._visual_on_device = False
         self._visual_lock = threading.Lock()
-        self._visual_features: OrderedDict[tuple, tuple] = OrderedDict()
-        self._visual_features_lock = threading.Lock()
+        self._visual_features: LruCache[tuple, tuple] = LruCache(8, max_bytes=128 * 1024**2)
 
         with torch.device("meta"):
             model = Qwen3VLTextModel(self.config.text_config)
@@ -522,6 +441,8 @@ class Qwen3VLTextEncoder(torch.nn.Module):
                 for key in checkpoint_state.state
             )
             else "model."
+            if any(key.startswith("model.") for key in checkpoint_state.state)
+            else ""
         )
         expected_keys = set(model.state_dict())
         checkpoint_state = checkpoint_state.select_prefix(
@@ -534,6 +455,11 @@ class Qwen3VLTextEncoder(torch.nn.Module):
         text_scales = checkpoint_state.fp8_scales
         uses_float8 = checkpoint_state.kind == "fp8"
         converted_bytes = checkpoint_state.converted_nbytes(dtype)
+        selected_int8_backend = (
+            resolve_int8_backend(int8_backend, self.device, dtype)
+            if text_int8_specs
+            else None
+        )
         native_auto = (
             uses_float8
             and fp8_backend == "auto"
@@ -549,7 +475,10 @@ class Qwen3VLTextEncoder(torch.nn.Module):
         reservation = (
             try_reserve_conversion(self.device, converted_bytes)
             if (
-                (checkpoint_state.kind == "int8" and int8_backend == "auto")
+                (
+                    selected_int8_backend == "convert"
+                    and int8_backend == "auto"
+                )
                 or (
                     uses_float8
                     and fp8_backend == "auto"
@@ -560,15 +489,8 @@ class Qwen3VLTextEncoder(torch.nn.Module):
         )
         self._conversion_reservation = reservation
         if text_int8_specs:
-            backend = (
-                "convert"
-                if reservation is not None
-                else resolve_int8_backend(
-                    int8_backend,
-                    self.device,
-                    dtype,
-                )
-            )
+            assert selected_int8_backend is not None
+            backend = selected_int8_backend
         else:
             backend = (
                 "convert"
@@ -641,14 +563,15 @@ class Qwen3VLTextEncoder(torch.nn.Module):
             embedding = model.embed_tokens
             embedding_scale = text_scales.get("embed_tokens.weight")
             if embedding.weight.dtype in FLOAT8_DTYPES:
-                linear_type = (
-                    NativeFP8Linear if backend == "native" else MarlinFP8Linear
-                )
-                self.lm_head = linear_type.from_weight(
-                    embedding.weight,
-                    dtype,
-                    weight_scale=embedding_scale,
-                )
+                if getattr(self.config.text_config, "tie_word_embeddings", True):
+                    linear_type = (
+                        NativeFP8Linear if backend == "native" else MarlinFP8Linear
+                    )
+                    self.lm_head = linear_type.from_weight(
+                        embedding.weight,
+                        dtype,
+                        weight_scale=embedding_scale,
+                    )
                 model.embed_tokens = ScaledFP8Embedding(
                     embedding.weight,
                     embedding_scale,
@@ -708,12 +631,24 @@ class Qwen3VLTextEncoder(torch.nn.Module):
                 visual = Qwen3VLVisionModel(self.config.vision_config)
             visual = visual.to(self.dtype)
             expected_keys = set(visual.state_dict())
+            with safe_open(self.checkpoint, framework="pt", device="cpu") as handle:
+                all_keys = tuple(handle.keys())
+                visual_prefix = (
+                    "model.visual."
+                    if any(key.startswith("model.visual.") for key in all_keys)
+                    else "visual."
+                )
+                visual_raw = {
+                    key: handle.get_tensor(key)
+                    for key in all_keys
+                    if key.startswith(visual_prefix)
+                }
             checkpoint = parse_quantized_checkpoint(
-                attach_checkpoint_metadata(self.checkpoint, load_file(self.checkpoint)),
+                attach_checkpoint_metadata(self.checkpoint, visual_raw),
                 label="Qwen",
                 allow_mixed=True,
             ).select_prefix(
-                "model.visual.",
+                visual_prefix,
                 expected_keys,
                 label="Qwen vision tower",
             )
@@ -761,6 +696,185 @@ class Qwen3VLTextEncoder(torch.nn.Module):
             self._visual = visual.eval().requires_grad_(False)
             return self._visual
 
+    def _ensure_lm_head(self):
+        """Lazily load an untied ``lm_head.weight`` from the checkpoint when required."""
+        lm_head = getattr(self, "lm_head", None)
+        if lm_head is not None:
+            return lm_head
+        config = getattr(self, "config", None)
+        text_config = getattr(config, "text_config", None) if config is not None else None
+        if getattr(text_config, "tie_word_embeddings", True):
+            return None
+        with self._lm_head_lock:
+            if self.lm_head is not None:
+                return self.lm_head
+            from ..int8 import dequantize_int8_convrot
+            from ..loaders import attach_checkpoint_metadata
+            from ..marlin import dequantize_fp8_weight
+            from ..quantization import FLOAT8_DTYPES, parse_quantized_checkpoint
+
+            with safe_open(self.checkpoint, framework="pt", device="cpu") as handle:
+                all_keys = tuple(handle.keys())
+                head_prefix = (
+                    "lm_head."
+                    if any(key.startswith("lm_head.") for key in all_keys)
+                    else "model.lm_head."
+                    if any(key.startswith("model.lm_head.") for key in all_keys)
+                    else None
+                )
+                if head_prefix is None:
+                    raise RuntimeError(
+                        "Qwen3-VL checkpoint uses untied embeddings but has no "
+                        f"lm_head.weight tensor: {self.checkpoint}"
+                    )
+                head_raw = {
+                    key: handle.get_tensor(key)
+                    for key in all_keys
+                    if key.startswith(head_prefix)
+                }
+            parsed = parse_quantized_checkpoint(
+                attach_checkpoint_metadata(self.checkpoint, head_raw),
+                label="Qwen",
+                allow_mixed=True,
+            )
+            weight_key = f"{head_prefix}weight"
+            if weight_key not in parsed.state:
+                raise RuntimeError(
+                    f"Qwen3-VL checkpoint is missing {weight_key}: {self.checkpoint}"
+                )
+            raw_weight = parsed.state[weight_key]
+            target_device = self.device if self._on_device else torch.device("cpu")
+            if weight_key in parsed.int8_specs:
+                weight = dequantize_int8_convrot(
+                    raw_weight,
+                    parsed.int8_specs[weight_key],
+                    self.dtype,
+                    self.device,
+                ).to(device=target_device, dtype=self.dtype)
+            elif raw_weight.dtype in FLOAT8_DTYPES:
+                weight = dequantize_fp8_weight(
+                    raw_weight,
+                    parsed.fp8_scales.get(weight_key),
+                    self.dtype,
+                ).to(device=target_device, dtype=self.dtype)
+            else:
+                weight = raw_weight.to(device=target_device, dtype=self.dtype)
+            out_features, in_features = weight.shape
+            with torch.device("meta"):
+                head = torch.nn.Linear(in_features, out_features, bias=False)
+            head.weight = torch.nn.Parameter(weight, requires_grad=False)
+            self.lm_head = head.eval().requires_grad_(False)
+            return self.lm_head
+
+    @contextmanager
+    def temporary_lora_adapters(
+        self,
+        lora_path: str | Path,
+        *,
+        include_visual: bool = False,
+    ) -> Iterator[int]:
+        """Temporarily attach rank-decomposed LoRA forward hooks without mutating weights.
+
+        Works uniformly across BF16 ``nn.Linear``, INT8 ConvRot, and FP8 linears
+        and always detaches every hook on exit so base encoding stays bit-exact.
+        """
+        raw = load_file(str(lora_path))
+        pairs: dict[str, dict[str, torch.Tensor]] = {}
+        for key, tensor in raw.items():
+            if key.endswith(".lora_A.weight"):
+                pairs.setdefault(key[: -len(".lora_A.weight")], {})["a"] = tensor
+            elif key.endswith(".lora_down.weight"):
+                pairs.setdefault(key[: -len(".lora_down.weight")], {})["a"] = tensor
+            elif key.endswith(".lora_B.weight"):
+                pairs.setdefault(key[: -len(".lora_B.weight")], {})["b"] = tensor
+            elif key.endswith(".lora_up.weight"):
+                pairs.setdefault(key[: -len(".lora_up.weight")], {})["b"] = tensor
+            elif key.endswith(".alpha"):
+                pairs.setdefault(key[: -len(".alpha")], {})["alpha"] = tensor
+
+        text_prefixes = (
+            "text_encoders.transformer.model.",
+            "model.language_model.",
+            "language_model.",
+            "model.",
+        )
+        visual_prefixes = (
+            "text_encoders.transformer.visual.",
+            "model.visual.",
+            "visual.",
+        )
+
+        visual = self._load_visual() if include_visual else None
+        self.to_device()
+
+        def _make_hook(lora_a: torch.Tensor, lora_b: torch.Tensor, scale: float):
+            def _hook(_module, inputs, output):
+                x = inputs[0]
+                delta = F.linear(F.linear(x.to(lora_a.dtype), lora_a), lora_b)
+                if scale != 1.0:
+                    delta = delta * scale
+                return output + delta.to(output.dtype)
+
+            return _hook
+
+        handles: list[torch.utils.hooks.RemovableHandle] = []
+        hook_tensors: list[torch.Tensor] = []
+        try:
+            for base_key, entry in pairs.items():
+                if "a" not in entry or "b" not in entry:
+                    continue
+                target_root = None
+                subpath = None
+                for prefix in visual_prefixes:
+                    if base_key.startswith(prefix):
+                        if not include_visual or visual is None:
+                            target_root = None
+                            subpath = ""
+                            break
+                        target_root = visual
+                        subpath = base_key[len(prefix) :]
+                        break
+                if subpath is None:
+                    for prefix in text_prefixes:
+                        if base_key.startswith(prefix):
+                            target_root = self.model
+                            subpath = base_key[len(prefix) :]
+                            break
+                if target_root is None or not subpath:
+                    continue
+                try:
+                    module = target_root.get_submodule(subpath)
+                except AttributeError:
+                    continue
+                lora_a = entry["a"]
+                lora_b = entry["b"]
+                if lora_a.ndim != 2 or lora_b.ndim != 2 or lora_a.shape[0] != lora_b.shape[1]:
+                    raise ValueError(
+                        f"invalid LoRA shapes for {base_key}: "
+                        f"A={tuple(lora_a.shape)}, B={tuple(lora_b.shape)}"
+                    )
+                rank = float(lora_a.shape[0])
+                alpha = entry.get("alpha")
+                scale = float(alpha.item()) / rank if alpha is not None else 1.0
+                a_dev = lora_a.to(device=self.device, dtype=self.dtype)
+                b_dev = lora_b.to(device=self.device, dtype=self.dtype)
+                hook_tensors.extend((a_dev, b_dev))
+                handles.append(module.register_forward_hook(_make_hook(a_dev, b_dev, scale)))
+
+            if not handles:
+                raise ValueError(
+                    f"LoRA {lora_path!s} matched zero Qwen3-VL target modules"
+                )
+            yield len(handles)
+        finally:
+            for handle in handles:
+                handle.remove()
+            handles.clear()
+            hook_tensors.clear()
+            raw.clear()
+            if self.device.type == "cuda" and torch.cuda.is_available():
+                torch.cuda.empty_cache()
+
     def to_device(self):
         if not self._on_device:
             try:
@@ -801,11 +915,11 @@ class Qwen3VLTextEncoder(torch.nn.Module):
             self._visual.to("cpu")
             self._visual_on_device = False
         if not self.keep_loaded:
-            with self._visual_features_lock:
-                self._visual_features.clear()
+            self._visual_features.clear()
 
-    def tokenize(self, prompt: str) -> list[int]:
-        return self.tokenizer(KREA2_TEMPLATE.format(prompt), add_special_tokens=False)["input_ids"]
+    def tokenize(self, conversation: str) -> list[int]:
+        """The token ids of a formatted ``conversation``."""
+        return self.tokenizer(conversation, add_special_tokens=False)["input_ids"]
 
     @property
     def offset_tokenizer(self):
@@ -831,10 +945,11 @@ class Qwen3VLTextEncoder(torch.nn.Module):
         return template_end
 
     @torch.no_grad()
-    def encode(self, prompt: str) -> torch.Tensor:
-        """Returns conditioning of shape (1, seq, len(tap_layers) * hidden_size)."""
+    def encode(self, prompt: str, template: str) -> torch.Tensor:
+        """``prompt`` in the chat ``template`` (one ``{}`` slot), as conditioning
+        of shape (1, seq, len(tap_layers) * hidden_size)."""
         self.to_device()
-        tokens = self.tokenize(prompt)
+        tokens = self.tokenize(template.format(prompt))
         try:
             stacked = self._encode_text_tokens(tokens)
             return self._flatten_conditioning(
@@ -845,19 +960,16 @@ class Qwen3VLTextEncoder(torch.nn.Module):
             self.offload()
 
     @torch.no_grad()
-    def encode_weighted(self, prompt: str) -> torch.Tensor:
+    def encode_weighted(self, prompt: str, template: str) -> torch.Tensor:
         """Encode CFG text with ``(concept:weight)`` token magnitudes."""
         parsed = parse_weighted_negative_prompt(prompt)
         if not parsed.spans:
-            return self.encode(prompt)
+            return self.encode(prompt, template)
         conversation, prompt_start, _ = self._format_prompt_template(
-            KREA2_TEMPLATE,
+            template,
             parsed.text,
         )
-        tokens = self.tokenizer(
-            conversation,
-            add_special_tokens=False,
-        )["input_ids"]
+        tokens = self.tokenize(conversation)
         template_end = self._template_end(tokens)
         token_weights = self._token_weights(
             conversation,
@@ -897,9 +1009,14 @@ class Qwen3VLTextEncoder(torch.nn.Module):
             output_hidden_states=True,
             use_cache=False,
         )
-        stacked = torch.stack([out.hidden_states[i] for i in self.tap_layers], dim=2)  # (B, seq, n, dim)
+        stacked = self._stack_taps(out.hidden_states)  # (B, seq, n, dim)
         del out
         return stacked
+
+    def _stack_taps(self, hidden_states: Sequence[torch.Tensor]) -> torch.Tensor:
+        if not self.tap_layers:
+            raise ValueError("this Qwen3-VL encoder was loaded without tap layers")
+        return torch.stack([hidden_states[i] for i in self.tap_layers], dim=2)
 
     @staticmethod
     def _flatten_conditioning(
@@ -975,13 +1092,13 @@ class Qwen3VLTextEncoder(torch.nn.Module):
         grounding_px: int,
         reference_key: str | None,
     ):
-        key = (reference_key, grounding_px, str(self.device), self.dtype)
+        # The image shape is part of the key: callers may resize the same
+        # source (e.g. Qwen edit resolution) and grounding_px=0 keeps that size.
+        key = (reference_key, grounding_px, tuple(image.shape), str(self.device), self.dtype)
         if reference_key is not None:
-            with self._visual_features_lock:
-                cached = self._visual_features.get(key)
-                if cached is not None:
-                    self._visual_features.move_to_end(key)
-                    return cached
+            cached = self._visual_features.get(key)
+            if cached is not None:
+                return cached
         patches, grid = prepare_grounding_image(image, grounding_px)
         patches = patches.to(self.device, dtype=next(visual.parameters()).dtype)
         vis_out = visual(patches, grid_thw=grid.to(self.device))
@@ -991,21 +1108,7 @@ class Qwen3VLTextEncoder(torch.nn.Module):
             merged, deepstack = vis_out
         features = (merged, deepstack, grid)
         if reference_key is not None:
-            def nbytes(entry):
-                merged, deepstack, grid = entry
-                return sum(
-                    tensor.numel() * tensor.element_size()
-                    for tensor in (merged, *deepstack, grid)
-                )
-            with self._visual_features_lock:
-                self._visual_features[key] = features
-                self._visual_features.move_to_end(key)
-                size = sum(nbytes(entry) for entry in self._visual_features.values())
-                while self._visual_features and (
-                    len(self._visual_features) > 8 or size > 128 * 1024**2
-                ):
-                    _, removed = self._visual_features.popitem(last=False)
-                    size -= nbytes(removed)
+            self._visual_features.put(key, features)
         return features
 
     def _prepare_multimodal_prompt(
@@ -1044,7 +1147,7 @@ class Qwen3VLTextEncoder(torch.nn.Module):
                 // self.config.vision_config.spatial_merge_size**2
             )
 
-        placeholder = "<|krea2_image_placeholder|>"
+        placeholder = "<|imago_image_placeholder|>"
         for image_length in image_lengths:
             conversation = conversation.replace(
                 IMAGE_PAD,
@@ -1052,10 +1155,7 @@ class Qwen3VLTextEncoder(torch.nn.Module):
                 1,
             )
         conversation = conversation.replace(placeholder, IMAGE_PAD)
-        tokens = self.tokenizer(
-            conversation,
-            add_special_tokens=False,
-        )["input_ids"]
+        tokens = self.tokenize(conversation)
         cpu_ids = torch.tensor([tokens], dtype=torch.long, device="cpu")
         position_ids = multimodal_position_ids(
             cpu_ids,
@@ -1119,10 +1219,7 @@ class Qwen3VLTextEncoder(torch.nn.Module):
             output_hidden_states=True,
             use_cache=False,
         )
-        stacked = torch.stack(
-            [output.hidden_states[index] for index in self.tap_layers],
-            dim=2,
-        )
+        stacked = self._stack_taps(output.hidden_states)
         del output
         return stacked
 
@@ -1131,18 +1228,13 @@ class Qwen3VLTextEncoder(torch.nn.Module):
         self,
         prompt: str,
         images: Sequence[torch.Tensor],
+        template: str,
         grounding_px: int = 768,
-        system_prompt: str = "",
         *,
         reference_keys: tuple[str, ...] | None = None,
     ) -> torch.Tensor:
-        """Encode an edit instruction together with one or two source images."""
-        if not images:
-            return self.encode(prompt)
-        if len(images) > 2:
-            raise ValueError("identity edit supports at most two reference images")
-
-        template = krea2_edit_template(len(images), system_prompt)
+        """``prompt`` in the chat ``template``, whose image slots ``images``
+        fill, as conditioning of shape (1, seq, len(tap_layers) * hidden_size)."""
         prepared = self._prepare_multimodal_prompt(
             template.format(prompt),
             images,
@@ -1159,81 +1251,44 @@ class Qwen3VLTextEncoder(torch.nn.Module):
             self.offload()
 
     @torch.no_grad()
-    def encode_style_references(
+    def decoder_layer_outputs(
         self,
-        prompt: str,
-        images: Sequence[torch.Tensor],
+        conversation: str,
+        layers: Sequence[int],
         *,
-        reference_keys: tuple[str, ...] | None = None,
-    ) -> torch.Tensor:
-        """Encode references with the protocol used by Ostris style LoRAs."""
-        if not 1 <= len(images) <= 2:
-            raise ValueError("style reference requires one or two images")
-        fitted = [
-            fit_area_pixels(image, VLM_MAX_PIXELS)
-            for image in images
-        ]
-        prepared = self._prepare_multimodal_prompt(
-            krea2_style_reference_template(len(fitted)).format(prompt),
-            fitted,
-            0,
-            reference_keys=reference_keys,
-        )
-        try:
-            stacked = self._encode_multimodal_tokens(prepared)
-            return self._flatten_conditioning(
-                stacked,
-                self._template_end(prepared.tokens),
-            )
-        finally:
-            self.offload()
-
-    @torch.no_grad()
-    def encode_qwen_image21(
-        self,
-        prompt: str,
         images: Sequence[torch.Tensor] = (),
-        *,
-        keep_vision: bool = False,
+        grounding_px: int = 0,
         reference_keys: tuple[str, ...] | None = None,
-    ) -> tuple[torch.Tensor, list[int]]:
-        """Encode Qwen-Image-2.1 prompt + optional reference images.
+        max_tokens: int | None = None,
+    ) -> tuple[tuple[torch.Tensor, ...], list[int]]:
+        """Run one formatted ``conversation`` (``images`` fill its image slots)
+        and return the raw outputs, before the final RMSNorm, of the decoder
+        ``layers`` (negative indices count from the last), each
+        ``(B, seq, hidden)``, with the conversation's tokens."""
+        captured: list[torch.Tensor | None] = [None] * len(layers)
 
-        Follows the Qwen-Image-2.1 text-encoder conditioning contract:
-        * Uses the last decoder layer output BEFORE final RMSNorm.
-        * Drops the system turn (everything before the second ``<|im_start|>``).
-        * Drops ``<|image_pad|>`` vision spans and records their splice indices
-          in ``image_slots`` so the DiT inserts reference VAE latents between
-          ``<|vision_start|>`` and ``<|vision_end|>``.
-        """
-        effective_prompt = prompt if prompt else " "
-        captured: list[torch.Tensor] = []
+        def _capture(slot: int):
+            def _hook(_module, _inputs, output):
+                captured[slot] = output[0] if isinstance(output, tuple) else output
+            return _hook
 
-        def _capture_last_layer(_module, _inputs, output):
-            hidden = output[0] if isinstance(output, tuple) else output
-            captured.append(hidden)
-
-        hook = self.model.layers[-1].register_forward_hook(_capture_last_layer)
+        if not images:
+            tokens = self.tokenize(conversation)
+            _check_token_count(tokens, max_tokens)
+        hooks = [
+            self.model.layers[index].register_forward_hook(_capture(slot))
+            for slot, index in enumerate(layers)
+        ]
         try:
-            if not images:
-                self.to_device()
-                conversation = qwen_image21_template(0).format(effective_prompt)
-                tokens = self.tokenizer(conversation, add_special_tokens=False)["input_ids"]
-                input_ids = torch.tensor([tokens], dtype=torch.long, device=self.device)
-                self.model(
-                    input_ids=input_ids,
-                    attention_mask=torch.ones_like(input_ids),
-                    use_cache=False,
-                )
-            else:
-                conversation = qwen_image21_template(len(images)).format(effective_prompt)
+            if images:
                 prepared = self._prepare_multimodal_prompt(
                     conversation,
                     images,
-                    0,
+                    grounding_px,
                     reference_keys=reference_keys,
                 )
                 tokens = prepared.tokens
+                _check_token_count(tokens, max_tokens)
                 self.model(
                     input_ids=None,
                     inputs_embeds=prepared.inputs_embeds,
@@ -1243,32 +1298,21 @@ class Qwen3VLTextEncoder(torch.nn.Module):
                     deepstack_visual_embeds=prepared.deepstack_visual_embeds,
                     use_cache=False,
                 )
-            if not captured:
-                raise RuntimeError("Qwen3-VL last decoder layer produced no output")
-            out = captured[-1]
-            im_starts = [i for i, tok in enumerate(tokens) if tok == IM_START]
-            keep = torch.ones(out.shape[1], dtype=torch.bool)
-            if len(im_starts) > 1:
-                keep[: im_starts[1]] = False
-
-            slots: list[int] = []
-            if images and not keep_vision:
-                image_token = self.config.image_token_id
-                i = 0
-                total = len(tokens)
-                while i < total:
-                    if tokens[i] == image_token:
-                        start = i
-                        while i < total and tokens[i] == image_token:
-                            i += 1
-                        keep[start:i] = False
-                        slots.append(int(keep[:start].sum()))
-                    else:
-                        i += 1
-
-            return out[:, keep.to(out.device)].contiguous(), slots
+            else:
+                self.to_device()
+                input_ids = torch.tensor([tokens], dtype=torch.long, device=self.device)
+                self.model(
+                    input_ids=input_ids,
+                    attention_mask=torch.ones_like(input_ids),
+                    use_cache=False,
+                )
+            missing = [index for index, output in zip(layers, captured) if output is None]
+            if missing:
+                raise RuntimeError(f"Qwen3-VL produced no output for decoder layers {missing}")
+            return tuple(captured), tokens
         finally:
-            hook.remove()
+            for hook in hooks:
+                hook.remove()
             self.offload()
 
     @torch.no_grad()
@@ -1276,27 +1320,22 @@ class Qwen3VLTextEncoder(torch.nn.Module):
         self,
         prompt: str,
         images: Sequence[torch.Tensor],
+        template: str,
         grounding_px: int = 768,
-        system_prompt: str = "",
         *,
         reference_keys: tuple[str, ...] | None = None,
     ) -> torch.Tensor:
         """Encode grounded CFG text with positive token magnitudes."""
-        if not images:
-            return self.encode_weighted(prompt)
-        if len(images) > 2:
-            raise ValueError("identity edit supports at most two reference images")
         parsed = parse_weighted_negative_prompt(prompt)
         if not parsed.spans:
             return self.encode_grounded(
                 prompt,
                 images,
+                template,
                 grounding_px,
-                system_prompt,
                 reference_keys=reference_keys,
             )
 
-        template = krea2_edit_template(len(images), system_prompt)
         conversation, _, suffix = self._format_prompt_template(
             template,
             parsed.text,
@@ -1353,13 +1392,13 @@ class Qwen3VLTextEncoder(torch.nn.Module):
         top_p: float,
         repetition_penalty: float,
     ) -> torch.Tensor:
-        lm_head = getattr(self, "lm_head", None)
+        lm_head = self._ensure_lm_head()
         logits = (
             lm_head(hidden)
             if lm_head is not None
             else F.linear(hidden, self.model.embed_tokens.weight)
         ).float()
-        if generated:
+        if generated and repetition_penalty != 1.0:
             previous = torch.tensor(
                 sorted(set(generated)),
                 device=self.device,
@@ -1374,24 +1413,161 @@ class Qwen3VLTextEncoder(torch.nn.Module):
         if temperature == 0:
             return logits.argmax(dim=-1, keepdim=True)
         logits /= temperature
-        values, indices = torch.topk(
-            logits,
-            min(top_k, logits.shape[-1]),
-            dim=-1,
-        )
+        if top_k > 0 and top_k < logits.shape[-1]:
+            values, indices = torch.topk(logits, top_k, dim=-1)
+        else:
+            values, indices = torch.sort(logits, descending=True, dim=-1)
         probabilities = torch.softmax(values, dim=-1)
-        cumulative = probabilities.cumsum(dim=-1)
-        excluded = cumulative > top_p
-        excluded[:, 1:] = excluded[:, :-1].clone()
-        excluded[:, 0] = False
-        probabilities.masked_fill_(excluded, 0)
-        probabilities /= probabilities.sum(dim=-1, keepdim=True)
+        if top_p < 1.0:
+            cumulative = probabilities.cumsum(dim=-1)
+            excluded = cumulative > top_p
+            excluded[:, 1:] = excluded[:, :-1].clone()
+            excluded[:, 0] = False
+            probabilities.masked_fill_(excluded, 0)
+            probabilities /= probabilities.sum(dim=-1, keepdim=True)
         selected = torch.multinomial(
             probabilities,
             1,
             generator=generator,
         )
         return indices.gather(-1, selected)
+
+    @torch.inference_mode()
+    def generate_chat(
+        self,
+        user_prompt: str,
+        *,
+        system_prompt: str,
+        images: Sequence[torch.Tensor] = (),
+        grounding_px: int = 0,
+        max_new_tokens: int = 2048,
+        seed: int = 0,
+        temperature: float = 0.7,
+        top_k: int = 20,
+        top_p: float = 0.8,
+        repetition_penalty: float = 1.0,
+    ) -> str:
+        """Autoregressively generate an assistant turn (text-only or multimodal).
+
+        Does not read or populate ``_visual_features`` so callers running with
+        temporary LoRA adapters never pollute base conditioning caches.
+        """
+        if max_new_tokens < 1:
+            raise ValueError("max_new_tokens must be positive")
+        if temperature < 0:
+            raise ValueError("temperature must be non-negative")
+        if top_k < 0:
+            raise ValueError("top_k must be non-negative")
+        if not 0 < top_p <= 1:
+            raise ValueError("top_p must be in (0, 1]")
+        if repetition_penalty <= 0:
+            raise ValueError("repetition_penalty must be positive")
+
+        self._ensure_lm_head()
+        self.to_device()
+        generator = (
+            torch.Generator(device=self.device).manual_seed(int(seed) & 0xFFFFFFFFFFFFFFFF)
+            if temperature > 0
+            else None
+        )
+        eos_ids = {
+            token_id
+            for token_id in (
+                self.tokenizer.eos_token_id,
+                getattr(self.config.text_config, "eos_token_id", None),
+                getattr(self.config.text_config, "bos_token_id", None),
+            )
+            if token_id is not None
+        }
+        generated: list[int] = []
+        try:
+            if images:
+                vision = f"{VISION_START}{IMAGE_PAD}{VISION_END}" * len(images)
+                conversation = (
+                    f"<|im_start|>system\n{system_prompt}<|im_end|>\n"
+                    f"<|im_start|>user\n{vision}{user_prompt}<|im_end|>\n"
+                    "<|im_start|>assistant\n"
+                )
+                prepared = self._prepare_multimodal_prompt(
+                    conversation,
+                    images,
+                    grounding_px,
+                    reference_keys=None,
+                )
+                output = self.model(
+                    input_ids=None,
+                    inputs_embeds=prepared.inputs_embeds,
+                    attention_mask=prepared.attention_mask,
+                    position_ids=prepared.position_ids,
+                    visual_pos_masks=prepared.visual_positions,
+                    deepstack_visual_embeds=prepared.deepstack_visual_embeds,
+                    use_cache=True,
+                )
+                next_position = prepared.next_position
+                for _ in range(max_new_tokens):
+                    token = self._select_token(
+                        output.last_hidden_state[:, -1],
+                        generated,
+                        generator,
+                        temperature,
+                        top_k,
+                        top_p,
+                        repetition_penalty,
+                    )
+                    token_id = int(token.item())
+                    if token_id in eos_ids:
+                        break
+                    generated.append(token_id)
+                    position = next_position + len(generated) - 1
+                    output = self.model(
+                        input_ids=token,
+                        past_key_values=output.past_key_values,
+                        position_ids=torch.full(
+                            (3, 1, 1),
+                            position,
+                            dtype=torch.long,
+                            device=self.device,
+                        ),
+                        use_cache=True,
+                    )
+            else:
+                conversation = (
+                    f"<|im_start|>system\n{system_prompt}<|im_end|>\n"
+                    f"<|im_start|>user\n{user_prompt}<|im_end|>\n"
+                    "<|im_start|>assistant\n"
+                )
+                input_ids = self.tokenizer(
+                    conversation,
+                    add_special_tokens=False,
+                    return_tensors="pt",
+                )["input_ids"].to(self.device)
+                past_key_values = None
+                for _ in range(max_new_tokens):
+                    current_ids = input_ids if past_key_values is None else input_ids[:, -1:]
+                    output = self.model(
+                        input_ids=current_ids,
+                        past_key_values=past_key_values,
+                        use_cache=True,
+                    )
+                    past_key_values = output.past_key_values
+                    token = self._select_token(
+                        output.last_hidden_state[:, -1],
+                        generated,
+                        generator,
+                        temperature,
+                        top_k,
+                        top_p,
+                        repetition_penalty,
+                    )
+                    token_id = int(token.item())
+                    if token_id in eos_ids:
+                        break
+                    generated.append(token_id)
+                    input_ids = token
+        finally:
+            self.offload()
+
+        return self.tokenizer.decode(generated, skip_special_tokens=True).strip()
 
     @torch.inference_mode()
     def analyze_images(
@@ -1406,9 +1582,9 @@ class Qwen3VLTextEncoder(torch.nn.Module):
         top_k: int = 50,
         top_p: float = 0.9,
         repetition_penalty: float = 1.05,
-        system_prompt: str = IMAGE_ANALYSIS_SYSTEM_PROMPT,
+        system_prompt: str,
     ) -> str:
-        """Flag only proven severe extra, missing, detached, or displaced anatomy."""
+        """Answer ``prompt`` about one to four images under ``system_prompt``."""
         if not images:
             raise ValueError("image analysis requires at least one image")
         if len(images) > 4:
@@ -1564,5 +1740,3 @@ class Qwen3VLTextEncoder(torch.nn.Module):
             raise RuntimeError("Qwen returned an empty expanded prompt")
         return text
 
-
-Krea2TextEncoder = Qwen3VLTextEncoder

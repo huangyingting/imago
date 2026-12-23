@@ -6,11 +6,12 @@ import pytest
 import torch
 from PIL import Image
 
+from model_fixtures import FakeDit
 from imago import restoration, workflow
 from imago.backends import registry
 from imago.backends.configuration import RuntimeEnvironment
 from imago.backends.moss_image import MossBackend, MossRuntime, apply_adapter, model_config
-from imago.bundles import declared_bundle, generate
+from imago.bundles import declared_bundle
 from imago.metadata import PNG_KEY, build_generation_manifest
 from imago.planning import resolve_execution_plan
 
@@ -44,7 +45,8 @@ def test_native_runtime_matches_official_euler_cfg_noise_and_latent_unpack(batch
     calls = []
 
     def dit(latent, timestep, conditioning, *, skip_layers=()):
-        assert latent.shape[0] == conditioning.shape[0] == batch_size
+        # One image per DiT call, so batch items match their single renders.
+        assert latent.shape[0] == conditioning.shape[0] == 1
         calls.append(skip_layers)
         return torch.full_like(latent, 1 if skip_layers else 2)
 
@@ -52,24 +54,34 @@ def test_native_runtime_matches_official_euler_cfg_noise_and_latent_unpack(batch
         config = SimpleNamespace(batch_norm_eps=1)
         bn = SimpleNamespace(running_var=torch.zeros(128), running_mean=torch.zeros(128))
 
-        def decode(self, latent, *, return_dict):
-            self.latent = latent
-            return (torch.zeros(batch_size, 3, 32, 32),)
+        latents = []
 
-    pipe._dit, pipe._vae = dit, VAE()
+        def decode(self, latent, *, return_dict):
+            self.latents.append(latent)
+            return (torch.zeros(latent.shape[0], 3, 32, 32),)
+
+    pipe.install("dit", FakeDit(dit))
+    pipe.install("vae", VAE())
     conditioning = torch.zeros(1, 3, 16)
-    images = pipe.sample(
+    images = pipe.decode(pipe.sample_latent(
         conditioning, None if dmd else conditioning,
         width=32, height=32, steps=cfg.steps, cfg=cfg.cfg, seed=42,
         batch_size=batch_size,
-    )
-    noise = torch.randn(
-        batch_size, 128, 2, 2,
-        generator=torch.Generator("cpu").manual_seed(42), dtype=torch.float32,
-    )
+    ))
+    # Batch 1 is the official noise; item i of a batch draws from seed + i so
+    # it reproduces alone, and each item decodes on its own.
+    noise = torch.cat([
+        torch.randn(
+            1, 128, 2, 2,
+            generator=torch.Generator("cpu").manual_seed(42 + index), dtype=torch.float32,
+        )
+        for index in range(batch_size)
+    ])
     expected = torch.nn.functional.pixel_shuffle(noise - (2 if dmd else 4), 2)
-    torch.testing.assert_close(pipe._vae.latent, expected)
-    assert calls == ([()] * 8 if dmd else [(), (22,)])
+    vae = pipe.loaded("vae")
+    assert [latent.shape[0] for latent in vae.latents] == [1] * batch_size
+    torch.testing.assert_close(torch.cat(vae.latents), expected)
+    assert calls == ([()] * 8 * batch_size if dmd else [(), (22,)] * batch_size)
     assert images.shape == (batch_size, 32, 32, 3)
     assert images.dtype == torch.float32 and torch.all(images == 0.5)
 
@@ -137,15 +149,17 @@ def test_managed_adapter_and_every_shard_are_recorded_in_common_provenance():
 
 def test_native_backend_uses_common_batched_image_output_and_metadata(tmp_path, monkeypatch):
     class Runtime(MossRuntime):
-        def encode(self, prompt):
+        def encode_prompt(self, prompt):
             return torch.zeros(1, 3, 16)
 
-        def sample(self, positive, negative, **kwargs):
-            return torch.full(
-                (kwargs["batch_size"], kwargs["height"], kwargs["width"], 3), 0.5,
-            )
+        def sample_latent(self, positive, negative, **kwargs):
+            return torch.zeros(kwargs["batch_size"], 128, kwargs["height"] // 16, kwargs["width"] // 16)
 
-    backend = MossBackend(runtime_factory=Runtime)
+        def decode(self, latent, *, degrid=True):
+            batch, _channels, height, width = latent.shape
+            return torch.full((batch, height * 16, width * 16, 3), 0.5)
+
+    backend = type("Backend", (MossBackend,), {"runtime_class": Runtime})()
     monkeypatch.setitem(registry._INSTANCES, "moss_image", backend)
     monkeypatch.setattr(workflow, "preflight", lambda cfg: None)
     monkeypatch.setattr(workflow.accel, "tune_backends", lambda: None)
@@ -168,17 +182,17 @@ def test_native_backend_uses_common_batched_image_output_and_metadata(tmp_path, 
 
 @pytest.mark.parametrize("deny_retry", [False, True])
 def test_admission_retries_after_releasing_only_completed_enhancement_caches(monkeypatch, deny_retry):
-    from imago.residency import MemoryAdmissionError, ResidencyManager
+    from imago.components import ComponentCache
+    from imago.residency import HostTier, MemoryAdmissionError, ResidencyManager
 
     cfg = config()
     plan = resolve_execution_plan(cfg)
-    backend = MossBackend(residency=ResidencyManager())
+    backend = MossBackend(components=ComponentCache(ResidencyManager(), HostTier(budget_bytes=0)))
     pipe = backend.runtime(cfg, plan)
-    pipe._dit = torch.nn.Linear(1, 1)
-    dit = pipe._dit
+    pipe.install("dit", dit := torch.nn.Linear(1, 1))
     events = []
 
-    def admit(*args):
+    def admit(*args, **kwargs):
         events.append("admit")
         if events.count("admit") == 1 or deny_retry:
             raise MemoryAdmissionError("incoming model needs more room")
@@ -193,68 +207,18 @@ def test_admission_retries_after_releasing_only_completed_enhancement_caches(mon
     else:
         assert workflow._cached_pipeline(cfg, plan) is pipe
     assert events == ["admit", "finish", "dlss", "admit"]
-    assert pipe._dit is dit
+    assert pipe.loaded("dit") is dit
     backend.release()
 
 
-def test_bundle_generator_rejects_undeclared_directory_and_missing_native_roles():
-    with pytest.raises(ValueError, match="unknown asset"):
-        generate("""
-model_bundles:
-  - id: missing
-    name: Missing
-    backend: moss_image
-    family: moss_image
-    components:
-      - {role: dit, asset: diffusion_models/arbitrary}
-""")
-    with pytest.raises(ValueError, match="lacks text_encoder"):
-        generate("""
-comfyui_model_assets:
-  - destination: diffusion_models/dit.safetensors
-    size_bytes: 1
-    sha256: pinned
-model_bundles:
-  - id: incomplete
-    name: Incomplete
-    backend: moss_image
-    family: moss_image
-    components:
-      - {role: dit, asset: diffusion_models/dit.safetensors}
-""")
+def test_dmd_bundle_shares_the_sft_checkpoint():
     bundle = declared_bundle("moss-image-sft-dmd")
     assert bundle.model == "moss_image_sft_dmd"
     assert bundle.component("dit") == declared_bundle("moss-image-sft").component("dit")
 
 
-def test_catalog_model_ids_are_required_unique_and_independent_of_checkpoint_paths():
-    manifest = {
-        "comfyui_model_assets": [{
-            "destination": "diffusion_models/shared.safetensors",
-            "size_bytes": 1, "sha256": "pinned",
-        }],
-        "model_bundles": [{
-            "id": f"variant-{index}", "name": model, "model": model,
-            "backend": "custom", "family": "custom",
-            "components": [{"role": "dit", "asset": "diffusion_models/shared.safetensors"}],
-        } for index, model in enumerate(("base", "adapted"))],
-    }
-    catalog = generate(json.dumps(manifest))
-    assert [bundle["model"] for bundle in catalog["bundles"]] == ["base", "adapted"]
-    assert all(
-        bundle["components"][0]["asset"] == "diffusion_models/shared.safetensors"
-        for bundle in catalog["bundles"]
-    )
-    manifest["model_bundles"][1]["model"] = "base"
-    with pytest.raises(ValueError, match="duplicate model ID"):
-        generate(json.dumps(manifest))
-    del manifest["model_bundles"][1]["model"]
-    with pytest.raises(ValueError, match="non-empty model ID"):
-        generate(json.dumps(manifest))
-
-
 def test_moss_backend_native_redraw_whole_frame_and_tiled():
-    from imago.backends.base import RedrawBackend
+    from imago.backends.base import RefineRuntime
     from imago.backends.moss_image import MossBackend
     from imago.tiled_redraw import TiledRedrawParams
 
@@ -262,13 +226,16 @@ def test_moss_backend_native_redraw_whole_frame_and_tiled():
     plan = resolve_execution_plan(cfg)
     assert any(stage.stage_id == "tiled-redraw" for stage in plan.finish)
     backend = MossBackend()
-    assert isinstance(backend, RedrawBackend)
 
     pipe = runtime(cfg)
+    assert isinstance(pipe, RefineRuntime)
     dit_calls = []
+
+    skipped = []
 
     def dit(latent, timestep, conditioning, *, skip_layers=()):
         dit_calls.append(tuple(latent.shape))
+        skipped.append(skip_layers)
         return torch.zeros_like(latent)
 
     class FakeVAE:
@@ -283,17 +250,19 @@ def test_moss_backend_native_redraw_whole_frame_and_tiled():
             b, _c, h, w = z.shape
             return (torch.zeros(b, 3, h * 8, w * 8),)
 
-    pipe._dit = dit
-    pipe._vae = FakeVAE()
+    pipe.install("dit", FakeDit(dit))
+    pipe.install("vae", FakeVAE())
     img = torch.full((1, 64, 64, 3), 0.5)
     pos = neg = torch.zeros(1, 3, 16)
     params = TiledRedrawParams(
-        upscale_by=1.5, seed=7, steps=25, cfg=1.0,
+        upscale_by=1.5, seed=7, steps=5, cfg=2.5,
         sampler_name="er_sde", scheduler="beta", denoise=0.2,
     )
     from imago.backends.base import RedrawRequest
+    from imago.backends.refine_tiling import redraw
 
-    out = backend.redraw(
+    out = redraw(
+        backend.descriptor.refine_tiling,
         pipe,
         RedrawRequest(
             image=img,
@@ -304,27 +273,11 @@ def test_moss_backend_native_redraw_whole_frame_and_tiled():
         ),
     )
     assert out.shape == (1, 96, 96, 3)
-    # 5 active denoising steps x 2 (CFG auto-lifted from 1.0 to 2.5 for non-DMD MOSS)
+    # The 5 requested steps all run, x 2 for CFG 2.5
     assert len(dit_calls) == 10
     assert all(shape == (1, 128, 6, 6) for shape in dit_calls)
-
-
-def test_moss_forward_features_and_head_match_forward():
-    from imago.models.moss_image import MOSSImageTransformer
-
-    torch.manual_seed(0)
-    model = MOSSImageTransformer(
-        dim=32, ffn_dim=64, num_heads=2, num_layers=2, text_dim=16, freq_dim=8, latent_channels=8,
-    ).eval()
-    x = torch.randn(1, 8, 2, 2)
-    t = torch.tensor([500.0])
-    ctx = torch.randn(1, 4, 16)
-    with torch.no_grad():
-        full = model(x, t, ctx)
-        feat_out, hidden = model.forward_features(x, t, ctx)
-        head_out = model.forward_head(hidden, t, 2, 2)
-    torch.testing.assert_close(full, feat_out)
-    torch.testing.assert_close(full, head_out)
+    # The refine runs the render's denoiser without negative-branch skips.
+    assert set(skipped) == {()}
 
 
 def test_moss_apply_adapter_supports_peft_proj_fused_qkv_and_default_alpha():
@@ -362,43 +315,3 @@ def test_moss_apply_adapter_supports_peft_proj_fused_qkv_and_default_alpha():
     ctx = torch.randn(1, 4, 16)
     with torch.no_grad():
         torch.testing.assert_close(unfused(x, t, ctx), fused(x, t, ctx), atol=1e-4, rtol=1e-4)
-
-
-def test_spectrum_chebyshev_forecaster_and_er_sde_bridge():
-    from imago import sampling
-    from imago.backends.moss_image.sampling import MossFlowSampling
-    from imago.backends.moss_image.spectrum import (
-        ChebyshevFeatureForecaster,
-        ErSdeSpectrumBridge,
-        SpectrumConfig,
-    )
-
-    # Linear trajectory should be extrapolated accurately by Chebyshev + linear blend.
-    fc = ChebyshevFeatureForecaster(SpectrumConfig())
-    base = torch.ones(1, 16, 8)
-    slope = torch.linspace(-1.0, 1.0, 8).view(1, 1, 8)
-    for step in range(4):
-        fc.record(step, base + step * slope)
-    pred4 = fc.predict(4)
-    torch.testing.assert_close(pred4, base + 4 * slope, atol=1e-2, rtol=1e-2)
-
-    # ER-SDE bridge skips model evaluations on forecast steps while keeping output finite.
-    ms = MossFlowSampling()
-    sigmas = sampling.calculate_sigmas(ms, "simple", 15)
-    calls = 0
-
-    def model_fn(x, sigma):
-        nonlocal calls
-        calls += 1
-        return x * 0.1
-
-    bridge = ErSdeSpectrumBridge(15)
-    x0 = torch.randn(1, 8, 4, 4)
-    out = sampling.sample(
-        model_fn, x0, torch.zeros_like(x0), sigmas, "er_sde", ms,
-        seed=42, spectrum_bridge=bridge,
-    )
-    assert torch.isfinite(out).all()
-    assert bridge.schedule.forecast_steps > 0
-    assert calls == bridge.schedule.actual_steps < 15
-

@@ -6,10 +6,10 @@ from transformers import Qwen2Tokenizer, Qwen2TokenizerFast
 
 from imago import metadata, workflow
 from imago.cli import build_config_parser, config_from_args
+from imago.backends.krea2_contract import PROMPT_TEMPLATE
 from imago.models.text_encoder import (
-    KREA2_TEMPLATE,
     TOKENIZER_DIR,
-    Krea2TextEncoder,
+    Qwen3VLTextEncoder,
 )
 from imago.negative_prompt import (
     TokenWeight,
@@ -19,6 +19,7 @@ from imago.negative_prompt import (
 )
 from imago.profiles import resolve_profile
 from imago.validation import validate_settings
+from imago.planning import resolve_execution_plan
 
 
 def tokenizers():
@@ -106,8 +107,8 @@ def test_weighted_span_maps_exact_production_tokens():
     parsed = parse_weighted_negative_prompt(
         "portrait, (extra limbs:1.5), watermark"
     )
-    conversation, prompt_start, _ = Krea2TextEncoder._format_prompt_template(
-        KREA2_TEMPLATE,
+    conversation, prompt_start, _ = Qwen3VLTextEncoder._format_prompt_template(
+        PROMPT_TEMPLATE,
         parsed.text,
     )
     tokens = slow(
@@ -135,7 +136,7 @@ def test_conditioning_magnitudes_use_neutral_reference():
     current = torch.tensor([[[[1.0]], [[3.0]], [[5.0]]]])
     neutral = torch.tensor([[[[0.0]], [[1.0]], [[2.0]]]])
 
-    changed = Krea2TextEncoder._apply_token_magnitudes(
+    changed = Qwen3VLTextEncoder._apply_token_magnitudes(
         current,
         neutral,
         (
@@ -147,7 +148,7 @@ def test_conditioning_magnitudes_use_neutral_reference():
     assert changed.flatten().tolist() == [1.0, 5.0, 5.0]
     assert current.flatten().tolist() == [1.0, 3.0, 5.0]
     assert (
-        Krea2TextEncoder._apply_token_magnitudes(current, None, ())
+        Qwen3VLTextEncoder._apply_token_magnitudes(current, None, ())
         is current
     )
 
@@ -182,7 +183,7 @@ def test_workflow_uses_positive_only_path_when_guidance_is_disabled(
             return latent
 
         @staticmethod
-        def vae_decode(_samples):
+        def vae_decode(_samples, *, degrid=True):
             return torch.zeros(1, 32, 32, 3)
 
     prepare_workflow(monkeypatch, Pipeline())
@@ -215,7 +216,7 @@ def test_workflow_routes_weighted_negative_to_independent_branch(
             return torch.zeros(1, 3, 8)
 
         @staticmethod
-        def encode_prompt_weighted(prompt):
+        def encode_negative(prompt):
             calls.append(("negative", prompt))
             return negative_cond
 
@@ -236,7 +237,7 @@ def test_workflow_routes_weighted_negative_to_independent_branch(
             return latent
 
         @staticmethod
-        def vae_decode(_samples):
+        def vae_decode(_samples, *, degrid=True):
             return torch.zeros(1, 32, 32, 3)
 
     prepare_workflow(monkeypatch, Pipeline())
@@ -300,7 +301,7 @@ def test_workflow_routes_grounded_weighted_negative(monkeypatch):
             return latent
 
         @staticmethod
-        def vae_decode(_samples):
+        def vae_decode(_samples, *, degrid=True):
             return torch.zeros(1, 32, 32, 3)
 
     loaded = workflow.LoadedInput(
@@ -308,15 +309,14 @@ def test_workflow_routes_grounded_weighted_negative(monkeypatch):
         {"name": "subject.png", "sha256": "sha256-a"},
     )
     prepare_workflow(monkeypatch, Pipeline())
-    monkeypatch.setattr(workflow, "_load_input_image", lambda _path: loaded)
+    monkeypatch.setattr(workflow, "_load_input_image", lambda _path, **_options: loaded)
     weighted = "(extra limbs:1.4)"
     workflow.run_workflow(
         minimal_workflow_config(
             negative_prompt=weighted,
             negative_guidance_strength=0.2,
-            edit_subject_image="subject.png",
             edit_prompt_prefix="",
-        )
+        ).with_references("identity", (("subject", "subject.png", ""),))
     )
 
     assert calls[:2] == [
@@ -358,6 +358,7 @@ def test_profile_cli_validation_and_metadata_expose_negative_conditioning_guidan
         "A group portrait.",
         512,
         512,
+        execution_plan=resolve_execution_plan(cfg),
     )
     assert manifest["base"]["negative_guidance"] == {
         "enabled": True,

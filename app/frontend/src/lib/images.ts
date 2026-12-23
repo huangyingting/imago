@@ -1,4 +1,5 @@
 import type { ImageRecord } from "../types/api";
+import { api } from "./api";
 
 /** Widths requested for gallery tiles; the largest never exceeds 512px. */
 export const GRID_THUMBNAIL_SIDES = [256, 512] as const;
@@ -6,21 +7,23 @@ export const GRID_THUMBNAIL_SIDES = [256, 512] as const;
 /** Side length used for the click-to-load detail preview. */
 export const PREVIEW_SIDE = 1024;
 
-/** Server-side cap enforced by `GET /v1/images/{id}/thumbnail`. */
-export const MAX_THUMBNAIL_SIDE = 1024;
-
 export interface ImageSource {
   src: string;
   width: number;
   height: number;
 }
 
+/** Sizes a request to what `GET /v1/images/{id}/thumbnail` renders: the
+ * service publishes its longest side with the defaults the app loads at
+ * start. */
 function clampSide(maxSide: number): number {
   const rounded = Math.round(maxSide);
   if (!Number.isFinite(rounded)) {
     return GRID_THUMBNAIL_SIDES[0];
   }
-  return Math.min(Math.max(rounded, 1), MAX_THUMBNAIL_SIDE);
+  const side = Math.max(rounded, 1);
+  const limit = api.cachedDefaults()?.options.limits.max_thumbnail_side;
+  return limit === undefined ? side : Math.min(side, limit);
 }
 
 /**

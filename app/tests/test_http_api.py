@@ -12,8 +12,7 @@ import re
 import socket
 import sqlite3
 import threading
-import tomllib
-from http.client import HTTPConnection, IncompleteRead
+from http.client import HTTPConnection, IncompleteRead, RemoteDisconnected
 from http import HTTPStatus
 from pathlib import Path
 from urllib.parse import urlencode
@@ -27,8 +26,21 @@ from PIL.PngImagePlugin import PngInfo
 from safetensors.torch import save_file
 from model_fixtures import write_krea2_checkpoint, write_krea2_lora, write_model_root
 
+from imago import image_output
+from imago.limits import (
+    DEFAULT_REFERENCE_RESOLUTION,
+    MAX_MODEL_ID_LENGTH,
+    MAX_PROMPT_LENGTH,
+    MAX_MULTILINE_PROMPT_BYTES,
+    MAX_SAMPLING_STEPS,
+    MAX_SEED,
+    NEGATIVE_GUIDANCE_CFG,
+)
+from imago import limits as limits_module
+
+from imago.backends.krea2_contract import bundled_asset
 from imago import favorites as favorites_module
-from imago import http_api, jobs as jobs_module, metadata, visual_relay
+from imago import depth_estimation, http_api, jobs as jobs_module, metadata
 from imago.cli import build_config_parser
 from imago.comparisons import (
     COMPARISON_STORE_VERSION,
@@ -36,6 +48,7 @@ from imago.comparisons import (
 )
 from imago.config import config_options, render_config_template
 from imago.http_api import (
+    HandlerCore,
     HttpApiServer,
     ImageCatalog,
     ImageNotFoundError,
@@ -51,9 +64,12 @@ from imago.image_description import (
 )
 from imago.identity_references import IdentityReferenceStore
 from imago.jobs import JobEnhancement, SubmittedJobQueue
-from imago.labels import LabelStore, THUMBNAIL_DIRECTORY
-from imago.recipes import RecipeStore
+from imago.recipes import RECIPE_STORE_VERSION, RecipeStore
 from imago.workflow import WorkflowConfig
+
+
+def _original_recipe(store):
+    return next(recipe for recipe in store.list() if recipe.recipe_id == store.original_recipe_id)
 
 
 def _image(
@@ -710,15 +726,9 @@ def test_http_api_rejects_a_truncated_put_body(tmp_path):
 @pytest.mark.parametrize(
     "conditioning",
     [
-        {"identity": {"subject": "0" * 32}},
-        {
-            "control": {
-                "image": "0" * 32,
-                "type": "depth",
-                "strength": 1,
-            },
-        },
-        {"style_reference": {"images": ["0" * 32]}},
+        {"references": {"mode": "identity", "images": {"subject": ["0" * 32]}}},
+        {"references": {"mode": "structure", "images": {"structure": ["0" * 32]}}},
+        {"references": {"mode": "style", "images": {"style": ["0" * 32]}}},
     ],
 )
 def test_http_api_guards_managed_reference_submission_through_queue_commit(
@@ -789,99 +799,8 @@ def test_http_api_guards_managed_reference_submission_through_queue_commit(
     assert guarded is False
 
 
-def test_label_save_captures_the_cached_1024px_training_image(
-    tmp_path,
-    monkeypatch,
-):
-    output = tmp_path / "output"
-    state = tmp_path / "state"
-    _image(output / "VM01" / "sample.png", (1600, 800))
-    runtime = RuntimeStatus("source")
-    catalog = ImageCatalog(output, state)
-    record = catalog.list()[0][0]
-    cached = catalog.thumbnail(record.image_id, 1024)
-    labels = LabelStore(state)
-
-    def unexpected_encode(*_args, **_kwargs):
-        raise AssertionError("the existing 1024px thumbnail must be reused")
-
-    monkeypatch.setattr(catalog, "_encode_thumbnail", unexpected_encode)
-    with HttpApiServer(
-        "127.0.0.1",
-        0,
-        catalog,
-        runtime,
-        labels=labels,
-    ) as server:
-        host, port = server.address
-        code, content_type, body = _request(
-            f"http://{host}:{port}",
-            "/v1/labels",
-            method="POST",
-            data=json.dumps(
-                {
-                    "labels": [
-                        {
-                            "path": "VM01/sample.png",
-                            "verdict": "defect",
-                        }
-                    ]
-                }
-            ).encode(),
-            headers={"Content-Type": "application/json"},
-        )
-
-    assert code == HTTPStatus.OK
-    assert content_type == "application/json"
-    assert json.loads(body)["captured"] == 1
-    label = labels.get("VM01/sample.png")
-    assert label is not None
-    assert label.thumbnail == (
-        f"{THUMBNAIL_DIRECTORY}/VM01/sample.png.webp"
-    )
-    captured = state / label.thumbnail
-    assert captured.read_bytes() == cached.read_bytes()
-    with Image.open(captured) as image:
-        assert image.format == "WEBP"
-        assert image.size == (1024, 512)
 
 
-def test_label_save_rejects_a_missing_image_without_writing_a_label(tmp_path):
-    output = tmp_path / "output"
-    state = tmp_path / "state"
-    runtime = RuntimeStatus("source")
-    catalog = ImageCatalog(output, state)
-    labels = LabelStore(state)
-
-    with HttpApiServer(
-        "127.0.0.1",
-        0,
-        catalog,
-        runtime,
-        labels=labels,
-    ) as server:
-        host, port = server.address
-        code, _content_type, body = _request(
-            f"http://{host}:{port}",
-            "/v1/labels",
-            method="POST",
-            data=json.dumps(
-                {
-                    "labels": [
-                        {
-                            "path": "VM01/missing.png",
-                            "verdict": "clean",
-                        }
-                    ]
-                }
-            ).encode(),
-            headers={"Content-Type": "application/json"},
-        )
-
-    assert code == HTTPStatus.BAD_REQUEST
-    assert json.loads(body)["error"]["code"] == "invalid_request"
-    assert labels.summary()["total"] == 0
-    assert not (state / THUMBNAIL_DIRECTORY).exists()
 
 
 def test_cached_image_get_avoids_a_full_catalog_rescan(tmp_path, monkeypatch):
@@ -1605,6 +1524,45 @@ def test_http_api_ignores_client_disconnect_while_streaming(
     assert "image API request failed" not in caplog.text
 
 
+def test_http_api_ignores_client_disconnect_on_json_routes(
+    tmp_path,
+    monkeypatch,
+    caplog,
+    capsys,
+):
+    runtime = RuntimeStatus("source")
+    runtime.ready()
+    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    send_json = HandlerCore._json
+    disconnected = []
+
+    def disconnect_once(handler, *args, **kwargs):
+        if not disconnected:
+            disconnected.append(handler.path)
+            raise BrokenPipeError
+        return send_json(handler, *args, **kwargs)
+
+    monkeypatch.setattr(HandlerCore, "_json", disconnect_once)
+    caplog.set_level("DEBUG", logger="imago.http_api")
+    with HttpApiServer("127.0.0.1", 0, catalog, runtime) as server:
+        host, port = server.address
+        connection = HTTPConnection(host, port, timeout=5)
+        connection.request("GET", "/v1/status")
+        with pytest.raises((RemoteDisconnected, ConnectionResetError)):
+            connection.getresponse()
+        connection.close()
+
+        code, _content_type, _body = _request(
+            f"http://{host}:{port}",
+            "/health",
+        )
+        assert code == HTTPStatus.OK
+
+    assert disconnected == ["/v1/status"]
+    assert "image API request failed" not in caplog.text
+    assert "Exception occurred during processing" not in capsys.readouterr().err
+
+
 def test_http_api_distinguishes_missing_and_invalid_generation_data(tmp_path):
     output = tmp_path / "output"
     _image(output / "plain.png", manifest=False)
@@ -2146,7 +2104,7 @@ def test_http_api_creates_persists_and_resolves_comparison_runs(tmp_path):
         assert code == HTTPStatus.OK
         assert missing["cases"][0]["variants"][0]["state"] == "missing"
         assert missing["progress"]["failed"] == 1
-        assert jobs.cancel_queued() == 7
+        assert len(jobs.cancel_queued_jobs()) == 7
         run_directory = job_output / "comparisons" / run["id"]
         assert run_directory.is_dir()
         code, _content_type, body = _request(
@@ -2226,7 +2184,7 @@ def test_http_api_creates_persists_and_resolves_comparison_runs(tmp_path):
         )
         assert code == HTTPStatus.OK
         assert json.loads(body)["review_summary"]["completed_cases"] == 32
-        assert jobs.cancel_queued() == 64
+        assert len(jobs.cancel_queued_jobs()) == 64
         code, _content_type, body = _request(
             base,
             f"/v1/comparisons/{large_run['id']}",
@@ -2368,7 +2326,7 @@ def test_http_api_prepares_and_queues_identity_references(tmp_path):
         width=1_408,
         height=1_408,
     )
-    identity_lora = model_root / "loras" / config.edit_lora_name
+    identity_lora = model_root / "loras" / bundled_asset("identity")
     identity_lora.parent.mkdir(parents=True)
     identity_lora.touch()
     text_encoder = (
@@ -2456,7 +2414,7 @@ def test_http_api_prepares_and_queues_identity_references(tmp_path):
             data=json.dumps(
                 {
                     "prompt": "put this person in a quiet bookshop",
-                    "identity": {"subject": reference["id"]},
+                    "references": {"mode": "identity", "images": {"subject": [reference["id"]]}},
                     "params": {"width": 1_408, "height": 1_408},
                 }
             ).encode(),
@@ -2464,15 +2422,16 @@ def test_http_api_prepares_and_queues_identity_references(tmp_path):
         )
         assert code == HTTPStatus.ACCEPTED
         job = json.loads(body)["job"]
-        assert job["request"]["identity"] == {"subject": reference["id"]}
+        assert job["request"]["references"] == {
+            "mode": "identity", "images": {"subject": [reference["id"]]},
+        }
         assert job["effective"]["params"]["sampler"] == "euler"
         assert job["effective"]["params"]["scheduler"] == "simple"
-        assert job["effective"]["params"]["loras"] == [
-            {"name": config.edit_lora_name, "strength": 1.0, "triggers": []}
-        ]
+        # The mode's identity adapter is planned, not one of the user's LoRAs.
+        assert job["effective"]["params"]["loras"] == []
 
         render = jobs.get(job["id"]).render_config(config)
-        assert Path(render.edit_subject_image).is_file()
+        assert Path(render.reference_paths("subject")[0]).is_file()
         assert render.run_tiled_redraw is False
 
 
@@ -2492,17 +2451,17 @@ def test_http_api_uploads_and_queues_depth_structure_control(tmp_path):
     dit.parent.mkdir(parents=True)
     write_krea2_checkpoint(dit)
     control_model = (
-        model_root / "controlnet" / config.visual_relay_control_name
+        model_root / "controlnet" / bundled_asset("depth_control")
     )
     control_model.parent.mkdir(parents=True)
     control_model.touch()
     depth_model = (
         model_root
         / "depth_anything"
-        / config.visual_relay_depth_model_name
+        / bundled_asset("depth_estimator")
     )
     depth_model.mkdir(parents=True)
-    for name in visual_relay.DEPTH_MODEL_FILES:
+    for name in depth_estimation.DEPTH_MODEL_FILES:
         (depth_model / name).touch()
     text_encoder = (
         model_root / "text_encoders" / config.text_encoder_model_name
@@ -2529,6 +2488,10 @@ def test_http_api_uploads_and_queues_depth_structure_control(tmp_path):
         host, port = server.address
         base = f"http://{host}:{port}"
         defaults = json.loads(_request(base, "/v1/defaults")[2])
+        # The MCP server sizes its generations for the default model.
+        from imago.mcp_server import ImagoApiClient
+        default_backend = defaults["options"]["model_backends"][defaults["params"]["model"]]
+        assert ImagoApiClient(base).canvas_multiple() == default_backend["resolution"]["multiple"]
         capability = defaults["options"]["structure_control"]
         assert capability["available"] is True
         assert capability["compatible_models"] == [
@@ -2542,7 +2505,7 @@ def test_http_api_uploads_and_queues_depth_structure_control(tmp_path):
             ("fast", True, [config.dit_model_name]),
             ("fidelity", False, []),
         ]
-        assert [item["id"] for item in capability["types"]] == ["depth"]
+        assert "types" not in capability and "default_type" not in capability
         assert [
             (
                 mode["id"],
@@ -2556,7 +2519,7 @@ def test_http_api_uploads_and_queues_depth_structure_control(tmp_path):
             ("fidelity", False, []),
         ]
 
-        identity_adapter = model_root / "loras" / config.edit_lora_name
+        identity_adapter = model_root / "loras" / bundled_asset("identity")
         identity_adapter.parent.mkdir(parents=True)
         identity_adapter.touch()
         refreshed = json.loads(_request(base, "/v1/defaults")[2])
@@ -2591,10 +2554,10 @@ def test_http_api_uploads_and_queues_depth_structure_control(tmp_path):
             data=json.dumps(
                 {
                     "prompt": "turn this composition into a paper diorama",
-                    "control": {
-                        "image": reference["id"],
-                        "type": "depth",
-                        "mode": "fidelity",
+                    "references": {
+                        "mode": "structure",
+                        "images": {"structure": [reference["id"]]},
+                        "variant": "fidelity",
                         "strength": 0.9,
                     },
                 }
@@ -2603,16 +2566,16 @@ def test_http_api_uploads_and_queues_depth_structure_control(tmp_path):
         )
         assert code == HTTPStatus.ACCEPTED
         job = json.loads(body)["job"]
-        assert job["request"]["control"] == {
-            "image": reference["id"],
-            "type": "depth",
-            "mode": "fidelity",
+        assert job["request"]["references"] == {
+            "mode": "structure",
+            "images": {"structure": [reference["id"]]},
+            "variant": "fidelity",
             "strength": 0.9,
         }
         render = jobs.get(job["id"]).render_config(config)
-        assert Path(render.structure_control_image).is_file()
-        assert render.structure_control_mode == "fidelity"
-        assert render.structure_control_strength == 0.9
+        assert Path(render.reference_paths("structure")[0]).is_file()
+        assert render.reference_variant == "fidelity"
+        assert render.reference_strength == 0.9
 
         code, _content_type, body = _request(
             base,
@@ -2621,11 +2584,7 @@ def test_http_api_uploads_and_queues_depth_structure_control(tmp_path):
             data=json.dumps(
                 {
                     "prompt": "missing input",
-                    "control": {
-                        "image": "f" * 32,
-                        "type": "depth",
-                        "strength": 1,
-                    },
+                    "references": {"mode": "structure", "images": {"structure": ["f" * 32]}},
                 }
             ).encode(),
             headers={"Content-Type": "application/json"},
@@ -2647,7 +2606,7 @@ def test_http_api_uploads_and_queues_ordered_style_references(
     )
     monkeypatch.setattr(
         jobs_module,
-        "validate_style_reference_models",
+        "validate_reference_models",
         lambda _cfg: None,
     )
 
@@ -2691,26 +2650,21 @@ def test_http_api_uploads_and_queues_ordered_style_references(
             data=json.dumps(
                 {
                     "prompt": "A pavilion in this visual language",
-                    "style_reference": {"images": reference_ids},
+                    "references": {"mode": "style", "images": {"style": reference_ids}},
                 }
             ).encode(),
             headers={"Content-Type": "application/json"},
         )
         assert code == HTTPStatus.ACCEPTED
         submitted = json.loads(body)["job"]
-        assert submitted["request"]["style_reference"] == {
-            "images": reference_ids,
+        assert submitted["request"]["references"] == {
+            "mode": "style", "images": {"style": reference_ids},
         }
         assert jobs.active_reference_ids() == set(reference_ids)
 
         render = jobs.get(submitted["id"]).render_config(config)
-        assert render.style_reference_ids == tuple(reference_ids)
-        assert render.style_reference_images == tuple(
-            str(
-                Path(state)
-                / "identity-references"
-                / f"{reference_id}.png"
-            )
+        assert render.references == tuple(
+            ("style", str(Path(state) / "identity-references" / f"{reference_id}.png"), reference_id)
             for reference_id in reference_ids
         )
 
@@ -2731,7 +2685,6 @@ def test_http_api_publishes_the_generation_defaults(tmp_path):
         height=1024,
         steps=9,
         loras=[("portrait-style.safetensors", 0.5)],
-        edit_subject_image=str(tmp_path / "service-identity.png"),
     )
     with (
         SubmittedJobQueue(tmp_path / "state") as jobs,
@@ -2754,8 +2707,6 @@ def test_http_api_publishes_the_generation_defaults(tmp_path):
         assert payload["params"]["height"] == 1024
         assert payload["params"]["steps"] == 9
         assert payload["params"]["seed"] == 100
-        assert payload["params"]["performance_mode"] == "standard"
-        assert payload["params"]["variation_mode"] == "stable"
         assert payload["params"]["sampler"] == "er_sde"
         assert payload["params"]["visual_relay_mode"] == "off"
         assert (
@@ -2777,6 +2728,11 @@ def test_http_api_publishes_the_generation_defaults(tmp_path):
             "subdir": "",
             "format": "jpg",
             "root": str((tmp_path / "job-output").resolve()),
+        }
+        # Every backend toggle at its configured value.
+        from imago.backends.base import BACKEND_TOGGLES
+        assert payload["toggles"] == {
+            toggle: getattr(config, toggle) for toggle in BACKEND_TOGGLES
         }
         # The published defaults must match what an inheriting job renders.
         code, _content_type, submitted = _request(
@@ -2873,7 +2829,6 @@ def _recipe_payload(name: str = "Portrait") -> dict:
             "cfg": 1,
             "sampler": "euler",
             "scheduler": "simple",
-            "anatomy_review": True,
             "loras": [
                 {
                     "name": "grain.safetensors",
@@ -2977,12 +2932,11 @@ def test_http_api_crud_for_generation_recipes(tmp_path):
 
         fast_payload = _recipe_payload("Portrait · Fast")
         fast_payload["params"].update({
-            "performance_mode": "fast",
+            "workflow": "fast",
             "steps": 4,
             "cfg": 1,
             "sampler": "euler",
             "scheduler": "simple",
-            "anatomy_review": False,
         })
         code, _content_type, body = _request(
             base,
@@ -2993,7 +2947,7 @@ def test_http_api_crud_for_generation_recipes(tmp_path):
         )
         assert code == HTTPStatus.OK
         updated = json.loads(body)["recipe"]
-        assert updated["params"]["performance_mode"] == "fast"
+        assert updated["params"]["workflow"] == "fast"
         assert updated["params"]["steps"] == 4
 
         code, _content_type, _body = _request(
@@ -3008,7 +2962,7 @@ def test_http_api_crud_for_generation_recipes(tmp_path):
 
     assert store.path.is_file()
     persisted = json.loads(store.path.read_text())
-    assert persisted["version"] == 1
+    assert persisted["version"] == RECIPE_STORE_VERSION
     assert all("prompt" not in recipe for recipe in persisted["recipes"])
 
 
@@ -3130,7 +3084,7 @@ def test_http_api_rejects_incomplete_and_duplicate_recipes(tmp_path):
 
         invalid = _recipe_payload("Wrong Fast steps")
         invalid["params"].update({
-            "performance_mode": "fast",
+            "workflow": "fast",
             "steps": 6,
         })
         code, _content_type, body = _request(
@@ -3143,7 +3097,7 @@ def test_http_api_rejects_incomplete_and_duplicate_recipes(tmp_path):
         assert code == HTTPStatus.BAD_REQUEST
         assert (
             json.loads(body)["error"]["message"]
-            == "params.steps must be 4 when performance_mode is fast"
+            == "params.steps must be 4 for the fast workflow"
         )
 
         invalid = _recipe_payload("Unknown sampler")
@@ -3156,7 +3110,7 @@ def test_http_api_rejects_incomplete_and_duplicate_recipes(tmp_path):
             headers={"Content-Type": "application/json"},
         )
         assert code == HTTPStatus.BAD_REQUEST
-        assert "unsupported sampler" in json.loads(body)["error"]["message"]
+        assert "sampler must be one of" in json.loads(body)["error"]["message"]
 
         invalid = _recipe_payload("Duplicate triggers")
         invalid["params"]["loras"][0]["triggers"] = ["grain", " grain "]
@@ -3292,7 +3246,7 @@ def test_recipe_store_requires_version_and_stable_metadata(
     path.write_text(
         json.dumps(
             {
-                "version": 1,
+                "version": RECIPE_STORE_VERSION,
                 "original_recipe_id": "default",
                 "default_recipe_id": "default",
                 "recipes": [payload],
@@ -3303,7 +3257,7 @@ def test_recipe_store_requires_version_and_stable_metadata(
     with pytest.raises(OSError, match="stored recipe is missing"):
         RecipeStore(state_dir).list()
 
-    path.write_text(json.dumps({"version": 2, "recipes": []}))
+    path.write_text(json.dumps({"version": RECIPE_STORE_VERSION - 1, "recipes": []}))
     with pytest.raises(OSError, match="unsupported version"):
         RecipeStore(state_dir).list()
 
@@ -3383,7 +3337,7 @@ def test_http_api_persists_default_selection_without_mutating_original(
         host, port = server.address
         base = f"http://{host}:{port}"
         bootstrapped_config = config_file.read_bytes()
-        original = server.recipes.get_original()
+        original = _original_recipe(server.recipes)
         assert config._generation_recipe_revision == (
             f"{original.recipe_id}\0{original.updated_at}"
         )
@@ -3413,7 +3367,6 @@ def test_http_api_persists_default_selection_without_mutating_original(
         assert response["params"]["width"] == 1376
         assert response["params"]["height"] == 2048
         assert response["params"]["steps"] == 10
-        assert response["params"]["anatomy_review"] is True
         assert response["params"]["final_cleanup"] is True
         assert response["params"]["final_cleanup_strength"] == 0.55
         assert response["params"]["tonal_balance"] is True
@@ -3424,7 +3377,7 @@ def test_http_api_persists_default_selection_without_mutating_original(
         assert response["prompt"] == "Independent service prompt"
         assert response["output"]["format"] == "webp"
         assert "backup" not in response
-        assert server.recipes.get_original() == original
+        assert _original_recipe(server.recipes) == original
         assert config._generation_recipe_revision == (
             f"{selected['id']}\0{selected['updated_at']}"
         )
@@ -3455,7 +3408,6 @@ def test_http_api_persists_default_selection_without_mutating_original(
         effective = submitted_job["effective"]["params"]
         assert effective["steps"] == 10
         assert effective["width"] == 1376
-        assert effective["anatomy_review"] is True
         assert effective["final_cleanup"] is True
         assert effective["final_cleanup_strength"] == 0.55
         assert effective["tonal_balance"] is True
@@ -3483,7 +3435,7 @@ def test_http_api_persists_default_selection_without_mutating_original(
         assert frozen.steps == 10
         assert frozen.subdir == "portraits"
         assert frozen.extension == "webp"
-        assert server.recipes.get_original() == original
+        assert _original_recipe(server.recipes) == original
 
     assert config_file.read_bytes() == bootstrapped_config
     reopened = RecipeStore(tmp_path / "state")
@@ -3498,7 +3450,7 @@ def test_http_api_persists_default_selection_without_mutating_original(
         "subdir": "new-default",
         "format": "png",
     }
-    assert reopened.get_original() == original
+    assert _original_recipe(reopened) == original
     restarted_config = WorkflowConfig(
         output_dir=str(tmp_path / "restarted-output"),
         job_output_dir=str(tmp_path / "restarted-jobs"),
@@ -3674,7 +3626,7 @@ def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
         job_output_dir=str(tmp_path / "job-output"),
         model_root=str(model_root),
     )
-    identity_lora = model_root / "loras" / config.edit_lora_name
+    identity_lora = model_root / "loras" / bundled_asset("identity")
     identity_lora.parent.mkdir(parents=True)
     identity_lora.write_bytes(b"")
     text_encoder = (
@@ -3690,7 +3642,6 @@ def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
         },
         text_encoder,
     )
-    assert http_api._composer_options(config)["identity_edit"]["available"] is False
     save_file(
         {"model.visual.layer.weight": torch.zeros(1, dtype=torch.bfloat16)},
         text_encoder,
@@ -3719,7 +3670,6 @@ def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
     assert defaults["params"]["decode_vae"] == (
         "qwen-image-16ch__bf16.safetensors"
     )
-    assert "loras" not in options
     assert options["lora_collections"] == [
         {
             "schema": 1,
@@ -3748,17 +3698,16 @@ def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
                     "default_visible": True,
                     "sensitive": False,
                     "compatibility": {"base_models": ["krea2"]},
+                    "families": ["krea2"],
                 }
             ],
         }
     ]
-    assert config.edit_lora_name not in {
+    assert bundled_asset("identity") not in {
         item["path"]
         for collection in options["lora_collections"]
         for item in collection["items"]
     }
-    assert options["identity_edit"]["available"] is True
-    assert options["identity_edit"]["max_upload_bytes"] == 20 * 1024 * 1024
     assert options["style_reference"] == {
         "available": False,
         "min_images": 1,
@@ -3774,9 +3723,54 @@ def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
         ("fast", False, []),
         ("fidelity", False, []),
     ]
-    assert [item["id"] for item in options["structure_control"]["types"]] == [
-        "depth"
-    ]
+    from imago import dlss5, image_description, prompt_styles, validation, visual_relay
+    limits = options["limits"]
+    assert limits == http_api.composer_limits()
+    assert {key: value for key, value in limits.items() if key.startswith("max_")} == {
+        "max_prompt_length": MAX_PROMPT_LENGTH,
+        "max_prompt_prefix_length": prompt_styles.MAX_PROMPT_PREFIX_LENGTH,
+        "max_steps": MAX_SAMPLING_STEPS,
+        "max_loras": jobs_module.MAX_JOB_LORAS,
+        "max_lora_strength": jobs_module.MAX_JOB_LORA_STRENGTH,
+        "max_visual_relay_prefix_length": visual_relay.MAX_PREFIX_LENGTH,
+        "max_output_subdir_length": jobs_module.MAX_JOB_SUBDIR_CHARS,
+        "max_seed": str(MAX_SEED),
+        "max_multiline_prompt_bytes": MAX_MULTILINE_PROMPT_BYTES,
+        "max_model_id_length": MAX_MODEL_ID_LENGTH,
+        "max_model_id_parts": limits_module.MAX_MODEL_ID_PARTS,
+        "max_lora_id_parts": limits_module.MAX_LORA_ID_PARTS,
+        "max_decode_vae_id_parts": limits_module.MAX_DECODE_VAE_ID_PARTS,
+        "max_image_upload_bytes": image_description.MAX_UPLOAD_BYTES,
+        "max_thumbnail_side": limits_module.MAX_THUMBNAIL_SIDE,
+    }
+    # Uploaded images are the types the reference and description stores take.
+    assert limits["image_upload_types"] == list(image_description.SUPPORTED_CONTENT_TYPES)
+    # Choices are the ones validation accepts.
+    from imago import image_output, restoration, tiled_redraw
+    assert limits["output_formats"] == list(image_output.OUTPUT_FORMATS)
+    assert limits["restoration_modes"] == list(restoration.MODES)
+    assert limits["enhancement"]["tiled_redraw"]["traversals"] == list(tiled_redraw.TRAVERSALS)
+    assert limits["enhancement"]["dlss5"]["positions"] == list(dlss5.POSITIONS)
+    from imago.resolution import SEEDVR2_MULTIPLE
+    assert limits["enhancement"]["seedvr2"]["output_multiple"] == SEEDVR2_MULTIPLE
+    # Stage bounds are the ones validation enforces.
+    low, high = validation.MODEL_UPSCALE_RESOLUTION_RANGE
+    assert limits["enhancement"]["model_upscale"]["resolution"] == {"min": low, "max": high}
+    assert limits["alpha_output_format"] == image_output.ALPHA_OUTPUT_FORMAT
+    assert limits["negative_guidance_cfg"] == NEGATIVE_GUIDANCE_CFG
+    assert limits["reference_resolution"] == {
+        "default": DEFAULT_REFERENCE_RESOLUTION,
+        "min": 0,
+        "max": validation.MAX_REFERENCE_RESOLUTION,
+        "multiple": validation.REFERENCE_RESOLUTION_MULTIPLE,
+    }
+    assert limits["enhancement"]["dlss5"]["seed"] == {"min": 0, "max": dlss5.MAX_SEED}
+    assert limits["min_dlss5_input_side"] == dlss5.MIN_INPUT_SIDE
+    # "Restore recommended" applies the preset the pipeline defaults use.
+    from imago.defaults import DLSS5_BRIGHT_NATURAL, PIPELINE_DEFAULTS
+    assert options["enhancement"]["dlss5_bright_natural"] == {
+        name: PIPELINE_DEFAULTS[f"dlss5_{name}"] for name in DLSS5_BRIGHT_NATURAL
+    }
     relay_modes = options["visual_relay_modes"]
     assert [mode["id"] for mode in relay_modes] == [
         "off",
@@ -3803,10 +3797,6 @@ def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
         preset["prefix"]
         for presets in relay_presets.values()
         for preset in presets
-    )
-    assert all(
-        preset["width"] * preset["height"] <= 2_000_000
-        for preset in options["identity_edit"]["sizes"]
     )
     enhancement = options["enhancement"]
     assert enhancement["upscale_models"] == [

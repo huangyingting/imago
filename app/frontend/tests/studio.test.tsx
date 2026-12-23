@@ -9,8 +9,20 @@ import type {
   ImageRecord,
   Job,
   JobCounts,
+  Recipe,
   ServiceStatus,
 } from "../src/types/api";
+import {
+  COMPOSER_LIMITS,
+  DEFAULT_ENHANCEMENT,
+  DEFAULT_FINISHING_PARAMS,
+  DEFAULT_TOGGLES,
+  KREA2_MODEL,
+  backendFor,
+  backendLike,
+  composerOptions,
+  studioWorkflows,
+} from "./backendFixtures";
 import { overlay, render } from "./harness";
 
 const STATUS: ServiceStatus = {
@@ -51,12 +63,6 @@ const STRUCTURE_CONTROL = {
       compatible_models: ["base.safetensors"],
     },
   ],
-  types: [{
-    id: "depth" as const,
-    label: "Depth",
-    description: "Preserve spatial structure.",
-  }],
-  default_type: "depth" as const,
   default_mode: "fast" as const,
   default_strength: 1,
   min_strength: 0.01,
@@ -68,8 +74,10 @@ const DEFAULTS: GenerationDefaults = {
   default_recipe_id: "default",
   original_recipe_id: "default",
   prompt: "",
+  toggles: DEFAULT_TOGGLES,
   params: {
     seed: 1,
+    ...DEFAULT_FINISHING_PARAMS,
     width: 2048,
     height: 2048,
     steps: 8,
@@ -80,7 +88,6 @@ const DEFAULTS: GenerationDefaults = {
     cfg: 1,
     sampler: "er_sde",
     scheduler: "simple",
-    anatomy_review: false,
     tonal_balance: false,
     visual_relay_mode: "off",
     loras: [],
@@ -90,7 +97,8 @@ const DEFAULTS: GenerationDefaults = {
     format: "jpg",
     root: "/data/imago/jobs",
   },
-  options: {
+  options: composerOptions({
+    limits: COMPOSER_LIMITS,
     sizes: [{
       ratio: "1:1",
       label: "Square",
@@ -99,6 +107,9 @@ const DEFAULTS: GenerationDefaults = {
       orientation: "square",
     }],
     models: ["base.safetensors"],
+    // The service describes every model it lists.
+    model_backends: { "base.safetensors": backendLike(KREA2_MODEL) },
+    workflows: studioWorkflows(["base.safetensors"], ["base.safetensors"]),
     lora_collections: [],
     visual_relay_modes: [
       {
@@ -117,19 +128,9 @@ const DEFAULTS: GenerationDefaults = {
         description: "Slower, adding Identity + 1024 clean-latent.",
       },
     ],
-    identity_edit: {
-      available: true,
-      sizes: [{
-        ratio: "1:1",
-        label: "Square",
-        width: 1408,
-        height: 1408,
-        orientation: "square",
-      }],
-      max_upload_bytes: 20 * 1024 * 1024,
-    },
     structure_control: STRUCTURE_CONTROL,
-  },
+  }),
+  enhancement: DEFAULT_ENHANCEMENT,
 };
 
 function galleryImage(id: string, path: string): ImageRecord {
@@ -246,6 +247,14 @@ describe("studio shell", () => {
             ...DEFAULTS.options.models,
             "krea2_turbo_bf16.safetensors",
           ],
+          // The base model declares Krea 2's reference modes.
+          model_backends: {
+            "base.safetensors": {
+              ...backendLike(KREA2_MODEL),
+              decode_vaes: DEFAULTS.options.decode_vaes,
+              composer: { ...backendLike(KREA2_MODEL).composer!, workflows: [] },
+            },
+          },
           style_reference: {
             available: true,
             min_images: 1,
@@ -255,7 +264,7 @@ describe("studio shell", () => {
         },
       });
       const ids = ["a".repeat(32), "b".repeat(32)];
-      const upload = vi.spyOn(api, "uploadStyleReference")
+      const upload = vi.spyOn(api, "uploadReferenceImage")
         .mockResolvedValueOnce({
           reference: {
             id: ids[0],
@@ -304,11 +313,8 @@ describe("studio shell", () => {
       await selectWorkflow(harness, "Visual guidance");
       expect(harness.container.querySelector("#style-reference-enabled")).toBeNull();
       expect(harness.container.querySelector("#style-stack")).toBeNull();
-      expect(
-        harness.container.querySelector<HTMLButtonElement>(
-          '[aria-labelledby="sampling-mode-label"] button',
-        )?.disabled,
-      ).toBe(true);
+      // The model publishes no workflows, so none can be chosen.
+      expect(harness.container.querySelector("#model-workflow")).toBeNull();
 
       const uploadFile = async (name: string) => {
         const input = harness.container.querySelector<HTMLInputElement>(
@@ -429,10 +435,8 @@ describe("studio shell", () => {
 
       expect(submit.mock.calls[0]?.[0]).toMatchObject({
         prompt: "Styled scene",
-        style_reference: { images: [ids[1], ids[0]] },
+        references: { mode: "style", images: { style: [ids[1], ids[0]] } },
         params: {
-          performance_mode: "standard",
-          variation_mode: "stable",
           model: "base.safetensors",
           steps: 8,
           cfg: 1,
@@ -482,9 +486,9 @@ describe("studio shell", () => {
     });
     const id = "a".repeat(32);
     let finishUpload:
-      | ((value: Awaited<ReturnType<typeof api.uploadStructureReference>>) => void)
+      | ((value: Awaited<ReturnType<typeof api.uploadReferenceImage>>) => void)
       | undefined;
-    const upload = vi.spyOn(api, "uploadStructureReference").mockImplementation(
+    const upload = vi.spyOn(api, "uploadReferenceImage").mockImplementation(
       () =>
         new Promise((resolve) => {
           finishUpload = resolve;
@@ -612,7 +616,6 @@ describe("studio shell", () => {
       values: {
         model: "base.safetensors",
         visualRelayMode: "off",
-        structureControlType: "depth",
         structureControlMode: "fast",
         structureControlStrength: "1",
       },
@@ -683,7 +686,6 @@ describe("studio shell", () => {
       recipeId: "default",
       values: {
         visualRelayMode: "off",
-        structureControlType: "depth",
         structureControlMode: "fidelity",
         structureControlStrength: "0.9",
       },
@@ -722,6 +724,41 @@ describe("studio shell", () => {
     harness.unmount();
   });
 
+  it("keeps Visual guidance selected when its recipe has Visual Relay off", async () => {
+    const recipe = (id: string, workflow: string): Recipe => ({
+      id,
+      name: id,
+      description: "",
+      workflow,
+      params: { ...DEFAULTS.params, visual_relay_mode: "off" },
+      enhancement: DEFAULT_ENHANCEMENT,
+      output: { subdir: DEFAULTS.output.subdir, format: DEFAULTS.output.format },
+      created_at: "2026-09-01T00:00:00Z",
+      updated_at: "2026-09-01T00:00:00Z",
+    } as Recipe);
+    const recipes = [recipe("default", "text-to-image"), recipe("guided", "visual-guidance")];
+    vi.spyOn(api, "recipes").mockResolvedValue({
+      recipes,
+      total: recipes.length,
+      default_recipe_id: "default",
+      original_recipe_id: "default",
+    });
+
+    const harness = await mount();
+    await harness.act(() =>
+      harness.container.querySelector<HTMLButtonElement>("#studio-workflow")?.click()
+    );
+    const opt = [...document.body.querySelectorAll<HTMLElement>('[role="option"]')]
+      .find((el) => el.textContent?.includes("Visual guidance"));
+    await harness.act(() => opt?.click());
+
+    expect(harness.container.querySelector(".guidance-canvas")).not.toBeNull();
+    expect(harness.container.querySelector("#studio-workflow")?.textContent).toContain(
+      "Visual guidance",
+    );
+    harness.unmount();
+  });
+
   it("applies a queue remix even when Studio is already open", async () => {
     const structureId = "b".repeat(32);
     const job: Job = {
@@ -735,13 +772,18 @@ describe("studio shell", () => {
           negative_guidance_steps: 4,
           cfg: 1,
         },
-        control: {
-          image: structureId,
-          type: "depth",
-          mode: "fidelity",
+        references: {
+          mode: "structure",
+          images: { structure: [structureId] },
+          variant: "fidelity",
           strength: 0.75,
         },
       },
+      effective: {
+        params: {},
+        output: { subdir: "" },
+        references: backendFor(KREA2_MODEL).reference_modes!.find((item) => item.id === "structure")!,
+      } as unknown as Job["effective"],
       attempts: 1,
       created_at: "2026-09-01T00:00:00Z",
       started_at: null,
@@ -773,12 +815,6 @@ describe("studio shell", () => {
               compatible_models: ["base.safetensors"],
             },
           ],
-          types: [{
-            id: "depth",
-            label: "Depth",
-            description: "Preserve spatial structure.",
-          }],
-          default_type: "depth",
           default_mode: "fast",
           default_strength: 1,
           min_strength: 0.01,
@@ -823,14 +859,14 @@ describe("studio shell", () => {
     harness.unmount();
   });
 
-  it("routes an identity job remix to Studio without its references", async () => {
+  it("routes a reference job remix to Studio without unmapped references", async () => {
     const referenceId = "0123456789abcdef0123456789abcdef";
     const job: Job = {
       id: "fedcba9876543210",
       state: "succeeded",
       request: {
         prompt: "A portrait in soft light",
-        identity: { subject: referenceId },
+        references: { mode: "identity", images: { subject: [referenceId] } },
       },
       attempts: 1,
       created_at: "2026-09-01T00:00:00Z",
@@ -1198,7 +1234,7 @@ describe("studio shell", () => {
     });
     vi.spyOn(api, "generationData").mockResolvedValue({
       prompt: {
-        positive: "cinematic portrait in a quiet library",
+        positive: "cinematic portrait in a quiet library", user: "cinematic portrait in a quiet library",
         negative: "text, watermark",
       },
       models: { diffusion: "krea2-flux.safetensors" },

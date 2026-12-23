@@ -108,7 +108,8 @@ queue API) — see comments in `config.example.yaml`.
 
 Set `monitor_service: false` on a VM for power-only monitoring. The monitor
 will start that VM whenever `job_check` reports pending work, but will not
-inspect, restart, or stop its guest service.
+inspect, restart, or stop its guest service. Every VM still lists its
+`services`; they are the units the operator can re-enable through the API.
 
 Each VM lists the systemd units to watch under `services`, each with its own
 `work_check`:
@@ -474,8 +475,10 @@ a stopped VM may be started in the same poll that applies the changed token.
 
 ## State file
 
-The configured local JSON file, or the Function's Blob state, persists these
-per-VM fields:
+The configured local JSON file, or the Function's Blob state, holds
+`{"schema_version": 1, "vms": {...}}`. Each VM record carries every one of
+these fields, and each service incident every one of its fields; a record
+missing a field, or a document of another version, stops the monitor:
 
 - `service_states` — independent recovery incidents keyed by systemd unit.
   Each records `cloud_recovery_issued` (the incident's single cloud recovery is

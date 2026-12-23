@@ -1,8 +1,11 @@
+import { imageTypeNames } from "../src/lib/imageDescription";
+import { COMPOSER_LIMITS } from "./backendFixtures";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api } from "../src/lib/api";
 import type { PendingGenerationRemix } from "../src/lib/generation";
 import { CreateView } from "../src/views/CreateView";
+import { GENERATION_DEFAULTS, composerOptions } from "./backendFixtures";
 import { render } from "./harness";
 
 function view(remix: PendingGenerationRemix | null = null) {
@@ -191,7 +194,7 @@ describe("image description", () => {
       "Keep this prompt until I approve a replacement.",
     );
     expect(document.body.textContent).toContain(
-      "Describing with Qwen",
+      "Describing image",
     );
     expect(
       document.querySelector("#image-description")?.getAttribute("data-state"),
@@ -223,6 +226,11 @@ describe("image description", () => {
   });
 
   it("leaves ordinary text paste alone and rejects unsupported image files", async () => {
+    // The service publishes the image types it accepts with its defaults.
+    vi.spyOn(api, "defaults").mockResolvedValue({
+      ...GENERATION_DEFAULTS,
+      options: composerOptions(),
+    });
     const describeImage = vi.spyOn(api, "describeImage");
     const harness = render(view());
     await harness.act(async () => {
@@ -256,7 +264,7 @@ describe("image description", () => {
     });
 
     expect(document.body.textContent).toContain(
-      "Choose a PNG, JPEG, or WebP image.",
+      `Choose an image in one of these formats: ${imageTypeNames(COMPOSER_LIMITS.image_upload_types)}.`,
     );
     expect(describeImage).not.toHaveBeenCalled();
     harness.unmount();

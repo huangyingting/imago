@@ -1,0 +1,128 @@
+{
+  "alpha_output_format": "png",
+  "enhancement": {
+    "blend": {
+      "factor": {
+        "max": 1.0,
+        "min": 0.0
+      }
+    },
+    "color_match": {
+      "strength": {
+        "max": 1.0,
+        "min": 0.0
+      }
+    },
+    "dlss5": {
+      "intensity": {
+        "max": 2.0,
+        "min": 0.0
+      },
+      "positions": [
+        "before-upscale",
+        "final"
+      ],
+      "seed": {
+        "max": 4294967295,
+        "min": 0
+      },
+      "skin": {
+        "max": 2.0,
+        "min": -1.0
+      },
+      "structure": {
+        "max": 2.0,
+        "min": 0.0
+      },
+      "style": {
+        "max": 2,
+        "min": 0
+      },
+      "tone": {
+        "max": 2.0,
+        "min": 0.0
+      }
+    },
+    "model_upscale": {
+      "resolution": {
+        "max": 4096,
+        "min": 64
+      }
+    },
+    "seedvr2": {
+      "output_multiple": 16,
+      "seed": {
+        "max": 4294967295,
+        "min": 0
+      }
+    },
+    "tiled_redraw": {
+      "cfg": {
+        "min": 1.0
+      },
+      "denoise": {
+        "max": 1.0,
+        "min": 0.0
+      },
+      "traversals": [
+        "checkerboard",
+        "linear",
+        "disabled"
+      ]
+    }
+  },
+  "final_cleanup_strength": {
+    "max": 1.0,
+    "min": 0.0,
+    "recommended": 0.4
+  },
+  "image_upload_types": [
+    "image/jpeg",
+    "image/png",
+    "image/webp"
+  ],
+  "max_decode_vae_id_parts": 1,
+  "max_image_upload_bytes": 20971520,
+  "max_lora_id_parts": 3,
+  "max_lora_strength": 10.0,
+  "max_loras": 16,
+  "max_model_id_length": 255,
+  "max_model_id_parts": 2,
+  "max_multiline_prompt_bytes": 2097152,
+  "max_output_subdir_length": 1024,
+  "max_prompt_length": 32768,
+  "max_prompt_prefix_length": 2048,
+  "max_seed": "18446744073709551615",
+  "max_steps": 100,
+  "max_thumbnail_side": 1024,
+  "max_visual_relay_prefix_length": 4096,
+  "min_dlss5_input_side": 33,
+  "negative_guidance_cfg": 1.0,
+  "negative_guidance_strength": {
+    "max": 1.0,
+    "min": 0.0
+  },
+  "output_formats": [
+    "png",
+    "jpg",
+    "webp"
+  ],
+  "reference_id_pattern": "^[0-9a-f]{32}$",
+  "reference_resolution": {
+    "default": 1024,
+    "max": 4096,
+    "min": 0,
+    "multiple": 32
+  },
+  "restoration_modes": [
+    "off",
+    "smart-sharpen",
+    "scunet-real-psnr",
+    "scunet-real-gan",
+    "dncnn-color-blind"
+  ],
+  "restoration_strength": {
+    "max": 1.0,
+    "min": 0.0
+  }
+}

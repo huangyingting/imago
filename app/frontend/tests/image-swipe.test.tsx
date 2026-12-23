@@ -70,7 +70,7 @@ beforeEach(() => {
   vi.stubGlobal("scrollTo", () => {});
   Element.prototype.scrollTo ??= () => {};
   vi.spyOn(api, "generationData").mockResolvedValue({
-    prompt: { positive: "A quiet harbour.", negative: "" },
+    prompt: { positive: "A quiet harbour.", user: "A quiet harbour.", negative: "" },
   } as Awaited<ReturnType<typeof api.generationData>>);
   if (typeof PointerEvent === "undefined") {
     // jsdom ships MouseEvent but not PointerEvent.

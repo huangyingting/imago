@@ -38,8 +38,8 @@ export interface UseComparisonRunActionsInputs {
   loadError: string | null;
   loadIndex: (signal?: AbortSignal) => Promise<ComparisonsResponse>;
   locale: Locale;
-  maxConfigurations: number;
-  maxSuiteSeedBatches: number;
+  maxConfigurations: number | undefined;
+  maxSuiteSeedBatches: number | undefined;
   onNotify: (input: NotificationInput) => void;
   options: ComparisonOptions | null;
   overrideSampling: boolean;
@@ -81,7 +81,7 @@ export interface UseComparisonRunActionsInputs {
   steps: number;
   strictAttribution: boolean;
   suiteConfigurationCount: number;
-  suiteSeedBatches: 2 | 1 | 3 | 4;
+  suiteSeedBatches: number;
   sweepBatches: number;
   sweepEnd: number;
   sweepMode: ComparisonSweepMode;
@@ -368,12 +368,8 @@ export function useComparisonRunActions({
     }
   };
 
-  const supportedProtocols = kind === "suite"
-    ? (
-      selectedTemplate?.protocols
-      ?? (["quick", "standard", "deep"] as ComparisonSuite[])
-    )
-    : (["quick"] as ComparisonSuite[]);
+  // A template publishes the protocols it supports; a sweep runs one.
+  const supportedProtocols = selectedTemplate?.protocols ?? [];
   useEffect(() => {
     if (
       kind === "suite"
@@ -467,7 +463,9 @@ export function useComparisonRunActions({
       kind === "suite"
         ? (
           configurationsDiffer
+          && maxConfigurations !== undefined
           && suiteConfigurationCount <= maxConfigurations
+          && maxSuiteSeedBatches !== undefined
           && suiteSeedBatches <= maxSuiteSeedBatches
           && (!strictAttribution || suiteConfigurationCount >= 2)
           && (
@@ -494,7 +492,11 @@ export function useComparisonRunActions({
     && withinRenderBudget
     && (
       !overrideSampling
-      || (Number.isInteger(steps) && steps >= 1 && steps <= 100)
+      || (
+        Number.isInteger(steps)
+        && steps >= 1
+        && steps <= (options?.limits.max_steps ?? 0)
+      )
     ),
   );
   const displayedRun = run?.id === selectedRunId ? run : null;

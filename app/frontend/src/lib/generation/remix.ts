@@ -5,38 +5,27 @@ import type {
   JobSubmitParams,
   IdentityReference,
   LoraSelection,
-  OutputFormat,
-  RestorationMode,
   VisualRelayMode,
   Sampler,
   Scheduler,
-  MossWorkflow,
 } from "../../types/api";
 import {
-  MAX_DIMENSION,
-  MAX_PIXELS,
-  MAX_PROMPT_LENGTH,
-  MAX_STEPS,
-  MAX_STRUCTURE_CONTROL_STRENGTH,
-  MAX_UINT64,
-  MAX_VISUAL_RELAY_PREFIX_LENGTH,
-  MIN_STRUCTURE_CONTROL_STRENGTH,
-  OUTPUT_FORMATS,
-  RESTORATION_MODES,
-  SAMPLERS,
-  SCHEDULERS,
-  VISUAL_RELAY_MODES,
 } from "./capabilities";
 import {
-  INITIAL_OPTIONAL_STAGES,
   generationFormFromEnhancement,
+  upscaleFormFromEnhancement,
   type GenerationFormValues,
   type GenerationRemix,
 } from "./form";
+import { panelOrder } from "./references";
 import { validateLoras } from "./validation";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isSamplingName(value: unknown): value is Sampler & Scheduler {
+  return typeof value === "string" && /^[a-z0-9_]+$/.test(value);
 }
 
 function compatibleInteger(
@@ -52,20 +41,15 @@ function compatibleInteger(
     : null;
 }
 
+/** A recorded relay mode; the server checks it against the model's modes. */
 export function compatibleVisualRelayMode(
   value: unknown,
 ): VisualRelayMode | null {
-  return typeof value === "string" &&
-      (VISUAL_RELAY_MODES as readonly string[]).includes(value)
-    ? value as VisualRelayMode
-    : null;
+  return typeof value === "string" && value ? value : null;
 }
 
 function compatibleVisualRelayPrefix(value: unknown): string | null {
-  return typeof value === "string" &&
-      value.length <= MAX_VISUAL_RELAY_PREFIX_LENGTH
-    ? value
-    : null;
+  return typeof value === "string" ? value : null;
 }
 
 function compatibleSeed(value: unknown): string | null {
@@ -80,31 +64,30 @@ function compatibleSeed(value: unknown): string | null {
     return null;
   }
   try {
-    return BigInt(value) <= MAX_UINT64 ? value : null;
+    BigInt(value);
+    return value;
   } catch {
     return null;
   }
 }
 
-export function compatibleModel(value: unknown, maxParts = 2): string | null {
+/** A model ID's shape: path parts without "." or "..". The composer checks
+ * its length and part count against the service's limits. */
+export function compatibleModel(value: unknown): string | null {
   if (typeof value !== "string") {
     return null;
   }
   const model = value.trim();
   const parts = model.split("/");
   return model &&
-    model.length <= 255 &&
-    model !== "." &&
-    model !== ".." &&
     !model.includes("\\") &&
-    parts.length <= maxParts &&
     parts.every((part) => Boolean(part) && part !== "." && part !== "..")
     ? model
     : null;
 }
 
 function managedReferenceFromId(value: unknown): IdentityReference | null {
-  if (typeof value !== "string" || !/^[0-9a-f]{32}$/.test(value)) {
+  if (typeof value !== "string" || !value) {
     return null;
   }
   return {
@@ -137,8 +120,9 @@ function compatibleLoras(value: unknown): LoraSelection[] | null {
 /**
  * Converts portable image metadata into safe composer overrides.
  *
- * Unknown or unsupported settings are deliberately omitted so portable image
- * metadata can never leave the current composer in an invalid state.
+ * Unknown or malformed settings are deliberately omitted. Bounds that the
+ * service or the selected model publishes (prompt length, steps, canvas) are
+ * left to the composer's validation, which knows the selected model.
  */
 export function generationRemixFromMetadata(
   data: GenerationData,
@@ -153,70 +137,38 @@ export function generationRemixFromMetadata(
   const planIntent = isRecord(executionPlan?.intent)
     ? executionPlan.intent
     : null;
-  const positive =
-    typeof prompt?.user === "string"
-      ? prompt.user.trim()
-      : typeof prompt?.positive === "string"
-        ? prompt.positive.trim()
-        : "";
-  if (!positive || positive.length > MAX_PROMPT_LENGTH) {
+  const positive = typeof prompt?.user === "string" ? prompt.user.trim() : "";
+  if (!positive) {
     return null;
   }
 
   const values: Partial<GenerationFormValues> = {
     prompt: positive,
-    mossWorkflow: isRecord(base?.moss_image) && base.moss_image.workflow === "fast"
-      ? (base.moss_image.workflow as MossWorkflow)
-      : "standard",
+    workflow: typeof planIntent?.workflow === "string" ? planIntent.workflow : "standard",
     modelUpscaleEnabled: false,
     dlss5Enabled: false,
-    dlss5Position: "final",
     // Experimental anatomy screening must never be re-enabled implicitly by
     // historical metadata.
-    anatomyReview: false,
     finalCleanup: false,
-    finalCleanupStrength: "0.4",
     restorationMode: "off",
-    restorationStrength: "1",
     tonalBalance: false,
     promptStyle: isRecord(prompt) && typeof prompt.style === "string" ? prompt.style : "off",
     promptPrefix: isRecord(prompt) && typeof prompt.prefix === "string" ? prompt.prefix : "",
     visualRelayMode: "off",
   };
   if (
-    planIntent?.performance === "standard" ||
-    planIntent?.performance === "fast"
-  ) {
-    values.performanceMode = planIntent.performance;
-  }
-  if (
     base?.acceleration_mode === "standard" ||
     base?.acceleration_mode === "turbo"
   ) {
     values.accelerationMode = base.acceleration_mode;
   }
-  if (
-    planIntent?.variation === "stable" ||
-    planIntent?.variation === "explore"
-  ) {
-    values.variationMode = planIntent.variation;
-  }
-  if (
-    typeof prompt?.negative === "string" &&
-    prompt.negative.length <= MAX_PROMPT_LENGTH
-  ) {
+  if (typeof prompt?.negative === "string") {
     values.negativePrompt = prompt.negative;
   }
 
-  const width = compatibleInteger(base?.width, 1, MAX_DIMENSION);
-  const height = compatibleInteger(base?.height, 1, MAX_DIMENSION);
-  if (
-    width !== null &&
-    height !== null &&
-    width % 8 === 0 &&
-    height % 8 === 0 &&
-    width * height <= MAX_PIXELS
-  ) {
+  const width = compatibleInteger(base?.width, 1, Number.MAX_SAFE_INTEGER);
+  const height = compatibleInteger(base?.height, 1, Number.MAX_SAFE_INTEGER);
+  if (width !== null && height !== null) {
     values.width = String(width);
     values.height = String(height);
   }
@@ -225,10 +177,9 @@ export function generationRemixFromMetadata(
   if (model !== null) {
     values.model = model;
   }
-  const metadataPlan = isRecord(data.execution_plan) ? data.execution_plan : null;
   // Recorded values are restored verbatim; the composer re-applies the
   // selected model's published presets once the model list is loaded.
-  const steps = compatibleInteger(base?.steps, 1, MAX_STEPS);
+  const steps = compatibleInteger(base?.steps, 1, Number.MAX_SAFE_INTEGER);
   if (steps !== null) {
     values.steps = String(steps);
   }
@@ -243,11 +194,12 @@ export function generationRemixFromMetadata(
   ) {
     values.cfg = String(base.cfg);
   }
-  if ((SAMPLERS as readonly unknown[]).includes(base?.sampler)) {
-    values.sampler = base?.sampler as Sampler;
+  // The selected model's published lists validate these once loaded.
+  if (isSamplingName(base?.sampler)) {
+    values.sampler = base.sampler;
   }
-  if ((SCHEDULERS as readonly unknown[]).includes(base?.scheduler)) {
-    values.scheduler = base?.scheduler as Scheduler;
+  if (isSamplingName(base?.scheduler)) {
+    values.scheduler = base.scheduler;
   }
 
   const decodeVae = compatibleModel(models?.decode_vae);
@@ -257,28 +209,20 @@ export function generationRemixFromMetadata(
   if (typeof base?.vae_degrid === "boolean") {
     values.vaeDegrid = base.vae_degrid;
   }
+  if (typeof base?.magic_prompt === "boolean") {
+    values.magicPrompt = base.magic_prompt;
+  }
   const loras = compatibleLoras(models?.loras);
   if (loras !== null) {
     values.loras = loras;
   }
 
   const stages = isRecord(data.stages) ? data.stages : null;
-  const analysis = isRecord(data.analysis) ? data.analysis : null;
   const profile = isRecord(data.profile) ? data.profile : null;
   const visualRelay = isRecord(base?.visual_relay)
     ? base.visual_relay
     : null;
-  const visualRelayMode =
-    compatibleVisualRelayMode(visualRelay?.mode) ??
-    compatibleVisualRelayMode(profile?.visual_relay_mode) ??
-    compatibleVisualRelayMode(
-      isRecord(stages?.visual_relay) ? stages.visual_relay.mode : undefined,
-    ) ??
-    compatibleVisualRelayMode(
-      isRecord(analysis?.visual_relay)
-        ? analysis.visual_relay.mode
-        : undefined,
-    );
+  const visualRelayMode = compatibleVisualRelayMode(visualRelay?.mode);
   if (visualRelayMode !== null) {
     values.visualRelayMode = visualRelayMode;
   }
@@ -310,26 +254,19 @@ export function generationRemixFromMetadata(
   }
   if (
     typeof finalCleanup?.strength === "number" &&
-    Number.isFinite(finalCleanup.strength) &&
-    finalCleanup.strength >= 0 &&
-    finalCleanup.strength <= 1
+    Number.isFinite(finalCleanup.strength)
   ) {
     values.finalCleanupStrength = String(finalCleanup.strength);
   }
   const restoration = isRecord(stages?.restoration)
     ? stages.restoration
     : null;
-  if (
-    typeof restoration?.mode === "string" &&
-    RESTORATION_MODES.includes(restoration.mode as RestorationMode)
-  ) {
-    values.restorationMode = restoration.mode as RestorationMode;
+  if (typeof restoration?.mode === "string" && restoration.mode) {
+    values.restorationMode = restoration.mode;
   }
   if (
     typeof restoration?.strength === "number" &&
-    Number.isFinite(restoration.strength) &&
-    restoration.strength >= 0 &&
-    restoration.strength <= 1
+    Number.isFinite(restoration.strength)
   ) {
     values.restorationStrength = String(restoration.strength);
   }
@@ -365,7 +302,7 @@ export function generationRemixFromMetadata(
     seedvr2Model &&
     blendModel &&
     (refinerRaw === null || refiner !== null) &&
-    [tiled.enabled, color.enabled, seedvr2.enabled, blended.enabled].every(
+    [tiled.enabled, color.enabled, seedvr2.enabled, seedvr2.degrid, blended.enabled].every(
       (entry) => typeof entry === "boolean",
     ) &&
     enhancementNumbers.every(
@@ -392,27 +329,32 @@ export function generationRemixFromMetadata(
       1,
       Number.MAX_SAFE_INTEGER,
     );
-    const finishPlanStages = Array.isArray(metadataPlan?.finish) ? metadataPlan.finish : [];
-    const plannedRedrawStage = finishPlanStages.find(
-      (entry): entry is Record<string, unknown> => isRecord(entry) && entry.id === "tiled-redraw",
-    );
-    const tiledRefineModel = compatibleModel(tiled.model) ?? compatibleModel(plannedRedrawStage?.model);
+    const tiledRefineModel = compatibleModel(tiled.model);
+    // Manifests record Refine LoRAs as {name, strength}; an absent list means none.
+    const tiledRefineLoras = Array.isArray(tiled.loras)
+      ? compatibleLoras(
+          tiled.loras.map((entry: unknown) =>
+            isRecord(entry) ? { triggers: [], ...entry } : entry,
+          ),
+        ) ?? []
+      : [];
     Object.assign(
       values,
-      generationFormFromEnhancement({
-        // Model upscale and DLSS 5 are read from the manifest's own stages below.
-        ...INITIAL_OPTIONAL_STAGES,
+      // Model upscale and DLSS 5 are read from the manifest's own stages below.
+      upscaleFormFromEnhancement({
         preset,
         ...(revision === null ? {} : { revision }),
         tiled_redraw: {
           enabled: tiled.enabled as boolean,
           model: tiledRefineModel,
+          loras: tiledRefineLoras,
           upscale_model: tiledModel,
           upscale_by: tiled.upscale_by as number,
           steps: tiled.steps as number,
           sampler: tiled.sampler as string,
           scheduler: tiled.scheduler as string,
           denoise: tiled.denoise as number,
+          cfg: tiled.cfg as number,
           traversal: tiled.traversal as string,
           seed: tiled.seed as number | string,
         },
@@ -428,7 +370,7 @@ export function generationRemixFromMetadata(
           max_resolution: seedvr2.max_resolution as number,
           color_correction: seedvr2.color_correction as string,
           seed: seedvr2.seed as number,
-          degrid: typeof seedvr2.degrid === "boolean" ? seedvr2.degrid : true,
+          degrid: seedvr2.degrid as boolean,
         },
         blend: {
           enabled: blended.enabled as boolean,
@@ -443,7 +385,11 @@ export function generationRemixFromMetadata(
 
   const modelUpscale = isRecord(stages?.model_upscale) ? stages.model_upscale : null;
   const directModel = compatibleModel(modelUpscale?.model);
-  const directResolution = compatibleInteger(modelUpscale?.resolution, 64, 4096);
+  const directResolution = compatibleInteger(
+    modelUpscale?.resolution,
+    1,
+    Number.MAX_SAFE_INTEGER,
+  );
   if (
     typeof modelUpscale?.enabled === "boolean" &&
     directModel !== null &&
@@ -457,33 +403,31 @@ export function generationRemixFromMetadata(
   if (
     typeof dlss5?.enabled === "boolean" &&
     typeof dlss5.intensity === "number" &&
-    Number.isFinite(dlss5.intensity) &&
-    dlss5.intensity >= 0 && dlss5.intensity <= 2
+    Number.isFinite(dlss5.intensity)
   ) {
     values.dlss5Enabled = dlss5.enabled;
-    if (dlss5.position === "before-upscale" || dlss5.position === "final") {
+    if (typeof dlss5.position === "string" && dlss5.position) {
       values.dlss5Position = dlss5.position;
     }
     values.dlss5Intensity = String(dlss5.intensity);
-    const style = compatibleInteger(dlss5.style ?? 0, 0, 2);
-    const configuredSeed = dlss5.configured_seed ?? "generation";
-    const seed = configuredSeed === "generation"
+    const style = compatibleInteger(dlss5.style, 0, Number.MAX_SAFE_INTEGER);
+    const seed = dlss5.configured_seed === "generation"
       ? "generation"
-      : compatibleInteger(configuredSeed, 0, 4_294_967_295);
+      : compatibleInteger(dlss5.configured_seed, 0, Number.MAX_SAFE_INTEGER);
     if (style !== null) values.dlss5Style = String(style);
     if (seed !== null) values.dlss5Seed = String(seed);
-    for (const [key, field, minimum, fallback] of [
-      ["tone", "dlss5Tone", 0, 1],
-      ["structure", "dlss5Structure", 0, 1],
-      ["skin", "dlss5Skin", -1, -1],
+    for (const [key, field] of [
+      ["tone", "dlss5Tone"],
+      ["structure", "dlss5Structure"],
+      ["skin", "dlss5Skin"],
     ] as const) {
-      const value = dlss5[key] ?? fallback;
-      if (typeof value === "number" && Number.isFinite(value) && value >= minimum && value <= 2) {
+      const value = dlss5[key];
+      if (typeof value === "number" && Number.isFinite(value)) {
         values[field] = String(value);
       }
     }
-    if (typeof (dlss5.auto_mask ?? true) === "boolean") {
-      values.dlss5AutoMask = dlss5.auto_mask !== false;
+    if (typeof dlss5.auto_mask === "boolean") {
+      values.dlss5AutoMask = dlss5.auto_mask;
     }
   }
 
@@ -492,38 +436,32 @@ export function generationRemixFromMetadata(
     : null;
   if (
     typeof guidance?.strength === "number" &&
-    Number.isFinite(guidance.strength) &&
-    guidance.strength >= 0 &&
-    guidance.strength <= 1
+    Number.isFinite(guidance.strength)
   ) {
     values.negativeGuidanceStrength = String(guidance.strength);
   }
-  const guidanceSteps = compatibleInteger(guidance?.steps, 1, MAX_STEPS);
+  const guidanceSteps = compatibleInteger(guidance?.steps, 1, Number.MAX_SAFE_INTEGER);
   if (guidanceSteps !== null) {
     values.negativeGuidanceSteps = String(guidanceSteps);
   }
 
-  const styleReferenceData = isRecord(base?.style_reference)
-    ? base.style_reference
-    : null;
-  const styleReferenceRecords = Array.isArray(
-    styleReferenceData?.references,
-  )
-    ? styleReferenceData.references
-        .map((entry) =>
-          isRecord(entry) ? managedReferenceFromId(entry.id) : null,
-        )
-        .filter(
-          (entry): entry is IdentityReference => entry !== null,
-        )
-    : [];
+  // The manifest records each reference image by its role, in the mode's order.
+  const references = isRecord(base?.references) ? base.references : null;
+  const styleReferenceRecords =
+    references?.task === "style_reference" && isRecord(references.images)
+      ? Object.values(references.images)
+          .map((entry) =>
+            isRecord(entry) ? managedReferenceFromId(entry.id) : null,
+          )
+          .filter(
+            (entry): entry is IdentityReference => entry !== null,
+          )
+      : [];
 
   return {
     source,
     values,
-    ...(styleReferenceData?.enabled === true &&
-    styleReferenceRecords.length >= 1 &&
-    styleReferenceRecords.length <= 2
+    ...(styleReferenceRecords.length >= 1
       ? {
           styleReference: {
             enabled: true,
@@ -540,7 +478,7 @@ export function generationRemixFromMetadata(
  */
 export function jobResubmission(job: Job): JobSubmission | null {
   const prompt = job.request.prompt.trim();
-  if (!prompt || prompt.length > MAX_PROMPT_LENGTH) {
+  if (!prompt) {
     return null;
   }
   const submission: JobSubmission = { prompt };
@@ -549,17 +487,8 @@ export function jobResubmission(job: Job): JobSubmission | null {
   if (job.request.enhancement && !job.draft) {
     submission.enhancement = structuredClone(job.request.enhancement);
   }
-  if (job.request.identity) {
-    submission.identity = { ...job.request.identity };
-  }
-  if (job.request.control) {
-    submission.control = { ...job.request.control };
-  }
-  if (job.request.edit) submission.edit = { ...job.request.edit };
-  if (job.request.style_reference) {
-    submission.style_reference = {
-      images: [...job.request.style_reference.images],
-    };
+  if (job.request.references) {
+    submission.references = structuredClone(job.request.references);
   }
   const requested = job.request.params;
   if (requested) {
@@ -570,10 +499,7 @@ export function jobResubmission(job: Job): JobSubmission | null {
     } else if (typeof seed === "number" && Number.isSafeInteger(seed)) {
       params.seed = seed;
     } else if (typeof seed === "string" && /^\d+$/.test(seed)) {
-      const exact = BigInt(seed);
-      if (exact <= MAX_UINT64) {
-        params.seed = exact;
-      }
+      params.seed = BigInt(seed);
     }
     if (Object.keys(params).length > 0) {
       submission.params = params;
@@ -598,34 +524,19 @@ export function jobResubmission(job: Job): JobSubmission | null {
  */
 export function generationRemixFromJob(job: Job): GenerationRemix | null {
   const prompt = job.request.prompt.trim();
-  if (!prompt || prompt.length > MAX_PROMPT_LENGTH) {
+  if (!prompt) {
     return null;
   }
   const requested = job.request.params;
   const effective = job.effective?.params;
   const values: Partial<GenerationFormValues> = {
     prompt,
-    performanceMode:
-      requested?.performance_mode ?? effective?.performance_mode ?? "standard",
     accelerationMode:
       requested?.acceleration_mode ?? effective?.acceleration_mode ?? "standard",
-    variationMode:
-      requested?.variation_mode ?? effective?.variation_mode ?? "stable",
-    mossWorkflow: requested?.moss_workflow ?? effective?.moss_workflow ?? "standard",
-    workflow: requested?.workflow,
-    editMode: job.request.edit?.mode,
-    editSource: job.request.edit?.source,
-    editReferences: job.request.edit?.references ? [...job.request.edit.references] : undefined,
-    editMask: job.request.edit?.mask,
-    editStrength: job.request.edit?.strength === undefined ? undefined : String(job.request.edit.strength),
-    editResolution: job.request.edit?.resolution === undefined ? undefined : String(job.request.edit.resolution),
-    editUseSourceSize: job.request.edit?.use_source_size,
+    workflow: requested?.workflow ?? effective?.workflow ?? "standard",
     // Experimental anatomy screening must never be re-enabled implicitly.
-    anatomyReview: false,
     finalCleanup: false,
-    finalCleanupStrength: "0.4",
     restorationMode: "off",
-    restorationStrength: "1",
     tonalBalance: false,
     promptStyle: requested?.prompt_style ?? effective?.prompt_style ?? "off",
     promptPrefix: requested?.prompt_prefix ?? effective?.prompt_prefix ?? "",
@@ -645,27 +556,20 @@ export function generationRemixFromJob(job: Job): GenerationRemix | null {
     requested?.final_cleanup_strength ?? effective?.final_cleanup_strength;
   if (
     typeof finalCleanupStrength === "number" &&
-    Number.isFinite(finalCleanupStrength) &&
-    finalCleanupStrength >= 0 &&
-    finalCleanupStrength <= 1
+    Number.isFinite(finalCleanupStrength)
   ) {
     values.finalCleanupStrength = String(finalCleanupStrength);
   }
   const restorationMode =
     requested?.restoration_mode ?? effective?.restoration_mode;
-  if (
-    typeof restorationMode === "string" &&
-    RESTORATION_MODES.includes(restorationMode as RestorationMode)
-  ) {
-    values.restorationMode = restorationMode as RestorationMode;
+  if (typeof restorationMode === "string" && restorationMode) {
+    values.restorationMode = restorationMode;
   }
   const restorationStrength =
     requested?.restoration_strength ?? effective?.restoration_strength;
   if (
     typeof restorationStrength === "number" &&
-    Number.isFinite(restorationStrength) &&
-    restorationStrength >= 0 &&
-    restorationStrength <= 1
+    Number.isFinite(restorationStrength)
   ) {
     values.restorationStrength = String(restorationStrength);
   }
@@ -697,23 +601,21 @@ export function generationRemixFromJob(job: Job): GenerationRemix | null {
   }
   const negativePrompt = requested?.negative_prompt ??
     job.effective?.params.negative_prompt;
-  if (typeof negativePrompt === "string" && negativePrompt.length <= MAX_PROMPT_LENGTH) {
+  if (typeof negativePrompt === "string") {
     values.negativePrompt = negativePrompt;
   }
   const guidanceStrength = requested?.negative_guidance_strength ??
     job.effective?.params.negative_guidance_strength;
   if (
     typeof guidanceStrength === "number" &&
-    Number.isFinite(guidanceStrength) &&
-    guidanceStrength >= 0 &&
-    guidanceStrength <= 1
+    Number.isFinite(guidanceStrength)
   ) {
     values.negativeGuidanceStrength = String(guidanceStrength);
   }
   const guidanceSteps = compatibleInteger(
     requested?.negative_guidance_steps ?? job.effective?.params.negative_guidance_steps,
     1,
-    MAX_STEPS,
+    Number.MAX_SAFE_INTEGER,
   );
   if (guidanceSteps !== null) {
     values.negativeGuidanceSteps = String(guidanceSteps);
@@ -721,20 +623,14 @@ export function generationRemixFromJob(job: Job): GenerationRemix | null {
   const width = compatibleInteger(
     requested?.width ?? effective?.width,
     1,
-    MAX_DIMENSION,
+    Number.MAX_SAFE_INTEGER,
   );
   const height = compatibleInteger(
     requested?.height ?? effective?.height,
     1,
-    MAX_DIMENSION,
+    Number.MAX_SAFE_INTEGER,
   );
-  if (
-    width !== null &&
-    height !== null &&
-    width % 8 === 0 &&
-    height % 8 === 0 &&
-    width * height <= MAX_PIXELS
-  ) {
+  if (width !== null && height !== null) {
     values.width = String(width);
     values.height = String(height);
   }
@@ -746,7 +642,7 @@ export function generationRemixFromJob(job: Job): GenerationRemix | null {
   const steps = compatibleInteger(
     requested?.steps ?? effective?.steps,
     1,
-    MAX_STEPS,
+    Number.MAX_SAFE_INTEGER,
   );
   if (steps !== null) {
     values.steps = String(steps);
@@ -760,11 +656,11 @@ export function generationRemixFromJob(job: Job): GenerationRemix | null {
     values.cfg = String(cfg);
   }
   const sampler = requested?.sampler ?? effective?.sampler;
-  if ((SAMPLERS as readonly unknown[]).includes(sampler)) {
-    values.sampler = sampler as Sampler;
+  if (isSamplingName(sampler)) {
+    values.sampler = sampler;
   }
-  if ((SCHEDULERS as readonly unknown[]).includes(scheduler)) {
-    values.scheduler = scheduler as Scheduler;
+  if (isSamplingName(scheduler)) {
+    values.scheduler = scheduler;
   }
   const decodeVae = compatibleModel(
     requested?.decode_vae ?? effective?.decode_vae,
@@ -776,6 +672,10 @@ export function generationRemixFromJob(job: Job): GenerationRemix | null {
   if (typeof vaeDegrid === "boolean") {
     values.vaeDegrid = vaeDegrid;
   }
+  const magicPrompt = requested?.magic_prompt ?? effective?.magic_prompt;
+  if (typeof magicPrompt === "boolean") {
+    values.magicPrompt = magicPrompt;
+  }
   const loras = compatibleLoras(requested?.loras ?? effective?.loras);
   if (loras !== null) {
     values.loras = loras;
@@ -786,58 +686,45 @@ export function generationRemixFromJob(job: Job): GenerationRemix | null {
   }
   const outputFormat =
     job.request.output?.format ?? job.effective?.output.format;
-  if ((OUTPUT_FORMATS as readonly unknown[]).includes(outputFormat)) {
-    values.outputFormat = outputFormat as OutputFormat;
+  // The composer checks the format against the service's.
+  if (typeof outputFormat === "string" && outputFormat) {
+    values.outputFormat = outputFormat;
   }
-  const identity = job.request.identity;
-  const control = job.request.control;
-  const styleReferences = job.request.style_reference?.images
+  // The job's reference images return to the Studio panel of their task,
+  // in the order the mode's declaration gives that panel.
+  const references = job.request.references;
+  const mode = job.effective?.references;
+  const panel = references && mode && mode.id === references.mode
+    ? panelOrder(mode, references.images)
+    : null;
+  const managed = (panel?.images ?? [])
     .map(managedReferenceFromId)
-    .filter(
-      (reference): reference is IdentityReference => reference !== null,
-    ) ?? [];
-  if (
-    control?.type === "depth" &&
-    (control.mode === undefined ||
-      control.mode === "fast" ||
-      control.mode === "fidelity") &&
-    Number.isFinite(control.strength) &&
-    control.strength >= MIN_STRUCTURE_CONTROL_STRENGTH &&
-    control.strength <= MAX_STRUCTURE_CONTROL_STRENGTH
-  ) {
-    values.structureControlType = control.type;
-    values.structureControlMode = control.mode ?? "fast";
-    values.structureControlStrength = String(control.strength);
+    .filter((reference): reference is IdentityReference => reference !== null);
+  if (panel && mode?.task === "edit") {
+    values.editMode = mode.id;
+    values.editSource = panel.images[0];
+    values.editReferences = panel.images.slice(1);
+    if (panel.mask) values.editMask = panel.mask;
+    if (references?.strength !== undefined) values.editStrength = String(references.strength);
+    if (references?.resolution !== undefined) values.editResolution = String(references.resolution);
+    if (references?.use_source_size) values.editUseSourceSize = true;
   }
+  const structure = mode?.task === "structure_control" ? managed[0] : undefined;
+  const strength = references?.strength ?? 1;
+  if (
+    structure &&
+    (references?.variant === undefined || /^[a-z][a-z0-9_-]*$/.test(references.variant))
+  ) {
+    if (references?.variant !== undefined) values.structureControlMode = references.variant;
+    values.structureControlStrength = String(strength);
+  }
+  const styleReferences = mode?.task === "style_reference" ? managed : [];
   return {
     source: `job ${job.id.slice(0, 8)}`,
     values,
-    identity: identity
-      ? {
-          subject: {
-            id: identity.subject,
-            url: `/v1/identity-references/${identity.subject}`,
-          },
-          scene: identity.scene
-            ? {
-                id: identity.scene,
-                url: `/v1/identity-references/${identity.scene}`,
-              }
-            : null,
-        }
-      : undefined,
-    structureControl: control
-      ? {
-          reference: {
-            id: control.image,
-            url: `/v1/identity-references/${control.image}`,
-            thumbnail_url:
-              `/v1/identity-references/${control.image}/thumbnail`,
-          },
-        }
-      : undefined,
+    structureControl: structure ? { reference: structure } : undefined,
     styleReference:
-      styleReferences.length >= 1 && styleReferences.length <= 2
+      styleReferences.length >= 1
         ? {
             enabled: true,
             references: styleReferences,

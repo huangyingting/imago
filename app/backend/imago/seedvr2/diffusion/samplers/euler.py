@@ -19,12 +19,8 @@ Euler ODE solver.
 
 from typing import Callable
 import torch
-from einops import rearrange
-from torch.nn import functional as F
 
-from imago.seedvr2.dit import na
 
-from ..types import PredictionType
 from ..utils import expand_dims
 from .base import Sampler, SamplerModelArgs
 

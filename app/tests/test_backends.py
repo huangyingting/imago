@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import ast
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from types import SimpleNamespace
 
 import pytest
 import torch
@@ -16,11 +19,24 @@ from imago.backends import (
     RenderSession,
     registry,
 )
+from imago.backends.base import CapabilityContract
+from imago.backends.descriptors import BUILTIN_DESCRIPTORS
 from imago.backends.krea2 import DESCRIPTOR as KREA2, Krea2Backend
-from imago.residency import ResidencyManager
+from imago.components import Component, ComponentCache
+from imago.residency import HostTier, ResidencyManager
+from imago.sampling import SAMPLERS, SCHEDULERS
+from model_fixtures import TEST_RENDER_COMPILER
 
 SRC = Path(__file__).resolve().parents[1] / "backend" / "imago"
-BUILTIN_IDS = ("krea2", "moss_image", "moss_image_dmd", "qwen_image", "z_image")
+#: The registry serves exactly the descriptors ``backends/descriptors.py`` lists.
+BUILTIN_IDS = tuple(sorted(BUILTIN_DESCRIPTORS))
+
+
+FAKE_CAPABILITIES = (
+    CapabilityContract("conditioning.text", 1, "conditioning", "Fake text"),
+    CapabilityContract("denoise.standard", 1, "denoise", "Fake denoise"),
+    CapabilityContract("guidance.none", 1, "guidance", "No CFG"),
+)
 
 
 def _descriptor(backend_id="fake", **overrides):
@@ -32,6 +48,9 @@ def _descriptor(backend_id="fake", **overrides):
         guidance_modes=("none",),
         latent_channels=4,
         latent_downsample=8,
+        samplers=tuple(SAMPLERS), schedulers=tuple(SCHEDULERS),
+        capabilities=FAKE_CAPABILITIES,
+        render_compiler=TEST_RENDER_COMPILER,
     )
     values.update(overrides)
     return BackendDescriptor(**values)
@@ -52,6 +71,11 @@ class FakeSession:
         return torch.full((1, self.height, self.width, 3), 0.25)
 
 
+#: Runtimes with no model parts of their own.
+FAKE_RUNTIME = SimpleNamespace(components={})
+FAKE_ISOLATED = SimpleNamespace(components={})
+
+
 class FakeBackend:
     def __init__(self, backend_id="fake"):
         self.descriptor = _descriptor(backend_id)
@@ -60,13 +84,13 @@ class FakeBackend:
         self.released = 0
 
     def runtime(self, cfg, plan=None):
-        return "fake-runtime"
+        return FAKE_RUNTIME
 
     def conditioning_runtime(self, cfg):
-        return "fake-runtime"
+        return FAKE_RUNTIME
 
     def isolated_runtime(self, cfg, plan):
-        return "fake-isolated"
+        return FAKE_ISOLATED
 
     def prepare_render(self, runtime, request, *, stage, say):
         self.requests.append(request)
@@ -92,14 +116,17 @@ def isolated_registry(monkeypatch):
     monkeypatch.setattr(registry, "_FACTORIES", {})
     monkeypatch.setattr(registry, "_INSTANCES", {})
     monkeypatch.setattr(registry, "_DESCRIPTORS", {})
-    monkeypatch.setattr(workflow, "RESIDENCY", ResidencyManager())
+    monkeypatch.setattr(registry, "_BUILTINS_LOADED", False)
+    manager = ResidencyManager()
+    monkeypatch.setattr(workflow, "RESIDENCY", manager)
+    monkeypatch.setattr(workflow, "COMPONENTS", ComponentCache(manager, HostTier(budget_bytes=0)))
     return registry
 
 
-def test_krea2_is_the_lazy_default_backend(isolated_registry):
+def test_builtin_backends_are_lazy_and_built_from_their_descriptors(isolated_registry):
     assert isolated_registry.registered_backends() == BUILTIN_IDS
     assert isolated_registry.instantiated_backends() == ()
-    backend = isolated_registry.resolve_backend()
+    backend = isolated_registry.get_backend("krea2")
     assert isinstance(backend, Krea2Backend)
     assert isinstance(backend, ModelBackend)
     assert backend.descriptor is KREA2
@@ -107,7 +134,7 @@ def test_krea2_is_the_lazy_default_backend(isolated_registry):
 
 
 def test_unknown_backend_names_the_registered_ids(isolated_registry):
-    with pytest.raises(registry.UnknownBackend, match="registered: krea2"):
+    with pytest.raises(registry.UnknownBackend, match=re.escape("registered: " + ", ".join(BUILTIN_IDS))):
         isolated_registry.get_backend("qwen-image-2.1")
 
 
@@ -121,7 +148,7 @@ def test_register_replace_and_unregister(isolated_registry):
     assert isolated_registry.get_backend("fake") is not first
     isolated_registry.unregister_backend("fake")
     assert isolated_registry.registered_backends() == BUILTIN_IDS
-    with pytest.raises(ValueError, match="cannot be unregistered"):
+    with pytest.raises(ValueError, match="built-in backends cannot be unregistered"):
         isolated_registry.unregister_backend("krea2")
 
 
@@ -146,11 +173,15 @@ def test_resolve_backend_reads_the_plan_foundation(isolated_registry):
     assert isinstance(isolated_registry.resolve_backend(Plan()), FakeBackend)
 
 
-def test_descriptor_rejects_unknown_tasks_and_guidance():
+def test_descriptor_rejects_inconsistent_contracts():
     with pytest.raises(ValueError, match="unknown backend tasks"):
         _descriptor(tasks=frozenset({"video"}))
-    with pytest.raises(ValueError, match="unknown guidance modes"):
-        _descriptor(guidance_modes=("magic",))
+    with pytest.raises(ValueError, match="unknown backend features"):
+        _descriptor(features=frozenset({"telepathy"}))
+    with pytest.raises(ValueError, match="guidance without contracts"):
+        _descriptor(guidance_modes=("none", "magic"))
+    with pytest.raises(ValueError, match="refine task and the finish.tiled-redraw"):
+        _descriptor(tasks=frozenset({"text_to_image", "refine"}))
     with pytest.raises(ValueError, match="required"):
         _descriptor(backend_id="")
 
@@ -204,9 +235,6 @@ def test_custom_descriptor_is_lazy_and_must_match_registration(isolated_registry
 def fake_backend(monkeypatch, isolated_registry):
     backend = FakeBackend()
     isolated_registry.register_backend("fake", lambda: backend, descriptor=backend.descriptor)
-    monkeypatch.setattr(planning, "_CAPABILITY_TABLES", dict(planning._CAPABILITY_TABLES))
-    monkeypatch.setattr(planning, "_RENDER_PLANNERS", dict(planning._RENDER_PLANNERS))
-    planning.register_capabilities("fake", list(planning.KREA2_CAPABILITIES.values()))
     monkeypatch.setattr(bundles, "backend_for_model", lambda *_args: "fake")
     return backend
 
@@ -250,7 +278,7 @@ def test_workflow_runs_end_to_end_through_a_fake_backend(monkeypatch, fake_backe
     assert (request.width, request.height) == (32, 32)
     assert request.references == ()
     assert request.plan.render.foundation.backend_id == "fake"
-    assert session.runtime == "fake-runtime"
+    assert session.runtime is FAKE_RUNTIME
     assert session.seeds == [7]
     assert "fake encode" in progress
     assert result.paths == ["output.png"]
@@ -296,19 +324,26 @@ def test_fake_backend_keeps_main_pixel_finish_order(monkeypatch, fake_backend, p
     assert fake_backend.sessions[0].seeds == [cfg.seed]
 
 
-def test_runtime_admission_precedes_backend_loading(monkeypatch, fake_backend):
+def test_runtime_is_admitted_with_its_exact_components_before_anything_loads(monkeypatch, fake_backend):
+    """Runtimes load lazily, so the (thin) runtime is created first and its
+    exact components are admitted before any of them loads."""
     calls = []
     cfg = workflow.WorkflowConfig(
         dit_model_name="fake.safetensors", loras=[], device="cpu",
         run_seedvr2=False, run_blend=False,
     )
     plan = planning.resolve_execution_plan(cfg)
-    monkeypatch.setattr(workflow, "admit_render", lambda *args: calls.append(("admit", args)))
-    monkeypatch.setattr(fake_backend, "runtime", lambda *_args: calls.append(("runtime", ())) or "runtime")
-    assert workflow._cached_pipeline(cfg, plan) == "runtime"
-    assert [name for name, _ in calls] == ["admit", "runtime"]
-    assert calls[0][1][1] is fake_backend
-    assert calls[0][1][-1] is plan
+    component = Component("fake", "dit", (), ("adapters",), "cpu")
+    runtime = SimpleNamespace(components={"dit": component})
+    monkeypatch.setattr(
+        workflow, "admit_render", lambda *args, **kwargs: calls.append(("admit", args, kwargs)),
+    )
+    monkeypatch.setattr(fake_backend, "runtime", lambda *_args: calls.append(("runtime",)) or runtime)
+    assert workflow._cached_pipeline(cfg, plan) is runtime
+    assert [call[0] for call in calls] == ["runtime", "admit"]
+    _name, args, kwargs = calls[1]
+    assert args[1] is fake_backend and args[-1] is plan
+    assert kwargs["components"] == (component,)
 
 
 def test_oom_evicts_all_backends_and_finishing_caches(monkeypatch, fake_backend):
@@ -318,57 +353,79 @@ def test_oom_evicts_all_backends_and_finishing_caches(monkeypatch, fake_backend)
         lambda *_args, **_kwargs: (_ for _ in ()).throw(torch.cuda.OutOfMemoryError("OOM")),
     )
     registry.get_backend("fake")
-    monkeypatch.setattr(workflow, "_UPSCALERS", {("model",): object()})
-    monkeypatch.setattr(workflow, "_RESTORERS", {("model",): object()})
+    upscaler = workflow._upscaler_component("4x.pth", "cpu", "/models")
+    restorer = workflow._restorer_component("r.pth", "cpu", "/models")
+    workflow.COMPONENTS.put(upscaler, torch.nn.Linear(1, 1))
+    workflow.COMPONENTS.put(restorer, torch.nn.Linear(1, 1))
     released = []
     monkeypatch.setattr(workflow.dlss5, "release_model", lambda: released.append("dlss5"))
     with pytest.raises(torch.cuda.OutOfMemoryError):
         workflow.run_workflow(workflow.WorkflowConfig(loras=[], device="cpu"))
     assert fake_backend.released == 1
-    assert not workflow._UPSCALERS
-    assert not workflow._RESTORERS
+    assert workflow.COMPONENTS.resident(upscaler) is None
+    assert workflow.COMPONENTS.resident(restorer) is None
     assert released == ["dlss5"]
 
 
-def test_workflow_releases_every_instantiated_backend(monkeypatch):
-    fake = FakeBackend()
-    monkeypatch.setitem(registry._INSTANCES, "fake", fake)
-    workflow.release_models()
-    assert fake.released == 1
-
-
-# Modules that own Krea2 model internals. Only the Krea2 backend and its
-# private helpers may import them; orchestration must go through the seam.
-_KREA2_PRIVATE = {"pipeline", "models"}
-_ORCHESTRATION = ("workflow.py", "jobs.py", "tiled_redraw.py", "planning.py")
+# Shared code reaches every model family through the backend seam, never
+# through a family's own modules or its model classes: adding a family only
+# adds its modules and a descriptor.
+_SHARED = sorted(
+    str(path.relative_to(SRC)) for path in SRC.rglob("*.py")
+    if path.relative_to(SRC).parts[0] not in {"backends", "models", "web"}
+)
 
 
 def _imported_modules(path: Path):
+    """Modules ``path`` imports, as dotted names under ``imago``."""
+    package = list(path.relative_to(SRC).parent.parts)
     tree = ast.parse(path.read_text())
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom):
-            module = node.module or ""
             if node.level:
-                yield module.split(".")[0] if module else ""
-                for alias in node.names:
-                    if not module:
-                        yield alias.name
+                parent = package[: len(package) - (node.level - 1)]
+                base = ".".join([*parent, *([node.module] if node.module else [])])
+            elif (node.module or "").startswith("imago."):
+                base = node.module.removeprefix("imago.")
             else:
-                parts = module.split(".")
-                if parts[0] == "imago" and len(parts) > 1:
-                    yield parts[1]
+                continue
+            yield base
+            for alias in node.names:
+                yield f"{base}.{alias.name}" if base else alias.name
         elif isinstance(node, ast.Import):
             for alias in node.names:
-                parts = alias.name.split(".")
-                if parts[0] == "imago" and len(parts) > 1:
-                    yield parts[1]
+                if alias.name.startswith("imago."):
+                    yield alias.name.removeprefix("imago.")
 
 
-@pytest.mark.parametrize("name", _ORCHESTRATION)
-def test_orchestration_does_not_import_krea2_internals(name):
-    leaked = _KREA2_PRIVATE & set(_imported_modules(SRC / name))
-    assert not leaked, f"{name} imports Krea2 internals: {sorted(leaked)}"
-    assert "Krea2Pipeline" not in (SRC / name).read_text()
+def _family_module(name: str) -> bool:
+    """Whether ``name`` is a model class module or a backend's own module."""
+    parts = name.split(".")
+    if parts[0] == "models" and len(parts) > 1:
+        return True
+    if parts[0] != "backends" or len(parts) < 2:
+        return False
+    owners = {
+        identity for descriptor in registry.registered_descriptors()
+        for identity in (descriptor.backend_id, descriptor.family)
+    }
+    return any(parts[1] == owner or parts[1].startswith(f"{owner}_") for owner in owners)
+
+
+def test_every_shared_module_is_checked():
+    assert {"workflow.py", "jobs.py", "planning.py", "http_api.py"} <= set(_SHARED)
+    assert not [name for name in _SHARED if name.startswith(("backends/", "models/"))]
+
+
+@pytest.mark.parametrize("name", _SHARED)
+def test_shared_code_does_not_import_model_family_internals(name):
+    leaked = sorted(module for module in _imported_modules(SRC / name) if _family_module(module))
+    assert not leaked, f"{name} imports model family internals: {leaked}"
+    source = (SRC / name).read_text()
+    runtimes = [
+        descriptor.runtime.rpartition(":")[2] for descriptor in registry.registered_descriptors()
+    ]
+    assert not [runtime for runtime in runtimes if runtime and runtime in source]
 
 
 def test_z_image_bundle_and_plan_resolution():
@@ -460,7 +517,7 @@ def test_cross_model_tiled_redraw_planning_and_job_roundtrip():
         )
     )
     assert any(s.stage_id == "tiled-redraw" for s in native_moss_plan.finish)
-    with pytest.raises(ValueError, match="tiled redraw"):
+    with pytest.raises(ValueError, match="finish.tiled-redraw.*moss_image_dmd"):
         planning.resolve_execution_plan(
             workflow.WorkflowConfig(
                 dit_model_name="moss_image_sft_dmd",
@@ -507,9 +564,10 @@ def test_cross_model_tiled_redraw_planning_and_job_roundtrip():
         "large_canvas_upscale_by": 2.0,
         "large_canvas_threshold": 1536,
         "color_match": True,
+        "cfg": 1.0,
     }
     assert zimg_rd == {
-        "steps": 9,
+        "steps": 3,
         "denoise": 0.35,
         "sampler": "euler",
         "scheduler": "simple",
@@ -517,9 +575,10 @@ def test_cross_model_tiled_redraw_planning_and_job_roundtrip():
         "large_canvas_upscale_by": 1.0,
         "large_canvas_threshold": 1536,
         "color_match": True,
+        "cfg": 1.0,
     }
     assert moss_rd == {
-        "steps": 25,
+        "steps": 5,
         "denoise": 0.2,
         "sampler": "er_sde",
         "scheduler": "beta",
@@ -527,7 +586,7 @@ def test_cross_model_tiled_redraw_planning_and_job_roundtrip():
         "large_canvas_upscale_by": 1.5,
         "large_canvas_threshold": 1536,
         "color_match": False,
-        "default_cfg": 2.5,
+        "cfg": 2.5,
     }
 
 
@@ -568,7 +627,6 @@ def test_z_image_recipe_update_strips_inherited_decode_vae(tmp_path):
             "cfg": 1.0,
             "sampler": "euler",
             "scheduler": "simple",
-            "anatomy_review": False,
             "loras": [],
         },
         "output": {"subdir": "", "format": "jpg"},
@@ -616,6 +674,7 @@ def test_z_image_recipe_update_strips_inherited_decode_vae(tmp_path):
         run_color_match=True,
         run_seedvr2=False,
         run_blend=False,
+        tiled_redraw_loras=(("krea2/styles/grain.safetensors", 0.5),),
     )
     switched = jobs.JobParameters.from_json({
         "model": "z_image/z-image-turbo__bf16.safetensors",
@@ -625,6 +684,7 @@ def test_z_image_recipe_update_strips_inherited_decode_vae(tmp_path):
     assert switched.run_tiled_redraw is False
     assert switched.run_color_match is False
     assert switched.decode_vae_name is None
+    assert switched.tiled_redraw_loras == ()
 
     # Saving a recipe with tiled_redraw.seed == "random" preserves "random" and validates against recipe model
     moss_base = workflow.WorkflowConfig(
@@ -654,7 +714,6 @@ def test_z_image_recipe_update_strips_inherited_decode_vae(tmp_path):
                 "cfg": 1.0,
                 "sampler": "er_sde",
                 "scheduler": "simple",
-                "anatomy_review": False,
                 "loras": [],
             },
             "output": {"subdir": "", "format": "jpg"},
@@ -678,3 +737,34 @@ def test_z_image_recipe_update_strips_inherited_decode_vae(tmp_path):
     assert saved_settings["enhancement"]["tiled_redraw"]["seed"] == "random"
     assert saved_settings["enhancement"]["tiled_redraw"]["model"] == "z_image/z-image-turbo__bf16.safetensors"
 
+
+
+@pytest.mark.parametrize(
+    ("model", "changes", "message"),
+    [
+        ("krea2/krea2-moody-mix__v7.0-bf16.safetensors", {"negative_guidance_strength": 1.5}, "between 0 and 1"),
+        ("krea2/krea2-moody-mix__v7.0-bf16.safetensors", {"negative_guidance_strength": 0.5, "cfg": 2.0}, "requires cfg=1"),
+        ("krea2/krea2-moody-mix__v7.0-bf16.safetensors", {"negative_guidance_strength": 0.5}, "requires a negative prompt"),
+        ("z_image/z-image-turbo__bf16.safetensors", {"negative_guidance_strength": 0.5, "negative_prompt": "blur",
+                                                    "steps": 8, "sampler": "euler"},
+         "does not support negative-conditioning guidance"),
+    ],
+)
+def test_recipes_check_negative_guidance_through_shared_validation(model, changes, message):
+    from imago import recipes
+
+    params = {
+        "seed": 1, "width": 1024, "height": 1024, "steps": 8, "model": model,
+        "negative_prompt": "", "negative_guidance_strength": 0.0, "negative_guidance_steps": 5,
+        "cfg": 1.0, "sampler": "er_sde", "scheduler": "simple", "loras": [],
+    }
+    with pytest.raises(recipes.InvalidRecipeRequest, match=message):
+        recipes.normalize_settings({"params": {**params, **changes}}, workflow.WorkflowConfig(loras=[]))
+
+
+def test_recipes_do_not_store_a_batch_size():
+    """How many images to render is per job; a recipe describes one image."""
+    from imago import recipes
+
+    with pytest.raises(recipes.InvalidRecipeRequest, match="batch_size belongs to a job"):
+        recipes.normalize_settings({"params": {"batch_size": 4}})

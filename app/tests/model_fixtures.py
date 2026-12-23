@@ -5,7 +5,17 @@ from math import prod
 from pathlib import Path
 import struct
 
+from imago.backends.render_planning import single_pass
 from imago.workflow import WorkflowConfig
+
+
+def compile_text_render(cfg):
+    """Render compiler for test descriptors: one ``denoise.standard`` pass."""
+    return single_pass(cfg, "standard")
+
+
+#: ``render_compiler`` of the test descriptors.
+TEST_RENDER_COMPILER = "model_fixtures:compile_text_render"
 
 KREA2_SHAPES = {
     "first.weight": (6144, 64),
@@ -61,3 +71,17 @@ def write_model_root(root, loras=()):
     vae.parent.mkdir(parents=True, exist_ok=True)
     vae.touch()
     return str(root)
+
+
+class FakeDit:
+    """A MOSS DiT stand-in around ``forward(latent, timestep, conditioning,
+    *, skip_layers)``; it prepares no conditioning."""
+
+    def __init__(self, forward):
+        self.forward = forward
+
+    def prepare_conditioning(self, conditioning, height, width):
+        return None
+
+    def __call__(self, latent, timestep, conditioning, *, skip_layers=(), prepared=None):
+        return self.forward(latent, timestep, conditioning, skip_layers=skip_layers)

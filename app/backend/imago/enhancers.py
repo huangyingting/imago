@@ -9,7 +9,8 @@ import math
 import torch
 from torch import Tensor, nn
 
-MAX_SEED = (1 << 64) - 1
+from .limits import MAX_SEED
+
 _SEED_VARIANCE_STREAMS_PER_ITEM = 2
 _SEED_VARIANCE_NOISE_STREAM = 0
 _SEED_VARIANCE_MASK_STREAM = 1
