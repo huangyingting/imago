@@ -18,6 +18,7 @@ import threading
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
+import math
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Mapping, Sequence
 
@@ -41,8 +42,8 @@ from . import restoration
 if TYPE_CHECKING:
     from .workflow import WorkflowConfig
 
-TEMPLATE_STORE_VERSION = 1
-WORKFLOW_RUN_STORE_VERSION = 1
+TEMPLATE_STORE_VERSION = 2
+WORKFLOW_RUN_STORE_VERSION = 2
 
 MAX_CUSTOM_TEMPLATES = 100
 MAX_WORKFLOW_RUNS = 200
@@ -53,18 +54,36 @@ MAX_RUN_NAME = 80
 MAX_SLOT_LABEL = 60
 MAX_SLOT_DESCRIPTION = 200
 MAX_SLOTS = 10
+MAX_VARIABLES = 12
+MAX_VARIABLE_OPTIONS = 24
+MAX_VARIABLE_VALUE = 240
+MAX_TEMPLATE_TAGS = 8
 MAX_SHOTS = 64
 MAX_RUN_ITEMS = 100
 MAX_PROMPT_FILE_LINES = 100
 
 EXECUTION_MODES = frozenset({"fanout", "per_image", "prompt_file"})
 TEMPLATE_CATEGORIES = frozenset(
-    {"portrait-set", "restoration", "cutout", "batch-edit", "custom"}
+    {
+        "portrait-set",
+        "ecommerce",
+        "restoration",
+        "cutout",
+        "style-structure",
+        "creative",
+        "batch-edit",
+        "custom",
+    }
 )
+VARIABLE_KINDS = frozenset({"text", "select"})
 SEED_STRATEGIES = frozenset({"random", "fixed", "incremental"})
 
 _TEMPLATE_ID_PATTERN = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 _SLOT_KEY_PATTERN = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
+_TAG_PATTERN = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
+_LOCALE_PATTERN = re.compile(r"^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$")
+_RESERVED_TOKEN_PATTERN = re.compile(r"^(?:source|ref[0-9]+)$")
+_WORKFLOW_CATALOG_DIR = Path(__file__).resolve().parent / "workflow_catalog"
 _RUN_ID_PATTERN = re.compile(r"^[0-9a-f]{32}$")
 _REFERENCE_ID_PATTERN = re.compile(ID_PATTERN)
 _CONDITIONAL_BLOCK_RE = re.compile(
@@ -151,6 +170,18 @@ def _slug(value: str, fallback: str) -> str:
     return (cleaned[:32] or fallback)
 
 
+def _serialize_i18n(
+    i18n: Mapping[str, Mapping[str, str]] | None,
+) -> dict[str, dict[str, str]]:
+    if not i18n:
+        return {}
+    return {
+        locale: dict(fields)
+        for locale, fields in i18n.items()
+        if fields
+    }
+
+
 @dataclass(frozen=True)
 class TemplateSlot:
     key: str
@@ -163,8 +194,14 @@ class TemplateSlot:
     mask: bool = False
     fallback_text: str = ""
     description: str = ""
+    i18n: Mapping[str, Mapping[str, str]] = None  # type: ignore[assignment]
+
+    def __post_init__(self) -> None:
+        if self.i18n is None:
+            object.__setattr__(self, "i18n", {})
 
     def as_json(self) -> dict[str, Any]:
+        serialized_i18n = _serialize_i18n(self.i18n)
         return {
             "key": self.key,
             "label": self.label,
@@ -176,6 +213,57 @@ class TemplateSlot:
             "mask": self.mask,
             "fallback_text": self.fallback_text,
             "description": self.description,
+            **({"i18n": serialized_i18n} if serialized_i18n else {}),
+        }
+
+
+@dataclass(frozen=True)
+class TemplateVariableOption:
+    value: str
+    label: str
+    i18n: Mapping[str, Mapping[str, str]] = None  # type: ignore[assignment]
+
+    def __post_init__(self) -> None:
+        if self.i18n is None:
+            object.__setattr__(self, "i18n", {})
+
+    def as_json(self) -> dict[str, Any]:
+        serialized_i18n = _serialize_i18n(self.i18n)
+        return {
+            "value": self.value,
+            "label": self.label,
+            **({"i18n": serialized_i18n} if serialized_i18n else {}),
+        }
+
+
+@dataclass(frozen=True)
+class TemplateVariable:
+    key: str
+    label: str
+    kind: str = "text"
+    default: str = ""
+    required: bool = False
+    placeholder: str = ""
+    description: str = ""
+    options: tuple[TemplateVariableOption, ...] = ()
+    i18n: Mapping[str, Mapping[str, str]] = None  # type: ignore[assignment]
+
+    def __post_init__(self) -> None:
+        if self.i18n is None:
+            object.__setattr__(self, "i18n", {})
+
+    def as_json(self) -> dict[str, Any]:
+        serialized_i18n = _serialize_i18n(self.i18n)
+        return {
+            "key": self.key,
+            "label": self.label,
+            "kind": self.kind,
+            "default": self.default,
+            "required": self.required,
+            "placeholder": self.placeholder,
+            "description": self.description,
+            **({"options": [opt.as_json() for opt in self.options]} if self.options else {}),
+            **({"i18n": serialized_i18n} if serialized_i18n else {}),
         }
 
 
@@ -188,8 +276,14 @@ class TemplateShot:
     height: int | None = None
     use_source_size: bool | None = None
     enabled: bool = True
+    i18n: Mapping[str, Mapping[str, str]] = None  # type: ignore[assignment]
+
+    def __post_init__(self) -> None:
+        if self.i18n is None:
+            object.__setattr__(self, "i18n", {})
 
     def as_json(self) -> dict[str, Any]:
+        serialized_i18n = _serialize_i18n(self.i18n)
         return {
             "id": self.shot_id,
             "label": self.label,
@@ -202,6 +296,7 @@ class TemplateShot:
                 else {}
             ),
             "enabled": self.enabled,
+            **({"i18n": serialized_i18n} if serialized_i18n else {}),
         }
 
 
@@ -214,9 +309,13 @@ class WorkflowTemplate:
     execution_mode: str
     required_reference_mode: str | None
     slots: tuple[TemplateSlot, ...]
+    variables: tuple[TemplateVariable, ...] = ()
     shots: tuple[TemplateShot, ...] = ()
     default_prompt: str = ""
     defaults: Mapping[str, Any] = None  # type: ignore[assignment]
+    produces: tuple[str, ...] = ()
+    accepts: tuple[str, ...] = ()
+    i18n: Mapping[str, Mapping[str, str]] = None  # type: ignore[assignment]
     builtin: bool = False
     created_at: str = ""
     updated_at: str = ""
@@ -224,8 +323,11 @@ class WorkflowTemplate:
     def __post_init__(self) -> None:
         if self.defaults is None:
             object.__setattr__(self, "defaults", {})
+        if self.i18n is None:
+            object.__setattr__(self, "i18n", {})
 
     def as_json(self) -> dict[str, Any]:
+        serialized_i18n = _serialize_i18n(self.i18n)
         return {
             "id": self.template_id,
             "name": self.name,
@@ -234,396 +336,18 @@ class WorkflowTemplate:
             "execution_mode": self.execution_mode,
             "required_reference_mode": self.required_reference_mode,
             "slots": [slot.as_json() for slot in self.slots],
+            "variables": [variable.as_json() for variable in self.variables],
             "shots": [shot.as_json() for shot in self.shots],
             "default_prompt": self.default_prompt,
             "defaults": dict(self.defaults),
+            "produces": list(self.produces),
+            "accepts": list(self.accepts),
+            **({"i18n": serialized_i18n} if serialized_i18n else {}),
             "builtin": self.builtin,
             "created_at": self.created_at,
             "updated_at": self.updated_at,
         }
 
-
-BUILTIN_TEMPLATES: tuple[WorkflowTemplate, ...] = (
-    WorkflowTemplate(
-        template_id="wedding-portrait-set",
-        name="Wedding Portrait Set",
-        description=(
-            "Reuse one portrait reference across 8 curated wedding scenes "
-            "(optional dress or styling reference)."
-        ),
-        category="portrait-set",
-        execution_mode="fanout",
-        required_reference_mode="instruction",
-        slots=(
-            TemplateSlot(
-                key="subject",
-                label="Subject face portrait",
-                role="source",
-                required=True,
-                multiple=False,
-                max_items=1,
-                fallback_text="the person",
-                description="Clear front or 3/4 portrait with good lighting and visible facial features.",
-            ),
-            TemplateSlot(
-                key="outfit",
-                label="Wedding outfit reference (optional)",
-                role="reference",
-                required=False,
-                multiple=False,
-                max_items=1,
-                fallback_text="the outfit reference",
-                description="Optional wedding gown, veil, or styling reference photo.",
-            ),
-        ),
-        shots=(
-            TemplateShot(
-                "studio-classic",
-                "Studio Classic",
-                "Editorial bridal studio portrait of the person in {{subject}}{{#outfit}}, wearing the wedding gown shown in {{outfit}}{{/outfit}}, standing softly against a warm ivory seamless backdrop, delicate cathedral veil, subtle bouquet of white peonies, soft sculpted studio key light, medium-format 85mm lens, natural skin texture, faithful facial identity.",
-            ),
-            TemplateShot(
-                "cathedral-aisle",
-                "Sunlit Cathedral",
-                "Full-length bridal photograph of the person in {{subject}}{{#outfit}}, wearing the wedding dress from {{outfit}}{{/outfit}}, standing inside a grand sunlit stone cathedral aisle, sheer lace veil trailing behind, stained-glass sunbeams filtering across marble floors, cinematic natural lighting, 50mm editorial photography, preserve exact facial features.",
-            ),
-            TemplateShot(
-                "golden-garden",
-                "Golden-Hour Garden",
-                "Romantic outdoor wedding portrait of the person in {{subject}}{{#outfit}}, wearing the bridal attire from {{outfit}}{{/outfit}}, walking through a blooming European garden estate during golden hour, warm backlight catching loose strands of hair and tulle veil, creamy bokeh greenery, authentic candid joy, preserve exact facial identity.",
-            ),
-            TemplateShot(
-                "parisian-street",
-                "Parisian Street Stroll",
-                "Chic destination wedding photograph of the person in {{subject}}{{#outfit}}, wearing the wedding gown from {{outfit}}{{/outfit}}, strolling across a quiet cobblestone Parisian street with Haussmann balconies in soft focus, holding white calla lilies, soft overcast daylight, timeless fashion editorial aesthetic, faithful likeness.",
-            ),
-            TemplateShot(
-                "editorial-closeup",
-                "Veil Close-Up",
-                "Intimate bridal close-up portrait of the person in {{subject}}{{#outfit}}, wearing the neckline details from {{outfit}}{{/outfit}}, delicate sheer lace veil draped softly around the shoulders, luminous window light, refined natural bridal makeup, fine skin pores and catchlights in eyes, 85mm f/1.8 shallow depth of field, preserve exact identity.",
-            ),
-            TemplateShot(
-                "sunset-coast",
-                "Sunset Coastline",
-                "Dreamy coastal wedding photograph of the person in {{subject}}{{#outfit}}, wearing the wedding dress from {{outfit}}{{/outfit}}, standing on soft sand along a serene cliffside beach at sunset, sea breeze gently lifting the silk skirt and veil, pastel peach and lavender sky, filmic color palette, faithful facial identity.",
-            ),
-            TemplateShot(
-                "ballroom-evening",
-                "Chandelier Ballroom",
-                "Luxurious evening wedding portrait of the person in {{subject}}{{#outfit}}, wearing the gown from {{outfit}}{{/outfit}}, posed gracefully on a grand marble staircase beneath crystal chandeliers and warm candlelight bokeh, regal composition, rich warm highlights, medium-format film look, preserve exact face.",
-            ),
-            TemplateShot(
-                "timeless-bw",
-                "Timeless Monochrome",
-                "Classic black-and-white fine-art wedding portrait of the person in {{subject}}{{#outfit}}, wearing the dress from {{outfit}}{{/outfit}}, looking over the shoulder beside a tall arched window, crisp directional daylight, delicate silver-gelatin tonal gradations, fine organic film grain, preserve exact facial features.",
-            ),
-        ),
-        defaults={
-            "use_source_size": False,
-            "width": 1024,
-            "height": 1536,
-            "toggles": {"snapback": False},
-            "seed_strategy": "incremental",
-        },
-        builtin=True,
-    ),
-    WorkflowTemplate(
-        template_id="couple-wedding-set",
-        name="Couple Wedding Portrait Set",
-        description=(
-            "Combine two portrait references across 6 coordinated couple wedding "
-            "scenes while preserving both faces."
-        ),
-        category="portrait-set",
-        execution_mode="fanout",
-        required_reference_mode="instruction",
-        slots=(
-            TemplateSlot(
-                key="person_a",
-                label="First person portrait",
-                role="source",
-                required=True,
-                multiple=False,
-                max_items=1,
-                fallback_text="the first person",
-                description="Clear portrait of the first person (for example the bride).",
-            ),
-            TemplateSlot(
-                key="person_b",
-                label="Second person portrait",
-                role="reference",
-                required=True,
-                multiple=False,
-                max_items=1,
-                fallback_text="the second person",
-                description="Clear portrait of the second person (for example the groom).",
-            ),
-            TemplateSlot(
-                key="scene_ref",
-                label="Style / venue reference (optional)",
-                role="reference",
-                required=False,
-                multiple=False,
-                max_items=1,
-                fallback_text="the scene reference",
-                description="Optional venue, color mood, or outfit reference photo.",
-            ),
-        ),
-        shots=(
-            TemplateShot(
-                "couple-classic",
-                "Classic Studio Embrace",
-                "Timeless editorial wedding portrait of the person from {{person_a}} in a tailored ivory wedding gown and the person from {{person_b}} in a dark tailored tuxedo standing close together, warm cream studio backdrop{{#scene_ref}}, styled with the mood of {{scene_ref}}{{/scene_ref}}, soft sculptural lighting, natural affectionate expressions, strictly preserve both people's exact facial identities.",
-            ),
-            TemplateShot(
-                "couple-garden-walk",
-                "Garden Golden Hour",
-                "Candid wedding photograph of the person from {{person_a}} in a flowing lace wedding dress holding hands and walking with the person from {{person_b}} in a classic wedding suit along a sunlit estate garden path at golden hour{{#scene_ref}}, echoing the atmosphere of {{scene_ref}}{{/scene_ref}}, warm rim light, shallow depth of field, preserve both faces accurately.",
-            ),
-            TemplateShot(
-                "couple-cathedral-steps",
-                "Cathedral Steps",
-                "Grand architectural wedding portrait of the person from {{person_a}} in bridal attire with a flowing veil and the person from {{person_b}} in formal evening wear standing together on historic stone cathedral steps{{#scene_ref}}, inspired by {{scene_ref}}{{/scene_ref}}, soft natural daylight, 50mm documentary wedding photography, faithful likeness for both.",
-            ),
-            TemplateShot(
-                "couple-veil-closeup",
-                "Under the Veil",
-                "Intimate close-up wedding photograph of the person from {{person_a}} in an ivory lace bridal gown and the person from {{person_b}} in a dark tailored wedding suit, foreheads gently touching beneath a sheer translucent bridal veil, luminous warm sunset glow, natural skin texture, shallow depth of field, strictly preserve both exact facial identities.",
-            ),
-            TemplateShot(
-                "couple-sunset-beach",
-                "Coastal Sunset",
-                "Romantic seaside wedding portrait of the person from {{person_a}} in an airy silk bridal gown and the person from {{person_b}} in a tailored linen wedding suit walking barefoot by gentle ocean waves at sunset, soft breeze, warm golden-pink sky, authentic candid smiles, faithful likeness for both people.",
-            ),
-            TemplateShot(
-                "couple-evening-dance",
-                "Candlelit First Dance",
-                "Cinematic evening wedding photograph of the person from {{person_a}} in an ivory bridal gown and the person from {{person_b}} in a dark tailored tuxedo sharing a slow dance under warm string lights and crystal chandeliers in an elegant courtyard reception, soft golden bokeh, medium-format film aesthetic, preserve both faces faithfully.",
-            ),
-        ),
-        defaults={
-            "use_source_size": False,
-            "width": 1536,
-            "height": 1024,
-            "toggles": {"snapback": False},
-            "seed_strategy": "incremental",
-        },
-        builtin=True,
-    ),
-    WorkflowTemplate(
-        template_id="old-photo-restoration",
-        name="Old Photo Restoration & Colorization",
-        description=(
-            "Batch-restore aged, scratched, faded, or monochrome photographs at "
-            "each photo's native aspect ratio while preserving faces and layout."
-        ),
-        category="restoration",
-        execution_mode="per_image",
-        required_reference_mode="instruction",
-        slots=(
-            TemplateSlot(
-                key="photo",
-                label="Old photos to restore",
-                role="source",
-                required=True,
-                multiple=True,
-                max_items=MAX_RUN_ITEMS,
-                fallback_text="the photograph",
-                description="Drop one or many scanned or photographed vintage images.",
-            ),
-        ),
-        default_prompt=(
-            "Restore {{photo}} into a clean, sharp, high-resolution photograph: "
-            "completely remove scratches, creases, dust specks, water stains, "
-            "and paper tears; recover crisp natural facial details, clothing "
-            "textures, and background clarity; restore realistic natural colors "
-            "and balanced tonal contrast while strictly preserving every person's "
-            "exact facial identity, expression, clothing, pose, and original composition."
-        ),
-        defaults={
-            "use_source_size": True,
-            "toggles": {"snapback": False},
-            "seed_strategy": "fixed",
-        },
-        builtin=True,
-    ),
-    WorkflowTemplate(
-        template_id="subtle-photo-cleanup",
-        name="Subtle Photo Cleanup (Pixel-Preserving)",
-        description=(
-            "Batch-remove dust, blemishes, and minor defects while blending "
-            "untouched pixels back from the original image where supported."
-        ),
-        category="restoration",
-        execution_mode="per_image",
-        required_reference_mode="instruction",
-        slots=(
-            TemplateSlot(
-                key="photo",
-                label="Photos to clean up",
-                role="source",
-                required=True,
-                multiple=True,
-                max_items=MAX_RUN_ITEMS,
-                fallback_text="the photograph",
-                description="Upload one or many photos for conservative localized cleanup.",
-            ),
-        ),
-        default_prompt=(
-            "Gently clean up {{photo}} by removing dust spots, small scratches, "
-            "stray hairs, and minor surface flaws while leaving the lighting, "
-            "color grading, facial features, and untouched background completely unchanged."
-        ),
-        defaults={
-            "use_source_size": True,
-            "toggles": {"snapback": True},
-            "seed_strategy": "fixed",
-        },
-        builtin=True,
-    ),
-    WorkflowTemplate(
-        template_id="batch-remove-background",
-        name="Batch Background Removal (RGBA PNG)",
-        description=(
-            "Extract clean subjects with native 4-channel transparent PNG output "
-            "across an entire batch of uploaded photos."
-        ),
-        category="cutout",
-        execution_mode="per_image",
-        required_reference_mode="remove_background",
-        slots=(
-            TemplateSlot(
-                key="photo",
-                label="Photos to cut out",
-                role="source",
-                required=True,
-                multiple=True,
-                max_items=MAX_RUN_ITEMS,
-                fallback_text="the image",
-                description="Drop product photos or portraits for transparent PNG extraction.",
-            ),
-        ),
-        default_prompt="",
-        defaults={
-            "use_source_size": True,
-            "output_format": ALPHA_OUTPUT_FORMAT,
-            "seed_strategy": "fixed",
-        },
-        builtin=True,
-    ),
-    WorkflowTemplate(
-        template_id="prompt-file-reference-batch",
-        name="Prompt File + Reference Batch",
-        description=(
-            "Bind 1 to 10 persistent reference photos ({{ref1}}, {{ref2}}, ...) "
-            "and run a .txt prompt file or multi-line shot list as one tracked batch."
-        ),
-        category="batch-edit",
-        execution_mode="prompt_file",
-        required_reference_mode="instruction",
-        slots=(
-            TemplateSlot(
-                key="references",
-                label="Reference photos",
-                role="source",
-                overflow_role="reference",
-                required=True,
-                multiple=True,
-                max_items=10,
-                fallback_text="the reference",
-                description=(
-                    "First photo binds to {{ref1}} / {{source}}; additional "
-                    "photos bind to {{ref2}}, {{ref3}}, ... in upload order."
-                ),
-            ),
-        ),
-        defaults={
-            "use_source_size": False,
-            "width": 1024,
-            "height": 1536,
-            "toggles": {"snapback": False},
-            "seed_strategy": "incremental",
-        },
-        builtin=True,
-    ),
-    WorkflowTemplate(
-        template_id="identity-restaging-set",
-        name="Identity Portrait Restaging",
-        description=(
-            "Restage one subject into new scenes using models with a dedicated "
-            "identity-grounding mode (optional scene reference and subject mask)."
-        ),
-        category="portrait-set",
-        execution_mode="fanout",
-        required_reference_mode="identity",
-        slots=(
-            TemplateSlot(
-                key="subject",
-                label="Subject portrait",
-                role="subject",
-                required=True,
-                multiple=False,
-                max_items=1,
-                fallback_text="the subject",
-                description="Primary face/subject reference.",
-            ),
-            TemplateSlot(
-                key="scene",
-                label="Scene reference (optional)",
-                role="scene",
-                required=False,
-                multiple=False,
-                max_items=1,
-                fallback_text="the scene",
-                description="Optional environment or background composition reference.",
-            ),
-            TemplateSlot(
-                key="subject_mask",
-                label="Subject focus mask (optional)",
-                role="subject_mask",
-                required=False,
-                multiple=False,
-                max_items=1,
-                mask=True,
-                fallback_text="",
-                description="Optional grayscale mask highlighting the subject inside the reference.",
-            ),
-        ),
-        shots=(
-            TemplateShot(
-                "identity-editorial",
-                "Editorial Daylight",
-                "Candid medium-format portrait in warm window light, tailored linen blazer, soft neutral interior, shallow depth of field, natural skin texture.",
-            ),
-            TemplateShot(
-                "identity-outdoor",
-                "Golden-Hour Street",
-                "Natural lifestyle portrait during late-afternoon golden hour on an atmospheric tree-lined avenue, soft backlight, relaxed candid expression, 85mm lens.",
-            ),
-            TemplateShot(
-                "identity-formal",
-                "Evening Formal",
-                "Refined formal portrait in an architectural ballroom with warm ambient bokeh, classic evening attire, balanced key light, timeless photography.",
-            ),
-            TemplateShot(
-                "identity-studio-bw",
-                "Monochrome Studio",
-                "High-craft black-and-white studio portrait against charcoal canvas, sculpted side light, crisp eye catchlights, organic medium-format tonal range.",
-            ),
-        ),
-        defaults={
-            "use_source_size": False,
-            "width": 1024,
-            "height": 1536,
-            "seed_strategy": "incremental",
-        },
-        builtin=True,
-    ),
-)
-
-BUILTIN_TEMPLATES_BY_ID: dict[str, WorkflowTemplate] = {
-    template.template_id: template for template in BUILTIN_TEMPLATES
-}
 
 
 def parse_prompt_file_lines(text: str) -> list[str]:
@@ -728,6 +452,42 @@ def eligible_models_for_template(
     return eligible
 
 
+def recommend_model_for_template(
+    template: WorkflowTemplate,
+    eligible: Sequence[str],
+    model_backends: Mapping[str, Mapping[str, Any]],
+    *,
+    default_model: str | None = None,
+) -> str | None:
+    """Pick the best default model for ``template`` purely from declared capabilities."""
+    if not eligible:
+        return None
+    preferred = template.defaults.get("model")
+    if isinstance(preferred, str) and preferred in eligible:
+        return preferred
+
+    # When a template enables specific backend toggles by default (for example
+    # pixel-preserving blending), prefer eligible models that declare them.
+    enabled_toggles = {
+        name
+        for name, val in (template.defaults.get("toggles") or {}).items()
+        if val is True
+    }
+    pool: Sequence[str] = eligible
+    if enabled_toggles:
+        matching = [
+            model
+            for model in eligible
+            if enabled_toggles <= set((model_backends.get(model) or {}).get("backend_params") or ())
+        ]
+        if matching:
+            pool = matching
+
+    if default_model and default_model in pool:
+        return default_model
+    return pool[0]
+
+
 def _render_prompt_template(
     template_text: str,
     bound_tokens: Mapping[str, str],
@@ -773,6 +533,66 @@ def _validate_reference_id(value: object, field: str) -> str:
     return ref_id
 
 
+def _parse_i18n(
+    raw: object,
+    field: str,
+    allowed_keys: Mapping[str, int],
+) -> dict[str, dict[str, str]]:
+    if raw is None:
+        return {}
+    if not isinstance(raw, Mapping):
+        raise InvalidWorkflowTemplateRequest(f"{field} must be an object mapping locale tags to translated fields")
+    parsed: dict[str, dict[str, str]] = {}
+    for locale_raw, entries in raw.items():
+        if not isinstance(locale_raw, str) or not _LOCALE_PATTERN.fullmatch(locale_raw.strip()):
+            raise InvalidWorkflowTemplateRequest(f"{field} contains an invalid locale tag: {locale_raw!r}")
+        locale = locale_raw.strip()
+        if not isinstance(entries, Mapping):
+            raise InvalidWorkflowTemplateRequest(f"{field}.{locale} must be an object")
+        unknown = set(entries) - set(allowed_keys)
+        if unknown:
+            raise InvalidWorkflowTemplateRequest(
+                f"unknown field in {field}.{locale}: {sorted(unknown)[0]}"
+            )
+        translated: dict[str, str] = {}
+        for key, value in entries.items():
+            text = _text(
+                value,
+                f"{field}.{locale}.{key}",
+                allowed_keys[key],
+                allow_empty=True,
+            )
+            if text:
+                translated[key] = text
+        if translated:
+            parsed[locale] = translated
+    return parsed
+
+
+def _parse_tags(raw: object, field: str) -> tuple[str, ...]:
+    if raw is None:
+        return ()
+    if not isinstance(raw, list):
+        raise InvalidWorkflowTemplateRequest(f"{field} must be a list of tag strings")
+    if len(raw) > MAX_TEMPLATE_TAGS:
+        raise InvalidWorkflowTemplateRequest(
+            f"{field} may contain at most {MAX_TEMPLATE_TAGS} tags"
+        )
+    tags: list[str] = []
+    seen: set[str] = set()
+    for idx, entry in enumerate(raw):
+        tag = _text(entry, f"{field}[{idx}]", 32).lower()
+        if not _TAG_PATTERN.fullmatch(tag):
+            raise InvalidWorkflowTemplateRequest(
+                f"{field}[{idx}] must start with a lowercase letter and contain only a-z, 0-9, -, _"
+            )
+        if tag in seen:
+            raise InvalidWorkflowTemplateRequest(f"{field} contains duplicate tag {tag!r}")
+        seen.add(tag)
+        tags.append(tag)
+    return tuple(tags)
+
+
 def _parse_slot(raw: object, index: int) -> TemplateSlot:
     if not isinstance(raw, Mapping):
         raise InvalidWorkflowTemplateRequest(f"slots[{index}] must be an object")
@@ -814,6 +634,11 @@ def _parse_slot(raw: object, index: int) -> TemplateSlot:
         MAX_SLOT_DESCRIPTION,
         allow_empty=True,
     )
+    i18n = _parse_i18n(
+        raw.get("i18n"),
+        f"slots[{index}].i18n",
+        {"label": MAX_SLOT_LABEL, "description": MAX_SLOT_DESCRIPTION},
+    )
     return TemplateSlot(
         key=key,
         label=label,
@@ -825,6 +650,115 @@ def _parse_slot(raw: object, index: int) -> TemplateSlot:
         mask=mask,
         fallback_text=fallback_text,
         description=description,
+        i18n=i18n,
+    )
+
+
+def _parse_variable_option(
+    raw: object,
+    var_index: int,
+    opt_index: int,
+) -> TemplateVariableOption:
+    field = f"variables[{var_index}].options[{opt_index}]"
+    if not isinstance(raw, Mapping):
+        raise InvalidWorkflowTemplateRequest(
+            f"{field} must be an object with 'value' and 'label'"
+        )
+    value = _text(raw.get("value"), f"{field}.value", MAX_VARIABLE_VALUE)
+    label = _text(raw.get("label"), f"{field}.label", MAX_SLOT_LABEL)
+    i18n = _parse_i18n(
+        raw.get("i18n"),
+        f"{field}.i18n",
+        {"label": MAX_SLOT_LABEL},
+    )
+    return TemplateVariableOption(value=value, label=label, i18n=i18n)
+
+
+def _parse_variable(raw: object, index: int) -> TemplateVariable:
+    if not isinstance(raw, Mapping):
+        raise InvalidWorkflowTemplateRequest(f"variables[{index}] must be an object")
+    key = _text(raw.get("key"), f"variables[{index}].key", 32)
+    if not _SLOT_KEY_PATTERN.fullmatch(key):
+        raise InvalidWorkflowTemplateRequest(
+            f"variables[{index}].key must start with a lowercase letter and contain only a-z, 0-9, _"
+        )
+    if _RESERVED_TOKEN_PATTERN.fullmatch(key):
+        raise InvalidWorkflowTemplateRequest(
+            f"variables[{index}].key {key!r} is reserved for image references"
+        )
+    label = _text(raw.get("label"), f"variables[{index}].label", MAX_SLOT_LABEL)
+    kind = _text(raw.get("kind", "text"), f"variables[{index}].kind", 16)
+    if kind not in VARIABLE_KINDS:
+        raise InvalidWorkflowTemplateRequest(
+            f"variables[{index}].kind must be one of: {', '.join(sorted(VARIABLE_KINDS))}"
+        )
+    required = _bool(raw.get("required"), f"variables[{index}].required", default=False)
+    default = _text(
+        raw.get("default", ""),
+        f"variables[{index}].default",
+        MAX_VARIABLE_VALUE,
+        allow_empty=True,
+    )
+    placeholder = _text(
+        raw.get("placeholder", ""),
+        f"variables[{index}].placeholder",
+        MAX_SLOT_DESCRIPTION,
+        allow_empty=True,
+    )
+    description = _text(
+        raw.get("description", ""),
+        f"variables[{index}].description",
+        MAX_SLOT_DESCRIPTION,
+        allow_empty=True,
+    )
+    raw_options = raw.get("options", [])
+    if raw_options is None:
+        raw_options = []
+    if not isinstance(raw_options, list):
+        raise InvalidWorkflowTemplateRequest(f"variables[{index}].options must be a list")
+    if len(raw_options) > MAX_VARIABLE_OPTIONS:
+        raise InvalidWorkflowTemplateRequest(
+            f"variables[{index}].options may contain at most {MAX_VARIABLE_OPTIONS} choices"
+        )
+    options = tuple(
+        _parse_variable_option(opt, index, opt_idx)
+        for opt_idx, opt in enumerate(raw_options)
+    )
+    option_values = [opt.value for opt in options]
+    if len(set(option_values)) != len(option_values):
+        raise InvalidWorkflowTemplateRequest(
+            f"variables[{index}].options must not contain duplicate values"
+        )
+    if kind == "select":
+        if not options:
+            raise InvalidWorkflowTemplateRequest(
+                f"variables[{index}].options must be non-empty when kind is 'select'"
+            )
+        if default and default not in option_values:
+            raise InvalidWorkflowTemplateRequest(
+                f"variables[{index}].default must match one of its options"
+            )
+        if not default:
+            default = options[0].value
+    i18n = _parse_i18n(
+        raw.get("i18n"),
+        f"variables[{index}].i18n",
+        {
+            "label": MAX_SLOT_LABEL,
+            "placeholder": MAX_SLOT_DESCRIPTION,
+            "description": MAX_SLOT_DESCRIPTION,
+        },
+    )
+    return TemplateVariable(
+        key=key,
+        label=label,
+        kind=kind,
+        default=default,
+        required=required,
+        placeholder=placeholder,
+        description=description,
+        options=options,
+        i18n=i18n,
     )
 
 
@@ -859,6 +793,11 @@ def _parse_shot(raw: object, index: int) -> TemplateShot:
         else None
     )
     enabled = _bool(raw.get("enabled"), f"shots[{index}].enabled", default=True)
+    i18n = _parse_i18n(
+        raw.get("i18n"),
+        f"shots[{index}].i18n",
+        {"label": MAX_SLOT_LABEL},
+    )
     return TemplateShot(
         shot_id=shot_id,
         label=label,
@@ -867,6 +806,7 @@ def _parse_shot(raw: object, index: int) -> TemplateShot:
         height=height,
         use_source_size=use_source_size,
         enabled=enabled,
+        i18n=i18n,
     )
 
 
@@ -882,6 +822,8 @@ def _parse_defaults(raw: object) -> dict[str, Any]:
         "steps",
         "use_source_size",
         "reference_resolution",
+        "reference_variant",
+        "reference_strength",
         "output_format",
         "seed_strategy",
         "toggles",
@@ -910,6 +852,22 @@ def _parse_defaults(raw: object) -> dict[str, Any]:
         normalized["reference_resolution"] = _positive_int(
             raw["reference_resolution"], "defaults.reference_resolution", minimum=0, maximum=4096
         )
+    if raw.get("reference_variant") is not None and raw.get("reference_variant") != "":
+        normalized["reference_variant"] = _text(
+            raw["reference_variant"], "defaults.reference_variant", 32
+        )
+    if raw.get("reference_strength") is not None:
+        strength_raw = raw["reference_strength"]
+        if (
+            isinstance(strength_raw, bool)
+            or not isinstance(strength_raw, (int, float))
+            or not math.isfinite(strength_raw)
+            or not 0.01 <= float(strength_raw) <= 10.0
+        ):
+            raise InvalidWorkflowTemplateRequest(
+                "defaults.reference_strength must be a finite number between 0.01 and 10.0"
+            )
+        normalized["reference_strength"] = float(strength_raw)
     if raw.get("output_format") is not None:
         fmt = _text(raw["output_format"], "defaults.output_format", 16).lower()
         if fmt not in OUTPUT_FORMATS:
@@ -962,7 +920,9 @@ def parse_template_payload(
     payload: object,
     *,
     template_id: str | None = None,
+    builtin: bool = False,
     created_at: str | None = None,
+    updated_at: str | None = None,
 ) -> WorkflowTemplate:
     if not isinstance(payload, Mapping):
         raise InvalidWorkflowTemplateRequest("template payload must be a JSON object")
@@ -1006,6 +966,26 @@ def parse_template_payload(
                 "per_image templates must declare exactly one multi-image batch slot"
             )
 
+    raw_variables = payload.get("variables", [])
+    if raw_variables is None:
+        raw_variables = []
+    if not isinstance(raw_variables, list):
+        raise InvalidWorkflowTemplateRequest("variables must be a list")
+    if len(raw_variables) > MAX_VARIABLES:
+        raise InvalidWorkflowTemplateRequest(
+            f"variables may contain at most {MAX_VARIABLES} entries"
+        )
+    variables = tuple(_parse_variable(item, idx) for idx, item in enumerate(raw_variables))
+    variable_keys = [var.key for var in variables]
+    if len(set(variable_keys)) != len(variable_keys):
+        raise InvalidWorkflowTemplateRequest("variable keys must be unique")
+    slot_keys = {slot.key for slot in slots}
+    colliding = slot_keys & set(variable_keys)
+    if colliding:
+        raise InvalidWorkflowTemplateRequest(
+            f"variable key {sorted(colliding)[0]!r} collides with a photo slot key"
+        )
+
     raw_shots = payload.get("shots", [])
     if not isinstance(raw_shots, list):
         raise InvalidWorkflowTemplateRequest("shots must be a list")
@@ -1034,6 +1014,13 @@ def parse_template_payload(
         )
 
     defaults = _parse_defaults(payload.get("defaults"))
+    produces = _parse_tags(payload.get("produces"), "produces")
+    accepts = _parse_tags(payload.get("accepts"), "accepts")
+    i18n = _parse_i18n(
+        payload.get("i18n"),
+        "i18n",
+        {"name": MAX_TEMPLATE_NAME, "description": MAX_TEMPLATE_DESCRIPTION},
+    )
 
     now = _now()
     if template_id is None:
@@ -1057,13 +1044,62 @@ def parse_template_payload(
         execution_mode=execution_mode,
         required_reference_mode=required_reference_mode,
         slots=slots,
+        variables=variables,
         shots=shots,
         default_prompt=default_prompt,
         defaults=defaults,
-        builtin=False,
-        created_at=created_at or now,
-        updated_at=now,
+        produces=produces,
+        accepts=accepts,
+        i18n=i18n,
+        builtin=builtin,
+        created_at="" if builtin else (created_at or now),
+        updated_at="" if builtin else (updated_at if updated_at is not None else now),
     )
+
+
+def _load_builtin_templates(
+    catalog_dir: Path = _WORKFLOW_CATALOG_DIR,
+) -> tuple[WorkflowTemplate, ...]:
+    if not catalog_dir.is_dir():
+        raise RuntimeError(f"workflow catalog directory is missing: {catalog_dir}")
+    catalog_files = sorted(catalog_dir.glob("*.json"))
+    if not catalog_files:
+        raise RuntimeError(f"workflow catalog directory contains no JSON files: {catalog_dir}")
+    loaded: list[WorkflowTemplate] = []
+    seen_ids: set[str] = set()
+    for path in catalog_files:
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise RuntimeError(f"invalid workflow catalog file {path.name}: {exc}") from exc
+        entries = payload.get("templates") if isinstance(payload, Mapping) else None
+        if not isinstance(entries, list):
+            raise RuntimeError(
+                f"workflow catalog file {path.name} must contain a 'templates' list"
+            )
+        for entry in entries:
+            if (
+                not isinstance(entry, Mapping)
+                or not isinstance(entry.get("id"), str)
+                or not entry["id"].strip()
+            ):
+                raise RuntimeError(
+                    f"built-in template in {path.name} must declare a non-empty 'id'"
+                )
+            tpl = parse_template_payload(entry, builtin=True)
+            if tpl.template_id in seen_ids:
+                raise RuntimeError(
+                    f"duplicate built-in workflow template id: {tpl.template_id!r}"
+                )
+            seen_ids.add(tpl.template_id)
+            loaded.append(tpl)
+    return tuple(loaded)
+
+
+BUILTIN_TEMPLATES: tuple[WorkflowTemplate, ...] = _load_builtin_templates()
+BUILTIN_TEMPLATES_BY_ID: dict[str, WorkflowTemplate] = {
+    template.template_id: template for template in BUILTIN_TEMPLATES
+}
 
 
 class WorkflowTemplateStore:
@@ -1228,13 +1264,12 @@ def _resolve_model_and_descriptor(
                 f"model {chosen!r} does not support template {template.template_id!r}"
             )
     else:
-        preferred = template.defaults.get("model")
-        if isinstance(preferred, str) and preferred in eligible:
-            chosen = preferred
-        elif base_config.dit_model_name in eligible:
-            chosen = base_config.dit_model_name
-        else:
-            chosen = eligible[0]
+        chosen = recommend_model_for_template(
+            template,
+            eligible,
+            model_backends_json,
+            default_model=base_config.dit_model_name,
+        ) or eligible[0]
 
     descriptor = descriptors[chosen]
     ref_mode = (
@@ -1291,6 +1326,57 @@ def _parse_slot_bindings(
             )
         bindings[slot.key] = ids
     return bindings
+
+
+def _parse_variable_values(
+    template: WorkflowTemplate,
+    raw_variables: object,
+) -> dict[str, str]:
+    if raw_variables is None:
+        raw_variables = {}
+    if not isinstance(raw_variables, Mapping):
+        raise InvalidWorkflowRunRequest("variables must be an object mapping variable keys to strings")
+    declared = {var.key: var for var in template.variables}
+    unknown = set(raw_variables) - set(declared)
+    if unknown:
+        raise InvalidWorkflowRunRequest(f"unknown template variable: {sorted(unknown)[0]}")
+    resolved: dict[str, str] = {}
+    for var in template.variables:
+        raw = raw_variables.get(var.key)
+        if raw is None:
+            value = var.default
+        else:
+            value = _text(
+                raw,
+                f"variables.{var.key}",
+                MAX_VARIABLE_VALUE,
+                allow_empty=True,
+                error_cls=InvalidWorkflowRunRequest,
+            )
+            if not value and var.default and not var.required:
+                value = ""
+        if var.required and not value:
+            raise InvalidWorkflowRunRequest(
+                f"required template field {var.label!r} ({var.key}) must not be empty"
+            )
+        option_values = {opt.value for opt in var.options}
+        if var.kind == "select" and value and option_values and value not in option_values:
+            raise InvalidWorkflowRunRequest(
+                f"variables.{var.key} must be one of the declared options"
+            )
+        resolved[var.key] = value
+    return resolved
+
+
+def _merge_prompt_tokens(
+    slot_tokens: Mapping[str, str],
+    variable_values: Mapping[str, str],
+) -> dict[str, str]:
+    """Combine image slot tokens with variable values (resolving slot citations inside variables)."""
+    merged = dict(slot_tokens)
+    for key, value in variable_values.items():
+        merged[key] = _render_prompt_template(value, slot_tokens) if value else ""
+    return merged
 
 
 def _build_role_images_and_tokens(
@@ -1467,6 +1553,40 @@ def _normalize_run_settings(
             error_cls=InvalidWorkflowRunRequest,
         )
 
+    if ref_mode is not None and ref_mode.variants:
+        variant_raw = raw_settings.get(
+            "reference_variant",
+            defaults.get("reference_variant", ref_mode.variants[0]),
+        )
+        variant = _text(
+            variant_raw,
+            "settings.reference_variant",
+            32,
+            error_cls=InvalidWorkflowRunRequest,
+        )
+        if variant not in ref_mode.variants:
+            raise InvalidWorkflowRunRequest(
+                f"settings.reference_variant must be one of: {', '.join(ref_mode.variants)}"
+            )
+        settings["reference_variant"] = variant
+
+    if ref_mode is not None and ref_mode.strength is not None:
+        strength_raw = raw_settings.get(
+            "reference_strength", defaults.get("reference_strength")
+        )
+        if strength_raw is not None:
+            low, high = ref_mode.strength
+            if (
+                isinstance(strength_raw, bool)
+                or not isinstance(strength_raw, (int, float))
+                or not math.isfinite(strength_raw)
+                or not low <= float(strength_raw) <= high
+            ):
+                raise InvalidWorkflowRunRequest(
+                    f"settings.reference_strength must be between {low} and {high}"
+                )
+            settings["reference_strength"] = float(strength_raw)
+
     seed_strategy = _text(
         raw_settings.get("seed_strategy", defaults.get("seed_strategy", "incremental")),
         "settings.seed_strategy",
@@ -1614,6 +1734,10 @@ def _compile_job_request(
         }
         if settings.get("reference_resolution") is not None:
             ref_payload["resolution"] = settings["reference_resolution"]
+        if settings.get("reference_variant") and ref_mode.variants:
+            ref_payload["variant"] = settings["reference_variant"]
+        if settings.get("reference_strength") is not None and ref_mode.strength is not None:
+            ref_payload["strength"] = settings["reference_strength"]
         if use_source_size:
             ref_payload["use_source_size"] = True
         request["references"] = ref_payload
@@ -1646,6 +1770,7 @@ def compile_workflow_run(
     )
     settings = _normalize_run_settings(template, payload.get("settings"), descriptor, ref_mode)
     slot_bindings = _parse_slot_bindings(template, payload.get("slots"))
+    variable_values = _parse_variable_values(template, payload.get("variables"))
 
     resolved_run_id = run_id or uuid.uuid4().hex
     output_subdir = f"{WORKFLOW_OUTPUT_DIRECTORY}/{resolved_run_id}"
@@ -1675,7 +1800,8 @@ def compile_workflow_run(
         if not effective_shots:
             raise InvalidWorkflowRunRequest("select at least one enabled shot to run")
 
-        role_images, bound_tokens = _build_role_images_and_tokens(template, slot_bindings, ref_mode)
+        role_images, slot_tokens = _build_role_images_and_tokens(template, slot_bindings, ref_mode)
+        bound_tokens = _merge_prompt_tokens(slot_tokens, variable_values)
         for item_index, shot in enumerate(effective_shots):
             compiled_prompt = _render_prompt_template(shot.prompt, bound_tokens)
             if not compiled_prompt and not (ref_mode and ref_mode.default_prompt):
@@ -1725,7 +1851,8 @@ def compile_workflow_run(
         for item_index, ref_id in enumerate(batch_ids):
             item_slots = dict(slot_bindings)
             item_slots[batch_slot.key] = [ref_id]
-            role_images, bound_tokens = _build_role_images_and_tokens(template, item_slots, ref_mode)
+            role_images, slot_tokens = _build_role_images_and_tokens(template, item_slots, ref_mode)
+            bound_tokens = _merge_prompt_tokens(slot_tokens, variable_values)
             compiled_prompt = _render_prompt_template(prompt_template, bound_tokens)
             effective_prompt = compiled_prompt or (ref_mode.default_prompt if ref_mode else "")
             if not effective_prompt:
@@ -1770,7 +1897,8 @@ def compile_workflow_run(
             raise InvalidWorkflowRunRequest(
                 "provide at least one non-empty prompt line (comments starting with # are ignored)"
             )
-        role_images, bound_tokens = _build_role_images_and_tokens(template, slot_bindings, ref_mode)
+        role_images, slot_tokens = _build_role_images_and_tokens(template, slot_bindings, ref_mode)
+        bound_tokens = _merge_prompt_tokens(slot_tokens, variable_values)
         for item_index, line in enumerate(lines):
             compiled_prompt = _render_prompt_template(line, bound_tokens)
             if not compiled_prompt:
@@ -1818,10 +1946,12 @@ def compile_workflow_run(
         "category": template.category,
         "execution_mode": template.execution_mode,
         "required_reference_mode": template.required_reference_mode,
+        "produces": list(template.produces),
         "model": model,
         "output_subdir": output_subdir,
         "created_at": _now(),
         "slots": {key: list(ids) for key, ids in slot_bindings.items() if ids},
+        "variables": variable_values,
         "reference_ids": all_ref_ids,
         "settings": settings,
         "items": compiled_items,
@@ -1856,27 +1986,39 @@ def preview_workflow_run(
     base_config: WorkflowConfig,
 ) -> dict[str, Any]:
     plan, _requests = compile_workflow_run(payload, templates, base_config)
-    return {
-        "name": plan["name"],
-        "template_id": plan["template_id"],
-        "template_name": plan["template_name"],
-        "execution_mode": plan["execution_mode"],
-        "model": plan["model"],
-        "settings": plan["settings"],
-        "item_count": len(plan["items"]),
-        "reference_count": len(plan["reference_ids"]),
-        "items": [
+    preview_items: list[dict[str, Any]] = []
+    for item in plan["items"]:
+        req_params = (item.get("request") or {}).get("params") or {}
+        req_refs = (item.get("request") or {}).get("references") or {}
+        preview_items.append(
             {
                 "index": item["index"],
                 "shot_id": item["shot_id"],
                 "label": item["label"],
                 "prompt": item["prompt"],
                 "seed": item["seed"],
-                **({"source_reference_id": item["source_reference_id"]} if "source_reference_id" in item else {}),
+                **({"width": req_params["width"]} if "width" in req_params else {}),
+                **({"height": req_params["height"]} if "height" in req_params else {}),
+                "use_source_size": bool(req_refs.get("use_source_size", False)),
+                **(
+                    {"source_reference_id": item["source_reference_id"]}
+                    if "source_reference_id" in item
+                    else {}
+                ),
                 "references": item["references"],
             }
-            for item in plan["items"]
-        ],
+        )
+    return {
+        "name": plan["name"],
+        "template_id": plan["template_id"],
+        "template_name": plan["template_name"],
+        "execution_mode": plan["execution_mode"],
+        "model": plan["model"],
+        "variables": plan["variables"],
+        "settings": plan["settings"],
+        "item_count": len(plan["items"]),
+        "reference_count": len(plan["reference_ids"]),
+        "items": preview_items,
     }
 
 
@@ -1973,10 +2115,12 @@ def summarize_workflow_run(
         "category": run.get("category", "custom"),
         "execution_mode": run["execution_mode"],
         "required_reference_mode": run.get("required_reference_mode"),
+        "produces": list(run.get("produces") or ()),
         "model": run["model"],
         "output_subdir": run["output_subdir"],
         "created_at": run["created_at"],
         "slots": run.get("slots", {}),
+        "variables": run.get("variables", {}),
         "reference_ids": run.get("reference_ids", []),
         "settings": run.get("settings", {}),
         "status": status,

@@ -25,7 +25,11 @@ import type {
   JobsResponse,
   JobSubmission,
   ServiceStatus,
+  WorkflowReferencesFromImagesRequest,
+  WorkflowReferencesFromImagesResponse,
   WorkflowRunCancelResponse,
+  WorkflowRunExportReferencesRequest,
+  WorkflowRunExportReferencesResponse,
   WorkflowRunPreviewResponse,
   WorkflowRunResponse,
   WorkflowRunRetryRequest,
@@ -789,6 +793,34 @@ export const api = {
         signal,
       },
     );
+  },
+
+  exportWorkflowRunReferences(
+    runId: string,
+    payload: WorkflowRunExportReferencesRequest = {},
+    signal?: AbortSignal,
+  ): Promise<WorkflowRunExportReferencesResponse> {
+    return requestJson(
+      `/v1/workflow-runs/${encodeURIComponent(runId)}/export-references`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: serializeExactJson(payload),
+        signal,
+      },
+    );
+  },
+
+  importCatalogImagesAsReferences(
+    payload: WorkflowReferencesFromImagesRequest,
+    signal?: AbortSignal,
+  ): Promise<WorkflowReferencesFromImagesResponse> {
+    return requestJson("/v1/workflow-references/from-images", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: serializeExactJson(payload),
+      signal,
+    });
   },
 
   async deleteWorkflowRun(

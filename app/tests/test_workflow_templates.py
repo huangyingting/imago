@@ -26,6 +26,8 @@ from imago.workflow_templates import (
     WorkflowTemplateStore,
     compile_workflow_run,
     parse_prompt_file_lines,
+    preview_workflow_run,
+    recommend_model_for_template,
 )
 
 QWEN_MODEL = "qwen_image/qwen-image-2.1__bf16.safetensors"
@@ -38,13 +40,24 @@ REF_2 = "b" * 32
 REF_3 = "c" * 32
 
 
-def _png_bytes(size: tuple[int, int] = (256, 256), color=(180, 120, 90)) -> bytes:
+def _png_bytes(
+    size: tuple[int, int] = (256, 256),
+    color=(180, 120, 90),
+    *,
+    mode: str = "RGB",
+) -> bytes:
     buf = io.BytesIO()
-    Image.new("RGB", size, color).save(buf, format="PNG")
+    Image.new(mode, size, color).save(buf, format="PNG")
     return buf.getvalue()
 
 
-def _write_multi_family_models(tmp_path: Path, *, include_krea_identity: bool = False) -> Path:
+def _write_multi_family_models(
+    tmp_path: Path,
+    *,
+    include_krea_identity: bool = False,
+    include_krea_style: bool = False,
+    include_krea_structure: bool = False,
+) -> Path:
     root = tmp_path / "models"
     write_krea2_checkpoint(root / "diffusion_models" / KREA_MODEL)
     stub_files = [
@@ -65,6 +78,12 @@ def _write_multi_family_models(tmp_path: Path, *, include_krea_identity: bool = 
             root / "text_encoders" / WorkflowConfig().text_encoder_model_name,
             {"model.visual.patch_embed.weight": (4, 4)},
         )
+    if include_krea_style:
+        stub_files.append(f"loras/{bundled_asset('style_reference')}")
+    if include_krea_structure:
+        stub_files.append(f"controlnet/{bundled_asset('depth_control')}")
+        for filename in ("config.json", "model.safetensors", "preprocessor_config.json"):
+            stub_files.append(f"depth_anything/{bundled_asset('depth_estimator')}/{filename}")
     for rel in stub_files:
         path = root / rel
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -72,8 +91,19 @@ def _write_multi_family_models(tmp_path: Path, *, include_krea_identity: bool = 
     return root
 
 
-def _base_config(tmp_path: Path, *, include_krea_identity: bool = False) -> WorkflowConfig:
-    root = _write_multi_family_models(tmp_path, include_krea_identity=include_krea_identity)
+def _base_config(
+    tmp_path: Path,
+    *,
+    include_krea_identity: bool = False,
+    include_krea_style: bool = False,
+    include_krea_structure: bool = False,
+) -> WorkflowConfig:
+    root = _write_multi_family_models(
+        tmp_path,
+        include_krea_identity=include_krea_identity,
+        include_krea_style=include_krea_style,
+        include_krea_structure=include_krea_structure,
+    )
     return WorkflowConfig(
         model_root=str(root),
         dit_model_name=QWEN_MODEL,
@@ -562,4 +592,430 @@ def test_missing_identity_assets_excludes_model_and_run_protects_refs_from_pruni
 
         # Protected workflow-run reference must still resolve cleanly for retries!
         assert api.identity_references.resolve(protected_id).is_file()
+
+
+def test_builtin_catalog_completeness_and_capability_model_recommendation(tmp_path: Path):
+    cfg = _base_config(
+        tmp_path,
+        include_krea_identity=True,
+        include_krea_style=True,
+        include_krea_structure=True,
+    )
+    store = WorkflowTemplateStore(tmp_path)
+    templates = {t.template_id: t for t in store.list_all()}
+    assert len(BUILTIN_TEMPLATES) == 20
+    assert len(templates) == 20
+
+    # Covers all five backend reference modes without hardcoding model families
+    modes = {t.required_reference_mode for t in BUILTIN_TEMPLATES}
+    assert modes == {"instruction", "remove_background", "identity", "style", "structure"}
+
+    # Templates whose defaults enable a backend toggle (snapback=True) recommend the
+    # eligible model declaring that toggle, while still accepting all eligible models.
+    cleanup = templates["subtle-photo-cleanup"]
+    object_cleanup = templates["batch-object-cleanup"]
+    eligible = [QWEN_MODEL, IDEOGRAM_MODEL]
+    model_backends = {
+        QWEN_MODEL: {"backend_params": []},
+        IDEOGRAM_MODEL: {"backend_params": ["snapback", "magic_prompt"]},
+    }
+    assert (
+        recommend_model_for_template(cleanup, eligible, model_backends)
+        == IDEOGRAM_MODEL
+    )
+    assert (
+        recommend_model_for_template(object_cleanup, eligible, model_backends)
+        == IDEOGRAM_MODEL
+    )
+
+    # Style and structure templates compile cleanly against eligible Krea2 backend
+    _, style_reqs = compile_workflow_run(
+        {
+            "template_id": "style-consistent-batch",
+            "model": KREA_MODEL,
+            "slots": {"style": [REF_1]},
+            "variables": {"style_note": "painterly gouache texture"},
+            "prompt_text": "Sunlit alpine lake in the visual language of {{style}}, {{style_note}}.\nWarm dusk alley.",
+        },
+        store,
+        cfg,
+    )
+    assert len(style_reqs) == 2
+    assert style_reqs[0]["references"]["mode"] == "style"
+    assert "Picture 1" in style_reqs[0]["prompt"]
+    assert "painterly gouache texture" in style_reqs[0]["prompt"]
+
+    _, struct_reqs = compile_workflow_run(
+        {
+            "template_id": "structure-restyling-set",
+            "model": KREA_MODEL,
+            "slots": {"structure": [REF_1]},
+            "settings": {
+                "reference_variant": "fidelity",
+                "reference_strength": 0.85,
+            },
+        },
+        store,
+        cfg,
+    )
+    assert len(struct_reqs) == 6
+    assert struct_reqs[0]["references"]["mode"] == "structure"
+    assert struct_reqs[0]["references"]["variant"] == "fidelity"
+    assert struct_reqs[0]["references"]["strength"] == pytest.approx(0.85)
+
+    # Out-of-bounds reference strength or invalid variant is rejected cleanly
+    with pytest.raises(InvalidWorkflowRunRequest, match="reference_strength"):
+        compile_workflow_run(
+            {
+                "template_id": "structure-restyling-set",
+                "model": KREA_MODEL,
+                "slots": {"structure": [REF_1]},
+                "settings": {"reference_strength": 5.0},
+            },
+            store,
+            cfg,
+        )
+    with pytest.raises(InvalidWorkflowRunRequest, match="reference_variant"):
+        compile_workflow_run(
+            {
+                "template_id": "structure-restyling-set",
+                "model": KREA_MODEL,
+                "slots": {"structure": [REF_1]},
+                "settings": {"reference_variant": "bogus"},
+            },
+            store,
+            cfg,
+        )
+
+
+def test_template_variables_substitution_validation_and_persistence(tmp_path: Path):
+    cfg = _base_config(tmp_path)
+    store = WorkflowTemplateStore(tmp_path)
+
+    # 1. Select variables on fanout template (id-headshot-set)
+    plan, reqs = compile_workflow_run(
+        {
+            "template_id": "id-headshot-set",
+            "model": IDEOGRAM_MODEL,
+            "slots": {"subject": [REF_1]},
+            "variables": {
+                "id_backdrop": "standard studio royal blue",
+                "attire": "classic charcoal suit and tie",
+            },
+        },
+        store,
+        cfg,
+    )
+    assert plan["variables"]["id_backdrop"] == "standard studio royal blue"
+    assert "standard studio royal blue" in reqs[0]["prompt"]
+    assert "classic charcoal suit and tie" in reqs[0]["prompt"]
+
+    # Invalid choice for select variable is rejected
+    with pytest.raises(InvalidWorkflowRunRequest, match="must be one of"):
+        compile_workflow_run(
+            {
+                "template_id": "id-headshot-set",
+                "model": IDEOGRAM_MODEL,
+                "slots": {"subject": [REF_1]},
+                "variables": {"id_backdrop": "neon disco"},
+            },
+            store,
+            cfg,
+        )
+
+    # 2. Required text variable on per_image template (batch-text-localize)
+    with pytest.raises(InvalidWorkflowRunRequest, match="required"):
+        compile_workflow_run(
+            {
+                "template_id": "batch-text-localize",
+                "model": QWEN_MODEL,
+                "slots": {"photo": [REF_1]},
+                "variables": {"text_instruction": "   "},
+            },
+            store,
+            cfg,
+        )
+    _, loc_reqs = compile_workflow_run(
+        {
+            "template_id": "batch-text-localize",
+            "model": QWEN_MODEL,
+            "slots": {"photo": [REF_1]},
+            "variables": {"text_instruction": "Translate all visible text into natural Japanese"},
+        },
+        store,
+        cfg,
+    )
+    assert "Japanese" in loc_reqs[0]["prompt"]
+    assert "<image1>" in loc_reqs[0]["prompt"]
+
+    # 3. Custom template variables persist across reloads & reject slot-key collision
+    with pytest.raises(InvalidWorkflowTemplateRequest, match="collides"):
+        store.create(
+            {
+                "name": "Bad Collision",
+                "execution_mode": "fanout",
+                "required_reference_mode": "instruction",
+                "slots": [{"key": "subject", "label": "Subject", "role": "source", "required": True}],
+                "variables": [{"key": "subject", "label": "Conflict", "kind": "text"}],
+                "shots": [{"id": "s1", "label": "S1", "prompt": "Test {{subject}}"}],
+            }
+        )
+
+    custom = store.create(
+        {
+            "name": "Variable Custom Pack",
+            "category": "creative",
+            "execution_mode": "fanout",
+            "required_reference_mode": "instruction",
+            "produces": ["portrait"],
+            "accepts": ["photo", "cutout"],
+            "i18n": {"zh-CN": {"name": "自定义变量套系"}},
+            "slots": [{"key": "hero", "label": "Hero", "role": "source", "required": True}],
+            "variables": [
+                {
+                    "key": "mood",
+                    "label": "Mood",
+                    "kind": "select",
+                    "options": [
+                        {
+                            "value": "Cyberpunk neon",
+                            "label": "Cyberpunk neon",
+                            "i18n": {"zh-CN": {"label": "赛博朋克霓虹"}},
+                        },
+                        {
+                            "value": "Warm film",
+                            "label": "Warm film",
+                            "i18n": {"zh-CN": {"label": "温暖胶片"}},
+                        },
+                    ],
+                    "default": "Warm film",
+                },
+                {
+                    "key": "extra",
+                    "label": "Extra note",
+                    "kind": "text",
+                    "required": False,
+                },
+            ],
+            "shots": [
+                {
+                    "id": "s1",
+                    "label": "Main",
+                    "prompt": "Portrait of {{hero}}, {{mood}}{{#extra}}, {{extra}}{{/extra}}.",
+                }
+            ],
+        }
+    )
+    reloaded = WorkflowTemplateStore(tmp_path)
+    loaded = reloaded.get(custom.template_id)
+    assert len(loaded.variables) == 2
+    assert tuple(opt.value for opt in loaded.variables[0].options) == ("Cyberpunk neon", "Warm film")
+    assert loaded.variables[0].options[0].i18n["zh-CN"]["label"] == "赛博朋克霓虹"
+    assert loaded.produces == ("portrait",)
+    assert loaded.accepts == ("photo", "cutout")
+    assert loaded.i18n["zh-CN"]["name"] == "自定义变量套系"
+
+    # Conditional {{#extra}} omitted when empty, expanded (with nested slot token!) when provided
+    _, reqs_empty = compile_workflow_run(
+        {
+            "template_id": custom.template_id,
+            "model": IDEOGRAM_MODEL,
+            "slots": {"hero": [REF_1]},
+        },
+        reloaded,
+        cfg,
+    )
+    assert reqs_empty[0]["prompt"] == "Portrait of image 1, Warm film."
+
+    _, reqs_nested = compile_workflow_run(
+        {
+            "template_id": custom.template_id,
+            "model": IDEOGRAM_MODEL,
+            "slots": {"hero": [REF_1]},
+            "variables": {
+                "mood": "Cyberpunk neon",
+                "extra": "keeping the smile from {{hero}}",
+            },
+        },
+        reloaded,
+        cfg,
+    )
+    assert (
+        reqs_nested[0]["prompt"]
+        == "Portrait of image 1, Cyberpunk neon, keeping the smile from image 1."
+    )
+
+
+def test_http_api_export_references_for_chaining_preserves_rgba(tmp_path: Path):
+    cfg = _base_config(tmp_path)
+    source_out = Path(cfg.output_dir)
+    job_out = Path(cfg.job_output_dir)
+    state_dir = tmp_path / "state"
+    source_out.mkdir(parents=True)
+    job_out.mkdir(parents=True)
+    state_dir.mkdir(parents=True)
+
+    catalog = ImageCatalog(source_out, state_dir, job_out)
+    status = RuntimeStatus("serve")
+    queue = SubmittedJobQueue(state_dir / "submitted-jobs.sqlite3")
+
+    with HttpApiServer(
+        "127.0.0.1",
+        0,
+        catalog,
+        status,
+        submitted_jobs=queue,
+        job_config=cfg,
+        backfill_thumbnails=False,
+    ) as api:
+        host, port = api.address
+        base = f"http://{host}:{port}"
+
+        code, up = _http_json(
+            f"{base}/v1/edit-references?kind=source",
+            method="POST",
+            raw_bytes=_png_bytes((256, 256), (120, 80, 60)),
+            content_type="image/png",
+        )
+        assert code == 201
+        src_ref_id = up["reference"]["id"]
+
+        # Submit a 1-image background removal workflow run
+        code, run_body = _http_json(
+            f"{base}/v1/workflow-runs",
+            method="POST",
+            payload={
+                "name": "Product Cutout Stage 1",
+                "template_id": "batch-remove-background",
+                "slots": {"photo": [src_ref_id]},
+            },
+        )
+        assert code == 202, run_body
+        run_id = run_body["run"]["id"]
+        job_id = run_body["run"]["items"][0]["job_id"]
+
+        # Exporting before any job succeeds returns HTTP 400
+        code, err_body = _http_json(
+            f"{base}/v1/workflow-runs/{run_id}/export-references",
+            method="POST",
+            payload={"kind": "source"},
+        )
+        assert code == 400
+        assert err_body is not None
+
+        # Complete the cutout job with a real RGBA transparent PNG
+        claimed = queue.claim_next()
+        assert claimed is not None and claimed.job_id == job_id
+        out_dir = job_out / "workflows" / run_id
+        out_dir.mkdir(parents=True, exist_ok=True)
+        rgba_img = Image.new("RGBA", (256, 256), (0, 0, 0, 0))
+        for x in range(64, 192):
+            for y in range(64, 192):
+                rgba_img.putpixel((x, y), (200, 140, 80, 255))
+        cutout_path = out_dir / "cutout_01.png"
+        rgba_img.save(cutout_path, format="PNG")
+        queue.complete(job_id, [str(cutout_path)])
+
+        # Export succeeded outputs as lossless "source" references -> preserves RGBA alpha!
+        code, exp_body = _http_json(
+            f"{base}/v1/workflow-runs/{run_id}/export-references",
+            method="POST",
+            payload={"kind": "source", "item_indices": [0]},
+        )
+        assert code == 200, exp_body
+        assert exp_body["kind"] == "source"
+        assert len(exp_body["references"]) == 1
+        exported = exp_body["references"][0]
+        assert exported["source_item_index"] == 0
+        exported_path = api.identity_references.resolve(exported["id"])
+        with Image.open(exported_path) as loaded_img:
+            assert loaded_img.mode == "RGBA"
+            assert loaded_img.getpixel((0, 0))[3] == 0
+            assert loaded_img.getpixel((128, 128))[3] == 255
+
+        # Export as "identity" kind succeeds cleanly and out-of-range item index returns 400
+        code, id_exp = _http_json(
+            f"{base}/v1/workflow-runs/{run_id}/export-references",
+            method="POST",
+            payload={"kind": "identity"},
+        )
+        assert code == 200
+        assert len(id_exp["references"]) == 1
+
+        code, _ = _http_json(
+            f"{base}/v1/workflow-runs/{run_id}/export-references",
+            method="POST",
+            payload={"kind": "source", "item_indices": [99]},
+        )
+        assert code == 400
+
+        # Run payload preserves declarative produces tags for chaining
+        code, fetched_run = _http_json(f"{base}/v1/workflow-runs/{run_id}")
+        assert code == 200
+        assert "cutout" in fetched_run["run"]["produces"]
+
+        # Import catalog images directly into workflow references (server-side, preserves RGBA)
+        catalog_record = catalog.resolve_output_path(str(cutout_path))
+        code, imported = _http_json(
+            f"{base}/v1/workflow-references/from-images",
+            method="POST",
+            payload={
+                "image_ids": [catalog_record.image_id, "missing-image-id"],
+                "kind": "source",
+            },
+        )
+        assert code == 200, imported
+        assert imported["kind"] == "source"
+        assert len(imported["references"]) == 1
+        assert imported["references"][0]["source_image_id"] == catalog_record.image_id
+        assert imported["skipped_ids"] == ["missing-image-id"]
+        imp_path = api.identity_references.resolve(imported["references"][0]["id"])
+        with Image.open(imp_path) as loaded_img:
+            assert loaded_img.mode == "RGBA"
+            assert loaded_img.getpixel((0, 0))[3] == 0
+
+        code, _ = _http_json(
+            f"{base}/v1/workflow-references/from-images",
+            method="POST",
+            payload={"image_ids": ["nonexistent"], "kind": "source"},
+        )
+        assert code == 400
+
+
+def test_builtin_catalog_has_complete_i18n_tags_and_preview_dimensions(tmp_path: Path):
+    for tpl in BUILTIN_TEMPLATES:
+        assert tpl.produces, f"{tpl.template_id} missing produces tags"
+        assert tpl.accepts, f"{tpl.template_id} missing accepts tags"
+        assert tpl.i18n.get("zh-CN", {}).get("name"), f"{tpl.template_id} missing zh-CN name"
+        assert tpl.i18n.get("zh-CN", {}).get("description"), f"{tpl.template_id} missing zh-CN description"
+        for slot in tpl.slots:
+            assert slot.i18n.get("zh-CN", {}).get("label"), f"{tpl.template_id}.{slot.key} missing zh-CN label"
+        for var in tpl.variables:
+            assert var.i18n.get("zh-CN", {}).get("label"), f"{tpl.template_id}.{var.key} missing zh-CN label"
+            for opt in var.options:
+                assert opt.label and opt.value
+                assert opt.i18n.get("zh-CN", {}).get("label"), f"{tpl.template_id}.{var.key} option missing zh-CN label"
+        for shot in tpl.shots:
+            assert shot.i18n.get("zh-CN", {}).get("label"), f"{tpl.template_id}.{shot.shot_id} missing zh-CN label"
+
+    cfg = _base_config(tmp_path)
+    store = WorkflowTemplateStore(tmp_path)
+    preview = preview_workflow_run(
+        {
+            "template_id": "ecommerce-product-scenes",
+            "model": IDEOGRAM_MODEL,
+            "slots": {"product": [REF_1]},
+        },
+        store,
+        cfg,
+    )
+    assert preview["items"][0]["width"] == 1024
+    assert preview["items"][0]["height"] == 1024
+    assert preview["items"][1]["width"] == 1024
+    assert preview["items"][1]["height"] == 1280
+    assert preview["items"][2]["width"] == 1280
+    assert preview["items"][2]["height"] == 1024
+    assert preview["items"][0]["use_source_size"] is False
+
+
 

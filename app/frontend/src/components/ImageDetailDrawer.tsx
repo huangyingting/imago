@@ -13,6 +13,7 @@ import {
   Scissors,
   Sparkles,
   Trash2,
+  Wand2,
   X,
 } from "lucide-react";
 import {
@@ -72,6 +73,7 @@ interface ImageDetailDrawerProps {
   onToggleFavorite?: (image: ImageRecord) => void;
   favoritePending?: boolean;
   onRemix?: (remix: GenerationRemix) => void;
+  onSendToWorkflow?: (imageIds: string[]) => void;
   onNotify: (input: NotificationInput) => void;
   onPrevious?: (() => void) | null;
   onNext?: (() => void) | null;
@@ -251,6 +253,7 @@ export function ImageDetailDrawer({
   onToggleFavorite,
   favoritePending = false,
   onRemix,
+  onSendToWorkflow,
   onNotify,
   onPrevious = null,
   onNext = null,
@@ -948,6 +951,21 @@ export function ImageDetailDrawer({
                     </button>
                   </Tooltip>
                 </>
+              )}
+              {onSendToWorkflow && (
+                <Tooltip label={t("Run in Workflows")} placement="bottom">
+                  <button
+                    type="button"
+                    className="icon-button icon-button--quiet"
+                    aria-label={t("Run in Workflows")}
+                    onClick={() => {
+                      onClose();
+                      onSendToWorkflow([image.id]);
+                    }}
+                  >
+                    <Wand2 size={16} aria-hidden="true" />
+                  </button>
+                </Tooltip>
               )}
               {onToggleFavorite && (
                 <Tooltip

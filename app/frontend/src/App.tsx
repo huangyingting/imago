@@ -35,7 +35,7 @@ import type {
 import { CreateView } from "./views/CreateView";
 import type { ComparisonFocus } from "./views/CompareView";
 import type { GalleryFocus, GalleryUpdate } from "./views/GalleryView";
-import type { WorkflowFocus } from "./views/WorkflowsView";
+import type { WorkflowFocus, WorkflowStagedImages } from "./views/WorkflowsView";
 
 const FALLBACK_POLL_MS = 5_000;
 
@@ -130,6 +130,9 @@ export default function App() {
   const [workflowFocus, setWorkflowFocus] =
     useState<WorkflowFocus | null>(null);
   const workflowFocusSequence = useRef(0);
+  const [workflowStagedImages, setWorkflowStagedImages] =
+    useState<WorkflowStagedImages | null>(null);
+  const workflowStagedSequence = useRef(0);
   const workflowRefreshInFlight = useRef(new Set<string>());
   const workflowRefreshPending = useRef(new Set<string>());
   const [studioRemix, setStudioRemix] =
@@ -184,6 +187,26 @@ export default function App() {
 
   const handleWorkflowFocusHandled = useCallback((token: number) => {
     setWorkflowFocus((current) =>
+      current?.token === token ? null : current,
+    );
+  }, []);
+
+  const handleSendToWorkflow = useCallback(
+    (imageIds: string[]) => {
+      if (imageIds.length === 0) return;
+      workflowStagedSequence.current += 1;
+      setWorkflowStagedImages({
+        imageIds,
+        token: workflowStagedSequence.current,
+      });
+      setQueueOpen(false);
+      setView("workflows");
+    },
+    [setView],
+  );
+
+  const handleWorkflowStagedHandled = useCallback((token: number) => {
+    setWorkflowStagedImages((current) =>
       current?.token === token ? null : current,
     );
   }, []);
@@ -622,6 +645,8 @@ export default function App() {
               jobsVersion={workflowsVersion}
               focus={workflowFocus}
               onFocusHandled={handleWorkflowFocusHandled}
+              stagedImages={workflowStagedImages}
+              onStagedImagesHandled={handleWorkflowStagedHandled}
               onOpenGallery={handleOpenGallery}
               onNotify={notify}
             />
@@ -633,6 +658,7 @@ export default function App() {
               focus={galleryFocus}
               onFocusHandled={handleGalleryFocusHandled}
               onRemix={handleRemix}
+              onSendToWorkflow={handleSendToWorkflow}
               onNotify={notify}
             />
           )}

@@ -10,6 +10,8 @@ import {
 import {
   isActiveRunStatus,
   readStoredWorkflowRunId,
+  templateTitle,
+  uploadKindForSlot,
   writeStoredWorkflowRunId,
 } from "../features/workflows/domain";
 import { useI18n } from "../i18n";
@@ -29,10 +31,17 @@ export interface WorkflowFocus {
   token: number;
 }
 
+export interface WorkflowStagedImages {
+  imageIds: string[];
+  token: number;
+}
+
 interface WorkflowsViewProps {
   jobsVersion: number;
   focus: WorkflowFocus | null;
   onFocusHandled: (token: number) => void;
+  stagedImages?: WorkflowStagedImages | null;
+  onStagedImagesHandled?: (token: number) => void;
   onOpenGallery: (outputPath: string) => void;
   onNotify: (input: NotificationInput) => void;
 }
@@ -43,15 +52,18 @@ export function WorkflowsView({
   jobsVersion,
   focus,
   onFocusHandled,
+  stagedImages = null,
+  onStagedImagesHandled,
   onOpenGallery,
   onNotify,
 }: WorkflowsViewProps) {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   const [tab, setTab] = useState<WorkflowsTab>("wizard");
   const [templates, setTemplates] = useState<WorkflowTemplate[]>([]);
   const [modelBackends, setModelBackends] = useState<Record<string, ModelBackend>>({});
   const [sizes, setSizes] = useState<SizePresetOption[]>([]);
   const [recentReferences, setRecentReferences] = useState<IdentityReference[]>([]);
+  const [stagedImageIds, setStagedImageIds] = useState<string[]>([]);
   const [catalogLoading, setCatalogLoading] = useState(true);
   const [catalogError, setCatalogError] = useState<string | null>(null);
 
@@ -65,9 +77,10 @@ export function WorkflowsView({
 
   const [editorState, setEditorState] = useState<{
     open: boolean;
-    mode: "create" | "edit" | "duplicate";
+    mode: "create" | "edit" | "duplicate" | "import";
     template: WorkflowTemplate | null;
-  }>({ open: false, mode: "create", template: null });
+    draft: WorkflowTemplateDraft | null;
+  }>({ open: false, mode: "create", template: null, draft: null });
   const [editorSaving, setEditorSaving] = useState(false);
   const [editorError, setEditorError] = useState<string | null>(null);
 
@@ -144,6 +157,13 @@ export function WorkflowsView({
   }, [focus, onFocusHandled]);
 
   useEffect(() => {
+    if (!stagedImages) return;
+    setStagedImageIds(stagedImages.imageIds);
+    setTab("wizard");
+    onStagedImagesHandled?.(stagedImages.token);
+  }, [stagedImages, onStagedImagesHandled]);
+
+  useEffect(() => {
     if (!selectedRunId) {
       setActiveRun(null);
       return;
@@ -216,7 +236,7 @@ export function WorkflowsView({
         await api.createWorkflowTemplate(draft);
         notifyToast("success", t("Template saved"), draft.name);
       }
-      setEditorState({ open: false, mode: "create", template: null });
+      setEditorState({ open: false, mode: "create", template: null, draft: null });
       await loadCatalog();
     } catch (error) {
       setEditorError(error instanceof Error ? error.message : String(error));
@@ -313,10 +333,81 @@ export function WorkflowsView({
       name: run.name,
       model: run.model,
       slots: run.slots,
+      ...(run.variables ? { variables: run.variables } : {}),
       settings: run.settings,
       token: Date.now(),
     });
     setTab("wizard");
+  };
+
+  const handleChainRun = async (
+    run: WorkflowRun,
+    targetTemplate: WorkflowTemplate,
+    itemIndices?: number[],
+  ) => {
+    const primarySlot =
+      targetTemplate.slots.find((slot) => !slot.mask && slot.multiple && slot.required) ??
+      targetTemplate.slots.find((slot) => !slot.mask && slot.required) ??
+      targetTemplate.slots.find((slot) => !slot.mask) ??
+      targetTemplate.slots[0];
+    if (!primarySlot) return;
+    const uploadKind = uploadKindForSlot(
+      primarySlot,
+      targetTemplate.required_reference_mode,
+    );
+    const kind = uploadKind === "identity" ? "identity" : "source";
+    try {
+      const exported = await api.exportWorkflowRunReferences(run.id, {
+        kind,
+        ...(itemIndices && itemIndices.length > 0
+          ? { item_indices: itemIndices }
+          : {}),
+      });
+      if (exported.references.length === 0) {
+        notifyToast(
+          "error",
+          t("Could not chain outputs"),
+          t("No completed outputs available to chain."),
+        );
+        return;
+      }
+      setRecentReferences((prev) => {
+        const merged = new Map<string, IdentityReference>();
+        for (const item of exported.references) {
+          merged.set(item.id, item);
+        }
+        for (const existing of prev) {
+          if (!merged.has(existing.id)) merged.set(existing.id, existing);
+        }
+        return Array.from(merged.values());
+      });
+      const exportedIds = exported.references.map((item) => item.id);
+      const boundIds = primarySlot.multiple
+        ? exportedIds.slice(0, primarySlot.max_items)
+        : exportedIds.slice(0, 1);
+      const displayTarget = templateTitle(targetTemplate, locale);
+      setReusePayload({
+        templateId: targetTemplate.id,
+        name: `${run.name} → ${displayTarget}`.slice(0, 80),
+        slots: { [primarySlot.key]: boundIds },
+        token: Date.now(),
+      });
+      setTab("wizard");
+      notifyToast(
+        "success",
+        t("Outputs chained"),
+        t("Loaded {count} image(s) into {template}.", {
+          count: boundIds.length,
+          template: displayTarget,
+        }),
+      );
+    } catch (error) {
+      notifyToast(
+        "error",
+        t("Could not chain outputs"),
+        error instanceof Error ? error.message : String(error),
+      );
+    }
   };
 
   const activeRunCount = runs.filter((run) =>
@@ -387,6 +478,8 @@ export function WorkflowsView({
             modelBackends={modelBackends}
             sizes={sizes}
             recentReferences={recentReferences}
+            stagedImageIds={stagedImageIds}
+            onClearStagedImages={() => setStagedImageIds([])}
             reusePayload={reusePayload}
             onReuseHandled={(token) =>
               setReusePayload((cur) => (cur?.token === token ? null : cur))
@@ -399,15 +492,39 @@ export function WorkflowsView({
             }
             onCreateTemplate={() => {
               setEditorError(null);
-              setEditorState({ open: true, mode: "create", template: null });
+              setEditorState({
+                open: true,
+                mode: "create",
+                template: null,
+                draft: null,
+              });
+            }}
+            onImportTemplate={(draft) => {
+              setEditorError(null);
+              setEditorState({
+                open: true,
+                mode: "import",
+                template: null,
+                draft,
+              });
             }}
             onEditTemplate={(template) => {
               setEditorError(null);
-              setEditorState({ open: true, mode: "edit", template });
+              setEditorState({
+                open: true,
+                mode: "edit",
+                template,
+                draft: null,
+              });
             }}
             onDuplicateTemplate={(template) => {
               setEditorError(null);
-              setEditorState({ open: true, mode: "duplicate", template });
+              setEditorState({
+                open: true,
+                mode: "duplicate",
+                template,
+                draft: null,
+              });
             }}
             onDeleteTemplate={handleDeleteTemplate}
             onRunCreated={handleRunCreated}
@@ -417,6 +534,7 @@ export function WorkflowsView({
       ) : (
         <WorkflowRunMonitor
           runs={runs}
+          templates={templates}
           selectedRunId={selectedRunId}
           activeRun={activeRun}
           loadingRuns={runsLoading}
@@ -431,7 +549,9 @@ export function WorkflowsView({
           onCancelRun={handleCancelRun}
           onDeleteRun={handleDeleteRun}
           onReuseRun={handleReuseRun}
+          onChainRun={handleChainRun}
           onOpenGallery={onOpenGallery}
+          onNotify={notifyToast}
         />
       )}
 
@@ -439,11 +559,17 @@ export function WorkflowsView({
         open={editorState.open}
         mode={editorState.mode}
         initialTemplate={editorState.template}
+        initialDraft={editorState.draft}
         modelBackends={modelBackends}
         saving={editorSaving}
         error={editorError}
         onClose={() =>
-          setEditorState({ open: false, mode: "create", template: null })
+          setEditorState({
+            open: false,
+            mode: "create",
+            template: null,
+            draft: null,
+          })
         }
         onSave={handleSaveTemplate}
       />

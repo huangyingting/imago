@@ -192,11 +192,15 @@ describe("Gallery selection", () => {
 
   it("keeps a failed bulk deletion actionable and focused", async () => {
     const harness = await mount([image("one")]);
-    vi.spyOn(api, "deleteImages").mockRejectedValue(new Error("disk is busy"));
+    const remove = vi
+      .spyOn(api, "deleteImages")
+      .mockRejectedValue(new Error("disk is busy"));
 
     await enterSelection(harness);
     await harness.act(async () => {
       cards(harness)[0]?.click();
+    });
+    await harness.act(async () => {
       selectionButton(harness, "Delete")?.click();
     });
     const confirmDelete = selectionButton(harness, "Delete")!;
@@ -206,6 +210,7 @@ describe("Gallery selection", () => {
       await Promise.resolve();
     });
 
+    expect(remove).toHaveBeenCalledWith(["one"]);
     expect(harness.container.textContent).toContain("Delete 1 permanently?");
     expect(document.activeElement).toBe(confirmDelete);
     expect(confirmDelete.disabled).toBe(false);

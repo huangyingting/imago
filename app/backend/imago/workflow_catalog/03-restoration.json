@@ -1,0 +1,303 @@
+{
+  "templates": [
+    {
+      "id": "old-photo-restoration",
+      "name": "Old Photo Restoration & Colorization",
+      "description": "Batch-restore aged, scratched, faded, or monochrome photographs at each photo's native aspect ratio while preserving faces and layout.",
+      "i18n": {
+        "zh-CN": {
+          "name": "老照片批量修复与上色",
+          "description": "按原图尺寸批量清除划痕、折痕、霉斑与褪色，恢复清晰人像与自然色彩，严格保留原有五官与构图。"
+        }
+      },
+      "category": "restoration",
+      "execution_mode": "per_image",
+      "required_reference_mode": "instruction",
+      "produces": ["restored", "photo"],
+      "accepts": ["photo", "restored", "any"],
+      "slots": [
+        {
+          "key": "photo",
+          "label": "Old photos to restore",
+          "role": "source",
+          "required": true,
+          "multiple": true,
+          "max_items": 100,
+          "mask": false,
+          "fallback_text": "the photograph",
+          "description": "Drop one or many scanned or photographed vintage images.",
+          "i18n": {
+            "zh-CN": {
+              "label": "待修复的老照片（可批量）",
+              "description": "上传一张或多张老照片扫描件或翻拍图。"
+            }
+          }
+        }
+      ],
+      "default_prompt": "Restore {{photo}} into a clean, sharp, high-resolution photograph: completely remove scratches, creases, dust specks, water stains, and paper tears; recover crisp natural facial details, clothing textures, and background clarity; restore realistic natural colors and balanced tonal contrast while strictly preserving every person's exact facial identity, expression, clothing, pose, and original composition.",
+      "defaults": {
+        "use_source_size": true,
+        "toggles": { "snapback": false },
+        "seed_strategy": "fixed"
+      }
+    },
+    {
+      "id": "subtle-photo-cleanup",
+      "name": "Subtle Photo Cleanup (Pixel-Preserving)",
+      "description": "Batch-remove dust, blemishes, and minor defects while blending untouched pixels back from the original image where supported.",
+      "i18n": {
+        "zh-CN": {
+          "name": "无损精修去瑕（原像素保留）",
+          "description": "批量去除灰尘、细小划痕与杂毛，同时对未修改区域自动启用原图高保真融合。"
+        }
+      },
+      "category": "restoration",
+      "execution_mode": "per_image",
+      "required_reference_mode": "instruction",
+      "produces": ["restored", "photo"],
+      "accepts": ["photo", "portrait", "product", "restored", "any"],
+      "slots": [
+        {
+          "key": "photo",
+          "label": "Photos to clean up",
+          "role": "source",
+          "required": true,
+          "multiple": true,
+          "max_items": 100,
+          "mask": false,
+          "fallback_text": "the photograph",
+          "description": "Upload one or many photos for conservative localized cleanup.",
+          "i18n": {
+            "zh-CN": {
+              "label": "待精修去瑕的照片（可批量）",
+              "description": "适合已较清晰、仅需去除细小瑕疵或噪点的成片。"
+            }
+          }
+        }
+      ],
+      "default_prompt": "Gently clean up {{photo}} by removing dust spots, small scratches, stray hairs, and minor surface flaws while leaving the lighting, color grading, facial features, and untouched background completely unchanged.",
+      "defaults": {
+        "use_source_size": true,
+        "toggles": { "snapback": true },
+        "seed_strategy": "fixed"
+      }
+    },
+    {
+      "id": "batch-photo-colorize",
+      "name": "Batch B&W & Sepia Photo Colorization",
+      "description": "Colorize monochrome, faded, or sepia-tinted archival photos in batch while neutralizing yellow casts and preserving faces and details.",
+      "i18n": {
+        "zh-CN": {
+          "name": "黑白/泛黄老照片批量上色",
+          "description": "针对黑白或泛黄褐色老照片一键去除色偏、还原真实自然肤色与环境色彩。"
+        }
+      },
+      "category": "restoration",
+      "execution_mode": "per_image",
+      "required_reference_mode": "instruction",
+      "produces": ["restored", "photo"],
+      "accepts": ["restored", "photo", "any"],
+      "slots": [
+        {
+          "key": "photo",
+          "label": "Monochrome or sepia photos",
+          "role": "source",
+          "required": true,
+          "multiple": true,
+          "max_items": 100,
+          "mask": false,
+          "fallback_text": "the photograph",
+          "description": "Upload one or many black-and-white, sepia, or faded archival photographs.",
+          "i18n": {
+            "zh-CN": {
+              "label": "黑白或泛黄照片（可批量）",
+              "description": "支持黑白胶片、棕褐色旧照或褪色泛黄的档案照片。"
+            }
+          }
+        }
+      ],
+      "variables": [
+        {
+          "key": "color_style",
+          "label": "Colorization palette",
+          "kind": "select",
+          "default": "natural true-to-life daylight color with accurate skin tones",
+          "required": true,
+          "description": "Target color rendering style.",
+          "i18n": {
+            "zh-CN": {
+              "label": "上色色彩风格",
+              "description": "选择目标彩色还原的胶片或写实色调。"
+            }
+          },
+          "options": [
+            {
+              "value": "natural true-to-life daylight color with accurate skin tones",
+              "label": "Natural true-to-life daylight",
+              "i18n": { "zh-CN": { "label": "真实自然日光还原" } }
+            },
+            {
+              "value": "subtle archival Kodachrome film color palette",
+              "label": "Archival Kodachrome film",
+              "i18n": { "zh-CN": { "label": "复古柯达胶片色彩" } }
+            },
+            {
+              "value": "crisp modern balanced photographic color",
+              "label": "Crisp modern photo color",
+              "i18n": { "zh-CN": { "label": "通透现代摄影色彩" } }
+            }
+          ]
+        }
+      ],
+      "default_prompt": "Transform {{photo}} from monochrome or sepia into a full-color photograph using {{color_style}}: completely neutralize all sepia, yellow, or faded gray casts; render realistic natural skin tones, hair, fabric dyes, foliage, sky, and environmental colors while strictly preserving every person's exact facial identity, expression, pose, clothing details, and original framing.",
+      "defaults": {
+        "use_source_size": true,
+        "toggles": { "snapback": false },
+        "seed_strategy": "fixed"
+      }
+    },
+    {
+      "id": "batch-object-cleanup",
+      "name": "Batch Passerby & Clutter Removal",
+      "description": "Remove unwanted people, wires, trash, or background clutter across a batch of photos with pixel-preserving blending enabled by default.",
+      "i18n": {
+        "zh-CN": {
+          "name": "批量路人与杂物消除",
+          "description": "一键清除旅行照或街拍中的背景路人、电线、垃圾桶或杂物，默认保留主体与未改动区域原像素。"
+        }
+      },
+      "category": "restoration",
+      "execution_mode": "per_image",
+      "required_reference_mode": "instruction",
+      "produces": ["restored", "photo"],
+      "accepts": ["photo", "portrait", "restored", "scene", "any"],
+      "slots": [
+        {
+          "key": "photo",
+          "label": "Photos to declutter",
+          "role": "source",
+          "required": true,
+          "multiple": true,
+          "max_items": 100,
+          "mask": false,
+          "fallback_text": "the photograph",
+          "description": "Upload one or many travel, street, or portrait photos.",
+          "i18n": {
+            "zh-CN": {
+              "label": "待去路人/去杂物照片（可批量）",
+              "description": "适合旅游打卡照、户外街拍与室内杂乱背景清理。"
+            }
+          }
+        }
+      ],
+      "variables": [
+        {
+          "key": "remove_target",
+          "label": "What to remove",
+          "kind": "text",
+          "default": "background passersby, overhead power lines, trash cans, distracting signs, and stray clutter",
+          "required": true,
+          "placeholder": "e.g. tourists in the background, power lines, watermarks, litter",
+          "description": "Objects or distractions to cleanly inpaint away.",
+          "i18n": {
+            "zh-CN": {
+              "label": "要消除的目标对象",
+              "placeholder": "例如：背景游客、电线杆、垃圾桶、角落水印或杂物",
+              "description": "填写希望抹除并自然补全背景的元素（可用英文或简短描述）。"
+            }
+          }
+        }
+      ],
+      "default_prompt": "Cleanly remove {{remove_target}} from {{photo}} and seamlessly reconstruct the occluded background textures, architecture, and ground surfaces to match the surrounding lighting and perspective. Leave the main subject, faces, colors, exposure, and all untouched regions completely unchanged.",
+      "defaults": {
+        "use_source_size": true,
+        "toggles": { "snapback": true },
+        "seed_strategy": "fixed"
+      }
+    },
+    {
+      "id": "batch-relight-atmosphere",
+      "name": "Batch Relighting & Time-of-Day Grading",
+      "description": "Relight flat or overcast photos into golden hour, blue hour, or sculpted daylight in batch while preserving subjects and layout.",
+      "i18n": {
+        "zh-CN": {
+          "name": "批量光影重塑与氛围调光",
+          "description": "将阴天灰暗或平光照片批量重塑为日落黄金时刻、蓝调暮色或通透自然窗光，不改变人物五官与构图。"
+        }
+      },
+      "category": "restoration",
+      "execution_mode": "per_image",
+      "required_reference_mode": "instruction",
+      "produces": ["photo", "scene"],
+      "accepts": ["photo", "portrait", "product", "restored", "scene", "any"],
+      "slots": [
+        {
+          "key": "photo",
+          "label": "Photos to relight",
+          "role": "source",
+          "required": true,
+          "multiple": true,
+          "max_items": 100,
+          "mask": false,
+          "fallback_text": "the photograph",
+          "description": "Upload one or many photos needing cohesive lighting and atmosphere.",
+          "i18n": {
+            "zh-CN": {
+              "label": "待重塑光影的照片（可批量）",
+              "description": "上传一张或多张需要统一光影质感或改变时段氛围的照片。"
+            }
+          }
+        }
+      ],
+      "variables": [
+        {
+          "key": "lighting",
+          "label": "Target lighting & atmosphere",
+          "kind": "select",
+          "default": "warm golden-hour sunset sunlight with soft directional rim glow",
+          "required": true,
+          "description": "Lighting direction, sky mood, and color atmosphere.",
+          "i18n": {
+            "zh-CN": {
+              "label": "目标光影与时段氛围",
+              "description": "统一应用于所有照片的光源方向与天空氛围。"
+            }
+          },
+          "options": [
+            {
+              "value": "warm golden-hour sunset sunlight with soft directional rim glow",
+              "label": "Golden-hour sunset",
+              "i18n": { "zh-CN": { "label": "暖金落日黄金时刻" } }
+            },
+            {
+              "value": "cool cinematic blue-hour twilight with warm glowing practical lights",
+              "label": "Cinematic blue hour",
+              "i18n": { "zh-CN": { "label": "电影感蓝调黄昏 + 暖色灯光" } }
+            },
+            {
+              "value": "clean soft Scandinavian overcast daylight with balanced contrast",
+              "label": "Clean Nordic daylight",
+              "i18n": { "zh-CN": { "label": "清透北欧柔和漫射光" } }
+            },
+            {
+              "value": "sculpted warm indoor window key light with soft natural shadows",
+              "label": "Warm sculpted window light",
+              "i18n": { "zh-CN": { "label": "质感室内暖调斜射窗光" } }
+            },
+            {
+              "value": "bright crisp clear-sky Mediterranean afternoon sunlight",
+              "label": "Clear afternoon sunlight",
+              "i18n": { "zh-CN": { "label": "晴朗通透午后阳光" } }
+            }
+          ]
+        }
+      ],
+      "default_prompt": "Relight {{photo}} with {{lighting}}, updating shadows, highlights, sky atmosphere, and ambient light wrap naturally across the scene while strictly preserving every person's exact facial identity, clothing, pose, architecture, and original composition.",
+      "defaults": {
+        "use_source_size": true,
+        "toggles": { "snapback": false },
+        "seed_strategy": "fixed"
+      }
+    }
+  ]
+}
