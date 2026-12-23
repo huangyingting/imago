@@ -15,7 +15,7 @@ from .. import accel, loaders, sampling
 from ..quantization import parse_quantized_checkpoint
 from ..vae_decode import decode_items, diffusers_tiling_suspended
 from ..components import COMPONENTS, Component, ComponentCache, ComponentRuntime
-from .component_backend import ComponentBackend
+from .component_backend import ComponentBackend, RuntimeSession
 from .base import RefineSettings, RenderRequest, StageTimer, progress_label
 from .configuration import RuntimeEnvironment, bundle_assets, runtime_settings, settings_options
 from .z_image_contract import DENOISE_PROGRAM_ID, DESCRIPTOR, SAMPLER, SCHEDULER
@@ -402,7 +402,7 @@ class ZImageRuntime(ComponentRuntime):
         )
 
     @torch.inference_mode()
-    def decode_latents(self, latents: Tensor) -> Tensor:
+    def decode_vae(self, latents: Tensor) -> Tensor:
         """Decode pipeline latents to BHWC [0, 1], one image at a time, in one
         pass when it fits and otherwise in 1024 px tiles."""
         vae = self.vae
@@ -438,30 +438,7 @@ class ZImageRuntime(ComponentRuntime):
             conditioning, width=width, height=height, steps=settings.steps, seed=seed,
             batch_size=batch, init_latent=self.encode_latents(frame), denoise=settings.denoise,
         )
-        return self.decode_latents(samples)
-
-@dataclass
-class ZImageRenderSession:
-    runtime: ZImageRuntime
-    conditioning: list[Tensor]
-    rendered_prompt: str
-    width: int
-    height: int
-    steps: int
-    batch_size: int
-
-    def sample_latent(self, seed: int) -> Tensor:
-        return self.runtime.sample_latent(
-            self.conditioning,
-            width=self.width,
-            height=self.height,
-            steps=self.steps,
-            seed=seed,
-            batch_size=self.batch_size,
-        )
-
-    def decode(self, latent: Tensor) -> Tensor:
-        return self.runtime.decode_latents(latent)
+        return self.decode_vae(samples)
 
 
 class ZImageBackend(ComponentBackend):
@@ -476,16 +453,18 @@ class ZImageBackend(ComponentBackend):
         *,
         stage: StageTimer,
         say,
-    ) -> ZImageRenderSession:
+    ) -> RuntimeSession:
         say(progress_label(1, "encoding prompt (Z-Image)"))
         with stage("text_encode"):
             prompt_embeds = runtime.encode_prompt(request.prompt)
-        return ZImageRenderSession(
-            runtime=runtime,
-            conditioning=prompt_embeds,
-            rendered_prompt=request.prompt,
-            width=request.width,
-            height=request.height,
-            steps=request.plan.render.denoise.steps,
-            batch_size=request.plan.intent.batch_size,
+        return RuntimeSession(
+            runtime,
+            prompt_embeds,
+            request.prompt,
+            sample_args={
+                "width": request.width,
+                "height": request.height,
+                "steps": request.plan.render.denoise.steps,
+                "batch_size": request.plan.intent.batch_size,
+            },
         )

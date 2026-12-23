@@ -188,7 +188,7 @@ def test_qwen_vae_preserves_independent_image_batch():
     latent = pipeline.vae_encode(torch.rand(4, 16, 24, 3))
     marked = latent.clone()
     marked[:, 0, 0, 0] = torch.tensor([0.1, 0.2, 0.3, 0.4])
-    decoded = pipeline.vae_decode(marked, degrid=False)
+    decoded = pipeline.decode_vae(marked, degrid=False)
 
     assert vae.encoded_shape == (4, 3, 1, 16, 24)
     assert latent.shape == (4, 16, 2, 3)
@@ -213,7 +213,7 @@ def test_decode_vae_can_differ_from_encoding_vae():
     pipeline.install("decode_vae", decoder)
 
     latent = pipeline.vae_encode(torch.rand(1, 16, 24, 3))
-    decoded = pipeline.vae_decode(latent)
+    decoded = pipeline.decode_vae(latent)
 
     assert encoder.encoded_shape == (1, 3, 1, 16, 24)
     assert encoder.decoded_shape is None
@@ -227,7 +227,7 @@ def test_matching_decode_vae_reuses_the_encoding_vae_without_loading_a_decoder()
     encoder = RecordingVAE()
     pipeline.install("vae", encoder)
 
-    assert pipeline.decode_vae is encoder
+    assert pipeline.decode_vae_model is encoder
     assert pipeline.loaded("decode_vae") is None
 
 
@@ -1020,7 +1020,7 @@ def test_suppress_vae_nyquist_grid_removes_a_lattice_over_texture_with_auto_limi
     assert _lattice_amplitude((cleaned - smooth)[interior]).item() < NYQUIST_GRID_FLOOR
 
 
-def test_krea2_vae_decode_suppresses_2px_checkerboard():
+def test_krea2_decode_vae_suppresses_2px_checkerboard():
     class CheckerboardVAE:
         def decode(self, z):
             b, _, t, h, w = z.shape
@@ -1032,12 +1032,12 @@ def test_krea2_vae_decode_suppresses_2px_checkerboard():
 
     pipe = Krea2Pipeline(Krea2Models(device="cpu", dtype=torch.float32))
     pipe.install("vae", CheckerboardVAE())
-    decoded = pipe.vae_decode(torch.zeros(1, 16, 4, 4))
+    decoded = pipe.decode_vae(torch.zeros(1, 16, 4, 4))
 
     assert decoded.shape == (1, 32, 32, 3)
     assert (decoded[:, 4:-4, 4:-4, :] - 0.5).abs().max().item() < 1e-6
 
-    raw = pipe.vae_decode(torch.zeros(1, 16, 4, 4), degrid=False)
+    raw = pipe.decode_vae(torch.zeros(1, 16, 4, 4), degrid=False)
     assert (raw[:, 4:-4, 4:-4, :] - 0.5).abs().min().item() > 0.014
 
 
@@ -1106,7 +1106,7 @@ def test_krea_decode_goes_straight_to_tiled_when_free_memory_is_short(monkeypatc
         lambda decode, latent, **_tiling: calls.append(tuple(latent.shape)) or decode(latent),
     )
 
-    pipeline.vae_decode(torch.zeros(2, 16, 4, 6), degrid=False)
+    pipeline.decode_vae(torch.zeros(2, 16, 4, 6), degrid=False)
 
     assert calls == [(1, 16, 1, 4, 6)] * 2
 

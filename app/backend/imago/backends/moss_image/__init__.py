@@ -19,7 +19,7 @@ from ...models.flux2_vae import decode_flux2, flux2_vae_component, load_flux2_va
 from ...quantization import attach_low_rank_adapter, parse_quantized_checkpoint
 from ...components import COMPONENTS, Component, ComponentCache, ComponentRuntime
 
-from ..component_backend import ComponentBackend
+from ..component_backend import ComponentBackend, RuntimeSession
 from ..base import RefineSettings, RenderRequest, StageTimer, progress_label
 from ..configuration import RuntimeEnvironment, bundle_assets, runtime_settings, settings_options
 from .lora_checks import lora_target, require_moss_lora
@@ -479,7 +479,7 @@ class MossRuntime(ComponentRuntime):
         return (z - bn.running_mean.view(1, -1, 1, 1)) / (bn.running_var + eps).sqrt().view(1, -1, 1, 1)
 
     @torch.inference_mode()
-    def decode(self, noise: Tensor) -> Tensor:
+    def decode_vae(self, noise: Tensor) -> Tensor:
         vae = self._ensure_decode_vae()
         bn, eps = vae.bn, vae.config.batch_norm_eps
         z = noise * (bn.running_var + eps).sqrt().view(1, -1, 1, 1) + bn.running_mean.view(1, -1, 1, 1)
@@ -504,38 +504,7 @@ class MossRuntime(ComponentRuntime):
             uncond_skip_layers=(), uncond_skip_percent=(0.0, 0.0),
             init_latent=self.encode_image(frame), denoise=settings.denoise,
         )
-        return self.decode(refined)
-
-
-@dataclass
-class MossRenderSession:
-    runtime: Any
-    conditioning: Tensor
-    negative_conditioning: Tensor | None
-    rendered_prompt: str
-    width: int
-    height: int
-    steps: int
-    cfg: float
-    batch_size: int
-    sampler_name: str
-    scheduler: str
-    uncond_skip_layers: tuple[int, ...]
-    uncond_skip_percent: tuple[float, float]
-
-    def decode(self, latent: Tensor) -> Tensor:
-        return self.runtime.decode(latent)
-
-    def sample_latent(self, seed: int) -> Tensor:
-        return self.runtime.sample_latent(
-            self.conditioning, self.negative_conditioning, width=self.width,
-            height=self.height, steps=self.steps, cfg=self.cfg, seed=seed,
-            batch_size=self.batch_size,
-            sampler_name=self.sampler_name,
-            scheduler=self.scheduler,
-            uncond_skip_layers=self.uncond_skip_layers,
-            uncond_skip_percent=self.uncond_skip_percent,
-        )
+        return self.decode_vae(refined)
 
 
 class MossBackend(ComponentBackend):
@@ -612,7 +581,7 @@ class MossBackend(ComponentBackend):
             "base": {"moss_image": protocol},
         }
 
-    def prepare_render(self, runtime, request: RenderRequest, *, stage: StageTimer, say) -> MossRenderSession:
+    def prepare_render(self, runtime, request: RenderRequest, *, stage: StageTimer, say) -> RuntimeSession:
         denoise = request.plan.render.denoise
         workflow = PROTOCOLS[request.inputs.workflow]
         say(progress_label(1, f"encoding prompt with Qwen3.5 ({self.descriptor.display_name})"))
@@ -620,20 +589,22 @@ class MossBackend(ComponentBackend):
         with stage("text_encode"):
             positive = runtime.encode_prompt(request.prompt)
             negative = runtime.encode_negative(request.inputs.negative_prompt) if denoise.cfg != 1 else None
-        return MossRenderSession(
-            runtime=runtime,
-            conditioning=positive,
-            negative_conditioning=negative,
-            rendered_prompt=request.prompt,
-            width=request.width,
-            height=request.height,
-            steps=denoise.steps,
-            cfg=denoise.cfg,
-            batch_size=request.plan.intent.batch_size,
-            sampler_name=denoise.sampler,
-            scheduler=denoise.scheduler,
-            uncond_skip_layers=workflow.uncond_skip_layers,
-            uncond_skip_percent=workflow.uncond_skip_percent,
+        return RuntimeSession(
+            runtime,
+            positive,
+            request.prompt,
+            sample_args={
+                "negative": negative,
+                "width": request.width,
+                "height": request.height,
+                "steps": denoise.steps,
+                "cfg": denoise.cfg,
+                "batch_size": request.plan.intent.batch_size,
+                "sampler_name": denoise.sampler,
+                "scheduler": denoise.scheduler,
+                "uncond_skip_layers": workflow.uncond_skip_layers,
+                "uncond_skip_percent": workflow.uncond_skip_percent,
+            },
         )
 
 

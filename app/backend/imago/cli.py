@@ -2055,36 +2055,12 @@ def main(argv: list[str] | None = None) -> int:
                 _render(cfg)
                 return 0
             if mode == "theme":
-                if runtime is None:
-                    _render_theme(cfg, args.theme, args.prompt_count)
-                else:
-                    if submitted_jobs is None:
-                        raise RuntimeError(
-                            "service mode requires a submitted-job queue"
-                        )
-                    _render_theme(
-                        cfg,
-                        args.theme,
-                        args.prompt_count,
-                        runtime,
-                        submitted_jobs,
-                        stop_event,
-                    )
-                    _run_submitted_idle(
-                        cfg,
-                        submitted_jobs,
-                        runtime,
-                        stop_event,
-                        idle_scheduler,
-                        idle_queue,
-                    )
-                    runtime.stopping()
-                return 0
-
-            if source_spec is None:
-                raise RuntimeError("source mode requires a resolved source specification")
-            result = (
-                _run_source_queue(
+                _render_theme(cfg, args.theme, args.prompt_count, runtime, submitted_jobs, stop_event)
+                result = 0
+            else:
+                if source_spec is None:
+                    raise RuntimeError("source mode requires a resolved source specification")
+                result = _run_source_queue(
                     cfg,
                     source_spec,
                     args.reconcile_interval,
@@ -2095,34 +2071,17 @@ def main(argv: list[str] | None = None) -> int:
                     idle_scheduler,
                     idle_queue,
                 )
-                if runtime is not None
-                else _run_source_queue(
-                    cfg,
-                    source_spec,
-                    args.reconcile_interval,
-                )
-            )
             if runtime is not None:
+                # The service keeps serving submitted and idle jobs after
+                # its source or theme is done.
                 if submitted_jobs is None:
-                    raise RuntimeError(
-                        "service mode requires a submitted-job queue"
-                    )
-                _run_submitted_idle(
-                    cfg,
-                    submitted_jobs,
-                    runtime,
-                    stop_event,
-                    idle_scheduler,
-                    idle_queue,
-                )
+                    raise RuntimeError("service mode requires a submitted-job queue")
+                _run_submitted_idle(cfg, submitted_jobs, runtime, stop_event, idle_scheduler, idle_queue)
                 runtime.stopping()
             return result
     except KeyboardInterrupt:
         logger.warning("interrupted; the active prompt remains pending for the next run")
         return 130
-    except (PipelineOutOfMemoryError, MemoryAdmissionError) as exc:
-        logger.error("%s", exc, exc_info=logger.isEnabledFor(logging.DEBUG))
-        return 1
     except torch.cuda.OutOfMemoryError:
         logger.error(
             "CUDA out of memory outside a tracked stage; reduce batch-size or resolution",
@@ -2130,6 +2089,8 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 1
     except (
+        PipelineOutOfMemoryError,
+        MemoryAdmissionError,
         batch.AlreadyRunningError,
         batch.SourceWatchError,
         batch.ThemeProgressError,

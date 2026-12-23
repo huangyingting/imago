@@ -6,6 +6,7 @@ import pytest
 import torch
 from safetensors.torch import save_file
 
+from imago.backends.krea2_pipeline import Krea2Pipeline
 from imago import dlss5, job_requests, jobs, metadata, resolution, upscale, workflow, workflow_config
 from imago.dlss5nr import DLSS5NR, geometry_from_valid
 from imago.dlss5nr.preprocess import make_features
@@ -387,13 +388,15 @@ def test_dlss_placement_runs_once_at_actual_resolution(
         def encode_prompt(self, *_args, **_kwargs):
             return torch.zeros(1)
 
+        sample_latent = Krea2Pipeline.sample_latent
+
         def empty_latent(self, *_args):
             return torch.zeros(1)
 
         def sample(self, *_args, **_kwargs):
             return torch.zeros(1)
 
-        def vae_decode(self, _samples, *, degrid=True):
+        def decode_vae(self, _samples, *, degrid=True):
             return base
 
     def resize(image):

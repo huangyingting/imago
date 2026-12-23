@@ -255,7 +255,7 @@ def test_krea_samples_the_plans_program_not_the_requested_sampling():
     """A fixed workflow is a complete program: requested steps, CFG and
     sampler give way to it when Krea 2 samples."""
     from imago.backends.base import RenderInputs, RenderRequest
-    from imago.backends.krea2 import Krea2RenderSession
+    from imago.backends.krea2_pipeline import Krea2Pipeline
 
     cfg = _cfg(workflow="fast", steps=30, cfg=4.0, sampler_name="er_sde", scheduler="beta")
     plan = resolve_execution_plan(cfg)
@@ -273,10 +273,7 @@ def test_krea_samples_the_plans_program_not_the_requested_sampling():
         plan=plan, prompt="a harbour", width=64, height=64,
         inputs=RenderInputs.from_config(cfg, plan.render.conditioning.protocol),
     )
-    session = Krea2RenderSession(
-        runtime=Runtime(), request=request, conditioning=None, negative_conditioning=None, rendered_prompt="a harbour",
-    )
-    session.sample_latent(1)
+    Krea2Pipeline.sample_latent(Runtime(), None, seed=1, request=request)
     denoise = plan.render.denoise
     assert calls == [(denoise.steps, denoise.cfg, denoise.sampler, denoise.scheduler)]
     assert (denoise.steps, denoise.cfg) != (30, 4.0)

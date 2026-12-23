@@ -150,6 +150,11 @@ def _feature_pairs(
     }
 
 
+def _axis_values(scenario: ScenarioSpec, axes: Iterable[str]) -> set[tuple[str, str]]:
+    """The ``(axis, value)`` pairs ``scenario`` declares on ``axes``."""
+    return {(axis, scenario.attributes[axis]) for axis in axes if axis in scenario.attributes}
+
+
 def select_scenarios(
     profile: EvaluationProfile,
     protocol: str,
@@ -217,11 +222,7 @@ def select_scenarios(
         seen_values: set[tuple[str, str]] = set()
         seen_pairs: set[tuple[str, str, str, str]] = set()
         for scenario in chosen:
-            seen_values.update(
-                (axis, scenario.attributes[axis])
-                for axis in profile.coverage_axes
-                if axis in scenario.attributes
-            )
+            seen_values.update(_axis_values(scenario, profile.coverage_axes))
             seen_pairs.update(
                 _feature_pairs(scenario, profile.coverage_pairs)
             )
@@ -231,11 +232,7 @@ def select_scenarios(
         while remaining and len(chosen) < limit:
             ranked: list[tuple[int, int, ScenarioSpec]] = []
             for index, scenario in enumerate(remaining):
-                values = {
-                    (axis, scenario.attributes[axis])
-                    for axis in profile.coverage_axes
-                    if axis in scenario.attributes
-                }
+                values = _axis_values(scenario, profile.coverage_axes)
                 pairs = _feature_pairs(scenario, profile.coverage_pairs)
                 score = (
                     len(values - seen_values) * 10
@@ -248,11 +245,7 @@ def select_scenarios(
             )
             chosen.append(winner)
             remaining.remove(winner)
-            seen_values.update(
-                (axis, winner.attributes[axis])
-                for axis in profile.coverage_axes
-                if axis in winner.attributes
-            )
+            seen_values.update(_axis_values(winner, profile.coverage_axes))
             seen_pairs.update(
                 _feature_pairs(winner, profile.coverage_pairs)
             )
@@ -262,9 +255,7 @@ def select_scenarios(
         selected = list(candidates)
     else:
         selected = []
-        protocol_order = ("quick", "standard", "deep")
-        requested_index = protocol_order.index(protocol)
-        for level in protocol_order[: requested_index + 1]:
+        for level in EVALUATION_PROTOCOLS[: EVALUATION_PROTOCOLS.index(protocol) + 1]:
             budget = profile.budgets.get(level)
             if budget is None:
                 continue
@@ -279,11 +270,7 @@ def select_scenarios(
     seen_pairs: set[tuple[str, str, str, str]] = set()
     reasons: dict[str, list[str]] = {}
     for scenario in selected:
-        values = {
-            (axis, scenario.attributes[axis])
-            for axis in profile.coverage_axes
-            if axis in scenario.attributes
-        }
+        values = _axis_values(scenario, profile.coverage_axes)
         pairs = _feature_pairs(scenario, profile.coverage_pairs)
         new_values = values - seen_values
         new_pairs = pairs - seen_pairs

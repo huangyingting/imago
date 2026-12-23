@@ -319,7 +319,7 @@ def _run_controlled_target(
         scheduler=scheduler, denoise=1.0, disable_pbar=False, latent_is_empty=True,
         runtime_adapter_windows=windows,
     )
-    return pipe.vae_decode(samples, degrid=degrid), depth
+    return pipe.decode_vae(samples, degrid=degrid), depth
 
 
 @torch.no_grad()
@@ -371,7 +371,7 @@ def run(
         scheduler,
         latent_is_empty=True,
     )
-    source = pipe.vae_decode(source_samples, degrid=degrid)
+    source = pipe.decode_vae(source_samples, degrid=degrid)
     image, depth = _run_controlled_target(
         pipe,
         source=source,

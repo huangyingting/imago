@@ -4,6 +4,7 @@ import pytest
 import torch
 from transformers import Qwen2Tokenizer
 
+from imago.backends.krea2_pipeline import Krea2Pipeline
 from imago import metadata, workflow, workflow_config
 from imago.cli_options import build_config_parser, config_from_args
 from imago.backends import krea2_conditioning
@@ -156,6 +157,8 @@ def test_workflow_uses_positive_only_path_when_guidance_is_disabled(
             calls.append(("positive", prompt))
             return torch.zeros(1, 3, 8)
 
+        sample_latent = Krea2Pipeline.sample_latent
+
         @staticmethod
         def empty_latent(width, height, batch_size):
             return torch.zeros(batch_size, 16, height // 8, width // 8)
@@ -173,7 +176,7 @@ def test_workflow_uses_positive_only_path_when_guidance_is_disabled(
             return latent
 
         @staticmethod
-        def vae_decode(_samples, *, degrid=True):
+        def decode_vae(_samples, *, degrid=True):
             return torch.zeros(1, 32, 32, 3)
 
     prepare_workflow(monkeypatch, Pipeline())
@@ -210,6 +213,8 @@ def test_workflow_routes_weighted_negative_to_independent_branch(
             calls.append(("negative", prompt))
             return negative_cond
 
+        sample_latent = Krea2Pipeline.sample_latent
+
         @staticmethod
         def empty_latent(width, height, batch_size):
             return torch.zeros(batch_size, 16, height // 8, width // 8)
@@ -227,7 +232,7 @@ def test_workflow_routes_weighted_negative_to_independent_branch(
             return latent
 
         @staticmethod
-        def vae_decode(_samples, *, degrid=True):
+        def decode_vae(_samples, *, degrid=True):
             return torch.zeros(1, 32, 32, 3)
 
     prepare_workflow(monkeypatch, Pipeline())
@@ -274,6 +279,8 @@ def test_workflow_routes_grounded_weighted_negative(monkeypatch):
         def prepare_edit_sources(*_args, **_kwargs):
             return [torch.zeros(1, 16, 4, 4)]
 
+        sample_latent = Krea2Pipeline.sample_latent
+
         @staticmethod
         def empty_latent(width, height, batch_size):
             return torch.zeros(batch_size, 16, height // 8, width // 8)
@@ -291,7 +298,7 @@ def test_workflow_routes_grounded_weighted_negative(monkeypatch):
             return latent
 
         @staticmethod
-        def vae_decode(_samples, *, degrid=True):
+        def decode_vae(_samples, *, degrid=True):
             return torch.zeros(1, 32, 32, 3)
 
     loaded = workflow.LoadedInput(

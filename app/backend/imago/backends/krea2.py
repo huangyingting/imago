@@ -2,18 +2,16 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable
 
-from torch import Tensor
-
 from .. import depth_estimation, loaders
 from . import krea2_assets, krea2_loading, krea2_relay
-from .krea2_pipeline import Krea2Models, Krea2Pipeline, RuntimeAdapterWindow
+from .krea2_pipeline import Krea2Models, Krea2Pipeline, runtime_adapter_windows
 from ..planning import resolve_execution_plan
 from .base import MultipassRender, RenderRequest, StageTimer, prefetch, progress_label
-from .component_backend import ComponentBackend
+from .component_backend import ComponentBackend, RuntimeSession
 from .configuration import RuntimeEnvironment, runtime_settings
 from .krea2_contract import DESCRIPTOR, IDENTITY, IDENTITY_EDIT_SYSTEM_PROMPT, STRUCTURE, STYLE, bundled_asset
 from ..metadata import _model_id
@@ -42,87 +40,6 @@ def model_config(environment: RuntimeEnvironment, plan: ExecutionPlan) -> Krea2M
         ),
         **runtime_settings(environment, plan),
     )
-
-
-def runtime_adapter_windows(
-    plan: ExecutionPlan,
-) -> tuple[RuntimeAdapterWindow, ...]:
-    return tuple(
-        RuntimeAdapterWindow(adapter_id, phase.start_step, phase.end_step)
-        for phase in plan.render.denoise.phases
-        for adapter_id in phase.active_runtime_adapters
-    )
-
-
-@dataclass
-class Krea2RenderSession:
-    """Encoded Krea 2 conditioning plus prepared reference latents."""
-
-    runtime: Any
-    request: RenderRequest
-    conditioning: Any
-    negative_conditioning: Any
-    rendered_prompt: str
-    source_latents: list[Tensor] | None = None
-    subject_boost_mask: Tensor | None = None
-
-    def decode(self, latent: Tensor) -> Tensor:
-        return self.runtime.vae_decode(latent, degrid=self.request.inputs.vae_degrid)
-
-
-    def sample_latent(self, seed: int) -> Tensor:
-        pipe = self.runtime
-        request = self.request
-        cfg = request.inputs
-        # The plan's program decides the sampling: a fixed workflow replaces
-        # whatever the request asked for.
-        denoise = request.plan.render.denoise
-        width, height = request.width, request.height
-        latent = pipe.empty_latent(width, height, cfg.batch_size)
-        if cfg.conditioning == "style-reference":
-            samples = pipe.sample_style_reference(
-                self.conditioning,
-                self.source_latents,
-                latent,
-                seed,
-                denoise.steps,
-                denoise.sampler,
-                denoise.scheduler,
-                source_cache_key=request.reference_keys,
-            )
-        elif cfg.conditioning == "identity":
-            samples = pipe.sample_edit(
-                self.conditioning,
-                self.source_latents,
-                latent,
-                seed,
-                denoise.steps,
-                denoise.cfg,
-                denoise.sampler,
-                denoise.scheduler,
-                negative_cond=self.negative_conditioning,
-                subject_boost=cfg.edit_subject_boost,
-                scene_boost=cfg.edit_scene_boost,
-                subject_boost_mask=self.subject_boost_mask,
-                prompt_adherence_strength=cfg.prompt_adherence_strength,
-                prompt_adherence_text_scale=cfg.prompt_adherence_text_scale,
-                source_cache_key=(request.reference_keys, width, height),
-                negative_guidance_strength=cfg.negative_guidance_strength,
-                negative_guidance_steps=cfg.negative_guidance_steps,
-            )
-        else:
-            samples = pipe.sample(
-                self.conditioning, latent, seed, denoise.steps, denoise.cfg,
-                denoise.sampler, denoise.scheduler,
-                latent_is_empty=True,
-                prompt_adherence_strength=cfg.prompt_adherence_strength,
-                prompt_adherence_text_scale=cfg.prompt_adherence_text_scale,
-                negative_cond=self.negative_conditioning,
-                negative_guidance_strength=cfg.negative_guidance_strength,
-                negative_guidance_steps=cfg.negative_guidance_steps,
-                runtime_adapter_windows=runtime_adapter_windows(request.plan),
-            )
-        return samples
 
 
 class Krea2Backend(ComponentBackend):
@@ -315,7 +232,7 @@ class Krea2Backend(ComponentBackend):
         *,
         stage: StageTimer,
         say: Callable[[str], None],
-    ) -> Krea2RenderSession:
+    ) -> RuntimeSession:
         pipe = runtime
         cfg = request.inputs
         prompt = request.prompt
@@ -373,31 +290,25 @@ class Krea2Backend(ComponentBackend):
                     f"{min(cfg.negative_guidance_steps, request.plan.render.denoise.steps)} steps"
                 )
 
-            session = Krea2RenderSession(
-                runtime=pipe,
-                request=request,
-                conditioning=cond,
-                negative_conditioning=negative_cond,
-                rendered_prompt=prompt,
-            )
+            source_latents = subject_boost_mask = None
             plural = "s" if len(references) != 1 else ""
             if cfg.conditioning == "style-reference":
                 say(f"preparing {len(references)} style reference{plural}")
                 with stage("style_reference_source_encode"):
-                    session.source_latents = pipe.prepare_style_reference_sources(
+                    source_latents = pipe.prepare_style_reference_sources(
                         references, reference_keys=keys,
                     )
             elif cfg.conditioning == "identity":
                 say(f"preparing {len(references)} edit reference{plural}")
                 with stage("edit_source_encode"):
-                    session.source_latents = pipe.prepare_edit_sources(
+                    source_latents = pipe.prepare_edit_sources(
                         references,
                         request.width,
                         request.height,
                         reference_keys=keys,
                     )
                     if "subject_mask" in request.masks:
-                        session.subject_boost_mask = pipe.prepare_edit_mask(
+                        subject_boost_mask = pipe.prepare_edit_mask(
                             request.masks["subject_mask"],
                             references[-1],
                             request.width,
@@ -405,7 +316,18 @@ class Krea2Backend(ComponentBackend):
                         )
             wait_for_dit()
             dit_awaited = True
-            return session
+            return RuntimeSession(
+                pipe,
+                cond,
+                prompt,
+                sample_args={
+                    "request": request,
+                    "negative": negative_cond,
+                    "source_latents": source_latents,
+                    "subject_boost_mask": subject_boost_mask,
+                },
+                decode_args={"degrid": cfg.vae_degrid},
+            )
         finally:
             if not dit_awaited:
                 try:

@@ -25,6 +25,8 @@ FLOAT8_DTYPES = tuple(
     )
     if (dtype := getattr(torch, name, None)) is not None
 )
+#: FP8 backends that keep the weights in FP8 and run kernels on them.
+FP8_KERNEL_BACKENDS = frozenset({"native", "marlin"})
 AUTO_CONVERT_HEADROOM_BYTES = 12 * 1024**3
 _ADAPTERS_NAME = "_quant_lora_adapters"
 _AUTO_MEMORY_LOCK = threading.RLock()

@@ -1979,7 +1979,7 @@ def test_main_routes_configured_input_mode(
     monkeypatch.setattr(
         cli,
         "_run_source_queue",
-        lambda _cfg, source, interval: calls.append(
+        lambda _cfg, source, interval, *_service: calls.append(
             ("source", source, interval)
         ) or 0,
     )
@@ -1987,7 +1987,7 @@ def test_main_routes_configured_input_mode(
     monkeypatch.setattr(
         cli,
         "_render_theme",
-        lambda _cfg, theme, prompt_count: calls.append(
+        lambda _cfg, theme, prompt_count, *_service: calls.append(
             ("theme", theme, prompt_count)
         ),
     )

@@ -27,6 +27,7 @@ from starlette.requests import Request as StarletteRequest
 from starlette.responses import JSONResponse, Response
 from starlette.types import ASGIApp
 
+from .image_description import SUPPORTED_CONTENT_TYPES
 from .limits import BASE_ONLY_PRESET, MAX_PROMPT_LENGTH, MAX_SEED, MAX_THUMBNAIL_SIDE
 from .resolution import ratio_dimensions
 
@@ -56,7 +57,7 @@ MAX_FULL_IMAGE_BYTES = 32 * 1024 * 1024
 MAX_MCP_REQUEST_BYTES = 1024 * 1024
 MCP_STARTUP_TIMEOUT = 15.0
 MCP_SHUTDOWN_TIMEOUT = 15.0
-IMAGE_MEDIA_TYPES = frozenset({"image/jpeg", "image/png", "image/webp"})
+IMAGE_MEDIA_TYPES = frozenset(SUPPORTED_CONTENT_TYPES)
 
 
 class ImagoApiError(RuntimeError):

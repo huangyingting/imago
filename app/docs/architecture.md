@@ -708,10 +708,14 @@ each image's hash by role, with the mode, to output provenance.
 A backend registers a factory under its id. `resolve_backend(plan)` selects the
 backend named by the plan's foundation. For a
 single-pass render the workflow calls `backend.runtime(cfg, plan)`, then
-`backend.prepare_render(runtime, RenderRequest(...))`, which returns a
-`RenderSession` that encodes conditioning once and exposes `sample(seed)`
-returning a BHWC image in `[0, 1]`. Finishing and manifests stay in the
-workflow. A plan whose strategy is not `single-pass` (Krea 2's
+`backend.prepare_render(runtime, RenderRequest(...))`, which encodes the
+conditioning once and returns a `RenderSession`: `sample_latent(seed)` then
+`decode(latent)` give a BHWC image in `[0, 1]`. Every built-in backend returns
+the shared `RuntimeSession` (`backends/component_backend.py`), which forwards
+to its runtime's `sample_latent(conditioning, seed=..., **sample_args)` and
+`decode_vae(latent, **decode_args)` and applies diff snapback when the backend
+passes a source; a backend only chooses those arguments. Finishing and
+manifests stay in the workflow. A plan whose strategy is not `single-pass` (Krea 2's
 `visual-relay` and `structure-control`) runs `backend.render_multipass(runtime,
 RenderRequest(...))` on `backend.isolated_runtime`; it returns a
 `MultipassRender` (base image, stage images, rendered prompt) and the workflow
