@@ -27,6 +27,7 @@ import { ImageDetailDrawer } from "../components/ImageDetailDrawer";
 import { Select } from "../components/Select";
 import { Tooltip } from "../components/Tooltip";
 import type { NotificationInput } from "../hooks/useNotifications";
+import { useGallerySelection } from "../hooks/useGallerySelection";
 import { useGalleryWindow } from "../hooks/useGalleryWindow";
 import { type MessageKey, useI18n } from "../i18n";
 import { ApiError, api, errorMessage } from "../lib/api";
@@ -376,24 +377,28 @@ function GalleryViewComponent({
   const [favoriteCount, setFavoriteCount] = useState<number | null>(null);
   const [favoritePendingIds, setFavoritePendingIds] =
     useState<ReadonlySet<string>>(() => new Set());
-  const [selectionMode, setSelectionMode] = useState(false);
-  const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(
-    () => new Set(),
-  );
-  const [bulkBusy, setBulkBusy] = useState<"delete" | "download" | null>(null);
-  const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
+  const {
+    selectionMode,
+    setSelectionMode,
+    selectedIds,
+    setSelectedIds,
+    bulkBusy,
+    setBulkBusy,
+    confirmBulkDelete,
+    setConfirmBulkDelete,
+    bulkDeleteKeepRef,
+    bulkDeleteTriggerRef,
+    selectionModeButtonRef,
+    focusAfterSelectionExitRef,
+    selectionModeRef,
+    selectedIdsRef,
+    anchorRef,
+    replaceSelection,
+    exitSelection,
+    requestBulkDelete,
+    cancelBulkDelete,
+  } = useGallerySelection(maxBulkIds);
   const bulkDeleteQuestionId = useId();
-  const bulkDeleteKeepRef = useRef<HTMLButtonElement>(null);
-  const bulkDeleteTriggerRef = useRef<HTMLButtonElement>(null);
-  const selectionModeButtonRef = useRef<HTMLButtonElement>(null);
-  const bulkDeleteOriginRef = useRef<HTMLElement | null>(null);
-  const restoreBulkDeleteFocusRef = useRef(false);
-  const focusAfterSelectionExitRef = useRef(false);
-  const selectionModeRef = useRef(selectionMode);
-  selectionModeRef.current = selectionMode;
-  const selectedIdsRef = useRef<ReadonlySet<string>>(selectedIds);
-  selectedIdsRef.current = selectedIds;
-  const anchorRef = useRef<string | null>(null);
   const controllerRef = useRef<AbortController | null>(null);
   // Focus is an action request, not persistent selection state.
   const handledFocusRef = useRef<number | null>(null);
@@ -605,59 +610,6 @@ function GalleryViewComponent({
     },
     [locale, onNotify, removeImages, t],
   );
-
-  const replaceSelection = useCallback((ids: Iterable<string>) => {
-    const next = new Set<string>();
-    for (const id of ids) {
-      next.add(id);
-      if (next.size === maxBulkIds) break;
-    }
-    selectedIdsRef.current = next;
-    setSelectedIds(next);
-  }, [maxBulkIds]);
-
-  const exitSelection = useCallback((restoreFocus = false) => {
-    if (restoreFocus) focusAfterSelectionExitRef.current = true;
-    anchorRef.current = null;
-    setConfirmBulkDelete(false);
-    setSelectionMode(false);
-    replaceSelection([]);
-  }, [replaceSelection]);
-
-  const requestBulkDelete = useCallback((origin?: HTMLElement | null) => {
-    bulkDeleteOriginRef.current =
-      origin
-      ?? (document.activeElement instanceof HTMLElement
-        ? document.activeElement
-        : null);
-    setConfirmBulkDelete(true);
-  }, []);
-
-  const cancelBulkDelete = useCallback(() => {
-    restoreBulkDeleteFocusRef.current = true;
-    setConfirmBulkDelete(false);
-  }, []);
-
-  useEffect(() => {
-    if (confirmBulkDelete) {
-      bulkDeleteKeepRef.current?.focus({ preventScroll: true });
-    } else if (restoreBulkDeleteFocusRef.current) {
-      restoreBulkDeleteFocusRef.current = false;
-      const origin = bulkDeleteOriginRef.current;
-      if (origin?.isConnected) {
-        origin.focus({ preventScroll: true });
-      } else {
-        bulkDeleteTriggerRef.current?.focus({ preventScroll: true });
-      }
-    }
-  }, [confirmBulkDelete]);
-
-  useEffect(() => {
-    if (!selectionMode && focusAfterSelectionExitRef.current) {
-      focusAfterSelectionExitRef.current = false;
-      selectionModeButtonRef.current?.focus({ preventScroll: true });
-    }
-  }, [selectionMode]);
 
   useEffect(() => {
     const handleEscape = (event: globalThis.KeyboardEvent) => {
