@@ -385,18 +385,11 @@ class StateStoreTests(unittest.TestCase):
         ):
             StateStore(state_path)
 
-    def test_upgrades_an_unversioned_state_file_once_keeping_latches(self):
-        # One release only, with state_upgrade.
-        state_path = self.write_state({"vm-one": {"recovery_lockout": True}})
+    def test_rejects_unversioned_state(self):
+        state_path = self.write_state({"vm-one": dict(DEFAULT_VM_STATE)})
 
-        StateStore(state_path)
-
-        with open(state_path, encoding="utf-8") as fh:
-            written = json.load(fh)
-        self.assertEqual(written["schema_version"], 1)
-        self.assertEqual(set(written["vms"]["vm-one"]), set(DEFAULT_VM_STATE))
-        self.assertTrue(written["vms"]["vm-one"]["recovery_lockout"])
-        self.assertTrue(StateStore(state_path).get_vm_state("vm-one")["recovery_lockout"])
+        with self.assertRaisesRegex(StateStoreError, "schema_version must be 1"):
+            StateStore(state_path)
 
     def test_rejects_other_schema_versions_and_extra_top_level_keys(self):
         for document in (
@@ -705,33 +698,22 @@ class BlobStateStoreTests(unittest.TestCase):
             {"vm-one": {**DEFAULT_VM_STATE, "start_retry_attempts": 2}}
         ))
 
-    def test_upgrades_an_unversioned_blob_once_keeping_latches(self):
-        # One release only, with state_upgrade.
+    def test_rejects_unversioned_blob(self):
         downloader = Mock()
-        downloader.readall.return_value = json.dumps({
-            "vm-one": {"permanently_disabled": True, "service_states": {
-                "imago": {"cloud_recovery_issued": True},
-            }},
-        }).encode()
+        downloader.readall.return_value = b'{"vm-one": {}}'
         downloader.properties = SimpleNamespace(etag='"old-etag"')
         blob_client = Mock()
         blob_client.download_blob.return_value = downloader
-        blob_client.upload_blob.return_value = {"etag": '"new-etag"'}
 
         with patch("blob_state_store.BlobClient", return_value=blob_client):
-            store = BlobStateStore(
-                "https://state.blob.core.windows.net", "monitor-state", "state.json", Mock(),
-            )
-
-        payload, kwargs = blob_client.upload_blob.call_args
-        written = json.loads(payload[0])
-        self.assertEqual(written["schema_version"], 1)
-        vm = written["vms"]["vm-one"]
-        self.assertEqual(set(vm), set(DEFAULT_VM_STATE))
-        self.assertTrue(vm["permanently_disabled"])
-        self.assertTrue(vm["service_states"]["imago"]["cloud_recovery_issued"])
-        self.assertEqual(kwargs["etag"], '"old-etag"')
-        self.assertTrue(store.get_vm_state("vm-one")["permanently_disabled"])
+            with self.assertRaisesRegex(StateStoreError, "schema_version must be 1"):
+                BlobStateStore(
+                    "https://state.blob.core.windows.net",
+                    "monitor-state",
+                    "state.json",
+                    Mock(),
+                )
+        blob_client.upload_blob.assert_not_called()
 
     def test_rejects_concurrent_blob_update(self):
         downloader = Mock()

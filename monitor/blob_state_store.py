@@ -49,17 +49,11 @@ class BlobStateStore(BaseStateStore):
                 f"Cannot load monitor state blob {container_name}/{blob_name}: {exc}"
             ) from exc
 
-        # One release only: write the versioned form back before any use.
-        from state_upgrade import upgrade
-
-        data, upgraded = upgrade(data)
         super().__init__(
             validate_state_data(
                 data, f"Monitor state blob {container_name}/{blob_name}"
             )
         )
-        if upgraded:
-            self._save()
 
     def _save(self) -> None:
         try:
