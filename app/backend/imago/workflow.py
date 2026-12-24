@@ -12,7 +12,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any, Callable, Sequence
+from typing import Any, Callable, Mapping, Sequence
 
 import torch
 from . import cuda_capture
@@ -1055,6 +1055,23 @@ def redraw_settings(
     }
 
 
+def refine_runtime(
+    cfg: WorkflowConfig,
+    descriptor: BackendDescriptor,
+    model_name: str,
+    settings: Mapping[str, Any],
+    loras: Sequence[Any] = (),
+) -> tuple[WorkflowConfig, RefineRuntime]:
+    """The configuration and cached runtime of a redraw on ``model_name``:
+    ``cfg`` without references, as :func:`redraw_settings` starts a redraw,
+    with ``settings`` (canvas, sampling, negative prompt)."""
+    refine_cfg = replace(cfg.without_references(), **{**redraw_settings(descriptor, model_name, loras), **settings})
+    runtime = _cached_pipeline(refine_cfg, resolve_execution_plan(refine_cfg))
+    if not isinstance(runtime, RefineRuntime):
+        raise ValueError(f"backend {descriptor.backend_id!r} does not redraw")
+    return refine_cfg, runtime
+
+
 def _redraw(
     cfg: WorkflowConfig,
     image: Tensor,
@@ -1092,19 +1109,15 @@ def _redraw(
             cfg_scale=float(params.cfg),
             negative_guidance_strength=negative_guidance,
         )
-        settings = redraw_settings(descriptor, refine_model, refine_loras)
-        settings.update(
-            width=max(multiple, (width // multiple) * multiple),
-            height=max(multiple, (height // multiple) * multiple),
-            steps=cfg.tiled_redraw_steps,
-            cfg=float(params.cfg),
-            sampler_name=params.sampler_name,
-            scheduler=params.scheduler,
-            negative_prompt=negative_prompt,
-        )
-        refine_cfg = replace(cfg.without_references(), **settings)
-        refine_plan = resolve_execution_plan(refine_cfg)
-        runtime = _cached_pipeline(refine_cfg, refine_plan)
+        _, runtime = refine_runtime(cfg, descriptor, refine_model, {
+            "width": max(multiple, (width // multiple) * multiple),
+            "height": max(multiple, (height // multiple) * multiple),
+            "steps": cfg.tiled_redraw_steps,
+            "cfg": float(params.cfg),
+            "sampler_name": params.sampler_name,
+            "scheduler": params.scheduler,
+            "negative_prompt": negative_prompt,
+        }, refine_loras)
     if not isinstance(runtime, RefineRuntime):
         raise ValueError(f"backend {descriptor.backend_id!r} does not implement tiled redraw")
     _advance_job("tiled-redraw")

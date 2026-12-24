@@ -29,14 +29,14 @@ import torch
 from torch import Tensor
 
 from . import color_match as color_match_mod, image_ops
-from .backends.base import RefineRuntime, RefineSettings, RenderInputs, RenderRequest
+from .backends.base import RefineSettings, RenderInputs, RenderRequest
 from .backends.registry import UnknownBackend, descriptor_for, resolve_backend
 from .backends.render_planning import guidance_plan
 from .bundles import BundleError, backend_for_model
 from .limits import MAX_PROMPT_LENGTH, MAX_SEED
 from .planning import resolve_execution_plan
 from .region_detection import InvalidRegionRequest, decode_mask_data_url
-from .workflow import _INFERENCE_COORDINATOR, _cached_pipeline, redraw_settings
+from .workflow import _INFERENCE_COORDINATOR, _cached_pipeline, redraw_settings, refine_runtime
 from .workflow_config import WorkflowConfig
 
 logger = logging.getLogger(__name__)
@@ -525,36 +525,23 @@ def _run_crop_refine(
     seed: int,
 ) -> Tensor:
     _, target_h, target_w, _ = crop_bhwc.shape
+    # A model offering region refine refines, so it declares its refine preset.
     refine_defaults = descriptor.refine_defaults
-    steps = int(
-        spec.steps
-        if spec.steps is not None
-        else (refine_defaults.steps if refine_defaults is not None else descriptor.default_steps)
-    )
-    steps = max(1, min(50, steps))
-    default_denoise = (
-        0.45
-        if spec.label == "hand"
-        else (float(refine_defaults.denoise) if refine_defaults is not None else 0.38)
-    )
+    steps = int(spec.steps if spec.steps is not None else refine_defaults.steps)
+    steps = max(descriptor.composer.steps_min, min(descriptor.composer.steps_max, steps))
+    default_denoise = 0.45 if spec.label == "hand" else float(refine_defaults.denoise)
     denoise = float(spec.denoise if spec.denoise is not None else default_denoise)
     denoise = max(0.05, min(1.0, denoise))
 
-    preset = descriptor.sampling_preset()
-    sampler = spec.sampler or (
-        refine_defaults.sampler if refine_defaults is not None else preset["sampler"]
-    )
-    scheduler = spec.scheduler or (
-        refine_defaults.scheduler if refine_defaults is not None else preset["scheduler"]
-    )
-    default_cfg = float(preset["cfg"]) if preset.get("cfg") is not None else 1.0
-    cfg_scale = float(spec.cfg) if spec.cfg is not None else default_cfg
+    sampler = spec.sampler or refine_defaults.sampler
+    scheduler = spec.scheduler or refine_defaults.scheduler
+    # A region refine samples like the tiled redraw: with the refine preset.
+    cfg_scale = float(spec.cfg) if spec.cfg is not None else float(refine_defaults.cfg)
     if "cfg" not in descriptor.guidance_modes:
         cfg_scale = 1.0
     neg_prompt = spec.negative_prompt.strip() or descriptor.default_negative_prompt
 
-    settings: dict[str, Any] = {
-        **redraw_settings(descriptor, model_name),
+    refine_cfg, runtime = refine_runtime(base_cfg, descriptor, model_name, {
         "width": target_w,
         "height": target_h,
         "steps": steps,
@@ -562,12 +549,7 @@ def _run_crop_refine(
         "sampler_name": sampler,
         "scheduler": scheduler,
         "negative_prompt": neg_prompt,
-    }
-    refine_cfg = replace(base_cfg.without_references(), **settings)
-    plan = resolve_execution_plan(refine_cfg)
-    runtime = _cached_pipeline(refine_cfg, plan)
-    if not isinstance(runtime, RefineRuntime):
-        raise InvalidRedrawRequest(f"backend {descriptor.backend_id!r} does not support refine redraw")
+    })
 
     guidance = guidance_plan(cfg_scale, cutoff=descriptor.cfg_cutoff)
     conditioning = runtime.encode_prompt(prompt)
