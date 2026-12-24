@@ -43,6 +43,7 @@ import { api, errorMessage } from "../../lib/api";
 import { type CanvasRect, canvasPngDataUrl, loadImage, newCanvas } from "../../lib/canvas";
 import {
   MaskHistory,
+  MaskOverlay,
   clearMask,
   invertMask,
   maskHasPaint,
@@ -204,7 +205,7 @@ export function RedrawEditorModal({
   // The source image scaled to the canvas once, and the tinted overlays
   // drawn over it, so a repaint composites a few canvases.
   const baseCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const maskTintRef = useRef<HTMLCanvasElement | null>(null);
+  const maskOverlayRef = useRef(new MaskOverlay(MASK_TINT, 145));
   const regionTintsRef = useRef<Map<string, HTMLCanvasElement>>(new Map());
   const detectedMaskImgsRef = useRef<Map<string, HTMLImageElement>>(new Map());
   const historyRef = useRef(new MaskHistory(MAX_UNDO_STEPS));
@@ -344,21 +345,9 @@ export function RedrawEditorModal({
     if (peekOriginal) return;
 
     if (customMaskDirty) {
-      const maskCtx = maskCanvasRef.current?.getContext("2d", { willReadFrequently: true });
-      if (maskCtx) {
-        let tint = maskTintRef.current;
-        if (!tint || tint.width !== display.width || tint.height !== display.height) {
-          tint = newCanvas(display.width, display.height);
-          maskTintRef.current = tint;
-          dirty = undefined;
-        }
-        const tintCtx = tint.getContext("2d");
-        if (tintCtx) {
-          // Anything but a brush segment may have changed the whole mask.
-          tintMask(maskCtx, tintCtx, MASK_TINT, 145, dirty);
-          ctx.drawImage(tint, 0, 0);
-        }
-      }
+      // Anything but a brush segment may have changed the whole mask.
+      const overlay = maskCanvasRef.current && maskOverlayRef.current.update(maskCanvasRef.current, dirty);
+      if (overlay) ctx.drawImage(overlay, 0, 0, display.width, display.height);
     } else if (detectedRegions.length > 0) {
       // Draw detected masks & bounding boxes scaled to canvas coordinates
       const sx = display.width / Math.max(1, activeStep.width);
@@ -438,7 +427,7 @@ export function RedrawEditorModal({
   // Initialize hidden mask canvas & load active step image onto display canvas
   useEffect(() => {
     maskCanvasRef.current = newMask(canvasSize.width, canvasSize.height);
-    maskTintRef.current = null;
+    maskOverlayRef.current.reset();
     historyRef.current.clear();
     samBaseRef.current = null;
     setUndoCount(0);

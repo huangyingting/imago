@@ -136,6 +136,36 @@ export function tintMask(
   target.putImageData(tint, left, top);
 }
 
+/** A tinted copy of a mask kept between repaints: ``update`` re-tints only
+ * the changed rectangle (all of it when the mask changed size) and returns
+ * the canvas to draw over the image. */
+export class MaskOverlay {
+  private canvas: HTMLCanvasElement | null = null;
+
+  constructor(
+    private readonly rgb: readonly [number, number, number],
+    private readonly maxAlpha: number,
+  ) {}
+
+  update(mask: HTMLCanvasElement, rect?: CanvasRect): HTMLCanvasElement | null {
+    let overlay = this.canvas;
+    if (!overlay || overlay.width !== mask.width || overlay.height !== mask.height) {
+      overlay = this.canvas = newCanvas(mask.width, mask.height);
+      rect = undefined;
+    }
+    const maskCtx = context(mask);
+    const overlayCtx = overlay.getContext("2d");
+    if (!maskCtx || !overlayCtx) return null;
+    tintMask(maskCtx, overlayCtx, this.rgb, this.maxAlpha, rect);
+    return overlay;
+  }
+
+  /** Forget the overlay; the next update tints the whole mask. */
+  reset(): void {
+    this.canvas = null;
+  }
+}
+
 /** Up to ``limit`` earlier states of a mask, newest last. */
 export class MaskHistory {
   private readonly snapshots: HTMLCanvasElement[] = [];

@@ -11,16 +11,16 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Modal } from "../../../components/Modal";
 import { useI18n } from "../../../i18n";
 import { api } from "../../../lib/api";
-import { type CanvasRect, canvasPngBlob, loadImage, newCanvas } from "../../../lib/canvas";
+import { type CanvasRect, canvasPngBlob, loadImage } from "../../../lib/canvas";
 import {
   MaskHistory,
+  MaskOverlay,
   binaryMask,
   clearMask,
   invertMask,
   maskHasPaint,
   newMask,
   paintMaskStroke,
-  tintMask,
 } from "../../../lib/mask";
 import type { IdentityReference } from "../../../types/api";
 import { referenceFullUrl } from "../domain";
@@ -50,7 +50,7 @@ export function MaskPainterModal({
   const drawingRef = useRef(false);
   const lastPointRef = useRef<{ x: number; y: number } | null>(null);
   const historyRef = useRef(new MaskHistory(MAX_UNDO_STEPS));
-  const tintRef = useRef<HTMLCanvasElement | null>(null);
+  const overlayRef = useRef(new MaskOverlay(MASK_TINT, MASK_TINT_ALPHA));
 
   const [tool, setTool] = useState<"brush" | "eraser">("brush");
   const [brushSize, setBrushSize] = useState(48);
@@ -83,18 +83,8 @@ export function MaskPainterModal({
       ctx.fillStyle = "#18181b";
       ctx.fillRect(0, 0, display.width, display.height);
     }
-    let tint = tintRef.current;
-    if (!tint || tint.width !== mask.width || tint.height !== mask.height) {
-      tint = newCanvas(mask.width, mask.height);
-      tintRef.current = tint;
-      rect = undefined;
-    }
-    const maskCtx = mask.getContext("2d", { willReadFrequently: true });
-    const tintCtx = tint.getContext("2d");
-    if (maskCtx && tintCtx) {
-      tintMask(maskCtx, tintCtx, MASK_TINT, MASK_TINT_ALPHA, rect);
-      ctx.drawImage(tint, 0, 0, display.width, display.height);
-    }
+    const overlay = overlayRef.current.update(mask, rect);
+    if (overlay) ctx.drawImage(overlay, 0, 0, display.width, display.height);
     ctx.restore();
   }, []);
 
