@@ -413,7 +413,8 @@ This is a property of Inductor, not of any model's code.
 | Krea 2 BF16 (Moody V7.0) | `1024 × 1280`, 24 steps | `~9.9 s` | Compiled blocks + QKV/SwiGLU fusion |
 | Krea 2 INT8 ConvRot (Moody V8) | `1024 × 1280`, 24 steps | `~8.5 s` | 14.1 GB VRAM, fused W8A8 |
 | Krea 2 INT8 Tensorwise (V8 Premium) | `1024 × 1280`, 24 steps | `~7.6 s` | Native W8A8 (`convrot=False`) |
-| Krea 2 4K production (`SeedVR2 + Blend`) | `2048² → 4096²`, 8 steps | `~18.7 s` | `9.9 s` sample + `7.6 s` SeedVR2 (adaptive 4-tile VAE) + `0.8 s` blend |
+| Krea 2 4K production (`Detail · 4K`, `SeedVR2 + Blend`) | `2048² → 4096²`, 8 steps `er_sde/beta` | `~18.7 s` (`~14.4 s` at `16:9` `2048×1152`) | Zero-cost `prompt_adherence_strength = 0.4` (`0 ms` DiT overhead) + `SeedVR2` (adaptive 4-tile VAE) + `Blend` (#263) |
+| Krea 2 4K speed tier (`Fast · 4K`, `SeedVR2 + Blend`) | `1664px → 4096px`, 8 steps `er_sde/beta` | `~12.0 s` (`16:9` `1664×928 → 3840×2144`) | `~34%` faster base render (`4.0 s` vs `6.0 s` base) with near-identical 4K output quality (#263) |
 | MOSS-Image FP8/INT8 universal | `1184 × 1760` (2 MP), 25 steps | `~11–13 s` | Compiled blocks + INT8 Qwen3.5-9B + prompt cache |
 | MOSS-Image Fast 12-step DMD | `1184 × 1760` (2 MP), 12 steps | `~4.5 s` | Internal DMD LoRA @ `0.50` + user LoRAs |
 | Qwen-Image-2.1 BF16 | `1024 × 1024`, 15 steps | `~4.8 s` | Compiled blocks + `PrefixKVCache` (1.18× vs eager) |

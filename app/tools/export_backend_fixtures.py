@@ -110,11 +110,16 @@ def render_defaults() -> str:
     """``/v1/defaults`` without its options, for a service on the default
     configuration whose seed is random."""
     sys.path.insert(0, str(APP / "backend"))
+    from imago.backends.registry import descriptor_for
+    from imago.bundles import default_bundle
     from imago.composer_options import generation_defaults
     from imago.recipes import RecipeStore
     from imago.workflow_config import WorkflowConfig
 
-    config = WorkflowConfig(job_output_dir=OUTPUT_ROOT)
+    config = WorkflowConfig(
+        job_output_dir=OUTPUT_ROOT,
+        prompt_adherence_strength=descriptor_for(default_bundle().backend).default_prompt_adherence_strength,
+    )
     with tempfile.TemporaryDirectory() as state:
         recipes = RecipeStore(state, default_recipe_id=config.default_recipe_id, initial_config=config)
         recipes.initialize(config, config.default_recipe_id, bootstrap_seed="random")

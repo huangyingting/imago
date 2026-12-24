@@ -514,7 +514,7 @@ class SingleStreamDiT(nn.Module):
     def process_img(
         self,
         x: Tensor,
-        padding_mode: str = "circular",
+        padding_mode: str = "replicate",
     ) -> tuple[Tensor, int, int]:
         patch = self.config.patch
         pad_h = (patch - x.shape[-2] % patch) % patch

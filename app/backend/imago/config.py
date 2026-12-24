@@ -80,6 +80,7 @@ _RECIPE_PARAMETER_KEYS = {
     "negative_prompt": "negative-prompt",
     "negative_guidance_strength": "negative-guidance-strength",
     "negative_guidance_steps": "negative-guidance-steps",
+    "prompt_adherence_strength": "prompt-adherence-strength",
     "cfg": "cfg",
     "sampler": "sampler",
     "scheduler": "scheduler",
@@ -440,7 +441,9 @@ def _model_preset(model: str, model_root: object) -> dict[str, Any]:
     except (BundleError, FileNotFoundError, ValueError):
         # Preflight reports a model that does not resolve.
         return values
-    values.update((key, value) for key, value in descriptor_for(backend_id).sampling_preset().items() if value is not None)
+    descriptor = descriptor_for(backend_id)
+    values.update((key, value) for key, value in descriptor.sampling_preset().items() if value is not None)
+    values["prompt-adherence-strength"] = descriptor.default_prompt_adherence_strength
     return values
 
 

@@ -364,6 +364,51 @@ describe("model presets domain", () => {
     expect(withNative2k.scheduler).toBe("simple");
     expect(matchingModelPreset(qwen, withNative2k, options)?.id).toBe("native-2k");
   });
+
+  it("applies Krea 2 Detail 4K, Fast 4K (1664px), and fixed draft presets with prompt adherence", () => {
+    const options = studioOptions(false);
+    const krea = options.model_backends[KREA2_MODEL];
+    const detail4k = krea.model_presets!.find((p) => p.id === "detail-4k")!;
+    const fast4k = krea.model_presets!.find((p) => p.id === "fast-4k")!;
+    const fastDraft = krea.model_presets!.find((p) => p.id === "fast-4step")!;
+
+    const baseForm = {
+      ...formFromDefaults(INITIAL_GENERATION_FORM, {
+        ...GENERATION_DEFAULTS,
+        options,
+      }),
+      width: "2048",
+      height: "1152",
+    };
+
+    expect(baseForm.scheduler).toBe("beta");
+    expect(baseForm.promptAdherenceStrength).toBe("0.4");
+    expect(matchingModelPreset(krea, baseForm, options)?.id).toBe("detail-4k");
+
+    const withFast4k = applyModelPreset(baseForm, fast4k, krea, options, options.sizes);
+    expect(withFast4k.width).toBe("1664");
+    expect(withFast4k.height).toBe("928");
+    expect(withFast4k.sampler).toBe("er_sde");
+    expect(withFast4k.scheduler).toBe("beta");
+    expect(withFast4k.promptAdherenceStrength).toBe("0.4");
+    expect(withFast4k.seedvr2Enabled).toBe(true);
+    expect(withFast4k.blendEnabled).toBe(true);
+    expect(matchingModelPreset(krea, withFast4k, options)?.id).toBe("fast-4k");
+
+    const withDraft = applyModelPreset(withFast4k, fastDraft, krea, options, fast4k.sizes!);
+    expect(withDraft.workflow).toBe("fast");
+    expect(withDraft.steps).toBe("4");
+    expect(withDraft.promptAdherenceStrength).toBe("0");
+    expect(withDraft.seedvr2Enabled).toBe(false);
+    expect(matchingModelPreset(krea, withDraft, options)?.id).toBe("fast-4step");
+
+    const restoredDetail = applyModelPreset(withDraft, detail4k, krea, options, options.sizes);
+    expect(restoredDetail.workflow).toBe("standard");
+    expect(restoredDetail.width).toBe("2048");
+    expect(restoredDetail.height).toBe("1152");
+    expect(restoredDetail.promptAdherenceStrength).toBe("0.4");
+    expect(matchingModelPreset(krea, restoredDetail, options)?.id).toBe("detail-4k");
+  });
 });
 
 describe("CreateView model preset control", () => {

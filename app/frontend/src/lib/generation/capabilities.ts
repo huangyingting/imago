@@ -14,6 +14,7 @@ export interface BackendCapabilities {
   supportsLoras: boolean;
   supportsCfg: boolean;
   supportsNegativeGuidance: boolean;
+  supportsPromptAdherence: boolean;
   supportsDecodeVae: boolean;
   supportsVaeDegrid: boolean;
   supportsMagicPrompt: boolean;
@@ -28,6 +29,7 @@ export function resolveBackendCapabilities(backend?: ModelBackend): BackendCapab
       supportsLoras: true,
       supportsCfg: true,
       supportsNegativeGuidance: true,
+      supportsPromptAdherence: false,
       supportsDecodeVae: true,
       supportsVaeDegrid: true,
       supportsMagicPrompt: false,
@@ -40,6 +42,7 @@ export function resolveBackendCapabilities(backend?: ModelBackend): BackendCapab
     supportsLoras: supportsLoras(backend),
     supportsCfg: backend.guidance_modes.includes("cfg"),
     supportsNegativeGuidance: backend.features.includes("negative_guidance"),
+    supportsPromptAdherence: backend.features.includes("prompt_adherence"),
     supportsDecodeVae: backend.features.includes("decode_vae"),
     supportsVaeDegrid: backend.backend_params.includes("vae_degrid"),
     supportsMagicPrompt: backend.backend_params.includes("magic_prompt"),

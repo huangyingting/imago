@@ -79,6 +79,7 @@ function formFromSettings(
     scheduler: params.scheduler,
     negativeGuidanceStrength: String(params.negative_guidance_strength),
     negativeGuidanceSteps: String(params.negative_guidance_steps),
+    promptAdherenceStrength: String(params.prompt_adherence_strength ?? 0),
     finalCleanup: params.final_cleanup,
     finalCleanupStrength: String(params.final_cleanup_strength),
     restorationMode: params.restoration_mode,

@@ -65,6 +65,37 @@ def test_prepared_krea_inputs_match_direct_forward():
     assert torch.equal(direct, prepared)
 
 
+def test_krea_process_img_defaults_to_replicate_padding_for_odd_latents():
+    model = SingleStreamDiT(Krea2Config(
+        features=64,
+        tdim=32,
+        txtdim=64,
+        heads=4,
+        kvheads=1,
+        multiplier=1,
+        layers=1,
+        patch=2,
+        channels=4,
+        txtlayers=1,
+        txtheads=4,
+        txtkvheads=1,
+    )).eval()
+    # Odd spatial size (3x3) requires 1px padding on the right and bottom.
+    # Replicate padding repeats the edge values (10.0) instead of wrapping
+    # the opposite-edge values (99.0) as circular padding would.
+    latent = torch.full((1, 4, 3, 3), 10.0)
+    latent[:, :, 0, :] = 99.0
+    latent[:, :, :, 0] = 99.0
+
+    default_tokens, h_tok, w_tok = model.process_img(latent)
+    replicate_tokens, _, _ = model.process_img(latent, padding_mode="replicate")
+    circular_tokens, _, _ = model.process_img(latent, padding_mode="circular")
+
+    assert (h_tok, w_tok) == (2, 2)
+    assert torch.equal(default_tokens, replicate_tokens)
+    assert not torch.equal(default_tokens, circular_tokens)
+
+
 def test_model_sampling_flux_range():
     ms = sampling.FlowModelSampling(shift=1.15)
     assert float(ms.sigma_min) == pytest.approx(0.0, abs=1e-3)
