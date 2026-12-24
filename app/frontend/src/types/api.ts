@@ -687,36 +687,8 @@ export interface GenerationDefaults {
 }
 
 export interface RecipeSettings {
-  params: {
-    seed: number | bigint | "random";
-    acceleration_mode?: AccelerationMode;
-    workflow?: string;
-    width: number;
-    height: number;
-    steps: number;
-    model: string;
-    decode_vae?: string;
-    vae_degrid?: boolean;
-    magic_prompt?: boolean;
-    snapback?: boolean;
-    negative_prompt: string;
-    negative_guidance_strength: number;
-    negative_guidance_steps: number;
-    cfg: number;
-    sampler: Sampler;
-    scheduler: Scheduler;
-    final_cleanup: boolean;
-    final_cleanup_strength: number;
-    restoration_mode: RestorationMode;
-    restoration_strength: number;
-    tonal_balance: boolean;
-    prompt_style?: string;
-    prompt_prefix?: string;
-    visual_relay_mode: VisualRelayMode;
-    visual_relay_source_prefix?: string;
-    visual_relay_target_prefix?: string;
-    loras: LoraSelection[];
-  };
+  /** A recipe keeps its seed exact (a 64-bit value) or as ``random``. */
+  params: Omit<GenerationParams, "seed"> & { seed: number | bigint | "random" };
   enhancement: EnhancementSettings;
   output: {
     subdir: string;
@@ -1427,6 +1399,12 @@ export interface WorkflowTemplate {
   recommended_model: string | null;
 }
 
+/** ``T`` with the ``K`` fields optional: the service fills them in. */
+type Optional<T, K extends keyof T> = Omit<T, K> & Partial<Pick<T, K>>;
+
+/** A shot as a template or run submits it. */
+export type WorkflowShotDraft = Optional<WorkflowTemplateShot, "id" | "enabled">;
+
 export interface WorkflowTemplateDraft {
   id?: string;
   name: string;
@@ -1437,40 +1415,15 @@ export interface WorkflowTemplateDraft {
   produces?: string[];
   accepts?: string[];
   i18n?: WorkflowTemplateI18n;
-  slots: Array<{
-    key: string;
-    label: string;
-    role: string;
-    required?: boolean;
-    multiple?: boolean;
-    max_items?: number;
-    overflow_role?: string;
-    mask?: boolean;
-    fallback_text?: string;
-    description?: string;
-    i18n?: WorkflowTemplateI18n;
-  }>;
-  variables?: Array<{
-    key: string;
-    label: string;
-    kind?: WorkflowVariableKind;
-    default?: string;
-    required?: boolean;
-    placeholder?: string;
-    description?: string;
-    options?: WorkflowTemplateVariableOption[];
-    i18n?: WorkflowTemplateI18n;
-  }>;
-  shots?: Array<{
-    id?: string;
-    label: string;
-    prompt: string;
-    width?: number;
-    height?: number;
-    use_source_size?: boolean;
-    enabled?: boolean;
-    i18n?: WorkflowTemplateI18n;
-  }>;
+  slots: Array<Optional<
+    WorkflowTemplateSlot,
+    "required" | "multiple" | "max_items" | "mask" | "fallback_text" | "description"
+  >>;
+  variables?: Array<Optional<
+    WorkflowTemplateVariable,
+    "kind" | "default" | "required" | "placeholder" | "description"
+  >>;
+  shots?: WorkflowShotDraft[];
   default_prompt?: string;
   defaults?: WorkflowTemplateDefaults;
 }
@@ -1520,15 +1473,7 @@ export interface WorkflowRunSubmission {
   model?: string;
   slots: Record<string, string[]>;
   variables?: Record<string, string>;
-  shots?: Array<{
-    id?: string;
-    label: string;
-    prompt: string;
-    width?: number;
-    height?: number;
-    use_source_size?: boolean;
-    enabled?: boolean;
-  }>;
+  shots?: Array<Omit<WorkflowShotDraft, "i18n">>;
   prompt?: string;
   prompt_text?: string;
   prompts?: string[];

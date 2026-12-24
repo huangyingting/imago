@@ -180,8 +180,13 @@ const SAMPLE_RUN: WorkflowRun = {
   ],
 };
 
+/** The button containing ``text`` in ``container``, else in a dialog the
+ * view opened (dialogs render in a portal on the document body). */
 function findButton(container: HTMLElement, text: string): HTMLButtonElement {
-  const buttons = [...container.querySelectorAll("button")];
+  const buttons = [
+    ...container.querySelectorAll("button"),
+    ...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button'),
+  ];
   const match = buttons.find((btn) => btn.textContent?.includes(text));
   if (!match) {
     throw new Error(`Button containing "${text}" not found`);
@@ -629,7 +634,8 @@ describe("WorkflowsView end-to-end UI flow", () => {
     await harness.act(() => {
       findButton(harness.container, "New template").click();
     });
-    const nameInput = harness.container.querySelector(
+    // Dialogs render in a portal on the document body.
+    const nameInput = document.querySelector(
       '.workflow-editor-modal input[type="text"]',
     ) as HTMLInputElement;
     expect(nameInput).not.toBeNull();
@@ -1287,7 +1293,7 @@ describe("WorkflowsView end-to-end UI flow", () => {
       findButton(harness.container, "From Gallery").click();
       await Promise.resolve();
     });
-    const pickerCard = harness.container.querySelector(
+    const pickerCard = document.querySelector(
       ".workflow-gallery-picker__card",
     ) as HTMLButtonElement | null;
     expect(pickerCard).not.toBeNull();

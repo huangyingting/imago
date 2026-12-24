@@ -7,11 +7,10 @@ import {
   RefreshCw,
   RotateCcw,
   Trash2,
-  X,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
-import { useDialogFocus, useScrollLock } from "../../../hooks/useOverlay";
+import { Modal } from "../../../components/Modal";
 import { useI18n } from "../../../i18n";
 import { api } from "../../../lib/api";
 import { formatDate } from "../../../lib/format";
@@ -399,7 +398,7 @@ export function WorkflowRunMonitor({
                 {downloadableImageIds.length > 0 && (
                   <button
                     type="button"
-                    className="button button--ghost button--sm"
+                    className="button button--secondary button--small"
                     disabled={busyKey === "zip"}
                     onClick={() => void handleDownloadZip()}
                   >
@@ -417,7 +416,7 @@ export function WorkflowRunMonitor({
                 )}
                 <button
                   type="button"
-                  className="button button--ghost button--sm"
+                  className="button button--secondary button--small"
                   onClick={() => onReuseRun(activeRun)}
                 >
                   <RotateCcw size={14} aria-hidden="true" />
@@ -426,7 +425,7 @@ export function WorkflowRunMonitor({
                 {activeRun.counts.queued > 0 && (
                   <button
                     type="button"
-                    className="button button--ghost button--sm"
+                    className="button button--secondary button--small"
                     disabled={busyKey === "cancel"}
                     onClick={handleCancel}
                   >
@@ -437,7 +436,7 @@ export function WorkflowRunMonitor({
                 {confirmDeleteId === activeRun.id ? (
                   <button
                     type="button"
-                    className="button button--danger button--sm"
+                    className="button button--danger button--small"
                     disabled={busyKey === `delete:${activeRun.id}`}
                     onClick={() => handleDelete(activeRun.id)}
                   >
@@ -543,7 +542,7 @@ export function WorkflowRunMonitor({
                     </select>
                     <button
                       type="button"
-                      className="button button--primary button--sm"
+                      className="button button--primary button--small"
                       disabled={busyKey === "chain" || !chainTargetId}
                       onClick={handleChain}
                     >
@@ -670,14 +669,14 @@ export function WorkflowRunMonitor({
                           <div className="workflow-retry-editor__actions">
                             <button
                               type="button"
-                              className="button button--ghost button--sm"
+                              className="button button--secondary button--small"
                               onClick={() => setEditingIndex(null)}
                             >
                               {t("Cancel")}
                             </button>
                             <button
                               type="button"
-                              className="button button--primary button--sm"
+                              className="button button--primary button--small"
                               disabled={retrying}
                               onClick={() =>
                                 handleRetry(item.index, editingPrompt)
@@ -696,7 +695,7 @@ export function WorkflowRunMonitor({
                       <div className="workflow-output-card__actions">
                         <button
                           type="button"
-                          className="button button--ghost button--sm"
+                          className="button button--secondary button--small"
                           disabled={retrying || item.state === "running"}
                           onClick={() => handleRetry(item.index)}
                         >
@@ -729,7 +728,7 @@ export function WorkflowRunMonitor({
                         )}
                         {fullUrl && (
                           <a
-                            className="button button--ghost button--sm"
+                            className="button button--secondary button--small"
                             href={fullUrl}
                             target="_blank"
                             rel="noreferrer"
@@ -769,33 +768,10 @@ function WorkflowLightbox({
   onClose: () => void;
 }) {
   const { t } = useI18n();
-  const dialogRef = useRef<HTMLDivElement>(null);
-  useScrollLock(true);
-  useDialogFocus(true, onClose, dialogRef);
   return (
-    <div className="modal-backdrop" role="presentation" onClick={onClose}>
-      <div
-        className="modal workflow-lightbox"
-        ref={dialogRef}
-        role="dialog"
-        aria-modal="true"
-        aria-label={item.label}
-        onClick={(event) => event.stopPropagation()}
-      >
-        <header className="workflow-lightbox__head">
-          <strong>{item.label}</strong>
-          <button
-            type="button"
-            className="icon-button"
-            aria-label={t("Close")}
-            onClick={onClose}
-          >
-            <X size={16} aria-hidden="true" />
-          </button>
-        </header>
+    <Modal title={item.label} onClose={onClose} closeLabel={t("Close")} className="workflow-lightbox">
         <img className="workflow-lightbox__img" src={src} alt={item.label} decoding="async" />
         <p className="workflow-lightbox__prompt">{item.prompt}</p>
-      </div>
-    </div>
+    </Modal>
   );
 }

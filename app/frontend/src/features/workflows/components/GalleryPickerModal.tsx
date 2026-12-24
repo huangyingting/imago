@@ -1,7 +1,7 @@
-import { Check, LoaderCircle, Search, X } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Check, LoaderCircle, Search } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
 
-import { useDialogFocus, useScrollLock } from "../../../hooks/useOverlay";
+import { Modal } from "../../../components/Modal";
 import { useI18n } from "../../../i18n";
 import { api } from "../../../lib/api";
 import { fileName } from "../../../lib/format";
@@ -84,13 +84,6 @@ export function GalleryPickerModal({
     return () => controller.abort();
   }, [open, fetchImages]);
 
-  // Escape closes only the top-most dialog; focus stays inside it.
-  const dialogRef = useRef<HTMLDivElement>(null);
-  useScrollLock(open);
-  useDialogFocus(open, () => {
-    if (!importing) onClose();
-  }, dialogRef);
-
   if (!open) return null;
 
   const toggleSelect = (imageId: string) => {
@@ -131,43 +124,18 @@ export function GalleryPickerModal({
   };
 
   return (
-    <div
-      className="modal-backdrop"
-      role="presentation"
-      onClick={(event) => {
-        if (event.target === event.currentTarget && !importing) onClose();
-      }}
+    <Modal
+      title={`${t("Pick from Gallery")} · ${slotTitle}`}
+      description={multiple
+        ? t("Select up to {max} images directly from your gallery.", {
+            max: maxSelect,
+          })
+        : t("Select a gallery image to bind to this slot.")}
+      onClose={onClose}
+      closeLabel={t("Close")}
+      closeDisabled={importing}
+      className="workflow-gallery-picker"
     >
-      <div
-        className="modal workflow-gallery-picker"
-        ref={dialogRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="workflow-gallery-picker-title"
-      >
-        <header className="workflow-editor-modal__head">
-          <div>
-            <h2 id="workflow-gallery-picker-title">
-              {t("Pick from Gallery")} · {slotTitle}
-            </h2>
-            <p className="workflow-editor-modal__sub">
-              {multiple
-                ? t("Select up to {max} images directly from your gallery.", {
-                    max: maxSelect,
-                  })
-                : t("Select a gallery image to bind to this slot.")}
-            </p>
-          </div>
-          <button
-            type="button"
-            className="icon-button"
-            aria-label={t("Close")}
-            onClick={onClose}
-            disabled={importing}
-          >
-            <X size={16} aria-hidden="true" />
-          </button>
-        </header>
 
         <div className="workflow-gallery-picker__toolbar">
           <div className="workflow-gallery-picker__search">
@@ -233,7 +201,7 @@ export function GalleryPickerModal({
                 <div className="workflow-gallery-picker__more">
                   <button
                     type="button"
-                    className="button button--ghost button--sm"
+                    className="button button--secondary button--small"
                     disabled={loadingMore}
                     onClick={() => void fetchImages(nextCursor, false)}
                   >
@@ -248,7 +216,7 @@ export function GalleryPickerModal({
         <footer className="workflow-editor-modal__foot">
           <button
             type="button"
-            className="button button--ghost"
+            className="button button--secondary"
             onClick={onClose}
             disabled={importing}
           >
@@ -270,7 +238,6 @@ export function GalleryPickerModal({
             </span>
           </button>
         </footer>
-      </div>
-    </div>
+    </Modal>
   );
 }

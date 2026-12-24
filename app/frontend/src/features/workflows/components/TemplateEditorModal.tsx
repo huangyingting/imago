@@ -1,7 +1,7 @@
-import { Plus, Trash2, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Plus, Trash2 } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 
-import { useDialogFocus, useScrollLock } from "../../../hooks/useOverlay";
+import { Modal } from "../../../components/Modal";
 import { serviceLabel, useI18n } from "../../../i18n";
 import type {
   ModelBackend,
@@ -356,13 +356,6 @@ export function TemplateEditorModal({
     }
   }, [open, initialTemplate, initialDraft, mode, discoveredModes, maxSlotItems]);
 
-  // Escape closes only the top-most dialog; focus stays inside it.
-  const dialogRef = useRef<HTMLDivElement>(null);
-  useScrollLock(open);
-  useDialogFocus(open, () => {
-    if (!saving) onClose();
-  }, dialogRef);
-
   if (!open) {
     return null;
   }
@@ -555,39 +548,16 @@ export function TemplateEditorModal({
           : t("New workflow template");
 
   return (
-    <div
-      className="modal-backdrop"
-      role="presentation"
-      onClick={(event) => {
-        if (event.target === event.currentTarget && !saving) onClose();
-      }}
+    <Modal
+      title={title}
+      description={t(
+        "Define photo slots and reusable shot prompts. Use {{slot_key}} or {{ref1}} to reference uploaded photos.",
+      )}
+      onClose={onClose}
+      closeLabel={t("Close")}
+      closeDisabled={saving}
+      className="workflow-editor-modal"
     >
-      <div
-        className="modal workflow-editor-modal"
-        ref={dialogRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="workflow-editor-title"
-      >
-        <header className="workflow-editor-modal__head">
-          <div>
-            <h2 id="workflow-editor-title">{title}</h2>
-            <p className="workflow-editor-modal__sub">
-              {t(
-                "Define photo slots and reusable shot prompts. Use {{slot_key}} or {{ref1}} to reference uploaded photos.",
-              )}
-            </p>
-          </div>
-          <button
-            type="button"
-            className="icon-button"
-            aria-label={t("Close")}
-            onClick={onClose}
-            disabled={saving}
-          >
-            <X size={16} aria-hidden="true" />
-          </button>
-        </header>
 
         <form className="workflow-editor-modal__body" onSubmit={handleSubmit}>
           {(localError || error) && (
@@ -674,7 +644,7 @@ export function TemplateEditorModal({
               <h3>{t("Photo slots")}</h3>
               <button
                 type="button"
-                className="button button--ghost button--sm"
+                className="button button--secondary button--small"
                 onClick={() =>
                   setSlots((prev) => [
                     ...prev,
@@ -834,7 +804,7 @@ export function TemplateEditorModal({
               <h3>{t("Template variables")}</h3>
               <button
                 type="button"
-                className="button button--ghost button--sm"
+                className="button button--secondary button--small"
                 onClick={() =>
                   setVariables((prev) => [
                     ...prev,
@@ -1021,7 +991,7 @@ export function TemplateEditorModal({
                 <h3>{t("Shot prompts")}</h3>
                 <button
                   type="button"
-                  className="button button--ghost button--sm"
+                  className="button button--secondary button--small"
                   onClick={() =>
                     setShots((prev) => [
                       ...prev,
@@ -1224,7 +1194,7 @@ export function TemplateEditorModal({
           <footer className="workflow-editor-modal__foot">
             <button
               type="button"
-              className="button button--ghost"
+              className="button button--secondary"
               onClick={onClose}
               disabled={saving}
             >
@@ -1239,7 +1209,6 @@ export function TemplateEditorModal({
             </button>
           </footer>
         </form>
-      </div>
-    </div>
+    </Modal>
   );
 }

@@ -309,7 +309,7 @@ export function PipelineControls({ values, options, onChange, onFields, onStage,
                     />
                     <button
                       type="button"
-                      className="button button--ghost button--sm"
+                      className="button button--secondary button--small"
                       onClick={() => removeRefineLora(index)}
                     >
                       {c("Remove")}

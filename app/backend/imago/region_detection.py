@@ -318,6 +318,49 @@ def _clamp_bbox(
     return (x0, y0, x1, y1)
 
 
+def _segment_boxes(
+    rgb: Image.Image,
+    boxes: Sequence[tuple[int, int, int, int]],
+    model_root: str,
+    device: str,
+    image_key: str | None,
+    segmenter_name: str,
+) -> list[np.ndarray] | None:
+    """SAM 2.1's mask for each box (its ellipse where SAM finds nothing), or
+    None when the SAM weights are not installed."""
+    width, height = rgb.size
+    try:
+        seg_path = validate_segmenter_model(model_root, segmenter_name)
+        seg_proc, seg_model, embeds, original_sizes = _sam2_image_embeddings(
+            rgb,
+            seg_path,
+            device,
+            image_key=image_key,
+        )
+    except (FileNotFoundError, PermissionError):
+        logger.info("SAM 2.1 weights absent; using elliptical box masks for detection")
+        return None
+    prompt_inputs = seg_proc(
+        original_sizes=original_sizes,
+        input_boxes=[[[float(v) for v in bbox] for bbox in boxes]],
+        return_tensors="pt",
+    ).to(device)
+    seg_out = seg_model(
+        image_embeddings=embeds,
+        input_boxes=prompt_inputs["input_boxes"],
+        multimask_output=False,
+    )
+    post_masks = seg_proc.post_process_masks(
+        seg_out.pred_masks.detach().cpu(),
+        original_sizes,
+    )[0]  # shape: (num_boxes, 1, H, W)
+    masks = []
+    for index, bbox in enumerate(boxes):
+        binary = (post_masks[index, 0].numpy() > 0).astype(np.uint8) * 255
+        masks.append(binary if binary.sum() else ellipse_mask_for_bbox(width, height, bbox))
+    return masks
+
+
 @torch.inference_mode()
 def detect_regions(
     image: Image.Image,
@@ -388,45 +431,14 @@ def detect_regions(
     if not candidates:
         return []
 
-    refined_masks: list[np.ndarray] = []
-    if refine_masks:
-        try:
-            seg_path = validate_segmenter_model(model_root, segmenter_name)
-            seg_proc, seg_model, embeds, original_sizes = _sam2_image_embeddings(
-                rgb,
-                seg_path,
-                device,
-                image_key=image_key,
-            )
-            box_list = [[float(v) for v in bbox] for _, _, bbox in candidates]
-            prompt_inputs = seg_proc(
-                original_sizes=original_sizes,
-                input_boxes=[box_list],
-                return_tensors="pt",
-            ).to(device)
-            seg_out = seg_model(
-                image_embeddings=embeds,
-                input_boxes=prompt_inputs["input_boxes"],
-                multimask_output=False,
-            )
-            post_masks = seg_proc.post_process_masks(
-                seg_out.pred_masks.detach().cpu(),
-                original_sizes,
-            )[0]  # shape: (num_boxes, 1, H, W)
-            for idx in range(len(candidates)):
-                binary = (post_masks[idx, 0].numpy() > 0).astype(np.uint8) * 255
-                if binary.sum() == 0:
-                    binary = ellipse_mask_for_bbox(width, height, candidates[idx][2])
-                refined_masks.append(binary)
-        except (FileNotFoundError, PermissionError):
-            logger.info("SAM 2.1 weights absent; using elliptical box masks for detection")
-            refined_masks = [
-                ellipse_mask_for_bbox(width, height, bbox) for _, _, bbox in candidates
-            ]
-    else:
-        refined_masks = [
-            ellipse_mask_for_bbox(width, height, bbox) for _, _, bbox in candidates
-        ]
+    boxes = [bbox for _, _, bbox in candidates]
+    refined_masks = (
+        _segment_boxes(rgb, boxes, model_root, device, image_key, segmenter_name)
+        if refine_masks
+        else None
+    )
+    if refined_masks is None:
+        refined_masks = [ellipse_mask_for_bbox(width, height, bbox) for bbox in boxes]
 
     total_pixels = float(max(1, width * height))
     counts: dict[str, int] = {}

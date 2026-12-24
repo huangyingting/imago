@@ -11,6 +11,8 @@ import { useDialogFocus, useScrollLock } from "../hooks/useOverlay";
 interface ModalProps {
   title: string;
   eyebrow?: string;
+  /** A line under the title saying what the dialog is for. */
+  description?: ReactNode;
   children: ReactNode;
   onClose: () => void;
   closeLabel: string;
@@ -22,6 +24,7 @@ interface ModalProps {
 export function Modal({
   title,
   eyebrow,
+  description,
   children,
   onClose,
   closeLabel,
@@ -55,6 +58,7 @@ export function Modal({
           <div>
             {eyebrow && <p className="eyebrow">{eyebrow}</p>}
             <h2 id={titleId}>{title}</h2>
+            {description && <p className="modal__description">{description}</p>}
           </div>
           <button
             type="button"
