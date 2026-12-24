@@ -12,6 +12,7 @@ import {
   templateToExportJson,
   uploadKindForSlot,
   variableOptionLabel,
+  primaryPhotoSlot,
 } from "../src/features/workflows/domain";
 import { api } from "../src/lib/api";
 import {
@@ -1370,5 +1371,17 @@ describe("WorkflowsView end-to-end UI flow", () => {
     expect(lastSub.shots?.[0].height).toBe(1024);
 
     harness.unmount();
+  });
+});
+
+
+describe("primaryPhotoSlot", () => {
+  const slot = (key: string, extra: object) => ({ key, mask: false, multiple: false, required: false, ...extra });
+
+  it("prefers a required multi-photo slot, then a required one, then any photo slot", () => {
+    const template = (slots: object[]) => ({ slots }) as unknown as Parameters<typeof primaryPhotoSlot>[0];
+    expect(primaryPhotoSlot(template([slot("a", {}), slot("b", { required: true }), slot("c", { required: true, multiple: true })]))?.key).toBe("c");
+    expect(primaryPhotoSlot(template([slot("a", {}), slot("b", { required: true })]))?.key).toBe("b");
+    expect(primaryPhotoSlot(template([slot("m", { mask: true, required: true }), slot("a", {})]))?.key).toBe("a");
   });
 });

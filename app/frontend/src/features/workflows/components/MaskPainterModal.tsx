@@ -10,7 +10,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Modal } from "../../../components/Modal";
 import { useI18n } from "../../../i18n";
-import { api } from "../../../lib/api";
+import { api, errorMessage } from "../../../lib/api";
 import { type CanvasRect, canvasPngBlob, loadImage } from "../../../lib/canvas";
 import {
   MaskHistory,
@@ -43,7 +43,7 @@ export function MaskPainterModal({
   onClose,
   onSaved,
 }: MaskPainterModalProps) {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   const displayCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const maskCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const imageRef = useRef<HTMLImageElement | null>(null);
@@ -228,7 +228,7 @@ export function MaskPainterModal({
       onSaved(response.reference);
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(errorMessage(err, locale));
     } finally {
       setSaving(false);
     }

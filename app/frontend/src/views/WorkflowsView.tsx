@@ -17,7 +17,7 @@ import {
 } from "../features/workflows/domain";
 import { useI18n } from "../i18n";
 import type { NotificationInput } from "../hooks/useNotifications";
-import { api } from "../lib/api";
+import { api, errorMessage } from "../lib/api";
 import type {
   IdentityReference,
   ModelBackend,
@@ -112,7 +112,7 @@ export function WorkflowsView({
       setRecentReferences(refs.references);
     } catch (error) {
       if (signal?.aborted) return;
-      setCatalogError(error instanceof Error ? error.message : String(error));
+      setCatalogError(errorMessage(error, locale));
     } finally {
       if (!signal?.aborted) setCatalogLoading(false);
     }
@@ -250,7 +250,7 @@ export function WorkflowsView({
       setEditorState({ open: false, mode: "create", template: null, draft: null });
       await loadCatalog();
     } catch (error) {
-      setEditorError(error instanceof Error ? error.message : String(error));
+      setEditorError(errorMessage(error, locale));
     } finally {
       setEditorSaving(false);
     }
@@ -265,7 +265,7 @@ export function WorkflowsView({
       notifyToast(
         "error",
         t("Could not delete template"),
-        error instanceof Error ? error.message : String(error),
+        errorMessage(error, locale),
       );
     }
   };
@@ -290,7 +290,7 @@ export function WorkflowsView({
       notifyToast(
         "error",
         t("Retry failed"),
-        error instanceof Error ? error.message : String(error),
+        errorMessage(error, locale),
       );
     }
   };
@@ -311,7 +311,7 @@ export function WorkflowsView({
       notifyToast(
         "error",
         t("Could not cancel run"),
-        error instanceof Error ? error.message : String(error),
+        errorMessage(error, locale),
       );
     }
   };
@@ -333,7 +333,7 @@ export function WorkflowsView({
       notifyToast(
         "error",
         t("Could not delete run"),
-        error instanceof Error ? error.message : String(error),
+        errorMessage(error, locale),
       );
     }
   };
@@ -416,7 +416,7 @@ export function WorkflowsView({
       notifyToast(
         "error",
         t("Could not chain outputs"),
-        error instanceof Error ? error.message : String(error),
+        errorMessage(error, locale),
       );
     }
   };

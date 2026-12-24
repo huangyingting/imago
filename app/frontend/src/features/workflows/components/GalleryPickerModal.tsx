@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { Modal } from "../../../components/Modal";
 import { useI18n } from "../../../i18n";
-import { api } from "../../../lib/api";
+import { api, errorMessage } from "../../../lib/api";
 import { fileName } from "../../../lib/format";
 import { thumbnailUrl } from "../../../lib/images";
 import type { IdentityReference, ImageRecord } from "../../../types/api";
@@ -27,7 +27,7 @@ export function GalleryPickerModal({
   onClose,
   onImported,
 }: GalleryPickerModalProps) {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   const [query, setQuery] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
   const [images, setImages] = useState<ImageRecord[]>([]);
@@ -66,7 +66,7 @@ export function GalleryPickerModal({
         setNextCursor(res.next_cursor);
       } catch (err) {
         if (signal?.aborted) return;
-        setError(err instanceof Error ? err.message : String(err));
+        setError(errorMessage(err, locale));
       } finally {
         if (!signal?.aborted) {
           setLoading(false);
@@ -117,7 +117,7 @@ export function GalleryPickerModal({
       onImported(response.references);
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(errorMessage(err, locale));
     } finally {
       setImporting(false);
     }

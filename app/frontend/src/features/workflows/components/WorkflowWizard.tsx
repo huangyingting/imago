@@ -16,7 +16,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { serviceLabel, useI18n } from "../../../i18n";
-import { api } from "../../../lib/api";
+import { api, errorMessage } from "../../../lib/api";
 import type {
   IdentityReference,
   ModelBackend,
@@ -38,6 +38,7 @@ import {
   estimateItemCount,
   modelDisplayName,
   parseImportedTemplateJson,
+  primaryPhotoSlot,
   parsePromptFileLines,
   declaredReferenceMode,
   referenceModeForTemplate,
@@ -240,11 +241,7 @@ export function WorkflowWizard({
 
   const handleSelectTemplate = async (template: WorkflowTemplate) => {
     if (stagedImageIds.length > 0) {
-      const primarySlot =
-        template.slots.find((slot) => !slot.mask && slot.multiple && slot.required) ??
-        template.slots.find((slot) => !slot.mask && slot.required) ??
-        template.slots.find((slot) => !slot.mask) ??
-        template.slots[0];
+      const primarySlot = primaryPhotoSlot(template);
       if (primarySlot) {
         const uploadKind = uploadKindForSlot(
           primarySlot,
@@ -283,7 +280,7 @@ export function WorkflowWizard({
           onNotify(
             "error",
             t("Could not import gallery photos"),
-            error instanceof Error ? error.message : String(error),
+            errorMessage(error, locale),
           );
         } finally {
           setImportingStaged(false);
@@ -317,7 +314,7 @@ export function WorkflowWizard({
       onNotify(
         "error",
         t("Could not import template JSON"),
-        error instanceof Error ? error.message : String(error),
+        errorMessage(error, locale),
       );
     }
   };
@@ -471,7 +468,7 @@ export function WorkflowWizard({
           if (controller.signal.aborted) return;
           setPreview(null);
           setPreviewError(
-            error instanceof Error ? error.message : String(error),
+            errorMessage(error, locale),
           );
           setPreviewLoading(false);
         });
@@ -526,7 +523,7 @@ export function WorkflowWizard({
           : uploadedIds.slice(0, 1),
       }));
     } catch (error) {
-      setUploadError(error instanceof Error ? error.message : String(error));
+      setUploadError(errorMessage(error, locale));
     } finally {
       setUploadingSlot(null);
     }
@@ -595,7 +592,7 @@ export function WorkflowWizard({
       );
       onRunCreated(response.run);
     } catch (error) {
-      setSubmitError(error instanceof Error ? error.message : String(error));
+      setSubmitError(errorMessage(error, locale));
     } finally {
       setSubmitting(false);
     }
