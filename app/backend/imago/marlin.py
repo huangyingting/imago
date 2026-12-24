@@ -14,7 +14,7 @@ from .quantization import (
     FP8Linear,
     COMPUTE_DTYPES,
     FLOAT8_DTYPES,
-    pop_low_rank_adapters,
+    replace_fp8_linears,
 )
 
 MARLIN_MIN_CAPABILITY = (7, 5)
@@ -172,36 +172,6 @@ def _channel_group_scales(
     if group_size not in {32, 64, 128}:
         raise ValueError(f"Marlin does not support FP8 group size {group_size}")
     return group_scales.contiguous(), group_size
-
-
-def dequantize_fp8_weight(
-    weight: Tensor,
-    scale: Tensor | None,
-    dtype: torch.dtype,
-) -> Tensor:
-    output = weight.to(dtype)
-    if scale is None:
-        return output
-    scale = scale.to(device=weight.device, dtype=dtype)
-    if scale.numel() == 1:
-        return output * scale
-    if scale.ndim == 1 and scale.numel() == weight.shape[0]:
-        return output * scale.reshape(-1, 1)
-    if scale.ndim == 2:
-        size_n, size_k = weight.shape
-        if size_n % scale.shape[0] or size_k % scale.shape[1]:
-            raise ValueError(
-                f"unsupported FP8 block scale {tuple(scale.shape)} for "
-                f"weight {tuple(weight.shape)}"
-            )
-        expanded = scale.repeat_interleave(
-            size_n // scale.shape[0], dim=0
-        ).repeat_interleave(size_k // scale.shape[1], dim=1)
-        return output * expanded
-    raise ValueError(
-        f"unsupported FP8 scale shape {tuple(scale.shape)} for "
-        f"weight {tuple(weight.shape)}"
-    )
 
 
 class MarlinFP8Linear(FP8Linear):
@@ -377,44 +347,15 @@ def convert_fp8_linears(
     weight_scales: Mapping[str, Tensor] | None = None,
 ) -> MarlinConversion:
     """Replace aligned FP8 ``nn.Linear`` modules with Marlin implementations."""
-    scales = weight_scales or {}
-    skipped: list[str] = []
-    converted = 0
-
-    def recurse(parent: nn.Module, prefix: str = "") -> None:
-        nonlocal converted
-        for child_name, child in list(parent.named_children()):
-            name = f"{prefix}.{child_name}" if prefix else child_name
-            if not isinstance(child, nn.Linear):
-                recurse(child, name)
-                continue
-            if child.weight.dtype != torch.float8_e4m3fn:
-                continue
-            scale = scales.get(f"{name}.weight")
-            if (
-                child.in_features % MARLIN_MIN_THREAD_K
-                or child.out_features % MARLIN_MIN_THREAD_N
-            ):
-                child.weight = nn.Parameter(
-                    dequantize_fp8_weight(child.weight, scale, input_dtype),
-                    requires_grad=False,
-                )
-                if child.bias is not None:
-                    child.bias = nn.Parameter(
-                        child.bias.to(input_dtype),
-                        requires_grad=False,
-                    )
-                adapters = pop_low_rank_adapters(child) or ()
-                for adapter in adapters:
-                    child.weight.add_(adapter.weight_delta().to(input_dtype))
-                skipped.append(name)
-                continue
-            setattr(
-                parent,
-                child_name,
-                MarlinFP8Linear.from_linear(child, input_dtype, scale),
-            )
-            converted += 1
-
-    recurse(model)
-    return MarlinConversion(converted, tuple(skipped))
+    converted, skipped = replace_fp8_linears(
+        model,
+        input_dtype,
+        weight_scales,
+        targets=lambda linear: linear.weight.dtype == torch.float8_e4m3fn,
+        replacement=lambda linear, scale: (
+            None
+            if linear.in_features % MARLIN_MIN_THREAD_K or linear.out_features % MARLIN_MIN_THREAD_N
+            else MarlinFP8Linear.from_linear(linear, input_dtype, scale)
+        ),
+    )
+    return MarlinConversion(converted, skipped)

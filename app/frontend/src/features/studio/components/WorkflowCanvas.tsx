@@ -186,7 +186,8 @@ export function WorkflowCanvas({
           <ImagePlus size={18} aria-hidden="true" />
           <span>
             {c(
-              "Upload up to 10 reference images and reference them in your instruction as <image1>, <image2>, etc.",
+              "Upload up to {max} reference images and reference them in your instruction as <image1>, <image2>, etc.",
+              { max: maxReferences },
             )}
           </span>
         </label>

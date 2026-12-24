@@ -469,6 +469,20 @@ def _collection_directories(
     return directories
 
 
+def _unprofiled_contract() -> dict[str, Any]:
+    """The contract of a LoRA its collection publishes no evaluation for:
+    checked for loading only."""
+    return {
+        "status": "unprofiled",
+        "profile": "generic.loadability@1",
+        "effect_mode": "induce",
+        "trigger_strategy": "selected-one",
+        "strength_protocol": "off-default",
+        "prompt_contract": {"required_concepts": []},
+        "sampling": {},
+    }
+
+
 def load_evaluation_contracts(
     model_root: str | Path,
     collections: Iterable[dict[str, Any]],
@@ -488,15 +502,7 @@ def load_evaluation_contracts(
         )
         if sidecar is None or not sidecar.is_file():
             for item_id in item_ids:
-                resolved[(collection_id, item_id)] = {
-                    "status": "unprofiled",
-                    "profile": "generic.loadability@1",
-                    "effect_mode": "induce",
-                    "trigger_strategy": "selected-one",
-                    "strength_protocol": "off-default",
-                    "prompt_contract": {"required_concepts": []},
-                    "sampling": {},
-                }
+                resolved[(collection_id, item_id)] = _unprofiled_contract()
             continue
         try:
             data = json.loads(sidecar.read_text(encoding="utf-8"))
@@ -537,15 +543,7 @@ def load_evaluation_contracts(
             for item_id in item_ids:
                 merged = {**defaults, **overrides.get(item_id, {})}
                 if not merged:
-                    resolved[(collection_id, item_id)] = {
-                        "status": "unprofiled",
-                        "profile": "generic.loadability@1",
-                        "effect_mode": "induce",
-                        "trigger_strategy": "selected-one",
-                        "strength_protocol": "off-default",
-                        "prompt_contract": {"required_concepts": []},
-                        "sampling": {},
-                    }
+                    resolved[(collection_id, item_id)] = _unprofiled_contract()
                     continue
                 resolved[(collection_id, item_id)] = {
                     "status": "profiled",

@@ -643,6 +643,17 @@ def _render_next_idle(
         _update_idle_status(idle_queue, runtime)
 
 
+def _idle_step(cfg, idle_queue, idle_scheduler, submitted_jobs, runtime, stop_event) -> bool:
+    """Render the next idle job, else queue the next idle prompt; True when
+    either happened."""
+    if _render_next_idle(cfg, idle_queue, idle_scheduler.output_dir, submitted_jobs, runtime, stop_event):
+        return True
+    if idle_scheduler.submit_next(cfg, idle_queue):
+        _update_idle_status(idle_queue, runtime)
+        return True
+    return False
+
+
 def _generation_config_snapshot(cfg: WorkflowConfig) -> WorkflowConfig:
     """Copy generation settings without racing a live defaults update."""
     lock = getattr(cfg, "_generation_defaults_lock", None)
@@ -961,17 +972,7 @@ def _run_source_queue(
                                 _update_source_status(queue, runtime)
                                 last_reconcile = time.monotonic()
                                 continue
-                            if _render_next_idle(
-                                cfg,
-                                idle_queue,
-                                idle_scheduler.output_dir,
-                                submitted_jobs,
-                                runtime,
-                                stop_event,
-                            ):
-                                continue
-                            if idle_scheduler.submit_next(cfg, idle_queue):
-                                _update_idle_status(idle_queue, runtime)
+                            if _idle_step(cfg, idle_queue, idle_scheduler, submitted_jobs, runtime, stop_event):
                                 continue
                         remaining = max(
                             0.1,
@@ -1134,17 +1135,7 @@ def _run_reconciliation_fallback(
                 and not submitted_jobs.has_queued()
                 and queue.next_retry_delay() is None
             ):
-                if _render_next_idle(
-                    cfg,
-                    idle_queue,
-                    idle_scheduler.output_dir,
-                    submitted_jobs,
-                    runtime,
-                    stop_event,
-                ):
-                    continue
-                if idle_scheduler.submit_next(cfg, idle_queue):
-                    _update_idle_status(idle_queue, runtime)
+                if _idle_step(cfg, idle_queue, idle_scheduler, submitted_jobs, runtime, stop_event):
                     continue
             delay = reconcile_interval - (now - last_reconcile)
             retry_delay = queue.next_retry_delay()
@@ -1320,17 +1311,7 @@ def _run_submitted_idle(
             and idle_queue is not None
             and not submitted_jobs.has_queued()
         ):
-            if _render_next_idle(
-                cfg,
-                idle_queue,
-                idle_scheduler.output_dir,
-                submitted_jobs,
-                runtime,
-                stop_event,
-            ):
-                continue
-            if idle_scheduler.submit_next(cfg, idle_queue):
-                _update_idle_status(idle_queue, runtime)
+            if _idle_step(cfg, idle_queue, idle_scheduler, submitted_jobs, runtime, stop_event):
                 continue
         submitted_jobs.wait(1.0 if stop_event is not None else 3600)
 

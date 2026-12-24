@@ -223,6 +223,10 @@ class _PreparedSubmission:
     request_json: str
 
 
+#: The queued job that runs next: the oldest by submission sequence.
+_NEXT_QUEUED_SQL = "SELECT * FROM submitted_jobs WHERE state = 'queued' ORDER BY sequence LIMIT 1"
+
+
 class SubmittedJobQueue:
     """Thread-safe persistent queue shared by HTTP request and worker threads."""
 
@@ -978,28 +982,14 @@ class SubmittedJobQueue:
     def peek_next(self) -> SubmittedJob | None:
         """The job ``claim_next`` would return, without claiming it."""
         with self._lock:
-            row = self._db.execute(
-                """
-                SELECT * FROM submitted_jobs
-                WHERE state = 'queued'
-                ORDER BY sequence
-                LIMIT 1
-                """
-            ).fetchone()
+            row = self._db.execute(_NEXT_QUEUED_SQL).fetchone()
         return None if row is None else self._record(row)
 
     def claim_next(self) -> SubmittedJob | None:
         with JOB_DISPATCH_LOCK, self._lock:
             self._db.execute("BEGIN IMMEDIATE")
             try:
-                row = self._db.execute(
-                    """
-                    SELECT * FROM submitted_jobs
-                    WHERE state = 'queued'
-                    ORDER BY sequence
-                    LIMIT 1
-                    """
-                ).fetchone()
+                row = self._db.execute(_NEXT_QUEUED_SQL).fetchone()
                 if row is None:
                     self._available.clear()
                     self._db.commit()

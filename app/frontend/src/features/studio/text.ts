@@ -74,8 +74,8 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Upload image": "上传源图",
   "Upload a source image to extract its subject onto a transparent PNG background. Prompt is optional.":
     "上传一张源图即可一键提取主体并输出透明 PNG 背景，提示词可留空。",
-  "Upload up to 10 reference images and reference them in your instruction as <image1>, <image2>, etc.":
-    "最多上传 10 张参考图，在提示词中用 <image1>、<image2> 等标签引用。",
+  "Upload up to {max} reference images and reference them in your instruction as <image1>, <image2>, etc.":
+    "最多上传 {max} 张参考图，在提示词中用 <image1>、<image2> 等标签引用。",
   "Refine LoRAs": "精修 LoRA",
   "Add refine LoRA": "添加精修 LoRA",
   "Attach independent LoRAs exclusively to the refine diffusion stage.":

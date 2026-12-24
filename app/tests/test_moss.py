@@ -771,7 +771,7 @@ def test_fp8_single_file_preserves_scales_and_converts_on_cpu(tmp_path, fused, s
 def test_fp8_native_path_preserves_weights_and_uses_compute_dtype_activations(tmp_path, monkeypatch):
     from imago import native_fp8
     from imago.backends.moss_image.checkpoint import load_checkpoint
-    from imago.marlin import dequantize_fp8_weight
+    from imago.quantization import dequantize_fp8_weight
 
     path = tmp_path / "fp8.safetensors"
     reference = single_file_checkpoint(path, fp8="row")
