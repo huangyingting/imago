@@ -647,17 +647,21 @@ class SubmittedJobQueue:
                 if JobEnhancement.from_config(render_config) != JobEnhancement.from_config(before):
                     # The mode fixed finishing settings; record what runs.
                     enhancement = JobEnhancement.from_config(render_config)
-            validate_lora_trigger_policy(
-                render_config,
-                allow_missing_required={
-                    *raw_trigger_omissions,
-                    *(
-                        entry.name
-                        for entry in parameters.loras or ()
-                        if entry.trigger_disabled
-                    ),
-                },
-            )
+            if parameters.loras is not None or raw_trigger_omissions:
+                # A request without LoRAs of its own keeps the base's stack,
+                # whose trigger choices (disabled triggers included) were
+                # checked when the base was resolved.
+                validate_lora_trigger_policy(
+                    render_config,
+                    allow_missing_required={
+                        *raw_trigger_omissions,
+                        *(
+                            entry.name
+                            for entry in parameters.loras or ()
+                            if entry.trigger_disabled
+                        ),
+                    },
+                )
             try:
                 render_config.resolve_effective_prompt()
             except ValueError as exc:
