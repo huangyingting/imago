@@ -176,6 +176,8 @@ def normalize_settings(
         for name in (*RECIPE_PINNED_PARAMS, *(toggle for toggle in BACKEND_TOGGLES if toggle not in unsupported))
         if getattr(parsed, name) is None
     }
+    if backend.implements("prompt_adherence") and parsed.prompt_adherence_strength is None:
+        pinned["prompt_adherence_strength"] = 0.0
     parsed = replace(parsed, **pinned)
     normalized.update(pinned)
     if preserved_random:

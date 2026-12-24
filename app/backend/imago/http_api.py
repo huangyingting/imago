@@ -1496,6 +1496,7 @@ class HttpApiServer:
             "prompt_prefix",
             "negative_guidance_strength",
             "negative_guidance_steps",
+            "prompt_adherence_strength",
             "cfg",
             "sampler_name",
             "scheduler",

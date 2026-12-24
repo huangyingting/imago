@@ -446,6 +446,15 @@ export function generationRemixFromMetadata(
   if (guidanceSteps !== null) {
     values.negativeGuidanceSteps = String(guidanceSteps);
   }
+  const promptAdherence = isRecord(base?.prompt_adherence)
+    ? base.prompt_adherence
+    : null;
+  if (
+    typeof promptAdherence?.strength === "number" &&
+    Number.isFinite(promptAdherence.strength)
+  ) {
+    values.promptAdherenceStrength = String(promptAdherence.strength);
+  }
 
   // The manifest records each reference image by its role, in the mode's order.
   const references = isRecord(base?.references) ? base.references : null;
@@ -621,6 +630,14 @@ export function generationRemixFromJob(job: Job): GenerationRemix | null {
   );
   if (guidanceSteps !== null) {
     values.negativeGuidanceSteps = String(guidanceSteps);
+  }
+  const promptAdherenceStrength = requested?.prompt_adherence_strength ??
+    job.effective?.params.prompt_adherence_strength;
+  if (
+    typeof promptAdherenceStrength === "number" &&
+    Number.isFinite(promptAdherenceStrength)
+  ) {
+    values.promptAdherenceStrength = String(promptAdherenceStrength);
   }
   const width = compatibleInteger(
     requested?.width ?? effective?.width,

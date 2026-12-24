@@ -660,6 +660,25 @@ def test_cuda_device_fails_before_model_loading_when_cuda_is_unavailable(monkeyp
         validation.validate_device("cuda")
 
 
+def test_negative_guidance_accepts_prompt_style_negative_append_without_manual_negative():
+    # A prompt style with a negative_append satisfies early negative guidance
+    # even when the user leaves negative_prompt empty.
+    cfg = WorkflowConfig(
+        negative_prompt="",
+        prompt_style="director-wong-kar-wai",
+        negative_guidance_strength=0.15,
+        negative_guidance_steps=5,
+        run_seedvr2=False,
+        run_blend=False,
+    )
+    validation.validate_settings(cfg)
+
+    with pytest.raises(ValueError, match="requires a negative prompt"):
+        validation.validate_settings(
+            replace(cfg, prompt_style="off")
+        )
+
+
 def test_stage_oom_has_actionable_batch_and_resolution_context():
     cfg = WorkflowConfig(batch_size=4, run_seedvr2=False, device="cpu")
     with pytest.raises(

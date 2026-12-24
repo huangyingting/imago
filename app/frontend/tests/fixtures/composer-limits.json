@@ -121,6 +121,10 @@
     "jpg",
     "webp"
   ],
+  "prompt_adherence_strength": {
+    "max": 2.0,
+    "min": 0.0
+  },
   "reference_id_pattern": "^[0-9a-f]{32}$",
   "reference_resolution": {
     "choices": [

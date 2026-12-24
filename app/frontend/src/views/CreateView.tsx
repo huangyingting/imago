@@ -183,6 +183,7 @@ function CreateViewComponent({
     cfg: values.cfg,
     sampler: values.sampler,
     scheduler: values.scheduler,
+    promptAdherenceStrength: values.promptAdherenceStrength,
   });
   const [defaults, setDefaults] = useState<GenerationDefaults | null>(null);
   const [options, setOptions] = useState<ComposerOptions | null>(null);
@@ -598,6 +599,7 @@ function CreateViewComponent({
       cfg: hydratedValues.cfg,
       sampler: hydratedValues.sampler,
       scheduler: hydratedValues.scheduler,
+      promptAdherenceStrength: hydratedValues.promptAdherenceStrength,
     };
     setConfigurationError(null);
     setDefaults(response);
@@ -780,7 +782,11 @@ function CreateViewComponent({
         // sampling it replaces and restore it when the user leaves.
         if (workflow?.fixed_steps && !leaving?.fixed_steps) {
           standardSamplingRef.current = {
-            steps: current.steps, cfg: current.cfg, sampler: current.sampler, scheduler: current.scheduler,
+            steps: current.steps,
+            cfg: current.cfg,
+            sampler: current.sampler,
+            scheduler: current.scheduler,
+            promptAdherenceStrength: current.promptAdherenceStrength,
           };
         }
         dispatchForm({
@@ -797,6 +803,12 @@ function CreateViewComponent({
                 ...(workflow.cfg != null ? { cfg: String(workflow.cfg) } : {}),
               } : {}),
             ...(workflow?.creative_adapters === false ? { loras: [] } : {}),
+            ...(workflow?.unsupported?.includes("negative_guidance")
+              ? { negativeGuidanceStrength: "0" }
+              : {}),
+            ...(workflow?.unsupported?.includes("prompt_adherence")
+              ? { promptAdherenceStrength: "0" }
+              : {}),
           },
         });
       } else {
@@ -1049,6 +1061,7 @@ function CreateViewComponent({
         cfg: current.cfg,
         sampler: current.sampler,
         scheduler: current.scheduler,
+        promptAdherenceStrength: current.promptAdherenceStrength,
       };
     }
     const next = applyModelPreset(current, preset, selectedBackend, options, sizes);
@@ -1813,6 +1826,7 @@ function CreateViewComponent({
                   options={options}
                   allowedModels={activeWorkflow?.models}
                   styleReferenceEnabled={styleReferenceEnabled}
+                  structureControlEnabled={Boolean(activeStructureReference)}
                   matchedModelPreset={matchedModelPreset}
                   onSelectModelPreset={selectModelPreset}
                   onFieldChange={setField}
