@@ -1,4 +1,5 @@
 import type {
+  LoraCollection,
   ModelBackend,
   WorkflowOption,
 } from "../../types/api";
@@ -77,6 +78,22 @@ export function supportsLoras(backend: ModelBackend): boolean {
 export function lorasCarryOver(from: ModelBackend | undefined, to: ModelBackend | undefined): boolean {
   if (!from || !to || !supportsLoras(from) || !supportsLoras(to)) return false;
   return to.lora_families.some((family) => from.lora_families.includes(family));
+}
+
+/** The LoRA collections with only the items ``backend`` can load (every item
+ * when it names no family), leaving out collections that end up empty. */
+export function loraCollectionsFor(
+  collections: readonly LoraCollection[],
+  backend: ModelBackend | undefined,
+): LoraCollection[] {
+  const families = backend?.lora_families ?? [];
+  if (families.length === 0) return [...collections];
+  return collections
+    .map((collection) => ({
+      ...collection,
+      items: collection.items.filter((item) => item.families.some((family) => families.includes(family))),
+    }))
+    .filter((collection) => collection.items.length > 0);
 }
 
 /** The composer workflow preset with ``workflowId``, as the service publishes it. */

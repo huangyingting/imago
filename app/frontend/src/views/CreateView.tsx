@@ -77,6 +77,7 @@ import {
   composerWorkflow,
   expectedOutputSize,
   outputSizeRules,
+  loraCollectionsFor,
   lorasCarryOver,
   compatibleDecodeVae,
   modelPresetFields,
@@ -1066,18 +1067,10 @@ function CreateViewComponent({
     setSubmitError(null);
   };
 
-  const compatibleLoraCollections = useMemo(() => {
-    const raw = options?.lora_collections ?? [];
-    const families = selectedBackend?.lora_families ?? [];
-    if (families.length === 0) return raw;
-    const allowed = new Set(families);
-    return raw
-      .map((collection) => ({
-        ...collection,
-        items: collection.items.filter((item) => item.families.some((family) => allowed.has(family))),
-      }))
-      .filter((collection) => collection.items.length > 0);
-  }, [options?.lora_collections, selectedBackend?.lora_families]);
+  const compatibleLoraCollections = useMemo(
+    () => loraCollectionsFor(options?.lora_collections ?? [], selectedBackend),
+    [options?.lora_collections, selectedBackend],
+  );
 
   const stack = values.loras;
   const loraCatalog = useMemo(
