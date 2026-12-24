@@ -139,6 +139,17 @@ export function templateDescription(
   );
 }
 
+/** The slot photos staged from the gallery fill when a template opens: a
+ * required multi-photo slot, else a required one, else any photo slot. */
+export function primaryPhotoSlot(template: WorkflowTemplate): WorkflowTemplateSlot | undefined {
+  return (
+    template.slots.find((slot) => !slot.mask && slot.multiple && slot.required) ??
+    template.slots.find((slot) => !slot.mask && slot.required) ??
+    template.slots.find((slot) => !slot.mask) ??
+    template.slots[0]
+  );
+}
+
 export function slotLabel(
   slot: Pick<WorkflowTemplateSlot, "label" | "i18n">,
   locale: string,

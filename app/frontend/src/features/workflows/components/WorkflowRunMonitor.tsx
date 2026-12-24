@@ -12,7 +12,7 @@ import { useEffect, useMemo, useState } from "react";
 
 import { Modal } from "../../../components/Modal";
 import { useI18n } from "../../../i18n";
-import { api } from "../../../lib/api";
+import { api, errorMessage } from "../../../lib/api";
 import { formatDate } from "../../../lib/format";
 import type {
   ModelBackend,
@@ -225,7 +225,7 @@ export function WorkflowRunMonitor({
       onNotify?.(
         "error",
         t("Could not download ZIP"),
-        error instanceof Error ? error.message : String(error),
+        errorMessage(error, locale),
       );
     } finally {
       setBusyKey(null);
