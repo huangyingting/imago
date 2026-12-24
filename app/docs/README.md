@@ -11,6 +11,7 @@ from intent to implementation without reconstructing the system from code.
 | [Studio design system](studio-design.md) | How do Studio layout, controls, state and capabilities stay consistent? | UI and product contributors |
 | [Core flow](core-flow.md) | What happens from input to saved image? | Maintainers, operators, and integrators |
 | [Algorithms](algorithms.md) | How are the numerical stages implemented? | Model and performance engineers |
+| [Model native resolutions](model-resolutions.md) | What native resolutions and aspect ratios does each model family recommend upstream, and how do Imago presets compare? | Operators, prompt authors, and model engineers |
 | [Performance engineering](performance.md) | Which GPU optimizations, quantization paths, and compilation rules actually speed up inference without hurting image quality? | Model, runtime, and performance engineers |
 | [Eric Image Processing Nodes evaluation](evaluations/eric-image-processing-nodes.md) | Which restoration ideas and checkpoints are safe and useful to adopt? | Maintainers and model evaluators |
 | [LoRA metadata](lora-metadata.md) | How are trigger words, guidance, and source identity represented? | Maintainers and model-library operators |
@@ -26,7 +27,9 @@ from intent to implementation without reconstructing the system from code.
 3. Follow [Core flow](core-flow.md) for one-shot, source queue, theme, service,
    and generation lifecycles.
 4. Use [Algorithms](algorithms.md) as the detailed reference for resolution,
-   conditioning, sampling, editing, quantization, upscaling, and blending.
+   conditioning, sampling, editing, quantization, upscaling, and blending, and
+   [Model native resolutions](model-resolutions.md) for each model family's
+   upstream recommended native dimensions and Imago contract limits.
 5. Read [LoRA metadata](lora-metadata.md) before adding or replacing an
    adapter, then use [Loraholic controls](loraholic-controls.md) for the
    installed control-specific ranges and [Loraholic probe evidence](loraholic-probes.md)
