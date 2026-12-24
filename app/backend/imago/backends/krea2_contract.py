@@ -191,11 +191,7 @@ MODEL_PRESETS = (
             "(2048px long side) with zero-cost prompt adherence (0.4), paired with SeedVR2 + Blend "
             "4K finishing for sharp textures and faithful lighting."
         ),
-        workflow=STANDARD.id,
-        steps=STANDARD.steps,
-        cfg=STANDARD.cfg,
-        sampler=STANDARD.sampler,
-        scheduler=STANDARD.scheduler,
+        **STANDARD.preset_fields(),
         long_side=2048,
         prompt_adherence_strength=DEFAULT_PROMPT_ADHERENCE_STRENGTH,
         enhancement_preset="seedvr2-blend",
@@ -208,11 +204,7 @@ MODEL_PRESETS = (
             "prompt adherence (0.4) plus SeedVR2 + Blend 4K finishing. ~34% faster base render "
             "with near-identical 4K output quality."
         ),
-        workflow=STANDARD.id,
-        steps=STANDARD.steps,
-        cfg=STANDARD.cfg,
-        sampler=STANDARD.sampler,
-        scheduler=STANDARD.scheduler,
+        **STANDARD.preset_fields(),
         long_side=1664,
         prompt_adherence_strength=DEFAULT_PROMPT_ADHERENCE_STRENGTH,
         enhancement_preset="seedvr2-blend",
@@ -225,11 +217,7 @@ MODEL_PRESETS = (
             "adherence (0.4) and no 4K upscaling. Balanced speed and sharpness for everyday "
             "2K renders and LoRA workflows."
         ),
-        workflow=STANDARD.id,
-        steps=STANDARD.steps,
-        cfg=STANDARD.cfg,
-        sampler=STANDARD.sampler,
-        scheduler=STANDARD.scheduler,
+        **STANDARD.preset_fields(),
         long_side=2048,
         prompt_adherence_strength=DEFAULT_PROMPT_ADHERENCE_STRENGTH,
         enhancement_preset=BASE_ONLY_PRESET,
@@ -241,11 +229,7 @@ MODEL_PRESETS = (
             "Fixed 4-step distilled Euler/simple draft at 2048px long side without upscaling. "
             "Cuts render time in half for rapid composition and prompt exploration."
         ),
-        workflow=FAST.id,
-        steps=FAST.steps,
-        cfg=FAST.cfg,
-        sampler=FAST.sampler,
-        scheduler=FAST.scheduler,
+        **FAST.preset_fields(),
         long_side=2048,
         prompt_adherence_strength=0.0,
         enhancement_preset=BASE_ONLY_PRESET,
@@ -257,11 +241,7 @@ MODEL_PRESETS = (
             "Fixed 8-step SDA diversity program without creative LoRAs. Widens visual and "
             "compositional variety across seeds when brainstorming new directions."
         ),
-        workflow=EXPLORE.id,
-        steps=EXPLORE.steps,
-        cfg=EXPLORE.cfg,
-        sampler=EXPLORE.sampler,
-        scheduler=EXPLORE.scheduler,
+        **EXPLORE.preset_fields(),
         long_side=2048,
         prompt_adherence_strength=0.0,
         loras=(),

@@ -140,11 +140,7 @@ MODEL_PRESETS = (
             "25-step ER-SDE/beta (CFG 2.8, pure model without LoRA) at 2 MP + SeedVR2 + "
             "Blend 4K. ~1.9× faster than 3 MP with strong anatomy and anti-roughness protection."
         ),
-        workflow=STANDARD.id,
-        steps=STANDARD.steps,
-        cfg=STANDARD.cfg,
-        sampler=STANDARD.sampler,
-        scheduler=STANDARD.scheduler,
+        **STANDARD.preset_fields(),
         megapixels=SIZE_PRESETS.megapixels,
         negative_prompt=FINE_CINEMA_NEGATIVE_PROMPT,
         loras=(),
@@ -158,11 +154,7 @@ MODEL_PRESETS = (
             "(CFG 2.8, no LoRA) + SeedVR2 + Blend 4K. Best for wide scenes, small faces, "
             "and intricate signage."
         ),
-        workflow=STANDARD.id,
-        steps=STANDARD.steps,
-        cfg=STANDARD.cfg,
-        sampler=STANDARD.sampler,
-        scheduler=STANDARD.scheduler,
+        **STANDARD.preset_fields(),
         megapixels=3.0,
         negative_prompt=FINE_CINEMA_NEGATIVE_PROMPT,
         loras=(),
@@ -176,11 +168,7 @@ MODEL_PRESETS = (
             "with cinema negative protection and SeedVR2 + Blend 4K finishing (~3× faster "
             "4K throughput)."
         ),
-        workflow=FAST.id,
-        steps=FAST.steps,
-        cfg=FAST.cfg,
-        sampler=FAST.sampler,
-        scheduler=FAST.scheduler,
+        **FAST.preset_fields(),
         megapixels=SIZE_PRESETS.megapixels,
         negative_prompt=FINE_CINEMA_NEGATIVE_PROMPT,
         loras=(),
@@ -228,11 +216,7 @@ MODEL_PRESETS = (
             "Fastest 2 MP native draft using built-in 12-step DMD acceleration (~4.5s base, "
             "no upscaler). Built for rapid prompt, pose, and composition iteration."
         ),
-        workflow=FAST.id,
-        steps=FAST.steps,
-        cfg=FAST.cfg,
-        sampler=FAST.sampler,
-        scheduler=FAST.scheduler,
+        **FAST.preset_fields(),
         megapixels=SIZE_PRESETS.megapixels,
         negative_prompt=DEFAULT_MOSS_NEGATIVE_PROMPT,
         loras=(),

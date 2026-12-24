@@ -265,6 +265,10 @@ class WorkflowOption:
             if value is not None
         }
 
+    def preset_fields(self) -> dict[str, Any]:
+        """The workflow and sampling a :class:`ModelPreset` selects to run it."""
+        return {"workflow": self.id, **self.preset()}
+
     def as_json(self) -> dict[str, Any]:
         return {"id": self.id, "label": self.label, "description": self.description,
                 "steps": self.steps, "sampler": self.sampler, "scheduler": self.scheduler,
