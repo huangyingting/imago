@@ -282,8 +282,25 @@ This is a property of Inductor, not of any model's code.
   whole-frame img2img up to `4.72 MP` (~2176 × 2176, ~7.2 s, zero tile seams)
   and switch to cosine-feathered overlapping tiles only above that threshold.
 
-### 5.2 4K upscaling path
-- For 2.0 MP base outputs, **direct `SeedVR2 + Blend`** (`21.6 s`, `ΔE = 0.78`)
+### 5.2 4K upscaling path (`SeedVR2 + Blend`, issue #261)
+- Across all four cinema model families on H100 NVL (`16:9 → 4096 × 2304`),
+  **moderate native base (`1.5–2.25 MP` / `2K`) + `SeedVR2 + Blend`** (`+2.9 s`
+  SeedVR2 + `+0.45–0.80 s` Blend) dominates both oversized native bases and
+  direct single-pass 4K in both speed and 1:1 4K photographic texture:
+  - **Z-Image Turbo**: `12 steps` `er_sde/beta` @ `1280` (`1.5 MP`) → **`7.2 s`**
+    (faster & cleaner than stock 9-step `native-4k` `8.25 s`); @ `1536`
+    (`2.25 MP`) → **`9.5 s`**.
+  - **MOSS-Image SFT**: `12-step Fast DMD` @ `2 MP` → **`11.1 s`**; `25 steps`
+    Fine Cinema @ `2 MP` → **`17.8 s`** (1.9× faster than old 30-step 3 MP
+    `33.6 s` with matching 1:1 4K detail); `25 steps` @ `3 MP` → **`28.9 s`**
+    (matches 30–36 steps after SeedVR2+Blend).
+  - **Qwen-Image 2.1**: `25 steps` Fine Cinema @ `1.5 MP` → **`16.3 s`**
+    (3.0× faster than `4 MP + 4K` `49.3 s` and 1.8× faster than stock 4 MP
+    `29.7 s`); @ `2.0 MP` → **`22.6 s`**.
+  - **Ideogram 4.6 dev**: `16 steps` Fine Cinema @ `2K` (`2048 × 1152`) →
+    **`20.4 s`** (`12 steps` → **`16.4 s`**) — **5.2×–6.5× faster AND cleaner**
+    than single-pass Native 4K Direct (`106.9 s` warm).
+- For 2.0 MP base outputs, **direct `SeedVR2 + Blend`** (`ΔE = 0.78`)
   outperforms cross-model tiled redraw + SeedVR2 in both speed and color/detail
   fidelity.
 

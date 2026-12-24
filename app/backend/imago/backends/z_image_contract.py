@@ -56,6 +56,34 @@ STEPS_HINT = (
 )
 MODEL_PRESETS = (
     ModelPreset(
+        id="fine-cinema-4k",
+        label="Fine Cinema · 4K (1536 + SeedVR2)",
+        description=(
+            "Fastest high-detail 4K cinema recipe (#261): 12-step ER-SDE/beta (CFG 1) at "
+            "1536 tier (~2.25 MP) paired with SeedVR2 + Blend 4K finishing (<10s on H100)."
+        ),
+        steps=12,
+        cfg=1.0,
+        sampler="er_sde",
+        scheduler="beta",
+        megapixels=2.25,
+        enhancement_preset="seedvr2-blend",
+    ),
+    ModelPreset(
+        id="fine-cinema-4k-fast",
+        label="Fine Cinema · 4K Fast (1280 + SeedVR2)",
+        description=(
+            "12-step ER-SDE/beta (CFG 1) at 1280 tier (~1.5 MP) paired with SeedVR2 + Blend "
+            "4K finishing — faster and cleaner than stock 9-step 4K (#261)."
+        ),
+        steps=12,
+        cfg=1.0,
+        sampler="er_sde",
+        scheduler="beta",
+        megapixels=1.5,
+        enhancement_preset="seedvr2-blend",
+    ),
+    ModelPreset(
         id="fine-cinema-1536",
         label="Fine Cinema · 1536 tier",
         description=(
@@ -152,28 +180,38 @@ TRANSLATIONS = {
             f"Z-Image Turbo：极速基线用 {DEFAULT_STEPS} 步 Euler/simple（CFG 1），"
             "电影精微画质推荐 12 步 ER-SDE/beta（CFG 1），需要负向排除时可用前 50% 渐退 CFG 1.35。"
         ),
-        MODEL_PRESETS[0].label: "电影精微 · 1536 级",
+        MODEL_PRESETS[0].label: "电影精微 · 4K（1536 + SeedVR2）",
         MODEL_PRESETS[0].description: (
+            "实测最快高细节 4K 电影方案（#261）：12 步 ER-SDE/beta（CFG 1，1536 级约 2.25 MP）"
+            "搭配 SeedVR2 + 细节混合 4K 输出。"
+        ),
+        MODEL_PRESETS[1].label: "电影精微 · 4K 快速（1280 + SeedVR2）",
+        MODEL_PRESETS[1].description: (
+            "12 步 ER-SDE/beta（CFG 1，1280 级约 1.5 MP）搭配 SeedVR2 + 细节混合 4K 输出，"
+            "比原版 9 步 4K 更快更清晰（#261）。"
+        ),
+        MODEL_PRESETS[2].label: "电影精微 · 1536 级",
+        MODEL_PRESETS[2].description: (
             "12 步 ER-SDE/beta（CFG 1）高阶原生分辨率（约 2.25 MP），显著改善皮肤毛孔、织物纹理与手部自然度。"
         ),
-        MODEL_PRESETS[1].label: "电影精微 · 1280 级",
-        MODEL_PRESETS[1].description: (
+        MODEL_PRESETS[3].label: "电影精微 · 1280 级",
+        MODEL_PRESETS[3].description: (
             "12 步 ER-SDE/beta（CFG 1）均衡原生 1280 级画布（约 1.5 MP），兼顾电影质感与高速出图。"
         ),
-        MODEL_PRESETS[2].label: "电影精微 · 1K 快速",
-        MODEL_PRESETS[2].description: (
+        MODEL_PRESETS[4].label: "电影精微 · 1K 快速",
+        MODEL_PRESETS[4].description: (
             "12 步 ER-SDE/beta（CFG 1）1 MP 画布（1024 级），适合快速构图与电影风格试错。"
         ),
-        MODEL_PRESETS[3].label: "电影精微 · 负向引导",
-        MODEL_PRESETS[3].description: (
+        MODEL_PRESETS[5].label: "电影精微 · 负向引导",
+        MODEL_PRESETS[5].description: (
             "12 步 ER-SDE/beta + 前 50% 渐退 CFG 1.35（1536 级约 2.25 MP），支持负向提示词排除并避免高光过曝。"
         ),
-        MODEL_PRESETS[4].label: "极速 · 1K 底图",
-        MODEL_PRESETS[4].description: "官方 9 步 Euler/simple 1 MP（1024 级）基线，出图速度最快。",
-        MODEL_PRESETS[5].label: "原生高阶 · 1536 级",
-        MODEL_PRESETS[5].description: "9 步 Euler/simple 在 Z-Image 官方高阶原生分辨率（约 2.25 MP）直接生成。",
-        MODEL_PRESETS[6].label: "原生高阶 + 4K（SeedVR2 + 混合）",
-        MODEL_PRESETS[6].description: "9 步 1536 级原生底图搭配 SeedVR2 + 细节混合 4K 输出。",
+        MODEL_PRESETS[6].label: "极速 · 1K 底图",
+        MODEL_PRESETS[6].description: "官方 9 步 Euler/simple 1 MP（1024 级）基线，出图速度最快。",
+        MODEL_PRESETS[7].label: "原生高阶 · 1536 级",
+        MODEL_PRESETS[7].description: "9 步 Euler/simple 在 Z-Image 官方高阶原生分辨率（约 2.25 MP）直接生成。",
+        MODEL_PRESETS[8].label: "原生高阶 + 4K（SeedVR2 + 混合）",
+        MODEL_PRESETS[8].description: "9 步 1536 级原生底图搭配 SeedVR2 + 细节混合 4K 输出。",
     },
 }
 

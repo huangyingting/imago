@@ -184,7 +184,24 @@ describe("model presets domain", () => {
     // Tweaking steps turns preset display to Custom while keeping the 3 MP framing table.
     const tweaked = { ...applied, steps: "28" };
     expect(matchingModelPreset(moss, tweaked, installedOptions)).toBeNull();
-    expect(carriedModelPresetSizes(moss, tweaked)).toBe(fineBase.sizes);
+    expect(carriedModelPresetSizes(moss, tweaked)).toEqual(fineBase.sizes);
+
+    // MOSS optimal 2 MP 4K and 12-step Fast DMD 4K presets toggle SeedVR2 + Blend cleanly.
+    const fine2mp4k = moss.model_presets!.find((p) => p.id === "fine-cinema-2mp-4k")!;
+    const fast4k = moss.model_presets!.find((p) => p.id === "fast-4k")!;
+    const withFine2mp4k = applyModelPreset(baseForm, fine2mp4k, moss, installedOptions, moss.sizes!);
+    expect(withFine2mp4k.steps).toBe("25");
+    expect(withFine2mp4k.cfg).toBe("2.8");
+    expect(withFine2mp4k.width).toBe("1920");
+    expect(withFine2mp4k.height).toBe("1088");
+    expect(withFine2mp4k.seedvr2Enabled).toBe(true);
+    expect(matchingModelPreset(moss, withFine2mp4k, installedOptions)?.id).toBe("fine-cinema-2mp-4k");
+
+    const withFast4k = applyModelPreset(withFine2mp4k, fast4k, moss, installedOptions, moss.sizes!);
+    expect(withFast4k.workflow).toBe("fast");
+    expect(withFast4k.steps).toBe("12");
+    expect(withFast4k.seedvr2Enabled).toBe(true);
+    expect(matchingModelPreset(moss, withFast4k, installedOptions)?.id).toBe("fast-4k");
 
     // Switching back to Balanced remaps 16:9 back to the default 2 MP grid.
     const backToBalanced = applyModelPreset(
@@ -215,11 +232,12 @@ describe("model presets domain", () => {
     );
   });
 
-  it("applies Ideogram 4.6 Fine Cinema, toggles, and native 4K resolution tiers", () => {
+  it("applies Ideogram 4.6 Fine Cinema 2K/4K, toggles, and native 4K resolution tiers", () => {
     const options = mossOptionsWithLora(false);
     const ideogram = backendFor(IDEOGRAM_MODEL);
     const fine2k = ideogram.model_presets!.find((p) => p.id === "fine-cinema-2k")!;
     const fine4k = ideogram.model_presets!.find((p) => p.id === "fine-cinema-4k")!;
+    const fine4kDirect = ideogram.model_presets!.find((p) => p.id === "fine-cinema-4k-direct")!;
     const magic = ideogram.model_presets!.find((p) => p.id === "magic-2k")!;
     const native4k = ideogram.model_presets!.find((p) => p.id === "native-4k")!;
 
@@ -240,17 +258,28 @@ describe("model presets domain", () => {
     expect(withFine2k.sampler).toBe("er_sde");
     expect(withFine2k.scheduler).toBe("logit_normal_detail");
     expect(withFine2k.negativePrompt).toContain("plastic airbrushed skin");
+    expect(withFine2k.negativePrompt).toContain("text overlay");
     expect(withFine2k.magicPrompt).toBe(false);
+    expect(withFine2k.seedvr2Enabled).toBe(false);
     expect(withFine2k.width).toBe("2048");
     expect(withFine2k.height).toBe("1152");
     expect(matchingModelPreset(ideogram, withFine2k, options)?.id).toBe("fine-cinema-2k");
 
+    // Optimal Fine Cinema 4K keeps the 2K base canvas and turns on SeedVR2 + Blend.
     const withFine4k = applyModelPreset(withFine2k, fine4k, ideogram, options, options.sizes);
     expect(withFine4k.cfg).toBe("1.35");
     expect(withFine4k.scheduler).toBe("logit_normal_detail");
-    expect(withFine4k.width).toBe("4096");
-    expect(withFine4k.height).toBe("2304");
+    expect(withFine4k.width).toBe("2048");
+    expect(withFine4k.height).toBe("1152");
+    expect(withFine4k.seedvr2Enabled).toBe(true);
     expect(matchingModelPreset(ideogram, withFine4k, options)?.id).toBe("fine-cinema-4k");
+
+    // Opt-in direct 4K renders 4096px natively without post-upscaling.
+    const withFine4kDirect = applyModelPreset(withFine4k, fine4kDirect, ideogram, options, options.sizes);
+    expect(withFine4kDirect.width).toBe("4096");
+    expect(withFine4kDirect.height).toBe("2304");
+    expect(withFine4kDirect.seedvr2Enabled).toBe(false);
+    expect(matchingModelPreset(ideogram, withFine4kDirect, options)?.id).toBe("fine-cinema-4k-direct");
 
     const withMagic = applyModelPreset(baseForm, magic, ideogram, options, options.sizes);
     expect(withMagic.magicPrompt).toBe(true);
@@ -266,7 +295,7 @@ describe("model presets domain", () => {
     expect(matchingModelPreset(ideogram, with4k, options)?.id).toBe("native-4k");
   });
 
-  it("applies Qwen-Image 2.1 Fine Cinema presets with tapered CFG 1.6, negative prompt, and 32-aligned sizes", () => {
+  it("applies Qwen-Image 2.1 Fine Cinema presets with tapered CFG 1.6, 4K SeedVR2, and 32-aligned sizes", () => {
     const options = composerOptions({
       models: [QWEN_MODEL],
       model_backends: checkpointBackends({
@@ -274,6 +303,8 @@ describe("model presets domain", () => {
       }),
     });
     const qwen = options.model_backends[QWEN_MODEL];
+    const fine4k = qwen.model_presets!.find((p) => p.id === "fine-cinema-4k")!;
+    const fine2mp4k = qwen.model_presets!.find((p) => p.id === "fine-cinema-2mp-4k")!;
     const fine2k = qwen.model_presets!.find((p) => p.id === "fine-cinema-2k")!;
     const fine2kHq = qwen.model_presets!.find((p) => p.id === "fine-cinema-2k-hq")!;
     const fine15mp = qwen.model_presets!.find((p) => p.id === "fine-cinema-1.5mp")!;
@@ -288,6 +319,17 @@ describe("model presets domain", () => {
       width: "2048",
       height: "1152",
     };
+
+    const withFine4k = applyModelPreset(baseForm, fine4k, qwen, options, options.sizes);
+    expect(withFine4k.steps).toBe("25");
+    expect(withFine4k.cfg).toBe("1.6");
+    expect(withFine4k.seedvr2Enabled).toBe(true);
+    expect(Number(withFine4k.width) * Number(withFine4k.height)).toBeLessThan(2_000_000);
+    expect(matchingModelPreset(qwen, withFine4k, options)?.id).toBe("fine-cinema-4k");
+
+    const withFine2mp4k = applyModelPreset(withFine4k, fine2mp4k, qwen, options, fine4k.sizes!);
+    expect(withFine2mp4k.seedvr2Enabled).toBe(true);
+    expect(matchingModelPreset(qwen, withFine2mp4k, options)?.id).toBe("fine-cinema-2mp-4k");
 
     const withFine2k = applyModelPreset(baseForm, fine2k, qwen, options, options.sizes);
     expect(withFine2k.steps).toBe("25");

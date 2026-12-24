@@ -35,7 +35,7 @@
     "decode_vae_labels": {},
     "decode_vaes": [],
     "default_cfg": 1.0,
-    "default_negative_prompt": "deformed anatomy, distorted limbs, extra fingers, missing fingers, fused fingers, extra limbs, merged bodies, fused arms, shared limbs between people, tangled distorted limbs, unnatural hand pose, floating extra hand, blurry mushy details, coarse noise, oversharpened halos, plastic airbrushed skin, waxy smooth face, crushed pitch-black shadows, muddy dim face, overexposed blown-out highlights, watermark, text, logo, signature, illustration, 3D render, CGI, anime, cartoon",
+    "default_negative_prompt": "deformed anatomy, distorted limbs, extra fingers, missing fingers, fused fingers, extra limbs, merged bodies, fused arms, shared limbs between people, tangled distorted limbs, unnatural hand pose, floating extra hand, blurry mushy details, coarse noise, oversharpened halos, plastic airbrushed skin, waxy smooth face, crushed pitch-black shadows, muddy dim face, overexposed blown-out highlights, watermark, text overlay, illustration, 3D render, CGI, anime, cartoon",
     "default_sampler": "euler",
     "default_scheduler": "logit_normal",
     "default_steps": 12,
@@ -70,14 +70,14 @@
     "model_presets": [
       {
         "cfg": 1.35,
-        "description": "16-step ER-SDE with detail logit-normal schedule and 75% tapered CFG 1.35 at 2048px long side — unlocks negative prompts and zero-latency cinema style JSON.",
-        "enhancement_preset": "base-only",
-        "id": "fine-cinema-2k",
-        "label": "Fine Cinema · 2K (CFG 1.35)",
+        "description": "Optimal 4K cinema recipe (#261): 16-step ER-SDE / logit_normal_detail with 75% tapered CFG 1.35 at 2K paired with SeedVR2 + Blend 4K finishing — 5× faster and cleaner than native 4K direct.",
+        "enhancement_preset": "seedvr2-blend",
+        "id": "fine-cinema-4k",
+        "label": "Fine Cinema · 4K (2K + SeedVR2)",
         "long_side": 2048,
         "loras": null,
         "megapixels": null,
-        "negative_prompt": "deformed anatomy, distorted limbs, extra fingers, missing fingers, fused fingers, extra limbs, merged bodies, fused arms, shared limbs between people, tangled distorted limbs, unnatural hand pose, floating extra hand, blurry mushy details, coarse noise, oversharpened halos, plastic airbrushed skin, waxy smooth face, crushed pitch-black shadows, muddy dim face, overexposed blown-out highlights, watermark, text, logo, signature, illustration, 3D render, CGI, anime, cartoon",
+        "negative_prompt": "deformed anatomy, distorted limbs, extra fingers, missing fingers, fused fingers, extra limbs, merged bodies, fused arms, shared limbs between people, tangled distorted limbs, unnatural hand pose, floating extra hand, blurry mushy details, coarse noise, oversharpened halos, plastic airbrushed skin, waxy smooth face, crushed pitch-black shadows, muddy dim face, overexposed blown-out highlights, watermark, text overlay, illustration, 3D render, CGI, anime, cartoon",
         "sampler": "er_sde",
         "scheduler": "logit_normal_detail",
         "sizes": null,
@@ -89,14 +89,52 @@
       },
       {
         "cfg": 1.35,
-        "description": "Direct 4096px native 4K cinema render (16-step ER-SDE, detail logit-normal, 75% tapered CFG 1.35) with negative prompt anatomy and optical guards.",
+        "description": "12-step ER-SDE / logit_normal_detail with 75% tapered CFG 1.35 at 2K plus SeedVR2 + Blend 4K finishing for faster high-detail 4K throughput (#261).",
+        "enhancement_preset": "seedvr2-blend",
+        "id": "fine-cinema-4k-fast",
+        "label": "Fine Cinema · 4K Fast (12 steps)",
+        "long_side": 2048,
+        "loras": null,
+        "megapixels": null,
+        "negative_prompt": "deformed anatomy, distorted limbs, extra fingers, missing fingers, fused fingers, extra limbs, merged bodies, fused arms, shared limbs between people, tangled distorted limbs, unnatural hand pose, floating extra hand, blurry mushy details, coarse noise, oversharpened halos, plastic airbrushed skin, waxy smooth face, crushed pitch-black shadows, muddy dim face, overexposed blown-out highlights, watermark, text overlay, illustration, 3D render, CGI, anime, cartoon",
+        "sampler": "er_sde",
+        "scheduler": "logit_normal_detail",
+        "sizes": null,
+        "steps": 12,
+        "toggles": {
+          "magic_prompt": false
+        },
+        "workflow": null
+      },
+      {
+        "cfg": 1.35,
+        "description": "16-step ER-SDE with detail logit-normal schedule and 75% tapered CFG 1.35 at 2048px long side — unlocks negative prompts and zero-latency cinema style JSON.",
         "enhancement_preset": "base-only",
-        "id": "fine-cinema-4k",
-        "label": "Fine Cinema · 4K Direct (CFG 1.35)",
+        "id": "fine-cinema-2k",
+        "label": "Fine Cinema · 2K (CFG 1.35)",
+        "long_side": 2048,
+        "loras": null,
+        "megapixels": null,
+        "negative_prompt": "deformed anatomy, distorted limbs, extra fingers, missing fingers, fused fingers, extra limbs, merged bodies, fused arms, shared limbs between people, tangled distorted limbs, unnatural hand pose, floating extra hand, blurry mushy details, coarse noise, oversharpened halos, plastic airbrushed skin, waxy smooth face, crushed pitch-black shadows, muddy dim face, overexposed blown-out highlights, watermark, text overlay, illustration, 3D render, CGI, anime, cartoon",
+        "sampler": "er_sde",
+        "scheduler": "logit_normal_detail",
+        "sizes": null,
+        "steps": 16,
+        "toggles": {
+          "magic_prompt": false
+        },
+        "workflow": null
+      },
+      {
+        "cfg": 1.35,
+        "description": "Single-pass 4096px native 4K render (16-step ER-SDE, detail logit-normal, 75% tapered CFG 1.35); ~5× slower than 2K + SeedVR2 4K.",
+        "enhancement_preset": "base-only",
+        "id": "fine-cinema-4k-direct",
+        "label": "Fine Cinema · 4K Direct (slow)",
         "long_side": 4096,
         "loras": null,
         "megapixels": null,
-        "negative_prompt": "deformed anatomy, distorted limbs, extra fingers, missing fingers, fused fingers, extra limbs, merged bodies, fused arms, shared limbs between people, tangled distorted limbs, unnatural hand pose, floating extra hand, blurry mushy details, coarse noise, oversharpened halos, plastic airbrushed skin, waxy smooth face, crushed pitch-black shadows, muddy dim face, overexposed blown-out highlights, watermark, text, logo, signature, illustration, 3D render, CGI, anime, cartoon",
+        "negative_prompt": "deformed anatomy, distorted limbs, extra fingers, missing fingers, fused fingers, extra limbs, merged bodies, fused arms, shared limbs between people, tangled distorted limbs, unnatural hand pose, floating extra hand, blurry mushy details, coarse noise, oversharpened halos, plastic airbrushed skin, waxy smooth face, crushed pitch-black shadows, muddy dim face, overexposed blown-out highlights, watermark, text overlay, illustration, 3D render, CGI, anime, cartoon",
         "sampler": "er_sde",
         "scheduler": "logit_normal_detail",
         "sizes": [
@@ -422,17 +460,21 @@
     ],
     "translations": {
       "zh-CN": {
+        "12-step ER-SDE / logit_normal_detail with 75% tapered CFG 1.35 at 2K plus SeedVR2 + Blend 4K finishing for faster high-detail 4K throughput (#261).": "12 步 ER-SDE / 细节 logit-normal + 前 75% 渐退 CFG 1.35（2K 底图）搭配 SeedVR2 + 细节混合 4K，兼顾高画质与更快 4K 出图（#261）。",
         "12-step Euler/logit-normal at 2048px long side with Magic Prompt caption expansion enabled.": "12 步 Euler/logit-normal 2048px 长边并开启 Magic Prompt 智能扩写。",
         "16-step ER-SDE with detail logit-normal schedule and 75% tapered CFG 1.35 at 2048px long side — unlocks negative prompts and zero-latency cinema style JSON.": "16 步 ER-SDE + 细节 logit-normal 调度 + 前 75% 渐退 CFG 1.35（2048px 长边），原生支持负向提示词与零延迟结构化电影风格模板。",
         "Balanced · 2K native": "均衡 · 原生 2K",
         "Direct 4096px long-side native 4K CFG-free render (16 steps, RES Multistep) with no post-upscaler needed.": "4096px 长边原生 4K 无 CFG 直接渲染（16 步 RES Multistep），无需后期放大。",
-        "Direct 4096px native 4K cinema render (16-step ER-SDE, detail logit-normal, 75% tapered CFG 1.35) with negative prompt anatomy and optical guards.": "4096px 长边原生 4K 电影直出（16 步 ER-SDE、细节 logit-normal、前 75% 渐退 CFG 1.35），内置多人肢体与光学画质负向防护。",
         "Fine Cinema · 2K (CFG 1.35)": "电影精微 · 原生 2K（CFG 1.35）",
-        "Fine Cinema · 4K Direct (CFG 1.35)": "电影精微 · 原生 4K 直出（CFG 1.35）",
+        "Fine Cinema · 4K (2K + SeedVR2)": "电影精微 · 4K（2K + SeedVR2）",
+        "Fine Cinema · 4K Direct (slow)": "电影精微 · 原生 4K 直出（慢）",
+        "Fine Cinema · 4K Fast (12 steps)": "电影精微 · 4K 快速（12 步）",
         "Ideogram 4.6 dev: 12 steps (CFG 1) for fast stock renders, or 16 steps ER-SDE / logit_normal_detail with tapered CFG 1.35 for Fine Cinema and negative prompts.": "Ideogram 4.6 dev：快速基线用 12 步（CFG 1），电影精微画质与负向提示词推荐 16 步 ER-SDE / logit_normal_detail 搭配渐退 CFG 1.35。",
         "Magic Prompt · 2K": "Magic Prompt · 2K",
         "Native 4K Direct · 16 steps": "原生 4K 直出 · 16 步",
-        "Official 12-step Euler/logit-normal CFG-free baseline at 2048px long side without Magic Prompt.": "官方 12 步 Euler/logit-normal 无 CFG 2048px 长边基线（关闭 Magic Prompt）。"
+        "Official 12-step Euler/logit-normal CFG-free baseline at 2048px long side without Magic Prompt.": "官方 12 步 Euler/logit-normal 无 CFG 2048px 长边基线（关闭 Magic Prompt）。",
+        "Optimal 4K cinema recipe (#261): 16-step ER-SDE / logit_normal_detail with 75% tapered CFG 1.35 at 2K paired with SeedVR2 + Blend 4K finishing — 5× faster and cleaner than native 4K direct.": "实测最优 4K 电影方案（#261）：16 步 ER-SDE / 细节 logit-normal + 前 75% 渐退 CFG 1.35（2K 底图）搭配 SeedVR2 + 细节混合 4K 输出，比原生 4K 直出快 5 倍且细节更净。",
+        "Single-pass 4096px native 4K render (16-step ER-SDE, detail logit-normal, 75% tapered CFG 1.35); ~5× slower than 2K + SeedVR2 4K.": "4096px 长边单次原生 4K 直出（16 步 ER-SDE、细节 logit-normal、前 75% 渐退 CFG 1.35），耗时约为 2K + SeedVR2 4K 的 5 倍。"
       }
     },
     "variant": "dev",
@@ -479,7 +521,7 @@
     "decode_vae_labels": {},
     "decode_vaes": [],
     "default_cfg": 1.0,
-    "default_negative_prompt": "deformed anatomy, distorted limbs, extra fingers, missing fingers, fused fingers, extra limbs, merged bodies, fused arms, shared limbs between people, tangled distorted limbs, unnatural hand pose, floating extra hand, blurry mushy details, coarse noise, oversharpened halos, plastic airbrushed skin, waxy smooth face, crushed pitch-black shadows, muddy dim face, overexposed blown-out highlights, watermark, text, logo, signature, illustration, 3D render, CGI, anime, cartoon",
+    "default_negative_prompt": "deformed anatomy, distorted limbs, extra fingers, missing fingers, fused fingers, extra limbs, merged bodies, fused arms, shared limbs between people, tangled distorted limbs, unnatural hand pose, floating extra hand, blurry mushy details, coarse noise, oversharpened halos, plastic airbrushed skin, waxy smooth face, crushed pitch-black shadows, muddy dim face, overexposed blown-out highlights, watermark, text overlay, illustration, 3D render, CGI, anime, cartoon",
     "default_sampler": "euler",
     "default_scheduler": "logit_normal",
     "default_steps": 12,
@@ -514,14 +556,14 @@
     "model_presets": [
       {
         "cfg": 1.35,
-        "description": "16-step ER-SDE with detail logit-normal schedule and 75% tapered CFG 1.35 at 2048px long side — unlocks negative prompts and zero-latency cinema style JSON.",
-        "enhancement_preset": "base-only",
-        "id": "fine-cinema-2k",
-        "label": "Fine Cinema · 2K (CFG 1.35)",
+        "description": "Optimal 4K cinema recipe (#261): 16-step ER-SDE / logit_normal_detail with 75% tapered CFG 1.35 at 2K paired with SeedVR2 + Blend 4K finishing — 5× faster and cleaner than native 4K direct.",
+        "enhancement_preset": "seedvr2-blend",
+        "id": "fine-cinema-4k",
+        "label": "Fine Cinema · 4K (2K + SeedVR2)",
         "long_side": 2048,
         "loras": null,
         "megapixels": null,
-        "negative_prompt": "deformed anatomy, distorted limbs, extra fingers, missing fingers, fused fingers, extra limbs, merged bodies, fused arms, shared limbs between people, tangled distorted limbs, unnatural hand pose, floating extra hand, blurry mushy details, coarse noise, oversharpened halos, plastic airbrushed skin, waxy smooth face, crushed pitch-black shadows, muddy dim face, overexposed blown-out highlights, watermark, text, logo, signature, illustration, 3D render, CGI, anime, cartoon",
+        "negative_prompt": "deformed anatomy, distorted limbs, extra fingers, missing fingers, fused fingers, extra limbs, merged bodies, fused arms, shared limbs between people, tangled distorted limbs, unnatural hand pose, floating extra hand, blurry mushy details, coarse noise, oversharpened halos, plastic airbrushed skin, waxy smooth face, crushed pitch-black shadows, muddy dim face, overexposed blown-out highlights, watermark, text overlay, illustration, 3D render, CGI, anime, cartoon",
         "sampler": "er_sde",
         "scheduler": "logit_normal_detail",
         "sizes": null,
@@ -533,14 +575,52 @@
       },
       {
         "cfg": 1.35,
-        "description": "Direct 4096px native 4K cinema render (16-step ER-SDE, detail logit-normal, 75% tapered CFG 1.35) with negative prompt anatomy and optical guards.",
+        "description": "12-step ER-SDE / logit_normal_detail with 75% tapered CFG 1.35 at 2K plus SeedVR2 + Blend 4K finishing for faster high-detail 4K throughput (#261).",
+        "enhancement_preset": "seedvr2-blend",
+        "id": "fine-cinema-4k-fast",
+        "label": "Fine Cinema · 4K Fast (12 steps)",
+        "long_side": 2048,
+        "loras": null,
+        "megapixels": null,
+        "negative_prompt": "deformed anatomy, distorted limbs, extra fingers, missing fingers, fused fingers, extra limbs, merged bodies, fused arms, shared limbs between people, tangled distorted limbs, unnatural hand pose, floating extra hand, blurry mushy details, coarse noise, oversharpened halos, plastic airbrushed skin, waxy smooth face, crushed pitch-black shadows, muddy dim face, overexposed blown-out highlights, watermark, text overlay, illustration, 3D render, CGI, anime, cartoon",
+        "sampler": "er_sde",
+        "scheduler": "logit_normal_detail",
+        "sizes": null,
+        "steps": 12,
+        "toggles": {
+          "magic_prompt": false
+        },
+        "workflow": null
+      },
+      {
+        "cfg": 1.35,
+        "description": "16-step ER-SDE with detail logit-normal schedule and 75% tapered CFG 1.35 at 2048px long side — unlocks negative prompts and zero-latency cinema style JSON.",
         "enhancement_preset": "base-only",
-        "id": "fine-cinema-4k",
-        "label": "Fine Cinema · 4K Direct (CFG 1.35)",
+        "id": "fine-cinema-2k",
+        "label": "Fine Cinema · 2K (CFG 1.35)",
+        "long_side": 2048,
+        "loras": null,
+        "megapixels": null,
+        "negative_prompt": "deformed anatomy, distorted limbs, extra fingers, missing fingers, fused fingers, extra limbs, merged bodies, fused arms, shared limbs between people, tangled distorted limbs, unnatural hand pose, floating extra hand, blurry mushy details, coarse noise, oversharpened halos, plastic airbrushed skin, waxy smooth face, crushed pitch-black shadows, muddy dim face, overexposed blown-out highlights, watermark, text overlay, illustration, 3D render, CGI, anime, cartoon",
+        "sampler": "er_sde",
+        "scheduler": "logit_normal_detail",
+        "sizes": null,
+        "steps": 16,
+        "toggles": {
+          "magic_prompt": false
+        },
+        "workflow": null
+      },
+      {
+        "cfg": 1.35,
+        "description": "Single-pass 4096px native 4K render (16-step ER-SDE, detail logit-normal, 75% tapered CFG 1.35); ~5× slower than 2K + SeedVR2 4K.",
+        "enhancement_preset": "base-only",
+        "id": "fine-cinema-4k-direct",
+        "label": "Fine Cinema · 4K Direct (slow)",
         "long_side": 4096,
         "loras": null,
         "megapixels": null,
-        "negative_prompt": "deformed anatomy, distorted limbs, extra fingers, missing fingers, fused fingers, extra limbs, merged bodies, fused arms, shared limbs between people, tangled distorted limbs, unnatural hand pose, floating extra hand, blurry mushy details, coarse noise, oversharpened halos, plastic airbrushed skin, waxy smooth face, crushed pitch-black shadows, muddy dim face, overexposed blown-out highlights, watermark, text, logo, signature, illustration, 3D render, CGI, anime, cartoon",
+        "negative_prompt": "deformed anatomy, distorted limbs, extra fingers, missing fingers, fused fingers, extra limbs, merged bodies, fused arms, shared limbs between people, tangled distorted limbs, unnatural hand pose, floating extra hand, blurry mushy details, coarse noise, oversharpened halos, plastic airbrushed skin, waxy smooth face, crushed pitch-black shadows, muddy dim face, overexposed blown-out highlights, watermark, text overlay, illustration, 3D render, CGI, anime, cartoon",
         "sampler": "er_sde",
         "scheduler": "logit_normal_detail",
         "sizes": [
@@ -866,17 +946,21 @@
     ],
     "translations": {
       "zh-CN": {
+        "12-step ER-SDE / logit_normal_detail with 75% tapered CFG 1.35 at 2K plus SeedVR2 + Blend 4K finishing for faster high-detail 4K throughput (#261).": "12 步 ER-SDE / 细节 logit-normal + 前 75% 渐退 CFG 1.35（2K 底图）搭配 SeedVR2 + 细节混合 4K，兼顾高画质与更快 4K 出图（#261）。",
         "12-step Euler/logit-normal at 2048px long side with Magic Prompt caption expansion enabled.": "12 步 Euler/logit-normal 2048px 长边并开启 Magic Prompt 智能扩写。",
         "16-step ER-SDE with detail logit-normal schedule and 75% tapered CFG 1.35 at 2048px long side — unlocks negative prompts and zero-latency cinema style JSON.": "16 步 ER-SDE + 细节 logit-normal 调度 + 前 75% 渐退 CFG 1.35（2048px 长边），原生支持负向提示词与零延迟结构化电影风格模板。",
         "Balanced · 2K native": "均衡 · 原生 2K",
         "Direct 4096px long-side native 4K CFG-free render (16 steps, RES Multistep) with no post-upscaler needed.": "4096px 长边原生 4K 无 CFG 直接渲染（16 步 RES Multistep），无需后期放大。",
-        "Direct 4096px native 4K cinema render (16-step ER-SDE, detail logit-normal, 75% tapered CFG 1.35) with negative prompt anatomy and optical guards.": "4096px 长边原生 4K 电影直出（16 步 ER-SDE、细节 logit-normal、前 75% 渐退 CFG 1.35），内置多人肢体与光学画质负向防护。",
         "Fine Cinema · 2K (CFG 1.35)": "电影精微 · 原生 2K（CFG 1.35）",
-        "Fine Cinema · 4K Direct (CFG 1.35)": "电影精微 · 原生 4K 直出（CFG 1.35）",
+        "Fine Cinema · 4K (2K + SeedVR2)": "电影精微 · 4K（2K + SeedVR2）",
+        "Fine Cinema · 4K Direct (slow)": "电影精微 · 原生 4K 直出（慢）",
+        "Fine Cinema · 4K Fast (12 steps)": "电影精微 · 4K 快速（12 步）",
         "Ideogram 4.6 dev: 12 steps (CFG 1) for fast stock renders, or 16 steps ER-SDE / logit_normal_detail with tapered CFG 1.35 for Fine Cinema and negative prompts.": "Ideogram 4.6 dev：快速基线用 12 步（CFG 1），电影精微画质与负向提示词推荐 16 步 ER-SDE / logit_normal_detail 搭配渐退 CFG 1.35。",
         "Magic Prompt · 2K": "Magic Prompt · 2K",
         "Native 4K Direct · 16 steps": "原生 4K 直出 · 16 步",
-        "Official 12-step Euler/logit-normal CFG-free baseline at 2048px long side without Magic Prompt.": "官方 12 步 Euler/logit-normal 无 CFG 2048px 长边基线（关闭 Magic Prompt）。"
+        "Official 12-step Euler/logit-normal CFG-free baseline at 2048px long side without Magic Prompt.": "官方 12 步 Euler/logit-normal 无 CFG 2048px 长边基线（关闭 Magic Prompt）。",
+        "Optimal 4K cinema recipe (#261): 16-step ER-SDE / logit_normal_detail with 75% tapered CFG 1.35 at 2K paired with SeedVR2 + Blend 4K finishing — 5× faster and cleaner than native 4K direct.": "实测最优 4K 电影方案（#261）：16 步 ER-SDE / 细节 logit-normal + 前 75% 渐退 CFG 1.35（2K 底图）搭配 SeedVR2 + 细节混合 4K 输出，比原生 4K 直出快 5 倍且细节更净。",
+        "Single-pass 4096px native 4K render (16-step ER-SDE, detail logit-normal, 75% tapered CFG 1.35); ~5× slower than 2K + SeedVR2 4K.": "4096px 长边单次原生 4K 直出（16 步 ER-SDE、细节 logit-normal、前 75% 渐退 CFG 1.35），耗时约为 2K + SeedVR2 4K 的 5 倍。"
       }
     },
     "variant": "dev",
@@ -923,7 +1007,7 @@
     "decode_vae_labels": {},
     "decode_vaes": [],
     "default_cfg": 1.0,
-    "default_negative_prompt": "deformed anatomy, distorted limbs, extra fingers, missing fingers, fused fingers, extra limbs, merged bodies, fused arms, shared limbs between people, tangled distorted limbs, unnatural hand pose, floating extra hand, blurry mushy details, coarse noise, oversharpened halos, plastic airbrushed skin, waxy smooth face, crushed pitch-black shadows, muddy dim face, overexposed blown-out highlights, watermark, text, logo, signature, illustration, 3D render, CGI, anime, cartoon",
+    "default_negative_prompt": "deformed anatomy, distorted limbs, extra fingers, missing fingers, fused fingers, extra limbs, merged bodies, fused arms, shared limbs between people, tangled distorted limbs, unnatural hand pose, floating extra hand, blurry mushy details, coarse noise, oversharpened halos, plastic airbrushed skin, waxy smooth face, crushed pitch-black shadows, muddy dim face, overexposed blown-out highlights, watermark, text overlay, illustration, 3D render, CGI, anime, cartoon",
     "default_sampler": "euler",
     "default_scheduler": "logit_normal",
     "default_steps": 12,
@@ -958,14 +1042,14 @@
     "model_presets": [
       {
         "cfg": 1.35,
-        "description": "16-step ER-SDE with detail logit-normal schedule and 75% tapered CFG 1.35 at 2048px long side — unlocks negative prompts and zero-latency cinema style JSON.",
-        "enhancement_preset": "base-only",
-        "id": "fine-cinema-2k",
-        "label": "Fine Cinema · 2K (CFG 1.35)",
+        "description": "Optimal 4K cinema recipe (#261): 16-step ER-SDE / logit_normal_detail with 75% tapered CFG 1.35 at 2K paired with SeedVR2 + Blend 4K finishing — 5× faster and cleaner than native 4K direct.",
+        "enhancement_preset": "seedvr2-blend",
+        "id": "fine-cinema-4k",
+        "label": "Fine Cinema · 4K (2K + SeedVR2)",
         "long_side": 2048,
         "loras": null,
         "megapixels": null,
-        "negative_prompt": "deformed anatomy, distorted limbs, extra fingers, missing fingers, fused fingers, extra limbs, merged bodies, fused arms, shared limbs between people, tangled distorted limbs, unnatural hand pose, floating extra hand, blurry mushy details, coarse noise, oversharpened halos, plastic airbrushed skin, waxy smooth face, crushed pitch-black shadows, muddy dim face, overexposed blown-out highlights, watermark, text, logo, signature, illustration, 3D render, CGI, anime, cartoon",
+        "negative_prompt": "deformed anatomy, distorted limbs, extra fingers, missing fingers, fused fingers, extra limbs, merged bodies, fused arms, shared limbs between people, tangled distorted limbs, unnatural hand pose, floating extra hand, blurry mushy details, coarse noise, oversharpened halos, plastic airbrushed skin, waxy smooth face, crushed pitch-black shadows, muddy dim face, overexposed blown-out highlights, watermark, text overlay, illustration, 3D render, CGI, anime, cartoon",
         "sampler": "er_sde",
         "scheduler": "logit_normal_detail",
         "sizes": null,
@@ -977,14 +1061,52 @@
       },
       {
         "cfg": 1.35,
-        "description": "Direct 4096px native 4K cinema render (16-step ER-SDE, detail logit-normal, 75% tapered CFG 1.35) with negative prompt anatomy and optical guards.",
+        "description": "12-step ER-SDE / logit_normal_detail with 75% tapered CFG 1.35 at 2K plus SeedVR2 + Blend 4K finishing for faster high-detail 4K throughput (#261).",
+        "enhancement_preset": "seedvr2-blend",
+        "id": "fine-cinema-4k-fast",
+        "label": "Fine Cinema · 4K Fast (12 steps)",
+        "long_side": 2048,
+        "loras": null,
+        "megapixels": null,
+        "negative_prompt": "deformed anatomy, distorted limbs, extra fingers, missing fingers, fused fingers, extra limbs, merged bodies, fused arms, shared limbs between people, tangled distorted limbs, unnatural hand pose, floating extra hand, blurry mushy details, coarse noise, oversharpened halos, plastic airbrushed skin, waxy smooth face, crushed pitch-black shadows, muddy dim face, overexposed blown-out highlights, watermark, text overlay, illustration, 3D render, CGI, anime, cartoon",
+        "sampler": "er_sde",
+        "scheduler": "logit_normal_detail",
+        "sizes": null,
+        "steps": 12,
+        "toggles": {
+          "magic_prompt": false
+        },
+        "workflow": null
+      },
+      {
+        "cfg": 1.35,
+        "description": "16-step ER-SDE with detail logit-normal schedule and 75% tapered CFG 1.35 at 2048px long side — unlocks negative prompts and zero-latency cinema style JSON.",
         "enhancement_preset": "base-only",
-        "id": "fine-cinema-4k",
-        "label": "Fine Cinema · 4K Direct (CFG 1.35)",
+        "id": "fine-cinema-2k",
+        "label": "Fine Cinema · 2K (CFG 1.35)",
+        "long_side": 2048,
+        "loras": null,
+        "megapixels": null,
+        "negative_prompt": "deformed anatomy, distorted limbs, extra fingers, missing fingers, fused fingers, extra limbs, merged bodies, fused arms, shared limbs between people, tangled distorted limbs, unnatural hand pose, floating extra hand, blurry mushy details, coarse noise, oversharpened halos, plastic airbrushed skin, waxy smooth face, crushed pitch-black shadows, muddy dim face, overexposed blown-out highlights, watermark, text overlay, illustration, 3D render, CGI, anime, cartoon",
+        "sampler": "er_sde",
+        "scheduler": "logit_normal_detail",
+        "sizes": null,
+        "steps": 16,
+        "toggles": {
+          "magic_prompt": false
+        },
+        "workflow": null
+      },
+      {
+        "cfg": 1.35,
+        "description": "Single-pass 4096px native 4K render (16-step ER-SDE, detail logit-normal, 75% tapered CFG 1.35); ~5× slower than 2K + SeedVR2 4K.",
+        "enhancement_preset": "base-only",
+        "id": "fine-cinema-4k-direct",
+        "label": "Fine Cinema · 4K Direct (slow)",
         "long_side": 4096,
         "loras": null,
         "megapixels": null,
-        "negative_prompt": "deformed anatomy, distorted limbs, extra fingers, missing fingers, fused fingers, extra limbs, merged bodies, fused arms, shared limbs between people, tangled distorted limbs, unnatural hand pose, floating extra hand, blurry mushy details, coarse noise, oversharpened halos, plastic airbrushed skin, waxy smooth face, crushed pitch-black shadows, muddy dim face, overexposed blown-out highlights, watermark, text, logo, signature, illustration, 3D render, CGI, anime, cartoon",
+        "negative_prompt": "deformed anatomy, distorted limbs, extra fingers, missing fingers, fused fingers, extra limbs, merged bodies, fused arms, shared limbs between people, tangled distorted limbs, unnatural hand pose, floating extra hand, blurry mushy details, coarse noise, oversharpened halos, plastic airbrushed skin, waxy smooth face, crushed pitch-black shadows, muddy dim face, overexposed blown-out highlights, watermark, text overlay, illustration, 3D render, CGI, anime, cartoon",
         "sampler": "er_sde",
         "scheduler": "logit_normal_detail",
         "sizes": [
@@ -1310,17 +1432,21 @@
     ],
     "translations": {
       "zh-CN": {
+        "12-step ER-SDE / logit_normal_detail with 75% tapered CFG 1.35 at 2K plus SeedVR2 + Blend 4K finishing for faster high-detail 4K throughput (#261).": "12 步 ER-SDE / 细节 logit-normal + 前 75% 渐退 CFG 1.35（2K 底图）搭配 SeedVR2 + 细节混合 4K，兼顾高画质与更快 4K 出图（#261）。",
         "12-step Euler/logit-normal at 2048px long side with Magic Prompt caption expansion enabled.": "12 步 Euler/logit-normal 2048px 长边并开启 Magic Prompt 智能扩写。",
         "16-step ER-SDE with detail logit-normal schedule and 75% tapered CFG 1.35 at 2048px long side — unlocks negative prompts and zero-latency cinema style JSON.": "16 步 ER-SDE + 细节 logit-normal 调度 + 前 75% 渐退 CFG 1.35（2048px 长边），原生支持负向提示词与零延迟结构化电影风格模板。",
         "Balanced · 2K native": "均衡 · 原生 2K",
         "Direct 4096px long-side native 4K CFG-free render (16 steps, RES Multistep) with no post-upscaler needed.": "4096px 长边原生 4K 无 CFG 直接渲染（16 步 RES Multistep），无需后期放大。",
-        "Direct 4096px native 4K cinema render (16-step ER-SDE, detail logit-normal, 75% tapered CFG 1.35) with negative prompt anatomy and optical guards.": "4096px 长边原生 4K 电影直出（16 步 ER-SDE、细节 logit-normal、前 75% 渐退 CFG 1.35），内置多人肢体与光学画质负向防护。",
         "Fine Cinema · 2K (CFG 1.35)": "电影精微 · 原生 2K（CFG 1.35）",
-        "Fine Cinema · 4K Direct (CFG 1.35)": "电影精微 · 原生 4K 直出（CFG 1.35）",
+        "Fine Cinema · 4K (2K + SeedVR2)": "电影精微 · 4K（2K + SeedVR2）",
+        "Fine Cinema · 4K Direct (slow)": "电影精微 · 原生 4K 直出（慢）",
+        "Fine Cinema · 4K Fast (12 steps)": "电影精微 · 4K 快速（12 步）",
         "Ideogram 4.6 dev: 12 steps (CFG 1) for fast stock renders, or 16 steps ER-SDE / logit_normal_detail with tapered CFG 1.35 for Fine Cinema and negative prompts.": "Ideogram 4.6 dev：快速基线用 12 步（CFG 1），电影精微画质与负向提示词推荐 16 步 ER-SDE / logit_normal_detail 搭配渐退 CFG 1.35。",
         "Magic Prompt · 2K": "Magic Prompt · 2K",
         "Native 4K Direct · 16 steps": "原生 4K 直出 · 16 步",
-        "Official 12-step Euler/logit-normal CFG-free baseline at 2048px long side without Magic Prompt.": "官方 12 步 Euler/logit-normal 无 CFG 2048px 长边基线（关闭 Magic Prompt）。"
+        "Official 12-step Euler/logit-normal CFG-free baseline at 2048px long side without Magic Prompt.": "官方 12 步 Euler/logit-normal 无 CFG 2048px 长边基线（关闭 Magic Prompt）。",
+        "Optimal 4K cinema recipe (#261): 16-step ER-SDE / logit_normal_detail with 75% tapered CFG 1.35 at 2K paired with SeedVR2 + Blend 4K finishing — 5× faster and cleaner than native 4K direct.": "实测最优 4K 电影方案（#261）：16 步 ER-SDE / 细节 logit-normal + 前 75% 渐退 CFG 1.35（2K 底图）搭配 SeedVR2 + 细节混合 4K 输出，比原生 4K 直出快 5 倍且细节更净。",
+        "Single-pass 4096px native 4K render (16-step ER-SDE, detail logit-normal, 75% tapered CFG 1.35); ~5× slower than 2K + SeedVR2 4K.": "4096px 长边单次原生 4K 直出（16 步 ER-SDE、细节 logit-normal、前 75% 渐退 CFG 1.35），耗时约为 2K + SeedVR2 4K 的 5 倍。"
       }
     },
     "variant": "dev",
@@ -2649,21 +2775,157 @@
     "model_label": "Local Finetune",
     "model_presets": [
       {
-        "cfg": 3.0,
-        "description": "Universal 25-step ER-SDE/beta baseline at 2 MP (CFG 3.0) with built-in anatomy protection.",
-        "enhancement_preset": "base-only",
-        "id": "balanced",
-        "label": "Balanced · 2 MP",
+        "cfg": 2.8,
+        "description": "Optimal speed + quality 4K cinema recipe (#261): 25-step ER-SDE/beta at 2 MP (CFG 2.8, subtle 0.15 atmospheric LoRA) paired with SeedVR2 + Blend 4K finishing — ~1.9× faster than 30-step 3 MP with matching 4K skin and signage detail.",
+        "enhancement_preset": "seedvr2-blend",
+        "id": "fine-cinema-2mp-4k",
+        "label": "Fine Cinema · 4K Fast (2 MP + SeedVR2)",
         "long_side": null,
-        "loras": [],
+        "loras": [
+          {
+            "name": "moss_image/styles/moss-atmospheric-photography__v1.0.0.safetensors",
+            "strength": 0.15
+          }
+        ],
         "megapixels": 2.0,
-        "negative_prompt": "Amputee, severed hands, severed feet, twisted arms, twisted legs, multiple arms, multiple thighs, extra limbs, extra arms, extra legs, extra hands, extra feet, missing limbs, floating limbs, disconnected hands, merged bodies, conjoined limbs, fused arms, fused legs, fused hands, shared limbs between people, tangled distorted limbs, extra fingers, missing fingers, fused fingers, mutated hands, backwards elbows, backwards knees, dislocated joints, melted limbs, anatomically impossible limbs, worst quality, bad anatomy, watermark, jpeg artifacts",
+        "negative_prompt": "Amputee, severed hands, severed feet, twisted arms, twisted legs, multiple arms, multiple thighs, extra limbs, extra arms, extra legs, extra hands, extra feet, missing limbs, floating limbs, disconnected hands, merged bodies, conjoined limbs, fused arms, fused legs, fused hands, shared limbs between people, tangled distorted limbs, extra fingers, missing fingers, fused fingers, mutated hands, backwards elbows, backwards knees, dislocated joints, melted limbs, anatomically impossible limbs, worst quality, bad anatomy, watermark, jpeg artifacts, letterbox, black bars, cinema bars, harsh digital sharpening, halos, oversharpened micro-noise, coarse film grain, gritty noise, blotchy rough skin, posterized shadows, plastic airbrushed skin",
         "sampler": "er_sde",
         "scheduler": "beta",
         "sizes": null,
         "steps": 25,
         "toggles": {},
         "workflow": "standard"
+      },
+      {
+        "cfg": 2.8,
+        "description": "Max-detail 4K cinema recipe (#250, #261): 25-step ER-SDE/beta at 3 MP (CFG 2.8, light 0.15 atmospheric LoRA) paired with SeedVR2 + Blend 4K finishing (matches 30–36 steps after SeedVR2 at lower latency).",
+        "enhancement_preset": "seedvr2-blend",
+        "id": "fine-cinema-4k",
+        "label": "Fine Cinema · 4K HQ (3 MP + SeedVR2)",
+        "long_side": null,
+        "loras": [
+          {
+            "name": "moss_image/styles/moss-atmospheric-photography__v1.0.0.safetensors",
+            "strength": 0.15
+          }
+        ],
+        "megapixels": 3.0,
+        "negative_prompt": "Amputee, severed hands, severed feet, twisted arms, twisted legs, multiple arms, multiple thighs, extra limbs, extra arms, extra legs, extra hands, extra feet, missing limbs, floating limbs, disconnected hands, merged bodies, conjoined limbs, fused arms, fused legs, fused hands, shared limbs between people, tangled distorted limbs, extra fingers, missing fingers, fused fingers, mutated hands, backwards elbows, backwards knees, dislocated joints, melted limbs, anatomically impossible limbs, worst quality, bad anatomy, watermark, jpeg artifacts, letterbox, black bars, cinema bars, harsh digital sharpening, halos, oversharpened micro-noise, coarse film grain, gritty noise, blotchy rough skin, posterized shadows, plastic airbrushed skin",
+        "sampler": "er_sde",
+        "scheduler": "beta",
+        "sizes": [
+          {
+            "height": 1760,
+            "label": "Square",
+            "orientation": "square",
+            "ratio": "1:1",
+            "width": 1760
+          },
+          {
+            "height": 2176,
+            "label": "Portrait Photo",
+            "orientation": "portrait",
+            "ratio": "2:3",
+            "width": 1440
+          },
+          {
+            "height": 1440,
+            "label": "Photo",
+            "orientation": "landscape",
+            "ratio": "3:2",
+            "width": 2176
+          },
+          {
+            "height": 2048,
+            "label": "Portrait Standard",
+            "orientation": "portrait",
+            "ratio": "3:4",
+            "width": 1536
+          },
+          {
+            "height": 1536,
+            "label": "Standard",
+            "orientation": "landscape",
+            "ratio": "4:3",
+            "width": 2048
+          },
+          {
+            "height": 1984,
+            "label": "Portrait Social",
+            "orientation": "portrait",
+            "ratio": "4:5",
+            "width": 1600
+          },
+          {
+            "height": 1600,
+            "label": "Social",
+            "orientation": "landscape",
+            "ratio": "5:4",
+            "width": 1984
+          },
+          {
+            "height": 2304,
+            "label": "Tall Portrait",
+            "orientation": "portrait",
+            "ratio": "3:5",
+            "width": 1376
+          },
+          {
+            "height": 1376,
+            "label": "Wide Photo",
+            "orientation": "landscape",
+            "ratio": "5:3",
+            "width": 2304
+          },
+          {
+            "height": 2368,
+            "label": "Portrait Widescreen",
+            "orientation": "portrait",
+            "ratio": "9:16",
+            "width": 1344
+          },
+          {
+            "height": 1344,
+            "label": "Widescreen",
+            "orientation": "landscape",
+            "ratio": "16:9",
+            "width": 2368
+          },
+          {
+            "height": 2720,
+            "label": "Portrait Ultrawide",
+            "orientation": "portrait",
+            "ratio": "9:21",
+            "width": 1152
+          },
+          {
+            "height": 1152,
+            "label": "Ultrawide",
+            "orientation": "landscape",
+            "ratio": "21:9",
+            "width": 2720
+          }
+        ],
+        "steps": 25,
+        "toggles": {},
+        "workflow": "standard"
+      },
+      {
+        "cfg": 3.0,
+        "description": "Semi-distilled 12-step ER-SDE/simple DMD at 2 MP with cinema negative prompt and SeedVR2 + Blend 4K finishing (~3× faster 4K throughput, #261).",
+        "enhancement_preset": "seedvr2-blend",
+        "id": "fast-4k",
+        "label": "Fast · 4K (12-step DMD + SeedVR2)",
+        "long_side": null,
+        "loras": [],
+        "megapixels": 2.0,
+        "negative_prompt": "Amputee, severed hands, severed feet, twisted arms, twisted legs, multiple arms, multiple thighs, extra limbs, extra arms, extra legs, extra hands, extra feet, missing limbs, floating limbs, disconnected hands, merged bodies, conjoined limbs, fused arms, fused legs, fused hands, shared limbs between people, tangled distorted limbs, extra fingers, missing fingers, fused fingers, mutated hands, backwards elbows, backwards knees, dislocated joints, melted limbs, anatomically impossible limbs, worst quality, bad anatomy, watermark, jpeg artifacts, letterbox, black bars, cinema bars, harsh digital sharpening, halos, oversharpened micro-noise, coarse film grain, gritty noise, blotchy rough skin, posterized shadows, plastic airbrushed skin",
+        "sampler": "er_sde",
+        "scheduler": "simple",
+        "sizes": null,
+        "steps": 12,
+        "toggles": {},
+        "workflow": "fast"
       },
       {
         "cfg": 2.8,
@@ -2780,116 +3042,19 @@
         "workflow": "standard"
       },
       {
-        "cfg": 2.8,
-        "description": "Issue #250 cinema quality recipe (CFG 2.8, light 0.15 atmospheric LoRA) paired with SeedVR2 + Blend 4K finishing for silky fine-grained detail.",
-        "enhancement_preset": "seedvr2-blend",
-        "id": "fine-cinema-4k",
-        "label": "Fine Cinema · 4K (SeedVR2 + Blend)",
+        "cfg": 3.0,
+        "description": "Universal 25-step ER-SDE/beta baseline at 2 MP (CFG 3.0) with built-in anatomy protection.",
+        "enhancement_preset": "base-only",
+        "id": "balanced",
+        "label": "Balanced · 2 MP",
         "long_side": null,
-        "loras": [
-          {
-            "name": "moss_image/styles/moss-atmospheric-photography__v1.0.0.safetensors",
-            "strength": 0.15
-          }
-        ],
-        "megapixels": 3.0,
-        "negative_prompt": "Amputee, severed hands, severed feet, twisted arms, twisted legs, multiple arms, multiple thighs, extra limbs, extra arms, extra legs, extra hands, extra feet, missing limbs, floating limbs, disconnected hands, merged bodies, conjoined limbs, fused arms, fused legs, fused hands, shared limbs between people, tangled distorted limbs, extra fingers, missing fingers, fused fingers, mutated hands, backwards elbows, backwards knees, dislocated joints, melted limbs, anatomically impossible limbs, worst quality, bad anatomy, watermark, jpeg artifacts, letterbox, black bars, cinema bars, harsh digital sharpening, halos, oversharpened micro-noise, coarse film grain, gritty noise, blotchy rough skin, posterized shadows, plastic airbrushed skin",
+        "loras": [],
+        "megapixels": 2.0,
+        "negative_prompt": "Amputee, severed hands, severed feet, twisted arms, twisted legs, multiple arms, multiple thighs, extra limbs, extra arms, extra legs, extra hands, extra feet, missing limbs, floating limbs, disconnected hands, merged bodies, conjoined limbs, fused arms, fused legs, fused hands, shared limbs between people, tangled distorted limbs, extra fingers, missing fingers, fused fingers, mutated hands, backwards elbows, backwards knees, dislocated joints, melted limbs, anatomically impossible limbs, worst quality, bad anatomy, watermark, jpeg artifacts",
         "sampler": "er_sde",
         "scheduler": "beta",
-        "sizes": [
-          {
-            "height": 1760,
-            "label": "Square",
-            "orientation": "square",
-            "ratio": "1:1",
-            "width": 1760
-          },
-          {
-            "height": 2176,
-            "label": "Portrait Photo",
-            "orientation": "portrait",
-            "ratio": "2:3",
-            "width": 1440
-          },
-          {
-            "height": 1440,
-            "label": "Photo",
-            "orientation": "landscape",
-            "ratio": "3:2",
-            "width": 2176
-          },
-          {
-            "height": 2048,
-            "label": "Portrait Standard",
-            "orientation": "portrait",
-            "ratio": "3:4",
-            "width": 1536
-          },
-          {
-            "height": 1536,
-            "label": "Standard",
-            "orientation": "landscape",
-            "ratio": "4:3",
-            "width": 2048
-          },
-          {
-            "height": 1984,
-            "label": "Portrait Social",
-            "orientation": "portrait",
-            "ratio": "4:5",
-            "width": 1600
-          },
-          {
-            "height": 1600,
-            "label": "Social",
-            "orientation": "landscape",
-            "ratio": "5:4",
-            "width": 1984
-          },
-          {
-            "height": 2304,
-            "label": "Tall Portrait",
-            "orientation": "portrait",
-            "ratio": "3:5",
-            "width": 1376
-          },
-          {
-            "height": 1376,
-            "label": "Wide Photo",
-            "orientation": "landscape",
-            "ratio": "5:3",
-            "width": 2304
-          },
-          {
-            "height": 2368,
-            "label": "Portrait Widescreen",
-            "orientation": "portrait",
-            "ratio": "9:16",
-            "width": 1344
-          },
-          {
-            "height": 1344,
-            "label": "Widescreen",
-            "orientation": "landscape",
-            "ratio": "16:9",
-            "width": 2368
-          },
-          {
-            "height": 2720,
-            "label": "Portrait Ultrawide",
-            "orientation": "portrait",
-            "ratio": "9:21",
-            "width": 1152
-          },
-          {
-            "height": 1152,
-            "label": "Ultrawide",
-            "orientation": "landscape",
-            "ratio": "21:9",
-            "width": 2720
-          }
-        ],
-        "steps": 30,
+        "sizes": null,
+        "steps": 25,
         "toggles": {},
         "workflow": "standard"
       },
@@ -3052,12 +3217,16 @@
         "Fast 12-step DMD: attaches built-in DMD LoRA at 0.50 with CFG 3, ER-SDE, simple schedule (~4.5s base). Raise steps to 16-20 when pairing with character LoRAs.": "快速 12 步 DMD：自动启用内置 DMD LoRA（0.50），CFG 3，ER-SDE，simple 调度（底图约 4.5s）；搭配人物 LoRA 时可调高至 16-20 步。",
         "Fast Draft · 12-step DMD": "快速草稿 · 12 步 DMD",
         "Fast · 12-step DMD": "快速 · 12 步 DMD",
+        "Fast · 4K (12-step DMD + SeedVR2)": "快速 · 4K（12 步 DMD + SeedVR2）",
         "Fine Cinema · 3 MP base": "电影精微 · 3 MP 底图",
-        "Fine Cinema · 4K (SeedVR2 + Blend)": "电影精微 · 4K（SeedVR2 + 混合）",
-        "Issue #250 cinema quality recipe (CFG 2.8, light 0.15 atmospheric LoRA) paired with SeedVR2 + Blend 4K finishing for silky fine-grained detail.": "实测电影精细画质方案（CFG 2.8、轻度 0.15 氛围 LoRA）搭配 SeedVR2 + 细节混合 4K 输出，细腻无粗糙噪点。",
+        "Fine Cinema · 4K Fast (2 MP + SeedVR2)": "电影精微 · 4K 快速（2 MP + SeedVR2）",
+        "Fine Cinema · 4K HQ (3 MP + SeedVR2)": "电影精微 · 4K 精修（3 MP + SeedVR2）",
         "Issue #250 cinema quality recipe: 3 MP native base, 30 steps, CFG 2.8 (stronger multi-person anatomy guidance), subtle Atmospheric Photography LoRA (0.15), and anti-roughness negative prompt.": "实测电影精细画质方案（#250）：3 MP 原生底图、30 步、CFG 2.8（增强多人肢体约束）、轻度氛围摄影 LoRA（0.15）及防粗糙负向词。",
         "MOSS Universal: 25 steps, CFG 3, ER-SDE, beta schedule, 2 MP (works across all MOSS models).": "MOSS 通用设定：25 步，CFG 3，ER-SDE，beta 调度，2 MP（全 MOSS 模型通用）。",
         "MOSS workflow": "MOSS 工作流",
+        "Max-detail 4K cinema recipe (#250, #261): 25-step ER-SDE/beta at 3 MP (CFG 2.8, light 0.15 atmospheric LoRA) paired with SeedVR2 + Blend 4K finishing (matches 30–36 steps after SeedVR2 at lower latency).": "高细节 4K 电影方案（#250、#261）：25 步 ER-SDE/beta（3 MP、CFG 2.8、轻度 0.15 氛围 LoRA）搭配 SeedVR2 + 细节混合 4K 输出，经 SeedVR2 精修后画质与 30–36 步相当且更快。",
+        "Optimal speed + quality 4K cinema recipe (#261): 25-step ER-SDE/beta at 2 MP (CFG 2.8, subtle 0.15 atmospheric LoRA) paired with SeedVR2 + Blend 4K finishing — ~1.9× faster than 30-step 3 MP with matching 4K skin and signage detail.": "实测速度画质兼优 4K 电影方案（#261）：25 步 ER-SDE/beta（2 MP、CFG 2.8、轻度 0.15 氛围 LoRA）搭配 SeedVR2 + 细节混合 4K 输出，比 30 步 3 MP 快约 1.9 倍且细节相当。",
+        "Semi-distilled 12-step ER-SDE/simple DMD at 2 MP with cinema negative prompt and SeedVR2 + Blend 4K finishing (~3× faster 4K throughput, #261).": "12 步半蒸馏 ER-SDE/simple DMD（2 MP）搭配防粗糙电影负向词与 SeedVR2 + 细节混合 4K，4K 出图提速约 3 倍（#261）。",
         "Semi-distilled 12-step ER-SDE/simple workflow at 2 MP for rapid iteration (~4.5s base).": "12 步半蒸馏 ER-SDE/simple 快速方案，2 MP 画布快速出图试错（底图约 4.5s）。",
         "Standard (25 steps)": "标准（25 步推荐）",
         "Standard (25 steps) is recommended for maximum stability; Fast (12-step DMD) halves sampling time using the built-in DMD LoRA at 0.5 strength.": "标准（25 步）为全 MOSS 通用稳定设定；快速（12 步 DMD）自动启用内置 DMD LoRA（强度 0.5），速度翻倍。",
@@ -3176,21 +3345,157 @@
     "model_label": "MOSS-Image SFT",
     "model_presets": [
       {
-        "cfg": 3.0,
-        "description": "Universal 25-step ER-SDE/beta baseline at 2 MP (CFG 3.0) with built-in anatomy protection.",
-        "enhancement_preset": "base-only",
-        "id": "balanced",
-        "label": "Balanced · 2 MP",
+        "cfg": 2.8,
+        "description": "Optimal speed + quality 4K cinema recipe (#261): 25-step ER-SDE/beta at 2 MP (CFG 2.8, subtle 0.15 atmospheric LoRA) paired with SeedVR2 + Blend 4K finishing — ~1.9× faster than 30-step 3 MP with matching 4K skin and signage detail.",
+        "enhancement_preset": "seedvr2-blend",
+        "id": "fine-cinema-2mp-4k",
+        "label": "Fine Cinema · 4K Fast (2 MP + SeedVR2)",
         "long_side": null,
-        "loras": [],
+        "loras": [
+          {
+            "name": "moss_image/styles/moss-atmospheric-photography__v1.0.0.safetensors",
+            "strength": 0.15
+          }
+        ],
         "megapixels": 2.0,
-        "negative_prompt": "Amputee, severed hands, severed feet, twisted arms, twisted legs, multiple arms, multiple thighs, extra limbs, extra arms, extra legs, extra hands, extra feet, missing limbs, floating limbs, disconnected hands, merged bodies, conjoined limbs, fused arms, fused legs, fused hands, shared limbs between people, tangled distorted limbs, extra fingers, missing fingers, fused fingers, mutated hands, backwards elbows, backwards knees, dislocated joints, melted limbs, anatomically impossible limbs, worst quality, bad anatomy, watermark, jpeg artifacts",
+        "negative_prompt": "Amputee, severed hands, severed feet, twisted arms, twisted legs, multiple arms, multiple thighs, extra limbs, extra arms, extra legs, extra hands, extra feet, missing limbs, floating limbs, disconnected hands, merged bodies, conjoined limbs, fused arms, fused legs, fused hands, shared limbs between people, tangled distorted limbs, extra fingers, missing fingers, fused fingers, mutated hands, backwards elbows, backwards knees, dislocated joints, melted limbs, anatomically impossible limbs, worst quality, bad anatomy, watermark, jpeg artifacts, letterbox, black bars, cinema bars, harsh digital sharpening, halos, oversharpened micro-noise, coarse film grain, gritty noise, blotchy rough skin, posterized shadows, plastic airbrushed skin",
         "sampler": "er_sde",
         "scheduler": "beta",
         "sizes": null,
         "steps": 25,
         "toggles": {},
         "workflow": "standard"
+      },
+      {
+        "cfg": 2.8,
+        "description": "Max-detail 4K cinema recipe (#250, #261): 25-step ER-SDE/beta at 3 MP (CFG 2.8, light 0.15 atmospheric LoRA) paired with SeedVR2 + Blend 4K finishing (matches 30–36 steps after SeedVR2 at lower latency).",
+        "enhancement_preset": "seedvr2-blend",
+        "id": "fine-cinema-4k",
+        "label": "Fine Cinema · 4K HQ (3 MP + SeedVR2)",
+        "long_side": null,
+        "loras": [
+          {
+            "name": "moss_image/styles/moss-atmospheric-photography__v1.0.0.safetensors",
+            "strength": 0.15
+          }
+        ],
+        "megapixels": 3.0,
+        "negative_prompt": "Amputee, severed hands, severed feet, twisted arms, twisted legs, multiple arms, multiple thighs, extra limbs, extra arms, extra legs, extra hands, extra feet, missing limbs, floating limbs, disconnected hands, merged bodies, conjoined limbs, fused arms, fused legs, fused hands, shared limbs between people, tangled distorted limbs, extra fingers, missing fingers, fused fingers, mutated hands, backwards elbows, backwards knees, dislocated joints, melted limbs, anatomically impossible limbs, worst quality, bad anatomy, watermark, jpeg artifacts, letterbox, black bars, cinema bars, harsh digital sharpening, halos, oversharpened micro-noise, coarse film grain, gritty noise, blotchy rough skin, posterized shadows, plastic airbrushed skin",
+        "sampler": "er_sde",
+        "scheduler": "beta",
+        "sizes": [
+          {
+            "height": 1760,
+            "label": "Square",
+            "orientation": "square",
+            "ratio": "1:1",
+            "width": 1760
+          },
+          {
+            "height": 2176,
+            "label": "Portrait Photo",
+            "orientation": "portrait",
+            "ratio": "2:3",
+            "width": 1440
+          },
+          {
+            "height": 1440,
+            "label": "Photo",
+            "orientation": "landscape",
+            "ratio": "3:2",
+            "width": 2176
+          },
+          {
+            "height": 2048,
+            "label": "Portrait Standard",
+            "orientation": "portrait",
+            "ratio": "3:4",
+            "width": 1536
+          },
+          {
+            "height": 1536,
+            "label": "Standard",
+            "orientation": "landscape",
+            "ratio": "4:3",
+            "width": 2048
+          },
+          {
+            "height": 1984,
+            "label": "Portrait Social",
+            "orientation": "portrait",
+            "ratio": "4:5",
+            "width": 1600
+          },
+          {
+            "height": 1600,
+            "label": "Social",
+            "orientation": "landscape",
+            "ratio": "5:4",
+            "width": 1984
+          },
+          {
+            "height": 2304,
+            "label": "Tall Portrait",
+            "orientation": "portrait",
+            "ratio": "3:5",
+            "width": 1376
+          },
+          {
+            "height": 1376,
+            "label": "Wide Photo",
+            "orientation": "landscape",
+            "ratio": "5:3",
+            "width": 2304
+          },
+          {
+            "height": 2368,
+            "label": "Portrait Widescreen",
+            "orientation": "portrait",
+            "ratio": "9:16",
+            "width": 1344
+          },
+          {
+            "height": 1344,
+            "label": "Widescreen",
+            "orientation": "landscape",
+            "ratio": "16:9",
+            "width": 2368
+          },
+          {
+            "height": 2720,
+            "label": "Portrait Ultrawide",
+            "orientation": "portrait",
+            "ratio": "9:21",
+            "width": 1152
+          },
+          {
+            "height": 1152,
+            "label": "Ultrawide",
+            "orientation": "landscape",
+            "ratio": "21:9",
+            "width": 2720
+          }
+        ],
+        "steps": 25,
+        "toggles": {},
+        "workflow": "standard"
+      },
+      {
+        "cfg": 3.0,
+        "description": "Semi-distilled 12-step ER-SDE/simple DMD at 2 MP with cinema negative prompt and SeedVR2 + Blend 4K finishing (~3× faster 4K throughput, #261).",
+        "enhancement_preset": "seedvr2-blend",
+        "id": "fast-4k",
+        "label": "Fast · 4K (12-step DMD + SeedVR2)",
+        "long_side": null,
+        "loras": [],
+        "megapixels": 2.0,
+        "negative_prompt": "Amputee, severed hands, severed feet, twisted arms, twisted legs, multiple arms, multiple thighs, extra limbs, extra arms, extra legs, extra hands, extra feet, missing limbs, floating limbs, disconnected hands, merged bodies, conjoined limbs, fused arms, fused legs, fused hands, shared limbs between people, tangled distorted limbs, extra fingers, missing fingers, fused fingers, mutated hands, backwards elbows, backwards knees, dislocated joints, melted limbs, anatomically impossible limbs, worst quality, bad anatomy, watermark, jpeg artifacts, letterbox, black bars, cinema bars, harsh digital sharpening, halos, oversharpened micro-noise, coarse film grain, gritty noise, blotchy rough skin, posterized shadows, plastic airbrushed skin",
+        "sampler": "er_sde",
+        "scheduler": "simple",
+        "sizes": null,
+        "steps": 12,
+        "toggles": {},
+        "workflow": "fast"
       },
       {
         "cfg": 2.8,
@@ -3307,116 +3612,19 @@
         "workflow": "standard"
       },
       {
-        "cfg": 2.8,
-        "description": "Issue #250 cinema quality recipe (CFG 2.8, light 0.15 atmospheric LoRA) paired with SeedVR2 + Blend 4K finishing for silky fine-grained detail.",
-        "enhancement_preset": "seedvr2-blend",
-        "id": "fine-cinema-4k",
-        "label": "Fine Cinema · 4K (SeedVR2 + Blend)",
+        "cfg": 3.0,
+        "description": "Universal 25-step ER-SDE/beta baseline at 2 MP (CFG 3.0) with built-in anatomy protection.",
+        "enhancement_preset": "base-only",
+        "id": "balanced",
+        "label": "Balanced · 2 MP",
         "long_side": null,
-        "loras": [
-          {
-            "name": "moss_image/styles/moss-atmospheric-photography__v1.0.0.safetensors",
-            "strength": 0.15
-          }
-        ],
-        "megapixels": 3.0,
-        "negative_prompt": "Amputee, severed hands, severed feet, twisted arms, twisted legs, multiple arms, multiple thighs, extra limbs, extra arms, extra legs, extra hands, extra feet, missing limbs, floating limbs, disconnected hands, merged bodies, conjoined limbs, fused arms, fused legs, fused hands, shared limbs between people, tangled distorted limbs, extra fingers, missing fingers, fused fingers, mutated hands, backwards elbows, backwards knees, dislocated joints, melted limbs, anatomically impossible limbs, worst quality, bad anatomy, watermark, jpeg artifacts, letterbox, black bars, cinema bars, harsh digital sharpening, halos, oversharpened micro-noise, coarse film grain, gritty noise, blotchy rough skin, posterized shadows, plastic airbrushed skin",
+        "loras": [],
+        "megapixels": 2.0,
+        "negative_prompt": "Amputee, severed hands, severed feet, twisted arms, twisted legs, multiple arms, multiple thighs, extra limbs, extra arms, extra legs, extra hands, extra feet, missing limbs, floating limbs, disconnected hands, merged bodies, conjoined limbs, fused arms, fused legs, fused hands, shared limbs between people, tangled distorted limbs, extra fingers, missing fingers, fused fingers, mutated hands, backwards elbows, backwards knees, dislocated joints, melted limbs, anatomically impossible limbs, worst quality, bad anatomy, watermark, jpeg artifacts",
         "sampler": "er_sde",
         "scheduler": "beta",
-        "sizes": [
-          {
-            "height": 1760,
-            "label": "Square",
-            "orientation": "square",
-            "ratio": "1:1",
-            "width": 1760
-          },
-          {
-            "height": 2176,
-            "label": "Portrait Photo",
-            "orientation": "portrait",
-            "ratio": "2:3",
-            "width": 1440
-          },
-          {
-            "height": 1440,
-            "label": "Photo",
-            "orientation": "landscape",
-            "ratio": "3:2",
-            "width": 2176
-          },
-          {
-            "height": 2048,
-            "label": "Portrait Standard",
-            "orientation": "portrait",
-            "ratio": "3:4",
-            "width": 1536
-          },
-          {
-            "height": 1536,
-            "label": "Standard",
-            "orientation": "landscape",
-            "ratio": "4:3",
-            "width": 2048
-          },
-          {
-            "height": 1984,
-            "label": "Portrait Social",
-            "orientation": "portrait",
-            "ratio": "4:5",
-            "width": 1600
-          },
-          {
-            "height": 1600,
-            "label": "Social",
-            "orientation": "landscape",
-            "ratio": "5:4",
-            "width": 1984
-          },
-          {
-            "height": 2304,
-            "label": "Tall Portrait",
-            "orientation": "portrait",
-            "ratio": "3:5",
-            "width": 1376
-          },
-          {
-            "height": 1376,
-            "label": "Wide Photo",
-            "orientation": "landscape",
-            "ratio": "5:3",
-            "width": 2304
-          },
-          {
-            "height": 2368,
-            "label": "Portrait Widescreen",
-            "orientation": "portrait",
-            "ratio": "9:16",
-            "width": 1344
-          },
-          {
-            "height": 1344,
-            "label": "Widescreen",
-            "orientation": "landscape",
-            "ratio": "16:9",
-            "width": 2368
-          },
-          {
-            "height": 2720,
-            "label": "Portrait Ultrawide",
-            "orientation": "portrait",
-            "ratio": "9:21",
-            "width": 1152
-          },
-          {
-            "height": 1152,
-            "label": "Ultrawide",
-            "orientation": "landscape",
-            "ratio": "21:9",
-            "width": 2720
-          }
-        ],
-        "steps": 30,
+        "sizes": null,
+        "steps": 25,
         "toggles": {},
         "workflow": "standard"
       },
@@ -3579,12 +3787,16 @@
         "Fast 12-step DMD: attaches built-in DMD LoRA at 0.50 with CFG 3, ER-SDE, simple schedule (~4.5s base). Raise steps to 16-20 when pairing with character LoRAs.": "快速 12 步 DMD：自动启用内置 DMD LoRA（0.50），CFG 3，ER-SDE，simple 调度（底图约 4.5s）；搭配人物 LoRA 时可调高至 16-20 步。",
         "Fast Draft · 12-step DMD": "快速草稿 · 12 步 DMD",
         "Fast · 12-step DMD": "快速 · 12 步 DMD",
+        "Fast · 4K (12-step DMD + SeedVR2)": "快速 · 4K（12 步 DMD + SeedVR2）",
         "Fine Cinema · 3 MP base": "电影精微 · 3 MP 底图",
-        "Fine Cinema · 4K (SeedVR2 + Blend)": "电影精微 · 4K（SeedVR2 + 混合）",
-        "Issue #250 cinema quality recipe (CFG 2.8, light 0.15 atmospheric LoRA) paired with SeedVR2 + Blend 4K finishing for silky fine-grained detail.": "实测电影精细画质方案（CFG 2.8、轻度 0.15 氛围 LoRA）搭配 SeedVR2 + 细节混合 4K 输出，细腻无粗糙噪点。",
+        "Fine Cinema · 4K Fast (2 MP + SeedVR2)": "电影精微 · 4K 快速（2 MP + SeedVR2）",
+        "Fine Cinema · 4K HQ (3 MP + SeedVR2)": "电影精微 · 4K 精修（3 MP + SeedVR2）",
         "Issue #250 cinema quality recipe: 3 MP native base, 30 steps, CFG 2.8 (stronger multi-person anatomy guidance), subtle Atmospheric Photography LoRA (0.15), and anti-roughness negative prompt.": "实测电影精细画质方案（#250）：3 MP 原生底图、30 步、CFG 2.8（增强多人肢体约束）、轻度氛围摄影 LoRA（0.15）及防粗糙负向词。",
         "MOSS Universal: 25 steps, CFG 3, ER-SDE, beta schedule, 2 MP (works across all MOSS models).": "MOSS 通用设定：25 步，CFG 3，ER-SDE，beta 调度，2 MP（全 MOSS 模型通用）。",
         "MOSS workflow": "MOSS 工作流",
+        "Max-detail 4K cinema recipe (#250, #261): 25-step ER-SDE/beta at 3 MP (CFG 2.8, light 0.15 atmospheric LoRA) paired with SeedVR2 + Blend 4K finishing (matches 30–36 steps after SeedVR2 at lower latency).": "高细节 4K 电影方案（#250、#261）：25 步 ER-SDE/beta（3 MP、CFG 2.8、轻度 0.15 氛围 LoRA）搭配 SeedVR2 + 细节混合 4K 输出，经 SeedVR2 精修后画质与 30–36 步相当且更快。",
+        "Optimal speed + quality 4K cinema recipe (#261): 25-step ER-SDE/beta at 2 MP (CFG 2.8, subtle 0.15 atmospheric LoRA) paired with SeedVR2 + Blend 4K finishing — ~1.9× faster than 30-step 3 MP with matching 4K skin and signage detail.": "实测速度画质兼优 4K 电影方案（#261）：25 步 ER-SDE/beta（2 MP、CFG 2.8、轻度 0.15 氛围 LoRA）搭配 SeedVR2 + 细节混合 4K 输出，比 30 步 3 MP 快约 1.9 倍且细节相当。",
+        "Semi-distilled 12-step ER-SDE/simple DMD at 2 MP with cinema negative prompt and SeedVR2 + Blend 4K finishing (~3× faster 4K throughput, #261).": "12 步半蒸馏 ER-SDE/simple DMD（2 MP）搭配防粗糙电影负向词与 SeedVR2 + 细节混合 4K，4K 出图提速约 3 倍（#261）。",
         "Semi-distilled 12-step ER-SDE/simple workflow at 2 MP for rapid iteration (~4.5s base).": "12 步半蒸馏 ER-SDE/simple 快速方案，2 MP 画布快速出图试错（底图约 4.5s）。",
         "Standard (25 steps)": "标准（25 步推荐）",
         "Standard (25 steps) is recommended for maximum stability; Fast (12-step DMD) halves sampling time using the built-in DMD LoRA at 0.5 strength.": "标准（25 步）为全 MOSS 通用稳定设定；快速（12 步 DMD）自动启用内置 DMD LoRA（强度 0.5），速度翻倍。",
@@ -3999,6 +4211,224 @@
     "model_presets": [
       {
         "cfg": 1.6,
+        "description": "Optimal fast 4K cinema recipe (#261): 25-step ER-SDE/beta with 75% tapered CFG 1.6 at ~1.5 MP paired with SeedVR2 + Blend 4K finishing (~3× faster than 4 MP).",
+        "enhancement_preset": "seedvr2-blend",
+        "id": "fine-cinema-4k",
+        "label": "Fine Cinema · 4K Fast (1.5 MP + SeedVR2)",
+        "long_side": null,
+        "loras": null,
+        "megapixels": 1.5,
+        "negative_prompt": "plastic airbrushed skin, CGI 3D render, oversaturated HDR, flat flash lighting, extra fingers, extra hands, fused fingers, missing limbs, extra limbs, merged bodies, fused arms, shared limbs between people, floating objects, floating hands, deformed anatomy, watermark, text overlay, black bars, letterbox",
+        "sampler": "er_sde",
+        "scheduler": "beta",
+        "sizes": [
+          {
+            "height": 1248,
+            "label": "Square",
+            "orientation": "square",
+            "ratio": "1:1",
+            "width": 1248
+          },
+          {
+            "height": 1536,
+            "label": "Portrait Photo",
+            "orientation": "portrait",
+            "ratio": "2:3",
+            "width": 1024
+          },
+          {
+            "height": 1024,
+            "label": "Photo",
+            "orientation": "landscape",
+            "ratio": "3:2",
+            "width": 1536
+          },
+          {
+            "height": 1440,
+            "label": "Portrait Standard",
+            "orientation": "portrait",
+            "ratio": "3:4",
+            "width": 1088
+          },
+          {
+            "height": 1088,
+            "label": "Standard",
+            "orientation": "landscape",
+            "ratio": "4:3",
+            "width": 1440
+          },
+          {
+            "height": 1408,
+            "label": "Portrait Social",
+            "orientation": "portrait",
+            "ratio": "4:5",
+            "width": 1120
+          },
+          {
+            "height": 1120,
+            "label": "Social",
+            "orientation": "landscape",
+            "ratio": "5:4",
+            "width": 1408
+          },
+          {
+            "height": 1632,
+            "label": "Tall Portrait",
+            "orientation": "portrait",
+            "ratio": "3:5",
+            "width": 960
+          },
+          {
+            "height": 960,
+            "label": "Wide Photo",
+            "orientation": "landscape",
+            "ratio": "5:3",
+            "width": 1632
+          },
+          {
+            "height": 1664,
+            "label": "Portrait Widescreen",
+            "orientation": "portrait",
+            "ratio": "9:16",
+            "width": 928
+          },
+          {
+            "height": 928,
+            "label": "Widescreen",
+            "orientation": "landscape",
+            "ratio": "16:9",
+            "width": 1664
+          },
+          {
+            "height": 1920,
+            "label": "Portrait Ultrawide",
+            "orientation": "portrait",
+            "ratio": "9:21",
+            "width": 832
+          },
+          {
+            "height": 832,
+            "label": "Ultrawide",
+            "orientation": "landscape",
+            "ratio": "21:9",
+            "width": 1920
+          }
+        ],
+        "steps": 25,
+        "toggles": {},
+        "workflow": null
+      },
+      {
+        "cfg": 1.6,
+        "description": "Balanced 4K cinema recipe (#261): 25-step ER-SDE/beta with 75% tapered CFG 1.6 at ~2.0 MP paired with SeedVR2 + Blend 4K finishing (~2.2× faster than 4 MP).",
+        "enhancement_preset": "seedvr2-blend",
+        "id": "fine-cinema-2mp-4k",
+        "label": "Fine Cinema · 4K (2 MP + SeedVR2)",
+        "long_side": null,
+        "loras": null,
+        "megapixels": 2.0,
+        "negative_prompt": "plastic airbrushed skin, CGI 3D render, oversaturated HDR, flat flash lighting, extra fingers, extra hands, fused fingers, missing limbs, extra limbs, merged bodies, fused arms, shared limbs between people, floating objects, floating hands, deformed anatomy, watermark, text overlay, black bars, letterbox",
+        "sampler": "er_sde",
+        "scheduler": "beta",
+        "sizes": [
+          {
+            "height": 1440,
+            "label": "Square",
+            "orientation": "square",
+            "ratio": "1:1",
+            "width": 1440
+          },
+          {
+            "height": 1760,
+            "label": "Portrait Photo",
+            "orientation": "portrait",
+            "ratio": "2:3",
+            "width": 1184
+          },
+          {
+            "height": 1184,
+            "label": "Photo",
+            "orientation": "landscape",
+            "ratio": "3:2",
+            "width": 1760
+          },
+          {
+            "height": 1664,
+            "label": "Portrait Standard",
+            "orientation": "portrait",
+            "ratio": "3:4",
+            "width": 1248
+          },
+          {
+            "height": 1248,
+            "label": "Standard",
+            "orientation": "landscape",
+            "ratio": "4:3",
+            "width": 1664
+          },
+          {
+            "height": 1632,
+            "label": "Portrait Social",
+            "orientation": "portrait",
+            "ratio": "4:5",
+            "width": 1280
+          },
+          {
+            "height": 1280,
+            "label": "Social",
+            "orientation": "landscape",
+            "ratio": "5:4",
+            "width": 1632
+          },
+          {
+            "height": 1856,
+            "label": "Tall Portrait",
+            "orientation": "portrait",
+            "ratio": "3:5",
+            "width": 1120
+          },
+          {
+            "height": 1120,
+            "label": "Wide Photo",
+            "orientation": "landscape",
+            "ratio": "5:3",
+            "width": 1856
+          },
+          {
+            "height": 1920,
+            "label": "Portrait Widescreen",
+            "orientation": "portrait",
+            "ratio": "9:16",
+            "width": 1088
+          },
+          {
+            "height": 1088,
+            "label": "Widescreen",
+            "orientation": "landscape",
+            "ratio": "16:9",
+            "width": 1920
+          },
+          {
+            "height": 2208,
+            "label": "Portrait Ultrawide",
+            "orientation": "portrait",
+            "ratio": "9:21",
+            "width": 960
+          },
+          {
+            "height": 960,
+            "label": "Ultrawide",
+            "orientation": "landscape",
+            "ratio": "21:9",
+            "width": 2208
+          }
+        ],
+        "steps": 25,
+        "toggles": {},
+        "workflow": null
+      },
+      {
+        "cfg": 1.6,
         "description": "25-step ER-SDE/beta with 75% tapered CFG 1.6, anatomy/optical negative prompt, and dynamic shift (~4 MP, 32-aligned).",
         "enhancement_preset": "base-only",
         "id": "fine-cinema-2k",
@@ -4643,12 +5073,16 @@
         "25-step ER-SDE/beta with 75% tapered CFG 1.6, anatomy/optical negative prompt, and dynamic shift (~4 MP, 32-aligned).": "25 步 ER-SDE/beta + 前 75% 渐退 CFG 1.6 + 动态 shift（约 4 MP，32 对齐），内置多人肢体与光学画质负向防护。",
         "25-step Euler/simple 1 MP native canvas for rapid layout and prompt iteration.": "25 步 Euler/simple 1 MP 轻量画布，适合快速构图与提示词试错。",
         "30-step ER-SDE/beta with 75% tapered CFG 1.6 for dense multi-person scenes, fine fabrics, and hand-held props (~4 MP, 32-aligned).": "30 步 ER-SDE/beta + 前 75% 渐退 CFG 1.6，适合多人互动、精细织物与手持道具场景（约 4 MP，32 对齐）。",
+        "Balanced 4K cinema recipe (#261): 25-step ER-SDE/beta with 75% tapered CFG 1.6 at ~2.0 MP paired with SeedVR2 + Blend 4K finishing (~2.2× faster than 4 MP).": "均衡 4K 电影方案（#261）：25 步 ER-SDE/beta + 前 75% 渐退 CFG 1.6（约 2 MP）搭配 SeedVR2 + 细节混合 4K 输出，比 4 MP 快约 2.2 倍。",
         "Balanced · 1 MP fast": "轻量 · 1 MP 快速",
         "Fine Cinema · 1.5 MP fast": "电影精微 · 1.5 MP 快速",
         "Fine Cinema · 2K": "电影精微 · 原生 2K",
         "Fine Cinema · 2K HQ": "电影精微 · 2K 精修",
+        "Fine Cinema · 4K (2 MP + SeedVR2)": "电影精微 · 4K（2 MP + SeedVR2）",
+        "Fine Cinema · 4K Fast (1.5 MP + SeedVR2)": "电影精微 · 4K 快速（1.5 MP + SeedVR2）",
         "Native 2K · ~4 MP": "原生 2K · 约 4 MP",
         "Official 25-step Euler/simple CFG-free 2K native preset (~4 MP, 32-aligned).": "官方 25 步 Euler/simple 无 CFG 原生 2K 推荐配置（约 4 MP，32 对齐）。",
+        "Optimal fast 4K cinema recipe (#261): 25-step ER-SDE/beta with 75% tapered CFG 1.6 at ~1.5 MP paired with SeedVR2 + Blend 4K finishing (~3× faster than 4 MP).": "实测高速 4K 电影方案（#261）：25 步 ER-SDE/beta + 前 75% 渐退 CFG 1.6（约 1.5 MP）搭配 SeedVR2 + 细节混合 4K 输出，比 4 MP 底图快约 3 倍。",
         "Qwen Image 2.1: 25 steps Euler/simple (CFG 1) for fast stock renders, or 25–30 steps ER-SDE/beta with 75% tapered CFG 1.6 for Fine Cinema and negative prompts.": "Qwen Image 2.1：原生无 CFG 推荐 25 步 Euler/simple（CFG 1）；电影精微画质与负向提示词推荐 25–30 步 ER-SDE/beta，搭配前 75% 渐退 CFG 1.6。",
         "Remove background": "一键去背景"
       }
@@ -4730,6 +5164,224 @@
     "model_presets": [
       {
         "cfg": 1.6,
+        "description": "Optimal fast 4K cinema recipe (#261): 25-step ER-SDE/beta with 75% tapered CFG 1.6 at ~1.5 MP paired with SeedVR2 + Blend 4K finishing (~3× faster than 4 MP).",
+        "enhancement_preset": "seedvr2-blend",
+        "id": "fine-cinema-4k",
+        "label": "Fine Cinema · 4K Fast (1.5 MP + SeedVR2)",
+        "long_side": null,
+        "loras": null,
+        "megapixels": 1.5,
+        "negative_prompt": "plastic airbrushed skin, CGI 3D render, oversaturated HDR, flat flash lighting, extra fingers, extra hands, fused fingers, missing limbs, extra limbs, merged bodies, fused arms, shared limbs between people, floating objects, floating hands, deformed anatomy, watermark, text overlay, black bars, letterbox",
+        "sampler": "er_sde",
+        "scheduler": "beta",
+        "sizes": [
+          {
+            "height": 1248,
+            "label": "Square",
+            "orientation": "square",
+            "ratio": "1:1",
+            "width": 1248
+          },
+          {
+            "height": 1536,
+            "label": "Portrait Photo",
+            "orientation": "portrait",
+            "ratio": "2:3",
+            "width": 1024
+          },
+          {
+            "height": 1024,
+            "label": "Photo",
+            "orientation": "landscape",
+            "ratio": "3:2",
+            "width": 1536
+          },
+          {
+            "height": 1440,
+            "label": "Portrait Standard",
+            "orientation": "portrait",
+            "ratio": "3:4",
+            "width": 1088
+          },
+          {
+            "height": 1088,
+            "label": "Standard",
+            "orientation": "landscape",
+            "ratio": "4:3",
+            "width": 1440
+          },
+          {
+            "height": 1408,
+            "label": "Portrait Social",
+            "orientation": "portrait",
+            "ratio": "4:5",
+            "width": 1120
+          },
+          {
+            "height": 1120,
+            "label": "Social",
+            "orientation": "landscape",
+            "ratio": "5:4",
+            "width": 1408
+          },
+          {
+            "height": 1632,
+            "label": "Tall Portrait",
+            "orientation": "portrait",
+            "ratio": "3:5",
+            "width": 960
+          },
+          {
+            "height": 960,
+            "label": "Wide Photo",
+            "orientation": "landscape",
+            "ratio": "5:3",
+            "width": 1632
+          },
+          {
+            "height": 1664,
+            "label": "Portrait Widescreen",
+            "orientation": "portrait",
+            "ratio": "9:16",
+            "width": 928
+          },
+          {
+            "height": 928,
+            "label": "Widescreen",
+            "orientation": "landscape",
+            "ratio": "16:9",
+            "width": 1664
+          },
+          {
+            "height": 1920,
+            "label": "Portrait Ultrawide",
+            "orientation": "portrait",
+            "ratio": "9:21",
+            "width": 832
+          },
+          {
+            "height": 832,
+            "label": "Ultrawide",
+            "orientation": "landscape",
+            "ratio": "21:9",
+            "width": 1920
+          }
+        ],
+        "steps": 25,
+        "toggles": {},
+        "workflow": null
+      },
+      {
+        "cfg": 1.6,
+        "description": "Balanced 4K cinema recipe (#261): 25-step ER-SDE/beta with 75% tapered CFG 1.6 at ~2.0 MP paired with SeedVR2 + Blend 4K finishing (~2.2× faster than 4 MP).",
+        "enhancement_preset": "seedvr2-blend",
+        "id": "fine-cinema-2mp-4k",
+        "label": "Fine Cinema · 4K (2 MP + SeedVR2)",
+        "long_side": null,
+        "loras": null,
+        "megapixels": 2.0,
+        "negative_prompt": "plastic airbrushed skin, CGI 3D render, oversaturated HDR, flat flash lighting, extra fingers, extra hands, fused fingers, missing limbs, extra limbs, merged bodies, fused arms, shared limbs between people, floating objects, floating hands, deformed anatomy, watermark, text overlay, black bars, letterbox",
+        "sampler": "er_sde",
+        "scheduler": "beta",
+        "sizes": [
+          {
+            "height": 1440,
+            "label": "Square",
+            "orientation": "square",
+            "ratio": "1:1",
+            "width": 1440
+          },
+          {
+            "height": 1760,
+            "label": "Portrait Photo",
+            "orientation": "portrait",
+            "ratio": "2:3",
+            "width": 1184
+          },
+          {
+            "height": 1184,
+            "label": "Photo",
+            "orientation": "landscape",
+            "ratio": "3:2",
+            "width": 1760
+          },
+          {
+            "height": 1664,
+            "label": "Portrait Standard",
+            "orientation": "portrait",
+            "ratio": "3:4",
+            "width": 1248
+          },
+          {
+            "height": 1248,
+            "label": "Standard",
+            "orientation": "landscape",
+            "ratio": "4:3",
+            "width": 1664
+          },
+          {
+            "height": 1632,
+            "label": "Portrait Social",
+            "orientation": "portrait",
+            "ratio": "4:5",
+            "width": 1280
+          },
+          {
+            "height": 1280,
+            "label": "Social",
+            "orientation": "landscape",
+            "ratio": "5:4",
+            "width": 1632
+          },
+          {
+            "height": 1856,
+            "label": "Tall Portrait",
+            "orientation": "portrait",
+            "ratio": "3:5",
+            "width": 1120
+          },
+          {
+            "height": 1120,
+            "label": "Wide Photo",
+            "orientation": "landscape",
+            "ratio": "5:3",
+            "width": 1856
+          },
+          {
+            "height": 1920,
+            "label": "Portrait Widescreen",
+            "orientation": "portrait",
+            "ratio": "9:16",
+            "width": 1088
+          },
+          {
+            "height": 1088,
+            "label": "Widescreen",
+            "orientation": "landscape",
+            "ratio": "16:9",
+            "width": 1920
+          },
+          {
+            "height": 2208,
+            "label": "Portrait Ultrawide",
+            "orientation": "portrait",
+            "ratio": "9:21",
+            "width": 960
+          },
+          {
+            "height": 960,
+            "label": "Ultrawide",
+            "orientation": "landscape",
+            "ratio": "21:9",
+            "width": 2208
+          }
+        ],
+        "steps": 25,
+        "toggles": {},
+        "workflow": null
+      },
+      {
+        "cfg": 1.6,
         "description": "25-step ER-SDE/beta with 75% tapered CFG 1.6, anatomy/optical negative prompt, and dynamic shift (~4 MP, 32-aligned).",
         "enhancement_preset": "base-only",
         "id": "fine-cinema-2k",
@@ -5374,12 +6026,16 @@
         "25-step ER-SDE/beta with 75% tapered CFG 1.6, anatomy/optical negative prompt, and dynamic shift (~4 MP, 32-aligned).": "25 步 ER-SDE/beta + 前 75% 渐退 CFG 1.6 + 动态 shift（约 4 MP，32 对齐），内置多人肢体与光学画质负向防护。",
         "25-step Euler/simple 1 MP native canvas for rapid layout and prompt iteration.": "25 步 Euler/simple 1 MP 轻量画布，适合快速构图与提示词试错。",
         "30-step ER-SDE/beta with 75% tapered CFG 1.6 for dense multi-person scenes, fine fabrics, and hand-held props (~4 MP, 32-aligned).": "30 步 ER-SDE/beta + 前 75% 渐退 CFG 1.6，适合多人互动、精细织物与手持道具场景（约 4 MP，32 对齐）。",
+        "Balanced 4K cinema recipe (#261): 25-step ER-SDE/beta with 75% tapered CFG 1.6 at ~2.0 MP paired with SeedVR2 + Blend 4K finishing (~2.2× faster than 4 MP).": "均衡 4K 电影方案（#261）：25 步 ER-SDE/beta + 前 75% 渐退 CFG 1.6（约 2 MP）搭配 SeedVR2 + 细节混合 4K 输出，比 4 MP 快约 2.2 倍。",
         "Balanced · 1 MP fast": "轻量 · 1 MP 快速",
         "Fine Cinema · 1.5 MP fast": "电影精微 · 1.5 MP 快速",
         "Fine Cinema · 2K": "电影精微 · 原生 2K",
         "Fine Cinema · 2K HQ": "电影精微 · 2K 精修",
+        "Fine Cinema · 4K (2 MP + SeedVR2)": "电影精微 · 4K（2 MP + SeedVR2）",
+        "Fine Cinema · 4K Fast (1.5 MP + SeedVR2)": "电影精微 · 4K 快速（1.5 MP + SeedVR2）",
         "Native 2K · ~4 MP": "原生 2K · 约 4 MP",
         "Official 25-step Euler/simple CFG-free 2K native preset (~4 MP, 32-aligned).": "官方 25 步 Euler/simple 无 CFG 原生 2K 推荐配置（约 4 MP，32 对齐）。",
+        "Optimal fast 4K cinema recipe (#261): 25-step ER-SDE/beta with 75% tapered CFG 1.6 at ~1.5 MP paired with SeedVR2 + Blend 4K finishing (~3× faster than 4 MP).": "实测高速 4K 电影方案（#261）：25 步 ER-SDE/beta + 前 75% 渐退 CFG 1.6（约 1.5 MP）搭配 SeedVR2 + 细节混合 4K 输出，比 4 MP 底图快约 3 倍。",
         "Qwen Image 2.1: 25 steps Euler/simple (CFG 1) for fast stock renders, or 25–30 steps ER-SDE/beta with 75% tapered CFG 1.6 for Fine Cinema and negative prompts.": "Qwen Image 2.1：原生无 CFG 推荐 25 步 Euler/simple（CFG 1）；电影精微画质与负向提示词推荐 25–30 步 ER-SDE/beta，搭配前 75% 渐退 CFG 1.6。",
         "Remove background": "一键去背景"
       }
@@ -5456,6 +6112,224 @@
     "model_badge": "BF16",
     "model_label": "Local Finetune",
     "model_presets": [
+      {
+        "cfg": 1.0,
+        "description": "Fastest high-detail 4K cinema recipe (#261): 12-step ER-SDE/beta (CFG 1) at 1536 tier (~2.25 MP) paired with SeedVR2 + Blend 4K finishing (<10s on H100).",
+        "enhancement_preset": "seedvr2-blend",
+        "id": "fine-cinema-4k",
+        "label": "Fine Cinema · 4K (1536 + SeedVR2)",
+        "long_side": null,
+        "loras": null,
+        "megapixels": 2.25,
+        "negative_prompt": null,
+        "sampler": "er_sde",
+        "scheduler": "beta",
+        "sizes": [
+          {
+            "height": 1536,
+            "label": "Square",
+            "orientation": "square",
+            "ratio": "1:1",
+            "width": 1536
+          },
+          {
+            "height": 1888,
+            "label": "Portrait Photo",
+            "orientation": "portrait",
+            "ratio": "2:3",
+            "width": 1248
+          },
+          {
+            "height": 1248,
+            "label": "Photo",
+            "orientation": "landscape",
+            "ratio": "3:2",
+            "width": 1888
+          },
+          {
+            "height": 1760,
+            "label": "Portrait Standard",
+            "orientation": "portrait",
+            "ratio": "3:4",
+            "width": 1344
+          },
+          {
+            "height": 1344,
+            "label": "Standard",
+            "orientation": "landscape",
+            "ratio": "4:3",
+            "width": 1760
+          },
+          {
+            "height": 1728,
+            "label": "Portrait Social",
+            "orientation": "portrait",
+            "ratio": "4:5",
+            "width": 1376
+          },
+          {
+            "height": 1376,
+            "label": "Social",
+            "orientation": "landscape",
+            "ratio": "5:4",
+            "width": 1728
+          },
+          {
+            "height": 1984,
+            "label": "Tall Portrait",
+            "orientation": "portrait",
+            "ratio": "3:5",
+            "width": 1184
+          },
+          {
+            "height": 1184,
+            "label": "Wide Photo",
+            "orientation": "landscape",
+            "ratio": "5:3",
+            "width": 1984
+          },
+          {
+            "height": 2048,
+            "label": "Portrait Widescreen",
+            "orientation": "portrait",
+            "ratio": "9:16",
+            "width": 1152
+          },
+          {
+            "height": 1152,
+            "label": "Widescreen",
+            "orientation": "landscape",
+            "ratio": "16:9",
+            "width": 2048
+          },
+          {
+            "height": 2336,
+            "label": "Portrait Ultrawide",
+            "orientation": "portrait",
+            "ratio": "9:21",
+            "width": 992
+          },
+          {
+            "height": 992,
+            "label": "Ultrawide",
+            "orientation": "landscape",
+            "ratio": "21:9",
+            "width": 2336
+          }
+        ],
+        "steps": 12,
+        "toggles": {},
+        "workflow": null
+      },
+      {
+        "cfg": 1.0,
+        "description": "12-step ER-SDE/beta (CFG 1) at 1280 tier (~1.5 MP) paired with SeedVR2 + Blend 4K finishing — faster and cleaner than stock 9-step 4K (#261).",
+        "enhancement_preset": "seedvr2-blend",
+        "id": "fine-cinema-4k-fast",
+        "label": "Fine Cinema · 4K Fast (1280 + SeedVR2)",
+        "long_side": null,
+        "loras": null,
+        "megapixels": 1.5,
+        "negative_prompt": null,
+        "sampler": "er_sde",
+        "scheduler": "beta",
+        "sizes": [
+          {
+            "height": 1248,
+            "label": "Square",
+            "orientation": "square",
+            "ratio": "1:1",
+            "width": 1248
+          },
+          {
+            "height": 1536,
+            "label": "Portrait Photo",
+            "orientation": "portrait",
+            "ratio": "2:3",
+            "width": 1024
+          },
+          {
+            "height": 1024,
+            "label": "Photo",
+            "orientation": "landscape",
+            "ratio": "3:2",
+            "width": 1536
+          },
+          {
+            "height": 1440,
+            "label": "Portrait Standard",
+            "orientation": "portrait",
+            "ratio": "3:4",
+            "width": 1088
+          },
+          {
+            "height": 1088,
+            "label": "Standard",
+            "orientation": "landscape",
+            "ratio": "4:3",
+            "width": 1440
+          },
+          {
+            "height": 1408,
+            "label": "Portrait Social",
+            "orientation": "portrait",
+            "ratio": "4:5",
+            "width": 1120
+          },
+          {
+            "height": 1120,
+            "label": "Social",
+            "orientation": "landscape",
+            "ratio": "5:4",
+            "width": 1408
+          },
+          {
+            "height": 1632,
+            "label": "Tall Portrait",
+            "orientation": "portrait",
+            "ratio": "3:5",
+            "width": 960
+          },
+          {
+            "height": 960,
+            "label": "Wide Photo",
+            "orientation": "landscape",
+            "ratio": "5:3",
+            "width": 1632
+          },
+          {
+            "height": 1664,
+            "label": "Portrait Widescreen",
+            "orientation": "portrait",
+            "ratio": "9:16",
+            "width": 928
+          },
+          {
+            "height": 928,
+            "label": "Widescreen",
+            "orientation": "landscape",
+            "ratio": "16:9",
+            "width": 1664
+          },
+          {
+            "height": 1920,
+            "label": "Portrait Ultrawide",
+            "orientation": "portrait",
+            "ratio": "9:21",
+            "width": 832
+          },
+          {
+            "height": 832,
+            "label": "Ultrawide",
+            "orientation": "landscape",
+            "ratio": "21:9",
+            "width": 1920
+          }
+        ],
+        "steps": 12,
+        "toggles": {},
+        "workflow": null
+      },
       {
         "cfg": 1.0,
         "description": "12-step ER-SDE/beta (CFG 1) at Z-Image's upper native tier (~2.25 MP) — replaces waxy skin and deterministic ODE hand artifacts with natural pores and fabric grain.",
@@ -6266,15 +7140,19 @@
     "translations": {
       "zh-CN": {
         "12-step ER-SDE/beta (CFG 1) at 1 MP (1024px tier) for rapid cinematic framing and 16-style template iteration.": "12 步 ER-SDE/beta（CFG 1）1 MP 画布（1024 级），适合快速构图与电影风格试错。",
+        "12-step ER-SDE/beta (CFG 1) at 1280 tier (~1.5 MP) paired with SeedVR2 + Blend 4K finishing — faster and cleaner than stock 9-step 4K (#261).": "12 步 ER-SDE/beta（CFG 1，1280 级约 1.5 MP）搭配 SeedVR2 + 细节混合 4K 输出，比原版 9 步 4K 更快更清晰（#261）。",
         "12-step ER-SDE/beta (CFG 1) at Z-Image's balanced 1280 native tier (~1.5 MP) for crisp cinema realism at high throughput.": "12 步 ER-SDE/beta（CFG 1）均衡原生 1280 级画布（约 1.5 MP），兼顾电影质感与高速出图。",
         "12-step ER-SDE/beta (CFG 1) at Z-Image's upper native tier (~2.25 MP) — replaces waxy skin and deterministic ODE hand artifacts with natural pores and fabric grain.": "12 步 ER-SDE/beta（CFG 1）高阶原生分辨率（约 2.25 MP），显著改善皮肤毛孔、织物纹理与手部自然度。",
         "12-step ER-SDE/beta with 50% tapered CFG 1.35 at 1536 tier (~2.25 MP) — enables explicit negative-prompt steering without highlight blowout.": "12 步 ER-SDE/beta + 前 50% 渐退 CFG 1.35（1536 级约 2.25 MP），支持负向提示词排除并避免高光过曝。",
         "9-step 1536-tier native base paired with SeedVR2 + Blend 4K finishing.": "9 步 1536 级原生底图搭配 SeedVR2 + 细节混合 4K 输出。",
         "9-step Euler/simple at Z-Image's official upper native tier (~2.25 MP) without upscaling.": "9 步 Euler/simple 在 Z-Image 官方高阶原生分辨率（约 2.25 MP）直接生成。",
         "Fast · 1K base": "极速 · 1K 底图",
+        "Fastest high-detail 4K cinema recipe (#261): 12-step ER-SDE/beta (CFG 1) at 1536 tier (~2.25 MP) paired with SeedVR2 + Blend 4K finishing (<10s on H100).": "实测最快高细节 4K 电影方案（#261）：12 步 ER-SDE/beta（CFG 1，1536 级约 2.25 MP）搭配 SeedVR2 + 细节混合 4K 输出。",
         "Fine Cinema · 1280 tier": "电影精微 · 1280 级",
         "Fine Cinema · 1536 tier": "电影精微 · 1536 级",
         "Fine Cinema · 1K fast": "电影精微 · 1K 快速",
+        "Fine Cinema · 4K (1536 + SeedVR2)": "电影精微 · 4K（1536 + SeedVR2）",
+        "Fine Cinema · 4K Fast (1280 + SeedVR2)": "电影精微 · 4K 快速（1280 + SeedVR2）",
         "Fine Cinema · Negative CFG": "电影精微 · 负向引导",
         "Native + 4K (SeedVR2 + Blend)": "原生高阶 + 4K（SeedVR2 + 混合）",
         "Native Max · 1536 tier": "原生高阶 · 1536 级",
@@ -6356,6 +7234,224 @@
     "model_presets": [
       {
         "cfg": 1.0,
+        "description": "Fastest high-detail 4K cinema recipe (#261): 12-step ER-SDE/beta (CFG 1) at 1536 tier (~2.25 MP) paired with SeedVR2 + Blend 4K finishing (<10s on H100).",
+        "enhancement_preset": "seedvr2-blend",
+        "id": "fine-cinema-4k",
+        "label": "Fine Cinema · 4K (1536 + SeedVR2)",
+        "long_side": null,
+        "loras": null,
+        "megapixels": 2.25,
+        "negative_prompt": null,
+        "sampler": "er_sde",
+        "scheduler": "beta",
+        "sizes": [
+          {
+            "height": 1536,
+            "label": "Square",
+            "orientation": "square",
+            "ratio": "1:1",
+            "width": 1536
+          },
+          {
+            "height": 1888,
+            "label": "Portrait Photo",
+            "orientation": "portrait",
+            "ratio": "2:3",
+            "width": 1248
+          },
+          {
+            "height": 1248,
+            "label": "Photo",
+            "orientation": "landscape",
+            "ratio": "3:2",
+            "width": 1888
+          },
+          {
+            "height": 1760,
+            "label": "Portrait Standard",
+            "orientation": "portrait",
+            "ratio": "3:4",
+            "width": 1344
+          },
+          {
+            "height": 1344,
+            "label": "Standard",
+            "orientation": "landscape",
+            "ratio": "4:3",
+            "width": 1760
+          },
+          {
+            "height": 1728,
+            "label": "Portrait Social",
+            "orientation": "portrait",
+            "ratio": "4:5",
+            "width": 1376
+          },
+          {
+            "height": 1376,
+            "label": "Social",
+            "orientation": "landscape",
+            "ratio": "5:4",
+            "width": 1728
+          },
+          {
+            "height": 1984,
+            "label": "Tall Portrait",
+            "orientation": "portrait",
+            "ratio": "3:5",
+            "width": 1184
+          },
+          {
+            "height": 1184,
+            "label": "Wide Photo",
+            "orientation": "landscape",
+            "ratio": "5:3",
+            "width": 1984
+          },
+          {
+            "height": 2048,
+            "label": "Portrait Widescreen",
+            "orientation": "portrait",
+            "ratio": "9:16",
+            "width": 1152
+          },
+          {
+            "height": 1152,
+            "label": "Widescreen",
+            "orientation": "landscape",
+            "ratio": "16:9",
+            "width": 2048
+          },
+          {
+            "height": 2336,
+            "label": "Portrait Ultrawide",
+            "orientation": "portrait",
+            "ratio": "9:21",
+            "width": 992
+          },
+          {
+            "height": 992,
+            "label": "Ultrawide",
+            "orientation": "landscape",
+            "ratio": "21:9",
+            "width": 2336
+          }
+        ],
+        "steps": 12,
+        "toggles": {},
+        "workflow": null
+      },
+      {
+        "cfg": 1.0,
+        "description": "12-step ER-SDE/beta (CFG 1) at 1280 tier (~1.5 MP) paired with SeedVR2 + Blend 4K finishing — faster and cleaner than stock 9-step 4K (#261).",
+        "enhancement_preset": "seedvr2-blend",
+        "id": "fine-cinema-4k-fast",
+        "label": "Fine Cinema · 4K Fast (1280 + SeedVR2)",
+        "long_side": null,
+        "loras": null,
+        "megapixels": 1.5,
+        "negative_prompt": null,
+        "sampler": "er_sde",
+        "scheduler": "beta",
+        "sizes": [
+          {
+            "height": 1248,
+            "label": "Square",
+            "orientation": "square",
+            "ratio": "1:1",
+            "width": 1248
+          },
+          {
+            "height": 1536,
+            "label": "Portrait Photo",
+            "orientation": "portrait",
+            "ratio": "2:3",
+            "width": 1024
+          },
+          {
+            "height": 1024,
+            "label": "Photo",
+            "orientation": "landscape",
+            "ratio": "3:2",
+            "width": 1536
+          },
+          {
+            "height": 1440,
+            "label": "Portrait Standard",
+            "orientation": "portrait",
+            "ratio": "3:4",
+            "width": 1088
+          },
+          {
+            "height": 1088,
+            "label": "Standard",
+            "orientation": "landscape",
+            "ratio": "4:3",
+            "width": 1440
+          },
+          {
+            "height": 1408,
+            "label": "Portrait Social",
+            "orientation": "portrait",
+            "ratio": "4:5",
+            "width": 1120
+          },
+          {
+            "height": 1120,
+            "label": "Social",
+            "orientation": "landscape",
+            "ratio": "5:4",
+            "width": 1408
+          },
+          {
+            "height": 1632,
+            "label": "Tall Portrait",
+            "orientation": "portrait",
+            "ratio": "3:5",
+            "width": 960
+          },
+          {
+            "height": 960,
+            "label": "Wide Photo",
+            "orientation": "landscape",
+            "ratio": "5:3",
+            "width": 1632
+          },
+          {
+            "height": 1664,
+            "label": "Portrait Widescreen",
+            "orientation": "portrait",
+            "ratio": "9:16",
+            "width": 928
+          },
+          {
+            "height": 928,
+            "label": "Widescreen",
+            "orientation": "landscape",
+            "ratio": "16:9",
+            "width": 1664
+          },
+          {
+            "height": 1920,
+            "label": "Portrait Ultrawide",
+            "orientation": "portrait",
+            "ratio": "9:21",
+            "width": 832
+          },
+          {
+            "height": 832,
+            "label": "Ultrawide",
+            "orientation": "landscape",
+            "ratio": "21:9",
+            "width": 1920
+          }
+        ],
+        "steps": 12,
+        "toggles": {},
+        "workflow": null
+      },
+      {
+        "cfg": 1.0,
         "description": "12-step ER-SDE/beta (CFG 1) at Z-Image's upper native tier (~2.25 MP) — replaces waxy skin and deterministic ODE hand artifacts with natural pores and fabric grain.",
         "enhancement_preset": "base-only",
         "id": "fine-cinema-1536",
@@ -7164,15 +8260,19 @@
     "translations": {
       "zh-CN": {
         "12-step ER-SDE/beta (CFG 1) at 1 MP (1024px tier) for rapid cinematic framing and 16-style template iteration.": "12 步 ER-SDE/beta（CFG 1）1 MP 画布（1024 级），适合快速构图与电影风格试错。",
+        "12-step ER-SDE/beta (CFG 1) at 1280 tier (~1.5 MP) paired with SeedVR2 + Blend 4K finishing — faster and cleaner than stock 9-step 4K (#261).": "12 步 ER-SDE/beta（CFG 1，1280 级约 1.5 MP）搭配 SeedVR2 + 细节混合 4K 输出，比原版 9 步 4K 更快更清晰（#261）。",
         "12-step ER-SDE/beta (CFG 1) at Z-Image's balanced 1280 native tier (~1.5 MP) for crisp cinema realism at high throughput.": "12 步 ER-SDE/beta（CFG 1）均衡原生 1280 级画布（约 1.5 MP），兼顾电影质感与高速出图。",
         "12-step ER-SDE/beta (CFG 1) at Z-Image's upper native tier (~2.25 MP) — replaces waxy skin and deterministic ODE hand artifacts with natural pores and fabric grain.": "12 步 ER-SDE/beta（CFG 1）高阶原生分辨率（约 2.25 MP），显著改善皮肤毛孔、织物纹理与手部自然度。",
         "12-step ER-SDE/beta with 50% tapered CFG 1.35 at 1536 tier (~2.25 MP) — enables explicit negative-prompt steering without highlight blowout.": "12 步 ER-SDE/beta + 前 50% 渐退 CFG 1.35（1536 级约 2.25 MP），支持负向提示词排除并避免高光过曝。",
         "9-step 1536-tier native base paired with SeedVR2 + Blend 4K finishing.": "9 步 1536 级原生底图搭配 SeedVR2 + 细节混合 4K 输出。",
         "9-step Euler/simple at Z-Image's official upper native tier (~2.25 MP) without upscaling.": "9 步 Euler/simple 在 Z-Image 官方高阶原生分辨率（约 2.25 MP）直接生成。",
         "Fast · 1K base": "极速 · 1K 底图",
+        "Fastest high-detail 4K cinema recipe (#261): 12-step ER-SDE/beta (CFG 1) at 1536 tier (~2.25 MP) paired with SeedVR2 + Blend 4K finishing (<10s on H100).": "实测最快高细节 4K 电影方案（#261）：12 步 ER-SDE/beta（CFG 1，1536 级约 2.25 MP）搭配 SeedVR2 + 细节混合 4K 输出。",
         "Fine Cinema · 1280 tier": "电影精微 · 1280 级",
         "Fine Cinema · 1536 tier": "电影精微 · 1536 级",
         "Fine Cinema · 1K fast": "电影精微 · 1K 快速",
+        "Fine Cinema · 4K (1536 + SeedVR2)": "电影精微 · 4K（1536 + SeedVR2）",
+        "Fine Cinema · 4K Fast (1280 + SeedVR2)": "电影精微 · 4K 快速（1280 + SeedVR2）",
         "Fine Cinema · Negative CFG": "电影精微 · 负向引导",
         "Native + 4K (SeedVR2 + Blend)": "原生高阶 + 4K（SeedVR2 + 混合）",
         "Native Max · 1536 tier": "原生高阶 · 1536 级",
