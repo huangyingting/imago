@@ -493,9 +493,8 @@ def _resolve_region_prompt(
         if region_mode.id != "identity":
             # Instruction-edit backend acting as identity rescue: explicitly
             # reference image 1 (cropped scene) and image 2 (identity photo).
-            tmpl = region_mode.prompt_reference_template or "image {index}"
-            img1 = tmpl.format(index=1)
-            img2 = tmpl.format(index=2)
+            img1 = region_mode.cite(1, "image 1")
+            img2 = region_mode.cite(2, "image 2")
             base_instruction = (
                 f"Keep {img1}'s exact pose, framing, lighting, hair, clothing, and background, "
                 f"and restore the person's facial identity to accurately match the person in {img2}."

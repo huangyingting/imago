@@ -153,8 +153,7 @@ def _resolve_model_and_mode(
                     f"(available: {supported})"
                 )
             return model, descriptor, chosen
-        chosen = next((m for m in modes if m.id == "instruction"), modes[0])
-        return model, descriptor, chosen
+        return model, descriptor, next(filter(_free_form, modes), modes[0])
 
     candidates: list[str] = []
     if installed_models:
@@ -162,10 +161,10 @@ def _resolve_model_and_mode(
     if base_config.dit_model_name and base_config.dit_model_name not in candidates:
         candidates.insert(0, base_config.dit_model_name)
 
-    # Prefer models supporting the requested mode (or "instruction" by default).
-    # Among exact-mode matches, prefer vision-conditioned backends so open-ended
-    # conversational edits preserve multi-subject and semantic grounding best.
-    preferred_mode = mode_filter or "instruction"
+    # Prefer models supporting the requested mode (or a free-form edit by
+    # default). Among exact-mode matches, prefer vision-conditioned backends so
+    # open-ended conversational edits preserve multi-subject and semantic
+    # grounding best.
     exact_matches: list[tuple[str, BackendDescriptor, ReferenceMode]] = []
     fallback: tuple[str, BackendDescriptor, ReferenceMode] | None = None
     for model in candidates:
@@ -176,7 +175,10 @@ def _resolve_model_and_mode(
         modes = _edit_modes_for_descriptor(descriptor, model, base_config)
         if not modes:
             continue
-        exact = next((m for m in modes if m.id == preferred_mode), None)
+        exact = (
+            next((m for m in modes if m.id == mode_filter), None) if mode_filter is not None
+            else next(filter(_free_form, modes), None)
+        )
         if exact is not None:
             exact_matches.append((model, descriptor, exact))
         elif mode_filter is None and fallback is None:
@@ -194,6 +196,12 @@ def _resolve_model_and_mode(
         "no installed model supports conversational image editing"
         + (f" with mode {mode_filter!r}" if mode_filter else "")
     )
+
+
+def _free_form(mode: ReferenceMode) -> bool:
+    """Whether ``mode`` edits the source image as instructed, the edit a
+    conversation makes by default."""
+    return mode.source_canvas and not mode.default_prompt
 
 
 def _normalize_toggles(
@@ -240,13 +248,9 @@ def _compile_chat_prompt(
     if not instruction:
         return ref_mode.default_prompt or ""
 
-    def format_index(idx: int) -> str:
-        template = ref_mode.prompt_reference_template
-        return template.format(index=idx) if template else f"image {idx}"
-
-    tokens: dict[str, str] = {"source": format_index(1)}
+    tokens: dict[str, str] = {"source": ref_mode.cite(1, "the source image")}
     for idx in range(1, total_refs + 1):
-        tokens[f"ref{idx}"] = format_index(idx)
+        tokens[f"ref{idx}"] = ref_mode.cite(idx, f"reference {idx}")
 
     def replace_match(match: re.Match[str]) -> str:
         key = match.group(1)

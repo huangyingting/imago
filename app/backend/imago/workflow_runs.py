@@ -100,9 +100,7 @@ def _format_reference_token(
     index: int,
     fallback_text: str,
 ) -> str:
-    if mode is not None and mode.prompt_reference_template:
-        return mode.prompt_reference_template.format(index=index)
-    return fallback_text
+    return mode.cite(index, fallback_text) if mode is not None else fallback_text
 
 
 def _validate_reference_id(value: object, field: str) -> str:

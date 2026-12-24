@@ -49,7 +49,7 @@ from .image_output import QUALITY_RANGE
 from .state import atomic_write_text, fsync_directory
 from .loaders import DEFAULT_MODEL_ROOT
 from .bundles import BundleError, backend_for_model, default_loras
-from .backends.registry import descriptor_for
+from .backends.registry import descriptor_for, registered_descriptors
 
 __all__ = [
     "AppliedProfile",
@@ -121,11 +121,7 @@ _PLACEHOLDERS: dict[str, Any] = {
     "theme": "A visual theme for the resident vision-language model to expand into varied prompts",
     "prompt_count": 0,
     "reconcile_interval": int(DEFAULT_SOURCE_RECONCILE_INTERVAL),
-    "width": 1248,
-    "height": 1248,
     "log_file": "/data/imago/runtime/logs/imago.log",
-    "reference_mode": "identity",
-    "references": ["subject=/data/imago/subject.jpg", "scene=/data/imago/scene.jpg"],
 }
 _HELP_OVERRIDES = {
     "prompt_mode": "Select the active source or theme block; CLI --prompt ignores both",
@@ -147,8 +143,8 @@ _HELP_OVERRIDES = {
     "magic_prompt": "MODELS WITH MAGIC PROMPT ONLY: expand the prompt into the model's own structured caption with its Magic Prompt adapter before encoding",
     "snapback": "MODELS WITH DIFF SNAPBACK ONLY: blend untouched source pixels back after single-image same-size edits; disable for global restyling, colorization, or scene replacement",
     "loras": "LoRAs under model-root/loras, applied in listed order with independent strengths; use an empty array to disable all LoRAs",
-    "reference_mode": "One of the model's reference modes (for example an identity edit) applied to every service render; omitted renders from text alone",
-    "references": "ROLE=PATH images for reference-mode, by the roles the mode declares (for example subject=..., scene=...)",
+    "reference_mode": "One of the model's reference modes applied to every service render; omitted renders from text alone",
+    "references": "ROLE=PATH images for reference-mode, by the roles the mode declares",
     "edit_prompt_prefix": "Text prepended once in reference modes that take a prompt prefix, such as identifying the reference person as the main character; omitted uses the mode's own prefix and an empty string disables it",
     "state_dir": "Persistent operational state root containing the SQLite source queue, theme progress, and process lock; keep it separate from disposable image output; relative paths resolve from the working directory",
     "media_dir": "Media root: source, jobs, idle, and uncatalogued evaluations live in separate managed subdirectories; relative paths resolve from the working directory",
@@ -203,25 +199,10 @@ _GROUP_INTROS = {
         "Width and height override aspect-ratio and megapixels only when both are set.",
         "Base dimensions are rounded to multiple-of before upscaling.",
     ),
-    "sampling": (
-        "Configured random seeds resolve once per process; a per-job random seed resolves at submission.",
-        "File prompts receive durable source/content identities; theme seeds resume from the atomic theme progress file; submitted jobs inherit the service seed unless they override it.",
-    ),
-    "conditioning enhancers": (
-        "Both enhancers are opt-in; their zero-strength defaults preserve the original conditioning exactly.",
-        "Seed variance derives a separate deterministic conditioning-noise seed for every batch image.",
-        "Prompt adherence strengthens the model's text-fusion path and can be combined cautiously with seed variance.",
-        "Negative-conditioning guidance evaluates an independent weighted negative-conditioning branch.",
-    ),
     "Reference images": (
         "reference-mode selects one of the model's declared modes; each reference entry is ROLE=PATH for a role that mode takes.",
-        "A mode fixes the sampling, adapters and LoRAs it declares; an identity mode adds the identity adapter its bundle declares.",
+        "A mode fixes the sampling, adapters and LoRAs it declares, including any adapter its bundle provides.",
         "Roles enter conditioning in the order the mode declares them, independent of the order they are listed.",
-    ),
-    "visual relay": (
-        "Visual relay uses one unchanged user prompt for both source- and target-medium stages.",
-        "Fast uses grounded reference plus Depth; Fidelity atomically adds Identity Edit and a clean source latent.",
-        "Source and target prefixes are deployment presets, not additional user prompts.",
     ),
     "models": (
         "Model-root must be absolute; individual checkpoint values may be absolute or relative to their category folder.",
@@ -296,6 +277,19 @@ def _comment_lines(text: object) -> list[str]:
     return [f"# {line}" for line in wrap(value, width=84)]
 
 
+def _placeholders() -> dict[str, Any]:
+    """The template's placeholders, with a reference example from the first
+    model that declares a reference mode."""
+    mode = next((mode for descriptor in registered_descriptors() for mode in descriptor.reference_modes), None)
+    if mode is None:
+        return _PLACEHOLDERS
+    return {
+        **_PLACEHOLDERS,
+        "reference_mode": mode.id,
+        "references": [f"{role.role}=/data/imago/{role.role}.jpg" for role in mode.roles],
+    }
+
+
 def render_config_template(parser: argparse.ArgumentParser) -> str:
     """Return a documented one-file config using the default profile."""
     lines = [
@@ -331,6 +325,7 @@ def render_config_template(parser: argparse.ArgumentParser) -> str:
         "# Keep operational settings at the top level. The only supported table is",
         "# [pipeline-overrides], which must appear at the end of this file.",
     ]
+    placeholders = _placeholders()
     seen: set[str] = set()
     for group in parser._action_groups:
         actions = [
@@ -359,7 +354,7 @@ def render_config_template(parser: argparse.ArgumentParser) -> str:
                 lines.extend(_comment_lines(help_text))
             value = action.default
             if value is None:
-                placeholder = _PLACEHOLDERS.get(action.dest)
+                placeholder = placeholders.get(action.dest)
                 if placeholder is not None:
                     if action.dest == "sources":
                         lines.append(f"# {key} = [")

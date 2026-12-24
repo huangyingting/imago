@@ -661,17 +661,15 @@ def resolve_execution_plan(cfg: SupportsPlanning) -> ExecutionPlan:
             f"choose one of: {choices}"
         )
     validate_backend_request(cfg, descriptor)
-    capabilities_for(backend_id)
+    contracts = capabilities_for(backend_id)
     compiled = _compile_for_backend(backend_id, cfg)
     strategy, conditioning, roles = compiled.strategy, compiled.conditioning, compiled.roles
     denoise = compiled.denoise
     width, height = cfg.resolve_size()
+    # A strategy with its own render contract owns its conditioning.
+    render_id = f"render.{strategy}"
     capability_ids = [
-        (
-            "render.visual-relay"
-            if strategy == "visual-relay"
-            else f"conditioning.{conditioning}"
-        ),
+        render_id if render_id in contracts else f"conditioning.{conditioning}",
         compiled.denoise_capability_id(),
         guidance_capability_id(denoise.guidance.mode),
     ]

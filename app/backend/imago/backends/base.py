@@ -338,6 +338,12 @@ class ReferenceMode:
     def role(self, name: str) -> ImageRole | None:
         return next((item for item in self.roles if item.role == name), None)
 
+    def cite(self, index: int, implicit: str) -> str:
+        """How a prompt names the ``index``-th reference image (from 1): the
+        declared template, or ``implicit`` when the mode takes references
+        implicitly."""
+        return self.prompt_reference_template.format(index=index) if self.prompt_reference_template else implicit
+
     def as_json(self) -> dict[str, Any]:
         return {
             "id": self.id,
