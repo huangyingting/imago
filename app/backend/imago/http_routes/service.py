@@ -112,8 +112,11 @@ class ServiceRoutes:
             self._error(HTTPStatus.BAD_REQUEST if target.query else HTTPStatus.NOT_FOUND,
                         "invalid_request" if target.query else "not_found", "capabilities unavailable")
             return
+        # Snapshot under the lock and build outside it, as /v1/defaults does:
+        # a rebuild after a model-library change must not hold up jobs.
         with self.api._defaults_lock:
-            options = self.api._composer_options_for(self.job_config)
+            snapshot = replace(self.job_config, loras=list(self.job_config.loras))
+        options = self.api._composer_options_for(snapshot)
         self._json(HTTPStatus.OK, {"schema": 1, "models": options["model_backends"],
             "stages": {key: {"id": spec.stage_id, "revision": spec.revision,
                 "inputs": [{"name": p.name, "kind": p.kind, "required": p.required} for p in spec.inputs],

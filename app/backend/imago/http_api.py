@@ -78,6 +78,7 @@ from .image_catalog import (
     _deployment_active,
 )
 from . import composer_options
+from .backends.base import FEATURE_SETTINGS
 from .composer_options import (
     _ModelLibraryCache,
     generation_defaults,
@@ -844,38 +845,55 @@ class HandlerCore(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         target = urlsplit(self.path)
         parts = [part for part in target.path.split("/") if part]
-        try:
+
+        def serve() -> None:
             if self._ui(target.path):
                 return
             route = next((route for route in self._GET_ROUTES if route.matches(target, parts)), None)
-            if route is not None:
-                route.call(self, Request(target, parts, None, ""))
+            if route is None:
+                self._no_route(target, parts)
                 return
-            self._error(
-                HTTPStatus.NOT_FOUND,
-                "not_found",
-                "endpoint not found",
-            )
+            route.call(self, Request(target, parts, None, ""))
+
+        self._dispatch(serve, missing_file="image no longer exists")
+
+    def _dispatch(self, serve: Callable[[], None], *, missing_file: str | None = None) -> None:
+        """Run a request, turning domain and store failures into JSON errors
+        the same way for every method; with ``missing_file``, a file that
+        vanished answers 404 with that message."""
+        try:
+            serve()
         except DOMAIN_ERROR_TYPES as exc:
             self._domain_error(exc)
-        except FileNotFoundError:
-            self._error(
-                HTTPStatus.NOT_FOUND,
-                "image_not_found",
-                "image no longer exists",
-            )
+        except FileNotFoundError as exc:
+            if missing_file is None:
+                self._server_error("io_error", str(exc), "API request failed")
+            else:
+                self._error(HTTPStatus.NOT_FOUND, "image_not_found", missing_file)
         except (ConnectionError, TimeoutError):
             # A stalled client: the base handler logs it and closes the
             # connection; writing an error after a partial body would not help.
             raise
         except OSError as exc:
-            self._server_error("io_error", str(exc), "image API request failed")
+            self._server_error("io_error", str(exc), "API request failed")
         except (sqlite3.DatabaseError, SubmittedJobSchemaError):
             self._server_error(
                 "job_store_error",
                 "submitted-job state is unavailable",
-                "submitted-job status request failed",
+                "submitted-job request failed",
             )
+
+    def _no_route(self, target: Any, parts: list[str]) -> None:
+        """404 for a path no method serves, 405 for one another method serves."""
+        served = any(
+            route.matches(target, parts)
+            for routes in (self._GET_ROUTES, self._POST_ROUTES, self._PUT_ROUTES, self._DELETE_ROUTES)
+            for route in routes
+        )
+        if served:
+            self._method_not_allowed()
+        else:
+            self._error(HTTPStatus.NOT_FOUND, "not_found", "endpoint not found")
 
     def _reject_cross_origin_mutation(self) -> bool:
         fetch_site = (self.headers.get("Sec-Fetch-Site") or "").strip().lower()
@@ -971,16 +989,9 @@ class HandlerCore(BaseHTTPRequestHandler):
         parts = [part for part in target.path.split("/") if part]
         route = next((route for route in self._DELETE_ROUTES if route.matches(target, parts)), None)
         if route is None:
-            self._error(
-                HTTPStatus.NOT_FOUND,
-                "not_found",
-                "endpoint not found",
-            )
+            self._no_route(target, parts)
             return
-        try:
-            route.call(self, Request(target, parts, None, ""))
-        except DOMAIN_ERROR_TYPES as exc:
-            self._domain_error(exc)
+        self._dispatch(lambda: route.call(self, Request(target, parts, None, "")))
 
     def _route(self, routes: tuple[Route, ...], target: Any, parts: list[str]) -> Route | None:
         """The first of ``routes`` serving ``target`` whose services are configured."""
@@ -1104,22 +1115,16 @@ class HandlerCore(BaseHTTPRequestHandler):
                 return
             # A stored image carries no request body, so this route
             # skips the upload machinery below entirely.
-            try:
-                self._describe_catalog_image(parts[2], target.query)
-            except DOMAIN_ERROR_TYPES as exc:
-                self._domain_error(exc)
+            self._dispatch(lambda: self._describe_catalog_image(parts[2], target.query))
             return
         route = self._route(self._POST_ROUTES, target, parts)
         if route is None:
-            self._method_not_allowed()
+            self._no_route(target, parts)
             return
         request = self._read_route_body(route, target, parts)
         if request is None:
             return
-        try:
-            route.call(self, request)
-        except DOMAIN_ERROR_TYPES as exc:
-            self._domain_error(exc)
+        self._dispatch(lambda: route.call(self, request))
 
     def do_PUT(self) -> None:
         if not self._accepts_mutation():
@@ -1132,22 +1137,16 @@ class HandlerCore(BaseHTTPRequestHandler):
             and parts[3] == "favorite"
             and not target.query
         ):
-            try:
-                self._set_favorite(parts[2], True)
-            except DOMAIN_ERROR_TYPES as exc:
-                self._domain_error(exc)
+            self._dispatch(lambda: self._set_favorite(parts[2], True))
             return
         route = self._route(self._PUT_ROUTES, target, parts)
         if route is None:
-            self._method_not_allowed()
+            self._no_route(target, parts)
             return
         request = self._read_route_body(route, target, parts)
         if request is None:
             return
-        try:
-            route.call(self, request)
-        except DOMAIN_ERROR_TYPES as exc:
-            self._domain_error(exc)
+        self._dispatch(lambda: route.call(self, request))
 
     def _method_not_allowed(self) -> None:
         self._error(
@@ -1547,6 +1546,8 @@ class HttpApiServer:
             "dlss5_skin",
             "dlss5_auto_mask",
             "dlss5_seed",
+            # Everything a model's features own, which switching models resets.
+            *dict.fromkeys(name for settings in FEATURE_SETTINGS.values() for name in settings.off),
         ):
             setattr(self.job_config, name, getattr(resolved, name))
         self.job_config.seedvr2 = resolved.seedvr2

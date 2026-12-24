@@ -3078,3 +3078,26 @@ def test_a_config_snapshot_restores_model_settings_exactly():
     restored = restore_config(json.loads(json.dumps(snapshot_config(cfg))))
     assert restored.model_settings == cfg.model_settings
     assert restored.setting("edit_subject_boost") == 3.0
+
+
+def test_a_queued_job_that_cannot_be_loaded_fails_and_the_next_one_is_claimed(tmp_path):
+    with SubmittedJobQueue(tmp_path / "state") as queue:
+        broken = queue.submit({"prompt": "first"})
+        ready = queue.submit({"prompt": "second"})
+        stored = json.loads(queue._db.execute(
+            "SELECT request_json FROM submitted_jobs WHERE job_id = ?", (broken.job_id,),
+        ).fetchone()["request_json"])
+        stored["params"] = {"steps": "many"}
+        queue._db.execute(
+            "UPDATE submitted_jobs SET request_json = ? WHERE job_id = ?", (json.dumps(stored), broken.job_id),
+        )
+        queue._db.commit()
+
+        claimed = queue.claim_next()
+
+        assert claimed is not None and claimed.job_id == ready.job_id
+        row = queue._db.execute(
+            "SELECT state, error FROM submitted_jobs WHERE job_id = ?", (broken.job_id,),
+        ).fetchone()
+        assert row["state"] == "failed" and row["error"].startswith("job cannot be loaded")
+        assert queue.counts()["failed"] == 1 and queue.counts()["running"] == 1

@@ -989,13 +989,28 @@ class SubmittedJobQueue:
     def claim_next(self) -> SubmittedJob | None:
         with JOB_DISPATCH_LOCK, self._lock:
             self._db.execute("BEGIN IMMEDIATE")
+            unloadable = 0
             try:
-                row = self._db.execute(_NEXT_QUEUED_SQL).fetchone()
-                if row is None:
-                    self._available.clear()
-                    self._db.commit()
-                    return None
-                queued = self._record(row)
+                while True:
+                    row = self._db.execute(_NEXT_QUEUED_SQL).fetchone()
+                    if row is None:
+                        self._available.clear()
+                        self._db.commit()
+                        if unloadable:
+                            self._counts_changed(unloadable, queued=-unloadable, failed=unloadable)
+                        return None
+                    try:
+                        queued = self._record(row)
+                        break
+                    except Exception as exc:
+                        # A stored job this release cannot load fails rather
+                        # than stop the queue behind it.
+                        self._db.execute(
+                            "UPDATE submitted_jobs SET state = 'failed', finished_at = ?, error = ? "
+                            "WHERE sequence = ? AND state = 'queued'",
+                            (self._now(), f"job cannot be loaded: {exc}"[:MAX_ERROR_CHARS], row["sequence"]),
+                        )
+                        unloadable += 1
                 started_at = self._now()
                 cursor = self._db.execute(
                     """
@@ -1019,7 +1034,7 @@ class SubmittedJobQueue:
             except BaseException:
                 self._db.rollback()
                 raise
-        self._counts_changed(1, queued=-1, running=1)
+        self._counts_changed(1 + unloadable, queued=-1 - unloadable, running=1, failed=unloadable)
         claimed = replace(
             queued,
             state="running",

@@ -1474,49 +1474,51 @@ class JobReferences:
         return cfg
 
 
+#: Service settings a job snapshot leaves to the running service.
+_UNSNAPSHOTTED_FIELDS = ("mcp_enabled", "mcp_host", "mcp_port")
+
+
 def snapshot_config(cfg: WorkflowConfig) -> dict[str, Any]:
     snapshot = asdict(cfg)
-    for field_name in (
-        "mcp_enabled",
-        "mcp_host",
-        "mcp_port",
-    ):
+    for field_name in _UNSNAPSHOTTED_FIELDS:
         snapshot.pop(field_name)
     snapshot["dtype"] = str(cfg.dtype).removeprefix("torch.")
     return snapshot
 
 
 def restore_config(snapshot: object) -> WorkflowConfig:
+    """The configuration :func:`snapshot_config` stored, read back exactly:
+    every field must be present, and nothing is checked against the files
+    installed now (rendering validates the job)."""
     if not isinstance(snapshot, dict):
         raise SubmittedJobSchemaError("invalid submitted-job config snapshot")
     values = dict(snapshot)
-    unknown = set(values) - {field.name for field in fields(WorkflowConfig)}
-    if unknown:
+    expected = {field.name for field in fields(WorkflowConfig)} - set(_UNSNAPSHOTTED_FIELDS)
+    if unknown := set(values) - expected:
         raise SubmittedJobSchemaError(
             f"unknown submitted-job config field: {sorted(unknown)[0]}"
         )
-    dtype_name = values.pop("dtype", "bfloat16")
+    if missing := expected - set(values):
+        raise SubmittedJobSchemaError(
+            f"submitted-job config snapshot lacks {sorted(missing)[0]}"
+        )
+    dtype_name = values.pop("dtype")
     dtype = _DTYPES.get(dtype_name)
     if dtype is None:
         raise SubmittedJobSchemaError(
             f"unsupported submitted-job dtype: {dtype_name!r}"
         )
-    seedvr2_raw = values.pop("seedvr2", {})
+    seedvr2_raw = values.pop("seedvr2")
     if not isinstance(seedvr2_raw, dict):
         raise SubmittedJobSchemaError(
             "invalid submitted-job SeedVR2 snapshot"
         )
     try:
         seedvr2 = SeedVR2Config(**seedvr2_raw)
-        if "loras" in values:
-            values["loras"] = [
-                tuple(item) for item in values["loras"]
-            ]
-        if "references" in values:
-            values["references"] = tuple(tuple(item) for item in values["references"])
-        if "model_settings" in values:
-            values["model_settings"] = tuple(tuple(item) for item in values["model_settings"])
-        raw_buckets = values.get("lora_trigger_buckets", [])
+        values["loras"] = [tuple(item) for item in values["loras"]]
+        values["references"] = tuple(tuple(item) for item in values["references"])
+        values["model_settings"] = tuple(tuple(item) for item in values["model_settings"])
+        raw_buckets = values["lora_trigger_buckets"]
         if not isinstance(raw_buckets, (list, tuple)):
             raise ValueError("LoRA trigger buckets must be an array")
         buckets: list[LoraTriggerBucket] = []
@@ -1547,7 +1549,6 @@ def restore_config(snapshot: object) -> WorkflowConfig:
             dtype=dtype,
             seedvr2=seedvr2,
         )
-        validate_settings(cfg)
     except (TypeError, ValueError) as exc:
         raise SubmittedJobSchemaError(
             f"invalid submitted-job config snapshot: {exc}"

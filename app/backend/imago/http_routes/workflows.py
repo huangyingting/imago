@@ -372,11 +372,14 @@ class WorkflowRoutes:
 
     def _post_workflow_run_cancel(self, parts: list[str]) -> None:
         try:
-            updated, cancelled = cancel_workflow_run_queued_jobs(
-                parts[2],
-                runs=self.workflow_runs,
-                submitted_jobs=self.submitted_jobs,
-            )
+            # Under the lock a retry holds, so cancelling never writes back a
+            # run snapshot older than a retry's.
+            with self.api._defaults_lock:
+                updated, cancelled = cancel_workflow_run_queued_jobs(
+                    parts[2],
+                    runs=self.workflow_runs,
+                    submitted_jobs=self.submitted_jobs,
+                )
         except (OSError, sqlite3.DatabaseError):
             self._server_error(
                 "workflow_run_store_error",
@@ -590,12 +593,13 @@ class WorkflowRoutes:
             )
             return
         try:
-            cancel_workflow_run_queued_jobs(
-                parts[2],
-                runs=self.workflow_runs,
-                submitted_jobs=self.submitted_jobs,
-            )
-            self.workflow_runs.delete(parts[2])
+            with self.api._defaults_lock:
+                cancel_workflow_run_queued_jobs(
+                    parts[2],
+                    runs=self.workflow_runs,
+                    submitted_jobs=self.submitted_jobs,
+                )
+                self.workflow_runs.delete(parts[2])
         except (OSError, sqlite3.DatabaseError):
             self._server_error(
                 "workflow_run_store_error",
