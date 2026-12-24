@@ -983,6 +983,7 @@ The following can prevent bitwise equivalence even with identical metadata:
 - GPU architecture;
 - PyTorch, CUDA, cuDNN, compiler, or kernel versions;
 - nondeterministic CUDA kernels;
+- kernels a fresh `torch.compile` tuned differently (see `performance.md` 2.3);
 - different quantization backend selection under `auto`;
 - different checkpoint files sharing a filename.
 
