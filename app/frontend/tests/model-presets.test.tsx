@@ -145,7 +145,7 @@ describe("model presets domain", () => {
       }),
       model: MOSS_MODEL,
       prompt: "A lantern-lit alleyway in the rain",
-      promptStyle: "director-hk-noir",
+      promptStyle: "director-hk-cinema",
       seed: "42",
       width: "1920",
       height: "1088",
@@ -163,17 +163,18 @@ describe("model presets domain", () => {
     expect(applied.width).toBe("2368");
     expect(applied.height).toBe("1344");
     expect(applied.steps).toBe("30");
-    expect(applied.cfg).toBe("2.4");
+    expect(applied.cfg).toBe("2.8");
     expect(applied.sampler).toBe("er_sde");
     expect(applied.scheduler).toBe("beta");
     expect(applied.negativePrompt).toContain("Amputee");
+    expect(applied.negativePrompt).toContain("merged bodies");
     expect(applied.negativePrompt).toContain("plastic airbrushed skin");
     expect(applied.loras).toEqual([
-      { name: ATMOSPHERIC_LORA, strength: 0.25, triggers: ["atmospheric film"] },
+      { name: ATMOSPHERIC_LORA, strength: 0.15, triggers: ["atmospheric film"] },
     ]);
     // Unrelated user settings remain untouched.
     expect(applied.prompt).toBe(baseForm.prompt);
-    expect(applied.promptStyle).toBe("director-hk-noir");
+    expect(applied.promptStyle).toBe("director-hk-cinema");
     expect(applied.seed).toBe("42");
     expect(applied.dlss5Enabled).toBe(true);
     expect(applied.seedvr2Enabled).toBe(false);
@@ -262,7 +263,7 @@ describe("CreateView model preset control", () => {
     await pickOption(harness, "16:9");
 
     await openSelect(harness, "prompt-style");
-    await pickOption(harness, "Wong Kar-wai 500T neon noir");
+    await pickOption(harness, "HK Lush 35mm");
 
     await openSelect(harness, "model-preset");
     await pickOption(harness, "Fine Cinema · 3 MP base");
@@ -292,11 +293,11 @@ describe("CreateView model preset control", () => {
       width: 2368,
       height: 1344,
       steps: 30,
-      cfg: 2.4,
+      cfg: 2.8,
       sampler: "er_sde",
       scheduler: "beta",
-      prompt_style: "director-hk-noir",
-      loras: [{ name: ATMOSPHERIC_LORA, strength: 0.25 }],
+      prompt_style: "director-hk-cinema",
+      loras: [{ name: ATMOSPHERIC_LORA, strength: 0.15 }],
     });
     expect(submit.mock.calls[0]?.[0]?.params?.negative_prompt).toContain(
       "plastic airbrushed skin",
@@ -304,7 +305,7 @@ describe("CreateView model preset control", () => {
     harness.unmount();
   });
 
-  it("localizes Model preset and Director cinema styles in zh-CN", async () => {
+  it("localizes Model preset and all 16 photorealistic styles in zh-CN", async () => {
     const harness = await mountView(mossOptionsWithLora(false), "zh-CN");
 
     await openSelect(harness, "model");
@@ -329,7 +330,11 @@ describe("CreateView model preset control", () => {
     const styleLabels = [...document.querySelectorAll(".select__option")].map(
       (node) => node.textContent,
     );
-    expect(styleLabels.some((label) => label?.includes("王家卫 500T 霓虹夜色"))).toBe(true);
+    // Off + 16 photorealistic presets + Custom prefix = 18 options.
+    expect(styleLabels).toHaveLength(18);
+    expect(styleLabels.some((label) => label?.includes("港风暖金翡翠 35mm"))).toBe(true);
+    expect(styleLabels.some((label) => label?.includes("日系空气感胶片"))).toBe(true);
+    expect(styleLabels.some((label) => label?.includes("银盐黑白胶片"))).toBe(true);
     harness.unmount();
   });
 });
