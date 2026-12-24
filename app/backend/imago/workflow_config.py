@@ -306,12 +306,16 @@ class WorkflowConfig:
         return f"{prefix}{separator} {prompt.lstrip()}".rstrip()
 
     def resolve_effective_prompt(self) -> str:
-
+        mode = self.reference_spec()
+        user_prompt = self.resolve_user_prompt()
+        # A mode that declares its own prompt renders with it when the
+        # request gives none.
+        if not user_prompt and mode is not None and mode.default_prompt:
+            user_prompt = mode.default_prompt
         effective = assemble_effective_prompt(
-            self.resolve_user_prompt(),
+            user_prompt,
             self.resolve_lora_trigger_buckets(),
         )
-        mode = self.reference_spec()
         # A mode that supplies its own prompt is an operation, not a style.
         if mode is None or not mode.default_prompt:
             effective = apply_prompt_prefix(

@@ -448,7 +448,7 @@ class Ideogram46Backend(ComponentBackend):
             say(progress_label(
                 1,
                 f"encoding {len(raw_refs)} reference image"
-                f"{'s' if len(raw_refs) != 1 else ''} (Ideogram 4.6)",
+                f"{'s' if len(raw_refs) != 1 else ''} ({self.descriptor.display_name})",
             ))
             with stage("edit_source_encode"):
                 resolution = inputs.reference_resolution
@@ -485,7 +485,7 @@ class Ideogram46Backend(ComponentBackend):
 
         effective_prompt = request.prompt
         if inputs.magic_prompt:
-            say(progress_label(1, "expanding Magic Prompt (Ideogram 4.6)"))
+            say(progress_label(1, f"expanding Magic Prompt ({self.descriptor.display_name})"))
             with stage("magic_prompt"):
                 effective_prompt = runtime.expand_magic_prompt(
                     request.prompt,
@@ -496,7 +496,7 @@ class Ideogram46Backend(ComponentBackend):
                     seed=inputs.seed,
                 )
 
-        say(progress_label(1, "encoding prompt (Ideogram 4.6)"))
+        say(progress_label(1, f"encoding prompt ({self.descriptor.display_name})"))
         with stage("text_encode"):
             conditioning = runtime.encode_conditioning(
                 effective_prompt,

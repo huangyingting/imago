@@ -454,7 +454,7 @@ class ZImageBackend(ComponentBackend):
         stage: StageTimer,
         say,
     ) -> RuntimeSession:
-        say(progress_label(1, "encoding prompt (Z-Image)"))
+        say(progress_label(1, f"encoding prompt ({self.descriptor.display_name})"))
         with stage("text_encode"):
             prompt_embeds = runtime.encode_prompt(request.prompt)
         return RuntimeSession(

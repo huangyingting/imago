@@ -873,6 +873,22 @@ def _load_into(
     return model
 
 
+def dequantized_tensor(
+    checkpoint: CheckpointState,
+    key: str,
+    value: torch.Tensor,
+    dtype: torch.dtype,
+    device: str | torch.device,
+) -> torch.Tensor | None:
+    """``checkpoint``'s tensor ``key`` dequantized to ``dtype`` when it is an
+    INT8 ConvRot weight (on ``device``) or an FP8 weight; None otherwise."""
+    if key in checkpoint.int8_specs:
+        return int8.dequantize_int8_convrot(value, checkpoint.int8_specs[key], dtype, device)
+    if value.dtype in FLOAT8_DTYPES:
+        return marlin.dequantize_fp8_weight(value, checkpoint.fp8_scales.get(key), dtype)
+    return None
+
+
 def load_quantized_into(
     model: torch.nn.Module,
     checkpoint: Any,
@@ -901,8 +917,8 @@ def load_quantized_into(
         try:
             if backend == "convert":
                 state = {
-                    key: int8.dequantize_int8_convrot(value, checkpoint.int8_specs[key], dtype, device)
-                    if key in checkpoint.int8_specs else value
+                    key: value if (dequantized := dequantized_tensor(checkpoint, key, value, dtype, device)) is None
+                    else dequantized
                     for key, value in state.items()
                 }
             _load_into(model, state, dtype, device, preserve_int8=backend == "kernel")
@@ -932,8 +948,8 @@ def load_quantized_into(
         )
         if backend == "convert":
             state = {
-                key: marlin.dequantize_fp8_weight(value, checkpoint.fp8_scales.get(key), dtype)
-                if value.dtype in FLOAT8_DTYPES else value
+                key: value if (dequantized := dequantized_tensor(checkpoint, key, value, dtype, device)) is None
+                else dequantized
                 for key, value in state.items()
             }
         _load_into(model, state, dtype, device, preserve_float8=backend in FP8_KERNEL_BACKENDS)
