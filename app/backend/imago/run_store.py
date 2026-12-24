@@ -1,7 +1,8 @@
 """Runs stored as versioned JSON records beside the submitted jobs.
 
-Comparison runs and workflow runs share the job database so a run and its
-jobs commit in one transaction; :class:`RunStore` is the table both keep.
+Comparison runs, workflow runs and edit sessions share the job database so
+a run and its jobs commit in one transaction; :class:`RunStore` is the table
+each keeps.
 """
 
 from __future__ import annotations
@@ -12,6 +13,7 @@ import re
 import sqlite3
 import threading
 from pathlib import Path
+from collections.abc import Iterable
 from typing import Any, ClassVar
 
 from .jobs import SUBMITTED_JOB_QUEUE_DATABASE_NAME
@@ -36,6 +38,9 @@ class RunStore:
     max_listed: ClassVar[int]
     #: How many runs the store keeps; older runs without active jobs go.
     retained: ClassVar[int]
+    #: The run's list of entries that each queue a ``job_id`` and the
+    #: ``promote_job_ids`` of their promotions.
+    entries: ClassVar[str]
 
     def __init__(
         self,
@@ -149,10 +154,62 @@ class RunStore:
             ).fetchall()
         return [self._decode(row["run_json"]) for row in rows]
 
-    @staticmethod
-    def job_ids(run: dict[str, Any]) -> set[str]:
+    def create(self, run: dict[str, Any], *, connection: sqlite3.Connection | None = None) -> dict[str, Any]:
+        self._insert(run, connection)
+        return run
+
+    def update(self, run: dict[str, Any], *, connection: sqlite3.Connection | None = None) -> dict[str, Any]:
+        """Replace ``run``'s record, inside the caller's transaction when it
+        passes ``connection``."""
+        if connection is not None:
+            self._write(connection, run)
+            return run
+        with self._lock, self._connect() as owned:
+            self._write(owned, run)
+        return run
+
+    def _write(self, connection: sqlite3.Connection, run: dict[str, Any]) -> None:
+        cursor = connection.execute(
+            f"UPDATE {self.table} SET run_json = ? WHERE run_id = ?", (self._encode(run), run["id"]),
+        )
+        if cursor.rowcount == 0:
+            raise self.not_found(f"{self.label} not found: {run['id']}")
+
+    def delete(self, run_id: str) -> dict[str, Any]:
+        """Delete one run and return its snapshot."""
+        with self._lock, self._connect() as connection:
+            existing = self._read_for_update(connection, run_id)
+            self._delete_related(connection, run_id)
+            connection.execute(f"DELETE FROM {self.table} WHERE run_id = ?", (run_id,))
+        return existing
+
+    def _delete_related(self, connection: sqlite3.Connection, run_id: str) -> None:
+        """Delete what the subclass's own tables keep for ``run_id``."""
+
+    def job_ids(self, run: dict[str, Any]) -> set[str]:
         """The submitted jobs ``run`` queued."""
-        raise NotImplementedError
+        ids: set[str] = set()
+        for entry in run.get(self.entries) or ():
+            if isinstance(entry.get("job_id"), str):
+                ids.add(entry["job_id"])
+            ids.update(entry.get("promote_job_ids") or ())
+        return ids
+
+    @staticmethod
+    def reference_ids(run: dict[str, Any]) -> Iterable[str]:
+        """The uploaded references ``run`` keeps in use."""
+        return ()
+
+    def protected_reference_ids(self) -> set[str]:
+        """Every reference a stored run keeps in use, so reference pruning
+        never evicts one."""
+        protected: set[str] = set()
+        for record in self._records_newest_first():
+            try:
+                protected.update(self.reference_ids(self._decode(record)))
+            except OSError:
+                continue
+        return protected
 
     def retention_candidates(self, active_job_ids: set[str], *, limit: int | None = None) -> list[str]:
         """The oldest runs beyond the retained count (``limit``, by default

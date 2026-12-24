@@ -479,6 +479,7 @@ def test_controlled_target_hands_the_pipeline_a_denoiser_factory_it_can_call(mon
     monkeypatch.setattr(krea2_relay.edit, "fit_reference_pixels", lambda pixels, *_args, **_kwargs: pixels)
     monkeypatch.setattr(krea2_relay.krea2_vae, "process_latent_in", lambda latent: latent)
     monkeypatch.setattr(krea2_relay, "_control_forward", lambda *_args: torch.zeros(1))
+    monkeypatch.setattr(krea2_relay, "_prepare_control", lambda *_args: None)
 
     def run_sample(make_denoiser, latent, **_kwargs):
         denoise = make_denoiser(latent, torch.tensor([1.0, 0.0]))

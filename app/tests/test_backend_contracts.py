@@ -236,6 +236,38 @@ def test_turbo_discounts_only_declared_dit_weights(tmp_path, monkeypatch):
     assert weights["turbo"] == math.ceil((full * 0.52 + full) * 1.12)
 
 
+def test_reservations_hold_every_reference_image_at_its_encoded_size(tmp_path, monkeypatch):
+    import torch
+    from PIL import Image
+    from safetensors.torch import save_file
+    from imago import memory_admission
+    from imago.backends.configuration import RuntimeEnvironment
+    from imago.backends.qwen_image import edit_canvas_dimensions
+    from imago.backends.registry import descriptor_for
+    from imago.components import Component
+
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    save_file({"w": torch.zeros(4, 4, dtype=torch.bfloat16)}, str(tmp_path / "dit.safetensors"))
+    components = (Component("qwen_image", "dit", (tmp_path / "dit.safetensors",), (), "cuda"),)
+    images = []
+    for index in range(4):
+        path = tmp_path / f"reference-{index}.png"
+        Image.new("RGB", (3000, 2000)).save(path)
+        images.append(("source" if index == 0 else "reference", path, f"{index:032x}"))
+    env = RuntimeEnvironment(model_root=str(tmp_path), device="cuda")
+    cfg = WorkflowConfig_for("qwen-image-21", "standard").with_references("instruction", images, resolution=0)
+    plan = planning.resolve_execution_plan(cfg)
+
+    reservation = memory_admission.render_reservation(env, cfg, plan, components)
+
+    # One reference role holds three images, and native resolution keeps their size.
+    width, height = edit_canvas_dimensions(3000, 2000, 0)
+    memory = descriptor_for(plan.render.foundation.backend_id).memory
+    assert reservation.activation_bytes == memory.activation_bytes(
+        *cfg.resolve_size(), cfg.batch_size, (width * height,) * 4,
+    )
+
+
 def WorkflowConfig_for(bundle_id: str, acceleration_mode: str):
     from imago.bundles import declared_bundle
     from imago.job_requests import JobParameters
@@ -725,7 +757,7 @@ def test_batch_activation_estimate_charges_the_decode_peak_once():
     flat = MemoryProfile(decode_per_pixel=0, base_bytes=3 * GIB, extra_per_image=2 * GIB)
     assert flat.activation_bytes(1024, 1024, 4) == 9 * GIB
     # References add their encoding; a floor holds small canvases.
-    assert MemoryProfile(decode_per_pixel=0, min_bytes=4 * GIB).activation_bytes(64, 64, 1, references=2) == 6 * GIB
+    assert MemoryProfile(decode_per_pixel=0, min_bytes=4 * GIB).activation_bytes(64, 64, 1, (1024 * 1024, 1024 * 1024)) == 6 * GIB
 
 
 @pytest.mark.parametrize("backend_id", registered_backends())

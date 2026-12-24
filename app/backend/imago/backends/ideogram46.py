@@ -38,7 +38,7 @@ from ..models.ideogram46_magic_prompt import (
     expand_magic_prompt as _expand_magic_prompt,
     is_magic_prompt_caption,
 )
-from ..models.flux2_vae import decode_flux2, flux2_vae_component, load_flux2_vae
+from ..models.flux2_vae import decode_flux2, encode_flux2, flux2_vae_component, load_flux2_vae
 from ..models.qwen_chat import chat_conversation
 from ..models.text_encoder import Qwen3VLTextEncoder, load_qwen3vl_8b_from, qwen3vl_8b_component
 from ..planning import ExecutionPlan
@@ -299,16 +299,6 @@ class Ideogram46Runtime(ComponentRuntime):
         return features.to(device=self.models.device)
 
     @torch.inference_mode()
-    def _encode_vae_raw(self, image_bhwc: Tensor) -> Tensor:
-        vae = self.vae
-        vae_dtype = next(vae.parameters()).dtype
-        # BHWC [0, 1] -> BCHW [-1, 1]; keep diffusers' own VAE tiling active for encoding.
-        x = (image_bhwc[:, :, :, :3].permute(0, 3, 1, 2).float() * 2.0 - 1.0)
-        x = x.to(device=self.models.device, dtype=vae_dtype)
-        encoded = vae.encode(x)
-        return encoded.latent_dist.mode().float()
-
-    @torch.inference_mode()
     def encode_reference_image(
         self,
         image_bhwc: Tensor,
@@ -316,13 +306,11 @@ class Ideogram46Runtime(ComponentRuntime):
         resolution: int | None = None,
     ) -> tuple[Tensor, tuple[int, int]]:
         prepared = prepare_reference_image(image_bhwc, resolution=resolution)
-        z_mean = self._encode_vae_raw(prepared)
-        return normalize_and_pack_reference_latent(z_mean)
+        return normalize_and_pack_reference_latent(encode_flux2(self.vae, prepared, device=self.models.device))
 
     @torch.inference_mode()
     def encode_vae(self, image_bhwc: Tensor) -> Tensor:
-        z_mean = self._encode_vae_raw(image_bhwc)
-        return patch_and_normalize_latent(z_mean)
+        return patch_and_normalize_latent(encode_flux2(self.vae, image_bhwc, device=self.models.device))
 
     @torch.inference_mode()
     def decode_vae(

@@ -390,40 +390,14 @@ class ComparisonStore(RunStore):
         """Change only the mutable display name of an immutable run."""
 
         normalized_name = _text(name, "name", MAX_COMPARISON_NAME)
-        with self._connect() as connection:
+        with self._lock, self._connect() as connection:
             run = self._read_for_update(connection, run_id)
             run["name"] = normalized_name
-            connection.execute(
-                """
-                UPDATE comparison_runs
-                SET run_json = ?
-                WHERE run_id = ?
-                """,
-                (
-                    json.dumps(
-                        run,
-                        ensure_ascii=False,
-                        separators=(",", ":"),
-                    ),
-                    run_id,
-                ),
-            )
-        return self._copy(run)
+            self._write(connection, run)
+        return run
 
-    def delete(self, run_id: str) -> dict[str, Any]:
-        """Delete one retained run definition and return its snapshot."""
-
-        with self._connect() as connection:
-            run = self._read_for_update(connection, run_id)
-            connection.execute(
-                "DELETE FROM comparison_reviews WHERE run_id = ?",
-                (run_id,),
-            )
-            connection.execute(
-                "DELETE FROM comparison_runs WHERE run_id = ?",
-                (run_id,),
-            )
-        return self._copy(run)
+    def _delete_related(self, connection: sqlite3.Connection, run_id: str) -> None:
+        connection.execute("DELETE FROM comparison_reviews WHERE run_id = ?", (run_id,))
 
 
 def comparison_summary(run: dict[str, Any]) -> dict[str, Any]:

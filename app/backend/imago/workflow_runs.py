@@ -13,7 +13,7 @@ import secrets
 import sqlite3
 import uuid
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Callable, Mapping, Sequence
+from typing import TYPE_CHECKING, Any, Callable, Iterable, Mapping, Sequence
 
 from .backends.base import BACKEND_TOGGLES, BackendDescriptor, ReferenceMode
 from .backends.registry import UnknownBackend, descriptor_for
@@ -1027,70 +1027,11 @@ class WorkflowRunStore(RunStore):
     invalid = InvalidWorkflowRunRequest
     max_listed = MAX_WORKFLOW_RUNS
     retained = MAX_WORKFLOW_RUNS
+    entries = "items"
 
     @staticmethod
-    def job_ids(run: dict[str, Any]) -> set[str]:
-        ids: set[str] = set()
-        for item in run.get("items") or ():
-            if not isinstance(item, dict):
-                continue
-            if isinstance(item.get("job_id"), str):
-                ids.add(item["job_id"])
-            for p_id in item.get("promote_job_ids") or ():
-                if isinstance(p_id, str):
-                    ids.add(p_id)
-        return ids
-
-    def create(
-        self,
-        plan: dict[str, Any],
-        *,
-        connection: sqlite3.Connection | None = None,
-    ) -> dict[str, Any]:
-        self._insert(plan, connection)
-        return plan
-
-    def update(
-        self,
-        plan: dict[str, Any],
-        *,
-        connection: sqlite3.Connection | None = None,
-    ) -> dict[str, Any]:
-        encoded = self._encode(plan)
-        sql = "UPDATE workflow_runs SET run_json = ? WHERE run_id = ?"
-        params = (encoded, plan["id"])
-        if connection is not None:
-            cursor = connection.execute(sql, params)
-            if cursor.rowcount == 0:
-                raise WorkflowRunNotFoundError(f"workflow run not found: {plan['id']}")
-            return plan
-        with self._lock, self._connect() as owned:
-            cursor = owned.execute(sql, params)
-            if cursor.rowcount == 0:
-                raise WorkflowRunNotFoundError(f"workflow run not found: {plan['id']}")
-        return plan
-
-    def delete(self, run_id: str) -> dict[str, Any]:
-        """Delete one run and return its snapshot."""
-        with self._lock, self._connect() as connection:
-            existing = self._read_for_update(connection, run_id)
-            connection.execute("DELETE FROM workflow_runs WHERE run_id = ?", (run_id,))
-        return existing
-
-    def protected_reference_ids(self) -> set[str]:
-        """Return all uploaded reference IDs pinned by stored workflow runs."""
-        with self._lock, self._connect() as connection:
-            rows = connection.execute("SELECT run_json FROM workflow_runs").fetchall()
-        protected: set[str] = set()
-        for row in rows:
-            try:
-                run = self._decode(row["run_json"])
-            except OSError:
-                continue
-            for ref_id in run.get("reference_ids") or ():
-                if isinstance(ref_id, str):
-                    protected.add(ref_id)
-        return protected
+    def reference_ids(run: dict[str, Any]) -> Iterable[str]:
+        return run.get("reference_ids") or ()
 
 
 def retry_workflow_run_item(

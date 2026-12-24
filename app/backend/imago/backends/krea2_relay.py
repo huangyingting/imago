@@ -162,28 +162,50 @@ def install_depth_control(
     return control_projection
 
 
+@dataclass(frozen=True)
+class _Control:
+    """What every controlled step adds: the projected depth tokens on their
+    grid, and the frequencies of a target without a clean reference."""
+
+    tokens: Tensor
+    grid: tuple[int, int]
+    frequencies: Tensor | None
+
+
+def _prepare_control(
+    model: SingleStreamDiT,
+    target_latent: Tensor,
+    context: Tensor,
+    control_latent: Tensor,
+    control_projection: Tensor,
+    prepared_edit: edit.PreparedEdit | None,
+) -> _Control:
+    control_patches, control_height, control_width = model.process_img(
+        control_latent,
+        padding_mode="replicate",
+    )
+    tokens = F.linear(control_patches.to(control_projection.dtype), control_projection)
+    frequencies = None
+    if prepared_edit is None:
+        batch_size, _, height, width = target_latent.shape
+        frequencies = model.prepare_frequencies(batch_size, height, width, context.shape[1], context.device)
+    return _Control(tokens, (control_height, control_width), frequencies)
+
+
 def _control_forward(
     model: SingleStreamDiT,
     x: Tensor,
     timesteps: Tensor,
     context: Tensor,
-    control_latent: Tensor,
-    control_projection: Tensor,
+    control: _Control,
     prepared_edit: edit.PreparedEdit | None,
 ) -> Tensor:
-    batch_size, _, original_height, original_width = x.shape
+    _, _, original_height, original_width = x.shape
     patches, grid_height, grid_width = model.process_img(x)
-    control_patches, control_height, control_width = model.process_img(
-        control_latent,
-        padding_mode="replicate",
-    )
-    if (control_height, control_width) != (grid_height, grid_width):
+    if control.grid != (grid_height, grid_width):
         raise ValueError("depth control latent must match the sampled latent grid")
     first_out = model.first(patches)
-    target = first_out + F.linear(
-        control_patches.to(control_projection.dtype),
-        control_projection,
-    ).to(first_out.dtype)
+    target = first_out + control.tokens.to(first_out.dtype)
     time = model.embed_time(timesteps, target.dtype)
     time_vector = model.tproj(time)
 
@@ -191,13 +213,7 @@ def _control_forward(
         source_length = 0
         target_tokens = target.shape[1]
         combined = torch.cat((context, target), dim=1)
-        frequencies = model.prepare_frequencies(
-            batch_size,
-            original_height,
-            original_width,
-            context.shape[1],
-            combined.device,
-        )
+        frequencies = control.frequencies
         attention_bias = None
     else:
         if (
@@ -295,15 +311,18 @@ def _run_controlled_target(
 
     progress(f"sampling controlled target {steps} steps @ {width}x{height}")
 
-    def make_denoiser(_latent_image: Tensor, _sigmas: Tensor):
+    def make_denoiser(latent_image: Tensor, _sigmas: Tensor):
+        control = _prepare_control(
+            model, latent_image, context, control_latent, control_projection, prepared_edit,
+        )
+
         def denoise(value: Tensor, sigma: Tensor) -> Tensor:
             return _control_forward(
                 model,
                 value.to(pipe.dtype),
                 sigma.to(pipe.device).float(),
                 context,
-                control_latent,
-                control_projection,
+                control,
                 prepared_edit,
             ).float()
 

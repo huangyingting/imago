@@ -19,7 +19,7 @@ import secrets
 import sqlite3
 import uuid
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Callable, Mapping, Sequence
+from typing import TYPE_CHECKING, Any, Callable, Iterable, Mapping, Sequence
 
 from PIL import Image, ImageOps, UnidentifiedImageError
 
@@ -1089,83 +1089,13 @@ class EditSessionStore(RunStore):
     invalid = InvalidEditSessionRequest
     max_listed = MAX_LISTED_EDIT_SESSIONS
     retained = MAX_EDIT_SESSIONS
+    entries = "turns"
 
     @staticmethod
-    def job_ids(session: dict[str, Any]) -> set[str]:
-        ids: set[str] = set()
-        for turn in session.get("turns") or ():
-            if not isinstance(turn, dict):
-                continue
-            if isinstance(turn.get("job_id"), str):
-                ids.add(turn["job_id"])
-            for p_id in turn.get("promote_job_ids") or ():
-                if isinstance(p_id, str):
-                    ids.add(p_id)
-        return ids
-
-    def create(
-        self,
-        session: dict[str, Any],
-        *,
-        connection: sqlite3.Connection | None = None,
-    ) -> dict[str, Any]:
-        self._insert(session, connection)
-        return session
-
-    def update(
-        self,
-        session: dict[str, Any],
-        *,
-        connection: sqlite3.Connection | None = None,
-    ) -> dict[str, Any]:
-        encoded = self._encode(session)
-        sql = "UPDATE edit_sessions SET run_json = ? WHERE run_id = ?"
-        params = (encoded, session["id"])
-        if connection is not None:
-            cursor = connection.execute(sql, params)
-            if cursor.rowcount == 0:
-                raise EditSessionNotFoundError(
-                    f"edit session not found: {session['id']}"
-                )
-            return session
-        with self._lock, self._connect() as owned:
-            cursor = owned.execute(sql, params)
-            if cursor.rowcount == 0:
-                raise EditSessionNotFoundError(
-                    f"edit session not found: {session['id']}"
-                )
-        return session
-
-    def delete(self, session_id: str) -> dict[str, Any]:
-        with self._lock, self._connect() as connection:
-            existing = self._read_for_update(connection, session_id)
-            connection.execute(
-                "DELETE FROM edit_sessions WHERE run_id = ?", (session_id,)
-            )
-        return existing
-
-    def protected_reference_ids(self) -> set[str]:
-        """Return every uploaded or intermediate reference ID pinned by stored
-        edit sessions so reference-store pruning never evicts active history."""
-        with self._lock, self._connect() as connection:
-            rows = connection.execute("SELECT run_json FROM edit_sessions").fetchall()
-        protected: set[str] = set()
-        for row in rows:
-            try:
-                session = self._decode(row["run_json"])
-            except OSError:
-                continue
-            src = session.get("source_reference_id")
-            if isinstance(src, str):
-                protected.add(src)
-            for turn in session.get("turns") or ():
-                if not isinstance(turn, dict):
-                    continue
-                for key in ("input_reference_id", "result_reference_id"):
-                    val = turn.get(key)
-                    if isinstance(val, str):
-                        protected.add(val)
-                for ref_id in turn.get("extra_reference_ids") or ():
-                    if isinstance(ref_id, str):
-                        protected.add(ref_id)
-        return protected
+    def reference_ids(run: dict[str, Any]) -> Iterable[str]:
+        """The session's source and every turn's input, result and extra
+        references, so pruning never evicts active history."""
+        yield run["source_reference_id"]
+        for turn in run["turns"]:
+            yield from (turn[key] for key in ("input_reference_id", "result_reference_id") if turn.get(key))
+            yield from turn.get("extra_reference_ids") or ()

@@ -12,12 +12,13 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import torch
+from PIL import Image
 from safetensors import safe_open
 
+from .backends.base import SourceCanvasBackend
 from .backends.configuration import RuntimeEnvironment, model_dtype
-from .limits import DEFAULT_REFERENCE_RESOLUTION
 from .residency import ComponentKey, MemoryReservation, ResidencyManager
-from .backends.registry import descriptor_for
+from .backends.registry import descriptor_for, get_backend
 from .bundles import checkpoint_weight_files
 
 if TYPE_CHECKING:
@@ -90,6 +91,29 @@ def weights_reservation(
     )
 
 
+def _reference_pixels(request: WorkflowConfig, backend_id: str, canvas_pixels: int) -> tuple[int, ...]:
+    """The pixels each reference image is encoded at: a mode that keeps the
+    source canvas sizes every image as its backend sizes that canvas (at the
+    request's reference resolution); any other mode fits them to the canvas.
+    Masks are not encoded."""
+    mode = request.reference_spec()
+    if mode is None:
+        return ()
+    backend = get_backend(backend_id) if mode.source_canvas else None
+    pixels = []
+    for role, path, _reference_id in request.references:
+        declared = mode.role(role)
+        if declared is not None and declared.mask:
+            continue
+        if isinstance(backend, SourceCanvasBackend):
+            with Image.open(path) as image:
+                width, height = backend.edit_canvas_dimensions(*image.size, request.reference_resolution)
+            pixels.append(width * height)
+        else:
+            pixels.append(canvas_pixels)
+    return tuple(pixels)
+
+
 def render_reservation(
     environment: RuntimeEnvironment,
     request: WorkflowConfig,
@@ -106,19 +130,16 @@ def render_reservation(
     descriptor = descriptor_for(foundation.backend_id)
     memory = descriptor.memory
     width, height = request.resolve_size()
-    references = len(plan.render.conditioning.reference_roles)
-    reference_pixels = min(descriptor.resolution.max_pixels, (request.reference_resolution or DEFAULT_REFERENCE_RESOLUTION) ** 2)
+    reference_pixels = _reference_pixels(request, foundation.backend_id, width * height)
     # The model's declared working set: denoiser and VAE activations,
     # encoded references and temporary buffers.
-    activations = memory.activation_bytes(
-        width, height, request.batch_size, references=references, reference_pixels=reference_pixels,
-    )
+    activations = memory.activation_bytes(width, height, request.batch_size, reference_pixels)
     reservation = weights_reservation(
         foundation.backend_id, environment,
         tuple((component.role, asset) for component in components for asset in component.assets),
         element_bytes=torch.empty((), dtype=model_dtype(plan)).element_size(),
         activation_bytes=activations,
-        signature=(foundation, width, height, request.batch_size, references, reference_pixels),
+        signature=(foundation, width, height, request.batch_size, reference_pixels),
         keep_foreign=True,
         role_scale=(
             {"dit": memory.turbo_dit_weight_fraction}
