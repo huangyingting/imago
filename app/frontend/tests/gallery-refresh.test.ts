@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { mergeImages, refreshHead } from "../src/views/GalleryView";
+import { mergeImages, refreshHead } from "../src/lib/gallery";
 import type { ImageRecord } from "../src/types/api";
 
 function makeImage(id: string, modifiedAt: string): ImageRecord {

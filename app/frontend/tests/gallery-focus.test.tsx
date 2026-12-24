@@ -2,11 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { NotificationCenter } from "../src/components/NotificationCenter";
 import { api } from "../src/lib/api";
-import {
-  adjacentImageAfterDelete,
-  cursorAfterDelete,
-  GalleryView,
-} from "../src/views/GalleryView";
+import { adjacentImageAfterDelete, cursorAfterDelete } from "../src/lib/gallery";
+import { GalleryView } from "../src/views/GalleryView";
 import type { ImageRecord } from "../src/types/api";
 import type { NotificationRecord } from "../src/hooks/useNotifications";
 import { overlay, render } from "./harness";

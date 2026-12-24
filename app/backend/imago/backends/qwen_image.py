@@ -480,8 +480,7 @@ class QwenImageBackend(ComponentBackend):
                     vlm_images.append(vlm_rgb)
                     ref_latents.append(runtime.encode_vae(vae_rgba))
 
-        say(progress_label(1, f"encoding prompt ({self.descriptor.display_name})"))
-        with stage("text_encode"):
+        with self.encoding_prompt(stage, say):
             pos, pos_slots = runtime.encode_conditioning(
                 prompt,
                 vlm_images,
