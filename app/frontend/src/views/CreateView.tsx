@@ -1147,26 +1147,25 @@ function CreateViewComponent({
       ? { seed: restoredSeedRef.current }
       : {}),
   });
-  const selectedRecipeForm = selectedRecipe
-    ? formForRecipe(selectedRecipe)
-    : null;
-  const recipeDirty =
-    selectedRecipeForm !== null &&
-    canonicalRecipeFingerprint(selectedRecipeForm) !==
-      canonicalRecipeFingerprint(values);
+  // Each saved recipe's fingerprint, computed when the recipes or what
+  // formForRecipe reads change rather than on every keystroke.
+  const restoredSeed = restoredSeedRef.current;
+  const recipeFingerprints = useMemo(
+    () => new Map(recipes.map((recipe) => [recipe.id, canonicalRecipeFingerprint(formForRecipe(recipe))])),
+    // What formForRecipe reads.
+    [recipes, defaults, visualRelayPresets, options?.model_backends, originalRecipeId, restoredSeed],
+  );
   const currentRecipeSnapshot = canonicalRecipeFingerprint(values);
+  const recipeDirty =
+    selectedRecipe !== null &&
+    recipeFingerprints.get(selectedRecipe.id) !== currentRecipeSnapshot;
   const matchingSavedRecipe =
     recipes.find(
       (recipe) =>
         recipe.id === defaultRecipeId &&
-        canonicalRecipeFingerprint(formForRecipe(recipe)) ===
-          currentRecipeSnapshot,
+        recipeFingerprints.get(recipe.id) === currentRecipeSnapshot,
     ) ??
-    recipes.find(
-      (recipe) =>
-        canonicalRecipeFingerprint(formForRecipe(recipe)) ===
-          currentRecipeSnapshot,
-    ) ??
+    recipes.find((recipe) => recipeFingerprints.get(recipe.id) === currentRecipeSnapshot) ??
     null;
   const matchesSavedRecipe = matchingSavedRecipe !== null;
   const hasUnsavedRecipeChanges = selectedRecipe
