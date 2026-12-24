@@ -15,8 +15,6 @@ from __future__ import annotations
 
 from dataclasses import replace as dc_replace
 import functools
-import io
-import os
 import re
 import secrets
 import sqlite3
