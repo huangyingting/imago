@@ -872,3 +872,13 @@ def test_apply_lora_reuses_quantized_adapter_for_int8_base():
     adapters = model.layer._quant_lora_adapters
     assert len(adapters) == 1
     assert adapters[0].down.dtype == torch.bfloat16
+
+
+def test_step_bounds_count_steps_not_denoiser_calls():
+    sigmas = torch.tensor([1.0, 0.75, 0.5, 0.25, 0.0])
+    first_two = sampling.step_bounds(sigmas, 0, 2)
+    # Each step's calls, including one inside a step as two-stage samplers make.
+    inside = [s for s in (1.0, 0.9, 0.75, 0.6, 0.5, 0.25) if sampling.within_step_bounds(torch.tensor(s), first_two)]
+    assert inside == [1.0, 0.9, 0.75, 0.6]
+    assert sampling.step_bounds(sigmas, 0, 4) == (None, None)
+    assert sampling.step_bounds(sigmas, 2, 4) == (0.5, None)

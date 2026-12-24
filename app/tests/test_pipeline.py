@@ -133,7 +133,7 @@ def test_runtime_adapter_window_tracks_one_shared_sigma_schedule(monkeypatch):
     pipe.install("dit", (TinyDiT(), {"diversity.sda": gate}))
     observed = []
 
-    def make_denoiser(_latent):
+    def make_denoiser(_latent, _sigmas):
         def denoise(x, _sigma):
             observed.append(float(gate))
             return torch.zeros_like(x)
@@ -551,6 +551,7 @@ def test_negative_conditioning_guidance_applies_unmodified_direction():
         lambda _x, _sigma: negative_output,
         0.2,
         5,
+        torch.tensor([1.0, 0.5, 0.0]),
     )
     output = denoiser(
         torch.zeros_like(positive_output),
@@ -581,15 +582,18 @@ def test_negative_conditioning_guidance_stops_after_configured_steps():
         negative,
         0.2,
         2,
+        torch.tensor([1.0, 0.75, 0.5, 0.25, 0.0]),
     )
+    # Steps, not calls: the second step is evaluated twice (as a two-stage
+    # sampler does), and both calls are guided.
     outputs = [
-        denoiser(torch.zeros(1), torch.tensor(1.0))
-        for _ in range(4)
+        denoiser(torch.zeros(1), torch.tensor(sigma))
+        for sigma in (1.0, 0.75, 0.6, 0.5, 0.25)
     ]
 
-    assert calls == {"positive": 4, "negative": 2}
+    assert calls == {"positive": 5, "negative": 3}
     assert [output.item() for output in outputs] == pytest.approx(
-        [3.4, 3.4, 3.0, 3.0]
+        [3.4, 3.4, 3.4, 3.0, 3.0]
     )
 
 
@@ -603,7 +607,7 @@ def test_zero_negative_guidance_does_not_build_negative_denoiser(monkeypatch):
         return lambda x, _sigma: torch.full_like(x, value)
 
     def run_sample(make_denoiser, latent, **_kwargs):
-        denoiser = make_denoiser(latent)
+        denoiser = make_denoiser(latent, torch.tensor([1.0, 0.5, 0.0]))
         return denoiser(latent, torch.tensor(1.0))
 
     monkeypatch.setattr(pipe, "_make_denoiser", make_denoiser)
@@ -851,7 +855,7 @@ def test_edit_cfg_reuses_projected_source_tokens(monkeypatch):
         return lambda x, _sigma: x
 
     def run_sample(make_denoiser, latent, **_kwargs):
-        make_denoiser(latent)
+        make_denoiser(latent, torch.tensor([1.0, 0.5, 0.0]))
         return latent
 
     monkeypatch.setattr(pipe, "_make_edit_denoiser", make_edit_denoiser)
@@ -888,7 +892,7 @@ def test_edit_sampling_cache_reuses_projected_sources(monkeypatch):
         return lambda x, _sigma: x
 
     def run_sample(make_denoiser, latent, **_kwargs):
-        make_denoiser(latent)
+        make_denoiser(latent, torch.tensor([1.0, 0.5, 0.0]))
         return latent
 
     monkeypatch.setattr(pipeline_module.edit, "project_edit_sources", project)
@@ -926,7 +930,7 @@ def test_style_reference_sampling_cache_reuses_projected_sources(monkeypatch):
         return lambda x, _sigma: x
 
     def run_sample(make_denoiser, latent, **_kwargs):
-        make_denoiser(latent)
+        make_denoiser(latent, torch.tensor([1.0, 0.5, 0.0]))
         return latent
 
     monkeypatch.setattr(pipeline_module.edit, "project_edit_sources", project)

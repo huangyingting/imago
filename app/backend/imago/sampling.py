@@ -170,6 +170,25 @@ def cfg_combine(positive: Tensor, negative: Tensor, scale: float) -> Tensor:
     return negative + scale * (positive - negative)
 
 
+def step_bounds(sigmas: Tensor, start: int, end: int) -> tuple[float | None, float | None]:
+    """``(high, low)`` sigma bounds of executed steps ``start`` up to ``end``
+    of ``sigmas``: a denoiser call at sigma ``s`` is inside when
+    ``low < s <= high`` (``None`` leaves that side open). Step ``k`` spans
+    ``(sigmas[k + 1], sigmas[k]]``, so a window counts steps, not denoiser
+    calls, however many evaluations a sampler makes inside a step."""
+    steps = len(sigmas) - 1
+    high = float(sigmas[start]) if start > 0 else None
+    low = float(sigmas[end]) if end < steps else None
+    return high, low
+
+
+def within_step_bounds(sigma: Tensor, bounds: tuple[float | None, float | None]) -> bool:
+    """Whether a denoiser call at ``sigma`` falls inside :func:`step_bounds`."""
+    value = float(sigma.reshape(-1)[0])
+    high, low = bounds
+    return (high is None or value <= high) and (low is None or value > low)
+
+
 def batch_item(value: Tensor | None, index: int, batch: int) -> Tensor | None:
     """Item ``index`` of a batch-sized tensor, for rendering a batch one
     image at a time; tensors shared by every item pass through."""
