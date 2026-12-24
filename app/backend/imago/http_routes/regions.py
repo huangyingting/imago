@@ -15,7 +15,12 @@ from typing import Any
 from PIL import Image, ImageOps
 
 from .. import image_ops, image_output
-from ..image_catalog import ImageNotFoundError, InvalidImageRequest
+from ..image_catalog import (
+    GenerationDataNotFoundError,
+    ImageNotFoundError,
+    InvalidGenerationDataError,
+    InvalidImageRequest,
+)
 from ..identity_references import InvalidIdentityReference
 from ..region_detection import (
     DEFAULT_DETECT_LABELS,
@@ -139,8 +144,8 @@ class RegionRoutes:
                     raw_prompt = prompt_block.get("positive") or prompt_block.get("user") or ""
                     if isinstance(raw_prompt, str):
                         source_prompt = raw_prompt
-            except Exception:
-                pass
+            except (GenerationDataNotFoundError, InvalidGenerationDataError, ImageNotFoundError):
+                pass  # An image without readable generation data has no source prompt.
             return img, f"image:{record.image_id}:{record.revision}", record.image_id, source_prompt
 
         ref_id = payload.get("reference_id")
