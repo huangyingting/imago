@@ -24,6 +24,7 @@ from torch import Tensor
 from ..int8 import (
     ConvRotInt8Linear,
     device_supports_int8_attention,
+    fuse_parallel_linears,
     quantize_turbo,
     scaled_dot_product_attention,
 )
@@ -212,17 +213,9 @@ class Attention(nn.Module):
         """Fuse ``to_q``, ``to_k``, ``to_v`` into a single ``to_qkv`` projection."""
         if self.to_qkv is not None:
             return False
-        if not (
-            isinstance(self.to_q, nn.Linear)
-            and isinstance(self.to_k, nn.Linear)
-            and isinstance(self.to_v, nn.Linear)
-        ):
+        fused = fuse_parallel_linears((self.to_q, self.to_k, self.to_v))
+        if fused is None:
             return False
-        in_features = self.to_q.in_features
-        inner_dim = self.heads * self.dim_head
-        w = torch.cat((self.to_q.weight.data, self.to_k.weight.data, self.to_v.weight.data), dim=0)
-        fused = nn.Linear(in_features, 3 * inner_dim, bias=False, device=w.device, dtype=w.dtype)
-        fused.weight.data.copy_(w)
         self.to_qkv = fused
         # Free separate weights so quantize_blocks_to_int8_convrot only quantizes to_qkv once.
         self.to_q = None  # type: ignore[assignment]

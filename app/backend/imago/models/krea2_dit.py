@@ -21,11 +21,12 @@ from einops import rearrange
 from torch import Tensor
 
 from ..int8 import (
-    ConvRotInt8Linear,
     device_supports_int8_attention,
     fuse_parallel_linears,
     quantize_turbo,
     scaled_dot_product_attention,
+    swiglu_down,
+    takes_swiglu_input,
 )
 from ..native_fp8 import NativeFP8Linear, linear_group
 
@@ -270,23 +271,12 @@ class SwiGLU(nn.Module):
                 self._fused_gate_up = fused
                 self.gate = None  # type: ignore[assignment]
                 self.up = None  # type: ignore[assignment]
-        self._fused_swiglu_down = (
-            self._fused_gate_up is not None
-            and isinstance(self.down, ConvRotInt8Linear)
-            and len(self.down.adapters) == 0
-            and self.down.convrot
-            and self.down.group_size > 0
-            and self.down.in_features % self.down.group_size == 0
-        )
+        self._fused_swiglu_down = self._fused_gate_up is not None and takes_swiglu_input(self.down)
         return self._fused_gate_up is not None
 
     def forward(self, x: Tensor) -> Tensor:
         if self._fused_gate_up is not None:
-            gate_up = self._fused_gate_up(x)
-            if self._fused_swiglu_down:
-                return self.down(gate_up, input_act="swiglu")
-            gate, up = gate_up.chunk(2, dim=-1)
-            return self.down(F.silu(gate).mul_(up))
+            return swiglu_down(self.down, self._fused_gate_up(x), fused=self._fused_swiglu_down)
         if (
             isinstance(self.gate, NativeFP8Linear)
             and isinstance(self.up, NativeFP8Linear)

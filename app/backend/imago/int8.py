@@ -676,6 +676,28 @@ def fuse_convrot_int8_linears(
     )
 
 
+def takes_swiglu_input(down: nn.Module) -> bool:
+    """Whether ``down`` applies SwiGLU to a fused gate/up output itself while
+    quantizing it: a ConvRot INT8 layer without adapters whose groups tile
+    its input."""
+    return (
+        isinstance(down, ConvRotInt8Linear)
+        and len(down.adapters) == 0
+        and down.convrot
+        and down.group_size > 0
+        and down.in_features % down.group_size == 0
+    )
+
+
+def swiglu_down(down: nn.Module, gate_up: Tensor, *, fused: bool) -> Tensor:
+    """``down(silu(gate) * up)`` from a fused gate/up projection's output;
+    ``fused`` when ``down`` :func:`takes_swiglu_input`."""
+    if fused:
+        return down(gate_up, input_act="swiglu")
+    gate, up = gate_up.chunk(2, dim=-1)
+    return down(torch.nn.functional.silu(gate).mul_(up))
+
+
 def fuse_parallel_linears(linears: Sequence[nn.Module]) -> nn.Module | None:
     """One layer computing parallel projections that share an input, so they
     run as a single GEMM: ConvRot INT8 layers or compute-dtype ``nn.Linear``.

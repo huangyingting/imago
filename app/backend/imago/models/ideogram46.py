@@ -31,11 +31,12 @@ from ..bundles import checkpoint_weight_files, checkpoint_weights_dir
 from ..loaders import attach_checkpoint_metadata, build_quantized_dit
 from ..quantization import parse_quantized_checkpoint, strip_checkpoint_prefix
 from ..int8 import (
-    ConvRotInt8Linear,
     device_supports_int8_attention,
     fuse_parallel_linears,
     quantize_turbo,
     scaled_dot_product_attention,
+    swiglu_down,
+    takes_swiglu_input,
 )
 from .layers import RMSNorm
 
@@ -309,23 +310,12 @@ class Ideogram46MLP(nn.Module):
                 return False
             self._gate_up = fused
             del self.w1, self.w3
-        down = self.w2
-        self._fused_swiglu_down = (
-            isinstance(down, ConvRotInt8Linear)
-            and len(down.adapters) == 0
-            and down.convrot
-            and down.group_size > 0
-            and down.in_features % down.group_size == 0
-        )
+        self._fused_swiglu_down = takes_swiglu_input(self.w2)
         return True
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         if self._gate_up is not None:
-            gate_up = self._gate_up(x)
-            if self._fused_swiglu_down:
-                return self.w2(gate_up, input_act="swiglu")
-            gate, up = gate_up.chunk(2, dim=-1)
-            return self.w2(F.silu(gate).mul_(up))
+            return swiglu_down(self.w2, self._gate_up(x), fused=self._fused_swiglu_down)
         return self.w2(F.silu(self.w1(x)) * self.w3(x))
 
 
