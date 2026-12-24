@@ -955,6 +955,8 @@ def test_ideogram46_structured_json_prompt_styles_and_magic_prompt_merge(tmp_pat
     )
     runtime = Ideogram46Runtime(models)
     runtime.install("text_encoder", _RecordingEncoder())
+    # prepare_render loads the DiT while the prompt encodes.
+    runtime.install("dit", object())
     runtime.expand_magic_prompt = lambda *_a, **_kw: existing  # type: ignore[method-assign]
 
     backend = Ideogram46Backend()
@@ -1406,6 +1408,8 @@ def test_magic_prompt_bundle_discovery_validation_and_prepare_render(tmp_path: P
         )
     )
     runtime.install("text_encoder", _MockEncoder())
+    # prepare_render loads the DiT while the prompt encodes.
+    runtime.install("dit", object())
     denoise_plan = DenoiseProgram(
         "ideogram-4.6", 1, "euler", "logit_normal", 2, 1.0, (DenoisePhase(0, 2),),
         guidance=GuidancePlan("none", 1.0),
@@ -1680,6 +1684,8 @@ def test_rubber_duck_fixes_prepare_render_redraw_validation_and_planning(tmp_pat
 
     rt.install("vae", _CountingVAE())
     rt.install("text_encoder", _SimpleTE())
+    # prepare_render loads the DiT while the prompt encodes.
+    rt.install("dit", object())
     denoise_plan = DenoiseProgram(
         "ideogram-4.6", 1, "euler", "logit_normal", 2, 1.0, (DenoisePhase(0, 2),),
         guidance=GuidancePlan("none", 1.0),
