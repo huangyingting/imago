@@ -78,6 +78,7 @@ backend overrides that list only when its descriptor sets `size_presets`
 
 - **Imago contract & practical notes**:
   - `ResolutionPolicy(multiple=16, max_dimension=4096, max_pixels=16_777_216)` with `size_presets = None`.
+  - Model presets publish empirically validated **Fine Cinema** recipes (`12 steps`, `er_sde/beta`, `CFG 1.0`) across all three native tiers (`1536` ~2.25 MP, `1280` ~1.5 MP, `1K` ~1.0 MP) plus **Fine Cinema · Negative CFG** (`CFG 1.35`, `cfg_cutoff=0.5` first-half tapered CFG with anatomy/optical negative guards) alongside the stock 9-step `euler/simple` baselines (`fast-1k`, `native-max`, `native-4k`; see #259).
   - Because Studio currently applies the global `2048` long-side presets, square and near-square ratios (`2048 × 2048`, `1536 × 2048`) exceed the upstream `1536` tier (~2.36 MP) and can exhibit structural repetition. Only `16:9` (`2048 × 1152`) lands directly on the official `1536` tier.
   - `refine_defaults` sets `large_canvas_threshold = 1536` with `large_canvas_upscale_by = 1.0`.
 
