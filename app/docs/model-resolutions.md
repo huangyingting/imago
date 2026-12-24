@@ -58,7 +58,7 @@ backend overrides that list only when its descriptor sets `size_presets`
     - `3:4` / `4:3`: `1248 × 1664` / `1664 × 1248` (2.08 MP)
     - `16:9` / `9:16`: `1920 × 1088` / `1088 × 1920` (2.09 MP)
   - `DMD_DESCRIPTOR` (`moss_image_dmd`, 8-step DMD) sets `size_presets = None`, falling back to global `2048` long-side presets; `1.5–2.0 MP` canvases remain the safer match to its SFT base.
-  - For maximum base-only micro-detail without upscaling artifacts (#250), raising native canvas area to **`~3.0 MP`** (for example `2304 × 1296` at `16:9`, `1728 × 1728` at `1:1`) stays inside the official `2–4 MP` extrapolation range and yields substantially finer textures than `2.0 MP`. Avoid two-pass `4.0 MP` latent upscaling (see [Performance engineering](performance.md)); prefer `2–3 MP` native + `SeedVR2 + Blend`.
+  - For maximum base-only micro-detail without upscaling artifacts (#250), raising native canvas area to **`~3.0 MP`** (for example `2304 × 1296` at `16:9`, `1728 × 1728` at `1:1`) stays inside the official `2–4 MP` extrapolation range and yields substantially finer textures than `2.0 MP`. Avoid two-pass `4.0 MP` latent upscaling (see [Performance engineering](performance.md)); for 4K finishing (#261), **`25 steps` @ `2.0 MP` + `SeedVR2 + Blend`** (`17.8 s` on H100) matches `30–36 steps @ 3.0 MP` (`33.6–39.3 s`) in 1:1 4K detail at nearly 2× the speed, `25 steps @ 3.0 MP` (`28.9 s`) removes 4.7 s of redundant steps, and `12-step Fast DMD @ 2.0 MP + SeedVR2 + Blend` delivers full 4K in `11.1 s`.
 
 ### Z-Image Turbo (`z_image_contract.py`)
 
@@ -78,7 +78,7 @@ backend overrides that list only when its descriptor sets `size_presets`
 
 - **Imago contract & practical notes**:
   - `ResolutionPolicy(multiple=16, max_dimension=4096, max_pixels=16_777_216)` with `size_presets = None`.
-  - Model presets publish empirically validated **Fine Cinema** recipes (`12 steps`, `er_sde/beta`, `CFG 1.0`) across all three native tiers (`1536` ~2.25 MP, `1280` ~1.5 MP, `1K` ~1.0 MP) plus **Fine Cinema · Negative CFG** (`CFG 1.35`, `cfg_cutoff=0.5` first-half tapered CFG with anatomy/optical negative guards) alongside the stock 9-step `euler/simple` baselines (`fast-1k`, `native-max`, `native-4k`; see #259).
+  - Model presets publish empirically validated **Fine Cinema** recipes (`12 steps`, `er_sde/beta`, `CFG 1.0`) across both **4K SeedVR2 + Blend** (`fine-cinema-4k` @ `1536` `9.5 s`, `fine-cinema-4k-fast` @ `1280` `7.2 s` — faster and cleaner than stock 9-step `native-4k` `8.25 s`, #261) and all three native base tiers (`1536` ~2.25 MP, `1280` ~1.5 MP, `1K` ~1.0 MP) plus **Fine Cinema · Negative CFG** (`CFG 1.35`, `cfg_cutoff=0.5` first-half tapered CFG with anatomy/optical negative guards) alongside the stock 9-step `euler/simple` baselines (`fast-1k`, `native-max`, `native-4k`; see #259).
   - Because Studio currently applies the global `2048` long-side presets, square and near-square ratios (`2048 × 2048`, `1536 × 2048`) exceed the upstream `1536` tier (~2.36 MP) and can exhibit structural repetition. Only `16:9` (`2048 × 1152`) lands directly on the official `1536` tier.
   - `refine_defaults` sets `large_canvas_threshold = 1536` with `large_canvas_upscale_by = 1.0`.
 
@@ -102,7 +102,7 @@ backend overrides that list only when its descriptor sets `size_presets`
 - **Imago contract & practical notes**:
   - `ResolutionPolicy(multiple=32, max_dimension=4096, max_pixels=16_777_216)` with `size_presets = None`.
   - Uses upstream's resolution-adaptive exponential shift (`base_seq_len=256`, `max_seq_len=8192`, `base_shift=0.5`, `max_shift=0.9`, unclamped, with `shift_terminal=0.02`; e.g., `μ ≈ 0.69` at `1024 × 1024` and `μ ≈ 1.24` at `2400 × 1600`) plus 75% tapered CFG when `cfg != 1.0`.
-  - Model presets publish **Fine Cinema · 2K** (`25 steps`, `er_sde/beta`, tapered `CFG 1.6`, anatomy/optical negative prompt, ~4 MP 32-aligned), **Fine Cinema · 2K HQ** (`30 steps`), and **Fine Cinema · 1.5 MP fast**, alongside the CFG-free **Native 2K** and **Balanced · 1 MP fast** baselines.
+  - Model presets publish **Fine Cinema · 4K Fast (`1.5 MP + SeedVR2`)** (`25 steps`, `er_sde/beta`, tapered `CFG 1.6`, `16.3 s` warm on H100 — 3× faster than `4 MP + 4K` with matching 1:1 4K detail, #261) and **Fine Cinema · 4K (`2 MP + SeedVR2`)** (`22.6 s`), alongside native **Fine Cinema · 2K** (`25 steps`, ~4 MP 32-aligned), **Fine Cinema · 2K HQ** (`30 steps`), **Fine Cinema · 1.5 MP fast**, and the CFG-free **Native 2K** / **Balanced · 1 MP fast** baselines.
   - Wide ratios in Studio's global `2048` long-side presets (`2048 × 1152` = 2.36 MP) are smaller than upstream's `4.2 MP` aspect-ratio table (`2752 × 1536`), while `1:1` (`2048 × 2048`) matches directly.
   - The 64-channel RGBA VAE uses roughly `6,718 B/px` untiled (~26 GiB VRAM at `2048 × 2048`); Imago's edit mode defaults `edit_canvas_dimensions` to a `1024²` (`1.0 MP`) area budget (`backends/qwen_image.py`) so multi-reference edits stay within comfortable VRAM limits.
 
@@ -119,7 +119,7 @@ backend overrides that list only when its descriptor sets `size_presets`
   - Side bounds: **`256` to `8192` px**, aspect ratios between **`1:6` and `6:1`**. (Official hosted API requires exact dimensions divisible by `32`; the open-weight DiT / FLUX.2 VAE latent stride is `16`.)
 - **Imago contract & practical notes**:
   - `ResolutionPolicy(multiple=16, min_dimension=256, max_dimension=8192, max_pixels=16_777_216, max_aspect=6.0)` with `size_presets = None`.
-  - Studio's global presets cover the **2K tier** (`long_side = 2048`); to render native **4K** directly (for example `4096 × 4096` or `4096 × 2304`), enter explicit width and height.
+  - Studio's global presets cover the **2K tier** (`long_side = 2048`). Empirical 4K benchmarks (#261) show **`2K (2048px) + SeedVR2 + Blend 4K`** (`20.4 s` at 16 steps / `16.4 s` at 12 steps on H100) is **5.2×–6.5× faster AND visibly sharper/cleaner** than direct single-pass `4096px` native 4K (`106.9 s` warm, `225 s` cold); direct 4K remains available via `fine-cinema-4k-direct` and `native-4k` presets.
   - In edit mode, packed `4 × 4` reference VAE tokens are capped at `MAX_REFERENCE_TOKENS = 20,480` (~`4096²` combined reference area), and Magic Prompt resizes reference previews to at most `1024 px` on the long side.
 
 ---

@@ -36,15 +36,16 @@ from .base import (
 DENOISE_PROGRAM_ID = "ideogram-4.6"
 
 #: Empirically verified negative prompt for Ideogram 4.6 tapered CFG runs
-#: (issue #256): suppresses single- and multi-person limb/hand artifacts,
-#: oversharpening halos, plastic airbrushing, muddy shadows, and non-photo drift.
+#: (issues #256, #261): suppresses single- and multi-person limb/hand artifacts,
+#: oversharpening halos, plastic airbrushing, muddy shadows, and non-photo drift
+#: while preserving authentic scene signage and calligraphy.
 DEFAULT_IDEOGRAM46_NEGATIVE_PROMPT = (
     "deformed anatomy, distorted limbs, extra fingers, missing fingers, "
     "fused fingers, extra limbs, merged bodies, fused arms, shared limbs between people, "
     "tangled distorted limbs, unnatural hand pose, floating extra hand, "
     "blurry mushy details, coarse noise, oversharpened halos, plastic airbrushed skin, "
     "waxy smooth face, crushed pitch-black shadows, muddy dim face, "
-    "overexposed blown-out highlights, watermark, text, logo, signature, "
+    "overexposed blown-out highlights, watermark, text overlay, "
     "illustration, 3D render, CGI, anime, cartoon"
 )
 
@@ -74,6 +75,41 @@ STEPS_HINT = (
 )
 MODEL_PRESETS = (
     ModelPreset(
+        id="fine-cinema-4k",
+        label="Fine Cinema · 4K (2K + SeedVR2)",
+        description=(
+            "Optimal 4K cinema recipe (#261): 16-step ER-SDE / logit_normal_detail with "
+            "75% tapered CFG 1.35 at 2K paired with SeedVR2 + Blend 4K finishing — "
+            "5× faster and cleaner than native 4K direct."
+        ),
+        steps=16,
+        cfg=1.35,
+        sampler="er_sde",
+        scheduler="logit_normal_detail",
+        long_side=2048,
+        size_multiple=32,
+        negative_prompt=DEFAULT_IDEOGRAM46_NEGATIVE_PROMPT,
+        enhancement_preset="seedvr2-blend",
+        toggles={"magic_prompt": False},
+    ),
+    ModelPreset(
+        id="fine-cinema-4k-fast",
+        label="Fine Cinema · 4K Fast (12 steps)",
+        description=(
+            "12-step ER-SDE / logit_normal_detail with 75% tapered CFG 1.35 at 2K plus "
+            "SeedVR2 + Blend 4K finishing for faster high-detail 4K throughput (#261)."
+        ),
+        steps=12,
+        cfg=1.35,
+        sampler="er_sde",
+        scheduler="logit_normal_detail",
+        long_side=2048,
+        size_multiple=32,
+        negative_prompt=DEFAULT_IDEOGRAM46_NEGATIVE_PROMPT,
+        enhancement_preset="seedvr2-blend",
+        toggles={"magic_prompt": False},
+    ),
+    ModelPreset(
         id="fine-cinema-2k",
         label="Fine Cinema · 2K (CFG 1.35)",
         description=(
@@ -91,11 +127,11 @@ MODEL_PRESETS = (
         toggles={"magic_prompt": False},
     ),
     ModelPreset(
-        id="fine-cinema-4k",
-        label="Fine Cinema · 4K Direct (CFG 1.35)",
+        id="fine-cinema-4k-direct",
+        label="Fine Cinema · 4K Direct (slow)",
         description=(
-            "Direct 4096px native 4K cinema render (16-step ER-SDE, detail logit-normal, "
-            "75% tapered CFG 1.35) with negative prompt anatomy and optical guards."
+            "Single-pass 4096px native 4K render (16-step ER-SDE, detail logit-normal, "
+            "75% tapered CFG 1.35); ~5× slower than 2K + SeedVR2 4K."
         ),
         steps=16,
         cfg=1.35,
@@ -153,22 +189,32 @@ TRANSLATIONS = {
             f"Ideogram 4.6 dev：快速基线用 {DEFAULT_STEPS} 步（CFG 1），"
             "电影精微画质与负向提示词推荐 16 步 ER-SDE / logit_normal_detail 搭配渐退 CFG 1.35。"
         ),
-        MODEL_PRESETS[0].label: "电影精微 · 原生 2K（CFG 1.35）",
+        MODEL_PRESETS[0].label: "电影精微 · 4K（2K + SeedVR2）",
         MODEL_PRESETS[0].description: (
+            "实测最优 4K 电影方案（#261）：16 步 ER-SDE / 细节 logit-normal + 前 75% 渐退 CFG 1.35（2K 底图）"
+            "搭配 SeedVR2 + 细节混合 4K 输出，比原生 4K 直出快 5 倍且细节更净。"
+        ),
+        MODEL_PRESETS[1].label: "电影精微 · 4K 快速（12 步）",
+        MODEL_PRESETS[1].description: (
+            "12 步 ER-SDE / 细节 logit-normal + 前 75% 渐退 CFG 1.35（2K 底图）搭配 SeedVR2 + 细节混合 4K，"
+            "兼顾高画质与更快 4K 出图（#261）。"
+        ),
+        MODEL_PRESETS[2].label: "电影精微 · 原生 2K（CFG 1.35）",
+        MODEL_PRESETS[2].description: (
             "16 步 ER-SDE + 细节 logit-normal 调度 + 前 75% 渐退 CFG 1.35（2048px 长边），"
             "原生支持负向提示词与零延迟结构化电影风格模板。"
         ),
-        MODEL_PRESETS[1].label: "电影精微 · 原生 4K 直出（CFG 1.35）",
-        MODEL_PRESETS[1].description: (
-            "4096px 长边原生 4K 电影直出（16 步 ER-SDE、细节 logit-normal、前 75% 渐退 CFG 1.35），"
-            "内置多人肢体与光学画质负向防护。"
+        MODEL_PRESETS[3].label: "电影精微 · 原生 4K 直出（慢）",
+        MODEL_PRESETS[3].description: (
+            "4096px 长边单次原生 4K 直出（16 步 ER-SDE、细节 logit-normal、前 75% 渐退 CFG 1.35），"
+            "耗时约为 2K + SeedVR2 4K 的 5 倍。"
         ),
-        MODEL_PRESETS[2].label: "均衡 · 原生 2K",
-        MODEL_PRESETS[2].description: "官方 12 步 Euler/logit-normal 无 CFG 2048px 长边基线（关闭 Magic Prompt）。",
-        MODEL_PRESETS[3].label: "Magic Prompt · 2K",
-        MODEL_PRESETS[3].description: "12 步 Euler/logit-normal 2048px 长边并开启 Magic Prompt 智能扩写。",
-        MODEL_PRESETS[4].label: "原生 4K 直出 · 16 步",
-        MODEL_PRESETS[4].description: "4096px 长边原生 4K 无 CFG 直接渲染（16 步 RES Multistep），无需后期放大。",
+        MODEL_PRESETS[4].label: "均衡 · 原生 2K",
+        MODEL_PRESETS[4].description: "官方 12 步 Euler/logit-normal 无 CFG 2048px 长边基线（关闭 Magic Prompt）。",
+        MODEL_PRESETS[5].label: "Magic Prompt · 2K",
+        MODEL_PRESETS[5].description: "12 步 Euler/logit-normal 2048px 长边并开启 Magic Prompt 智能扩写。",
+        MODEL_PRESETS[6].label: "原生 4K 直出 · 16 步",
+        MODEL_PRESETS[6].description: "4096px 长边原生 4K 无 CFG 直接渲染（16 步 RES Multistep），无需后期放大。",
     },
 }
 

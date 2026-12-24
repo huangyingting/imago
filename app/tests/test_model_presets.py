@@ -134,17 +134,41 @@ def test_resolve_model_presets_filters_installed_loras_and_omits_default_sizes()
         assert phrase in DEFAULT_MOSS_NEGATIVE_PROMPT
         assert phrase in FINE_CINEMA_NEGATIVE_PROMPT
 
-    # Backend payload for Ideogram omits redundant 2K sizes and keeps native 4K sizes.
+    # Empirically verified 4K cinema & fast DMD presets on MOSS SFT (#261).
+    assert with_lora["fine-cinema-2mp-4k"]["steps"] == 25
+    assert with_lora["fine-cinema-2mp-4k"]["cfg"] == 2.8
+    assert with_lora["fine-cinema-2mp-4k"]["sizes"] is None
+    assert with_lora["fine-cinema-2mp-4k"]["enhancement_preset"] == "seedvr2-blend"
+    assert with_lora["fine-cinema-4k"]["steps"] == 25
+    assert with_lora["fine-cinema-4k"]["sizes"] is not None
+    assert with_lora["fine-cinema-4k"]["enhancement_preset"] == "seedvr2-blend"
+    assert with_lora["fast-4k"]["workflow"] == "fast"
+    assert with_lora["fast-4k"]["steps"] == 12
+    assert with_lora["fast-4k"]["negative_prompt"] == FINE_CINEMA_NEGATIVE_PROMPT
+    assert with_lora["fast-4k"]["enhancement_preset"] == "seedvr2-blend"
+
+    # Backend payload for Ideogram publishes optimal 2K + SeedVR2 4K presets alongside
+    # native 2K and opt-in direct 4K, without blocking authentic scene signage in negatives.
+    assert "text overlay" in DEFAULT_IDEOGRAM46_NEGATIVE_PROMPT
+    assert ", text," not in DEFAULT_IDEOGRAM46_NEGATIVE_PROMPT
+    assert ", logo," not in DEFAULT_IDEOGRAM46_NEGATIVE_PROMPT
     ideogram_payload = model_backend_payload("ideogram46/ideogram_4.6_bf16.safetensors", "ideogram46")
     ideogram_presets = {entry["id"]: entry for entry in ideogram_payload["model_presets"]}
+    assert ideogram_presets["fine-cinema-4k"]["sizes"] is None
+    assert ideogram_presets["fine-cinema-4k"]["steps"] == 16
+    assert ideogram_presets["fine-cinema-4k"]["cfg"] == 1.35
+    assert ideogram_presets["fine-cinema-4k"]["scheduler"] == "logit_normal_detail"
+    assert ideogram_presets["fine-cinema-4k"]["enhancement_preset"] == "seedvr2-blend"
+    assert ideogram_presets["fine-cinema-4k-fast"]["steps"] == 12
+    assert ideogram_presets["fine-cinema-4k-fast"]["enhancement_preset"] == "seedvr2-blend"
     assert ideogram_presets["fine-cinema-2k"]["sizes"] is None
     assert ideogram_presets["fine-cinema-2k"]["steps"] == 16
     assert ideogram_presets["fine-cinema-2k"]["cfg"] == 1.35
     assert ideogram_presets["fine-cinema-2k"]["sampler"] == "er_sde"
     assert ideogram_presets["fine-cinema-2k"]["scheduler"] == "logit_normal_detail"
     assert ideogram_presets["fine-cinema-2k"]["negative_prompt"] == DEFAULT_IDEOGRAM46_NEGATIVE_PROMPT
-    assert ideogram_presets["fine-cinema-4k"]["sizes"] is not None
-    fine_4k_wide = next(s for s in ideogram_presets["fine-cinema-4k"]["sizes"] if s["ratio"] == "16:9")
+    assert ideogram_presets["fine-cinema-4k-direct"]["sizes"] is not None
+    fine_4k_wide = next(s for s in ideogram_presets["fine-cinema-4k-direct"]["sizes"] if s["ratio"] == "16:9")
     assert (fine_4k_wide["width"], fine_4k_wide["height"]) == (4096, 2304)
     assert ideogram_presets["balanced-2k"]["sizes"] is None
     assert ideogram_presets["magic-2k"]["toggles"] == {"magic_prompt": True}
@@ -152,9 +176,14 @@ def test_resolve_model_presets_filters_installed_loras_and_omits_default_sizes()
     native_4k_wide = next(s for s in ideogram_presets["native-4k"]["sizes"] if s["ratio"] == "16:9")
     assert (native_4k_wide["width"], native_4k_wide["height"]) == (4096, 2304)
 
-    # Backend payload for Qwen Image 2.1 publishes Fine Cinema tapered-CFG presets alongside CFG-free baselines.
+    # Backend payload for Qwen Image 2.1 publishes fast 4K SeedVR2 presets alongside 2K & CFG-free baselines.
     qwen_payload = model_backend_payload("qwen_image/qwen-image-2.1__bf16.safetensors", "qwen_image")
     qwen_presets = {entry["id"]: entry for entry in qwen_payload["model_presets"]}
+    assert qwen_presets["fine-cinema-4k"]["steps"] == 25
+    assert qwen_presets["fine-cinema-4k"]["cfg"] == 1.6
+    assert qwen_presets["fine-cinema-4k"]["enhancement_preset"] == "seedvr2-blend"
+    assert qwen_presets["fine-cinema-2mp-4k"]["steps"] == 25
+    assert qwen_presets["fine-cinema-2mp-4k"]["enhancement_preset"] == "seedvr2-blend"
     assert qwen_presets["fine-cinema-2k"]["steps"] == 25
     assert qwen_presets["fine-cinema-2k"]["cfg"] == 1.6
     assert qwen_presets["fine-cinema-2k"]["sampler"] == "er_sde"
@@ -169,10 +198,16 @@ def test_resolve_model_presets_filters_installed_loras_and_omits_default_sizes()
     assert qwen_presets["native-2k"]["cfg"] == 1.0
     assert qwen_presets["balanced-1mp"]["cfg"] == 1.0
 
-    # Backend payload for Z-Image Turbo publishes Fine Cinema ER-SDE/beta presets
+    # Backend payload for Z-Image Turbo publishes Fine Cinema 4K & native ER-SDE/beta presets
     # alongside the 50% tapered negative-CFG preset and stock 9-step baselines.
     z_payload = model_backend_payload("z_image/z-image-turbo__bf16.safetensors", "z_image")
     z_presets = {entry["id"]: entry for entry in z_payload["model_presets"]}
+    assert z_presets["fine-cinema-4k"]["steps"] == 12
+    assert z_presets["fine-cinema-4k"]["sampler"] == "er_sde"
+    assert z_presets["fine-cinema-4k"]["scheduler"] == "beta"
+    assert z_presets["fine-cinema-4k"]["enhancement_preset"] == "seedvr2-blend"
+    assert z_presets["fine-cinema-4k-fast"]["steps"] == 12
+    assert z_presets["fine-cinema-4k-fast"]["enhancement_preset"] == "seedvr2-blend"
     assert z_presets["fine-cinema-1536"]["steps"] == 12
     assert z_presets["fine-cinema-1536"]["cfg"] == 1.0
     assert z_presets["fine-cinema-1536"]["sampler"] == "er_sde"

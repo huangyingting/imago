@@ -62,6 +62,38 @@ STEPS_HINT = (
 REMOVE_BACKGROUND_LABEL = "Remove background"
 MODEL_PRESETS = (
     ModelPreset(
+        id="fine-cinema-4k",
+        label="Fine Cinema · 4K Fast (1.5 MP + SeedVR2)",
+        description=(
+            "Optimal fast 4K cinema recipe (#261): 25-step ER-SDE/beta with 75% tapered "
+            "CFG 1.6 at ~1.5 MP paired with SeedVR2 + Blend 4K finishing (~3× faster than 4 MP)."
+        ),
+        steps=DEFAULT_STEPS,
+        cfg=1.6,
+        sampler="er_sde",
+        scheduler="beta",
+        negative_prompt=DEFAULT_QWEN_IMAGE_NEGATIVE_PROMPT,
+        megapixels=1.5,
+        size_multiple=32,
+        enhancement_preset="seedvr2-blend",
+    ),
+    ModelPreset(
+        id="fine-cinema-2mp-4k",
+        label="Fine Cinema · 4K (2 MP + SeedVR2)",
+        description=(
+            "Balanced 4K cinema recipe (#261): 25-step ER-SDE/beta with 75% tapered CFG 1.6 "
+            "at ~2.0 MP paired with SeedVR2 + Blend 4K finishing (~2.2× faster than 4 MP)."
+        ),
+        steps=DEFAULT_STEPS,
+        cfg=1.6,
+        sampler="er_sde",
+        scheduler="beta",
+        negative_prompt=DEFAULT_QWEN_IMAGE_NEGATIVE_PROMPT,
+        megapixels=2.0,
+        size_multiple=32,
+        enhancement_preset="seedvr2-blend",
+    ),
+    ModelPreset(
         id="fine-cinema-2k",
         label="Fine Cinema · 2K",
         description=(
@@ -141,23 +173,33 @@ TRANSLATIONS = {
             "电影精微画质与负向提示词推荐 25–30 步 ER-SDE/beta，搭配前 75% 渐退 CFG 1.6。"
         ),
         REMOVE_BACKGROUND_LABEL: "一键去背景",
-        MODEL_PRESETS[0].label: "电影精微 · 原生 2K",
+        MODEL_PRESETS[0].label: "电影精微 · 4K 快速（1.5 MP + SeedVR2）",
         MODEL_PRESETS[0].description: (
+            "实测高速 4K 电影方案（#261）：25 步 ER-SDE/beta + 前 75% 渐退 CFG 1.6（约 1.5 MP）"
+            "搭配 SeedVR2 + 细节混合 4K 输出，比 4 MP 底图快约 3 倍。"
+        ),
+        MODEL_PRESETS[1].label: "电影精微 · 4K（2 MP + SeedVR2）",
+        MODEL_PRESETS[1].description: (
+            "均衡 4K 电影方案（#261）：25 步 ER-SDE/beta + 前 75% 渐退 CFG 1.6（约 2 MP）"
+            "搭配 SeedVR2 + 细节混合 4K 输出，比 4 MP 快约 2.2 倍。"
+        ),
+        MODEL_PRESETS[2].label: "电影精微 · 原生 2K",
+        MODEL_PRESETS[2].description: (
             "25 步 ER-SDE/beta + 前 75% 渐退 CFG 1.6 + 动态 shift（约 4 MP，32 对齐），"
             "内置多人肢体与光学画质负向防护。"
         ),
-        MODEL_PRESETS[1].label: "电影精微 · 2K 精修",
-        MODEL_PRESETS[1].description: (
+        MODEL_PRESETS[3].label: "电影精微 · 2K 精修",
+        MODEL_PRESETS[3].description: (
             "30 步 ER-SDE/beta + 前 75% 渐退 CFG 1.6，适合多人互动、精细织物与手持道具场景（约 4 MP，32 对齐）。"
         ),
-        MODEL_PRESETS[2].label: "电影精微 · 1.5 MP 快速",
-        MODEL_PRESETS[2].description: (
+        MODEL_PRESETS[4].label: "电影精微 · 1.5 MP 快速",
+        MODEL_PRESETS[4].description: (
             "25 步 ER-SDE/beta + 前 75% 渐退 CFG 1.6 的约 1.5 MP 画布，适合快速电影构图与风格试错。"
         ),
-        MODEL_PRESETS[3].label: "原生 2K · 约 4 MP",
-        MODEL_PRESETS[3].description: "官方 25 步 Euler/simple 无 CFG 原生 2K 推荐配置（约 4 MP，32 对齐）。",
-        MODEL_PRESETS[4].label: "轻量 · 1 MP 快速",
-        MODEL_PRESETS[4].description: "25 步 Euler/simple 1 MP 轻量画布，适合快速构图与提示词试错。",
+        MODEL_PRESETS[5].label: "原生 2K · 约 4 MP",
+        MODEL_PRESETS[5].description: "官方 25 步 Euler/simple 无 CFG 原生 2K 推荐配置（约 4 MP，32 对齐）。",
+        MODEL_PRESETS[6].label: "轻量 · 1 MP 快速",
+        MODEL_PRESETS[6].description: "25 步 Euler/simple 1 MP 轻量画布，适合快速构图与提示词试错。",
     },
 }
 
