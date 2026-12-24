@@ -398,20 +398,17 @@ class Ideogram46Runtime(ComponentRuntime):
         """Partially denoise one BHWC ``[0, 1]`` frame (RefineRuntime); the
         model takes no negative conditioning."""
         del negative
-        steps, denoise, sampler_name = settings.steps, settings.denoise, settings.sampler
-        image_bhwc, llm_features = frame[..., :3], conditioning
-        _, h, w, _ = image_bhwc.shape
-        init_lat = self.encode_vae(image_bhwc)
+        batch, h, w, _ = frame.shape
         sampled = self.sample_latent(
-            llm_features,
+            conditioning,
             width=w,
             height=h,
-            steps=steps,
+            steps=settings.steps,
             seed=seed,
-            batch_size=int(image_bhwc.shape[0]),
-            sampler_name=sampler_name,
-            init_latent=init_lat,
-            denoise=denoise,
+            batch_size=batch,
+            sampler_name=settings.sampler,
+            init_latent=self.encode_vae(frame),
+            denoise=settings.denoise,
         )
         scale = DESCRIPTOR.latent_downsample
         return self.decode_vae(sampled, grid_h=h // scale, grid_w=w // scale)
