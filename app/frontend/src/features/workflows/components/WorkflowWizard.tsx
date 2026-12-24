@@ -732,7 +732,7 @@ export function WorkflowWizard({
         <div className="workflow-card__foot">
           <button
             type="button"
-            className="button button--primary button--sm"
+            className="button button--primary button--small"
             disabled={unavailable || importingStaged}
             onClick={() => void handleSelectTemplate(template)}
           >
@@ -775,7 +775,7 @@ export function WorkflowWizard({
                 {confirmDeleteId === template.id ? (
                   <button
                     type="button"
-                    className="button button--danger button--sm"
+                    className="button button--danger button--small"
                     onClick={() => {
                       setConfirmDeleteId(null);
                       onDeleteTemplate(template);
@@ -874,7 +874,7 @@ export function WorkflowWizard({
                 aria-label={t("Search templates…")}
               />
               {onImportTemplate && (
-                <label className="button button--ghost workflow-file-button">
+                <label className="button button--secondary workflow-file-button">
                   <FileJson2 size={15} aria-hidden="true" />
                   <span>{t("Import JSON")}</span>
                   <input
@@ -915,7 +915,7 @@ export function WorkflowWizard({
               {onClearStagedImages && (
                 <button
                   type="button"
-                  className="button button--ghost button--sm"
+                  className="button button--secondary button--small"
                   onClick={onClearStagedImages}
                 >
                   {t("Clear")}
@@ -971,7 +971,7 @@ export function WorkflowWizard({
             </div>
             <button
               type="button"
-              className="button button--ghost button--sm"
+              className="button button--secondary button--small"
               onClick={() => setStep(1)}
             >
               <ArrowLeft size={14} aria-hidden="true" />
@@ -1080,7 +1080,7 @@ export function WorkflowWizard({
                     <div className="workflow-dropzone__buttons">
                       <button
                         type="button"
-                        className="button button--ghost button--sm"
+                        className="button button--secondary button--small"
                         onClick={() => setGalleryPickerSlot(slot)}
                       >
                         <Images size={14} aria-hidden="true" />
@@ -1089,7 +1089,7 @@ export function WorkflowWizard({
                       {slot.mask && (
                         <button
                           type="button"
-                          className="button button--ghost button--sm"
+                          className="button button--secondary button--small"
                           onClick={() => setMaskPainterSlot(slot)}
                         >
                           <Brush size={14} aria-hidden="true" />
@@ -1099,7 +1099,7 @@ export function WorkflowWizard({
                       {recentReferences.length > 0 && (
                         <button
                           type="button"
-                          className="button button--ghost button--sm"
+                          className="button button--secondary button--small"
                           onClick={() =>
                             setPickerSlot((cur) =>
                               cur === slot.key ? null : slot.key,
@@ -1221,7 +1221,7 @@ export function WorkflowWizard({
                     )}
                   </p>
                 </div>
-                <label className="button button--ghost button--sm workflow-file-button">
+                <label className="button button--secondary button--small workflow-file-button">
                   <FileText size={14} aria-hidden="true" />
                   <span>{t("Import .txt file")}</span>
                   <input
@@ -1323,7 +1323,7 @@ export function WorkflowWizard({
           <footer className="workflow-stage__foot">
             <button
               type="button"
-              className="button button--ghost"
+              className="button button--secondary"
               onClick={() => setStep(1)}
             >
               <ArrowLeft size={15} aria-hidden="true" />
@@ -1369,7 +1369,7 @@ export function WorkflowWizard({
               </div>
               <button
                 type="button"
-                className="button button--ghost button--sm"
+                className="button button--secondary button--small"
                 onClick={() => setStep(2)}
               >
                 <ArrowLeft size={14} aria-hidden="true" />

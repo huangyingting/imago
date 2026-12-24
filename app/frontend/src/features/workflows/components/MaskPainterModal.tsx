@@ -5,11 +5,10 @@ import {
   LoaderCircle,
   RotateCcw,
   Trash2,
-  X,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { useDialogFocus, useScrollLock } from "../../../hooks/useOverlay";
+import { Modal } from "../../../components/Modal";
 import { useI18n } from "../../../i18n";
 import { api } from "../../../lib/api";
 import { type CanvasRect, canvasPngBlob, copyCanvas, newCanvas, strokeRect } from "../../../lib/canvas";
@@ -133,13 +132,6 @@ export function MaskPainterModal({
       cancelled = true;
     };
   }, [open, sourceRefId, initCanvases, t]);
-
-  // Escape closes only the top-most dialog; focus stays inside it.
-  const dialogRef = useRef<HTMLDivElement>(null);
-  useScrollLock(open);
-  useDialogFocus(open, () => {
-    if (!saving) onClose();
-  }, dialogRef);
 
   if (!open) return null;
 
@@ -297,45 +289,22 @@ export function MaskPainterModal({
   };
 
   return (
-    <div
-      className="modal-backdrop"
-      role="presentation"
-      onClick={(event) => {
-        if (event.target === event.currentTarget && !saving) onClose();
-      }}
+    <Modal
+      title={t("Paint edit mask")}
+      description={t(
+        "Paint over the areas to edit or remove. Highlighted areas become white in the saved mask.",
+      )}
+      onClose={onClose}
+      closeLabel={t("Close")}
+      closeDisabled={saving}
+      className="workflow-mask-painter"
     >
-      <div
-        className="modal workflow-mask-painter"
-        ref={dialogRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="workflow-mask-painter-title"
-      >
-        <header className="workflow-editor-modal__head">
-          <div>
-            <h2 id="workflow-mask-painter-title">{t("Paint edit mask")}</h2>
-            <p className="workflow-editor-modal__sub">
-              {t(
-                "Paint over the areas to edit or remove. Highlighted areas become white in the saved mask.",
-              )}
-            </p>
-          </div>
-          <button
-            type="button"
-            className="icon-button"
-            aria-label={t("Close")}
-            onClick={onClose}
-            disabled={saving}
-          >
-            <X size={16} aria-hidden="true" />
-          </button>
-        </header>
 
         <div className="workflow-mask-painter__toolbar">
           <div className="workflow-mask-painter__tools">
             <button
               type="button"
-              className={`button button--sm ${tool === "brush" ? "button--primary" : "button--ghost"}`}
+              className={`button button--small ${tool === "brush" ? "button--primary" : "button--secondary"}`}
               onClick={() => setTool("brush")}
             >
               <Brush size={14} aria-hidden="true" />
@@ -343,7 +312,7 @@ export function MaskPainterModal({
             </button>
             <button
               type="button"
-              className={`button button--sm ${tool === "eraser" ? "button--primary" : "button--ghost"}`}
+              className={`button button--small ${tool === "eraser" ? "button--primary" : "button--secondary"}`}
               onClick={() => setTool("eraser")}
             >
               <Eraser size={14} aria-hidden="true" />
@@ -368,7 +337,7 @@ export function MaskPainterModal({
           <div className="workflow-mask-painter__tools">
             <button
               type="button"
-              className="button button--ghost button--sm"
+              className="button button--secondary button--small"
               disabled={!canUndo}
               onClick={handleUndo}
             >
@@ -377,7 +346,7 @@ export function MaskPainterModal({
             </button>
             <button
               type="button"
-              className="button button--ghost button--sm"
+              className="button button--secondary button--small"
               onClick={handleInvert}
             >
               <FlipHorizontal2 size={13} aria-hidden="true" />
@@ -385,7 +354,7 @@ export function MaskPainterModal({
             </button>
             <button
               type="button"
-              className="button button--ghost button--sm"
+              className="button button--secondary button--small"
               onClick={handleClear}
             >
               <Trash2 size={13} aria-hidden="true" />
@@ -420,7 +389,7 @@ export function MaskPainterModal({
           <div className="workflow-mask-painter__foot-actions">
             <button
               type="button"
-              className="button button--ghost"
+              className="button button--secondary"
               onClick={onClose}
               disabled={saving}
             >
@@ -439,7 +408,6 @@ export function MaskPainterModal({
             </button>
           </div>
         </footer>
-      </div>
-    </div>
+    </Modal>
   );
 }

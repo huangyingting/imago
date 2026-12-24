@@ -1,5 +1,5 @@
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { readdirSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const styles = readFileSync(resolve("frontend/src/styles.css"), "utf8");
@@ -396,5 +396,26 @@ describe("shared theme styles", () => {
     expect(styles).toMatch(
       /\.settings-phase-card__title\s*\{[^}]*font-size:\s*var\(--step-1\);[^}]*font-weight:\s*var\(--weight-semibold\)/s,
     );
+  });
+});
+
+describe("class names", () => {
+  it("styles every modifier class a component names", () => {
+    const defined = new Set(styles.match(/\.[a-zA-Z][\w-]*/g)?.map((name) => name.slice(1)));
+    // A hook for tests and descendant selectors, styled through its block.
+    const hooks = new Set(["image-information__facts--generation"]);
+    const sources = (readdirSync(resolve("frontend/src"), { recursive: true }) as string[])
+      .filter((file) => file.endsWith(".tsx"))
+      .map((file) => readFileSync(join(resolve("frontend/src"), file), "utf8"));
+    const modifiers = new Set(
+      sources.flatMap((source) =>
+        [...source.matchAll(/className=(?:"([^"]+)"|\{`([^`]+)`\})/g)]
+          .flatMap((match) => (match[1] ?? match[2].replace(/\$\{[^}]*\}/g, " ")).split(/\s+/))
+          // ``block--`` is a prefix a template completes with a runtime value.
+          .filter((name) => /^[a-z][\w-]*--[\w-]+$/.test(name)),
+      ),
+    );
+    const unstyled = [...modifiers].filter((name) => !defined.has(name) && !hooks.has(name));
+    expect(unstyled).toEqual([]);
   });
 });

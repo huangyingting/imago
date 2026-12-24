@@ -3357,6 +3357,12 @@ textarea:focus-visible {
   font-size: var(--step-3);
 }
 
+.modal__description {
+  margin: 4px 0 0;
+  font-size: var(--step-1);
+  color: var(--muted);
+}
+
 .modal__content {
   min-height: 0;
   overflow: auto;
@@ -10040,28 +10046,6 @@ textarea:focus-visible {
   display: flex;
   flex-direction: column;
   overflow: hidden;
-}
-
-.workflow-editor-modal__head,
-.workflow-lightbox__head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 16px 20px;
-  border-bottom: 1px solid var(--line);
-}
-
-.workflow-editor-modal__head h2 {
-  margin: 0;
-  font-size: var(--step-5);
-  color: var(--ink);
-}
-
-.workflow-editor-modal__sub {
-  margin: 4px 0 0;
-  font-size: var(--step-1);
-  color: var(--muted);
 }
 
 .workflow-editor-modal__body {
