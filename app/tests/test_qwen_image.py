@@ -417,3 +417,32 @@ def test_qwen_image_tapered_cfg_skips_negative_after_cutoff():
     assert calls.count("neg") == 0
     assert "merged bodies" in DEFAULT_QWEN_IMAGE_NEGATIVE_PROMPT
 
+
+
+def test_conditioning_is_remembered_by_prompt_and_reference_content(monkeypatch):
+    from imago.backends import qwen_image
+    from imago.backends.qwen_image import QwenImageModels, QwenImageRuntime
+
+    runtime = QwenImageRuntime(QwenImageModels(
+        dit=Path("dit"), text_encoder=Path("te"), vae=Path("vae"), device="cpu", dtype=torch.float32,
+    ))
+    runtime.install("text_encoder", object())
+    calls = []
+
+    def encode(_encoder, prompt, images=(), *, reference_keys=None):
+        calls.append((prompt, len(images), reference_keys))
+        return torch.zeros(1, 4, 8), [1]
+
+    monkeypatch.setattr(qwen_image, "encode_text", encode)
+    image = torch.zeros(1, 64, 64, 3)
+
+    for _ in range(2):
+        runtime.encode_conditioning("edit", [image], reference_keys=("a",))
+        runtime.encode_conditioning("plain")
+    assert len(calls) == 2
+    # Another size or other references encode again; unkeyed images always do.
+    runtime.encode_conditioning("edit", [torch.zeros(1, 32, 32, 3)], reference_keys=("a",))
+    runtime.encode_conditioning("edit", [image], reference_keys=("b",))
+    runtime.encode_conditioning("edit", [image])
+    runtime.encode_conditioning("edit", [image])
+    assert len(calls) == 6
