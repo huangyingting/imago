@@ -11,7 +11,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Modal } from "../../../components/Modal";
 import { useI18n } from "../../../i18n";
 import { api } from "../../../lib/api";
-import { type CanvasRect, canvasPngBlob, newCanvas } from "../../../lib/canvas";
+import { type CanvasRect, canvasPngBlob, loadImage, newCanvas } from "../../../lib/canvas";
 import {
   MaskHistory,
   binaryMask,
@@ -132,23 +132,20 @@ export function MaskPainterModal({
       return;
     }
     let cancelled = false;
-    const img = new Image();
-    img.crossOrigin = "anonymous";
-    img.onload = () => {
-      if (cancelled) return;
-      imageRef.current = img;
-      const w = img.naturalWidth || 1024;
-      const h = img.naturalHeight || 1024;
-      initCanvases(w, h);
-      setImageLoaded(true);
-    };
-    img.onerror = () => {
-      if (cancelled) return;
-      setError(t("Could not load source photo for mask overlay."));
-      initCanvases(1024, 1024);
-      setImageLoaded(true);
-    };
-    img.src = referenceFullUrl(sourceRefId);
+    loadImage(referenceFullUrl(sourceRefId)).then(
+      (img) => {
+        if (cancelled) return;
+        imageRef.current = img;
+        initCanvases(img.naturalWidth || 1024, img.naturalHeight || 1024);
+        setImageLoaded(true);
+      },
+      () => {
+        if (cancelled) return;
+        setError(t("Could not load source photo for mask overlay."));
+        initCanvases(1024, 1024);
+        setImageLoaded(true);
+      },
+    );
     return () => {
       cancelled = true;
     };

@@ -1,0 +1,197 @@
+import { AlertCircle, ArrowRight, Copy, Download, Pencil, Sparkles, Trash2 } from "lucide-react";
+
+import { serviceLabel, useI18n, type Translate } from "../../../i18n";
+import type { ModelBackend, WorkflowTemplate } from "../../../types/api";
+import { modelDisplayName, shotLabel, slotLabel, templateDescription, templateTitle } from "../domain";
+
+function modeBadgeText(
+  template: WorkflowTemplate,
+  t: Translate,
+): string {
+  if (template.execution_mode === "fanout") {
+    return t("{count} shots", { count: template.shots.length });
+  }
+  if (template.execution_mode === "per_image") {
+    return t("Per photo");
+  }
+  return t("Prompt file");
+}
+
+/** One template in the workflow gallery: what it takes and makes, and its
+ * actions. A custom template asks before it is deleted. */
+export function TemplateCard({
+  template,
+  categoryLabel,
+  modelBackends,
+  busy,
+  confirmingDelete,
+  onUse,
+  onExport,
+  onDuplicate,
+  onEdit,
+  onAskDelete,
+  onDelete,
+}: {
+  template: WorkflowTemplate;
+  categoryLabel: string;
+  modelBackends: Record<string, ModelBackend>;
+  /** A staged import is loading; templates cannot be used meanwhile. */
+  busy: boolean;
+  confirmingDelete: boolean;
+  onUse: () => void;
+  onExport: () => void;
+  onDuplicate: () => void;
+  onEdit: () => void;
+  onAskDelete: () => void;
+  onDelete: () => void;
+}) {
+  const { locale, t } = useI18n();
+  const eligibleCount = template.eligible_models.length;
+  const unavailable = eligibleCount === 0;
+  const title = templateTitle(template, locale);
+  const description = templateDescription(template, locale);
+  const shotPreviews =
+    template.execution_mode === "fanout" ? template.shots.slice(0, 3) : [];
+  const extraShots =
+    template.execution_mode === "fanout"
+      ? Math.max(0, template.shots.length - shotPreviews.length)
+      : 0;
+  return (
+    <article
+      key={template.id}
+      className={`workflow-card ${unavailable ? "is-unavailable" : ""}`}
+    >
+      <div className="workflow-card__top">
+        <span className="workflow-badge">
+          {serviceLabel(categoryLabel, locale, t)}
+        </span>
+        <span className="workflow-badge workflow-badge--muted">
+          {modeBadgeText(template, t)}
+        </span>
+        {!template.builtin && (
+          <span className="workflow-badge workflow-badge--custom">
+            {t("Custom")}
+          </span>
+        )}
+      </div>
+
+      <h3 className="workflow-card__title">{title}</h3>
+      <p className="workflow-card__desc">{description}</p>
+
+      <div className="workflow-card__slots">
+        {template.slots.map((slot) => (
+          <span
+            key={slot.key}
+            className={`workflow-slot-chip ${slot.required ? "is-required" : ""}`}
+          >
+            {slotLabel(slot, locale)}
+            {slot.multiple ? ` (1–${slot.max_items})` : ""}
+          </span>
+        ))}
+      </div>
+
+      {shotPreviews.length > 0 && (
+        <div
+          className="workflow-card__shots"
+          aria-label={t("Included shots")}
+        >
+          {shotPreviews.map((shot) => (
+            <span key={shot.id} className="workflow-shot-preview-chip">
+              {shotLabel(shot, locale)}
+            </span>
+          ))}
+          {extraShots > 0 && (
+            <span className="workflow-shot-preview-chip workflow-shot-preview-chip--more">
+              +{extraShots}
+            </span>
+          )}
+        </div>
+      )}
+
+      <div className="workflow-card__meta">
+        {unavailable ? (
+          <span className="workflow-card__warn">
+            <AlertCircle size={13} aria-hidden="true" />
+            {t("No compatible model installed")}
+          </span>
+        ) : (
+          <span className="workflow-card__ready">
+            <Sparkles size={13} aria-hidden="true" />
+            {template.recommended_model
+              ? modelDisplayName(template.recommended_model, modelBackends)
+              : t("{count} compatible models", {
+                  count: eligibleCount,
+                })}
+          </span>
+        )}
+      </div>
+
+      <div className="workflow-card__foot">
+        <button
+          type="button"
+          className="button button--primary button--small"
+          disabled={unavailable || busy}
+          onClick={onUse}
+        >
+          <span>
+            {busy ? t("Loading…") : t("Use template")}
+          </span>
+          <ArrowRight size={14} aria-hidden="true" />
+        </button>
+
+        <div className="workflow-card__icon-actions">
+          <button
+            type="button"
+            className="icon-button"
+            title={t("Export template JSON")}
+            aria-label={t("Export template JSON")}
+            onClick={onExport}
+          >
+            <Download size={14} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className="icon-button"
+            title={t("Duplicate as custom")}
+            aria-label={t("Duplicate as custom")}
+            onClick={onDuplicate}
+          >
+            <Copy size={14} aria-hidden="true" />
+          </button>
+          {!template.builtin && (
+            <>
+              <button
+                type="button"
+                className="icon-button"
+                title={t("Edit template")}
+                aria-label={t("Edit template")}
+                onClick={onEdit}
+              >
+                <Pencil size={14} aria-hidden="true" />
+              </button>
+              {confirmingDelete ? (
+                <button
+                  type="button"
+                  className="button button--danger button--small"
+                  onClick={onDelete}
+                >
+                  {t("Confirm delete")}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="icon-button"
+                  title={t("Delete template")}
+                  aria-label={t("Delete template")}
+                  onClick={onAskDelete}
+                >
+                  <Trash2 size={14} aria-hidden="true" />
+                </button>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+    </article>
+  );
+}

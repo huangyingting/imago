@@ -1,27 +1,21 @@
 import {
-  AlertCircle,
   ArrowLeft,
   ArrowRight,
   Brush,
   Check,
-  Copy,
-  Download,
   FileJson2,
   FileText,
   ImagePlus,
   Images,
-  Pencil,
   Play,
   Plus,
   RotateCcw,
-  Sparkles,
-  Trash2,
   Upload,
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { serviceLabel, useI18n, type Translate } from "../../../i18n";
+import { serviceLabel, useI18n } from "../../../i18n";
 import { api } from "../../../lib/api";
 import type {
   IdentityReference,
@@ -63,6 +57,7 @@ import {
   variableOptionLabel,
   variablePlaceholder,
 } from "../domain";
+import { TemplateCard } from "./TemplateCard";
 import { ShotAspectSelect } from "./ShotAspectSelect";
 import { GalleryPickerModal } from "./GalleryPickerModal";
 import { MaskPainterModal } from "./MaskPainterModal";
@@ -104,19 +99,6 @@ interface WorkflowWizardProps {
 
 type WizardStep = 1 | 2 | 3;
 
-
-function modeBadgeText(
-  template: WorkflowTemplate,
-  t: Translate,
-): string {
-  if (template.execution_mode === "fanout") {
-    return t("{count} shots", { count: template.shots.length });
-  }
-  if (template.execution_mode === "per_image") {
-    return t("Per photo");
-  }
-  return t("Prompt file");
-}
 
 export function WorkflowWizard({
   templates,
@@ -644,163 +626,25 @@ export function WorkflowWizard({
     return null;
   }, [selectedTemplate, slotBindings]);
 
-  const renderTemplateCard = (template: WorkflowTemplate) => {
-    const eligibleCount = template.eligible_models.length;
-    const unavailable = eligibleCount === 0;
-    const title = templateTitle(template, locale);
-    const description = templateDescription(template, locale);
-    const shotPreviews =
-      template.execution_mode === "fanout" ? template.shots.slice(0, 3) : [];
-    const extraShots =
-      template.execution_mode === "fanout"
-        ? Math.max(0, template.shots.length - shotPreviews.length)
-        : 0;
-    return (
-      <article
-        key={template.id}
-        className={`workflow-card ${unavailable ? "is-unavailable" : ""}`}
-      >
-        <div className="workflow-card__top">
-          <span className="workflow-badge">
-            {serviceLabel(
-              categories.find((item) => item.id === template.category)?.label ?? template.category,
-              locale,
-              t,
-            )}
-          </span>
-          <span className="workflow-badge workflow-badge--muted">
-            {modeBadgeText(template, t)}
-          </span>
-          {!template.builtin && (
-            <span className="workflow-badge workflow-badge--custom">
-              {t("Custom")}
-            </span>
-          )}
-        </div>
-
-        <h3 className="workflow-card__title">{title}</h3>
-        <p className="workflow-card__desc">{description}</p>
-
-        <div className="workflow-card__slots">
-          {template.slots.map((slot) => (
-            <span
-              key={slot.key}
-              className={`workflow-slot-chip ${slot.required ? "is-required" : ""}`}
-            >
-              {slotLabel(slot, locale)}
-              {slot.multiple ? ` (1–${slot.max_items})` : ""}
-            </span>
-          ))}
-        </div>
-
-        {shotPreviews.length > 0 && (
-          <div
-            className="workflow-card__shots"
-            aria-label={t("Included shots")}
-          >
-            {shotPreviews.map((shot) => (
-              <span key={shot.id} className="workflow-shot-preview-chip">
-                {shotLabel(shot, locale)}
-              </span>
-            ))}
-            {extraShots > 0 && (
-              <span className="workflow-shot-preview-chip workflow-shot-preview-chip--more">
-                +{extraShots}
-              </span>
-            )}
-          </div>
-        )}
-
-        <div className="workflow-card__meta">
-          {unavailable ? (
-            <span className="workflow-card__warn">
-              <AlertCircle size={13} aria-hidden="true" />
-              {t("No compatible model installed")}
-            </span>
-          ) : (
-            <span className="workflow-card__ready">
-              <Sparkles size={13} aria-hidden="true" />
-              {template.recommended_model
-                ? modelDisplayName(template.recommended_model, modelBackends)
-                : t("{count} compatible models", {
-                    count: eligibleCount,
-                  })}
-            </span>
-          )}
-        </div>
-
-        <div className="workflow-card__foot">
-          <button
-            type="button"
-            className="button button--primary button--small"
-            disabled={unavailable || importingStaged}
-            onClick={() => void handleSelectTemplate(template)}
-          >
-            <span>
-              {importingStaged ? t("Loading…") : t("Use template")}
-            </span>
-            <ArrowRight size={14} aria-hidden="true" />
-          </button>
-
-          <div className="workflow-card__icon-actions">
-            <button
-              type="button"
-              className="icon-button"
-              title={t("Export template JSON")}
-              aria-label={t("Export template JSON")}
-              onClick={() => handleExportTemplateJson(template)}
-            >
-              <Download size={14} aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              className="icon-button"
-              title={t("Duplicate as custom")}
-              aria-label={t("Duplicate as custom")}
-              onClick={() => onDuplicateTemplate(template)}
-            >
-              <Copy size={14} aria-hidden="true" />
-            </button>
-            {!template.builtin && (
-              <>
-                <button
-                  type="button"
-                  className="icon-button"
-                  title={t("Edit template")}
-                  aria-label={t("Edit template")}
-                  onClick={() => onEditTemplate(template)}
-                >
-                  <Pencil size={14} aria-hidden="true" />
-                </button>
-                {confirmDeleteId === template.id ? (
-                  <button
-                    type="button"
-                    className="button button--danger button--small"
-                    onClick={() => {
-                      setConfirmDeleteId(null);
-                      onDeleteTemplate(template);
-                    }}
-                  >
-                    {t("Confirm delete")}
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    className="icon-button"
-                    title={t("Delete template")}
-                    aria-label={t("Delete template")}
-                    onClick={() => setConfirmDeleteId(template.id)}
-                  >
-                    <Trash2 size={14} aria-hidden="true" />
-                  </button>
-                )}
-              </>
-            )}
-          </div>
-        </div>
-      </article>
-    );
-  };
+  const renderTemplateCard = (template: WorkflowTemplate) => (
+    <TemplateCard
+      key={template.id}
+      template={template}
+      categoryLabel={categories.find((item) => item.id === template.category)?.label ?? template.category}
+      modelBackends={modelBackends}
+      busy={importingStaged}
+      confirmingDelete={confirmDeleteId === template.id}
+      onUse={() => void handleSelectTemplate(template)}
+      onExport={() => handleExportTemplateJson(template)}
+      onDuplicate={() => onDuplicateTemplate(template)}
+      onEdit={() => onEditTemplate(template)}
+      onAskDelete={() => setConfirmDeleteId(template.id)}
+      onDelete={() => {
+        setConfirmDeleteId(null);
+        onDeleteTemplate(template);
+      }}
+    />
+  );
 
   const steps: Array<{ id: WizardStep; label: string }> = [
     { id: 1, label: t("1. Choose template") },

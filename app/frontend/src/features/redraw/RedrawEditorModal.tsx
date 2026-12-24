@@ -40,7 +40,7 @@ import type { NotificationInput } from "../../hooks/useNotifications";
 import { lockScroll, unlockScroll } from "../../hooks/useOverlay";
 import { useI18n } from "../../i18n";
 import { api, errorMessage } from "../../lib/api";
-import { type CanvasRect, canvasPngDataUrl, newCanvas } from "../../lib/canvas";
+import { type CanvasRect, canvasPngDataUrl, loadImage, newCanvas } from "../../lib/canvas";
 import {
   MaskHistory,
   clearMask,
@@ -122,16 +122,6 @@ function fitCanvasSize(width: number, height: number, maxSide: number): { width:
     width: Math.max(64, Math.round(safeW * scale)),
     height: Math.max(64, Math.round(safeH * scale)),
   };
-}
-
-function loadHtmlImage(src: string): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.crossOrigin = "anonymous";
-    img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error("Could not load image"));
-    img.src = src;
-  });
 }
 
 const MASK_TINT: readonly [number, number, number] = [244, 63, 94];
@@ -461,7 +451,7 @@ export function RedrawEditorModal({
   // only composite it.
   useEffect(() => {
     let cancelled = false;
-    loadHtmlImage(activeStep.previewUrl)
+    loadImage(activeStep.previewUrl)
       .then((img) => {
         if (cancelled) return;
         const base = newCanvas(canvasSize.width, canvasSize.height);
@@ -619,7 +609,7 @@ export function RedrawEditorModal({
         // Decode mask PNGs asynchronously so region chips and Redraw are immediately usable.
         for (const region of response.regions) {
           if (!region.mask_png) continue;
-          void loadHtmlImage(region.mask_png)
+          void loadImage(region.mask_png)
             .then((img) => {
               if (detectedMaskImgsRef.current !== maskMap) return;
               maskMap.set(region.id, img);
@@ -731,7 +721,7 @@ export function RedrawEditorModal({
           preview_id: activeStep.previewId ?? undefined,
           points: nextPoints,
         });
-        const samMaskImg = await loadHtmlImage(result.mask_png);
+        const samMaskImg = await loadImage(result.mask_png);
         if (samBaseRef.current) {
           mctx.putImageData(samBaseRef.current, 0, 0);
         }
