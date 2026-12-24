@@ -552,3 +552,40 @@ def test_http_region_redraw_rejects_concurrent_request(tmp_path):
             release.set()
             t.join(timeout=5)
         assert first_result[0][0] == 200
+
+
+def test_region_edits_key_references_by_their_pixels_and_fill_the_modes_declared_roles(monkeypatch):
+    """Reference encodings are cached by key, so two different crops of one
+    size must never share a key; roles come from the mode's declaration."""
+    from types import SimpleNamespace
+
+    from imago import region_redraw
+    from imago.backends.registry import descriptor_for
+    from imago.workflow_config import WorkflowConfig
+
+    seen = []
+
+    class Backend:
+        def prepare_render(self, _runtime, request, **_kwargs):
+            seen.append(request.reference_keys)
+            return SimpleNamespace(sample_latent=lambda _seed: None, decode=lambda _latent: "decoded")
+
+    configs = []
+    monkeypatch.setattr(region_redraw, "resolve_execution_plan", lambda cfg: configs.append(cfg) or SimpleNamespace(
+        render=SimpleNamespace(conditioning=SimpleNamespace(protocol="edit")),
+    ))
+    monkeypatch.setattr(region_redraw, "resolve_backend", lambda _plan: Backend())
+    monkeypatch.setattr(region_redraw, "_cached_pipeline", lambda _cfg, _plan: object())
+    monkeypatch.setattr(region_redraw.RenderInputs, "from_config", staticmethod(lambda _cfg, _protocol: None))
+    monkeypatch.setattr(region_redraw, "redraw_settings", lambda _descriptor, _model: {})
+
+    descriptor = descriptor_for("qwen_image")
+    spec = region_redraw.RegionRedrawSpec(mask=np.ones((8, 8), dtype=bool), label="custom", mode="edit", model="m")
+    base = WorkflowConfig(loras=[], dit_model_name="qwen_image/qwen-image-2.1__bf16.safetensors")
+    for value in (0.25, 0.75):
+        crop = torch.full((1, 64, 64, 3), value)
+        assert region_redraw._run_crop_edit(base, descriptor, "m", crop, "make it red", spec, 7) == "decoded"
+
+    assert seen[0] != seen[1]
+    assert configs[0].reference_mode == "instruction"
+    assert [role for role, _, _ in configs[0].references] == [descriptor.reference_mode("instruction").roles[0].role]

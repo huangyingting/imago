@@ -257,17 +257,10 @@ class Ideogram46Runtime(ComponentRuntime):
             raise FileNotFoundError(
                 f"Ideogram 4.6 Magic Prompt requires the Magic Prompt LoRA at {lora_path}"
             )
-        if references:
-            ref_sig: tuple[Any, ...] = (
-                reference_keys
-                if len(reference_keys) == len(references)
-                else tuple(
-                    (tuple(ref.shape), round(float(ref.float().mean().item()), 6))
-                    for ref in references
-                )
-            )
-        else:
-            ref_sig = ()
+        ref_sig = (
+            tuple(reference_keys) if len(reference_keys) == len(references)
+            else tuple(image_ops.content_key(ref) for ref in references)
+        )
         cache_key = (
             lora_path, prompt, None if references else width, None if references else height, ref_sig, int(seed),
         )
