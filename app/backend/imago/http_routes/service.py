@@ -17,6 +17,7 @@ from ..stages import FINISH_SPECS, PRODUCT_SPECS, RENDER_SPECS
 from ..residency import RESIDENCY
 from ..components import COMPONENTS
 from ..backup import storage_status
+from . import requires
 
 
 logger = logging.getLogger(__name__)
@@ -76,18 +77,12 @@ class ServiceRoutes:
         self._json(HTTPStatus.OK, {"residency": RESIDENCY.status(), "components": COMPONENTS.status()})
         return
 
+    @requires("job_config")
     def _get_defaults(self, target: Any, parts: list[str]) -> None:
         if target.query:
             raise InvalidImageRequest(
                 "defaults does not accept query parameters"
             )
-        if self.job_config is None:
-            self._error(
-                HTTPStatus.NOT_FOUND,
-                "not_found",
-                "endpoint not found",
-            )
-            return
         with self.api._defaults_lock:
             payload = self.api._generation_defaults_payload(include_options=False)
             snapshot = replace(self.job_config, loras=list(self.job_config.loras))

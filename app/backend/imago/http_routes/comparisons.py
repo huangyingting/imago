@@ -24,19 +24,14 @@ from ..comparison_runs import (
 from ..image_catalog import InvalidImageRequest
 from ..jobs import JobNotFoundError
 from ..job_requests import InvalidJobRequest, SubmittedJobSchemaError
+from . import requires
 
 
 class ComparisonRoutes:
     """Model and LoRA comparison runs."""
 
+    @requires("submitted_jobs", "job_config")
     def _get_comparisons(self, target: Any, parts: list[str]) -> None:
-        if self.submitted_jobs is None or self.job_config is None:
-            self._error(
-                HTTPStatus.NOT_FOUND,
-                "not_found",
-                "comparison generation is not enabled",
-            )
-            return
         query = self._query(target.query, {"limit"})
         try:
             limit = int(query.get("limit", 20))
@@ -68,14 +63,8 @@ class ComparisonRoutes:
         )
         return
 
+    @requires("submitted_jobs", "job_config")
     def _get_comparison_export(self, target: Any, parts: list[str]) -> None:
-        if self.submitted_jobs is None or self.job_config is None:
-            self._error(
-                HTTPStatus.NOT_FOUND,
-                "not_found",
-                "comparison generation is not enabled",
-            )
-            return
         query = self._query(target.query, {"format"})
         export_format = query.get("format")
         if export_format not in {"json", "markdown"}:
@@ -126,18 +115,12 @@ class ComparisonRoutes:
         self.wfile.write(raw)
         return
 
+    @requires("submitted_jobs", "job_config")
     def _get_comparison(self, target: Any, parts: list[str]) -> None:
         if target.query:
             raise InvalidImageRequest(
                 "comparison detail does not accept query parameters"
             )
-        if self.submitted_jobs is None or self.job_config is None:
-            self._error(
-                HTTPStatus.NOT_FOUND,
-                "not_found",
-                "comparison generation is not enabled",
-            )
-            return
         try:
             run = self.comparisons.get(parts[2])
         except (OSError, sqlite3.DatabaseError):
@@ -322,19 +305,13 @@ class ComparisonRoutes:
             )
         return
 
+    @requires("submitted_jobs", "job_config")
     def _delete_comparison(self, parts: Any, target: Any) -> None:
         if target.query:
             self._error(
                 HTTPStatus.BAD_REQUEST,
                 "invalid_request",
                 "comparison deletion does not accept query parameters",
-            )
-            return
-        if self.submitted_jobs is None or self.job_config is None:
-            self._error(
-                HTTPStatus.NOT_FOUND,
-                "not_found",
-                "comparison generation is not enabled",
             )
             return
         with self.api._comparison_delete_lock:

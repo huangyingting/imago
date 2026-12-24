@@ -33,6 +33,7 @@ from ..workflow_runs import (
     preview_workflow_run,
     retry_workflow_run_item,
 )
+from . import requires
 
 
 
@@ -194,14 +195,8 @@ class WorkflowRoutes:
             0,
         )
 
+    @requires("submitted_jobs", "job_config")
     def _get_workflow_runs(self, target: Any, parts: list[str]) -> None:
-        if self.submitted_jobs is None or self.job_config is None:
-            self._error(
-                HTTPStatus.NOT_FOUND,
-                "not_found",
-                "workflow runs are not enabled",
-            )
-            return
         query = self._query(target.query, {"limit"})
         try:
             limit = int(query.get("limit", 20))
@@ -225,18 +220,12 @@ class WorkflowRoutes:
             },
         )
 
+    @requires("submitted_jobs", "job_config")
     def _get_workflow_run(self, target: Any, parts: list[str]) -> None:
         if target.query:
             raise InvalidImageRequest(
                 "workflow run detail does not accept query parameters"
             )
-        if self.submitted_jobs is None or self.job_config is None:
-            self._error(
-                HTTPStatus.NOT_FOUND,
-                "not_found",
-                "workflow runs are not enabled",
-            )
-            return
         try:
             run = self.workflow_runs.get(parts[2])
         except (OSError, sqlite3.DatabaseError):
@@ -427,18 +416,12 @@ class WorkflowRoutes:
         except (ImageNotFoundError, InvalidImageRequest, InvalidIdentityReference, OSError):
             return None
 
+    @requires("identity_references")
     def _post_workflow_run_export_references(
         self,
         parts: list[str],
         payload: Any,
     ) -> None:
-        if self.identity_references is None:
-            self._error(
-                HTTPStatus.NOT_FOUND,
-                "not_found",
-                "reference storage is not enabled",
-            )
-            return
         try:
             kind, selected_indices = parse_reference_export(payload)
         except InvalidWorkflowRunRequest as exc:
@@ -501,14 +484,8 @@ class WorkflowRoutes:
             },
         )
 
+    @requires("identity_references")
     def _post_workflow_references_from_images(self, payload: Any) -> None:
-        if self.identity_references is None:
-            self._error(
-                HTTPStatus.NOT_FOUND,
-                "not_found",
-                "reference storage is not enabled",
-            )
-            return
         if not isinstance(payload, dict):
             self._error(
                 HTTPStatus.BAD_REQUEST,
@@ -603,19 +580,13 @@ class WorkflowRoutes:
             },
         )
 
+    @requires("submitted_jobs", "job_config")
     def _delete_workflow_run(self, parts: list[str], target: Any) -> None:
         if target.query:
             self._error(
                 HTTPStatus.BAD_REQUEST,
                 "invalid_request",
                 "workflow run deletion does not accept query parameters",
-            )
-            return
-        if self.submitted_jobs is None or self.job_config is None:
-            self._error(
-                HTTPStatus.NOT_FOUND,
-                "not_found",
-                "workflow runs are not enabled",
             )
             return
         try:
