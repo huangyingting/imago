@@ -22,6 +22,7 @@ interface Props {
   options: ComposerOptions | null;
   allowedModels?: string[];
   styleReferenceEnabled: boolean;
+  structureControlEnabled?: boolean;
   matchedModelPreset?: ModelPresetOption | null;
   onSelectModelPreset?: (presetId: string) => void;
   onFieldChange: <K extends keyof GenerationFormValues>(field: K, value: GenerationFormValues[K]) => void;
@@ -32,11 +33,18 @@ interface Props {
   text: ComposerTranslate;
 }
 
-const ADVANCED_FIELDS = ["sampler", "scheduler", "cfg", "decodeVae", "vaeDegrid"] as const;
+const ADVANCED_FIELDS = [
+  "sampler",
+  "scheduler",
+  "cfg",
+  "promptAdherenceStrength",
+  "decodeVae",
+  "vaeDegrid",
+] as const;
 const CUSTOM_PRESET_ID = "__custom__";
 
 export function GenerationControls({
-  values, options, allowedModels, styleReferenceEnabled,
+  values, options, allowedModels, styleReferenceEnabled, structureControlEnabled = false,
   matchedModelPreset, onSelectModelPreset, onFieldChange,
   onRandomizeSeed, onBlur, errorFor, framing, text: c,
 }: Props) {
@@ -57,6 +65,16 @@ export function GenerationControls({
   // A fixed workflow is a complete sampling program the model declares.
   const fixedWorkflow = sampling.fixedWorkflow;
   const cfgAvailable = caps.supportsCfg;
+  const promptAdherenceAvailable = caps.supportsPromptAdherence;
+  const promptAdherenceDisabled = Boolean(
+    workflow?.unsupported?.includes("prompt_adherence") ||
+    styleReferenceEnabled ||
+    structureControlEnabled ||
+    values.visualRelayMode !== "off",
+  );
+  const promptAdherenceHint = c(
+    "Strengthens prompt adherence during text conditioning at zero extra render time (0 disables; 0.4 is tuned for Krea 2).",
+  );
   const decodeVaeAvailable = caps.supportsDecodeVae;
   const vaeDegridAvailable = caps.supportsVaeDegrid;
   const magicPromptAvailable = caps.supportsMagicPrompt;
@@ -381,6 +399,34 @@ export function GenerationControls({
             aria-describedby={description("cfg", errorFor("cfg"), cfgHint)}
           />
         </Field>
+        {promptAdherenceAvailable && (
+          <Field
+            id="prompt-adherence-strength"
+            label={c("Prompt adherence")}
+            inline
+            error={errorFor("promptAdherenceStrength")}
+            hint={promptAdherenceHint}
+          >
+            <input
+              id="prompt-adherence-strength"
+              type="number"
+              inputMode="decimal"
+              min={options?.limits.prompt_adherence_strength.min ?? 0}
+              max={options?.limits.prompt_adherence_strength.max ?? 2}
+              step="0.1"
+              disabled={promptAdherenceDisabled}
+              value={values.promptAdherenceStrength}
+              onChange={(event) => onFieldChange("promptAdherenceStrength", event.target.value)}
+              onBlur={() => onBlur("promptAdherenceStrength")}
+              aria-invalid={Boolean(errorFor("promptAdherenceStrength"))}
+              aria-describedby={description(
+                "prompt-adherence-strength",
+                errorFor("promptAdherenceStrength"),
+                promptAdherenceHint,
+              )}
+            />
+          </Field>
+        )}
         {decodeVaeAvailable && <Field
           id="decode-vae" label={c("Decode VAE")} inline error={errorFor("decodeVae")}
           hint={c("Controls final pixel decoding only. The model's own VAE still encodes images and references.")}

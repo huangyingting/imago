@@ -372,7 +372,7 @@ def _validate_runtime_settings(cfg: WorkflowConfig) -> None:
             raise ValueError(
                 f"negative-guidance-strength requires tiled-redraw-cfg={NEGATIVE_GUIDANCE_CFG:g}"
             )
-        if not cfg.negative_prompt.strip():
+        if not cfg.resolve_effective_negative_prompt().strip():
             raise ValueError(
                 "negative-guidance-strength requires a negative prompt"
             )

@@ -46,6 +46,7 @@ export interface GenerationFormValues {
   scheduler: "" | Scheduler;
   negativeGuidanceStrength: string;
   negativeGuidanceSteps: string;
+  promptAdherenceStrength: string;
   finalCleanup: boolean;
   finalCleanupStrength: string;
   restorationMode: RestorationMode;
@@ -361,6 +362,7 @@ export const INITIAL_GENERATION_FORM: GenerationFormValues = {
   scheduler: "",
   negativeGuidanceStrength: "",
   negativeGuidanceSteps: "",
+  promptAdherenceStrength: "0",
   finalCleanup: false,
   finalCleanupStrength: "",
   restorationMode: "off",
@@ -511,12 +513,13 @@ export function generationFormFromEnhancement(
 /** The base sampling fields of ``backend``'s published preset. */
 export function modelPresetFields(
   backend: ModelBackend,
-): Pick<GenerationFormValues, "steps" | "cfg" | "sampler" | "scheduler"> {
+): Pick<GenerationFormValues, "steps" | "cfg" | "sampler" | "scheduler" | "promptAdherenceStrength"> {
   return {
     steps: String(backend.default_steps),
     cfg: String(backend.default_cfg),
     sampler: backend.default_sampler,
     scheduler: backend.default_scheduler,
+    promptAdherenceStrength: String(backend.default_prompt_adherence_strength ?? 0),
   };
 }
 

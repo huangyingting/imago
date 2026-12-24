@@ -712,7 +712,7 @@ def test_workflow_defaults_match_the_json():
     assert cfg.resolve_size() == (2048, 2048)
     assert cfg.seed == 1099257494857840
     assert cfg.steps == 8 and cfg.cfg == 1.0
-    assert cfg.sampler_name == "er_sde" and cfg.scheduler == "simple"
+    assert cfg.sampler_name == "er_sde" and cfg.scheduler == "beta"
     # LoRAs belong to the model a profile or config selects.
     assert cfg.resolve_loras() == []
     assert cfg.tiled_redraw_upscale_by == 2.0 and cfg.tiled_redraw_seed == 82616517812345

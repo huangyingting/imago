@@ -80,6 +80,7 @@ export function useStyleReferences({
           steps: values.steps,
           cfg: values.cfg,
           negativeGuidanceStrength: values.negativeGuidanceStrength,
+          promptAdherenceStrength: values.promptAdherenceStrength,
           visualRelayMode: values.visualRelayMode,
           loras: values.loras,
           enhancementPreset: values.enhancementPreset,
@@ -95,6 +96,7 @@ export function useStyleReferences({
             steps: styleSettings.steps !== undefined ? String(styleSettings.steps) : values.steps,
             cfg: styleSettings.cfg !== undefined ? String(styleSettings.cfg) : values.cfg,
             negativeGuidanceStrength: "0",
+            promptAdherenceStrength: "0",
             visualRelayMode: "off",
             loras: values.loras.filter(({ name }) =>
               styleReferenceCompatiblePaths.has(name)

@@ -198,7 +198,7 @@ class WorkflowConfig:
     seed_variance_granularity: str = PIPELINE_DEFAULTS["seed_variance_granularity"]
     seed_variance_mask_percent: float = PIPELINE_DEFAULTS["seed_variance_mask_percent"]
     seed_variance_mask_starts_at: str = PIPELINE_DEFAULTS["seed_variance_mask_starts_at"]
-    prompt_adherence_strength: float = PIPELINE_DEFAULTS["prompt_adherence_strength"]
+    prompt_adherence_strength: float = 0.0
     prompt_adherence_text_scale: float = PIPELINE_DEFAULTS["prompt_adherence_text_scale"]
     negative_guidance_strength: float = PIPELINE_DEFAULTS["negative_guidance_strength"]
     negative_guidance_steps: int = PIPELINE_DEFAULTS["negative_guidance_steps"]
