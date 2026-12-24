@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Hashable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Sequence
@@ -375,19 +376,26 @@ class QwenImageRuntime(ComponentRuntime):
         *,
         reference_keys: tuple[str, ...] | None = None,
     ) -> tuple[Tensor, list[int]]:
-        prompts = self.role_cache("text_encoder", "prompts", max_entries=16)
+        prompts = self.role_cache("text_encoder", "prompts", max_entries=16, max_bytes=256 * 1024**2)
+        # Reference images are remembered by content (``reference_keys``) and
+        # the size they were encoded at; ad-hoc images are not remembered.
         if not vlm_images:
-            cached = prompts.get(prompt)
-            if cached is not None:
-                return cached[0], list(cached[1])
+            key: Hashable | None = prompt
+        elif reference_keys is not None:
+            key = (prompt, tuple(reference_keys), tuple(tuple(image.shape) for image in vlm_images))
+        else:
+            key = None
+        cached = prompts.get(key) if key is not None else None
+        if cached is not None:
+            return cached[0], list(cached[1])
         cond, slots = encode_text(
             self.text_encoder,
             prompt,
             vlm_images,
             reference_keys=reference_keys,
         )
-        if not vlm_images:
-            prompts.put(prompt, (cond, list(slots)))
+        if key is not None:
+            prompts.put(key, (cond, list(slots)))
         return cond, slots
 
     @torch.no_grad()
