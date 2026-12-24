@@ -13,8 +13,15 @@
       "category": "restoration",
       "execution_mode": "per_image",
       "required_reference_mode": "instruction",
-      "produces": ["restored", "photo"],
-      "accepts": ["photo", "restored", "any"],
+      "produces": [
+        "restored",
+        "photo"
+      ],
+      "accepts": [
+        "photo",
+        "restored",
+        "any"
+      ],
       "slots": [
         {
           "key": "photo",
@@ -37,8 +44,12 @@
       "default_prompt": "Restore {{photo}} into a clean, sharp, high-resolution photograph: completely remove scratches, creases, dust specks, water stains, and paper tears; recover crisp natural facial details, clothing textures, and background clarity; restore realistic natural colors and balanced tonal contrast while strictly preserving every person's exact facial identity, expression, clothing, pose, and original composition.",
       "defaults": {
         "use_source_size": true,
-        "toggles": { "snapback": false },
-        "seed_strategy": "fixed"
+        "toggles": {
+          "snapback": false
+        },
+        "seed_strategy": "fixed",
+        "draft": true,
+        "reference_resolution": 1536
       }
     },
     {
@@ -54,8 +65,17 @@
       "category": "restoration",
       "execution_mode": "per_image",
       "required_reference_mode": "instruction",
-      "produces": ["restored", "photo"],
-      "accepts": ["photo", "portrait", "product", "restored", "any"],
+      "produces": [
+        "restored",
+        "photo"
+      ],
+      "accepts": [
+        "photo",
+        "portrait",
+        "product",
+        "restored",
+        "any"
+      ],
       "slots": [
         {
           "key": "photo",
@@ -78,8 +98,12 @@
       "default_prompt": "Gently clean up {{photo}} by removing dust spots, small scratches, stray hairs, and minor surface flaws while leaving the lighting, color grading, facial features, and untouched background completely unchanged.",
       "defaults": {
         "use_source_size": true,
-        "toggles": { "snapback": true },
-        "seed_strategy": "fixed"
+        "toggles": {
+          "snapback": true
+        },
+        "seed_strategy": "fixed",
+        "draft": true,
+        "reference_resolution": 1536
       }
     },
     {
@@ -95,8 +119,15 @@
       "category": "restoration",
       "execution_mode": "per_image",
       "required_reference_mode": "instruction",
-      "produces": ["restored", "photo"],
-      "accepts": ["restored", "photo", "any"],
+      "produces": [
+        "restored",
+        "photo"
+      ],
+      "accepts": [
+        "restored",
+        "photo",
+        "any"
+      ],
       "slots": [
         {
           "key": "photo",
@@ -134,17 +165,29 @@
             {
               "value": "natural true-to-life daylight color with accurate skin tones",
               "label": "Natural true-to-life daylight",
-              "i18n": { "zh-CN": { "label": "真实自然日光还原" } }
+              "i18n": {
+                "zh-CN": {
+                  "label": "真实自然日光还原"
+                }
+              }
             },
             {
               "value": "subtle archival Kodachrome film color palette",
               "label": "Archival Kodachrome film",
-              "i18n": { "zh-CN": { "label": "复古柯达胶片色彩" } }
+              "i18n": {
+                "zh-CN": {
+                  "label": "复古柯达胶片色彩"
+                }
+              }
             },
             {
               "value": "crisp modern balanced photographic color",
               "label": "Crisp modern photo color",
-              "i18n": { "zh-CN": { "label": "通透现代摄影色彩" } }
+              "i18n": {
+                "zh-CN": {
+                  "label": "通透现代摄影色彩"
+                }
+              }
             }
           ]
         }
@@ -152,8 +195,12 @@
       "default_prompt": "Transform {{photo}} from monochrome or sepia into a full-color photograph using {{color_style}}: completely neutralize all sepia, yellow, or faded gray casts; render realistic natural skin tones, hair, fabric dyes, foliage, sky, and environmental colors while strictly preserving every person's exact facial identity, expression, pose, clothing details, and original framing.",
       "defaults": {
         "use_source_size": true,
-        "toggles": { "snapback": false },
-        "seed_strategy": "fixed"
+        "toggles": {
+          "snapback": false
+        },
+        "seed_strategy": "fixed",
+        "draft": true,
+        "reference_resolution": 1536
       }
     },
     {
@@ -169,8 +216,17 @@
       "category": "restoration",
       "execution_mode": "per_image",
       "required_reference_mode": "instruction",
-      "produces": ["restored", "photo"],
-      "accepts": ["photo", "portrait", "restored", "scene", "any"],
+      "produces": [
+        "restored",
+        "photo"
+      ],
+      "accepts": [
+        "photo",
+        "portrait",
+        "restored",
+        "scene",
+        "any"
+      ],
       "slots": [
         {
           "key": "photo",
@@ -211,8 +267,12 @@
       "default_prompt": "Cleanly remove {{remove_target}} from {{photo}} and seamlessly reconstruct the occluded background textures, architecture, and ground surfaces to match the surrounding lighting and perspective. Leave the main subject, faces, colors, exposure, and all untouched regions completely unchanged.",
       "defaults": {
         "use_source_size": true,
-        "toggles": { "snapback": true },
-        "seed_strategy": "fixed"
+        "toggles": {
+          "snapback": true
+        },
+        "seed_strategy": "fixed",
+        "draft": true,
+        "reference_resolution": 1536
       }
     },
     {
@@ -228,8 +288,18 @@
       "category": "restoration",
       "execution_mode": "per_image",
       "required_reference_mode": "instruction",
-      "produces": ["photo", "scene"],
-      "accepts": ["photo", "portrait", "product", "restored", "scene", "any"],
+      "produces": [
+        "photo",
+        "scene"
+      ],
+      "accepts": [
+        "photo",
+        "portrait",
+        "product",
+        "restored",
+        "scene",
+        "any"
+      ],
       "slots": [
         {
           "key": "photo",
@@ -267,27 +337,47 @@
             {
               "value": "warm golden-hour sunset sunlight with soft directional rim glow",
               "label": "Golden-hour sunset",
-              "i18n": { "zh-CN": { "label": "暖金落日黄金时刻" } }
+              "i18n": {
+                "zh-CN": {
+                  "label": "暖金落日黄金时刻"
+                }
+              }
             },
             {
               "value": "cool cinematic blue-hour twilight with warm glowing practical lights",
               "label": "Cinematic blue hour",
-              "i18n": { "zh-CN": { "label": "电影感蓝调黄昏 + 暖色灯光" } }
+              "i18n": {
+                "zh-CN": {
+                  "label": "电影感蓝调黄昏 + 暖色灯光"
+                }
+              }
             },
             {
               "value": "clean soft Scandinavian overcast daylight with balanced contrast",
               "label": "Clean Nordic daylight",
-              "i18n": { "zh-CN": { "label": "清透北欧柔和漫射光" } }
+              "i18n": {
+                "zh-CN": {
+                  "label": "清透北欧柔和漫射光"
+                }
+              }
             },
             {
               "value": "sculpted warm indoor window key light with soft natural shadows",
               "label": "Warm sculpted window light",
-              "i18n": { "zh-CN": { "label": "质感室内暖调斜射窗光" } }
+              "i18n": {
+                "zh-CN": {
+                  "label": "质感室内暖调斜射窗光"
+                }
+              }
             },
             {
               "value": "bright crisp clear-sky Mediterranean afternoon sunlight",
               "label": "Clear afternoon sunlight",
-              "i18n": { "zh-CN": { "label": "晴朗通透午后阳光" } }
+              "i18n": {
+                "zh-CN": {
+                  "label": "晴朗通透午后阳光"
+                }
+              }
             }
           ]
         }
@@ -295,8 +385,12 @@
       "default_prompt": "Relight {{photo}} with {{lighting}}, updating shadows, highlights, sky atmosphere, and ambient light wrap naturally across the scene while strictly preserving every person's exact facial identity, clothing, pose, architecture, and original composition.",
       "defaults": {
         "use_source_size": true,
-        "toggles": { "snapback": false },
-        "seed_strategy": "fixed"
+        "toggles": {
+          "snapback": false
+        },
+        "seed_strategy": "fixed",
+        "draft": true,
+        "reference_resolution": 1536
       }
     }
   ]

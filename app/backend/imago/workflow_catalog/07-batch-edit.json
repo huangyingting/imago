@@ -13,8 +13,12 @@
       "category": "batch-edit",
       "execution_mode": "prompt_file",
       "required_reference_mode": "instruction",
-      "produces": ["photo"],
-      "accepts": ["any"],
+      "produces": [
+        "photo"
+      ],
+      "accepts": [
+        "any"
+      ],
       "slots": [
         {
           "key": "references",
@@ -39,8 +43,11 @@
         "use_source_size": false,
         "width": 1024,
         "height": 1536,
-        "toggles": { "snapback": false },
-        "seed_strategy": "incremental"
+        "toggles": {
+          "snapback": false
+        },
+        "seed_strategy": "incremental",
+        "draft": true
       }
     }
   ]

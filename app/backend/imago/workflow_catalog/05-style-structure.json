@@ -13,8 +13,18 @@
       "category": "style-structure",
       "execution_mode": "prompt_file",
       "required_reference_mode": "style",
-      "produces": ["stylized", "art", "photo"],
-      "accepts": ["art", "photo", "portrait", "scene", "any"],
+      "produces": [
+        "stylized",
+        "art",
+        "photo"
+      ],
+      "accepts": [
+        "art",
+        "photo",
+        "portrait",
+        "scene",
+        "any"
+      ],
       "slots": [
         {
           "key": "style",
@@ -56,7 +66,8 @@
         "use_source_size": false,
         "width": 1024,
         "height": 1024,
-        "seed_strategy": "incremental"
+        "seed_strategy": "incremental",
+        "draft": true
       }
     },
     {
@@ -72,8 +83,16 @@
       "category": "style-structure",
       "execution_mode": "fanout",
       "required_reference_mode": "structure",
-      "produces": ["scene", "design"],
-      "accepts": ["photo", "scene", "design", "any"],
+      "produces": [
+        "scene",
+        "design"
+      ],
+      "accepts": [
+        "photo",
+        "scene",
+        "design",
+        "any"
+      ],
       "slots": [
         {
           "key": "structure",
@@ -97,42 +116,66 @@
         {
           "id": "style-minimalist-oak",
           "label": "Warm Minimalist Oak",
-          "i18n": { "zh-CN": { "label": "温暖极简原木风" } },
+          "i18n": {
+            "zh-CN": {
+              "label": "温暖极简原木风"
+            }
+          },
           "prompt": "Architectural interior photograph of the exact space in warm minimalist Scandinavian style, pale brushed oak flooring, limewash off-white walls, soft bouclé seating, diffused natural daylight, clean serene proportions, editorial interior design photography.",
           "enabled": true
         },
         {
           "id": "style-french-cream",
           "label": "Parisian Cream Classic",
-          "i18n": { "zh-CN": { "label": "法式奶油复古风" } },
+          "i18n": {
+            "zh-CN": {
+              "label": "法式奶油复古风"
+            }
+          },
           "prompt": "Refined Parisian French-cream interior redesign of the exact room, delicate wall wainscoting molding, chevron light parquet wood, soft ivory drapery, sculpted alabaster fixtures, warm airy morning light, architectural digest aesthetic.",
           "enabled": true
         },
         {
           "id": "style-japandi",
           "label": "Japandi Natural Timber",
-          "i18n": { "zh-CN": { "label": "日式侘寂原木风" } },
+          "i18n": {
+            "zh-CN": {
+              "label": "日式侘寂原木风"
+            }
+          },
           "prompt": "Tranquil Japandi interior transformation of the exact layout, warm cedar timber slats, matte travertine stone, low minimalist furnishings, paper lantern glow, soft filtered sunlight, harmonious wabi-sabi textures.",
           "enabled": true
         },
         {
           "id": "style-dark-luxury",
           "label": "Modern Dark Marble Luxury",
-          "i18n": { "zh-CN": { "label": "意式暗调奢石风" } },
+          "i18n": {
+            "zh-CN": {
+              "label": "意式暗调奢石风"
+            }
+          },
           "prompt": "Contemporary luxury dark-mode interior redesign of the exact architecture, fluted walnut millwork, honed dark veined marble, warm recessed architectural strip lighting, leather and bronze accents, moody upscale evening ambiance.",
           "enabled": true
         },
         {
           "id": "style-industrial-loft",
           "label": "Urban Industrial Loft",
-          "i18n": { "zh-CN": { "label": "城市轻工业洛夫特" } },
+          "i18n": {
+            "zh-CN": {
+              "label": "城市轻工业洛夫特"
+            }
+          },
           "prompt": "Architectural loft restyling of the exact space, warm exposed brick and smooth microcement surfaces, matte black steel framing, cognac leather and aged timber accents, crisp natural daylight, authentic material patina.",
           "enabled": true
         },
         {
           "id": "style-neo-chinese",
           "label": "Contemporary Neo-Chinese",
-          "i18n": { "zh-CN": { "label": "现代诗意新中式" } },
+          "i18n": {
+            "zh-CN": {
+              "label": "现代诗意新中式"
+            }
+          },
           "prompt": "Poetic modern Neo-Chinese interior redesign of the exact room, refined dark elm woodwork, textured celadon and rice-paper tones, restrained ceramic accents, soft natural daylight casting gentle shadows, serene gallery atmosphere.",
           "enabled": true
         }
@@ -143,7 +186,8 @@
         "height": 1024,
         "reference_variant": "fast",
         "reference_strength": 1.0,
-        "seed_strategy": "incremental"
+        "seed_strategy": "incremental",
+        "draft": true
       }
     }
   ]

@@ -1,0 +1,349 @@
+"""Tests for conversational multi-turn image editing sessions (/v1/edit-sessions)."""
+
+from __future__ import annotations
+
+import io
+import json
+from pathlib import Path
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+from PIL import Image, PngImagePlugin
+
+from imago.http_api import HttpApiServer
+from imago.image_catalog import ImageCatalog
+from imago.jobs import SubmittedJobQueue
+from imago.metadata import PNG_KEY, SCHEMA, SCHEMA_VERSION
+from imago.runtime_status import RuntimeStatus
+from imago.workflow_config import WorkflowConfig
+
+
+IDEOGRAM_MODEL = "ideogram46/ideogram_4.6_bf16.safetensors"
+QWEN_MODEL = "qwen_image/qwen-image-2.1__bf16.safetensors"
+
+
+def _png_bytes(
+    size: tuple[int, int] = (512, 512),
+    color: tuple[int, int, int] = (100, 140, 200),
+    *,
+    manifest: dict | None = None,
+) -> bytes:
+    buf = io.BytesIO()
+    pnginfo = None
+    if manifest is not None:
+        pnginfo = PngImagePlugin.PngInfo()
+        pnginfo.add_text(PNG_KEY, json.dumps(manifest))
+    Image.new("RGB", size, color).save(buf, format="PNG", pnginfo=pnginfo)
+    return buf.getvalue()
+
+
+def _base_config(tmp_path: Path) -> WorkflowConfig:
+    model_root = tmp_path / "models"
+    stub_files = [
+        f"diffusion_models/{IDEOGRAM_MODEL}",
+        f"diffusion_models/{QWEN_MODEL}",
+        "text_encoders/qwen3-vl-8b__bf16.safetensors",
+        "text_encoders/qwen3-4b__bf16.safetensors",
+        "text_encoders/qwen3-4b.tokenizer.json",
+        "vae/qwen-image-64ch-rgba__f32.safetensors",
+        "vae/flux2-vae__f32.safetensors",
+        "vae/qwen-image-16ch__bf16.safetensors",
+        "vae/flux1-ae__f32.safetensors",
+    ]
+    for rel in stub_files:
+        path = model_root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"stub")
+    return WorkflowConfig(
+        model_root=str(model_root),
+        dit_model_name=QWEN_MODEL,
+        output_dir=str(tmp_path / "source_out"),
+        job_output_dir=str(tmp_path / "job_out"),
+        width=1024,
+        height=1024,
+        steps=25,
+        cfg=1.0,
+        sampler_name="euler",
+        scheduler="simple",
+        loras=[],
+        decode_vae_name=None,
+    )
+
+
+def _http_json(
+    url: str,
+    *,
+    method: str = "GET",
+    payload: object | None = None,
+    raw_bytes: bytes | None = None,
+    content_type: str = "application/json",
+) -> tuple[int, dict | None]:
+    data = raw_bytes if raw_bytes is not None else (
+        json.dumps(payload).encode("utf-8") if payload is not None else None
+    )
+    headers = {"Content-Type": content_type} if data is not None else {}
+    req = Request(url, data=data, headers=headers, method=method)
+    try:
+        with urlopen(req, timeout=10) as resp:
+            body = resp.read()
+            return resp.status, json.loads(body.decode("utf-8")) if body else None
+    except HTTPError as exc:
+        body = exc.read()
+        return exc.code, json.loads(body.decode("utf-8")) if body else None
+
+
+def test_edit_session_multi_turn_branching_extra_refs_and_promotion(tmp_path: Path):
+    cfg = _base_config(tmp_path)
+    source_out = Path(cfg.output_dir)
+    job_out = Path(cfg.job_output_dir)
+    state_dir = tmp_path / "state"
+    source_out.mkdir(parents=True)
+    job_out.mkdir(parents=True)
+    state_dir.mkdir(parents=True)
+
+    catalog = ImageCatalog(source_out, state_dir, job_out)
+    status = RuntimeStatus("serve")
+    queue = SubmittedJobQueue(state_dir / "submitted-jobs.sqlite3")
+
+    with HttpApiServer(
+        "127.0.0.1",
+        0,
+        catalog,
+        status,
+        submitted_jobs=queue,
+        job_config=cfg,
+        backfill_thumbnails=False,
+    ) as api:
+        host, port = api.address
+        base = f"http://{host}:{port}"
+
+        # Upload source photo and an extra reference photo
+        code, up_src = _http_json(
+            f"{base}/v1/edit-references?kind=source",
+            method="POST",
+            raw_bytes=_png_bytes((1536, 1024), (80, 120, 160)),
+            content_type="image/png",
+        )
+        assert code == 201
+        src_ref = up_src["reference"]["id"]
+
+        code, up_extra = _http_json(
+            f"{base}/v1/edit-references?kind=source",
+            method="POST",
+            raw_bytes=_png_bytes((512, 512), (200, 80, 80)),
+            content_type="image/png",
+        )
+        assert code == 201
+        extra_ref = up_extra["reference"]["id"]
+
+        # 1. Create conversational edit session
+        code, created = _http_json(
+            f"{base}/v1/edit-sessions",
+            method="POST",
+            payload={
+                "title": "Evening jacket test",
+                "source_reference_id": src_ref,
+                "model": IDEOGRAM_MODEL,
+                "reference_resolution": 1536,
+            },
+        )
+        assert code == 201, created
+        session = created["session"]
+        session_id = session["id"]
+        assert session["source_reference_id"] == src_ref
+        assert session["source_width"] == 1536
+        assert session["source_height"] == 1024
+        assert session["base_recovered"] is False
+        assert session["model"] == IDEOGRAM_MODEL
+        assert session["mode"] == "instruction"
+        assert session["output_subdir"] == f"edits/{session_id}"
+        assert session["turns"] == []
+
+        # 2. Submit Turn 0 against the original source photo
+        code, t0_body = _http_json(
+            f"{base}/v1/edit-sessions/{session_id}/turns",
+            method="POST",
+            payload={
+                "instruction": "Change the sky in {{source}} to golden hour sunset.",
+                "seed": 42,
+            },
+        )
+        assert code == 202
+        t0 = t0_body["turn"]
+        assert t0["index"] == 0
+        assert t0["parent_turn_id"] is None
+        assert t0["draft"] is True
+        assert t0["compiled_prompt"] == "Change the sky in image 1 to golden hour sunset."
+        assert t0["state"] == "queued"
+
+        # Attempting to chain from Turn 0 before it finishes fails with 400
+        code, _ = _http_json(
+            f"{base}/v1/edit-sessions/{session_id}/turns",
+            method="POST",
+            payload={
+                "instruction": "Now add warm café bokeh lights.",
+                "parent_turn_id": t0["id"],
+            },
+        )
+        assert code == 400
+
+        # Complete Turn 0 with a base-resolution output PNG
+        claimed0 = queue.claim_next()
+        assert claimed0 is not None and claimed0.job_id == t0["job_id"]
+        assert claimed0.config_snapshot["draft"] is True
+        out_dir = job_out / "edits" / session_id
+        out_dir.mkdir(parents=True, exist_ok=True)
+        t0_path = out_dir / "turn0.png"
+        t0_path.write_bytes(_png_bytes((1536, 1024), (220, 140, 80)))
+        queue.complete(claimed0.job_id, [str(t0_path)])
+
+        # 3. Submit Turn 1 chained from Turn 0 with an extra reference attachment
+        code, t1_body = _http_json(
+            f"{base}/v1/edit-sessions/{session_id}/turns",
+            method="POST",
+            payload={
+                "instruction": "Keep {{source}} intact and dress the subject in the jacket from {{ref2}}.",
+                "parent_turn_id": t0["id"],
+                "extra_reference_ids": [extra_ref],
+                "model": QWEN_MODEL,
+                "seed": 43,
+            },
+        )
+        assert code == 202
+        t1 = t1_body["turn"]
+        assert t1["index"] == 1
+        assert t1["parent_turn_id"] == t0["id"]
+        assert t1["extra_reference_ids"] == [extra_ref]
+        # Turn 0 output was automatically ingested as a reusable source reference
+        t0_refreshed = t1_body["session"]["turns"][0]
+        assert t0_refreshed["result_reference_id"]
+        assert t1["input_reference_id"] == t0_refreshed["result_reference_id"]
+        # Prompt placeholders resolved using Qwen's prompt_reference_template ("<imageN>")
+        assert "<image1>" in t1["compiled_prompt"]
+        assert "<image2>" in t1["compiled_prompt"]
+
+        # 4. Branch Turn 2 directly from Turn 0 (sibling of Turn 1)
+        code, t2_body = _http_json(
+            f"{base}/v1/edit-sessions/{session_id}/turns",
+            method="POST",
+            payload={
+                "instruction": "Turn the scene into moody rain at night.",
+                "parent_turn_id": t0["id"],
+                "seed": 44,
+            },
+        )
+        assert code == 202
+        t2 = t2_body["turn"]
+        assert t2["parent_turn_id"] == t0["id"]
+        assert t2["input_reference_id"] == t0_refreshed["result_reference_id"]
+
+        # 5. Promote succeeded Turn 0 to final 4K output
+        code, promo = _http_json(
+            f"{base}/v1/edit-sessions/{session_id}/turns/{t0['id']}/promote",
+            method="POST",
+            payload={},
+        )
+        assert code == 202
+        assert promo["job"]["state"] == "queued"
+        t0_after = promo["session"]["turns"][0]
+        assert len(t0_after["promoted_jobs"]) == 1
+        assert t0_after["promoted_jobs"][0]["job_id"] == promo["job"]["id"]
+
+        # Promoting unfinished Turn 1 returns 400
+        code, _ = _http_json(
+            f"{base}/v1/edit-sessions/{session_id}/turns/{t1['id']}/promote",
+            method="POST",
+            payload={},
+        )
+        assert code == 400
+
+        # 6. References owned by the session are protected from pruning
+        protected = api.edit_sessions.protected_reference_ids()
+        assert src_ref in protected
+        assert extra_ref in protected
+        assert t0_refreshed["result_reference_id"] in protected
+
+        # 7. List sessions returns summary without turns; detail returns turns
+        code, listed = _http_json(f"{base}/v1/edit-sessions")
+        assert code == 200
+        assert len(listed["sessions"]) == 1
+        assert listed["sessions"][0]["id"] == session_id
+        assert listed["sessions"][0]["turn_count"] == 3
+        assert "turns" not in listed["sessions"][0]
+
+        # 8. Delete session removes it cleanly
+        code, _ = _http_json(f"{base}/v1/edit-sessions/{session_id}", method="DELETE")
+        assert code == 204
+        code, _ = _http_json(f"{base}/v1/edit-sessions/{session_id}")
+        assert code == 404
+
+
+def test_edit_session_recovers_pre_upscale_base_from_promoted_gallery_image(
+    tmp_path: Path,
+):
+    cfg = _base_config(tmp_path)
+    source_out = Path(cfg.output_dir)
+    job_out = Path(cfg.job_output_dir)
+    state_dir = tmp_path / "state"
+    source_out.mkdir(parents=True)
+    job_out.mkdir(parents=True)
+    state_dir.mkdir(parents=True)
+
+    catalog = ImageCatalog(source_out, state_dir, job_out)
+    status = RuntimeStatus("serve")
+    queue = SubmittedJobQueue(state_dir / "submitted-jobs.sqlite3")
+
+    # Seed a completed 1280x960 draft job on disk
+    draft_job = queue.submit(
+        {"prompt": "Studio portrait", "draft": True, "params": {"seed": 7}},
+        cfg,
+    )
+    claimed = queue.claim_next()
+    assert claimed is not None and claimed.job_id == draft_job.job_id
+    draft_path = job_out / "draft_base.png"
+    draft_path.write_bytes(_png_bytes((1280, 960), (60, 90, 130)))
+    queue.complete(draft_job.job_id, [str(draft_path)])
+
+    # Write a 4K promoted gallery image whose manifest points back to draft_job.job_id
+    promoted_path = job_out / "promoted_4k.png"
+    promoted_path.write_bytes(
+        _png_bytes(
+            (3840, 2880),
+            (65, 95, 135),
+            manifest={
+                "schema": SCHEMA,
+                "schema_version": SCHEMA_VERSION,
+                "promoted_from": draft_job.job_id,
+            },
+        )
+    )
+    promoted_record = catalog.resolve_output_path(str(promoted_path))
+    assert promoted_record is not None
+
+    with HttpApiServer(
+        "127.0.0.1",
+        0,
+        catalog,
+        status,
+        submitted_jobs=queue,
+        job_config=cfg,
+        backfill_thumbnails=False,
+    ) as api:
+        host, port = api.address
+        base = f"http://{host}:{port}"
+
+        code, created = _http_json(
+            f"{base}/v1/edit-sessions",
+            method="POST",
+            payload={"source_image_id": promoted_record.image_id},
+        )
+        assert code == 201
+        session = created["session"]
+        # Automatically recovered the 1280x960 pre-upscale draft PNG instead of re-editing the 4K image!
+        assert session["base_recovered"] is True
+        assert session["recovered_from_job_id"] == draft_job.job_id
+        assert session["source_width"] == 1280
+        assert session["source_height"] == 960
+        assert session["original_width"] == 3840
+        assert session["original_height"] == 2880
+        assert session["source_image_id"] == promoted_record.image_id

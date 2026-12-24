@@ -527,7 +527,14 @@ def _compile_job_request(
         "params": params,
         "output": output,
     }
-    if settings.get("seedvr2") is not None:
+    is_draft = bool(settings.get("draft", False))
+    if ref_mode is not None and ref_mode.alpha_output:
+        is_draft = False
+    if is_draft:
+        request["draft"] = True
+    elif settings.get("enhancement_preset"):
+        request["enhancement"] = {"preset": settings["enhancement_preset"]}
+    elif settings.get("seedvr2") is not None:
         request["enhancement"] = {
             "seedvr2": {"enabled": bool(settings["seedvr2"])}
         }
@@ -914,6 +921,35 @@ def summarize_workflow_run(
                         **({"image": record} if record is not None else {}),
                     }
                 )
+            promoted_jobs = []
+            for p_id in item.get("promote_job_ids") or ():
+                pjob = jobs_by_id.get(p_id) if isinstance(p_id, str) else None
+                if pjob is None:
+                    continue
+                p_outputs = []
+                for p_path in pjob.result_paths:
+                    p_record = image_lookup(p_path) if image_lookup is not None else None
+                    p_outputs.append(
+                        {
+                            "path": p_path,
+                            **({"image": p_record} if p_record is not None else {}),
+                        }
+                    )
+                promoted_jobs.append(
+                    {
+                        "job_id": pjob.job_id,
+                        "state": pjob.state,
+                        "error": pjob.error,
+                        "created_at": pjob.created_at,
+                        "finished_at": pjob.finished_at,
+                        "outputs": p_outputs,
+                    }
+                )
+            item_is_draft = (
+                bool(job.config_snapshot.get("draft"))
+                if job is not None and isinstance(job.config_snapshot, Mapping)
+                else bool((item.get("request") or {}).get("draft", False))
+            )
             hydrated_items.append(
                 {
                     "index": item["index"],
@@ -931,10 +967,12 @@ def summarize_workflow_run(
                     "job_id": job_id,
                     "attempts": len(item.get("job_history") or ([job_id] if job_id else [])),
                     "state": state,
+                    "draft": item_is_draft,
                     "error": error,
                     "created_at": created_at,
                     "finished_at": finished_at,
                     "outputs": outputs,
+                    "promoted_jobs": promoted_jobs,
                 }
             )
 
@@ -990,11 +1028,16 @@ class WorkflowRunStore(RunStore):
 
     @staticmethod
     def job_ids(run: dict[str, Any]) -> set[str]:
-        return {
-            item["job_id"]
-            for item in run.get("items") or ()
-            if isinstance(item, dict) and isinstance(item.get("job_id"), str)
-        }
+        ids: set[str] = set()
+        for item in run.get("items") or ():
+            if not isinstance(item, dict):
+                continue
+            if isinstance(item.get("job_id"), str):
+                ids.add(item["job_id"])
+            for p_id in item.get("promote_job_ids") or ():
+                if isinstance(p_id, str):
+                    ids.add(p_id)
+        return ids
 
     def create(
         self,
@@ -1152,3 +1195,175 @@ def cancel_workflow_run_queued_jobs(
     if changed:
         run = runs.update({**run, "items": items})
     return run, cancelled
+
+
+def promote_workflow_run_items(
+    run_id: str,
+    payload: object,
+    *,
+    runs: WorkflowRunStore,
+    submitted_jobs: SubmittedJobQueue,
+    base_config: WorkflowConfig,
+) -> tuple[dict[str, Any], list[str]]:
+    """Promote succeeded base-draft items of ``run_id`` to final 4K output."""
+    if payload is None:
+        payload = {}
+    if not isinstance(payload, Mapping):
+        raise InvalidWorkflowRunRequest("promote payload must be a JSON object")
+    unknown = set(payload) - {"item_indices", "enhancement"}
+    if unknown:
+        raise InvalidWorkflowRunRequest(
+            f"unknown promote field: {sorted(unknown)[0]}"
+        )
+
+    run = runs.get(run_id)
+    items = [dict(item) for item in (run.get("items") or ())]
+    raw_indices = payload.get("item_indices")
+    if raw_indices is None:
+        target_indices = list(range(len(items)))
+    else:
+        if not isinstance(raw_indices, list) or not raw_indices:
+            raise InvalidWorkflowRunRequest(
+                "item_indices must be a non-empty list of item indices"
+            )
+        target_indices = []
+        seen: set[int] = set()
+        for value in raw_indices:
+            if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value < len(items):
+                raise InvalidWorkflowRunRequest(f"invalid item index: {value!r}")
+            if value not in seen:
+                seen.add(value)
+                target_indices.append(value)
+
+    enhancement_override = payload.get("enhancement")
+    requests: list[dict[str, Any]] = []
+    selected_indices: list[int] = []
+    for idx in target_indices:
+        item = items[idx]
+        job_id = item.get("job_id")
+        if not isinstance(job_id, str):
+            continue
+        try:
+            job = submitted_jobs.get(job_id)
+        except JobNotFoundError:
+            continue
+        if (
+            job.state != "succeeded"
+            or not job.config_snapshot
+            or not job.config_snapshot.get("draft")
+        ):
+            continue
+        req: dict[str, Any] = {
+            "prompt": job.prompt,
+            "promote": job.job_id,
+            "params": {"seed": job.config_snapshot["seed"]},
+            "output": {"subdir": str(run["output_subdir"])},
+        }
+        if enhancement_override is not None:
+            req["enhancement"] = enhancement_override
+        requests.append(req)
+        selected_indices.append(idx)
+
+    if not requests:
+        raise InvalidWorkflowRunRequest(
+            "no succeeded draft items are available to promote"
+        )
+
+    updated_run: dict[str, Any] | None = None
+    promoted_job_ids: list[str] = []
+
+    def persist_promotions(
+        staged: Sequence[SubmittedJob],
+        transaction: sqlite3.Connection,
+    ) -> None:
+        nonlocal updated_run, promoted_job_ids
+        promoted_job_ids = [job.job_id for job in staged]
+        for idx, pjob in zip(selected_indices, staged, strict=True):
+            item = dict(items[idx])
+            item["promote_job_ids"] = [
+                *(item.get("promote_job_ids") or ()),
+                pjob.job_id,
+            ]
+            items[idx] = item
+        updated_run = runs.update(
+            {**run, "items": items},
+            connection=transaction,
+        )
+
+    submitted_jobs.submit_many(
+        requests,
+        base_config,
+        before_commit=persist_promotions,
+    )
+    if updated_run is None:
+        raise RuntimeError("workflow run promotion was not persisted")
+    return updated_run, promoted_job_ids
+
+
+def retry_failed_workflow_run_items(
+    run_id: str,
+    *,
+    runs: WorkflowRunStore,
+    submitted_jobs: SubmittedJobQueue,
+    base_config: WorkflowConfig,
+    identity_resolver: Callable[[str], os.PathLike] | None,
+) -> tuple[dict[str, Any], list[int]]:
+    """Re-enqueue every failed or cancelled item in ``run_id`` with a fresh seed."""
+    run = runs.get(run_id)
+    items = [dict(item) for item in (run.get("items") or ())]
+    retried_indices: list[int] = []
+    requests: list[dict[str, Any]] = []
+    prepared_items: dict[int, dict[str, Any]] = {}
+
+    for idx, raw_item in enumerate(items):
+        job_id = raw_item.get("job_id")
+        state = "cancelled" if raw_item.get("cancelled") else "missing"
+        if isinstance(job_id, str):
+            try:
+                state = submitted_jobs.get(job_id).state
+            except JobNotFoundError:
+                pass
+        if state not in {"failed", "cancelled"}:
+            continue
+        item = dict(raw_item)
+        req = json.loads(json.dumps(item["request"]))
+        new_seed = secrets.randbelow(MAX_JOB_SEED + 1)
+        req.setdefault("params", {})["seed"] = new_seed
+        item["seed"] = new_seed
+        item["request"] = req
+        retried_indices.append(idx)
+        requests.append(req)
+        prepared_items[idx] = item
+
+    if not requests:
+        raise InvalidWorkflowRunRequest(
+            "no failed or cancelled items are available to retry"
+        )
+
+    updated_run: dict[str, Any] | None = None
+
+    def persist_retries(
+        staged: Sequence[SubmittedJob],
+        transaction: sqlite3.Connection,
+    ) -> None:
+        nonlocal updated_run
+        for idx, job in zip(retried_indices, staged, strict=True):
+            item = prepared_items[idx]
+            item["job_id"] = job.job_id
+            item["job_history"] = [*item.get("job_history", []), job.job_id]
+            item.pop("cancelled", None)
+            items[idx] = item
+        updated_run = runs.update(
+            {**run, "items": items},
+            connection=transaction,
+        )
+
+    submitted_jobs.submit_many(
+        requests,
+        base_config,
+        identity_resolver=identity_resolver,
+        before_commit=persist_retries,
+    )
+    if updated_run is None:
+        raise RuntimeError("workflow run bulk retry was not persisted")
+    return updated_run, retried_indices

@@ -35,6 +35,12 @@ from .workflow_templates import (
     WorkflowTemplateStore,
 )
 from .workflow_runs import WorkflowRunStore, summarize_workflow_run
+from .edit_sessions import (
+    EditSessionNotFoundError,
+    EditSessionStore,
+    InvalidEditSessionRequest,
+    summarize_edit_session,
+)
 from .deployment import (
     DEPLOYMENT_JOURNAL_ENV,
     DEPLOYMENT_MARKER_ENV,
@@ -92,6 +98,7 @@ from .http_routes.recipes import RecipeRoutes
 from .http_routes.references import ReferenceRoutes
 from .http_routes.regions import RedrawPreviewStore, RegionRoutes
 from .http_routes.service import ServiceRoutes
+from .http_routes.edit_sessions import EditSessionRoutes
 from .http_routes.workflows import WorkflowRoutes
 from .residency import MemoryAdmissionError
 
@@ -249,6 +256,10 @@ class HandlerCore(BaseHTTPRequestHandler):
     @property
     def workflow_runs(self) -> Any:
         return self.api.workflow_runs
+
+    @property
+    def edit_sessions(self) -> Any:
+        return self.api.edit_sessions
 
     @property
     def submitted_jobs(self) -> Any:
@@ -686,6 +697,7 @@ class HandlerCore(BaseHTTPRequestHandler):
         Route(lambda target, _: target.path == "/v1/comparisons", _handler("_get_comparisons")),
         Route(lambda target, _: target.path == "/v1/workflow-templates", _handler("_get_workflow_templates")),
         Route(lambda target, _: target.path == "/v1/workflow-runs", _handler("_get_workflow_runs")),
+        Route(lambda target, _: target.path == "/v1/edit-sessions", _handler("_get_edit_sessions")),
         Route(lambda target, _: target.path == "/v1/regions/capabilities", _handler("_get_regions_capabilities")),
         Route(lambda target, _: target.path == "/v1/identity-references", _handler("_get_identity_references")),
         Route(lambda target, _: target.path == "/v1/events", _handler("_get_events")),
@@ -695,6 +707,7 @@ class HandlerCore(BaseHTTPRequestHandler):
         Route(lambda _, parts: len(parts) == 4 and parts[:2] == ["v1", "comparisons"] and (parts[3] == "export"), _handler("_get_comparison_export")),
         Route(lambda _, parts: len(parts) == 3 and parts[:2] == ["v1", "comparisons"], _handler("_get_comparison")),
         Route(lambda _, parts: len(parts) == 3 and parts[:2] == ["v1", "workflow-runs"], _handler("_get_workflow_run")),
+        Route(lambda _, parts: len(parts) == 3 and parts[:2] == ["v1", "edit-sessions"], _handler("_get_edit_session")),
         Route(lambda _, parts: len(parts) == 4 and parts[:3] == ["v1", "regions", "previews"], _handler("_get_region_preview")),
         Route(lambda _, parts: len(parts) == 4 and parts[:2] == ["v1", "identity-references"] and (parts[3] == "thumbnail"), _handler("_get_identity_reference_thumbnail")),
         Route(lambda _, parts: len(parts) == 3 and parts[:2] == ["v1", "identity-references"], _handler("_get_identity_reference")),
@@ -711,6 +724,10 @@ class HandlerCore(BaseHTTPRequestHandler):
         Route(
             lambda _, parts: len(parts) == 3 and parts[:2] == ["v1", "workflow-runs"],
             lambda h, r: h._delete_workflow_run(parts=r.parts, target=r.target),
+        ),
+        Route(
+            lambda target, parts: len(parts) == 3 and parts[:2] == ["v1", "edit-sessions"] and not target.query,
+            lambda h, r: h._delete_edit_session(parts=r.parts),
         ),
         Route(
             lambda target, parts: len(parts) == 3 and parts[:2] == ["v1", "workflow-templates"] and not target.query,
@@ -805,6 +822,31 @@ class HandlerCore(BaseHTTPRequestHandler):
         Route(
             lambda _, parts: len(parts) == 4 and parts[:2] == ["v1", "workflow-runs"] and parts[3] == "cancel",
             lambda h, r: h._post_workflow_run_cancel(parts=r.parts), requires=_JOB_SERVICES,
+        ),
+        Route(
+            lambda _, parts: len(parts) == 4 and parts[:2] == ["v1", "workflow-runs"] and parts[3] == "promote",
+            lambda h, r: h._post_workflow_run_promote(parts=r.parts, payload=r.body),
+            requires=_JOB_SERVICES,
+        ),
+        Route(
+            lambda _, parts: len(parts) == 4 and parts[:2] == ["v1", "workflow-runs"] and parts[3] == "retry-failed",
+            lambda h, r: h._post_workflow_run_retry_failed(parts=r.parts),
+            requires=_JOB_SERVICES,
+        ),
+        Route(
+            lambda target, _: target.path == "/v1/edit-sessions",
+            lambda h, r: h._post_edit_sessions(payload=r.body),
+            requires=_JOB_SERVICES,
+        ),
+        Route(
+            lambda _, parts: len(parts) == 4 and parts[:2] == ["v1", "edit-sessions"] and parts[3] == "turns",
+            lambda h, r: h._post_edit_session_turn(parts=r.parts, payload=r.body),
+            requires=_JOB_SERVICES,
+        ),
+        Route(
+            lambda _, parts: len(parts) == 6 and parts[:2] == ["v1", "edit-sessions"] and parts[3] == "turns" and parts[5] == "promote",
+            lambda h, r: h._post_edit_session_turn_promote(parts=r.parts, payload=r.body),
+            requires=_JOB_SERVICES,
         ),
         Route(
             lambda _, parts: len(parts) == 4 and parts[:2] == ["v1", "workflow-runs"] and parts[3] == "export-references",
@@ -1183,6 +1225,7 @@ class HttpApiServer:
         comparison_store: ComparisonStore | None = None,
         workflow_templates: WorkflowTemplateStore | None = None,
         workflow_run_store: WorkflowRunStore | None = None,
+        edit_session_store: EditSessionStore | None = None,
         region_redrawer: Callable[..., Any] | None = None,
     ):
         self.backfill_thumbnails = backfill_thumbnails
@@ -1216,6 +1259,20 @@ class HttpApiServer:
                 submitted_jobs.path if submitted_jobs is not None else None
             ),
         )
+        if (
+            edit_session_store is not None
+            and submitted_jobs is not None
+            and edit_session_store.path != submitted_jobs.path.resolve()
+        ):
+            raise ValueError(
+                "edit session store and submitted jobs must share a database"
+            )
+        self.edit_sessions = edit_session_store or EditSessionStore(
+            catalog.thumbnail_root.parent,
+            database_path=(
+                submitted_jobs.path if submitted_jobs is not None else None
+            ),
+        )
         self.identity_references = (
             identity_references
             if identity_references is not None
@@ -1225,6 +1282,7 @@ class HttpApiServer:
                     lambda: (
                         set(submitted_jobs.active_reference_ids())
                         | self.workflow_runs.protected_reference_ids()
+                        | self.edit_sessions.protected_reference_ids()
                     ),
                 )
                 if submitted_jobs is not None and job_config is not None
@@ -1340,6 +1398,7 @@ class HttpApiServer:
             if self.submitted_jobs is not None:
                 self._prune_comparison_runs()
                 self._prune_workflow_runs()
+                self._prune_edit_sessions()
             handler = self._handler_type()
             self._server = server_type((self.host, self.port), handler)
             self._server.daemon_threads = True
@@ -1624,11 +1683,32 @@ class HttpApiServer:
         *,
         include_items: bool,
     ) -> dict[str, Any]:
+        job_ids: list[str | None] = []
+        for item in run.get("items") or ():
+            job_ids.append(item.get("job_id"))
+            job_ids.extend(item.get("promote_job_ids") or ())
         return summarize_workflow_run(
             run,
-            self._jobs_by_id(item.get("job_id") for item in run.get("items") or ()),
+            self._jobs_by_id(job_ids),
             include_items=include_items,
             image_lookup=self._catalog_image if include_items else None,
+        )
+
+    def _edit_session_payload(
+        self,
+        session: dict[str, Any],
+        *,
+        include_turns: bool,
+    ) -> dict[str, Any]:
+        job_ids: list[str | None] = []
+        for turn in session.get("turns") or ():
+            job_ids.append(turn.get("job_id"))
+            job_ids.extend(turn.get("promote_job_ids") or ())
+        return summarize_edit_session(
+            session,
+            self._jobs_by_id(job_ids),
+            include_turns=include_turns,
+            image_lookup=self._catalog_image,
         )
 
     def _delete_comparison_output(self, run_id: str) -> bool:
@@ -1675,6 +1755,20 @@ class HttpApiServer:
                     self.workflow_runs.delete(run_id)
         except (OSError, sqlite3.DatabaseError):
             logger.exception("workflow run retention cleanup failed")
+
+    def _prune_edit_sessions(self) -> None:
+        """Drop the oldest edit sessions beyond retention once idle."""
+        if self.submitted_jobs is None:
+            return
+        try:
+            candidates = self.edit_sessions.retention_candidates(
+                self.submitted_jobs.active_job_ids()
+            )
+            for session_id in candidates:
+                with contextlib.suppress(EditSessionNotFoundError):
+                    self.edit_sessions.delete(session_id)
+        except (OSError, sqlite3.DatabaseError):
+            logger.exception("edit session retention cleanup failed")
 
     def _prune_comparison_runs(self) -> None:
         if self.submitted_jobs is None or self.job_config is None:
@@ -1761,6 +1855,8 @@ DOMAIN_ERRORS: tuple[tuple[type[Exception], HTTPStatus, str, Callable[[Exception
     (ProtectedWorkflowTemplateError, HTTPStatus.CONFLICT, "protected_workflow_template", str),
     (InvalidWorkflowTemplateRequest, HTTPStatus.BAD_REQUEST, "invalid_workflow_template", str),
     (WorkflowRunNotFoundError, HTTPStatus.NOT_FOUND, "workflow_run_not_found", _lookup_key),
+    (EditSessionNotFoundError, HTTPStatus.NOT_FOUND, "edit_session_not_found", _lookup_key),
+    (InvalidEditSessionRequest, HTTPStatus.BAD_REQUEST, "invalid_edit_session", str),
     (ComparisonNotFoundError, HTTPStatus.NOT_FOUND, "comparison_not_found", _lookup_key),
     (ComparisonReviewConflictError, HTTPStatus.CONFLICT, "comparison_review_conflict", str),
     (MemoryAdmissionError, HTTPStatus.SERVICE_UNAVAILABLE, "insufficient_vram", str),
@@ -1771,6 +1867,7 @@ DOMAIN_ERROR_TYPES = tuple(entry[0] for entry in DOMAIN_ERRORS)
 
 class ApiRequestHandler(
     ServiceRoutes, RecipeRoutes, JobRoutes, ImageRoutes,
-    ComparisonRoutes, ReferenceRoutes, WorkflowRoutes, RegionRoutes, HandlerCore,
+    ComparisonRoutes, ReferenceRoutes, WorkflowRoutes, EditSessionRoutes,
+    RegionRoutes, HandlerCore,
 ):
     """HTTP handler for one :class:`HttpApiServer`; state lives on ``self.api``."""

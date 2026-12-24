@@ -31,6 +31,8 @@ from ..workflow_runs import (
     compile_workflow_run,
     parse_reference_export,
     preview_workflow_run,
+    promote_workflow_run_items,
+    retry_failed_workflow_run_items,
     retry_workflow_run_item,
 )
 from . import requires
@@ -389,6 +391,83 @@ class WorkflowRoutes:
             {
                 "run": self.api._workflow_run_payload(updated, include_items=True),
                 "cancelled_job_ids": cancelled,
+            },
+        )
+
+    def _post_workflow_run_promote(
+        self,
+        parts: list[str],
+        payload: Any,
+    ) -> None:
+        try:
+            with self.api._defaults_lock:
+                updated, promoted_job_ids = promote_workflow_run_items(
+                    parts[2],
+                    payload,
+                    runs=self.workflow_runs,
+                    submitted_jobs=self.submitted_jobs,
+                    base_config=self.job_config,
+                )
+        except (InvalidWorkflowRunRequest, InvalidJobRequest) as exc:
+            self._error(
+                HTTPStatus.BAD_REQUEST,
+                "invalid_workflow_run",
+                str(exc),
+            )
+            return
+        except (OSError, sqlite3.DatabaseError, SubmittedJobSchemaError):
+            self._server_error(
+                "workflow_run_store_error",
+                "workflow run promotion could not be enqueued",
+                "workflow run promotion failed",
+            )
+            return
+        self._json(
+            HTTPStatus.ACCEPTED,
+            {
+                "run": self.api._workflow_run_payload(updated, include_items=True),
+                "promoted_job_ids": promoted_job_ids,
+            },
+        )
+
+    def _post_workflow_run_retry_failed(self, parts: list[str]) -> None:
+        identity_guard = (
+            self.identity_references.submission_guard()
+            if self.identity_references is not None
+            else nullcontext()
+        )
+        try:
+            with self.api._defaults_lock, identity_guard:
+                updated, retried_indices = retry_failed_workflow_run_items(
+                    parts[2],
+                    runs=self.workflow_runs,
+                    submitted_jobs=self.submitted_jobs,
+                    base_config=self.job_config,
+                    identity_resolver=(
+                        self.identity_references.resolve
+                        if self.identity_references is not None
+                        else None
+                    ),
+                )
+        except (InvalidWorkflowRunRequest, InvalidJobRequest) as exc:
+            self._error(
+                HTTPStatus.BAD_REQUEST,
+                "invalid_workflow_run",
+                str(exc),
+            )
+            return
+        except (OSError, sqlite3.DatabaseError, SubmittedJobSchemaError):
+            self._server_error(
+                "workflow_run_store_error",
+                "workflow run failed items could not be retried",
+                "workflow run retry-failed failed",
+            )
+            return
+        self._json(
+            HTTPStatus.ACCEPTED,
+            {
+                "run": self.api._workflow_run_payload(updated, include_items=True),
+                "retried_indices": retried_indices,
             },
         )
 

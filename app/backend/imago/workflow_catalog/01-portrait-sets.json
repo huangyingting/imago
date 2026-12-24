@@ -13,8 +13,15 @@
       "category": "portrait-set",
       "execution_mode": "fanout",
       "required_reference_mode": "instruction",
-      "produces": ["portrait", "photo"],
-      "accepts": ["portrait", "photo", "any"],
+      "produces": [
+        "portrait",
+        "photo"
+      ],
+      "accepts": [
+        "portrait",
+        "photo",
+        "any"
+      ],
       "slots": [
         {
           "key": "subject",
@@ -55,56 +62,88 @@
         {
           "id": "studio-classic",
           "label": "Studio Classic",
-          "i18n": { "zh-CN": { "label": "经典影棚白纱" } },
+          "i18n": {
+            "zh-CN": {
+              "label": "经典影棚白纱"
+            }
+          },
           "prompt": "Editorial bridal studio portrait of the person in {{subject}}{{#outfit}}, wearing the wedding gown shown in {{outfit}}{{/outfit}}, standing softly against a warm ivory seamless backdrop, delicate cathedral veil, subtle bouquet of white peonies, soft sculpted studio key light, medium-format 85mm lens, natural skin texture, faithful facial identity.",
           "enabled": true
         },
         {
           "id": "cathedral-aisle",
           "label": "Sunlit Cathedral",
-          "i18n": { "zh-CN": { "label": "日光教堂长廊" } },
+          "i18n": {
+            "zh-CN": {
+              "label": "日光教堂长廊"
+            }
+          },
           "prompt": "Full-length bridal photograph of the person in {{subject}}{{#outfit}}, wearing the wedding dress from {{outfit}}{{/outfit}}, standing inside a grand sunlit stone cathedral aisle, sheer lace veil trailing behind, stained-glass sunbeams filtering across marble floors, cinematic natural lighting, 50mm editorial photography, preserve exact facial features.",
           "enabled": true
         },
         {
           "id": "golden-garden",
           "label": "Golden-Hour Garden",
-          "i18n": { "zh-CN": { "label": "金色庄园花园" } },
+          "i18n": {
+            "zh-CN": {
+              "label": "金色庄园花园"
+            }
+          },
           "prompt": "Romantic outdoor wedding portrait of the person in {{subject}}{{#outfit}}, wearing the bridal attire from {{outfit}}{{/outfit}}, walking through a blooming European garden estate during golden hour, warm backlight catching loose strands of hair and tulle veil, creamy bokeh greenery, authentic candid joy, preserve exact facial identity.",
           "enabled": true
         },
         {
           "id": "parisian-street",
           "label": "Parisian Street Stroll",
-          "i18n": { "zh-CN": { "label": "巴黎街景漫步" } },
+          "i18n": {
+            "zh-CN": {
+              "label": "巴黎街景漫步"
+            }
+          },
           "prompt": "Chic destination wedding photograph of the person in {{subject}}{{#outfit}}, wearing the wedding gown from {{outfit}}{{/outfit}}, strolling across a quiet cobblestone Parisian street with Haussmann balconies in soft focus, holding white calla lilies, soft overcast daylight, timeless fashion editorial aesthetic, faithful likeness.",
           "enabled": true
         },
         {
           "id": "editorial-closeup",
           "label": "Veil Close-Up",
-          "i18n": { "zh-CN": { "label": "轻纱近景特写" } },
+          "i18n": {
+            "zh-CN": {
+              "label": "轻纱近景特写"
+            }
+          },
           "prompt": "Intimate bridal close-up portrait of the person in {{subject}}{{#outfit}}, wearing the neckline details from {{outfit}}{{/outfit}}, delicate sheer lace veil draped softly around the shoulders, luminous window light, refined natural bridal makeup, fine skin pores and catchlights in eyes, 85mm f/1.8 shallow depth of field, preserve exact identity.",
           "enabled": true
         },
         {
           "id": "sunset-coast",
           "label": "Sunset Coastline",
-          "i18n": { "zh-CN": { "label": "海滨落日旅拍" } },
+          "i18n": {
+            "zh-CN": {
+              "label": "海滨落日旅拍"
+            }
+          },
           "prompt": "Dreamy coastal wedding photograph of the person in {{subject}}{{#outfit}}, wearing the wedding dress from {{outfit}}{{/outfit}}, standing on soft sand along a serene cliffside beach at sunset, sea breeze gently lifting the silk skirt and veil, pastel peach and lavender sky, filmic color palette, faithful facial identity.",
           "enabled": true
         },
         {
           "id": "ballroom-evening",
           "label": "Chandelier Ballroom",
-          "i18n": { "zh-CN": { "label": "水晶灯宴会厅" } },
+          "i18n": {
+            "zh-CN": {
+              "label": "水晶灯宴会厅"
+            }
+          },
           "prompt": "Luxurious evening wedding portrait of the person in {{subject}}{{#outfit}}, wearing the gown from {{outfit}}{{/outfit}}, posed gracefully on a grand marble staircase beneath crystal chandeliers and warm candlelight bokeh, regal composition, rich warm highlights, medium-format film look, preserve exact face.",
           "enabled": true
         },
         {
           "id": "timeless-bw",
           "label": "Timeless Monochrome",
-          "i18n": { "zh-CN": { "label": "经典黑白质感" } },
+          "i18n": {
+            "zh-CN": {
+              "label": "经典黑白质感"
+            }
+          },
           "prompt": "Classic black-and-white fine-art wedding portrait of the person in {{subject}}{{#outfit}}, wearing the dress from {{outfit}}{{/outfit}}, looking over the shoulder beside a tall arched window, crisp directional daylight, delicate silver-gelatin tonal gradations, fine organic film grain, preserve exact facial features.",
           "enabled": true
         }
@@ -113,8 +152,11 @@
         "use_source_size": false,
         "width": 1024,
         "height": 1536,
-        "toggles": { "snapback": false },
-        "seed_strategy": "incremental"
+        "toggles": {
+          "snapback": false
+        },
+        "seed_strategy": "incremental",
+        "draft": true
       }
     },
     {
@@ -130,8 +172,14 @@
       "category": "portrait-set",
       "execution_mode": "fanout",
       "required_reference_mode": "instruction",
-      "produces": ["portrait", "photo"],
-      "accepts": ["portrait", "photo"],
+      "produces": [
+        "portrait",
+        "photo"
+      ],
+      "accepts": [
+        "portrait",
+        "photo"
+      ],
       "slots": [
         {
           "key": "person_a",
@@ -189,42 +237,66 @@
         {
           "id": "couple-classic",
           "label": "Classic Studio Embrace",
-          "i18n": { "zh-CN": { "label": "影棚经典相拥" } },
+          "i18n": {
+            "zh-CN": {
+              "label": "影棚经典相拥"
+            }
+          },
           "prompt": "Timeless editorial wedding portrait of the person from {{person_a}} in a tailored ivory wedding gown and the person from {{person_b}} in a dark tailored tuxedo standing close together, warm cream studio backdrop{{#scene_ref}}, styled with the mood of {{scene_ref}}{{/scene_ref}}, soft sculptural lighting, natural affectionate expressions, strictly preserve both people's exact facial identities.",
           "enabled": true
         },
         {
           "id": "couple-garden-walk",
           "label": "Garden Golden Hour",
-          "i18n": { "zh-CN": { "label": "花园夕阳牵手" } },
+          "i18n": {
+            "zh-CN": {
+              "label": "花园夕阳牵手"
+            }
+          },
           "prompt": "Candid wedding photograph of the person from {{person_a}} in a flowing lace wedding dress holding hands and walking with the person from {{person_b}} in a classic wedding suit along a sunlit estate garden path at golden hour{{#scene_ref}}, echoing the atmosphere of {{scene_ref}}{{/scene_ref}}, warm rim light, shallow depth of field, preserve both faces accurately.",
           "enabled": true
         },
         {
           "id": "couple-cathedral-steps",
           "label": "Cathedral Steps",
-          "i18n": { "zh-CN": { "label": "教堂台阶仪式感" } },
+          "i18n": {
+            "zh-CN": {
+              "label": "教堂台阶仪式感"
+            }
+          },
           "prompt": "Grand architectural wedding portrait of the person from {{person_a}} in bridal attire with a flowing veil and the person from {{person_b}} in formal evening wear standing together on historic stone cathedral steps{{#scene_ref}}, inspired by {{scene_ref}}{{/scene_ref}}, soft natural daylight, 50mm documentary wedding photography, faithful likeness for both.",
           "enabled": true
         },
         {
           "id": "couple-veil-closeup",
           "label": "Under the Veil",
-          "i18n": { "zh-CN": { "label": "头纱下的亲密特写" } },
+          "i18n": {
+            "zh-CN": {
+              "label": "头纱下的亲密特写"
+            }
+          },
           "prompt": "Intimate close-up wedding photograph of the person from {{person_a}} in an ivory lace bridal gown and the person from {{person_b}} in a dark tailored wedding suit, foreheads gently touching beneath a sheer translucent bridal veil, luminous warm sunset glow, natural skin texture, shallow depth of field, strictly preserve both exact facial identities.",
           "enabled": true
         },
         {
           "id": "couple-sunset-beach",
           "label": "Coastal Sunset",
-          "i18n": { "zh-CN": { "label": "海滨日落漫步" } },
+          "i18n": {
+            "zh-CN": {
+              "label": "海滨日落漫步"
+            }
+          },
           "prompt": "Romantic seaside wedding portrait of the person from {{person_a}} in an airy silk bridal gown and the person from {{person_b}} in a tailored linen wedding suit walking barefoot by gentle ocean waves at sunset, soft breeze, warm golden-pink sky, authentic candid smiles, faithful likeness for both people.",
           "enabled": true
         },
         {
           "id": "couple-evening-dance",
           "label": "Candlelit First Dance",
-          "i18n": { "zh-CN": { "label": "晚宴烛光共舞" } },
+          "i18n": {
+            "zh-CN": {
+              "label": "晚宴烛光共舞"
+            }
+          },
           "prompt": "Cinematic evening wedding photograph of the person from {{person_a}} in an ivory bridal gown and the person from {{person_b}} in a dark tailored tuxedo sharing a slow dance under warm string lights and crystal chandeliers in an elegant courtyard reception, soft golden bokeh, medium-format film aesthetic, preserve both faces faithfully.",
           "enabled": true
         }
@@ -233,8 +305,11 @@
         "use_source_size": false,
         "width": 1536,
         "height": 1024,
-        "toggles": { "snapback": false },
-        "seed_strategy": "incremental"
+        "toggles": {
+          "snapback": false
+        },
+        "seed_strategy": "incremental",
+        "draft": true
       }
     },
     {
@@ -250,8 +325,15 @@
       "category": "portrait-set",
       "execution_mode": "fanout",
       "required_reference_mode": "instruction",
-      "produces": ["portrait", "photo"],
-      "accepts": ["portrait", "photo", "any"],
+      "produces": [
+        "portrait",
+        "photo"
+      ],
+      "accepts": [
+        "portrait",
+        "photo",
+        "any"
+      ],
       "slots": [
         {
           "key": "subject",
@@ -289,22 +371,38 @@
             {
               "value": "dark tailored business blazer and crisp white shirt",
               "label": "Dark blazer & white shirt",
-              "i18n": { "zh-CN": { "label": "深色修身西装 + 白色衬衫" } }
+              "i18n": {
+                "zh-CN": {
+                  "label": "深色修身西装 + 白色衬衫"
+                }
+              }
             },
             {
               "value": "classic charcoal suit and tie",
               "label": "Charcoal suit & tie",
-              "i18n": { "zh-CN": { "label": "经典炭灰西装 + 领带" } }
+              "i18n": {
+                "zh-CN": {
+                  "label": "经典炭灰西装 + 领带"
+                }
+              }
             },
             {
               "value": "minimalist ivory silk blouse",
               "label": "Ivory silk blouse",
-              "i18n": { "zh-CN": { "label": "简约象牙白真丝衬衫" } }
+              "i18n": {
+                "zh-CN": {
+                  "label": "简约象牙白真丝衬衫"
+                }
+              }
             },
             {
               "value": "smart-casual navy cashmere sweater over collared shirt",
               "label": "Navy knit over collared shirt",
-              "i18n": { "zh-CN": { "label": "藏青羊绒针织 + 衬衫领（商务休闲）" } }
+              "i18n": {
+                "zh-CN": {
+                  "label": "藏青羊绒针织 + 衬衫领（商务休闲）"
+                }
+              }
             }
           ]
         },
@@ -325,22 +423,38 @@
             {
               "value": "pure clean white",
               "label": "Pure white",
-              "i18n": { "zh-CN": { "label": "纯白底" } }
+              "i18n": {
+                "zh-CN": {
+                  "label": "纯白底"
+                }
+              }
             },
             {
               "value": "standard studio royal blue",
               "label": "Studio blue",
-              "i18n": { "zh-CN": { "label": "标准蓝底" } }
+              "i18n": {
+                "zh-CN": {
+                  "label": "标准蓝底"
+                }
+              }
             },
             {
               "value": "official crimson red",
               "label": "Official red",
-              "i18n": { "zh-CN": { "label": "标准红底" } }
+              "i18n": {
+                "zh-CN": {
+                  "label": "标准红底"
+                }
+              }
             },
             {
               "value": "soft neutral light gray",
               "label": "Neutral light gray",
-              "i18n": { "zh-CN": { "label": "质感浅灰底" } }
+              "i18n": {
+                "zh-CN": {
+                  "label": "质感浅灰底"
+                }
+              }
             }
           ]
         }
@@ -349,7 +463,11 @@
         {
           "id": "standard-id",
           "label": "Standard ID Photo",
-          "i18n": { "zh-CN": { "label": "标准纯色证件照" } },
+          "i18n": {
+            "zh-CN": {
+              "label": "标准纯色证件照"
+            }
+          },
           "prompt": "Official passport and ID head-and-shoulders portrait of the person in {{subject}}, wearing {{attire}}, centered facing directly toward the camera with relaxed neutral closed-mouth expression, even shadowless front studio lighting, solid {{id_backdrop}} background, sharp focus, strictly preserve exact facial identity and natural skin texture.",
           "width": 1024,
           "height": 1280,
@@ -358,35 +476,55 @@
         {
           "id": "corporate-daylight",
           "label": "Modern Office Daylight",
-          "i18n": { "zh-CN": { "label": "现代写字楼自然光" } },
+          "i18n": {
+            "zh-CN": {
+              "label": "现代写字楼自然光"
+            }
+          },
           "prompt": "Polished corporate LinkedIn headshot of the person in {{subject}}, wearing {{attire}}, warm confident natural smile, softly blurred bright modern glass office background with subtle architectural lines, soft diffused window light, 85mm f/2 portrait lens, faithful facial identity.",
           "enabled": true
         },
         {
           "id": "executive-studio",
           "label": "Executive Dark Studio",
-          "i18n": { "zh-CN": { "label": "深灰高级影棚高管照" } },
+          "i18n": {
+            "zh-CN": {
+              "label": "深灰高级影棚高管照"
+            }
+          },
           "prompt": "Authoritative studio headshot of the person in {{subject}}, wearing {{attire}}, standing at a slight three-quarter angle against a textured deep charcoal canvas backdrop, sculpted softbox key light with gentle rim separation, crisp catchlights in eyes, medium-format editorial portrait, preserve exact face.",
           "enabled": true
         },
         {
           "id": "warm-cafe",
           "label": "Warm Editorial Lounge",
-          "i18n": { "zh-CN": { "label": "暖调会客厅创始人照" } },
+          "i18n": {
+            "zh-CN": {
+              "label": "暖调会客厅创始人照"
+            }
+          },
           "prompt": "Approachable founder portrait of the person in {{subject}}, wearing {{attire}}, seated in a refined sunlit wood-and-linen architectural lounge, warm natural daylight, shallow depth of field, authentic relaxed posture, preserve exact facial features.",
           "enabled": true
         },
         {
           "id": "outdoor-career",
           "label": "Outdoor Natural Light",
-          "i18n": { "zh-CN": { "label": "户外建筑柔光形象照" } },
+          "i18n": {
+            "zh-CN": {
+              "label": "户外建筑柔光形象照"
+            }
+          },
           "prompt": "Fresh contemporary business portrait of the person in {{subject}}, wearing {{attire}}, outdoors in soft open shade near modern sandstone architecture and soft green foliage bokeh, clean natural skin tones, confident friendly expression, faithful likeness.",
           "enabled": true
         },
         {
           "id": "monochrome-profile",
           "label": "Editorial Monochrome",
-          "i18n": { "zh-CN": { "label": "杂志风黑白人物肖像" } },
+          "i18n": {
+            "zh-CN": {
+              "label": "杂志风黑白人物肖像"
+            }
+          },
           "prompt": "Timeless black-and-white magazine profile headshot of the person in {{subject}}, wearing {{attire}}, clean studio light gray backdrop, nuanced tonal contrast, crisp focus on eyes, subtle organic grain, preserve exact facial identity.",
           "enabled": true
         }
@@ -395,8 +533,11 @@
         "use_source_size": false,
         "width": 1024,
         "height": 1280,
-        "toggles": { "snapback": false },
-        "seed_strategy": "incremental"
+        "toggles": {
+          "snapback": false
+        },
+        "seed_strategy": "incremental",
+        "draft": true
       }
     },
     {
@@ -412,8 +553,17 @@
       "category": "portrait-set",
       "execution_mode": "fanout",
       "required_reference_mode": "instruction",
-      "produces": ["portrait", "lookbook", "photo"],
-      "accepts": ["portrait", "cutout", "product", "photo"],
+      "produces": [
+        "portrait",
+        "lookbook",
+        "photo"
+      ],
+      "accepts": [
+        "portrait",
+        "cutout",
+        "product",
+        "photo"
+      ],
       "slots": [
         {
           "key": "subject",
@@ -471,42 +621,66 @@
         {
           "id": "studio-full",
           "label": "Full-Length Studio Lookbook",
-          "i18n": { "zh-CN": { "label": "全身上身棚拍图" } },
+          "i18n": {
+            "zh-CN": {
+              "label": "全身上身棚拍图"
+            }
+          },
           "prompt": "Full-length fashion lookbook photograph of the person in {{subject}}, wearing the complete garment from {{garment}}{{#accessory}} styled with {{accessory}}{{/accessory}}, standing naturally on a clean warm alabaster cyclorama backdrop, crisp soft commercial fashion lighting, accurate fabric drape and color fidelity, strictly preserve exact facial identity.",
           "enabled": true
         },
         {
           "id": "street-candid",
           "label": "Street Style Walk",
-          "i18n": { "zh-CN": { "label": "欧式街拍抓拍" } },
+          "i18n": {
+            "zh-CN": {
+              "label": "欧式街拍抓拍"
+            }
+          },
           "prompt": "Candid fashion street-style photograph of the person in {{subject}}, wearing the exact garment from {{garment}}{{#accessory}} paired with {{accessory}}{{/accessory}}, walking naturally along a sunlit European limestone sidewalk, motion in fabric, natural overcast daylight, 85mm telephoto compression, preserve exact face.",
           "enabled": true
         },
         {
           "id": "cafe-editorial",
           "label": "Sidewalk Café Editorial",
-          "i18n": { "zh-CN": { "label": "露天咖啡馆大片" } },
+          "i18n": {
+            "zh-CN": {
+              "label": "露天咖啡馆大片"
+            }
+          },
           "prompt": "Chic lifestyle lookbook shot of the person in {{subject}}, wearing {{garment}}{{#accessory}} with {{accessory}}{{/accessory}}, seated effortlessly at a marble bistro table with soft greenery and warm sunlight, magazine editorial composition, natural skin texture, faithful likeness.",
           "enabled": true
         },
         {
           "id": "detail-halfbody",
           "label": "Fabric & Silhouette Close-Up",
-          "i18n": { "zh-CN": { "label": "面料与剪裁半身特写" } },
+          "i18n": {
+            "zh-CN": {
+              "label": "面料与剪裁半身特写"
+            }
+          },
           "prompt": "Medium three-quarter fashion portrait of the person in {{subject}}, wearing {{garment}}{{#accessory}} accented by {{accessory}}{{/accessory}}, highlighting textile weave, stitching, collar drape, and tailoring details, soft directional studio daylight, shallow depth of field, preserve exact identity.",
           "enabled": true
         },
         {
           "id": "golden-profile",
           "label": "Golden-Hour Terrace",
-          "i18n": { "zh-CN": { "label": "落日露台逆光剪影" } },
+          "i18n": {
+            "zh-CN": {
+              "label": "落日露台逆光剪影"
+            }
+          },
           "prompt": "Editorial outdoor fashion photograph of the person in {{subject}}, wearing {{garment}}{{#accessory}} and carrying {{accessory}}{{/accessory}}, standing on a sunlit stone terrace during golden hour, warm rim light catching hair and garment silhouette, filmic tones, exact facial identity.",
           "enabled": true
         },
         {
           "id": "monochrome-plate",
           "label": "Monochrome Fashion Plate",
-          "i18n": { "zh-CN": { "label": "高定黑白时尚大片" } },
+          "i18n": {
+            "zh-CN": {
+              "label": "高定黑白时尚大片"
+            }
+          },
           "prompt": "High-fashion black-and-white editorial portrait of the person in {{subject}}, wearing {{garment}}{{#accessory}} styled with {{accessory}}{{/accessory}}, sculpted studio key light against minimalist concrete wall, crisp garment silhouette and rich tonal contrast, preserve exact face.",
           "enabled": true
         }
@@ -515,8 +689,11 @@
         "use_source_size": false,
         "width": 1024,
         "height": 1536,
-        "toggles": { "snapback": false },
-        "seed_strategy": "incremental"
+        "toggles": {
+          "snapback": false
+        },
+        "seed_strategy": "incremental",
+        "draft": true
       }
     },
     {
@@ -532,8 +709,15 @@
       "category": "portrait-set",
       "execution_mode": "fanout",
       "required_reference_mode": "instruction",
-      "produces": ["portrait", "photo"],
-      "accepts": ["portrait", "photo", "any"],
+      "produces": [
+        "portrait",
+        "photo"
+      ],
+      "accepts": [
+        "portrait",
+        "photo",
+        "any"
+      ],
       "slots": [
         {
           "key": "subject",
@@ -588,32 +772,56 @@
             {
               "value": "classic 1990s Hong Kong cinema film photography",
               "label": "1990s Hong Kong film",
-              "i18n": { "zh-CN": { "label": "90 年代港风电影胶片" } }
+              "i18n": {
+                "zh-CN": {
+                  "label": "90 年代港风电影胶片"
+                }
+              }
             },
             {
               "value": "traditional Song-dynasty Chinese garden hanfu editorial",
               "label": "Song-dynasty hanfu garden",
-              "i18n": { "zh-CN": { "label": "宋制园林汉服国风" } }
+              "i18n": {
+                "zh-CN": {
+                  "label": "宋制园林汉服国风"
+                }
+              }
             },
             {
               "value": "vintage 1930s Shanghai warm film portrait",
               "label": "1930s vintage Shanghai",
-              "i18n": { "zh-CN": { "label": "民国老上海暖调复古" } }
+              "i18n": {
+                "zh-CN": {
+                  "label": "民国老上海暖调复古"
+                }
+              }
             },
             {
               "value": "minimalist sunlit Parisian fashion editorial",
               "label": "Sunlit Parisian editorial",
-              "i18n": { "zh-CN": { "label": "法式暖阳极简杂志风" } }
+              "i18n": {
+                "zh-CN": {
+                  "label": "法式暖阳极简杂志风"
+                }
+              }
             },
             {
               "value": "cinematic Tokyo rain-slicked neon night street",
               "label": "Tokyo rainy neon night",
-              "i18n": { "zh-CN": { "label": "东京雨夜霓虹电影感" } }
+              "i18n": {
+                "zh-CN": {
+                  "label": "东京雨夜霓虹电影感"
+                }
+              }
             },
             {
               "value": "sun-drenched Mediterranean summer coastal film",
               "label": "Mediterranean summer coast",
-              "i18n": { "zh-CN": { "label": "地中海夏日海岛胶片" } }
+              "i18n": {
+                "zh-CN": {
+                  "label": "地中海夏日海岛胶片"
+                }
+              }
             }
           ]
         }
@@ -622,42 +830,66 @@
         {
           "id": "theme-hero",
           "label": "Hero 3/4 Portrait",
-          "i18n": { "zh-CN": { "label": "主视觉四分之三半身" } },
+          "i18n": {
+            "zh-CN": {
+              "label": "主视觉四分之三半身"
+            }
+          },
           "prompt": "Editorial three-quarter portrait of the person in {{subject}} styled in {{theme}}{{#style_ref}}, echoing the visual mood and palette of {{style_ref}}{{/style_ref}}, cohesive period-appropriate wardrobe and natural environment, authentic lighting, medium-format lens, strictly preserve exact facial identity.",
           "enabled": true
         },
         {
           "id": "theme-wide",
           "label": "Environmental Wide Frame",
-          "i18n": { "zh-CN": { "label": "环境氛围大场景" } },
+          "i18n": {
+            "zh-CN": {
+              "label": "环境氛围大场景"
+            }
+          },
           "prompt": "Cinematic wide environmental photograph of the person in {{subject}} immersed in {{theme}}{{#style_ref}}, harmonized with {{style_ref}}{{/style_ref}}, rich storytelling architecture and atmosphere, natural candid stance, 35mm lens, preserve exact facial features.",
           "enabled": true
         },
         {
           "id": "theme-window",
           "label": "Window-Light Close-Up",
-          "i18n": { "zh-CN": { "label": "窗边光影近景特写" } },
+          "i18n": {
+            "zh-CN": {
+              "label": "窗边光影近景特写"
+            }
+          },
           "prompt": "Intimate close-up portrait of the person in {{subject}} in {{theme}}{{#style_ref}}, carrying the tones of {{style_ref}}{{/style_ref}}, soft directional natural light illuminating eyes and natural skin texture, shallow depth of field, authentic emotion, faithful likeness.",
           "enabled": true
         },
         {
           "id": "theme-motion",
           "label": "Candid Motion",
-          "i18n": { "zh-CN": { "label": "漫步回眸动态抓拍" } },
+          "i18n": {
+            "zh-CN": {
+              "label": "漫步回眸动态抓拍"
+            }
+          },
           "prompt": "Documentary candid shot of the person in {{subject}} mid-step in {{theme}}{{#style_ref}}, styled after {{style_ref}}{{/style_ref}}, natural glance back over the shoulder, subtle environmental movement, organic film color science, preserve exact face.",
           "enabled": true
         },
         {
           "id": "theme-backlight",
           "label": "Atmospheric Backlight",
-          "i18n": { "zh-CN": { "label": "诗意逆光氛围镜" } },
+          "i18n": {
+            "zh-CN": {
+              "label": "诗意逆光氛围镜"
+            }
+          },
           "prompt": "Poetic backlit photograph of the person in {{subject}} within {{theme}}{{#style_ref}}, drawing atmosphere from {{style_ref}}{{/style_ref}}, warm luminous rim glow, layered foreground depth, authentic natural skin tones, faithful identity.",
           "enabled": true
         },
         {
           "id": "theme-still",
           "label": "Quiet Film Still",
-          "i18n": { "zh-CN": { "label": "静谧电影剧照感" } },
+          "i18n": {
+            "zh-CN": {
+              "label": "静谧电影剧照感"
+            }
+          },
           "prompt": "Unposed cinematic film still of the person in {{subject}} seated thoughtfully in {{theme}}{{#style_ref}}, matching {{style_ref}}{{/style_ref}}, delicate shadows, fine analog texture, composed framing, preserve exact facial identity.",
           "enabled": true
         }
@@ -666,8 +898,11 @@
         "use_source_size": false,
         "width": 1024,
         "height": 1536,
-        "toggles": { "snapback": false },
-        "seed_strategy": "incremental"
+        "toggles": {
+          "snapback": false
+        },
+        "seed_strategy": "incremental",
+        "draft": true
       }
     },
     {
@@ -683,8 +918,14 @@
       "category": "portrait-set",
       "execution_mode": "fanout",
       "required_reference_mode": "instruction",
-      "produces": ["portrait", "photo"],
-      "accepts": ["portrait", "photo"],
+      "produces": [
+        "portrait",
+        "photo"
+      ],
+      "accepts": [
+        "portrait",
+        "photo"
+      ],
       "slots": [
         {
           "key": "person_a",
@@ -756,22 +997,38 @@
             {
               "value": "warm coordinated smart-casual family portrait",
               "label": "Warm smart-casual family",
-              "i18n": { "zh-CN": { "label": "温馨色系全家福（休闲轻正装）" } }
+              "i18n": {
+                "zh-CN": {
+                  "label": "温馨色系全家福（休闲轻正装）"
+                }
+              }
             },
             {
               "value": "relaxed best friends weekend editorial",
               "label": "Best friends weekend",
-              "i18n": { "zh-CN": { "label": "松弛感闺蜜/好友周末出游" } }
+              "i18n": {
+                "zh-CN": {
+                  "label": "松弛感闺蜜/好友周末出游"
+                }
+              }
             },
             {
               "value": "formal anniversary evening portrait",
               "label": "Formal anniversary evening",
-              "i18n": { "zh-CN": { "label": "正式周年纪念晚礼服合影" } }
+              "i18n": {
+                "zh-CN": {
+                  "label": "正式周年纪念晚礼服合影"
+                }
+              }
             },
             {
               "value": "festive holiday celebration portrait",
               "label": "Festive holiday celebration",
-              "i18n": { "zh-CN": { "label": "喜庆节日欢聚合影" } }
+              "i18n": {
+                "zh-CN": {
+                  "label": "喜庆节日欢聚合影"
+                }
+              }
             }
           ]
         }
@@ -780,42 +1037,66 @@
         {
           "id": "group-studio",
           "label": "Classic Studio Group",
-          "i18n": { "zh-CN": { "label": "经典暖色棚拍合影" } },
+          "i18n": {
+            "zh-CN": {
+              "label": "经典暖色棚拍合影"
+            }
+          },
           "prompt": "Timeless studio portrait of the person from {{person_a}}, the person from {{person_b}}{{#person_c}}, and the person from {{person_c}}{{/person_c}} standing close together for a {{occasion}}, warm cream seamless studio backdrop, balanced softbox lighting, relaxed genuine smiles, strictly preserve every person's exact facial identity.",
           "enabled": true
         },
         {
           "id": "group-park",
           "label": "Sunlit Park Walk",
-          "i18n": { "zh-CN": { "label": "林荫公园暖阳漫步" } },
+          "i18n": {
+            "zh-CN": {
+              "label": "林荫公园暖阳漫步"
+            }
+          },
           "prompt": "Candid outdoor photograph of the person from {{person_a}}, the person from {{person_b}}{{#person_c}}, and the person from {{person_c}}{{/person_c}} walking side by side along a sunlit tree-lined park avenue for a {{occasion}}, golden late-afternoon light, creamy bokeh foliage, natural laughter, faithful likeness for everyone.",
           "enabled": true
         },
         {
           "id": "group-living-room",
           "label": "Cozy Interior Candid",
-          "i18n": { "zh-CN": { "label": "温馨客厅日常抓拍" } },
+          "i18n": {
+            "zh-CN": {
+              "label": "温馨客厅日常抓拍"
+            }
+          },
           "prompt": "Warm lifestyle photograph of the person from {{person_a}}, the person from {{person_b}}{{#person_c}}, and the person from {{person_c}}{{/person_c}} gathered together on a sunlit linen sofa in a tastefully styled home for a {{occasion}}, soft window daylight, authentic affectionate interaction, preserve all exact faces.",
           "enabled": true
         },
         {
           "id": "group-architecture",
           "label": "Architectural Steps",
-          "i18n": { "zh-CN": { "label": "城市建筑台阶留影" } },
+          "i18n": {
+            "zh-CN": {
+              "label": "城市建筑台阶留影"
+            }
+          },
           "prompt": "Refined editorial group portrait of the person from {{person_a}}, the person from {{person_b}}{{#person_c}}, and the person from {{person_c}}{{/person_c}} posed naturally on wide historic limestone steps for a {{occasion}}, crisp open-shade daylight, 50mm documentary photography, accurate likeness for each person.",
           "enabled": true
         },
         {
           "id": "group-waterfront",
           "label": "Golden-Hour Waterfront",
-          "i18n": { "zh-CN": { "label": "海滨日落剪影合影" } },
+          "i18n": {
+            "zh-CN": {
+              "label": "海滨日落剪影合影"
+            }
+          },
           "prompt": "Atmospheric sunset photograph of the person from {{person_a}}, the person from {{person_b}}{{#person_c}}, and the person from {{person_c}}{{/person_c}} together along a calm coastal promenade during golden hour for a {{occasion}}, pastel sky reflection, warm breeze, preserve every facial identity faithfully.",
           "enabled": true
         },
         {
           "id": "group-bw",
           "label": "Timeless Monochrome",
-          "i18n": { "zh-CN": { "label": "纪实黑白质感合影" } },
+          "i18n": {
+            "zh-CN": {
+              "label": "纪实黑白质感合影"
+            }
+          },
           "prompt": "Classic black-and-white fine-art portrait of the person from {{person_a}}, the person from {{person_b}}{{#person_c}}, and the person from {{person_c}}{{/person_c}} close together for a {{occasion}}, luminous window light, delicate silver-gelatin contrast, heartfelt natural expressions, strictly preserve all faces.",
           "enabled": true
         }
@@ -824,8 +1105,11 @@
         "use_source_size": false,
         "width": 1536,
         "height": 1024,
-        "toggles": { "snapback": false },
-        "seed_strategy": "incremental"
+        "toggles": {
+          "snapback": false
+        },
+        "seed_strategy": "incremental",
+        "draft": true
       }
     },
     {
@@ -841,8 +1125,15 @@
       "category": "portrait-set",
       "execution_mode": "fanout",
       "required_reference_mode": "identity",
-      "produces": ["portrait", "photo"],
-      "accepts": ["portrait", "photo", "any"],
+      "produces": [
+        "portrait",
+        "photo"
+      ],
+      "accepts": [
+        "portrait",
+        "photo",
+        "any"
+      ],
       "slots": [
         {
           "key": "subject",
@@ -900,28 +1191,44 @@
         {
           "id": "identity-editorial",
           "label": "Editorial Daylight",
-          "i18n": { "zh-CN": { "label": "室内自然窗光大片" } },
+          "i18n": {
+            "zh-CN": {
+              "label": "室内自然窗光大片"
+            }
+          },
           "prompt": "Candid medium-format portrait in warm window light, tailored linen blazer, soft neutral interior, shallow depth of field, natural skin texture.",
           "enabled": true
         },
         {
           "id": "identity-outdoor",
           "label": "Golden-Hour Street",
-          "i18n": { "zh-CN": { "label": "林荫道落日街拍" } },
+          "i18n": {
+            "zh-CN": {
+              "label": "林荫道落日街拍"
+            }
+          },
           "prompt": "Natural lifestyle portrait during late-afternoon golden hour on an atmospheric tree-lined avenue, soft backlight, relaxed candid expression, 85mm lens.",
           "enabled": true
         },
         {
           "id": "identity-formal",
           "label": "Evening Formal",
-          "i18n": { "zh-CN": { "label": "晚宴礼服氛围肖像" } },
+          "i18n": {
+            "zh-CN": {
+              "label": "晚宴礼服氛围肖像"
+            }
+          },
           "prompt": "Refined formal portrait in an architectural ballroom with warm ambient bokeh, classic evening attire, balanced key light, timeless photography.",
           "enabled": true
         },
         {
           "id": "identity-studio-bw",
           "label": "Monochrome Studio",
-          "i18n": { "zh-CN": { "label": "影棚质感黑白肖像" } },
+          "i18n": {
+            "zh-CN": {
+              "label": "影棚质感黑白肖像"
+            }
+          },
           "prompt": "High-craft black-and-white studio portrait against charcoal canvas, sculpted side light, crisp eye catchlights, organic medium-format tonal range.",
           "enabled": true
         }
@@ -930,7 +1237,8 @@
         "use_source_size": false,
         "width": 1024,
         "height": 1536,
-        "seed_strategy": "incremental"
+        "seed_strategy": "incremental",
+        "draft": true
       }
     }
   ]
