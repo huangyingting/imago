@@ -238,7 +238,20 @@ This is a property of Inductor, not of any model's code.
   the full MOSS DiT + text encoder + FLUX.2 VAE + SeedVR2 stack stays resident
   on 80–96 GB GPUs without thrashing.
 
-### 4.4 GPU residency & OOM handling (`residency.py`)
+### 4.4 DiT load overlaps prompt encoding (`ComponentBackend.encoding_prompt`)
+- A render passes its runtime to `encoding_prompt`, which loads the DiT on a
+  worker while the prompt encodes. Loading is file reads and host-to-device
+  copies that release the GIL, and every component loads under its own lock.
+- Only loaders that build under a thread-local `torch.device("meta")`
+  (`loaders.build_quantized_dit`, Krea's loader) may do this; MOSS builds
+  through diffusers `from_pretrained`, whose Accelerate hooks patch module
+  construction process-wide, so it passes no runtime.
+- Cold renders at `768²` (H100): Z-Image `12.4 → 9.8 s` (the DiT loads behind
+  its 8 s text-encoder load); Qwen-Image `36.6 → 36.5 s` and Ideogram
+  `17.6 → 17.7 s` (their encoders were already resident or load in about 1 s,
+  so there is little to overlap).
+
+### 4.5 GPU residency & OOM handling (`residency.py`)
 - Keep all active models resident in VRAM normally; evict completed enhancement
   caches only on an OOM retry rather than reloading checkpoints between jobs.
 - Validate per-component `(path, size, mtime_ns, dev, ino)` asset identities on
