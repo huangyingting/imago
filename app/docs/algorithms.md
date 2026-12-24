@@ -91,6 +91,9 @@ Examples with `multiple-of = 32`:
 
 Area-based sizing makes base sampling cost and VRAM more comparable across
 aspect ratios. Exact dimensions remain available for a fixed output contract.
+For each model family's upstream recommended native resolutions, alignment
+multiples, and comparison with Studio's default presets, see
+[Model native resolutions](model-resolutions.md).
 
 ## Text conditioning
 
