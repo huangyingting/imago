@@ -5,10 +5,14 @@ from __future__ import annotations
 
 import functools
 import json
+import logging
 import sqlite3
+from collections.abc import Callable, Mapping
+from copy import deepcopy
 from typing import Any
 
 from .fields import text_field, utc_now
+from .jobs import SubmittedJob
 from .run_store import RunStore
 from .comparisons import (
     COMPARISON_DEFECT_TAGS,
@@ -23,6 +27,7 @@ from .comparisons import (
     MAX_REVIEW_NOTE,
 )
 
+logger = logging.getLogger(__name__)
 
 MAX_COMPARISON_RUNS = 200
 
@@ -618,3 +623,58 @@ def comparison_export_markdown(
             + " |"
         )
     return "\n".join(lines) + "\n"
+
+
+#: Variant states that count as done.
+_FINISHED_STATES = frozenset({"succeeded", "failed", "cancelled", "missing"})
+
+
+def summarize_comparison_run(
+    run: dict[str, Any],
+    jobs_by_id: Mapping[str, SubmittedJob],
+    *,
+    image_lookup: Callable[[str], dict[str, Any] | None],
+    review: dict[str, Any] | None,
+    include_cases: bool,
+) -> dict[str, Any]:
+    """Reconcile a stored comparison run against its jobs' live states: each
+    variant's job and catalog image, and the run's progress. A job that is
+    gone, or succeeded without a catalog image, is ``missing``."""
+    payload = deepcopy(run)
+    states: list[str] = []
+    for case in payload["cases"]:
+        for variant in case["variants"]:
+            job = jobs_by_id.get(variant["job_id"])
+            variant["job"] = job.as_json() if job is not None else None
+            variant["image"] = None
+            if job is None:
+                state = "missing"
+            elif job.state != "succeeded":
+                state = job.state
+            elif not job.result_paths:
+                logger.warning("comparison job %s succeeded without an output", job.job_id)
+                state = "missing"
+            else:
+                variant["image"] = image_lookup(job.result_paths[0])
+                if variant["image"] is None:
+                    logger.warning("comparison output is not in the image catalog: %s", job.result_paths[0])
+                state = "succeeded" if variant["image"] is not None else "missing"
+            variant["state"] = state
+            states.append(state)
+    if any(state in {"queued", "running"} for state in states):
+        state = "running" if "running" in states else "queued"
+    elif states and all(state == "succeeded" for state in states):
+        state = "succeeded"
+    else:
+        state = "failed"
+    progress = {
+        "state": state,
+        "completed": sum(state in _FINISHED_STATES for state in states),
+        "total": len(states),
+        "succeeded": states.count("succeeded"),
+        "failed": states.count("failed") + states.count("cancelled") + states.count("missing"),
+    }
+    review_summary = comparison_review_summary(review, len(payload["cases"]))
+    if include_cases:
+        return {**payload, "progress": progress, "review": review, "review_summary": review_summary}
+    return {**comparison_summary(payload), "progress": progress, "review_summary": review_summary}

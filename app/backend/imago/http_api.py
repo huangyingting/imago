@@ -14,7 +14,7 @@ import sqlite3
 import sys
 import threading
 import time
-from copy import deepcopy
+from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from hashlib import blake2b
 from http import HTTPStatus
@@ -26,7 +26,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from .config import prune_recipe_generation_settings
 from .comparisons import comparison_options, ComparisonNotFoundError, ComparisonReviewConflictError
-from .comparison_runs import ComparisonStore, comparison_review_summary, comparison_summary
+from .comparison_runs import ComparisonStore, summarize_comparison_run
 from .workflow_templates import (
     InvalidWorkflowTemplateRequest,
     ProtectedWorkflowTemplateError,
@@ -54,7 +54,7 @@ from .image_description import (
 from .identity_references import (
     IdentityReferenceStore,
 )
-from .jobs import JobNotCancellableError, JobNotFoundError, SubmittedJobQueue
+from .jobs import JobNotCancellableError, JobNotFoundError, SubmittedJob, SubmittedJobQueue
 from .job_requests import InvalidJobRequest, SubmittedJobSchemaError
 from .recipes import (
     InvalidRecipeRequest,
@@ -1559,106 +1559,41 @@ class HttpApiServer:
             payload["options"] = self._composer_options_for(self.job_config)
         return payload
 
+    def _jobs_by_id(self, job_ids: Iterable[Any]) -> dict[str, SubmittedJob]:
+        """The submitted jobs among ``job_ids`` that still exist."""
+        found: dict[str, SubmittedJob] = {}
+        if self.submitted_jobs is None:
+            return found
+        for job_id in job_ids:
+            if not isinstance(job_id, str) or job_id in found:
+                continue
+            try:
+                found[job_id] = self.submitted_jobs.get(job_id)
+            except JobNotFoundError:
+                continue
+        return found
+
+    def _catalog_image(self, output_path: str) -> dict[str, Any] | None:
+        """A job output's catalog record, or None when it is not in the catalog."""
+        try:
+            record = self.catalog.resolve_output_path(output_path)
+        except (ImageNotFoundError, InvalidImageRequest, OSError):
+            return None
+        return record.as_json(favorite=self.favorites.contains(record.image_id))
+
     def _comparison_run_payload(
         self,
         run: dict[str, Any],
         *,
         include_cases: bool,
     ) -> dict[str, Any]:
-        payload = deepcopy(run)
-        states: list[str] = []
-        completed = 0
-        for case in payload["cases"]:
-            for variant in case["variants"]:
-                job_id = variant["job_id"]
-                try:
-                    job = (
-                        self.submitted_jobs.get(job_id)
-                        if self.submitted_jobs is not None
-                        else None
-                    )
-                except JobNotFoundError:
-                    job = None
-                if job is None:
-                    variant["state"] = "missing"
-                    variant["job"] = None
-                    variant["image"] = None
-                    states.append("missing")
-                    completed += 1
-                    continue
-                resolved_state = job.state
-                job_payload = job.as_json()
-                variant["job"] = job_payload
-                variant["image"] = None
-                if job.state == "succeeded":
-                    if job.result_paths:
-                        try:
-                            record = self.catalog.resolve_output_path(
-                                job.result_paths[0]
-                            )
-                        except (
-                            ImageNotFoundError,
-                            InvalidImageRequest,
-                            OSError,
-                        ):
-                            logger.warning(
-                                "comparison output is not in the image catalog: %s",
-                                job.result_paths[0],
-                            )
-                            resolved_state = "missing"
-                        else:
-                            variant["image"] = record.as_json(
-                                favorite=self.favorites.contains(record.image_id)
-                            )
-                    else:
-                        logger.warning(
-                            "comparison job %s succeeded without an output",
-                            job.job_id,
-                        )
-                        resolved_state = "missing"
-                variant["state"] = resolved_state
-                states.append(resolved_state)
-                if resolved_state in {
-                    "succeeded",
-                    "failed",
-                    "cancelled",
-                    "missing",
-                }:
-                    completed += 1
-        total = len(states)
-        if any(state in {"queued", "running"} for state in states):
-            state = "running" if "running" in states else "queued"
-        elif states and all(state == "succeeded" for state in states):
-            state = "succeeded"
-        else:
-            state = "failed"
-        progress = {
-            "state": state,
-            "completed": completed,
-            "total": total,
-            "succeeded": states.count("succeeded"),
-            "failed": (
-                states.count("failed")
-                + states.count("cancelled")
-                + states.count("missing")
-            ),
-        }
-        review = self.comparisons.get_review_for_run(payload)
-        review_summary = comparison_review_summary(
-            review,
-            len(payload["cases"]),
+        return summarize_comparison_run(
+            run,
+            self._jobs_by_id(variant["job_id"] for case in run["cases"] for variant in case["variants"]),
+            image_lookup=self._catalog_image,
+            review=self.comparisons.get_review_for_run(run),
+            include_cases=include_cases,
         )
-        if include_cases:
-            payload["progress"] = progress
-            payload["review"] = review
-            payload["review_summary"] = review_summary
-            return payload
-
-        return {
-            **comparison_summary(payload),
-            "progress": progress,
-            "review_summary": review_summary,
-        }
 
     def _workflow_run_payload(
         self,
@@ -1666,31 +1601,11 @@ class HttpApiServer:
         *,
         include_items: bool,
     ) -> dict[str, Any]:
-        jobs_by_id: dict[str, Any] = {}
-        if self.submitted_jobs is not None:
-            for item in run.get("items") or ():
-                job_id = item.get("job_id")
-                if not isinstance(job_id, str) or job_id in jobs_by_id:
-                    continue
-                try:
-                    jobs_by_id[job_id] = self.submitted_jobs.get(job_id)
-                except JobNotFoundError:
-                    continue
-
-        def image_lookup(output_path: str) -> dict[str, Any] | None:
-            try:
-                record = self.catalog.resolve_output_path(output_path)
-            except (ImageNotFoundError, InvalidImageRequest, OSError):
-                return None
-            return record.as_json(
-                favorite=self.favorites.contains(record.image_id)
-            )
-
         return summarize_workflow_run(
             run,
-            jobs_by_id,
+            self._jobs_by_id(item.get("job_id") for item in run.get("items") or ()),
             include_items=include_items,
-            image_lookup=image_lookup if include_items else None,
+            image_lookup=self._catalog_image if include_items else None,
         )
 
     def _delete_comparison_output(self, run_id: str) -> bool:
