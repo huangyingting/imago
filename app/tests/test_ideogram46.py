@@ -906,7 +906,7 @@ def test_ideogram46_structured_json_prompt_styles_and_magic_prompt_merge(tmp_pat
     assert "Wong Kar-wai" in merged["style_description"]["aesthetics"]
 
     # 4. WorkflowConfig dispatches through descriptor.prompt_style_formatter for T2I,
-    # defers when magic_prompt=True, and does not wrap edit instructions into T2I JSON.
+    # defers when magic_prompt=True, and leaves edit instructions unstyled.
     t2i_cfg = workflow_config.WorkflowConfig(
         dit_model_name="ideogram46/ideogram_4.6_bf16.safetensors",
         prompt="A lone traveler in misty bamboo",
@@ -931,9 +931,8 @@ def test_ideogram46_structured_json_prompt_styles_and_magic_prompt_merge(tmp_pat
         prompt_style="director-zhang-yimou",
         magic_prompt=False,
     ).with_references("instruction", (("source", "src.png", ""),))
-    edit_effective = edit_cfg.resolve_effective_prompt()
-    assert not edit_effective.startswith("{")
-    assert "Turn the coat crimson" in edit_effective
+    # An instruction edits the source; a style describing a picture would override it.
+    assert edit_cfg.resolve_effective_prompt() == "Turn the coat crimson"
 
     # 5. prepare_render encodes negative when CFG>1 and merges style_description onto Magic Prompt output.
     encoded_prompts: list[str] = []

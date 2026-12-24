@@ -326,8 +326,8 @@ class WorkflowConfig:
             user_prompt,
             self.resolve_lora_trigger_buckets(),
         )
-        # A mode that supplies its own prompt is an operation, not a style.
-        if mode is None or not mode.default_prompt:
+        # A prompt that instructs an operation on the source takes no style.
+        if mode is None or not mode.instructs:
             descriptor = self._backend_descriptor()
             if descriptor is not None and descriptor.prompt_style_formatter and mode is None:
                 # Defer structured style wrapping when Magic Prompt will expand
@@ -367,12 +367,12 @@ class WorkflowConfig:
 
         Style negative terms are only appended when the render actually uses
         negative conditioning (``cfg != 1.0`` or positive negative guidance)
-        and is not a default-prompt edit operation, so CFG-free models and
+        and does not instruct an edit of the source, so CFG-free models and
         distilled programs stay untouched.
         """
         negative = self.negative_prompt if base_negative is None else base_negative
         mode = self.reference_spec()
-        if mode is not None and mode.default_prompt:
+        if mode is not None and mode.instructs:
             return negative
         effective_cfg = self.cfg if cfg_scale is None else cfg_scale
         effective_neg_guidance = (

@@ -192,7 +192,7 @@ export function GenerationControls({
         </Field>
       )}
       {framing}
-      {promptStyles.length > 0 && !referenceMode(backend, values.editMode)?.default_prompt && (
+      {promptStyles.length > 0 && !referenceMode(backend, values.editMode)?.instructs && (
         <>
           <Field
             id="prompt-style" label={c("Style look")} inline

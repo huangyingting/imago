@@ -259,6 +259,8 @@ export interface ReferenceMode {
   variant_text?: Record<string, { label: string; description: string }>;
   source_canvas: boolean;
   default_prompt: string;
+  /** The prompt instructs an operation on the source, so prompt styles do not apply. */
+  instructs: boolean;
   prompt_reference_template?: string;
   alpha_output: boolean;
   keeps_loras: boolean;

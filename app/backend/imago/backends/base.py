@@ -338,6 +338,12 @@ class ReferenceMode:
     def role(self, name: str) -> ImageRole | None:
         return next((item for item in self.roles if item.role == name), None)
 
+    @property
+    def instructs(self) -> bool:
+        """Whether the prompt instructs an operation on the source rather
+        than describing a picture, so prompt styles do not wrap it."""
+        return self.source_canvas or bool(self.default_prompt)
+
     def cite(self, index: int, implicit: str) -> str:
         """How a prompt names the ``index``-th reference image (from 1): the
         declared template, or ``implicit`` when the mode takes references
@@ -358,6 +364,7 @@ class ReferenceMode:
             },
             "source_canvas": self.source_canvas,
             "default_prompt": self.default_prompt,
+            "instructs": self.instructs,
             "prompt_reference_template": self.prompt_reference_template,
             "alpha_output": self.alpha_output,
             "vision_conditioned": self.vision_conditioned,
