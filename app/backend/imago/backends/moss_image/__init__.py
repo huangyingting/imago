@@ -16,7 +16,7 @@ from ... import accel, performance, sampling
 from ...bundles import resolve_bundle, template_bundle
 from ...loaders import normalize_model_root
 from ...lora import LoraFile, load_lora_file, lora_pairs, lora_scale
-from ...models.flux2_vae import decode_flux2, flux2_vae_component, load_flux2_vae
+from ...models.flux2_vae import decode_flux2, encode_flux2, flux2_vae_component, load_flux2_vae
 from ...quantization import attach_low_rank_adapter, parse_quantized_checkpoint
 from ...components import COMPONENTS, Component, ComponentCache, ComponentRuntime, model_part
 
@@ -457,12 +457,7 @@ class MossRuntime(ComponentRuntime):
     def encode_vae(self, image: Tensor) -> Tensor:
         """Encode BHWC [0, 1] RGB tensor to patchified normalized 128-ch MOSS latent."""
         vae = self.vae
-        x = image.detach().float().clamp(0.0, 1.0).movedim(-1, 1).to(
-            device=self.models.device, dtype=torch.float32,
-        ) * 2.0 - 1.0
-        if x.is_cuda:
-            x = x.contiguous(memory_format=torch.channels_last)
-        z = vae.encode(x).latent_dist.mode()
+        z = encode_flux2(vae, image, device=self.models.device)
         b, c, h2, w2 = z.shape
         h, w = h2 // 2, w2 // 2
         z = z.reshape(b, c, h, 2, w, 2).permute(0, 1, 3, 5, 2, 4).reshape(b, c * 4, h, w)

@@ -13,7 +13,9 @@ import json
 from dataclasses import dataclass, field, replace
 from typing import Any, Protocol
 
-from .backends.base import FEATURE_SETTINGS, BackendDescriptor, CapabilityContract, ReferenceMode
+from .backends.base import (
+    FEATURE_SETTINGS, REFINE_CAPABILITIES, BackendDescriptor, CapabilityContract, ReferenceMode,
+)
 from .backends.render_planning import AdapterPlan, CompiledRender, DenoiseProgram
 from .loaders import LoraCatalogEntry
 from .stages import (
@@ -424,6 +426,9 @@ def _finish(cfg: SupportsPlanning) -> tuple[FinishStagePlan, ...]:
     )
 
 
+_REFINE_CAPABILITY_IDS = frozenset(contract.capability_id for contract in REFINE_CAPABILITIES)
+
+
 def validate_execution_plan(plan: ExecutionPlan) -> None:
     """Validate global composition invariants after policy resolution."""
 
@@ -474,7 +479,7 @@ def validate_execution_plan(plan: ExecutionPlan) -> None:
     redraw_contracts = capabilities_for(redraw_backend_id)
     slots: dict[str, str] = {}
     for capability_id in plan.capability_ids:
-        refine = capability_id in {"finish.tiled-redraw", "finish.color-match"}
+        refine = capability_id in _REFINE_CAPABILITY_IDS
         owner = redraw_backend_id if refine else backend_id
         contract = (redraw_contracts if refine else contracts).get(capability_id)
         if contract is None:

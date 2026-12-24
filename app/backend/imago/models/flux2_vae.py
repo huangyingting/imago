@@ -103,6 +103,15 @@ def _read_flux2_vae(path: Path, device: str) -> Any:
     return vae.to(device=device, dtype=torch.float32).eval().requires_grad_(False)
 
 
+def encode_flux2(vae: Any, image: torch.Tensor, *, device: str) -> torch.Tensor:
+    """Encode BHWC ``[0, 1]`` RGB pixels to ``(B, 32, h, w)`` FLUX.2 VAE
+    latents, the mode of their distribution, in float32."""
+    pixels = image[..., :3].detach().float().clamp(0.0, 1.0).movedim(-1, 1).to(device=device) * 2.0 - 1.0
+    if pixels.is_cuda:
+        pixels = pixels.contiguous(memory_format=torch.channels_last)
+    return vae.encode(pixels).latent_dist.mode().float()
+
+
 def decode_flux2(
     vae: Any, latents: torch.Tensor, *, device: str, label: str, bytes_per_pixel: int,
 ) -> torch.Tensor:

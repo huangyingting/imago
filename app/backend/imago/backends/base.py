@@ -8,7 +8,7 @@ import threading
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Callable, Iterable, Mapping, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Any, Callable, Iterable, Mapping, Protocol, Sequence, runtime_checkable
 
 from torch import Tensor
 
@@ -440,8 +440,10 @@ class MemoryProfile:
     turbo_dit_weight_fraction: float = 1.0
 
     def activation_bytes(
-        self, width: int, height: int, batch: int, references: int = 0, reference_pixels: int = 1024 * 1024,
+        self, width: int, height: int, batch: int, reference_pixels: Sequence[int] = (),
     ) -> int:
+        """The working set of a ``batch`` at ``width`` x ``height`` with one
+        reference image encoded at each of ``reference_pixels``."""
         pixels = width * height
         activations = max(
             self.min_bytes,
@@ -449,8 +451,9 @@ class MemoryProfile:
             + pixels * self.decode_per_pixel
             + max(0, batch - 1) * (pixels * self.extra_per_pixel + self.extra_per_image),
         )
-        per_reference = max(self.reference_bytes, reference_pixels * self.reference_per_pixel)
-        return activations + references * per_reference
+        return activations + sum(
+            max(self.reference_bytes, reference * self.reference_per_pixel) for reference in reference_pixels
+        )
 
 
 @dataclass(frozen=True)
