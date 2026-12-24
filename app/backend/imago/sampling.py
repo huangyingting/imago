@@ -373,10 +373,8 @@ def sample_euler(model: Denoiser, x: Tensor, sigmas: Tensor, seed: int | None = 
     s_in = x.new_ones([x.shape[0]])
     for i in trange(len(sigmas) - 1, disable=disable):
         sigma_hat = sigmas[i]
-        denoised = model(x, sigma_hat * s_in)
+        denoised = _denoise_step(model, x, sigma_hat, s_in, i, callback)
         d = (x - denoised) / sigma_hat.view(*([1] * x.ndim))
-        if callback is not None:
-            callback(i, sigmas[i], denoised)
         dt = sigmas[i + 1] - sigma_hat
         x = x + d * dt
     return x
@@ -399,10 +397,8 @@ def sample_heun(
     zero_steps = _zero_step_flags(sigmas, zero_steps)
     for i in trange(len(sigmas) - 1, disable=disable):
         sigma = sigmas[i]
-        denoised = model(x, sigma * s_in)
+        denoised = _denoise_step(model, x, sigma, s_in, i, callback)
         derivative = (x - denoised) / sigma
-        if callback is not None:
-            callback(i, sigma, denoised)
         dt = sigmas[i + 1] - sigma
         if zero_steps[i]:
             x = x + derivative * dt
@@ -432,10 +428,8 @@ def sample_heunpp2(
 
     for i in trange(step_count, disable=disable):
         sigma = sigmas[i]
-        denoised = model(x, sigma * s_in)
+        denoised = _denoise_step(model, x, sigma, s_in, i, callback)
         derivative = (x - denoised) / sigma
-        if callback is not None:
-            callback(i, sigma, denoised)
         dt = sigmas[i + 1] - sigma
 
         if i == step_count - 1:
@@ -810,9 +804,7 @@ def sample_sa_solver_pece(
     lower_order_to_end = bool(float(sigmas[-1].detach()) == 0.0)
 
     for i in trange(len(sigmas) - 1, disable=disable):
-        denoised = model(predicted, sigmas[i] * s_in)
-        if callback is not None:
-            callback(i, sigmas[i], denoised)
+        denoised = _denoise_step(model, predicted, sigmas[i], s_in, i, callback)
         predictions.append(denoised)
         predictions = predictions[-maximum_order:]
         predictor_used = min(predictor_order, len(predictions))

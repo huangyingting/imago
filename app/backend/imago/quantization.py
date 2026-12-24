@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import threading
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Collection, Literal, Mapping
+from typing import TYPE_CHECKING, Callable, Collection, Literal, Mapping
 
 import torch
 import torch.nn.functional as F
@@ -575,3 +575,78 @@ def pop_low_rank_adapters(module: nn.Module) -> nn.ModuleList | None:
     if adapters is not None:
         del module._modules[_ADAPTERS_NAME]
     return adapters
+
+
+def dequantize_fp8_weight(
+    weight: Tensor,
+    scale: Tensor | None,
+    dtype: torch.dtype,
+) -> Tensor:
+    output = weight.to(dtype)
+    if scale is None:
+        return output
+    scale = scale.to(device=weight.device, dtype=dtype)
+    if scale.numel() == 1:
+        return output * scale
+    if scale.ndim == 1 and scale.numel() == weight.shape[0]:
+        return output * scale.reshape(-1, 1)
+    if scale.ndim == 2:
+        size_n, size_k = weight.shape
+        if size_n % scale.shape[0] or size_k % scale.shape[1]:
+            raise ValueError(
+                f"unsupported FP8 block scale {tuple(scale.shape)} for "
+                f"weight {tuple(weight.shape)}"
+            )
+        expanded = scale.repeat_interleave(
+            size_n // scale.shape[0], dim=0
+        ).repeat_interleave(size_k // scale.shape[1], dim=1)
+        return output * expanded
+    raise ValueError(
+        f"unsupported FP8 scale shape {tuple(scale.shape)} for "
+        f"weight {tuple(weight.shape)}"
+    )
+
+
+def replace_fp8_linears(
+    model: nn.Module,
+    input_dtype: torch.dtype,
+    weight_scales: Mapping[str, Tensor] | None,
+    *,
+    targets: Callable[[nn.Linear], bool],
+    replacement: Callable[[nn.Linear, Tensor | None], nn.Module | None],
+) -> tuple[int, tuple[str, ...]]:
+    """Swap each FP8 linear ``targets`` accepts for ``replacement(linear,
+    scale)``. A linear it has no replacement for is dequantized to
+    ``input_dtype`` in place, its pending low-rank adapters merged into the
+    weight. Returns the number replaced and the names dequantized."""
+    scales = weight_scales or {}
+    skipped: list[str] = []
+    converted = 0
+
+    def recurse(parent: nn.Module, prefix: str = "") -> None:
+        nonlocal converted
+        for child_name, child in list(parent.named_children()):
+            name = f"{prefix}.{child_name}" if prefix else child_name
+            if not isinstance(child, nn.Linear):
+                recurse(child, name)
+                continue
+            if not targets(child):
+                continue
+            scale = scales.get(f"{name}.weight")
+            replaced = replacement(child, scale)
+            if replaced is not None:
+                setattr(parent, child_name, replaced)
+                converted += 1
+                continue
+            child.weight = nn.Parameter(
+                dequantize_fp8_weight(child.weight, scale, input_dtype),
+                requires_grad=False,
+            )
+            if child.bias is not None:
+                child.bias = nn.Parameter(child.bias.to(input_dtype), requires_grad=False)
+            for adapter in pop_low_rank_adapters(child) or ():
+                child.weight.add_(adapter.weight_delta().to(input_dtype))
+            skipped.append(name)
+
+    recurse(model)
+    return converted, tuple(skipped)

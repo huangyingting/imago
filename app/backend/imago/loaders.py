@@ -885,7 +885,7 @@ def dequantized_tensor(
     if key in checkpoint.int8_specs:
         return int8.dequantize_int8_convrot(value, checkpoint.int8_specs[key], dtype, device)
     if value.dtype in FLOAT8_DTYPES:
-        return marlin.dequantize_fp8_weight(value, checkpoint.fp8_scales.get(key), dtype)
+        return quantization.dequantize_fp8_weight(value, checkpoint.fp8_scales.get(key), dtype)
     return None
 
 

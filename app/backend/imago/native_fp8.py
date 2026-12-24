@@ -8,12 +8,11 @@ from typing import Mapping
 import torch
 from torch import Tensor, nn
 
-from .marlin import dequantize_fp8_weight
 from .quantization import (
     FP8Linear,
     COMPUTE_DTYPES,
     FLOAT8_DTYPES,
-    pop_low_rank_adapters,
+    replace_fp8_linears,
 )
 
 NATIVE_FP8_MIN_CAPABILITY = (8, 9)
@@ -211,54 +210,20 @@ def convert_native_fp8_linears(
     weight_scales: Mapping[str, Tensor] | None = None,
 ) -> NativeFP8Conversion:
     """Replace compatible FP8 linears and dequantize unsupported ones."""
-    scales = weight_scales or {}
-    skipped: list[str] = []
-    converted = 0
+    def replacement(linear: nn.Linear, scale: Tensor | None) -> nn.Module | None:
+        compatible = (
+            linear.weight.dtype in NATIVE_FP8_DTYPES
+            and linear.in_features % NATIVE_FP8_ALIGNMENT == 0
+            and linear.out_features % NATIVE_FP8_ALIGNMENT == 0
+            and _linear_weight_scale(scale, linear.out_features, torch.float32, linear.weight.device) is not None
+        )
+        return NativeFP8Linear.from_linear(linear, input_dtype, scale) if compatible else None
 
-    def recurse(parent: nn.Module, prefix: str = "") -> None:
-        nonlocal converted
-        for child_name, child in list(parent.named_children()):
-            name = f"{prefix}.{child_name}" if prefix else child_name
-            if not isinstance(child, nn.Linear):
-                recurse(child, name)
-                continue
-            if child.weight.dtype not in FLOAT8_DTYPES:
-                continue
-            scale = scales.get(f"{name}.weight")
-            native_scale = _linear_weight_scale(
-                scale,
-                child.out_features,
-                torch.float32,
-                child.weight.device,
-            )
-            compatible = (
-                child.weight.dtype in NATIVE_FP8_DTYPES
-                and child.in_features % NATIVE_FP8_ALIGNMENT == 0
-                and child.out_features % NATIVE_FP8_ALIGNMENT == 0
-                and native_scale is not None
-            )
-            if compatible:
-                setattr(
-                    parent,
-                    child_name,
-                    NativeFP8Linear.from_linear(child, input_dtype, scale),
-                )
-                converted += 1
-                continue
-
-            child.weight = nn.Parameter(
-                dequantize_fp8_weight(child.weight, scale, input_dtype),
-                requires_grad=False,
-            )
-            if child.bias is not None:
-                child.bias = nn.Parameter(
-                    child.bias.to(input_dtype),
-                    requires_grad=False,
-                )
-            adapters = pop_low_rank_adapters(child) or ()
-            for adapter in adapters:
-                child.weight.add_(adapter.weight_delta().to(input_dtype))
-            skipped.append(name)
-
-    recurse(model)
-    return NativeFP8Conversion(converted, tuple(skipped))
+    converted, skipped = replace_fp8_linears(
+        model,
+        input_dtype,
+        weight_scales,
+        targets=lambda linear: linear.weight.dtype in FLOAT8_DTYPES,
+        replacement=replacement,
+    )
+    return NativeFP8Conversion(converted, skipped)
