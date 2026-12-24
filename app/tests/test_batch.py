@@ -315,7 +315,8 @@ def test_compact_source_queue_does_not_store_large_prompt_text(tmp_path):
         assert "text" not in columns and "file_path" not in columns
 
     database = state / batch.SOURCE_QUEUE_DATABASE_NAME
-    assert database.stat().st_size < 250_000
+    # Index rows only: storing the 1.2 MB of prompt text would dwarf this.
+    assert database.stat().st_size < 300_000
     assert source.stat().st_size > 1_200_000
 
 

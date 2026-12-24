@@ -488,7 +488,8 @@ class SourceQueue:
         self._verified_dispatch_files: dict[
             str, tuple[int, int, int, int, int]
         ] = {}
-        self._retry_table_ready = False
+        # (scan, stored files missing from disk) for the scan in progress.
+        self._missing_files: tuple[int, list[sqlite3.Row]] | None = None
         try:
             self._initialize()
         except BaseException:
@@ -536,9 +537,6 @@ class SourceQueue:
         self._db.execute("BEGIN")
         try:
             self._create_schema()
-            self._retry_table_ready = self._db.execute(
-                "SELECT 1 FROM sqlite_master WHERE name = 'source_prompt_retries'"
-            ).fetchone() is not None
             self._db.execute(f"PRAGMA user_version={self._SCHEMA_VERSION}")
             self._db.commit()
         except BaseException:
@@ -601,7 +599,18 @@ class SourceQueue:
             ON source_files (source_id, size)
             """
         )
-        self._db.execute("DROP INDEX IF EXISTS source_prompts_pending")
+        self._db.execute(
+            """
+            CREATE TABLE IF NOT EXISTS source_prompt_retries (
+                source_id BLOB NOT NULL,
+                prompt_id BLOB NOT NULL,
+                attempts INTEGER NOT NULL,
+                retry_at REAL NOT NULL,
+                error TEXT NOT NULL,
+                PRIMARY KEY (source_id, prompt_id)
+            ) WITHOUT ROWID
+            """
+        )
         self._db.execute(
             """
             CREATE TABLE IF NOT EXISTS source_prompt_completions (
@@ -729,10 +738,26 @@ class SourceQueue:
             raise _FileChangedDuringIndex(str(file))
         return digest, prompts
 
+    def _missing_stored_files(self, seen_scan: int) -> list[sqlite3.Row]:
+        """Stored files no longer on disk: what a new file may have moved
+        from. A full scan finds them once (adopting a move forgets them)
+        rather than checking every stored file for every new file."""
+        if seen_scan and self._missing_files is not None and self._missing_files[0] == seen_scan:
+            return self._missing_files[1]
+        rows = [
+            row
+            for row in self._db.execute("SELECT * FROM source_files WHERE source_id = ?", (self.source_id,))
+            if not Path(row["path"]).exists()
+        ]
+        if seen_scan:
+            self._missing_files = (seen_scan, rows)
+        return rows
+
     def _matching_moved_file(
         self,
         file: Path,
         stat: os.stat_result,
+        seen_scan: int = 0,
     ) -> sqlite3.Row | None:
         file_string = str(file)
         inode_matches = [
@@ -750,17 +775,7 @@ class SourceQueue:
         if len(inode_matches) == 1:
             return inode_matches[0]
 
-        missing_candidates = [
-            row
-            for row in self._db.execute(
-                """
-                SELECT * FROM source_files
-                WHERE source_id = ? AND path != ?
-                """,
-                (self.source_id, file_string),
-            )
-            if not Path(row["path"]).exists()
-        ]
+        missing_candidates = [row for row in self._missing_stored_files(seen_scan) if row["path"] != file_string]
         if not missing_candidates:
             return None
         content_hash, new_prompts = self._file_fingerprint(file, stat)
@@ -1167,10 +1182,11 @@ class SourceQueue:
             stored = self._stored_file(file_string)
             if stored is None:
                 try:
-                    moved = self._matching_moved_file(file, before)
+                    moved = self._matching_moved_file(file, before, seen_scan)
                 except _FileChangedDuringIndex:
                     continue
                 if moved is not None:
+                    self._missing_files = None
                     stored = self._adopt_moved_file(moved, file_string, seen_scan)
             if (
                 stored is not None
@@ -1332,14 +1348,14 @@ class SourceQueue:
                 WHERE retry.source_id = q.source_id
                   AND retry.prompt_id = q.prompt_id AND retry.retry_at > ?
             )
-        """ if self._retry_table_ready else ""
+        """
         ready_retry_filter = """
             AND NOT EXISTS (
                 SELECT 1 FROM source_prompt_retries AS retry
                 WHERE retry.source_id = ready.source_id
                   AND retry.prompt_id = ready.prompt_id AND retry.retry_at > ?
             )
-        """ if self._retry_table_ready else ""
+        """
         if excluded:
             placeholders = ", ".join("?" for _ in excluded)
             exclude_filter = f"AND q.prompt_id NOT IN ({placeholders})"
@@ -1349,12 +1365,10 @@ class SourceQueue:
             ready_exclude_filter = ""
         parameters: list[object] = [self.source_id]
         parameters.extend(excluded)
-        if self._retry_table_ready:
-            parameters.append(now)
+        parameters.append(now)
         parameters.append(self.source_id)
         parameters.extend(excluded)
-        if self._retry_table_ready:
-            parameters.append(now)
+        parameters.append(now)
         return self._db.execute(
             f"""
             SELECT f.path, f.file_id, f.file_key, q.line_number,
@@ -1515,19 +1529,6 @@ class SourceQueue:
         now = time.time() if now is None else now
         with self._db:
             self._db.execute("BEGIN IMMEDIATE")
-            if not self._retry_table_ready:
-                self._db.execute(
-                    """
-                    CREATE TABLE IF NOT EXISTS source_prompt_retries (
-                        source_id BLOB NOT NULL,
-                        prompt_id BLOB NOT NULL,
-                        attempts INTEGER NOT NULL,
-                        retry_at REAL NOT NULL,
-                        error TEXT NOT NULL,
-                        PRIMARY KEY (source_id, prompt_id)
-                    ) WITHOUT ROWID
-                    """
-                )
             row = self._db.execute(
                 """
                 SELECT attempts FROM source_prompt_retries
@@ -1553,12 +1554,9 @@ class SourceQueue:
                     now + self._OOM_RETRY_DELAYS[attempts], error,
                 ),
             )
-        self._retry_table_ready = True
         return True
 
     def next_retry_delay(self, *, now: float | None = None) -> float | None:
-        if not self._retry_table_ready:
-            return None
         now = time.time() if now is None else now
         row = self._db.execute(
             """
@@ -1574,8 +1572,6 @@ class SourceQueue:
         return max(0.0, float(row["retry_at"]) - now) if row["retry_at"] is not None else None
 
     def _clear_retry_locked(self, prompt: Prompt) -> None:
-        if not self._retry_table_ready:
-            return
         self._db.execute(
             "DELETE FROM source_prompt_retries WHERE source_id = ? AND prompt_id = ?",
             (self.source_id, prompt.identifier),
@@ -1584,8 +1580,7 @@ class SourceQueue:
     def mark(self, prompt: Prompt) -> None:
         def commit(db):
             with db:
-                if self._retry_table_ready:
-                    db.execute("DELETE FROM source_prompt_retries WHERE source_id = ? AND prompt_id = ?", (self.source_id, prompt.identifier))
+                db.execute("DELETE FROM source_prompt_retries WHERE source_id = ? AND prompt_id = ?", (self.source_id, prompt.identifier))
                 db.execute(
                     "INSERT OR IGNORE INTO source_prompt_completions(prompt_id, completed_at) VALUES (?, ?)",
                     (prompt.identifier, int(time.time())),
@@ -1643,12 +1638,10 @@ class SourceQueue:
                 """,
                 (self.source_id,),
             )
-            retries = (
-                self._db.execute(
-                    "DELETE FROM source_prompt_retries WHERE source_id = ?",
-                    (self.source_id,),
-                ).rowcount if self._retry_table_ready else 0
-            )
+            retries = self._db.execute(
+                "DELETE FROM source_prompt_retries WHERE source_id = ?",
+                (self.source_id,),
+            ).rowcount
         return max(completed.rowcount, 0) + max(rejected.rowcount, 0) + max(retries, 0)
 
 
