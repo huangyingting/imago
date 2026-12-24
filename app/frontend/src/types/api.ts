@@ -1476,22 +1476,10 @@ export interface WorkflowTemplateResponse {
   template: WorkflowTemplate;
 }
 
-export interface WorkflowRunSettings {
-  use_source_size?: boolean;
-  width?: number;
-  height?: number;
-  steps?: number;
-  reference_resolution?: number;
-  reference_variant?: string;
-  reference_strength?: number;
+/** A run's settings: the template defaults it may override (the model is
+ * chosen separately) and the run's seed. */
+export interface WorkflowRunSettings extends Omit<WorkflowTemplateDefaults, "model"> {
   seed?: number | bigint;
-  seed_strategy?: WorkflowSeedStrategy;
-  output_format?: OutputFormat;
-  toggles?: Record<string, boolean>;
-  restoration_mode?: RestorationMode;
-  restoration_strength?: number;
-  tonal_balance?: boolean;
-  seedvr2?: boolean;
 }
 
 export interface WorkflowRunSubmission {

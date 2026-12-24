@@ -17,31 +17,31 @@ from typing import TYPE_CHECKING, Any, Callable, Mapping, Sequence
 from .backends.base import BACKEND_TOGGLES, BackendDescriptor, ReferenceMode
 from .backends.registry import descriptor_for
 from .bundles import BundleError, backend_for_model
-from .image_output import ALPHA_OUTPUT_FORMAT, OUTPUT_FORMATS
+from .image_output import ALPHA_OUTPUT_FORMAT
 from .jobs import JobNotCancellableError, JobNotFoundError, SubmittedJob, SubmittedJobQueue
 from .job_requests import InvalidJobRequest
 from .limits import ID_PATTERN, MAX_PROMPT_LENGTH, MAX_SEED as MAX_JOB_SEED
 from .loaders import available_generation_models
 from .output_paths import WORKFLOW_OUTPUT_DIRECTORY
-from . import restoration
 from .fields import bool_field, int_field, text_field, utc_now
 from .run_store import RunStore
 from .workflow_templates import (
     InvalidWorkflowRunRequest,
     InvalidWorkflowTemplateRequest,
-    MAX_OUTPUT_SIDE,
     MAX_SHOTS,
     MAX_TEMPLATE_ID,
     MAX_VARIABLE_VALUE,
-    MIN_OUTPUT_SIDE,
-    SEED_STRATEGIES,
     WorkflowRunNotFoundError,
     WorkflowTemplate,
     WorkflowTemplateStore,
+    bounded_settings,
     eligible_models_for_template,
+    finishing_settings,
+    output_format_setting,
     parse_prompt_file_lines,
     parse_shot,
     recommend_model_for_template,
+    seed_strategy_setting,
 )
 
 if TYPE_CHECKING:
@@ -408,15 +408,8 @@ def _normalize_run_settings(
     use_source_size = _bool(given("use_source_size", False), "settings.use_source_size")
     if ref_mode is None or not ref_mode.source_canvas:
         use_source_size = False
-    settings: dict[str, Any] = {"use_source_size": use_source_size}
-    for key, minimum, maximum in (
-        ("width", MIN_OUTPUT_SIDE, MAX_OUTPUT_SIDE),
-        ("height", MIN_OUTPUT_SIDE, MAX_OUTPUT_SIDE),
-        ("steps", 1, 100),
-        ("reference_resolution", 0, 4096),
-    ):
-        if (value := given(key)) is not None:
-            settings[key] = _positive_int(value, f"settings.{key}", minimum=minimum, maximum=maximum)
+    error = InvalidWorkflowRunRequest
+    settings: dict[str, Any] = {"use_source_size": use_source_size, **bounded_settings(given, "settings", error)}
 
     if ref_mode is not None and ref_mode.variants:
         variant = _text(given("reference_variant", ref_mode.variants[0]), "settings.reference_variant", 32)
@@ -440,12 +433,7 @@ def _normalize_run_settings(
                 )
             settings["reference_strength"] = float(strength_raw)
 
-    seed_strategy = _text(given("seed_strategy", "incremental"), "settings.seed_strategy", 24)
-    if seed_strategy not in SEED_STRATEGIES:
-        raise InvalidWorkflowRunRequest(
-            f"settings.seed_strategy must be one of: {', '.join(sorted(SEED_STRATEGIES))}"
-        )
-    settings["seed_strategy"] = seed_strategy
+    settings["seed_strategy"] = seed_strategy_setting(given("seed_strategy", "incremental"), "settings.seed_strategy", error)
 
     raw_seed = raw_settings.get("seed")
     if raw_seed is not None:
@@ -461,12 +449,7 @@ def _normalize_run_settings(
     if ref_mode is not None and ref_mode.alpha_output:
         settings["output_format"] = ALPHA_OUTPUT_FORMAT
     elif output_format_raw is not None:
-        fmt = _text(output_format_raw, "settings.output_format", 16).lower()
-        if fmt not in OUTPUT_FORMATS:
-            raise InvalidWorkflowRunRequest(
-                f"settings.output_format must be one of: {', '.join(OUTPUT_FORMATS)}"
-            )
-        settings["output_format"] = fmt
+        settings["output_format"] = output_format_setting(output_format_raw, "settings.output_format", error)
 
     # Merge backend toggles, retaining only toggles the chosen descriptor supports.
     merged_toggles: dict[str, bool] = {}
@@ -488,23 +471,7 @@ def _normalize_run_settings(
                 )
     settings["toggles"] = merged_toggles
 
-    # Optional finishing controls.
-    if (restoration_mode := given("restoration_mode")) is not None:
-        mode = _text(restoration_mode, "settings.restoration_mode", 32)
-        try:
-            restoration.validate_mode(mode)
-        except ValueError as exc:
-            raise InvalidWorkflowRunRequest(str(exc)) from exc
-        settings["restoration_mode"] = mode
-    if (restoration_strength := given("restoration_strength")) is not None:
-        try:
-            restoration.validate_strength(restoration_strength)
-        except ValueError as exc:
-            raise InvalidWorkflowRunRequest(str(exc)) from exc
-        settings["restoration_strength"] = float(restoration_strength)
-    for key in ("tonal_balance", "seedvr2"):
-        if (value := given(key)) is not None:
-            settings[key] = _bool(value, f"settings.{key}")
+    settings.update(finishing_settings(given, "settings", error))
     return settings
 
 
