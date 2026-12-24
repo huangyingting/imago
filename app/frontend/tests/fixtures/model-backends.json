@@ -5405,13 +5405,14 @@
       "conditioning.text",
       "denoise.z-image-turbo",
       "guidance.none",
+      "guidance.cfg",
       "finish.tiled-redraw",
       "finish.color-match"
     ],
     "cfg_free_tasks": [],
     "composer": {
       "fixed_steps": null,
-      "steps_hint": "Z-Image Turbo: 9 steps, Euler, no CFG (CFG 1).",
+      "steps_hint": "Z-Image Turbo: 9 steps Euler/simple (CFG 1) for fastest stock renders, 12 steps ER-SDE/beta (CFG 1) for Fine Cinema micro-detail, or CFG 1.35 (50% tapered) for negative prompts.",
       "steps_hints": {},
       "steps_max": 16,
       "steps_min": 4,
@@ -5423,7 +5424,7 @@
     "decode_vae_labels": {},
     "decode_vaes": [],
     "default_cfg": 1.0,
-    "default_negative_prompt": "",
+    "default_negative_prompt": "plastic airbrushed skin, waxy smooth face, CGI 3D render, oversaturated HDR, flat flash lighting, extra fingers, extra hands, fused fingers, missing limbs, extra limbs, merged bodies, fused arms, shared limbs between people, floating hands, deformed anatomy, watermark, black bars, letterbox",
     "default_sampler": "euler",
     "default_scheduler": "simple",
     "default_steps": 9,
@@ -5435,7 +5436,8 @@
     ],
     "fixed_steps": null,
     "guidance_modes": [
-      "none"
+      "none",
+      "cfg"
     ],
     "id": "z_image",
     "latent": {
@@ -5454,6 +5456,442 @@
     "model_badge": "BF16",
     "model_label": "Local Finetune",
     "model_presets": [
+      {
+        "cfg": 1.0,
+        "description": "12-step ER-SDE/beta (CFG 1) at Z-Image's upper native tier (~2.25 MP) — replaces waxy skin and deterministic ODE hand artifacts with natural pores and fabric grain.",
+        "enhancement_preset": "base-only",
+        "id": "fine-cinema-1536",
+        "label": "Fine Cinema · 1536 tier",
+        "long_side": null,
+        "loras": null,
+        "megapixels": 2.25,
+        "negative_prompt": null,
+        "sampler": "er_sde",
+        "scheduler": "beta",
+        "sizes": [
+          {
+            "height": 1536,
+            "label": "Square",
+            "orientation": "square",
+            "ratio": "1:1",
+            "width": 1536
+          },
+          {
+            "height": 1888,
+            "label": "Portrait Photo",
+            "orientation": "portrait",
+            "ratio": "2:3",
+            "width": 1248
+          },
+          {
+            "height": 1248,
+            "label": "Photo",
+            "orientation": "landscape",
+            "ratio": "3:2",
+            "width": 1888
+          },
+          {
+            "height": 1760,
+            "label": "Portrait Standard",
+            "orientation": "portrait",
+            "ratio": "3:4",
+            "width": 1344
+          },
+          {
+            "height": 1344,
+            "label": "Standard",
+            "orientation": "landscape",
+            "ratio": "4:3",
+            "width": 1760
+          },
+          {
+            "height": 1728,
+            "label": "Portrait Social",
+            "orientation": "portrait",
+            "ratio": "4:5",
+            "width": 1376
+          },
+          {
+            "height": 1376,
+            "label": "Social",
+            "orientation": "landscape",
+            "ratio": "5:4",
+            "width": 1728
+          },
+          {
+            "height": 1984,
+            "label": "Tall Portrait",
+            "orientation": "portrait",
+            "ratio": "3:5",
+            "width": 1184
+          },
+          {
+            "height": 1184,
+            "label": "Wide Photo",
+            "orientation": "landscape",
+            "ratio": "5:3",
+            "width": 1984
+          },
+          {
+            "height": 2048,
+            "label": "Portrait Widescreen",
+            "orientation": "portrait",
+            "ratio": "9:16",
+            "width": 1152
+          },
+          {
+            "height": 1152,
+            "label": "Widescreen",
+            "orientation": "landscape",
+            "ratio": "16:9",
+            "width": 2048
+          },
+          {
+            "height": 2336,
+            "label": "Portrait Ultrawide",
+            "orientation": "portrait",
+            "ratio": "9:21",
+            "width": 992
+          },
+          {
+            "height": 992,
+            "label": "Ultrawide",
+            "orientation": "landscape",
+            "ratio": "21:9",
+            "width": 2336
+          }
+        ],
+        "steps": 12,
+        "toggles": {},
+        "workflow": null
+      },
+      {
+        "cfg": 1.0,
+        "description": "12-step ER-SDE/beta (CFG 1) at Z-Image's balanced 1280 native tier (~1.5 MP) for crisp cinema realism at high throughput.",
+        "enhancement_preset": "base-only",
+        "id": "fine-cinema-1280",
+        "label": "Fine Cinema · 1280 tier",
+        "long_side": null,
+        "loras": null,
+        "megapixels": 1.5,
+        "negative_prompt": null,
+        "sampler": "er_sde",
+        "scheduler": "beta",
+        "sizes": [
+          {
+            "height": 1248,
+            "label": "Square",
+            "orientation": "square",
+            "ratio": "1:1",
+            "width": 1248
+          },
+          {
+            "height": 1536,
+            "label": "Portrait Photo",
+            "orientation": "portrait",
+            "ratio": "2:3",
+            "width": 1024
+          },
+          {
+            "height": 1024,
+            "label": "Photo",
+            "orientation": "landscape",
+            "ratio": "3:2",
+            "width": 1536
+          },
+          {
+            "height": 1440,
+            "label": "Portrait Standard",
+            "orientation": "portrait",
+            "ratio": "3:4",
+            "width": 1088
+          },
+          {
+            "height": 1088,
+            "label": "Standard",
+            "orientation": "landscape",
+            "ratio": "4:3",
+            "width": 1440
+          },
+          {
+            "height": 1408,
+            "label": "Portrait Social",
+            "orientation": "portrait",
+            "ratio": "4:5",
+            "width": 1120
+          },
+          {
+            "height": 1120,
+            "label": "Social",
+            "orientation": "landscape",
+            "ratio": "5:4",
+            "width": 1408
+          },
+          {
+            "height": 1632,
+            "label": "Tall Portrait",
+            "orientation": "portrait",
+            "ratio": "3:5",
+            "width": 960
+          },
+          {
+            "height": 960,
+            "label": "Wide Photo",
+            "orientation": "landscape",
+            "ratio": "5:3",
+            "width": 1632
+          },
+          {
+            "height": 1664,
+            "label": "Portrait Widescreen",
+            "orientation": "portrait",
+            "ratio": "9:16",
+            "width": 928
+          },
+          {
+            "height": 928,
+            "label": "Widescreen",
+            "orientation": "landscape",
+            "ratio": "16:9",
+            "width": 1664
+          },
+          {
+            "height": 1920,
+            "label": "Portrait Ultrawide",
+            "orientation": "portrait",
+            "ratio": "9:21",
+            "width": 832
+          },
+          {
+            "height": 832,
+            "label": "Ultrawide",
+            "orientation": "landscape",
+            "ratio": "21:9",
+            "width": 1920
+          }
+        ],
+        "steps": 12,
+        "toggles": {},
+        "workflow": null
+      },
+      {
+        "cfg": 1.0,
+        "description": "12-step ER-SDE/beta (CFG 1) at 1 MP (1024px tier) for rapid cinematic framing and 16-style template iteration.",
+        "enhancement_preset": "base-only",
+        "id": "fine-cinema-1k",
+        "label": "Fine Cinema · 1K fast",
+        "long_side": null,
+        "loras": null,
+        "megapixels": 1.0,
+        "negative_prompt": null,
+        "sampler": "er_sde",
+        "scheduler": "beta",
+        "sizes": [
+          {
+            "height": 1024,
+            "label": "Square",
+            "orientation": "square",
+            "ratio": "1:1",
+            "width": 1024
+          },
+          {
+            "height": 1248,
+            "label": "Portrait Photo",
+            "orientation": "portrait",
+            "ratio": "2:3",
+            "width": 832
+          },
+          {
+            "height": 832,
+            "label": "Photo",
+            "orientation": "landscape",
+            "ratio": "3:2",
+            "width": 1248
+          },
+          {
+            "height": 1184,
+            "label": "Portrait Standard",
+            "orientation": "portrait",
+            "ratio": "3:4",
+            "width": 896
+          },
+          {
+            "height": 896,
+            "label": "Standard",
+            "orientation": "landscape",
+            "ratio": "4:3",
+            "width": 1184
+          },
+          {
+            "height": 1152,
+            "label": "Portrait Social",
+            "orientation": "portrait",
+            "ratio": "4:5",
+            "width": 928
+          },
+          {
+            "height": 928,
+            "label": "Social",
+            "orientation": "landscape",
+            "ratio": "5:4",
+            "width": 1152
+          },
+          {
+            "height": 1312,
+            "label": "Tall Portrait",
+            "orientation": "portrait",
+            "ratio": "3:5",
+            "width": 800
+          },
+          {
+            "height": 800,
+            "label": "Wide Photo",
+            "orientation": "landscape",
+            "ratio": "5:3",
+            "width": 1312
+          },
+          {
+            "height": 1376,
+            "label": "Portrait Widescreen",
+            "orientation": "portrait",
+            "ratio": "9:16",
+            "width": 768
+          },
+          {
+            "height": 768,
+            "label": "Widescreen",
+            "orientation": "landscape",
+            "ratio": "16:9",
+            "width": 1376
+          },
+          {
+            "height": 1568,
+            "label": "Portrait Ultrawide",
+            "orientation": "portrait",
+            "ratio": "9:21",
+            "width": 672
+          },
+          {
+            "height": 672,
+            "label": "Ultrawide",
+            "orientation": "landscape",
+            "ratio": "21:9",
+            "width": 1568
+          }
+        ],
+        "steps": 12,
+        "toggles": {},
+        "workflow": null
+      },
+      {
+        "cfg": 1.35,
+        "description": "12-step ER-SDE/beta with 50% tapered CFG 1.35 at 1536 tier (~2.25 MP) — enables explicit negative-prompt steering without highlight blowout.",
+        "enhancement_preset": "base-only",
+        "id": "fine-cinema-neg",
+        "label": "Fine Cinema · Negative CFG",
+        "long_side": null,
+        "loras": null,
+        "megapixels": 2.25,
+        "negative_prompt": "plastic airbrushed skin, waxy smooth face, CGI 3D render, oversaturated HDR, flat flash lighting, extra fingers, extra hands, fused fingers, missing limbs, extra limbs, merged bodies, fused arms, shared limbs between people, floating hands, deformed anatomy, watermark, black bars, letterbox",
+        "sampler": "er_sde",
+        "scheduler": "beta",
+        "sizes": [
+          {
+            "height": 1536,
+            "label": "Square",
+            "orientation": "square",
+            "ratio": "1:1",
+            "width": 1536
+          },
+          {
+            "height": 1888,
+            "label": "Portrait Photo",
+            "orientation": "portrait",
+            "ratio": "2:3",
+            "width": 1248
+          },
+          {
+            "height": 1248,
+            "label": "Photo",
+            "orientation": "landscape",
+            "ratio": "3:2",
+            "width": 1888
+          },
+          {
+            "height": 1760,
+            "label": "Portrait Standard",
+            "orientation": "portrait",
+            "ratio": "3:4",
+            "width": 1344
+          },
+          {
+            "height": 1344,
+            "label": "Standard",
+            "orientation": "landscape",
+            "ratio": "4:3",
+            "width": 1760
+          },
+          {
+            "height": 1728,
+            "label": "Portrait Social",
+            "orientation": "portrait",
+            "ratio": "4:5",
+            "width": 1376
+          },
+          {
+            "height": 1376,
+            "label": "Social",
+            "orientation": "landscape",
+            "ratio": "5:4",
+            "width": 1728
+          },
+          {
+            "height": 1984,
+            "label": "Tall Portrait",
+            "orientation": "portrait",
+            "ratio": "3:5",
+            "width": 1184
+          },
+          {
+            "height": 1184,
+            "label": "Wide Photo",
+            "orientation": "landscape",
+            "ratio": "5:3",
+            "width": 1984
+          },
+          {
+            "height": 2048,
+            "label": "Portrait Widescreen",
+            "orientation": "portrait",
+            "ratio": "9:16",
+            "width": 1152
+          },
+          {
+            "height": 1152,
+            "label": "Widescreen",
+            "orientation": "landscape",
+            "ratio": "16:9",
+            "width": 2048
+          },
+          {
+            "height": 2336,
+            "label": "Portrait Ultrawide",
+            "orientation": "portrait",
+            "ratio": "9:21",
+            "width": 992
+          },
+          {
+            "height": 992,
+            "label": "Ultrawide",
+            "orientation": "landscape",
+            "ratio": "21:9",
+            "width": 2336
+          }
+        ],
+        "steps": 12,
+        "toggles": {},
+        "workflow": null
+      },
       {
         "cfg": 1.0,
         "description": "Official 9-step Euler/simple baseline at 1 MP (1024px tier) for fastest throughput.",
@@ -5811,10 +6249,14 @@
       "task_max_pixels": {}
     },
     "samplers": [
-      "euler"
+      "euler",
+      "er_sde",
+      "res_multistep"
     ],
     "schedulers": [
-      "simple"
+      "simple",
+      "beta",
+      "sgm_uniform"
     ],
     "schema_version": 1,
     "tasks": [
@@ -5823,13 +6265,21 @@
     ],
     "translations": {
       "zh-CN": {
+        "12-step ER-SDE/beta (CFG 1) at 1 MP (1024px tier) for rapid cinematic framing and 16-style template iteration.": "12 步 ER-SDE/beta（CFG 1）1 MP 画布（1024 级），适合快速构图与电影风格试错。",
+        "12-step ER-SDE/beta (CFG 1) at Z-Image's balanced 1280 native tier (~1.5 MP) for crisp cinema realism at high throughput.": "12 步 ER-SDE/beta（CFG 1）均衡原生 1280 级画布（约 1.5 MP），兼顾电影质感与高速出图。",
+        "12-step ER-SDE/beta (CFG 1) at Z-Image's upper native tier (~2.25 MP) — replaces waxy skin and deterministic ODE hand artifacts with natural pores and fabric grain.": "12 步 ER-SDE/beta（CFG 1）高阶原生分辨率（约 2.25 MP），显著改善皮肤毛孔、织物纹理与手部自然度。",
+        "12-step ER-SDE/beta with 50% tapered CFG 1.35 at 1536 tier (~2.25 MP) — enables explicit negative-prompt steering without highlight blowout.": "12 步 ER-SDE/beta + 前 50% 渐退 CFG 1.35（1536 级约 2.25 MP），支持负向提示词排除并避免高光过曝。",
         "9-step 1536-tier native base paired with SeedVR2 + Blend 4K finishing.": "9 步 1536 级原生底图搭配 SeedVR2 + 细节混合 4K 输出。",
         "9-step Euler/simple at Z-Image's official upper native tier (~2.25 MP) without upscaling.": "9 步 Euler/simple 在 Z-Image 官方高阶原生分辨率（约 2.25 MP）直接生成。",
         "Fast · 1K base": "极速 · 1K 底图",
+        "Fine Cinema · 1280 tier": "电影精微 · 1280 级",
+        "Fine Cinema · 1536 tier": "电影精微 · 1536 级",
+        "Fine Cinema · 1K fast": "电影精微 · 1K 快速",
+        "Fine Cinema · Negative CFG": "电影精微 · 负向引导",
         "Native + 4K (SeedVR2 + Blend)": "原生高阶 + 4K（SeedVR2 + 混合）",
         "Native Max · 1536 tier": "原生高阶 · 1536 级",
         "Official 9-step Euler/simple baseline at 1 MP (1024px tier) for fastest throughput.": "官方 9 步 Euler/simple 1 MP（1024 级）基线，出图速度最快。",
-        "Z-Image Turbo: 9 steps, Euler, no CFG (CFG 1).": "Z-Image Turbo：9 步，Euler，无 CFG（CFG 1）。"
+        "Z-Image Turbo: 9 steps Euler/simple (CFG 1) for fastest stock renders, 12 steps ER-SDE/beta (CFG 1) for Fine Cinema micro-detail, or CFG 1.35 (50% tapered) for negative prompts.": "Z-Image Turbo：极速基线用 9 步 Euler/simple（CFG 1），电影精微画质推荐 12 步 ER-SDE/beta（CFG 1），需要负向排除时可用前 50% 渐退 CFG 1.35。"
       }
     },
     "variant": "turbo",
@@ -5853,13 +6303,14 @@
       "conditioning.text",
       "denoise.z-image-turbo",
       "guidance.none",
+      "guidance.cfg",
       "finish.tiled-redraw",
       "finish.color-match"
     ],
     "cfg_free_tasks": [],
     "composer": {
       "fixed_steps": null,
-      "steps_hint": "Z-Image Turbo: 9 steps, Euler, no CFG (CFG 1).",
+      "steps_hint": "Z-Image Turbo: 9 steps Euler/simple (CFG 1) for fastest stock renders, 12 steps ER-SDE/beta (CFG 1) for Fine Cinema micro-detail, or CFG 1.35 (50% tapered) for negative prompts.",
       "steps_hints": {},
       "steps_max": 16,
       "steps_min": 4,
@@ -5871,7 +6322,7 @@
     "decode_vae_labels": {},
     "decode_vaes": [],
     "default_cfg": 1.0,
-    "default_negative_prompt": "",
+    "default_negative_prompt": "plastic airbrushed skin, waxy smooth face, CGI 3D render, oversaturated HDR, flat flash lighting, extra fingers, extra hands, fused fingers, missing limbs, extra limbs, merged bodies, fused arms, shared limbs between people, floating hands, deformed anatomy, watermark, black bars, letterbox",
     "default_sampler": "euler",
     "default_scheduler": "simple",
     "default_steps": 9,
@@ -5883,7 +6334,8 @@
     ],
     "fixed_steps": null,
     "guidance_modes": [
-      "none"
+      "none",
+      "cfg"
     ],
     "id": "z_image",
     "latent": {
@@ -5902,6 +6354,442 @@
     "model_badge": "BF16",
     "model_label": "Z-Image Turbo",
     "model_presets": [
+      {
+        "cfg": 1.0,
+        "description": "12-step ER-SDE/beta (CFG 1) at Z-Image's upper native tier (~2.25 MP) — replaces waxy skin and deterministic ODE hand artifacts with natural pores and fabric grain.",
+        "enhancement_preset": "base-only",
+        "id": "fine-cinema-1536",
+        "label": "Fine Cinema · 1536 tier",
+        "long_side": null,
+        "loras": null,
+        "megapixels": 2.25,
+        "negative_prompt": null,
+        "sampler": "er_sde",
+        "scheduler": "beta",
+        "sizes": [
+          {
+            "height": 1536,
+            "label": "Square",
+            "orientation": "square",
+            "ratio": "1:1",
+            "width": 1536
+          },
+          {
+            "height": 1888,
+            "label": "Portrait Photo",
+            "orientation": "portrait",
+            "ratio": "2:3",
+            "width": 1248
+          },
+          {
+            "height": 1248,
+            "label": "Photo",
+            "orientation": "landscape",
+            "ratio": "3:2",
+            "width": 1888
+          },
+          {
+            "height": 1760,
+            "label": "Portrait Standard",
+            "orientation": "portrait",
+            "ratio": "3:4",
+            "width": 1344
+          },
+          {
+            "height": 1344,
+            "label": "Standard",
+            "orientation": "landscape",
+            "ratio": "4:3",
+            "width": 1760
+          },
+          {
+            "height": 1728,
+            "label": "Portrait Social",
+            "orientation": "portrait",
+            "ratio": "4:5",
+            "width": 1376
+          },
+          {
+            "height": 1376,
+            "label": "Social",
+            "orientation": "landscape",
+            "ratio": "5:4",
+            "width": 1728
+          },
+          {
+            "height": 1984,
+            "label": "Tall Portrait",
+            "orientation": "portrait",
+            "ratio": "3:5",
+            "width": 1184
+          },
+          {
+            "height": 1184,
+            "label": "Wide Photo",
+            "orientation": "landscape",
+            "ratio": "5:3",
+            "width": 1984
+          },
+          {
+            "height": 2048,
+            "label": "Portrait Widescreen",
+            "orientation": "portrait",
+            "ratio": "9:16",
+            "width": 1152
+          },
+          {
+            "height": 1152,
+            "label": "Widescreen",
+            "orientation": "landscape",
+            "ratio": "16:9",
+            "width": 2048
+          },
+          {
+            "height": 2336,
+            "label": "Portrait Ultrawide",
+            "orientation": "portrait",
+            "ratio": "9:21",
+            "width": 992
+          },
+          {
+            "height": 992,
+            "label": "Ultrawide",
+            "orientation": "landscape",
+            "ratio": "21:9",
+            "width": 2336
+          }
+        ],
+        "steps": 12,
+        "toggles": {},
+        "workflow": null
+      },
+      {
+        "cfg": 1.0,
+        "description": "12-step ER-SDE/beta (CFG 1) at Z-Image's balanced 1280 native tier (~1.5 MP) for crisp cinema realism at high throughput.",
+        "enhancement_preset": "base-only",
+        "id": "fine-cinema-1280",
+        "label": "Fine Cinema · 1280 tier",
+        "long_side": null,
+        "loras": null,
+        "megapixels": 1.5,
+        "negative_prompt": null,
+        "sampler": "er_sde",
+        "scheduler": "beta",
+        "sizes": [
+          {
+            "height": 1248,
+            "label": "Square",
+            "orientation": "square",
+            "ratio": "1:1",
+            "width": 1248
+          },
+          {
+            "height": 1536,
+            "label": "Portrait Photo",
+            "orientation": "portrait",
+            "ratio": "2:3",
+            "width": 1024
+          },
+          {
+            "height": 1024,
+            "label": "Photo",
+            "orientation": "landscape",
+            "ratio": "3:2",
+            "width": 1536
+          },
+          {
+            "height": 1440,
+            "label": "Portrait Standard",
+            "orientation": "portrait",
+            "ratio": "3:4",
+            "width": 1088
+          },
+          {
+            "height": 1088,
+            "label": "Standard",
+            "orientation": "landscape",
+            "ratio": "4:3",
+            "width": 1440
+          },
+          {
+            "height": 1408,
+            "label": "Portrait Social",
+            "orientation": "portrait",
+            "ratio": "4:5",
+            "width": 1120
+          },
+          {
+            "height": 1120,
+            "label": "Social",
+            "orientation": "landscape",
+            "ratio": "5:4",
+            "width": 1408
+          },
+          {
+            "height": 1632,
+            "label": "Tall Portrait",
+            "orientation": "portrait",
+            "ratio": "3:5",
+            "width": 960
+          },
+          {
+            "height": 960,
+            "label": "Wide Photo",
+            "orientation": "landscape",
+            "ratio": "5:3",
+            "width": 1632
+          },
+          {
+            "height": 1664,
+            "label": "Portrait Widescreen",
+            "orientation": "portrait",
+            "ratio": "9:16",
+            "width": 928
+          },
+          {
+            "height": 928,
+            "label": "Widescreen",
+            "orientation": "landscape",
+            "ratio": "16:9",
+            "width": 1664
+          },
+          {
+            "height": 1920,
+            "label": "Portrait Ultrawide",
+            "orientation": "portrait",
+            "ratio": "9:21",
+            "width": 832
+          },
+          {
+            "height": 832,
+            "label": "Ultrawide",
+            "orientation": "landscape",
+            "ratio": "21:9",
+            "width": 1920
+          }
+        ],
+        "steps": 12,
+        "toggles": {},
+        "workflow": null
+      },
+      {
+        "cfg": 1.0,
+        "description": "12-step ER-SDE/beta (CFG 1) at 1 MP (1024px tier) for rapid cinematic framing and 16-style template iteration.",
+        "enhancement_preset": "base-only",
+        "id": "fine-cinema-1k",
+        "label": "Fine Cinema · 1K fast",
+        "long_side": null,
+        "loras": null,
+        "megapixels": 1.0,
+        "negative_prompt": null,
+        "sampler": "er_sde",
+        "scheduler": "beta",
+        "sizes": [
+          {
+            "height": 1024,
+            "label": "Square",
+            "orientation": "square",
+            "ratio": "1:1",
+            "width": 1024
+          },
+          {
+            "height": 1248,
+            "label": "Portrait Photo",
+            "orientation": "portrait",
+            "ratio": "2:3",
+            "width": 832
+          },
+          {
+            "height": 832,
+            "label": "Photo",
+            "orientation": "landscape",
+            "ratio": "3:2",
+            "width": 1248
+          },
+          {
+            "height": 1184,
+            "label": "Portrait Standard",
+            "orientation": "portrait",
+            "ratio": "3:4",
+            "width": 896
+          },
+          {
+            "height": 896,
+            "label": "Standard",
+            "orientation": "landscape",
+            "ratio": "4:3",
+            "width": 1184
+          },
+          {
+            "height": 1152,
+            "label": "Portrait Social",
+            "orientation": "portrait",
+            "ratio": "4:5",
+            "width": 928
+          },
+          {
+            "height": 928,
+            "label": "Social",
+            "orientation": "landscape",
+            "ratio": "5:4",
+            "width": 1152
+          },
+          {
+            "height": 1312,
+            "label": "Tall Portrait",
+            "orientation": "portrait",
+            "ratio": "3:5",
+            "width": 800
+          },
+          {
+            "height": 800,
+            "label": "Wide Photo",
+            "orientation": "landscape",
+            "ratio": "5:3",
+            "width": 1312
+          },
+          {
+            "height": 1376,
+            "label": "Portrait Widescreen",
+            "orientation": "portrait",
+            "ratio": "9:16",
+            "width": 768
+          },
+          {
+            "height": 768,
+            "label": "Widescreen",
+            "orientation": "landscape",
+            "ratio": "16:9",
+            "width": 1376
+          },
+          {
+            "height": 1568,
+            "label": "Portrait Ultrawide",
+            "orientation": "portrait",
+            "ratio": "9:21",
+            "width": 672
+          },
+          {
+            "height": 672,
+            "label": "Ultrawide",
+            "orientation": "landscape",
+            "ratio": "21:9",
+            "width": 1568
+          }
+        ],
+        "steps": 12,
+        "toggles": {},
+        "workflow": null
+      },
+      {
+        "cfg": 1.35,
+        "description": "12-step ER-SDE/beta with 50% tapered CFG 1.35 at 1536 tier (~2.25 MP) — enables explicit negative-prompt steering without highlight blowout.",
+        "enhancement_preset": "base-only",
+        "id": "fine-cinema-neg",
+        "label": "Fine Cinema · Negative CFG",
+        "long_side": null,
+        "loras": null,
+        "megapixels": 2.25,
+        "negative_prompt": "plastic airbrushed skin, waxy smooth face, CGI 3D render, oversaturated HDR, flat flash lighting, extra fingers, extra hands, fused fingers, missing limbs, extra limbs, merged bodies, fused arms, shared limbs between people, floating hands, deformed anatomy, watermark, black bars, letterbox",
+        "sampler": "er_sde",
+        "scheduler": "beta",
+        "sizes": [
+          {
+            "height": 1536,
+            "label": "Square",
+            "orientation": "square",
+            "ratio": "1:1",
+            "width": 1536
+          },
+          {
+            "height": 1888,
+            "label": "Portrait Photo",
+            "orientation": "portrait",
+            "ratio": "2:3",
+            "width": 1248
+          },
+          {
+            "height": 1248,
+            "label": "Photo",
+            "orientation": "landscape",
+            "ratio": "3:2",
+            "width": 1888
+          },
+          {
+            "height": 1760,
+            "label": "Portrait Standard",
+            "orientation": "portrait",
+            "ratio": "3:4",
+            "width": 1344
+          },
+          {
+            "height": 1344,
+            "label": "Standard",
+            "orientation": "landscape",
+            "ratio": "4:3",
+            "width": 1760
+          },
+          {
+            "height": 1728,
+            "label": "Portrait Social",
+            "orientation": "portrait",
+            "ratio": "4:5",
+            "width": 1376
+          },
+          {
+            "height": 1376,
+            "label": "Social",
+            "orientation": "landscape",
+            "ratio": "5:4",
+            "width": 1728
+          },
+          {
+            "height": 1984,
+            "label": "Tall Portrait",
+            "orientation": "portrait",
+            "ratio": "3:5",
+            "width": 1184
+          },
+          {
+            "height": 1184,
+            "label": "Wide Photo",
+            "orientation": "landscape",
+            "ratio": "5:3",
+            "width": 1984
+          },
+          {
+            "height": 2048,
+            "label": "Portrait Widescreen",
+            "orientation": "portrait",
+            "ratio": "9:16",
+            "width": 1152
+          },
+          {
+            "height": 1152,
+            "label": "Widescreen",
+            "orientation": "landscape",
+            "ratio": "16:9",
+            "width": 2048
+          },
+          {
+            "height": 2336,
+            "label": "Portrait Ultrawide",
+            "orientation": "portrait",
+            "ratio": "9:21",
+            "width": 992
+          },
+          {
+            "height": 992,
+            "label": "Ultrawide",
+            "orientation": "landscape",
+            "ratio": "21:9",
+            "width": 2336
+          }
+        ],
+        "steps": 12,
+        "toggles": {},
+        "workflow": null
+      },
       {
         "cfg": 1.0,
         "description": "Official 9-step Euler/simple baseline at 1 MP (1024px tier) for fastest throughput.",
@@ -6259,10 +7147,14 @@
       "task_max_pixels": {}
     },
     "samplers": [
-      "euler"
+      "euler",
+      "er_sde",
+      "res_multistep"
     ],
     "schedulers": [
-      "simple"
+      "simple",
+      "beta",
+      "sgm_uniform"
     ],
     "schema_version": 1,
     "tasks": [
@@ -6271,13 +7163,21 @@
     ],
     "translations": {
       "zh-CN": {
+        "12-step ER-SDE/beta (CFG 1) at 1 MP (1024px tier) for rapid cinematic framing and 16-style template iteration.": "12 步 ER-SDE/beta（CFG 1）1 MP 画布（1024 级），适合快速构图与电影风格试错。",
+        "12-step ER-SDE/beta (CFG 1) at Z-Image's balanced 1280 native tier (~1.5 MP) for crisp cinema realism at high throughput.": "12 步 ER-SDE/beta（CFG 1）均衡原生 1280 级画布（约 1.5 MP），兼顾电影质感与高速出图。",
+        "12-step ER-SDE/beta (CFG 1) at Z-Image's upper native tier (~2.25 MP) — replaces waxy skin and deterministic ODE hand artifacts with natural pores and fabric grain.": "12 步 ER-SDE/beta（CFG 1）高阶原生分辨率（约 2.25 MP），显著改善皮肤毛孔、织物纹理与手部自然度。",
+        "12-step ER-SDE/beta with 50% tapered CFG 1.35 at 1536 tier (~2.25 MP) — enables explicit negative-prompt steering without highlight blowout.": "12 步 ER-SDE/beta + 前 50% 渐退 CFG 1.35（1536 级约 2.25 MP），支持负向提示词排除并避免高光过曝。",
         "9-step 1536-tier native base paired with SeedVR2 + Blend 4K finishing.": "9 步 1536 级原生底图搭配 SeedVR2 + 细节混合 4K 输出。",
         "9-step Euler/simple at Z-Image's official upper native tier (~2.25 MP) without upscaling.": "9 步 Euler/simple 在 Z-Image 官方高阶原生分辨率（约 2.25 MP）直接生成。",
         "Fast · 1K base": "极速 · 1K 底图",
+        "Fine Cinema · 1280 tier": "电影精微 · 1280 级",
+        "Fine Cinema · 1536 tier": "电影精微 · 1536 级",
+        "Fine Cinema · 1K fast": "电影精微 · 1K 快速",
+        "Fine Cinema · Negative CFG": "电影精微 · 负向引导",
         "Native + 4K (SeedVR2 + Blend)": "原生高阶 + 4K（SeedVR2 + 混合）",
         "Native Max · 1536 tier": "原生高阶 · 1536 级",
         "Official 9-step Euler/simple baseline at 1 MP (1024px tier) for fastest throughput.": "官方 9 步 Euler/simple 1 MP（1024 级）基线，出图速度最快。",
-        "Z-Image Turbo: 9 steps, Euler, no CFG (CFG 1).": "Z-Image Turbo：9 步，Euler，无 CFG（CFG 1）。"
+        "Z-Image Turbo: 9 steps Euler/simple (CFG 1) for fastest stock renders, 12 steps ER-SDE/beta (CFG 1) for Fine Cinema micro-detail, or CFG 1.35 (50% tapered) for negative prompts.": "Z-Image Turbo：极速基线用 9 步 Euler/simple（CFG 1），电影精微画质推荐 12 步 ER-SDE/beta（CFG 1），需要负向排除时可用前 50% 渐退 CFG 1.35。"
       }
     },
     "variant": "turbo",

@@ -829,6 +829,84 @@ def test_z_image_redraw_runs_the_shared_partial_denoise():
     )
 
 
+def test_z_image_sample_latent_supports_beta_schedule_and_50pct_cfg_cutoff():
+    """Z-Image keeps turbo_sigmas for simple, uses shared FlowMatch schedules
+    for beta/sgm_uniform, and gates negative calls with its 50% cfg_cutoff."""
+    import torch
+
+    from imago import sampling
+    from imago.backends.z_image import build_z_image_sigmas, turbo_sigmas
+
+    class DiT:
+        in_channels = 16
+        dtype = torch.float32
+
+        def __init__(self):
+            self.calls: list[tuple[float, float]] = []
+
+        def __call__(self, images, timestep, conditioning, return_dict):
+            marker = float(conditioning[0].reshape(-1)[0])
+            self.calls.append((float(timestep.reshape(-1)[0]), marker))
+            return ([torch.full_like(image, marker) for image in images],)
+
+    runtime = ZImageRuntime(ZImageModels(
+        dit=Path("dit"), text_encoder=Path("te"), tokenizer=Path("tok"), vae=Path("vae"),
+        device="cpu", dtype=torch.float32,
+    ))
+    runtime.install("dit", dit := DiT())
+
+    torch.testing.assert_close(
+        build_z_image_sigmas(runtime._model_sampling, "simple", 9),
+        turbo_sigmas(9),
+    )
+    beta_sigmas = build_z_image_sigmas(runtime._model_sampling, "beta", 12)
+    torch.testing.assert_close(
+        beta_sigmas,
+        sampling.calculate_sigmas(runtime._model_sampling, "beta", 12, denoise=1.0),
+    )
+
+    pos = [torch.ones(1, 4)]
+    neg = [torch.full((1, 4), -1.0)]
+
+    # CFG 1.35 with 50% cutoff runs negative calls only on the first 6 of 12 steps.
+    runtime.sample_latent(
+        pos,
+        width=32,
+        height=32,
+        steps=12,
+        seed=42,
+        batch_size=1,
+        negative=neg,
+        cfg=1.35,
+        sampler_name="euler",
+        scheduler="beta",
+        cfg_cutoff=0.5,
+    )
+    pos_calls = [ts for ts, marker in dit.calls if marker > 0]
+    neg_calls = [ts for ts, marker in dit.calls if marker < 0]
+    assert len(pos_calls) == 12
+    assert len(neg_calls) == 6
+    torch.testing.assert_close(
+        torch.tensor(neg_calls), 1 - beta_sigmas[:6].to(torch.float32), atol=1e-6, rtol=0,
+    )
+
+    # CFG 1.0 never invokes the negative branch even if negative embeddings are passed.
+    dit.calls.clear()
+    runtime.sample_latent(
+        pos,
+        width=32,
+        height=32,
+        steps=12,
+        seed=42,
+        batch_size=1,
+        negative=neg,
+        cfg=1.0,
+        sampler_name="er_sde",
+        scheduler="beta",
+    )
+    assert all(marker > 0 for _, marker in dit.calls)
+
+
 @pytest.mark.parametrize("backend_id", sorted(registered_backends()))
 def test_adapters_a_model_plans_itself_are_builtin_when_it_takes_no_loras(backend_id: str):
     """Preflight validates planned adapters outside the built-in roles as user
