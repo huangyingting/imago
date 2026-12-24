@@ -40,7 +40,7 @@ CAPABILITIES = (
     ),
     CapabilityContract(
         f"denoise.{DENOISE_PROGRAM_ID}", 1, "denoise",
-        "Qwen Image 2.1 FlowMatch sampling with Prefix KV Cache",
+        "Qwen Image 2.1 FlowMatch sampling with Prefix KV Cache, dynamic resolution shift, and tapered CFG",
         allowed_conditioning=("text", "edit"),
         allows_creative_adapters=False,
     ),
@@ -49,9 +49,66 @@ CAPABILITIES = (
 )
 
 DEFAULT_STEPS = 25
-STEPS_HINT = f"Qwen Image 2.1: {DEFAULT_STEPS} steps, Euler, simple schedule, CFG 1 (raise CFG only when using negative prompt)."
+DEFAULT_QWEN_IMAGE_NEGATIVE_PROMPT = (
+    "plastic airbrushed skin, CGI 3D render, oversaturated HDR, flat flash lighting, "
+    "extra fingers, extra hands, fused fingers, missing limbs, extra limbs, merged bodies, "
+    "fused arms, shared limbs between people, floating objects, floating hands, deformed anatomy, "
+    "watermark, text overlay, black bars, letterbox"
+)
+STEPS_HINT = (
+    f"Qwen Image 2.1: {DEFAULT_STEPS} steps Euler/simple (CFG 1) for fast stock renders, "
+    "or 25–30 steps ER-SDE/beta with 75% tapered CFG 1.6 for Fine Cinema and negative prompts."
+)
 REMOVE_BACKGROUND_LABEL = "Remove background"
 MODEL_PRESETS = (
+    ModelPreset(
+        id="fine-cinema-2k",
+        label="Fine Cinema · 2K",
+        description=(
+            "25-step ER-SDE/beta with 75% tapered CFG 1.6, anatomy/optical negative prompt, "
+            "and dynamic shift (~4 MP, 32-aligned)."
+        ),
+        steps=DEFAULT_STEPS,
+        cfg=1.6,
+        sampler="er_sde",
+        scheduler="beta",
+        negative_prompt=DEFAULT_QWEN_IMAGE_NEGATIVE_PROMPT,
+        megapixels=4.0,
+        size_multiple=32,
+        enhancement_preset=BASE_ONLY_PRESET,
+    ),
+    ModelPreset(
+        id="fine-cinema-2k-hq",
+        label="Fine Cinema · 2K HQ",
+        description=(
+            "30-step ER-SDE/beta with 75% tapered CFG 1.6 for dense multi-person scenes, "
+            "fine fabrics, and hand-held props (~4 MP, 32-aligned)."
+        ),
+        steps=30,
+        cfg=1.6,
+        sampler="er_sde",
+        scheduler="beta",
+        negative_prompt=DEFAULT_QWEN_IMAGE_NEGATIVE_PROMPT,
+        megapixels=4.0,
+        size_multiple=32,
+        enhancement_preset=BASE_ONLY_PRESET,
+    ),
+    ModelPreset(
+        id="fine-cinema-1.5mp",
+        label="Fine Cinema · 1.5 MP fast",
+        description=(
+            "25-step ER-SDE/beta with 75% tapered CFG 1.6 at ~1.5 MP for fast cinematic framing "
+            "and style iteration."
+        ),
+        steps=DEFAULT_STEPS,
+        cfg=1.6,
+        sampler="er_sde",
+        scheduler="beta",
+        negative_prompt=DEFAULT_QWEN_IMAGE_NEGATIVE_PROMPT,
+        megapixels=1.5,
+        size_multiple=32,
+        enhancement_preset=BASE_ONLY_PRESET,
+    ),
     ModelPreset(
         id="native-2k",
         label="Native 2K · ~4 MP",
@@ -60,18 +117,6 @@ MODEL_PRESETS = (
         cfg=1.0,
         sampler="euler",
         scheduler="simple",
-        megapixels=4.0,
-        size_multiple=32,
-        enhancement_preset=BASE_ONLY_PRESET,
-    ),
-    ModelPreset(
-        id="native-2k-hq",
-        label="Native 2K HQ · 35 steps",
-        description="Higher-step 35-step Euler/beta CFG-free 2K native render (~4 MP) for dense scenes and text.",
-        steps=35,
-        cfg=1.0,
-        sampler="euler",
-        scheduler="beta",
         megapixels=4.0,
         size_multiple=32,
         enhancement_preset=BASE_ONLY_PRESET,
@@ -91,14 +136,28 @@ MODEL_PRESETS = (
 )
 TRANSLATIONS = {
     "zh-CN": {
-        STEPS_HINT: f"Qwen Image 2.1：{DEFAULT_STEPS} 步，Euler，simple 调度，CFG 1（仅在使用负面提示词时调高 CFG）。",
+        STEPS_HINT: (
+            f"Qwen Image 2.1：原生无 CFG 推荐 {DEFAULT_STEPS} 步 Euler/simple（CFG 1）；"
+            "电影精微画质与负向提示词推荐 25–30 步 ER-SDE/beta，搭配前 75% 渐退 CFG 1.6。"
+        ),
         REMOVE_BACKGROUND_LABEL: "一键去背景",
-        MODEL_PRESETS[0].label: "原生 2K · 约 4 MP",
-        MODEL_PRESETS[0].description: "官方 25 步 Euler/simple 无 CFG 原生 2K 推荐配置（约 4 MP，32 对齐）。",
-        MODEL_PRESETS[1].label: "原生 2K 精修 · 35 步",
-        MODEL_PRESETS[1].description: "35 步 Euler/beta 无 CFG 原生 2K 高细节渲染（约 4 MP），适合复杂场景与文字。",
-        MODEL_PRESETS[2].label: "轻量 · 1 MP 快速",
-        MODEL_PRESETS[2].description: "25 步 Euler/simple 1 MP 轻量画布，适合快速构图与提示词试错。",
+        MODEL_PRESETS[0].label: "电影精微 · 原生 2K",
+        MODEL_PRESETS[0].description: (
+            "25 步 ER-SDE/beta + 前 75% 渐退 CFG 1.6 + 动态 shift（约 4 MP，32 对齐），"
+            "内置多人肢体与光学画质负向防护。"
+        ),
+        MODEL_PRESETS[1].label: "电影精微 · 2K 精修",
+        MODEL_PRESETS[1].description: (
+            "30 步 ER-SDE/beta + 前 75% 渐退 CFG 1.6，适合多人互动、精细织物与手持道具场景（约 4 MP，32 对齐）。"
+        ),
+        MODEL_PRESETS[2].label: "电影精微 · 1.5 MP 快速",
+        MODEL_PRESETS[2].description: (
+            "25 步 ER-SDE/beta + 前 75% 渐退 CFG 1.6 的约 1.5 MP 画布，适合快速电影构图与风格试错。"
+        ),
+        MODEL_PRESETS[3].label: "原生 2K · 约 4 MP",
+        MODEL_PRESETS[3].description: "官方 25 步 Euler/simple 无 CFG 原生 2K 推荐配置（约 4 MP，32 对齐）。",
+        MODEL_PRESETS[4].label: "轻量 · 1 MP 快速",
+        MODEL_PRESETS[4].description: "25 步 Euler/simple 1 MP 轻量画布，适合快速构图与提示词试错。",
     },
 }
 
@@ -112,6 +171,8 @@ DESCRIPTOR = BackendDescriptor(
     tasks=frozenset({"text_to_image", "edit", "refine"}),
     features=frozenset({"seed_variance"}),
     guidance_modes=("none", "cfg"),
+    # The last quarter of the steps runs without CFG.
+    cfg_cutoff=0.75,
     latent_channels=64,
     latent_downsample=16,
     latent_arch="qwen_image_64ch_rgba",
@@ -141,6 +202,7 @@ DESCRIPTOR = BackendDescriptor(
     default_scheduler="simple",
     default_steps=DEFAULT_STEPS,
     default_cfg=1,
+    default_negative_prompt=DEFAULT_QWEN_IMAGE_NEGATIVE_PROMPT,
     model_presets=MODEL_PRESETS,
     translations=TRANSLATIONS,
     minimum_cfg=1,

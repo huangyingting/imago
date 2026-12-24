@@ -9,11 +9,18 @@ import pytest
 import torch
 
 from imago.backends.qwen_image import (
+    QWEN_IMAGE21_SHIFT_TERMINAL,
+    build_qwen_schedule,
+    dynamic_shift_mu,
     edit_canvas_dimensions,
     prepare_reference_image,
     prompt_requests_alpha,
+    stretch_sigmas_to_terminal,
 )
-from imago.backends.qwen_image_contract import REMOVE_BACKGROUND_PROMPT
+from imago.backends.qwen_image_contract import (
+    DEFAULT_QWEN_IMAGE_NEGATIVE_PROMPT,
+    REMOVE_BACKGROUND_PROMPT,
+)
 from imago.backends.registry import descriptor_for
 from imago.bundles import declared_bundle
 from imago.image_ops import pil_to_tensor
@@ -329,3 +336,84 @@ def test_qwen_decode_goes_straight_to_tiled_when_free_memory_is_short(monkeypatc
         assert vae.calls == [(128, 128)]
     else:
         assert len(vae.calls) > 1 and all(h <= 64 and w <= 64 for h, w in vae.calls)
+
+
+def test_qwen_image_dynamic_shift_and_terminal_schedule():
+    mu_1k = dynamic_shift_mu(1024, 1024)
+    mu_2k = dynamic_shift_mu(2400, 1600)
+    assert mu_1k == pytest.approx(0.693548, abs=1e-4)
+    assert mu_2k == pytest.approx(1.243145, abs=1e-4)
+    assert mu_2k > mu_1k
+
+    ms_2k, sigmas_2k = build_qwen_schedule("beta", 2400, 1600, steps=25, denoise=1.0)
+    assert ms_2k.shift == pytest.approx(mu_2k)
+    assert len(sigmas_2k) == 26
+    assert float(sigmas_2k[-1]) == 0.0
+    assert float(sigmas_2k[-2]) == pytest.approx(QWEN_IMAGE21_SHIFT_TERMINAL, abs=1e-5)
+
+    # Partial-denoise refine slices the tail of the terminal-stretched schedule cleanly.
+    _, refine_sigmas = build_qwen_schedule("beta", 2048, 2048, steps=12, denoise=0.35)
+    assert len(refine_sigmas) == 13
+    assert float(refine_sigmas[0]) < 0.7
+    assert float(refine_sigmas[-2]) == pytest.approx(QWEN_IMAGE21_SHIFT_TERMINAL, abs=1e-5)
+    assert float(refine_sigmas[-1]) == 0.0
+
+    # Degenerate 1-step schedule with tail == 0 does not divide by zero.
+    single = torch.tensor([1.0, 0.0], dtype=torch.float32)
+    assert torch.equal(stretch_sigmas_to_terminal(single), single)
+
+
+def test_qwen_image_tapered_cfg_skips_negative_after_cutoff():
+    from imago.backends.qwen_image import QwenImageModels, QwenImageRuntime
+
+    calls: list[str] = []
+
+    class _RecordingDiT:
+        def __call__(self, x, sigma, cond, *, cache_key=None, **_kwargs):
+            calls.append(str(cache_key))
+            return torch.zeros_like(x)
+
+    runtime = QwenImageRuntime(QwenImageModels(
+        dit=Path("dit"), text_encoder=Path("te"), vae=Path("vae"), device="cpu", dtype=torch.float32,
+    ))
+    runtime.install("dit", _RecordingDiT())
+    pos = torch.zeros((1, 4, 8), dtype=torch.float32)
+    neg = torch.ones((1, 4, 8), dtype=torch.float32)
+
+    runtime.sample_latent(
+        pos,
+        negative=neg,
+        ref_latents=(),
+        image_slots=(),
+        negative_image_slots=(),
+        width=64,
+        height=64,
+        steps=8,
+        cfg=1.6,
+        sampler_name="euler",
+        scheduler="beta",
+        seed=7,
+        cfg_cutoff=0.75,
+    )
+    assert calls.count("pos") == 8
+    assert calls.count("neg") == 6
+
+    calls.clear()
+    runtime.sample_latent(
+        pos,
+        negative=neg,
+        ref_latents=(),
+        image_slots=(),
+        negative_image_slots=(),
+        width=64,
+        height=64,
+        steps=8,
+        cfg=1.0,
+        sampler_name="euler",
+        scheduler="beta",
+        seed=7,
+    )
+    assert calls.count("pos") == 8
+    assert calls.count("neg") == 0
+    assert "merged bodies" in DEFAULT_QWEN_IMAGE_NEGATIVE_PROMPT
+

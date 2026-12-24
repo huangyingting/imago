@@ -100,6 +100,8 @@ backend overrides that list only when its descriptor sets `size_presets`
 
 - **Imago contract & practical notes**:
   - `ResolutionPolicy(multiple=32, max_dimension=4096, max_pixels=16_777_216)` with `size_presets = None`.
+  - Uses upstream's resolution-adaptive exponential shift (`base_seq_len=256`, `max_seq_len=8192`, `base_shift=0.5`, `max_shift=0.9`, unclamped, with `shift_terminal=0.02`; e.g., `μ ≈ 0.69` at `1024 × 1024` and `μ ≈ 1.24` at `2400 × 1600`) plus 75% tapered CFG when `cfg != 1.0`.
+  - Model presets publish **Fine Cinema · 2K** (`25 steps`, `er_sde/beta`, tapered `CFG 1.6`, anatomy/optical negative prompt, ~4 MP 32-aligned), **Fine Cinema · 2K HQ** (`30 steps`), and **Fine Cinema · 1.5 MP fast**, alongside the CFG-free **Native 2K** and **Balanced · 1 MP fast** baselines.
   - Wide ratios in Studio's global `2048` long-side presets (`2048 × 1152` = 2.36 MP) are smaller than upstream's `4.2 MP` aspect-ratio table (`2752 × 1536`), while `1:1` (`2048 × 2048`) matches directly.
   - The 64-channel RGBA VAE uses roughly `6,718 B/px` untiled (~26 GiB VRAM at `2048 × 2048`); Imago's edit mode defaults `edit_canvas_dimensions` to a `1024²` (`1.0 MP`) area budget (`backends/qwen_image.py`) so multi-reference edits stay within comfortable VRAM limits.
 

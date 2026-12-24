@@ -17,6 +17,7 @@ from imago.backends.moss_image_contract import (
     DEFAULT_MOSS_NEGATIVE_PROMPT,
     FINE_CINEMA_NEGATIVE_PROMPT,
 )
+from imago.backends.qwen_image_contract import DEFAULT_QWEN_IMAGE_NEGATIVE_PROMPT
 from imago.backends.registry import descriptor_for
 from imago.composer_options import _resolve_model_presets, model_backend_payload
 from imago.prompt_styles import (
@@ -149,6 +150,23 @@ def test_resolve_model_presets_filters_installed_loras_and_omits_default_sizes()
     assert ideogram_presets["native-4k"]["sizes"] is not None
     native_4k_wide = next(s for s in ideogram_presets["native-4k"]["sizes"] if s["ratio"] == "16:9")
     assert (native_4k_wide["width"], native_4k_wide["height"]) == (4096, 2304)
+
+    # Backend payload for Qwen Image 2.1 publishes Fine Cinema tapered-CFG presets alongside CFG-free baselines.
+    qwen_payload = model_backend_payload("qwen_image/qwen-image-2.1__bf16.safetensors", "qwen_image")
+    qwen_presets = {entry["id"]: entry for entry in qwen_payload["model_presets"]}
+    assert qwen_presets["fine-cinema-2k"]["steps"] == 25
+    assert qwen_presets["fine-cinema-2k"]["cfg"] == 1.6
+    assert qwen_presets["fine-cinema-2k"]["sampler"] == "er_sde"
+    assert qwen_presets["fine-cinema-2k"]["scheduler"] == "beta"
+    assert qwen_presets["fine-cinema-2k"]["negative_prompt"] == DEFAULT_QWEN_IMAGE_NEGATIVE_PROMPT
+    assert qwen_presets["fine-cinema-2k"]["sizes"] is not None
+    qwen_2k_wide = next(s for s in qwen_presets["fine-cinema-2k"]["sizes"] if s["ratio"] == "16:9")
+    assert (qwen_2k_wide["width"], qwen_2k_wide["height"]) == (2720, 1536)
+    assert qwen_presets["fine-cinema-2k-hq"]["steps"] == 30
+    assert qwen_presets["fine-cinema-1.5mp"]["cfg"] == 1.6
+    assert qwen_presets["fine-cinema-1.5mp"]["sizes"] is not None
+    assert qwen_presets["native-2k"]["cfg"] == 1.0
+    assert qwen_presets["balanced-1mp"]["cfg"] == 1.0
 
 
 def test_sixteen_photorealistic_prompt_styles_compose_three_parts_idempotently():

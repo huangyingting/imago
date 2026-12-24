@@ -1036,6 +1036,6 @@ def test_cfg_cutoff_is_declared_by_the_contract_and_planned_only_with_cfg():
     unguided = planning._compile_for_backend("ideogram46", WorkflowConfig(cfg=1.0, scheduler="logit_normal"))
     assert unguided.denoise.guidance.cutoff == 1.0
     # A model without a cutoff plans every step guided, with unchanged JSON.
-    every_step = planning._compile_for_backend("qwen_image", WorkflowConfig(cfg=4.0))
+    every_step = planning._compile_for_backend("moss_image", WorkflowConfig(cfg=4.0))
     assert every_step.denoise.guidance.cutoff == 1.0
     assert "cutoff" not in every_step.denoise.guidance.as_json()

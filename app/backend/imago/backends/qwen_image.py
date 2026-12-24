@@ -41,11 +41,66 @@ if TYPE_CHECKING:
     from ..workflow_config import WorkflowConfig
 
 BACKEND_ID = "qwen_image"
-QWEN_IMAGE21_SHIFT = 0.69
+# Upstream Qwen-Image-2.1 FlowMatchEulerDiscreteScheduler dynamic exponential shift parameters.
+QWEN_IMAGE21_BASE_SEQ_LEN = 256
+QWEN_IMAGE21_MAX_SEQ_LEN = 8192
+QWEN_IMAGE21_BASE_SHIFT = 0.5
+QWEN_IMAGE21_MAX_SHIFT = 0.9
+QWEN_IMAGE21_SHIFT_TERMINAL = 0.02
 _ALPHA_PROMPT_RE = re.compile(
     r"transparent|alpha\s+channel|\brgba\b|output\s+a\s+png|透明|去背景|无背景",
     re.IGNORECASE,
 )
+
+
+def dynamic_shift_mu(width: int, height: int) -> float:
+    """Resolution-adaptive exponential time-shift ``mu`` matching upstream Qwen-Image-2.1."""
+    scale = DESCRIPTOR.latent_downsample
+    seq_len = max(1, (height // scale) * (width // scale))
+    slope = (QWEN_IMAGE21_MAX_SHIFT - QWEN_IMAGE21_BASE_SHIFT) / (
+        QWEN_IMAGE21_MAX_SEQ_LEN - QWEN_IMAGE21_BASE_SEQ_LEN
+    )
+    intercept = QWEN_IMAGE21_BASE_SHIFT - slope * QWEN_IMAGE21_BASE_SEQ_LEN
+    return float(seq_len * slope + intercept)
+
+
+def stretch_sigmas_to_terminal(
+    sigmas: Tensor,
+    terminal: float = QWEN_IMAGE21_SHIFT_TERMINAL,
+) -> Tensor:
+    """Stretch non-zero sigmas so the final non-zero step lands at ``terminal``."""
+    if sigmas.numel() < 2 or terminal <= 0.0:
+        return sigmas
+    nonzero = sigmas[:-1]
+    tail = float(nonzero[-1].item())
+    if tail <= 0.0 or tail >= 1.0:
+        return sigmas
+    one_minus = 1.0 - nonzero
+    scale_factor = float(one_minus[-1].item()) / (1.0 - terminal)
+    if scale_factor <= 0.0:
+        return sigmas
+    stretched = 1.0 - (one_minus / scale_factor)
+    return torch.cat([stretched, sigmas[-1:]])
+
+
+def build_qwen_schedule(
+    scheduler: str,
+    width: int,
+    height: int,
+    steps: int,
+    *,
+    denoise: float = 1.0,
+) -> tuple[sampling.FlowModelSampling, Tensor]:
+    """Build the resolution-shifted, terminal-stretched sigma schedule for ``(width, height)``."""
+    model_sampling = sampling.FlowModelSampling(shift=dynamic_shift_mu(width, height))
+    sigmas = sampling.executed_sigmas(
+        lambda total: stretch_sigmas_to_terminal(
+            sampling.calculate_sigmas(model_sampling, scheduler, total, denoise=1.0)
+        ),
+        steps,
+        denoise,
+    )
+    return model_sampling, sigmas
 
 
 def prompt_requests_alpha(prompt: str) -> bool:
@@ -228,7 +283,6 @@ class QwenImageRuntime(ComponentRuntime):
             "text_encoder": qwen3vl_8b_component(BACKEND_ID, models),
             "vae": Component(BACKEND_ID, "vae", (models.vae,), (dtype,), models.device, immutable=True),
         }
-        self._model_sampling = sampling.FlowModelSampling(shift=QWEN_IMAGE21_SHIFT)
 
     @model_part
     def dit(self) -> QwenImage21Transformer2DModel:
@@ -363,10 +417,14 @@ class QwenImageRuntime(ComponentRuntime):
         device = self.models.device
         dtype = self.models.dtype
 
-        sigmas = sampling.calculate_sigmas(self._model_sampling, scheduler, steps, denoise=denoise).to(device)
+        model_sampling, sigmas = build_qwen_schedule(
+            scheduler, width, height, steps, denoise=denoise,
+        )
+        sigmas = sigmas.to(device)
         guided = sampling.guided_steps(sigmas, cfg_cutoff)
         scale = DESCRIPTOR.latent_downsample
         refs = tuple(ref.to(device=device, dtype=dtype) for ref in ref_latents)
+        cfg_val = float(cfg)
 
         def render(index: int, item_seed: int) -> Tensor:
             latent_image = (
@@ -380,7 +438,7 @@ class QwenImageRuntime(ComponentRuntime):
             pos_cond = sampling.batch_item(positive, index, batch).to(device=device, dtype=dtype)
             neg_cond = (
                 sampling.batch_item(negative, index, batch).to(device=device, dtype=dtype)
-                if negative is not None and cfg != 1.0 else None
+                if negative is not None and cfg_val != 1.0 else None
             )
             with prefix_kv_cache() as kv_cache:
                 def velocity(x_in: Tensor, sigma: Tensor) -> Tensor:
@@ -405,11 +463,11 @@ class QwenImageRuntime(ComponentRuntime):
                             prefix_cache=kv_cache,
                             cache_key="neg",
                         ).float()
-                        return sampling.cfg_combine(pred_pos, pred_neg, float(cfg))
+                        return sampling.cfg_combine(pred_pos, pred_neg, cfg_val)
                     return pred_pos
 
                 return sampling.sample(
-                    velocity, noise, latent_image, sigmas, sampler_name, self._model_sampling,
+                    velocity, noise, latent_image, sigmas, sampler_name, model_sampling,
                     seed=item_seed, disable_pbar=True,
                 )
 
