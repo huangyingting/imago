@@ -427,8 +427,10 @@ function CreateViewComponent({
   }, [values]);
   settingsValidationValuesRef.current = values;
   const settingsValidation = useMemo(
-    () => validateGenerationSettings(settingsValidationValuesRef.current, locale, selectedBackend, limits, redrawBackend),
-    [settingsOnlyKey, locale, selectedBackend, limits, redrawBackend],
+    () => validateGenerationSettings(
+      settingsValidationValuesRef.current, locale, selectedBackend, limits, redrawBackend, options?.prompt_styles,
+    ),
+    [settingsOnlyKey, locale, selectedBackend, limits, redrawBackend, options?.prompt_styles],
   );
   const formRef = useRef<HTMLFormElement>(null);
   const recipeNameRef = useRef<HTMLInputElement>(null);
@@ -1365,6 +1367,7 @@ function CreateViewComponent({
     onAccepted,
     onNotify,
     queueEachLine,
+    promptStyles: options?.prompt_styles,
     redrawBackend,
     repeatCount,
     revealInvalidSettings,

@@ -5,6 +5,7 @@ import { Select } from "../../../components/Select";
 import {
   clampSteps,
   compatibleDecodeVae,
+  offeredPromptStyle,
   referenceMode,
   resolveBackendCapabilities,
   stepPolicy,
@@ -101,12 +102,7 @@ export function GenerationControls({
   );
 
   const promptStyles = options?.prompt_styles ?? [];
-  const promptStyleValue =
-    values.promptStyle === "off" ||
-    values.promptStyle === "custom" ||
-    promptStyles.some((item) => item.id === values.promptStyle)
-      ? values.promptStyle
-      : "off";
+  const promptStyleValue = offeredPromptStyle(values.promptStyle, promptStyles);
   const selectedPromptStyle = promptStyles.find((item) => item.id === promptStyleValue);
   const promptStyleHint = selectedPromptStyle
     ? c(selectedPromptStyle.description)

@@ -3,7 +3,7 @@ import type { NotificationInput } from "../../../hooks/useNotifications";
 import type { Locale } from "../../../i18n";
 import { api, errorMessage } from "../../../lib/api";
 import { referenceMode, type GenerationErrors, type VisualGuidanceSource } from "../../../lib/generation";
-import type { ComposerLimits, IdentityReference, Job, ModelBackend } from "../../../types/api";
+import type { ComposerLimits, IdentityReference, Job, ModelBackend, PromptStyleOption } from "../../../types/api";
 import { planPromptQueue } from "../domain/promptQueue";
 import type { StudioSettingsGroup } from "../domain/sections";
 import type { StudioForm } from "./studioForm";
@@ -21,6 +21,8 @@ export interface UseStudioSubmissionInputs {
   onAccepted: (job: Job) => void;
   onNotify: (input: NotificationInput) => void;
   queueEachLine: boolean;
+  /** The prompt styles the service offers; absent until its options load. */
+  promptStyles: readonly PromptStyleOption[] | undefined;
   /** The tiled redraw model's description. */
   redrawBackend: ModelBackend | undefined;
   repeatCount: 2 | 1 | 8 | 4;
@@ -60,6 +62,7 @@ export function useStudioSubmission({
   onAccepted,
   onNotify,
   queueEachLine,
+  promptStyles,
   redrawBackend,
   repeatCount,
   revealInvalidSettings,
@@ -228,6 +231,7 @@ export function useStudioSubmission({
       unavailableStyleReferenceIds,
       characterPaths: styleReferenceCharacterPaths,
       styleReferenceCompatiblePaths,
+      promptStyles,
     });
     if (nextPlan.payloads.length === 0) {
       revealInvalidSettings(nextPlan.validation.errors);

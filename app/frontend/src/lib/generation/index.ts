@@ -17,6 +17,7 @@ export {
   dlss5PresetForm,
   dlss5FormValues,
   expectedOutputSize,
+  offeredPromptStyle,
   outputSizeRules,
   INITIAL_GENERATION_FORM,
   generationFormFromEnhancement,

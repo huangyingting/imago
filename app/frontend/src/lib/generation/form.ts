@@ -14,6 +14,7 @@ import type {
   ModelBackend,
   ComposerLimits,
   Dlss5Preset,
+  PromptStyleOption,
 } from "../../types/api";
 
 export interface GenerationFormValues {
@@ -296,6 +297,20 @@ export interface GenerationValidationContext {
   unavailableStyleReferenceIds?: ReadonlySet<string>;
   characterPaths?: ReadonlySet<string>;
   styleReferenceCompatiblePaths?: ReadonlySet<string>;
+  /** The prompt styles the service offers; absent until its options load. */
+  promptStyles?: readonly PromptStyleOption[];
+}
+
+/** The prompt style the Studio shows and sends: ``value`` when the service
+ * offers it (or it is off or custom), else off. Before the options load the
+ * value stands as it is. */
+export function offeredPromptStyle(
+  value: string,
+  styles: readonly PromptStyleOption[] | undefined,
+): string {
+  if (!value) return "off";
+  if (value === "off" || value === "custom" || !styles) return value;
+  return styles.some((item) => item.id === value) ? value : "off";
 }
 
 export interface GenerationSettingsValidation {
