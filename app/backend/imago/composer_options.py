@@ -25,10 +25,14 @@ from . import (
     visual_relay,
 )
 from .image_description import MAX_UPLOAD_BYTES as MAX_IMAGE_DESCRIPTION_BYTES, SUPPORTED_CONTENT_TYPES as IMAGE_DESCRIPTION_CONTENT_TYPES
-from .backends.base import BACKEND_TOGGLES
+from .backends.base import BACKEND_TOGGLES, FEATURE_SETTINGS
 from .defaults import DLSS5_BRIGHT_NATURAL, PIPELINE_DEFAULTS
 from .limits import (
+    DEFAULT_EDIT_RESOLUTION,
     DEFAULT_REFERENCE_RESOLUTION,
+    EDIT_RESOLUTION_CHOICES,
+    MAX_EDIT_RESOLUTION,
+    MIN_EDIT_RESOLUTION,
     ID_PATTERN,
     MAX_DECODE_VAE_ID_PARTS,
     MAX_LORA_ID_PARTS,
@@ -393,6 +397,15 @@ def composer_limits() -> dict[str, Any]:
         "reference_id_pattern": ID_PATTERN,
         "alpha_output_format": ALPHA_OUTPUT_FORMAT,
         "negative_guidance_cfg": NEGATIVE_GUIDANCE_CFG,
+        # Chat Edit's canvas: 0 keeps the source's own size.
+        "edit_resolution": {
+            "default": DEFAULT_EDIT_RESOLUTION,
+            "choices": list(EDIT_RESOLUTION_CHOICES),
+            "min": MIN_EDIT_RESOLUTION,
+            "max": MAX_EDIT_RESOLUTION,
+            "multiple": validation.REFERENCE_RESOLUTION_MULTIPLE,
+        },
+        "toggle_labels": {name: FEATURE_SETTINGS[name].label for name in BACKEND_TOGGLES},
         "reference_resolution": {
             "default": DEFAULT_REFERENCE_RESOLUTION,
             "choices": list(REFERENCE_RESOLUTION_CHOICES),

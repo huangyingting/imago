@@ -161,7 +161,7 @@ class SubmittedJob:
             }
             mode = cfg.reference_spec()
             response["effective"] = {
-                "params": JobParameters.effective_json(cfg),
+                "params": JobParameters.effective_json(cfg, plan),
                 # The reference mode as the model declares it: its task and roles.
                 **({"references": mode.as_json()} if mode is not None else {}),
                 "enhancement": JobEnhancement.from_config(cfg).as_json(),
@@ -787,6 +787,21 @@ class SubmittedJobQueue:
         if row is None:
             raise JobNotFoundError("submitted job not found")
         return self._record(row)
+
+    def get_many(self, job_ids: Iterable[str]) -> dict[str, SubmittedJob]:
+        """The jobs among ``job_ids`` that still exist, by ID, read in one
+        query per few hundred IDs."""
+        wanted = list(dict.fromkeys(
+            job_id for job_id in job_ids if isinstance(job_id, str) and JOB_ID_PATTERN.fullmatch(job_id)
+        ))
+        rows: list[sqlite3.Row] = []
+        with self._lock:
+            for start in range(0, len(wanted), 500):
+                chunk = wanted[start : start + 500]
+                rows.extend(self._db.execute(
+                    f"SELECT * FROM submitted_jobs WHERE job_id IN ({','.join('?' * len(chunk))})", chunk,
+                ).fetchall())
+        return {row["job_id"]: self._record(row) for row in rows}
 
     def _recent_rows(
         self,

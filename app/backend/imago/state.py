@@ -8,6 +8,17 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
+def file_identity(path: str | os.PathLike) -> tuple[str, int, int, int, int] | None:
+    """What a cache keyed on a file's contents compares: its path, device,
+    inode, size and modification time, so a replaced or rewritten file is a
+    new key. None when the file cannot be read."""
+    try:
+        stat = os.stat(path)
+    except OSError:
+        return None
+    return (os.fspath(path), stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns)
+
+
 def fsync_directory(path: Path) -> None:
     """Persist directory entry changes after an atomic replace or unlink."""
     flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)

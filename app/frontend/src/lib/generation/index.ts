@@ -44,6 +44,7 @@ export {
   generationRemixFromJob,
 } from "./remix";
 export {
+  promptError,
   validateGenerationForm,
   validateGenerationSettings,
 } from "./validation";

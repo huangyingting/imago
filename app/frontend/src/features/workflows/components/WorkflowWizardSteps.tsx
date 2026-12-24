@@ -32,6 +32,8 @@ import {
 import { ShotAspectSelect } from "./ShotAspectSelect";
 
 import type { WorkflowWizardState } from "./useWorkflowWizard";
+import { EditResolutionOptions } from "../../../components/EditResolutionOptions";
+import { stepPolicy } from "../../../lib/generation/capabilities";
 
 /** Step 1: choose a template from the catalog. */
 export function TemplateStep({ wizard }: { wizard: WorkflowWizardState }) {
@@ -646,6 +648,7 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
     enhancementPresets,
     outputSide,
     toggleLabels,
+    editResolution,
     locale,
     t,
     setStep,
@@ -667,6 +670,8 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
     handleLaunch,
     estimatedItems,
   } = wizard;
+  // The selected model's published step range; a distilled model fixes it.
+  const steps = stepPolicy(selectedBackend);
   return (
     <section className="workflow-review">
       <div className="workflow-review__main">
@@ -1003,10 +1008,7 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
               }
             >
               <option value="">{t("Auto")}</option>
-              <option value="1024">1024px · {t("Fastest")}</option>
-              <option value="1280">1280px · {t("Balanced")}</option>
-              <option value="1536">1536px · {t("Recommended")}</option>
-              <option value="2048">2048px · {t("High detail")}</option>
+              {editResolution && <EditResolutionOptions policy={editResolution} />}
             </select>
           </label>
         )}
@@ -1106,9 +1108,10 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
           <span>{t("Sampling steps")}</span>
           <input
             type="number"
-            min={1}
-            max={100}
-            value={run.steps}
+            min={steps.minimum}
+            max={steps.maximum ?? undefined}
+            value={steps.fixedSteps ?? run.steps}
+            disabled={steps.fixedSteps !== null}
             placeholder={t("Model default")}
             onChange={(event) => updateRun("steps", event.target.value)}
           />

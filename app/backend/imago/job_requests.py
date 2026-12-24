@@ -20,7 +20,7 @@ from .backends.base import BACKEND_TOGGLES, BackendDescriptor, features_off
 from .identity_references import InvalidIdentityReference
 from .image_output import ALPHA_OUTPUT_FORMAT, OUTPUT_EXTENSIONS
 from .output_paths import COMPARISON_OUTPUT_DIRECTORY, IDLE_OUTPUT_DIRECTORY
-from .planning import ACCELERATION_MODES, resolve_execution_plan
+from .planning import ACCELERATION_MODES, ExecutionPlan, resolve_execution_plan
 from .profiles import enhancement_preset_names, get_enhancement_preset, resolve_enhancement_preset
 from .limits import MAX_DECODE_VAE_ID_PARTS, MAX_LORA_ID_PARTS, MAX_MODEL_ID_LENGTH, MAX_MODEL_ID_PARTS, MAX_PROMPT_LENGTH, MAX_SAMPLING_STEPS, MAX_SEED, MAX_SEEDVR2_SEED
 from .seedvr2 import SeedVR2Config
@@ -29,7 +29,7 @@ from .workflow_config import LoraTriggerBucket, WorkflowConfig
 from .fields import int_field, number_field, text_field
 from .backends.registry import descriptor_for, get_backend, validate_lora
 from .model_layout import vae_latent_arch
-from .bundles import BundleError, backend_for_model
+from .bundles import BundleError, backend_for_model, descriptor_for_model
 from .prompt_styles import MAX_PROMPT_PREFIX_LENGTH, PROMPT_STYLE_CHOICES
 
 
@@ -291,7 +291,7 @@ def validate_lora_trigger_policy(
                         f"params.loras trigger {trigger!r} is not published "
                         f"for {name!r}"
                     )
-        policy = item.get("trigger_policy", "optional") if item else "optional"
+        policy = item["trigger_policy"] if item else "optional"
         if (
             policy == "required_one"
             and len(triggers) != 1
@@ -461,11 +461,10 @@ def reference_mode_prompt(
         if raw_model is not None
         else base_config.dit_model_name
     )
-    try:
-        backend_id = backend_for_model(base_config.model_root, model)
-    except (BundleError, FileNotFoundError):
+    descriptor = descriptor_for_model(base_config.model_root, model)
+    if descriptor is None:
         return None
-    reference_mode = descriptor_for(backend_id).reference_mode(mode)
+    reference_mode = descriptor.reference_mode(mode)
     if reference_mode is None or not reference_mode.default_prompt:
         return None
     return reference_mode.default_prompt
@@ -476,10 +475,8 @@ def _refine_defaults(model_root: str, model: object) -> Any:
 
     if not isinstance(model, str):
         return None
-    try:
-        return descriptor_for(backend_for_model(model_root, model)).refine_defaults
-    except (ValueError, FileNotFoundError):
-        return None
+    descriptor = descriptor_for_model(model_root, model)
+    return descriptor.refine_defaults if descriptor is not None else None
 
 
 def _refine_backend(model_root: str, model: object) -> str | None:
@@ -1289,10 +1286,11 @@ class JobParameters:
             validate_enhancement_models(cfg)
 
     @staticmethod
-    def effective_json(cfg: WorkflowConfig) -> dict[str, Any]:
-
+    def effective_json(cfg: WorkflowConfig, plan: ExecutionPlan | None = None) -> dict[str, Any]:
+        """The parameters ``cfg`` renders with; ``plan`` is its execution
+        plan when the caller already resolved it."""
         width, height = cfg.resolve_size()
-        plan = resolve_execution_plan(cfg)
+        plan = plan or resolve_execution_plan(cfg)
         denoise = plan.render.denoise
         model = Path(plan.render.foundation.model).expanduser()
         foundation_descriptor = descriptor_for(plan.render.foundation.backend_id)

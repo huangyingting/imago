@@ -1,5 +1,17 @@
 {
   "alpha_output_format": "png",
+  "edit_resolution": {
+    "choices": [
+      1024,
+      1280,
+      1536,
+      2048
+    ],
+    "default": 1536,
+    "max": 2048,
+    "min": 512,
+    "multiple": 32
+  },
   "enhancement": {
     "blend": {
       "factor": {
@@ -179,5 +191,10 @@
     "tiled_redraw": "Refine",
     "tonal_balance": "Tonal balance",
     "visual_relay": "Visual relay"
+  },
+  "toggle_labels": {
+    "magic_prompt": "Magic Prompt",
+    "snapback": "Diff snapback",
+    "vae_degrid": "VAE degridding"
   }
 }

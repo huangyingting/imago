@@ -364,9 +364,9 @@ def test_edit_session_4k_downscale_fallback_multihop_retry_and_missing_image(
     status = RuntimeStatus("serve")
     queue = SubmittedJobQueue(state_dir / "submitted-jobs.sqlite3")
 
-    # 1. Standalone 4K image with NO draft lineage -> automatic Lanczos downscale <= 2048px
-    standalone_4k = job_out / "standalone_4k.png"
-    standalone_4k.write_bytes(_png_bytes((4096, 3072), (80, 120, 160)))
+    # 1. Standalone 4K JPEG with NO draft lineage -> automatic Lanczos downscale <= 2048px
+    standalone_4k = job_out / "standalone_4k.jpg"
+    Image.new("RGB", (4096, 3072), (80, 120, 160)).save(standalone_4k, format="JPEG")
 
     # 2. Two-hop promoted lineage: draft -> hop1 -> hop2
     draft_job = queue.submit(

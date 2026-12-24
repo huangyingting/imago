@@ -1528,7 +1528,6 @@ def test_ideogram46_supported_samplers_and_const_duality(tmp_path: Path):
         "euler",
         sampling.FlowModelSampling(shift=0.0),
         seed=sampling.item_seed(123, 0),
-        disable_pbar=True,
     )
     assert torch.allclose(outputs["euler"], const_euler, atol=1e-3)
 

@@ -120,7 +120,7 @@ export function GenerationControls({
   const accelerationMode = values.accelerationMode ?? "standard";
   const accelerationModeError = errorFor("accelerationMode");
   const accelerationModeHint = c(
-    "Standard uses lossless compute precision. INT8 Turbo enables dynamic ConvRot INT8 and INT8 attention across DiT and SeedVR2 for ~2x faster inference on A100/Ampere+ GPUs.",
+    "Standard uses lossless compute precision. INT8 Turbo runs the DiT and SeedVR2 linears in dynamic ConvRot INT8, and their attention in INT8 on GPUs where that is faster, for quicker inference.",
   );
 
   const promptStyles = options?.prompt_styles ?? [];

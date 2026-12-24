@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 import torch
 from torch import Tensor
 
-from ..models.qwen_chat import IMAGE_PAD
+from ..models.qwen_chat import IM_START, IMAGE_PAD
 from ..negative_prompt import TokenWeight, map_token_weights, parse_weighted_negative_prompt
 from .krea2_contract import PROMPT_TEMPLATE, TEXT_DECODER_LAYERS
 
@@ -24,7 +24,6 @@ if TYPE_CHECKING:
     # Imported where used: the encoder module loads transformers.
     from ..models.text_encoder import Qwen3VLTextEncoder
 
-IM_START = 151644
 TOKEN_USER = 872
 TOKEN_NEWLINE = 198
 

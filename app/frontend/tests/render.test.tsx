@@ -50,18 +50,7 @@ describe("App", () => {
       ...previous,
       uptime_seconds: 125,
     })).toBe(false);
-    expect(serviceInstanceChanged(
-      { ...previous, instance_id: undefined },
-      { ...previous, uptime_seconds: 1, instance_id: "new" },
-    )).toBe(true);
-    expect(serviceInstanceChanged(
-      previous,
-      { ...previous, uptime_seconds: 1, instance_id: undefined },
-    )).toBe(true);
-    expect(serviceInstanceChanged(
-      { ...previous, instance_id: undefined },
-      { ...previous, instance_id: undefined, uptime_seconds: 1 },
-    )).toBe(true);
+    expect(serviceInstanceChanged(null, previous)).toBe(false);
   });
 
   it("renders the Create workspace as the default view", () => {

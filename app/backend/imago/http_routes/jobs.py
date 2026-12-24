@@ -104,7 +104,7 @@ class JobRoutes:
                     ),
                     (
                         (
-                            default_output.get("subdir", ""),
+                            default_output["subdir"],
                             default_output.get("format"),
                         )
                         if default_output is not None

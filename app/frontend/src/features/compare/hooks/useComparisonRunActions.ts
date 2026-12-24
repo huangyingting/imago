@@ -19,6 +19,7 @@ import {
   runSummary,
 } from "../domain";
 import type { ComparisonPlanner } from "./useComparisonPlanner";
+import { downloadBlob, safeFileName } from "../../../lib/download";
 
 export interface UseComparisonRunActionsInputs {
   /** The comparison being planned. */
@@ -331,16 +332,7 @@ export function useComparisonRunActions({
     setExporting(format);
     try {
       const blob = await api.exportComparison(displayedRun.id, format);
-      const href = URL.createObjectURL(blob);
-      const anchor = document.createElement("a");
-      anchor.href = href;
-      anchor.download = `${displayedRun.name.replace(/[^\p{L}\p{N}._-]+/gu, "-") || "comparison"}.${
-        format === "json" ? "json" : "md"
-      }`;
-      document.body.append(anchor);
-      anchor.click();
-      anchor.remove();
-      window.setTimeout(() => URL.revokeObjectURL(href), 30_000);
+      downloadBlob(blob, `${safeFileName(displayedRun.name, "comparison")}.${format === "json" ? "json" : "md"}`);
     } catch (error) {
       onNotify({
         tone: "error",

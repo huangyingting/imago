@@ -364,7 +364,9 @@ def test_reference_feature_cache_is_independent_of_prompt_and_bounded():
     visual = Visual()
     image = torch.zeros(1, 64, 64, 3)
     first = encoder._reference_features(visual, image, 768, "sha-a")
-    assert encoder._reference_features(visual, image.clone(), 768, "sha-a") is first
+    again = encoder._reference_features(visual, image.clone(), 768, "sha-a")
+    # A hit is the cached host copy moved to the encoder's device.
+    assert torch.equal(again[0], first[0]) and torch.equal(again[1][0], first[1][0])
     encoder._reference_features(visual, image, 512, "sha-a")
     encoder._reference_features(visual, image, 768, "sha-b")
     assert visual.calls == 3

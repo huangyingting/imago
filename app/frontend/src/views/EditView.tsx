@@ -23,7 +23,6 @@ import { serviceLabel, useI18n } from "../i18n";
 import { api, errorMessage } from "../lib/api";
 import { formatDate } from "../lib/format";
 import type {
-  ComposerOptions,
   EditSession,
   EditSessionTurn,
   IdentityReference,
@@ -38,8 +37,10 @@ import {
   modelDisplayName,
   referenceThumbnailUrl,
 } from "../features/workflows/domain";
-import { readStored, writeStored } from "../lib/storage";
+import { useSelectedRecords } from "../hooks/useSelectedRecords";
 import { isActiveState } from "../lib/jobs";
+import { EditResolutionOptions } from "../components/EditResolutionOptions";
+import { asImageBlob } from "../lib/images";
 
 export interface EditLaunch {
   imageId?: string;
@@ -56,13 +57,22 @@ interface EditViewProps {
 }
 
 const STORAGE_SESSION_KEY = "imago-studio:edit-session";
+const NO_BACKENDS: Record<string, ModelBackend> = {};
+/** Chained edits from this depth on may drift in small details. */
+const DRIFT_WARNING_DEPTH = 4;
 
-function readStoredSessionId(): string | null {
-  return readStored(STORAGE_SESSION_KEY);
-}
+const loadSessionList = (signal?: AbortSignal) =>
+  api.editSessions(40, signal).then((response) => response.sessions);
+const loadSessionRecord = (id: string, signal?: AbortSignal) =>
+  api.editSession(id, signal).then((response) => response.session);
 
-function writeStoredSessionId(id: string | null) {
-  writeStored(STORAGE_SESSION_KEY, id);
+
+/** How many images besides the source a mode takes: its second image
+ * role's, or else the rest of the source role's (as the server assigns them). */
+function extraReferenceBudget(mode: ReferenceMode | undefined): number {
+  const roles = (mode?.roles ?? []).filter((role) => !role.mask);
+  if (roles.length === 0) return 0;
+  return roles.length >= 2 ? roles[1].max : roles[0].max - 1;
 }
 
 function editModesForBackend(backend: ModelBackend | undefined): ReferenceMode[] {
@@ -111,28 +121,23 @@ export function EditView({
   onNotify,
 }: EditViewProps) {
   const { locale, t } = useI18n();
-  const [modelBackends, setModelBackends] = useState<
-    Record<string, ModelBackend>
-  >({});
-  const [finishPresets, setFinishPresets] = useState<
-    ComposerOptions["enhancement"]["presets"]
-  >([]);
-  const [toggleLabels, setToggleLabels] = useState<Record<string, string>>({});
+  const [defaults, setDefaults] = useState(() => api.cachedDefaults());
+  const modelBackends: Record<string, ModelBackend> = defaults?.options.model_backends ?? NO_BACKENDS;
+  const finishPresets = defaults?.options.enhancement.presets ?? [];
+  const toggleLabels = defaults?.options.limits.toggle_labels ?? {};
+  const editResolution = defaults?.options.limits.edit_resolution;
 
-  const [sessions, setSessions] = useState<EditSession[]>([]);
-  const [sessionsLoading, setSessionsLoading] = useState(true);
-  const [selectedSessionId, setSelectedSessionId] = useState<string | null>(
-    () => readStoredSessionId(),
-  );
-  const [activeSession, setActiveSession] = useState<EditSession | null>(null);
-  // Numbers detail requests: only the latest one's reply is shown, so a slow
-  // poll for another session, or from before a turn was submitted, is dropped.
-  const detailRequest = useRef(0);
-  const showSession = useCallback((session: EditSession | null) => {
-    detailRequest.current += 1;
-    setActiveSession(session);
-  }, []);
   const [creatingNew, setCreatingNew] = useState(false);
+  const sessionList = useSelectedRecords<EditSession>({
+    list: loadSessionList,
+    detail: loadSessionRecord,
+    storageKey: STORAGE_SESSION_KEY,
+    autoSelect: !creatingNew && !launch,
+  });
+  const {
+    records: sessions, loading: sessionsLoading, selectedId: selectedSessionId, select: selectSession,
+    active: activeSession, show: showSession, upsert: upsertSession, remove: removeSession, refresh: refreshSessions,
+  } = sessionList;
 
   const [selectedTurnId, setSelectedTurnId] = useState<string | null>(null);
   const [replyParentTurnId, setReplyParentTurnId] = useState<
@@ -144,7 +149,9 @@ export function EditView({
   const [extraRefs, setExtraRefs] = useState<IdentityReference[]>([]);
   const [selectedModel, setSelectedModel] = useState("");
   const [selectedMode, setSelectedMode] = useState("");
-  const [referenceResolution, setReferenceResolution] = useState(1536);
+  // null renders at the server's default edit size.
+  const [chosenResolution, setReferenceResolution] = useState<number | null>(null);
+  const referenceResolution = chosenResolution ?? editResolution?.default ?? null;
   const [toggles, setToggles] = useState<Record<string, boolean>>({});
   const [showSettings, setShowSettings] = useState(false);
   const [promotePreset, setPromotePreset] = useState("default");
@@ -180,86 +187,21 @@ export function EditView({
     () => editModesForBackend(activeBackend),
     [activeBackend],
   );
+  const extraBudget = extraReferenceBudget(availableModes.find((mode) => mode.id === selectedMode));
 
-  // Load model catalog and enhancement presets dynamically from /v1/defaults.
+  // The models, finishing presets and edit limits the server publishes.
   useEffect(() => {
+    if (defaults) return;
     const controller = new AbortController();
-    Promise.all([
-      api.defaults(controller.signal),
-      api.workflowTemplates(controller.signal).catch(() => null),
-    ])
-      .then(([defaults, wf]) => {
-        if (controller.signal.aborted) return;
-        setModelBackends(defaults.options.model_backends ?? {});
-        setFinishPresets(defaults.options.enhancement?.presets ?? []);
-        if (wf?.toggle_labels) {
-          setToggleLabels(wf.toggle_labels);
-        }
+    api.currentDefaults(controller.signal)
+      .then((loaded) => {
+        if (!controller.signal.aborted) setDefaults(loaded);
       })
       .catch(() => {
-        // Non-fatal: server will apply default edit model if options fail to load.
+        // Non-fatal: the server applies its default edit model and size.
       });
     return () => controller.abort();
   }, []);
-
-  const loadSessions = useCallback(async (signal?: AbortSignal) => {
-    setSessionsLoading(true);
-    try {
-      const response = await api.editSessions(40, signal);
-      if (signal?.aborted) return;
-      setSessions(response.sessions);
-      // A selected session that no longer exists (deleted elsewhere) is cleared.
-      setSelectedSessionId((current) =>
-        current && !response.sessions.some((item) => item.id === current) ? null : current,
-      );
-    } catch {
-      // Keep previous list on transient network errors.
-    } finally {
-      if (!signal?.aborted) setSessionsLoading(false);
-    }
-  }, []);
-
-  const loadSessionDetail = useCallback(
-    async (sessionId: string, signal?: AbortSignal) => {
-      const request = ++detailRequest.current;
-      try {
-        const response = await api.editSession(sessionId, signal);
-        if (signal?.aborted || request !== detailRequest.current) return;
-        setActiveSession(response.session);
-      } catch {
-        if (!signal?.aborted && request === detailRequest.current) {
-          setActiveSession((prev) => (prev?.id === sessionId ? prev : null));
-        }
-      }
-    },
-    [],
-  );
-
-  useEffect(() => {
-    const controller = new AbortController();
-    void loadSessions(controller.signal);
-    return () => controller.abort();
-  }, [loadSessions]);
-
-  // Auto-select first session on initial load if none stored and not launching new.
-  useEffect(() => {
-    if (creatingNew || launch) return;
-    if (selectedSessionId) return;
-    if (sessions.length > 0) {
-      setSelectedSessionId(sessions[0].id);
-      writeStoredSessionId(sessions[0].id);
-    }
-  }, [sessions, selectedSessionId, creatingNew, launch]);
-
-  useEffect(() => {
-    if (!selectedSessionId) {
-      showSession(null);
-      return;
-    }
-    const controller = new AbortController();
-    void loadSessionDetail(selectedSessionId, controller.signal);
-    return () => controller.abort();
-  }, [selectedSessionId, loadSessionDetail]);
 
   // Sync composer settings whenever switching sessions.
   const activeSessionId = activeSession?.id ?? null;
@@ -268,8 +210,8 @@ export function EditView({
     setSelectedModel(activeSession.model);
     setSelectedMode(activeSession.mode);
     // 0 keeps the source's own size; it must not become the default.
-    setReferenceResolution(activeSession.reference_resolution ?? 1536);
-    setToggles({ ...(activeSession.toggles ?? {}) });
+    setReferenceResolution(activeSession.reference_resolution);
+    setToggles({ ...activeSession.toggles });
     setReplyParentTurnId(undefined);
     setExtraRefs([]);
     setComposerError(null);
@@ -306,12 +248,7 @@ export function EditView({
     );
   }, [sessions, activeSession]);
 
-  useJobRefresh(() => {
-    void loadSessions();
-    if (selectedSessionId) {
-      void loadSessionDetail(selectedSessionId);
-    }
-  }, { jobsVersion, active: hasActiveWork, intervalMs: 3_000 });
+  useJobRefresh(refreshSessions, { jobsVersion, active: hasActiveWork, intervalMs: 3_000 });
 
   const startSessionFromPayload = useCallback(
     async (
@@ -328,16 +265,12 @@ export function EditView({
           ...payload,
           ...(selectedModel ? { model: selectedModel } : {}),
           ...(selectedMode ? { mode: selectedMode } : {}),
-          reference_resolution: referenceResolution,
+          ...(referenceResolution !== null ? { reference_resolution: referenceResolution } : {}),
         });
         const created = response.session;
-        setSessions((prev) => [
-          created,
-          ...prev.filter((item) => item.id !== created.id),
-        ]);
+        upsertSession(created, { first: true });
+        selectSession(created.id);
         showSession(created);
-        setSelectedSessionId(created.id);
-        writeStoredSessionId(created.id);
         setCreatingNew(false);
         setSelectedTurnId(null);
         setReplyParentTurnId(undefined);
@@ -362,7 +295,7 @@ export function EditView({
         setUploadingSource(false);
       }
     },
-    [locale, onNotify, referenceResolution, selectedMode, selectedModel, t],
+    [locale, onNotify, referenceResolution, selectedMode, selectedModel, t, upsertSession, selectSession, showSession],
   );
 
   // Handle cross-view handoffs (e.g. Gallery ImageDetailDrawer -> Chat Edit, or SSE toast -> session).
@@ -371,8 +304,7 @@ export function EditView({
     onLaunchHandled(launch.token);
     if (launch.sessionId) {
       setCreatingNew(false);
-      setSelectedSessionId(launch.sessionId);
-      writeStoredSessionId(launch.sessionId);
+      selectSession(launch.sessionId);
       return;
     }
     if (launch.imageId) {
@@ -384,10 +316,7 @@ export function EditView({
     setUploadingSource(true);
     setComposerError(null);
     try {
-      const blob = file.type
-        ? file
-        : new Blob([await file.arrayBuffer()], { type: "image/png" });
-      const uploaded = await api.uploadEditReference(blob, "source");
+      const uploaded = await api.uploadEditReference(await asImageBlob(file), "source");
       const title = file.name.replace(/\.[^.]+$/, "").slice(0, 60);
       await startSessionFromPayload({
         source_reference_id: uploaded.reference.id,
@@ -409,14 +338,11 @@ export function EditView({
     setUploadingExtra(true);
     setComposerError(null);
     try {
-      const blob = file.type
-        ? file
-        : new Blob([await file.arrayBuffer()], { type: "image/png" });
-      const uploaded = await api.uploadEditReference(blob, "source");
+      const uploaded = await api.uploadEditReference(await asImageBlob(file), "source");
       setExtraRefs((prev) =>
         prev.some((item) => item.id === uploaded.reference.id)
           ? prev
-          : [...prev, uploaded.reference].slice(0, 4),
+          : [...prev, uploaded.reference].slice(0, extraBudget),
       );
     } catch (error) {
       setComposerError(errorMessage(error, locale));
@@ -477,15 +403,11 @@ export function EditView({
           overrideExtraIds ?? extraRefs.map((ref) => ref.id),
         ...(selectedModel ? { model: selectedModel } : {}),
         ...(selectedMode ? { mode: selectedMode } : {}),
-        reference_resolution: referenceResolution,
+        ...(referenceResolution !== null ? { reference_resolution: referenceResolution } : {}),
         toggles: activeToggles,
         draft: true,
       });
-      showSession(response.session);
-      setSessions((prev) => [
-        response.session,
-        ...prev.filter((item) => item.id !== response.session.id),
-      ]);
+      upsertSession(response.session, { first: true });
       setSelectedTurnId(response.turn.id);
       if (overrideParentId === undefined) {
         setInstruction("");
@@ -511,11 +433,7 @@ export function EditView({
     setComposerError(null);
     try {
       const response = await api.retryEditTurn(activeSession.id, turn.id, {});
-      showSession(response.session);
-      setSessions((prev) => [
-        response.session,
-        ...prev.filter((item) => item.id !== response.session.id),
-      ]);
+      upsertSession(response.session, { first: true });
       setSelectedTurnId(response.turn.id);
     } catch (error) {
       const msg = errorMessage(error, locale);
@@ -541,12 +459,7 @@ export function EditView({
         turn.id,
         enhancement ? { enhancement } : {},
       );
-      showSession(response.session);
-      setSessions((prev) =>
-        prev.map((item) =>
-          item.id === response.session.id ? response.session : item,
-        ),
-      );
+      upsertSession(response.session);
       onNotify({
         tone: "success",
         title: t("4K finish queued"),
@@ -567,16 +480,7 @@ export function EditView({
     try {
       await api.deleteEditSession(sessionId);
       setConfirmDeleteId(null);
-      setSessions((prev) => {
-        const next = prev.filter((item) => item.id !== sessionId);
-        if (selectedSessionId === sessionId) {
-          const fallback = next[0]?.id ?? null;
-          setSelectedSessionId(fallback);
-          writeStoredSessionId(fallback);
-          if (!fallback) showSession(null);
-        }
-        return next;
-      });
+      removeSession(sessionId);
       onNotify({ tone: "info", title: t("Edit session deleted") });
     } catch (error) {
       onNotify({
@@ -647,8 +551,7 @@ export function EditView({
                     className={`edit-session-card ${selected ? "is-selected" : ""}`}
                     onClick={() => {
                       setCreatingNew(false);
-                      setSelectedSessionId(item.id);
-                      writeStoredSessionId(item.id);
+                      selectSession(item.id);
                     }}
                   >
                     <img
@@ -712,7 +615,12 @@ export function EditView({
 
             <div className="edit-creator__pill-row">
               <span className="edit-creator__pill">
-                {t("Fast base-resolution turns (1024–1536px)")}
+                {editResolution
+                  ? t("Fast base-resolution turns ({low}–{high}px)", {
+                      low: editResolution.choices[0],
+                      high: editResolution.default,
+                    })
+                  : t("Fast base-resolution turns")}
               </span>
               <span className="edit-creator__pill">
                 {t("Automatic pre-upscale recovery for 4K images")}
@@ -801,7 +709,7 @@ export function EditView({
                     selectedModel || activeSession.model,
                     modelBackends,
                   )}{" "}
-                  · {referenceResolution ? `${referenceResolution}px` : t("Source size")}
+                  · {referenceResolution === 0 ? t("Source size") : `${referenceResolution}px`}
                 </span>
               </div>
               <button
@@ -852,15 +760,12 @@ export function EditView({
                 <label className="workflow-field">
                   <span>{t("Edit working resolution")}</span>
                   <select
-                    value={String(referenceResolution)}
+                    value={String(referenceResolution ?? "")}
                     onChange={(event) =>
                       setReferenceResolution(Number(event.target.value))
                     }
                   >
-                    <option value="1024">1024px · {t("Fastest")}</option>
-                    <option value="1280">1280px · {t("Balanced")}</option>
-                    <option value="1536">1536px · {t("Recommended")}</option>
-                    <option value="2048">2048px · {t("High detail")}</option>
+                    {editResolution && <EditResolutionOptions policy={editResolution} />}
                     {referenceResolution === 0 && <option value="0">{t("Source size")}</option>}
                   </select>
                 </label>
@@ -954,10 +859,10 @@ export function EditView({
                         <span className="edit-turn__meta">
                           {turn.reference_resolution}px
                         </span>
-                        {(turn.chain_depth ?? 0) >= 4 && (
+                        {turn.chain_depth >= DRIFT_WARNING_DEPTH && (
                           <span className="edit-turn__meta">
                             {t("Depth {depth}", {
-                              depth: turn.chain_depth ?? 0,
+                              depth: turn.chain_depth,
                             })}
                           </span>
                         )}
@@ -1081,7 +986,7 @@ export function EditView({
                 )}
               </div>
 
-              {(effectiveParentTurn?.chain_depth ?? 0) >= 4 && (
+              {(effectiveParentTurn?.chain_depth ?? 0) >= DRIFT_WARNING_DEPTH && (
                 <div className="edit-composer__depth-warn" role="status">
                   <AlertTriangle size={14} aria-hidden="true" />
                   <span>
@@ -1183,7 +1088,7 @@ export function EditView({
                     <input
                       type="file"
                       accept="image/*"
-                      disabled={uploadingExtra || extraRefs.length >= 4}
+                      disabled={uploadingExtra || extraRefs.length >= extraBudget}
                       onChange={(event) => {
                         const file = event.target.files?.[0];
                         if (file) {
@@ -1196,7 +1101,7 @@ export function EditView({
                   <button
                     type="button"
                     className="button button--secondary button--small"
-                    disabled={extraRefs.length >= 4}
+                    disabled={extraRefs.length >= extraBudget}
                     onClick={() => setGalleryPickerMode("extra-ref")}
                   >
                     <Images size={13} aria-hidden="true" />
@@ -1245,7 +1150,7 @@ export function EditView({
           open={true}
           kind="source"
           multiple={true}
-          maxSelect={Math.max(1, 4 - extraRefs.length)}
+          maxSelect={Math.max(1, extraBudget - extraRefs.length)}
           slotTitle={t("Reference image")}
           onClose={() => setGalleryPickerMode(null)}
           onImported={(references) => {
@@ -1256,7 +1161,7 @@ export function EditView({
                   merged.push(ref);
                 }
               }
-              return merged.slice(0, 4);
+              return merged.slice(0, extraBudget);
             });
           }}
         />

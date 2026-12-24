@@ -78,6 +78,7 @@ function makeTurn(overrides: Partial<EditSessionTurn> = {}): EditSessionTurn {
   return {
     id: "turn-1",
     index: 1,
+    chain_depth: 1,
     parent_turn_id: null,
     instruction: "Make the jacket velvet navy",
     compiled_prompt: "Make the jacket velvet navy",

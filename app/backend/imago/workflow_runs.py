@@ -15,9 +15,10 @@ import uuid
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Callable, Iterable, Mapping, Sequence
 
-from .backends.base import BACKEND_TOGGLES, BackendDescriptor, ReferenceMode
-from .backends.registry import UnknownBackend, descriptor_for
-from .bundles import BundleError, backend_for_model
+from .backends.base import BackendDescriptor, ReferenceMode
+
+from .bundles import descriptor_for_model
+from .prompt_tokens import render_prompt_tokens
 from .image_output import ALPHA_OUTPUT_FORMAT
 from .jobs import JobNotCancellableError, JobNotFoundError, SubmittedJob, SubmittedJobQueue
 from .job_requests import InvalidJobRequest
@@ -60,39 +61,6 @@ MAX_WORKFLOW_RUNS = 200
 MAX_RUN_NAME = 80
 
 _REFERENCE_ID_PATTERN = re.compile(ID_PATTERN)
-_CONDITIONAL_BLOCK_RE = re.compile(
-    r"\{\{#([a-z][a-z0-9_]{0,31})\}\}(.*?)\{\{/\1\}\}",
-    re.DOTALL,
-)
-_PLACEHOLDER_RE = re.compile(r"\{\{([a-z][a-z0-9_]{0,31})\}\}")
-
-
-def _render_prompt_template(
-    template_text: str,
-    bound_tokens: Mapping[str, str],
-) -> str:
-    """Resolve ``{{#slot}}...{{/slot}}`` conditionals and ``{{slot}}`` tokens."""
-
-    def _replace_conditional(match: re.Match[str]) -> str:
-        key = match.group(1)
-        body = match.group(2)
-        if key in bound_tokens and bound_tokens[key]:
-            return body
-        return ""
-
-    rendered = _CONDITIONAL_BLOCK_RE.sub(_replace_conditional, template_text)
-
-    def _replace_placeholder(match: re.Match[str]) -> str:
-        key = match.group(1)
-        if key in bound_tokens:
-            return bound_tokens[key]
-        return match.group(0)
-
-    rendered = _PLACEHOLDER_RE.sub(_replace_placeholder, rendered)
-    # Collapse accidental double spaces left by omitted optional clauses.
-    rendered = re.sub(r"[ \t]{2,}", " ", rendered)
-    rendered = re.sub(r"\s+([,.;:])", r"\1", rendered)
-    return rendered.strip()
 
 
 def _format_reference_token(
@@ -121,11 +89,8 @@ def _resolve_model_and_descriptor(
 
     descriptors: dict[str, BackendDescriptor] = {}
     for model_name in installed:
-        try:
-            backend_id = backend_for_model(base_config.model_root, model_name)
-            descriptors[model_name] = descriptor_for(backend_id)
-        except (BundleError, UnknownBackend, FileNotFoundError):
-            continue
+        if (descriptor := descriptor_for_model(base_config.model_root, model_name)) is not None:
+            descriptors[model_name] = descriptor
 
     model_backends_json = {
         name: desc.as_json() for name, desc in descriptors.items()
@@ -259,7 +224,7 @@ def _merge_prompt_tokens(
     """Combine image slot tokens with variable values (resolving slot citations inside variables)."""
     merged = dict(slot_tokens)
     for key, value in variable_values.items():
-        merged[key] = _render_prompt_template(value, slot_tokens) if value else ""
+        merged[key] = render_prompt_tokens(value, slot_tokens) if value else ""
     return merged
 
 
@@ -329,7 +294,7 @@ def _build_role_images_and_tokens(
                 raise InvalidWorkflowRunRequest(
                     f"mode {ref_mode.id!r} requires at least {role_spec.min} {role_spec.role} image(s)"
                 )
-            if role_spec.max is not None and count > role_spec.max:
+            if count > role_spec.max:
                 raise InvalidWorkflowRunRequest(
                     f"mode {ref_mode.id!r} accepts at most {role_spec.max} {role_spec.role} image(s)"
                 )
@@ -453,25 +418,9 @@ def _normalize_run_settings(
     elif output_format_raw is not None:
         settings["output_format"] = output_format_setting(output_format_raw, "settings.output_format", error)
 
-    # Merge backend toggles, retaining only toggles the chosen descriptor supports.
-    merged_toggles: dict[str, bool] = {}
-    default_toggles = defaults.get("toggles")
-    if isinstance(default_toggles, Mapping):
-        for name, val in default_toggles.items():
-            if name in descriptor.backend_params:
-                merged_toggles[name] = bool(val)
-    raw_toggles = raw_settings.get("toggles")
-    if raw_toggles is not None:
-        if not isinstance(raw_toggles, Mapping):
-            raise InvalidWorkflowRunRequest("settings.toggles must be an object")
-        for name, val in raw_toggles.items():
-            if name not in BACKEND_TOGGLES:
-                raise InvalidWorkflowRunRequest(f"unknown backend toggle: {name}")
-            if name in descriptor.backend_params:
-                merged_toggles[name] = _bool(
-                    val, f"settings.toggles.{name}"
-                )
-    settings["toggles"] = merged_toggles
+    settings["toggles"] = descriptor.toggle_settings(
+        defaults.get("toggles"), raw_settings.get("toggles"), field="settings.toggles", error=InvalidWorkflowRunRequest,
+    )
 
     settings.update(finishing_settings(given, "settings", error))
     return settings
@@ -606,7 +555,7 @@ def _fanout_items(
     bound_tokens = _merge_prompt_tokens(slot_tokens, variable_values)
     items = []
     for shot in shots:
-        compiled_prompt = _render_prompt_template(shot.prompt, bound_tokens)
+        compiled_prompt = render_prompt_tokens(shot.prompt, bound_tokens)
         if not compiled_prompt and not (ref_mode and ref_mode.default_prompt):
             raise InvalidWorkflowRunRequest(f"shot {shot.label!r} produced an empty prompt")
         items.append(_ItemSpec(
@@ -646,7 +595,7 @@ def _per_image_items(
         role_images, slot_tokens = _build_role_images_and_tokens(
             template, {**slot_bindings, batch_slot.key: [ref_id]}, ref_mode,
         )
-        compiled_prompt = _render_prompt_template(prompt_template, _merge_prompt_tokens(slot_tokens, variable_values))
+        compiled_prompt = render_prompt_tokens(prompt_template, _merge_prompt_tokens(slot_tokens, variable_values))
         effective_prompt = compiled_prompt or (ref_mode.default_prompt if ref_mode else "")
         if not effective_prompt:
             raise InvalidWorkflowRunRequest("prompt must not be empty")
@@ -680,7 +629,7 @@ def _prompt_file_items(
     bound_tokens = _merge_prompt_tokens(slot_tokens, variable_values)
     items = []
     for item_index, line in enumerate(lines):
-        compiled_prompt = _render_prompt_template(line, bound_tokens)
+        compiled_prompt = render_prompt_tokens(line, bound_tokens)
         if not compiled_prompt:
             raise InvalidWorkflowRunRequest(f"prompt line {item_index + 1} expanded to empty text")
         items.append(_ItemSpec(
@@ -818,7 +767,7 @@ def attach_workflow_job_ids(
     plan: dict[str, Any],
     job_ids: Sequence[str],
 ) -> dict[str, Any]:
-    items = plan.get("items") or []
+    items = plan["items"]
     if len(items) != len(job_ids):
         raise ValueError("workflow job count does not match compiled item count")
     updated = {
@@ -895,7 +844,7 @@ def summarize_workflow_run(
         "missing": 0,
     }
     hydrated_items: list[dict[str, Any]] = []
-    for item in run.get("items") or ():
+    for item in run["items"]:
         counts["total"] += 1
         job_id = item.get("job_id")
         job = jobs_by_id.get(job_id) if isinstance(job_id, str) else None
@@ -1028,10 +977,11 @@ class WorkflowRunStore(RunStore):
     max_listed = MAX_WORKFLOW_RUNS
     retained = MAX_WORKFLOW_RUNS
     entries = "items"
+    output_directory = WORKFLOW_OUTPUT_DIRECTORY
 
     @staticmethod
     def reference_ids(run: dict[str, Any]) -> Iterable[str]:
-        return run.get("reference_ids") or ()
+        return run["reference_ids"]
 
 
 def retry_workflow_run_item(
@@ -1046,7 +996,7 @@ def retry_workflow_run_item(
 ) -> dict[str, Any]:
     """Enqueue a new job for one item in an existing run, reusing its pinned references."""
     run = runs.get(run_id)
-    items = list(run.get("items") or ())
+    items = list(run["items"])
     if isinstance(item_index, bool) or not isinstance(item_index, int) or not 0 <= item_index < len(items):
         raise WorkflowRunNotFoundError(f"workflow run item {item_index} not found")
 
@@ -1088,7 +1038,7 @@ def retry_workflow_run_item(
         nonlocal updated_run
         new_job_id = staged[0].job_id
         item["job_id"] = new_job_id
-        item["job_history"] = [*item.get("job_history", []), new_job_id]
+        item["job_history"] = [*item["job_history"], new_job_id]
         item.pop("cancelled", None)
         items[item_index] = item
         updated_run = runs.update(
@@ -1116,7 +1066,7 @@ def cancel_workflow_run_queued_jobs(
     """Cancel every queued (not yet running) job belonging to ``run_id``."""
     run = runs.get(run_id)
     cancelled: list[str] = []
-    items = [dict(item) for item in (run.get("items") or ())]
+    items = [dict(item) for item in run["items"]]
     changed = False
     for item in items:
         job_id = item.get("job_id")
@@ -1160,7 +1110,7 @@ def promote_workflow_run_items(
         )
 
     run = runs.get(run_id)
-    items = [dict(item) for item in (run.get("items") or ())]
+    items = [dict(item) for item in run["items"]]
     raw_indices = payload.get("item_indices")
     if raw_indices is None:
         target_indices = list(range(len(items)))
@@ -1253,7 +1203,7 @@ def retry_failed_workflow_run_items(
 ) -> tuple[dict[str, Any], list[int]]:
     """Re-enqueue every failed or cancelled item in ``run_id`` with a fresh seed."""
     run = runs.get(run_id)
-    items = [dict(item) for item in (run.get("items") or ())]
+    items = [dict(item) for item in run["items"]]
     retried_indices: list[int] = []
     requests: list[dict[str, Any]] = []
     prepared_items: dict[int, dict[str, Any]] = {}
@@ -1293,7 +1243,7 @@ def retry_failed_workflow_run_items(
         for idx, job in zip(retried_indices, staged, strict=True):
             item = prepared_items[idx]
             item["job_id"] = job.job_id
-            item["job_history"] = [*item.get("job_history", []), job.job_id]
+            item["job_history"] = [*item["job_history"], job.job_id]
             item.pop("cancelled", None)
             items[idx] = item
         updated_run = runs.update(

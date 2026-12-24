@@ -142,7 +142,7 @@ export function withPublishedWorkflows<T extends { options: ComposerOptions }>(d
   return { ...defaults, options: { ...options, workflows: studioWorkflows(models, guidanceModels) } };
 }
 
-/** The template catalog's categories and toggle labels, as the service publishes them. */
+/** The template catalog's categories and bounds, as the service publishes them. */
 export const WORKFLOW_CATALOG = workflowCatalog as Pick<
-  WorkflowTemplatesResponse, "categories" | "toggle_labels" | "max_slot_items" | "output_side"
+  WorkflowTemplatesResponse, "categories" | "max_slot_items" | "output_side"
 >;

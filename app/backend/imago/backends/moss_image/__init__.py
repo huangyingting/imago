@@ -400,9 +400,9 @@ class MossRuntime(ComponentRuntime):
 
         def velocity_for(item_positive: Tensor, item_negative: Tensor | None):
             prepared: dict[bool, tuple[Tensor, Tensor]] = {}
+            dit = self.dit
 
             def predict(latent: Tensor, sigma: Tensor, *, uncond: bool) -> Tensor:
-                dit = self.dit
                 cond = item_negative if uncond else item_positive
                 if uncond not in prepared:
                     prepared[uncond] = dit.prepare_conditioning(cond, height // scale, width // scale)

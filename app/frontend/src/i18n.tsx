@@ -952,8 +952,9 @@ const EN_US = {
   "Conversational image editing": "Conversational image editing",
   "Iterate naturally turn by turn on a fast base canvas, compare before and after, branch any turn, and finish your favorite result in 4K with one click.":
     "Iterate naturally turn by turn on a fast base canvas, compare before and after, branch any turn, and finish your favorite result in 4K with one click.",
-  "Fast base-resolution turns (1024–1536px)":
-    "Fast base-resolution turns (1024–1536px)",
+  "Fast base-resolution turns ({low}–{high}px)":
+    "Fast base-resolution turns ({low}–{high}px)",
+  "Fast base-resolution turns": "Fast base-resolution turns",
   "Automatic pre-upscale recovery for 4K images":
     "Automatic pre-upscale recovery for 4K images",
   "On-demand 4K finish & local region redraw":
@@ -992,9 +993,6 @@ const EN_US = {
   "Edit model": "Edit model",
   "Edit mode": "Edit mode",
   "Edit working resolution": "Edit working resolution",
-  "Fastest": "Fastest",
-  "Balanced": "Balanced",
-  "High detail": "High detail",
   "Describe how you want to modify this image. Each turn builds on your active version, or you can branch from the original at any time.":
     "Describe how you want to modify this image. Each turn builds on your active version, or you can branch from the original at any time.",
   "Golden hour light": "Golden hour light",
@@ -2025,8 +2023,9 @@ const ZH_CN: Record<MessageKey, string> = {
   "Conversational image editing": "多轮对话式修图",
   "Iterate naturally turn by turn on a fast base canvas, compare before and after, branch any turn, and finish your favorite result in 4K with one click.":
     "在高速底图画布上按轮次自然对话修改，实时滑动对比前后效果，随时从任意轮次分叉，满意后一键精修输出 4K 成品。",
-  "Fast base-resolution turns (1024–1536px)":
-    "高速底图多轮迭代（1024–1536px）",
+  "Fast base-resolution turns ({low}–{high}px)":
+    "高速底图多轮迭代（{low}–{high}px）",
+  "Fast base-resolution turns": "高速底图多轮迭代",
   "Automatic pre-upscale recovery for 4K images":
     "4K 成图自动回溯放大前底图",
   "On-demand 4K finish & local region redraw":
@@ -2065,9 +2064,6 @@ const ZH_CN: Record<MessageKey, string> = {
   "Edit model": "编辑模型",
   "Edit mode": "编辑模式",
   "Edit working resolution": "修图工作分辨率",
-  "Fastest": "极速",
-  "Balanced": "均衡",
-  "High detail": "高细节",
   "Describe how you want to modify this image. Each turn builds on your active version, or you can branch from the original at any time.":
     "直接描述你想如何修改这张图。每轮修改会基于当前选中版本继续演进，也可以随时回到原图或任意历史轮次分叉尝试。",
   "Golden hour light": "黄金时刻暖光",

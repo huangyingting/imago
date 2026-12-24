@@ -12,16 +12,15 @@ from safetensors import safe_open
 from .. import depth_estimation
 from ..validation import _required_model
 from .krea2_contract import bundled_asset
+from ..state import file_identity
 
 if TYPE_CHECKING:
     from ..workflow_config import WorkflowConfig
 
 
 @functools.lru_cache(maxsize=128)
-def _inspect_edit_vision_weights(
-    path: str, mtime_ns: int, size: int,
-) -> str | None:
-    del mtime_ns, size
+def _inspect_edit_vision_weights(path: str, identity: tuple | None) -> str | None:
+    del identity
     prefix = "model.visual."
     with safe_open(path, framework="pt", device="cpu") as checkpoint:
         visual_keys = [
@@ -46,19 +45,14 @@ def _inspect_edit_vision_weights(
 
 
 def _validate_edit_vision_weights(text_encoder: Path) -> None:
-    st = text_encoder.stat()
-    error = _inspect_edit_vision_weights(
-        str(text_encoder), st.st_mtime_ns, st.st_size
-    )
+    error = _inspect_edit_vision_weights(str(text_encoder), file_identity(text_encoder))
     if error is not None:
         raise ValueError(error)
 
 
 @functools.lru_cache(maxsize=128)
-def _inspect_depth_control_dit_weights(
-    path: str, mtime_ns: int, size: int,
-) -> str | None:
-    del mtime_ns, size
+def _inspect_depth_control_dit_weights(path: str, identity: tuple | None) -> str | None:
+    del identity
     with safe_open(path, framework="pt", device="cpu") as checkpoint:
         keys = set(checkpoint.keys())
     has_first = any(
@@ -77,10 +71,7 @@ def _inspect_depth_control_dit_weights(
 
 def _validate_depth_control_dit_weights(dit: Path) -> None:
     """Ensure the DiT checkpoint is a Krea 2 model (any supported precision)."""
-    st = dit.stat()
-    error = _inspect_depth_control_dit_weights(
-        str(dit), st.st_mtime_ns, st.st_size
-    )
+    error = _inspect_depth_control_dit_weights(str(dit), file_identity(dit))
     if error is not None:
         raise ValueError(error)
 

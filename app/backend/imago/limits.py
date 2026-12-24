@@ -27,6 +27,11 @@ MAX_SEEDVR2_SEED = (1 << 32) - 1
 DEFAULT_REFERENCE_RESOLUTION = 1024
 #: Reference sizes the Studio offers, besides 0 for the source's own size.
 REFERENCE_RESOLUTION_CHOICES = (DEFAULT_REFERENCE_RESOLUTION, 2048)
+#: The canvas Chat Edit turns render at, and the sizes it offers.
+DEFAULT_EDIT_RESOLUTION = 1536
+MIN_EDIT_RESOLUTION = 512
+MAX_EDIT_RESOLUTION = 2048
+EDIT_RESOLUTION_CHOICES = (1024, 1280, DEFAULT_EDIT_RESOLUTION, MAX_EDIT_RESOLUTION)
 #: The CFG negative guidance runs at; it replaces classifier-free guidance.
 NEGATIVE_GUIDANCE_CFG = 1.0
 #: Prompt text the Studio queues from one multiline paste, one job per line.

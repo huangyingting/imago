@@ -12,6 +12,8 @@ IMAGE_PAD = "<|image_pad|>"
 #: One image's place in a conversation; the encoder expands its pad to the
 #: image's tokens.
 IMAGE_SLOT = f"{VISION_START}{IMAGE_PAD}{VISION_END}"
+#: The ``<|im_start|>`` token id.
+IM_START = 151644
 
 
 def chat_conversation(

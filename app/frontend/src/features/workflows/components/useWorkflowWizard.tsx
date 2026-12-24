@@ -33,6 +33,8 @@ import {
 import { TemplateCard } from "./TemplateCard";
 
 import type { WorkflowWizardProps } from "./WorkflowWizard";
+import { asImageBlob } from "../../../lib/images";
+import { downloadBlob } from "../../../lib/download";
 
 export type WizardStep = 1 | 2 | 3;
 
@@ -45,6 +47,7 @@ export function useWorkflowWizard({
   outputSide,
   categories,
   toggleLabels,
+  editResolution,
   recentReferences,
   stagedImageIds = [],
   onClearStagedImages,
@@ -254,15 +257,7 @@ export function useWorkflowWizard({
 
   const handleExportTemplateJson = (template: WorkflowTemplate) => {
     const json = templateToExportJson(template);
-    const blob = new Blob([json], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = `${template.id}.json`;
-    document.body.append(anchor);
-    anchor.click();
-    anchor.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    downloadBlob(new Blob([json], { type: "application/json" }), `${template.id}.json`);
     onNotify("info", t("Exported template JSON"), `${template.id}.json`);
   };
 
@@ -487,9 +482,7 @@ export function useWorkflowWizard({
       const uploadKind = uploadKindForSlot(slot, activeRefMode);
       const uploadedIds: string[] = [];
       for (const file of toUpload) {
-        const blob = file.type
-          ? file
-          : new Blob([await file.arrayBuffer()], { type: "image/png" });
+        const blob = await asImageBlob(file);
         const response =
           uploadKind === "identity"
             ? await api.uploadReferenceImage(blob)
@@ -646,6 +639,7 @@ export function useWorkflowWizard({
     outputSide,
     categories,
     toggleLabels,
+    editResolution,
     recentReferences,
     stagedImageIds,
     onClearStagedImages,

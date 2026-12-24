@@ -15,9 +15,9 @@ import type {
   WorkflowTemplateVariable,
   WorkflowTemplateVariableOption,
 } from "../../types/api";
-import { readStored, writeStored } from "../../lib/storage";
 
-const STORAGE_RUN_KEY = "imago-studio:workflow-run";
+/** Remembers the selected workflow run across visits. */
+export const WORKFLOW_RUN_STORAGE_KEY = "imago-studio:workflow-run";
 
 /** The run settings the wizard edits, as form values. */
 export interface RunSettingsDraft {
@@ -560,14 +560,6 @@ export function isActiveRunStatus(status: WorkflowRunStatus): boolean {
 export function runCompletedCount(run: WorkflowRun): number {
   const { succeeded, failed, cancelled, missing } = run.counts;
   return succeeded + failed + cancelled + missing;
-}
-
-export function readStoredWorkflowRunId(): string | null {
-  return readStored(STORAGE_RUN_KEY) || null;
-}
-
-export function writeStoredWorkflowRunId(runId: string | null): void {
-  writeStored(STORAGE_RUN_KEY, runId);
 }
 
 export function modelDisplayName(

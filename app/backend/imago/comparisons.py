@@ -207,7 +207,7 @@ def _lora_targets(cfg: WorkflowConfig) -> list[dict[str, Any]]:
                     ),
                     "strength_step": item.get("step", 0.05),
                     "trigger_words": item.get("trigger_words", []),
-                    "trigger_policy": item.get("trigger_policy", "optional"),
+                    "trigger_policy": item["trigger_policy"],
                     "sensitive": bool(item.get("sensitive")),
                     "translations": item.get("translations", {}),
                     "source_sha256": item.get("source", {}).get("sha256"),

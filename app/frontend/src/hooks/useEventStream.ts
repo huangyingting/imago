@@ -28,7 +28,6 @@ export interface EventStreamHandlers {
 export interface EventStreamResult {
   state: StreamState;
   lastEventId: number | null;
-  attempts: number;
 }
 
 function parse<T>(raw: string): T | null {
@@ -57,7 +56,6 @@ export function useEventStream(
   const [state, setState] = useState<StreamState>(
     enabled ? "connecting" : "offline",
   );
-  const [attempts, setAttempts] = useState(0);
   const lastEventIdRef = useRef<number | null>(null);
   const [lastEventId, setLastEventId] = useState<number | null>(null);
 
@@ -88,7 +86,6 @@ export function useEventStream(
           return;
         }
         failures = 0;
-        setAttempts(0);
         setState("live");
       };
 
@@ -104,7 +101,6 @@ export function useEventStream(
         source?.close();
         source = null;
         failures += 1;
-        setAttempts(failures);
         setState("reconnecting");
         const delay = Math.min(
           MAX_RETRY_MS,
@@ -128,13 +124,13 @@ export function useEventStream(
           status: ServiceStatus;
           resumed: boolean;
           last_event_id?: number;
-          replay_complete?: boolean;
+          replay_complete: boolean;
           counts?: JobCounts;
         }>(message.data);
         if (!payload) {
           return;
         }
-        const replayComplete = payload.replay_complete !== false;
+        const replayComplete = payload.replay_complete;
         handlersRef.current.onHello?.(
           payload.status,
           payload.resumed,
@@ -182,5 +178,5 @@ export function useEventStream(
     };
   }, [enabled]);
 
-  return { state, lastEventId, attempts };
+  return { state, lastEventId };
 }

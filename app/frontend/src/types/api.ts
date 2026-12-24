@@ -12,7 +12,7 @@ export interface StatusQueue {
 }
 
 export interface ServiceStatus {
-  instance_id?: string;
+  instance_id: string;
   mode: string;
   state: string;
   ready: boolean;
@@ -573,6 +573,10 @@ export interface ComposerLimits {
   /** Sizes reference images are prepared at; 0 keeps the source size, and
    * ``choices`` are the sizes the Studio offers. */
   reference_resolution: Required<NumericRange> & { multiple: number; default: number; choices: number[] };
+  /** Chat Edit's canvas sizes; 0 keeps the source's own size. */
+  edit_resolution: Required<NumericRange> & { multiple: number; default: number; choices: number[] };
+  /** Labels of the backend toggles a request may set. */
+  toggle_labels: Record<string, string>;
   /** Largest generation seed, as an exact decimal string. */
   max_seed: string;
   /** Prompt text one multiline paste may queue, in UTF-8 bytes. */
@@ -1527,8 +1531,6 @@ export interface WorkflowTemplatesResponse {
   output_side: Required<NumericRange>;
   /** Template categories in display order. */
   categories: Array<{ id: WorkflowTemplateCategory; label: string }>;
-  /** Labels of the backend toggles a template may set. */
-  toggle_labels: Record<string, string>;
 }
 
 export interface WorkflowTemplateResponse {
@@ -1748,7 +1750,7 @@ export interface EditSessionTurn {
   index: number;
   parent_turn_id: string | null;
   retried_from_turn_id?: string | null;
-  chain_depth?: number;
+  chain_depth: number;
   instruction: string;
   compiled_prompt: string;
   model: string;

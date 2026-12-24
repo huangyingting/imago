@@ -36,6 +36,7 @@ from .performance import PERFORMANCE
 from .residency import (
     HOST_TIER, RESIDENCY, ComponentKey, HostTier, ResidencyManager, device_budget, tensor_bytes,
 )
+from .state import file_identity
 
 T = TypeVar("T")
 #: Pin a fresh component's host arena ahead of its first eviction when it is
@@ -48,8 +49,8 @@ R = TypeVar("R")
 def _asset_stats(path: Path) -> tuple[tuple[str, int, int, int, int], ...]:
     """Identity of a file, or of every file below a directory."""
     if path.is_file():
-        stat = path.stat()
-        return ((str(path), stat.st_size, stat.st_mtime_ns, stat.st_dev, stat.st_ino),)
+        identity = file_identity(path)
+        return (identity,) if identity is not None else ()
     if path.is_dir():
         found = []
         for root, dirs, files in os.walk(path):
@@ -86,14 +87,24 @@ class Component:
     immutable: bool = False
     loader: str = ""
     identity: tuple = field(init=False, repr=False)
+    #: The residency key: the same for every backend sharing the component.
+    key: ComponentKey = field(init=False, repr=False, compare=False)
+    _hash: int = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         assets = tuple(Path(asset) for asset in self.assets)
         object.__setattr__(self, "assets", assets)
-        object.__setattr__(self, "identity", (
+        identity = (
             self.loader or self.owner, self.role, str(self.device), self.options,
             tuple(str(asset) for asset in assets),
             tuple(stat for asset in assets for stat in _asset_stats(asset)),
+        )
+        object.__setattr__(self, "identity", identity)
+        # Both are read on every model access; the identity never changes.
+        object.__setattr__(self, "_hash", hash(identity))
+        digest = hashlib.sha1(repr(identity).encode()).hexdigest()[:12]
+        object.__setattr__(self, "key", ComponentKey(
+            self.loader or self.owner, self.role, assets[0].name if assets else self.role, digest,
         ))
 
     def __eq__(self, other: object) -> bool:
@@ -104,17 +115,12 @@ class Component:
         return self.identity[-1] != tuple(stat for asset in self.assets for stat in _asset_stats(asset))
 
     def __hash__(self) -> int:
-        return hash(self.identity)
+        return self._hash
 
     @property
     def label(self) -> str:
         return self.assets[0].name if self.assets else self.role
 
-    @property
-    def key(self) -> ComponentKey:
-        """The residency key: the same for every backend sharing the component."""
-        digest = hashlib.sha1(repr(self.identity).encode()).hexdigest()[:12]
-        return ComponentKey(self.loader or self.owner, self.role, self.label, digest)
 
 
 def payload_modules(payload: Any) -> tuple[torch.nn.Module, ...]:

@@ -1,6 +1,7 @@
 import { Check } from "lucide-react";
 
 import type {
+  ComposerLimits,
   ComposerOptions,
   IdentityReference,
   ModelBackend,
@@ -39,6 +40,8 @@ export interface WorkflowWizardProps {
   categories: Array<{ id: WorkflowTemplateCategory; label: string }>;
   /** Labels of the backend toggles a template may set. */
   toggleLabels: Record<string, string>;
+  /** The edit canvas sizes the server offers; null until it lists them. */
+  editResolution: ComposerLimits["edit_resolution"] | null;
   recentReferences: IdentityReference[];
   stagedImageIds?: string[];
   onClearStagedImages?: () => void;

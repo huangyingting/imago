@@ -43,7 +43,7 @@ from transformers.models.qwen2.tokenization_qwen2 import Qwen2Tokenizer
 
 from ..components import Component
 from ..lru import LruCache
-from .qwen_chat import IMAGE_PAD, chat_conversation, chat_template
+from .qwen_chat import IM_START, IMAGE_PAD, chat_conversation, chat_template
 from ..loaders import attach_checkpoint_metadata
 from ..lora import load_lora_file, lora_pairs, lora_scale
 from ..quantization import FLOAT8_DTYPES, FP8_KERNEL_BACKENDS, parse_quantized_checkpoint
@@ -53,8 +53,6 @@ from ..native_fp8 import NativeFP8Linear
 
 TOKENIZER_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "qwen_tokenizer")
 
-#: The ``<|im_start|>`` token id.
-IM_START = 151644
 
 #: Attention kernels for autoregressive generation. cuDNN's kernel now and
 #: then returned a different single-token decode result for identical
@@ -921,7 +919,7 @@ class Qwen3VLTextEncoder(torch.nn.Module):
         if reference_key is not None:
             cached = self._visual_features.get(key)
             if cached is not None:
-                return cached
+                return _features_on(cached, self.device)
         patches, grid = prepare_grounding_image(image, grounding_px)
         patches = patches.to(self.device, dtype=next(visual.parameters()).dtype)
         vis_out = visual(patches, grid_thw=grid.to(self.device))
@@ -931,7 +929,8 @@ class Qwen3VLTextEncoder(torch.nn.Module):
             merged, deepstack = vis_out
         features = (merged, deepstack, grid)
         if reference_key is not None:
-            self._visual_features.put(key, features)
+            # Kept on the host: an evicted encoder must not hold GPU memory.
+            self._visual_features.put(key, _features_on(features, "cpu"))
         return features
 
     def _prepare_multimodal_prompt(
@@ -1459,3 +1458,8 @@ class Qwen3VLTextEncoder(torch.nn.Module):
             raise RuntimeError("Qwen returned an empty expanded prompt")
         return text
 
+
+def _features_on(features: tuple, device: Any) -> tuple:
+    """Grounding ``(merged, deepstack, grid)`` features moved to ``device``."""
+    merged, deepstack, grid = features
+    return merged.to(device), [layer.to(device) for layer in deepstack], grid.to(device)

@@ -2,6 +2,7 @@ import type { Locale } from "../../../i18n";
 import { formatBytes } from "../../../lib/format";
 import { composerText } from "../text";
 import {
+  promptError,
   validateGenerationForm,
   type GenerationFormValues,
   type GenerationValidation,
@@ -99,32 +100,30 @@ export function planPromptQueue(
     };
   }
 
-  const validations = entries.map((entry) => ({
-    entry,
-    result: validateGenerationForm(
-      { ...values, prompt: entry.prompt },
-      locale,
-      context,
-    ),
-  }));
-  const invalid = validations.find(({ result }) => !result.payload);
+  // Only the prompt differs between lines: the form validates once, and
+  // every other line meets the prompt rule alone.
+  const first = validateGenerationForm({ ...values, prompt: entries[0].prompt }, locale, context);
+  const invalid = first.payload
+    ? entries.find((entry) => promptError(entry.prompt.trim(), values.editMode, context))
+    : entries[0];
   if (invalid) {
     return {
       prompts: entries.map((entry) => entry.prompt),
       payloads: [],
       sourceLines: [],
       totalBytes,
-      validation: invalid.result,
-      invalidLine: invalid.entry.line,
+      validation: invalid === entries[0] ? first : validateGenerationForm({ ...values, prompt: invalid.prompt }, locale, context),
+      invalidLine: invalid.line,
     };
   }
 
+  const payload = first.payload!;
   return {
     prompts: entries.map((entry) => entry.prompt),
-    payloads: validations.map(({ result }) => result.payload!),
+    payloads: entries.map((entry) => ({ ...payload, prompt: entry.prompt.trim() })),
     sourceLines: entries.map((entry) => entry.line),
     totalBytes,
-    validation: validations[0].result,
+    validation: first,
     invalidLine: null,
   };
 }

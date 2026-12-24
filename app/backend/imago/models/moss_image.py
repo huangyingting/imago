@@ -225,16 +225,10 @@ class MOSSImageTransformer(ModelMixin, ConfigMixin):
         encoder_hidden_states: Tensor,
         height: int,
         width: int,
-        encoder_attention_mask: Tensor | None = None,
     ) -> tuple[Tensor, Tensor] | None:
         """Precompute RoPE and projected text tokens once per denoising pass."""
         if encoder_hidden_states.ndim != 3 or not encoder_hidden_states.shape[1]:
             return None
-        if encoder_attention_mask is not None:
-            if encoder_attention_mask.shape != encoder_hidden_states.shape[:2]:
-                return None
-            if not bool(torch.all(encoder_attention_mask == 1)):
-                return None
         dtype = self.final_norm_video.weight.dtype
         device = self.final_norm_video.weight.device
         text_length = encoder_hidden_states.shape[1]
@@ -260,7 +254,6 @@ class MOSSImageTransformer(ModelMixin, ConfigMixin):
         hidden_states: Tensor,
         timestep: Tensor,
         encoder_hidden_states: Tensor,
-        encoder_attention_mask: Tensor | None = None,
         *,
         skip_layers: tuple[int, ...] = (),
         prepared: tuple[Tensor, Tensor] | None = None,
@@ -273,58 +266,31 @@ class MOSSImageTransformer(ModelMixin, ConfigMixin):
         batch, _, height, width = hidden_states.shape
         if encoder_hidden_states.ndim != 3 or encoder_hidden_states.shape[0] != batch:
             raise ValueError("MOSS conditioning must be [B, S, text_dim]")
-        mask = encoder_attention_mask
-        all_valid = mask is None
-        if mask is not None:
-            if mask.shape != encoder_hidden_states.shape[:2] or not torch.all((mask == 0) | (mask == 1)):
-                raise ValueError("MOSS attention mask must be binary [B, S]")
-            all_valid = bool(torch.all(mask == 1))
+        if not encoder_hidden_states.shape[1]:
+            raise ValueError("MOSS requires at least one valid text token")
         dtype = self.final_norm_video.weight.dtype
         time = self._time_embed(timestep, batch, hidden_states.device, dtype)
         mod = self.shared_block_modulation(time.to(dtype)).view(batch, 6, -1)
         head = self.video_head_modulation(time.to(dtype)).view(batch, 2, -1)
 
-        if all_valid:
-            if not encoder_hidden_states.shape[1]:
-                raise ValueError("MOSS requires at least one valid text token")
-            video = hidden_states.flatten(2).transpose(1, 2)
-            video = self.video_embedder(video.to(dtype).contiguous())
-            if prepared is not None:
-                rope, text = prepared
+        video = hidden_states.flatten(2).transpose(1, 2)
+        video = self.video_embedder(video.to(dtype).contiguous())
+        if prepared is not None:
+            rope, text = prepared
+        else:
+            rope = self.rope(
+                height, width, encoder_hidden_states.shape[1], hidden_states.device, dtype=video.dtype
+            )
+            text_rope = rope[:, height * width:]
+            if batch > 1 and encoder_hidden_states.stride(0) == 0:
+                text = self.text_embedder(encoder_hidden_states[:1], text_rope).expand(batch, -1, -1)
             else:
-                rope = self.rope(
-                    height, width, encoder_hidden_states.shape[1], hidden_states.device, dtype=video.dtype
-                )
-                text_rope = rope[:, height * width:]
-                if batch > 1 and encoder_hidden_states.stride(0) == 0:
-                    text = self.text_embedder(encoder_hidden_states[:1], text_rope).expand(batch, -1, -1)
-                else:
-                    text = self.text_embedder(encoder_hidden_states, text_rope)
-            x = torch.cat((video, text), 1)
-            for layer_index, layer in enumerate(self.layers):
-                if layer_index not in skip_layers:
-                    x = layer(x, rope, mod)
-            out = self.final_norm_video(x[:, :height * width].to(dtype))
-            out = out * (1 + head[:, 1:2]) + head[:, 0:1]
-            out = self.final_linear_video(out.to(dtype))
-            return out.transpose(1, 2).reshape(batch, -1, height, width)
-
-        assert mask is not None
-        outputs = []
-        for index in range(batch):
-            context = encoder_hidden_states[index:index + 1, mask[index].bool()]
-            if not context.shape[1]:
-                raise ValueError("MOSS requires at least one valid text token")
-            video = hidden_states[index:index + 1].flatten(2).transpose(1, 2)
-            video = self.video_embedder(video.to(dtype).contiguous())
-            rope = self.rope(height, width, context.shape[1], hidden_states.device, dtype=video.dtype)
-            text = self.text_embedder(context, rope[:, height * width:])
-            x = torch.cat((video, text), 1)
-            for layer_index, layer in enumerate(self.layers):
-                if layer_index not in skip_layers:
-                    x = layer(x, rope, mod[index:index + 1])
-            out = self.final_norm_video(x[:, :height * width].to(dtype))
-            out = out * (1 + head[index:index + 1, 1, None]) + head[index:index + 1, 0, None]
-            out = self.final_linear_video(out.to(dtype))
-            outputs.append(out.transpose(1, 2).reshape(1, -1, height, width))
-        return torch.cat(outputs)
+                text = self.text_embedder(encoder_hidden_states, text_rope)
+        x = torch.cat((video, text), 1)
+        for layer_index, layer in enumerate(self.layers):
+            if layer_index not in skip_layers:
+                x = layer(x, rope, mod)
+        out = self.final_norm_video(x[:, :height * width].to(dtype))
+        out = out * (1 + head[:, 1:2]) + head[:, 0:1]
+        out = self.final_linear_video(out.to(dtype))
+        return out.transpose(1, 2).reshape(batch, -1, height, width)

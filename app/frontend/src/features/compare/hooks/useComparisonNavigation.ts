@@ -7,6 +7,7 @@ import {
   type SetStateAction,
   useCallback,
   useEffect,
+  useRef,
 } from "react";
 import { api, errorMessage } from "../../../lib/api";
 import { isEditableTarget } from "../../../lib/keyboard";
@@ -103,6 +104,9 @@ export function useComparisonNavigation({
     setTargetModel,
     setTemplateId,
   } = planner;
+  // Errors read the current language; switching it does not reload anything.
+  const localeRef = useRef(locale);
+  localeRef.current = locale;
   const handleSidebarKeyDown = useCallback(
     (event: ReactKeyboardEvent<HTMLElement>) => {
       if (
@@ -208,14 +212,14 @@ export function useComparisonNavigation({
     loadIndex(controller.signal)
       .catch((error) => {
         if (!controller.signal.aborted) {
-          setLoadError(errorMessage(error, locale));
+          setLoadError(errorMessage(error, localeRef.current));
         }
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [loadIndex, locale]);
+  }, [loadIndex]);
 
   useEffect(() => {
     if (!options) return;
@@ -283,8 +287,11 @@ export function useComparisonNavigation({
     );
     let timer: number | undefined;
     let stopped = false;
+    let active = false;
+    let inFlight = false;
     let controller = new AbortController();
     const refresh = async () => {
+      inFlight = true;
       try {
         const response = await api.comparison(
           selectedRunId,
@@ -335,32 +342,47 @@ export function useComparisonNavigation({
               )
             : [summary, ...current];
         });
-        if (
-          detailedRun.progress.state === "queued"
-          || detailedRun.progress.state === "running"
-        ) {
-          timer = window.setTimeout(() => {
-            controller = new AbortController();
-            void refresh();
-          }, ACTIVE_POLL_MS);
-        }
+        active = detailedRun.progress.state === "queued" || detailedRun.progress.state === "running";
       } catch (error) {
-        if (!controller.signal.aborted && !stopped) {
-          setLoadError(errorMessage(error, locale));
-          timer = window.setTimeout(() => {
-            controller = new AbortController();
-            void refresh();
-          }, ACTIVE_POLL_MS);
-        }
+        if (controller.signal.aborted || stopped) return;
+        setLoadError(errorMessage(error, localeRef.current));
+        active = true;
+      } finally {
+        inFlight = false;
       }
+      schedule();
+    };
+    // Poll an active run (or retry a failed load) only while the page is visible.
+    const schedule = () => {
+      if (timer !== undefined) window.clearTimeout(timer);
+      timer = undefined;
+      if (stopped || !active || document.hidden) return;
+      timer = window.setTimeout(() => {
+        timer = undefined;
+        controller = new AbortController();
+        void refresh();
+      }, ACTIVE_POLL_MS);
+    };
+    // Back on the page, an active run reloads at once.
+    const handleVisibility = () => {
+      if (document.hidden || !active || inFlight) {
+        schedule();
+        return;
+      }
+      if (timer !== undefined) window.clearTimeout(timer);
+      timer = undefined;
+      controller = new AbortController();
+      void refresh();
     };
     void refresh();
+    document.addEventListener("visibilitychange", handleVisibility);
     return () => {
       stopped = true;
       controller.abort();
       if (timer !== undefined) window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", handleVisibility);
     };
-  }, [detailRefreshVersion, locale, selectedRunId]);
+  }, [detailRefreshVersion, selectedRunId]);
 
   return {
     handleSidebarKeyDown,

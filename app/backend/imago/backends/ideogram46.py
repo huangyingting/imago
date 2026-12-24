@@ -349,9 +349,6 @@ class Ideogram46Runtime(ComponentRuntime):
         ref_grids: tuple[tuple[int, int], ...] = (),
         init_latent: Tensor | None = None,
         denoise: float = 1.0,
-        mu: float | None = None,
-        std: float | None = None,
-        alpha: float = DEFAULT_ALPHA,
     ) -> Tensor:
         dit = self.dit
         device = torch.device(self.models.device)
@@ -359,9 +356,7 @@ class Ideogram46Runtime(ComponentRuntime):
         n_img = grid_h * grid_w
         num_text = int(llm_features.shape[1])
 
-        sched_mu, sched_std = schedule_params_for(scheduler)
-        effective_mu = sched_mu if mu is None else float(mu)
-        effective_std = sched_std if std is None else float(std)
+        effective_mu, effective_std = schedule_params_for(scheduler)
 
         ref_batch: Tensor | None = None
         if ref_tokens is not None and ref_tokens.shape[0] > 0:
@@ -382,7 +377,7 @@ class Ideogram46Runtime(ComponentRuntime):
         cos, sin = dit.rotary_emb(pos_ids)
         sigmas = sampling.executed_sigmas(
             schedule_sigmas(
-                height, width, mu=effective_mu, std=effective_std, alpha=alpha,
+                height, width, mu=effective_mu, std=effective_std, alpha=DEFAULT_ALPHA,
             ),
             steps,
             denoise,
@@ -434,7 +429,7 @@ class Ideogram46Runtime(ComponentRuntime):
                 clean = torch.zeros_like(noise)
             return sampling.sample(
                 velocity, noise, clean, sigmas, sampler_name, model_sampling,
-                seed=item_seed, disable_pbar=True,
+                seed=item_seed,
             )
 
         return sampling.per_item(batch_size, seed, render)
