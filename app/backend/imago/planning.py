@@ -530,9 +530,14 @@ def validate_backend_request(cfg: SupportsPlanning, descriptor: BackendDescripto
     """Reject settings the selected backend does not declare it supports."""
 
     name = descriptor.display_name
+    workflow = descriptor.workflow_option(cfg.workflow)
     for feature, settings in FEATURE_SETTINGS.items():
-        if settings.in_use(cfg) and not descriptor.takes(feature):
+        if not settings.in_use(cfg):
+            continue
+        if not descriptor.takes(feature):
             raise ValueError(f"{name} does not support {settings.label}")
+        if workflow is not None and feature in workflow.unsupported:
+            raise ValueError(f"The {workflow.label} workflow does not support {settings.label}")
     if cfg.cfg != 1 or cfg.negative_guidance_strength:
         # The negative prompt is encoded only for guidance.
         reject_unread_negative_weights(descriptor, cfg.negative_prompt)

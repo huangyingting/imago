@@ -821,6 +821,10 @@ def test_z_image_recipe_update_strips_inherited_decode_vae(tmp_path):
          r"Qwen Image 2.1 does not read weighted negative concepts such as \(concept:1.5\)"),
         ("krea2/krea2-moody-mix__v7.0-bf16.safetensors", {"negative_prompt": "(extra limbs:-1.5)", "cfg": 2.0},
          "positive weights"),
+        # A fixed workflow declares the features its program was not tuned with.
+        ("krea2/krea2-moody-mix__v7.0-bf16.safetensors",
+         {"workflow": "fast", "negative_prompt": "blur", "negative_guidance_strength": 0.5, "steps": 4, "sampler": "euler"},
+         "The Fast · 4-step distilled workflow does not support negative-conditioning guidance"),
     ],
 )
 def test_recipes_check_negative_guidance_through_shared_validation(model, changes, message):

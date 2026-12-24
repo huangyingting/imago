@@ -250,6 +250,9 @@ class WorkflowOption:
     #: Whether the workflow keeps creative LoRAs; a job selecting one that
     #: does not drops the LoRAs it would otherwise inherit.
     creative_adapters: bool = True
+    #: Features (:data:`FEATURE_SETTINGS` names) a job on this workflow may
+    #: not use, though the model takes them.
+    unsupported: frozenset[str] = frozenset()
 
     def preset(self) -> dict[str, Any]:
         """The sampling settings the workflow declares (selecting it applies them)."""
@@ -779,6 +782,9 @@ class BackendDescriptor:
                     f"backend {self.backend_id!r}: the refine task and the "
                     "finish.tiled-redraw capability must be declared together"
                 )
+        for option in self.composer.workflows:
+            if unknown := option.unsupported - set(FEATURE_SETTINGS):
+                raise ValueError(f"workflow {option.id!r} names unknown features: {sorted(unknown)}")
         standard = self.workflow_option("standard")
         if standard is not None and any(
             standard.preset().get(name, default) != default
