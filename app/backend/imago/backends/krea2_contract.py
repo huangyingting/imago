@@ -53,13 +53,15 @@ SHIFT = 1.15
 STANDARD = WorkflowOption("standard", "Standard", steps=8, sampler="er_sde", scheduler="simple", cfg=1.0)
 FAST_STEPS = 4
 EXPLORE_STEPS = 8
+#: Guidance and conditioning shaping the fixed programs were not tuned with.
+_FIXED_PROGRAM_UNSUPPORTED = frozenset({"negative_guidance", "seed_variance", "prompt_adherence"})
 FAST = WorkflowOption(
     "fast", f"Fast · {FAST_STEPS}-step distilled", steps=FAST_STEPS, sampler="euler", scheduler="simple",
-    cfg=1.0, fixed_steps=True,
+    cfg=1.0, fixed_steps=True, unsupported=_FIXED_PROGRAM_UNSUPPORTED,
 )
 EXPLORE = WorkflowOption(
     "explore", f"Explore · {EXPLORE_STEPS} steps", steps=EXPLORE_STEPS, sampler="euler", scheduler="simple",
-    cfg=1.0, fixed_steps=True, creative_adapters=False,
+    cfg=1.0, fixed_steps=True, creative_adapters=False, unsupported=_FIXED_PROGRAM_UNSUPPORTED,
 )
 WORKFLOW_HINT = (
     f"Standard keeps the recipe's sampling; Fast uses a fixed {FAST.steps}-step distilled "
@@ -861,14 +863,6 @@ def _denoise_program(
             ),
             (*selected, adapter), (),
         )
-    if cfg.workflow in {FAST.id, EXPLORE.id}:
-        label = "The Fast workflow" if cfg.workflow == FAST.id else "The Explore workflow"
-        if cfg.negative_guidance_strength:
-            raise ValueError(f"{label} does not support negative guidance")
-        if cfg.seed_variance_strength:
-            raise ValueError(f"{label} does not support seed variance")
-        if cfg.prompt_adherence_strength:
-            raise ValueError(f"{label} does not support prompt-adherence shaping")
     if cfg.workflow == FAST.id:
         if strategy != "single-pass":
             raise ValueError("The Fast workflow supports direct single-pass generation only")
