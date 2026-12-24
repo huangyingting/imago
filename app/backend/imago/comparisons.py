@@ -1819,76 +1819,24 @@ def _comparison_differences(
     return differences, difference, warnings
 
 
-def _plan_unified_comparison(
-    value: dict[str, Any],
-    cfg: WorkflowConfig,
-) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    selection = _parse_comparison_selection(value, cfg)
-
-    sampling_profile, sampler, scheduler, width, height, steps, common_params = _resolve_comparison_sampling(
-        selection.kind, selection.sweep_target, value,
-    )
-    # The step count the base model renders with.
-    recorded_steps = _model_sampling(cfg.model_root, selection.base_model, None, None, steps)["steps"]
-    try:
-        JobParameters.from_json(
-            {
-                **common_params,
-                "seed": 0,
-                "model": selection.base_model,
-                **({"sampler": sampler, "scheduler": scheduler} if sampler is not None else {}),
-                "loras": [],
-            }
-        )
-    except InvalidJobRequest as exc:
-        raise InvalidComparisonRequest(str(exc)) from exc
-
-    name = (
-        selection.name_default
-        if value.get("name") is None
-        else _text(value["name"], "name", MAX_COMPARISON_NAME)
-    )
-    run_id = uuid.uuid4().hex
-    created_at = utc_now()
-    pairs = (
-        ((sampler, scheduler),)
-        if sampling_profile == "canonical"
-        else _robustness_pairs(cfg.model_root, selection.base_model)
-    )
-    cases, requests = _plan_comparison_cases(common_params, pairs, run_id, selection, cfg.model_root)
-
-    render_count = sum(len(case["variants"]) for case in cases)
-    pixel_count = _enforce_resource_limits(
-        render_count,
-        int(width),
-        int(height),
-    )
-    def pinned(target: dict[str, Any]) -> dict[str, Any]:
-        return _target_payload(target, [target["_fixed_strength"]])
+def _fingerprint_payload(
+    selection: Any,
+    cases: list[dict[str, Any]],
+    swept: list[tuple[dict[str, Any], dict[str, Any]]],
+    *,
+    sampling_profile: str,
+    width: Any,
+    height: Any,
+    recorded_steps: int,
+) -> dict[str, Any]:
+    """What a comparison plan's fingerprint covers: the catalog, selection,
+    sampling and every case's renders."""
+    suite = selection.kind == "suite"
 
     def fingerprinted(target: dict[str, Any], **strength: Any) -> dict[str, Any]:
         return {"id": target["id"], "source_sha256": target.get("source_sha256"), **strength}
 
-    suite = selection.kind == "suite"
-    configuration_payloads = [
-        {
-            "id": configuration["id"],
-            "label": _configuration_label(configuration["model"], configuration["stack"]),
-            "model": configuration["model"],
-            "loras": [pinned(target) for target in configuration["stack"]],
-        }
-        for configuration in selection.suite_configurations
-    ] if suite else []
-    if suite:
-        base_payloads = configuration_payloads[0]["loras"]
-        target_payloads = configuration_payloads[1]["loras"] if len(configuration_payloads) > 1 else []
-        swept = list(zip(selection.target_stack, target_payloads, strict=True))
-    else:
-        base_payloads = [pinned(target) for target in selection.base_stack]
-        target_payloads = [_target_payload(selection.sweep_target, selection.sweep_strengths[1:])]
-        swept = [(selection.sweep_target, target_payloads[0])]
-    differences, difference, warnings = _comparison_differences(selection, configuration_payloads)
-    fingerprint_payload = {
+    return {
         "catalog_version": EVALUATION_CATALOG_VERSION,
         "kind": selection.kind,
         "sweep_mode": selection.sweep_mode if not suite else None,
@@ -1939,6 +1887,129 @@ def _plan_unified_comparison(
             for case in cases
         ],
     }
+
+
+def _sweep_record(selection: Any, value: dict[str, Any]) -> dict[str, Any]:
+    """A sweep plan's ``sweep`` record: the swept LoRA, its strengths and
+    prompt source, and the strength range or trigger the request chose."""
+    sweep = {
+        "mode": selection.sweep_mode,
+        "lora_id": selection.sweep_target["id"],
+        "strengths": selection.sweep_strengths,
+        "seed_batches": selection.seed_batches,
+        "prompt_source": (
+            "scenario" if selection.scenario_ids is not None else "custom"
+        ),
+        "scenario_id": selection.scenario_ids[0] if selection.scenario_ids else None,
+        "prompt": (
+            None
+            if selection.scenario_ids is not None
+            else selection.prompt_payload["prompt"]
+        ),
+    }
+    if selection.sweep_mode == "strength":
+        sweep.update(
+            {
+                "strength_start": float(
+                    value.get(
+                        "strength_start",
+                        selection.sweep_target["recommended_min_strength"],
+                    )
+                ),
+                "strength_end": float(
+                    value.get(
+                        "strength_end",
+                        selection.sweep_target["recommended_max_strength"],
+                    )
+                ),
+                "strength_step": float(
+                    value.get(
+                        "strength_step",
+                        selection.sweep_target["strength_step"],
+                    )
+                ),
+            }
+        )
+    else:
+        sweep.update(
+            {
+                "trigger_strength": selection.trigger_strength,
+                "trigger_word": selection.trigger_word,
+            }
+        )
+    return sweep
+
+
+def _plan_unified_comparison(
+    value: dict[str, Any],
+    cfg: WorkflowConfig,
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    selection = _parse_comparison_selection(value, cfg)
+
+    sampling_profile, sampler, scheduler, width, height, steps, common_params = _resolve_comparison_sampling(
+        selection.kind, selection.sweep_target, value,
+    )
+    # The step count the base model renders with.
+    recorded_steps = _model_sampling(cfg.model_root, selection.base_model, None, None, steps)["steps"]
+    try:
+        JobParameters.from_json(
+            {
+                **common_params,
+                "seed": 0,
+                "model": selection.base_model,
+                **({"sampler": sampler, "scheduler": scheduler} if sampler is not None else {}),
+                "loras": [],
+            }
+        )
+    except InvalidJobRequest as exc:
+        raise InvalidComparisonRequest(str(exc)) from exc
+
+    name = (
+        selection.name_default
+        if value.get("name") is None
+        else _text(value["name"], "name", MAX_COMPARISON_NAME)
+    )
+    run_id = uuid.uuid4().hex
+    created_at = utc_now()
+    pairs = (
+        ((sampler, scheduler),)
+        if sampling_profile == "canonical"
+        else _robustness_pairs(cfg.model_root, selection.base_model)
+    )
+    cases, requests = _plan_comparison_cases(common_params, pairs, run_id, selection, cfg.model_root)
+
+    render_count = sum(len(case["variants"]) for case in cases)
+    pixel_count = _enforce_resource_limits(
+        render_count,
+        int(width),
+        int(height),
+    )
+    def pinned(target: dict[str, Any]) -> dict[str, Any]:
+        return _target_payload(target, [target["_fixed_strength"]])
+
+    suite = selection.kind == "suite"
+    configuration_payloads = [
+        {
+            "id": configuration["id"],
+            "label": _configuration_label(configuration["model"], configuration["stack"]),
+            "model": configuration["model"],
+            "loras": [pinned(target) for target in configuration["stack"]],
+        }
+        for configuration in selection.suite_configurations
+    ] if suite else []
+    if suite:
+        base_payloads = configuration_payloads[0]["loras"]
+        target_payloads = configuration_payloads[1]["loras"] if len(configuration_payloads) > 1 else []
+        swept = list(zip(selection.target_stack, target_payloads, strict=True))
+    else:
+        base_payloads = [pinned(target) for target in selection.base_stack]
+        target_payloads = [_target_payload(selection.sweep_target, selection.sweep_strengths[1:])]
+        swept = [(selection.sweep_target, target_payloads[0])]
+    differences, difference, warnings = _comparison_differences(selection, configuration_payloads)
+    fingerprint_payload = _fingerprint_payload(
+        selection, cases, swept,
+        sampling_profile=sampling_profile, width=width, height=height, recorded_steps=recorded_steps,
+    )
     fingerprint = plan_fingerprint(fingerprint_payload)
     _assign_review_pairs(
         cases,
@@ -1988,52 +2059,7 @@ def _plan_unified_comparison(
         plan["seed_batches"] = selection.seed_batches
         plan["strict_attribution"] = selection.strict_attribution
     else:
-        sweep_payload = {
-            "mode": selection.sweep_mode,
-            "lora_id": selection.sweep_target["id"],
-            "strengths": selection.sweep_strengths,
-            "seed_batches": selection.seed_batches,
-            "prompt_source": (
-                "scenario" if selection.scenario_ids is not None else "custom"
-            ),
-            "scenario_id": selection.scenario_ids[0] if selection.scenario_ids else None,
-            "prompt": (
-                None
-                if selection.scenario_ids is not None
-                else selection.prompt_payload["prompt"]
-            ),
-        }
-        if selection.sweep_mode == "strength":
-            sweep_payload.update(
-                {
-                    "strength_start": float(
-                        value.get(
-                            "strength_start",
-                            selection.sweep_target["recommended_min_strength"],
-                        )
-                    ),
-                    "strength_end": float(
-                        value.get(
-                            "strength_end",
-                            selection.sweep_target["recommended_max_strength"],
-                        )
-                    ),
-                    "strength_step": float(
-                        value.get(
-                            "strength_step",
-                            selection.sweep_target["strength_step"],
-                        )
-                    ),
-                }
-            )
-        else:
-            sweep_payload.update(
-                {
-                    "trigger_strength": selection.trigger_strength,
-                    "trigger_word": selection.trigger_word,
-                }
-            )
-        plan["sweep"] = sweep_payload
+        plan["sweep"] = _sweep_record(selection, value)
     return plan, requests
 
 
