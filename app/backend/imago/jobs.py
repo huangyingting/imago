@@ -309,11 +309,12 @@ class SubmittedJobQueue:
                 "SELECT name FROM sqlite_master WHERE type = 'table'"
             )
         }
-        if version == 0 and "submitted_jobs" in tables:
-            raise SubmittedJobSchemaError(
-                f"unversioned submitted-job schema in {self.path}"
-            )
-        if version not in {0, 1, self._SCHEMA_VERSION}:
+        # A queue that never held a job carries nothing to read, so one of any
+        # version is (re)initialized; one with jobs must be the current version.
+        holds_jobs = "submitted_jobs" in tables and self._db.execute(
+            "SELECT 1 FROM submitted_jobs LIMIT 1"
+        ).fetchone() is not None
+        if holds_jobs and version != self._SCHEMA_VERSION:
             raise SubmittedJobSchemaError(
                 f"unsupported submitted-job schema {version} in {self.path}; "
                 f"expected {self._SCHEMA_VERSION}"
@@ -344,10 +345,7 @@ class SubmittedJobQueue:
                 ON submitted_jobs (state, sequence)
                 """
             )
-            persisted_version = (
-                self._SCHEMA_VERSION if version == self._SCHEMA_VERSION else 1
-            )
-            self._db.execute(f"PRAGMA user_version={persisted_version}")
+            self._db.execute(f"PRAGMA user_version={self._SCHEMA_VERSION}")
             self._db.commit()
         except BaseException:
             self._db.rollback()
@@ -779,7 +777,6 @@ class SubmittedJobQueue:
                 )
             if before_commit is not None:
                 before_commit(jobs, self._db)
-            self._db.execute(f"PRAGMA user_version={self._SCHEMA_VERSION}")
             self._available.set()
         self._counts_changed(len(jobs), queued=len(jobs))
         for job in jobs:
