@@ -71,9 +71,11 @@ baselines.
   second run); seeded sampling turned that into a different Magic Prompt
   expansion and a different image for the same seed (two fresh processes:
   mean `|d|` `56/255`). With flash attention, 12 of 12 repeated
-  generations and two fresh render processes matched exactly, and the
-  expansion took `38 s`. Prompt encoding and the DiT keep cuDNN attention,
-  which repeated exactly in every check.
+  generations and two fresh render processes matched exactly. Prompt
+  encoding and the DiT keep cuDNN attention, which repeated exactly in every
+  check. Decoding now replays a captured step whose masked attention over
+  static buffers runs the memory-efficient kernel (flash takes no mask); it
+  repeats exactly as well (below).
 - **Keep persistent Inductor disk caches** (`/tmp/torchinductor_$USER` or
   `TORCHINDUCTOR_CACHE_DIR`) across service restarts.
 - **Compile cached-step paths too:** For models with a separate KV-cached step
@@ -253,7 +255,26 @@ This is a property of Inductor, not of any model's code.
   `17.6 → 17.7 s` (their encoders were already resident or load in about 1 s,
   so there is little to overlap).
 
-### 4.5 GPU residency & OOM handling (`residency.py`)
+### 4.5 Token generation replays one captured decode step (`Qwen3VLTextEncoder._decode`)
+- Magic Prompt expansion, theme expansion and image descriptions decode on
+  the Qwen3-VL encoder token by token. Eagerly, every token launched every
+  kernel of every layer (plus the Magic Prompt LoRA hooks): `52 ms/token`
+  on the 8B BF16 encoder, `77 ms` on FP8, against a memory-bound floor near
+  `5 ms`.
+- The prompt still prefills eagerly; its cache is copied into fixed
+  buffers sized for `max_new_tokens`, and one decode step (token, cache
+  slot and rotary position in device tensors, a mask of the visible slots)
+  is captured as a CUDA graph and replayed per token: `9.6 ms/token` BF16,
+  `14.0 ms` FP8; capture costs `30–70 ms` per generation. Sampling stays on
+  the host.
+- A whole Magic Prompt (brief and caption, H100): `33.0 → 12.6 s`. Three
+  repeats matched exactly, as did a run whose capture overlapped heavy
+  host-to-device copies on another thread (capture is thread-local, so a DiT
+  loading meanwhile does not break it). Greedy tokens match the eager loop
+  for about 80 tokens, then rounding differences pick other words: an
+  expansion changes once for a given seed, then stays fixed.
+
+### 4.6 GPU residency & OOM handling (`residency.py`)
 - Keep all active models resident in VRAM normally; evict completed enhancement
   caches only on an OOM retry rather than reloading checkpoints between jobs.
 - Validate per-component `(path, size, mtime_ns, dev, ino)` asset identities on
