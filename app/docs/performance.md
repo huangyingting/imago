@@ -89,18 +89,58 @@ baselines.
   decoder compiles too: `127 → 76 ms` at `1024²` and `520 → 373 ms` at `2048²`
   (`57 dB` vs eager, `63–64 dB` end to end), with peak memory `54.3 → 48.6 GiB`
   at `2048²`. Channels-last is slower for that VAE (see section 6).
-  A compiled decoder is not bit-reproducible across processes: one latent
-  decodes the same way every time inside a process, but one fresh process in
-  two to six picks another of a few results (mean `0.05/255`, max `5/255` on a
-  `1152²` redraw), with dynamic or static shapes, cuDNN on or off, TF32 on or
-  off, Inductor `deterministic`, no autotuning or a fresh compile cache. Eager
-  decoding repeats exactly but takes `0.257 s` instead of `0.128 s` at
-  `1152²`, so the decoders stay compiled.
+  A compiled decoder is not bit-reproducible across fresh compiles; see 2.3.
 - **Avoid Python forward hooks inside compiled blocks:** TorchDynamo can
   silently drop `nn.Module.register_forward_hook` when adjacent blocks differ
   in hook presence (e.g., partial-layer MOSS LoRAs that skip block 22). Wrap
   adapted `nn.Linear` layers in an explicit hook-free module (`quantization.AdaptedLinear`)
   or execute `self.adapters` inside `ConvRotInt8Linear` / `NativeFP8Linear`.
+
+
+### 2.3 Compiled-kernel reproducibility (decided: keep compiled, 2026-12-24)
+
+The same latent can decode to slightly different pixels after a fresh compile.
+This is a property of Inductor, not of any model's code.
+
+- **Cause: runtime autotuning.** On its first run Inductor's
+  `CachingAutotuner` benchmarks several tilings (block sizes, reduction
+  splits) for many kernels and keeps the fastest. Which one wins depends on
+  timing noise, so two processes can choose differently: comparing two
+  processes, 14 of the 48 VAE decoder kernels had chosen another tiling.
+  Another tiling sums in another order, and BF16/FP32 addition is not
+  associative, so the last bits differ.
+- **Size.** About `0.35%` of 8-bit pixels differ by `±1` after a plain decode.
+  A tiled redraw re-encodes and denoises that decode, which amplifies it: after
+  a graph change Ideogram 4.6 and MOSS redraws shifted by up to `12/255` and
+  `38/255` once.
+- **When it happens.** Only on a new compile and tuning: a change that alters
+  the traced graph (e.g. `x.pow(2)` becoming `x.square()`), new input shapes,
+  an emptied compile cache, or another machine (each node tunes on its own).
+  Kernels land in the FX graph cache, so later processes reuse them. A
+  service restart then renders bit-identically, as MOSS did on 2026-12-24.
+- **Inductor `deterministic = True` does not stick.** Dynamo's
+  `convert_frame` restores `torch.use_deterministic_algorithms` around each
+  frame, and that setter rewrites `torch._inductor.config.deterministic`, so
+  the flag is reset before the kernels are tuned.
+- **Measured options:**
+
+  | Option | Pixels that differ | Cost |
+  |---|---|---|
+  | Compiled, default tuning (kept) | `~0.35%`, `±1` | none |
+  | Pinned tuning (`triton.autotune_pointwise = False`, `test_configs.force_filter_reduction_configs = True`) | `~0.025%` | render speed unmeasured |
+  | Eager decoder | none | decode `0.257 s` instead of `0.128 s` at `1152²` |
+
+  A residual per-process difference remains with pinned tuning. It was not
+  traced to cuDNN or memory addresses, and it is stable within a process.
+- **Decision.** Keep the decoders compiled with default tuning. `±1` in 8-bit
+  output is invisible, and a node with a warm cache reproduces its own
+  renders. Decode eagerly only if pixel-identical output across machines or
+  releases is ever required; it doubles decode time.
+- **When comparing renders across a code change,** expect a one-time shift if
+  the change alters a compiled graph. Before blaming the change, render twice
+  with the new code (a restart in between): identical results mean the code
+  is deterministic and the shift came from retuning. Also check the changed
+  layer on its own, eager and compiled, against the old version.
 
 ---
 
