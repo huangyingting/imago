@@ -18,10 +18,14 @@ from .profiles import CONFIG_SCHEMA, DEFAULT_ENHANCEMENT_PRESET, DEFAULT_PROFILE
 from .seedvr2 import SeedVR2Config
 from .bundles import backend_for_model, default_bundle
 from .backends.registry import descriptor_for, expansion_prompt
-from .prompt_styles import apply_prompt_negative_append, apply_prompt_prefix
+from .prompt_styles import (
+    apply_prompt_negative_append,
+    apply_prompt_prefix,
+    resolve_structured_style,
+)
 
 if TYPE_CHECKING:
-    from .backends.base import ReferenceMode
+    from .backends.base import BackendDescriptor, ReferenceMode
 
 
 #: Prompt used when no direct prompt or batch source is given.
@@ -305,6 +309,16 @@ class WorkflowConfig:
         separator = "" if prefix.endswith((".", "!", "?", ":", ";")) else "."
         return f"{prefix}{separator} {prompt.lstrip()}".rstrip()
 
+    def _backend_descriptor(self) -> BackendDescriptor | None:
+        if not self.dit_model_name:
+            return None
+        try:
+            return descriptor_for(
+                backend_for_model(self.model_root, self.dit_model_name)
+            )
+        except (FileNotFoundError, KeyError, ValueError):
+            return None
+
     def resolve_effective_prompt(self) -> str:
         mode = self.reference_spec()
         user_prompt = self.resolve_user_prompt()
@@ -318,11 +332,26 @@ class WorkflowConfig:
         )
         # A mode that supplies its own prompt is an operation, not a style.
         if mode is None or not mode.default_prompt:
-            effective = apply_prompt_prefix(
-                effective,
-                self.prompt_style,
-                self.prompt_prefix,
-            )
+            descriptor = self._backend_descriptor()
+            if descriptor is not None and descriptor.prompt_style_formatter and mode is None:
+                # Defer structured style wrapping when Magic Prompt will expand
+                # raw text first; the backend merges style_description afterwards.
+                if not (
+                    self.magic_prompt
+                    and descriptor.takes("magic_prompt")
+                    and resolve_structured_style(self.prompt_style) is not None
+                ):
+                    effective = descriptor.format_prompt_style(
+                        effective,
+                        self.prompt_style,
+                        self.prompt_prefix,
+                    )
+            else:
+                effective = apply_prompt_prefix(
+                    effective,
+                    self.prompt_style,
+                    self.prompt_prefix,
+                )
         effective = self.apply_edit_prompt_prefix(effective)
         if len(effective) > MAX_PROMPT_LENGTH:
             raise ValueError(

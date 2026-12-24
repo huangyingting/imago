@@ -214,9 +214,11 @@ describe("model presets domain", () => {
     );
   });
 
-  it("applies Ideogram 4.6 toggles and native 4K resolution tier", () => {
+  it("applies Ideogram 4.6 Fine Cinema, toggles, and native 4K resolution tiers", () => {
     const options = mossOptionsWithLora(false);
     const ideogram = backendFor(IDEOGRAM_MODEL);
+    const fine2k = ideogram.model_presets!.find((p) => p.id === "fine-cinema-2k")!;
+    const fine4k = ideogram.model_presets!.find((p) => p.id === "fine-cinema-4k")!;
     const magic = ideogram.model_presets!.find((p) => p.id === "magic-2k")!;
     const native4k = ideogram.model_presets!.find((p) => p.id === "native-4k")!;
 
@@ -230,6 +232,24 @@ describe("model presets domain", () => {
       height: "1152",
       magicPrompt: false,
     };
+
+    const withFine2k = applyModelPreset(baseForm, fine2k, ideogram, options, options.sizes);
+    expect(withFine2k.steps).toBe("16");
+    expect(withFine2k.cfg).toBe("1.35");
+    expect(withFine2k.sampler).toBe("er_sde");
+    expect(withFine2k.scheduler).toBe("logit_normal_detail");
+    expect(withFine2k.negativePrompt).toContain("plastic airbrushed skin");
+    expect(withFine2k.magicPrompt).toBe(false);
+    expect(withFine2k.width).toBe("2048");
+    expect(withFine2k.height).toBe("1152");
+    expect(matchingModelPreset(ideogram, withFine2k, options)?.id).toBe("fine-cinema-2k");
+
+    const withFine4k = applyModelPreset(withFine2k, fine4k, ideogram, options, options.sizes);
+    expect(withFine4k.cfg).toBe("1.35");
+    expect(withFine4k.scheduler).toBe("logit_normal_detail");
+    expect(withFine4k.width).toBe("4096");
+    expect(withFine4k.height).toBe("2304");
+    expect(matchingModelPreset(ideogram, withFine4k, options)?.id).toBe("fine-cinema-4k");
 
     const withMagic = applyModelPreset(baseForm, magic, ideogram, options, options.sizes);
     expect(withMagic.magicPrompt).toBe(true);

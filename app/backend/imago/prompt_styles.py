@@ -29,6 +29,28 @@ _MASTER_IQ_NEGATIVE = (
 
 
 @dataclass(frozen=True)
+class StructuredStyleDescription:
+    """Structured cinema look fields for models with native JSON caption schemas."""
+
+    aesthetics: str
+    lighting: str
+    photo: str
+    medium: str = "photograph"
+    color_palette: tuple[str, ...] = ()
+
+    def as_dict(self) -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            "aesthetics": self.aesthetics,
+            "lighting": self.lighting,
+            "photo": self.photo,
+            "medium": self.medium,
+        }
+        if self.color_palette:
+            payload["color_palette"] = list(self.color_palette)
+        return payload
+
+
+@dataclass(frozen=True)
 class PromptStylePreset:
     style_id: str
     label: str
@@ -37,6 +59,7 @@ class PromptStylePreset:
     prefix: str
     suffix: str = ""
     negative_append: str = ""
+    structured_style: StructuredStyleDescription | None = None
 
     def as_json(self) -> dict[str, Any]:
         return {
@@ -76,6 +99,23 @@ PROMPT_STYLE_PRESETS: tuple[PromptStylePreset, ...] = (
             f"{_MASTER_IQ_NEGATIVE}, heavy stylized color tint, "
             "neon oversaturation"
         ),
+        structured_style=StructuredStyleDescription(
+            aesthetics=(
+                "contemporary prestige urban drama cinema, honest naturalistic modern "
+                "storytelling, refined neutral color science, restrained authentic framing"
+            ),
+            lighting=(
+                "balanced soft natural daylight harmonizing with subtle warm ambient fill, "
+                "clear flattering face exposure, open shadow detail, silky highlight roll-off"
+            ),
+            photo=(
+                "full-bleed edge-to-edge large-format 65mm master prime cinema still, no "
+                "letterbox bars, extraordinary optical micro-contrast, lifelike natural skin "
+                "pores, crisp eye catchlights, fine fabric and hair detail, noise-free "
+                "theatrical sharpness"
+            ),
+            color_palette=("#D9D4CB", "#7F8A93", "#4B5661", "#C69D76", "#2C333A"),
+        ),
     ),
     PromptStylePreset(
         style_id="genre-romance-cinema",
@@ -100,6 +140,23 @@ PROMPT_STYLE_PRESETS: tuple[PromptStylePreset, ...] = (
         negative_append=(
             f"{_MASTER_IQ_NEGATIVE}, cold clinical blue light, "
             "harsh stark shadows, bleak desaturated mood"
+        ),
+        structured_style=StructuredStyleDescription(
+            aesthetics=(
+                "tender intimate theatrical romance cinema, poetic emotional warmth, "
+                "lyrical shallow-focus storytelling, dreamy natural elegance"
+            ),
+            lighting=(
+                "luminous late-afternoon warm golden-rose sunlight gently illuminating the "
+                "face with soft glowing hair rim light, flattering radiant skin warmth, "
+                "silky pastel highlight roll-off"
+            ),
+            photo=(
+                "full-bleed edge-to-edge large-format 65mm master prime cinema still at "
+                "wide aperture, no letterbox bars, silky creamy optical bokeh, lifelike skin "
+                "pores and sparkling eye catchlights, crisp fine hair strands, noise-free clarity"
+            ),
+            color_palette=("#F5D5B8", "#E3A795", "#C47D6E", "#8A6D67", "#4D3B3A"),
         ),
     ),
     PromptStylePreset(
@@ -127,6 +184,24 @@ PROMPT_STYLE_PRESETS: tuple[PromptStylePreset, ...] = (
             f"{_MASTER_IQ_NEGATIVE}, heavy dark shadows, murky brown cast, "
             "garish saturation, overexposed washed-out face"
         ),
+        structured_style=StructuredStyleDescription(
+            aesthetics=(
+                "fresh airy East Asian spring-daylight youth art-house cinema, serene poetic "
+                "stillness, delicate pale sky-cyan and clean ivory transparency, gentle "
+                "lyrical nostalgia"
+            ),
+            lighting=(
+                "bright breathable natural spring daylight with softly lifted clean shadows "
+                "and zero heavy blacks, luminous fresh facial clarity, radiant airy "
+                "highlight transparency"
+            ),
+            photo=(
+                "full-bleed edge-to-edge large-format 65mm master prime cinema still, no "
+                "letterbox bars, crystal-clear facial micro-detail, natural skin pores and "
+                "bright crisp eyes, silky highlight control without blown washout"
+            ),
+            color_palette=("#EBF4F7", "#B8DCE8", "#8AB7C9", "#E5DCCB", "#6D838F"),
+        ),
     ),
     PromptStylePreset(
         style_id="genre-urban-comedy",
@@ -151,6 +226,23 @@ PROMPT_STYLE_PRESETS: tuple[PromptStylePreset, ...] = (
         negative_append=(
             f"{_MASTER_IQ_NEGATIVE}, gloomy moody darkness, "
             "bleak grey desaturated cast, heavy noir shadows"
+        ),
+        structured_style=StructuredStyleDescription(
+            aesthetics=(
+                "bright sunlit contemporary upscale comedy and slice-of-life cinema, lively "
+                "energetic human warmth, cheerful clean natural color richness, vibrant "
+                "polished urban charm"
+            ),
+            lighting=(
+                "crisp bright sunlit warm daylight with open clean shadow detail, sparkling "
+                "lively highlights, upbeat high-key natural facial illumination"
+            ),
+            photo=(
+                "full-bleed edge-to-edge large-format 65mm master prime cinema still, no "
+                "letterbox bars, crisp commercial-cinema sharpness, vivid tactile fabrics, "
+                "lifelike natural skin pores and bright eye catchlights"
+            ),
+            color_palette=("#F7E5B7", "#E6985C", "#4E9A9E", "#D95D52", "#3B4A59"),
         ),
     ),
     # --- Group 2: Eastern & Epic ---
@@ -180,6 +272,24 @@ PROMPT_STYLE_PRESETS: tuple[PromptStylePreset, ...] = (
             f"{_MASTER_IQ_NEGATIVE}, sterile modern fluorescent light, "
             "garish neon tint, flat clinical snapshot"
         ),
+        structured_style=StructuredStyleDescription(
+            aesthetics=(
+                "stately prestige historical epic cinematography, dignified classical depth "
+                "and solemn poise, refined warm amber-umber and muted jade theatrical color "
+                "grading"
+            ),
+            lighting=(
+                "warm golden ambient key light harmonizing with soft overcast daylight, "
+                "luminous clearly lit facial sculpting, rich open shadows, museum-grade "
+                "tonal warmth"
+            ),
+            photo=(
+                "full-bleed edge-to-edge large-format 65mm cinema prime still, no letterbox "
+                "bars, exquisitely resolved textile weave and surface micro-texture, natural "
+                "skin pores, crisp eyes, silky highlight roll-off"
+            ),
+            color_palette=("#C99A5B", "#8B623E", "#556B60", "#D9CBB2", "#332B24"),
+        ),
     ),
     PromptStylePreset(
         style_id="genre-wuxia-jianghu",
@@ -205,6 +315,24 @@ PROMPT_STYLE_PRESETS: tuple[PromptStylePreset, ...] = (
         negative_append=(
             f"{_MASTER_IQ_NEGATIVE}, flat mundane midday light, "
             "garish neon glow, plastic studio gloss"
+        ),
+        structured_style=StructuredStyleDescription(
+            aesthetics=(
+                "poetic Chinese wuxia cinema cinematography, ethereal mist-softened "
+                "atmospheric depth, refined ink-jade, cool bamboo-slate, and warm "
+                "antique-bronze theatrical color harmony"
+            ),
+            lighting=(
+                "sculpted directional misty daylight cleanly illuminating the face through "
+                "delicate atmospheric haze, crisp translucent highlights and open midtone "
+                "clarity"
+            ),
+            photo=(
+                "full-bleed edge-to-edge large-format 65mm master prime cinema still, no "
+                "letterbox bars, razor-sharp crisp focus on subject and fine textures, "
+                "lifelike natural skin pores and piercing sharp eyes"
+            ),
+            color_palette=("#3D5E58", "#74968D", "#9E8256", "#CFD8D3", "#263634"),
         ),
     ),
     PromptStylePreset(
@@ -233,6 +361,24 @@ PROMPT_STYLE_PRESETS: tuple[PromptStylePreset, ...] = (
             f"{_MASTER_IQ_NEGATIVE}, vibrant candy colors, "
             "glossy fashion glamour, dreamy pastel bloom, dark underexposed face"
         ),
+        structured_style=StructuredStyleDescription(
+            aesthetics=(
+                "monumental historical war-epic realism, disciplined subtle silver-retention "
+                "tonal gravity, unglamorous authentic weathered materiality, raw documentary "
+                "dignity"
+            ),
+            lighting=(
+                "open overcast natural daylight with light airborne atmospheric haze, crisp "
+                "well-exposed facial lighting keeping midtones clean and legible without "
+                "murky shadows"
+            ),
+            photo=(
+                "full-bleed edge-to-edge large-format 65mm cinema prime still, no letterbox "
+                "bars, unretouched lifelike skin pores and weathered wool/metal texture, "
+                "sharp expressive eyes, pristine optical micro-contrast"
+            ),
+            color_palette=("#5F6658", "#7E878B", "#9A896B", "#C7C9C4", "#363B3A"),
+        ),
     ),
     PromptStylePreset(
         style_id="genre-fantasy-epic",
@@ -258,6 +404,24 @@ PROMPT_STYLE_PRESETS: tuple[PromptStylePreset, ...] = (
         negative_append=(
             f"{_MASTER_IQ_NEGATIVE}, video-game render, "
             "flat mundane everyday daylight, plastic fantasy gloss"
+        ),
+        structured_style=StructuredStyleDescription(
+            aesthetics=(
+                "big-budget practical-set live-action high-fantasy epic cinema, sweeping "
+                "mythic grandeur, rich jewel-emerald and burnished antique-gold harmony, "
+                "100% real-world physical craft with zero CGI look"
+            ),
+            lighting=(
+                "luminous golden volumetric sunbeams piercing delicate atmospheric mist, "
+                "radiant directional key light cleanly illuminating the subject's face and "
+                "metallic/fabric details"
+            ),
+            photo=(
+                "full-bleed edge-to-edge large-format 65mm master prime cinema still, no "
+                "letterbox bars, real-world optical physics, lifelike skin pores, crisp eye "
+                "catchlights, intricately resolved leather, stone, and textile textures"
+            ),
+            color_palette=("#1F5A48", "#D9A443", "#739E82", "#EBD6A7", "#1F2E2A"),
         ),
     ),
     # --- Group 3: Action, Sci-Fi & Suspense ---
@@ -286,6 +450,24 @@ PROMPT_STYLE_PRESETS: tuple[PromptStylePreset, ...] = (
             f"{_MASTER_IQ_NEGATIVE}, flat neutral daylight, "
             "dull washed-out low contrast, dreamy soft blur"
         ),
+        structured_style=StructuredStyleDescription(
+            aesthetics=(
+                "high-budget theatrical action blockbuster cinematography, crisp high-impact "
+                "widescreen clarity, restrained steel-teal shadows contrasted with tasteful "
+                "warm golden-amber theatrical separation"
+            ),
+            lighting=(
+                "clean directional warm golden-amber key light sculpting the subject against "
+                "cool refined steel-teal shadow tones, subtle horizontal cyan optical "
+                "highlight"
+            ),
+            photo=(
+                "full-bleed edge-to-edge anamorphic master prime cinema still, no letterbox "
+                "bars, subtle elongated oval bokeh, razor-sharp focus with zero motion mud, "
+                "natural true-to-life skin pores and crisp eye catchlights"
+            ),
+            color_palette=("#2B5E6B", "#C98B55", "#568E9B", "#DFBE92", "#22333B"),
+        ),
     ),
     PromptStylePreset(
         style_id="genre-scifi-epic",
@@ -311,6 +493,24 @@ PROMPT_STYLE_PRESETS: tuple[PromptStylePreset, ...] = (
         negative_append=(
             f"{_MASTER_IQ_NEGATIVE}, rustic warm sepia cast, "
             "muddy vintage yellow, cluttered hazy blur"
+        ),
+        structured_style=StructuredStyleDescription(
+            aesthetics=(
+                "prestige hard sci-fi theatrical cinematography, ultra-clean precision tonal "
+                "discipline, refined cool sapphire-titanium and crisp silver-ice color "
+                "grading without altering the scene's subject"
+            ),
+            lighting=(
+                "cool refined sapphire-ice ambient illumination balanced with clean "
+                "neutral-warm facial key light keeping human skin tones natural and "
+                "luminous, crisp specular clarity"
+            ),
+            photo=(
+                "full-bleed edge-to-edge large-format 65mm master prime cinema still, no "
+                "letterbox bars, surgical optical micro-contrast, lifelike skin pores and "
+                "sharp clear eyes, pristine tonal gradation"
+            ),
+            color_palette=("#38618A", "#8CB3D4", "#D4DFE8", "#C8A98B", "#243242"),
         ),
     ),
     PromptStylePreset(
@@ -338,6 +538,24 @@ PROMPT_STYLE_PRESETS: tuple[PromptStylePreset, ...] = (
             f"{_MASTER_IQ_NEGATIVE}, bright cheerful warm sunshine, "
             "garish neon pink, flat even lighting, dark dim underexposed face"
         ),
+        structured_style=StructuredStyleDescription(
+            aesthetics=(
+                "prestige psychological mystery and suspense thriller cinema, taut "
+                "architectural tension, controlled cool slate-teal and clean muted-graphite "
+                "color discipline"
+            ),
+            lighting=(
+                "crisp bright directional window key light sharply sculpting the subject's "
+                "eyes, skin texture, and expression against cool atmospheric slate-teal "
+                "shadow depth, clean readable midtones"
+            ),
+            photo=(
+                "full-bleed edge-to-edge large-format 65mm master prime cinema still, no "
+                "letterbox bars, piercing sharp iris clarity, natural lifelike skin pores, "
+                "clean noise-free shadow gradation"
+            ),
+            color_palette=("#3E5863", "#6B838E", "#A7B5BA", "#C9A989", "#243036"),
+        ),
     ),
     PromptStylePreset(
         style_id="genre-neo-noir",
@@ -363,6 +581,24 @@ PROMPT_STYLE_PRESETS: tuple[PromptStylePreset, ...] = (
         negative_append=(
             f"{_MASTER_IQ_NEGATIVE}, flat bright midday sun, "
             "pale pastel low contrast, dark muddy dim face"
+        ),
+        structured_style=StructuredStyleDescription(
+            aesthetics=(
+                "contemporary urban neo-noir crime cinematography at luminous blue-hour "
+                "twilight, sleek cool cobalt-blue shadow depth paired with warm amber "
+                "practical highlights"
+            ),
+            lighting=(
+                "bright clean warm amber key light sculpted onto the subject's face and eyes "
+                "against open readable cobalt-blue twilight shadows, crisp specular sheen "
+                "and zero muddy underexposure"
+            ),
+            photo=(
+                "full-bleed edge-to-edge large-format 65mm fast prime cinema still, no "
+                "letterbox bars, crisp eye catchlights, lifelike skin pores, silky "
+                "noise-free shadow and highlight roll-off"
+            ),
+            color_palette=("#27496B", "#D99A4E", "#5A7E9E", "#EBD09B", "#223447"),
         ),
     ),
     # --- Group 4: Auteur Directors ---
@@ -392,6 +628,25 @@ PROMPT_STYLE_PRESETS: tuple[PromptStylePreset, ...] = (
             f"{_MASTER_IQ_NEGATIVE}, plain dull flat daylight, "
             "muddy washed-out beige, casual handheld snapshot"
         ),
+        structured_style=StructuredStyleDescription(
+            aesthetics=(
+                "monumental Chinese art-cinema inspired by Zhang Yimou's sculptural color "
+                "cinematography, bold disciplined theatrical color contrast blending rich "
+                "lacquer-crimson highlights and warm lantern-gold luminance against deep "
+                "slate-jade tonal depth"
+            ),
+            lighting=(
+                "luminous theatrical golden-warm key light sculpted cleanly across the face "
+                "with rich crimson-warm tonal accents and deep slate-jade shadow depth, "
+                "vivid open midtones"
+            ),
+            photo=(
+                "full-bleed edge-to-edge large-format 65mm master prime cinema still, no "
+                "letterbox bars, painterly museum-grade sharpness, intricately resolved "
+                "textures, natural skin pores and expressive crisp eyes"
+            ),
+            color_palette=("#A82828", "#DCA443", "#32524F", "#DEC7A4", "#2B2220"),
+        ),
     ),
     PromptStylePreset(
         style_id="director-wes-anderson",
@@ -417,6 +672,24 @@ PROMPT_STYLE_PRESETS: tuple[PromptStylePreset, ...] = (
         negative_append=(
             f"{_MASTER_IQ_NEGATIVE}, dark moody shadows, "
             "muddy gritty realism, asymmetrical tilted handheld chaos"
+        ),
+        structured_style=StructuredStyleDescription(
+            aesthetics=(
+                "dead-center planar symmetrical live-action cinema inspired by Wes "
+                "Anderson's storybook production design, meticulous geometric framing, "
+                "curated whimsical vintage-pastel set harmony"
+            ),
+            lighting=(
+                "crisp bright sunlit front-balanced daylight with soft open shadows, clean "
+                "luminous pastel fidelity across every surface and natural bright skin "
+                "illumination"
+            ),
+            photo=(
+                "full-bleed edge-to-edge large-format 65mm master prime cinema still, no "
+                "letterbox bars, crystal-sharp deep plane-of-focus clarity, lifelike skin "
+                "pores, crisp architectural lines and tactile fabrics"
+            ),
+            color_palette=("#F3D999", "#E89886", "#A7D3C5", "#9EC4DF", "#7B5E4E"),
         ),
     ),
     PromptStylePreset(
@@ -444,6 +717,24 @@ PROMPT_STYLE_PRESETS: tuple[PromptStylePreset, ...] = (
             f"{_MASTER_IQ_NEGATIVE}, sterile neutral daylight, "
             "flat clinical white balance, cold lifeless lighting"
         ),
+        structured_style=StructuredStyleDescription(
+            aesthetics=(
+                "1990s Hong Kong auteur romantic cinematography inspired by Wong Kar-wai, "
+                "refined lush emerald-jade ambient color grading paired with intimate warm "
+                "tungsten nostalgia and subtle red-amber halation"
+            ),
+            lighting=(
+                "clean natural warm tungsten key light illuminating the subject's face "
+                "clearly against tasteful emerald-jade shadow ambience, open readable "
+                "midtones and gentle optical bloom around highlights"
+            ),
+            photo=(
+                "full-bleed edge-to-edge fast vintage cinema prime still at supreme optical "
+                "clarity, no letterbox bars, shallow intimate depth of field, sharp "
+                "expressive eyes, lifelike natural skin pores, zero coarse noise"
+            ),
+            color_palette=("#2E6659", "#D99F59", "#B85A4B", "#6B9488", "#233631"),
+        ),
     ),
     PromptStylePreset(
         style_id="director-villeneuve",
@@ -470,6 +761,24 @@ PROMPT_STYLE_PRESETS: tuple[PromptStylePreset, ...] = (
         negative_append=(
             f"{_MASTER_IQ_NEGATIVE}, garish saturated rainbow colors, "
             "busy cluttered framing, cheap glossy neon"
+        ),
+        structured_style=StructuredStyleDescription(
+            aesthetics=(
+                "colossal minimalist IMAX epic cinema inspired by Denis Villeneuve, serene "
+                "monumental architectural scale, vast contemplative spatial stillness, "
+                "disciplined sand-ochre, warm travertine, and misty-slate restraint"
+            ),
+            lighting=(
+                "sculpted soft directional sunlight cutting through delicate monumental "
+                "atmospheric mist, clean well-exposed facial light with vast gentle tonal "
+                "depth"
+            ),
+            photo=(
+                "full-bleed edge-to-edge large-format IMAX 65mm master prime cinema still, "
+                "no letterbox bars, supreme edge-to-edge optical precision, lifelike skin "
+                "pores, crisp eyes, fine stone and fabric texture"
+            ),
+            color_palette=("#C4A478", "#8C7456", "#6D7C84", "#DFCEB4", "#3B3E3F"),
         ),
     ),
 )
@@ -517,6 +826,13 @@ def resolve_prompt_negative_append(style_id: str) -> str:
         return ""
     preset = PROMPT_STYLE_BY_ID.get(style_id)
     return preset.negative_append.strip() if preset is not None else ""
+
+
+def resolve_structured_style(style_id: str) -> StructuredStyleDescription | None:
+    if not style_id or style_id in {"off", "custom"}:
+        return None
+    preset = PROMPT_STYLE_BY_ID.get(style_id)
+    return preset.structured_style if preset is not None else None
 
 
 def apply_prompt_style(prompt: str, style_id: str, custom_prefix: str = "") -> str:

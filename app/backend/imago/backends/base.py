@@ -699,6 +699,10 @@ class BackendDescriptor:
     #: ``"module:function"`` compiling a ``WorkflowConfig`` into a ``CompiledRender``.
     #: Required: every backend owns how its requests compile.
     render_compiler: str = ""
+    #: ``"module:function"`` formatting a user prompt + curated prompt style
+    #: into the backend's native text-to-image caption format (e.g. structured
+    #: JSON captions). Signature: ``(prompt, style_id, custom_prefix) -> str``.
+    prompt_style_formatter: str = ""
     #: ``"module:function"`` checking the service configuration settings this
     #: backend owns (``WorkflowConfig -> None``, raising ``ValueError``); run
     #: for every registered backend when a configuration is validated.
@@ -860,6 +864,20 @@ class BackendDescriptor:
         module, _, name = self.render_compiler.partition(":")
         return getattr(importlib.import_module(module), name)
 
+    def format_prompt_style(
+        self,
+        prompt: str,
+        style_id: str,
+        custom_prefix: str = "",
+    ) -> str:
+        """Apply a prompt style using the backend's native formatter if declared."""
+        if not self.prompt_style_formatter:
+            from ..prompt_styles import apply_prompt_prefix
+            return apply_prompt_prefix(prompt, style_id, custom_prefix)
+        module, _, name = self.prompt_style_formatter.partition(":")
+        formatter = getattr(importlib.import_module(module), name)
+        return str(formatter(prompt, style_id, custom_prefix))
+
     def decodes_vae(self, name: str | None) -> bool:
         """Whether VAE asset ``name`` decodes this backend's latents."""
         if not name:
@@ -985,6 +1003,7 @@ class RenderInputs:
     vae_degrid: bool
     magic_prompt: bool
     snapback: bool
+    prompt_style: str = "off"
 
     @classmethod
     def from_config(cls, cfg: WorkflowConfig, conditioning: str) -> RenderInputs:

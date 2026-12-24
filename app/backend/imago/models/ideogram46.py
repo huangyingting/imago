@@ -54,6 +54,14 @@ IDEOGRAM46_MAX_TEXT_TOKENS = 2048
 
 DEFAULT_MU = 1.25
 DEFAULT_STD = 2.25
+#: Detail-biased logit-normal schedule (lower mu, wider std) verified to devote
+#: more denoising steps to mid-to-low noise fine-detail synthesis on Ideogram 4.6.
+DETAIL_MU = 1.00
+DETAIL_STD = 2.60
+LOGIT_NORMAL_SCHEDULES: dict[str, tuple[float, float]] = {
+    "logit_normal": (DEFAULT_MU, DEFAULT_STD),
+    "logit_normal_detail": (DETAIL_MU, DETAIL_STD),
+}
 DEFAULT_ALPHA = 0.25
 DEFAULT_T_MIN = float(1.0 / (1.0 + math.exp(9.0)))
 DEFAULT_T_MAX = float(1.0 / (1.0 + math.exp(-7.5)))
@@ -878,6 +886,17 @@ class LogitNormalSchedule:
         # Preserve exact endpoints u=0 -> t=1 (or clamped) / u=1 -> t=0 when used on intervals
         # Matches ideogram4/scheduler.py: clip after 1 - expit(mean + std * ndtri(u)).
         return clamped.astype(np.float32)
+
+
+def schedule_params_for(scheduler: str) -> tuple[float, float]:
+    """Return ``(mu, std)`` for an Ideogram 4.6 scheduler identifier."""
+    params = LOGIT_NORMAL_SCHEDULES.get(scheduler)
+    if params is None:
+        raise ValueError(
+            f"unknown Ideogram 4.6 scheduler {scheduler!r}; "
+            f"expected one of {sorted(LOGIT_NORMAL_SCHEDULES)}"
+        )
+    return params
 
 
 def get_schedule_for_resolution(
