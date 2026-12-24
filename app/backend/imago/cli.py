@@ -511,7 +511,7 @@ def _start_service_endpoints(
             submitted_jobs,
             cfg,
             image_describer=lambda data, content_type: describe_image(
-                render_loops.generation_config_snapshot(cfg),
+                cfg.snapshot(),
                 data,
                 content_type,
             ),

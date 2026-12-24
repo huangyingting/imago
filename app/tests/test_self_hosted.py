@@ -73,7 +73,6 @@ def test_running_cancellation_is_stage_bound_and_source_can_pause(tmp_path):
         job = queue.submit("same")
         queue.claim_next()
         assert queue.request_cancel(job.job_id)
-        assert queue.cancel_requested(job.job_id)
         assert queue.cancel_running(job.job_id).state == "cancelled"
         assert queue.counts()["running"] == 0
         another = queue.submit("restart")

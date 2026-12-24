@@ -609,12 +609,15 @@ def _sweep_strength_schedule(
 
 
 def _custom_prompt_json(prompt: str) -> dict[str, Any]:
+    # A prompt with CJK ideographs is Chinese, so required concepts are
+    # added in Chinese rather than English.
+    chinese = any("\u4e00" <= char <= "\u9fff" for char in prompt)
     return {
         "id": "custom-prompt",
         "label": "Custom prompt",
         "native_label": "自定义提示词",
         "prompt": prompt,
-        "language": "en",
+        "language": "zh" if chinese else "en",
         "people": "one",
         "shot": "medium",
         "framing": "full-body",

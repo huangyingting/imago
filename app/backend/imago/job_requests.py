@@ -1474,6 +1474,19 @@ class JobReferences:
         return cfg
 
 
+def resolve_enhancement(raw: object, base: WorkflowConfig, render_config: WorkflowConfig) -> JobEnhancement:
+    """Request enhancement ``raw`` merged over ``base``'s for a job that
+    renders ``render_config``: on the job's main model, with ``base``'s model
+    as the one its configured refine settings were made for, sized for the
+    job's canvas."""
+    return JobEnhancement.from_json(
+        raw,
+        replace(base, dit_model_name=render_config.dit_model_name),
+        source_model=base.dit_model_name,
+        canvas=render_config.resolve_size(),
+    )
+
+
 #: Service settings a job snapshot leaves to the running service.
 _UNSNAPSHOTTED_FIELDS = ("mcp_enabled", "mcp_host", "mcp_port")
 

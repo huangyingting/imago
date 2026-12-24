@@ -81,7 +81,7 @@ def await_render_readiness(
     last_error = None
     while not _shutdown_requested(stop_event):
         try:
-            preflight(generation_config_snapshot(cfg))
+            preflight(cfg.snapshot())
             if idle_output_dir is not None:
                 prepare_writable_directory(idle_output_dir, "idle-output-dir")
         except (DeviceConfigurationError, OSError, ValueError) as exc:
@@ -335,7 +335,7 @@ class IdleJobScheduler:
                     "params": {"seed": image_seed},
                     "output": {"subdir": ""},
                 },
-                generation_config_snapshot(cfg),
+                cfg.snapshot(),
             )
         except job_requests.InvalidJobRequest as exc:
             # Settings that no longer make a valid job pause idle generation
@@ -624,21 +624,6 @@ def _idle_step(cfg, idle_queue, idle_scheduler, submitted_jobs, runtime, stop_ev
     return False
 
 
-def generation_config_snapshot(cfg: WorkflowConfig) -> WorkflowConfig:
-    """Copy generation settings without racing a live defaults update."""
-    lock = getattr(cfg, "_generation_defaults_lock", None)
-    context = lock if lock is not None else nullcontext()
-    with context:
-        snapshot = replace(
-            cfg,
-            loras=[list(entry) for entry in cfg.loras],
-        )
-        revision = getattr(cfg, "_generation_recipe_revision", None)
-        if revision is not None:
-            snapshot._generation_recipe_revision = revision
-        return snapshot
-
-
 @cache
 def _profile_config_destinations() -> dict[str, str]:
     return config_options(build_config_parser())
@@ -746,7 +731,7 @@ def _render_pending(
         # after the first image skips loading and compilation.
         offset = prompt.seed_offset
         current_cfg = _apply_source_profile(
-            generation_config_snapshot(cfg),
+            cfg.snapshot(),
             prompt,
         )
         render_cfg = replace(_offset_seeds(current_cfg, offset), prompt=prompt.text)
@@ -1165,7 +1150,7 @@ def render_theme(
     stop_event: threading.Event | None = None,
 ) -> int:
     target_count = None if prompt_count == 0 else prompt_count
-    initial_cfg = generation_config_snapshot(cfg)
+    initial_cfg = cfg.snapshot()
     progress = _theme_progress(initial_cfg, theme)
     generation_revision = getattr(initial_cfg, "_generation_recipe_revision", None)
     seeds = progress.seeds
@@ -1175,7 +1160,7 @@ def render_theme(
         runtime.set_queue(completed=index, target=target_count)
     rendered = 0
     while not _shutdown_requested(stop_event):
-        current_cfg = generation_config_snapshot(cfg)
+        current_cfg = cfg.snapshot()
         current_revision = getattr(current_cfg, "_generation_recipe_revision", None)
         if current_revision != generation_revision:
             # The recipe changed: its seeds and progress start afresh.

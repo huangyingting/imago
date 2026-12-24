@@ -4,6 +4,7 @@ the service read, with the defaults the profiles and presets resolve to."""
 from __future__ import annotations
 
 import os
+from contextlib import nullcontext
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Literal, Optional, Sequence
 
@@ -444,6 +445,18 @@ class WorkflowConfig:
 
     def reference_paths(self, role: str) -> tuple[str, ...]:
         return tuple(path for name, path, _id in self.references if name == role)
+
+    def snapshot(self) -> WorkflowConfig:
+        """A copy of this live configuration taken under its defaults lock
+        (so a default-recipe update cannot tear it), keeping the recipe
+        revision that identifies its generation defaults."""
+        lock = getattr(self, "_generation_defaults_lock", None)
+        with lock if lock is not None else nullcontext():
+            copy = replace(self, loras=list(self.loras))
+            revision = getattr(self, "_generation_recipe_revision", None)
+            if revision is not None:
+                copy._generation_recipe_revision = revision
+            return copy
 
     def setting(self, name: str) -> Any:
         """The value of model setting ``name``."""

@@ -2488,3 +2488,10 @@ def test_plan_seeds_never_repeat_past_the_stable_seed_list():
     assert seeds[: len(STABLE_SEEDS)] == list(STABLE_SEEDS)
     assert len(set(seeds)) == len(seeds)
     assert all(0 <= seed < 1 << 64 for seed in seeds)
+
+
+def test_a_chinese_custom_prompt_takes_chinese_concepts():
+    from imago.comparisons import _custom_prompt_json
+
+    assert _custom_prompt_json("一位女士在雨中撑伞")["language"] == "zh"
+    assert _custom_prompt_json("a woman under an umbrella")["language"] == "en"

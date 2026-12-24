@@ -18,6 +18,7 @@ from .job_requests import (
     JobEnhancement,
     JobParameters,
     normalize_job_output,
+    resolve_enhancement,
     validate_lora_trigger_policy,
 )
 from .backends.base import BACKEND_TOGGLES
@@ -656,12 +657,7 @@ class RecipeStore:
             base.prompt if prompt is None else prompt,
             validate_model=validate_resources,
         )
-        enhancement = JobEnhancement.from_json(
-            recipe.settings.get("enhancement"),
-            replace(base, dit_model_name=resolved.dit_model_name),
-            source_model=base.dit_model_name,
-            canvas=resolved.resolve_size(),
-        )
+        enhancement = resolve_enhancement(recipe.settings.get("enhancement"), base, resolved)
         resolved = enhancement.apply(
             resolved,
             validate_resources=validate_resources,
