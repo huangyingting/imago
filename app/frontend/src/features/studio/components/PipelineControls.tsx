@@ -3,6 +3,7 @@ import { Fragment } from "react";
 import { Select } from "../../../components/Select";
 import {
   expectedOutputSize,
+  loraCollectionsFor,
   lorasCarryOver,
   offersFinishStage,
   outputSizeRules,
@@ -61,10 +62,8 @@ export function PipelineControls({ values, options, onChange, onFields, onStage,
   const refineBackend = options?.model_backends[refineModelId];
   const refineSupportsLoras = Boolean(refineBackend && supportsLoras(refineBackend));
   const refineLoraCandidates = refineSupportsLoras
-    ? (options?.lora_collections ?? []).flatMap((collection) => {
-        const families = refineBackend?.lora_families ?? [];
+    ? loraCollectionsFor(options?.lora_collections ?? [], refineBackend).flatMap((collection) => {
         return collection.items
-          .filter((item) => families.length === 0 || item.families.some((family) => families.includes(family)))
           .map((item) => ({
             value: item.path,
             label: item.label,

@@ -7,6 +7,7 @@ export {
   clampSteps,
   stepPolicy,
   supportsLoras,
+  loraCollectionsFor,
   lorasCarryOver,
   offersFinishStage,
   compatibleDecodeVae,
