@@ -10,6 +10,7 @@ import {
   LoaderCircle,
   Maximize2,
   MessageSquareText,
+  MessagesSquare,
   ScanFace,
   Scissors,
   Sparkles,
@@ -77,6 +78,7 @@ interface ImageDetailDrawerProps {
   favoritePending?: boolean;
   onRemix?: (remix: GenerationRemix) => void;
   onSendToWorkflow?: (imageIds: string[]) => void;
+  onOpenChatEdit?: (imageId: string) => void;
   onNotify: (input: NotificationInput) => void;
   onPrevious?: (() => void) | null;
   onNext?: (() => void) | null;
@@ -257,6 +259,7 @@ export function ImageDetailDrawer({
   favoritePending = false,
   onRemix,
   onSendToWorkflow,
+  onOpenChatEdit,
   onNotify,
   onPrevious = null,
   onNext = null,
@@ -1010,6 +1013,20 @@ export function ImageDetailDrawer({
               </div>
 
               <div className="image-detail__head-row image-detail__head-row--studio">
+                {onOpenChatEdit && (
+                  <button
+                    type="button"
+                    className="button button--primary button--small"
+                    aria-label={t("Chat edit")}
+                    onClick={() => {
+                      onClose();
+                      onOpenChatEdit(image.id);
+                    }}
+                  >
+                    <MessagesSquare size={14} aria-hidden="true" />
+                    <span>{t("Chat edit")}</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   className="button button--secondary button--small image-detail__redraw-btn"

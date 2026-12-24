@@ -1,4 +1,4 @@
-export type ViewId = "studio" | "workflows" | "gallery" | "compare";
+export type ViewId = "studio" | "edit" | "workflows" | "gallery" | "compare";
 
 export type JobState = "queued" | "running" | "succeeded" | "failed" | "cancelled";
 
@@ -1404,6 +1404,8 @@ export interface WorkflowTemplateDefaults {
   seed_strategy?: WorkflowSeedStrategy;
   output_format?: OutputFormat;
   toggles?: Record<string, boolean>;
+  draft?: boolean;
+  enhancement_preset?: string;
   restoration_mode?: RestorationMode;
   restoration_strength?: number;
   tonal_balance?: boolean;
@@ -1544,6 +1546,15 @@ export interface WorkflowRunItemOutput {
   image?: ImageRecord;
 }
 
+export interface PromotedJobSummary {
+  job_id: string;
+  state: WorkflowRunItemState;
+  error: string | null;
+  created_at: string | null;
+  finished_at: string | null;
+  outputs: WorkflowRunItemOutput[];
+}
+
 export interface WorkflowRunItem {
   index: number;
   shot_id: string;
@@ -1560,6 +1571,8 @@ export interface WorkflowRunItem {
   created_at: string | null;
   finished_at: string | null;
   outputs: WorkflowRunItemOutput[];
+  draft?: boolean;
+  promoted_jobs?: PromotedJobSummary[];
 }
 
 export type WorkflowRunStatus =
@@ -1650,6 +1663,129 @@ export interface WorkflowReferencesFromImagesResponse {
 export interface WorkflowRunRetryRequest {
   prompt?: string;
   seed?: number | bigint;
+}
+
+export interface EnhancementOverride {
+  preset?: string;
+  upscale?: boolean;
+  run_seedvr2?: boolean;
+  blend?: boolean;
+  [key: string]: unknown;
+}
+
+export interface WorkflowRunPromoteRequest {
+  item_indices?: number[];
+  enhancement?: EnhancementOverride;
+}
+
+export interface WorkflowRunPromoteResponse {
+  run: WorkflowRun;
+  promoted_job_ids: string[];
+  skipped_indices: number[];
+}
+
+export interface WorkflowRunRetryFailedResponse {
+  run: WorkflowRun;
+  retried_indices: number[];
+  skipped_indices: number[];
+}
+
+/* ----------------------------------------------------- conversational edit sessions */
+
+export interface EditSessionTurn {
+  id: string;
+  index: number;
+  parent_turn_id: string | null;
+  instruction: string;
+  compiled_prompt: string;
+  model: string;
+  mode: string;
+  reference_resolution: number;
+  steps: number | null;
+  seed: number | string;
+  toggles: Record<string, boolean>;
+  draft: boolean;
+  input_reference_id: string;
+  extra_reference_ids: string[];
+  result_reference_id: string | null;
+  job_id: string | null;
+  state: WorkflowRunItemState;
+  error: string | null;
+  created_at: string | null;
+  finished_at: string | null;
+  outputs: WorkflowRunItemOutput[];
+  promoted_jobs: PromotedJobSummary[];
+}
+
+export interface EditSession {
+  id: string;
+  title: string;
+  created_at: string;
+  updated_at: string;
+  source_reference_id: string;
+  source_image_id: string | null;
+  source_width: number | null;
+  source_height: number | null;
+  original_width: number | null;
+  original_height: number | null;
+  base_recovered: boolean;
+  recovered_from_job_id: string | null;
+  model: string;
+  mode: string;
+  reference_resolution: number;
+  toggles: Record<string, boolean>;
+  output_subdir: string;
+  turn_count: number;
+  succeeded_count: number;
+  active_count: number;
+  latest_image?: ImageRecord;
+  turns?: EditSessionTurn[];
+}
+
+export interface EditSessionsResponse {
+  sessions: EditSession[];
+}
+
+export interface EditSessionResponse {
+  session: EditSession;
+}
+
+export interface CreateEditSessionRequest {
+  source_image_id?: string;
+  source_reference_id?: string;
+  title?: string;
+  model?: string;
+  mode?: string;
+  reference_resolution?: number;
+  toggles?: Record<string, boolean>;
+}
+
+export interface SubmitEditTurnRequest {
+  instruction: string;
+  parent_turn_id?: string | null;
+  extra_reference_ids?: string[];
+  model?: string;
+  mode?: string;
+  reference_resolution?: number;
+  steps?: number;
+  seed?: number | bigint;
+  toggles?: Record<string, boolean>;
+  draft?: boolean;
+  enhancement_preset?: string;
+}
+
+export interface SubmitEditTurnResponse {
+  session: EditSession;
+  turn: EditSessionTurn;
+}
+
+export interface PromoteEditTurnRequest {
+  enhancement?: EnhancementOverride;
+}
+
+export interface PromoteEditTurnResponse {
+  session: EditSession;
+  job: Job;
 }
 
 /* ----------------------------------------------------- targeted region redraw */
