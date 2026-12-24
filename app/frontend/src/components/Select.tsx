@@ -120,7 +120,7 @@ export function Select({
     const wanted = Math.min(maxHeight, content);
     const up = below < wanted && above > below;
     const room = window.innerWidth - EDGE * 2;
-    const minMenuWidth = hasGroups ? 288 : 0;
+    const minMenuWidth = hasGroups || hasLongHints ? 304 : 0;
     const width = Math.min(room, Math.max(Math.round(rect.width), minMenuWidth));
     let x = rect.left;
     if (x + width > window.innerWidth - EDGE) {
