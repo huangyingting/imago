@@ -2,6 +2,7 @@ import {
   GitCompareArrows,
   Images,
   Layers,
+  MessagesSquare,
   Moon,
   Sparkles,
   Sun,
@@ -31,6 +32,7 @@ interface NavigationItem {
 
 const NAVIGATION: NavigationItem[] = [
   { id: "studio", label: "Create images", icon: Sparkles },
+  { id: "edit", label: "Chat edit", icon: MessagesSquare },
   { id: "workflows", label: "Workflows", icon: Layers },
   { id: "gallery", label: "Browse images", icon: Images },
   { id: "compare", label: "Compare settings", icon: GitCompareArrows },

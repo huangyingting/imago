@@ -9,9 +9,14 @@ import type {
   ComparisonReviewUpdate,
   ComparisonSubmission,
   ComparisonsResponse,
+  CreateEditSessionRequest,
+  EditSessionResponse,
+  EditSessionsResponse,
   FavoriteResponse,
   GenerationData,
   GenerationDefaults,
+  PromoteEditTurnRequest,
+  PromoteEditTurnResponse,
   RecipeDraft,
   RecipeResponse,
   RecipesResponse,
@@ -34,13 +39,18 @@ import type {
   RegionSegmentRequest,
   RegionSegmentResponse,
   ServiceStatus,
+  SubmitEditTurnRequest,
+  SubmitEditTurnResponse,
   WorkflowReferencesFromImagesRequest,
   WorkflowReferencesFromImagesResponse,
   WorkflowRunCancelResponse,
   WorkflowRunExportReferencesRequest,
   WorkflowRunExportReferencesResponse,
   WorkflowRunPreviewResponse,
+  WorkflowRunPromoteRequest,
+  WorkflowRunPromoteResponse,
   WorkflowRunResponse,
+  WorkflowRunRetryFailedResponse,
   WorkflowRunRetryRequest,
   WorkflowRunsResponse,
   WorkflowRunSubmission,
@@ -809,6 +819,108 @@ export const api = {
   ): Promise<void> {
     await requestJson<undefined>(
       `/v1/workflow-runs/${encodeURIComponent(runId)}`,
+      { method: "DELETE", signal },
+    );
+  },
+
+  promoteWorkflowRun(
+    runId: string,
+    payload: WorkflowRunPromoteRequest = {},
+    signal?: AbortSignal,
+  ): Promise<WorkflowRunPromoteResponse> {
+    return requestJson(
+      `/v1/workflow-runs/${encodeURIComponent(runId)}/promote`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: serializeExactJson(payload),
+        signal,
+      },
+    );
+  },
+
+  retryFailedWorkflowRun(
+    runId: string,
+    signal?: AbortSignal,
+  ): Promise<WorkflowRunRetryFailedResponse> {
+    return requestJson(
+      `/v1/workflow-runs/${encodeURIComponent(runId)}/retry-failed`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+        signal,
+      },
+    );
+  },
+
+  editSessions(
+    limit = 40,
+    signal?: AbortSignal,
+  ): Promise<EditSessionsResponse> {
+    return requestJson(`/v1/edit-sessions?limit=${limit}`, { signal });
+  },
+
+  editSession(
+    id: string,
+    signal?: AbortSignal,
+  ): Promise<EditSessionResponse> {
+    return requestJson(`/v1/edit-sessions/${encodeURIComponent(id)}`, {
+      signal,
+    });
+  },
+
+  createEditSession(
+    payload: CreateEditSessionRequest,
+    signal?: AbortSignal,
+  ): Promise<EditSessionResponse> {
+    return requestJson("/v1/edit-sessions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: serializeExactJson(payload),
+      signal,
+    });
+  },
+
+  submitEditTurn(
+    sessionId: string,
+    payload: SubmitEditTurnRequest,
+    signal?: AbortSignal,
+  ): Promise<SubmitEditTurnResponse> {
+    return requestJson(
+      `/v1/edit-sessions/${encodeURIComponent(sessionId)}/turns`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: serializeExactJson(payload),
+        signal,
+      },
+    );
+  },
+
+  promoteEditTurn(
+    sessionId: string,
+    turnId: string,
+    payload: PromoteEditTurnRequest = {},
+    signal?: AbortSignal,
+  ): Promise<PromoteEditTurnResponse> {
+    return requestJson(
+      `/v1/edit-sessions/${encodeURIComponent(sessionId)}/turns/${encodeURIComponent(turnId)}/promote`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: serializeExactJson(payload),
+        signal,
+      },
+    );
+  },
+
+  async deleteEditSession(
+    sessionId: string,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    await requestJson<undefined>(
+      `/v1/edit-sessions/${encodeURIComponent(sessionId)}`,
       { method: "DELETE", signal },
     );
   },

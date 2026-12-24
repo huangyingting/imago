@@ -80,7 +80,7 @@ class IdentityReferenceStore:
             Path(state_dir).expanduser().resolve() / REFERENCE_DIRECTORY
         )
         self._protected_reference_ids = protected_reference_ids
-        self._write_lock = threading.Lock()
+        self._write_lock = threading.RLock()
 
     @contextmanager
     def submission_guard(self) -> Iterator[None]:

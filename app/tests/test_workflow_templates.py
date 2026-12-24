@@ -609,8 +609,16 @@ def test_builtin_catalog_completeness_and_capability_model_recommendation(tmp_pa
     )
     store = WorkflowTemplateStore(tmp_path)
     templates = {t.template_id: t for t in store.list_all()}
-    assert len(BUILTIN_TEMPLATES) == 20
-    assert len(templates) == 20
+    assert len(BUILTIN_TEMPLATES) == 21
+    assert len(templates) == 21
+    assert "multi-angle-variations" in templates
+    for tmpl in BUILTIN_TEMPLATES:
+        if tmpl.category == "cutout":
+            assert not tmpl.defaults.get("draft")
+        else:
+            assert tmpl.defaults.get("draft") is True
+            if tmpl.execution_mode == "per_image":
+                assert tmpl.defaults.get("reference_resolution") == 1536
 
     # Covers all five backend reference modes without hardcoding model families
     modes = {t.required_reference_mode for t in BUILTIN_TEMPLATES}
@@ -1064,3 +1072,104 @@ def test_reference_export_requests_are_parsed_strictly():
     ):
         with pytest.raises(InvalidWorkflowRunRequest, match=message):
             parse_reference_export(payload)
+
+
+def test_workflow_run_promote_and_retry_failed_endpoints(tmp_path: Path):
+    cfg = _base_config(tmp_path)
+    sv2 = cfg.resolve_seedvr2()
+    for asset in (
+        Path(sv2.model_dir) / sv2.dit_model,
+        Path(sv2.model_dir) / sv2.vae_model,
+        tmp_path / "models" / "upscale_models" / cfg.upscale_model_name,
+        tmp_path / "models" / "upscale_models" / cfg.blend_upscale_model_name,
+    ):
+        asset.parent.mkdir(parents=True, exist_ok=True)
+        asset.write_bytes(b"0")
+    source_out = Path(cfg.output_dir)
+    job_out = Path(cfg.job_output_dir)
+    state_dir = tmp_path / "state"
+    source_out.mkdir(parents=True)
+    job_out.mkdir(parents=True)
+    state_dir.mkdir(parents=True)
+
+    catalog = ImageCatalog(source_out, state_dir, job_out)
+    status = RuntimeStatus("serve")
+    queue = SubmittedJobQueue(state_dir / "submitted-jobs.sqlite3")
+
+    with HttpApiServer(
+        "127.0.0.1",
+        0,
+        catalog,
+        status,
+        submitted_jobs=queue,
+        job_config=cfg,
+        backfill_thumbnails=False,
+    ) as api:
+        host, port = api.address
+        base = f"http://{host}:{port}"
+
+        code, uploaded = _http_json(
+            f"{base}/v1/edit-references?kind=source",
+            method="POST",
+            raw_bytes=_png_bytes(),
+            content_type="image/png",
+        )
+        assert code == 201
+        ref_id = uploaded["reference"]["id"]
+
+        # Create a 2-shot draft workflow run
+        code, created = _http_json(
+            f"{base}/v1/workflow-runs",
+            method="POST",
+            payload={
+                "template_id": "wedding-portrait-set",
+                "model": IDEOGRAM_MODEL,
+                "slots": {"subject": [ref_id]},
+                "shots": [
+                    {"id": "s1", "label": "Shot 1", "prompt": "Portrait of {{subject}} in daylight.", "enabled": True},
+                    {"id": "s2", "label": "Shot 2", "prompt": "Portrait of {{subject}} at sunset.", "enabled": True},
+                ],
+                "settings": {"draft": True},
+            },
+        )
+        assert code == 202, created
+        run_id = created["run"]["id"]
+        assert all(item["draft"] is True for item in created["run"]["items"])
+
+        # Complete item 0 as a succeeded draft on disk, and fail item 1
+        job0 = queue.claim_next()
+        assert job0 is not None
+        out0 = job_out / "wf_draft_0.png"
+        out0.write_bytes(_png_bytes())
+        queue.complete(job0.job_id, [str(out0)])
+
+        job1 = queue.claim_next()
+        assert job1 is not None
+        queue.fail(job1.job_id, "transient error")
+
+        # Promote succeeded draft item(s) to 4K
+        code, promoted = _http_json(
+            f"{base}/v1/workflow-runs/{run_id}/promote",
+            method="POST",
+            payload={"enhancement": {"preset": "seedvr2-blend"}},
+        )
+        assert code == 202, promoted
+        assert len(promoted["promoted_job_ids"]) == 1
+        item0 = promoted["run"]["items"][0]
+        assert len(item0["promoted_jobs"]) == 1
+        assert item0["promoted_jobs"][0]["job_id"] == promoted["promoted_job_ids"][0]
+        assert item0["promoted_jobs"][0]["state"] == "queued"
+
+        # Retry all failed items in one click
+        code, retried = _http_json(
+            f"{base}/v1/workflow-runs/{run_id}/retry-failed",
+            method="POST",
+            payload={},
+        )
+        assert code == 202, retried
+        assert retried["retried_indices"] == [1]
+        item1 = retried["run"]["items"][1]
+        assert item1["state"] == "queued"
+        assert item1["attempts"] == 2
+        assert item1["job_id"] != job1.job_id
+

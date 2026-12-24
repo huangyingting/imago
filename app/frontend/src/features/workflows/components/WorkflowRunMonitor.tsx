@@ -3,18 +3,21 @@ import {
   Ban,
   Download,
   ExternalLink,
+  MessagesSquare,
   Pencil,
   RefreshCw,
   RotateCcw,
+  Sparkles,
   Trash2,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
 import { Modal } from "../../../components/Modal";
-import { useI18n } from "../../../i18n";
+import { serviceLabel, useI18n } from "../../../i18n";
 import { api, errorMessage } from "../../../lib/api";
 import { formatDate } from "../../../lib/format";
 import type {
+  ComposerOptions,
   ModelBackend,
   WorkflowRun,
   WorkflowRunItem,
@@ -37,9 +40,16 @@ interface WorkflowRunMonitorProps {
   loadingRuns: boolean;
   loadingDetail: boolean;
   modelBackends: Record<string, ModelBackend>;
+  enhancementPresets?: ComposerOptions["enhancement"]["presets"];
   onSelectRun: (runId: string) => void;
   onRefresh: () => void;
   onRetryItem: (runId: string, index: number, prompt?: string) => Promise<void>;
+  onRetryFailed?: (runId: string) => Promise<void>;
+  onPromoteItems?: (
+    runId: string,
+    itemIndices?: number[],
+    preset?: string,
+  ) => Promise<void>;
   onCancelRun: (runId: string) => Promise<void>;
   onDeleteRun: (runId: string) => Promise<void>;
   onReuseRun: (run: WorkflowRun) => void;
@@ -49,6 +59,7 @@ interface WorkflowRunMonitorProps {
     itemIndices?: number[],
   ) => Promise<void>;
   onOpenGallery: (outputPath: string) => void;
+  onOpenChatEdit?: (imageId: string) => void;
   onNotify?: (
     tone: "success" | "error" | "info",
     title: string,
@@ -102,14 +113,18 @@ export function WorkflowRunMonitor({
   loadingRuns,
   loadingDetail,
   modelBackends,
+  enhancementPresets = [],
   onSelectRun,
   onRefresh,
   onRetryItem,
+  onRetryFailed,
+  onPromoteItems,
   onCancelRun,
   onDeleteRun,
   onReuseRun,
   onChainRun,
   onOpenGallery,
+  onOpenChatEdit,
   onNotify,
 }: WorkflowRunMonitorProps) {
   const { locale, t } = useI18n();
@@ -121,6 +136,7 @@ export function WorkflowRunMonitor({
   const [lightboxItem, setLightboxItem] = useState<WorkflowRunItem | null>(null);
   const [chainTargetId, setChainTargetId] = useState("");
   const [selectedItemIndices, setSelectedItemIndices] = useState<number[]>([]);
+  const [promotePreset, setPromotePreset] = useState("default");
 
   const templateById = useMemo(
     () => new Map(templates.map((tpl) => [tpl.id, tpl])),
@@ -174,10 +190,71 @@ export function WorkflowRunMonitor({
     return succeededItems.filter((item) => picked.has(item.index));
   }, [succeededItems, selectedItemIndices]);
 
+  const failedRetryCount = useMemo(
+    () =>
+      (activeRun?.items ?? []).filter(
+        (item) => item.state === "failed" || item.state === "cancelled",
+      ).length,
+    [activeRun],
+  );
+
+  const promotableItems = useMemo(
+    () =>
+      succeededItems.filter((item) => {
+        if (!item.draft || !item.job_id) return false;
+        const latest =
+          item.promoted_jobs && item.promoted_jobs.length > 0
+            ? item.promoted_jobs[item.promoted_jobs.length - 1]
+            : null;
+        return latest?.state !== "queued" && latest?.state !== "running";
+      }),
+    [succeededItems],
+  );
+
+  const targetPromotableIndices = useMemo(() => {
+    if (selectedItemIndices.length === 0) {
+      return promotableItems.map((item) => item.index);
+    }
+    const picked = new Set(selectedItemIndices);
+    return promotableItems
+      .filter((item) => picked.has(item.index))
+      .map((item) => item.index);
+  }, [promotableItems, selectedItemIndices]);
+
+  const handlePromote = async (indices?: number[], key = "promote") => {
+    if (!activeRun || !onPromoteItems) return;
+    setBusyKey(key);
+    try {
+      await onPromoteItems(activeRun.id, indices, promotePreset);
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleRetryAllFailed = async () => {
+    if (!activeRun || !onRetryFailed) return;
+    setBusyKey("retry-failed");
+    try {
+      await onRetryFailed(activeRun.id);
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
   const downloadableImageIds = useMemo(
     () =>
       targetSucceededItems
-        .map((item) => item.outputs[0]?.image?.id)
+        .map((item) => {
+          const promoted =
+            item.promoted_jobs && item.promoted_jobs.length > 0
+              ? item.promoted_jobs[item.promoted_jobs.length - 1]
+              : null;
+          const output =
+            promoted?.state === "succeeded" && promoted.outputs[0]
+              ? promoted.outputs[0]
+              : item.outputs[0];
+          return output?.image?.id;
+        })
         .filter((id): id is string => Boolean(id)),
     [targetSucceededItems],
   );
@@ -395,6 +472,23 @@ export function WorkflowRunMonitor({
               </div>
 
               <div className="workflow-run-head__actions">
+                {onRetryFailed && failedRetryCount > 0 && (
+                  <button
+                    type="button"
+                    className="button button--secondary button--small"
+                    disabled={busyKey === "retry-failed"}
+                    onClick={() => void handleRetryAllFailed()}
+                  >
+                    <RotateCcw size={14} aria-hidden="true" />
+                    <span>
+                      {busyKey === "retry-failed"
+                        ? t("Retrying…")
+                        : t("Retry failed ({count})", {
+                            count: failedRetryCount,
+                          })}
+                    </span>
+                  </button>
+                )}
                 {downloadableImageIds.length > 0 && (
                   <button
                     type="button"
@@ -494,6 +588,65 @@ export function WorkflowRunMonitor({
               </div>
             </div>
 
+            {onPromoteItems && promotableItems.length > 0 && (
+              <div className="workflow-promote-bar">
+                <div className="workflow-promote-bar__label">
+                  <Sparkles size={14} aria-hidden="true" />
+                  <span>
+                    {selectedItemIndices.length > 0
+                      ? t("Finish {count} selected draft(s) in 4K", {
+                          count: targetPromotableIndices.length,
+                        })
+                      : t("Fast drafts ready — promote winners to 4K ({count})", {
+                          count: promotableItems.length,
+                        })}
+                  </span>
+                </div>
+                <div className="workflow-promote-bar__controls">
+                  <select
+                    aria-label={t("Refinish pipeline")}
+                    value={promotePreset}
+                    disabled={busyKey === "promote"}
+                    onChange={(event) => setPromotePreset(event.target.value)}
+                  >
+                    <option value="default">{t("Default 4K")}</option>
+                    {enhancementPresets.map((preset) => (
+                      <option key={preset.id} value={preset.id}>
+                        {serviceLabel(preset.label, locale, t)}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    className="button button--primary button--small"
+                    disabled={
+                      busyKey === "promote" ||
+                      targetPromotableIndices.length === 0
+                    }
+                    onClick={() =>
+                      void handlePromote(
+                        selectedItemIndices.length > 0
+                          ? targetPromotableIndices
+                          : undefined,
+                        "promote",
+                      )
+                    }
+                  >
+                    <Sparkles size={14} aria-hidden="true" />
+                    <span>
+                      {busyKey === "promote"
+                        ? t("Queueing 4K…")
+                        : selectedItemIndices.length > 0
+                          ? t("Promote {count} to 4K", {
+                              count: targetPromotableIndices.length,
+                            })
+                          : t("Promote all to 4K")}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            )}
+
             {succeededItems.length > 0 && (
               <div className="workflow-chain-bar">
                 <div className="workflow-chain-bar__label">
@@ -563,12 +716,28 @@ export function WorkflowRunMonitor({
 
             <div className="workflow-output-grid">
               {(activeRun.items ?? []).map((item) => {
-                const primaryOutput = item.outputs[0];
+                const latestPromoted =
+                  item.promoted_jobs && item.promoted_jobs.length > 0
+                    ? item.promoted_jobs[item.promoted_jobs.length - 1]
+                    : null;
+                const promotedOutput =
+                  latestPromoted?.state === "succeeded"
+                    ? latestPromoted.outputs[0]
+                    : undefined;
+                const primaryOutput = promotedOutput ?? item.outputs[0];
                 const imageUrl =
                   primaryOutput?.image?.urls.thumbnail ??
                   primaryOutput?.image?.urls.image;
                 const fullUrl = primaryOutput?.image?.urls.image;
                 const retrying = busyKey === `retry:${item.index}`;
+                const promotingThis = busyKey === `promote:${item.index}`;
+                const canPromoteItem =
+                  Boolean(onPromoteItems) &&
+                  item.state === "succeeded" &&
+                  Boolean(item.draft) &&
+                  Boolean(item.job_id) &&
+                  latestPromoted?.state !== "queued" &&
+                  latestPromoted?.state !== "running";
                 const isEditing = editingIndex === item.index;
                 const canSelect =
                   item.state === "succeeded" && item.outputs.length > 0;
@@ -649,6 +818,30 @@ export function WorkflowRunMonitor({
                             {t("Attempt {count}", { count: item.attempts })}
                           </span>
                         )}
+                        {item.draft && !latestPromoted && (
+                          <span className="workflow-status-pill workflow-status-pill--draft">
+                            {t("Base draft")}
+                          </span>
+                        )}
+                        {latestPromoted && (
+                          <span
+                            className={`workflow-status-pill workflow-status-pill--${
+                              latestPromoted.state === "succeeded"
+                                ? "ok"
+                                : latestPromoted.state === "failed"
+                                  ? "err"
+                                  : "live"
+                            }`}
+                          >
+                            {latestPromoted.state === "succeeded"
+                              ? t("4K Ready")
+                              : latestPromoted.state === "running"
+                                ? t("4K Upscaling…")
+                                : latestPromoted.state === "queued"
+                                  ? t("4K Queued")
+                                  : t("4K Failed")}
+                          </span>
+                        )}
                       </div>
 
                       {item.error && (
@@ -693,6 +886,39 @@ export function WorkflowRunMonitor({
                       )}
 
                       <div className="workflow-output-card__actions">
+                        {canPromoteItem && !promotedOutput && (
+                          <button
+                            type="button"
+                            className="button button--primary button--small"
+                            disabled={promotingThis}
+                            onClick={() =>
+                              void handlePromote(
+                                [item.index],
+                                `promote:${item.index}`,
+                              )
+                            }
+                          >
+                            <Sparkles size={13} aria-hidden="true" />
+                            <span>
+                              {promotingThis
+                                ? t("Queueing 4K…")
+                                : t("Finish in 4K")}
+                            </span>
+                          </button>
+                        )}
+                        {onOpenChatEdit && primaryOutput?.image?.id && (
+                          <button
+                            type="button"
+                            className="icon-button"
+                            title={t("Chat edit")}
+                            aria-label={t("Chat edit")}
+                            onClick={() =>
+                              onOpenChatEdit(primaryOutput.image!.id)
+                            }
+                          >
+                            <MessagesSquare size={13} aria-hidden="true" />
+                          </button>
+                        )}
                         <button
                           type="button"
                           className="button button--secondary button--small"

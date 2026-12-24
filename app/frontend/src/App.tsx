@@ -34,16 +34,21 @@ import type {
 } from "./types/api";
 import { CreateView } from "./views/CreateView";
 import type { ComparisonFocus } from "./views/CompareView";
+import type { EditLaunch } from "./views/EditView";
 import type { GalleryFocus, GalleryUpdate } from "./views/GalleryView";
 import type { WorkflowFocus, WorkflowStagedImages } from "./views/WorkflowsView";
 
 const FALLBACK_POLL_MS = 5_000;
 
-// The Studio is the landing view; Workflows, Gallery and Compare load on
+// The Studio is the landing view; Edit, Workflows, Gallery and Compare load on
 // demand, then prefetch while the browser is idle so switching stays instant.
+const loadEditView = () => import("./views/EditView");
 const loadWorkflowsView = () => import("./views/WorkflowsView");
 const loadGalleryView = () => import("./views/GalleryView");
 const loadCompareView = () => import("./views/CompareView");
+const EditView = lazy(() =>
+  loadEditView().then((module) => ({ default: module.EditView })),
+);
 const WorkflowsView = lazy(() =>
   loadWorkflowsView().then((module) => ({ default: module.WorkflowsView })),
 );
@@ -56,6 +61,7 @@ const CompareView = lazy(() =>
 
 function prefetchViewsWhenIdle(): () => void {
   const prefetch = () => {
+    void loadEditView();
     void loadWorkflowsView();
     void loadGalleryView();
     void loadCompareView();
@@ -93,6 +99,12 @@ function workflowRunId(job: Job): string | null {
     ?? null;
 }
 
+function editSessionId(job: Job): string | null {
+  const subdir = job.request.output?.subdir ?? job.effective?.output.subdir;
+  return /^edits\/([0-9a-f]{32})(?:\/|$)/.exec(subdir ?? "")?.[1]
+    ?? null;
+}
+
 export default function App() {
   const { t } = useI18n();
   const { view, setView: navigate } = useViewNavigation();
@@ -112,6 +124,7 @@ export default function App() {
   const [counts, setCounts] = useState<JobCounts | null>(null);
   const [jobsVersion, setJobsVersion] = useState(0);
   const [workflowsVersion, setWorkflowsVersion] = useState(0);
+  const [editSessionsVersion, setEditSessionsVersion] = useState(0);
   const [queueOpen, setQueueOpen] = useState(false);
   const [queueEachPromptLine, setQueueEachPromptLine] = useState(false);
   const [galleryUpdate, setGalleryUpdate] = useState<GalleryUpdate>({
@@ -138,6 +151,25 @@ export default function App() {
   const [studioRemix, setStudioRemix] =
     useState<PendingGenerationRemix | null>(null);
   const studioRemixSequence = useRef(0);
+  const [editLaunch, setEditLaunch] = useState<EditLaunch | null>(null);
+  const editLaunchSequence = useRef(0);
+
+  const handleOpenChatEdit = useCallback(
+    (target: { imageId?: string; sessionId?: string }) => {
+      editLaunchSequence.current += 1;
+      setEditLaunch({
+        ...target,
+        token: editLaunchSequence.current,
+      });
+      setQueueOpen(false);
+      setView("edit");
+    },
+    [setView],
+  );
+
+  const handleEditLaunchHandled = useCallback((token: number) => {
+    setEditLaunch((current) => (current?.token === token ? null : current));
+  }, []);
 
   const handleOpenGallery = useCallback(
     (outputPath?: string) => {
@@ -435,6 +467,7 @@ export default function App() {
         setAcceptedJobs((current) => current.filter((item) => item.state !== "queued"));
         setJobsVersion((version) => version + 1);
         setWorkflowsVersion((version) => version + 1);
+        setEditSessionsVersion((version) => version + 1);
         for (const runId of event.comparison_ids ?? []) {
           refreshComparisonNotification(runId);
         }
@@ -452,6 +485,10 @@ export default function App() {
             setWorkflowsVersion((version) => version + 1);
             refreshWorkflowNotification(wfRunId);
           }
+          const sessionId = editSessionId(job);
+          if (sessionId) {
+            setEditSessionsVersion((version) => version + 1);
+          }
         }
         setJobsVersion((version) => version + 1);
         return;
@@ -466,6 +503,36 @@ export default function App() {
       if (wfRunId) {
         setWorkflowsVersion((version) => version + 1);
         refreshWorkflowNotification(wfRunId);
+        return;
+      }
+      const sessionId = editSessionId(job);
+      if (sessionId) {
+        setEditSessionsVersion((version) => version + 1);
+        const notificationKey = `edit:${job.id}`;
+        if (event.event === "succeeded") {
+          notify({
+            key: notificationKey,
+            priority: 2,
+            tone: "success",
+            title: job.request.draft ? t("Edit turn ready") : t("4K edit ready"),
+            action: {
+              label: t("Open edit"),
+              onSelect: () => handleOpenChatEdit({ sessionId }),
+            },
+          });
+        } else if (event.event === "failed") {
+          notify({
+            key: notificationKey,
+            priority: 2,
+            tone: "error",
+            title: t("Edit turn failed"),
+            description: job.error ?? undefined,
+            action: {
+              label: t("Open edit"),
+              onSelect: () => handleOpenChatEdit({ sessionId }),
+            },
+          });
+        }
         return;
       }
       const notificationKey = `job:${job.id}`;
@@ -505,6 +572,7 @@ export default function App() {
       }
     },
     [
+      handleOpenChatEdit,
       handleOpenGallery,
       notify,
       refreshComparisonNotification,
@@ -640,6 +708,15 @@ export default function App() {
       )}
       <ViewLoadBoundary key={view}>
         <Suspense fallback={<div className="view-loading" aria-busy="true" />}>
+          {view === "edit" && (
+            <EditView
+              jobsVersion={editSessionsVersion}
+              launch={editLaunch}
+              onLaunchHandled={handleEditLaunchHandled}
+              onOpenGallery={handleOpenGallery}
+              onNotify={notify}
+            />
+          )}
           {view === "workflows" && (
             <WorkflowsView
               jobsVersion={workflowsVersion}
@@ -648,6 +725,7 @@ export default function App() {
               stagedImages={workflowStagedImages}
               onStagedImagesHandled={handleWorkflowStagedHandled}
               onOpenGallery={handleOpenGallery}
+              onOpenChatEdit={(imageId) => handleOpenChatEdit({ imageId })}
               onNotify={notify}
             />
           )}
@@ -659,6 +737,7 @@ export default function App() {
               onFocusHandled={handleGalleryFocusHandled}
               onRemix={handleRemix}
               onSendToWorkflow={handleSendToWorkflow}
+              onOpenChatEdit={(imageId) => handleOpenChatEdit({ imageId })}
               onNotify={notify}
             />
           )}

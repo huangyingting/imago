@@ -16,6 +16,7 @@ interface GalleryPickerModalProps {
   slotTitle: string;
   onClose: () => void;
   onImported: (references: IdentityReference[]) => void;
+  onSelectImages?: (images: ImageRecord[]) => void;
 }
 
 export function GalleryPickerModal({
@@ -26,6 +27,7 @@ export function GalleryPickerModal({
   slotTitle,
   onClose,
   onImported,
+  onSelectImages,
 }: GalleryPickerModalProps) {
   const { locale, t } = useI18n();
   const [query, setQuery] = useState("");
@@ -103,6 +105,16 @@ export function GalleryPickerModal({
 
   const handleConfirm = async () => {
     if (selectedIds.length === 0) return;
+    if (onSelectImages) {
+      const byId = new Map(images.map((item) => [item.id, item]));
+      const chosen = selectedIds
+        .map((id) => byId.get(id))
+        .filter((item): item is ImageRecord => Boolean(item));
+      if (chosen.length === 0) return;
+      onSelectImages(chosen);
+      onClose();
+      return;
+    }
     setImporting(true);
     setError(null);
     try {

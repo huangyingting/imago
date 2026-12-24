@@ -76,6 +76,8 @@ interface GalleryViewProps {
   onRemix?: (remix: GenerationRemix) => void;
   /** Sends one or more selected gallery image IDs into the Workflows wizard. */
   onSendToWorkflow?: (imageIds: string[]) => void;
+  /** Opens conversational chat editing on a gallery image. */
+  onOpenChatEdit?: (imageId: string) => void;
   onNotify: (input: NotificationInput) => void;
 }
 
@@ -132,6 +134,7 @@ function GalleryViewComponent({
   onFocusHandled,
   onRemix,
   onSendToWorkflow,
+  onOpenChatEdit,
   onNotify,
 }: GalleryViewProps) {
   const { locale, t } = useI18n();
@@ -1345,6 +1348,7 @@ function GalleryViewComponent({
           favoritePending={favoritePendingIds.has(selected.id)}
           onRemix={onRemix}
           onSendToWorkflow={onSendToWorkflow}
+          onOpenChatEdit={onOpenChatEdit}
           onNotify={onNotify}
           onPrevious={
             previousImage ? () => selectImage(previousImage.id) : null

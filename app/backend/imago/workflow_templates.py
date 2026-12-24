@@ -24,6 +24,7 @@ from .backends.registry import registered_descriptors
 from .image_output import OUTPUT_FORMATS
 from .limits import MAX_PROMPT_LENGTH
 from . import restoration
+from .profiles import enhancement_preset_names
 from .fields import bool_field, int_field, text_field, utc_now
 from .validation import conditioning_available
 from .state import atomic_write_text
@@ -152,9 +153,17 @@ def finishing_settings(get: Callable[[str], Any], prefix: str, error: type[Value
         except ValueError as exc:
             raise error(str(exc)) from exc
         settings["restoration_strength"] = float(strength)
-    for key in ("tonal_balance", "seedvr2"):
+    for key in ("tonal_balance", "seedvr2", "draft"):
         if (value := get(key)) is not None:
             settings[key] = bool_field(value, f"{prefix}.{key}", error=error)
+    if (preset := get("enhancement_preset")) is not None and preset != "":
+        preset_name = text_field(preset, f"{prefix}.enhancement_preset", 64, error=error)
+        valid_presets = enhancement_preset_names()
+        if preset_name not in valid_presets:
+            raise error(
+                f"{prefix}.enhancement_preset must be one of: {', '.join(valid_presets)}"
+            )
+        settings["enhancement_preset"] = preset_name
     return settings
 
 
@@ -777,6 +786,8 @@ def _parse_defaults(raw: object) -> dict[str, Any]:
         "restoration_strength",
         "tonal_balance",
         "seedvr2",
+        "draft",
+        "enhancement_preset",
     }
     unknown = set(raw) - allowed
     if unknown:
