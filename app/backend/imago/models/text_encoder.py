@@ -548,29 +548,20 @@ class Qwen3VLTextEncoder(torch.nn.Module):
         its device."""
         dtype = self.dtype
         text_int8_specs = checkpoint_state.int8_specs
-        text_scales = checkpoint_state.fp8_scales
         converted = {}
         for key, value in checkpoint_state.state.items():
-            if key in text_int8_specs and backend == "convert":
-                converted[key] = int8.dequantize_int8_convrot(
-                    value,
-                    text_int8_specs[key],
-                    dtype,
-                    self.device,
-                )
-            elif key in text_int8_specs:
+            # A quantized weight stays quantized only for the kernel backend
+            # that runs it; any other is dequantized to the compute dtype.
+            keeps_quantized = (
+                (key in text_int8_specs and backend != "convert")
+                or (value.dtype in FLOAT8_DTYPES and backend in FP8_KERNEL_BACKENDS)
+            )
+            if keeps_quantized:
                 converted[key] = value.to(self.device)
-            elif (
-                value.dtype in FLOAT8_DTYPES
-                and backend in FP8_KERNEL_BACKENDS
-            ):
-                converted[key] = value.to(self.device)
-            elif value.dtype in FLOAT8_DTYPES:
-                converted[key] = marlin.dequantize_fp8_weight(
-                    value,
-                    text_scales.get(key),
-                    dtype,
-                )
+            elif (dequantized := loaders.dequantized_tensor(
+                checkpoint_state, key, value, dtype, self.device,
+            )) is not None:
+                converted[key] = dequantized
             else:
                 converted[key] = value.to(
                     device=(
@@ -761,21 +752,10 @@ class Qwen3VLTextEncoder(torch.nn.Module):
                 )
             raw_weight = parsed.state[weight_key]
             target_device = self.device if self._on_device else torch.device("cpu")
-            if weight_key in parsed.int8_specs:
-                weight = int8.dequantize_int8_convrot(
-                    raw_weight,
-                    parsed.int8_specs[weight_key],
-                    self.dtype,
-                    self.device,
-                ).to(device=target_device, dtype=self.dtype)
-            elif raw_weight.dtype in FLOAT8_DTYPES:
-                weight = marlin.dequantize_fp8_weight(
-                    raw_weight,
-                    parsed.fp8_scales.get(weight_key),
-                    self.dtype,
-                ).to(device=target_device, dtype=self.dtype)
-            else:
-                weight = raw_weight.to(device=target_device, dtype=self.dtype)
+            dequantized = loaders.dequantized_tensor(parsed, weight_key, raw_weight, self.dtype, self.device)
+            weight = (raw_weight if dequantized is None else dequantized).to(
+                device=target_device, dtype=self.dtype,
+            )
             out_features, in_features = weight.shape
             with torch.device("meta"):
                 head = torch.nn.Linear(in_features, out_features, bias=False)

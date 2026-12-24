@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Mapping, Sequence
 
 from .backends.base import BACKEND_TOGGLES
+from .backends.registry import registered_descriptors
 from .image_output import OUTPUT_FORMATS
 from .limits import MAX_PROMPT_LENGTH
 from . import restoration
@@ -806,6 +807,15 @@ def _parse_defaults(raw: object) -> dict[str, Any]:
     return normalized
 
 
+def _declares_default_prompt(mode_id: str | None) -> bool:
+    """Whether a registered model's reference mode ``mode_id`` brings its own prompt."""
+    return any(
+        mode.id == mode_id and mode.default_prompt
+        for descriptor in registered_descriptors()
+        for mode in descriptor.reference_modes
+    )
+
+
 def parse_template_payload(
     payload: object,
     *,
@@ -897,7 +907,7 @@ def parse_template_payload(
     if (
         execution_mode == "per_image"
         and not default_prompt
-        and required_reference_mode != "remove_background"
+        and not _declares_default_prompt(required_reference_mode)
     ):
         raise InvalidWorkflowTemplateRequest(
             "per_image templates require a default_prompt unless using a mode with a built-in default prompt"

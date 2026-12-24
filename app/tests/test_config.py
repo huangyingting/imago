@@ -2377,3 +2377,13 @@ def test_source_waits_out_a_busy_gpu_without_spending_its_prompt(tmp_path, monke
         assert attempts == ["one prompt", "one prompt"]
         assert retry_oom == []
         assert queue.next_pending() is None
+
+
+def test_an_empty_prompt_renders_with_the_reference_modes_declared_prompt(monkeypatch):
+    from imago.backends.base import ReferenceMode
+    from imago.workflow_config import WorkflowConfig
+
+    mode = ReferenceMode("cutout", "edit", "Cut out", (), default_prompt="Remove the background")
+    monkeypatch.setattr(WorkflowConfig, "reference_spec", lambda self: mode)
+    assert WorkflowConfig(prompt="").resolve_effective_prompt() == "Remove the background"
+    assert WorkflowConfig(prompt="keep the sky").resolve_effective_prompt() == "keep the sky"

@@ -32,7 +32,7 @@ from ..components import COMPONENTS, Component, ComponentCache, ComponentRuntime
 from .component_backend import ComponentBackend, RuntimeSession
 from .base import RefineSettings, RenderRequest, StageTimer, progress_label
 from .configuration import RuntimeEnvironment, bundle_assets, runtime_settings, settings_options
-from .qwen_image_contract import DENOISE_PROGRAM_ID, DESCRIPTOR, REMOVE_BACKGROUND_PROMPT
+from .qwen_image_contract import DENOISE_PROGRAM_ID, DESCRIPTOR
 from .render_planning import CompiledRender, single_pass
 
 
@@ -470,17 +470,15 @@ class QwenImageBackend(ComponentBackend):
     ) -> RuntimeSession:
         inputs = request.inputs
         denoise = request.plan.render.denoise
-        edit_mode = inputs.reference_mode
+        mode = self.descriptor.reference_mode(inputs.reference_mode)
         raw_refs = list(request.references)
         prompt = request.prompt
-        if edit_mode == "remove_background" and not prompt.strip():
-            prompt = REMOVE_BACKGROUND_PROMPT
 
         vlm_images: list[Tensor] = []
         ref_latents: list[Tensor] = []
         width, height = request.width, request.height
         if raw_refs:
-            say(progress_label(1, f"preparing {len(raw_refs)} reference image{'s' if len(raw_refs) != 1 else ''} (Qwen Image 2.1)"))
+            say(progress_label(1, f"preparing {len(raw_refs)} reference image{'s' if len(raw_refs) != 1 else ''} ({self.descriptor.display_name})"))
             with stage("edit_source_encode"):
                 resolution = inputs.reference_resolution
                 for index, ref in enumerate(raw_refs):
@@ -490,7 +488,7 @@ class QwenImageBackend(ComponentBackend):
                     vlm_images.append(vlm_rgb)
                     ref_latents.append(runtime.encode_vae(vae_rgba))
 
-        say(progress_label(1, "encoding prompt (Qwen Image 2.1)"))
+        say(progress_label(1, f"encoding prompt ({self.descriptor.display_name})"))
         with stage("text_encode"):
             pos, pos_slots = runtime.encode_conditioning(
                 prompt,
@@ -506,10 +504,7 @@ class QwenImageBackend(ComponentBackend):
                     reference_keys=request.reference_keys if vlm_images else None,
                 )
 
-        preserve_alpha = bool(
-            edit_mode == "remove_background"
-            or prompt_requests_alpha(prompt)
-        )
+        preserve_alpha = bool((mode is not None and mode.alpha_output) or prompt_requests_alpha(prompt))
         return RuntimeSession(
             runtime,
             pos,
