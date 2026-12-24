@@ -946,6 +946,8 @@ def _run_multipass(
                 say=say,
             )
     finally:
+        # The isolated DiT serves only multi-pass renders like this one.
+        runtime.evict("dit")
         gc.collect()
         torch.cuda.empty_cache()
 

@@ -134,6 +134,8 @@ def test_workflow_routes_style_references_through_the_ostris_protocol(
     calls = []
 
     class Pipeline:
+        dit = object()
+
         def encode_style_references(
             self,
             prompt,
@@ -498,6 +500,8 @@ def test_workflow_routes_grounded_references_through_edit_sampler(
     calls = []
 
     class EditPipeline:
+        dit = object()
+
         def encode_grounded(
             self,
             prompt,
@@ -598,6 +602,8 @@ def test_workflow_metadata_uses_exact_loaded_edit_input_bytes(
     saved_manifest = None
 
     class EditPipeline:
+        dit = object()
+
         def encode_grounded(self, *_args, **_kwargs):
             source.unlink()
             return torch.zeros(1, 2, 8)

@@ -502,6 +502,9 @@ class MossBackend(ComponentBackend):
     descriptor = DESCRIPTOR
     model_config = staticmethod(model_config)
     runtime_class = MossRuntime
+    # Accelerate's meta-initialization hooks patch module construction
+    # process-wide, so the DiT never loads beside another part.
+    loads_dit_while_preparing = False
 
     def new_runtime(self, models: MossModels) -> MossRuntime:
         # MOSS and MOSS DMD share one runtime class under their own owners.
@@ -572,10 +575,9 @@ class MossBackend(ComponentBackend):
             "base": {"moss_image": protocol},
         }
 
-    def prepare_render(self, runtime, request: RenderRequest, *, stage: StageTimer, say) -> RuntimeSession:
+    def prepare_session(self, runtime, request: RenderRequest, *, stage: StageTimer, say) -> RuntimeSession:
         denoise = request.plan.render.denoise
         workflow = PROTOCOLS[request.inputs.workflow]
-        # Accelerate's meta-initialization hooks are process-global: never prefetch DiT here.
         with self.encoding_prompt(stage, say):
             positive = runtime.encode_prompt(request.prompt)
             negative = runtime.encode_negative(request.inputs.negative_prompt) if request.uses_negative else None

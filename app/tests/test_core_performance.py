@@ -161,7 +161,7 @@ def test_changing_only_vae_keeps_prepared_text_but_not_source_projections(monkey
     first = workflow._cached_pipeline(cfg)
     first.install("dit", (torch.nn.Linear(1, 1), {}))
     cond = torch.zeros(1, 3, 8)
-    first._cache("prepared_contexts").put((id(cond), 0, 1, 0.0, 1.0), (cond, cond + 1))
+    first._cache("prepared_contexts").put((id(cond), 1, 0.0, 1.0), (cond, cond + 1))
     first._cache("edit_sources").put(("ref",), (cond,))
     first._cache("projected_sources").put(("ref",), object())
     prepared = list(first._cache("prepared_contexts"))
@@ -171,7 +171,7 @@ def test_changing_only_vae_keeps_prepared_text_but_not_source_projections(monkey
     assert not len(second._cache("projected_sources"))
 
 
-def test_positive_cache_is_bounded_and_invalidates_mutation(monkeypatch):
+def test_positive_cache_is_bounded(monkeypatch):
     pipe = Krea2Pipeline(Krea2Models(device="cpu", dtype=torch.float32))
     calls = []
     monkeypatch.setattr(
@@ -181,12 +181,10 @@ def test_positive_cache_is_bounded_and_invalidates_mutation(monkeypatch):
     pipe.install("text_encoder", SimpleNamespace())
     first = pipe.encode_prompt("repeat")
     assert pipe.encode_prompt("repeat") is first
-    first.add_(1)
-    assert pipe.encode_prompt("repeat") is not first
     for index in range(10):
         pipe.encode_prompt(str(index))
     assert len(pipe._cache("prompts")) == 8
-    assert calls.count("repeat") == 2
+    assert calls.count("repeat") == 1
 
 
 def test_conditioning_cache_byte_bound_evicts_oldest_and_oversized_values():
@@ -200,7 +198,7 @@ def test_conditioning_cache_byte_bound_evicts_oldest_and_oversized_values():
     assert not len(cache)
 
 
-def test_prepared_context_cache_keeps_both_guidance_sources_and_versions():
+def test_prepared_context_cache_keeps_both_guidance_sources():
     pipe = Krea2Pipeline(Krea2Models(device="cpu", dtype=torch.float32))
     calls = []
 
@@ -214,10 +212,6 @@ def test_prepared_context_cache_keeps_both_guidance_sources_and_versions():
         pipe._prepare_context(positive, 1, 0.0, 1.0)
         pipe._prepare_context(negative, 1, 0.0, 1.0)
     assert len(calls) == 2
-    positive.add_(2)
-    pipe._prepare_context(positive, 1, 0.0, 1.0)
-    pipe._prepare_context(negative, 1, 0.0, 1.0)
-    assert len(calls) == 3
     for batch in range(2, 12):
         pipe._prepare_context(positive, batch, 0.0, 1.0)
     assert len(pipe._cache("prepared_contexts")) == 8

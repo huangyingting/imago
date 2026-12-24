@@ -18,7 +18,7 @@ from ..planning import resolve_execution_plan
 
 if TYPE_CHECKING:
     from ..planning import ExecutionPlan
-    from .base import BackendDescriptor
+    from .base import BackendDescriptor, RenderRequest
 
 
 @dataclass
@@ -61,27 +61,41 @@ class ComponentBackend:
         self.components = components
         self.runtimes = RuntimeCache(self.new_runtime)
 
-    @contextmanager
-    def encoding_prompt(
-        self, stage: StageTimer, say: Callable[[str], None], runtime: Any = None,
-    ) -> Iterator[None]:
-        """Announce and time the prompt encoding a render starts with. Given
-        ``runtime``, its DiT loads on a worker meanwhile (file reads and copies
-        that release the GIL) and is ready when encoding ends; pass it only
-        when the DiT loader keeps meta-device construction thread-local."""
-        # A resident DiT returns from the component cache at once.
-        wait = prefetch(lambda: runtime.dit) if runtime is not None else None
-        say(progress_label(1, f"encoding prompt ({self.descriptor.display_name})"))
+    #: Whether the DiT loads on a worker while a render prepares; its loader
+    #: must keep meta-device construction thread-local.
+    loads_dit_while_preparing: ClassVar[bool] = True
+
+    def prepare_render(
+        self, runtime: Any, request: RenderRequest, *, stage: StageTimer, say: Callable[[str], None],
+    ) -> RuntimeSession:
+        """The backend's :meth:`prepare_session`, with the runtime's DiT
+        loading on a worker meanwhile (file reads and host-to-device copies
+        that release the GIL) behind its references, prompt expansion and
+        encoding. A resident DiT returns from the component cache at once."""
+        if not self.loads_dit_while_preparing:
+            return self.prepare_session(runtime, request, stage=stage, say=say)
+        wait = prefetch(lambda: runtime.dit)
         try:
-            with stage("text_encode"):
-                yield
+            session = self.prepare_session(runtime, request, stage=stage, say=say)
         except BaseException:
-            if wait is not None:
-                with suppress(BaseException):
-                    wait()
+            with suppress(BaseException):
+                wait()
             raise
-        if wait is not None:
-            wait()
+        wait()
+        return session
+
+    def prepare_session(
+        self, runtime: Any, request: RenderRequest, *, stage: StageTimer, say: Callable[[str], None],
+    ) -> RuntimeSession:
+        """Encode ``request``'s conditioning and references for sampling."""
+        raise NotImplementedError
+
+    @contextmanager
+    def encoding_prompt(self, stage: StageTimer, say: Callable[[str], None]) -> Iterator[None]:
+        """Announce and time the prompt encoding a render starts with."""
+        say(progress_label(1, f"encoding prompt ({self.descriptor.display_name})"))
+        with stage("text_encode"):
+            yield
 
     def new_runtime(self, models: Hashable) -> Any:
         return self.runtime_class(models, self.components)

@@ -137,35 +137,32 @@ class Krea2Backend(ComponentBackend):
             progress=say,
             degrid=cfg.vae_degrid,
         )
-        try:
-            if relay:
-                result = krea2_relay.run(
-                    runtime,
-                    mode=cfg.visual_relay_mode,
-                    source_prefix=cfg.visual_relay_source_prefix,
-                    target_prefix=cfg.visual_relay_target_prefix,
-                    source_longest_side=cfg.visual_relay_source_longest_side,
-                    **shared,
-                )
-                return MultipassRender(
-                    result.image,
-                    {"relay_source": result.source, "relay_depth": result.depth},
-                    result.target_prompt,
-                )
-            result = krea2_relay.run_from_image(
+        if relay:
+            result = krea2_relay.run(
                 runtime,
-                source=request.references[0],
-                mode=cfg.reference_variant,
-                clean_reference_longest_side=cfg.visual_relay_source_longest_side,
+                mode=cfg.visual_relay_mode,
+                source_prefix=cfg.visual_relay_source_prefix,
+                target_prefix=cfg.visual_relay_target_prefix,
+                source_longest_side=cfg.visual_relay_source_longest_side,
                 **shared,
             )
             return MultipassRender(
                 result.image,
-                {"control_source": result.source, "control_depth": result.control},
-                request.prompt,
+                {"relay_source": result.source, "relay_depth": result.depth},
+                result.target_prompt,
             )
-        finally:
-            runtime.release_dit()
+        result = krea2_relay.run_from_image(
+            runtime,
+            source=request.references[0],
+            mode=cfg.reference_variant,
+            clean_reference_longest_side=cfg.visual_relay_source_longest_side,
+            **shared,
+        )
+        return MultipassRender(
+            result.image,
+            {"control_source": result.source, "control_depth": result.control},
+            request.prompt,
+        )
 
     @staticmethod
     def validate_plan_assets(cfg: Any, plan: ExecutionPlan) -> None:
@@ -225,7 +222,7 @@ class Krea2Backend(ComponentBackend):
         ))
 
     # --- rendering ----------------------------------------------------------
-    def prepare_render(
+    def prepare_session(
         self,
         runtime: Any,
         request: RenderRequest,
@@ -239,10 +236,7 @@ class Krea2Backend(ComponentBackend):
         references = list(request.references)
         keys = request.reference_keys
 
-        # The DiT loads while the prompt encodes; reference conditioning
-        # loads it afterwards.
-        prefetch_dit = cfg.conditioning not in {"identity", "style-reference"}
-        with self.encoding_prompt(stage, say, pipe if prefetch_dit else None):
+        with self.encoding_prompt(stage, say):
             if cfg.conditioning == "style-reference":
                 cond = pipe.encode_style_references(
                     prompt, references, reference_keys=keys,
