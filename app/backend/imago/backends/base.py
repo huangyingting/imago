@@ -877,6 +877,12 @@ class RenderRequest:
     #: Mask roles of the reference mode, by role.
     masks: Mapping[str, Tensor] = field(default_factory=dict)
 
+    @property
+    def uses_negative(self) -> bool:
+        """Whether guidance reads the negative prompt: CFG other than 1 or
+        negative-conditioning guidance."""
+        return self.plan.render.denoise.cfg != 1.0 or bool(self.inputs.negative_guidance_strength)
+
 
 @dataclass(frozen=True)
 class MultipassRender:

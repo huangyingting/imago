@@ -486,7 +486,7 @@ class QwenImageBackend(ComponentBackend):
             )
             neg: Tensor | None = None
             neg_slots: list[int] = []
-            if denoise.cfg != 1.0:
+            if request.uses_negative:
                 neg, neg_slots = runtime.encode_conditioning(
                     inputs.negative_prompt or "",
                     vlm_images,

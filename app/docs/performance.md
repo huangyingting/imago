@@ -157,6 +157,11 @@ baselines.
 - **H100 / Hopper (SM90+):** **Disable `int8_attention`** (`capability >= (9, 0)`).
   Native cuDNN WGMMA BF16 Flash SDPA is both faster and numerically lossless on
   Hopper.
+- Every DiT dispatches through `int8.scaled_dot_product_attention`, which takes
+  the kernel only for CUDA BF16/FP16 inputs with head dim 64 or 128 and no mask.
+  At head dim 256 (Ideogram 4.6) the kernel runs but gains nothing on an A100
+  (`1×18×4096×256` BF16: `4.38 ms` INT8 vs `4.36 ms` SDPA, same `1.6%` relative
+  error as at 128), so it falls back to lossless SDPA.
 
 ### 3.4 Native FP8 bias rule (`native_fp8.py`)
 - Always add `bias` **after** `torch._scaled_mm` in `NativeFP8Linear`. Hopper
