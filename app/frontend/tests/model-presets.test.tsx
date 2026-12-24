@@ -16,6 +16,7 @@ import {
   IDEOGRAM_MODEL,
   KREA2_MODEL,
   MOSS_MODEL,
+  QWEN_MODEL,
   backendFor,
   backendLike,
   checkpointBackends,
@@ -263,6 +264,58 @@ describe("model presets domain", () => {
     expect(with4k.width).toBe("4096");
     expect(with4k.height).toBe("2304");
     expect(matchingModelPreset(ideogram, with4k, options)?.id).toBe("native-4k");
+  });
+
+  it("applies Qwen-Image 2.1 Fine Cinema presets with tapered CFG 1.6, negative prompt, and 32-aligned sizes", () => {
+    const options = composerOptions({
+      models: [QWEN_MODEL],
+      model_backends: checkpointBackends({
+        [QWEN_MODEL]: backendLike(QWEN_MODEL),
+      }),
+    });
+    const qwen = options.model_backends[QWEN_MODEL];
+    const fine2k = qwen.model_presets!.find((p) => p.id === "fine-cinema-2k")!;
+    const fine2kHq = qwen.model_presets!.find((p) => p.id === "fine-cinema-2k-hq")!;
+    const fine15mp = qwen.model_presets!.find((p) => p.id === "fine-cinema-1.5mp")!;
+    const native2k = qwen.model_presets!.find((p) => p.id === "native-2k")!;
+
+    const baseForm = {
+      ...formFromDefaults(INITIAL_GENERATION_FORM, {
+        ...GENERATION_DEFAULTS,
+        options,
+      }),
+      model: QWEN_MODEL,
+      width: "2048",
+      height: "1152",
+    };
+
+    const withFine2k = applyModelPreset(baseForm, fine2k, qwen, options, options.sizes);
+    expect(withFine2k.steps).toBe("25");
+    expect(withFine2k.cfg).toBe("1.6");
+    expect(withFine2k.sampler).toBe("er_sde");
+    expect(withFine2k.scheduler).toBe("beta");
+    expect(withFine2k.negativePrompt).toContain("merged bodies");
+    expect(withFine2k.negativePrompt).toContain("plastic airbrushed skin");
+    expect(Number(withFine2k.width) % 32).toBe(0);
+    expect(Number(withFine2k.height) % 32).toBe(0);
+    expect(matchingModelPreset(qwen, withFine2k, options)?.id).toBe("fine-cinema-2k");
+
+    const withFineHq = applyModelPreset(withFine2k, fine2kHq, qwen, options, fine2k.sizes!);
+    expect(withFineHq.steps).toBe("30");
+    expect(withFineHq.cfg).toBe("1.6");
+    expect(matchingModelPreset(qwen, withFineHq, options)?.id).toBe("fine-cinema-2k-hq");
+
+    const withFine15 = applyModelPreset(withFineHq, fine15mp, qwen, options, fine2kHq.sizes!);
+    expect(withFine15.steps).toBe("25");
+    expect(withFine15.cfg).toBe("1.6");
+    expect(Number(withFine15.width) * Number(withFine15.height)).toBeLessThan(2_000_000);
+    expect(matchingModelPreset(qwen, withFine15, options)?.id).toBe("fine-cinema-1.5mp");
+
+    const withNative2k = applyModelPreset(withFine15, native2k, qwen, options, fine15mp.sizes!);
+    expect(withNative2k.cfg).toBe("1");
+    expect(withNative2k.sampler).toBe("euler");
+    expect(withNative2k.scheduler).toBe("simple");
+    expect(matchingModelPreset(qwen, withNative2k, options)?.id).toBe("native-2k");
   });
 });
 

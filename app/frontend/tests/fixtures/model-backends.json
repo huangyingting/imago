@@ -3953,7 +3953,7 @@
     "cfg_free_tasks": [],
     "composer": {
       "fixed_steps": null,
-      "steps_hint": "Qwen Image 2.1: 25 steps, Euler, simple schedule, CFG 1 (raise CFG only when using negative prompt).",
+      "steps_hint": "Qwen Image 2.1: 25 steps Euler/simple (CFG 1) for fast stock renders, or 25–30 steps ER-SDE/beta with 75% tapered CFG 1.6 for Fine Cinema and negative prompts.",
       "steps_hints": {},
       "steps_max": 50,
       "steps_min": 4,
@@ -3965,7 +3965,7 @@
     "decode_vae_labels": {},
     "decode_vaes": [],
     "default_cfg": 1.0,
-    "default_negative_prompt": "",
+    "default_negative_prompt": "plastic airbrushed skin, CGI 3D render, oversaturated HDR, flat flash lighting, extra fingers, extra hands, fused fingers, missing limbs, extra limbs, merged bodies, fused arms, shared limbs between people, floating objects, floating hands, deformed anatomy, watermark, text overlay, black bars, letterbox",
     "default_sampler": "euler",
     "default_scheduler": "simple",
     "default_steps": 25,
@@ -3997,6 +3997,333 @@
     "model_badge": "BF16",
     "model_label": "Qwen Image 2.1",
     "model_presets": [
+      {
+        "cfg": 1.6,
+        "description": "25-step ER-SDE/beta with 75% tapered CFG 1.6, anatomy/optical negative prompt, and dynamic shift (~4 MP, 32-aligned).",
+        "enhancement_preset": "base-only",
+        "id": "fine-cinema-2k",
+        "label": "Fine Cinema · 2K",
+        "long_side": null,
+        "loras": null,
+        "megapixels": 4.0,
+        "negative_prompt": "plastic airbrushed skin, CGI 3D render, oversaturated HDR, flat flash lighting, extra fingers, extra hands, fused fingers, missing limbs, extra limbs, merged bodies, fused arms, shared limbs between people, floating objects, floating hands, deformed anatomy, watermark, text overlay, black bars, letterbox",
+        "sampler": "er_sde",
+        "scheduler": "beta",
+        "sizes": [
+          {
+            "height": 2048,
+            "label": "Square",
+            "orientation": "square",
+            "ratio": "1:1",
+            "width": 2048
+          },
+          {
+            "height": 2496,
+            "label": "Portrait Photo",
+            "orientation": "portrait",
+            "ratio": "2:3",
+            "width": 1664
+          },
+          {
+            "height": 1664,
+            "label": "Photo",
+            "orientation": "landscape",
+            "ratio": "3:2",
+            "width": 2496
+          },
+          {
+            "height": 2368,
+            "label": "Portrait Standard",
+            "orientation": "portrait",
+            "ratio": "3:4",
+            "width": 1760
+          },
+          {
+            "height": 1760,
+            "label": "Standard",
+            "orientation": "landscape",
+            "ratio": "4:3",
+            "width": 2368
+          },
+          {
+            "height": 2304,
+            "label": "Portrait Social",
+            "orientation": "portrait",
+            "ratio": "4:5",
+            "width": 1824
+          },
+          {
+            "height": 1824,
+            "label": "Social",
+            "orientation": "landscape",
+            "ratio": "5:4",
+            "width": 2304
+          },
+          {
+            "height": 2656,
+            "label": "Tall Portrait",
+            "orientation": "portrait",
+            "ratio": "3:5",
+            "width": 1600
+          },
+          {
+            "height": 1600,
+            "label": "Wide Photo",
+            "orientation": "landscape",
+            "ratio": "5:3",
+            "width": 2656
+          },
+          {
+            "height": 2720,
+            "label": "Portrait Widescreen",
+            "orientation": "portrait",
+            "ratio": "9:16",
+            "width": 1536
+          },
+          {
+            "height": 1536,
+            "label": "Widescreen",
+            "orientation": "landscape",
+            "ratio": "16:9",
+            "width": 2720
+          },
+          {
+            "height": 3136,
+            "label": "Portrait Ultrawide",
+            "orientation": "portrait",
+            "ratio": "9:21",
+            "width": 1344
+          },
+          {
+            "height": 1344,
+            "label": "Ultrawide",
+            "orientation": "landscape",
+            "ratio": "21:9",
+            "width": 3136
+          }
+        ],
+        "steps": 25,
+        "toggles": {},
+        "workflow": null
+      },
+      {
+        "cfg": 1.6,
+        "description": "30-step ER-SDE/beta with 75% tapered CFG 1.6 for dense multi-person scenes, fine fabrics, and hand-held props (~4 MP, 32-aligned).",
+        "enhancement_preset": "base-only",
+        "id": "fine-cinema-2k-hq",
+        "label": "Fine Cinema · 2K HQ",
+        "long_side": null,
+        "loras": null,
+        "megapixels": 4.0,
+        "negative_prompt": "plastic airbrushed skin, CGI 3D render, oversaturated HDR, flat flash lighting, extra fingers, extra hands, fused fingers, missing limbs, extra limbs, merged bodies, fused arms, shared limbs between people, floating objects, floating hands, deformed anatomy, watermark, text overlay, black bars, letterbox",
+        "sampler": "er_sde",
+        "scheduler": "beta",
+        "sizes": [
+          {
+            "height": 2048,
+            "label": "Square",
+            "orientation": "square",
+            "ratio": "1:1",
+            "width": 2048
+          },
+          {
+            "height": 2496,
+            "label": "Portrait Photo",
+            "orientation": "portrait",
+            "ratio": "2:3",
+            "width": 1664
+          },
+          {
+            "height": 1664,
+            "label": "Photo",
+            "orientation": "landscape",
+            "ratio": "3:2",
+            "width": 2496
+          },
+          {
+            "height": 2368,
+            "label": "Portrait Standard",
+            "orientation": "portrait",
+            "ratio": "3:4",
+            "width": 1760
+          },
+          {
+            "height": 1760,
+            "label": "Standard",
+            "orientation": "landscape",
+            "ratio": "4:3",
+            "width": 2368
+          },
+          {
+            "height": 2304,
+            "label": "Portrait Social",
+            "orientation": "portrait",
+            "ratio": "4:5",
+            "width": 1824
+          },
+          {
+            "height": 1824,
+            "label": "Social",
+            "orientation": "landscape",
+            "ratio": "5:4",
+            "width": 2304
+          },
+          {
+            "height": 2656,
+            "label": "Tall Portrait",
+            "orientation": "portrait",
+            "ratio": "3:5",
+            "width": 1600
+          },
+          {
+            "height": 1600,
+            "label": "Wide Photo",
+            "orientation": "landscape",
+            "ratio": "5:3",
+            "width": 2656
+          },
+          {
+            "height": 2720,
+            "label": "Portrait Widescreen",
+            "orientation": "portrait",
+            "ratio": "9:16",
+            "width": 1536
+          },
+          {
+            "height": 1536,
+            "label": "Widescreen",
+            "orientation": "landscape",
+            "ratio": "16:9",
+            "width": 2720
+          },
+          {
+            "height": 3136,
+            "label": "Portrait Ultrawide",
+            "orientation": "portrait",
+            "ratio": "9:21",
+            "width": 1344
+          },
+          {
+            "height": 1344,
+            "label": "Ultrawide",
+            "orientation": "landscape",
+            "ratio": "21:9",
+            "width": 3136
+          }
+        ],
+        "steps": 30,
+        "toggles": {},
+        "workflow": null
+      },
+      {
+        "cfg": 1.6,
+        "description": "25-step ER-SDE/beta with 75% tapered CFG 1.6 at ~1.5 MP for fast cinematic framing and style iteration.",
+        "enhancement_preset": "base-only",
+        "id": "fine-cinema-1.5mp",
+        "label": "Fine Cinema · 1.5 MP fast",
+        "long_side": null,
+        "loras": null,
+        "megapixels": 1.5,
+        "negative_prompt": "plastic airbrushed skin, CGI 3D render, oversaturated HDR, flat flash lighting, extra fingers, extra hands, fused fingers, missing limbs, extra limbs, merged bodies, fused arms, shared limbs between people, floating objects, floating hands, deformed anatomy, watermark, text overlay, black bars, letterbox",
+        "sampler": "er_sde",
+        "scheduler": "beta",
+        "sizes": [
+          {
+            "height": 1248,
+            "label": "Square",
+            "orientation": "square",
+            "ratio": "1:1",
+            "width": 1248
+          },
+          {
+            "height": 1536,
+            "label": "Portrait Photo",
+            "orientation": "portrait",
+            "ratio": "2:3",
+            "width": 1024
+          },
+          {
+            "height": 1024,
+            "label": "Photo",
+            "orientation": "landscape",
+            "ratio": "3:2",
+            "width": 1536
+          },
+          {
+            "height": 1440,
+            "label": "Portrait Standard",
+            "orientation": "portrait",
+            "ratio": "3:4",
+            "width": 1088
+          },
+          {
+            "height": 1088,
+            "label": "Standard",
+            "orientation": "landscape",
+            "ratio": "4:3",
+            "width": 1440
+          },
+          {
+            "height": 1408,
+            "label": "Portrait Social",
+            "orientation": "portrait",
+            "ratio": "4:5",
+            "width": 1120
+          },
+          {
+            "height": 1120,
+            "label": "Social",
+            "orientation": "landscape",
+            "ratio": "5:4",
+            "width": 1408
+          },
+          {
+            "height": 1632,
+            "label": "Tall Portrait",
+            "orientation": "portrait",
+            "ratio": "3:5",
+            "width": 960
+          },
+          {
+            "height": 960,
+            "label": "Wide Photo",
+            "orientation": "landscape",
+            "ratio": "5:3",
+            "width": 1632
+          },
+          {
+            "height": 1664,
+            "label": "Portrait Widescreen",
+            "orientation": "portrait",
+            "ratio": "9:16",
+            "width": 928
+          },
+          {
+            "height": 928,
+            "label": "Widescreen",
+            "orientation": "landscape",
+            "ratio": "16:9",
+            "width": 1664
+          },
+          {
+            "height": 1920,
+            "label": "Portrait Ultrawide",
+            "orientation": "portrait",
+            "ratio": "9:21",
+            "width": 832
+          },
+          {
+            "height": 832,
+            "label": "Ultrawide",
+            "orientation": "landscape",
+            "ratio": "21:9",
+            "width": 1920
+          }
+        ],
+        "steps": 25,
+        "toggles": {},
+        "workflow": null
+      },
       {
         "cfg": 1.0,
         "description": "Official 25-step Euler/simple CFG-free 2K native preset (~4 MP, 32-aligned).",
@@ -4103,115 +4430,6 @@
           }
         ],
         "steps": 25,
-        "toggles": {},
-        "workflow": null
-      },
-      {
-        "cfg": 1.0,
-        "description": "Higher-step 35-step Euler/beta CFG-free 2K native render (~4 MP) for dense scenes and text.",
-        "enhancement_preset": "base-only",
-        "id": "native-2k-hq",
-        "label": "Native 2K HQ · 35 steps",
-        "long_side": null,
-        "loras": null,
-        "megapixels": 4.0,
-        "negative_prompt": null,
-        "sampler": "euler",
-        "scheduler": "beta",
-        "sizes": [
-          {
-            "height": 2048,
-            "label": "Square",
-            "orientation": "square",
-            "ratio": "1:1",
-            "width": 2048
-          },
-          {
-            "height": 2496,
-            "label": "Portrait Photo",
-            "orientation": "portrait",
-            "ratio": "2:3",
-            "width": 1664
-          },
-          {
-            "height": 1664,
-            "label": "Photo",
-            "orientation": "landscape",
-            "ratio": "3:2",
-            "width": 2496
-          },
-          {
-            "height": 2368,
-            "label": "Portrait Standard",
-            "orientation": "portrait",
-            "ratio": "3:4",
-            "width": 1760
-          },
-          {
-            "height": 1760,
-            "label": "Standard",
-            "orientation": "landscape",
-            "ratio": "4:3",
-            "width": 2368
-          },
-          {
-            "height": 2304,
-            "label": "Portrait Social",
-            "orientation": "portrait",
-            "ratio": "4:5",
-            "width": 1824
-          },
-          {
-            "height": 1824,
-            "label": "Social",
-            "orientation": "landscape",
-            "ratio": "5:4",
-            "width": 2304
-          },
-          {
-            "height": 2656,
-            "label": "Tall Portrait",
-            "orientation": "portrait",
-            "ratio": "3:5",
-            "width": 1600
-          },
-          {
-            "height": 1600,
-            "label": "Wide Photo",
-            "orientation": "landscape",
-            "ratio": "5:3",
-            "width": 2656
-          },
-          {
-            "height": 2720,
-            "label": "Portrait Widescreen",
-            "orientation": "portrait",
-            "ratio": "9:16",
-            "width": 1536
-          },
-          {
-            "height": 1536,
-            "label": "Widescreen",
-            "orientation": "landscape",
-            "ratio": "16:9",
-            "width": 2720
-          },
-          {
-            "height": 3136,
-            "label": "Portrait Ultrawide",
-            "orientation": "portrait",
-            "ratio": "9:21",
-            "width": 1344
-          },
-          {
-            "height": 1344,
-            "label": "Ultrawide",
-            "orientation": "landscape",
-            "ratio": "21:9",
-            "width": 3136
-          }
-        ],
-        "steps": 35,
         "toggles": {},
         "workflow": null
       },
@@ -4421,13 +4639,17 @@
     ],
     "translations": {
       "zh-CN": {
+        "25-step ER-SDE/beta with 75% tapered CFG 1.6 at ~1.5 MP for fast cinematic framing and style iteration.": "25 步 ER-SDE/beta + 前 75% 渐退 CFG 1.6 的约 1.5 MP 画布，适合快速电影构图与风格试错。",
+        "25-step ER-SDE/beta with 75% tapered CFG 1.6, anatomy/optical negative prompt, and dynamic shift (~4 MP, 32-aligned).": "25 步 ER-SDE/beta + 前 75% 渐退 CFG 1.6 + 动态 shift（约 4 MP，32 对齐），内置多人肢体与光学画质负向防护。",
         "25-step Euler/simple 1 MP native canvas for rapid layout and prompt iteration.": "25 步 Euler/simple 1 MP 轻量画布，适合快速构图与提示词试错。",
+        "30-step ER-SDE/beta with 75% tapered CFG 1.6 for dense multi-person scenes, fine fabrics, and hand-held props (~4 MP, 32-aligned).": "30 步 ER-SDE/beta + 前 75% 渐退 CFG 1.6，适合多人互动、精细织物与手持道具场景（约 4 MP，32 对齐）。",
         "Balanced · 1 MP fast": "轻量 · 1 MP 快速",
-        "Higher-step 35-step Euler/beta CFG-free 2K native render (~4 MP) for dense scenes and text.": "35 步 Euler/beta 无 CFG 原生 2K 高细节渲染（约 4 MP），适合复杂场景与文字。",
-        "Native 2K HQ · 35 steps": "原生 2K 精修 · 35 步",
+        "Fine Cinema · 1.5 MP fast": "电影精微 · 1.5 MP 快速",
+        "Fine Cinema · 2K": "电影精微 · 原生 2K",
+        "Fine Cinema · 2K HQ": "电影精微 · 2K 精修",
         "Native 2K · ~4 MP": "原生 2K · 约 4 MP",
         "Official 25-step Euler/simple CFG-free 2K native preset (~4 MP, 32-aligned).": "官方 25 步 Euler/simple 无 CFG 原生 2K 推荐配置（约 4 MP，32 对齐）。",
-        "Qwen Image 2.1: 25 steps, Euler, simple schedule, CFG 1 (raise CFG only when using negative prompt).": "Qwen Image 2.1：25 步，Euler，simple 调度，CFG 1（仅在使用负面提示词时调高 CFG）。",
+        "Qwen Image 2.1: 25 steps Euler/simple (CFG 1) for fast stock renders, or 25–30 steps ER-SDE/beta with 75% tapered CFG 1.6 for Fine Cinema and negative prompts.": "Qwen Image 2.1：原生无 CFG 推荐 25 步 Euler/simple（CFG 1）；电影精微画质与负向提示词推荐 25–30 步 ER-SDE/beta，搭配前 75% 渐退 CFG 1.6。",
         "Remove background": "一键去背景"
       }
     },
@@ -4462,7 +4684,7 @@
     "cfg_free_tasks": [],
     "composer": {
       "fixed_steps": null,
-      "steps_hint": "Qwen Image 2.1: 25 steps, Euler, simple schedule, CFG 1 (raise CFG only when using negative prompt).",
+      "steps_hint": "Qwen Image 2.1: 25 steps Euler/simple (CFG 1) for fast stock renders, or 25–30 steps ER-SDE/beta with 75% tapered CFG 1.6 for Fine Cinema and negative prompts.",
       "steps_hints": {},
       "steps_max": 50,
       "steps_min": 4,
@@ -4474,7 +4696,7 @@
     "decode_vae_labels": {},
     "decode_vaes": [],
     "default_cfg": 1.0,
-    "default_negative_prompt": "",
+    "default_negative_prompt": "plastic airbrushed skin, CGI 3D render, oversaturated HDR, flat flash lighting, extra fingers, extra hands, fused fingers, missing limbs, extra limbs, merged bodies, fused arms, shared limbs between people, floating objects, floating hands, deformed anatomy, watermark, text overlay, black bars, letterbox",
     "default_sampler": "euler",
     "default_scheduler": "simple",
     "default_steps": 25,
@@ -4506,6 +4728,333 @@
     "model_badge": "BF16",
     "model_label": "Local Finetune",
     "model_presets": [
+      {
+        "cfg": 1.6,
+        "description": "25-step ER-SDE/beta with 75% tapered CFG 1.6, anatomy/optical negative prompt, and dynamic shift (~4 MP, 32-aligned).",
+        "enhancement_preset": "base-only",
+        "id": "fine-cinema-2k",
+        "label": "Fine Cinema · 2K",
+        "long_side": null,
+        "loras": null,
+        "megapixels": 4.0,
+        "negative_prompt": "plastic airbrushed skin, CGI 3D render, oversaturated HDR, flat flash lighting, extra fingers, extra hands, fused fingers, missing limbs, extra limbs, merged bodies, fused arms, shared limbs between people, floating objects, floating hands, deformed anatomy, watermark, text overlay, black bars, letterbox",
+        "sampler": "er_sde",
+        "scheduler": "beta",
+        "sizes": [
+          {
+            "height": 2048,
+            "label": "Square",
+            "orientation": "square",
+            "ratio": "1:1",
+            "width": 2048
+          },
+          {
+            "height": 2496,
+            "label": "Portrait Photo",
+            "orientation": "portrait",
+            "ratio": "2:3",
+            "width": 1664
+          },
+          {
+            "height": 1664,
+            "label": "Photo",
+            "orientation": "landscape",
+            "ratio": "3:2",
+            "width": 2496
+          },
+          {
+            "height": 2368,
+            "label": "Portrait Standard",
+            "orientation": "portrait",
+            "ratio": "3:4",
+            "width": 1760
+          },
+          {
+            "height": 1760,
+            "label": "Standard",
+            "orientation": "landscape",
+            "ratio": "4:3",
+            "width": 2368
+          },
+          {
+            "height": 2304,
+            "label": "Portrait Social",
+            "orientation": "portrait",
+            "ratio": "4:5",
+            "width": 1824
+          },
+          {
+            "height": 1824,
+            "label": "Social",
+            "orientation": "landscape",
+            "ratio": "5:4",
+            "width": 2304
+          },
+          {
+            "height": 2656,
+            "label": "Tall Portrait",
+            "orientation": "portrait",
+            "ratio": "3:5",
+            "width": 1600
+          },
+          {
+            "height": 1600,
+            "label": "Wide Photo",
+            "orientation": "landscape",
+            "ratio": "5:3",
+            "width": 2656
+          },
+          {
+            "height": 2720,
+            "label": "Portrait Widescreen",
+            "orientation": "portrait",
+            "ratio": "9:16",
+            "width": 1536
+          },
+          {
+            "height": 1536,
+            "label": "Widescreen",
+            "orientation": "landscape",
+            "ratio": "16:9",
+            "width": 2720
+          },
+          {
+            "height": 3136,
+            "label": "Portrait Ultrawide",
+            "orientation": "portrait",
+            "ratio": "9:21",
+            "width": 1344
+          },
+          {
+            "height": 1344,
+            "label": "Ultrawide",
+            "orientation": "landscape",
+            "ratio": "21:9",
+            "width": 3136
+          }
+        ],
+        "steps": 25,
+        "toggles": {},
+        "workflow": null
+      },
+      {
+        "cfg": 1.6,
+        "description": "30-step ER-SDE/beta with 75% tapered CFG 1.6 for dense multi-person scenes, fine fabrics, and hand-held props (~4 MP, 32-aligned).",
+        "enhancement_preset": "base-only",
+        "id": "fine-cinema-2k-hq",
+        "label": "Fine Cinema · 2K HQ",
+        "long_side": null,
+        "loras": null,
+        "megapixels": 4.0,
+        "negative_prompt": "plastic airbrushed skin, CGI 3D render, oversaturated HDR, flat flash lighting, extra fingers, extra hands, fused fingers, missing limbs, extra limbs, merged bodies, fused arms, shared limbs between people, floating objects, floating hands, deformed anatomy, watermark, text overlay, black bars, letterbox",
+        "sampler": "er_sde",
+        "scheduler": "beta",
+        "sizes": [
+          {
+            "height": 2048,
+            "label": "Square",
+            "orientation": "square",
+            "ratio": "1:1",
+            "width": 2048
+          },
+          {
+            "height": 2496,
+            "label": "Portrait Photo",
+            "orientation": "portrait",
+            "ratio": "2:3",
+            "width": 1664
+          },
+          {
+            "height": 1664,
+            "label": "Photo",
+            "orientation": "landscape",
+            "ratio": "3:2",
+            "width": 2496
+          },
+          {
+            "height": 2368,
+            "label": "Portrait Standard",
+            "orientation": "portrait",
+            "ratio": "3:4",
+            "width": 1760
+          },
+          {
+            "height": 1760,
+            "label": "Standard",
+            "orientation": "landscape",
+            "ratio": "4:3",
+            "width": 2368
+          },
+          {
+            "height": 2304,
+            "label": "Portrait Social",
+            "orientation": "portrait",
+            "ratio": "4:5",
+            "width": 1824
+          },
+          {
+            "height": 1824,
+            "label": "Social",
+            "orientation": "landscape",
+            "ratio": "5:4",
+            "width": 2304
+          },
+          {
+            "height": 2656,
+            "label": "Tall Portrait",
+            "orientation": "portrait",
+            "ratio": "3:5",
+            "width": 1600
+          },
+          {
+            "height": 1600,
+            "label": "Wide Photo",
+            "orientation": "landscape",
+            "ratio": "5:3",
+            "width": 2656
+          },
+          {
+            "height": 2720,
+            "label": "Portrait Widescreen",
+            "orientation": "portrait",
+            "ratio": "9:16",
+            "width": 1536
+          },
+          {
+            "height": 1536,
+            "label": "Widescreen",
+            "orientation": "landscape",
+            "ratio": "16:9",
+            "width": 2720
+          },
+          {
+            "height": 3136,
+            "label": "Portrait Ultrawide",
+            "orientation": "portrait",
+            "ratio": "9:21",
+            "width": 1344
+          },
+          {
+            "height": 1344,
+            "label": "Ultrawide",
+            "orientation": "landscape",
+            "ratio": "21:9",
+            "width": 3136
+          }
+        ],
+        "steps": 30,
+        "toggles": {},
+        "workflow": null
+      },
+      {
+        "cfg": 1.6,
+        "description": "25-step ER-SDE/beta with 75% tapered CFG 1.6 at ~1.5 MP for fast cinematic framing and style iteration.",
+        "enhancement_preset": "base-only",
+        "id": "fine-cinema-1.5mp",
+        "label": "Fine Cinema · 1.5 MP fast",
+        "long_side": null,
+        "loras": null,
+        "megapixels": 1.5,
+        "negative_prompt": "plastic airbrushed skin, CGI 3D render, oversaturated HDR, flat flash lighting, extra fingers, extra hands, fused fingers, missing limbs, extra limbs, merged bodies, fused arms, shared limbs between people, floating objects, floating hands, deformed anatomy, watermark, text overlay, black bars, letterbox",
+        "sampler": "er_sde",
+        "scheduler": "beta",
+        "sizes": [
+          {
+            "height": 1248,
+            "label": "Square",
+            "orientation": "square",
+            "ratio": "1:1",
+            "width": 1248
+          },
+          {
+            "height": 1536,
+            "label": "Portrait Photo",
+            "orientation": "portrait",
+            "ratio": "2:3",
+            "width": 1024
+          },
+          {
+            "height": 1024,
+            "label": "Photo",
+            "orientation": "landscape",
+            "ratio": "3:2",
+            "width": 1536
+          },
+          {
+            "height": 1440,
+            "label": "Portrait Standard",
+            "orientation": "portrait",
+            "ratio": "3:4",
+            "width": 1088
+          },
+          {
+            "height": 1088,
+            "label": "Standard",
+            "orientation": "landscape",
+            "ratio": "4:3",
+            "width": 1440
+          },
+          {
+            "height": 1408,
+            "label": "Portrait Social",
+            "orientation": "portrait",
+            "ratio": "4:5",
+            "width": 1120
+          },
+          {
+            "height": 1120,
+            "label": "Social",
+            "orientation": "landscape",
+            "ratio": "5:4",
+            "width": 1408
+          },
+          {
+            "height": 1632,
+            "label": "Tall Portrait",
+            "orientation": "portrait",
+            "ratio": "3:5",
+            "width": 960
+          },
+          {
+            "height": 960,
+            "label": "Wide Photo",
+            "orientation": "landscape",
+            "ratio": "5:3",
+            "width": 1632
+          },
+          {
+            "height": 1664,
+            "label": "Portrait Widescreen",
+            "orientation": "portrait",
+            "ratio": "9:16",
+            "width": 928
+          },
+          {
+            "height": 928,
+            "label": "Widescreen",
+            "orientation": "landscape",
+            "ratio": "16:9",
+            "width": 1664
+          },
+          {
+            "height": 1920,
+            "label": "Portrait Ultrawide",
+            "orientation": "portrait",
+            "ratio": "9:21",
+            "width": 832
+          },
+          {
+            "height": 832,
+            "label": "Ultrawide",
+            "orientation": "landscape",
+            "ratio": "21:9",
+            "width": 1920
+          }
+        ],
+        "steps": 25,
+        "toggles": {},
+        "workflow": null
+      },
       {
         "cfg": 1.0,
         "description": "Official 25-step Euler/simple CFG-free 2K native preset (~4 MP, 32-aligned).",
@@ -4612,115 +5161,6 @@
           }
         ],
         "steps": 25,
-        "toggles": {},
-        "workflow": null
-      },
-      {
-        "cfg": 1.0,
-        "description": "Higher-step 35-step Euler/beta CFG-free 2K native render (~4 MP) for dense scenes and text.",
-        "enhancement_preset": "base-only",
-        "id": "native-2k-hq",
-        "label": "Native 2K HQ · 35 steps",
-        "long_side": null,
-        "loras": null,
-        "megapixels": 4.0,
-        "negative_prompt": null,
-        "sampler": "euler",
-        "scheduler": "beta",
-        "sizes": [
-          {
-            "height": 2048,
-            "label": "Square",
-            "orientation": "square",
-            "ratio": "1:1",
-            "width": 2048
-          },
-          {
-            "height": 2496,
-            "label": "Portrait Photo",
-            "orientation": "portrait",
-            "ratio": "2:3",
-            "width": 1664
-          },
-          {
-            "height": 1664,
-            "label": "Photo",
-            "orientation": "landscape",
-            "ratio": "3:2",
-            "width": 2496
-          },
-          {
-            "height": 2368,
-            "label": "Portrait Standard",
-            "orientation": "portrait",
-            "ratio": "3:4",
-            "width": 1760
-          },
-          {
-            "height": 1760,
-            "label": "Standard",
-            "orientation": "landscape",
-            "ratio": "4:3",
-            "width": 2368
-          },
-          {
-            "height": 2304,
-            "label": "Portrait Social",
-            "orientation": "portrait",
-            "ratio": "4:5",
-            "width": 1824
-          },
-          {
-            "height": 1824,
-            "label": "Social",
-            "orientation": "landscape",
-            "ratio": "5:4",
-            "width": 2304
-          },
-          {
-            "height": 2656,
-            "label": "Tall Portrait",
-            "orientation": "portrait",
-            "ratio": "3:5",
-            "width": 1600
-          },
-          {
-            "height": 1600,
-            "label": "Wide Photo",
-            "orientation": "landscape",
-            "ratio": "5:3",
-            "width": 2656
-          },
-          {
-            "height": 2720,
-            "label": "Portrait Widescreen",
-            "orientation": "portrait",
-            "ratio": "9:16",
-            "width": 1536
-          },
-          {
-            "height": 1536,
-            "label": "Widescreen",
-            "orientation": "landscape",
-            "ratio": "16:9",
-            "width": 2720
-          },
-          {
-            "height": 3136,
-            "label": "Portrait Ultrawide",
-            "orientation": "portrait",
-            "ratio": "9:21",
-            "width": 1344
-          },
-          {
-            "height": 1344,
-            "label": "Ultrawide",
-            "orientation": "landscape",
-            "ratio": "21:9",
-            "width": 3136
-          }
-        ],
-        "steps": 35,
         "toggles": {},
         "workflow": null
       },
@@ -4930,13 +5370,17 @@
     ],
     "translations": {
       "zh-CN": {
+        "25-step ER-SDE/beta with 75% tapered CFG 1.6 at ~1.5 MP for fast cinematic framing and style iteration.": "25 步 ER-SDE/beta + 前 75% 渐退 CFG 1.6 的约 1.5 MP 画布，适合快速电影构图与风格试错。",
+        "25-step ER-SDE/beta with 75% tapered CFG 1.6, anatomy/optical negative prompt, and dynamic shift (~4 MP, 32-aligned).": "25 步 ER-SDE/beta + 前 75% 渐退 CFG 1.6 + 动态 shift（约 4 MP，32 对齐），内置多人肢体与光学画质负向防护。",
         "25-step Euler/simple 1 MP native canvas for rapid layout and prompt iteration.": "25 步 Euler/simple 1 MP 轻量画布，适合快速构图与提示词试错。",
+        "30-step ER-SDE/beta with 75% tapered CFG 1.6 for dense multi-person scenes, fine fabrics, and hand-held props (~4 MP, 32-aligned).": "30 步 ER-SDE/beta + 前 75% 渐退 CFG 1.6，适合多人互动、精细织物与手持道具场景（约 4 MP，32 对齐）。",
         "Balanced · 1 MP fast": "轻量 · 1 MP 快速",
-        "Higher-step 35-step Euler/beta CFG-free 2K native render (~4 MP) for dense scenes and text.": "35 步 Euler/beta 无 CFG 原生 2K 高细节渲染（约 4 MP），适合复杂场景与文字。",
-        "Native 2K HQ · 35 steps": "原生 2K 精修 · 35 步",
+        "Fine Cinema · 1.5 MP fast": "电影精微 · 1.5 MP 快速",
+        "Fine Cinema · 2K": "电影精微 · 原生 2K",
+        "Fine Cinema · 2K HQ": "电影精微 · 2K 精修",
         "Native 2K · ~4 MP": "原生 2K · 约 4 MP",
         "Official 25-step Euler/simple CFG-free 2K native preset (~4 MP, 32-aligned).": "官方 25 步 Euler/simple 无 CFG 原生 2K 推荐配置（约 4 MP，32 对齐）。",
-        "Qwen Image 2.1: 25 steps, Euler, simple schedule, CFG 1 (raise CFG only when using negative prompt).": "Qwen Image 2.1：25 步，Euler，simple 调度，CFG 1（仅在使用负面提示词时调高 CFG）。",
+        "Qwen Image 2.1: 25 steps Euler/simple (CFG 1) for fast stock renders, or 25–30 steps ER-SDE/beta with 75% tapered CFG 1.6 for Fine Cinema and negative prompts.": "Qwen Image 2.1：原生无 CFG 推荐 25 步 Euler/simple（CFG 1）；电影精微画质与负向提示词推荐 25–30 步 ER-SDE/beta，搭配前 75% 渐退 CFG 1.6。",
         "Remove background": "一键去背景"
       }
     },
