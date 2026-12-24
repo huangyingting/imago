@@ -73,9 +73,15 @@ export function maskHasPaint(mask: HTMLCanvasElement | null): boolean {
   if (!mask || mask.width <= 0 || mask.height <= 0) return false;
   const ctx = context(mask);
   if (!ctx) return false;
-  const data = ctx.getImageData(0, 0, mask.width, mask.height).data;
-  for (let i = 0; i < data.length; i += 4) {
-    if (data[i] > MASK_THRESHOLD || data[i + 1] > MASK_THRESHOLD || data[i + 2] > MASK_THRESHOLD) {
+  // One 32-bit word per pixel: red in the low byte, then green and blue.
+  const words = new Uint32Array(ctx.getImageData(0, 0, mask.width, mask.height).data.buffer);
+  for (let i = 0; i < words.length; i++) {
+    const word = words[i];
+    if (
+      (word & 0xff) > MASK_THRESHOLD
+      || ((word >>> 8) & 0xff) > MASK_THRESHOLD
+      || ((word >>> 16) & 0xff) > MASK_THRESHOLD
+    ) {
       return true;
     }
   }
@@ -89,13 +95,9 @@ export function binaryMask(mask: HTMLCanvasElement): HTMLCanvasElement {
   const target = out.getContext("2d");
   if (!source || !target) return out;
   const image = source.getImageData(0, 0, mask.width, mask.height);
-  const pixels = image.data;
-  for (let i = 0; i < pixels.length; i += 4) {
-    const value = pixels[i] > MASK_THRESHOLD ? 255 : 0;
-    pixels[i] = value;
-    pixels[i + 1] = value;
-    pixels[i + 2] = value;
-    pixels[i + 3] = 255;
+  const words = new Uint32Array(image.data.buffer);
+  for (let i = 0; i < words.length; i++) {
+    words[i] = (words[i] & 0xff) > MASK_THRESHOLD ? 0xffffffff : 0xff000000;
   }
   target.putImageData(image, 0, 0);
   return out;
@@ -120,17 +122,16 @@ export function tintMask(
   const right = Math.min(width, Math.ceil(rect ? rect.x + rect.width : width));
   const bottom = Math.min(height, Math.ceil(rect ? rect.y + rect.height : height));
   if (right <= left || bottom <= top) return;
-  const source = mask.getImageData(left, top, right - left, bottom - top).data;
+  const source = new Uint32Array(mask.getImageData(left, top, right - left, bottom - top).data.buffer);
   const tint = target.createImageData(right - left, bottom - top);
-  const pixels = tint.data;
-  for (let i = 0; i < source.length; i += 4) {
-    const value = source[i];
-    if (value > MASK_THRESHOLD) {
-      pixels[i] = rgb[0];
-      pixels[i + 1] = rgb[1];
-      pixels[i + 2] = rgb[2];
-      pixels[i + 3] = Math.round((value / 255) * maxAlpha);
-    }
+  const out = new Uint32Array(tint.data.buffer);
+  // Each mask value's tinted pixel, as one 32-bit word (alpha in the high byte).
+  const lookup = new Uint32Array(256);
+  for (let value = MASK_THRESHOLD + 1; value < 256; value++) {
+    lookup[value] = ((Math.round((value / 255) * maxAlpha) << 24) | (rgb[2] << 16) | (rgb[1] << 8) | rgb[0]) >>> 0;
+  }
+  for (let i = 0; i < source.length; i++) {
+    out[i] = lookup[source[i] & 0xff];
   }
   target.putImageData(tint, left, top);
 }
