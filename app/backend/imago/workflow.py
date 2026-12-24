@@ -1064,14 +1064,22 @@ def _redraw(
     if reuse:
         backend, runtime = base
         descriptor = backend.descriptor
-        negative_prompt = cfg.negative_prompt
         negative_guidance = cfg.negative_guidance_strength
+        negative_prompt = cfg.resolve_effective_negative_prompt(
+            cfg.negative_prompt,
+            cfg_scale=float(params.cfg),
+            negative_guidance_strength=negative_guidance,
+        )
     else:
         descriptor = descriptor_for(backend_for_model(cfg.model_root, refine_model))
         multiple = descriptor.resolution.multiple
         # The job's negative prompt, else the refine model's own default.
-        negative_prompt = cfg.negative_prompt or descriptor.default_negative_prompt
         negative_guidance = 0.0
+        negative_prompt = cfg.resolve_effective_negative_prompt(
+            cfg.negative_prompt or descriptor.default_negative_prompt,
+            cfg_scale=float(params.cfg),
+            negative_guidance_strength=negative_guidance,
+        )
         settings = redraw_settings(descriptor, refine_model, refine_loras)
         settings.update(
             width=max(multiple, (width // multiple) * multiple),

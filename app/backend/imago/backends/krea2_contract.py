@@ -8,6 +8,7 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
+from ..limits import BASE_ONLY_PRESET
 from .base import (
     VisualRelayMode,
     SamplingPreset,
@@ -23,6 +24,7 @@ from .base import (
     ExpansionPrompt,
     ImageRole,
     LicensePolicy,
+    ModelPreset,
     ReferenceMode,
     RefineDefaults,
     RefineTiling,
@@ -149,6 +151,57 @@ VISUAL_RELAY_MODES = {
         "Fidelity", "Slower. Adds identity guidance to preserve the subject more closely.", clean_latent=True,
     ),
 }
+MODEL_PRESETS = (
+    ModelPreset(
+        id="standard-2k",
+        label="Standard · 2K base",
+        description="Tuned 8-step ER-SDE/simple baseline at 2048px long side without post-upscaling.",
+        workflow=STANDARD.id,
+        steps=STANDARD.steps,
+        cfg=STANDARD.cfg,
+        sampler=STANDARD.sampler,
+        scheduler=STANDARD.scheduler,
+        long_side=2048,
+        enhancement_preset=BASE_ONLY_PRESET,
+    ),
+    ModelPreset(
+        id="detail-4k",
+        label="Detail · 4K (SeedVR2 + Blend)",
+        description="Tuned 8-step 2K base paired with SeedVR2 + Blend 4K finishing for crisp fine textures.",
+        workflow=STANDARD.id,
+        steps=STANDARD.steps,
+        cfg=STANDARD.cfg,
+        sampler=STANDARD.sampler,
+        scheduler=STANDARD.scheduler,
+        long_side=2048,
+        enhancement_preset="seedvr2-blend",
+    ),
+    ModelPreset(
+        id="fast-4step",
+        label="Fast · 4-step draft",
+        description="Fixed 4-step distilled Euler/simple program at 2048px long side for quick iteration.",
+        workflow=FAST.id,
+        steps=FAST.steps,
+        cfg=FAST.cfg,
+        sampler=FAST.sampler,
+        scheduler=FAST.scheduler,
+        long_side=2048,
+        enhancement_preset=BASE_ONLY_PRESET,
+    ),
+    ModelPreset(
+        id="explore",
+        label="Explore · 8-step diverse",
+        description="Fixed 8-step SDA diversity program without creative LoRAs for broader visual variation.",
+        workflow=EXPLORE.id,
+        steps=EXPLORE.steps,
+        cfg=EXPLORE.cfg,
+        sampler=EXPLORE.sampler,
+        scheduler=EXPLORE.scheduler,
+        long_side=2048,
+        loras=(),
+        enhancement_preset=BASE_ONLY_PRESET,
+    ),
+)
 TRANSLATIONS = {
     "zh-CN": {
         FAST.label: f"快速 · {FAST.steps} 步加速",
@@ -166,6 +219,14 @@ TRANSLATIONS = {
         VISUAL_RELAY_MODES["fidelity"].label: "高保真转换",
         VISUAL_RELAY_MODES["fast"].description: "速度更快；使用参考图和深度引导保留构图。",
         VISUAL_RELAY_MODES["fidelity"].description: "速度较慢；增加身份引导，更准确地保留主体。",
+        MODEL_PRESETS[0].label: "标准 · 2K 底图",
+        MODEL_PRESETS[0].description: "调优后的 8 步 ER-SDE/simple 基线（2048px 长边），不做后期放大。",
+        MODEL_PRESETS[1].label: "细节 · 4K（SeedVR2 + 混合）",
+        MODEL_PRESETS[1].description: "8 步 2K 底图搭配 SeedVR2 + 细节混合 4K 输出，纹理锐利自然。",
+        MODEL_PRESETS[2].label: "极速 · 4 步草稿",
+        MODEL_PRESETS[2].description: "固定 4 步蒸馏 Euler/simple 快速草稿（2048px 长边），便于高速迭代。",
+        MODEL_PRESETS[3].label: "探索 · 8 步多样化",
+        MODEL_PRESETS[3].description: "固定 8 步 SDA 多样化采样（不叠加创意 LoRA），适合发散构图探索。",
     },
 }
 
@@ -592,6 +653,7 @@ DESCRIPTOR = BackendDescriptor(
         steps_hint=STEPS_HINT,
     ),
     sampling_presets=KREA2_SAMPLING_PRESETS,
+    model_presets=MODEL_PRESETS,
     robustness_pairs=(
         ("euler", "beta"), ("heunpp2", "simple"), ("exp_heun_2_x0", "sgm_uniform"), ("dpmpp_sde_gpu", "simple"),
     ),

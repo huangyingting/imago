@@ -850,10 +850,13 @@ describe("Composer model selection", () => {
     await openMenu(harness, "model");
     await chooseOption(harness, model.replace(/\.safetensors$/, ""));
     const modelField = harness.container.querySelector("#model")?.closest(".field");
+    const presetField = harness.container.querySelector("#model-preset")?.closest(".field");
     const workflowField = harness.container.querySelector("#model-workflow")?.closest(".field");
     const framingField = harness.container.querySelector("#size-preset")?.closest(".field");
+    expect(presetField).toBeInstanceOf(HTMLElement);
     expect(workflowField).toBeInstanceOf(HTMLElement);
-    expect(modelField?.nextElementSibling).toBe(framingField);
+    expect(modelField?.nextElementSibling).toBe(presetField);
+    expect(presetField?.nextElementSibling).toBe(framingField);
     // The workflow follows the framing (after the style look the service offers).
     expect(
       framingField!.compareDocumentPosition(workflowField!) & Node.DOCUMENT_POSITION_FOLLOWING,

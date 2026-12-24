@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 
+from ..limits import BASE_ONLY_PRESET
 from ..models.flux2_vae import (
     FLUX2_DECODE_PER_PIXEL,
     FLUX2_LATENT_ARCH,
@@ -24,6 +25,8 @@ from .base import (
     CheckpointSignature,
     ComposerPolicy,
     LicensePolicy,
+    ModelPreset,
+    ModelPresetLora,
     RefineDefaults,
     RefineTiling,
     ResolutionPolicy,
@@ -59,8 +62,25 @@ class MossProtocol:
 
 DEFAULT_MOSS_NEGATIVE_PROMPT = (
     "Amputee, severed hands, severed feet, twisted arms, twisted legs, "
-    "multiple arms, multiple thighs, extra fingers, fused fingers, melted limbs, "
+    "multiple arms, multiple thighs, extra limbs, extra arms, extra legs, "
+    "extra hands, extra feet, missing limbs, floating limbs, disconnected hands, "
+    "merged bodies, conjoined limbs, fused arms, fused legs, fused hands, "
+    "shared limbs between people, tangled distorted limbs, extra fingers, "
+    "missing fingers, fused fingers, mutated hands, backwards elbows, "
+    "backwards knees, dislocated joints, melted limbs, anatomically impossible limbs, "
     "worst quality, bad anatomy, watermark, jpeg artifacts"
+)
+#: Issue #250 anti-roughness / anti-letterbox cinema negative prompt; begins
+#: verbatim with ``DEFAULT_MOSS_NEGATIVE_PROMPT`` so the Studio's built-in
+#: single- and multi-person anatomy filter stays active.
+FINE_CINEMA_NEGATIVE_PROMPT = (
+    f"{DEFAULT_MOSS_NEGATIVE_PROMPT}, "
+    "letterbox, black bars, cinema bars, harsh digital sharpening, halos, "
+    "oversharpened micro-noise, coarse film grain, gritty noise, blotchy rough skin, "
+    "posterized shadows, plastic airbrushed skin"
+)
+ATMOSPHERIC_PHOTOGRAPHY_LORA = (
+    "moss_image/styles/moss-atmospheric-photography__v1.0.0.safetensors"
 )
 
 #: Every MOSS workflow's framings.
@@ -113,6 +133,98 @@ FAST_STEPS_HINT = (
     "when pairing with character LoRAs."
 )
 DMD_STEPS_HINT = f"MOSS DMD: {DMD_STEPS} steps, no CFG, Euler, shift {SHIFT:g}."
+
+MODEL_PRESETS = (
+    ModelPreset(
+        id="balanced",
+        label="Balanced · 2 MP",
+        description="Universal 25-step ER-SDE/beta baseline at 2 MP (CFG 3.0) with built-in anatomy protection.",
+        workflow=STANDARD.id,
+        steps=STANDARD.steps,
+        cfg=STANDARD.cfg,
+        sampler=STANDARD.sampler,
+        scheduler=STANDARD.scheduler,
+        megapixels=SIZE_PRESETS.megapixels,
+        negative_prompt=DEFAULT_MOSS_NEGATIVE_PROMPT,
+        loras=(),
+        enhancement_preset=BASE_ONLY_PRESET,
+    ),
+    ModelPreset(
+        id="fine-cinema-base",
+        label="Fine Cinema · 3 MP base",
+        description=(
+            "Issue #250 cinema quality recipe: 3 MP native base, 30 steps, CFG 2.8 "
+            "(stronger multi-person anatomy guidance), subtle Atmospheric Photography "
+            "LoRA (0.15), and anti-roughness negative prompt."
+        ),
+        workflow=STANDARD.id,
+        steps=30,
+        cfg=2.8,
+        sampler="er_sde",
+        scheduler="beta",
+        megapixels=3.0,
+        negative_prompt=FINE_CINEMA_NEGATIVE_PROMPT,
+        loras=(ModelPresetLora(ATMOSPHERIC_PHOTOGRAPHY_LORA, 0.15),),
+        enhancement_preset=BASE_ONLY_PRESET,
+    ),
+    ModelPreset(
+        id="fine-cinema-4k",
+        label="Fine Cinema · 4K (SeedVR2 + Blend)",
+        description=(
+            "Issue #250 cinema quality recipe (CFG 2.8, light 0.15 atmospheric LoRA) "
+            "paired with SeedVR2 + Blend 4K finishing for silky fine-grained detail."
+        ),
+        workflow=STANDARD.id,
+        steps=30,
+        cfg=2.8,
+        sampler="er_sde",
+        scheduler="beta",
+        megapixels=3.0,
+        negative_prompt=FINE_CINEMA_NEGATIVE_PROMPT,
+        loras=(ModelPresetLora(ATMOSPHERIC_PHOTOGRAPHY_LORA, 0.15),),
+        enhancement_preset="seedvr2-blend",
+    ),
+    ModelPreset(
+        id="fast-draft",
+        label="Fast Draft · 12-step DMD",
+        description="Semi-distilled 12-step ER-SDE/simple workflow at 2 MP for rapid iteration (~4.5s base).",
+        workflow=FAST.id,
+        steps=FAST.steps,
+        cfg=FAST.cfg,
+        sampler=FAST.sampler,
+        scheduler=FAST.scheduler,
+        megapixels=SIZE_PRESETS.megapixels,
+        negative_prompt=DEFAULT_MOSS_NEGATIVE_PROMPT,
+        loras=(),
+        enhancement_preset=BASE_ONLY_PRESET,
+    ),
+)
+
+DMD_MODEL_PRESETS = (
+    ModelPreset(
+        id="fast-2mp",
+        label="Fast · 2 MP base",
+        description="Fixed 8-step CFG-free DMD distillation at 2 MP without post-upscaling.",
+        steps=DMD_STEPS,
+        cfg=1.0,
+        sampler=DMD_SAMPLER,
+        scheduler=DMD_SCHEDULER,
+        megapixels=SIZE_PRESETS.megapixels,
+        enhancement_preset=BASE_ONLY_PRESET,
+    ),
+    ModelPreset(
+        id="fast-4k",
+        label="Fast + 4K (SeedVR2 + Blend)",
+        description="8-step 2 MP DMD base paired with SeedVR2 + Blend 4K upscaling.",
+        steps=DMD_STEPS,
+        cfg=1.0,
+        sampler=DMD_SAMPLER,
+        scheduler=DMD_SCHEDULER,
+        megapixels=SIZE_PRESETS.megapixels,
+        enhancement_preset="seedvr2-blend",
+    ),
+)
+
 TRANSLATIONS = {
     "zh-CN": {
         STANDARD_LABEL: f"标准（{STANDARD.steps} 步推荐）",
@@ -132,10 +244,24 @@ TRANSLATIONS = {
             f"CFG {FAST.cfg:g}，ER-SDE，{FAST.scheduler} 调度（底图约 4.5s）；"
             "搭配人物 LoRA 时可调高至 16-20 步。"
         ),
+        MODEL_PRESETS[0].label: "均衡 · 2 MP 基础",
+        MODEL_PRESETS[0].description: "通用 25 步 ER-SDE/beta 基础配置，2 MP 原生画布（CFG 3.0）并启用单人及多人肢体防畸变负向保护。",
+        MODEL_PRESETS[1].label: "电影精微 · 3 MP 底图",
+        MODEL_PRESETS[1].description: "实测电影精细画质方案（#250）：3 MP 原生底图、30 步、CFG 2.8（增强多人肢体约束）、轻度氛围摄影 LoRA（0.15）及防粗糙负向词。",
+        MODEL_PRESETS[2].label: "电影精微 · 4K（SeedVR2 + 混合）",
+        MODEL_PRESETS[2].description: "实测电影精细画质方案（CFG 2.8、轻度 0.15 氛围 LoRA）搭配 SeedVR2 + 细节混合 4K 输出，细腻无粗糙噪点。",
+        MODEL_PRESETS[3].label: "快速草稿 · 12 步 DMD",
+        MODEL_PRESETS[3].description: "12 步半蒸馏 ER-SDE/simple 快速方案，2 MP 画布快速出图试错（底图约 4.5s）。",
     },
 }
 DMD_TRANSLATIONS = {
-    "zh-CN": {DMD_STEPS_HINT: f"MOSS DMD：{DMD_STEPS} 步，无 CFG，Euler，偏移 {SHIFT:g}。"},
+    "zh-CN": {
+        DMD_STEPS_HINT: f"MOSS DMD：{DMD_STEPS} 步，无 CFG，Euler，偏移 {SHIFT:g}。",
+        DMD_MODEL_PRESETS[0].label: "极速 · 2 MP 底图",
+        DMD_MODEL_PRESETS[0].description: "固定 8 步无 CFG DMD 蒸馏底图（2 MP），不做后期放大。",
+        DMD_MODEL_PRESETS[1].label: "极速 + 4K（SeedVR2 + 混合）",
+        DMD_MODEL_PRESETS[1].description: "8 步 2 MP DMD 底图搭配 SeedVR2 + 细节混合 4K 放大。",
+    },
 }
 
 
@@ -181,6 +307,7 @@ DESCRIPTOR = BackendDescriptor(
     default_steps=STANDARD.steps,
     default_cfg=STANDARD.cfg,
     size_presets=SIZE_PRESETS,
+    model_presets=MODEL_PRESETS,
     composer=ComposerPolicy(
         workflow_param="workflow", workflow_label=WORKFLOW_LABEL,
         workflow_hint=WORKFLOW_HINT,
@@ -251,6 +378,7 @@ DMD_DESCRIPTOR = replace(
     lora_formats=(),
     default_negative_prompt="",
     size_presets=None,
+    model_presets=DMD_MODEL_PRESETS,
     capabilities=(
         CAPABILITIES[0],
         CapabilityContract(

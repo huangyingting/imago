@@ -1,4 +1,4 @@
-"""Curated, empirically validated HD prompt style prefix presets."""
+"""Curated, empirically validated HD prompt style presets (prefix, suffix, negative)."""
 
 from __future__ import annotations
 
@@ -6,6 +6,26 @@ from dataclasses import dataclass
 from typing import Any
 
 MAX_PROMPT_PREFIX_LENGTH = 2_048
+
+#: Empirically validated large-format 65mm master optical quality suffix shared
+#: across all 16 cinema presets so top-tier sharpness, natural skin pores, crisp
+#: eye catchlights, and silky highlight roll-off come first before style grading.
+_MASTER_IQ_SUFFIX = (
+    "Edge-to-edge full-frame theatrical master still with no letterbox bars; "
+    "pristine noise-free optical micro-contrast, lifelike natural skin pores "
+    "and crisp eye catchlights, silky smooth highlight roll-off, rich finely "
+    "resolved fabric and hair detail without harsh digital sharpening."
+)
+#: Concise high-signal master IQ negative shared by every preset on CFG runs —
+#: removes coarse grain, oversharpening halos, plastic airbrushing, pitch-black
+#: face murk, letterbox bars, and non-photoreal drift while staying compact.
+_MASTER_IQ_NEGATIVE = (
+    "letterbox, black bars, cinema bars, coarse film grain, heavy noise, "
+    "oversharpened micro-noise, harsh digital sharpening, ringing halos, "
+    "blotchy rough skin, plastic airbrushed skin, waxy smooth face, "
+    "crushed pitch-black face, murky unreadable shadows, blurry mushy details, "
+    "illustration, oil painting, watercolor, 3D render, CGI, anime, cartoon"
+)
 
 
 @dataclass(frozen=True)
@@ -15,6 +35,8 @@ class PromptStylePreset:
     group: str
     description: str
     prefix: str
+    suffix: str = ""
+    negative_append: str = ""
 
     def as_json(self) -> dict[str, Any]:
         return {
@@ -23,151 +45,431 @@ class PromptStylePreset:
             "group": self.group,
             "description": self.description,
             "prefix": self.prefix,
+            "suffix": self.suffix,
+            "negative_append": self.negative_append,
         }
 
 
 PROMPT_STYLE_PRESETS: tuple[PromptStylePreset, ...] = (
+    # --- Group 1: Modern & Emotional ---
     PromptStylePreset(
-        style_id="period-cinema",
-        label="Period cinema 35mm",
-        group="Cinema",
-        description="ARRI Alexa 65 + Cooke prime lenses, 35mm film grain, real actors in period costume on a practical set.",
+        style_id="genre-modern-drama",
+        label="Modern Urban Drama",
+        group="Modern & Emotional",
+        description=(
+            "65mm large-format contemporary prestige cinema — balanced natural "
+            "daylight and warm practicals, lifelike skin pores, neutral fidelity."
+        ),
         prefix=(
-            "Cinematic period film still: a photorealistic frame shot on ARRI Alexa 65 with Cooke prime lenses, "
-            "subtle 35mm film grain. Real actors in historical costume on a practical set, authentic woven silk, "
-            "wood, and lacquer textures, natural skin with visible pores and fine lines. Single photographic frame; "
-            "no watermark, illustration, painting, CGI, video-game render or airbrushed skin."
+            "Full-bleed theatrical contemporary drama cinema still shot on "
+            "large-format 65mm master prime optics, extraordinary optical "
+            "resolving power, lifelike human skin with subtle realistic pores "
+            "and natural subsurface translucency, authentic modern architectural "
+            "daylight balanced with clean practical interior lighting, refined "
+            "true-to-life neutral color science."
+        ),
+        suffix=(
+            f"{_MASTER_IQ_SUFFIX} Honest, restrained modern prestige cinema "
+            "color fidelity and clean open tonal depth."
+        ),
+        negative_append=(
+            f"{_MASTER_IQ_NEGATIVE}, heavy stylized color tint, "
+            "neon oversaturation"
         ),
     ),
     PromptStylePreset(
-        style_id="cinema-film",
-        label="Cinematic 35mm film",
-        group="Cinema",
-        description="ARRI Alexa 65 + Cooke prime lenses, subtle 35mm grain, real actors on a practical set with natural skin.",
+        style_id="genre-romance-cinema",
+        label="Romantic Love Story",
+        group="Modern & Emotional",
+        description=(
+            "Luminous late-afternoon golden-rose daylight, flattering natural "
+            "skin warmth, backlit hair rim glow, and silky shallow-focus bokeh."
+        ),
         prefix=(
-            "Cinematic film still: a photorealistic frame shot on ARRI Alexa 65 with Cooke prime lenses, "
-            "subtle 35mm film grain. Real actors in costume on a practical set, natural skin with visible pores "
-            "and fine lines. Single photographic frame; no watermark, illustration, painting, CGI, video-game render "
-            "or airbrushed skin."
+            "Full-bleed theatrical romance cinema still shot on large-format "
+            "65mm master prime lenses at wide aperture, luminous late-afternoon "
+            "warm golden-rose sunlight softly illuminating the subject's face "
+            "and hair rim, flattering natural skin warmth with subtle pores, "
+            "poetic shallow depth of field and silky optical bokeh, tender "
+            "intimate atmosphere."
+        ),
+        suffix=(
+            f"{_MASTER_IQ_SUFFIX} Tasteful luminous golden-rose romantic "
+            "warmth, radiant gentle highlights, never garishly oversaturated."
+        ),
+        negative_append=(
+            f"{_MASTER_IQ_NEGATIVE}, cold clinical blue light, "
+            "harsh stark shadows, bleak desaturated mood"
         ),
     ),
     PromptStylePreset(
-        style_id="noir-neon",
-        label="Nocturnal 35mm film",
-        group="Cinema",
-        description="Panavision anamorphic lenses on Kodak Vision3 500T film stock, deep blacks and fine nocturnal film grain.",
+        style_id="genre-youth-arthouse",
+        label="Youth Art-House",
+        group="Modern & Emotional",
+        description=(
+            "Fresh airy East Asian spring-daylight art-house cinema — sky-cyan "
+            "and ivory transparency, lifted clean shadows, crisp facial clarity."
+        ),
         prefix=(
-            "Low-light 35mm cinema still: a photorealistic frame shot on Panavision anamorphic prime lenses "
-            "with Kodak Vision3 500T high-speed film stock, rich deep blacks and organic shadow roll-off, crisp fine "
-            "film grain, real people on a practical location, natural skin with visible pores and fine lines. "
-            "Single photographic frame; no watermark, illustration, painting, CGI, video-game render or airbrushed skin."
+            "Full-bleed East Asian youth art-house cinema still captured on "
+            "large-format 65mm master prime optics in bright airy spring "
+            "daylight, delicate pale sky-cyan and clean ivory highlights, "
+            "softly lifted clean shadows with zero heavy blacks, fresh luminous "
+            "natural skin with razor-sharp eye clarity and serene poetic "
+            "stillness."
+        ),
+        suffix=(
+            f"{_MASTER_IQ_SUFFIX} Fresh breathable sky-cyan pastel daylight "
+            "transparency with crisp facial clarity and zero overexposed "
+            "washout."
+        ),
+        negative_append=(
+            f"{_MASTER_IQ_NEGATIVE}, heavy dark shadows, murky brown cast, "
+            "garish saturation, overexposed washed-out face"
         ),
     ),
     PromptStylePreset(
-        style_id="leica-photo",
-        label="Leica documentary",
-        group="Photography",
-        description="Leica M11 50mm f/1.4 Summilux documentary realism with raw skin pores, stray hairs, and optical fidelity.",
+        style_id="genre-urban-comedy",
+        label="Upscale Comedy & Life",
+        group="Modern & Emotional",
+        description=(
+            "Bright sunlit contemporary slice-of-life cinema with lively clean "
+            "natural colors, open shadow detail, and crisp cheerful polish."
+        ),
         prefix=(
-            "Candid documentary photograph: a photorealistic frame shot on Leica M11 with 50mm f/1.4 Summilux lens, "
-            "natural optical tonal range, unposed real people on a real-world location, authentic raw skin with "
-            "visible pores, fine lines, and stray hairs. Single photographic frame; no watermark, illustration, "
-            "painting, CGI, video-game render or airbrushed skin."
+            "Full-bleed theatrical upscale comedy and slice-of-life cinema "
+            "still photographed on large-format 65mm master prime lenses, "
+            "bright cheerful sunlit warm daylight with lively crisp natural "
+            "color richness, open clean shadow detail, sparkling highlight "
+            "polish, vivid lifelike fabrics and radiant energetic human "
+            "presence."
+        ),
+        suffix=(
+            f"{_MASTER_IQ_SUFFIX} Crisp upbeat commercial-cinema luminance, "
+            "balanced vibrant natural colors and clean sunlit clarity."
+        ),
+        negative_append=(
+            f"{_MASTER_IQ_NEGATIVE}, gloomy moody darkness, "
+            "bleak grey desaturated cast, heavy noir shadows"
+        ),
+    ),
+    # --- Group 2: Eastern & Epic ---
+    PromptStylePreset(
+        style_id="genre-period-epic",
+        label="Historical Period Epic",
+        group="Eastern & Epic",
+        description=(
+            "Stately 65mm historical epic cinema — dignified architectural "
+            "depth, warm lantern-gold and daylight harmony, museum-grade fabric."
+        ),
+        prefix=(
+            "Full-bleed prestige historical period epic cinema still shot on "
+            "large-format 65mm cinema prime optics, stately theatrical "
+            "composition and dignified architectural depth, warm golden "
+            "lantern light harmonizing with soft natural courtyard daylight, "
+            "exquisitely resolved silk weave, timber grain, and stone "
+            "micro-textures, refined warm amber-umber and muted jade "
+            "theatrical color grading."
+        ),
+        suffix=(
+            f"{_MASTER_IQ_SUFFIX} Dignified museum-grade historical cinema "
+            "tonal warmth, luminous legible faces and rich tactile wardrobe "
+            "fidelity."
+        ),
+        negative_append=(
+            f"{_MASTER_IQ_NEGATIVE}, sterile modern fluorescent light, "
+            "garish neon tint, flat clinical snapshot"
         ),
     ),
     PromptStylePreset(
-        style_id="ultra-detailed",
-        label="Ultra-detailed 150MP",
-        group="Photography",
-        description="Phase One IQ4 150MP medium-format optical micro-contrast for pores, lashes, and fine fabric weave.",
+        style_id="genre-wuxia-jianghu",
+        label="Wuxia Martial Poetics",
+        group="Eastern & Epic",
+        description=(
+            "Poetic Chinese wuxia cinema — drifting mountain mist and fine "
+            "rain, refined ink-jade and warm bronze contrast, kinetic clarity."
+        ),
         prefix=(
-            "Ultra-detailed medium-format photograph: a razor-sharp photorealistic frame shot on Phase One IQ4 150MP "
-            "with 85mm prime lens, high optical micro-contrast and resolving power, real-world surfaces with crisp "
-            "fabric weave, eyelashes, natural skin with visible pores and fine lines. Single photographic frame; "
-            "no watermark, illustration, painting, CGI, video-game render or airbrushed skin."
+            "Full-bleed poetic Chinese wuxia martial-arts cinema still "
+            "photographed on large-format 65mm master prime optics, "
+            "atmospheric drifting mist and crisp rain-swept environmental "
+            "depth, refined ink-jade, cool bamboo-slate, and warm "
+            "antique-bronze color harmony, razor-sharp suspended rain "
+            "droplets, flowing cloth dynamics, and sculpted natural "
+            "directional light on the face."
+        ),
+        suffix=(
+            f"{_MASTER_IQ_SUFFIX} Poetic ink-jade and warm-bronze theatrical "
+            "contrast, crisp atmospheric depth and vivid tactile clarity."
+        ),
+        negative_append=(
+            f"{_MASTER_IQ_NEGATIVE}, flat mundane midday light, "
+            "garish neon glow, plastic studio gloss"
         ),
     ),
     PromptStylePreset(
-        style_id="magazine-editorial",
-        label="Editorial magazine",
-        group="Photography",
-        description="Hasselblad X2D medium-format 90mm portrait with refined tonal separation and crisp garment textures.",
+        style_id="genre-war-epic",
+        label="War & Historical Realism",
+        group="Eastern & Epic",
+        description=(
+            "Disciplined silver-retention historical war realism — desaturated "
+            "cool-olive and slate tones, weathered textures, clear face light."
+        ),
         prefix=(
-            "Editorial magazine photograph: a photorealistic frame shot on Hasselblad X2D medium format with 90mm "
-            "prime lens, refined optical depth and clean tonal separation, crisp garment and material textures, "
-            "high-resolution natural skin with visible pores and fine lines. Single photographic frame; no watermark, "
-            "illustration, painting, CGI, video-game render or airbrushed skin."
+            "Full-bleed prestige war-epic cinema still shot on 65mm cinema "
+            "prime lenses in open overcast daylight with disciplined subtle "
+            "silver-retention tonal grading, restrained desaturated "
+            "cool-olive, slate-steel, and muted warm-ochre palette, crisp "
+            "well-exposed facial light revealing authentic unretouched skin "
+            "micro-texture and weathered fabric detail, light airborne "
+            "atmospheric haze, monumental documentary gravity."
+        ),
+        suffix=(
+            f"{_MASTER_IQ_SUFFIX} Tasteful restrained desaturated "
+            "silver-olive realism with clearly lit crisp facial detail and "
+            "open midtone legibility."
+        ),
+        negative_append=(
+            f"{_MASTER_IQ_NEGATIVE}, vibrant candy colors, "
+            "glossy fashion glamour, dreamy pastel bloom, dark underexposed face"
         ),
     ),
     PromptStylePreset(
-        style_id="golden-hour",
-        label="Portra 400 portrait",
-        group="Photography",
-        description="Canon RF 85mm f/1.2L with Kodak Portra 400 film color response, organic tonal roll-off, and natural skin.",
+        style_id="genre-fantasy-epic",
+        label="Live-Action High Fantasy",
+        group="Eastern & Epic",
+        description=(
+            "Practical-set 65mm live-action fantasy epic — volumetric golden "
+            "sunbeams through mist, jewel-emerald and antique-gold, zero CGI."
+        ),
         prefix=(
-            "Analog color portrait photograph: a photorealistic frame shot on Canon RF 85mm f/1.2L with Kodak Portra "
-            "400 color response, gentle organic highlight roll-off, shallow optical depth of field, natural skin with "
-            "visible pores, fine lines, and stray hairs. Single photographic frame; no watermark, illustration, "
-            "painting, CGI, video-game render or airbrushed skin."
+            "Full-bleed big-budget live-action high-fantasy cinema still "
+            "filmed on practical sets with large-format 65mm master prime "
+            "lenses, luminous golden volumetric sunbeams breaking through "
+            "delicate atmospheric mist, rich deep jewel-emerald and warm "
+            "burnished-gold theatrical color harmony, authentic real-world "
+            "optical physics and extraordinary tactile detail."
+        ),
+        suffix=(
+            f"{_MASTER_IQ_SUFFIX} Grandiose 100% live-action theatrical "
+            "photography with luminous volumetric light shafts and zero CGI "
+            "look."
+        ),
+        negative_append=(
+            f"{_MASTER_IQ_NEGATIVE}, video-game render, "
+            "flat mundane everyday daylight, plastic fantasy gloss"
+        ),
+    ),
+    # --- Group 3: Action, Sci-Fi & Suspense ---
+    PromptStylePreset(
+        style_id="genre-action-blockbuster",
+        label="Action Blockbuster",
+        group="Action, Sci-Fi & Suspense",
+        description=(
+            "Anamorphic theatrical action cinema — tasteful steel-teal shadows "
+            "vs warm amber-copper key light, subtle oval bokeh and cyan flare."
+        ),
+        prefix=(
+            "Full-bleed high-budget theatrical action blockbuster cinema still "
+            "captured on wide anamorphic cinema prime lenses, crisp "
+            "high-impact kinetic optical clarity, tasteful refined steel-teal "
+            "environmental shadows contrasted against warm glowing "
+            "amber-copper key light on the subject, subtle elongated oval "
+            "bokeh and restrained horizontal cyan flare."
+        ),
+        suffix=(
+            f"{_MASTER_IQ_SUFFIX} Glossy theatrical blockbuster depth with "
+            "tasteful steel-teal and warm-amber separation, razor-sharp focus "
+            "and zero motion mud."
+        ),
+        negative_append=(
+            f"{_MASTER_IQ_NEGATIVE}, flat neutral daylight, "
+            "dull washed-out low contrast, dreamy soft blur"
         ),
     ),
     PromptStylePreset(
-        style_id="vintage-analog",
-        label="Medium-format vintage",
-        group="Vintage & Art",
-        description="Mamiya RZ67 110mm f/2.8 on Kodachrome 64 film with sharp optical focus and 1990s analog grain.",
+        style_id="genre-scifi-epic",
+        label="Hard Sci-Fi Cinema",
+        group="Action, Sci-Fi & Suspense",
+        description=(
+            "Sleek 65mm prestige hard sci-fi — cool sapphire-titanium "
+            "architectural precision, balanced warm face light, crisp reflections."
+        ),
         prefix=(
-            "Vintage analog medium-format photograph: a sharp photorealistic frame shot on Mamiya RZ67 110mm f/2.8 "
-            "with Kodachrome 64 film stock, crisp optical focus, authentic 1990s chemical print color response and "
-            "fine analog grain, natural skin with visible pores and fine lines. Single photographic frame; "
-            "no watermark, illustration, painting, CGI, video-game render or airbrushed skin."
+            "Full-bleed prestige hard sci-fi cinema still shot on large-format "
+            "65mm master prime optics, monumental sleek architectural "
+            "precision, cool refined sapphire-titanium and clean silver-ice "
+            "ambient illumination balanced with crisp warm practical accent "
+            "light on the face, ultra-clean glass, brushed metal, and fine "
+            "material reflections."
+        ),
+        suffix=(
+            f"{_MASTER_IQ_SUFFIX} Pristine futuristic 65mm optical precision, "
+            "refined cool-sapphire architectural clarity and balanced facial "
+            "luminance."
+        ),
+        negative_append=(
+            f"{_MASTER_IQ_NEGATIVE}, rustic warm sepia cast, "
+            "muddy vintage yellow, cluttered hazy blur"
         ),
     ),
     PromptStylePreset(
-        style_id="bw-fine-art",
-        label="Fine art monochrome",
-        group="Vintage & Art",
-        description="Leica M11 Monochrom 50mm APO-Summicron pure black-and-white frame with ten-zone silver-gelatin tones.",
+        style_id="genre-mystery-thriller",
+        label="Mystery & Suspense Thriller",
+        group="Action, Sci-Fi & Suspense",
+        description=(
+            "Controlled cool slate-teal psychological thriller lighting with "
+            "crisp directional key light sculpting the face against taut depth."
+        ),
         prefix=(
-            "Fine art monochrome photograph: a pure black-and-white frame shot on Leica M11 Monochrom with 50mm "
-            "APO-Summicron lens, rich ten-zone silver-gelatin tonal gradation, deep blacks and crisp micro-detail, "
-            "natural skin with visible pores and fine lines. Single monochrome photographic frame; no color, "
-            "watermark, illustration, painting, CGI or airbrushed skin."
+            "Full-bleed prestige psychological mystery thriller cinema still "
+            "filmed on large-format 65mm master prime optics, controlled cool "
+            "slate-teal and clean muted-graphite theatrical color grading, "
+            "crisp bright directional window key light clearly illuminating "
+            "the subject's eyes, skin texture, and expression against taut "
+            "atmospheric cool-slate depth."
+        ),
+        suffix=(
+            f"{_MASTER_IQ_SUFFIX} Controlled tense cool-slate suspense "
+            "atmosphere with bright razor-clear directional facial key light "
+            "and clean readable midtones."
+        ),
+        negative_append=(
+            f"{_MASTER_IQ_NEGATIVE}, bright cheerful warm sunshine, "
+            "garish neon pink, flat even lighting, dark dim underexposed face"
         ),
     ),
     PromptStylePreset(
-        style_id="oil-painting",
-        label="Classical oil painting",
-        group="CG & Illustration",
-        description="Textured linen canvas with visible oil brushstrokes, translucent glazes, and tactile painterly depth.",
+        style_id="genre-neo-noir",
+        label="Modern Neo-Noir Crime",
+        group="Action, Sci-Fi & Suspense",
+        description=(
+            "Rain-slicked blue-hour twilight crime cinema — wet street "
+            "reflections, warm amber practical face key light vs cool twilight."
+        ),
         prefix=(
-            "Classical oil painting on textured linen canvas: rich visible impasto brushstrokes, layered translucent "
-            "oil glazes, fine painterly surface texture and tactile canvas weave throughout. Single painting frame; "
-            "no watermark, live-action photography, camera lens grain, 3D CGI render or digital airbrush."
+            "Full-bleed contemporary neo-noir crime cinema still captured on "
+            "large-format 65mm fast prime lenses at rain-slicked blue-hour "
+            "twilight, luminous wet urban reflections, glowing warm amber "
+            "streetlamp and shopfront key light brightly and cleanly sculpting "
+            "the subject's face and eyes against rich cool-blue twilight "
+            "architectural depth."
+        ),
+        suffix=(
+            f"{_MASTER_IQ_SUFFIX} Sleek atmospheric neo-noir chiaroscuro with "
+            "glowing wet street reflections and bright razor-clean sculpted "
+            "face illumination."
+        ),
+        negative_append=(
+            f"{_MASTER_IQ_NEGATIVE}, flat bright midday sun, "
+            "pale pastel low contrast, dark muddy dim face"
+        ),
+    ),
+    # --- Group 4: Auteur Directors ---
+    PromptStylePreset(
+        style_id="director-zhang-yimou",
+        label="Zhang Yimou · Sculptural Color",
+        group="Auteur Directors",
+        description=(
+            "Monumental Chinese art-cinema visual grandeur — disciplined "
+            "lacquer-crimson and lantern-gold vs deep slate-jade architecture."
+        ),
+        prefix=(
+            "Full-bleed monumental Chinese art-cinema still inspired by Zhang "
+            "Yimou's sculptural color cinematography, shot on large-format "
+            "65mm master prime lenses, bold disciplined theatrical color "
+            "contrast blending rich lacquer-crimson and glowing lantern-gold "
+            "accents against deep slate-jade architectural shadow depth, "
+            "luminous translucent light wrapping silk and mist with painterly "
+            "grandeur."
+        ),
+        suffix=(
+            f"{_MASTER_IQ_SUFFIX} Unmistakable Zhang Yimou sculptural "
+            "crimson-gold-and-jade theatrical color mastery, monumental "
+            "composition and museum-grade sharpness."
+        ),
+        negative_append=(
+            f"{_MASTER_IQ_NEGATIVE}, plain dull flat daylight, "
+            "muddy washed-out beige, casual handheld snapshot"
         ),
     ),
     PromptStylePreset(
-        style_id="cinematic-3d",
-        label="Cinematic 3D CGI",
-        group="CG & Illustration",
-        description="UE5 / Octane 3D animated film frame with stylized sculpt, subsurface skin shader, and PBR materials.",
+        style_id="director-wes-anderson",
+        label="Wes Anderson · Pastel Symmetry",
+        group="Auteur Directors",
+        description=(
+            "Dead-center planar symmetrical live-action framing with sunlit "
+            "buttercream, coral-peach, pale mint, and powder-blue design."
+        ),
         prefix=(
-            "High-end 3D CGI animated film frame: stylized semi-realistic 3D character sculpt rendered in Unreal "
-            "Engine 5 and Octane Render, detailed subsurface scattering skin shader, physically based fabric and "
-            "individual hair strand simulation, crisp 3D optical depth of field. Single 3D CGI frame; no watermark, "
-            "2D flat lineart, hand-drawn sketch or live-action photograph."
+            "Full-bleed dead-center symmetrical live-action cinema still "
+            "inspired by Wes Anderson's storybook production design, "
+            "photographed on large-format 65mm master prime lenses, precision "
+            "planar architectural symmetry, curated sunlit warm pastel palette "
+            "of buttercream yellow, muted coral-peach, pale mint-sage, and "
+            "soft powder blue, crisp luminous front-lighting."
+        ),
+        suffix=(
+            f"{_MASTER_IQ_SUFFIX} Unmistakable centered symmetrical framing, "
+            "tasteful sunlit storybook pastel color harmony and crystal-sharp "
+            "live-action clarity."
+        ),
+        negative_append=(
+            f"{_MASTER_IQ_NEGATIVE}, dark moody shadows, "
+            "muddy gritty realism, asymmetrical tilted handheld chaos"
         ),
     ),
     PromptStylePreset(
-        style_id="art-2d",
-        label="2D anime film art",
-        group="CG & Illustration",
-        description="Theatrical 2D Japanese anime frame with crisp ink linework, cel-and-watercolor shading, and 2D artwork.",
+        style_id="director-wong-kar-wai",
+        label="Wong Kar-wai · 90s HK 35mm",
+        group="Auteur Directors",
+        description=(
+            "Refined 1990s Hong Kong auteur cinema — lush emerald-jade "
+            "ambience, warm tungsten-amber face light, subtle red-orange glow."
+        ),
         prefix=(
-            "Theatrical 2D Japanese anime film frame: clean razor-sharp hand-drawn ink linework, stylized 2D anime "
-            "character design, crisp cel-and-watercolor painted shading, detailed hand-painted 2D background artwork. "
-            "Single 2D anime frame; no watermark, realistic human pores, live-action photograph, camera film grain "
-            "or 3D CGI render."
+            "Full-bleed 1990s Hong Kong auteur cinema still inspired by Wong "
+            "Kar-wai, shot with fast vintage cinema primes at supreme optical "
+            "clarity, tasteful rich emerald-jade ambient color tone paired "
+            "with glowing warm tungsten-amber practical light illuminating the "
+            "subject's face, delicate subtle red-orange optical halation "
+            "around bright lights, intimate romantic shallow depth."
+        ),
+        suffix=(
+            f"{_MASTER_IQ_SUFFIX} Refined nostalgic emerald-jade and glowing "
+            "warm-amber Wong Kar-wai color poetry with sharp expressive eyes "
+            "and luminous face key light."
+        ),
+        negative_append=(
+            f"{_MASTER_IQ_NEGATIVE}, sterile neutral daylight, "
+            "flat clinical white balance, cold lifeless lighting"
+        ),
+    ),
+    PromptStylePreset(
+        style_id="director-villeneuve",
+        label="Denis Villeneuve · Monumental",
+        group="Auteur Directors",
+        description=(
+            "Colossal minimalist IMAX 65mm scale — hushed atmospheric mist, "
+            "sculpted light, disciplined sand-ochre and misty-slate restraint."
+        ),
+        prefix=(
+            "Full-bleed colossal minimalist sci-fi and epic cinema still "
+            "inspired by Denis Villeneuve's IMAX cinematography, captured on "
+            "65mm large-format master prime lenses, serene monumental "
+            "architectural scale and vast spatial stillness, sculpted soft "
+            "directional light cutting through delicate atmospheric mist, "
+            "disciplined restrained sand-ochre, warm travertine, and cool "
+            "misty-slate color grading."
+        ),
+        suffix=(
+            f"{_MASTER_IQ_SUFFIX} Unmistakable Villeneuve monumental scale, "
+            "serene sand-and-slate tonal restraint and supreme IMAX 65mm "
+            "optical precision."
+        ),
+        negative_append=(
+            f"{_MASTER_IQ_NEGATIVE}, garish saturated rainbow colors, "
+            "busy cluttered framing, cheap glossy neon"
         ),
     ),
 )
@@ -203,16 +505,51 @@ def resolve_prompt_prefix(style_id: str, custom_prefix: str = "") -> str:
     return preset.prefix.strip() if preset is not None else ""
 
 
-def apply_prompt_prefix(prompt: str, style_id: str, custom_prefix: str = "") -> str:
+def resolve_prompt_suffix(style_id: str) -> str:
+    if not style_id or style_id in {"off", "custom"}:
+        return ""
+    preset = PROMPT_STYLE_BY_ID.get(style_id)
+    return preset.suffix.strip() if preset is not None else ""
+
+
+def resolve_prompt_negative_append(style_id: str) -> str:
+    if not style_id or style_id in {"off", "custom"}:
+        return ""
+    preset = PROMPT_STYLE_BY_ID.get(style_id)
+    return preset.negative_append.strip() if preset is not None else ""
+
+
+def apply_prompt_style(prompt: str, style_id: str, custom_prefix: str = "") -> str:
     prefix = resolve_prompt_prefix(style_id, custom_prefix)
+    suffix = resolve_prompt_suffix(style_id)
     body = prompt.strip()
-    if not prefix:
+    if not prefix and not suffix:
         return prompt
     if not body:
-        return prefix
-    if body.casefold().startswith(prefix.casefold()):
-        return body
-    return f"{prefix} {body}"
+        return " ".join(part for part in (prefix, suffix) if part)
+    result = body
+    if prefix and not result.casefold().startswith(prefix.casefold()):
+        result = f"{prefix} {result}"
+    if suffix and not result.casefold().endswith(suffix.casefold()):
+        result = f"{result} {suffix}"
+    return result
+
+
+def apply_prompt_prefix(prompt: str, style_id: str, custom_prefix: str = "") -> str:
+    return apply_prompt_style(prompt, style_id, custom_prefix)
+
+
+def apply_prompt_negative_append(negative_prompt: str, style_id: str) -> str:
+    addition = resolve_prompt_negative_append(style_id)
+    if not addition:
+        return negative_prompt
+    base = negative_prompt.strip()
+    if not base:
+        return addition
+    if addition.casefold() in base.casefold():
+        return base
+    separator = " " if base.endswith((",", ";")) else ", "
+    return f"{base}{separator}{addition}"
 
 
 def prompt_style_options() -> list[dict[str, Any]]:
