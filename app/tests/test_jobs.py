@@ -1155,6 +1155,21 @@ def test_persisted_jobs_reject_unknown_request_fields(tmp_path, field, state):
         assert queue._db.execute("PRAGMA user_version").fetchone()[0] == 2
 
 
+def test_queue_reinitializes_an_empty_store_but_rejects_old_jobs(tmp_path):
+    base = WorkflowConfig(job_output_dir=str(tmp_path / "jobs"))
+    with SubmittedJobQueue(tmp_path / "state") as queue:
+        assert queue._db.execute("PRAGMA user_version").fetchone()[0] == SubmittedJobQueue._SCHEMA_VERSION
+        with queue._db:
+            queue._db.execute("PRAGMA user_version=1")
+    with SubmittedJobQueue(tmp_path / "state") as queue:
+        assert queue._db.execute("PRAGMA user_version").fetchone()[0] == SubmittedJobQueue._SCHEMA_VERSION
+        queue.submit("a queued job", base)
+        with queue._db:
+            queue._db.execute("PRAGMA user_version=1")
+    with pytest.raises(job_requests.SubmittedJobSchemaError, match="unsupported submitted-job schema 1"):
+        SubmittedJobQueue(tmp_path / "state").__enter__()
+
+
 @pytest.mark.parametrize("value", [None, False, [], {}, 0])
 def test_snapshot_rejects_unknown_fields_even_with_neutral_values(tmp_path, value):
     base = WorkflowConfig(job_output_dir=str(tmp_path / "jobs"))
