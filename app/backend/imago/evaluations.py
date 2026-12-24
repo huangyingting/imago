@@ -301,7 +301,10 @@ def select_scenarios(
 
 
 def stable_seed(index: int) -> int:
-    return STABLE_SEEDS[index % len(STABLE_SEEDS)]
+    """Seed ``index`` of a plan: the stable seeds in order, then each further
+    round of them offset by a fixed odd constant, so no index repeats one."""
+    rounds, position = divmod(index, len(STABLE_SEEDS))
+    return (STABLE_SEEDS[position] + rounds * 0x9E3779B97F4A7C15) % (1 << 64)
 
 
 def plan_fingerprint(payload: dict[str, Any]) -> str:

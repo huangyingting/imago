@@ -2467,3 +2467,24 @@ def test_canonical_sampling_renders_each_model_at_its_own_preset(tmp_path):
         == (preset["sampler"], preset["scheduler"], preset["steps"])
         for request in requests
     )
+
+
+def test_comparison_sampling_keeps_fixed_steps_for_a_model_that_declines_the_override():
+    from imago.backends.registry import descriptor_for
+    from imago.comparisons import _model_sampling
+
+    krea = descriptor_for("krea2")
+    assert not krea.accepts_sampling("euler", "logit_normal")
+    sampling = _model_sampling(krea, "euler", "logit_normal", 12)
+    assert sampling["steps"] == 12
+    assert (sampling["sampler"], sampling["scheduler"]) == (krea.default_sampler, krea.default_scheduler)
+
+
+def test_plan_seeds_never_repeat_past_the_stable_seed_list():
+    from imago.evaluation_catalog import STABLE_SEEDS
+    from imago.evaluations import stable_seed
+
+    seeds = [stable_seed(index) for index in range(4 * len(STABLE_SEEDS))]
+    assert seeds[: len(STABLE_SEEDS)] == list(STABLE_SEEDS)
+    assert len(set(seeds)) == len(seeds)
+    assert all(0 <= seed < 1 << 64 for seed in seeds)

@@ -39,6 +39,7 @@ from .fields import text_field, utc_now
 from .bundles import backend_for_model
 
 if TYPE_CHECKING:
+    from .backends.base import BackendDescriptor
     from .workflow_config import WorkflowConfig
 
 COMPARISON_STORE_VERSION = 3
@@ -1507,19 +1508,15 @@ def _sweep_prompt(
 
 
 def _model_sampling(
-    model_root: str, model: str, sampler: str | None, scheduler: str | None, steps: Any,
+    descriptor: BackendDescriptor, sampler: str | None, scheduler: str | None, steps: Any,
 ) -> dict[str, Any]:
-    """``model``'s own preset, with the comparison's sampler and scheduler
-    override (and any fixed steps) where its backend takes them."""
+    """The model's own preset with the comparison's fixed steps, and its
+    sampler and scheduler override where the backend takes them."""
 
-    descriptor = descriptor_for(backend_for_model(model_root, model))
-    preset = descriptor.sampling_preset()
-    fixed_steps = {"steps": steps} if steps is not None else {}
-    if sampler is None or scheduler is None:
-        return {**preset, **fixed_steps}
-    if not descriptor.accepts_sampling(sampler, scheduler):
+    preset = {**descriptor.sampling_preset(), **({"steps": steps} if steps is not None else {})}
+    if sampler is None or scheduler is None or not descriptor.accepts_sampling(sampler, scheduler):
         return preset
-    return {**preset, "sampler": sampler, "scheduler": scheduler, **fixed_steps}
+    return {**preset, "sampler": sampler, "scheduler": scheduler}
 
 
 def _with_strength(target: dict[str, Any], strength: float) -> dict[str, Any]:
@@ -1631,7 +1628,14 @@ def _plan_comparison_cases(
     model_root: str,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Expand the selection into review cases and the job requests that render them."""
-    base_sampling = _model_sampling(model_root, selection.base_model, None, None, common_params.get("steps"))
+    descriptors: dict[str, BackendDescriptor] = {}
+
+    def sampling(model: str, sampler: str | None, scheduler: str | None) -> dict[str, Any]:
+        # Each model's checkpoint resolves once per plan.
+        if model not in descriptors:
+            descriptors[model] = descriptor_for(backend_for_model(model_root, model))
+        return _model_sampling(descriptors[model], sampler, scheduler, common_params.get("steps"))
+
     isolating = selection.sweep_mode == "trigger-isolation" and selection.sweep_target is not None
     cases: list[dict[str, Any]] = []
     requests: list[dict[str, Any]] = []
@@ -1688,9 +1692,7 @@ def _plan_comparison_cases(
                 "prompt": request_prompt,
                 "params": {
                     **common_params,
-                    **_model_sampling(
-                        model_root, spec["model"], case_sampler, case_scheduler, common_params.get("steps"),
-                    ),
+                    **sampling(spec["model"], case_sampler, case_scheduler),
                     "seed": seed,
                     "model": spec["model"],
                     "loras": request_loras,
@@ -1725,10 +1727,10 @@ def _plan_comparison_cases(
             "seed": seed,
             **({"scenario_id": scenario.scenario_id} if scenario is not None else {}),
             "seed_batch": batch_index + 1,
-            # What the base model renders with (each model its own preset
-            # unless the comparison overrides sampling).
-            "sampler": case_sampler or base_sampling["sampler"],
-            "scheduler": case_scheduler or base_sampling["scheduler"],
+            # What the base model renders with: its own preset unless it
+            # takes the comparison's sampling override.
+            "sampler": sampling(selection.base_model, case_sampler, case_scheduler)["sampler"],
+            "scheduler": sampling(selection.base_model, case_sampler, case_scheduler)["scheduler"],
             "variants": variants,
         })
     return cases, requests
@@ -1950,7 +1952,9 @@ def _plan_unified_comparison(
         selection.kind, selection.sweep_target, value,
     )
     # The step count the base model renders with.
-    recorded_steps = _model_sampling(cfg.model_root, selection.base_model, None, None, steps)["steps"]
+    recorded_steps = _model_sampling(
+        descriptor_for(backend_for_model(cfg.model_root, selection.base_model)), None, None, steps,
+    )["steps"]
     try:
         JobParameters.from_json(
             {
