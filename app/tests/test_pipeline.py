@@ -185,7 +185,7 @@ def test_qwen_vae_preserves_independent_image_batch():
     vae = RecordingVAE()
     pipeline.install("vae", vae)
 
-    latent = pipeline.vae_encode(torch.rand(4, 16, 24, 3))
+    latent = pipeline.encode_vae(torch.rand(4, 16, 24, 3))
     marked = latent.clone()
     marked[:, 0, 0, 0] = torch.tensor([0.1, 0.2, 0.3, 0.4])
     decoded = pipeline.decode_vae(marked, degrid=False)
@@ -212,7 +212,7 @@ def test_decode_vae_can_differ_from_encoding_vae():
     pipeline.install("vae", encoder)
     pipeline.install("decode_vae", decoder)
 
-    latent = pipeline.vae_encode(torch.rand(1, 16, 24, 3))
+    latent = pipeline.encode_vae(torch.rand(1, 16, 24, 3))
     decoded = pipeline.decode_vae(latent)
 
     assert encoder.encoded_shape == (1, 3, 1, 16, 24)
@@ -228,7 +228,8 @@ def test_matching_decode_vae_reuses_the_encoding_vae_without_loading_a_decoder()
     pipeline.install("vae", encoder)
 
     assert pipeline.decode_vae_model is encoder
-    assert pipeline.loaded("decode_vae") is None
+    # No second VAE is declared, so admission reserves no room for one.
+    assert "decode_vae" not in pipeline.components
 
 
 def test_text_encoder_receives_quantization_backends(monkeypatch):
@@ -634,7 +635,7 @@ def test_prepare_edit_sources_encodes_pixel_fit_before_sampling(monkeypatch):
         encoded_shapes.append(tuple(image.shape))
         return torch.zeros(1, 16, image.shape[1] // 8, image.shape[2] // 8)
 
-    monkeypatch.setattr(pipe, "vae_encode", encode)
+    monkeypatch.setattr(pipe, "encode_vae", encode)
     sources = pipe.prepare_edit_sources(
         [torch.rand(1, 800, 400, 3)],
         width=1024,
@@ -789,7 +790,7 @@ def test_edit_source_cache_skips_repeated_vae_encoding(monkeypatch):
         calls += 1
         return torch.zeros(1, 16, image.shape[1] // 8, image.shape[2] // 8)
 
-    monkeypatch.setattr(pipe, "vae_encode", encode)
+    monkeypatch.setattr(pipe, "encode_vae", encode)
     reference = torch.rand(1, 800, 400, 3)
     first = pipe.prepare_edit_sources(
         [reference],
@@ -817,7 +818,7 @@ def test_style_reference_source_cache_skips_repeated_vae_encoding(monkeypatch):
         calls += 1
         return torch.zeros(1, 16, image.shape[1] // 8, image.shape[2] // 8)
 
-    monkeypatch.setattr(pipe, "vae_encode", encode)
+    monkeypatch.setattr(pipe, "encode_vae", encode)
     reference = torch.rand(1, 1600, 800, 3)
     first = pipe.prepare_style_reference_sources(
         [reference],

@@ -268,7 +268,7 @@ def _run_controlled_target(
         target_latent.shape[-1],
     )
     control_latent = krea2_vae.process_latent_in(
-        pipe.vae_encode(fitted_depth).to(pipe.device)
+        pipe.encode_vae(fitted_depth).to(pipe.device)
     ).to(pipe.dtype)
     context = pipe._prepare_context(target_cond, 1, 0.0, 1.0)
 

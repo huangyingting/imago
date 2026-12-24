@@ -16,7 +16,7 @@ import torch
 from torch import Tensor
 
 from .. import image_ops, loaders, sampling, snapback
-from ..components import COMPONENTS, Component, ComponentCache, ComponentRuntime
+from ..components import COMPONENTS, Component, ComponentCache, ComponentRuntime, model_part
 from ..resolution import fit_dimensions, longest_side_dimensions
 from ..models.ideogram46 import (
     DEFAULT_ALPHA,
@@ -185,10 +185,8 @@ class Ideogram46Runtime(ComponentRuntime):
             "vae": flux2_vae_component(BACKEND_ID, models.vae, models.device),
         }
 
-    def _ensure_dit(self) -> Any:
-        return self.component("dit", self._load_dit)
-
-    def _load_dit(self) -> Any:
+    @model_part
+    def dit(self) -> Any:
         return load_ideogram46_transformer(
             self.models.dit,
             device=self.models.device,
@@ -198,15 +196,13 @@ class Ideogram46Runtime(ComponentRuntime):
             fp8_backend=self.models.fp8_backend,
         )
 
-    def _ensure_text_encoder(self) -> Any:
-        return self.component("text_encoder", self._load_text_encoder)
-
-    def _load_text_encoder(self) -> Any:
+    @model_part
+    def text_encoder(self) -> Any:
         return load_qwen3vl_8b_from(self.models)
 
-    def _ensure_vae(self) -> Any:
-        return self.component("vae", lambda: load_flux2_vae(self.models.vae, self.models.device))
-
+    @model_part
+    def vae(self) -> Any:
+        return load_flux2_vae(self.models.vae, self.models.device)
 
     @torch.inference_mode()
     def expand_magic_prompt(
@@ -246,7 +242,7 @@ class Ideogram46Runtime(ComponentRuntime):
         return self.role_cache("text_encoder", "magic_prompts", max_entries=16).get_or_compute(
             cache_key,
             lambda: _expand_magic_prompt(
-                self._ensure_text_encoder(),
+                self.text_encoder,
                 lora_path,
                 prompt,
                 width=width,
@@ -268,14 +264,14 @@ class Ideogram46Runtime(ComponentRuntime):
         features = self.role_cache("text_encoder", "prompts", max_entries=16).get_or_compute(
             (prompt, add_gen),
             lambda: encode_text(
-                self._ensure_text_encoder(), prompt, add_generation_prompt=add_gen,
+                self.text_encoder, prompt, add_generation_prompt=add_gen,
             ).detach().cpu(),
         )
         return features.to(device=self.models.device)
 
     @torch.inference_mode()
     def _encode_vae_raw(self, image_bhwc: Tensor) -> Tensor:
-        vae = self._ensure_vae()
+        vae = self.vae
         vae_dtype = next(vae.parameters()).dtype
         # BHWC [0, 1] -> BCHW [-1, 1]; keep diffusers' own VAE tiling active for encoding.
         x = (image_bhwc[:, :, :, :3].permute(0, 3, 1, 2).float() * 2.0 - 1.0)
@@ -295,7 +291,7 @@ class Ideogram46Runtime(ComponentRuntime):
         return normalize_and_pack_reference_latent(z_mean)
 
     @torch.inference_mode()
-    def encode_output_latent(self, image_bhwc: Tensor) -> Tensor:
+    def encode_vae(self, image_bhwc: Tensor) -> Tensor:
         z_mean = self._encode_vae_raw(image_bhwc)
         return patch_and_normalize_latent(z_mean)
 
@@ -307,7 +303,7 @@ class Ideogram46Runtime(ComponentRuntime):
         grid_h: int,
         grid_w: int,
     ) -> Tensor:
-        vae = self._ensure_vae()
+        vae = self.vae
         vae_dtype = next(vae.parameters()).dtype
         z_lat = unpatch_and_denormalize_latent(z_tokens, grid_h, grid_w).to(
             device=self.models.device, dtype=vae_dtype,
@@ -337,7 +333,7 @@ class Ideogram46Runtime(ComponentRuntime):
         std: float = DEFAULT_STD,
         alpha: float = DEFAULT_ALPHA,
     ) -> Tensor:
-        dit = self._ensure_dit()
+        dit = self.dit
         device = torch.device(self.models.device)
         grid_h, grid_w = height // DESCRIPTOR.latent_downsample, width // DESCRIPTOR.latent_downsample
         n_img = grid_h * grid_w
@@ -405,7 +401,7 @@ class Ideogram46Runtime(ComponentRuntime):
         steps, denoise, sampler_name = settings.steps, settings.denoise, settings.sampler
         image_bhwc, llm_features = frame[..., :3], conditioning
         _, h, w, _ = image_bhwc.shape
-        init_lat = self.encode_output_latent(image_bhwc)
+        init_lat = self.encode_vae(image_bhwc)
         sampled = self.sample_latent(
             llm_features,
             width=w,

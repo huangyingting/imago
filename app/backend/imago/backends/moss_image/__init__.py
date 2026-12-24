@@ -17,7 +17,7 @@ from ...loaders import normalize_model_root
 from ...lora import LoraFile, load_lora_file, lora_pairs, lora_scale
 from ...models.flux2_vae import decode_flux2, flux2_vae_component, load_flux2_vae
 from ...quantization import attach_low_rank_adapter, parse_quantized_checkpoint
-from ...components import COMPONENTS, Component, ComponentCache, ComponentRuntime
+from ...components import COMPONENTS, Component, ComponentCache, ComponentRuntime, model_part
 
 from ..component_backend import ComponentBackend, RuntimeSession
 from ..base import RefineSettings, RenderRequest, StageTimer, progress_label
@@ -276,11 +276,8 @@ class MossRuntime(ComponentRuntime):
                 owner, models.decode_vae, models.device, role="decode_vae",
             )
 
-    @property
+    @model_part
     def dit(self):
-        return self.component("dit", self._load_dit)
-
-    def _load_dit(self):
         if self.models.dit.is_file():
 
             model = load_checkpoint(
@@ -330,7 +327,7 @@ class MossRuntime(ComponentRuntime):
         )
 
     def _encode(self, prompt: str) -> Tensor:
-        text_encoder, tokenizer = self.component("text_encoder", self._load_text_encoder)
+        text_encoder, tokenizer = self.text_encoder
         formatted = tokenizer.apply_chat_template(
             [{"role": "user", "content": prompt}], tokenize=False,
             add_generation_prompt=True, enable_thinking=True,
@@ -348,7 +345,8 @@ class MossRuntime(ComponentRuntime):
         ).last_hidden_state
         return hidden
 
-    def _load_text_encoder(self) -> tuple[Any, Any]:
+    @model_part
+    def text_encoder(self) -> tuple[Any, Any]:
         """The Qwen3.5 encoder and its tokenizer, one component."""
         from transformers import AutoModel, AutoTokenizer
 
@@ -451,21 +449,17 @@ class MossRuntime(ComponentRuntime):
         # single renders (batching gained only ~3%).
         return sampling.per_item(batch, seed, render)
 
-    def _ensure_vae(self) -> Any:
-        return self.component("vae", self._load_vae)
-
-    def _load_vae(self) -> Any:
+    @model_part
+    def vae(self) -> Any:
         return load_flux2_vae(self.models.vae, self.models.device)
 
-    def _ensure_decode_vae(self) -> Any:
-        if "decode_vae" not in self.components:
-            return self._ensure_vae()
-        return self.component("decode_vae", lambda: load_flux2_vae(self.models.decode_vae, self.models.device))
+    def _load_decode_vae(self) -> Any:
+        return load_flux2_vae(self.models.decode_vae, self.models.device)
 
     @torch.inference_mode()
-    def encode_image(self, image: Tensor) -> Tensor:
+    def encode_vae(self, image: Tensor) -> Tensor:
         """Encode BHWC [0, 1] RGB tensor to patchified normalized 128-ch MOSS latent."""
-        vae = self._ensure_vae()
+        vae = self.vae
         x = image.detach().float().clamp(0.0, 1.0).movedim(-1, 1).to(
             device=self.models.device, dtype=torch.float32,
         ) * 2.0 - 1.0
@@ -480,7 +474,7 @@ class MossRuntime(ComponentRuntime):
 
     @torch.inference_mode()
     def decode_vae(self, noise: Tensor) -> Tensor:
-        vae = self._ensure_decode_vae()
+        vae = self.decode_vae_model
         bn, eps = vae.bn, vae.config.batch_norm_eps
         z = noise * (bn.running_var + eps).sqrt().view(1, -1, 1, 1) + bn.running_mean.view(1, -1, 1, 1)
         b, c, h, w = z.shape
@@ -502,7 +496,7 @@ class MossRuntime(ComponentRuntime):
             width=width, height=height, steps=settings.steps, cfg=settings.cfg, seed=seed,
             batch_size=batch, sampler_name=settings.sampler, scheduler=settings.scheduler,
             uncond_skip_layers=(), uncond_skip_percent=(0.0, 0.0),
-            init_latent=self.encode_image(frame), denoise=settings.denoise,
+            init_latent=self.encode_vae(frame), denoise=settings.denoise,
         )
         return self.decode_vae(refined)
 

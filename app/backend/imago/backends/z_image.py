@@ -14,7 +14,7 @@ from torch import Tensor
 from .. import accel, loaders, sampling
 from ..quantization import parse_quantized_checkpoint
 from ..vae_decode import decode_items, diffusers_tiling_suspended
-from ..components import COMPONENTS, Component, ComponentCache, ComponentRuntime
+from ..components import COMPONENTS, Component, ComponentCache, ComponentRuntime, model_part
 from .component_backend import ComponentBackend, RuntimeSession
 from .base import RefineSettings, RenderRequest, StageTimer, progress_label
 from .configuration import RuntimeEnvironment, bundle_assets, runtime_settings, settings_options
@@ -206,11 +206,8 @@ class ZImageRuntime(ComponentRuntime):
             )
         return self._scheduler
 
-    @property
+    @model_part
     def dit(self):
-        return self.component("dit", self._load_dit)
-
-    def _load_dit(self):
         from diffusers import ZImageTransformer2DModel
         from diffusers.loaders.single_file_utils import (
             convert_z_image_transformer_checkpoint_to_diffusers,
@@ -258,11 +255,8 @@ class ZImageRuntime(ComponentRuntime):
             self._tokenizer = tok
         return self._tokenizer
 
-    @property
+    @model_part
     def text_encoder(self):
-        return self.component("text_encoder", self._load_text_encoder)
-
-    def _load_text_encoder(self):
         from safetensors.torch import load_file
         from transformers import Qwen3Config, Qwen3Model
         from transformers.models.qwen3.modeling_qwen3 import Qwen3RotaryEmbedding
@@ -293,11 +287,8 @@ class ZImageRuntime(ComponentRuntime):
         model = model.to(self.models.device, dtype=self.models.dtype).eval().requires_grad_(False)
         return model
 
-    @property
+    @model_part
     def vae(self):
-        return self.component("vae", self._load_vae)
-
-    def _load_vae(self):
         from diffusers import AutoencoderKL
         from diffusers.loaders.single_file_utils import convert_ldm_vae_checkpoint
         from safetensors.torch import load_file
@@ -418,7 +409,7 @@ class ZImageRuntime(ComponentRuntime):
             )
 
     @torch.inference_mode()
-    def encode_latents(self, frame: Tensor) -> Tensor:
+    def encode_vae(self, frame: Tensor) -> Tensor:
         """BHWC ``[0, 1]`` pixels to the sampling latent space: the VAE
         posterior mean, as every backend encodes a redraw's frame."""
         vae = self.vae
@@ -436,7 +427,7 @@ class ZImageRuntime(ComponentRuntime):
         batch, height, width, _ = frame.shape
         samples = self.sample_latent(
             conditioning, width=width, height=height, steps=settings.steps, seed=seed,
-            batch_size=batch, init_latent=self.encode_latents(frame), denoise=settings.denoise,
+            batch_size=batch, init_latent=self.encode_vae(frame), denoise=settings.denoise,
         )
         return self.decode_vae(samples)
 
