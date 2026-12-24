@@ -732,18 +732,25 @@ function CreateViewComponent({
             ...(() => {
               const currentNeg = latestValuesRef.current.negativePrompt.trim();
               const targetDefaultNeg = nextBackend?.default_negative_prompt ?? "";
+              const isPrevBuiltInNeg = Boolean(
+                currentNeg && (
+                  currentNeg === prevBackend?.default_negative_prompt?.trim()
+                  || prevBackend?.model_presets?.some((preset) => preset.negative_prompt?.trim() === currentNeg)
+                ),
+              );
               if (withoutCfg) return { negativePrompt: "" };
               if (targetDefaultNeg) {
                 if (
                   !currentNeg ||
                   currentNeg === NEGATIVE_PROMPT_SUGGESTION ||
-                  currentNeg === c(NEGATIVE_PROMPT_SUGGESTION)
+                  currentNeg === c(NEGATIVE_PROMPT_SUGGESTION) ||
+                  isPrevBuiltInNeg
                 ) {
                   return { negativePrompt: targetDefaultNeg };
                 }
                 return {};
               }
-              if (prevBackend?.default_negative_prompt && currentNeg === prevBackend.default_negative_prompt) {
+              if (isPrevBuiltInNeg) {
                 return { negativePrompt: "" };
               }
               return {};

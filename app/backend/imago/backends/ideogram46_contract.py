@@ -68,21 +68,21 @@ CAPABILITIES = (
     *REFINE_CAPABILITIES,
 )
 
-DEFAULT_STEPS = 12
+DEFAULT_STEPS = 16
 STEPS_HINT = (
-    f"Ideogram 4.6 dev: {DEFAULT_STEPS} steps (CFG 1) for fast stock renders, or 16 steps "
-    "ER-SDE / logit_normal_detail with tapered CFG 1.35 for Fine Cinema and negative prompts."
+    f"Ideogram 4.6 dev: {DEFAULT_STEPS} steps ER-SDE / logit_normal_detail with 75% tapered "
+    "CFG 1.35 is the tuned default; lower to 12 steps for faster 4K or CFG 1 for stock drafts."
 )
 MODEL_PRESETS = (
     ModelPreset(
         id="fine-cinema-4k",
         label="Fine Cinema · 4K (2K + SeedVR2)",
         description=(
-            "Optimal 4K cinema recipe (#261): 16-step ER-SDE / logit_normal_detail with "
-            "75% tapered CFG 1.35 at 2K paired with SeedVR2 + Blend 4K finishing — "
-            "5× faster and cleaner than native 4K direct."
+            "Recommended default for 4K cinema, crisp typography, and complex scenes: "
+            "16-step ER-SDE + 75% tapered CFG 1.35 at 2K with SeedVR2 + Blend 4K finishing. "
+            "Supports negative prompts; ~5× faster and cleaner than direct 4K."
         ),
-        steps=16,
+        steps=DEFAULT_STEPS,
         cfg=1.35,
         sampler="er_sde",
         scheduler="logit_normal_detail",
@@ -96,8 +96,9 @@ MODEL_PRESETS = (
         id="fine-cinema-4k-fast",
         label="Fine Cinema · 4K Fast (12 steps)",
         description=(
-            "12-step ER-SDE / logit_normal_detail with 75% tapered CFG 1.35 at 2K plus "
-            "SeedVR2 + Blend 4K finishing for faster high-detail 4K throughput (#261)."
+            "Faster 4K delivery with strong typography and lighting: 12-step ER-SDE + "
+            "75% tapered CFG 1.35 at 2K with SeedVR2 + Blend 4K finishing. Supports negative "
+            "prompts with ~20% lower render time."
         ),
         steps=12,
         cfg=1.35,
@@ -113,10 +114,11 @@ MODEL_PRESETS = (
         id="fine-cinema-2k",
         label="Fine Cinema · 2K (CFG 1.35)",
         description=(
-            "16-step ER-SDE with detail logit-normal schedule and 75% tapered CFG 1.35 at "
-            "2048px long side — unlocks negative prompts and zero-latency cinema style JSON."
+            "Direct 2K output without 4K upscaling: 16-step ER-SDE + 75% tapered CFG 1.35 "
+            "at 2048px long side. Supports negative prompts, signage fidelity, and "
+            "zero-latency structured cinema styles."
         ),
-        steps=16,
+        steps=DEFAULT_STEPS,
         cfg=1.35,
         sampler="er_sde",
         scheduler="logit_normal_detail",
@@ -130,10 +132,11 @@ MODEL_PRESETS = (
         id="fine-cinema-4k-direct",
         label="Fine Cinema · 4K Direct (slow)",
         description=(
-            "Single-pass 4096px native 4K render (16-step ER-SDE, detail logit-normal, "
-            "75% tapered CFG 1.35); ~5× slower than 2K + SeedVR2 4K."
+            "Single-pass 4096px native 4K render without an upscaler (16-step ER-SDE, "
+            "tapered CFG 1.35). Best for tiny native text or ultra-fine layout, at ~5× "
+            "the render time of 2K + SeedVR2."
         ),
-        steps=16,
+        steps=DEFAULT_STEPS,
         cfg=1.35,
         sampler="er_sde",
         scheduler="logit_normal_detail",
@@ -146,8 +149,11 @@ MODEL_PRESETS = (
     ModelPreset(
         id="balanced-2k",
         label="Balanced · 2K native",
-        description="Official 12-step Euler/logit-normal CFG-free baseline at 2048px long side without Magic Prompt.",
-        steps=DEFAULT_STEPS,
+        description=(
+            "Fast CFG-free 2K baseline (12-step Euler/logit-normal, no negative prompt, "
+            "no Magic Prompt). Best for quick 2K composition drafts and literal prompt following."
+        ),
+        steps=12,
         cfg=1.0,
         sampler="euler",
         scheduler="logit_normal",
@@ -159,8 +165,12 @@ MODEL_PRESETS = (
     ModelPreset(
         id="magic-2k",
         label="Magic Prompt · 2K",
-        description="12-step Euler/logit-normal at 2048px long side with Magic Prompt caption expansion enabled.",
-        steps=DEFAULT_STEPS,
+        description=(
+            "Auto-expands short or simple prompts into rich structured descriptions via "
+            "Magic Prompt (12-step Euler/logit-normal, CFG-free 2K). Great for quick ideation "
+            "from brief prompts."
+        ),
+        steps=12,
         cfg=1.0,
         sampler="euler",
         scheduler="logit_normal",
@@ -172,7 +182,10 @@ MODEL_PRESETS = (
     ModelPreset(
         id="native-4k",
         label="Native 4K Direct · 16 steps",
-        description="Direct 4096px long-side native 4K CFG-free render (16 steps, RES Multistep) with no post-upscaler needed.",
+        description=(
+            "CFG-free single-pass 4096px native 4K render (16-step RES Multistep, no upscaler "
+            "or negative prompt). Produces pure native 4K pixels at high render cost."
+        ),
         steps=16,
         cfg=1.0,
         sampler="res_multistep",
@@ -186,35 +199,44 @@ MODEL_PRESETS = (
 TRANSLATIONS = {
     "zh-CN": {
         STEPS_HINT: (
-            f"Ideogram 4.6 dev：快速基线用 {DEFAULT_STEPS} 步（CFG 1），"
-            "电影精微画质与负向提示词推荐 16 步 ER-SDE / logit_normal_detail 搭配渐退 CFG 1.35。"
+            f"Ideogram 4.6 dev：默认 {DEFAULT_STEPS} 步 ER-SDE / logit_normal_detail 搭配前 75% "
+            "渐退 CFG 1.35；提速可降至 12 步，快速草稿可改用无 CFG（CFG 1）。"
         ),
         MODEL_PRESETS[0].label: "电影精微 · 4K（2K + SeedVR2）",
         MODEL_PRESETS[0].description: (
-            "实测最优 4K 电影方案（#261）：16 步 ER-SDE / 细节 logit-normal + 前 75% 渐退 CFG 1.35（2K 底图）"
-            "搭配 SeedVR2 + 细节混合 4K 输出，比原生 4K 直出快 5 倍且细节更净。"
+            "推荐默认 4K 电影与文字排版方案：16 步 ER-SDE + 前 75% 渐退 CFG 1.35（2K 底图）+ "
+            "SeedVR2 混合 4K 输出。支持负向提示词，清晰保留招牌文字，比原生 4K 直出快约 5 倍。"
         ),
         MODEL_PRESETS[1].label: "电影精微 · 4K 快速（12 步）",
         MODEL_PRESETS[1].description: (
-            "12 步 ER-SDE / 细节 logit-normal + 前 75% 渐退 CFG 1.35（2K 底图）搭配 SeedVR2 + 细节混合 4K，"
-            "兼顾高画质与更快 4K 出图（#261）。"
+            "高速 4K 电影方案：12 步 ER-SDE + 前 75% 渐退 CFG 1.35（2K 底图）+ SeedVR2 混合 4K 输出。"
+            "支持负向提示词与精准文字，耗时减少约 20%。"
         ),
         MODEL_PRESETS[2].label: "电影精微 · 原生 2K（CFG 1.35）",
         MODEL_PRESETS[2].description: (
-            "16 步 ER-SDE + 细节 logit-normal 调度 + 前 75% 渐退 CFG 1.35（2048px 长边），"
-            "原生支持负向提示词与零延迟结构化电影风格模板。"
+            "原生 2K 直出（不做 4K 放大）：16 步 ER-SDE + 前 75% 渐退 CFG 1.35（2048px 长边），"
+            "支持负向提示词、准确招牌文字与零延迟结构化电影风格。"
         ),
         MODEL_PRESETS[3].label: "电影精微 · 原生 4K 直出（慢）",
         MODEL_PRESETS[3].description: (
-            "4096px 长边单次原生 4K 直出（16 步 ER-SDE、细节 logit-normal、前 75% 渐退 CFG 1.35），"
-            "耗时约为 2K + SeedVR2 4K 的 5 倍。"
+            "4096px 长边单次原生 4K 渲染（不经过放大器，16 步 ER-SDE + 渐退 CFG 1.35）。"
+            "适合极小原生文字与精细版面，耗时约为 2K + SeedVR2 的 5 倍。"
         ),
         MODEL_PRESETS[4].label: "均衡 · 原生 2K",
-        MODEL_PRESETS[4].description: "官方 12 步 Euler/logit-normal 无 CFG 2048px 长边基线（关闭 Magic Prompt）。",
-        MODEL_PRESETS[5].label: "Magic Prompt · 2K",
-        MODEL_PRESETS[5].description: "12 步 Euler/logit-normal 2048px 长边并开启 Magic Prompt 智能扩写。",
+        MODEL_PRESETS[4].description: (
+            "快速无 CFG 2K 基线（12 步 Euler/logit-normal，不启用负向提示词与 Magic Prompt）。"
+            "适合快速 2K 构图测试与直白响应提示词。"
+        ),
+        MODEL_PRESETS[5].label: "Magic Prompt · 2K 智能扩写",
+        MODEL_PRESETS[5].description: (
+            "开启 Magic Prompt 自动将简短提示词扩写为丰富细节（12 步 Euler/logit-normal，无 CFG 原生 2K）。"
+            "适合用一句话快速发散创意。"
+        ),
         MODEL_PRESETS[6].label: "原生 4K 直出 · 16 步",
-        MODEL_PRESETS[6].description: "4096px 长边原生 4K 无 CFG 直接渲染（16 步 RES Multistep），无需后期放大。",
+        MODEL_PRESETS[6].description: (
+            "无 CFG 单次 4096px 原生 4K 直出（16 步 RES Multistep，无放大器与负向引导）。"
+            "纯原生 4K 像素输出，耗时较高。"
+        ),
     },
 }
 
@@ -251,10 +273,10 @@ DESCRIPTOR = BackendDescriptor(
     backend_params=("magic_prompt", "snapback"),
     samplers=("euler", "res_multistep", "er_sde", "sa_solver_pece"),
     schedulers=("logit_normal", "logit_normal_detail"),
-    default_sampler="euler",
-    default_scheduler="logit_normal",
+    default_sampler="er_sde",
+    default_scheduler="logit_normal_detail",
     default_steps=DEFAULT_STEPS,
-    default_cfg=1,
+    default_cfg=1.35,
     default_negative_prompt=DEFAULT_IDEOGRAM46_NEGATIVE_PROMPT,
     model_presets=MODEL_PRESETS,
     translations=TRANSLATIONS,
