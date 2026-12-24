@@ -1473,6 +1473,35 @@ def test_idle_scheduler_backs_off_after_a_failed_job(tmp_path, monkeypatch):
         assert scheduler.submit_next(base, queue)
 
 
+def test_idle_scheduler_backs_off_when_its_request_is_rejected(tmp_path, monkeypatch):
+    class Generator:
+        random = SimpleNamespace(getrandbits=lambda _bits: 123)
+
+        @staticmethod
+        def generate(_count):
+            yield "idle prompt"
+
+    def reject(*_args, **_kwargs):
+        raise InvalidJobRequest("params.loras entry requires exactly one trigger")
+
+    clock = [0.0]
+    monkeypatch.setattr(cli, "load_bundled_generator", lambda _seed: Generator())
+    monkeypatch.setattr(cli.time, "time", lambda: clock[0])
+    scheduler = cli.IdleJobScheduler(7, tmp_path / "state", tmp_path / "idle-output")
+    base = WorkflowConfig(output_dir=str(tmp_path / "source"), job_output_dir=str(tmp_path / "jobs"))
+
+    with IdleJobQueue(tmp_path / "state") as queue:
+        monkeypatch.setattr(queue, "submit_if_idle", reject)
+        assert not scheduler.submit_next(base, queue)
+        monkeypatch.undo()
+        monkeypatch.setattr(cli, "load_bundled_generator", lambda _seed: Generator())
+        monkeypatch.setattr(cli.time, "time", lambda: clock[0])
+        clock[0] = cli.IDLE_FAILURE_RETRY_SECONDS - 1
+        assert not scheduler.submit_next(base, queue)
+        clock[0] = cli.IDLE_FAILURE_RETRY_SECONDS
+        assert scheduler.submit_next(base, queue)
+
+
 def test_idle_scheduler_restores_failure_backoff_after_restart(
     tmp_path,
     monkeypatch,
@@ -2789,6 +2818,24 @@ def test_job_acceptance_enforces_published_lora_trigger_policy(tmp_path):
     assert comparison_job.parameters.loras == (
         JobLora(name, 1.0, ()),
     )
+
+
+def test_job_without_loras_keeps_the_base_stack_and_its_disabled_triggers(tmp_path):
+    # A default recipe that disables a required LoRA's triggers resolves to a
+    # base with no triggers for it; idle jobs submit no LoRAs of their own.
+    model_root = tmp_path / "models"
+    name = _write_trigger_collection(model_root)
+    base = WorkflowConfig(
+        model_root=str(model_root),
+        job_output_dir=str(tmp_path / "jobs"),
+        loras=[(name, 1.0)],
+    )
+
+    with IdleJobQueue(tmp_path / "state") as queue:
+        job = queue.submit_if_idle({"prompt": "portrait", "params": {"seed": 1}}, base)
+
+    assert job is not None
+    assert job.render_config(base).loras == [(name, 1.0)]
 
 
 def test_job_acceptance_allows_ordered_optional_trigger_choices(tmp_path):

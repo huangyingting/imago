@@ -330,30 +330,29 @@ class IdleJobScheduler:
             return now >= self._next_eligible_at
         self._terminal_job_id = job.job_id
         if job.state == "failed":
-            self._consecutive_failures += 1
-            delay = min(
-                IDLE_FAILURE_RETRY_SECONDS
-                * (2 ** min(self._consecutive_failures - 1, 6)),
-                IDLE_MAX_RETRY_SECONDS,
-            )
             finished_at = (
                 job.finished_at / 1000
                 if job.finished_at is not None
                 else now
             )
-            self._next_eligible_at = finished_at + delay
-            self._save_state()
-            logger.warning(
-                "idle generation backing off for %.0fs after job %s failed: %s",
-                delay,
-                job.job_id,
-                job.error or "unknown error",
-            )
+            self._back_off(finished_at, f"job {job.job_id} failed: {job.error or 'unknown error'}")
             return now >= self._next_eligible_at
         self._consecutive_failures = 0
         self._next_eligible_at = 0.0
         self._save_state()
         return True
+
+    def _back_off(self, since: float, reason: str) -> None:
+        """Wait longer after each consecutive failure before the next idle job."""
+        self._consecutive_failures += 1
+        delay = min(
+            IDLE_FAILURE_RETRY_SECONDS
+            * (2 ** min(self._consecutive_failures - 1, 6)),
+            IDLE_MAX_RETRY_SECONDS,
+        )
+        self._next_eligible_at = since + delay
+        self._save_state()
+        logger.warning("idle generation backing off for %.0fs after %s", delay, reason)
 
     def submit_next(
         self,
@@ -372,14 +371,20 @@ class IdleJobScheduler:
             return False
         prompt = next(self._generator.generate(1))
         image_seed = self._generator.random.getrandbits(64)
-        submitted = idle_queue.submit_if_idle(
-            {
-                "prompt": prompt,
-                "params": {"seed": image_seed},
-                "output": {"subdir": ""},
-            },
-            _generation_config_snapshot(cfg),
-        )
+        try:
+            submitted = idle_queue.submit_if_idle(
+                {
+                    "prompt": prompt,
+                    "params": {"seed": image_seed},
+                    "output": {"subdir": ""},
+                },
+                _generation_config_snapshot(cfg),
+            )
+        except job_requests.InvalidJobRequest as exc:
+            # Settings that no longer make a valid job pause idle generation
+            # like a failed job; they must not stop the service.
+            self._back_off(now, f"its request was rejected: {exc}")
+            return False
         if submitted is None:
             return False
         self._last_job_id = submitted.job_id
