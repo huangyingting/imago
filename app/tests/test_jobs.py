@@ -11,7 +11,7 @@ from PIL import Image
 from safetensors.torch import save_file
 from model_fixtures import write_krea2_checkpoint, write_krea2_lora, write_model_root
 
-from imago import batch, cli, job_requests, jobs as jobs_module
+from imago import batch, cli, job_requests, jobs as jobs_module, render_loops
 from imago.backends.krea2_contract import bundled_asset
 from imago.planning import resolve_execution_plan
 from imago.comparisons import COMPARISON_STORE_VERSION, ComparisonNotFoundError
@@ -1312,15 +1312,14 @@ def test_submitted_job_worker_applies_persisted_render_config(
             base,
         )
         monkeypatch.setattr(
-            cli,
-            "_render",
+            render_loops, "render",
             lambda cfg, _runtime=None: (
                 observed.append(cfg)
                 or SimpleNamespace(paths=["job.png"])
             ),
         )
 
-        assert cli._render_next_submitted(base, queue)
+        assert render_loops._render_next_submitted(base, queue)
         assert queue.get(submitted.job_id).state == "succeeded"
 
     assert len(observed) == 1
@@ -1352,16 +1351,16 @@ def test_submitted_worker_finishes_active_job_before_shutdown(tmp_path, monkeypa
             stop_event.set()
             return SimpleNamespace(paths=["completed.png"])
 
-        monkeypatch.setattr(cli, "_render", render)
+        monkeypatch.setattr(render_loops, "render", render)
 
-        assert cli._render_next_submitted(
+        assert render_loops._render_next_submitted(
             base,
             queue,
             stop_event=stop_event,
         )
         assert queue.get(first.job_id).state == "succeeded"
         assert queue.get(second.job_id).state == "queued"
-        assert not cli._render_next_submitted(
+        assert not render_loops._render_next_submitted(
             base,
             queue,
             stop_event=stop_event,
@@ -1386,12 +1385,11 @@ def test_idle_scheduler_queues_one_reproducible_job_at_a_time(
 
     generator = Generator()
     monkeypatch.setattr(
-        cli,
-        "load_bundled_generator",
+        render_loops, "load_bundled_generator",
         lambda seed: generator if seed == 7 else None,
     )
     idle_output = tmp_path / "idle-output"
-    scheduler = cli.IdleJobScheduler(7, tmp_path / "state", idle_output)
+    scheduler = render_loops.IdleJobScheduler(7, tmp_path / "state", idle_output)
     base = WorkflowConfig(
         output_dir=str(tmp_path / "source"),
         job_output_dir=str(tmp_path / "jobs"),
@@ -1410,7 +1408,7 @@ def test_idle_scheduler_queues_one_reproducible_job_at_a_time(
         assert queued.output_subdir == ""
         rendered = []
         runtime = cli.RuntimeStatus("source")
-        cli._update_idle_status(queue, runtime)
+        render_loops.update_idle_status(queue, runtime)
 
         def render_idle(render_cfg, _runtime=None):
             rendered.append(render_cfg)
@@ -1419,11 +1417,10 @@ def test_idle_scheduler_queues_one_reproducible_job_at_a_time(
             return SimpleNamespace(paths=["idle.png"])
 
         monkeypatch.setattr(
-            cli,
-            "_render",
+            render_loops, "render",
             render_idle,
         )
-        assert cli._render_next_idle(
+        assert render_loops._render_next_idle(
             base,
             queue,
             idle_output,
@@ -1447,10 +1444,10 @@ def test_idle_scheduler_backs_off_after_a_failed_job(tmp_path, monkeypatch):
             yield "idle prompt"
 
     clock = [0.0]
-    monkeypatch.setattr(cli, "load_bundled_generator", lambda _seed: Generator())
-    monkeypatch.setattr(cli.time, "time", lambda: clock[0])
-    monkeypatch.setattr(cli.time, "time_ns", lambda: int(clock[0] * 1_000_000_000))
-    scheduler = cli.IdleJobScheduler(
+    monkeypatch.setattr(render_loops, "load_bundled_generator", lambda _seed: Generator())
+    monkeypatch.setattr(render_loops.time, "time", lambda: clock[0])
+    monkeypatch.setattr(render_loops.time, "time_ns", lambda: int(clock[0] * 1_000_000_000))
+    scheduler = render_loops.IdleJobScheduler(
         7,
         tmp_path / "state",
         tmp_path / "idle-output",
@@ -1467,9 +1464,9 @@ def test_idle_scheduler_backs_off_after_a_failed_job(tmp_path, monkeypatch):
         queue.fail(failed.job_id, "render failed")
 
         assert not scheduler.submit_next(base, queue)
-        clock[0] = cli.IDLE_FAILURE_RETRY_SECONDS - 1
+        clock[0] = render_loops.IDLE_FAILURE_RETRY_SECONDS - 1
         assert not scheduler.submit_next(base, queue)
-        clock[0] = cli.IDLE_FAILURE_RETRY_SECONDS
+        clock[0] = render_loops.IDLE_FAILURE_RETRY_SECONDS
         assert scheduler.submit_next(base, queue)
 
 
@@ -1485,20 +1482,20 @@ def test_idle_scheduler_backs_off_when_its_request_is_rejected(tmp_path, monkeyp
         raise InvalidJobRequest("params.loras entry requires exactly one trigger")
 
     clock = [0.0]
-    monkeypatch.setattr(cli, "load_bundled_generator", lambda _seed: Generator())
-    monkeypatch.setattr(cli.time, "time", lambda: clock[0])
-    scheduler = cli.IdleJobScheduler(7, tmp_path / "state", tmp_path / "idle-output")
+    monkeypatch.setattr(render_loops, "load_bundled_generator", lambda _seed: Generator())
+    monkeypatch.setattr(render_loops.time, "time", lambda: clock[0])
+    scheduler = render_loops.IdleJobScheduler(7, tmp_path / "state", tmp_path / "idle-output")
     base = WorkflowConfig(output_dir=str(tmp_path / "source"), job_output_dir=str(tmp_path / "jobs"))
 
     with IdleJobQueue(tmp_path / "state") as queue:
         monkeypatch.setattr(queue, "submit_if_idle", reject)
         assert not scheduler.submit_next(base, queue)
         monkeypatch.undo()
-        monkeypatch.setattr(cli, "load_bundled_generator", lambda _seed: Generator())
-        monkeypatch.setattr(cli.time, "time", lambda: clock[0])
-        clock[0] = cli.IDLE_FAILURE_RETRY_SECONDS - 1
+        monkeypatch.setattr(render_loops, "load_bundled_generator", lambda _seed: Generator())
+        monkeypatch.setattr(render_loops.time, "time", lambda: clock[0])
+        clock[0] = render_loops.IDLE_FAILURE_RETRY_SECONDS - 1
         assert not scheduler.submit_next(base, queue)
-        clock[0] = cli.IDLE_FAILURE_RETRY_SECONDS
+        clock[0] = render_loops.IDLE_FAILURE_RETRY_SECONDS
         assert scheduler.submit_next(base, queue)
 
 
@@ -1514,9 +1511,9 @@ def test_idle_scheduler_restores_failure_backoff_after_restart(
             yield "idle prompt"
 
     clock = [1_000.0]
-    monkeypatch.setattr(cli, "load_bundled_generator", lambda _seed: Generator())
-    monkeypatch.setattr(cli.time, "time", lambda: clock[0])
-    monkeypatch.setattr(cli.time, "time_ns", lambda: int(clock[0] * 1_000_000_000))
+    monkeypatch.setattr(render_loops, "load_bundled_generator", lambda _seed: Generator())
+    monkeypatch.setattr(render_loops.time, "time", lambda: clock[0])
+    monkeypatch.setattr(render_loops.time, "time_ns", lambda: int(clock[0] * 1_000_000_000))
     state = tmp_path / "state"
     base = WorkflowConfig(
         output_dir=str(tmp_path / "source"),
@@ -1525,16 +1522,16 @@ def test_idle_scheduler_restores_failure_backoff_after_restart(
 
     idle_output = tmp_path / "idle-output"
     with IdleJobQueue(state) as queue:
-        first_scheduler = cli.IdleJobScheduler(7, state, idle_output)
+        first_scheduler = render_loops.IdleJobScheduler(7, state, idle_output)
         assert first_scheduler.submit_next(base, queue)
         failed = queue.claim_next()
         assert failed is not None
         queue.fail(failed.job_id, "render failed")
 
-        restarted = cli.IdleJobScheduler(7, state, idle_output)
+        restarted = render_loops.IdleJobScheduler(7, state, idle_output)
         assert not restarted.submit_next(base, queue)
-        clock[0] += cli.IDLE_FAILURE_RETRY_SECONDS - 1
-        restarted_again = cli.IdleJobScheduler(7, state, idle_output)
+        clock[0] += render_loops.IDLE_FAILURE_RETRY_SECONDS - 1
+        restarted_again = render_loops.IdleJobScheduler(7, state, idle_output)
         assert not restarted_again.submit_next(base, queue)
         clock[0] += 1
         assert restarted_again.submit_next(base, queue)
@@ -1552,9 +1549,9 @@ def test_idle_scheduler_preserves_cancel_backoff_across_restart(
             yield "idle prompt"
 
     clock = [1_000.0]
-    monkeypatch.setattr(cli, "load_bundled_generator", lambda _seed: Generator())
-    monkeypatch.setattr(cli.time, "time", lambda: clock[0])
-    monkeypatch.setattr(cli.time, "time_ns", lambda: int(clock[0] * 1_000_000_000))
+    monkeypatch.setattr(render_loops, "load_bundled_generator", lambda _seed: Generator())
+    monkeypatch.setattr(render_loops.time, "time", lambda: clock[0])
+    monkeypatch.setattr(render_loops.time, "time_ns", lambda: int(clock[0] * 1_000_000_000))
     state = tmp_path / "state"
     base = WorkflowConfig(
         output_dir=str(tmp_path / "source"),
@@ -1563,7 +1560,7 @@ def test_idle_scheduler_preserves_cancel_backoff_across_restart(
 
     idle_output = tmp_path / "idle-output"
     with IdleJobQueue(state) as queue:
-        scheduler = cli.IdleJobScheduler(7, state, idle_output)
+        scheduler = render_loops.IdleJobScheduler(7, state, idle_output)
         assert scheduler.submit_next(base, queue)
         first = queue.claim_next()
         assert first is not None
@@ -1572,10 +1569,10 @@ def test_idle_scheduler_preserves_cancel_backoff_across_restart(
         second = queue.list_recent(limit=1)[0][0]
         queue.cancel(second.job_id)
 
-        restarted = cli.IdleJobScheduler(7, state, idle_output)
+        restarted = render_loops.IdleJobScheduler(7, state, idle_output)
         assert not restarted.submit_next(base, queue)
-        clock[0] += cli.IDLE_CANCEL_RETRY_SECONDS - 1
-        restarted_again = cli.IdleJobScheduler(7, state, idle_output)
+        clock[0] += render_loops.IDLE_CANCEL_RETRY_SECONDS - 1
+        restarted_again = render_loops.IdleJobScheduler(7, state, idle_output)
         assert not restarted_again.submit_next(base, queue)
         clock[0] += 1
         assert restarted_again.submit_next(base, queue)
@@ -1593,9 +1590,9 @@ def test_idle_scheduler_adopts_recovered_job_before_render(
             yield "idle prompt"
 
     clock = [1_000.0]
-    monkeypatch.setattr(cli, "load_bundled_generator", lambda _seed: Generator())
-    monkeypatch.setattr(cli.time, "time", lambda: clock[0])
-    monkeypatch.setattr(cli.time, "time_ns", lambda: int(clock[0] * 1_000_000_000))
+    monkeypatch.setattr(render_loops, "load_bundled_generator", lambda _seed: Generator())
+    monkeypatch.setattr(render_loops.time, "time", lambda: clock[0])
+    monkeypatch.setattr(render_loops.time, "time_ns", lambda: int(clock[0] * 1_000_000_000))
     state = tmp_path / "state"
     base = WorkflowConfig(
         output_dir=str(tmp_path / "source"),
@@ -1603,10 +1600,10 @@ def test_idle_scheduler_adopts_recovered_job_before_render(
     )
 
     with IdleJobQueue(state) as queue:
-        scheduler = cli.IdleJobScheduler(7, state, tmp_path / "idle-output")
+        scheduler = render_loops.IdleJobScheduler(7, state, tmp_path / "idle-output")
         assert scheduler.submit_next(base, queue)
         recovered = queue.list_recent(limit=1)[0][0]
-        (state / cli.IDLE_STATE_FILE).write_text(
+        (state / render_loops.IDLE_STATE_FILE).write_text(
             json.dumps(
                 {
                     "schema": 2,
@@ -1620,7 +1617,7 @@ def test_idle_scheduler_adopts_recovered_job_before_render(
             )
         )
 
-        restarted = cli.IdleJobScheduler(7, state, tmp_path / "idle-output")
+        restarted = render_loops.IdleJobScheduler(7, state, tmp_path / "idle-output")
         restarted.adopt_existing(queue)
         claimed = queue.claim_next()
         assert claimed is not None
@@ -1641,9 +1638,9 @@ def test_idle_scheduler_adopts_a_newer_job_after_submission_crash(
             yield "idle prompt"
 
     clock = [1_000.0]
-    monkeypatch.setattr(cli, "load_bundled_generator", lambda _seed: Generator())
-    monkeypatch.setattr(cli.time, "time", lambda: clock[0])
-    monkeypatch.setattr(cli.time, "time_ns", lambda: int(clock[0] * 1_000_000_000))
+    monkeypatch.setattr(render_loops, "load_bundled_generator", lambda _seed: Generator())
+    monkeypatch.setattr(render_loops.time, "time", lambda: clock[0])
+    monkeypatch.setattr(render_loops.time, "time_ns", lambda: int(clock[0] * 1_000_000_000))
     state = tmp_path / "state"
     base = WorkflowConfig(
         output_dir=str(tmp_path / "source"),
@@ -1652,13 +1649,13 @@ def test_idle_scheduler_adopts_a_newer_job_after_submission_crash(
 
     idle_output = tmp_path / "idle-output"
     with IdleJobQueue(state) as queue:
-        scheduler = cli.IdleJobScheduler(7, state, idle_output)
+        scheduler = render_loops.IdleJobScheduler(7, state, idle_output)
         assert scheduler.submit_next(base, queue)
         cancelled = queue.list_recent(limit=1)[0][0]
         queue.cancel(cancelled.job_id)
         assert not scheduler.submit_next(base, queue)
 
-        clock[0] += cli.IDLE_CANCEL_RETRY_SECONDS
+        clock[0] += render_loops.IDLE_CANCEL_RETRY_SECONDS
         replacement = queue.submit_if_idle(
             {
                 "prompt": "replacement idle prompt",
@@ -1671,7 +1668,7 @@ def test_idle_scheduler_adopts_a_newer_job_after_submission_crash(
         assert claimed is not None
         queue.fail(claimed.job_id, "replacement failed")
 
-        restarted = cli.IdleJobScheduler(7, state, idle_output)
+        restarted = render_loops.IdleJobScheduler(7, state, idle_output)
         assert not restarted.submit_next(base, queue)
         assert restarted._last_job_id == replacement.job_id
         assert restarted._last_job_sequence == replacement.sequence
@@ -1696,8 +1693,8 @@ def test_submitted_jobs_run_before_queued_idle_jobs(tmp_path, monkeypatch):
                 stop_event.set()
             return SimpleNamespace(paths=[f"{len(rendered)}.png"])
 
-        monkeypatch.setattr(cli, "_render", render)
-        cli._run_submitted_idle(
+        monkeypatch.setattr(render_loops, "render", render)
+        render_loops.run_submitted_idle(
             cfg,
             submitted,
             runtime,
@@ -1735,8 +1732,8 @@ def test_submitted_job_waits_for_active_idle_render_then_runs_next(
                 stop_event.set()
             return SimpleNamespace(paths=[f"{len(rendered)}.png"])
 
-        monkeypatch.setattr(cli, "_render", render)
-        cli._run_submitted_idle(
+        monkeypatch.setattr(render_loops, "render", render)
+        render_loops.run_submitted_idle(
             cfg,
             submitted,
             runtime,
@@ -1784,8 +1781,8 @@ def test_foreground_submission_wins_the_idle_claim_race(
                 stop_event.set()
             return SimpleNamespace(paths=[f"{len(rendered)}.png"])
 
-        monkeypatch.setattr(cli, "_render", render)
-        cli._run_submitted_idle(
+        monkeypatch.setattr(render_loops, "render", render)
+        render_loops.run_submitted_idle(
             cfg,
             submitted,
             runtime,
@@ -1847,7 +1844,7 @@ def test_foreground_commit_and_availability_signal_are_atomic_for_idle_claims(
 
         idle_thread = threading.Thread(
             target=lambda: idle_result.append(
-                cli._render_next_idle(
+                render_loops._render_next_idle(
                     cfg,
                     idle,
                     tmp_path / "idle-output",
@@ -1912,11 +1909,11 @@ def test_submitted_job_runs_after_current_source_before_remaining_work(
             events.append(render_cfg.prompt)
             return SimpleNamespace(paths=["submitted.png"])
 
-        monkeypatch.setattr(cli, "_render_pending", render_pending)
-        monkeypatch.setattr(cli, "_render", render)
+        monkeypatch.setattr(render_loops, "_render_pending", render_pending)
+        monkeypatch.setattr(render_loops, "render", render)
 
         with pytest.raises(StopFallback):
-            cli._run_reconciliation_fallback(
+            render_loops._run_reconciliation_fallback(
                 cfg,
                 SourceQueue(),
                 10,
@@ -1956,15 +1953,15 @@ def test_source_fallback_only_schedules_idle_work_after_source_is_empty(
         events.append(f"source:{result}")
         return result
 
-    monkeypatch.setattr(cli, "_render_pending", render_pending)
-    monkeypatch.setattr(cli.time, "monotonic", lambda: 0.0)
+    monkeypatch.setattr(render_loops, "_render_pending", render_pending)
+    monkeypatch.setattr(render_loops.time, "monotonic", lambda: 0.0)
 
     with (
         SubmittedJobQueue(cfg.state_dir) as submitted,
         IdleJobQueue(cfg.state_dir) as idle_queue,
     ):
         with pytest.raises(IdleScheduled):
-            cli._run_reconciliation_fallback(
+            render_loops._run_reconciliation_fallback(
                 cfg,
                 SourceQueue(),
                 10,
@@ -2030,18 +2027,17 @@ def test_source_watcher_reconciles_before_scheduling_more_idle_work(
     queue = SourceQueue()
     monkeypatch.setattr(cli.batch, "SourceWatcher", Watcher)
     monkeypatch.setattr(
-        cli,
-        "_render_pending",
+        render_loops, "_render_pending",
         lambda *_args, **_kwargs: events.append("source:0") or 0,
     )
-    monkeypatch.setattr(cli.time, "monotonic", lambda: next(clock))
+    monkeypatch.setattr(render_loops.time, "monotonic", lambda: next(clock))
 
     with (
         SubmittedJobQueue(cfg.state_dir) as submitted,
         IdleJobQueue(cfg.state_dir) as idle_queue,
     ):
         with pytest.raises(Reconciled):
-            cli._run_source_queue(
+            render_loops.run_source_queue(
                 cfg,
                 SimpleNamespace(),
                 10,
@@ -2075,15 +2071,14 @@ def test_source_reconciliation_yields_to_submitted_job(
                 return 0
 
         monkeypatch.setattr(
-            cli,
-            "_render",
+            render_loops, "render",
             lambda render_cfg, _runtime=None: (
                 events.append(render_cfg.prompt)
                 or SimpleNamespace(paths=["submitted.png"])
             ),
         )
 
-        cli._reconcile_source_with_priority(
+        render_loops._reconcile_source_with_priority(
             cfg,
             SourceQueue(),
             submitted,
@@ -2105,8 +2100,7 @@ def test_submitted_job_runs_after_current_theme_before_next_theme(
 
     with SubmittedJobQueue(cfg.state_dir) as submitted:
         monkeypatch.setattr(
-            cli,
-            "expand_theme",
+            render_loops, "expand_theme",
             lambda _cfg, _theme, seed: f"theme {seed}",
         )
 
@@ -2116,9 +2110,9 @@ def test_submitted_job_runs_after_current_theme_before_next_theme(
                 submitted.submit("urgent prompt")
             return SimpleNamespace(paths=[f"{render_cfg.prompt}.png"])
 
-        monkeypatch.setattr(cli, "_render", render)
+        monkeypatch.setattr(render_loops, "render", render)
 
-        assert cli._render_theme(
+        assert render_loops.render_theme(
             cfg,
             "portraits",
             2,
@@ -2135,31 +2129,28 @@ def test_submitted_theme_job_uses_service_seeds_not_resumed_theme_seeds(
     state = str(tmp_path / "state")
     initial = WorkflowConfig(state_dir=state, seed=100)
     monkeypatch.setattr(
-        cli,
-        "expand_theme",
+        render_loops, "expand_theme",
         lambda _cfg, _theme, seed: f"theme {seed}",
     )
     monkeypatch.setattr(
-        cli,
-        "_render",
+        render_loops, "render",
         lambda _cfg, _runtime=None: SimpleNamespace(paths=["theme.png"]),
     )
-    assert cli._render_theme(initial, "portraits", 1) == 1
+    assert render_loops.render_theme(initial, "portraits", 1) == 1
 
     observed = []
     resumed = WorkflowConfig(state_dir=state, seed=999)
     with SubmittedJobQueue(state) as submitted:
         submitted.submit("urgent prompt")
         monkeypatch.setattr(
-            cli,
-            "_render",
+            render_loops, "render",
             lambda render_cfg, _runtime=None: (
                 observed.append((render_cfg.prompt, render_cfg.seed))
                 or SimpleNamespace(paths=["image.png"])
             ),
         )
 
-        assert cli._render_theme(
+        assert render_loops.render_theme(
             resumed,
             "portraits",
             2,
@@ -2184,8 +2175,7 @@ def test_theme_switches_to_a_new_live_recipe_seed_sequence(
     observed = []
 
     monkeypatch.setattr(
-        cli,
-        "expand_theme",
+        render_loops, "expand_theme",
         lambda _cfg, _theme, seed: f"theme {seed}",
     )
 
@@ -2208,9 +2198,9 @@ def test_theme_switches_to_a_new_live_recipe_seed_sequence(
                 cfg._generation_recipe_revision = "recipe-b\0revision-1"
             return SimpleNamespace(paths=["image.png"])
 
-        monkeypatch.setattr(cli, "_render", render)
+        monkeypatch.setattr(render_loops, "render", render)
 
-        assert cli._render_theme(
+        assert render_loops.render_theme(
             cfg,
             "portraits",
             1,
@@ -2250,9 +2240,9 @@ def test_theme_does_not_render_past_a_switched_recipes_finite_target(
             cfg._generation_recipe_revision = "recipe-b\0revision-1"
             return SimpleNamespace(paths=["image.png"])
 
-        monkeypatch.setattr(cli, "_render", render)
+        monkeypatch.setattr(render_loops, "render", render)
 
-        assert cli._render_theme(
+        assert render_loops.render_theme(
             cfg,
             "portraits",
             1,
@@ -2270,8 +2260,7 @@ def test_theme_observes_a_recipe_change_after_the_previous_final_item(
     cfg._generation_recipe_revision = "recipe-a\0revision-1"
     observed = []
     monkeypatch.setattr(
-        cli,
-        "expand_theme",
+        render_loops, "expand_theme",
         lambda _cfg, _theme, seed: f"theme {seed}",
     )
 
@@ -2282,9 +2271,9 @@ def test_theme_observes_a_recipe_change_after_the_previous_final_item(
             cfg._generation_recipe_revision = "recipe-b\0revision-1"
         return SimpleNamespace(paths=["image.png"])
 
-    monkeypatch.setattr(cli, "_render", render)
+    monkeypatch.setattr(render_loops, "render", render)
 
-    assert cli._render_theme(cfg, "portraits", 1) == 2
+    assert render_loops.render_theme(cfg, "portraits", 1) == 2
     assert observed == [100, 500]
 
 
@@ -2309,13 +2298,12 @@ def test_submitted_job_oom_fails_only_the_job(
     with SubmittedJobQueue(tmp_path / "state") as queue:
         submitted = queue.submit({"prompt": "large render"}, base)
         monkeypatch.setattr(
-            cli,
-            "_render",
+            render_loops, "render",
             lambda _cfg, _runtime=None: (_ for _ in ()).throw(
                 PipelineOutOfMemoryError("CUDA out of memory during dlss5")
             ),
         )
-        assert cli._render_next_submitted(base, queue)
+        assert render_loops._render_next_submitted(base, queue)
         job = queue.get(submitted.job_id)
 
     assert job.state == "failed"

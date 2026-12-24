@@ -5,7 +5,7 @@ from threading import Event, Lock, Thread
 import torch
 from PIL import Image
 
-from imago import batch, cli, http_api, image_output, runtime_status, workflow, workflow_config
+from imago import batch, http_api, image_output, render_loops, runtime_status, workflow, workflow_config
 
 
 def test_cpu_saves_serialize_without_blocking_the_next_inference(monkeypatch, tmp_path):
@@ -168,14 +168,14 @@ def test_source_skips_inflight_save_and_marks_only_after_disk(monkeypatch, tmp_p
     with batch.SourceQueue(source, tmp_path / "state") as queue, workflow.OutputWriter() as writer:
         runtime.output_writer = writer
         queue.reconcile()
-        assert cli._render_pending(cfg, queue, runtime=runtime, max_prompts=1) == 1
+        assert render_loops._render_pending(cfg, queue, runtime=runtime, max_prompts=1) == 1
         assert saving.wait(10)
         assert queue.counts() == (2, 0, 2)
         assert writer.pending_sources
         assert queue.next_pending(exclude=writer.pending_sources).text == "second"
         release.set()
         writer.wait()
-        assert cli._render_pending(cfg, queue, runtime=runtime, max_prompts=1) == 1
+        assert render_loops._render_pending(cfg, queue, runtime=runtime, max_prompts=1) == 1
         writer.wait()
         assert inferred == ["first", "second"]
         assert queue.counts() == (2, 2, 0)
@@ -199,7 +199,7 @@ def test_source_save_failure_remains_pending_and_stops_worker(monkeypatch, tmp_p
     with batch.SourceQueue(source, tmp_path / "state") as queue, workflow.OutputWriter() as writer:
         runtime.output_writer = writer
         queue.reconcile()
-        assert cli._render_pending(cfg, queue, runtime=runtime, max_prompts=1, stop_event=stop) == 1
+        assert render_loops._render_pending(cfg, queue, runtime=runtime, max_prompts=1, stop_event=stop) == 1
         with __import__("pytest").raises(OSError, match="disk unavailable"):
             writer.wait()
         assert stop.wait(5)
