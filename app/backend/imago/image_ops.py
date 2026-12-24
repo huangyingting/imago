@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import hashlib
 from concurrent.futures import ThreadPoolExecutor
 import io
 import math
@@ -426,3 +427,10 @@ def fit_area_pixels(
         size=(resized_height, resized_width),
         mode="area",
     ).movedim(1, -1).clamp(0, 1)
+
+
+def content_key(image: torch.Tensor) -> str:
+    """A cache key naming ``image``'s pixels, for references that arrive
+    without an identifier: equal keys mean equal images."""
+    pixels = image.detach().to("cpu", torch.float32).contiguous().numpy()
+    return "sha256:" + hashlib.sha256(pixels.tobytes()).hexdigest()

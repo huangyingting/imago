@@ -385,19 +385,27 @@ def composite_redrawn_crop(
     return result
 
 
+#: Reference modes that redraw a region, by redraw mode, in preference order:
+#: an identity redraw falls back to an instruction editor told which image
+#: carries the identity.
+_REGION_REFERENCE_MODES = {"edit": ("instruction",), "identity": ("identity", "instruction")}
+
+
+def _region_mode(descriptor: Any, mode: str) -> Any:
+    """The reference mode ``descriptor`` redraws a region with in redraw
+    ``mode``: the image being edited fills its first role and an added
+    reference its second. ``None`` when it has none."""
+    return next(
+        (found for mode_id in _REGION_REFERENCE_MODES.get(mode, ())
+         if (found := descriptor.reference_mode(mode_id)) is not None),
+        None,
+    )
+
+
 def supported_modes_for_descriptor(descriptor: Any) -> list[str]:
     """Which redraw modes one backend descriptor supports."""
-    modes: list[str] = []
-    if "refine" in descriptor.tasks:
-        modes.append("refine")
-    if descriptor.reference_mode("instruction") is not None:
-        modes.append("edit")
-    if (
-        descriptor.reference_mode("identity") is not None
-        or descriptor.reference_mode("instruction") is not None
-    ):
-        modes.append("identity")
-    return modes
+    modes = ["refine"] if "refine" in descriptor.tasks else []
+    return modes + [mode for mode in _REGION_REFERENCE_MODES if _region_mode(descriptor, mode) is not None]
 
 
 def redraw_capabilities(
@@ -480,16 +488,12 @@ def _resolve_region_prompt(
     label_key = spec.label if spec.label in ("face", "hand", "person") else "custom"
     user_prompt = spec.prompt.strip()
 
-    if spec.mode == "identity" and descriptor is not None:
-        if descriptor.reference_mode("identity") is None:
+    region_mode = _region_mode(descriptor, "identity") if descriptor is not None else None
+    if spec.mode == "identity" and region_mode is not None:
+        if region_mode.id != "identity":
             # Instruction-edit backend acting as identity rescue: explicitly
             # reference image 1 (cropped scene) and image 2 (identity photo).
-            inst_mode = descriptor.reference_mode("instruction")
-            tmpl = (
-                inst_mode.prompt_reference_template
-                if inst_mode is not None and inst_mode.prompt_reference_template
-                else "image {index}"
-            )
+            tmpl = region_mode.prompt_reference_template or "image {index}"
             img1 = tmpl.format(index=1)
             img2 = tmpl.format(index=2)
             base_instruction = (
@@ -536,7 +540,7 @@ def _run_crop_refine(
     denoise = float(spec.denoise if spec.denoise is not None else default_denoise)
     denoise = max(0.05, min(1.0, denoise))
 
-    preset = descriptor.sampling_preset(model_name)
+    preset = descriptor.sampling_preset()
     sampler = spec.sampler or (
         refine_defaults.sampler if refine_defaults is not None else preset["sampler"]
     )
@@ -589,54 +593,24 @@ def _run_crop_edit(
     seed: int,
 ) -> Tensor:
     _, target_h, target_w, _ = crop_bhwc.shape
-    preset = descriptor.sampling_preset(model_name)
+    ref_mode = _region_mode(descriptor, spec.mode)
+    if ref_mode is None:
+        raise InvalidRedrawRequest(f"model {model_name!r} does not support {spec.mode} redraw")
+    if spec.mode == "identity" and spec.reference_image is None:
+        raise InvalidRedrawRequest("identity redraw mode requires a reference image")
+    # Keys name the pixels: cached reference encodings must never serve
+    # another crop of the same size.
+    cfg_refs: tuple[tuple[str, str, str], ...] = ((ref_mode.roles[0].role, "<region-crop>", "crop"),)
+    ref_tensors: tuple[Tensor, ...] = (crop_bhwc,)
+    ref_keys: tuple[str, ...] = (image_ops.content_key(crop_bhwc),)
+    if spec.reference_image is not None:
+        cfg_refs += ((ref_mode.roles[1].role, "<region-ref>", "ref"),)
+        ref_tensors += (spec.reference_image,)
+        ref_keys += (spec.reference_key or image_ops.content_key(spec.reference_image),)
 
-    if spec.mode == "identity":
-        if spec.reference_image is None:
-            raise InvalidRedrawRequest("identity redraw mode requires a reference image")
-        if descriptor.reference_mode("identity") is not None:
-            ref_mode_id = "identity"
-            ref_mode = descriptor.reference_mode("identity")
-            # Roles are ("scene", "subject") — crop is scene, face photo is subject.
-            cfg_refs = (("scene", "<region-crop>", "crop"), ("subject", "<region-ref>", "ref"))
-            ref_tensors = (crop_bhwc, spec.reference_image)
-            ref_keys = (
-                f"crop:{target_w}x{target_h}:{seed}",
-                spec.reference_key or "subject-ref",
-            )
-        elif descriptor.reference_mode("instruction") is not None:
-            ref_mode_id = "instruction"
-            ref_mode = descriptor.reference_mode("instruction")
-            cfg_refs = (("source", "<region-crop>", "crop"), ("reference", "<region-ref>", "ref"))
-            ref_tensors = (crop_bhwc, spec.reference_image)
-            ref_keys = (
-                f"crop:{target_w}x{target_h}:{seed}",
-                spec.reference_key or "identity-ref",
-            )
-        else:
-            raise InvalidRedrawRequest(
-                f"model {model_name!r} does not support identity redraw"
-            )
-    else:
-        ref_mode = descriptor.reference_mode("instruction")
-        if ref_mode is None:
-            raise InvalidRedrawRequest(
-                f"model {model_name!r} does not support semantic edit redraw"
-            )
-        ref_mode_id = "instruction"
-        if spec.reference_image is not None:
-            cfg_refs = (("source", "<region-crop>", "crop"), ("reference", "<region-ref>", "ref"))
-            ref_tensors = (crop_bhwc, spec.reference_image)
-            ref_keys = (
-                f"crop:{target_w}x{target_h}:{seed}",
-                spec.reference_key or "edit-ref",
-            )
-        else:
-            cfg_refs = (("source", "<region-crop>", "crop"),)
-            ref_tensors = (crop_bhwc,)
-            ref_keys = (f"crop:{target_w}x{target_h}:{seed}",)
-
-    mode_settings = dict(ref_mode.settings) if ref_mode is not None else {}
+    mode_settings = dict(ref_mode.settings)
+    workflow = mode_settings.get("workflow", "standard")
+    preset = descriptor.sampling_preset(workflow)
     steps = int(
         spec.steps
         if spec.steps is not None
@@ -656,10 +630,10 @@ def _run_crop_edit(
 
     edit_settings: dict[str, Any] = {
         **redraw_settings(descriptor, model_name),
-        "workflow": mode_settings.get("workflow", "standard"),
-        "reference_mode": ref_mode_id,
+        "workflow": workflow,
+        "reference_mode": ref_mode.id,
         "references": cfg_refs,
-        "reference_source_size": bool(ref_mode.source_canvas) if ref_mode is not None else False,
+        "reference_source_size": ref_mode.source_canvas,
         "reference_resolution": None,
         "width": target_w,
         "height": target_h,
