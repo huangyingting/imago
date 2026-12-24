@@ -1131,3 +1131,20 @@ def test_every_sampling_run_names_its_options():
     ]
     assert calls
     assert [call for call in calls if call[2] > 2] == []
+
+
+def test_cfg_cutoff_runs_the_negative_prediction_only_on_guided_steps():
+    calls = {"negative": 0}
+
+    def negative(x, _sigma):
+        calls["negative"] += 1
+        return torch.zeros_like(x)
+
+    denoiser = Krea2Pipeline._guided_denoiser(
+        lambda x, _sigma: torch.ones_like(x), negative, 3.0,
+        torch.tensor([1.0, 0.75, 0.5, 0.25, 0.0]), 0.5,
+    )
+    outputs = [denoiser(torch.zeros(1), torch.tensor(sigma)).item() for sigma in (1.0, 0.75, 0.5, 0.25)]
+
+    assert outputs == [3.0, 3.0, 1.0, 1.0]
+    assert calls["negative"] == 2
