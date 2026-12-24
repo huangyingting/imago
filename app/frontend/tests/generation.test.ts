@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { serializeJobSubmission } from "../src/lib/api";
-import type { Job } from "../src/types/api";
+import type { ComposerOptions, Job, ModelBackend } from "../src/types/api";
 import {
   expectedOutputSize,
   outputSizeRules,
@@ -9,6 +9,7 @@ import {
   generationRemixFromJob,
   generationRemixFromMetadata,
   INITIAL_GENERATION_FORM,
+  defaultRedrawFields,
   compatibleDecodeVae,
   jobResubmission,
   lorasCarryOver,
@@ -2176,5 +2177,32 @@ describe("validateGenerationSettings", () => {
       .toBe("genre-period-epic");
     // Before the options load the value is sent as it is; the service decides.
     expect(validateGenerationForm(stale, "en-US").payload?.params?.prompt_style).toBe("period-cinema");
+  });
+});
+
+describe("defaultRedrawFields", () => {
+  const refine = {
+    steps: 4, denoise: 0.3, sampler: "euler", scheduler: "simple", upscale_by: 1.5,
+    large_canvas_upscale_by: 1, large_canvas_threshold: 1536, color_match: true, cfg: 1,
+  };
+  const native = { capabilities: ["finish.tiled-redraw"], refine_defaults: refine } as unknown as ModelBackend;
+  const refiner = { capabilities: ["finish.tiled-redraw"], refine_defaults: { ...refine, steps: 6 } } as unknown as ModelBackend;
+  const external = { capabilities: [], refine_defaults: null } as unknown as ModelBackend;
+  const options = {
+    enhancement: { refinement_models: ["refiner.safetensors"] },
+    model_backends: { "refiner.safetensors": refiner },
+  } as unknown as ComposerOptions;
+
+  it("uses the model's own refine settings when it redraws itself", () => {
+    const fields = defaultRedrawFields(native, options, "1024", "1024");
+    expect(fields.tiledRedrawModel).toBeUndefined();
+    expect(fields.tiledRedrawSteps).toBe("4");
+  });
+
+  it("picks the first refinement model, with its settings, otherwise", () => {
+    const fields = defaultRedrawFields(external, options, "1024", "1024");
+    expect(fields.tiledRedrawModel).toBe("refiner.safetensors");
+    expect(fields.tiledRedrawSteps).toBe("6");
+    expect(defaultRedrawFields(external, { ...options, enhancement: { refinement_models: [] } } as unknown as ComposerOptions, "1024", "1024")).toEqual({});
   });
 });
