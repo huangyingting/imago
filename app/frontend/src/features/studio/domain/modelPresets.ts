@@ -1,11 +1,8 @@
+import type { GenerationFormValues } from "../../../lib/generation";
 import {
-  offersFinishStage,
-  type GenerationFormValues,
-} from "../../../lib/generation";
-import {
+  defaultRedrawFields,
   dlss5FormValues,
   generationFormFromEnhancement,
-  refinePresetFields,
 } from "../../../lib/generation/form";
 import type {
   ComposerOptions,
@@ -274,22 +271,8 @@ export function applyModelPreset(
         ...generationFormFromEnhancement(enhancementPreset.settings),
         ...dlss5FormValues(values),
       };
-      if (next.tiledRedrawEnabled) {
-        const nativeRedraw = offersFinishStage(backend, "tiled-redraw");
-        const refinementModels = options.enhancement.refinement_models ?? [];
-        if (!nativeRedraw && !next.tiledRedrawModel && refinementModels.length > 0) {
-          const picked = refinementModels[0];
-          next = {
-            ...next,
-            tiledRedrawModel: picked,
-            ...refinePresetFields(options.model_backends[picked], next.width, next.height),
-          };
-        } else if (nativeRedraw && !next.tiledRedrawModel && backend.refine_defaults) {
-          next = {
-            ...next,
-            ...refinePresetFields(backend, next.width, next.height),
-          };
-        }
+      if (next.tiledRedrawEnabled && !next.tiledRedrawModel) {
+        next = { ...next, ...defaultRedrawFields(backend, options, next.width, next.height) };
       }
     }
   }

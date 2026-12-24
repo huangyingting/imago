@@ -13,9 +13,11 @@ import type {
   Scheduler,
   ModelBackend,
   ComposerLimits,
+  ComposerOptions,
   Dlss5Preset,
   PromptStyleOption,
 } from "../../types/api";
+import { offersFinishStage } from "./capabilities";
 
 export interface GenerationFormValues {
   prompt: string;
@@ -541,4 +543,22 @@ export function refinePresetFields(
     tiledRedrawUpscaleBy: String(upscaleBy),
     colorMatchEnabled: preset.color_match,
   };
+}
+
+/** The redraw model and refine settings for turning tiled redraw on without
+ * a chosen model: the model's own refine defaults when it redraws itself,
+ * else the first refinement model the service offers. */
+export function defaultRedrawFields(
+  backend: ModelBackend | undefined,
+  options: ComposerOptions | null | undefined,
+  width: string,
+  height: string,
+): Partial<GenerationFormValues> {
+  if (offersFinishStage(backend, "tiled-redraw")) {
+    return refinePresetFields(backend, width, height);
+  }
+  const picked = options?.enhancement.refinement_models?.[0];
+  return picked
+    ? { tiledRedrawModel: picked, ...refinePresetFields(options?.model_backends[picked], width, height) }
+    : {};
 }

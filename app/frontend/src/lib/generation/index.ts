@@ -21,6 +21,7 @@ export {
   offeredPromptStyle,
   outputSizeRules,
   INITIAL_GENERATION_FORM,
+  defaultRedrawFields,
   generationFormFromEnhancement,
   refinePresetFields,
   modelPresetFields,

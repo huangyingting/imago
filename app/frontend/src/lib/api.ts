@@ -246,27 +246,21 @@ async function requestJson<T>(
     headers,
     credentials: "same-origin",
   });
-  const text = await response.text();
-  let payload: unknown;
-
-  if (text) {
-    try {
-      payload = parseApiJson(text);
-    } catch {
-      if (response.ok) {
-        throw new ApiError("The service returned an invalid JSON response.", {
-          status: response.status,
-          code: "invalid_response",
-        });
-      }
-    }
-  }
-
   if (!response.ok) {
-    throw parseApiError(response.status, response.statusText, payload);
+    throw await responseError(response);
   }
-
-  return payload as T;
+  const text = await response.text();
+  if (!text) {
+    return undefined as T;
+  }
+  try {
+    return parseApiJson(text) as T;
+  } catch {
+    throw new ApiError("The service returned an invalid JSON response.", {
+      status: response.status,
+      code: "invalid_response",
+    });
+  }
 }
 
 interface CachedResponse<T> {

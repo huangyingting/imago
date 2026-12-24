@@ -1,5 +1,5 @@
-import { offersFinishStage, type GenerationFormValues } from "../../../lib/generation";
-import { dlss5FormValues, generationFormFromEnhancement, refinePresetFields } from "../../../lib/generation/form";
+import type { GenerationFormValues } from "../../../lib/generation";
+import { defaultRedrawFields, dlss5FormValues, generationFormFromEnhancement } from "../../../lib/generation/form";
 import type { ModelBackend, SizePresetOption } from "../../../types/api";
 import { enhancementTypeFields, remapFraming } from "../domain/presentation";
 import type { StudioForm } from "./studioForm";
@@ -24,12 +24,6 @@ export function useEnhancementActions({
     setSubmitError,
     values,
   } = form;
-  const refineDefaultsPatch = (
-    modelName: string,
-    width: string,
-    height: string,
-  ): Partial<GenerationFormValues> => refinePresetFields(options?.model_backends[modelName], width, height);
-
   const selectEnhancementPreset = (presetId: string) => {
     const preset = options?.enhancement.presets.find(
       (entry) => entry.id === presetId,
@@ -46,22 +40,8 @@ export function useEnhancementActions({
       sizes,
       targetSizes,
     );
-    if (next.tiledRedrawEnabled) {
-      const nativeRedraw = offersFinishStage(selectedBackend, "tiled-redraw");
-      const refinementModels = options?.enhancement.refinement_models ?? [];
-      if (!nativeRedraw && !next.tiledRedrawModel && refinementModels.length > 0) {
-        const picked = refinementModels[0];
-        next = {
-          ...next,
-          tiledRedrawModel: picked,
-          ...refineDefaultsPatch(picked, next.width, next.height),
-        };
-      } else if (nativeRedraw && !next.tiledRedrawModel && selectedBackend?.refine_defaults) {
-        next = {
-          ...next,
-          ...refineDefaultsPatch(next.model, next.width, next.height),
-        };
-      }
+    if (next.tiledRedrawEnabled && !next.tiledRedrawModel) {
+      next = { ...next, ...defaultRedrawFields(selectedBackend, options, next.width, next.height) };
     }
     dispatchForm({ type: "replace-values", values: next });
     setSubmitError(null);
@@ -96,17 +76,7 @@ export function useEnhancementActions({
       updates.modelUpscaleEnabled = false;
     }
     if (stage === "tiledRedrawEnabled" && enabled && !values.tiledRedrawModel) {
-      const nativeRedraw = offersFinishStage(selectedBackend, "tiled-redraw");
-      const refinementModels = options?.enhancement.refinement_models ?? [];
-      if (!nativeRedraw && refinementModels.length > 0) {
-        const picked = refinementModels[0];
-        Object.assign(updates, {
-          tiledRedrawModel: picked,
-          ...refineDefaultsPatch(picked, values.width, values.height),
-        });
-      } else if (nativeRedraw && selectedBackend?.refine_defaults) {
-        Object.assign(updates, refineDefaultsPatch(values.model, values.width, values.height));
-      }
+      Object.assign(updates, defaultRedrawFields(selectedBackend, options, values.width, values.height));
     }
     if (stage === "tiledRedrawEnabled" && !enabled) updates.colorMatchEnabled = false;
     if (stage === "seedvr2Enabled" && !enabled) updates.blendEnabled = false;
