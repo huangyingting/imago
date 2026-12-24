@@ -1,5 +1,5 @@
 import { renderToString } from "react-dom/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import App from "../src/App";
 import { STUDIO_DRAFT_KEY } from "../src/hooks/useStudioDraft";
@@ -181,6 +181,16 @@ class SilentEventSource {
     this.listeners.get(type)?.forEach((listener) => listener(event));
   }
 }
+
+// The App loads these views on demand; load them up front so a test that
+// opens one does not depend on an earlier test having loaded it.
+beforeAll(async () => {
+  await Promise.all([
+    import("../src/views/WorkflowsView"),
+    import("../src/views/GalleryView"),
+    import("../src/views/CompareView"),
+  ]);
+});
 
 beforeEach(() => {
   window.sessionStorage.removeItem(STUDIO_DRAFT_KEY);
