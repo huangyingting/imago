@@ -270,7 +270,16 @@ This is a property of Inductor, not of any model's code.
 - A whole Magic Prompt (brief and caption, H100): `33.0 → 12.6 s`. Three
   repeats matched exactly, as did a run whose capture overlapped heavy
   host-to-device copies on another thread (capture is thread-local, so a DiT
-  loading meanwhile does not break it). Greedy tokens match the eager loop
+  loading meanwhile does not break it).
+- **Nothing may free cached memory or synchronize the device during a
+  capture** (`cuda_capture`). Allocations and copies on other threads are
+  safe, but `empty_cache` on another thread made the next capture an illegal
+  memory access that poisons the context, and `synchronize` there failed
+  (199 of 200 captures in a stress test). Residency eviction does both while
+  a DiT prefetch runs beside a Magic Prompt, so every such call in the
+  process goes through `cuda_capture.empty_cache`/`synchronize`, which wait
+  for a capture in progress (a test rejects direct calls); the same stress
+  test then passed 200 of 200. Greedy tokens match the eager loop
   for about 80 tokens, then rounding differences pick other words: an
   expansion changes once for a given seed, then stays fixed.
 

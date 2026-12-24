@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 import torch
+from .. import cuda_capture
 import torch.nn.functional as F
 from safetensors import safe_open
 
@@ -461,7 +462,7 @@ class DLSS5NR(torch.nn.Module):
             if not can_stream:
                 raise
         # Leave the handler first so failed-frame tensors are no longer live.
-        torch.cuda.empty_cache()
+        cuda_capture.empty_cache()
         return self._streamed_window_block(
             x,
             block,

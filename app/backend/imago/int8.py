@@ -8,6 +8,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 import torch
+from . import cuda_capture
 from torch import Tensor, nn
 
 from .quantization import (
@@ -582,7 +583,7 @@ def quantize_turbo(
     converted = quantize_blocks_to_int8_convrot(blocks)
     if converted:
         model._uses_int8 = True
-        torch.cuda.empty_cache()
+        cuda_capture.empty_cache()
         logging.getLogger(__name__).info(
             "%s: quantized %d linears to ConvRot INT8 (turbo)", label, converted,
         )

@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 
 import torch
+from . import cuda_capture
 from torch import Tensor
 from tqdm.auto import tqdm
 
@@ -145,7 +146,7 @@ def upscale_with_model(
             else:
                 tile //= 2
                 logger.warning("upscale model OOM, retrying with tile=%d", tile)
-            torch.cuda.empty_cache()
+            cuda_capture.empty_cache()
             if tile < 128:
                 raise
     s.clamp_(min=0, max=1.0)

@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 
 import torch
+from . import cuda_capture
 import torch.nn.functional as F
 from torch import Tensor
 
@@ -56,7 +57,7 @@ def release_depth_model() -> None:
     COMPONENTS.drop(DEPTH_OWNER)
     gc.collect()
     if torch.cuda.is_available():
-        torch.cuda.empty_cache()
+        cuda_capture.empty_cache()
 
 
 def _depth_estimator(model_path: Path, device: str):

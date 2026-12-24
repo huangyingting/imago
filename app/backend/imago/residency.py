@@ -33,6 +33,7 @@ from pathlib import Path
 from typing import Any
 
 import torch
+from . import cuda_capture
 
 
 #: Eviction rank by role; lower ranks are released first.
@@ -460,7 +461,7 @@ class ResidencyManager:
         if released:
             gc.collect()
             if torch.cuda.is_available():
-                torch.cuda.empty_cache()
+                cuda_capture.empty_cache()
         return released
 
     def status(self) -> dict[str, Any]:
@@ -614,7 +615,7 @@ def _restore_slots(
         else:
             module._buffers[name] = result
         moved[id(tensor)] = (tensor, result, source)
-    torch.cuda.synchronize()
+    cuda_capture.synchronize()
 
 
 def _module_tensors(modules: Iterable[torch.nn.Module]) -> list[torch.Tensor]:
@@ -852,7 +853,7 @@ class HostTier:
 
         for module in modules:
             module._apply(move)
-        torch.cuda.synchronize()
+        cuda_capture.synchronize()
         return _Parked(_remap(payload, moved), modules, mirror.arena, nbytes, slots)
 
     def _discard_entry(self, identity: Any) -> None:
@@ -949,7 +950,7 @@ def _move_modules(
 
     for module in modules:
         module._apply(move)
-    torch.cuda.synchronize()
+    cuda_capture.synchronize()
     return moved
 
 

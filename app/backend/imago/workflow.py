@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any, Callable, Sequence
 
 import torch
+from . import cuda_capture
 from torch import Tensor
 from PIL import Image, ImageOps
 
@@ -219,7 +220,7 @@ def _stage(timings: dict[str, float], name: str, cfg: WorkflowConfig,
             memory = f" (allocated={allocated:.2f} GiB, reserved={reserved:.2f} GiB)"
         gc.collect()
         if torch.cuda.is_available():
-            torch.cuda.empty_cache()
+            cuda_capture.empty_cache()
         raise PipelineOutOfMemoryError(
             _oom_message(name, cfg, width, height) + memory
         ) from exc
@@ -528,7 +529,7 @@ def _release_cached_models() -> None:
     depth_estimation.release_depth_model()
     dlss5.release_model()
     gc.collect()
-    torch.cuda.empty_cache()
+    cuda_capture.empty_cache()
 
 
 def _release_finished_enhancement_models() -> None:
@@ -538,7 +539,7 @@ def _release_finished_enhancement_models() -> None:
         if component.owner.startswith("finish:") and component.owner != dlss5.OWNER:
             COMPONENTS.evict(component)
     gc.collect()
-    torch.cuda.empty_cache()
+    cuda_capture.empty_cache()
 
 
 def expand_theme(config: WorkflowConfig, theme: str, seed: int) -> str:
@@ -731,7 +732,7 @@ def _release_diffusion_runtimes() -> None:
     for backend in instantiated_backends():
         backend.release()
     gc.collect()
-    torch.cuda.empty_cache()
+    cuda_capture.empty_cache()
 
 
 def _admit_finishing(
@@ -944,7 +945,7 @@ def _run_multipass(
     then the normal non-diffusion finish."""
     backend = resolve_backend(plan)
     runtime = _isolated_pipeline(cfg, plan)
-    torch.cuda.empty_cache()
+    cuda_capture.empty_cache()
     refs = _resolve_render_references(cfg, inputs)
     prompt = cfg.resolve_effective_prompt()
     try:
@@ -963,7 +964,7 @@ def _run_multipass(
         # The isolated DiT serves only multi-pass renders like this one.
         runtime.evict("dit")
         gc.collect()
-        torch.cuda.empty_cache()
+        cuda_capture.empty_cache()
 
     base = rendered.image
     stages = {**rendered.stages, "base": base}
@@ -1353,7 +1354,7 @@ def _run_workflow(config: WorkflowConfig | None = None,
     # Release temporary diffusion allocations; resident weights stay cached.
     del pipe
     gc.collect()
-    torch.cuda.empty_cache()
+    cuda_capture.empty_cache()
 
     matched_rgb = matched
     if base_alpha is None:
@@ -1434,7 +1435,7 @@ def _run_tiled_redraw(
             base=base,
         )
         gc.collect()
-        torch.cuda.empty_cache()
+        cuda_capture.empty_cache()
     return upscaled
 
 
