@@ -65,6 +65,157 @@
     "minimum_cfg": 1,
     "model_badge": "BF16",
     "model_label": "Local Finetune",
+    "model_presets": [
+      {
+        "cfg": 1.0,
+        "description": "Official 12-step Euler/logit-normal baseline at 2048px long side without Magic Prompt.",
+        "enhancement_preset": "base-only",
+        "id": "balanced-2k",
+        "label": "Balanced · 2K native",
+        "long_side": 2048,
+        "loras": null,
+        "megapixels": null,
+        "negative_prompt": null,
+        "sampler": "euler",
+        "scheduler": "logit_normal",
+        "sizes": null,
+        "steps": 12,
+        "toggles": {
+          "magic_prompt": false
+        },
+        "workflow": null
+      },
+      {
+        "cfg": 1.0,
+        "description": "12-step Euler/logit-normal at 2048px long side with Magic Prompt caption expansion enabled.",
+        "enhancement_preset": "base-only",
+        "id": "magic-2k",
+        "label": "Magic Prompt · 2K",
+        "long_side": 2048,
+        "loras": null,
+        "megapixels": null,
+        "negative_prompt": null,
+        "sampler": "euler",
+        "scheduler": "logit_normal",
+        "sizes": null,
+        "steps": 12,
+        "toggles": {
+          "magic_prompt": true
+        },
+        "workflow": null
+      },
+      {
+        "cfg": 1.0,
+        "description": "Direct 4096px long-side native 4K render (16 steps, RES Multistep) with no post-upscaler needed.",
+        "enhancement_preset": "base-only",
+        "id": "native-4k",
+        "label": "Native 4K Direct · 16 steps",
+        "long_side": 4096,
+        "loras": null,
+        "megapixels": null,
+        "negative_prompt": null,
+        "sampler": "res_multistep",
+        "scheduler": "logit_normal",
+        "sizes": [
+          {
+            "height": 4096,
+            "label": "Square",
+            "orientation": "square",
+            "ratio": "1:1",
+            "width": 4096
+          },
+          {
+            "height": 4096,
+            "label": "Portrait Photo",
+            "orientation": "portrait",
+            "ratio": "2:3",
+            "width": 2720
+          },
+          {
+            "height": 2720,
+            "label": "Photo",
+            "orientation": "landscape",
+            "ratio": "3:2",
+            "width": 4096
+          },
+          {
+            "height": 4096,
+            "label": "Portrait Standard",
+            "orientation": "portrait",
+            "ratio": "3:4",
+            "width": 3072
+          },
+          {
+            "height": 3072,
+            "label": "Standard",
+            "orientation": "landscape",
+            "ratio": "4:3",
+            "width": 4096
+          },
+          {
+            "height": 4096,
+            "label": "Portrait Social",
+            "orientation": "portrait",
+            "ratio": "4:5",
+            "width": 3264
+          },
+          {
+            "height": 3264,
+            "label": "Social",
+            "orientation": "landscape",
+            "ratio": "5:4",
+            "width": 4096
+          },
+          {
+            "height": 4096,
+            "label": "Tall Portrait",
+            "orientation": "portrait",
+            "ratio": "3:5",
+            "width": 2464
+          },
+          {
+            "height": 2464,
+            "label": "Wide Photo",
+            "orientation": "landscape",
+            "ratio": "5:3",
+            "width": 4096
+          },
+          {
+            "height": 4096,
+            "label": "Portrait Widescreen",
+            "orientation": "portrait",
+            "ratio": "9:16",
+            "width": 2304
+          },
+          {
+            "height": 2304,
+            "label": "Widescreen",
+            "orientation": "landscape",
+            "ratio": "16:9",
+            "width": 4096
+          },
+          {
+            "height": 4096,
+            "label": "Portrait Ultrawide",
+            "orientation": "portrait",
+            "ratio": "9:21",
+            "width": 1760
+          },
+          {
+            "height": 1760,
+            "label": "Ultrawide",
+            "orientation": "landscape",
+            "ratio": "21:9",
+            "width": 4096
+          }
+        ],
+        "steps": 16,
+        "toggles": {
+          "magic_prompt": false
+        },
+        "workflow": null
+      }
+    ],
     "output_alpha": false,
     "redraw_multiple": 16,
     "reference_modes": [
@@ -138,7 +289,13 @@
     ],
     "translations": {
       "zh-CN": {
-        "Ideogram 4.6 dev: 12 steps, logit-normal schedule, CFG-free (Euler, RES Multistep, ER-SDE, or SA-Solver PECE).": "Ideogram 4.6 dev：12 步，logit-normal 调度，无需 CFG（Euler、RES Multistep、ER-SDE 或 SA-Solver PECE）。"
+        "12-step Euler/logit-normal at 2048px long side with Magic Prompt caption expansion enabled.": "12 步 Euler/logit-normal 2048px 长边并开启 Magic Prompt 智能扩写。",
+        "Balanced · 2K native": "均衡 · 原生 2K",
+        "Direct 4096px long-side native 4K render (16 steps, RES Multistep) with no post-upscaler needed.": "4096px 长边原生 4K 直接渲染（16 步 RES Multistep），无需后期放大。",
+        "Ideogram 4.6 dev: 12 steps, logit-normal schedule, CFG-free (Euler, RES Multistep, ER-SDE, or SA-Solver PECE).": "Ideogram 4.6 dev：12 步，logit-normal 调度，无需 CFG（Euler、RES Multistep、ER-SDE 或 SA-Solver PECE）。",
+        "Magic Prompt · 2K": "Magic Prompt · 2K",
+        "Native 4K Direct · 16 steps": "原生 4K 直出 · 16 步",
+        "Official 12-step Euler/logit-normal baseline at 2048px long side without Magic Prompt.": "官方 12 步 Euler/logit-normal 2048px 长边基线（关闭 Magic Prompt）。"
       }
     },
     "variant": "dev",
@@ -215,6 +372,157 @@
     "minimum_cfg": 1,
     "model_badge": "",
     "model_label": "Ideogram 4.6 dev",
+    "model_presets": [
+      {
+        "cfg": 1.0,
+        "description": "Official 12-step Euler/logit-normal baseline at 2048px long side without Magic Prompt.",
+        "enhancement_preset": "base-only",
+        "id": "balanced-2k",
+        "label": "Balanced · 2K native",
+        "long_side": 2048,
+        "loras": null,
+        "megapixels": null,
+        "negative_prompt": null,
+        "sampler": "euler",
+        "scheduler": "logit_normal",
+        "sizes": null,
+        "steps": 12,
+        "toggles": {
+          "magic_prompt": false
+        },
+        "workflow": null
+      },
+      {
+        "cfg": 1.0,
+        "description": "12-step Euler/logit-normal at 2048px long side with Magic Prompt caption expansion enabled.",
+        "enhancement_preset": "base-only",
+        "id": "magic-2k",
+        "label": "Magic Prompt · 2K",
+        "long_side": 2048,
+        "loras": null,
+        "megapixels": null,
+        "negative_prompt": null,
+        "sampler": "euler",
+        "scheduler": "logit_normal",
+        "sizes": null,
+        "steps": 12,
+        "toggles": {
+          "magic_prompt": true
+        },
+        "workflow": null
+      },
+      {
+        "cfg": 1.0,
+        "description": "Direct 4096px long-side native 4K render (16 steps, RES Multistep) with no post-upscaler needed.",
+        "enhancement_preset": "base-only",
+        "id": "native-4k",
+        "label": "Native 4K Direct · 16 steps",
+        "long_side": 4096,
+        "loras": null,
+        "megapixels": null,
+        "negative_prompt": null,
+        "sampler": "res_multistep",
+        "scheduler": "logit_normal",
+        "sizes": [
+          {
+            "height": 4096,
+            "label": "Square",
+            "orientation": "square",
+            "ratio": "1:1",
+            "width": 4096
+          },
+          {
+            "height": 4096,
+            "label": "Portrait Photo",
+            "orientation": "portrait",
+            "ratio": "2:3",
+            "width": 2720
+          },
+          {
+            "height": 2720,
+            "label": "Photo",
+            "orientation": "landscape",
+            "ratio": "3:2",
+            "width": 4096
+          },
+          {
+            "height": 4096,
+            "label": "Portrait Standard",
+            "orientation": "portrait",
+            "ratio": "3:4",
+            "width": 3072
+          },
+          {
+            "height": 3072,
+            "label": "Standard",
+            "orientation": "landscape",
+            "ratio": "4:3",
+            "width": 4096
+          },
+          {
+            "height": 4096,
+            "label": "Portrait Social",
+            "orientation": "portrait",
+            "ratio": "4:5",
+            "width": 3264
+          },
+          {
+            "height": 3264,
+            "label": "Social",
+            "orientation": "landscape",
+            "ratio": "5:4",
+            "width": 4096
+          },
+          {
+            "height": 4096,
+            "label": "Tall Portrait",
+            "orientation": "portrait",
+            "ratio": "3:5",
+            "width": 2464
+          },
+          {
+            "height": 2464,
+            "label": "Wide Photo",
+            "orientation": "landscape",
+            "ratio": "5:3",
+            "width": 4096
+          },
+          {
+            "height": 4096,
+            "label": "Portrait Widescreen",
+            "orientation": "portrait",
+            "ratio": "9:16",
+            "width": 2304
+          },
+          {
+            "height": 2304,
+            "label": "Widescreen",
+            "orientation": "landscape",
+            "ratio": "16:9",
+            "width": 4096
+          },
+          {
+            "height": 4096,
+            "label": "Portrait Ultrawide",
+            "orientation": "portrait",
+            "ratio": "9:21",
+            "width": 1760
+          },
+          {
+            "height": 1760,
+            "label": "Ultrawide",
+            "orientation": "landscape",
+            "ratio": "21:9",
+            "width": 4096
+          }
+        ],
+        "steps": 16,
+        "toggles": {
+          "magic_prompt": false
+        },
+        "workflow": null
+      }
+    ],
     "output_alpha": false,
     "redraw_multiple": 16,
     "reference_modes": [
@@ -288,7 +596,13 @@
     ],
     "translations": {
       "zh-CN": {
-        "Ideogram 4.6 dev: 12 steps, logit-normal schedule, CFG-free (Euler, RES Multistep, ER-SDE, or SA-Solver PECE).": "Ideogram 4.6 dev：12 步，logit-normal 调度，无需 CFG（Euler、RES Multistep、ER-SDE 或 SA-Solver PECE）。"
+        "12-step Euler/logit-normal at 2048px long side with Magic Prompt caption expansion enabled.": "12 步 Euler/logit-normal 2048px 长边并开启 Magic Prompt 智能扩写。",
+        "Balanced · 2K native": "均衡 · 原生 2K",
+        "Direct 4096px long-side native 4K render (16 steps, RES Multistep) with no post-upscaler needed.": "4096px 长边原生 4K 直接渲染（16 步 RES Multistep），无需后期放大。",
+        "Ideogram 4.6 dev: 12 steps, logit-normal schedule, CFG-free (Euler, RES Multistep, ER-SDE, or SA-Solver PECE).": "Ideogram 4.6 dev：12 步，logit-normal 调度，无需 CFG（Euler、RES Multistep、ER-SDE 或 SA-Solver PECE）。",
+        "Magic Prompt · 2K": "Magic Prompt · 2K",
+        "Native 4K Direct · 16 steps": "原生 4K 直出 · 16 步",
+        "Official 12-step Euler/logit-normal baseline at 2048px long side without Magic Prompt.": "官方 12 步 Euler/logit-normal 2048px 长边基线（关闭 Magic Prompt）。"
       }
     },
     "variant": "dev",
@@ -365,6 +679,157 @@
     "minimum_cfg": 1,
     "model_badge": "",
     "model_label": "Ideogram 4.6 dev INT8",
+    "model_presets": [
+      {
+        "cfg": 1.0,
+        "description": "Official 12-step Euler/logit-normal baseline at 2048px long side without Magic Prompt.",
+        "enhancement_preset": "base-only",
+        "id": "balanced-2k",
+        "label": "Balanced · 2K native",
+        "long_side": 2048,
+        "loras": null,
+        "megapixels": null,
+        "negative_prompt": null,
+        "sampler": "euler",
+        "scheduler": "logit_normal",
+        "sizes": null,
+        "steps": 12,
+        "toggles": {
+          "magic_prompt": false
+        },
+        "workflow": null
+      },
+      {
+        "cfg": 1.0,
+        "description": "12-step Euler/logit-normal at 2048px long side with Magic Prompt caption expansion enabled.",
+        "enhancement_preset": "base-only",
+        "id": "magic-2k",
+        "label": "Magic Prompt · 2K",
+        "long_side": 2048,
+        "loras": null,
+        "megapixels": null,
+        "negative_prompt": null,
+        "sampler": "euler",
+        "scheduler": "logit_normal",
+        "sizes": null,
+        "steps": 12,
+        "toggles": {
+          "magic_prompt": true
+        },
+        "workflow": null
+      },
+      {
+        "cfg": 1.0,
+        "description": "Direct 4096px long-side native 4K render (16 steps, RES Multistep) with no post-upscaler needed.",
+        "enhancement_preset": "base-only",
+        "id": "native-4k",
+        "label": "Native 4K Direct · 16 steps",
+        "long_side": 4096,
+        "loras": null,
+        "megapixels": null,
+        "negative_prompt": null,
+        "sampler": "res_multistep",
+        "scheduler": "logit_normal",
+        "sizes": [
+          {
+            "height": 4096,
+            "label": "Square",
+            "orientation": "square",
+            "ratio": "1:1",
+            "width": 4096
+          },
+          {
+            "height": 4096,
+            "label": "Portrait Photo",
+            "orientation": "portrait",
+            "ratio": "2:3",
+            "width": 2720
+          },
+          {
+            "height": 2720,
+            "label": "Photo",
+            "orientation": "landscape",
+            "ratio": "3:2",
+            "width": 4096
+          },
+          {
+            "height": 4096,
+            "label": "Portrait Standard",
+            "orientation": "portrait",
+            "ratio": "3:4",
+            "width": 3072
+          },
+          {
+            "height": 3072,
+            "label": "Standard",
+            "orientation": "landscape",
+            "ratio": "4:3",
+            "width": 4096
+          },
+          {
+            "height": 4096,
+            "label": "Portrait Social",
+            "orientation": "portrait",
+            "ratio": "4:5",
+            "width": 3264
+          },
+          {
+            "height": 3264,
+            "label": "Social",
+            "orientation": "landscape",
+            "ratio": "5:4",
+            "width": 4096
+          },
+          {
+            "height": 4096,
+            "label": "Tall Portrait",
+            "orientation": "portrait",
+            "ratio": "3:5",
+            "width": 2464
+          },
+          {
+            "height": 2464,
+            "label": "Wide Photo",
+            "orientation": "landscape",
+            "ratio": "5:3",
+            "width": 4096
+          },
+          {
+            "height": 4096,
+            "label": "Portrait Widescreen",
+            "orientation": "portrait",
+            "ratio": "9:16",
+            "width": 2304
+          },
+          {
+            "height": 2304,
+            "label": "Widescreen",
+            "orientation": "landscape",
+            "ratio": "16:9",
+            "width": 4096
+          },
+          {
+            "height": 4096,
+            "label": "Portrait Ultrawide",
+            "orientation": "portrait",
+            "ratio": "9:21",
+            "width": 1760
+          },
+          {
+            "height": 1760,
+            "label": "Ultrawide",
+            "orientation": "landscape",
+            "ratio": "21:9",
+            "width": 4096
+          }
+        ],
+        "steps": 16,
+        "toggles": {
+          "magic_prompt": false
+        },
+        "workflow": null
+      }
+    ],
     "output_alpha": false,
     "redraw_multiple": 16,
     "reference_modes": [
@@ -438,7 +903,13 @@
     ],
     "translations": {
       "zh-CN": {
-        "Ideogram 4.6 dev: 12 steps, logit-normal schedule, CFG-free (Euler, RES Multistep, ER-SDE, or SA-Solver PECE).": "Ideogram 4.6 dev：12 步，logit-normal 调度，无需 CFG（Euler、RES Multistep、ER-SDE 或 SA-Solver PECE）。"
+        "12-step Euler/logit-normal at 2048px long side with Magic Prompt caption expansion enabled.": "12 步 Euler/logit-normal 2048px 长边并开启 Magic Prompt 智能扩写。",
+        "Balanced · 2K native": "均衡 · 原生 2K",
+        "Direct 4096px long-side native 4K render (16 steps, RES Multistep) with no post-upscaler needed.": "4096px 长边原生 4K 直接渲染（16 步 RES Multistep），无需后期放大。",
+        "Ideogram 4.6 dev: 12 steps, logit-normal schedule, CFG-free (Euler, RES Multistep, ER-SDE, or SA-Solver PECE).": "Ideogram 4.6 dev：12 步，logit-normal 调度，无需 CFG（Euler、RES Multistep、ER-SDE 或 SA-Solver PECE）。",
+        "Magic Prompt · 2K": "Magic Prompt · 2K",
+        "Native 4K Direct · 16 steps": "原生 4K 直出 · 16 步",
+        "Official 12-step Euler/logit-normal baseline at 2048px long side without Magic Prompt.": "官方 12 步 Euler/logit-normal 2048px 长边基线（关闭 Magic Prompt）。"
       }
     },
     "variant": "dev",
@@ -579,6 +1050,76 @@
     "minimum_cfg": null,
     "model_badge": "BF16",
     "model_label": "Local Finetune",
+    "model_presets": [
+      {
+        "cfg": 1.0,
+        "description": "Tuned 8-step ER-SDE/simple baseline at 2048px long side without post-upscaling.",
+        "enhancement_preset": "base-only",
+        "id": "standard-2k",
+        "label": "Standard · 2K base",
+        "long_side": 2048,
+        "loras": null,
+        "megapixels": null,
+        "negative_prompt": null,
+        "sampler": "er_sde",
+        "scheduler": "simple",
+        "sizes": null,
+        "steps": 8,
+        "toggles": {},
+        "workflow": "standard"
+      },
+      {
+        "cfg": 1.0,
+        "description": "Tuned 8-step 2K base paired with SeedVR2 + Blend 4K finishing for crisp fine textures.",
+        "enhancement_preset": "seedvr2-blend",
+        "id": "detail-4k",
+        "label": "Detail · 4K (SeedVR2 + Blend)",
+        "long_side": 2048,
+        "loras": null,
+        "megapixels": null,
+        "negative_prompt": null,
+        "sampler": "er_sde",
+        "scheduler": "simple",
+        "sizes": null,
+        "steps": 8,
+        "toggles": {},
+        "workflow": "standard"
+      },
+      {
+        "cfg": 1.0,
+        "description": "Fixed 4-step distilled Euler/simple program at 2048px long side for quick iteration.",
+        "enhancement_preset": "base-only",
+        "id": "fast-4step",
+        "label": "Fast · 4-step draft",
+        "long_side": 2048,
+        "loras": null,
+        "megapixels": null,
+        "negative_prompt": null,
+        "sampler": "euler",
+        "scheduler": "simple",
+        "sizes": null,
+        "steps": 4,
+        "toggles": {},
+        "workflow": "fast"
+      },
+      {
+        "cfg": 1.0,
+        "description": "Fixed 8-step SDA diversity program without creative LoRAs for broader visual variation.",
+        "enhancement_preset": "base-only",
+        "id": "explore",
+        "label": "Explore · 8-step diverse",
+        "long_side": 2048,
+        "loras": [],
+        "megapixels": null,
+        "negative_prompt": null,
+        "sampler": "euler",
+        "scheduler": "simple",
+        "sizes": null,
+        "steps": 8,
+        "toggles": {},
+        "workflow": "explore"
+      }
+    ],
     "output_alpha": false,
     "redraw_multiple": 16,
     "reference_modes": [
@@ -751,16 +1292,24 @@
       "zh-CN": {
         "8 steps is the tuned default; fewer render sooner, more sharpen detail.": "8 步是调优后的默认值；更少步数更快，更多步数细节更锐利。",
         "Also use Identity guidance and a clean source latent to retain the subject more closely.": "同时使用身份引导和原图 clean latent，更准确地保留主体。",
+        "Detail · 4K (SeedVR2 + Blend)": "细节 · 4K（SeedVR2 + 混合）",
         "Explore": "探索",
         "Explore · 8 steps": "探索 · 8 步",
+        "Explore · 8-step diverse": "探索 · 8 步多样化",
         "Fast · 4-step distilled": "快速 · 4 步加速",
+        "Fast · 4-step draft": "极速 · 4 步草稿",
         "Faster. Preserves composition with a reference image and depth guidance.": "速度更快；使用参考图和深度引导保留构图。",
         "Fidelity": "高保真转换",
+        "Fixed 4-step distilled Euler/simple program at 2048px long side for quick iteration.": "固定 4 步蒸馏 Euler/simple 快速草稿（2048px 长边），便于高速迭代。",
+        "Fixed 8-step SDA diversity program without creative LoRAs for broader visual variation.": "固定 8 步 SDA 多样化采样（不叠加创意 LoRA），适合发散构图探索。",
         "High fidelity": "高保真",
         "Identity Edit": "身份编辑",
         "Preserve composition and pose with visual grounding and Depth.": "通过视觉定位和 Depth 保留构图与姿势。",
         "Slower. Adds identity guidance to preserve the subject more closely.": "速度较慢；增加身份引导，更准确地保留主体。",
-        "Standard keeps the recipe's sampling; Fast uses a fixed 4-step distilled program; Explore uses 8 steps without LoRAs for wider variation.": "标准保留配方的采样设置；快速使用固定的 4 步加速程序；探索使用 8 步且不加载 LoRA，以获得更大的变化。"
+        "Standard keeps the recipe's sampling; Fast uses a fixed 4-step distilled program; Explore uses 8 steps without LoRAs for wider variation.": "标准保留配方的采样设置；快速使用固定的 4 步加速程序；探索使用 8 步且不加载 LoRA，以获得更大的变化。",
+        "Standard · 2K base": "标准 · 2K 底图",
+        "Tuned 8-step 2K base paired with SeedVR2 + Blend 4K finishing for crisp fine textures.": "8 步 2K 底图搭配 SeedVR2 + 细节混合 4K 输出，纹理锐利自然。",
+        "Tuned 8-step ER-SDE/simple baseline at 2048px long side without post-upscaling.": "调优后的 8 步 ER-SDE/simple 基线（2048px 长边），不做后期放大。"
       }
     },
     "variant": "",
@@ -906,6 +1455,76 @@
     "minimum_cfg": null,
     "model_badge": "V7.0 · BF16",
     "model_label": "Moody Krea 2 Mix V7",
+    "model_presets": [
+      {
+        "cfg": 1.0,
+        "description": "Tuned 8-step ER-SDE/simple baseline at 2048px long side without post-upscaling.",
+        "enhancement_preset": "base-only",
+        "id": "standard-2k",
+        "label": "Standard · 2K base",
+        "long_side": 2048,
+        "loras": null,
+        "megapixels": null,
+        "negative_prompt": null,
+        "sampler": "er_sde",
+        "scheduler": "simple",
+        "sizes": null,
+        "steps": 8,
+        "toggles": {},
+        "workflow": "standard"
+      },
+      {
+        "cfg": 1.0,
+        "description": "Tuned 8-step 2K base paired with SeedVR2 + Blend 4K finishing for crisp fine textures.",
+        "enhancement_preset": "seedvr2-blend",
+        "id": "detail-4k",
+        "label": "Detail · 4K (SeedVR2 + Blend)",
+        "long_side": 2048,
+        "loras": null,
+        "megapixels": null,
+        "negative_prompt": null,
+        "sampler": "er_sde",
+        "scheduler": "simple",
+        "sizes": null,
+        "steps": 8,
+        "toggles": {},
+        "workflow": "standard"
+      },
+      {
+        "cfg": 1.0,
+        "description": "Fixed 4-step distilled Euler/simple program at 2048px long side for quick iteration.",
+        "enhancement_preset": "base-only",
+        "id": "fast-4step",
+        "label": "Fast · 4-step draft",
+        "long_side": 2048,
+        "loras": null,
+        "megapixels": null,
+        "negative_prompt": null,
+        "sampler": "euler",
+        "scheduler": "simple",
+        "sizes": null,
+        "steps": 4,
+        "toggles": {},
+        "workflow": "fast"
+      },
+      {
+        "cfg": 1.0,
+        "description": "Fixed 8-step SDA diversity program without creative LoRAs for broader visual variation.",
+        "enhancement_preset": "base-only",
+        "id": "explore",
+        "label": "Explore · 8-step diverse",
+        "long_side": 2048,
+        "loras": [],
+        "megapixels": null,
+        "negative_prompt": null,
+        "sampler": "euler",
+        "scheduler": "simple",
+        "sizes": null,
+        "steps": 8,
+        "toggles": {},
+        "workflow": "explore"
+      }
+    ],
     "output_alpha": false,
     "redraw_multiple": 16,
     "reference_modes": [
@@ -1078,16 +1697,24 @@
       "zh-CN": {
         "8 steps is the tuned default; fewer render sooner, more sharpen detail.": "8 步是调优后的默认值；更少步数更快，更多步数细节更锐利。",
         "Also use Identity guidance and a clean source latent to retain the subject more closely.": "同时使用身份引导和原图 clean latent，更准确地保留主体。",
+        "Detail · 4K (SeedVR2 + Blend)": "细节 · 4K（SeedVR2 + 混合）",
         "Explore": "探索",
         "Explore · 8 steps": "探索 · 8 步",
+        "Explore · 8-step diverse": "探索 · 8 步多样化",
         "Fast · 4-step distilled": "快速 · 4 步加速",
+        "Fast · 4-step draft": "极速 · 4 步草稿",
         "Faster. Preserves composition with a reference image and depth guidance.": "速度更快；使用参考图和深度引导保留构图。",
         "Fidelity": "高保真转换",
+        "Fixed 4-step distilled Euler/simple program at 2048px long side for quick iteration.": "固定 4 步蒸馏 Euler/simple 快速草稿（2048px 长边），便于高速迭代。",
+        "Fixed 8-step SDA diversity program without creative LoRAs for broader visual variation.": "固定 8 步 SDA 多样化采样（不叠加创意 LoRA），适合发散构图探索。",
         "High fidelity": "高保真",
         "Identity Edit": "身份编辑",
         "Preserve composition and pose with visual grounding and Depth.": "通过视觉定位和 Depth 保留构图与姿势。",
         "Slower. Adds identity guidance to preserve the subject more closely.": "速度较慢；增加身份引导，更准确地保留主体。",
-        "Standard keeps the recipe's sampling; Fast uses a fixed 4-step distilled program; Explore uses 8 steps without LoRAs for wider variation.": "标准保留配方的采样设置；快速使用固定的 4 步加速程序；探索使用 8 步且不加载 LoRA，以获得更大的变化。"
+        "Standard keeps the recipe's sampling; Fast uses a fixed 4-step distilled program; Explore uses 8 steps without LoRAs for wider variation.": "标准保留配方的采样设置；快速使用固定的 4 步加速程序；探索使用 8 步且不加载 LoRA，以获得更大的变化。",
+        "Standard · 2K base": "标准 · 2K 底图",
+        "Tuned 8-step 2K base paired with SeedVR2 + Blend 4K finishing for crisp fine textures.": "8 步 2K 底图搭配 SeedVR2 + 细节混合 4K 输出，纹理锐利自然。",
+        "Tuned 8-step ER-SDE/simple baseline at 2048px long side without post-upscaling.": "调优后的 8 步 ER-SDE/simple 基线（2048px 长边），不做后期放大。"
       }
     },
     "variant": "",
@@ -1233,6 +1860,76 @@
     "minimum_cfg": null,
     "model_badge": "BF16",
     "model_label": "Krea 2 Turbo",
+    "model_presets": [
+      {
+        "cfg": 1.0,
+        "description": "Tuned 8-step ER-SDE/simple baseline at 2048px long side without post-upscaling.",
+        "enhancement_preset": "base-only",
+        "id": "standard-2k",
+        "label": "Standard · 2K base",
+        "long_side": 2048,
+        "loras": null,
+        "megapixels": null,
+        "negative_prompt": null,
+        "sampler": "er_sde",
+        "scheduler": "simple",
+        "sizes": null,
+        "steps": 8,
+        "toggles": {},
+        "workflow": "standard"
+      },
+      {
+        "cfg": 1.0,
+        "description": "Tuned 8-step 2K base paired with SeedVR2 + Blend 4K finishing for crisp fine textures.",
+        "enhancement_preset": "seedvr2-blend",
+        "id": "detail-4k",
+        "label": "Detail · 4K (SeedVR2 + Blend)",
+        "long_side": 2048,
+        "loras": null,
+        "megapixels": null,
+        "negative_prompt": null,
+        "sampler": "er_sde",
+        "scheduler": "simple",
+        "sizes": null,
+        "steps": 8,
+        "toggles": {},
+        "workflow": "standard"
+      },
+      {
+        "cfg": 1.0,
+        "description": "Fixed 4-step distilled Euler/simple program at 2048px long side for quick iteration.",
+        "enhancement_preset": "base-only",
+        "id": "fast-4step",
+        "label": "Fast · 4-step draft",
+        "long_side": 2048,
+        "loras": null,
+        "megapixels": null,
+        "negative_prompt": null,
+        "sampler": "euler",
+        "scheduler": "simple",
+        "sizes": null,
+        "steps": 4,
+        "toggles": {},
+        "workflow": "fast"
+      },
+      {
+        "cfg": 1.0,
+        "description": "Fixed 8-step SDA diversity program without creative LoRAs for broader visual variation.",
+        "enhancement_preset": "base-only",
+        "id": "explore",
+        "label": "Explore · 8-step diverse",
+        "long_side": 2048,
+        "loras": [],
+        "megapixels": null,
+        "negative_prompt": null,
+        "sampler": "euler",
+        "scheduler": "simple",
+        "sizes": null,
+        "steps": 8,
+        "toggles": {},
+        "workflow": "explore"
+      }
+    ],
     "output_alpha": false,
     "redraw_multiple": 16,
     "reference_modes": [
@@ -1405,16 +2102,24 @@
       "zh-CN": {
         "8 steps is the tuned default; fewer render sooner, more sharpen detail.": "8 步是调优后的默认值；更少步数更快，更多步数细节更锐利。",
         "Also use Identity guidance and a clean source latent to retain the subject more closely.": "同时使用身份引导和原图 clean latent，更准确地保留主体。",
+        "Detail · 4K (SeedVR2 + Blend)": "细节 · 4K（SeedVR2 + 混合）",
         "Explore": "探索",
         "Explore · 8 steps": "探索 · 8 步",
+        "Explore · 8-step diverse": "探索 · 8 步多样化",
         "Fast · 4-step distilled": "快速 · 4 步加速",
+        "Fast · 4-step draft": "极速 · 4 步草稿",
         "Faster. Preserves composition with a reference image and depth guidance.": "速度更快；使用参考图和深度引导保留构图。",
         "Fidelity": "高保真转换",
+        "Fixed 4-step distilled Euler/simple program at 2048px long side for quick iteration.": "固定 4 步蒸馏 Euler/simple 快速草稿（2048px 长边），便于高速迭代。",
+        "Fixed 8-step SDA diversity program without creative LoRAs for broader visual variation.": "固定 8 步 SDA 多样化采样（不叠加创意 LoRA），适合发散构图探索。",
         "High fidelity": "高保真",
         "Identity Edit": "身份编辑",
         "Preserve composition and pose with visual grounding and Depth.": "通过视觉定位和 Depth 保留构图与姿势。",
         "Slower. Adds identity guidance to preserve the subject more closely.": "速度较慢；增加身份引导，更准确地保留主体。",
-        "Standard keeps the recipe's sampling; Fast uses a fixed 4-step distilled program; Explore uses 8 steps without LoRAs for wider variation.": "标准保留配方的采样设置；快速使用固定的 4 步加速程序；探索使用 8 步且不加载 LoRA，以获得更大的变化。"
+        "Standard keeps the recipe's sampling; Fast uses a fixed 4-step distilled program; Explore uses 8 steps without LoRAs for wider variation.": "标准保留配方的采样设置；快速使用固定的 4 步加速程序；探索使用 8 步且不加载 LoRA，以获得更大的变化。",
+        "Standard · 2K base": "标准 · 2K 底图",
+        "Tuned 8-step 2K base paired with SeedVR2 + Blend 4K finishing for crisp fine textures.": "8 步 2K 底图搭配 SeedVR2 + 细节混合 4K 输出，纹理锐利自然。",
+        "Tuned 8-step ER-SDE/simple baseline at 2048px long side without post-upscaling.": "调优后的 8 步 ER-SDE/simple 基线（2048px 长边），不做后期放大。"
       }
     },
     "variant": "",
@@ -1531,6 +2236,270 @@
     "minimum_cfg": 1,
     "model_badge": "BF16",
     "model_label": "Local Finetune",
+    "model_presets": [
+      {
+        "cfg": 3.0,
+        "description": "Universal 25-step ER-SDE/beta baseline at 2 MP (CFG 3.0) with built-in anatomy protection.",
+        "enhancement_preset": "base-only",
+        "id": "balanced",
+        "label": "Balanced · 2 MP",
+        "long_side": null,
+        "loras": [],
+        "megapixels": 2.0,
+        "negative_prompt": "Amputee, severed hands, severed feet, twisted arms, twisted legs, multiple arms, multiple thighs, extra fingers, fused fingers, melted limbs, worst quality, bad anatomy, watermark, jpeg artifacts",
+        "sampler": "er_sde",
+        "scheduler": "beta",
+        "sizes": null,
+        "steps": 25,
+        "toggles": {},
+        "workflow": "standard"
+      },
+      {
+        "cfg": 2.4,
+        "description": "Issue #250 cinema quality recipe: 3 MP native base, 30 steps, CFG 2.4, subtle Atmospheric Photography LoRA (0.25), and anti-roughness negative prompt.",
+        "enhancement_preset": "base-only",
+        "id": "fine-cinema-base",
+        "label": "Fine Cinema · 3 MP base",
+        "long_side": null,
+        "loras": [
+          {
+            "name": "moss_image/styles/moss-atmospheric-photography__v1.0.0.safetensors",
+            "strength": 0.25
+          }
+        ],
+        "megapixels": 3.0,
+        "negative_prompt": "Amputee, severed hands, severed feet, twisted arms, twisted legs, multiple arms, multiple thighs, extra fingers, fused fingers, melted limbs, worst quality, bad anatomy, watermark, jpeg artifacts, letterbox, black bars, cinema bars, harsh digital sharpening, halos, oversharpened micro-noise, coarse film grain, gritty noise, blotchy rough skin, posterized shadows, plastic airbrushed skin",
+        "sampler": "er_sde",
+        "scheduler": "beta",
+        "sizes": [
+          {
+            "height": 1760,
+            "label": "Square",
+            "orientation": "square",
+            "ratio": "1:1",
+            "width": 1760
+          },
+          {
+            "height": 2176,
+            "label": "Portrait Photo",
+            "orientation": "portrait",
+            "ratio": "2:3",
+            "width": 1440
+          },
+          {
+            "height": 1440,
+            "label": "Photo",
+            "orientation": "landscape",
+            "ratio": "3:2",
+            "width": 2176
+          },
+          {
+            "height": 2048,
+            "label": "Portrait Standard",
+            "orientation": "portrait",
+            "ratio": "3:4",
+            "width": 1536
+          },
+          {
+            "height": 1536,
+            "label": "Standard",
+            "orientation": "landscape",
+            "ratio": "4:3",
+            "width": 2048
+          },
+          {
+            "height": 1984,
+            "label": "Portrait Social",
+            "orientation": "portrait",
+            "ratio": "4:5",
+            "width": 1600
+          },
+          {
+            "height": 1600,
+            "label": "Social",
+            "orientation": "landscape",
+            "ratio": "5:4",
+            "width": 1984
+          },
+          {
+            "height": 2304,
+            "label": "Tall Portrait",
+            "orientation": "portrait",
+            "ratio": "3:5",
+            "width": 1376
+          },
+          {
+            "height": 1376,
+            "label": "Wide Photo",
+            "orientation": "landscape",
+            "ratio": "5:3",
+            "width": 2304
+          },
+          {
+            "height": 2368,
+            "label": "Portrait Widescreen",
+            "orientation": "portrait",
+            "ratio": "9:16",
+            "width": 1344
+          },
+          {
+            "height": 1344,
+            "label": "Widescreen",
+            "orientation": "landscape",
+            "ratio": "16:9",
+            "width": 2368
+          },
+          {
+            "height": 2720,
+            "label": "Portrait Ultrawide",
+            "orientation": "portrait",
+            "ratio": "9:21",
+            "width": 1152
+          },
+          {
+            "height": 1152,
+            "label": "Ultrawide",
+            "orientation": "landscape",
+            "ratio": "21:9",
+            "width": 2720
+          }
+        ],
+        "steps": 30,
+        "toggles": {},
+        "workflow": "standard"
+      },
+      {
+        "cfg": 2.4,
+        "description": "Issue #250 cinema quality recipe paired with SeedVR2 + Blend 4K finishing for silky fine-grained detail.",
+        "enhancement_preset": "seedvr2-blend",
+        "id": "fine-cinema-4k",
+        "label": "Fine Cinema · 4K (SeedVR2 + Blend)",
+        "long_side": null,
+        "loras": [
+          {
+            "name": "moss_image/styles/moss-atmospheric-photography__v1.0.0.safetensors",
+            "strength": 0.25
+          }
+        ],
+        "megapixels": 3.0,
+        "negative_prompt": "Amputee, severed hands, severed feet, twisted arms, twisted legs, multiple arms, multiple thighs, extra fingers, fused fingers, melted limbs, worst quality, bad anatomy, watermark, jpeg artifacts, letterbox, black bars, cinema bars, harsh digital sharpening, halos, oversharpened micro-noise, coarse film grain, gritty noise, blotchy rough skin, posterized shadows, plastic airbrushed skin",
+        "sampler": "er_sde",
+        "scheduler": "beta",
+        "sizes": [
+          {
+            "height": 1760,
+            "label": "Square",
+            "orientation": "square",
+            "ratio": "1:1",
+            "width": 1760
+          },
+          {
+            "height": 2176,
+            "label": "Portrait Photo",
+            "orientation": "portrait",
+            "ratio": "2:3",
+            "width": 1440
+          },
+          {
+            "height": 1440,
+            "label": "Photo",
+            "orientation": "landscape",
+            "ratio": "3:2",
+            "width": 2176
+          },
+          {
+            "height": 2048,
+            "label": "Portrait Standard",
+            "orientation": "portrait",
+            "ratio": "3:4",
+            "width": 1536
+          },
+          {
+            "height": 1536,
+            "label": "Standard",
+            "orientation": "landscape",
+            "ratio": "4:3",
+            "width": 2048
+          },
+          {
+            "height": 1984,
+            "label": "Portrait Social",
+            "orientation": "portrait",
+            "ratio": "4:5",
+            "width": 1600
+          },
+          {
+            "height": 1600,
+            "label": "Social",
+            "orientation": "landscape",
+            "ratio": "5:4",
+            "width": 1984
+          },
+          {
+            "height": 2304,
+            "label": "Tall Portrait",
+            "orientation": "portrait",
+            "ratio": "3:5",
+            "width": 1376
+          },
+          {
+            "height": 1376,
+            "label": "Wide Photo",
+            "orientation": "landscape",
+            "ratio": "5:3",
+            "width": 2304
+          },
+          {
+            "height": 2368,
+            "label": "Portrait Widescreen",
+            "orientation": "portrait",
+            "ratio": "9:16",
+            "width": 1344
+          },
+          {
+            "height": 1344,
+            "label": "Widescreen",
+            "orientation": "landscape",
+            "ratio": "16:9",
+            "width": 2368
+          },
+          {
+            "height": 2720,
+            "label": "Portrait Ultrawide",
+            "orientation": "portrait",
+            "ratio": "9:21",
+            "width": 1152
+          },
+          {
+            "height": 1152,
+            "label": "Ultrawide",
+            "orientation": "landscape",
+            "ratio": "21:9",
+            "width": 2720
+          }
+        ],
+        "steps": 30,
+        "toggles": {},
+        "workflow": "standard"
+      },
+      {
+        "cfg": 3.0,
+        "description": "Semi-distilled 12-step ER-SDE/simple workflow at 2 MP for rapid iteration (~4.5s base).",
+        "enhancement_preset": "base-only",
+        "id": "fast-draft",
+        "label": "Fast Draft · 12-step DMD",
+        "long_side": null,
+        "loras": [],
+        "megapixels": 2.0,
+        "negative_prompt": "Amputee, severed hands, severed feet, twisted arms, twisted legs, multiple arms, multiple thighs, extra fingers, fused fingers, melted limbs, worst quality, bad anatomy, watermark, jpeg artifacts",
+        "sampler": "er_sde",
+        "scheduler": "simple",
+        "sizes": null,
+        "steps": 12,
+        "toggles": {},
+        "workflow": "fast"
+      }
+    ],
     "output_alpha": false,
     "redraw_multiple": 16,
     "reference_modes": [],
@@ -1668,12 +2637,20 @@
     ],
     "translations": {
       "zh-CN": {
+        "Balanced · 2 MP": "均衡 · 2 MP 基础",
         "Fast 12-step DMD: attaches built-in DMD LoRA at 0.50 with CFG 3, ER-SDE, simple schedule (~4.5s base). Raise steps to 16-20 when pairing with character LoRAs.": "快速 12 步 DMD：自动启用内置 DMD LoRA（0.50），CFG 3，ER-SDE，simple 调度（底图约 4.5s）；搭配人物 LoRA 时可调高至 16-20 步。",
+        "Fast Draft · 12-step DMD": "快速草稿 · 12 步 DMD",
         "Fast · 12-step DMD": "快速 · 12 步 DMD",
+        "Fine Cinema · 3 MP base": "电影精微 · 3 MP 底图",
+        "Fine Cinema · 4K (SeedVR2 + Blend)": "电影精微 · 4K（SeedVR2 + 混合）",
+        "Issue #250 cinema quality recipe paired with SeedVR2 + Blend 4K finishing for silky fine-grained detail.": "实测电影精细画质方案（#250）搭配 SeedVR2 + 细节混合 4K 输出，细腻无粗糙噪点。",
+        "Issue #250 cinema quality recipe: 3 MP native base, 30 steps, CFG 2.4, subtle Atmospheric Photography LoRA (0.25), and anti-roughness negative prompt.": "实测电影精细画质方案（#250）：3 MP 原生底图、30 步、CFG 2.4、轻度氛围摄影 LoRA（0.25）及防粗糙负向词。",
         "MOSS Universal: 25 steps, CFG 3, ER-SDE, beta schedule, 2 MP (works across all MOSS models).": "MOSS 通用设定：25 步，CFG 3，ER-SDE，beta 调度，2 MP（全 MOSS 模型通用）。",
         "MOSS workflow": "MOSS 工作流",
+        "Semi-distilled 12-step ER-SDE/simple workflow at 2 MP for rapid iteration (~4.5s base).": "12 步半蒸馏 ER-SDE/simple 快速方案，2 MP 画布快速出图试错（底图约 4.5s）。",
         "Standard (25 steps)": "标准（25 步推荐）",
-        "Standard (25 steps) is recommended for maximum stability; Fast (12-step DMD) halves sampling time using the built-in DMD LoRA at 0.5 strength.": "标准（25 步）为全 MOSS 通用稳定设定；快速（12 步 DMD）自动启用内置 DMD LoRA（强度 0.5），速度翻倍。"
+        "Standard (25 steps) is recommended for maximum stability; Fast (12-step DMD) halves sampling time using the built-in DMD LoRA at 0.5 strength.": "标准（25 步）为全 MOSS 通用稳定设定；快速（12 步 DMD）自动启用内置 DMD LoRA（强度 0.5），速度翻倍。",
+        "Universal 25-step ER-SDE/beta baseline at 2 MP (CFG 3.0) with built-in anatomy protection.": "通用 25 步 ER-SDE/beta 基础配置，2 MP 原生画布（CFG 3.0）并启用内置人体负向保护。"
       }
     },
     "variant": "sft",
@@ -1786,6 +2763,270 @@
     "minimum_cfg": 1,
     "model_badge": "",
     "model_label": "MOSS-Image SFT",
+    "model_presets": [
+      {
+        "cfg": 3.0,
+        "description": "Universal 25-step ER-SDE/beta baseline at 2 MP (CFG 3.0) with built-in anatomy protection.",
+        "enhancement_preset": "base-only",
+        "id": "balanced",
+        "label": "Balanced · 2 MP",
+        "long_side": null,
+        "loras": [],
+        "megapixels": 2.0,
+        "negative_prompt": "Amputee, severed hands, severed feet, twisted arms, twisted legs, multiple arms, multiple thighs, extra fingers, fused fingers, melted limbs, worst quality, bad anatomy, watermark, jpeg artifacts",
+        "sampler": "er_sde",
+        "scheduler": "beta",
+        "sizes": null,
+        "steps": 25,
+        "toggles": {},
+        "workflow": "standard"
+      },
+      {
+        "cfg": 2.4,
+        "description": "Issue #250 cinema quality recipe: 3 MP native base, 30 steps, CFG 2.4, subtle Atmospheric Photography LoRA (0.25), and anti-roughness negative prompt.",
+        "enhancement_preset": "base-only",
+        "id": "fine-cinema-base",
+        "label": "Fine Cinema · 3 MP base",
+        "long_side": null,
+        "loras": [
+          {
+            "name": "moss_image/styles/moss-atmospheric-photography__v1.0.0.safetensors",
+            "strength": 0.25
+          }
+        ],
+        "megapixels": 3.0,
+        "negative_prompt": "Amputee, severed hands, severed feet, twisted arms, twisted legs, multiple arms, multiple thighs, extra fingers, fused fingers, melted limbs, worst quality, bad anatomy, watermark, jpeg artifacts, letterbox, black bars, cinema bars, harsh digital sharpening, halos, oversharpened micro-noise, coarse film grain, gritty noise, blotchy rough skin, posterized shadows, plastic airbrushed skin",
+        "sampler": "er_sde",
+        "scheduler": "beta",
+        "sizes": [
+          {
+            "height": 1760,
+            "label": "Square",
+            "orientation": "square",
+            "ratio": "1:1",
+            "width": 1760
+          },
+          {
+            "height": 2176,
+            "label": "Portrait Photo",
+            "orientation": "portrait",
+            "ratio": "2:3",
+            "width": 1440
+          },
+          {
+            "height": 1440,
+            "label": "Photo",
+            "orientation": "landscape",
+            "ratio": "3:2",
+            "width": 2176
+          },
+          {
+            "height": 2048,
+            "label": "Portrait Standard",
+            "orientation": "portrait",
+            "ratio": "3:4",
+            "width": 1536
+          },
+          {
+            "height": 1536,
+            "label": "Standard",
+            "orientation": "landscape",
+            "ratio": "4:3",
+            "width": 2048
+          },
+          {
+            "height": 1984,
+            "label": "Portrait Social",
+            "orientation": "portrait",
+            "ratio": "4:5",
+            "width": 1600
+          },
+          {
+            "height": 1600,
+            "label": "Social",
+            "orientation": "landscape",
+            "ratio": "5:4",
+            "width": 1984
+          },
+          {
+            "height": 2304,
+            "label": "Tall Portrait",
+            "orientation": "portrait",
+            "ratio": "3:5",
+            "width": 1376
+          },
+          {
+            "height": 1376,
+            "label": "Wide Photo",
+            "orientation": "landscape",
+            "ratio": "5:3",
+            "width": 2304
+          },
+          {
+            "height": 2368,
+            "label": "Portrait Widescreen",
+            "orientation": "portrait",
+            "ratio": "9:16",
+            "width": 1344
+          },
+          {
+            "height": 1344,
+            "label": "Widescreen",
+            "orientation": "landscape",
+            "ratio": "16:9",
+            "width": 2368
+          },
+          {
+            "height": 2720,
+            "label": "Portrait Ultrawide",
+            "orientation": "portrait",
+            "ratio": "9:21",
+            "width": 1152
+          },
+          {
+            "height": 1152,
+            "label": "Ultrawide",
+            "orientation": "landscape",
+            "ratio": "21:9",
+            "width": 2720
+          }
+        ],
+        "steps": 30,
+        "toggles": {},
+        "workflow": "standard"
+      },
+      {
+        "cfg": 2.4,
+        "description": "Issue #250 cinema quality recipe paired with SeedVR2 + Blend 4K finishing for silky fine-grained detail.",
+        "enhancement_preset": "seedvr2-blend",
+        "id": "fine-cinema-4k",
+        "label": "Fine Cinema · 4K (SeedVR2 + Blend)",
+        "long_side": null,
+        "loras": [
+          {
+            "name": "moss_image/styles/moss-atmospheric-photography__v1.0.0.safetensors",
+            "strength": 0.25
+          }
+        ],
+        "megapixels": 3.0,
+        "negative_prompt": "Amputee, severed hands, severed feet, twisted arms, twisted legs, multiple arms, multiple thighs, extra fingers, fused fingers, melted limbs, worst quality, bad anatomy, watermark, jpeg artifacts, letterbox, black bars, cinema bars, harsh digital sharpening, halos, oversharpened micro-noise, coarse film grain, gritty noise, blotchy rough skin, posterized shadows, plastic airbrushed skin",
+        "sampler": "er_sde",
+        "scheduler": "beta",
+        "sizes": [
+          {
+            "height": 1760,
+            "label": "Square",
+            "orientation": "square",
+            "ratio": "1:1",
+            "width": 1760
+          },
+          {
+            "height": 2176,
+            "label": "Portrait Photo",
+            "orientation": "portrait",
+            "ratio": "2:3",
+            "width": 1440
+          },
+          {
+            "height": 1440,
+            "label": "Photo",
+            "orientation": "landscape",
+            "ratio": "3:2",
+            "width": 2176
+          },
+          {
+            "height": 2048,
+            "label": "Portrait Standard",
+            "orientation": "portrait",
+            "ratio": "3:4",
+            "width": 1536
+          },
+          {
+            "height": 1536,
+            "label": "Standard",
+            "orientation": "landscape",
+            "ratio": "4:3",
+            "width": 2048
+          },
+          {
+            "height": 1984,
+            "label": "Portrait Social",
+            "orientation": "portrait",
+            "ratio": "4:5",
+            "width": 1600
+          },
+          {
+            "height": 1600,
+            "label": "Social",
+            "orientation": "landscape",
+            "ratio": "5:4",
+            "width": 1984
+          },
+          {
+            "height": 2304,
+            "label": "Tall Portrait",
+            "orientation": "portrait",
+            "ratio": "3:5",
+            "width": 1376
+          },
+          {
+            "height": 1376,
+            "label": "Wide Photo",
+            "orientation": "landscape",
+            "ratio": "5:3",
+            "width": 2304
+          },
+          {
+            "height": 2368,
+            "label": "Portrait Widescreen",
+            "orientation": "portrait",
+            "ratio": "9:16",
+            "width": 1344
+          },
+          {
+            "height": 1344,
+            "label": "Widescreen",
+            "orientation": "landscape",
+            "ratio": "16:9",
+            "width": 2368
+          },
+          {
+            "height": 2720,
+            "label": "Portrait Ultrawide",
+            "orientation": "portrait",
+            "ratio": "9:21",
+            "width": 1152
+          },
+          {
+            "height": 1152,
+            "label": "Ultrawide",
+            "orientation": "landscape",
+            "ratio": "21:9",
+            "width": 2720
+          }
+        ],
+        "steps": 30,
+        "toggles": {},
+        "workflow": "standard"
+      },
+      {
+        "cfg": 3.0,
+        "description": "Semi-distilled 12-step ER-SDE/simple workflow at 2 MP for rapid iteration (~4.5s base).",
+        "enhancement_preset": "base-only",
+        "id": "fast-draft",
+        "label": "Fast Draft · 12-step DMD",
+        "long_side": null,
+        "loras": [],
+        "megapixels": 2.0,
+        "negative_prompt": "Amputee, severed hands, severed feet, twisted arms, twisted legs, multiple arms, multiple thighs, extra fingers, fused fingers, melted limbs, worst quality, bad anatomy, watermark, jpeg artifacts",
+        "sampler": "er_sde",
+        "scheduler": "simple",
+        "sizes": null,
+        "steps": 12,
+        "toggles": {},
+        "workflow": "fast"
+      }
+    ],
     "output_alpha": false,
     "redraw_multiple": 16,
     "reference_modes": [],
@@ -1923,12 +3164,20 @@
     ],
     "translations": {
       "zh-CN": {
+        "Balanced · 2 MP": "均衡 · 2 MP 基础",
         "Fast 12-step DMD: attaches built-in DMD LoRA at 0.50 with CFG 3, ER-SDE, simple schedule (~4.5s base). Raise steps to 16-20 when pairing with character LoRAs.": "快速 12 步 DMD：自动启用内置 DMD LoRA（0.50），CFG 3，ER-SDE，simple 调度（底图约 4.5s）；搭配人物 LoRA 时可调高至 16-20 步。",
+        "Fast Draft · 12-step DMD": "快速草稿 · 12 步 DMD",
         "Fast · 12-step DMD": "快速 · 12 步 DMD",
+        "Fine Cinema · 3 MP base": "电影精微 · 3 MP 底图",
+        "Fine Cinema · 4K (SeedVR2 + Blend)": "电影精微 · 4K（SeedVR2 + 混合）",
+        "Issue #250 cinema quality recipe paired with SeedVR2 + Blend 4K finishing for silky fine-grained detail.": "实测电影精细画质方案（#250）搭配 SeedVR2 + 细节混合 4K 输出，细腻无粗糙噪点。",
+        "Issue #250 cinema quality recipe: 3 MP native base, 30 steps, CFG 2.4, subtle Atmospheric Photography LoRA (0.25), and anti-roughness negative prompt.": "实测电影精细画质方案（#250）：3 MP 原生底图、30 步、CFG 2.4、轻度氛围摄影 LoRA（0.25）及防粗糙负向词。",
         "MOSS Universal: 25 steps, CFG 3, ER-SDE, beta schedule, 2 MP (works across all MOSS models).": "MOSS 通用设定：25 步，CFG 3，ER-SDE，beta 调度，2 MP（全 MOSS 模型通用）。",
         "MOSS workflow": "MOSS 工作流",
+        "Semi-distilled 12-step ER-SDE/simple workflow at 2 MP for rapid iteration (~4.5s base).": "12 步半蒸馏 ER-SDE/simple 快速方案，2 MP 画布快速出图试错（底图约 4.5s）。",
         "Standard (25 steps)": "标准（25 步推荐）",
-        "Standard (25 steps) is recommended for maximum stability; Fast (12-step DMD) halves sampling time using the built-in DMD LoRA at 0.5 strength.": "标准（25 步）为全 MOSS 通用稳定设定；快速（12 步 DMD）自动启用内置 DMD LoRA（强度 0.5），速度翻倍。"
+        "Standard (25 steps) is recommended for maximum stability; Fast (12-step DMD) halves sampling time using the built-in DMD LoRA at 0.5 strength.": "标准（25 步）为全 MOSS 通用稳定设定；快速（12 步 DMD）自动启用内置 DMD LoRA（强度 0.5），速度翻倍。",
+        "Universal 25-step ER-SDE/beta baseline at 2 MP (CFG 3.0) with built-in anatomy protection.": "通用 25 步 ER-SDE/beta 基础配置，2 MP 原生画布（CFG 3.0）并启用内置人体负向保护。"
       }
     },
     "variant": "sft",
@@ -2004,6 +3253,226 @@
     "minimum_cfg": 1,
     "model_badge": "",
     "model_label": "MOSS-Image SFT 8-step DMD",
+    "model_presets": [
+      {
+        "cfg": 1.0,
+        "description": "Fixed 8-step CFG-free DMD distillation at 2 MP without post-upscaling.",
+        "enhancement_preset": "base-only",
+        "id": "fast-2mp",
+        "label": "Fast · 2 MP base",
+        "long_side": null,
+        "loras": null,
+        "megapixels": 2.0,
+        "negative_prompt": null,
+        "sampler": "euler",
+        "scheduler": "moss",
+        "sizes": [
+          {
+            "height": 1440,
+            "label": "Square",
+            "orientation": "square",
+            "ratio": "1:1",
+            "width": 1440
+          },
+          {
+            "height": 1760,
+            "label": "Portrait Photo",
+            "orientation": "portrait",
+            "ratio": "2:3",
+            "width": 1184
+          },
+          {
+            "height": 1184,
+            "label": "Photo",
+            "orientation": "landscape",
+            "ratio": "3:2",
+            "width": 1760
+          },
+          {
+            "height": 1664,
+            "label": "Portrait Standard",
+            "orientation": "portrait",
+            "ratio": "3:4",
+            "width": 1248
+          },
+          {
+            "height": 1248,
+            "label": "Standard",
+            "orientation": "landscape",
+            "ratio": "4:3",
+            "width": 1664
+          },
+          {
+            "height": 1632,
+            "label": "Portrait Social",
+            "orientation": "portrait",
+            "ratio": "4:5",
+            "width": 1280
+          },
+          {
+            "height": 1280,
+            "label": "Social",
+            "orientation": "landscape",
+            "ratio": "5:4",
+            "width": 1632
+          },
+          {
+            "height": 1856,
+            "label": "Tall Portrait",
+            "orientation": "portrait",
+            "ratio": "3:5",
+            "width": 1120
+          },
+          {
+            "height": 1120,
+            "label": "Wide Photo",
+            "orientation": "landscape",
+            "ratio": "5:3",
+            "width": 1856
+          },
+          {
+            "height": 1920,
+            "label": "Portrait Widescreen",
+            "orientation": "portrait",
+            "ratio": "9:16",
+            "width": 1088
+          },
+          {
+            "height": 1088,
+            "label": "Widescreen",
+            "orientation": "landscape",
+            "ratio": "16:9",
+            "width": 1920
+          },
+          {
+            "height": 2208,
+            "label": "Portrait Ultrawide",
+            "orientation": "portrait",
+            "ratio": "9:21",
+            "width": 960
+          },
+          {
+            "height": 960,
+            "label": "Ultrawide",
+            "orientation": "landscape",
+            "ratio": "21:9",
+            "width": 2208
+          }
+        ],
+        "steps": 8,
+        "toggles": {},
+        "workflow": null
+      },
+      {
+        "cfg": 1.0,
+        "description": "8-step 2 MP DMD base paired with SeedVR2 + Blend 4K upscaling.",
+        "enhancement_preset": "seedvr2-blend",
+        "id": "fast-4k",
+        "label": "Fast + 4K (SeedVR2 + Blend)",
+        "long_side": null,
+        "loras": null,
+        "megapixels": 2.0,
+        "negative_prompt": null,
+        "sampler": "euler",
+        "scheduler": "moss",
+        "sizes": [
+          {
+            "height": 1440,
+            "label": "Square",
+            "orientation": "square",
+            "ratio": "1:1",
+            "width": 1440
+          },
+          {
+            "height": 1760,
+            "label": "Portrait Photo",
+            "orientation": "portrait",
+            "ratio": "2:3",
+            "width": 1184
+          },
+          {
+            "height": 1184,
+            "label": "Photo",
+            "orientation": "landscape",
+            "ratio": "3:2",
+            "width": 1760
+          },
+          {
+            "height": 1664,
+            "label": "Portrait Standard",
+            "orientation": "portrait",
+            "ratio": "3:4",
+            "width": 1248
+          },
+          {
+            "height": 1248,
+            "label": "Standard",
+            "orientation": "landscape",
+            "ratio": "4:3",
+            "width": 1664
+          },
+          {
+            "height": 1632,
+            "label": "Portrait Social",
+            "orientation": "portrait",
+            "ratio": "4:5",
+            "width": 1280
+          },
+          {
+            "height": 1280,
+            "label": "Social",
+            "orientation": "landscape",
+            "ratio": "5:4",
+            "width": 1632
+          },
+          {
+            "height": 1856,
+            "label": "Tall Portrait",
+            "orientation": "portrait",
+            "ratio": "3:5",
+            "width": 1120
+          },
+          {
+            "height": 1120,
+            "label": "Wide Photo",
+            "orientation": "landscape",
+            "ratio": "5:3",
+            "width": 1856
+          },
+          {
+            "height": 1920,
+            "label": "Portrait Widescreen",
+            "orientation": "portrait",
+            "ratio": "9:16",
+            "width": 1088
+          },
+          {
+            "height": 1088,
+            "label": "Widescreen",
+            "orientation": "landscape",
+            "ratio": "16:9",
+            "width": 1920
+          },
+          {
+            "height": 2208,
+            "label": "Portrait Ultrawide",
+            "orientation": "portrait",
+            "ratio": "9:21",
+            "width": 960
+          },
+          {
+            "height": 960,
+            "label": "Ultrawide",
+            "orientation": "landscape",
+            "ratio": "21:9",
+            "width": 2208
+          }
+        ],
+        "steps": 8,
+        "toggles": {},
+        "workflow": null
+      }
+    ],
     "output_alpha": false,
     "redraw_multiple": 16,
     "reference_modes": [],
@@ -2035,6 +3504,10 @@
     ],
     "translations": {
       "zh-CN": {
+        "8-step 2 MP DMD base paired with SeedVR2 + Blend 4K upscaling.": "8 步 2 MP DMD 底图搭配 SeedVR2 + 细节混合 4K 放大。",
+        "Fast + 4K (SeedVR2 + Blend)": "极速 + 4K（SeedVR2 + 混合）",
+        "Fast · 2 MP base": "极速 · 2 MP 底图",
+        "Fixed 8-step CFG-free DMD distillation at 2 MP without post-upscaling.": "固定 8 步无 CFG DMD 蒸馏底图（2 MP），不做后期放大。",
         "MOSS DMD: 8 steps, no CFG, Euler, shift 5.": "MOSS DMD：8 步，无 CFG，Euler，偏移 5。"
       }
     },
@@ -2112,6 +3585,335 @@
     "minimum_cfg": 1,
     "model_badge": "BF16",
     "model_label": "Qwen Image 2.1",
+    "model_presets": [
+      {
+        "cfg": 1.0,
+        "description": "Official 25-step Euler/simple CFG-free 2K native preset (~4 MP, 32-aligned).",
+        "enhancement_preset": "base-only",
+        "id": "native-2k",
+        "label": "Native 2K · ~4 MP",
+        "long_side": null,
+        "loras": null,
+        "megapixels": 4.0,
+        "negative_prompt": null,
+        "sampler": "euler",
+        "scheduler": "simple",
+        "sizes": [
+          {
+            "height": 2048,
+            "label": "Square",
+            "orientation": "square",
+            "ratio": "1:1",
+            "width": 2048
+          },
+          {
+            "height": 2496,
+            "label": "Portrait Photo",
+            "orientation": "portrait",
+            "ratio": "2:3",
+            "width": 1664
+          },
+          {
+            "height": 1664,
+            "label": "Photo",
+            "orientation": "landscape",
+            "ratio": "3:2",
+            "width": 2496
+          },
+          {
+            "height": 2368,
+            "label": "Portrait Standard",
+            "orientation": "portrait",
+            "ratio": "3:4",
+            "width": 1760
+          },
+          {
+            "height": 1760,
+            "label": "Standard",
+            "orientation": "landscape",
+            "ratio": "4:3",
+            "width": 2368
+          },
+          {
+            "height": 2304,
+            "label": "Portrait Social",
+            "orientation": "portrait",
+            "ratio": "4:5",
+            "width": 1824
+          },
+          {
+            "height": 1824,
+            "label": "Social",
+            "orientation": "landscape",
+            "ratio": "5:4",
+            "width": 2304
+          },
+          {
+            "height": 2656,
+            "label": "Tall Portrait",
+            "orientation": "portrait",
+            "ratio": "3:5",
+            "width": 1600
+          },
+          {
+            "height": 1600,
+            "label": "Wide Photo",
+            "orientation": "landscape",
+            "ratio": "5:3",
+            "width": 2656
+          },
+          {
+            "height": 2720,
+            "label": "Portrait Widescreen",
+            "orientation": "portrait",
+            "ratio": "9:16",
+            "width": 1536
+          },
+          {
+            "height": 1536,
+            "label": "Widescreen",
+            "orientation": "landscape",
+            "ratio": "16:9",
+            "width": 2720
+          },
+          {
+            "height": 3136,
+            "label": "Portrait Ultrawide",
+            "orientation": "portrait",
+            "ratio": "9:21",
+            "width": 1344
+          },
+          {
+            "height": 1344,
+            "label": "Ultrawide",
+            "orientation": "landscape",
+            "ratio": "21:9",
+            "width": 3136
+          }
+        ],
+        "steps": 25,
+        "toggles": {},
+        "workflow": null
+      },
+      {
+        "cfg": 1.0,
+        "description": "Higher-step 35-step Euler/beta CFG-free 2K native render (~4 MP) for dense scenes and text.",
+        "enhancement_preset": "base-only",
+        "id": "native-2k-hq",
+        "label": "Native 2K HQ · 35 steps",
+        "long_side": null,
+        "loras": null,
+        "megapixels": 4.0,
+        "negative_prompt": null,
+        "sampler": "euler",
+        "scheduler": "beta",
+        "sizes": [
+          {
+            "height": 2048,
+            "label": "Square",
+            "orientation": "square",
+            "ratio": "1:1",
+            "width": 2048
+          },
+          {
+            "height": 2496,
+            "label": "Portrait Photo",
+            "orientation": "portrait",
+            "ratio": "2:3",
+            "width": 1664
+          },
+          {
+            "height": 1664,
+            "label": "Photo",
+            "orientation": "landscape",
+            "ratio": "3:2",
+            "width": 2496
+          },
+          {
+            "height": 2368,
+            "label": "Portrait Standard",
+            "orientation": "portrait",
+            "ratio": "3:4",
+            "width": 1760
+          },
+          {
+            "height": 1760,
+            "label": "Standard",
+            "orientation": "landscape",
+            "ratio": "4:3",
+            "width": 2368
+          },
+          {
+            "height": 2304,
+            "label": "Portrait Social",
+            "orientation": "portrait",
+            "ratio": "4:5",
+            "width": 1824
+          },
+          {
+            "height": 1824,
+            "label": "Social",
+            "orientation": "landscape",
+            "ratio": "5:4",
+            "width": 2304
+          },
+          {
+            "height": 2656,
+            "label": "Tall Portrait",
+            "orientation": "portrait",
+            "ratio": "3:5",
+            "width": 1600
+          },
+          {
+            "height": 1600,
+            "label": "Wide Photo",
+            "orientation": "landscape",
+            "ratio": "5:3",
+            "width": 2656
+          },
+          {
+            "height": 2720,
+            "label": "Portrait Widescreen",
+            "orientation": "portrait",
+            "ratio": "9:16",
+            "width": 1536
+          },
+          {
+            "height": 1536,
+            "label": "Widescreen",
+            "orientation": "landscape",
+            "ratio": "16:9",
+            "width": 2720
+          },
+          {
+            "height": 3136,
+            "label": "Portrait Ultrawide",
+            "orientation": "portrait",
+            "ratio": "9:21",
+            "width": 1344
+          },
+          {
+            "height": 1344,
+            "label": "Ultrawide",
+            "orientation": "landscape",
+            "ratio": "21:9",
+            "width": 3136
+          }
+        ],
+        "steps": 35,
+        "toggles": {},
+        "workflow": null
+      },
+      {
+        "cfg": 1.0,
+        "description": "25-step Euler/simple 1 MP native canvas for rapid layout and prompt iteration.",
+        "enhancement_preset": "base-only",
+        "id": "balanced-1mp",
+        "label": "Balanced · 1 MP fast",
+        "long_side": null,
+        "loras": null,
+        "megapixels": 1.0,
+        "negative_prompt": null,
+        "sampler": "euler",
+        "scheduler": "simple",
+        "sizes": [
+          {
+            "height": 1024,
+            "label": "Square",
+            "orientation": "square",
+            "ratio": "1:1",
+            "width": 1024
+          },
+          {
+            "height": 1248,
+            "label": "Portrait Photo",
+            "orientation": "portrait",
+            "ratio": "2:3",
+            "width": 832
+          },
+          {
+            "height": 832,
+            "label": "Photo",
+            "orientation": "landscape",
+            "ratio": "3:2",
+            "width": 1248
+          },
+          {
+            "height": 1184,
+            "label": "Portrait Standard",
+            "orientation": "portrait",
+            "ratio": "3:4",
+            "width": 896
+          },
+          {
+            "height": 896,
+            "label": "Standard",
+            "orientation": "landscape",
+            "ratio": "4:3",
+            "width": 1184
+          },
+          {
+            "height": 1152,
+            "label": "Portrait Social",
+            "orientation": "portrait",
+            "ratio": "4:5",
+            "width": 928
+          },
+          {
+            "height": 928,
+            "label": "Social",
+            "orientation": "landscape",
+            "ratio": "5:4",
+            "width": 1152
+          },
+          {
+            "height": 1312,
+            "label": "Tall Portrait",
+            "orientation": "portrait",
+            "ratio": "3:5",
+            "width": 800
+          },
+          {
+            "height": 800,
+            "label": "Wide Photo",
+            "orientation": "landscape",
+            "ratio": "5:3",
+            "width": 1312
+          },
+          {
+            "height": 1376,
+            "label": "Portrait Widescreen",
+            "orientation": "portrait",
+            "ratio": "9:16",
+            "width": 768
+          },
+          {
+            "height": 768,
+            "label": "Widescreen",
+            "orientation": "landscape",
+            "ratio": "16:9",
+            "width": 1376
+          },
+          {
+            "height": 1568,
+            "label": "Portrait Ultrawide",
+            "orientation": "portrait",
+            "ratio": "9:21",
+            "width": 672
+          },
+          {
+            "height": 672,
+            "label": "Ultrawide",
+            "orientation": "landscape",
+            "ratio": "21:9",
+            "width": 1568
+          }
+        ],
+        "steps": 25,
+        "toggles": {},
+        "workflow": null
+      }
+    ],
     "output_alpha": true,
     "redraw_multiple": 32,
     "reference_modes": [
@@ -2208,6 +4010,12 @@
     ],
     "translations": {
       "zh-CN": {
+        "25-step Euler/simple 1 MP native canvas for rapid layout and prompt iteration.": "25 步 Euler/simple 1 MP 轻量画布，适合快速构图与提示词试错。",
+        "Balanced · 1 MP fast": "轻量 · 1 MP 快速",
+        "Higher-step 35-step Euler/beta CFG-free 2K native render (~4 MP) for dense scenes and text.": "35 步 Euler/beta 无 CFG 原生 2K 高细节渲染（约 4 MP），适合复杂场景与文字。",
+        "Native 2K HQ · 35 steps": "原生 2K 精修 · 35 步",
+        "Native 2K · ~4 MP": "原生 2K · 约 4 MP",
+        "Official 25-step Euler/simple CFG-free 2K native preset (~4 MP, 32-aligned).": "官方 25 步 Euler/simple 无 CFG 原生 2K 推荐配置（约 4 MP，32 对齐）。",
         "Qwen Image 2.1: 25 steps, Euler, simple schedule, CFG 1 (raise CFG only when using negative prompt).": "Qwen Image 2.1：25 步，Euler，simple 调度，CFG 1（仅在使用负面提示词时调高 CFG）。",
         "Remove background": "一键去背景"
       }
@@ -2286,6 +4094,335 @@
     "minimum_cfg": 1,
     "model_badge": "BF16",
     "model_label": "Local Finetune",
+    "model_presets": [
+      {
+        "cfg": 1.0,
+        "description": "Official 25-step Euler/simple CFG-free 2K native preset (~4 MP, 32-aligned).",
+        "enhancement_preset": "base-only",
+        "id": "native-2k",
+        "label": "Native 2K · ~4 MP",
+        "long_side": null,
+        "loras": null,
+        "megapixels": 4.0,
+        "negative_prompt": null,
+        "sampler": "euler",
+        "scheduler": "simple",
+        "sizes": [
+          {
+            "height": 2048,
+            "label": "Square",
+            "orientation": "square",
+            "ratio": "1:1",
+            "width": 2048
+          },
+          {
+            "height": 2496,
+            "label": "Portrait Photo",
+            "orientation": "portrait",
+            "ratio": "2:3",
+            "width": 1664
+          },
+          {
+            "height": 1664,
+            "label": "Photo",
+            "orientation": "landscape",
+            "ratio": "3:2",
+            "width": 2496
+          },
+          {
+            "height": 2368,
+            "label": "Portrait Standard",
+            "orientation": "portrait",
+            "ratio": "3:4",
+            "width": 1760
+          },
+          {
+            "height": 1760,
+            "label": "Standard",
+            "orientation": "landscape",
+            "ratio": "4:3",
+            "width": 2368
+          },
+          {
+            "height": 2304,
+            "label": "Portrait Social",
+            "orientation": "portrait",
+            "ratio": "4:5",
+            "width": 1824
+          },
+          {
+            "height": 1824,
+            "label": "Social",
+            "orientation": "landscape",
+            "ratio": "5:4",
+            "width": 2304
+          },
+          {
+            "height": 2656,
+            "label": "Tall Portrait",
+            "orientation": "portrait",
+            "ratio": "3:5",
+            "width": 1600
+          },
+          {
+            "height": 1600,
+            "label": "Wide Photo",
+            "orientation": "landscape",
+            "ratio": "5:3",
+            "width": 2656
+          },
+          {
+            "height": 2720,
+            "label": "Portrait Widescreen",
+            "orientation": "portrait",
+            "ratio": "9:16",
+            "width": 1536
+          },
+          {
+            "height": 1536,
+            "label": "Widescreen",
+            "orientation": "landscape",
+            "ratio": "16:9",
+            "width": 2720
+          },
+          {
+            "height": 3136,
+            "label": "Portrait Ultrawide",
+            "orientation": "portrait",
+            "ratio": "9:21",
+            "width": 1344
+          },
+          {
+            "height": 1344,
+            "label": "Ultrawide",
+            "orientation": "landscape",
+            "ratio": "21:9",
+            "width": 3136
+          }
+        ],
+        "steps": 25,
+        "toggles": {},
+        "workflow": null
+      },
+      {
+        "cfg": 1.0,
+        "description": "Higher-step 35-step Euler/beta CFG-free 2K native render (~4 MP) for dense scenes and text.",
+        "enhancement_preset": "base-only",
+        "id": "native-2k-hq",
+        "label": "Native 2K HQ · 35 steps",
+        "long_side": null,
+        "loras": null,
+        "megapixels": 4.0,
+        "negative_prompt": null,
+        "sampler": "euler",
+        "scheduler": "beta",
+        "sizes": [
+          {
+            "height": 2048,
+            "label": "Square",
+            "orientation": "square",
+            "ratio": "1:1",
+            "width": 2048
+          },
+          {
+            "height": 2496,
+            "label": "Portrait Photo",
+            "orientation": "portrait",
+            "ratio": "2:3",
+            "width": 1664
+          },
+          {
+            "height": 1664,
+            "label": "Photo",
+            "orientation": "landscape",
+            "ratio": "3:2",
+            "width": 2496
+          },
+          {
+            "height": 2368,
+            "label": "Portrait Standard",
+            "orientation": "portrait",
+            "ratio": "3:4",
+            "width": 1760
+          },
+          {
+            "height": 1760,
+            "label": "Standard",
+            "orientation": "landscape",
+            "ratio": "4:3",
+            "width": 2368
+          },
+          {
+            "height": 2304,
+            "label": "Portrait Social",
+            "orientation": "portrait",
+            "ratio": "4:5",
+            "width": 1824
+          },
+          {
+            "height": 1824,
+            "label": "Social",
+            "orientation": "landscape",
+            "ratio": "5:4",
+            "width": 2304
+          },
+          {
+            "height": 2656,
+            "label": "Tall Portrait",
+            "orientation": "portrait",
+            "ratio": "3:5",
+            "width": 1600
+          },
+          {
+            "height": 1600,
+            "label": "Wide Photo",
+            "orientation": "landscape",
+            "ratio": "5:3",
+            "width": 2656
+          },
+          {
+            "height": 2720,
+            "label": "Portrait Widescreen",
+            "orientation": "portrait",
+            "ratio": "9:16",
+            "width": 1536
+          },
+          {
+            "height": 1536,
+            "label": "Widescreen",
+            "orientation": "landscape",
+            "ratio": "16:9",
+            "width": 2720
+          },
+          {
+            "height": 3136,
+            "label": "Portrait Ultrawide",
+            "orientation": "portrait",
+            "ratio": "9:21",
+            "width": 1344
+          },
+          {
+            "height": 1344,
+            "label": "Ultrawide",
+            "orientation": "landscape",
+            "ratio": "21:9",
+            "width": 3136
+          }
+        ],
+        "steps": 35,
+        "toggles": {},
+        "workflow": null
+      },
+      {
+        "cfg": 1.0,
+        "description": "25-step Euler/simple 1 MP native canvas for rapid layout and prompt iteration.",
+        "enhancement_preset": "base-only",
+        "id": "balanced-1mp",
+        "label": "Balanced · 1 MP fast",
+        "long_side": null,
+        "loras": null,
+        "megapixels": 1.0,
+        "negative_prompt": null,
+        "sampler": "euler",
+        "scheduler": "simple",
+        "sizes": [
+          {
+            "height": 1024,
+            "label": "Square",
+            "orientation": "square",
+            "ratio": "1:1",
+            "width": 1024
+          },
+          {
+            "height": 1248,
+            "label": "Portrait Photo",
+            "orientation": "portrait",
+            "ratio": "2:3",
+            "width": 832
+          },
+          {
+            "height": 832,
+            "label": "Photo",
+            "orientation": "landscape",
+            "ratio": "3:2",
+            "width": 1248
+          },
+          {
+            "height": 1184,
+            "label": "Portrait Standard",
+            "orientation": "portrait",
+            "ratio": "3:4",
+            "width": 896
+          },
+          {
+            "height": 896,
+            "label": "Standard",
+            "orientation": "landscape",
+            "ratio": "4:3",
+            "width": 1184
+          },
+          {
+            "height": 1152,
+            "label": "Portrait Social",
+            "orientation": "portrait",
+            "ratio": "4:5",
+            "width": 928
+          },
+          {
+            "height": 928,
+            "label": "Social",
+            "orientation": "landscape",
+            "ratio": "5:4",
+            "width": 1152
+          },
+          {
+            "height": 1312,
+            "label": "Tall Portrait",
+            "orientation": "portrait",
+            "ratio": "3:5",
+            "width": 800
+          },
+          {
+            "height": 800,
+            "label": "Wide Photo",
+            "orientation": "landscape",
+            "ratio": "5:3",
+            "width": 1312
+          },
+          {
+            "height": 1376,
+            "label": "Portrait Widescreen",
+            "orientation": "portrait",
+            "ratio": "9:16",
+            "width": 768
+          },
+          {
+            "height": 768,
+            "label": "Widescreen",
+            "orientation": "landscape",
+            "ratio": "16:9",
+            "width": 1376
+          },
+          {
+            "height": 1568,
+            "label": "Portrait Ultrawide",
+            "orientation": "portrait",
+            "ratio": "9:21",
+            "width": 672
+          },
+          {
+            "height": 672,
+            "label": "Ultrawide",
+            "orientation": "landscape",
+            "ratio": "21:9",
+            "width": 1568
+          }
+        ],
+        "steps": 25,
+        "toggles": {},
+        "workflow": null
+      }
+    ],
     "output_alpha": true,
     "redraw_multiple": 32,
     "reference_modes": [
@@ -2382,6 +4519,12 @@
     ],
     "translations": {
       "zh-CN": {
+        "25-step Euler/simple 1 MP native canvas for rapid layout and prompt iteration.": "25 步 Euler/simple 1 MP 轻量画布，适合快速构图与提示词试错。",
+        "Balanced · 1 MP fast": "轻量 · 1 MP 快速",
+        "Higher-step 35-step Euler/beta CFG-free 2K native render (~4 MP) for dense scenes and text.": "35 步 Euler/beta 无 CFG 原生 2K 高细节渲染（约 4 MP），适合复杂场景与文字。",
+        "Native 2K HQ · 35 steps": "原生 2K 精修 · 35 步",
+        "Native 2K · ~4 MP": "原生 2K · 约 4 MP",
+        "Official 25-step Euler/simple CFG-free 2K native preset (~4 MP, 32-aligned).": "官方 25 步 Euler/simple 无 CFG 原生 2K 推荐配置（约 4 MP，32 对齐）。",
         "Qwen Image 2.1: 25 steps, Euler, simple schedule, CFG 1 (raise CFG only when using negative prompt).": "Qwen Image 2.1：25 步，Euler，simple 调度，CFG 1（仅在使用负面提示词时调高 CFG）。",
         "Remove background": "一键去背景"
       }
@@ -2455,6 +4598,335 @@
     "minimum_cfg": 1,
     "model_badge": "BF16",
     "model_label": "Local Finetune",
+    "model_presets": [
+      {
+        "cfg": 1.0,
+        "description": "Official 9-step Euler/simple baseline at 1 MP (1024px tier) for fastest throughput.",
+        "enhancement_preset": "base-only",
+        "id": "fast-1k",
+        "label": "Fast · 1K base",
+        "long_side": null,
+        "loras": null,
+        "megapixels": 1.0,
+        "negative_prompt": null,
+        "sampler": "euler",
+        "scheduler": "simple",
+        "sizes": [
+          {
+            "height": 1024,
+            "label": "Square",
+            "orientation": "square",
+            "ratio": "1:1",
+            "width": 1024
+          },
+          {
+            "height": 1248,
+            "label": "Portrait Photo",
+            "orientation": "portrait",
+            "ratio": "2:3",
+            "width": 832
+          },
+          {
+            "height": 832,
+            "label": "Photo",
+            "orientation": "landscape",
+            "ratio": "3:2",
+            "width": 1248
+          },
+          {
+            "height": 1184,
+            "label": "Portrait Standard",
+            "orientation": "portrait",
+            "ratio": "3:4",
+            "width": 896
+          },
+          {
+            "height": 896,
+            "label": "Standard",
+            "orientation": "landscape",
+            "ratio": "4:3",
+            "width": 1184
+          },
+          {
+            "height": 1152,
+            "label": "Portrait Social",
+            "orientation": "portrait",
+            "ratio": "4:5",
+            "width": 928
+          },
+          {
+            "height": 928,
+            "label": "Social",
+            "orientation": "landscape",
+            "ratio": "5:4",
+            "width": 1152
+          },
+          {
+            "height": 1312,
+            "label": "Tall Portrait",
+            "orientation": "portrait",
+            "ratio": "3:5",
+            "width": 800
+          },
+          {
+            "height": 800,
+            "label": "Wide Photo",
+            "orientation": "landscape",
+            "ratio": "5:3",
+            "width": 1312
+          },
+          {
+            "height": 1376,
+            "label": "Portrait Widescreen",
+            "orientation": "portrait",
+            "ratio": "9:16",
+            "width": 768
+          },
+          {
+            "height": 768,
+            "label": "Widescreen",
+            "orientation": "landscape",
+            "ratio": "16:9",
+            "width": 1376
+          },
+          {
+            "height": 1568,
+            "label": "Portrait Ultrawide",
+            "orientation": "portrait",
+            "ratio": "9:21",
+            "width": 672
+          },
+          {
+            "height": 672,
+            "label": "Ultrawide",
+            "orientation": "landscape",
+            "ratio": "21:9",
+            "width": 1568
+          }
+        ],
+        "steps": 9,
+        "toggles": {},
+        "workflow": null
+      },
+      {
+        "cfg": 1.0,
+        "description": "9-step Euler/simple at Z-Image's official upper native tier (~2.25 MP) without upscaling.",
+        "enhancement_preset": "base-only",
+        "id": "native-max",
+        "label": "Native Max · 1536 tier",
+        "long_side": null,
+        "loras": null,
+        "megapixels": 2.25,
+        "negative_prompt": null,
+        "sampler": "euler",
+        "scheduler": "simple",
+        "sizes": [
+          {
+            "height": 1536,
+            "label": "Square",
+            "orientation": "square",
+            "ratio": "1:1",
+            "width": 1536
+          },
+          {
+            "height": 1888,
+            "label": "Portrait Photo",
+            "orientation": "portrait",
+            "ratio": "2:3",
+            "width": 1248
+          },
+          {
+            "height": 1248,
+            "label": "Photo",
+            "orientation": "landscape",
+            "ratio": "3:2",
+            "width": 1888
+          },
+          {
+            "height": 1760,
+            "label": "Portrait Standard",
+            "orientation": "portrait",
+            "ratio": "3:4",
+            "width": 1344
+          },
+          {
+            "height": 1344,
+            "label": "Standard",
+            "orientation": "landscape",
+            "ratio": "4:3",
+            "width": 1760
+          },
+          {
+            "height": 1728,
+            "label": "Portrait Social",
+            "orientation": "portrait",
+            "ratio": "4:5",
+            "width": 1376
+          },
+          {
+            "height": 1376,
+            "label": "Social",
+            "orientation": "landscape",
+            "ratio": "5:4",
+            "width": 1728
+          },
+          {
+            "height": 1984,
+            "label": "Tall Portrait",
+            "orientation": "portrait",
+            "ratio": "3:5",
+            "width": 1184
+          },
+          {
+            "height": 1184,
+            "label": "Wide Photo",
+            "orientation": "landscape",
+            "ratio": "5:3",
+            "width": 1984
+          },
+          {
+            "height": 2048,
+            "label": "Portrait Widescreen",
+            "orientation": "portrait",
+            "ratio": "9:16",
+            "width": 1152
+          },
+          {
+            "height": 1152,
+            "label": "Widescreen",
+            "orientation": "landscape",
+            "ratio": "16:9",
+            "width": 2048
+          },
+          {
+            "height": 2336,
+            "label": "Portrait Ultrawide",
+            "orientation": "portrait",
+            "ratio": "9:21",
+            "width": 992
+          },
+          {
+            "height": 992,
+            "label": "Ultrawide",
+            "orientation": "landscape",
+            "ratio": "21:9",
+            "width": 2336
+          }
+        ],
+        "steps": 9,
+        "toggles": {},
+        "workflow": null
+      },
+      {
+        "cfg": 1.0,
+        "description": "9-step 1536-tier native base paired with SeedVR2 + Blend 4K finishing.",
+        "enhancement_preset": "seedvr2-blend",
+        "id": "native-4k",
+        "label": "Native + 4K (SeedVR2 + Blend)",
+        "long_side": null,
+        "loras": null,
+        "megapixels": 2.25,
+        "negative_prompt": null,
+        "sampler": "euler",
+        "scheduler": "simple",
+        "sizes": [
+          {
+            "height": 1536,
+            "label": "Square",
+            "orientation": "square",
+            "ratio": "1:1",
+            "width": 1536
+          },
+          {
+            "height": 1888,
+            "label": "Portrait Photo",
+            "orientation": "portrait",
+            "ratio": "2:3",
+            "width": 1248
+          },
+          {
+            "height": 1248,
+            "label": "Photo",
+            "orientation": "landscape",
+            "ratio": "3:2",
+            "width": 1888
+          },
+          {
+            "height": 1760,
+            "label": "Portrait Standard",
+            "orientation": "portrait",
+            "ratio": "3:4",
+            "width": 1344
+          },
+          {
+            "height": 1344,
+            "label": "Standard",
+            "orientation": "landscape",
+            "ratio": "4:3",
+            "width": 1760
+          },
+          {
+            "height": 1728,
+            "label": "Portrait Social",
+            "orientation": "portrait",
+            "ratio": "4:5",
+            "width": 1376
+          },
+          {
+            "height": 1376,
+            "label": "Social",
+            "orientation": "landscape",
+            "ratio": "5:4",
+            "width": 1728
+          },
+          {
+            "height": 1984,
+            "label": "Tall Portrait",
+            "orientation": "portrait",
+            "ratio": "3:5",
+            "width": 1184
+          },
+          {
+            "height": 1184,
+            "label": "Wide Photo",
+            "orientation": "landscape",
+            "ratio": "5:3",
+            "width": 1984
+          },
+          {
+            "height": 2048,
+            "label": "Portrait Widescreen",
+            "orientation": "portrait",
+            "ratio": "9:16",
+            "width": 1152
+          },
+          {
+            "height": 1152,
+            "label": "Widescreen",
+            "orientation": "landscape",
+            "ratio": "16:9",
+            "width": 2048
+          },
+          {
+            "height": 2336,
+            "label": "Portrait Ultrawide",
+            "orientation": "portrait",
+            "ratio": "9:21",
+            "width": 992
+          },
+          {
+            "height": 992,
+            "label": "Ultrawide",
+            "orientation": "landscape",
+            "ratio": "21:9",
+            "width": 2336
+          }
+        ],
+        "steps": 9,
+        "toggles": {},
+        "workflow": null
+      }
+    ],
     "output_alpha": false,
     "redraw_multiple": 16,
     "reference_modes": [],
@@ -2496,6 +4968,12 @@
     ],
     "translations": {
       "zh-CN": {
+        "9-step 1536-tier native base paired with SeedVR2 + Blend 4K finishing.": "9 步 1536 级原生底图搭配 SeedVR2 + 细节混合 4K 输出。",
+        "9-step Euler/simple at Z-Image's official upper native tier (~2.25 MP) without upscaling.": "9 步 Euler/simple 在 Z-Image 官方高阶原生分辨率（约 2.25 MP）直接生成。",
+        "Fast · 1K base": "极速 · 1K 底图",
+        "Native + 4K (SeedVR2 + Blend)": "原生高阶 + 4K（SeedVR2 + 混合）",
+        "Native Max · 1536 tier": "原生高阶 · 1536 级",
+        "Official 9-step Euler/simple baseline at 1 MP (1024px tier) for fastest throughput.": "官方 9 步 Euler/simple 1 MP（1024 级）基线，出图速度最快。",
         "Z-Image Turbo: 9 steps, Euler, no CFG (CFG 1).": "Z-Image Turbo：9 步，Euler，无 CFG（CFG 1）。"
       }
     },
@@ -2568,6 +5046,335 @@
     "minimum_cfg": 1,
     "model_badge": "BF16",
     "model_label": "Z-Image Turbo",
+    "model_presets": [
+      {
+        "cfg": 1.0,
+        "description": "Official 9-step Euler/simple baseline at 1 MP (1024px tier) for fastest throughput.",
+        "enhancement_preset": "base-only",
+        "id": "fast-1k",
+        "label": "Fast · 1K base",
+        "long_side": null,
+        "loras": null,
+        "megapixels": 1.0,
+        "negative_prompt": null,
+        "sampler": "euler",
+        "scheduler": "simple",
+        "sizes": [
+          {
+            "height": 1024,
+            "label": "Square",
+            "orientation": "square",
+            "ratio": "1:1",
+            "width": 1024
+          },
+          {
+            "height": 1248,
+            "label": "Portrait Photo",
+            "orientation": "portrait",
+            "ratio": "2:3",
+            "width": 832
+          },
+          {
+            "height": 832,
+            "label": "Photo",
+            "orientation": "landscape",
+            "ratio": "3:2",
+            "width": 1248
+          },
+          {
+            "height": 1184,
+            "label": "Portrait Standard",
+            "orientation": "portrait",
+            "ratio": "3:4",
+            "width": 896
+          },
+          {
+            "height": 896,
+            "label": "Standard",
+            "orientation": "landscape",
+            "ratio": "4:3",
+            "width": 1184
+          },
+          {
+            "height": 1152,
+            "label": "Portrait Social",
+            "orientation": "portrait",
+            "ratio": "4:5",
+            "width": 928
+          },
+          {
+            "height": 928,
+            "label": "Social",
+            "orientation": "landscape",
+            "ratio": "5:4",
+            "width": 1152
+          },
+          {
+            "height": 1312,
+            "label": "Tall Portrait",
+            "orientation": "portrait",
+            "ratio": "3:5",
+            "width": 800
+          },
+          {
+            "height": 800,
+            "label": "Wide Photo",
+            "orientation": "landscape",
+            "ratio": "5:3",
+            "width": 1312
+          },
+          {
+            "height": 1376,
+            "label": "Portrait Widescreen",
+            "orientation": "portrait",
+            "ratio": "9:16",
+            "width": 768
+          },
+          {
+            "height": 768,
+            "label": "Widescreen",
+            "orientation": "landscape",
+            "ratio": "16:9",
+            "width": 1376
+          },
+          {
+            "height": 1568,
+            "label": "Portrait Ultrawide",
+            "orientation": "portrait",
+            "ratio": "9:21",
+            "width": 672
+          },
+          {
+            "height": 672,
+            "label": "Ultrawide",
+            "orientation": "landscape",
+            "ratio": "21:9",
+            "width": 1568
+          }
+        ],
+        "steps": 9,
+        "toggles": {},
+        "workflow": null
+      },
+      {
+        "cfg": 1.0,
+        "description": "9-step Euler/simple at Z-Image's official upper native tier (~2.25 MP) without upscaling.",
+        "enhancement_preset": "base-only",
+        "id": "native-max",
+        "label": "Native Max · 1536 tier",
+        "long_side": null,
+        "loras": null,
+        "megapixels": 2.25,
+        "negative_prompt": null,
+        "sampler": "euler",
+        "scheduler": "simple",
+        "sizes": [
+          {
+            "height": 1536,
+            "label": "Square",
+            "orientation": "square",
+            "ratio": "1:1",
+            "width": 1536
+          },
+          {
+            "height": 1888,
+            "label": "Portrait Photo",
+            "orientation": "portrait",
+            "ratio": "2:3",
+            "width": 1248
+          },
+          {
+            "height": 1248,
+            "label": "Photo",
+            "orientation": "landscape",
+            "ratio": "3:2",
+            "width": 1888
+          },
+          {
+            "height": 1760,
+            "label": "Portrait Standard",
+            "orientation": "portrait",
+            "ratio": "3:4",
+            "width": 1344
+          },
+          {
+            "height": 1344,
+            "label": "Standard",
+            "orientation": "landscape",
+            "ratio": "4:3",
+            "width": 1760
+          },
+          {
+            "height": 1728,
+            "label": "Portrait Social",
+            "orientation": "portrait",
+            "ratio": "4:5",
+            "width": 1376
+          },
+          {
+            "height": 1376,
+            "label": "Social",
+            "orientation": "landscape",
+            "ratio": "5:4",
+            "width": 1728
+          },
+          {
+            "height": 1984,
+            "label": "Tall Portrait",
+            "orientation": "portrait",
+            "ratio": "3:5",
+            "width": 1184
+          },
+          {
+            "height": 1184,
+            "label": "Wide Photo",
+            "orientation": "landscape",
+            "ratio": "5:3",
+            "width": 1984
+          },
+          {
+            "height": 2048,
+            "label": "Portrait Widescreen",
+            "orientation": "portrait",
+            "ratio": "9:16",
+            "width": 1152
+          },
+          {
+            "height": 1152,
+            "label": "Widescreen",
+            "orientation": "landscape",
+            "ratio": "16:9",
+            "width": 2048
+          },
+          {
+            "height": 2336,
+            "label": "Portrait Ultrawide",
+            "orientation": "portrait",
+            "ratio": "9:21",
+            "width": 992
+          },
+          {
+            "height": 992,
+            "label": "Ultrawide",
+            "orientation": "landscape",
+            "ratio": "21:9",
+            "width": 2336
+          }
+        ],
+        "steps": 9,
+        "toggles": {},
+        "workflow": null
+      },
+      {
+        "cfg": 1.0,
+        "description": "9-step 1536-tier native base paired with SeedVR2 + Blend 4K finishing.",
+        "enhancement_preset": "seedvr2-blend",
+        "id": "native-4k",
+        "label": "Native + 4K (SeedVR2 + Blend)",
+        "long_side": null,
+        "loras": null,
+        "megapixels": 2.25,
+        "negative_prompt": null,
+        "sampler": "euler",
+        "scheduler": "simple",
+        "sizes": [
+          {
+            "height": 1536,
+            "label": "Square",
+            "orientation": "square",
+            "ratio": "1:1",
+            "width": 1536
+          },
+          {
+            "height": 1888,
+            "label": "Portrait Photo",
+            "orientation": "portrait",
+            "ratio": "2:3",
+            "width": 1248
+          },
+          {
+            "height": 1248,
+            "label": "Photo",
+            "orientation": "landscape",
+            "ratio": "3:2",
+            "width": 1888
+          },
+          {
+            "height": 1760,
+            "label": "Portrait Standard",
+            "orientation": "portrait",
+            "ratio": "3:4",
+            "width": 1344
+          },
+          {
+            "height": 1344,
+            "label": "Standard",
+            "orientation": "landscape",
+            "ratio": "4:3",
+            "width": 1760
+          },
+          {
+            "height": 1728,
+            "label": "Portrait Social",
+            "orientation": "portrait",
+            "ratio": "4:5",
+            "width": 1376
+          },
+          {
+            "height": 1376,
+            "label": "Social",
+            "orientation": "landscape",
+            "ratio": "5:4",
+            "width": 1728
+          },
+          {
+            "height": 1984,
+            "label": "Tall Portrait",
+            "orientation": "portrait",
+            "ratio": "3:5",
+            "width": 1184
+          },
+          {
+            "height": 1184,
+            "label": "Wide Photo",
+            "orientation": "landscape",
+            "ratio": "5:3",
+            "width": 1984
+          },
+          {
+            "height": 2048,
+            "label": "Portrait Widescreen",
+            "orientation": "portrait",
+            "ratio": "9:16",
+            "width": 1152
+          },
+          {
+            "height": 1152,
+            "label": "Widescreen",
+            "orientation": "landscape",
+            "ratio": "16:9",
+            "width": 2048
+          },
+          {
+            "height": 2336,
+            "label": "Portrait Ultrawide",
+            "orientation": "portrait",
+            "ratio": "9:21",
+            "width": 992
+          },
+          {
+            "height": 992,
+            "label": "Ultrawide",
+            "orientation": "landscape",
+            "ratio": "21:9",
+            "width": 2336
+          }
+        ],
+        "steps": 9,
+        "toggles": {},
+        "workflow": null
+      }
+    ],
     "output_alpha": false,
     "redraw_multiple": 16,
     "reference_modes": [],
@@ -2609,6 +5416,12 @@
     ],
     "translations": {
       "zh-CN": {
+        "9-step 1536-tier native base paired with SeedVR2 + Blend 4K finishing.": "9 步 1536 级原生底图搭配 SeedVR2 + 细节混合 4K 输出。",
+        "9-step Euler/simple at Z-Image's official upper native tier (~2.25 MP) without upscaling.": "9 步 Euler/simple 在 Z-Image 官方高阶原生分辨率（约 2.25 MP）直接生成。",
+        "Fast · 1K base": "极速 · 1K 底图",
+        "Native + 4K (SeedVR2 + Blend)": "原生高阶 + 4K（SeedVR2 + 混合）",
+        "Native Max · 1536 tier": "原生高阶 · 1536 级",
+        "Official 9-step Euler/simple baseline at 1 MP (1024px tier) for fastest throughput.": "官方 9 步 Euler/simple 1 MP（1024 级）基线，出图速度最快。",
         "Z-Image Turbo: 9 steps, Euler, no CFG (CFG 1).": "Z-Image Turbo：9 步，Euler，无 CFG（CFG 1）。"
       }
     },

@@ -1,0 +1,335 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { registerServiceTranslations, type Locale } from "../src/i18n";
+import { api } from "../src/lib/api";
+import {
+  applyModelPreset,
+  carriedModelPresetSizes,
+  matchingModelPreset,
+} from "../src/features/studio/domain/modelPresets";
+import { formFromDefaults } from "../src/features/studio/domain/hydration";
+import { INITIAL_GENERATION_FORM } from "../src/lib/generation";
+import type { ComposerOptions, GenerationDefaults } from "../src/types/api";
+import { CreateView } from "../src/views/CreateView";
+import {
+  GENERATION_DEFAULTS,
+  IDEOGRAM_MODEL,
+  KREA2_MODEL,
+  MOSS_MODEL,
+  backendFor,
+  backendLike,
+  checkpointBackends,
+  composerOptions,
+  withPublishedWorkflows,
+} from "./backendFixtures";
+import { render, type RenderHarness } from "./harness";
+
+const ATMOSPHERIC_LORA =
+  "moss_image/styles/moss-atmospheric-photography__v1.0.0.safetensors";
+
+function mossOptionsWithLora(installed: boolean): ComposerOptions {
+  const moss = backendLike(MOSS_MODEL);
+  if (!installed) {
+    moss.model_presets = moss.model_presets?.map((preset) =>
+      preset.loras?.some((item) => item.name === ATMOSPHERIC_LORA)
+        ? {
+            ...preset,
+            loras: preset.loras.filter((item) => item.name !== ATMOSPHERIC_LORA),
+            missing_loras: [ATMOSPHERIC_LORA],
+          }
+        : preset,
+    );
+  }
+  return composerOptions({
+    models: [KREA2_MODEL, MOSS_MODEL, IDEOGRAM_MODEL],
+    model_backends: checkpointBackends({
+      [KREA2_MODEL]: backendLike(KREA2_MODEL),
+      [MOSS_MODEL]: moss,
+      [IDEOGRAM_MODEL]: backendLike(IDEOGRAM_MODEL),
+    }),
+    lora_collections: installed
+      ? [
+          {
+            schema: 1,
+            id: "styles",
+            label: "Styles",
+            description: "Style adapters",
+            kind: "style",
+            selection: "multiple",
+            items: [
+              {
+                id: "atmospheric-photography",
+                label: "Atmospheric Photography",
+                path: ATMOSPHERIC_LORA,
+                version: "1.0.0",
+                description: "Film atmosphere",
+                default_strength: 0.25,
+                min_strength: 0,
+                max_strength: 1,
+                step: 0.05,
+                trigger_words: ["atmospheric film"],
+                trigger_policy: "required_one",
+                sensitive: false,
+                families: ["moss_image"],
+                compatibility: { style_reference: false },
+              },
+            ],
+          },
+        ]
+      : [],
+  });
+}
+
+async function mountView(options: ComposerOptions, locale: Locale = "en-US") {
+  const defaults: GenerationDefaults = withPublishedWorkflows({
+    ...GENERATION_DEFAULTS,
+    options,
+  });
+  for (const backend of Object.values(options.model_backends)) {
+    registerServiceTranslations(backend.translations);
+  }
+  vi.spyOn(api, "defaults").mockResolvedValue(defaults);
+  vi.spyOn(api, "recipes").mockResolvedValue({
+    default_recipe_id: defaults.default_recipe_id,
+    original_recipe_id: defaults.original_recipe_id,
+    recipes: [],
+    total: 0,
+  });
+  vi.spyOn(api, "identityReferences").mockResolvedValue({ references: [] });
+  const harness = render(
+    <CreateView
+      status={null}
+      statusError={null}
+      onAccepted={() => {}}
+      onNotify={() => {}}
+    />,
+    { locale, persist: false },
+  );
+  await harness.act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  return harness;
+}
+
+async function openSelect(harness: RenderHarness, id: string) {
+  await harness.act(() => {
+    harness.container.querySelector<HTMLButtonElement>(`#${id}`)?.click();
+  });
+}
+
+async function pickOption(harness: RenderHarness, text: string) {
+  const option = [...document.querySelectorAll<HTMLElement>(".select__option")]
+    .find((node) => node.textContent?.includes(text));
+  expect(option, `expected option containing "${text}"`).toBeInstanceOf(HTMLElement);
+  await harness.act(() => {
+    option!.click();
+  });
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe("model presets domain", () => {
+  it("applies MOSS Fine Cinema at 3 MP, preserves framing/style/DLSS 5, and handles optional LoRA", () => {
+    const installedOptions = mossOptionsWithLora(true);
+    const moss = installedOptions.model_backends[MOSS_MODEL];
+    const fineBase = moss.model_presets!.find((p) => p.id === "fine-cinema-base")!;
+    const balanced = moss.model_presets!.find((p) => p.id === "balanced")!;
+
+    const baseForm = {
+      ...formFromDefaults(INITIAL_GENERATION_FORM, {
+        ...GENERATION_DEFAULTS,
+        options: installedOptions,
+      }),
+      model: MOSS_MODEL,
+      prompt: "A lantern-lit alleyway in the rain",
+      promptStyle: "director-hk-noir",
+      seed: "42",
+      width: "1920",
+      height: "1088",
+      dlss5Enabled: true,
+    };
+
+    const applied = applyModelPreset(
+      baseForm,
+      fineBase,
+      moss,
+      installedOptions,
+      moss.sizes!,
+    );
+
+    expect(applied.width).toBe("2368");
+    expect(applied.height).toBe("1344");
+    expect(applied.steps).toBe("30");
+    expect(applied.cfg).toBe("2.4");
+    expect(applied.sampler).toBe("er_sde");
+    expect(applied.scheduler).toBe("beta");
+    expect(applied.negativePrompt).toContain("Amputee");
+    expect(applied.negativePrompt).toContain("plastic airbrushed skin");
+    expect(applied.loras).toEqual([
+      { name: ATMOSPHERIC_LORA, strength: 0.25, triggers: ["atmospheric film"] },
+    ]);
+    // Unrelated user settings remain untouched.
+    expect(applied.prompt).toBe(baseForm.prompt);
+    expect(applied.promptStyle).toBe("director-hk-noir");
+    expect(applied.seed).toBe("42");
+    expect(applied.dlss5Enabled).toBe(true);
+    expect(applied.seedvr2Enabled).toBe(false);
+    expect(matchingModelPreset(moss, applied, installedOptions)?.id).toBe("fine-cinema-base");
+
+    // Tweaking steps turns preset display to Custom while keeping the 3 MP framing table.
+    const tweaked = { ...applied, steps: "28" };
+    expect(matchingModelPreset(moss, tweaked, installedOptions)).toBeNull();
+    expect(carriedModelPresetSizes(moss, tweaked)).toBe(fineBase.sizes);
+
+    // Switching back to Balanced remaps 16:9 back to the default 2 MP grid.
+    const backToBalanced = applyModelPreset(
+      applied,
+      balanced,
+      moss,
+      installedOptions,
+      fineBase.sizes!,
+    );
+    expect(backToBalanced.width).toBe("1920");
+    expect(backToBalanced.height).toBe("1088");
+    expect(matchingModelPreset(moss, backToBalanced, installedOptions)?.id).toBe("balanced");
+
+    // When the optional LoRA is not installed, applying skips it and still matches the preset.
+    const missingOptions = mossOptionsWithLora(false);
+    const mossMissing = missingOptions.model_backends[MOSS_MODEL];
+    const fineBaseMissing = mossMissing.model_presets!.find((p) => p.id === "fine-cinema-base")!;
+    const appliedWithoutLora = applyModelPreset(
+      baseForm,
+      fineBaseMissing,
+      mossMissing,
+      missingOptions,
+      mossMissing.sizes!,
+    );
+    expect(appliedWithoutLora.loras).toEqual([]);
+    expect(matchingModelPreset(mossMissing, appliedWithoutLora, missingOptions)?.id).toBe(
+      "fine-cinema-base",
+    );
+  });
+
+  it("applies Ideogram 4.6 toggles and native 4K resolution tier", () => {
+    const options = mossOptionsWithLora(false);
+    const ideogram = backendFor(IDEOGRAM_MODEL);
+    const magic = ideogram.model_presets!.find((p) => p.id === "magic-2k")!;
+    const native4k = ideogram.model_presets!.find((p) => p.id === "native-4k")!;
+
+    const baseForm = {
+      ...formFromDefaults(INITIAL_GENERATION_FORM, {
+        ...GENERATION_DEFAULTS,
+        options,
+      }),
+      model: IDEOGRAM_MODEL,
+      width: "2048",
+      height: "1152",
+      magicPrompt: false,
+    };
+
+    const withMagic = applyModelPreset(baseForm, magic, ideogram, options, options.sizes);
+    expect(withMagic.magicPrompt).toBe(true);
+    expect(withMagic.width).toBe("2048");
+    expect(withMagic.height).toBe("1152");
+    expect(matchingModelPreset(ideogram, withMagic, options)?.id).toBe("magic-2k");
+
+    const with4k = applyModelPreset(withMagic, native4k, ideogram, options, options.sizes);
+    expect(with4k.magicPrompt).toBe(false);
+    expect(with4k.steps).toBe("16");
+    expect(with4k.width).toBe("4096");
+    expect(with4k.height).toBe("2304");
+    expect(matchingModelPreset(ideogram, with4k, options)?.id).toBe("native-4k");
+  });
+});
+
+describe("CreateView model preset control", () => {
+  it("renders inline below Model, applies MOSS Fine Cinema + Director cinema style, and submits exact params", async () => {
+    const submit = vi.spyOn(api, "submitJob").mockResolvedValue({ job: {} } as never);
+    const harness = await mountView(mossOptionsWithLora(true), "en-US");
+
+    await openSelect(harness, "model");
+    await pickOption(harness, MOSS_MODEL);
+
+    const modelField = harness.container.querySelector("#model")?.closest(".field");
+    const presetField = harness.container.querySelector("#model-preset")?.closest(".field");
+    expect(presetField).toBeInstanceOf(HTMLElement);
+    expect(modelField?.nextElementSibling).toBe(presetField);
+
+    await openSelect(harness, "size-preset");
+    await pickOption(harness, "16:9");
+
+    await openSelect(harness, "prompt-style");
+    await pickOption(harness, "Wong Kar-wai 500T neon noir");
+
+    await openSelect(harness, "model-preset");
+    await pickOption(harness, "Fine Cinema · 3 MP base");
+
+    expect(harness.container.querySelector("#model-preset")?.textContent).toContain(
+      "Fine Cinema · 3 MP base",
+    );
+    expect(harness.container.querySelector("#size-preset")?.textContent).toContain("16:9");
+
+    const textarea = harness.container.querySelector<HTMLTextAreaElement>("#prompt")!;
+    await harness.act(() => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(
+        textarea,
+        "A neon wet street in Hong Kong",
+      );
+      textarea.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await harness.act(() => {
+      harness.container
+        .querySelector<HTMLButtonElement>('button[type="submit"]')
+        ?.click();
+    });
+
+    expect(submit).toHaveBeenCalledTimes(1);
+    expect(submit.mock.calls[0]?.[0]?.params).toMatchObject({
+      model: MOSS_MODEL,
+      width: 2368,
+      height: 1344,
+      steps: 30,
+      cfg: 2.4,
+      sampler: "er_sde",
+      scheduler: "beta",
+      prompt_style: "director-hk-noir",
+      loras: [{ name: ATMOSPHERIC_LORA, strength: 0.25 }],
+    });
+    expect(submit.mock.calls[0]?.[0]?.params?.negative_prompt).toContain(
+      "plastic airbrushed skin",
+    );
+    harness.unmount();
+  });
+
+  it("localizes Model preset and Director cinema styles in zh-CN", async () => {
+    const harness = await mountView(mossOptionsWithLora(false), "zh-CN");
+
+    await openSelect(harness, "model");
+    await pickOption(harness, MOSS_MODEL);
+
+    expect(
+      harness.container.querySelector('label[for="model-preset"]')?.textContent,
+    ).toContain("模型预设");
+
+    await openSelect(harness, "model-preset");
+    const presetLabels = [...document.querySelectorAll(".select__option")].map(
+      (node) => node.textContent,
+    );
+    expect(presetLabels.some((label) => label?.includes("电影精微 · 3 MP 底图"))).toBe(true);
+    await pickOption(harness, "电影精微 · 3 MP 底图");
+
+    expect(harness.container.querySelector("#model-preset-hint")?.textContent).toContain(
+      "可选 LoRA 未安装",
+    );
+
+    await openSelect(harness, "prompt-style");
+    const styleLabels = [...document.querySelectorAll(".select__option")].map(
+      (node) => node.textContent,
+    );
+    expect(styleLabels.some((label) => label?.includes("王家卫 500T 霓虹夜色"))).toBe(true);
+    harness.unmount();
+  });
+});

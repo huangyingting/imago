@@ -1,4 +1,4 @@
-"""Curated, empirically validated HD prompt style prefix presets."""
+"""Curated, empirically validated HD prompt style presets (prefix, suffix, negative)."""
 
 from __future__ import annotations
 
@@ -6,6 +6,14 @@ from dataclasses import dataclass
 from typing import Any
 
 MAX_PROMPT_PREFIX_LENGTH = 2_048
+
+#: Shared anti-roughness / anti-letterbox negative terms appended by director
+#: cinema presets on CFG-capable runs (validated in issue #250).
+_DIRECTOR_CINEMA_NEGATIVE = (
+    "letterbox, black bars, cinema bars, 2.39:1 bars, harsh digital sharpening, "
+    "halos, oversharpened micro-noise, coarse film grain, gritty noise, "
+    "blotchy rough skin, posterized shadows, plastic airbrushed skin"
+)
 
 
 @dataclass(frozen=True)
@@ -15,6 +23,8 @@ class PromptStylePreset:
     group: str
     description: str
     prefix: str
+    suffix: str = ""
+    negative_append: str = ""
 
     def as_json(self) -> dict[str, Any]:
         return {
@@ -23,10 +33,117 @@ class PromptStylePreset:
             "group": self.group,
             "description": self.description,
             "prefix": self.prefix,
+            "suffix": self.suffix,
+            "negative_append": self.negative_append,
         }
 
 
 PROMPT_STYLE_PRESETS: tuple[PromptStylePreset, ...] = (
+    PromptStylePreset(
+        style_id="director-imax-realism",
+        label="IMAX 65mm natural realism",
+        group="Director cinema",
+        description=(
+            "ARRI Alexa 65 / 65mm prime optical clarity with full-bleed framing, "
+            "fine organic skin micro-texture, and zero coarse grain (issue #250)."
+        ),
+        prefix=(
+            "Full-bleed photographic film still, captured on ARRI Alexa 65 with "
+            "Panavision 65mm prime optics, ultra-clean optical resolving power, "
+            "natural unretouched human skin with subtle fine pores and delicate "
+            "highlights, authentic tactile fabrics and practical-set depth."
+        ),
+        suffix=(
+            "Edge-to-edge full-frame image filling the entire canvas with no "
+            "letterbox bars; clean finely resolved optical detail, silky highlight "
+            "roll-off, natural tonal depth, ultra-fine nearly imperceptible grain."
+        ),
+        negative_append=_DIRECTOR_CINEMA_NEGATIVE,
+    ),
+    PromptStylePreset(
+        style_id="director-hk-noir",
+        label="Wong Kar-wai 500T neon noir",
+        group="Director cinema",
+        description=(
+            "Christopher Doyle / Kodak Vision3 500T tungsten-jade atmospheric night "
+            "color, lush wet reflections, and lyrical optical halation (issue #250)."
+        ),
+        prefix=(
+            "Full-bleed 35mm cinema still inspired by 1990s Hong Kong neon-noir "
+            "cinematography on Kodak Vision3 500T tungsten stock with vintage Cooke "
+            "Speed Panchro primes, lush emerald-jade shadows, warm amber practical "
+            "pools, subtle optical halation on specular highlights, natural refined skin."
+        ),
+        suffix=(
+            "Edge-to-edge full-frame composition with no black bars; rich velvety "
+            "shadows, painterly color separation between warm tungsten and cool "
+            "jade-cyan reflections, fine smooth photochemical film texture."
+        ),
+        negative_append=_DIRECTOR_CINEMA_NEGATIVE,
+    ),
+    PromptStylePreset(
+        style_id="director-monolith-epic",
+        label="Villeneuve atmospheric monolith",
+        group="Director cinema",
+        description=(
+            "Roger Deakins / Greig Fraser monumental architectural scale, luminous "
+            "atmospheric haze, muted earth-slate palette, and crisp fine detail (issue #250)."
+        ),
+        prefix=(
+            "Full-bleed large-format cinema still photographed with ARRI Alexa LF "
+            "and Panavision Sphero 65 lenses, monumental quiet composition, sculptural "
+            "directional light cutting through soft atmospheric mist, restrained "
+            "desaturated slate, ochre, and bronze color grading, crisp natural textures."
+        ),
+        suffix=(
+            "Edge-to-edge full-frame image without letterbox borders; immense sense "
+            "of physical scale and silence, graduated shadow falloff, finely resolved "
+            "architectural and skin detail free of harsh sharpening."
+        ),
+        negative_append=_DIRECTOR_CINEMA_NEGATIVE,
+    ),
+    PromptStylePreset(
+        style_id="director-chiaroscuro",
+        label="Deakins candlelit chiaroscuro",
+        group="Director cinema",
+        description=(
+            "Single-source motivated practical lighting, sculptural shadow modeling, "
+            "warm-amber vs cool-slate contrast, and finely resolved skin (issue #250)."
+        ),
+        prefix=(
+            "Full-bleed master-cinematography film still lit primarily by motivated "
+            "practical light sources, sculptural chiaroscuro falloff across faces and "
+            "materials, warm golden-amber key light balanced against deep cool-blue "
+            "ambient shadows, ARRI Master Prime clarity and refined natural skin."
+        ),
+        suffix=(
+            "Edge-to-edge full-frame photograph with no cinema bars; velvety shadow "
+            "gradation preserving subtle dark detail, realistic luminous catchlights, "
+            "clean fine-grained cinematic finish."
+        ),
+        negative_append=_DIRECTOR_CINEMA_NEGATIVE,
+    ),
+    PromptStylePreset(
+        style_id="director-golden-humanist",
+        label="Malick golden-hour humanist",
+        group="Director cinema",
+        description=(
+            "Emmanuel Lubezki natural magic-hour backlight, luminous sun-kissed skin "
+            "and hair rim light, organic airy depth, and delicate warmth (issue #250)."
+        ),
+        prefix=(
+            "Full-bleed poetic natural-light cinema still shot on 65mm large-format "
+            "film during golden magic hour, luminous backlit rim light along hair and "
+            "shoulders, open airy optical depth, delicate warm amber-peach highlights "
+            "and honest unposed human presence with fine natural skin."
+        ),
+        suffix=(
+            "Edge-to-edge full-frame composition with no black bars; gentle organic "
+            "flare-free highlight roll-off, rich natural color harmony, finely "
+            "resolved tactile textures with smooth clean tonal transitions."
+        ),
+        negative_append=_DIRECTOR_CINEMA_NEGATIVE,
+    ),
     PromptStylePreset(
         style_id="period-cinema",
         label="Period cinema 35mm",
@@ -203,16 +320,51 @@ def resolve_prompt_prefix(style_id: str, custom_prefix: str = "") -> str:
     return preset.prefix.strip() if preset is not None else ""
 
 
-def apply_prompt_prefix(prompt: str, style_id: str, custom_prefix: str = "") -> str:
+def resolve_prompt_suffix(style_id: str) -> str:
+    if not style_id or style_id in {"off", "custom"}:
+        return ""
+    preset = PROMPT_STYLE_BY_ID.get(style_id)
+    return preset.suffix.strip() if preset is not None else ""
+
+
+def resolve_prompt_negative_append(style_id: str) -> str:
+    if not style_id or style_id in {"off", "custom"}:
+        return ""
+    preset = PROMPT_STYLE_BY_ID.get(style_id)
+    return preset.negative_append.strip() if preset is not None else ""
+
+
+def apply_prompt_style(prompt: str, style_id: str, custom_prefix: str = "") -> str:
     prefix = resolve_prompt_prefix(style_id, custom_prefix)
+    suffix = resolve_prompt_suffix(style_id)
     body = prompt.strip()
-    if not prefix:
+    if not prefix and not suffix:
         return prompt
     if not body:
-        return prefix
-    if body.casefold().startswith(prefix.casefold()):
-        return body
-    return f"{prefix} {body}"
+        return " ".join(part for part in (prefix, suffix) if part)
+    result = body
+    if prefix and not result.casefold().startswith(prefix.casefold()):
+        result = f"{prefix} {result}"
+    if suffix and not result.casefold().endswith(suffix.casefold()):
+        result = f"{result} {suffix}"
+    return result
+
+
+def apply_prompt_prefix(prompt: str, style_id: str, custom_prefix: str = "") -> str:
+    return apply_prompt_style(prompt, style_id, custom_prefix)
+
+
+def apply_prompt_negative_append(negative_prompt: str, style_id: str) -> str:
+    addition = resolve_prompt_negative_append(style_id)
+    if not addition:
+        return negative_prompt
+    base = negative_prompt.strip()
+    if not base:
+        return addition
+    if addition.casefold() in base.casefold():
+        return base
+    separator = " " if base.endswith((",", ";")) else ", "
+    return f"{base}{separator}{addition}"
 
 
 def prompt_style_options() -> list[dict[str, Any]]:

@@ -5,6 +5,7 @@ Pure data only; the runtime lives in :mod:`imago.backends.z_image`.
 
 from __future__ import annotations
 
+from ..limits import BASE_ONLY_PRESET
 from .base import (
     MemoryProfile,
     GUIDANCE_NONE,
@@ -14,6 +15,7 @@ from .base import (
     CheckpointSignature,
     ComposerPolicy,
     LicensePolicy,
+    ModelPreset,
     RefineDefaults,
     RefineTiling,
     ResolutionPolicy,
@@ -40,9 +42,50 @@ CAPABILITIES = (
 
 DEFAULT_STEPS = 9
 STEPS_HINT = f"Z-Image Turbo: {DEFAULT_STEPS} steps, Euler, no CFG (CFG 1)."
+MODEL_PRESETS = (
+    ModelPreset(
+        id="fast-1k",
+        label="Fast · 1K base",
+        description="Official 9-step Euler/simple baseline at 1 MP (1024px tier) for fastest throughput.",
+        steps=DEFAULT_STEPS,
+        cfg=1.0,
+        sampler=SAMPLER,
+        scheduler=SCHEDULER,
+        megapixels=1.0,
+        enhancement_preset=BASE_ONLY_PRESET,
+    ),
+    ModelPreset(
+        id="native-max",
+        label="Native Max · 1536 tier",
+        description="9-step Euler/simple at Z-Image's official upper native tier (~2.25 MP) without upscaling.",
+        steps=DEFAULT_STEPS,
+        cfg=1.0,
+        sampler=SAMPLER,
+        scheduler=SCHEDULER,
+        megapixels=2.25,
+        enhancement_preset=BASE_ONLY_PRESET,
+    ),
+    ModelPreset(
+        id="native-4k",
+        label="Native + 4K (SeedVR2 + Blend)",
+        description="9-step 1536-tier native base paired with SeedVR2 + Blend 4K finishing.",
+        steps=DEFAULT_STEPS,
+        cfg=1.0,
+        sampler=SAMPLER,
+        scheduler=SCHEDULER,
+        megapixels=2.25,
+        enhancement_preset="seedvr2-blend",
+    ),
+)
 TRANSLATIONS = {
     "zh-CN": {
         STEPS_HINT: f"Z-Image Turbo：{DEFAULT_STEPS} 步，Euler，无 CFG（CFG 1）。",
+        MODEL_PRESETS[0].label: "极速 · 1K 底图",
+        MODEL_PRESETS[0].description: "官方 9 步 Euler/simple 1 MP（1024 级）基线，出图速度最快。",
+        MODEL_PRESETS[1].label: "原生高阶 · 1536 级",
+        MODEL_PRESETS[1].description: "9 步 Euler/simple 在 Z-Image 官方高阶原生分辨率（约 2.25 MP）直接生成。",
+        MODEL_PRESETS[2].label: "原生高阶 + 4K（SeedVR2 + 混合）",
+        MODEL_PRESETS[2].description: "9 步 1536 级原生底图搭配 SeedVR2 + 细节混合 4K 输出。",
     },
 }
 
@@ -67,6 +110,7 @@ DESCRIPTOR = BackendDescriptor(
     default_scheduler=SCHEDULER,
     default_steps=DEFAULT_STEPS,
     default_cfg=1,
+    model_presets=MODEL_PRESETS,
     translations=TRANSLATIONS,
     minimum_cfg=1,
     composer=ComposerPolicy(

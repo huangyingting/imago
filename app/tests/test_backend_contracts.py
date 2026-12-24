@@ -511,6 +511,46 @@ def test_finished_job_json_is_cached_per_row(tmp_path, monkeypatch):
         assert second == [job.as_json() for job in queue.list_recent(limit=10)[0]]
 
 
+@pytest.mark.parametrize("backend_id", registered_backends())
+def test_model_presets_satisfy_backend_contract(backend_id: str):
+    from imago.composer_options import _resolve_model_presets
+    from imago.profiles import enhancement_preset_options
+
+    descriptor = get_backend(backend_id).descriptor
+    assert descriptor.model_presets, f"{backend_id} should declare at least one model preset"
+    valid_enhancement_ids = {option["id"] for option in enhancement_preset_options()}
+    workflows = {option.id: option for option in descriptor.composer.workflows}
+    zh_cn = descriptor.translations.get("zh-CN", {})
+    resolution = descriptor.resolution
+
+    resolved = _resolve_model_presets(descriptor, None)
+    assert len(resolved) == len(descriptor.model_presets)
+    for preset, payload in zip(descriptor.model_presets, resolved, strict=True):
+        assert preset.label in zh_cn, f"{backend_id}.{preset.id} label missing zh-CN translation"
+        assert preset.description in zh_cn, f"{backend_id}.{preset.id} description missing zh-CN translation"
+        if preset.steps is not None:
+            workflow = workflows.get(preset.workflow) if preset.workflow else None
+            if workflow is not None and workflow.fixed_steps:
+                assert preset.steps == workflow.steps
+            else:
+                assert descriptor.composer.steps_min <= preset.steps <= descriptor.composer.steps_max
+        if preset.cfg is not None:
+            if "cfg" in descriptor.guidance_modes:
+                assert 1.0 <= preset.cfg <= 20.0
+            else:
+                assert preset.cfg == 1.0
+        if preset.enhancement_preset is not None:
+            assert preset.enhancement_preset in valid_enhancement_ids
+        if payload["sizes"]:
+            for size in payload["sizes"]:
+                width, height = size["width"], size["height"]
+                assert resolution.min_dimension <= width <= resolution.max_dimension
+                assert resolution.min_dimension <= height <= resolution.max_dimension
+                assert width * height <= resolution.max_pixels
+                assert width % resolution.multiple == 0
+                assert height % resolution.multiple == 0
+
+
 def test_recover_running_fails_jobs_that_keep_interrupting(tmp_path):
     from imago.jobs import MAX_JOB_ATTEMPTS, SubmittedJobQueue
     from imago.workflow_config import WorkflowConfig
