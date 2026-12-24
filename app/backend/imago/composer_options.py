@@ -402,6 +402,7 @@ def composer_limits() -> dict[str, Any]:
             "multiple": validation.REFERENCE_RESOLUTION_MULTIPLE,
         },
         "negative_guidance_strength": _range(validation.NEGATIVE_GUIDANCE_STRENGTH_RANGE),
+        "prompt_adherence_strength": _range(validation.PROMPT_ADHERENCE_STRENGTH_RANGE),
         # The strength tested on 4096-pixel output, which the Studio recommends.
         "final_cleanup_strength": {
             **_range(final_cleanup.STRENGTH_RANGE),

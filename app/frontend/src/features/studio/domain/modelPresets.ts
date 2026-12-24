@@ -119,6 +119,16 @@ export function presetMatchesValues(
   ) {
     return false;
   }
+  if (
+    preset.prompt_adherence_strength != null &&
+    backend.features.includes("prompt_adherence") &&
+    Math.abs(
+      Number(values.promptAdherenceStrength || "0") -
+        preset.prompt_adherence_strength,
+    ) >= 1e-6
+  ) {
+    return false;
+  }
   const expectedLoras = availablePresetLoras(preset, options);
   if (expectedLoras !== null && !lorasMatch(values.loras, expectedLoras)) {
     return false;
@@ -246,6 +256,24 @@ export function applyModelPreset(
 
   if (preset.negative_prompt != null && backend.guidance_modes.includes("cfg")) {
     next.negativePrompt = preset.negative_prompt;
+  }
+  if (preset.prompt_adherence_strength != null && backend.features.includes("prompt_adherence")) {
+    next.promptAdherenceStrength = String(preset.prompt_adherence_strength);
+  } else if (
+    preset.workflow != null &&
+    backend.composer.workflows
+      .find((entry) => entry.id === preset.workflow)
+      ?.unsupported?.includes("prompt_adherence")
+  ) {
+    next.promptAdherenceStrength = "0";
+  }
+  if (
+    preset.workflow != null &&
+    backend.composer.workflows
+      .find((entry) => entry.id === preset.workflow)
+      ?.unsupported?.includes("negative_guidance")
+  ) {
+    next.negativeGuidanceStrength = "0";
   }
 
   if (preset.loras !== null) {

@@ -269,7 +269,8 @@ class WorkflowOption:
         return {"id": self.id, "label": self.label, "description": self.description,
                 "steps": self.steps, "sampler": self.sampler, "scheduler": self.scheduler,
                 "cfg": self.cfg, "fixed_steps": self.fixed_steps,
-                "creative_adapters": self.creative_adapters}
+                "creative_adapters": self.creative_adapters,
+                "unsupported": sorted(self.unsupported)}
 
 
 @dataclass(frozen=True)
@@ -500,6 +501,8 @@ class ModelPreset:
     size_multiple: int | None = None
     #: Negative prompt text for CFG-capable backends.
     negative_prompt: str | None = None
+    #: Zero-cost prompt adherence conditioning strength for backends that support it.
+    prompt_adherence_strength: float | None = None
     #: ``None`` leaves the user's LoRA stack untouched; ``()`` clears it;
     #: non-empty attaches the entries installed on the worker.
     loras: tuple[ModelPresetLora, ...] | None = None
@@ -523,6 +526,10 @@ class ModelPreset:
             raise ValueError(f"ModelPreset {self.id!r} steps must be at least 1")
         if self.cfg is not None and self.cfg < 1:
             raise ValueError(f"ModelPreset {self.id!r} cfg must be at least 1")
+        if self.prompt_adherence_strength is not None and not 0.0 <= self.prompt_adherence_strength <= 2.0:
+            raise ValueError(
+                f"ModelPreset {self.id!r} prompt_adherence_strength must be between 0 and 2"
+            )
 
     def as_json(self) -> dict[str, Any]:
         return {
@@ -537,6 +544,11 @@ class ModelPreset:
             "megapixels": None if self.megapixels is None else float(self.megapixels),
             "long_side": self.long_side,
             "negative_prompt": self.negative_prompt,
+            "prompt_adherence_strength": (
+                None
+                if self.prompt_adherence_strength is None
+                else float(self.prompt_adherence_strength)
+            ),
             "loras": None if self.loras is None else [item.as_json() for item in self.loras],
             "enhancement_preset": self.enhancement_preset,
             "toggles": dict(self.toggles),
@@ -726,6 +738,9 @@ class BackendDescriptor:
     checkpoint_prefixes: tuple[str, ...] = ()
     #: VAE file-name prefixes whose latents this backend decodes.
     vae_prefixes: tuple[str, ...] = ()
+    #: Default zero-cost prompt adherence conditioning strength for backends
+    #: implementing ``prompt_adherence``.
+    default_prompt_adherence_strength: float = 0.0
     #: How adapters for this family are trained (:mod:`.training`); ``None``
     #: when the training pipeline does not support the family.
     training: TrainingProfile | None = field(default=None, compare=False)
@@ -800,6 +815,15 @@ class BackendDescriptor:
             raise ValueError(f"backend {self.backend_id!r} declares an expansion prompt without a vision-language runtime")
         if not self.cfg_free_tasks <= self.tasks:
             raise ValueError(f"backend {self.backend_id!r} declares CFG-free tasks it does not perform")
+        if not 0.0 <= self.default_prompt_adherence_strength <= 2.0:
+            raise ValueError(
+                f"backend {self.backend_id!r} default_prompt_adherence_strength must be between 0 and 2"
+            )
+        if self.default_prompt_adherence_strength > 0 and not self.implements("prompt_adherence"):
+            raise ValueError(
+                f"backend {self.backend_id!r} sets default_prompt_adherence_strength "
+                "without implementing prompt_adherence"
+            )
         if self.training is not None:
             # A trained adapter must pass the family's own LoRA validation.
             adapter = self.training.adapter
@@ -841,6 +865,18 @@ class BackendDescriptor:
                         f"backend {self.backend_id!r} model_preset {preset.id!r} "
                         "sets negative_prompt on a non-CFG backend"
                     )
+                if preset.prompt_adherence_strength:
+                    if not self.implements("prompt_adherence"):
+                        raise ValueError(
+                            f"backend {self.backend_id!r} model_preset {preset.id!r} "
+                            "sets prompt_adherence_strength on a backend that does not implement prompt_adherence"
+                        )
+                    preset_workflow = self.workflow_option(preset.workflow or "standard")
+                    if preset_workflow is not None and "prompt_adherence" in preset_workflow.unsupported:
+                        raise ValueError(
+                            f"backend {self.backend_id!r} model_preset {preset.id!r} "
+                            f"sets prompt_adherence_strength on unsupported workflow {preset_workflow.id!r}"
+                        )
                 if preset.loras and not self.implements("loras"):
                     raise ValueError(
                         f"backend {self.backend_id!r} model_preset {preset.id!r} "
@@ -974,6 +1010,7 @@ class BackendDescriptor:
             "redraw_multiple": self.refine_tiling.multiple,
             "cfg_free_tasks": sorted(self.cfg_free_tasks),
             "default_negative_prompt": self.default_negative_prompt,
+            "default_prompt_adherence_strength": float(self.default_prompt_adherence_strength),
             "weighted_negative_prompt": self.weighted_negative_prompt,
             "workflows": list(self.workflow_ids()),
             "model_presets": [preset.as_json() for preset in self.model_presets],

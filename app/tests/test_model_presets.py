@@ -311,6 +311,34 @@ def test_model_switch_swaps_builtin_negative_prompts_and_keeps_remove_background
 
     krea = JobParameters(model="krea2/krea2-turbo__bf16.safetensors").apply_recipe(z_img, "portrait")
     assert krea.negative_prompt == ""
+    assert (krea.steps, krea.cfg, krea.sampler_name, krea.scheduler, krea.prompt_adherence_strength) == (
+        8, 1.0, "er_sde", "beta", 0.4,
+    )
+
+    # Krea 2 workflow & visual relay transitions manage prompt_adherence_strength cleanly.
+    fast_krea = JobParameters(workflow="fast").apply_recipe(krea, "portrait")
+    assert fast_krea.prompt_adherence_strength == 0.0
+    restored_krea = JobParameters(workflow="standard").apply_recipe(fast_krea, "portrait")
+    assert restored_krea.prompt_adherence_strength == 0.4
+    relay_krea = JobParameters(visual_relay_mode="fast").apply_recipe(krea, "portrait")
+    assert relay_krea.prompt_adherence_strength == 0.0
+    structure_krea = krea.with_references("structure", [("structure", "/tmp/depth.png", "ref-2")])
+    assert structure_krea.prompt_adherence_strength == 0.0
+
+    # Krea 2 publishes its fast-4k tier, prompt_adherence_strength defaults, and workflow unsupported lists.
+    krea_payload = model_backend_payload("krea2/krea2-turbo__bf16.safetensors", "krea2")
+    assert krea_payload["default_prompt_adherence_strength"] == 0.4
+    workflows = {item["id"]: item for item in krea_payload["composer"]["workflows"]}
+    assert "prompt_adherence" in workflows["fast"]["unsupported"]
+    assert "prompt_adherence" in workflows["explore"]["unsupported"]
+    krea_presets = {entry["id"]: entry for entry in krea_payload["model_presets"]}
+    assert krea_presets["detail-4k"]["scheduler"] == "beta"
+    assert krea_presets["detail-4k"]["prompt_adherence_strength"] == 0.4
+    assert krea_presets["fast-4k"]["long_side"] == 1664
+    assert krea_presets["fast-4k"]["prompt_adherence_strength"] == 0.4
+    assert krea_presets["fast-4k"]["enhancement_preset"] == "seedvr2-blend"
+    assert krea_presets["fast-4step"]["prompt_adherence_strength"] == 0.0
+    assert krea_presets["explore"]["prompt_adherence_strength"] == 0.0
 
     # User-customized negative prompts stay intact across CFG-capable backends.
     custom = JobParameters(
