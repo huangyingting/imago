@@ -873,9 +873,51 @@ export function validateGenerationForm(
     if (limits && cfg !== null && cfg !== limits.negative_guidance_cfg) {
       errors.cfg = `CFG must be ${limits.negative_guidance_cfg} when negative guidance is enabled.`;
     }
-    if (!negativePrompt) {
+    const selectedPromptStyle = context.promptStyles?.find(
+      (item) => item.id === offeredPromptStyle(values.promptStyle, context.promptStyles),
+    );
+    if (!negativePrompt && !selectedPromptStyle?.negative_append?.trim()) {
       errors.negativePrompt =
         "Add a negative prompt when negative guidance is enabled.";
+    }
+    if (workflowOption?.unsupported?.includes("negative_guidance")) {
+      errors.negativeGuidanceStrength =
+        "This workflow does not support negative guidance.";
+    }
+  }
+
+  const supportsPromptAdherence = !backend || backend.features.includes("prompt_adherence");
+  const promptAdherenceDisabled = Boolean(
+    workflowOption?.unsupported?.includes("prompt_adherence") ||
+      values.visualRelayMode !== "off" ||
+      context.structureControlReference ||
+      context.styleReferenceEnabled === true,
+  );
+  if (supportsPromptAdherence) {
+    if (promptAdherenceDisabled) {
+      params.prompt_adherence_strength = 0;
+    } else {
+      const promptAdherenceRaw = values.promptAdherenceStrength.trim();
+      if (!promptAdherenceRaw) {
+        if (backend?.features.includes("prompt_adherence")) {
+          errors.promptAdherenceStrength = "Set prompt adherence strength.";
+        }
+      } else {
+        const promptAdherenceStrength = parseFiniteNumber(
+          promptAdherenceRaw,
+          "promptAdherenceStrength",
+          "Prompt adherence",
+          errors,
+        );
+        if (promptAdherenceStrength !== null) {
+          if (limits && outOfRange(promptAdherenceStrength, limits.prompt_adherence_strength)) {
+            errors.promptAdherenceStrength =
+              rangeError("Prompt adherence", limits.prompt_adherence_strength);
+          } else {
+            params.prompt_adherence_strength = promptAdherenceStrength;
+          }
+        }
+      }
     }
   }
 
@@ -1200,9 +1242,13 @@ export function validateGenerationSettings(
     errors.negativeGuidanceSteps =
       "Set guidance steps before saving reusable settings.";
   }
+  const selectedStyle = promptStyles?.find(
+    (item) => item.id === offeredPromptStyle(values.promptStyle, promptStyles),
+  );
   if (
     Number(values.negativeGuidanceStrength) > 0 &&
-    !values.negativePrompt.trim()
+    !values.negativePrompt.trim() &&
+    !selectedStyle?.negative_append?.trim()
   ) {
     errors.negativePrompt =
       "Add a negative prompt when negative guidance is enabled.";
@@ -1244,6 +1290,9 @@ export function validateGenerationSettings(
         negative_guidance_steps:
           params.negative_guidance_steps ??
           Number(values.negativeGuidanceSteps),
+        ...(params.prompt_adherence_strength !== undefined
+          ? { prompt_adherence_strength: params.prompt_adherence_strength }
+          : {}),
         cfg: params.cfg ?? Number(values.cfg),
         sampler: values.sampler as Sampler,
         scheduler: values.scheduler as Scheduler,

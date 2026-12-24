@@ -9,8 +9,9 @@ import { DEFAULT_FORM } from "./backendFixtures";
 
 describe("persistence contracts", () => {
   it("keeps the Studio draft key and stored envelope", () => {
-    expect(STUDIO_DRAFT_KEY).toBe("imago-studio-draft-v15");
-    expect(Object.keys(INITIAL_GENERATION_FORM)).toHaveLength(75);
+    expect(STUDIO_DRAFT_KEY).toBe("imago-studio-draft-v16");
+    expect(Object.keys(INITIAL_GENERATION_FORM)).toHaveLength(76);
+    expect(INITIAL_GENERATION_FORM.promptAdherenceStrength).toBe("0");
     expect(INITIAL_GENERATION_FORM.magicPrompt).toBe(false);
     expect(INITIAL_GENERATION_FORM.snapback).toBe(false);
     expect(INITIAL_GENERATION_FORM.accelerationMode).toBe("standard");

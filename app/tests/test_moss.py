@@ -145,7 +145,7 @@ def test_moss_plan_and_job_defaults_are_model_specific():
             workflow_config.WorkflowConfig(), "a poster",
         )
     krea = JobParameters(model="krea2/base.safetensors").apply_recipe(cfg, "portrait")
-    assert (krea.steps, krea.cfg, krea.scheduler) == (8, 1, "simple")
+    assert (krea.steps, krea.cfg, krea.scheduler, krea.prompt_adherence_strength) == (8, 1, "beta", 0.4)
     assert krea.negative_prompt == ""
     from imago.backends.moss_image_contract import FINE_CINEMA_NEGATIVE_PROMPT
     assert cfg.negative_prompt == FINE_CINEMA_NEGATIVE_PROMPT

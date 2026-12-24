@@ -6,6 +6,8 @@ const ZH_GENERATION_ERRORS: Record<string, string> = {
     "此工作流仅使用基础模型，不支持 LoRA。",
   "This workflow uses a fixed CFG.":
     "此工作流使用固定的 CFG。",
+  "This workflow does not support negative guidance.":
+    "此工作流不支持负向引导。",
   "Style Reference uses the Standard workflow.":
     "风格参考使用标准工作流。",
   "Model upscale cannot be combined with tiled redraw, SeedVR2, or blend.":
@@ -80,6 +82,7 @@ const ZH_GENERATION_ERRORS: Record<string, string> = {
   "Select a scheduler.": "请选择调度器。",
   "Set negative guidance strength.": "请设置负向引导强度。",
   "Set negative guidance steps.": "请设置负向引导步数。",
+  "Set prompt adherence strength.": "请设置提示词遵循强度。",
   "Add a negative prompt when negative guidance is enabled.":
     "启用负向引导时，请添加负向提示词。",
   "Choose a Visual Relay mode.":
@@ -127,6 +130,7 @@ const ZH_GENERATION_LABELS: Record<string, string> = {
   CFG: "CFG",
   "Negative guidance strength": "负向引导强度",
   "Negative guidance steps": "负向引导步数",
+  "Prompt adherence": "提示词遵循强度",
   "Restoration strength": "修复强度",
   "DLSS 5 intensity": "DLSS 5 强度",
   "DLSS 5 position": "DLSS 5 处理顺序",

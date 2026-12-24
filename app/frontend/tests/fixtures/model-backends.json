@@ -36,6 +36,7 @@
     "decode_vaes": [],
     "default_cfg": 1.35,
     "default_negative_prompt": "deformed anatomy, distorted limbs, extra fingers, missing fingers, fused fingers, extra limbs, merged bodies, fused arms, shared limbs between people, tangled distorted limbs, unnatural hand pose, floating extra hand, blurry mushy details, coarse noise, oversharpened halos, plastic airbrushed skin, waxy smooth face, crushed pitch-black shadows, muddy dim face, overexposed blown-out highlights, watermark, text overlay, illustration, 3D render, CGI, anime, cartoon",
+    "default_prompt_adherence_strength": 0.0,
     "default_sampler": "er_sde",
     "default_scheduler": "logit_normal_detail",
     "default_steps": 16,
@@ -78,6 +79,7 @@
         "loras": null,
         "megapixels": null,
         "negative_prompt": "deformed anatomy, distorted limbs, extra fingers, missing fingers, fused fingers, extra limbs, merged bodies, fused arms, shared limbs between people, tangled distorted limbs, unnatural hand pose, floating extra hand, blurry mushy details, coarse noise, oversharpened halos, plastic airbrushed skin, waxy smooth face, crushed pitch-black shadows, muddy dim face, overexposed blown-out highlights, watermark, text overlay, illustration, 3D render, CGI, anime, cartoon",
+        "prompt_adherence_strength": null,
         "sampler": "er_sde",
         "scheduler": "logit_normal_detail",
         "sizes": null,
@@ -97,6 +99,7 @@
         "loras": null,
         "megapixels": null,
         "negative_prompt": "deformed anatomy, distorted limbs, extra fingers, missing fingers, fused fingers, extra limbs, merged bodies, fused arms, shared limbs between people, tangled distorted limbs, unnatural hand pose, floating extra hand, blurry mushy details, coarse noise, oversharpened halos, plastic airbrushed skin, waxy smooth face, crushed pitch-black shadows, muddy dim face, overexposed blown-out highlights, watermark, text overlay, illustration, 3D render, CGI, anime, cartoon",
+        "prompt_adherence_strength": null,
         "sampler": "er_sde",
         "scheduler": "logit_normal_detail",
         "sizes": null,
@@ -116,6 +119,7 @@
         "loras": null,
         "megapixels": null,
         "negative_prompt": "deformed anatomy, distorted limbs, extra fingers, missing fingers, fused fingers, extra limbs, merged bodies, fused arms, shared limbs between people, tangled distorted limbs, unnatural hand pose, floating extra hand, blurry mushy details, coarse noise, oversharpened halos, plastic airbrushed skin, waxy smooth face, crushed pitch-black shadows, muddy dim face, overexposed blown-out highlights, watermark, text overlay, illustration, 3D render, CGI, anime, cartoon",
+        "prompt_adherence_strength": null,
         "sampler": "er_sde",
         "scheduler": "logit_normal_detail",
         "sizes": null,
@@ -135,6 +139,7 @@
         "loras": null,
         "megapixels": null,
         "negative_prompt": "deformed anatomy, distorted limbs, extra fingers, missing fingers, fused fingers, extra limbs, merged bodies, fused arms, shared limbs between people, tangled distorted limbs, unnatural hand pose, floating extra hand, blurry mushy details, coarse noise, oversharpened halos, plastic airbrushed skin, waxy smooth face, crushed pitch-black shadows, muddy dim face, overexposed blown-out highlights, watermark, text overlay, illustration, 3D render, CGI, anime, cartoon",
+        "prompt_adherence_strength": null,
         "sampler": "er_sde",
         "scheduler": "logit_normal_detail",
         "sizes": [
@@ -246,6 +251,7 @@
         "loras": null,
         "megapixels": null,
         "negative_prompt": null,
+        "prompt_adherence_strength": null,
         "sampler": "euler",
         "scheduler": "logit_normal",
         "sizes": null,
@@ -265,6 +271,7 @@
         "loras": null,
         "megapixels": null,
         "negative_prompt": null,
+        "prompt_adherence_strength": null,
         "sampler": "euler",
         "scheduler": "logit_normal",
         "sizes": null,
@@ -284,6 +291,7 @@
         "loras": null,
         "megapixels": null,
         "negative_prompt": null,
+        "prompt_adherence_strength": null,
         "sampler": "res_multistep",
         "scheduler": "logit_normal",
         "sizes": [
@@ -522,6 +530,7 @@
     "decode_vaes": [],
     "default_cfg": 1.35,
     "default_negative_prompt": "deformed anatomy, distorted limbs, extra fingers, missing fingers, fused fingers, extra limbs, merged bodies, fused arms, shared limbs between people, tangled distorted limbs, unnatural hand pose, floating extra hand, blurry mushy details, coarse noise, oversharpened halos, plastic airbrushed skin, waxy smooth face, crushed pitch-black shadows, muddy dim face, overexposed blown-out highlights, watermark, text overlay, illustration, 3D render, CGI, anime, cartoon",
+    "default_prompt_adherence_strength": 0.0,
     "default_sampler": "er_sde",
     "default_scheduler": "logit_normal_detail",
     "default_steps": 16,
@@ -564,6 +573,7 @@
         "loras": null,
         "megapixels": null,
         "negative_prompt": "deformed anatomy, distorted limbs, extra fingers, missing fingers, fused fingers, extra limbs, merged bodies, fused arms, shared limbs between people, tangled distorted limbs, unnatural hand pose, floating extra hand, blurry mushy details, coarse noise, oversharpened halos, plastic airbrushed skin, waxy smooth face, crushed pitch-black shadows, muddy dim face, overexposed blown-out highlights, watermark, text overlay, illustration, 3D render, CGI, anime, cartoon",
+        "prompt_adherence_strength": null,
         "sampler": "er_sde",
         "scheduler": "logit_normal_detail",
         "sizes": null,
@@ -583,6 +593,7 @@
         "loras": null,
         "megapixels": null,
         "negative_prompt": "deformed anatomy, distorted limbs, extra fingers, missing fingers, fused fingers, extra limbs, merged bodies, fused arms, shared limbs between people, tangled distorted limbs, unnatural hand pose, floating extra hand, blurry mushy details, coarse noise, oversharpened halos, plastic airbrushed skin, waxy smooth face, crushed pitch-black shadows, muddy dim face, overexposed blown-out highlights, watermark, text overlay, illustration, 3D render, CGI, anime, cartoon",
+        "prompt_adherence_strength": null,
         "sampler": "er_sde",
         "scheduler": "logit_normal_detail",
         "sizes": null,
@@ -602,6 +613,7 @@
         "loras": null,
         "megapixels": null,
         "negative_prompt": "deformed anatomy, distorted limbs, extra fingers, missing fingers, fused fingers, extra limbs, merged bodies, fused arms, shared limbs between people, tangled distorted limbs, unnatural hand pose, floating extra hand, blurry mushy details, coarse noise, oversharpened halos, plastic airbrushed skin, waxy smooth face, crushed pitch-black shadows, muddy dim face, overexposed blown-out highlights, watermark, text overlay, illustration, 3D render, CGI, anime, cartoon",
+        "prompt_adherence_strength": null,
         "sampler": "er_sde",
         "scheduler": "logit_normal_detail",
         "sizes": null,
@@ -621,6 +633,7 @@
         "loras": null,
         "megapixels": null,
         "negative_prompt": "deformed anatomy, distorted limbs, extra fingers, missing fingers, fused fingers, extra limbs, merged bodies, fused arms, shared limbs between people, tangled distorted limbs, unnatural hand pose, floating extra hand, blurry mushy details, coarse noise, oversharpened halos, plastic airbrushed skin, waxy smooth face, crushed pitch-black shadows, muddy dim face, overexposed blown-out highlights, watermark, text overlay, illustration, 3D render, CGI, anime, cartoon",
+        "prompt_adherence_strength": null,
         "sampler": "er_sde",
         "scheduler": "logit_normal_detail",
         "sizes": [
@@ -732,6 +745,7 @@
         "loras": null,
         "megapixels": null,
         "negative_prompt": null,
+        "prompt_adherence_strength": null,
         "sampler": "euler",
         "scheduler": "logit_normal",
         "sizes": null,
@@ -751,6 +765,7 @@
         "loras": null,
         "megapixels": null,
         "negative_prompt": null,
+        "prompt_adherence_strength": null,
         "sampler": "euler",
         "scheduler": "logit_normal",
         "sizes": null,
@@ -770,6 +785,7 @@
         "loras": null,
         "megapixels": null,
         "negative_prompt": null,
+        "prompt_adherence_strength": null,
         "sampler": "res_multistep",
         "scheduler": "logit_normal",
         "sizes": [
@@ -1008,6 +1024,7 @@
     "decode_vaes": [],
     "default_cfg": 1.35,
     "default_negative_prompt": "deformed anatomy, distorted limbs, extra fingers, missing fingers, fused fingers, extra limbs, merged bodies, fused arms, shared limbs between people, tangled distorted limbs, unnatural hand pose, floating extra hand, blurry mushy details, coarse noise, oversharpened halos, plastic airbrushed skin, waxy smooth face, crushed pitch-black shadows, muddy dim face, overexposed blown-out highlights, watermark, text overlay, illustration, 3D render, CGI, anime, cartoon",
+    "default_prompt_adherence_strength": 0.0,
     "default_sampler": "er_sde",
     "default_scheduler": "logit_normal_detail",
     "default_steps": 16,
@@ -1050,6 +1067,7 @@
         "loras": null,
         "megapixels": null,
         "negative_prompt": "deformed anatomy, distorted limbs, extra fingers, missing fingers, fused fingers, extra limbs, merged bodies, fused arms, shared limbs between people, tangled distorted limbs, unnatural hand pose, floating extra hand, blurry mushy details, coarse noise, oversharpened halos, plastic airbrushed skin, waxy smooth face, crushed pitch-black shadows, muddy dim face, overexposed blown-out highlights, watermark, text overlay, illustration, 3D render, CGI, anime, cartoon",
+        "prompt_adherence_strength": null,
         "sampler": "er_sde",
         "scheduler": "logit_normal_detail",
         "sizes": null,
@@ -1069,6 +1087,7 @@
         "loras": null,
         "megapixels": null,
         "negative_prompt": "deformed anatomy, distorted limbs, extra fingers, missing fingers, fused fingers, extra limbs, merged bodies, fused arms, shared limbs between people, tangled distorted limbs, unnatural hand pose, floating extra hand, blurry mushy details, coarse noise, oversharpened halos, plastic airbrushed skin, waxy smooth face, crushed pitch-black shadows, muddy dim face, overexposed blown-out highlights, watermark, text overlay, illustration, 3D render, CGI, anime, cartoon",
+        "prompt_adherence_strength": null,
         "sampler": "er_sde",
         "scheduler": "logit_normal_detail",
         "sizes": null,
@@ -1088,6 +1107,7 @@
         "loras": null,
         "megapixels": null,
         "negative_prompt": "deformed anatomy, distorted limbs, extra fingers, missing fingers, fused fingers, extra limbs, merged bodies, fused arms, shared limbs between people, tangled distorted limbs, unnatural hand pose, floating extra hand, blurry mushy details, coarse noise, oversharpened halos, plastic airbrushed skin, waxy smooth face, crushed pitch-black shadows, muddy dim face, overexposed blown-out highlights, watermark, text overlay, illustration, 3D render, CGI, anime, cartoon",
+        "prompt_adherence_strength": null,
         "sampler": "er_sde",
         "scheduler": "logit_normal_detail",
         "sizes": null,
@@ -1107,6 +1127,7 @@
         "loras": null,
         "megapixels": null,
         "negative_prompt": "deformed anatomy, distorted limbs, extra fingers, missing fingers, fused fingers, extra limbs, merged bodies, fused arms, shared limbs between people, tangled distorted limbs, unnatural hand pose, floating extra hand, blurry mushy details, coarse noise, oversharpened halos, plastic airbrushed skin, waxy smooth face, crushed pitch-black shadows, muddy dim face, overexposed blown-out highlights, watermark, text overlay, illustration, 3D render, CGI, anime, cartoon",
+        "prompt_adherence_strength": null,
         "sampler": "er_sde",
         "scheduler": "logit_normal_detail",
         "sizes": [
@@ -1218,6 +1239,7 @@
         "loras": null,
         "megapixels": null,
         "negative_prompt": null,
+        "prompt_adherence_strength": null,
         "sampler": "euler",
         "scheduler": "logit_normal",
         "sizes": null,
@@ -1237,6 +1259,7 @@
         "loras": null,
         "megapixels": null,
         "negative_prompt": null,
+        "prompt_adherence_strength": null,
         "sampler": "euler",
         "scheduler": "logit_normal",
         "sizes": null,
@@ -1256,6 +1279,7 @@
         "loras": null,
         "megapixels": null,
         "negative_prompt": null,
+        "prompt_adherence_strength": null,
         "sampler": "res_multistep",
         "scheduler": "logit_normal",
         "sizes": [
@@ -1507,8 +1531,9 @@
           "id": "standard",
           "label": "Standard",
           "sampler": "er_sde",
-          "scheduler": "simple",
-          "steps": 8
+          "scheduler": "beta",
+          "steps": 8,
+          "unsupported": []
         },
         {
           "cfg": 1.0,
@@ -1519,7 +1544,12 @@
           "label": "Fast · 4-step distilled",
           "sampler": "euler",
           "scheduler": "simple",
-          "steps": 4
+          "steps": 4,
+          "unsupported": [
+            "negative_guidance",
+            "prompt_adherence",
+            "seed_variance"
+          ]
         },
         {
           "cfg": 1.0,
@@ -1530,7 +1560,12 @@
           "label": "Explore · 8 steps",
           "sampler": "euler",
           "scheduler": "simple",
-          "steps": 8
+          "steps": 8,
+          "unsupported": [
+            "negative_guidance",
+            "prompt_adherence",
+            "seed_variance"
+          ]
         }
       ]
     },
@@ -1544,8 +1579,9 @@
     ],
     "default_cfg": 1.0,
     "default_negative_prompt": "",
+    "default_prompt_adherence_strength": 0.4,
     "default_sampler": "er_sde",
-    "default_scheduler": "simple",
+    "default_scheduler": "beta",
     "default_steps": 8,
     "display_name": "Krea 2",
     "family": "krea2",
@@ -1590,7 +1626,7 @@
     "model_presets": [
       {
         "cfg": 1.0,
-        "description": "Recommended default for crisp 4K output: tuned 8-step ER-SDE/simple 2K base paired with SeedVR2 + Blend 4K finishing for sharp textures and natural detail.",
+        "description": "Recommended default for highest-detail 4K output: tuned 8-step ER-SDE/beta 2K base (2048px long side) with zero-cost prompt adherence (0.4), paired with SeedVR2 + Blend 4K finishing for sharp textures and faithful lighting.",
         "enhancement_preset": "seedvr2-blend",
         "id": "detail-4k",
         "label": "Detail · 4K (SeedVR2 + Blend)",
@@ -1598,8 +1634,9 @@
         "loras": null,
         "megapixels": null,
         "negative_prompt": null,
+        "prompt_adherence_strength": 0.4,
         "sampler": "er_sde",
-        "scheduler": "simple",
+        "scheduler": "beta",
         "sizes": null,
         "steps": 8,
         "toggles": {},
@@ -1607,7 +1644,117 @@
       },
       {
         "cfg": 1.0,
-        "description": "Tuned 8-step ER-SDE/simple 2K baseline (2048px long side) without 4K upscaling. Balanced speed and quality for everyday 2K renders and LoRA workflows.",
+        "description": "Speed-optimized 4K pipeline: 8-step ER-SDE/beta at 1664px long side with zero-cost prompt adherence (0.4) plus SeedVR2 + Blend 4K finishing. ~34% faster base render with near-identical 4K output quality.",
+        "enhancement_preset": "seedvr2-blend",
+        "id": "fast-4k",
+        "label": "Fast · 4K (1664px + SeedVR2)",
+        "long_side": 1664,
+        "loras": null,
+        "megapixels": null,
+        "negative_prompt": null,
+        "prompt_adherence_strength": 0.4,
+        "sampler": "er_sde",
+        "scheduler": "beta",
+        "sizes": [
+          {
+            "height": 1664,
+            "label": "Square",
+            "orientation": "square",
+            "ratio": "1:1",
+            "width": 1664
+          },
+          {
+            "height": 1664,
+            "label": "Portrait Photo",
+            "orientation": "portrait",
+            "ratio": "2:3",
+            "width": 1120
+          },
+          {
+            "height": 1120,
+            "label": "Photo",
+            "orientation": "landscape",
+            "ratio": "3:2",
+            "width": 1664
+          },
+          {
+            "height": 1664,
+            "label": "Portrait Standard",
+            "orientation": "portrait",
+            "ratio": "3:4",
+            "width": 1248
+          },
+          {
+            "height": 1248,
+            "label": "Standard",
+            "orientation": "landscape",
+            "ratio": "4:3",
+            "width": 1664
+          },
+          {
+            "height": 1664,
+            "label": "Portrait Social",
+            "orientation": "portrait",
+            "ratio": "4:5",
+            "width": 1344
+          },
+          {
+            "height": 1344,
+            "label": "Social",
+            "orientation": "landscape",
+            "ratio": "5:4",
+            "width": 1664
+          },
+          {
+            "height": 1664,
+            "label": "Tall Portrait",
+            "orientation": "portrait",
+            "ratio": "3:5",
+            "width": 992
+          },
+          {
+            "height": 992,
+            "label": "Wide Photo",
+            "orientation": "landscape",
+            "ratio": "5:3",
+            "width": 1664
+          },
+          {
+            "height": 1664,
+            "label": "Portrait Widescreen",
+            "orientation": "portrait",
+            "ratio": "9:16",
+            "width": 928
+          },
+          {
+            "height": 928,
+            "label": "Widescreen",
+            "orientation": "landscape",
+            "ratio": "16:9",
+            "width": 1664
+          },
+          {
+            "height": 1664,
+            "label": "Portrait Ultrawide",
+            "orientation": "portrait",
+            "ratio": "9:21",
+            "width": 704
+          },
+          {
+            "height": 704,
+            "label": "Ultrawide",
+            "orientation": "landscape",
+            "ratio": "21:9",
+            "width": 1664
+          }
+        ],
+        "steps": 8,
+        "toggles": {},
+        "workflow": "standard"
+      },
+      {
+        "cfg": 1.0,
+        "description": "Tuned 8-step ER-SDE/beta 2K baseline (2048px long side) with zero-cost prompt adherence (0.4) and no 4K upscaling. Balanced speed and sharpness for everyday 2K renders and LoRA workflows.",
         "enhancement_preset": "base-only",
         "id": "standard-2k",
         "label": "Standard · 2K base",
@@ -1615,8 +1762,9 @@
         "loras": null,
         "megapixels": null,
         "negative_prompt": null,
+        "prompt_adherence_strength": 0.4,
         "sampler": "er_sde",
-        "scheduler": "simple",
+        "scheduler": "beta",
         "sizes": null,
         "steps": 8,
         "toggles": {},
@@ -1632,6 +1780,7 @@
         "loras": null,
         "megapixels": null,
         "negative_prompt": null,
+        "prompt_adherence_strength": 0.0,
         "sampler": "euler",
         "scheduler": "simple",
         "sizes": null,
@@ -1649,6 +1798,7 @@
         "loras": [],
         "megapixels": null,
         "negative_prompt": null,
+        "prompt_adherence_strength": 0.0,
         "sampler": "euler",
         "scheduler": "simple",
         "sizes": null,
@@ -1746,7 +1896,10 @@
             "role": "structure"
           }
         ],
-        "settings": {},
+        "settings": {
+          "prompt_adherence_strength": 0.0,
+          "prompt_adherence_text_scale": 1.0
+        },
         "source_canvas": false,
         "strength": [
           0.01,
@@ -1835,6 +1988,7 @@
         "Explore · 8-step diverse": "探索 · 8 步多样化",
         "Fast · 4-step distilled": "快速 · 4 步加速",
         "Fast · 4-step draft": "极速 · 4 步草稿",
+        "Fast · 4K (1664px + SeedVR2)": "快速 · 4K（1664px + SeedVR2）",
         "Faster. Preserves composition with a reference image and depth guidance.": "速度更快；使用参考图和深度引导保留构图。",
         "Fidelity": "高保真转换",
         "Fixed 4-step distilled Euler/simple draft at 2048px long side without upscaling. Cuts render time in half for rapid composition and prompt exploration.": "固定 4 步蒸馏 Euler/simple 极速草稿（2048px 长边，无放大），渲染耗时减半，适合快速探索构图与提示词。",
@@ -1842,11 +1996,12 @@
         "High fidelity": "高保真",
         "Identity Edit": "身份编辑",
         "Preserve composition and pose with visual grounding and Depth.": "通过视觉定位和 Depth 保留构图与姿势。",
-        "Recommended default for crisp 4K output: tuned 8-step ER-SDE/simple 2K base paired with SeedVR2 + Blend 4K finishing for sharp textures and natural detail.": "推荐默认 4K 细节方案：调优 8 步 ER-SDE/simple 2K 底图搭配 SeedVR2 混合 4K 输出，纹理锐利自然。",
+        "Recommended default for highest-detail 4K output: tuned 8-step ER-SDE/beta 2K base (2048px long side) with zero-cost prompt adherence (0.4), paired with SeedVR2 + Blend 4K finishing for sharp textures and faithful lighting.": "推荐默认高细节 4K 方案：调优 8 步 ER-SDE/beta 原生 2K 底图（2048px 长边）叠加零耗时提示词遵循增强（0.4），搭配 SeedVR2 + 混合 4K 输出，纹理锐利、光影扎实。",
         "Slower. Adds identity guidance to preserve the subject more closely.": "速度较慢；增加身份引导，更准确地保留主体。",
+        "Speed-optimized 4K pipeline: 8-step ER-SDE/beta at 1664px long side with zero-cost prompt adherence (0.4) plus SeedVR2 + Blend 4K finishing. ~34% faster base render with near-identical 4K output quality.": "速度优先 4K 方案：8 步 ER-SDE/beta 在 1664px 长边叠加零耗时提示词遵循增强（0.4），再经 SeedVR2 + 混合放大至 4K；底图提速约 34%，4K 观感接近 2K 底图方案。",
         "Standard keeps the recipe's sampling; Fast uses a fixed 4-step distilled program; Explore uses 8 steps without LoRAs for wider variation.": "标准保留配方的采样设置；快速使用固定的 4 步加速程序；探索使用 8 步且不加载 LoRA，以获得更大的变化。",
         "Standard · 2K base": "标准 · 2K 底图",
-        "Tuned 8-step ER-SDE/simple 2K baseline (2048px long side) without 4K upscaling. Balanced speed and quality for everyday 2K renders and LoRA workflows.": "调优 8 步 ER-SDE/simple 原生 2K 基线（2048px 长边，无后期放大），适合日常 2K 出图与常规 LoRA 搭配。"
+        "Tuned 8-step ER-SDE/beta 2K baseline (2048px long side) with zero-cost prompt adherence (0.4) and no 4K upscaling. Balanced speed and sharpness for everyday 2K renders and LoRA workflows.": "调优 8 步 ER-SDE/beta 原生 2K 基线（2048px 长边，零耗时提示词遵循 0.4，无后期放大），兼顾速度与质感，适合日常 2K 出图与常规 LoRA 搭配。"
       }
     },
     "variant": "",
@@ -1912,8 +2067,9 @@
           "id": "standard",
           "label": "Standard",
           "sampler": "er_sde",
-          "scheduler": "simple",
-          "steps": 8
+          "scheduler": "beta",
+          "steps": 8,
+          "unsupported": []
         },
         {
           "cfg": 1.0,
@@ -1924,7 +2080,12 @@
           "label": "Fast · 4-step distilled",
           "sampler": "euler",
           "scheduler": "simple",
-          "steps": 4
+          "steps": 4,
+          "unsupported": [
+            "negative_guidance",
+            "prompt_adherence",
+            "seed_variance"
+          ]
         },
         {
           "cfg": 1.0,
@@ -1935,7 +2096,12 @@
           "label": "Explore · 8 steps",
           "sampler": "euler",
           "scheduler": "simple",
-          "steps": 8
+          "steps": 8,
+          "unsupported": [
+            "negative_guidance",
+            "prompt_adherence",
+            "seed_variance"
+          ]
         }
       ]
     },
@@ -1949,8 +2115,9 @@
     ],
     "default_cfg": 1.0,
     "default_negative_prompt": "",
+    "default_prompt_adherence_strength": 0.4,
     "default_sampler": "er_sde",
-    "default_scheduler": "simple",
+    "default_scheduler": "beta",
     "default_steps": 8,
     "display_name": "Krea 2",
     "family": "krea2",
@@ -1995,7 +2162,7 @@
     "model_presets": [
       {
         "cfg": 1.0,
-        "description": "Recommended default for crisp 4K output: tuned 8-step ER-SDE/simple 2K base paired with SeedVR2 + Blend 4K finishing for sharp textures and natural detail.",
+        "description": "Recommended default for highest-detail 4K output: tuned 8-step ER-SDE/beta 2K base (2048px long side) with zero-cost prompt adherence (0.4), paired with SeedVR2 + Blend 4K finishing for sharp textures and faithful lighting.",
         "enhancement_preset": "seedvr2-blend",
         "id": "detail-4k",
         "label": "Detail · 4K (SeedVR2 + Blend)",
@@ -2003,8 +2170,9 @@
         "loras": null,
         "megapixels": null,
         "negative_prompt": null,
+        "prompt_adherence_strength": 0.4,
         "sampler": "er_sde",
-        "scheduler": "simple",
+        "scheduler": "beta",
         "sizes": null,
         "steps": 8,
         "toggles": {},
@@ -2012,7 +2180,117 @@
       },
       {
         "cfg": 1.0,
-        "description": "Tuned 8-step ER-SDE/simple 2K baseline (2048px long side) without 4K upscaling. Balanced speed and quality for everyday 2K renders and LoRA workflows.",
+        "description": "Speed-optimized 4K pipeline: 8-step ER-SDE/beta at 1664px long side with zero-cost prompt adherence (0.4) plus SeedVR2 + Blend 4K finishing. ~34% faster base render with near-identical 4K output quality.",
+        "enhancement_preset": "seedvr2-blend",
+        "id": "fast-4k",
+        "label": "Fast · 4K (1664px + SeedVR2)",
+        "long_side": 1664,
+        "loras": null,
+        "megapixels": null,
+        "negative_prompt": null,
+        "prompt_adherence_strength": 0.4,
+        "sampler": "er_sde",
+        "scheduler": "beta",
+        "sizes": [
+          {
+            "height": 1664,
+            "label": "Square",
+            "orientation": "square",
+            "ratio": "1:1",
+            "width": 1664
+          },
+          {
+            "height": 1664,
+            "label": "Portrait Photo",
+            "orientation": "portrait",
+            "ratio": "2:3",
+            "width": 1120
+          },
+          {
+            "height": 1120,
+            "label": "Photo",
+            "orientation": "landscape",
+            "ratio": "3:2",
+            "width": 1664
+          },
+          {
+            "height": 1664,
+            "label": "Portrait Standard",
+            "orientation": "portrait",
+            "ratio": "3:4",
+            "width": 1248
+          },
+          {
+            "height": 1248,
+            "label": "Standard",
+            "orientation": "landscape",
+            "ratio": "4:3",
+            "width": 1664
+          },
+          {
+            "height": 1664,
+            "label": "Portrait Social",
+            "orientation": "portrait",
+            "ratio": "4:5",
+            "width": 1344
+          },
+          {
+            "height": 1344,
+            "label": "Social",
+            "orientation": "landscape",
+            "ratio": "5:4",
+            "width": 1664
+          },
+          {
+            "height": 1664,
+            "label": "Tall Portrait",
+            "orientation": "portrait",
+            "ratio": "3:5",
+            "width": 992
+          },
+          {
+            "height": 992,
+            "label": "Wide Photo",
+            "orientation": "landscape",
+            "ratio": "5:3",
+            "width": 1664
+          },
+          {
+            "height": 1664,
+            "label": "Portrait Widescreen",
+            "orientation": "portrait",
+            "ratio": "9:16",
+            "width": 928
+          },
+          {
+            "height": 928,
+            "label": "Widescreen",
+            "orientation": "landscape",
+            "ratio": "16:9",
+            "width": 1664
+          },
+          {
+            "height": 1664,
+            "label": "Portrait Ultrawide",
+            "orientation": "portrait",
+            "ratio": "9:21",
+            "width": 704
+          },
+          {
+            "height": 704,
+            "label": "Ultrawide",
+            "orientation": "landscape",
+            "ratio": "21:9",
+            "width": 1664
+          }
+        ],
+        "steps": 8,
+        "toggles": {},
+        "workflow": "standard"
+      },
+      {
+        "cfg": 1.0,
+        "description": "Tuned 8-step ER-SDE/beta 2K baseline (2048px long side) with zero-cost prompt adherence (0.4) and no 4K upscaling. Balanced speed and sharpness for everyday 2K renders and LoRA workflows.",
         "enhancement_preset": "base-only",
         "id": "standard-2k",
         "label": "Standard · 2K base",
@@ -2020,8 +2298,9 @@
         "loras": null,
         "megapixels": null,
         "negative_prompt": null,
+        "prompt_adherence_strength": 0.4,
         "sampler": "er_sde",
-        "scheduler": "simple",
+        "scheduler": "beta",
         "sizes": null,
         "steps": 8,
         "toggles": {},
@@ -2037,6 +2316,7 @@
         "loras": null,
         "megapixels": null,
         "negative_prompt": null,
+        "prompt_adherence_strength": 0.0,
         "sampler": "euler",
         "scheduler": "simple",
         "sizes": null,
@@ -2054,6 +2334,7 @@
         "loras": [],
         "megapixels": null,
         "negative_prompt": null,
+        "prompt_adherence_strength": 0.0,
         "sampler": "euler",
         "scheduler": "simple",
         "sizes": null,
@@ -2151,7 +2432,10 @@
             "role": "structure"
           }
         ],
-        "settings": {},
+        "settings": {
+          "prompt_adherence_strength": 0.0,
+          "prompt_adherence_text_scale": 1.0
+        },
         "source_canvas": false,
         "strength": [
           0.01,
@@ -2240,6 +2524,7 @@
         "Explore · 8-step diverse": "探索 · 8 步多样化",
         "Fast · 4-step distilled": "快速 · 4 步加速",
         "Fast · 4-step draft": "极速 · 4 步草稿",
+        "Fast · 4K (1664px + SeedVR2)": "快速 · 4K（1664px + SeedVR2）",
         "Faster. Preserves composition with a reference image and depth guidance.": "速度更快；使用参考图和深度引导保留构图。",
         "Fidelity": "高保真转换",
         "Fixed 4-step distilled Euler/simple draft at 2048px long side without upscaling. Cuts render time in half for rapid composition and prompt exploration.": "固定 4 步蒸馏 Euler/simple 极速草稿（2048px 长边，无放大），渲染耗时减半，适合快速探索构图与提示词。",
@@ -2247,11 +2532,12 @@
         "High fidelity": "高保真",
         "Identity Edit": "身份编辑",
         "Preserve composition and pose with visual grounding and Depth.": "通过视觉定位和 Depth 保留构图与姿势。",
-        "Recommended default for crisp 4K output: tuned 8-step ER-SDE/simple 2K base paired with SeedVR2 + Blend 4K finishing for sharp textures and natural detail.": "推荐默认 4K 细节方案：调优 8 步 ER-SDE/simple 2K 底图搭配 SeedVR2 混合 4K 输出，纹理锐利自然。",
+        "Recommended default for highest-detail 4K output: tuned 8-step ER-SDE/beta 2K base (2048px long side) with zero-cost prompt adherence (0.4), paired with SeedVR2 + Blend 4K finishing for sharp textures and faithful lighting.": "推荐默认高细节 4K 方案：调优 8 步 ER-SDE/beta 原生 2K 底图（2048px 长边）叠加零耗时提示词遵循增强（0.4），搭配 SeedVR2 + 混合 4K 输出，纹理锐利、光影扎实。",
         "Slower. Adds identity guidance to preserve the subject more closely.": "速度较慢；增加身份引导，更准确地保留主体。",
+        "Speed-optimized 4K pipeline: 8-step ER-SDE/beta at 1664px long side with zero-cost prompt adherence (0.4) plus SeedVR2 + Blend 4K finishing. ~34% faster base render with near-identical 4K output quality.": "速度优先 4K 方案：8 步 ER-SDE/beta 在 1664px 长边叠加零耗时提示词遵循增强（0.4），再经 SeedVR2 + 混合放大至 4K；底图提速约 34%，4K 观感接近 2K 底图方案。",
         "Standard keeps the recipe's sampling; Fast uses a fixed 4-step distilled program; Explore uses 8 steps without LoRAs for wider variation.": "标准保留配方的采样设置；快速使用固定的 4 步加速程序；探索使用 8 步且不加载 LoRA，以获得更大的变化。",
         "Standard · 2K base": "标准 · 2K 底图",
-        "Tuned 8-step ER-SDE/simple 2K baseline (2048px long side) without 4K upscaling. Balanced speed and quality for everyday 2K renders and LoRA workflows.": "调优 8 步 ER-SDE/simple 原生 2K 基线（2048px 长边，无后期放大），适合日常 2K 出图与常规 LoRA 搭配。"
+        "Tuned 8-step ER-SDE/beta 2K baseline (2048px long side) with zero-cost prompt adherence (0.4) and no 4K upscaling. Balanced speed and sharpness for everyday 2K renders and LoRA workflows.": "调优 8 步 ER-SDE/beta 原生 2K 基线（2048px 长边，零耗时提示词遵循 0.4，无后期放大），兼顾速度与质感，适合日常 2K 出图与常规 LoRA 搭配。"
       }
     },
     "variant": "",
@@ -2317,8 +2603,9 @@
           "id": "standard",
           "label": "Standard",
           "sampler": "er_sde",
-          "scheduler": "simple",
-          "steps": 8
+          "scheduler": "beta",
+          "steps": 8,
+          "unsupported": []
         },
         {
           "cfg": 1.0,
@@ -2329,7 +2616,12 @@
           "label": "Fast · 4-step distilled",
           "sampler": "euler",
           "scheduler": "simple",
-          "steps": 4
+          "steps": 4,
+          "unsupported": [
+            "negative_guidance",
+            "prompt_adherence",
+            "seed_variance"
+          ]
         },
         {
           "cfg": 1.0,
@@ -2340,7 +2632,12 @@
           "label": "Explore · 8 steps",
           "sampler": "euler",
           "scheduler": "simple",
-          "steps": 8
+          "steps": 8,
+          "unsupported": [
+            "negative_guidance",
+            "prompt_adherence",
+            "seed_variance"
+          ]
         }
       ]
     },
@@ -2354,8 +2651,9 @@
     ],
     "default_cfg": 1.0,
     "default_negative_prompt": "",
+    "default_prompt_adherence_strength": 0.4,
     "default_sampler": "er_sde",
-    "default_scheduler": "simple",
+    "default_scheduler": "beta",
     "default_steps": 8,
     "display_name": "Krea 2",
     "family": "krea2",
@@ -2400,7 +2698,7 @@
     "model_presets": [
       {
         "cfg": 1.0,
-        "description": "Recommended default for crisp 4K output: tuned 8-step ER-SDE/simple 2K base paired with SeedVR2 + Blend 4K finishing for sharp textures and natural detail.",
+        "description": "Recommended default for highest-detail 4K output: tuned 8-step ER-SDE/beta 2K base (2048px long side) with zero-cost prompt adherence (0.4), paired with SeedVR2 + Blend 4K finishing for sharp textures and faithful lighting.",
         "enhancement_preset": "seedvr2-blend",
         "id": "detail-4k",
         "label": "Detail · 4K (SeedVR2 + Blend)",
@@ -2408,8 +2706,9 @@
         "loras": null,
         "megapixels": null,
         "negative_prompt": null,
+        "prompt_adherence_strength": 0.4,
         "sampler": "er_sde",
-        "scheduler": "simple",
+        "scheduler": "beta",
         "sizes": null,
         "steps": 8,
         "toggles": {},
@@ -2417,7 +2716,117 @@
       },
       {
         "cfg": 1.0,
-        "description": "Tuned 8-step ER-SDE/simple 2K baseline (2048px long side) without 4K upscaling. Balanced speed and quality for everyday 2K renders and LoRA workflows.",
+        "description": "Speed-optimized 4K pipeline: 8-step ER-SDE/beta at 1664px long side with zero-cost prompt adherence (0.4) plus SeedVR2 + Blend 4K finishing. ~34% faster base render with near-identical 4K output quality.",
+        "enhancement_preset": "seedvr2-blend",
+        "id": "fast-4k",
+        "label": "Fast · 4K (1664px + SeedVR2)",
+        "long_side": 1664,
+        "loras": null,
+        "megapixels": null,
+        "negative_prompt": null,
+        "prompt_adherence_strength": 0.4,
+        "sampler": "er_sde",
+        "scheduler": "beta",
+        "sizes": [
+          {
+            "height": 1664,
+            "label": "Square",
+            "orientation": "square",
+            "ratio": "1:1",
+            "width": 1664
+          },
+          {
+            "height": 1664,
+            "label": "Portrait Photo",
+            "orientation": "portrait",
+            "ratio": "2:3",
+            "width": 1120
+          },
+          {
+            "height": 1120,
+            "label": "Photo",
+            "orientation": "landscape",
+            "ratio": "3:2",
+            "width": 1664
+          },
+          {
+            "height": 1664,
+            "label": "Portrait Standard",
+            "orientation": "portrait",
+            "ratio": "3:4",
+            "width": 1248
+          },
+          {
+            "height": 1248,
+            "label": "Standard",
+            "orientation": "landscape",
+            "ratio": "4:3",
+            "width": 1664
+          },
+          {
+            "height": 1664,
+            "label": "Portrait Social",
+            "orientation": "portrait",
+            "ratio": "4:5",
+            "width": 1344
+          },
+          {
+            "height": 1344,
+            "label": "Social",
+            "orientation": "landscape",
+            "ratio": "5:4",
+            "width": 1664
+          },
+          {
+            "height": 1664,
+            "label": "Tall Portrait",
+            "orientation": "portrait",
+            "ratio": "3:5",
+            "width": 992
+          },
+          {
+            "height": 992,
+            "label": "Wide Photo",
+            "orientation": "landscape",
+            "ratio": "5:3",
+            "width": 1664
+          },
+          {
+            "height": 1664,
+            "label": "Portrait Widescreen",
+            "orientation": "portrait",
+            "ratio": "9:16",
+            "width": 928
+          },
+          {
+            "height": 928,
+            "label": "Widescreen",
+            "orientation": "landscape",
+            "ratio": "16:9",
+            "width": 1664
+          },
+          {
+            "height": 1664,
+            "label": "Portrait Ultrawide",
+            "orientation": "portrait",
+            "ratio": "9:21",
+            "width": 704
+          },
+          {
+            "height": 704,
+            "label": "Ultrawide",
+            "orientation": "landscape",
+            "ratio": "21:9",
+            "width": 1664
+          }
+        ],
+        "steps": 8,
+        "toggles": {},
+        "workflow": "standard"
+      },
+      {
+        "cfg": 1.0,
+        "description": "Tuned 8-step ER-SDE/beta 2K baseline (2048px long side) with zero-cost prompt adherence (0.4) and no 4K upscaling. Balanced speed and sharpness for everyday 2K renders and LoRA workflows.",
         "enhancement_preset": "base-only",
         "id": "standard-2k",
         "label": "Standard · 2K base",
@@ -2425,8 +2834,9 @@
         "loras": null,
         "megapixels": null,
         "negative_prompt": null,
+        "prompt_adherence_strength": 0.4,
         "sampler": "er_sde",
-        "scheduler": "simple",
+        "scheduler": "beta",
         "sizes": null,
         "steps": 8,
         "toggles": {},
@@ -2442,6 +2852,7 @@
         "loras": null,
         "megapixels": null,
         "negative_prompt": null,
+        "prompt_adherence_strength": 0.0,
         "sampler": "euler",
         "scheduler": "simple",
         "sizes": null,
@@ -2459,6 +2870,7 @@
         "loras": [],
         "megapixels": null,
         "negative_prompt": null,
+        "prompt_adherence_strength": 0.0,
         "sampler": "euler",
         "scheduler": "simple",
         "sizes": null,
@@ -2556,7 +2968,10 @@
             "role": "structure"
           }
         ],
-        "settings": {},
+        "settings": {
+          "prompt_adherence_strength": 0.0,
+          "prompt_adherence_text_scale": 1.0
+        },
         "source_canvas": false,
         "strength": [
           0.01,
@@ -2645,6 +3060,7 @@
         "Explore · 8-step diverse": "探索 · 8 步多样化",
         "Fast · 4-step distilled": "快速 · 4 步加速",
         "Fast · 4-step draft": "极速 · 4 步草稿",
+        "Fast · 4K (1664px + SeedVR2)": "快速 · 4K（1664px + SeedVR2）",
         "Faster. Preserves composition with a reference image and depth guidance.": "速度更快；使用参考图和深度引导保留构图。",
         "Fidelity": "高保真转换",
         "Fixed 4-step distilled Euler/simple draft at 2048px long side without upscaling. Cuts render time in half for rapid composition and prompt exploration.": "固定 4 步蒸馏 Euler/simple 极速草稿（2048px 长边，无放大），渲染耗时减半，适合快速探索构图与提示词。",
@@ -2652,11 +3068,12 @@
         "High fidelity": "高保真",
         "Identity Edit": "身份编辑",
         "Preserve composition and pose with visual grounding and Depth.": "通过视觉定位和 Depth 保留构图与姿势。",
-        "Recommended default for crisp 4K output: tuned 8-step ER-SDE/simple 2K base paired with SeedVR2 + Blend 4K finishing for sharp textures and natural detail.": "推荐默认 4K 细节方案：调优 8 步 ER-SDE/simple 2K 底图搭配 SeedVR2 混合 4K 输出，纹理锐利自然。",
+        "Recommended default for highest-detail 4K output: tuned 8-step ER-SDE/beta 2K base (2048px long side) with zero-cost prompt adherence (0.4), paired with SeedVR2 + Blend 4K finishing for sharp textures and faithful lighting.": "推荐默认高细节 4K 方案：调优 8 步 ER-SDE/beta 原生 2K 底图（2048px 长边）叠加零耗时提示词遵循增强（0.4），搭配 SeedVR2 + 混合 4K 输出，纹理锐利、光影扎实。",
         "Slower. Adds identity guidance to preserve the subject more closely.": "速度较慢；增加身份引导，更准确地保留主体。",
+        "Speed-optimized 4K pipeline: 8-step ER-SDE/beta at 1664px long side with zero-cost prompt adherence (0.4) plus SeedVR2 + Blend 4K finishing. ~34% faster base render with near-identical 4K output quality.": "速度优先 4K 方案：8 步 ER-SDE/beta 在 1664px 长边叠加零耗时提示词遵循增强（0.4），再经 SeedVR2 + 混合放大至 4K；底图提速约 34%，4K 观感接近 2K 底图方案。",
         "Standard keeps the recipe's sampling; Fast uses a fixed 4-step distilled program; Explore uses 8 steps without LoRAs for wider variation.": "标准保留配方的采样设置；快速使用固定的 4 步加速程序；探索使用 8 步且不加载 LoRA，以获得更大的变化。",
         "Standard · 2K base": "标准 · 2K 底图",
-        "Tuned 8-step ER-SDE/simple 2K baseline (2048px long side) without 4K upscaling. Balanced speed and quality for everyday 2K renders and LoRA workflows.": "调优 8 步 ER-SDE/simple 原生 2K 基线（2048px 长边，无后期放大），适合日常 2K 出图与常规 LoRA 搭配。"
+        "Tuned 8-step ER-SDE/beta 2K baseline (2048px long side) with zero-cost prompt adherence (0.4) and no 4K upscaling. Balanced speed and sharpness for everyday 2K renders and LoRA workflows.": "调优 8 步 ER-SDE/beta 原生 2K 基线（2048px 长边，零耗时提示词遵循 0.4，无后期放大），兼顾速度与质感，适合日常 2K 出图与常规 LoRA 搭配。"
       }
     },
     "variant": "",
@@ -2712,7 +3129,8 @@
           "label": "Standard (25 steps)",
           "sampler": "er_sde",
           "scheduler": "beta",
-          "steps": 25
+          "steps": 25,
+          "unsupported": []
         },
         {
           "cfg": 3.0,
@@ -2723,7 +3141,8 @@
           "label": "Fast · 12-step DMD",
           "sampler": "er_sde",
           "scheduler": "simple",
-          "steps": 12
+          "steps": 12,
+          "unsupported": []
         }
       ]
     },
@@ -2735,6 +3154,7 @@
     ],
     "default_cfg": 2.8,
     "default_negative_prompt": "Amputee, severed hands, severed feet, twisted arms, twisted legs, multiple arms, multiple thighs, extra limbs, extra arms, extra legs, extra hands, extra feet, missing limbs, floating limbs, disconnected hands, merged bodies, conjoined limbs, fused arms, fused legs, fused hands, shared limbs between people, tangled distorted limbs, extra fingers, missing fingers, fused fingers, mutated hands, backwards elbows, backwards knees, dislocated joints, melted limbs, anatomically impossible limbs, worst quality, bad anatomy, watermark, jpeg artifacts, letterbox, black bars, cinema bars, harsh digital sharpening, halos, oversharpened micro-noise, coarse film grain, gritty noise, blotchy rough skin, posterized shadows, plastic airbrushed skin",
+    "default_prompt_adherence_strength": 0.0,
     "default_sampler": "er_sde",
     "default_scheduler": "beta",
     "default_steps": 25,
@@ -2784,6 +3204,7 @@
         "loras": [],
         "megapixels": 2.0,
         "negative_prompt": "Amputee, severed hands, severed feet, twisted arms, twisted legs, multiple arms, multiple thighs, extra limbs, extra arms, extra legs, extra hands, extra feet, missing limbs, floating limbs, disconnected hands, merged bodies, conjoined limbs, fused arms, fused legs, fused hands, shared limbs between people, tangled distorted limbs, extra fingers, missing fingers, fused fingers, mutated hands, backwards elbows, backwards knees, dislocated joints, melted limbs, anatomically impossible limbs, worst quality, bad anatomy, watermark, jpeg artifacts, letterbox, black bars, cinema bars, harsh digital sharpening, halos, oversharpened micro-noise, coarse film grain, gritty noise, blotchy rough skin, posterized shadows, plastic airbrushed skin",
+        "prompt_adherence_strength": null,
         "sampler": "er_sde",
         "scheduler": "beta",
         "sizes": null,
@@ -2801,6 +3222,7 @@
         "loras": [],
         "megapixels": 3.0,
         "negative_prompt": "Amputee, severed hands, severed feet, twisted arms, twisted legs, multiple arms, multiple thighs, extra limbs, extra arms, extra legs, extra hands, extra feet, missing limbs, floating limbs, disconnected hands, merged bodies, conjoined limbs, fused arms, fused legs, fused hands, shared limbs between people, tangled distorted limbs, extra fingers, missing fingers, fused fingers, mutated hands, backwards elbows, backwards knees, dislocated joints, melted limbs, anatomically impossible limbs, worst quality, bad anatomy, watermark, jpeg artifacts, letterbox, black bars, cinema bars, harsh digital sharpening, halos, oversharpened micro-noise, coarse film grain, gritty noise, blotchy rough skin, posterized shadows, plastic airbrushed skin",
+        "prompt_adherence_strength": null,
         "sampler": "er_sde",
         "scheduler": "beta",
         "sizes": [
@@ -2910,6 +3332,7 @@
         "loras": [],
         "megapixels": 2.0,
         "negative_prompt": "Amputee, severed hands, severed feet, twisted arms, twisted legs, multiple arms, multiple thighs, extra limbs, extra arms, extra legs, extra hands, extra feet, missing limbs, floating limbs, disconnected hands, merged bodies, conjoined limbs, fused arms, fused legs, fused hands, shared limbs between people, tangled distorted limbs, extra fingers, missing fingers, fused fingers, mutated hands, backwards elbows, backwards knees, dislocated joints, melted limbs, anatomically impossible limbs, worst quality, bad anatomy, watermark, jpeg artifacts, letterbox, black bars, cinema bars, harsh digital sharpening, halos, oversharpened micro-noise, coarse film grain, gritty noise, blotchy rough skin, posterized shadows, plastic airbrushed skin",
+        "prompt_adherence_strength": null,
         "sampler": "er_sde",
         "scheduler": "simple",
         "sizes": null,
@@ -2927,6 +3350,7 @@
         "loras": [],
         "megapixels": 3.0,
         "negative_prompt": "Amputee, severed hands, severed feet, twisted arms, twisted legs, multiple arms, multiple thighs, extra limbs, extra arms, extra legs, extra hands, extra feet, missing limbs, floating limbs, disconnected hands, merged bodies, conjoined limbs, fused arms, fused legs, fused hands, shared limbs between people, tangled distorted limbs, extra fingers, missing fingers, fused fingers, mutated hands, backwards elbows, backwards knees, dislocated joints, melted limbs, anatomically impossible limbs, worst quality, bad anatomy, watermark, jpeg artifacts, letterbox, black bars, cinema bars, harsh digital sharpening, halos, oversharpened micro-noise, coarse film grain, gritty noise, blotchy rough skin, posterized shadows, plastic airbrushed skin",
+        "prompt_adherence_strength": null,
         "sampler": "er_sde",
         "scheduler": "beta",
         "sizes": [
@@ -3036,6 +3460,7 @@
         "loras": [],
         "megapixels": 2.0,
         "negative_prompt": "Amputee, severed hands, severed feet, twisted arms, twisted legs, multiple arms, multiple thighs, extra limbs, extra arms, extra legs, extra hands, extra feet, missing limbs, floating limbs, disconnected hands, merged bodies, conjoined limbs, fused arms, fused legs, fused hands, shared limbs between people, tangled distorted limbs, extra fingers, missing fingers, fused fingers, mutated hands, backwards elbows, backwards knees, dislocated joints, melted limbs, anatomically impossible limbs, worst quality, bad anatomy, watermark, jpeg artifacts",
+        "prompt_adherence_strength": null,
         "sampler": "er_sde",
         "scheduler": "beta",
         "sizes": null,
@@ -3053,6 +3478,7 @@
         "loras": [],
         "megapixels": 2.0,
         "negative_prompt": "Amputee, severed hands, severed feet, twisted arms, twisted legs, multiple arms, multiple thighs, extra limbs, extra arms, extra legs, extra hands, extra feet, missing limbs, floating limbs, disconnected hands, merged bodies, conjoined limbs, fused arms, fused legs, fused hands, shared limbs between people, tangled distorted limbs, extra fingers, missing fingers, fused fingers, mutated hands, backwards elbows, backwards knees, dislocated joints, melted limbs, anatomically impossible limbs, worst quality, bad anatomy, watermark, jpeg artifacts",
+        "prompt_adherence_strength": null,
         "sampler": "er_sde",
         "scheduler": "simple",
         "sizes": null,
@@ -3267,7 +3693,8 @@
           "label": "Standard (25 steps)",
           "sampler": "er_sde",
           "scheduler": "beta",
-          "steps": 25
+          "steps": 25,
+          "unsupported": []
         },
         {
           "cfg": 3.0,
@@ -3278,7 +3705,8 @@
           "label": "Fast · 12-step DMD",
           "sampler": "er_sde",
           "scheduler": "simple",
-          "steps": 12
+          "steps": 12,
+          "unsupported": []
         }
       ]
     },
@@ -3290,6 +3718,7 @@
     ],
     "default_cfg": 2.8,
     "default_negative_prompt": "Amputee, severed hands, severed feet, twisted arms, twisted legs, multiple arms, multiple thighs, extra limbs, extra arms, extra legs, extra hands, extra feet, missing limbs, floating limbs, disconnected hands, merged bodies, conjoined limbs, fused arms, fused legs, fused hands, shared limbs between people, tangled distorted limbs, extra fingers, missing fingers, fused fingers, mutated hands, backwards elbows, backwards knees, dislocated joints, melted limbs, anatomically impossible limbs, worst quality, bad anatomy, watermark, jpeg artifacts, letterbox, black bars, cinema bars, harsh digital sharpening, halos, oversharpened micro-noise, coarse film grain, gritty noise, blotchy rough skin, posterized shadows, plastic airbrushed skin",
+    "default_prompt_adherence_strength": 0.0,
     "default_sampler": "er_sde",
     "default_scheduler": "beta",
     "default_steps": 25,
@@ -3339,6 +3768,7 @@
         "loras": [],
         "megapixels": 2.0,
         "negative_prompt": "Amputee, severed hands, severed feet, twisted arms, twisted legs, multiple arms, multiple thighs, extra limbs, extra arms, extra legs, extra hands, extra feet, missing limbs, floating limbs, disconnected hands, merged bodies, conjoined limbs, fused arms, fused legs, fused hands, shared limbs between people, tangled distorted limbs, extra fingers, missing fingers, fused fingers, mutated hands, backwards elbows, backwards knees, dislocated joints, melted limbs, anatomically impossible limbs, worst quality, bad anatomy, watermark, jpeg artifacts, letterbox, black bars, cinema bars, harsh digital sharpening, halos, oversharpened micro-noise, coarse film grain, gritty noise, blotchy rough skin, posterized shadows, plastic airbrushed skin",
+        "prompt_adherence_strength": null,
         "sampler": "er_sde",
         "scheduler": "beta",
         "sizes": null,
@@ -3356,6 +3786,7 @@
         "loras": [],
         "megapixels": 3.0,
         "negative_prompt": "Amputee, severed hands, severed feet, twisted arms, twisted legs, multiple arms, multiple thighs, extra limbs, extra arms, extra legs, extra hands, extra feet, missing limbs, floating limbs, disconnected hands, merged bodies, conjoined limbs, fused arms, fused legs, fused hands, shared limbs between people, tangled distorted limbs, extra fingers, missing fingers, fused fingers, mutated hands, backwards elbows, backwards knees, dislocated joints, melted limbs, anatomically impossible limbs, worst quality, bad anatomy, watermark, jpeg artifacts, letterbox, black bars, cinema bars, harsh digital sharpening, halos, oversharpened micro-noise, coarse film grain, gritty noise, blotchy rough skin, posterized shadows, plastic airbrushed skin",
+        "prompt_adherence_strength": null,
         "sampler": "er_sde",
         "scheduler": "beta",
         "sizes": [
@@ -3465,6 +3896,7 @@
         "loras": [],
         "megapixels": 2.0,
         "negative_prompt": "Amputee, severed hands, severed feet, twisted arms, twisted legs, multiple arms, multiple thighs, extra limbs, extra arms, extra legs, extra hands, extra feet, missing limbs, floating limbs, disconnected hands, merged bodies, conjoined limbs, fused arms, fused legs, fused hands, shared limbs between people, tangled distorted limbs, extra fingers, missing fingers, fused fingers, mutated hands, backwards elbows, backwards knees, dislocated joints, melted limbs, anatomically impossible limbs, worst quality, bad anatomy, watermark, jpeg artifacts, letterbox, black bars, cinema bars, harsh digital sharpening, halos, oversharpened micro-noise, coarse film grain, gritty noise, blotchy rough skin, posterized shadows, plastic airbrushed skin",
+        "prompt_adherence_strength": null,
         "sampler": "er_sde",
         "scheduler": "simple",
         "sizes": null,
@@ -3482,6 +3914,7 @@
         "loras": [],
         "megapixels": 3.0,
         "negative_prompt": "Amputee, severed hands, severed feet, twisted arms, twisted legs, multiple arms, multiple thighs, extra limbs, extra arms, extra legs, extra hands, extra feet, missing limbs, floating limbs, disconnected hands, merged bodies, conjoined limbs, fused arms, fused legs, fused hands, shared limbs between people, tangled distorted limbs, extra fingers, missing fingers, fused fingers, mutated hands, backwards elbows, backwards knees, dislocated joints, melted limbs, anatomically impossible limbs, worst quality, bad anatomy, watermark, jpeg artifacts, letterbox, black bars, cinema bars, harsh digital sharpening, halos, oversharpened micro-noise, coarse film grain, gritty noise, blotchy rough skin, posterized shadows, plastic airbrushed skin",
+        "prompt_adherence_strength": null,
         "sampler": "er_sde",
         "scheduler": "beta",
         "sizes": [
@@ -3591,6 +4024,7 @@
         "loras": [],
         "megapixels": 2.0,
         "negative_prompt": "Amputee, severed hands, severed feet, twisted arms, twisted legs, multiple arms, multiple thighs, extra limbs, extra arms, extra legs, extra hands, extra feet, missing limbs, floating limbs, disconnected hands, merged bodies, conjoined limbs, fused arms, fused legs, fused hands, shared limbs between people, tangled distorted limbs, extra fingers, missing fingers, fused fingers, mutated hands, backwards elbows, backwards knees, dislocated joints, melted limbs, anatomically impossible limbs, worst quality, bad anatomy, watermark, jpeg artifacts",
+        "prompt_adherence_strength": null,
         "sampler": "er_sde",
         "scheduler": "beta",
         "sizes": null,
@@ -3608,6 +4042,7 @@
         "loras": [],
         "megapixels": 2.0,
         "negative_prompt": "Amputee, severed hands, severed feet, twisted arms, twisted legs, multiple arms, multiple thighs, extra limbs, extra arms, extra legs, extra hands, extra feet, missing limbs, floating limbs, disconnected hands, merged bodies, conjoined limbs, fused arms, fused legs, fused hands, shared limbs between people, tangled distorted limbs, extra fingers, missing fingers, fused fingers, mutated hands, backwards elbows, backwards knees, dislocated joints, melted limbs, anatomically impossible limbs, worst quality, bad anatomy, watermark, jpeg artifacts",
+        "prompt_adherence_strength": null,
         "sampler": "er_sde",
         "scheduler": "simple",
         "sizes": null,
@@ -3816,6 +4251,7 @@
     ],
     "default_cfg": 1.0,
     "default_negative_prompt": "",
+    "default_prompt_adherence_strength": 0.0,
     "default_sampler": "euler",
     "default_scheduler": "moss",
     "default_steps": 8,
@@ -3857,6 +4293,7 @@
         "loras": null,
         "megapixels": 2.0,
         "negative_prompt": null,
+        "prompt_adherence_strength": null,
         "sampler": "euler",
         "scheduler": "moss",
         "sizes": [
@@ -3966,6 +4403,7 @@
         "loras": null,
         "megapixels": 2.0,
         "negative_prompt": null,
+        "prompt_adherence_strength": null,
         "sampler": "euler",
         "scheduler": "moss",
         "sizes": [
@@ -4148,6 +4586,7 @@
     "decode_vaes": [],
     "default_cfg": 1.6,
     "default_negative_prompt": "plastic airbrushed skin, CGI 3D render, oversaturated HDR, flat flash lighting, extra fingers, extra hands, fused fingers, missing limbs, extra limbs, merged bodies, fused arms, shared limbs between people, floating objects, floating hands, deformed anatomy, watermark, text overlay, black bars, letterbox",
+    "default_prompt_adherence_strength": 0.0,
     "default_sampler": "er_sde",
     "default_scheduler": "beta",
     "default_steps": 25,
@@ -4189,6 +4628,7 @@
         "loras": null,
         "megapixels": 1.5,
         "negative_prompt": "plastic airbrushed skin, CGI 3D render, oversaturated HDR, flat flash lighting, extra fingers, extra hands, fused fingers, missing limbs, extra limbs, merged bodies, fused arms, shared limbs between people, floating objects, floating hands, deformed anatomy, watermark, text overlay, black bars, letterbox",
+        "prompt_adherence_strength": null,
         "sampler": "er_sde",
         "scheduler": "beta",
         "sizes": null,
@@ -4206,6 +4646,7 @@
         "loras": null,
         "megapixels": 2.0,
         "negative_prompt": "plastic airbrushed skin, CGI 3D render, oversaturated HDR, flat flash lighting, extra fingers, extra hands, fused fingers, missing limbs, extra limbs, merged bodies, fused arms, shared limbs between people, floating objects, floating hands, deformed anatomy, watermark, text overlay, black bars, letterbox",
+        "prompt_adherence_strength": null,
         "sampler": "er_sde",
         "scheduler": "beta",
         "sizes": [
@@ -4315,6 +4756,7 @@
         "loras": null,
         "megapixels": 4.0,
         "negative_prompt": "plastic airbrushed skin, CGI 3D render, oversaturated HDR, flat flash lighting, extra fingers, extra hands, fused fingers, missing limbs, extra limbs, merged bodies, fused arms, shared limbs between people, floating objects, floating hands, deformed anatomy, watermark, text overlay, black bars, letterbox",
+        "prompt_adherence_strength": null,
         "sampler": "er_sde",
         "scheduler": "beta",
         "sizes": [
@@ -4424,6 +4866,7 @@
         "loras": null,
         "megapixels": 4.0,
         "negative_prompt": "plastic airbrushed skin, CGI 3D render, oversaturated HDR, flat flash lighting, extra fingers, extra hands, fused fingers, missing limbs, extra limbs, merged bodies, fused arms, shared limbs between people, floating objects, floating hands, deformed anatomy, watermark, text overlay, black bars, letterbox",
+        "prompt_adherence_strength": null,
         "sampler": "er_sde",
         "scheduler": "beta",
         "sizes": [
@@ -4533,6 +4976,7 @@
         "loras": null,
         "megapixels": 1.5,
         "negative_prompt": "plastic airbrushed skin, CGI 3D render, oversaturated HDR, flat flash lighting, extra fingers, extra hands, fused fingers, missing limbs, extra limbs, merged bodies, fused arms, shared limbs between people, floating objects, floating hands, deformed anatomy, watermark, text overlay, black bars, letterbox",
+        "prompt_adherence_strength": null,
         "sampler": "er_sde",
         "scheduler": "beta",
         "sizes": null,
@@ -4550,6 +4994,7 @@
         "loras": null,
         "megapixels": 4.0,
         "negative_prompt": null,
+        "prompt_adherence_strength": null,
         "sampler": "euler",
         "scheduler": "simple",
         "sizes": [
@@ -4659,6 +5104,7 @@
         "loras": null,
         "megapixels": 1.0,
         "negative_prompt": null,
+        "prompt_adherence_strength": null,
         "sampler": "euler",
         "scheduler": "simple",
         "sizes": [
@@ -5015,6 +5461,7 @@
     "decode_vaes": [],
     "default_cfg": 1.6,
     "default_negative_prompt": "plastic airbrushed skin, CGI 3D render, oversaturated HDR, flat flash lighting, extra fingers, extra hands, fused fingers, missing limbs, extra limbs, merged bodies, fused arms, shared limbs between people, floating objects, floating hands, deformed anatomy, watermark, text overlay, black bars, letterbox",
+    "default_prompt_adherence_strength": 0.0,
     "default_sampler": "er_sde",
     "default_scheduler": "beta",
     "default_steps": 25,
@@ -5056,6 +5503,7 @@
         "loras": null,
         "megapixels": 1.5,
         "negative_prompt": "plastic airbrushed skin, CGI 3D render, oversaturated HDR, flat flash lighting, extra fingers, extra hands, fused fingers, missing limbs, extra limbs, merged bodies, fused arms, shared limbs between people, floating objects, floating hands, deformed anatomy, watermark, text overlay, black bars, letterbox",
+        "prompt_adherence_strength": null,
         "sampler": "er_sde",
         "scheduler": "beta",
         "sizes": null,
@@ -5073,6 +5521,7 @@
         "loras": null,
         "megapixels": 2.0,
         "negative_prompt": "plastic airbrushed skin, CGI 3D render, oversaturated HDR, flat flash lighting, extra fingers, extra hands, fused fingers, missing limbs, extra limbs, merged bodies, fused arms, shared limbs between people, floating objects, floating hands, deformed anatomy, watermark, text overlay, black bars, letterbox",
+        "prompt_adherence_strength": null,
         "sampler": "er_sde",
         "scheduler": "beta",
         "sizes": [
@@ -5182,6 +5631,7 @@
         "loras": null,
         "megapixels": 4.0,
         "negative_prompt": "plastic airbrushed skin, CGI 3D render, oversaturated HDR, flat flash lighting, extra fingers, extra hands, fused fingers, missing limbs, extra limbs, merged bodies, fused arms, shared limbs between people, floating objects, floating hands, deformed anatomy, watermark, text overlay, black bars, letterbox",
+        "prompt_adherence_strength": null,
         "sampler": "er_sde",
         "scheduler": "beta",
         "sizes": [
@@ -5291,6 +5741,7 @@
         "loras": null,
         "megapixels": 4.0,
         "negative_prompt": "plastic airbrushed skin, CGI 3D render, oversaturated HDR, flat flash lighting, extra fingers, extra hands, fused fingers, missing limbs, extra limbs, merged bodies, fused arms, shared limbs between people, floating objects, floating hands, deformed anatomy, watermark, text overlay, black bars, letterbox",
+        "prompt_adherence_strength": null,
         "sampler": "er_sde",
         "scheduler": "beta",
         "sizes": [
@@ -5400,6 +5851,7 @@
         "loras": null,
         "megapixels": 1.5,
         "negative_prompt": "plastic airbrushed skin, CGI 3D render, oversaturated HDR, flat flash lighting, extra fingers, extra hands, fused fingers, missing limbs, extra limbs, merged bodies, fused arms, shared limbs between people, floating objects, floating hands, deformed anatomy, watermark, text overlay, black bars, letterbox",
+        "prompt_adherence_strength": null,
         "sampler": "er_sde",
         "scheduler": "beta",
         "sizes": null,
@@ -5417,6 +5869,7 @@
         "loras": null,
         "megapixels": 4.0,
         "negative_prompt": null,
+        "prompt_adherence_strength": null,
         "sampler": "euler",
         "scheduler": "simple",
         "sizes": [
@@ -5526,6 +5979,7 @@
         "loras": null,
         "megapixels": 1.0,
         "negative_prompt": null,
+        "prompt_adherence_strength": null,
         "sampler": "euler",
         "scheduler": "simple",
         "sizes": [
@@ -5879,6 +6333,7 @@
     "decode_vaes": [],
     "default_cfg": 1.0,
     "default_negative_prompt": "plastic airbrushed skin, waxy smooth face, CGI 3D render, oversaturated HDR, flat flash lighting, extra fingers, extra hands, fused fingers, missing limbs, extra limbs, merged bodies, fused arms, shared limbs between people, floating hands, deformed anatomy, watermark, black bars, letterbox",
+    "default_prompt_adherence_strength": 0.0,
     "default_sampler": "er_sde",
     "default_scheduler": "beta",
     "default_steps": 12,
@@ -5920,6 +6375,7 @@
         "loras": null,
         "megapixels": 2.25,
         "negative_prompt": null,
+        "prompt_adherence_strength": null,
         "sampler": "er_sde",
         "scheduler": "beta",
         "sizes": null,
@@ -5937,6 +6393,7 @@
         "loras": null,
         "megapixels": 1.5,
         "negative_prompt": null,
+        "prompt_adherence_strength": null,
         "sampler": "er_sde",
         "scheduler": "beta",
         "sizes": [
@@ -6046,6 +6503,7 @@
         "loras": null,
         "megapixels": 2.25,
         "negative_prompt": null,
+        "prompt_adherence_strength": null,
         "sampler": "er_sde",
         "scheduler": "beta",
         "sizes": null,
@@ -6063,6 +6521,7 @@
         "loras": null,
         "megapixels": 1.5,
         "negative_prompt": null,
+        "prompt_adherence_strength": null,
         "sampler": "er_sde",
         "scheduler": "beta",
         "sizes": [
@@ -6172,6 +6631,7 @@
         "loras": null,
         "megapixels": 1.0,
         "negative_prompt": null,
+        "prompt_adherence_strength": null,
         "sampler": "er_sde",
         "scheduler": "beta",
         "sizes": [
@@ -6281,6 +6741,7 @@
         "loras": null,
         "megapixels": 2.25,
         "negative_prompt": "plastic airbrushed skin, waxy smooth face, CGI 3D render, oversaturated HDR, flat flash lighting, extra fingers, extra hands, fused fingers, missing limbs, extra limbs, merged bodies, fused arms, shared limbs between people, floating hands, deformed anatomy, watermark, black bars, letterbox",
+        "prompt_adherence_strength": null,
         "sampler": "er_sde",
         "scheduler": "beta",
         "sizes": null,
@@ -6298,6 +6759,7 @@
         "loras": null,
         "megapixels": 1.0,
         "negative_prompt": null,
+        "prompt_adherence_strength": null,
         "sampler": "euler",
         "scheduler": "simple",
         "sizes": [
@@ -6407,6 +6869,7 @@
         "loras": null,
         "megapixels": 2.25,
         "negative_prompt": null,
+        "prompt_adherence_strength": null,
         "sampler": "euler",
         "scheduler": "simple",
         "sizes": null,
@@ -6424,6 +6887,7 @@
         "loras": null,
         "megapixels": 2.25,
         "negative_prompt": null,
+        "prompt_adherence_strength": null,
         "sampler": "euler",
         "scheduler": "simple",
         "sizes": null,
@@ -6632,6 +7096,7 @@
     "decode_vaes": [],
     "default_cfg": 1.0,
     "default_negative_prompt": "plastic airbrushed skin, waxy smooth face, CGI 3D render, oversaturated HDR, flat flash lighting, extra fingers, extra hands, fused fingers, missing limbs, extra limbs, merged bodies, fused arms, shared limbs between people, floating hands, deformed anatomy, watermark, black bars, letterbox",
+    "default_prompt_adherence_strength": 0.0,
     "default_sampler": "er_sde",
     "default_scheduler": "beta",
     "default_steps": 12,
@@ -6673,6 +7138,7 @@
         "loras": null,
         "megapixels": 2.25,
         "negative_prompt": null,
+        "prompt_adherence_strength": null,
         "sampler": "er_sde",
         "scheduler": "beta",
         "sizes": null,
@@ -6690,6 +7156,7 @@
         "loras": null,
         "megapixels": 1.5,
         "negative_prompt": null,
+        "prompt_adherence_strength": null,
         "sampler": "er_sde",
         "scheduler": "beta",
         "sizes": [
@@ -6799,6 +7266,7 @@
         "loras": null,
         "megapixels": 2.25,
         "negative_prompt": null,
+        "prompt_adherence_strength": null,
         "sampler": "er_sde",
         "scheduler": "beta",
         "sizes": null,
@@ -6816,6 +7284,7 @@
         "loras": null,
         "megapixels": 1.5,
         "negative_prompt": null,
+        "prompt_adherence_strength": null,
         "sampler": "er_sde",
         "scheduler": "beta",
         "sizes": [
@@ -6925,6 +7394,7 @@
         "loras": null,
         "megapixels": 1.0,
         "negative_prompt": null,
+        "prompt_adherence_strength": null,
         "sampler": "er_sde",
         "scheduler": "beta",
         "sizes": [
@@ -7034,6 +7504,7 @@
         "loras": null,
         "megapixels": 2.25,
         "negative_prompt": "plastic airbrushed skin, waxy smooth face, CGI 3D render, oversaturated HDR, flat flash lighting, extra fingers, extra hands, fused fingers, missing limbs, extra limbs, merged bodies, fused arms, shared limbs between people, floating hands, deformed anatomy, watermark, black bars, letterbox",
+        "prompt_adherence_strength": null,
         "sampler": "er_sde",
         "scheduler": "beta",
         "sizes": null,
@@ -7051,6 +7522,7 @@
         "loras": null,
         "megapixels": 1.0,
         "negative_prompt": null,
+        "prompt_adherence_strength": null,
         "sampler": "euler",
         "scheduler": "simple",
         "sizes": [
@@ -7160,6 +7632,7 @@
         "loras": null,
         "megapixels": 2.25,
         "negative_prompt": null,
+        "prompt_adherence_strength": null,
         "sampler": "euler",
         "scheduler": "simple",
         "sizes": null,
@@ -7177,6 +7650,7 @@
         "loras": null,
         "megapixels": 2.25,
         "negative_prompt": null,
+        "prompt_adherence_strength": null,
         "sampler": "euler",
         "scheduler": "simple",
         "sizes": null,

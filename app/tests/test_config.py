@@ -349,7 +349,7 @@ def test_generate_config_writes_profile_selector_and_round_trips(tmp_path):
     assert args.steps == 8
     assert args.sampler_name == "er_sde"
     assert args.seed_variance_strength == 0.0
-    assert args.prompt_adherence_strength == 0.0
+    assert args.prompt_adherence_strength == 0.4
     assert args.run_seedvr2 is True
     assert args.state_dir == "state"
     assert args.output_dir == "media/source"
@@ -549,7 +549,8 @@ def test_service_profiles_are_canonical_and_composed(capsys):
     assert "identity_edit" not in shown
     assert shown["settings"]["run-tiled-redraw"] is False
     assert shown["settings"]["sampler"] == "er_sde"
-    assert shown["settings"]["scheduler"] == "simple"
+    assert shown["settings"]["scheduler"] == "beta"
+    assert shown["settings"]["prompt-adherence-strength"] == 0.4
     assert shown["settings"]["loras"] == [
         {
             "name": (
@@ -567,7 +568,8 @@ def test_service_profiles_are_canonical_and_composed(capsys):
         "krea2/krea2-moody-mix__v7.0-bf16.safetensors"
     )
     assert relay["settings"]["sampler"] == "er_sde"
-    assert relay["settings"]["scheduler"] == "simple"
+    assert relay["settings"]["scheduler"] == "beta"
+    assert relay["settings"]["prompt-adherence-strength"] == 0.0
     assert relay["settings"]["loras"] == []
 
     assert main(["--show-profile", "visual-relay-4k"]) == 0
@@ -580,7 +582,8 @@ def test_service_profiles_are_canonical_and_composed(capsys):
     maximum = json.loads(capsys.readouterr().out)
     assert maximum["settings"]["megapixels"] == 1.5
     assert maximum["settings"]["sampler"] == "er_sde"
-    assert maximum["settings"]["scheduler"] == "simple"
+    assert maximum["settings"]["scheduler"] == "beta"
+    assert maximum["settings"]["prompt-adherence-strength"] == 0.4
     assert maximum["settings"]["run-tiled-redraw"] is True
     assert maximum["settings"]["run-color-match"] is True
     assert maximum["settings"]["run-seedvr2"] is True
