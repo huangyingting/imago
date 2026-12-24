@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import numpy as np
 import torch
@@ -484,7 +484,7 @@ class ZImageBackend(ComponentBackend):
         say,
     ) -> RuntimeSession:
         denoise = request.plan.render.denoise
-        with self.encoding_prompt(stage, say):
+        with self.encoding_prompt(stage, say, runtime):
             prompt_embeds = runtime.encode_prompt(request.prompt)
             negative_embeds = (
                 runtime.encode_prompt(request.inputs.negative_prompt or "")

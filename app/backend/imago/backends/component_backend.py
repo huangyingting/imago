@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable, Hashable, Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, ClassVar
 
@@ -12,7 +12,7 @@ from torch import Tensor
 
 from .. import performance, snapback
 from ..components import COMPONENTS, ComponentCache, ComponentRuntime, RuntimeCache
-from .base import StageTimer, progress_label
+from .base import StageTimer, prefetch, progress_label
 from .configuration import RuntimeEnvironment
 from ..planning import resolve_execution_plan
 
@@ -62,11 +62,26 @@ class ComponentBackend:
         self.runtimes = RuntimeCache(self.new_runtime)
 
     @contextmanager
-    def encoding_prompt(self, stage: StageTimer, say: Callable[[str], None]) -> Iterator[None]:
-        """Announce and time the prompt encoding a render starts with."""
+    def encoding_prompt(
+        self, stage: StageTimer, say: Callable[[str], None], runtime: Any = None,
+    ) -> Iterator[None]:
+        """Announce and time the prompt encoding a render starts with. Given
+        ``runtime``, its DiT loads on a worker meanwhile (file reads and copies
+        that release the GIL) and is ready when encoding ends; pass it only
+        when the DiT loader keeps meta-device construction thread-local."""
+        # A resident DiT returns from the component cache at once.
+        wait = prefetch(lambda: runtime.dit) if runtime is not None else None
         say(progress_label(1, f"encoding prompt ({self.descriptor.display_name})"))
-        with stage("text_encode"):
-            yield
+        try:
+            with stage("text_encode"):
+                yield
+        except BaseException:
+            if wait is not None:
+                with suppress(BaseException):
+                    wait()
+            raise
+        if wait is not None:
+            wait()
 
     def new_runtime(self, models: Hashable) -> Any:
         return self.runtime_class(models, self.components)

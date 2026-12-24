@@ -10,7 +10,7 @@ from .. import depth_estimation, loaders
 from . import krea2_assets, krea2_loading, krea2_relay
 from .krea2_pipeline import Krea2Models, Krea2Pipeline
 from ..planning import resolve_execution_plan
-from .base import MultipassRender, RenderRequest, StageTimer, prefetch
+from .base import MultipassRender, RenderRequest, StageTimer
 from .component_backend import ComponentBackend, RuntimeSession
 from .configuration import RuntimeEnvironment, runtime_settings
 from .krea2_contract import DESCRIPTOR, IDENTITY, IDENTITY_EDIT_SYSTEM_PROMPT, STRUCTURE, STYLE, bundled_asset
@@ -239,96 +239,81 @@ class Krea2Backend(ComponentBackend):
         references = list(request.references)
         keys = request.reference_keys
 
-        # Loading the DiT is dominated by file IO and host->device copies, which
-        # release the GIL, so it overlaps with the CPU-bound text-encoder import.
-        wait_for_dit = (
-            (lambda: None)
-            if cfg.conditioning == "identity" or cfg.conditioning == "style-reference"
-            else prefetch(lambda: pipe.dit)
-        )
-        dit_awaited = False
-
-        try:
-            with self.encoding_prompt(stage, say):
-                if cfg.conditioning == "style-reference":
-                    cond = pipe.encode_style_references(
-                        prompt, references, reference_keys=keys,
-                    )
-                    negative_cond = None
-                elif cfg.conditioning == "identity":
-                    cond = pipe.encode_grounded(
-                        prompt,
+        # The DiT loads while the prompt encodes; reference conditioning
+        # loads it afterwards.
+        prefetch_dit = cfg.conditioning not in {"identity", "style-reference"}
+        with self.encoding_prompt(stage, say, pipe if prefetch_dit else None):
+            if cfg.conditioning == "style-reference":
+                cond = pipe.encode_style_references(
+                    prompt, references, reference_keys=keys,
+                )
+                negative_cond = None
+            elif cfg.conditioning == "identity":
+                cond = pipe.encode_grounded(
+                    prompt,
+                    references,
+                    cfg.edit_grounding_px,
+                    cfg.edit_system_prompt,
+                    reference_keys=keys,
+                )
+                negative_cond = (
+                    pipe.encode_grounded_weighted(
+                        cfg.negative_prompt,
                         references,
                         cfg.edit_grounding_px,
                         cfg.edit_system_prompt,
                         reference_keys=keys,
                     )
-                    negative_cond = (
-                        pipe.encode_grounded_weighted(
-                            cfg.negative_prompt,
-                            references,
-                            cfg.edit_grounding_px,
-                            cfg.edit_system_prompt,
-                            reference_keys=keys,
-                        )
-                        if request.uses_negative
-                        else None
-                    )
-                else:
-                    cond = pipe.encode_prompt(prompt)
-                    negative_cond = (
-                        pipe.encode_negative(cfg.negative_prompt)
-                        if request.uses_negative
-                        else None
-                    )
-            if cfg.negative_guidance_strength:
-                say(
-                    "negative-conditioning guidance: "
-                    f"{cfg.negative_guidance_strength:g} for the first "
-                    f"{min(cfg.negative_guidance_steps, request.plan.render.denoise.steps)} steps"
+                    if request.uses_negative
+                    else None
                 )
+            else:
+                cond = pipe.encode_prompt(prompt)
+                negative_cond = (
+                    pipe.encode_negative(cfg.negative_prompt)
+                    if request.uses_negative
+                    else None
+                )
+        if cfg.negative_guidance_strength:
+            say(
+                "negative-conditioning guidance: "
+                f"{cfg.negative_guidance_strength:g} for the first "
+                f"{min(cfg.negative_guidance_steps, request.plan.render.denoise.steps)} steps"
+            )
 
-            source_latents = subject_boost_mask = None
-            plural = "s" if len(references) != 1 else ""
-            if cfg.conditioning == "style-reference":
-                say(f"preparing {len(references)} style reference{plural}")
-                with stage("style_reference_source_encode"):
-                    source_latents = pipe.prepare_style_reference_sources(
-                        references, reference_keys=keys,
-                    )
-            elif cfg.conditioning == "identity":
-                say(f"preparing {len(references)} edit reference{plural}")
-                with stage("edit_source_encode"):
-                    source_latents = pipe.prepare_edit_sources(
-                        references,
+        source_latents = subject_boost_mask = None
+        plural = "s" if len(references) != 1 else ""
+        if cfg.conditioning == "style-reference":
+            say(f"preparing {len(references)} style reference{plural}")
+            with stage("style_reference_source_encode"):
+                source_latents = pipe.prepare_style_reference_sources(
+                    references, reference_keys=keys,
+                )
+        elif cfg.conditioning == "identity":
+            say(f"preparing {len(references)} edit reference{plural}")
+            with stage("edit_source_encode"):
+                source_latents = pipe.prepare_edit_sources(
+                    references,
+                    request.width,
+                    request.height,
+                    reference_keys=keys,
+                )
+                if "subject_mask" in request.masks:
+                    subject_boost_mask = pipe.prepare_edit_mask(
+                        request.masks["subject_mask"],
+                        references[-1],
                         request.width,
                         request.height,
-                        reference_keys=keys,
                     )
-                    if "subject_mask" in request.masks:
-                        subject_boost_mask = pipe.prepare_edit_mask(
-                            request.masks["subject_mask"],
-                            references[-1],
-                            request.width,
-                            request.height,
-                        )
-            wait_for_dit()
-            dit_awaited = True
-            return RuntimeSession(
-                pipe,
-                cond,
-                prompt,
-                sample_args={
-                    "request": request,
-                    "negative": negative_cond,
-                    "source_latents": source_latents,
-                    "subject_boost_mask": subject_boost_mask,
-                },
-                decode_args={"degrid": cfg.vae_degrid},
-            )
-        finally:
-            if not dit_awaited:
-                try:
-                    wait_for_dit()
-                except BaseException:
-                    pass
+        return RuntimeSession(
+            pipe,
+            cond,
+            prompt,
+            sample_args={
+                "request": request,
+                "negative": negative_cond,
+                "source_latents": source_latents,
+                "subject_boost_mask": subject_boost_mask,
+            },
+            decode_args={"degrid": cfg.vae_degrid},
+        )

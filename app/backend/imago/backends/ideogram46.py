@@ -567,7 +567,7 @@ class Ideogram46Backend(ComponentBackend):
             if not raw_refs and resolve_structured_style(inputs.prompt_style) is not None:
                 effective_prompt = format_prompt_style(effective_prompt, inputs.prompt_style)
 
-        with self.encoding_prompt(stage, say):
+        with self.encoding_prompt(stage, say, runtime):
             conditioning = runtime.encode_conditioning(
                 effective_prompt,
                 has_references=bool(raw_refs),
