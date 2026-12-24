@@ -57,8 +57,19 @@ def test_seed_variance_domain_separates_adjacent_noise_and_mask_streams(
         strength=1.0,
     )
 
-    assert observed_seeds == [123, 124, 125, 126]
-    assert observed_seeds[1] != observed_seeds[2]
+    # Each item's noise stream is its own item seed; its mask stream is a
+    # separate domain no neighbouring item reuses.
+    mask = enhancers._SEED_VARIANCE_STREAM_DOMAINS[1]
+    assert observed_seeds == [123, 123 ^ mask, 124, 124 ^ mask]
+    assert len(set(observed_seeds)) == 4
+
+
+def test_a_seed_variance_batch_item_equals_the_single_render_of_its_seed():
+    conditioning = torch.linspace(-1, 1, 4 * 24).reshape(1, 4, 24)
+    batch = enhancers.apply_seed_variance(conditioning, batch_size=3, seed=500, strength=1.0)
+    for index in range(3):
+        alone = enhancers.apply_seed_variance(conditioning, batch_size=1, seed=500 + index, strength=1.0)
+        assert torch.equal(batch[index:index + 1], alone)
 
 
 def test_seed_variance_preserves_global_rng_padding_and_protected_tokens():

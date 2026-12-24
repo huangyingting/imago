@@ -11,25 +11,26 @@ import torch
 from torch import Tensor
 
 from .limits import MAX_SEED
+from .sampling import item_seed
 
-_SEED_VARIANCE_STREAMS_PER_ITEM = 2
 _SEED_VARIANCE_NOISE_STREAM = 0
 _SEED_VARIANCE_MASK_STREAM = 1
+#: XOR-ed into an item's seed for its mask stream, so no item's mask reuses
+#: a neighbouring item's noise seed.
+_SEED_VARIANCE_STREAM_DOMAINS = (0, 0x9E3779B97F4A7C15)
 SEED_VARIANCE_DISTRIBUTIONS = frozenset({"uniform", "gaussian"})
 SEED_VARIANCE_GRANULARITIES = frozenset({"values", "tokens"})
 SEED_VARIANCE_MASK_POSITIONS = frozenset({"beginning", "end"})
 def seed_variance_seeds(seed: int, batch_size: int) -> list[int]:
     """Return stable per-image conditioning seeds for a latent batch."""
-    return [(seed + index) & MAX_SEED for index in range(batch_size)]
+    return [item_seed(seed, index) for index in range(batch_size)]
 
 
 def _seed_variance_stream_seed(seed: int, index: int, stream: int) -> int:
-    """Return a stable, non-overlapping seed slot for one item stream."""
-    return (
-        seed
-        + index * _SEED_VARIANCE_STREAMS_PER_ITEM
-        + stream
-    ) & MAX_SEED
+    """The seed of one batch item's noise or mask stream: its own item seed's
+    (:func:`sampling.item_seed`), so each image's variance equals the single
+    render of its seed."""
+    return item_seed(seed, index) ^ _SEED_VARIANCE_STREAM_DOMAINS[stream]
 
 
 def apply_seed_variance(
