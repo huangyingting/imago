@@ -1,23 +1,19 @@
-import type { ActionDispatch, Dispatch, FormEvent, RefObject, SetStateAction } from "react";
+import type {  Dispatch, FormEvent, RefObject, SetStateAction } from "react";
 import type { NotificationInput } from "../../../hooks/useNotifications";
 import type { Locale } from "../../../i18n";
 import { api, errorMessage } from "../../../lib/api";
-import { referenceMode, type GenerationErrors, type GenerationFormValues, type VisualGuidanceSource } from "../../../lib/generation";
+import { referenceMode, type GenerationErrors, type VisualGuidanceSource } from "../../../lib/generation";
 import type { ComposerLimits, IdentityReference, Job, ModelBackend } from "../../../types/api";
 import { planPromptQueue } from "../domain/promptQueue";
 import type { StudioSettingsGroup } from "../domain/sections";
-import type { StudioFormEvent } from "../state/studioFormReducer";
-import type { ComposerTextParams } from "../text";
+import type { StudioForm } from "./studioForm";
 
 export interface UseStudioSubmissionInputs {
+  form: StudioForm;
   activeStructureReference: IdentityReference | null;
   anyEditUploadBusy: boolean;
-  c: (key: string, params?: ComposerTextParams) => string;
-  dispatchForm: ActionDispatch<[event: StudioFormEvent]>;
   draftOnly: boolean;
   editUploadSeqRef: RefObject<{ source: number; mask: number; }>;
-  formRef: RefObject<HTMLFormElement | null>;
-  latestValuesRef: RefObject<GenerationFormValues>;
   limits: ComposerLimits | undefined;
   locale: Locale;
   maxEditRefs: number;
@@ -32,11 +28,9 @@ export interface UseStudioSubmissionInputs {
   selectedBackend: ModelBackend | undefined;
   setAttempted: Dispatch<SetStateAction<boolean>>;
   setEditUploadBusy: Dispatch<SetStateAction<{ source: boolean; mask: boolean; }>>;
-  setField: <K extends keyof GenerationFormValues>(field: K, value: GenerationFormValues[K]) => void;
   setOpenSettings: Dispatch<SetStateAction<Set<StudioSettingsGroup>>>;
   setStructureUploadError: Dispatch<SetStateAction<string | null>>;
   setStyleReferenceUploadError: Dispatch<SetStateAction<string | null>>;
-  setSubmitError: Dispatch<SetStateAction<string | null>>;
   setSubmitting: Dispatch<SetStateAction<boolean>>;
   structureControlAvailable: boolean;
   structureReference: IdentityReference | null;
@@ -49,20 +43,16 @@ export interface UseStudioSubmissionInputs {
   styleReferenceUploadBusy: boolean;
   styleReferences: IdentityReference[];
   unavailableStyleReferenceIds: ReadonlySet<string>;
-  values: GenerationFormValues;
   visualGuidanceSource: VisualGuidanceSource;
 }
 
 /** Edit-mode switching, edit-reference upload, and job submission for the Studio form. */
 export function useStudioSubmission({
+  form,
   activeStructureReference,
   anyEditUploadBusy,
-  c,
-  dispatchForm,
   draftOnly,
   editUploadSeqRef,
-  formRef,
-  latestValuesRef,
   limits,
   locale,
   maxEditRefs,
@@ -76,11 +66,9 @@ export function useStudioSubmission({
   selectedBackend,
   setAttempted,
   setEditUploadBusy,
-  setField,
   setOpenSettings,
   setStructureUploadError,
   setStyleReferenceUploadError,
-  setSubmitError,
   setSubmitting,
   structureControlAvailable,
   structureReference,
@@ -93,9 +81,17 @@ export function useStudioSubmission({
   styleReferenceUploadBusy,
   styleReferences,
   unavailableStyleReferenceIds,
-  values,
   visualGuidanceSource,
 }: UseStudioSubmissionInputs) {
+  const {
+    c,
+    dispatchForm,
+    formRef,
+    latestValuesRef,
+    setField,
+    setSubmitError,
+    values,
+  } = form;
   const insertEditTag = (tag: string) => {
     const current = latestValuesRef.current.prompt;
     const trimmed = current.trimEnd();

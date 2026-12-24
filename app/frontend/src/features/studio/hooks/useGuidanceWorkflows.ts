@@ -1,5 +1,4 @@
-import type { StudioFormEvent } from "../state/studioFormReducer";
-import { useEffect, type ActionDispatch, type Dispatch, type RefObject, type SetStateAction } from "react";
+import { useEffect, type Dispatch, type RefObject, type SetStateAction } from "react";
 import type { ActiveVisualGuidanceSource, GenerationFormValues, VisualGuidanceSource } from "../../../lib/generation";
 import type {
   ComposerChoiceOption,
@@ -12,31 +11,28 @@ import type {
 import type { GuidanceCanvasMode } from "../components/GuidanceCanvas";
 import { enhancementTypeFields, isActiveVisualRelayMode } from "../domain/presentation";
 import type { RecipeDialogs } from "./useRecipeDialogs";
+import type { StudioForm } from "./studioForm";
 
 export interface UseGuidanceWorkflowsInputs {
+  form: StudioForm;
   /** The recipe dialogs' shared state (``useRecipeDialogs``). */
   dialogs: RecipeDialogs;
   activeWorkflow: StudioWorkflowDefinition | null;
   applyRecipe: (recipeId: string, restoreFocus?: boolean) => void;
   defaultRecipeId: string;
-  dispatchForm: ActionDispatch<[event: StudioFormEvent]>;
   /** Set by applyRecipe for visual-guidance recipes; consumed after render. */
   guidanceAfterRenderRef: RefObject<boolean>;
   hasUnsavedRecipeChanges: boolean;
   generatedVisualRelayModes: ComposerChoiceOption<VisualRelayMode>[];
   lastVisualGuidanceSourceRef: RefObject<ActiveVisualGuidanceSource>;
   lastVisualRelayModeRef: RefObject<VisualRelayMode>;
-  latestValuesRef: RefObject<GenerationFormValues>;
-  options: ComposerOptions | null;
   preferredVisualRelayMode: () => Exclude<VisualRelayMode, "off"> | null;
   recipes: Recipe[];
-  setField: <K extends keyof GenerationFormValues>(field: K, value: GenerationFormValues[K]) => void;
   setSelectedRecipeId: Dispatch<SetStateAction<string>>;
   setStructureUploadError: Dispatch<SetStateAction<string | null>>;
   setStyleReferenceEnabled: Dispatch<SetStateAction<boolean>>;
   setStyleReferenceMode: (enabled: boolean) => void;
   setStyleReferenceUploadError: Dispatch<SetStateAction<string | null>>;
-  setSubmitError: Dispatch<SetStateAction<string | null>>;
   setVisualGuidanceSource: Dispatch<SetStateAction<VisualGuidanceSource>>;
   /** Absent until the composer options load. */
   structureControlCapability: ComposerOptions["structure_control"] | undefined;
@@ -47,34 +43,29 @@ export interface UseGuidanceWorkflowsInputs {
   styleReferenceEnabled: boolean;
   styleReferenceGuidanceRestoreRef: RefObject<VisualGuidanceSource | null>;
   styleReferenceRestoreRef: RefObject<Partial<GenerationFormValues> | null>;
-  values: GenerationFormValues;
   visualGuidanceSource: VisualGuidanceSource;
   visualRelayModes: ComposerChoiceOption<VisualRelayMode>[];
 }
 
 /** Studio workflow switching and visual-guidance mode changes, including recipe restoration. */
 export function useGuidanceWorkflows({
+  form,
   dialogs,
   activeWorkflow,
   applyRecipe,
   defaultRecipeId,
-  dispatchForm,
   guidanceAfterRenderRef,
   hasUnsavedRecipeChanges,
   generatedVisualRelayModes,
   lastVisualGuidanceSourceRef,
   lastVisualRelayModeRef,
-  latestValuesRef,
-  options,
   preferredVisualRelayMode,
   recipes,
-  setField,
   setSelectedRecipeId,
   setStructureUploadError,
   setStyleReferenceEnabled,
   setStyleReferenceMode,
   setStyleReferenceUploadError,
-  setSubmitError,
   setVisualGuidanceSource,
   structureControlCapability,
   structureControlSourceAvailable,
@@ -84,10 +75,17 @@ export function useGuidanceWorkflows({
   styleReferenceEnabled,
   styleReferenceGuidanceRestoreRef,
   styleReferenceRestoreRef,
-  values,
   visualGuidanceSource,
   visualRelayModes,
 }: UseGuidanceWorkflowsInputs) {
+  const {
+    dispatchForm,
+    latestValuesRef,
+    options,
+    setField,
+    setSubmitError,
+    values,
+  } = form;
   const {
     setConfirmingRecipeAction,
     setPendingRecipeId,

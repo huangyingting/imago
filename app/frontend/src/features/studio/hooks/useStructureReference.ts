@@ -4,43 +4,39 @@ import { api, errorMessage } from "../../../lib/api";
 import { formatBytes } from "../../../lib/format";
 import type {
   ActiveVisualGuidanceSource,
-  GenerationField,
-  GenerationFormValues,
   VisualGuidanceSource,
 } from "../../../lib/generation";
-import type { ComposerOptions, IdentityReference } from "../../../types/api";
-import type { ComposerTextParams } from "../text";
+import type {  IdentityReference } from "../../../types/api";
+import type { StudioForm } from "./studioForm";
 
 export interface UseStructureReferenceInputs {
-  c: (key: string, params?: ComposerTextParams) => string;
+  form: StudioForm;
   lastVisualGuidanceSourceRef: RefObject<ActiveVisualGuidanceSource>;
-  latestValuesRef: RefObject<GenerationFormValues>;
   latestVisualGuidanceSourceRef: RefObject<VisualGuidanceSource>;
-  options: ComposerOptions | null;
-  setField: <K extends keyof GenerationFormValues>(field: K, value: GenerationFormValues[K]) => void;
   setStructureReference: Dispatch<SetStateAction<IdentityReference | null>>;
   setStructureUploadBusy: Dispatch<SetStateAction<boolean>>;
   setStructureUploadError: Dispatch<SetStateAction<string | null>>;
-  setSubmitError: Dispatch<SetStateAction<string | null>>;
-  setTouched: Dispatch<SetStateAction<Set<GenerationField>>>;
   setVisualGuidanceSource: Dispatch<SetStateAction<VisualGuidanceSource>>;
 }
 
 /** Upload and removal of the structure-control reference image. */
 export function useStructureReference({
-  c,
+  form,
   lastVisualGuidanceSourceRef,
-  latestValuesRef,
   latestVisualGuidanceSourceRef,
-  options,
-  setField,
   setStructureReference,
   setStructureUploadBusy,
   setStructureUploadError,
-  setSubmitError,
-  setTouched,
   setVisualGuidanceSource,
 }: UseStructureReferenceInputs) {
+  const {
+    c,
+    latestValuesRef,
+    options,
+    setField,
+    setSubmitError,
+    setTouched,
+  } = form;
   const uploadStructureReference = async (
     event: ChangeEvent<HTMLInputElement>,
   ) => {

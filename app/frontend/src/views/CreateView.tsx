@@ -118,6 +118,7 @@ import { useEnhancementActions } from "../features/studio/hooks/useEnhancementAc
 import { useVisualRelayActions } from "../features/studio/hooks/useVisualRelayActions";
 import { useStructureReference } from "../features/studio/hooks/useStructureReference";
 import { useStyleReferences } from "../features/studio/hooks/useStyleReferences";
+import type { StudioForm } from "../features/studio/hooks/studioForm";
 import { useGuidanceWorkflows } from "../features/studio/hooks/useGuidanceWorkflows";
 
 interface CreateViewProps {
@@ -805,6 +806,10 @@ function CreateViewComponent({
     ],
   );
 
+  // The form as the action hooks share it.
+  const form: StudioForm = {
+    c, options, values, latestValuesRef, dispatchForm, setField, formRef, setTouched, setSubmitError,
+  };
   const {
     removeStyleReference,
     setStyleReferenceMode,
@@ -812,15 +817,11 @@ function CreateViewComponent({
     swapStyleReferences,
     uploadStyleReference,
   } = useStyleReferences({
-    c,
-    dispatchForm,
-    options,
+    form,
     setStyleReferenceEnabled,
     setStyleReferenceUploadBusy,
     setStyleReferenceUploadError,
     setStyleReferences,
-    setSubmitError,
-    setTouched,
     setUnavailableStyleReferenceIds,
     setVisualGuidanceSource,
     styleReferenceAvailable,
@@ -831,7 +832,6 @@ function CreateViewComponent({
     styleReferenceRestoreRef,
     styleReferences,
     styleSettings: styleReferenceSettings(selectedBackend),
-    values,
     visualGuidanceSource,
   });
 
@@ -931,17 +931,12 @@ function CreateViewComponent({
     removeStructureReference,
     uploadStructureReference,
   } = useStructureReference({
-    c,
+    form,
     lastVisualGuidanceSourceRef,
-    latestValuesRef,
     latestVisualGuidanceSourceRef,
-    options,
-    setField,
     setStructureReference,
     setStructureUploadBusy,
     setStructureUploadError,
-    setSubmitError,
-    setTouched,
     setVisualGuidanceSource,
   });
 
@@ -950,10 +945,9 @@ function CreateViewComponent({
     preferredVisualRelayMode,
     selectVisualRelayPreset,
   } = useVisualRelayActions({
-    dispatchForm,
+    form,
     generatedVisualRelayModes,
     lastVisualRelayModeRef,
-    setSubmitError,
     visualRelayPresets,
   });
 
@@ -963,13 +957,10 @@ function CreateViewComponent({
     setEnhancementFields,
     setPipelineStage,
   } = useEnhancementActions({
-    dispatchForm,
-    options,
+    form,
     selectedBackend,
-    setSubmitError,
     sizes,
     standardSizes,
-    values,
   });
 
   const prefillNegativePrompt = useCallback(() => {
@@ -1006,13 +997,12 @@ function CreateViewComponent({
     handlePromptPaste,
     useImageDescription,
   } = useImageDescriptionActions({
+    form,
     descriptionAbortRef,
     descriptionDialog,
     descriptionRequestRef,
-    formRef,
     limits: options?.limits,
     setDescriptionDialog,
-    setField,
     t,
   });
 
@@ -1251,22 +1241,18 @@ function CreateViewComponent({
     setAsDefault,
     updateRecipe,
   } = useRecipeActions({
+    form,
     dialogs: recipeDialogs,
     activeWorkflow,
-    c,
     defaultRecipeId,
     guidanceAfterRenderRef,
     defaults,
-    dispatchForm,
     formForRecipe,
-    formRef,
     hasUnsavedRecipeChanges,
     lastVisualGuidanceSourceRef,
     lastVisualRelayModeRef,
-    latestValuesRef,
     leaveRecipeDialogsForInvalidSettings,
     onNotify,
-    options,
     originalRecipeId,
     recipeDataReady,
     recipeDirty,
@@ -1287,12 +1273,9 @@ function CreateViewComponent({
     setSelectedRecipeId,
     setStructureReference,
     setStyleReferenceEnabled,
-    setSubmitError,
-    setTouched,
     setVisualGuidanceSource,
     settingsValidation,
     structureReference,
-    values,
     visualRelayPresets,
   });
 
@@ -1301,27 +1284,23 @@ function CreateViewComponent({
     guidanceCanvasMode,
     selectStudioWorkflow,
   } = useGuidanceWorkflows({
+    form,
     dialogs: recipeDialogs,
     activeWorkflow,
     applyRecipe,
     defaultRecipeId,
     guidanceAfterRenderRef,
     hasUnsavedRecipeChanges,
-    dispatchForm,
     generatedVisualRelayModes,
     lastVisualGuidanceSourceRef,
     lastVisualRelayModeRef,
-    latestValuesRef,
-    options,
     preferredVisualRelayMode,
     recipes,
-    setField,
     setSelectedRecipeId,
     setStructureUploadError,
     setStyleReferenceEnabled,
     setStyleReferenceMode,
     setStyleReferenceUploadError,
-    setSubmitError,
     setVisualGuidanceSource,
     structureControlCapability,
     structureControlSourceAvailable,
@@ -1331,7 +1310,6 @@ function CreateViewComponent({
     styleReferenceEnabled,
     styleReferenceGuidanceRestoreRef,
     styleReferenceRestoreRef,
-    values,
     visualGuidanceSource,
     visualRelayModes,
   });
@@ -1350,14 +1328,11 @@ function CreateViewComponent({
     removeEditRef,
     uploadEdit,
   } = useStudioSubmission({
+    form,
     activeStructureReference,
     anyEditUploadBusy,
-    c,
-    dispatchForm,
     draftOnly,
     editUploadSeqRef,
-    formRef,
-    latestValuesRef,
     limits,
     locale,
     maxEditRefs,
@@ -1371,11 +1346,9 @@ function CreateViewComponent({
     selectedBackend,
     setAttempted,
     setEditUploadBusy,
-    setField,
     setOpenSettings,
     setStructureUploadError,
     setStyleReferenceUploadError,
-    setSubmitError,
     setSubmitting,
     structureControlAvailable,
     structureReference,
@@ -1388,7 +1361,6 @@ function CreateViewComponent({
     styleReferenceUploadBusy,
     styleReferences,
     unavailableStyleReferenceIds,
-    values,
     visualGuidanceSource,
   });
 

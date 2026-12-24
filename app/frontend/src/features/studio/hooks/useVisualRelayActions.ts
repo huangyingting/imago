@@ -1,4 +1,4 @@
-import type { ActionDispatch, Dispatch, RefObject, SetStateAction } from "react";
+import type {  RefObject } from "react";
 import type { GenerationFormValues } from "../../../lib/generation";
 import type {
   ComposerChoiceOption,
@@ -6,24 +6,26 @@ import type {
   VisualRelayPresetOption,
 } from "../../../types/api";
 import { matchingVisualRelayPreset } from "../domain/hydration";
-import type { StudioFormEvent } from "../state/studioFormReducer";
+import type { StudioForm } from "./studioForm";
 
 export interface UseVisualRelayActionsInputs {
-  dispatchForm: ActionDispatch<[event: StudioFormEvent]>;
+  form: StudioForm;
   generatedVisualRelayModes: ComposerChoiceOption<VisualRelayMode>[];
   lastVisualRelayModeRef: RefObject<VisualRelayMode>;
-  setSubmitError: Dispatch<SetStateAction<string | null>>;
   visualRelayPresets: { source: VisualRelayPresetOption[]; target: VisualRelayPresetOption[]; } | undefined;
 }
 
 /** Visual Relay preset selection and prefix customization. */
 export function useVisualRelayActions({
-  dispatchForm,
+  form,
   generatedVisualRelayModes,
   lastVisualRelayModeRef,
-  setSubmitError,
   visualRelayPresets,
 }: UseVisualRelayActionsInputs) {
+  const {
+    dispatchForm,
+    setSubmitError,
+  } = form;
   const preferredVisualRelayMode = ():
     | Exclude<VisualRelayMode, "off">
     | null => {

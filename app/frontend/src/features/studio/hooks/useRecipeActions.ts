@@ -1,9 +1,8 @@
-import type { ActionDispatch, Dispatch, KeyboardEvent, RefObject, SetStateAction } from "react";
+import type {  Dispatch, KeyboardEvent, RefObject, SetStateAction } from "react";
 import type { NotificationInput } from "../../../hooks/useNotifications";
 import { api, errorMessage } from "../../../lib/api";
 import {
   type ActiveVisualGuidanceSource,
-  type GenerationField,
   type GenerationFormValues,
   INITIAL_GENERATION_FORM,
   type VisualGuidanceSource,
@@ -22,27 +21,22 @@ import type {
 import { canonicalRecipeFingerprint, imageInputs } from "../domain/recipeFingerprint";
 import { formFromDefaults, formFromRecipe } from "../domain/hydration";
 import type { RecipeDialogs } from "./useRecipeDialogs";
-import type { StudioFormEvent } from "../state/studioFormReducer";
-import type { ComposerTextParams } from "../text";
+import type { StudioForm } from "./studioForm";
 
 export interface UseRecipeActionsInputs {
+  form: StudioForm;
   /** The recipe dialogs' shared state (``useRecipeDialogs``). */
   dialogs: RecipeDialogs;
   activeWorkflow: StudioWorkflowDefinition | null;
-  c: (key: string, params?: ComposerTextParams) => string;
   defaultRecipeId: string;
   defaults: GenerationDefaults | null;
-  dispatchForm: ActionDispatch<[event: StudioFormEvent]>;
   formForRecipe: (recipe: Recipe, baseDefaults?: GenerationDefaults | null) => GenerationFormValues;
-  formRef: RefObject<HTMLFormElement | null>;
   guidanceAfterRenderRef: RefObject<boolean>;
   hasUnsavedRecipeChanges: boolean;
   lastVisualGuidanceSourceRef: RefObject<ActiveVisualGuidanceSource>;
   lastVisualRelayModeRef: RefObject<VisualRelayMode>;
-  latestValuesRef: RefObject<GenerationFormValues>;
   leaveRecipeDialogsForInvalidSettings: () => void;
   onNotify: (input: NotificationInput) => void;
-  options: ComposerOptions | null;
   originalRecipeId: string;
   recipeDataReady: boolean;
   recipeDirty: boolean;
@@ -63,33 +57,26 @@ export interface UseRecipeActionsInputs {
   setSelectedRecipeId: Dispatch<SetStateAction<string>>;
   setStructureReference: Dispatch<SetStateAction<IdentityReference | null>>;
   setStyleReferenceEnabled: Dispatch<SetStateAction<boolean>>;
-  setSubmitError: Dispatch<SetStateAction<string | null>>;
-  setTouched: Dispatch<SetStateAction<Set<GenerationField>>>;
   setVisualGuidanceSource: Dispatch<SetStateAction<VisualGuidanceSource>>;
   settingsValidation: GenerationSettingsValidation;
   structureReference: IdentityReference | null;
-  values: GenerationFormValues;
   visualRelayPresets: { source: VisualRelayPresetOption[]; target: VisualRelayPresetOption[]; } | undefined;
 }
 
 /** Recipe selection, editing, saving, switching, deletion, and default selection for the Studio. */
 export function useRecipeActions({
+  form,
   dialogs,
   activeWorkflow,
-  c,
   defaultRecipeId,
   defaults,
-  dispatchForm,
   formForRecipe,
-  formRef,
   guidanceAfterRenderRef,
   hasUnsavedRecipeChanges,
   lastVisualGuidanceSourceRef,
   lastVisualRelayModeRef,
-  latestValuesRef,
   leaveRecipeDialogsForInvalidSettings,
   onNotify,
-  options,
   originalRecipeId,
   recipeDataReady,
   recipeDirty,
@@ -110,14 +97,21 @@ export function useRecipeActions({
   setSelectedRecipeId,
   setStructureReference,
   setStyleReferenceEnabled,
-  setSubmitError,
-  setTouched,
   setVisualGuidanceSource,
   settingsValidation,
   structureReference,
-  values,
   visualRelayPresets,
 }: UseRecipeActionsInputs) {
+  const {
+    c,
+    dispatchForm,
+    formRef,
+    latestValuesRef,
+    options,
+    setSubmitError,
+    setTouched,
+    values,
+  } = form;
   const {
     pendingRecipeId,
     recipeBusy,
