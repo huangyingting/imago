@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import shutil
+from collections.abc import Callable
 from http import HTTPStatus
 from typing import Any
 from urllib.parse import quote
@@ -180,6 +181,10 @@ class ImageRoutes:
         )
 
     def _post_image_description(self, content_type: Any, raw: Any) -> None:
+        self._describe(lambda: raw, content_type)
+
+    def _describe(self, read: Callable[[], bytes], content_type: str) -> None:
+        """Describe the image ``read`` returns, one description at a time."""
         if not self.description_gate.acquire(blocking=False):
             self._error(
                 HTTPStatus.CONFLICT,
@@ -188,6 +193,11 @@ class ImageRoutes:
             )
             return
         try:
+            try:
+                raw = read()
+            except OSError as exc:
+                self._server_error("io_error", str(exc), "image could not be read")
+                return
             result = self.image_describer(raw, content_type)
         except InvalidImageDescription as exc:
             self._error(
@@ -206,7 +216,6 @@ class ImageRoutes:
         finally:
             self.description_gate.release()
         self._json(HTTPStatus.OK, result.as_json())
-        return
 
     def _post_bulk_delete(self, payload: Any) -> None:
         self._delete_images(payload)
@@ -288,36 +297,7 @@ class ImageRoutes:
                 f"{MAX_IMAGE_DESCRIPTION_BYTES} bytes",
             )
             return
-        if not self.description_gate.acquire(blocking=False):
-            self._error(
-                HTTPStatus.CONFLICT,
-                "description_busy",
-                "another image description is already running",
-            )
-            return
-        try:
-            raw = record.path.read_bytes()
-            result = self.image_describer(raw, content_type)
-        except OSError as exc:
-            self._server_error("io_error", str(exc), "catalog image could not be read")
-            return
-        except InvalidImageDescription as exc:
-            self._error(
-                HTTPStatus.BAD_REQUEST,
-                "invalid_image",
-                str(exc),
-            )
-            return
-        except Exception:
-            self._server_error(
-                "description_failed",
-                "The vision-language model could not describe the image",
-                "image description failed",
-            )
-            return
-        finally:
-            self.description_gate.release()
-        self._json(HTTPStatus.OK, result.as_json())
+        self._describe(record.path.read_bytes, content_type)
 
     def _requested_image_ids(self, payload: object) -> list[str]:
         if not isinstance(payload, dict):
