@@ -61,7 +61,7 @@ MAX_ERROR_CHARS = 4_000
 FINISHED_JOB_STATES = frozenset({"succeeded", "failed", "cancelled"})
 FINISHED_JOB_JSON_CACHE_SIZE = 512
 MAX_JOB_ATTEMPTS = 3
-JOB_REQUEST_SCHEMA_VERSION = 22
+JOB_REQUEST_SCHEMA_VERSION = 23
 JOB_REQUEST_FIELDS = frozenset(
     {
         "prompt",

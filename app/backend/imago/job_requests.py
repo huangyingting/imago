@@ -1514,6 +1514,8 @@ def restore_config(snapshot: object) -> WorkflowConfig:
             ]
         if "references" in values:
             values["references"] = tuple(tuple(item) for item in values["references"])
+        if "model_settings" in values:
+            values["model_settings"] = tuple(tuple(item) for item in values["model_settings"])
         raw_buckets = values.get("lora_trigger_buckets", [])
         if not isinstance(raw_buckets, (list, tuple)):
             raise ValueError("LoRA trigger buckets must be an array")
