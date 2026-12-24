@@ -1122,3 +1122,24 @@ def test_cfg_cutoff_is_declared_by_the_contract_and_planned_only_with_cfg():
     every_step = planning._compile_for_backend("moss_image", WorkflowConfig(cfg=4.0))
     assert every_step.denoise.guidance.cutoff == 1.0
     assert "cutoff" not in every_step.denoise.guidance.as_json()
+
+
+def test_a_z_image_batch_item_equals_the_single_render_of_its_seed():
+    import torch
+
+    class DiT:
+        in_channels = 16
+        dtype = torch.float32
+
+        def __call__(self, images, timestep, conditioning, return_dict):
+            return ([image * 0.5 + cond.mean() for image, cond in zip(images, conditioning)],)
+
+    runtime = ZImageRuntime(ZImageModels(
+        dit=Path("dit"), text_encoder=Path("te"), tokenizer=Path("tok"), vae=Path("vae"),
+        device="cpu", dtype=torch.float32,
+    ))
+    runtime.install("dit", DiT())
+    options = dict(width=32, height=32, steps=4, sampler_name="euler_ancestral", scheduler="simple")
+    batch = runtime.sample_latent([torch.ones(1, 4)], seed=5, batch_size=2, **options)
+    alone = runtime.sample_latent([torch.ones(1, 4)], seed=6, batch_size=1, **options)
+    assert torch.equal(batch[1:], alone)

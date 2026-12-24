@@ -191,7 +191,7 @@ _HELP_OVERRIDES = {
     "run_color_match": "Run ColorMatch after tiled redraw",
     "run_seedvr2": "Run the SeedVR2 diffusion upscaler",
     "run_blend": "Run the separate model-upscale/Lanczos blend after SeedVR2",
-    "dtype": "Model compute precision; bfloat16 is recommended for the target A100, float16 improves compatibility, and float32 is for debugging",
+    "dtype": "Model compute precision; bfloat16 is recommended on A100 and H100 GPUs, float16 improves compatibility, and float32 is for debugging",
 }
 _GROUP_INTROS = {
     "pipeline profile": (
