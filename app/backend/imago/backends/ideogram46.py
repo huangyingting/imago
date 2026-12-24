@@ -155,6 +155,10 @@ def prepare_reference_image(
 
 def compile_render(cfg: Any) -> CompiledRender:
     """Compile an Ideogram 4.6 render plan from a validated WorkflowConfig."""
+    if getattr(cfg, "magic_prompt", False) and cfg.batch_size != 1:
+        # One expansion would serve the whole batch, so a batch image would
+        # not equal the single render of its own seed.
+        raise ValueError("Magic Prompt expands one prompt per seed; render one image per job")
     return single_pass(
         cfg, DENOISE_PROGRAM_ID,
         adapters=(_magic_prompt_adapter(),) if getattr(cfg, "magic_prompt", False) else (),

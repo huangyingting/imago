@@ -66,7 +66,7 @@ from .resolution import (
 )
 from .recipes import RecipeStore
 from .prompt_styles import MAX_PROMPT_PREFIX_LENGTH, prompt_style_options
-from .validation import conditioning_available
+from .validation import conditioning_available, reference_mode_available
 from .bundles import backend_for_model, declared_bundles
 from .backends.registry import descriptor_for, registered_descriptors
 from .planning import capabilities_for
@@ -671,21 +671,7 @@ def build_composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
             )
             if mode is None or variant not in (mode.variants or ("",)):
                 continue
-            probe = replace(
-                cfg,
-                dit_model_name=model,
-                loras=[],
-                visual_relay_mode="off",
-                reference_mode=mode.id,
-                reference_variant=variant,
-                reference_strength=1.0,
-                references=tuple(
-                    (role.role, f"{role.role}-{index}", "")
-                    for role in mode.roles
-                    for index in range(max(role.min, 1))
-                ),
-            )
-            if conditioning_available(probe):
+            if reference_mode_available(cfg, model, mode, variant):
                 found.append(model)
         return found
 

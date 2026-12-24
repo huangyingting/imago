@@ -1811,3 +1811,14 @@ def test_fused_mlp_matches_the_separate_projections():
     assert not hasattr(mlp, "w1") and not hasattr(mlp, "w3")
     torch.testing.assert_close(mlp(x), expected)
     assert mlp.fuse_projections() is True  # idempotent
+
+
+def test_magic_prompt_renders_one_image_per_job():
+    """A batch would share one expansion, so its images would not equal the
+    single renders of their own seeds."""
+    from types import SimpleNamespace
+
+    from imago.backends.ideogram46 import compile_render
+
+    with pytest.raises(ValueError, match="one image per job"):
+        compile_render(SimpleNamespace(magic_prompt=True, batch_size=2))

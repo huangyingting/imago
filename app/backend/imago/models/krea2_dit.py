@@ -21,7 +21,7 @@ from einops import rearrange
 from torch import Tensor
 
 from ..int8 import (
-    device_supports_int8_attention,
+    enable_int8_attention,
     fuse_parallel_linears,
     quantize_turbo,
     scaled_dot_product_attention,
@@ -503,9 +503,9 @@ class SingleStreamDiT(nn.Module):
             if param is not None and param.is_cuda:
                 compute_dtype = self.first.weight.dtype
                 quantize_turbo(self, self.blocks, param.device, compute_dtype, label="Krea 2")
-                if device_supports_int8_attention(param.device, compute_dtype):
-                    for block in self.blocks:
-                        block.attn._use_int8_attention = True
+                enable_int8_attention(
+                    (block.attn for block in self.blocks), param.device, compute_dtype, label="Krea 2",
+                )
 
         for block in self.blocks:
             block.attn.fuse_projections()

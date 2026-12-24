@@ -16,9 +16,8 @@ from diffusers.models.modeling_utils import ModelMixin
 from torch import Tensor, nn
 
 from ..int8 import (
-    device_supports_int8_attention,
+    enable_int8_attention,
     fuse_parallel_linears,
-    prequantized as is_prequantized,
     quantize_turbo,
     scaled_dot_product_attention,
 )
@@ -213,17 +212,13 @@ class MOSSImageTransformer(ModelMixin, ConfigMixin):
     def optimize_for_inference(self, *, int8_turbo: bool = False) -> None:
         """Fuse QKV projections, optionally quantize BF16 blocks to ConvRot INT8, and enable INT8 attention."""
 
-        prequantized = is_prequantized(self)
         param = self.final_norm_video.weight
         if int8_turbo and param.is_cuda:
             quantize_turbo(self, self.layers, param.device, param.dtype, label="MOSS")
         for layer in self.layers:
             layer.fuse_projections()
-        if not (int8_turbo or prequantized):
-            return
-        if device_supports_int8_attention(param.device, param.dtype):
-            for layer in self.layers:
-                layer._use_int8_attention = True
+        if int8_turbo:
+            enable_int8_attention(self.layers, param.device, param.dtype, label="MOSS")
 
     def prepare_conditioning(
         self,

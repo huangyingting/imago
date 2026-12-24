@@ -539,3 +539,29 @@ def test_seedvr2_video_autoencoder_accepts_assign_flag():
     for cls in (VideoAutoencoderKL, VideoAutoencoderKLWrapper):
         params = inspect.signature(cls.load_state_dict).parameters
         assert "assign" in params
+
+
+def test_a_promoted_draft_keeps_the_prompt_its_model_rendered(monkeypatch, tmp_path):
+    """A draft whose model expanded the prompt (a Magic Prompt) records the
+    expansion; finishing it keeps that rendered prompt, as an unpromoted
+    render would, instead of the user's."""
+    cfg = config(tmp_path)
+    path = tmp_path / "base.png"
+    Image.new("RGB", (32, 32)).save(path)
+    monkeypatch.setattr(workflow, "preflight", lambda cfg: None)
+    monkeypatch.setattr(workflow.accel, "tune_backends", lambda: None)
+    monkeypatch.setattr(
+        workflow.metadata, "read_generation_manifest",
+        lambda _path: {"prompt": {"positive": "same", "rendered_positive": "an expanded caption"}},
+    )
+    monkeypatch.setattr(workflow, "_run_nondiffusion_enhancements", lambda cfg, plan, image, *_args: image)
+    recorded = {}
+    original = workflow._finished_output
+
+    def finished(*args, **kwargs):
+        recorded.update(kwargs)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(workflow, "_finished_output", finished)
+    workflow.run_workflow(replace(cfg, prompt="same", promote_job_id="old", promote_image=str(path)))
+    assert (recorded["prompt"], recorded["rendered_prompt"]) == ("same", "an expanded caption")

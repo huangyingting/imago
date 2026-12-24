@@ -20,13 +20,13 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Mapping, Sequence
 
 from .backends.base import BACKEND_TOGGLES
-from .backends.registry import registered_descriptors
+from .backends.registry import descriptor_for, registered_descriptors
 from .image_output import OUTPUT_FORMATS
 from .limits import MAX_PROMPT_LENGTH
 from . import restoration
 from .profiles import enhancement_preset_names
 from .fields import bool_field, int_field, text_field, utc_now
-from .validation import conditioning_available
+from .validation import reference_mode_available
 from .state import atomic_write_text
 
 if TYPE_CHECKING:
@@ -439,7 +439,6 @@ def eligible_models_for_template(
     base_config: WorkflowConfig | None = None,
 ) -> list[str]:
     """Return installed models whose declared descriptor satisfies ``template``."""
-    from dataclasses import replace as dc_replace
 
     required_mode = template.required_reference_mode
     eligible: list[str] = []
@@ -470,42 +469,8 @@ def eligible_models_for_template(
         if not (slot_roles <= declared_roles):
             continue
         if base_config is not None:
-            variants = mode_meta.get("variants") or ("",)
-            probe_variant = variants[0] if variants else ""
-            roles_list = [
-                role_meta
-                for role_meta in (mode_meta.get("roles") or ())
-                if isinstance(role_meta, Mapping) and role_meta.get("role")
-            ]
-            probe_refs = tuple(
-                (role_meta["role"], f"{role_meta['role']}-{idx}", "")
-                for role_meta in roles_list
-                for idx in range(int(role_meta.get("min", 0)))
-            )
-            if not probe_refs and roles_list:
-                probe_refs = ((roles_list[0]["role"], f"{roles_list[0]['role']}-0", ""),)
-            probe = dc_replace(
-                base_config,
-                dit_model_name=model,
-                workflow="standard",
-                width=1024,
-                height=1024,
-                steps=int(meta.get("default_steps") or base_config.steps),
-                cfg=float(meta.get("default_cfg") if meta.get("default_cfg") is not None else base_config.cfg),
-                sampler_name=str(meta.get("default_sampler") or base_config.sampler_name),
-                scheduler=str(meta.get("default_scheduler") or base_config.scheduler),
-                decode_vae_name=None,
-                loras=[],
-                seed_variance_strength=0.0,
-                prompt_adherence_strength=0.0,
-                negative_guidance_strength=0.0,
-                visual_relay_mode="off",
-                reference_mode=required_mode,
-                reference_variant=probe_variant,
-                reference_strength=1.0,
-                references=probe_refs,
-            )
-            if not conditioning_available(probe):
+            mode = descriptor_for(meta["id"]).reference_mode(required_mode)
+            if mode is None or not reference_mode_available(base_config, model, mode):
                 continue
         eligible.append(model)
     return eligible

@@ -23,7 +23,7 @@ from torch import Tensor
 
 from ..int8 import (
     ConvRotInt8Linear,
-    device_supports_int8_attention,
+    enable_int8_attention,
     fuse_parallel_linears,
     quantize_turbo,
     scaled_dot_product_attention,
@@ -494,9 +494,9 @@ class QwenImage21Transformer2DModel(nn.Module):
             if converted > 0:
                 for block in self.transformer_blocks:
                     block.img_mlp.update_int8_flags()
-            if device_supports_int8_attention(param.device, dtype):
-                for block in self.transformer_blocks:
-                    block.attn._use_int8_attention = True
+            enable_int8_attention(
+                (block.attn for block in self.transformer_blocks), param.device, dtype, label="Qwen-Image-2.1",
+            )
         return converted
 
     def build_sequence(

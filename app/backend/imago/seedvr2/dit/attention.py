@@ -254,7 +254,7 @@ class FlashAttentionVarlen(nn.Module):
 
     def __init__(self) -> None:
         super().__init__()
-        self.use_int8_attention: bool = False
+        self._use_int8_attention: bool = False
 
     def tflops(self, args, kwargs, output) -> float:
         cu_seqlens_q = kwargs["cu_seqlens_q"]
@@ -266,6 +266,6 @@ class FlashAttentionVarlen(nn.Module):
 
     def forward(self, *args, **kwargs):
         kwargs.pop("deterministic", None)
-        if self.use_int8_attention:
+        if self._use_int8_attention:
             kwargs.setdefault("use_int8_attention", True)
         return sdpa_varlen_func(*args, **kwargs)

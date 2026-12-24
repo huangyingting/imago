@@ -35,7 +35,6 @@ from textwrap import wrap
 from typing import Any
 
 from .profiles import (
-    ENHANCEMENT_SETTING_KEYS,
     CONFIG_SCHEMA,
     DEFAULT_PROFILE,
     DEFAULT_PROFILE_REVISION,
@@ -57,7 +56,6 @@ __all__ = [
     "apply_pipeline_profile",
     "config_options",
     "load_config",
-    "prune_recipe_generation_settings",
     "render_config_template",
     "render_effective_config",
     "write_config_template",
@@ -96,17 +94,6 @@ _RECIPE_PARAMETER_KEYS = {
     "prompt_prefix": "prompt-prefix",
     "loras": "loras",
 }
-#: Settings a recipe owns: its parameters, framing, the stage seeds and every
-#: enhancement setting but the deployment's SeedVR2 FP8 backend.
-_RECIPE_OWNED_CONFIG_KEYS = frozenset({
-    *_RECIPE_PARAMETER_KEYS.values(),
-    "aspect-ratio",
-    "megapixels",
-    "multiple-of",
-    "tiled-redraw-seed",
-    "seedvr2-seed",
-    *(ENHANCEMENT_SETTING_KEYS - {"seedvr2-fp8-backend"}),
-})
 
 _TEMPLATE_SKIP = {
     "help",
@@ -599,53 +586,6 @@ def _backup_config(file: Path) -> Path:
         os.fsync(handle.fileno())
     fsync_directory(file.parent)
     return backup
-
-
-def prune_recipe_generation_settings(
-    path: str | os.PathLike[str],
-    valid: dict[str, str],
-    default_recipe_id: str = "default",
-) -> tuple[str, ...]:
-    """Remove recipe-owned generation values from an operational TOML."""
-
-    file = Path(path).expanduser()
-    raw = _read(file)
-    overrides = raw.pop("pipeline-overrides", {})
-    if not isinstance(overrides, dict):
-        raise ValueError("pipeline-overrides must be a table")
-    removed = tuple(
-        sorted(
-            key
-            for key in _RECIPE_OWNED_CONFIG_KEYS
-            if key in raw or key in overrides
-        )
-    )
-    added_reference = "default-recipe-id" not in raw
-    if not removed and not added_reference:
-        return ()
-    for key in removed:
-        raw.pop(key, None)
-        overrides.pop(key, None)
-    raw["default-recipe-id"] = default_recipe_id
-    rendered = _render_mapping(raw, overrides or None)
-    mode = file.stat().st_mode
-    backup: Path | None = None
-
-    def backup_current(_temporary: Path) -> None:
-        nonlocal backup
-        backup = _backup_config(file)
-
-    atomic_write_text(
-        file,
-        rendered,
-        mode=mode,
-        validate=lambda temporary: load_config(str(temporary), valid),
-        before_replace=backup_current,
-    )
-    return (
-        *removed,
-        *((f"default-recipe-id={default_recipe_id}",) if added_reference else ()),
-    )
 
 
 def apply_pipeline_profile(

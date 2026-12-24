@@ -838,49 +838,55 @@ class Krea2Pipeline(ComponentRuntime):
         prompt_adherence_text_scale: float = 1.0,
         source_cache_key: tuple | None = None,
     ) -> Tensor:
-        """Sample a Krea2 in-context edit from clean source references."""
+        """Sample a Krea2 in-context edit from clean source references, one
+        image per run like every render (``sampling.per_item``)."""
 
-        def make_denoiser(latent_image: Tensor, sigmas: Tensor):
-            options = {
-                "subject_boost": subject_boost,
-                "scene_boost": scene_boost,
-                "subject_boost_mask": subject_boost_mask,
-                "prompt_adherence_strength": prompt_adherence_strength,
-                "prompt_adherence_text_scale": prompt_adherence_text_scale,
-            }
-            projected_key = (
-                source_cache_key,
-                tuple(latent_image.shape),
-                str(latent_image.device),
-            )
-            prepared_sources = self._remembered(
-                "projected_sources", projected_key, source_cache_key is not None,
-                lambda: edit.project_edit_sources(self.dit, source_latents, latent_image),
-            )
-            positive = self._make_edit_denoiser(
-                cond,
-                latent_image,
-                source_latents,
-                prepared_sources=prepared_sources,
-                **options,
-            )
-            negative = (
-                self._make_edit_denoiser(
-                    negative_cond,
+        def make_denoiser_for(item_cond: Tensor, item_negative: Tensor | None):
+            def make_denoiser(latent_image: Tensor, sigmas: Tensor):
+                options = {
+                    "subject_boost": subject_boost,
+                    "scene_boost": scene_boost,
+                    "subject_boost_mask": subject_boost_mask,
+                    "prompt_adherence_strength": prompt_adherence_strength,
+                    "prompt_adherence_text_scale": prompt_adherence_text_scale,
+                }
+                projected_key = (
+                    source_cache_key,
+                    tuple(latent_image.shape),
+                    str(latent_image.device),
+                )
+                prepared_sources = self._remembered(
+                    "projected_sources", projected_key, source_cache_key is not None,
+                    lambda: edit.project_edit_sources(self.dit, source_latents, latent_image),
+                )
+                positive = self._make_edit_denoiser(
+                    item_cond,
                     latent_image,
                     source_latents,
                     prepared_sources=prepared_sources,
                     **options,
                 )
-                if guidance.uses_negative and negative_cond is not None
-                else None
-            )
-            return sampling.guided(positive, negative, guidance, sigmas)
+                negative = (
+                    self._make_edit_denoiser(
+                        item_negative,
+                        latent_image,
+                        source_latents,
+                        prepared_sources=prepared_sources,
+                        **options,
+                    )
+                    if guidance.uses_negative and item_negative is not None
+                    else None
+                )
+                return sampling.guided(positive, negative, guidance, sigmas)
 
-        return self._run_sample(
-            make_denoiser, latent, seed=seed, steps=steps, sampler_name=sampler_name,
+            return make_denoiser
+
+        batch = latent.shape[0]
+        return sampling.per_item(batch, seed, lambda index, item_seed: self._run_sample(
+            make_denoiser_for(sampling.batch_item(cond, index, batch), sampling.batch_item(negative_cond, index, batch)),
+            latent[index : index + 1], seed=item_seed, steps=steps, sampler_name=sampler_name,
             scheduler=scheduler, denoise=1.0, disable_pbar=disable_pbar, latent_is_empty=True,
-        )
+        ))
 
     @torch.no_grad()
     def sample_style_reference(
