@@ -818,7 +818,7 @@ def attach_workflow_job_ids(
             {
                 **item,
                 "job_id": job_id,
-                "job_history": [*item.get("job_history", []), job_id],
+                "job_history": [*item["job_history"], job_id],
             }
             for item, job_id in zip(items, job_ids, strict=True)
         ],
@@ -920,16 +920,16 @@ def summarize_workflow_run(
                     "shot_id": item["shot_id"],
                     "label": item["label"],
                     "prompt": item["prompt"],
-                    "template_prompt": item.get("template_prompt", item["prompt"]),
+                    "template_prompt": item["template_prompt"],
                     "seed": item["seed"],
                     **(
                         {"source_reference_id": item["source_reference_id"]}
                         if "source_reference_id" in item
                         else {}
                     ),
-                    "references": item.get("references", {}),
+                    "references": item["references"],
                     "job_id": job_id,
-                    "attempts": len(item.get("job_history") or ([job_id] if job_id else [])),
+                    "attempts": len(item["job_history"]),
                     "state": state,
                     "error": error,
                     "created_at": created_at,
@@ -958,17 +958,17 @@ def summarize_workflow_run(
         "name": run["name"],
         "template_id": run["template_id"],
         "template_name": run["template_name"],
-        "category": run.get("category", "custom"),
+        "category": run["category"],
         "execution_mode": run["execution_mode"],
-        "required_reference_mode": run.get("required_reference_mode"),
-        "produces": list(run.get("produces") or ()),
+        "required_reference_mode": run["required_reference_mode"],
+        "produces": list(run["produces"]),
         "model": run["model"],
         "output_subdir": run["output_subdir"],
         "created_at": run["created_at"],
-        "slots": run.get("slots", {}),
-        "variables": run.get("variables", {}),
-        "reference_ids": run.get("reference_ids", []),
-        "settings": run.get("settings", {}),
+        "slots": run["slots"],
+        "variables": run["variables"],
+        "reference_ids": run["reference_ids"],
+        "settings": run["settings"],
         "status": status,
         "counts": counts,
     }
