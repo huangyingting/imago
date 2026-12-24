@@ -5,9 +5,12 @@ from imago import accel
 
 
 def _compile(monkeypatch, fn, backend):
-    monkeypatch.setattr(accel.torch.cuda, "is_available", lambda: True)
     monkeypatch.delenv("TORCHDYNAMO_DISABLE", raising=False)
-    return accel.compile_module(fn, backend=backend)
+    # compile_module compiles only on CUDA machines; fake one for that check
+    # alone, so tracing still sees the real devices on a machine without a GPU.
+    with monkeypatch.context() as patch:
+        patch.setattr(accel.torch.cuda, "is_available", lambda: True)
+        return accel.compile_module(fn, backend=backend)
 
 
 def test_compile_module_falls_back_to_eager_on_lazy_compiler_failure(monkeypatch):
