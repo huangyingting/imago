@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { useI18n } from "../../../i18n";
-import { api, errorMessage } from "../../../lib/api";
+import { api, errorMessage, exactSeed } from "../../../lib/api";
 import type {
   WorkflowRunPreview,
   WorkflowRunSettings,
@@ -311,8 +311,7 @@ export function useWorkflowWizard({
       run.referenceResolution.trim() !== ""
         ? Number.parseInt(run.referenceResolution.trim(), 10)
         : null;
-    const parsedSeed =
-      run.baseSeed.trim() !== "" ? Number.parseInt(run.baseSeed.trim(), 10) : null;
+    const parsedSeed = exactSeed(run.baseSeed);
     const parsedStrength =
       run.referenceStrength.trim() !== ""
         ? Number.parseFloat(run.referenceStrength.trim())
@@ -360,9 +359,7 @@ export function useWorkflowWizard({
         ? { reference_strength: parsedStrength }
         : {}),
       seed_strategy: run.seedStrategy,
-      ...(parsedSeed !== null && Number.isFinite(parsedSeed) && parsedSeed >= 0
-        ? { seed: parsedSeed }
-        : {}),
+      ...(parsedSeed !== undefined ? { seed: parsedSeed } : {}),
       toggles: activeToggles,
       draft: effectiveDraft,
       ...(!effectiveDraft &&
@@ -538,9 +535,10 @@ export function useWorkflowWizard({
     if (!built) return;
     // Without a seed of its own, a run draws a new base seed: submit the
     // preview's so the run renders the seeds the review step showed.
+    const previewSeed = exactSeed(preview?.settings.seed);
     const payload =
-      built.settings?.seed === undefined && preview
-        ? { ...built, settings: { ...built.settings, seed: preview.settings.seed } }
+      built.settings?.seed === undefined && previewSeed !== undefined
+        ? { ...built, settings: { ...built.settings, seed: previewSeed } }
         : built;
     setSubmitting(true);
     setSubmitError(null);

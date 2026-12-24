@@ -41,6 +41,16 @@ export function LoraStackEditor({
     [loras, selections],
   );
   const [candidate, setCandidate] = useState("");
+  // Swap two shown members by id: ``selections`` may hold members this
+  // editor does not show (a sweep hides the swept LoRA), so shown positions
+  // are not positions in it.
+  const move = (index: number, offset: -1 | 1) => {
+    const from = selections.findIndex((item) => item.id === selected[index]!.selection.id);
+    const to = selections.findIndex((item) => item.id === selected[index + offset]!.selection.id);
+    const next = [...selections];
+    [next[from], next[to]] = [next[to]!, next[from]!];
+    onChange(next);
+  };
 
   useEffect(() => {
     setCandidate((current) =>
@@ -122,14 +132,7 @@ export function LoraStackEditor({
                     aria-label={t("Move {label} up", {
                       label: targetLabel(target, locale),
                     })}
-                    onClick={() => {
-                      const next = [...selections];
-                      [next[index - 1], next[index]] = [
-                        next[index]!,
-                        next[index - 1]!,
-                      ];
-                      onChange(next);
-                    }}
+                    onClick={() => move(index, -1)}
                   >
                     <ArrowUp size={13} aria-hidden="true" />
                   </button>
@@ -147,14 +150,7 @@ export function LoraStackEditor({
                     aria-label={t("Move {label} down", {
                       label: targetLabel(target, locale),
                     })}
-                    onClick={() => {
-                      const next = [...selections];
-                      [next[index], next[index + 1]] = [
-                        next[index + 1]!,
-                        next[index]!,
-                      ];
-                      onChange(next);
-                    }}
+                    onClick={() => move(index, 1)}
                   >
                     <ArrowDown size={13} aria-hidden="true" />
                   </button>

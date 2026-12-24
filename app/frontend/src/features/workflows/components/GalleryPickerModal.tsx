@@ -1,5 +1,5 @@
 import { Check, LoaderCircle, Search } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Modal } from "../../../components/Modal";
 import { useI18n } from "../../../i18n";
@@ -79,9 +79,13 @@ export function GalleryPickerModal({
     [debouncedQuery],
   );
 
+  // The current search's controller: "Load more" pages share it, so a new
+  // search aborts them instead of appending the old search's results.
+  const searchController = useRef<AbortController | null>(null);
   useEffect(() => {
     if (!open) return;
     const controller = new AbortController();
+    searchController.current = controller;
     void fetchImages(null, true, controller.signal);
     return () => controller.abort();
   }, [open, fetchImages]);
@@ -215,7 +219,7 @@ export function GalleryPickerModal({
                     type="button"
                     className="button button--secondary button--small"
                     disabled={loadingMore}
-                    onClick={() => void fetchImages(nextCursor, false)}
+                    onClick={() => void fetchImages(nextCursor, false, searchController.current?.signal)}
                   >
                     {loadingMore ? t("Loading…") : t("Load more")}
                   </button>

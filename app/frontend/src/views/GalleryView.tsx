@@ -210,6 +210,9 @@ function GalleryViewComponent({
   const headRef = useRef<ReadonlyMap<string, string>>(new Map());
   const inFlightRef = useRef(false);
   const pendingHeadRefreshRef = useRef<{ token: number; preserveTail: boolean } | null>(null);
+  // Runs an update parked while another fetch was in flight; every fetch
+  // calls it when it finishes, a "load more" page included.
+  const drainPendingRefreshRef = useRef<(() => void) | null>(null);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   const observerRef = useRef<IntersectionObserver | null>(null);
   const activeOrigin = origin === "all" ? undefined : origin;
@@ -668,12 +671,15 @@ function GalleryViewComponent({
           handledUpdateRef.current = Math.max(handledUpdateRef.current, token);
           onUpdateHandled?.(token);
         }
-        const pending = pendingHeadRefreshRef.current;
-        if (pending && pending.token > handledUpdateRef.current) {
-          pendingHeadRefreshRef.current = null;
-          runUpdateFetch(pending.token, pending.preserveTail);
-        }
+        drainPendingRefreshRef.current?.();
       });
+    };
+    drainPendingRefreshRef.current = () => {
+      const pending = pendingHeadRefreshRef.current;
+      if (pending && pending.token > handledUpdateRef.current) {
+        pendingHeadRefreshRef.current = null;
+        runUpdateFetch(pending.token, pending.preserveTail);
+      }
     };
     runUpdateFetch(update.token, update.preserveTail);
   }, [
@@ -742,7 +748,7 @@ function GalleryViewComponent({
       (entries) => {
         const { nextCursor: cursor, canLoadMore: ready } = readyRef.current;
         if (entries.some((entry) => entry.isIntersecting) && cursor && ready) {
-          void fetchPage(cursor, false);
+          void fetchPage(cursor, false).then(() => drainPendingRefreshRef.current?.());
         }
       },
       { rootMargin: "900px 0px" },
@@ -763,7 +769,7 @@ function GalleryViewComponent({
       return;
     }
     if (node.getBoundingClientRect().top <= window.innerHeight + 900) {
-      void fetchPage(nextCursor, false);
+      void fetchPage(nextCursor, false).then(() => drainPendingRefreshRef.current?.());
     }
   }, [canLoadMore, fetchPage, images.length, nextCursor]);
 

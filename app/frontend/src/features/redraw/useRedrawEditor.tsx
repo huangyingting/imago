@@ -11,7 +11,7 @@ import {
 import { type SelectOption } from "../../components/Select";
 import { lockScroll, unlockScroll } from "../../hooks/useOverlay";
 import { useI18n } from "../../i18n";
-import { api, errorMessage } from "../../lib/api";
+import { api, errorMessage, exactSeed } from "../../lib/api";
 import { type CanvasRect, canvasPngDataUrl, loadImage, newCanvas } from "../../lib/canvas";
 import {
   MaskHistory,
@@ -222,6 +222,10 @@ export function useRedrawEditor({
   }, []);
 
   // Load capabilities and existing identity references on mount
+  // The language only words a load error; switching it must not reload
+  // capabilities and reset the editor mid-edit.
+  const localeRef = useRef(locale);
+  localeRef.current = locale;
   useEffect(() => {
     const controller = new AbortController();
     api
@@ -261,7 +265,7 @@ export function useRedrawEditor({
       })
       .catch((error) => {
         if (controller.signal.aborted) return;
-        setCapabilitiesError(errorMessage(error, locale));
+        setCapabilitiesError(errorMessage(error, localeRef.current));
       });
 
     api
@@ -274,7 +278,7 @@ export function useRedrawEditor({
       });
 
     return () => controller.abort();
-  }, [locale]);
+  }, []);
 
   // Keep selected model valid whenever mode changes
   useEffect(() => {
@@ -853,11 +857,11 @@ export function useRedrawEditor({
   );
 
   // Execute targeted redraw
-  const handleRedraw = useCallback(async () => {
+  const runRedraw = useCallback(async () => {
     if (!canRedraw) return;
 
     // Seeds reach 2^64 - 1, beyond a JavaScript number's exact range.
-    const parsedSeed = /^\d+$/.test(seedInput.trim()) ? BigInt(seedInput.trim()) : undefined;
+    const parsedSeed = exactSeed(seedInput);
 
     const sharedItemParams: Omit<RegionRedrawItemRequest, "mask_png" | "bbox" | "label"> = {
       mode,
@@ -956,6 +960,19 @@ export function useRedrawEditor({
     stepsCount,
     t,
   ]);
+
+  // A ref, not state: two quick clicks arrive before a re-render would
+  // disable the button, and the mask is exported before the request starts.
+  const redrawStarted = useRef(false);
+  const handleRedraw = useCallback(async () => {
+    if (redrawStarted.current) return;
+    redrawStarted.current = true;
+    try {
+      await runRedraw();
+    } finally {
+      redrawStarted.current = false;
+    }
+  }, [runRedraw]);
 
   // Save current redraw preview into Gallery
   const handleSaveToGallery = useCallback(async () => {

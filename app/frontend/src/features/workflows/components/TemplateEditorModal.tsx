@@ -10,6 +10,7 @@ import type {
   WorkflowSeedStrategy,
   WorkflowTemplate,
   WorkflowTemplateCategory,
+  WorkflowTemplateDefaults,
   WorkflowTemplateDraft,
   WorkflowTemplateI18n,
   WorkflowTemplateVariableOption,
@@ -19,6 +20,16 @@ import {
   availableReferenceModes,
 } from "../domain";
 import { ShotAspectSelect } from "./ShotAspectSelect";
+
+/** The template defaults this editor shows; it saves every other one as it was. */
+const EDITED_DEFAULTS = new Set([
+  "use_source_size",
+  "width",
+  "height",
+  "reference_variant",
+  "reference_strength",
+  "seed_strategy",
+]);
 
 interface SlotDraft {
   key: string;
@@ -227,6 +238,8 @@ export function TemplateEditorModal({
   );
   const [producesText, setProducesText] = useState("");
   const [acceptsText, setAcceptsText] = useState("");
+  // The defaults the editor does not expose, kept as the template had them.
+  const [preservedDefaults, setPreservedDefaults] = useState<WorkflowTemplateDefaults>({});
   const [preservedI18n, setPreservedI18n] = useState<
     WorkflowTemplateI18n | undefined
   >(undefined);
@@ -309,9 +322,15 @@ export function TemplateEditorModal({
       );
       setDefaultPrompt(seedSource.default_prompt ?? "");
       const defaults = seedSource.defaults ?? {};
+      setPreservedDefaults(
+        Object.fromEntries(
+          Object.entries(defaults).filter(([key]) => !EDITED_DEFAULTS.has(key)),
+        ) as WorkflowTemplateDefaults,
+      );
       setUseSourceSize(Boolean(defaults.use_source_size));
-      setWidth(String(defaults.width ?? 1024));
-      setHeight(String(defaults.height ?? 1536));
+      // A template without a size renders at the model's; leave it unset.
+      setWidth(defaults.width != null ? String(defaults.width) : "");
+      setHeight(defaults.height != null ? String(defaults.height) : "");
       setReferenceVariant(defaults.reference_variant ?? "");
       setReferenceStrength(
         defaults.reference_strength != null
@@ -328,6 +347,7 @@ export function TemplateEditorModal({
       setReferenceMode(initialRefMode?.id ?? "");
       setProducesText("");
       setAcceptsText("any");
+      setPreservedDefaults({});
       setPreservedI18n(undefined);
       setSlots(
         defaultSlotsForMode(
@@ -511,6 +531,7 @@ export function TemplateEditorModal({
         ? { default_prompt: defaultPrompt.trim() }
         : {}),
       defaults: {
+        ...preservedDefaults,
         use_source_size: useSourceSize,
         ...(!useSourceSize &&
         Number.isFinite(parsedWidth) &&
