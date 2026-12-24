@@ -86,6 +86,7 @@ def test_krea2_refines_a_frame_like_every_model():
     from imago.backends.krea2_contract import DESCRIPTOR
     from imago.backends.krea2_pipeline import Krea2Pipeline
     from imago.backends.refine_tiling import redraw
+    from imago.backends.render_planning import GuidancePlan
     from imago.tiled_redraw import TiledRedrawParams
 
     sampled = []
@@ -102,7 +103,7 @@ def test_krea2_refines_a_frame_like_every_model():
     image = torch.rand(1, 64, 96, 3)
     params = TiledRedrawParams(upscale_by=1.5, seed=11, steps=8, denoise=0.3, order="linear", sampler_name="euler", scheduler="simple")
 
-    out = redraw(DESCRIPTOR.refine_tiling, pipe, RedrawRequest(image, "cond", None, None, params))
+    out = redraw(DESCRIPTOR.refine_tiling, pipe, RedrawRequest(image, "cond", None, None, params, GuidancePlan()))
 
     # Like every other backend, a canvas within the declared limit is one pass.
     assert out.shape == (1, 96, 144, 3)

@@ -19,6 +19,7 @@ if TYPE_CHECKING:
     from ..planning import ExecutionPlan
     from ..workflow_config import WorkflowConfig
     from ..tiled_redraw import TiledRedrawParams
+    from .render_planning import GuidancePlan
 
 #: ``stage(name)`` returns a context manager that records one timed stage.
 StageTimer = Callable[[str], AbstractContextManager[None]]
@@ -736,6 +737,11 @@ class BackendDescriptor:
         unknown_features = set(self.features) - FEATURES
         if unknown_features:
             raise ValueError(f"unknown backend features: {sorted(unknown_features)}")
+        if self.implements("negative_guidance") != (GUIDANCE_EARLY_NEGATIVE[0] in self.guidance_modes):
+            raise ValueError(
+                f"backend {self.backend_id!r}: the negative_guidance feature and the "
+                f"{GUIDANCE_EARLY_NEGATIVE[0]} guidance mode must be declared together"
+            )
         if not self.samplers or not self.schedulers:
             raise ValueError(f"backend {self.backend_id!r} must declare its samplers and schedulers")
         for sampler, scheduler in (
@@ -1037,9 +1043,8 @@ class RenderRequest:
 
     @property
     def uses_negative(self) -> bool:
-        """Whether guidance reads the negative prompt: CFG other than 1 or
-        negative-conditioning guidance."""
-        return self.plan.render.denoise.cfg != 1.0 or bool(self.inputs.negative_guidance_strength)
+        """Whether the plan's guidance reads the negative prompt."""
+        return self.plan.render.denoise.guidance.uses_negative
 
 
 @dataclass(frozen=True)
@@ -1062,11 +1067,9 @@ class RedrawRequest:
     negative: Any
     upscale_model: Any
     params: TiledRedrawParams
-    negative_guidance_strength: float = 0.0
-    negative_guidance_steps: int = 5
+    #: The guidance of ``params.cfg`` on the refine model (its ``cfg_cutoff``).
+    guidance: GuidancePlan
     vae_degrid: bool = True
-    #: The refine model's ``BackendDescriptor.cfg_cutoff``.
-    cfg_cutoff: float = 1.0
 
 
 @dataclass(frozen=True)
@@ -1075,24 +1078,18 @@ class RefineSettings:
 
     steps: int
     denoise: float
-    cfg: float
+    guidance: GuidancePlan
     sampler: str
     scheduler: str
     degrid: bool = True
-    negative_guidance_strength: float = 0.0
-    negative_guidance_steps: int = 5
-    cfg_cutoff: float = 1.0
 
     @classmethod
     def from_request(cls, request: RedrawRequest) -> RefineSettings:
         params = request.params
         return cls(
-            steps=params.steps, denoise=params.denoise, cfg=params.cfg,
+            steps=params.steps, denoise=params.denoise, guidance=request.guidance,
             sampler=params.sampler_name, scheduler=params.scheduler,
             degrid=request.vae_degrid,
-            negative_guidance_strength=request.negative_guidance_strength,
-            negative_guidance_steps=request.negative_guidance_steps,
-            cfg_cutoff=request.cfg_cutoff,
         )
 
 

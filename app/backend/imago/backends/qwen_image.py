@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from collections.abc import Hashable
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Sequence
 
@@ -34,7 +35,7 @@ from .component_backend import ComponentBackend, RuntimeSession
 from .base import RefineSettings, RenderRequest, StageTimer, progress_label
 from .configuration import RuntimeEnvironment, bundle_assets, runtime_settings, settings_options
 from .qwen_image_contract import DENOISE_PROGRAM_ID, DESCRIPTOR
-from .render_planning import CompiledRender, single_pass
+from .render_planning import CompiledRender, GuidancePlan, single_pass
 
 
 if TYPE_CHECKING:
@@ -410,14 +411,13 @@ class QwenImageRuntime(ComponentRuntime):
         width: int,
         height: int,
         steps: int,
-        cfg: float,
+        guidance: GuidancePlan,
         sampler_name: str,
         scheduler: str,
         seed: int,
         batch_size: int = 1,
         init_latent: Tensor | None = None,
         denoise: float = 1.0,
-        cfg_cutoff: float = 1.0,
     ) -> Tensor:
         batch = init_latent.shape[0] if init_latent is not None else batch_size
         accel.tune_backends()
@@ -429,10 +429,8 @@ class QwenImageRuntime(ComponentRuntime):
             scheduler, width, height, steps, denoise=denoise,
         )
         sigmas = sigmas.to(device)
-        guided = sampling.guided_steps(sigmas, cfg_cutoff)
         scale = DESCRIPTOR.latent_downsample
         refs = tuple(ref.to(device=device, dtype=dtype) for ref in ref_latents)
-        cfg_val = float(cfg)
 
         def render(index: int, item_seed: int) -> Tensor:
             latent_image = (
@@ -446,34 +444,26 @@ class QwenImageRuntime(ComponentRuntime):
             pos_cond = sampling.batch_item(positive, index, batch).to(device=device, dtype=dtype)
             neg_cond = (
                 sampling.batch_item(negative, index, batch).to(device=device, dtype=dtype)
-                if negative is not None and cfg_val != 1.0 else None
+                if negative is not None and guidance.uses_negative else None
             )
             with prefix_kv_cache() as kv_cache:
-                def velocity(x_in: Tensor, sigma: Tensor) -> Tensor:
-                    sigma_1d = sigma.reshape(-1)
-                    x_cast = x_in.to(dtype)
-                    pred_pos = dit(
-                        x_cast,
-                        sigma_1d,
-                        pos_cond,
+                def predict(x_in: Tensor, sigma: Tensor, *, cond: Tensor, slots: Sequence[int], key: str) -> Tensor:
+                    return dit(
+                        x_in.to(dtype),
+                        sigma.reshape(-1),
+                        cond,
                         ref_latents=refs,
-                        image_slots=image_slots,
+                        image_slots=slots,
                         prefix_cache=kv_cache,
-                        cache_key="pos",
+                        cache_key=key,
                     ).float()
-                    if neg_cond is not None and sampling.within_step_bounds(sigma, guided):
-                        pred_neg = dit(
-                            x_cast,
-                            sigma_1d,
-                            neg_cond,
-                            ref_latents=refs,
-                            image_slots=negative_image_slots,
-                            prefix_cache=kv_cache,
-                            cache_key="neg",
-                        ).float()
-                        return sampling.cfg_combine(pred_pos, pred_neg, cfg_val)
-                    return pred_pos
 
+                velocity = sampling.guided(
+                    partial(predict, cond=pos_cond, slots=image_slots, key="pos"),
+                    partial(predict, cond=neg_cond, slots=negative_image_slots, key="neg")
+                    if neg_cond is not None else None,
+                    guidance, sigmas,
+                )
                 return sampling.sample(
                     velocity, noise, latent_image, sigmas, sampler_name, model_sampling,
                     seed=item_seed, disable_pbar=True,
@@ -499,13 +489,12 @@ class QwenImageRuntime(ComponentRuntime):
             width=width,
             height=height,
             steps=settings.steps,
-            cfg=settings.cfg,
+            guidance=settings.guidance,
             sampler_name=settings.sampler,
             scheduler=settings.scheduler,
             seed=seed,
             init_latent=self.encode_vae(frame),
             denoise=settings.denoise,
-            cfg_cutoff=settings.cfg_cutoff,
         )
         # decode_vae adds alpha whenever the decode is not fully opaque.
         return self.decode_vae(samples, degrid=settings.degrid)[..., :3]
@@ -574,10 +563,9 @@ class QwenImageBackend(ComponentBackend):
                 "width": width,
                 "height": height,
                 "steps": denoise.steps,
-                "cfg": float(denoise.cfg),
+                "guidance": denoise.guidance,
                 "sampler_name": denoise.sampler,
                 "scheduler": denoise.scheduler,
-                "cfg_cutoff": denoise.guidance.cutoff,
                 "batch_size": request.plan.intent.batch_size,
             },
             decode_args={"preserve_alpha": preserve_alpha, "degrid": inputs.vae_degrid},

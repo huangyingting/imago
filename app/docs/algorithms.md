@@ -478,11 +478,12 @@ A model's contract may end CFG early (`BackendDescriptor.cfg_cutoff`, the share
 of executed steps guided; `1` guides every step). Qwen-Image 2.1 and
 Ideogram 4.6 declare `0.75`: their last quarter of steps runs the positive
 prediction alone, which avoids halos and skips a quarter of the negative
-passes. The render plan records the cutoff in its guidance, redraws apply the
-refine model's, and every sampler takes the guided steps from
-`sampling.guided_steps`. A step window spans `(sigmas[k + 1], sigmas[k]]` for
-step `k`, so it counts steps rather than model calls whatever the sampler
-evaluates inside a step.
+passes. Z-Image declares `0.5`. The render plan records the cutoff in its
+`GuidancePlan`, redraws build theirs with the refine model's
+(`render_planning.guidance_plan`), and every runtime composes its positive and
+negative predictions with `sampling.guided` from that plan. A step window spans
+`(sigmas[k + 1], sigmas[k]]` for step `k`, so it counts steps rather than model
+calls whatever the sampler evaluates inside a step.
 
 Negative-conditioning guidance is an independent configuration mode:
 
@@ -498,6 +499,11 @@ prediction directly. Strength
 while keeping the positive evaluation and additional negative-conditioning
 guidance amount
 explicit. Strength `0` skips every negative pass. This mode requires `cfg = 1`.
+It is the plan's `early_negative` guidance, which `sampling.guided` runs as CFG
+at `1 + strength` over its window, and the shared single-pass compiler plans
+it from the request. A model supports it by declaring the `negative_guidance`
+feature with the `early_negative` guidance mode and its contract, without
+runtime code.
 
 ## Identity Edit
 

@@ -2,12 +2,10 @@
 
 from __future__ import annotations
 
-import math
 import threading
 from collections.abc import Callable, Hashable, Iterable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
-from numbers import Real
 from pathlib import Path
 
 import torch
@@ -23,7 +21,7 @@ from ..models.qwen_chat import IMAGE_SLOT, chat_template
 from ..components import COMPONENTS, Component, ComponentCache, ComponentRuntime, model_part
 from .base import RefineSettings
 from .configuration import settings_options
-from .render_planning import RuntimeAdapterWindow, adapter_windows
+from .render_planning import GuidancePlan, RuntimeAdapterWindow, adapter_windows
 from .krea2_contract import DESCRIPTOR, IDENTITY_EDIT_SYSTEM_PROMPT, PROMPT_SYSTEM, SHIFT, bundled_asset
 from ..lru import LruCache, tensor_version
 
@@ -468,7 +466,7 @@ class Krea2Pipeline(ComponentRuntime):
                 latent,
                 seed,
                 denoise.steps,
-                denoise.cfg,
+                denoise.guidance,
                 denoise.sampler,
                 denoise.scheduler,
                 negative_cond=negative,
@@ -478,21 +476,15 @@ class Krea2Pipeline(ComponentRuntime):
                 prompt_adherence_strength=cfg.prompt_adherence_strength,
                 prompt_adherence_text_scale=cfg.prompt_adherence_text_scale,
                 source_cache_key=(request.reference_keys, width, height),
-                negative_guidance_strength=cfg.negative_guidance_strength,
-                negative_guidance_steps=cfg.negative_guidance_steps,
-                cfg_cutoff=denoise.guidance.cutoff,
             )
         return self.sample(
-            conditioning, latent, seed, denoise.steps, denoise.cfg,
+            conditioning, latent, seed, denoise.steps, denoise.guidance,
             denoise.sampler, denoise.scheduler,
             latent_is_empty=True,
             prompt_adherence_strength=cfg.prompt_adherence_strength,
             prompt_adherence_text_scale=cfg.prompt_adherence_text_scale,
             negative_cond=negative,
-            negative_guidance_strength=cfg.negative_guidance_strength,
-            negative_guidance_steps=cfg.negative_guidance_steps,
             runtime_adapter_windows=adapter_windows(request.plan.render.denoise),
-            cfg_cutoff=denoise.guidance.cutoff,
         )
 
     @staticmethod
@@ -550,16 +542,13 @@ class Krea2Pipeline(ComponentRuntime):
             self.encode_vae(frame),
             seed=seed,
             steps=settings.steps,
-            cfg=settings.cfg,
+            guidance=settings.guidance,
             sampler_name=settings.sampler,
             scheduler=settings.scheduler,
             denoise=settings.denoise,
             disable_pbar=True,
             latent_is_empty=False,
             negative_cond=negative,
-            negative_guidance_strength=settings.negative_guidance_strength,
-            negative_guidance_steps=settings.negative_guidance_steps,
-            cfg_cutoff=settings.cfg_cutoff,
         )
         return self.decode_vae(samples, degrid=settings.degrid)
 
@@ -737,77 +726,6 @@ class Krea2Pipeline(ComponentRuntime):
 
         return denoise
 
-    @staticmethod
-    def _guided_denoiser(positive, negative, cfg: float, sigmas: Tensor, cutoff: float = 1.0):
-        """CFG over the first ``cutoff`` share of the steps, the positive
-        prediction alone after."""
-        guided = sampling.guided_steps(sigmas, cutoff)
-
-        def denoise(x: Tensor, sigma: Tensor) -> Tensor:
-            if not sampling.within_step_bounds(sigma, guided):
-                return positive(x, sigma)
-            negative_output = negative(x, sigma)
-            positive_output = positive(x, sigma)
-            return sampling.cfg_combine(positive_output, negative_output, cfg)
-
-        return denoise
-
-    @staticmethod
-    def _negative_conditioning_denoiser(
-        positive,
-        negative,
-        strength: float,
-        guidance_steps: int,
-        sigmas: Tensor,
-    ):
-        """Push away from ``negative`` for the first ``guidance_steps`` steps."""
-        bounds = sampling.step_bounds(sigmas, 0, min(guidance_steps, len(sigmas) - 1))
-
-        def denoise(x: Tensor, sigma: Tensor) -> Tensor:
-            if not sampling.within_step_bounds(sigma, bounds):
-                return positive(x, sigma)
-            negative_output = negative(x, sigma)
-            positive_output = positive(x, sigma)
-            return positive_output + strength * (
-                positive_output - negative_output
-            )
-
-        return denoise
-
-    @staticmethod
-    def _validate_guidance_settings(
-        cfg: float,
-        negative_cond: Tensor | None,
-        negative_guidance_strength: float,
-        negative_guidance_steps: int,
-    ) -> None:
-        strength = negative_guidance_strength
-        if (
-            isinstance(strength, bool)
-            or not isinstance(strength, Real)
-            or not math.isfinite(strength)
-            or not 0 <= strength <= 1
-        ):
-            raise ValueError(
-                "negative-conditioning guidance strength must be between 0 and 1"
-            )
-        if cfg != 1.0 and strength:
-            raise ValueError(
-                "negative-conditioning guidance requires cfg=1"
-            )
-        if (cfg != 1.0 or strength) and negative_cond is None:
-            raise ValueError(
-                "guided sampling requires negative conditioning"
-            )
-        if strength and (
-            isinstance(negative_guidance_steps, bool)
-            or not isinstance(negative_guidance_steps, int)
-            or negative_guidance_steps <= 0
-        ):
-            raise ValueError(
-                "negative-conditioning guidance steps must be a positive integer"
-            )
-
     def _run_sample(
         self,
         make_denoiser,
@@ -855,7 +773,7 @@ class Krea2Pipeline(ComponentRuntime):
         latent: Tensor,
         seed: int,
         steps: int,
-        cfg: float,
+        guidance: GuidancePlan,
         sampler_name: str,
         scheduler: str,
         *,
@@ -865,20 +783,10 @@ class Krea2Pipeline(ComponentRuntime):
         prompt_adherence_strength: float = 0.0,
         prompt_adherence_text_scale: float = 1.0,
         negative_cond: Tensor | None = None,
-        negative_guidance_strength: float = 0.0,
-        negative_guidance_steps: int = 0,
         runtime_adapter_windows: tuple[RuntimeAdapterWindow, ...] = (),
-        cfg_cutoff: float = 1.0,
     ) -> Tensor:
         """Sample a latent batch from ``latent`` (an empty latent for a
-        render, an encoded image for a redraw). ``negative_guidance_steps``
-        matters only with a ``negative_guidance_strength``."""
-        self._validate_guidance_settings(
-            cfg,
-            negative_cond,
-            negative_guidance_strength,
-            negative_guidance_steps,
-        )
+        render, an encoded image for a redraw) with ``guidance``."""
         batch = latent.shape[0]
 
         def make_denoiser_for(item_cond: Tensor, item_negative: Tensor | None):
@@ -889,23 +797,17 @@ class Krea2Pipeline(ComponentRuntime):
                     prompt_adherence_strength,
                     prompt_adherence_text_scale,
                 )
-                if cfg == 1.0 and not negative_guidance_strength:
-                    return positive
-                negative = self._make_denoiser(
-                    item_negative,
-                    latent_image,
-                    prompt_adherence_strength,
-                    prompt_adherence_text_scale,
-                )
-                if negative_guidance_strength:
-                    return self._negative_conditioning_denoiser(
-                        positive,
-                        negative,
-                        negative_guidance_strength,
-                        negative_guidance_steps,
-                        sigmas,
+                negative = (
+                    self._make_denoiser(
+                        item_negative,
+                        latent_image,
+                        prompt_adherence_strength,
+                        prompt_adherence_text_scale,
                     )
-                return self._guided_denoiser(positive, negative, cfg, sigmas, cfg_cutoff)
+                    if guidance.uses_negative and item_negative is not None
+                    else None
+                )
+                return sampling.guided(positive, negative, guidance, sigmas)
 
             return make_denoiser
 
@@ -985,7 +887,7 @@ class Krea2Pipeline(ComponentRuntime):
         latent: Tensor,
         seed: int,
         steps: int,
-        cfg: float,
+        guidance: GuidancePlan,
         sampler_name: str,
         scheduler: str,
         *,
@@ -997,17 +899,8 @@ class Krea2Pipeline(ComponentRuntime):
         prompt_adherence_strength: float = 0.0,
         prompt_adherence_text_scale: float = 1.0,
         source_cache_key: tuple | None = None,
-        negative_guidance_strength: float = 0.0,
-        negative_guidance_steps: int = 0,
-        cfg_cutoff: float = 1.0,
     ) -> Tensor:
         """Sample a Krea2 in-context edit from clean source references."""
-        self._validate_guidance_settings(
-            cfg,
-            negative_cond,
-            negative_guidance_strength,
-            negative_guidance_steps,
-        )
 
         def make_denoiser(latent_image: Tensor, sigmas: Tensor):
             options = {
@@ -1033,24 +926,18 @@ class Krea2Pipeline(ComponentRuntime):
                 prepared_sources=prepared_sources,
                 **options,
             )
-            if cfg == 1.0 and not negative_guidance_strength:
-                return positive
-            negative = self._make_edit_denoiser(
-                negative_cond,
-                latent_image,
-                source_latents,
-                prepared_sources=prepared_sources,
-                **options,
-            )
-            if negative_guidance_strength:
-                return self._negative_conditioning_denoiser(
-                    positive,
-                    negative,
-                    negative_guidance_strength,
-                    negative_guidance_steps,
-                    sigmas,
+            negative = (
+                self._make_edit_denoiser(
+                    negative_cond,
+                    latent_image,
+                    source_latents,
+                    prepared_sources=prepared_sources,
+                    **options,
                 )
-            return self._guided_denoiser(positive, negative, cfg, sigmas, cfg_cutoff)
+                if guidance.uses_negative and negative_cond is not None
+                else None
+            )
+            return sampling.guided(positive, negative, guidance, sigmas)
 
         return self._run_sample(
             make_denoiser, latent, seed=seed, steps=steps, sampler_name=sampler_name,

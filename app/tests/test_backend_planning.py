@@ -265,8 +265,8 @@ def test_krea_samples_the_plans_program_not_the_requested_sampling():
         def empty_latent(self, width, height, batch_size):
             return None
 
-        def sample(self, conditioning, latent, seed, steps, cfg_scale, sampler, scheduler, **_options):
-            calls.append((steps, cfg_scale, sampler, scheduler))
+        def sample(self, conditioning, latent, seed, steps, guidance, sampler, scheduler, **_options):
+            calls.append((steps, guidance.scale, sampler, scheduler))
             return "samples"
 
     request = RenderRequest(

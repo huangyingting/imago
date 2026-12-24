@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -19,7 +20,7 @@ from .component_backend import ComponentBackend, RuntimeSession
 from .base import RefineSettings, RenderRequest, StageTimer
 from .configuration import RuntimeEnvironment, bundle_assets, runtime_settings, settings_options
 from .z_image_contract import DENOISE_PROGRAM_ID, DESCRIPTOR, SAMPLER, SCHEDULER
-from .render_planning import CompiledRender, single_pass
+from .render_planning import CompiledRender, GuidancePlan, single_pass
 from ..int8 import device_supports_int8_attention, fuse_parallel_linears, quantize_turbo, scaled_dot_product_attention
 
 
@@ -361,17 +362,16 @@ class ZImageRuntime(ComponentRuntime):
         seed: int,
         batch_size: int,
         negative: list[Tensor] | None = None,
-        cfg: float = 1.0,
+        guidance: GuidancePlan = GuidancePlan(),
         sampler_name: str = SAMPLER,
         scheduler: str = SCHEDULER,
         init_latent: Tensor | None = None,
         denoise: float = 1.0,
-        cfg_cutoff: float = DESCRIPTOR.cfg_cutoff,
     ) -> Tensor:
         """Sample the whole batch in one DiT call per step (the transformer
-        takes a list of images); supports multi-sampler/scheduler schedules,
-        optional tapered CFG via ``cfg_cutoff``, and partial denoise redraws
-        from ``init_latent``."""
+        takes a list of images) with ``guidance``; supports
+        multi-sampler/scheduler schedules and partial denoise redraws from
+        ``init_latent``."""
         dit = self.dit
         device = self.models.device
         scale = DESCRIPTOR.latent_downsample * 2
@@ -384,22 +384,11 @@ class ZImageRuntime(ComponentRuntime):
             init_latent.to(device=device, dtype=torch.float32) if init_latent is not None
             else torch.zeros_like(noise)
         )
-        conditioning = (
-            list(prompt_embeds) if len(prompt_embeds) == batch_size
-            else [embeds for embeds in prompt_embeds for _ in range(batch_size)]
-        )
-        cfg_val = float(cfg)
-        use_cfg = cfg_val != 1.0 and negative is not None
-        neg_conditioning = (
-            (
-                list(negative) if len(negative) == batch_size
-                else [embeds for embeds in negative for _ in range(batch_size)]
-            )
-            if use_cfg
-            else None
-        )
+
+        def batched(embeds: list[Tensor]) -> list[Tensor]:
+            return list(embeds) if len(embeds) == batch_size else [item for item in embeds for _ in range(batch_size)]
+
         sigmas = build_z_image_sigmas(self._model_sampling, scheduler, steps, denoise=denoise).to(device)
-        guided = sampling.guided_steps(sigmas, cfg_cutoff) if use_cfg else (None, None)
 
         def predict(x: Tensor, sigma: Tensor, cond: list[Tensor]) -> Tensor:
             timestep = (1000 - sigma * 1000) / 1000
@@ -409,13 +398,11 @@ class ZImageRuntime(ComponentRuntime):
             # The model predicts the direction toward the noise.
             return -torch.stack([item.float() for item in output]).squeeze(2)
 
-        def velocity(x: Tensor, sigma: Tensor) -> Tensor:
-            pos = predict(x, sigma, conditioning)
-            if neg_conditioning is not None and sampling.within_step_bounds(sigma, guided):
-                neg = predict(x, sigma, neg_conditioning)
-                return sampling.cfg_combine(pos, neg, cfg_val)
-            return pos
-
+        velocity = sampling.guided(
+            partial(predict, cond=batched(prompt_embeds)),
+            partial(predict, cond=batched(negative)) if negative is not None else None,
+            guidance, sigmas,
+        )
         return sampling.sample(
             velocity, noise, latent_image, sigmas, sampler_name,
             self._model_sampling, seed=seed, disable_pbar=True,
@@ -460,12 +447,11 @@ class ZImageRuntime(ComponentRuntime):
             seed=seed,
             batch_size=batch,
             negative=negative,
-            cfg=settings.cfg,
+            guidance=settings.guidance,
             sampler_name=settings.sampler,
             scheduler=settings.scheduler,
             init_latent=self.encode_vae(frame),
             denoise=settings.denoise,
-            cfg_cutoff=settings.cfg_cutoff,
         )
         return self.decode_vae(samples)
 
@@ -501,9 +487,8 @@ class ZImageBackend(ComponentBackend):
                 "steps": denoise.steps,
                 "batch_size": request.plan.intent.batch_size,
                 "negative": negative_embeds,
-                "cfg": float(denoise.cfg),
+                "guidance": denoise.guidance,
                 "sampler_name": denoise.sampler,
                 "scheduler": denoise.scheduler,
-                "cfg_cutoff": denoise.guidance.cutoff,
             },
         )

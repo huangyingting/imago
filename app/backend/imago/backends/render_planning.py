@@ -69,6 +69,11 @@ class GuidancePlan:
         if not self.mode:
             raise ValueError("guidance mode is required")
 
+    @property
+    def uses_negative(self) -> bool:
+        """Whether the denoiser reads a negative prediction."""
+        return self.mode != "none"
+
     def as_json(self) -> dict[str, Any]:
         payload: dict[str, Any] = {"mode": self.mode, "scale": self.scale}
         if self.cutoff < 1:
@@ -79,6 +84,19 @@ class GuidancePlan:
                 negative_steps=self.negative_steps,
             )
         return payload
+
+
+def guidance_plan(
+    scale: float, *, cutoff: float = 1.0, negative_strength: float = 0.0, negative_steps: int = 0,
+) -> GuidancePlan:
+    """CFG at ``scale`` over the first ``cutoff`` share of the steps (none at
+    scale 1), or, given a ``negative_strength``, negative-conditioning
+    guidance over the first ``negative_steps``."""
+    if negative_strength:
+        return GuidancePlan("early_negative", scale, negative_strength, negative_steps)
+    if scale != 1:
+        return GuidancePlan("cfg", scale, cutoff=cutoff)
+    return GuidancePlan("none", 1.0)
 
 
 @dataclass(frozen=True)
@@ -158,9 +176,9 @@ def single_pass(
     adapters: tuple[AdapterPlan, ...] = (),
 ) -> CompiledRender:
     """One denoise program over every step: edit conditioning when the
-    request has references, else text; CFG guidance whenever the scale is
-    not 1. ``cfg_scale``, ``sampler`` and ``scheduler`` default to the
-    request's."""
+    request has references, else text; the request's negative-conditioning
+    guidance, else CFG whenever the scale is not 1. ``cfg_scale``,
+    ``sampler`` and ``scheduler`` default to the request's."""
     roles = reference_roles(cfg)
     scale = cfg.cfg if cfg_scale is None else cfg_scale
     return CompiledRender(
@@ -168,7 +186,11 @@ def single_pass(
         DenoiseProgram(
             program_id, 1, sampler or cfg.sampler_name, scheduler or cfg.scheduler, cfg.steps, scale,
             (DenoisePhase(0, cfg.steps),),
-            guidance=GuidancePlan("cfg" if scale != 1 else "none", scale),
+            guidance=guidance_plan(
+                scale,
+                negative_strength=cfg.negative_guidance_strength,
+                negative_steps=min(cfg.negative_guidance_steps, cfg.steps),
+            ),
         ),
         adapters,
     )

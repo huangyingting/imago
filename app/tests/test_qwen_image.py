@@ -22,6 +22,7 @@ from imago.backends.qwen_image_contract import (
     REMOVE_BACKGROUND_PROMPT,
 )
 from imago.backends.registry import descriptor_for
+from imago.backends.render_planning import guidance_plan
 from imago.bundles import declared_bundle
 from imago.image_ops import pil_to_tensor
 from imago.image_output import save_image_batch
@@ -389,11 +390,10 @@ def test_qwen_image_tapered_cfg_skips_negative_after_cutoff():
         width=64,
         height=64,
         steps=8,
-        cfg=1.6,
+        guidance=guidance_plan(1.6, cutoff=0.75),
         sampler_name="euler",
         scheduler="beta",
         seed=7,
-        cfg_cutoff=0.75,
     )
     assert calls.count("pos") == 8
     assert calls.count("neg") == 6
@@ -408,7 +408,7 @@ def test_qwen_image_tapered_cfg_skips_negative_after_cutoff():
         width=64,
         height=64,
         steps=8,
-        cfg=1.0,
+        guidance=guidance_plan(1.0),
         sampler_name="euler",
         scheduler="beta",
         seed=7,

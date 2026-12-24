@@ -9,6 +9,7 @@ per-channel shift/scale constants).
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import partial
 import json
 from pathlib import Path
 from typing import Any
@@ -45,7 +46,7 @@ from .component_backend import ComponentBackend, RuntimeSession
 from .base import RefineSettings, RenderRequest, StageTimer, progress_label
 from .configuration import RuntimeEnvironment, bundle_assets, runtime_settings, settings_options
 from .ideogram46_contract import DENOISE_PROGRAM_ID, DESCRIPTOR
-from .render_planning import AdapterPlan, CompiledRender, single_pass
+from .render_planning import AdapterPlan, CompiledRender, GuidancePlan, single_pass
 
 from ..bundles import required_template_bundle
 
@@ -358,8 +359,7 @@ class Ideogram46Runtime(ComponentRuntime):
         sampler_name: str = "euler",
         scheduler: str = "logit_normal",
         negative_features: Tensor | None = None,
-        cfg_scale: float = 1.0,
-        cfg_cutoff: float = 1.0,
+        guidance: GuidancePlan = GuidancePlan(),
         ref_tokens: Tensor | None = None,
         ref_grids: tuple[tuple[int, int], ...] = (),
         init_latent: Tensor | None = None,
@@ -403,13 +403,10 @@ class Ideogram46Runtime(ComponentRuntime):
             denoise,
         ).to(device)
 
-        use_cfg = float(cfg_scale) != 1.0 and negative_features is not None
         neg_embeds: Tensor | None = None
         neg_cos: Tensor | None = None
         neg_sin: Tensor | None = None
-        guided_steps: tuple[float | None, float | None] = (None, None)
-        if use_cfg:
-            assert negative_features is not None
+        if guidance.uses_negative and negative_features is not None:
             neg_embeds, _ = dit.project_conditioning(
                 negative_features.to(device=device, dtype=self.models.dtype),
                 None,
@@ -418,28 +415,21 @@ class Ideogram46Runtime(ComponentRuntime):
                 int(negative_features.shape[1]), list(ref_grids), grid_h, grid_w, device=device,
             )
             neg_cos, neg_sin = dit.rotary_emb(neg_pos_ids)
-            guided_steps = sampling.guided_steps(sigmas, float(cfg_cutoff))
 
         # ``t = 1 - sigma`` runs from noise to clean (an identity shift), and
         # the model's velocity points toward the clean image.
         model_sampling = sampling.FlowModelSampling(shift=0.0)
-        cfg_val = float(cfg_scale)
+
+        def predict(x: Tensor, sigma: Tensor, *, embeds: Tensor, rotary: tuple[Tensor, Tensor]) -> Tensor:
+            t_tensor = (1.0 - sigma.float()).clamp(0.0, 1.0).to(device=device)
+            return -dit.forward_step(x, embeds, ref_embeds, t_tensor, *rotary, segment_ids=None).float()
 
         def velocity_for(llm_embeds: Tensor, neg_item: Tensor | None):
-            def velocity(x: Tensor, sigma: Tensor) -> Tensor:
-                t_tensor = (1.0 - sigma.float()).clamp(0.0, 1.0).to(device=device)
-                v_pos = -dit.forward_step(
-                    x, llm_embeds, ref_embeds, t_tensor, cos, sin, segment_ids=None,
-                ).float()
-                if neg_item is None or not sampling.within_step_bounds(sigma, guided_steps):
-                    return v_pos
-                assert neg_cos is not None and neg_sin is not None
-                v_neg = -dit.forward_step(
-                    x, neg_item, ref_embeds, t_tensor, neg_cos, neg_sin, segment_ids=None,
-                ).float()
-                return sampling.cfg_combine(v_pos, v_neg, cfg_val)
-
-            return velocity
+            return sampling.guided(
+                partial(predict, embeds=llm_embeds, rotary=(cos, sin)),
+                partial(predict, embeds=neg_item, rotary=(neg_cos, neg_sin)) if neg_item is not None else None,
+                guidance, sigmas,
+            )
 
         def render(index: int, item_seed: int) -> Tensor:
             neg_item = (
@@ -480,9 +470,8 @@ class Ideogram46Runtime(ComponentRuntime):
             batch_size=batch,
             sampler_name=settings.sampler,
             scheduler=settings.scheduler,
-            negative_features=negative if float(settings.cfg) != 1.0 else None,
-            cfg_scale=float(settings.cfg),
-            cfg_cutoff=settings.cfg_cutoff,
+            negative_features=negative,
+            guidance=settings.guidance,
             init_latent=self.encode_vae(frame),
             denoise=settings.denoise,
         )
@@ -593,8 +582,7 @@ class Ideogram46Backend(ComponentBackend):
                 "sampler_name": denoise.sampler,
                 "scheduler": denoise.scheduler,
                 "negative_features": negative,
-                "cfg_scale": float(denoise.cfg),
-                "cfg_cutoff": denoise.guidance.cutoff,
+                "guidance": denoise.guidance,
                 "ref_tokens": ref_tokens,
                 "ref_grids": tuple(ref_grids),
             },

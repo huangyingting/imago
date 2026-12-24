@@ -20,6 +20,7 @@ from imago.backends.krea2_pipeline import Krea2Pipeline
 from imago.backends.moss_image import MossRuntime
 from imago.backends.qwen_image import QwenImageRuntime
 from imago.backends.registry import get_backend, registered_backends
+from imago.backends.render_planning import GuidancePlan, guidance_plan
 from imago.backends.z_image import ZImageModels, ZImageRuntime
 from imago.components import ComponentRuntime
 from imago.limits import MAX_SAMPLING_STEPS
@@ -155,20 +156,22 @@ def test_shared_text_encoder_uses_family_neutral_name():
     assert Qwen3VLTextEncoder.__name__ == "Qwen3VLTextEncoder"
 
 
-def test_redraw_request_defaults_keep_non_krea2_backends_clean():
+def test_a_redraw_refines_every_frame_with_its_requests_guidance():
     import torch
+    from imago.backends.base import RefineSettings
     from imago.tiled_redraw import TiledRedrawParams
 
+    guidance = guidance_plan(2.0, cutoff=0.5)
     req = RedrawRequest(
         image=torch.zeros(1, 16, 16, 3),
         conditioning=None,
         negative=None,
         upscale_model=None,
         params=TiledRedrawParams(upscale_by=2.0, steps=2, sampler_name="euler", scheduler="simple", denoise=0.1),
+        guidance=guidance,
     )
-    assert req.negative_guidance_strength == 0.0
-    assert req.negative_guidance_steps == 5
     assert req.vae_degrid is True
+    assert RefineSettings.from_request(req).guidance is guidance
 
 
 def test_every_model_reserves_its_runtime_components(tmp_path, monkeypatch):
@@ -441,6 +444,7 @@ def test_every_model_redraws_through_the_shared_redraw():
     request = RedrawRequest(
         image=image, conditioning="cond", negative="neg", upscale_model=None,
         params=TiledRedrawParams(upscale_by=2.0, steps=3, denoise=0.3, seed=9, order="linear", sampler_name="euler", scheduler="simple"),
+        guidance=GuidancePlan(),
     )
     out = redraw(RefineTiling(multiple=16), runtime, request)
     # The canvas is scaled once, then refined whole with the runtime's own encoding.
@@ -817,7 +821,7 @@ def test_z_image_redraw_runs_the_shared_partial_denoise():
     runtime.install("vae", VAE())
     runtime.install("dit", dit := DiT())
     frame = torch.full((1, 32, 48, 3), 0.25)
-    settings = RefineSettings(steps=3, denoise=0.35, cfg=1.0, sampler="euler", scheduler="simple")
+    settings = RefineSettings(steps=3, denoise=0.35, guidance=GuidancePlan(), sampler="euler", scheduler="simple")
 
     out = runtime.refine_frame(frame, [torch.zeros(1, 4)], None, 7, settings)
 
@@ -877,10 +881,9 @@ def test_z_image_sample_latent_supports_beta_schedule_and_50pct_cfg_cutoff():
         seed=42,
         batch_size=1,
         negative=neg,
-        cfg=1.35,
+        guidance=guidance_plan(1.35, cutoff=0.5),
         sampler_name="euler",
         scheduler="beta",
-        cfg_cutoff=0.5,
     )
     pos_calls = [ts for ts, marker in dit.calls if marker > 0]
     neg_calls = [ts for ts, marker in dit.calls if marker < 0]
@@ -900,7 +903,7 @@ def test_z_image_sample_latent_supports_beta_schedule_and_50pct_cfg_cutoff():
         seed=42,
         batch_size=1,
         negative=neg,
-        cfg=1.0,
+        guidance=guidance_plan(1.0),
         sampler_name="er_sde",
         scheduler="beta",
     )

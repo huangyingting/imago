@@ -14,7 +14,7 @@ from tqdm.auto import trange
 
 
 if TYPE_CHECKING:
-    from .backends.render_planning import RuntimeAdapterWindow
+    from .backends.render_planning import GuidancePlan, RuntimeAdapterWindow
 
 def flux_time_shift(mu: float, sigma: float, t):
     return math.exp(mu) / (math.exp(mu) + (1 / t - 1) ** sigma)
@@ -199,6 +199,37 @@ def within_step_bounds(sigma: Tensor, bounds: tuple[float | None, float | None])
     value = float(sigma.reshape(-1)[0])
     high, low = bounds
     return (high is None or value <= high) and (low is None or value > low)
+
+
+Denoiser = Callable[[Tensor, Tensor], Tensor]
+
+
+def guided(
+    positive: Denoiser, negative: Denoiser | None, guidance: GuidancePlan, sigmas: Tensor,
+) -> Denoiser:
+    """The denoiser ``guidance`` composes over ``sigmas``: CFG at its scale
+    over its ``cutoff`` share of the steps, or ``early_negative`` guidance
+    (CFG at 1 + its negative strength) over its first ``negative_steps``;
+    the positive prediction alone on every other step."""
+    if not guidance.uses_negative:
+        return positive
+    if negative is None:
+        raise ValueError("guided sampling requires negative conditioning")
+    if guidance.mode == "cfg":
+        scale, window = guidance.scale, guided_steps(sigmas, guidance.cutoff)
+    elif guidance.mode == "early_negative":
+        scale = 1 + guidance.negative_strength
+        window = step_bounds(sigmas, 0, min(guidance.negative_steps, len(sigmas) - 1))
+    else:
+        raise ValueError(f"unsupported guidance mode {guidance.mode!r}")
+
+    def denoise(x: Tensor, sigma: Tensor) -> Tensor:
+        prediction = positive(x, sigma)
+        if not within_step_bounds(sigma, window):
+            return prediction
+        return cfg_combine(prediction, negative(x, sigma), scale)
+
+    return denoise
 
 
 @contextmanager
