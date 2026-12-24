@@ -612,6 +612,28 @@ class RefineDefaults:
 
 
 @dataclass(frozen=True)
+class ModelSetting:
+    """An operator setting a model's own runtime reads, declared by its
+    descriptor: the configuration carries it (``WorkflowConfig.setting``),
+    as the ``--<name with dashes>`` option and TOML key, typed like its
+    default. The model validates its range."""
+
+    name: str
+    default: int | float | str
+    help: str
+
+    def __post_init__(self) -> None:
+        if not self.name.isidentifier() or not self.help:
+            raise ValueError(f"model setting {self.name!r} needs an identifier name and help")
+        if type(self.default) not in {int, float, str}:
+            raise ValueError(f"model setting {self.name!r} defaults to an int, float or string")
+
+    @property
+    def option(self) -> str:
+        return self.name.replace("_", "-")
+
+
+@dataclass(frozen=True)
 class ExpansionPrompt:
     """The instructions a vision-language backend expands prompt themes with."""
 
@@ -713,6 +735,8 @@ class BackendDescriptor:
     #: Instructions the vision-language runtime expands prompt themes with;
     #: theme expansion is unavailable without them.
     expansion_prompt: ExpansionPrompt | None = field(default=None, compare=False)
+    #: Operator settings only this model's runtime reads.
+    settings: tuple[ModelSetting, ...] = ()
     #: Whether the model reads ``(concept:weight)`` negative-prompt syntax;
     #: other models reject it rather than encode it as literal text.
     weighted_negative_prompt: bool = False
@@ -1019,10 +1043,6 @@ class BackendDescriptor:
         }
 
 
-#: Longest side grounding images are encoded at for edits (0 keeps their size).
-EDIT_GROUNDING_PX = 512
-
-
 @dataclass(frozen=True)
 class RenderInputs:
     """The request settings a backend renders with, read from the
@@ -1046,10 +1066,8 @@ class RenderInputs:
     seed_variance_granularity: str
     seed_variance_mask_percent: float
     seed_variance_mask_starts_at: str
-    edit_grounding_px: int
-    edit_system_prompt: str
-    edit_subject_boost: float
-    edit_scene_boost: float
+    #: Every declared model setting's value (``ModelSetting``).
+    model_settings: tuple[tuple[str, Any], ...]
     reference_mode: str | None
     reference_resolution: int | None
     reference_source_size: bool
@@ -1068,6 +1086,10 @@ class RenderInputs:
         }
         values["negative_prompt"] = cfg.resolve_effective_negative_prompt()
         return cls(conditioning=conditioning, **values)
+
+    def setting(self, name: str) -> Any:
+        """The value of model setting ``name``."""
+        return dict(self.model_settings)[name]
 
 
 @dataclass(frozen=True)

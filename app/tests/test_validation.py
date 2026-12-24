@@ -267,7 +267,8 @@ def _references(mode: str, *roles: str, **updates) -> WorkflowConfig:
     """A config using one of Krea 2's reference modes, then ``updates``."""
     cfg = WorkflowConfig(width=1408, height=1408, run_seedvr2=False, run_blend=False)
     cfg = cfg.with_references(mode, tuple((role, f"{role}.png", "") for role in roles))
-    return replace(cfg, **updates)
+    settings = {name: updates.pop(name) for name in dict(cfg.model_settings) if name in updates}
+    return replace(cfg, **updates).with_settings(**settings)
 
 
 def test_identity_mode_requires_its_subject_and_supported_stages():
@@ -315,10 +316,9 @@ def test_visual_relay_rejects_uploaded_references():
 def test_visual_relay_fidelity_is_an_atomic_identity_clean_reference_mode():
     cfg = WorkflowConfig(
         visual_relay_mode="fidelity",
-        visual_relay_clean_reference_boost=0,
         run_seedvr2=False,
         run_blend=False,
-    )
+    ).with_settings(visual_relay_clean_reference_boost=0)
 
     with pytest.raises(ValueError, match="positive clean-reference boost"):
         validation.validate_settings(cfg)

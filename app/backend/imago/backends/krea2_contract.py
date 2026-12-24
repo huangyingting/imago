@@ -25,6 +25,7 @@ from .base import (
     ImageRole,
     LicensePolicy,
     ModelPreset,
+    ModelSetting,
     ReferenceMode,
     RefineDefaults,
     RefineTiling,
@@ -113,6 +114,30 @@ IDENTITY_EDIT_SYSTEM_PROMPT = (
 
 #: Identity Edit grounds the prompt on a subject (and optionally a scene)
 #: through the bundled identity adapter, without creative LoRAs.
+#: Longest side Identity Edit grounds references at (0 keeps their size).
+EDIT_GROUNDING_PX = 512
+VISUAL_RELAY_GROUNDING_SYSTEM_PROMPT = (
+    "Use the reference image only for scene geometry, composition, identities, "
+    "poses, expressions, and object placement. Render the requested target "
+    "medium instead of reproducing a picture, poster, canvas, border, or frame."
+)
+#: Operator settings of Identity Edit, structure control and visual relay.
+SETTINGS = (
+    ModelSetting("edit_subject_boost", 1.0, "target-to-subject-reference attention multiplier"),
+    ModelSetting("edit_scene_boost", 1.0, "target-to-scene-reference multiplier in two-reference edits"),
+    ModelSetting("edit_grounding_px", EDIT_GROUNDING_PX, "image-grounding longest-side cap; 0 keeps native resolution"),
+    ModelSetting("edit_system_prompt", "", "optional image-grounding system prompt override"),
+    ModelSetting("visual_relay_source_longest_side", 1024, "maximum source-intermediate side length"),
+    ModelSetting("visual_relay_grounding_px", 1024, "image-grounding longest-side cap for the source intermediate"),
+    ModelSetting(
+        "visual_relay_grounding_system_prompt", VISUAL_RELAY_GROUNDING_SYSTEM_PROMPT,
+        "system instruction for target-medium grounding",
+    ),
+    ModelSetting("visual_relay_depth_strength", 1.0, "depth control adapter strength"),
+    ModelSetting(
+        "visual_relay_clean_reference_boost", 0.5, "fidelity-mode attention multiplier for the clean source latent",
+    ),
+)
 IDENTITY = ReferenceMode(
     "identity", "edit", "Identity Edit",
     (ImageRole("scene"), ImageRole("subject", min=1), ImageRole("subject_mask", mask=True)),
@@ -735,6 +760,7 @@ DESCRIPTOR = BackendDescriptor(
     local_finetune_assets="configured",
     vision_language=True,
     expansion_prompt=EXPANSION_PROMPT,
+    settings=SETTINGS,
     weighted_negative_prompt=True,
     training=TRAINING,
     runtime="imago.backends.krea2:Krea2Backend",
@@ -777,17 +803,17 @@ def _validate_visual_relay(cfg: SupportsPlanning) -> None:
     if cfg.reference_mode is not None:
         raise ValueError("visual relay cannot be combined with uploaded references")
     _direct_only(cfg, label)
-    if not 256 <= cfg.visual_relay_source_longest_side <= 2048:
+    if not 256 <= cfg.setting("visual_relay_source_longest_side") <= 2048:
         raise ValueError("visual-relay-source-longest-side must be between 256 and 2048")
-    if cfg.visual_relay_source_longest_side % 32:
+    if cfg.setting("visual_relay_source_longest_side") % 32:
         raise ValueError("visual-relay-source-longest-side must be divisible by 32")
-    if not 0 <= cfg.visual_relay_grounding_px <= 4096:
+    if not 0 <= cfg.setting("visual_relay_grounding_px") <= 4096:
         raise ValueError("visual-relay-grounding-px must be between 0 and 4096")
-    if not 0 < cfg.visual_relay_depth_strength <= 2:
+    if not 0 < cfg.setting("visual_relay_depth_strength") <= 2:
         raise ValueError("visual-relay-depth-strength must be greater than 0 and at most 2")
-    if not 0 <= cfg.visual_relay_clean_reference_boost <= 1000:
+    if not 0 <= cfg.setting("visual_relay_clean_reference_boost") <= 1000:
         raise ValueError("visual-relay-clean-reference-boost must be between 0 and 1000")
-    if cfg.visual_relay_mode == "fidelity" and cfg.visual_relay_clean_reference_boost == 0:
+    if cfg.visual_relay_mode == "fidelity" and cfg.setting("visual_relay_clean_reference_boost") == 0:
         raise ValueError("visual relay fidelity requires a positive clean-reference boost")
 
 
@@ -815,11 +841,11 @@ def _selected_adapters(cfg: SupportsPlanning) -> tuple[AdapterPlan, ...]:
 
 def validate_config(cfg: SupportsPlanning) -> None:
     """The service settings Krea 2's Identity Edit owns."""
-    if not 0 <= cfg.edit_grounding_px <= 4096:
+    if not 0 <= cfg.setting("edit_grounding_px") <= 4096:
         raise ValueError("edit-grounding-px must be between 0 and 4096")
-    if not 0 <= cfg.edit_subject_boost <= 1000:
+    if not 0 <= cfg.setting("edit_subject_boost") <= 1000:
         raise ValueError("edit-subject-boost must be between 0 and 1000")
-    if not 0 <= cfg.edit_scene_boost <= 1000:
+    if not 0 <= cfg.setting("edit_scene_boost") <= 1000:
         raise ValueError("edit-scene-boost must be between 0 and 1000")
 
 
@@ -838,7 +864,7 @@ def compile_render(cfg: SupportsPlanning) -> CompiledRender:
         strategy, conditioning = "single-pass", "style-reference"
     elif mode == STRUCTURE.id:
         _direct_only(cfg, "structure control")
-        if cfg.reference_variant == "fidelity" and cfg.visual_relay_clean_reference_boost == 0:
+        if cfg.reference_variant == "fidelity" and cfg.setting("visual_relay_clean_reference_boost") == 0:
             raise ValueError("structure control fidelity requires a positive clean-reference boost")
         strategy, conditioning = "structure-control", "structure"
     elif mode == IDENTITY.id:

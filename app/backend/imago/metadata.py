@@ -297,14 +297,7 @@ def _visual_relay_metadata(cfg: WorkflowConfig, plan: ExecutionPlan, prompt: str
             if cfg.visual_relay_mode != "off"
             else None
         ),
-        "source_longest_side": cfg.visual_relay_source_longest_side,
-        "grounding_px": cfg.visual_relay_grounding_px,
-        "grounding_system_prompt": (
-            cfg.visual_relay_grounding_system_prompt
-        ),
-        "depth_strength": cfg.visual_relay_depth_strength,
         "clean_latent": clean_latent,
-        "clean_reference_boost": cfg.visual_relay_clean_reference_boost if clean_latent else 0.0,
     }
 
 

@@ -986,7 +986,7 @@ def test_backends_validate_the_service_settings_they_own():
         if descriptor.config_validator:
             descriptor.validate_config(WorkflowConfig())
     with pytest.raises(ValueError, match="edit-grounding-px must be between 0 and 4096"):
-        validate_settings(replace_config(WorkflowConfig(), edit_grounding_px=5000))
+        validate_settings(WorkflowConfig().with_settings(edit_grounding_px=5000))
 
 
 def test_shared_modules_name_no_model_family():
@@ -1142,3 +1142,29 @@ def test_a_z_image_batch_item_equals_the_single_render_of_its_seed():
     batch = runtime.sample_latent([torch.ones(1, 4)], seed=5, batch_size=2, **options)
     alone = runtime.sample_latent([torch.ones(1, 4)], seed=6, batch_size=1, **options)
     assert torch.equal(batch[1:], alone)
+
+
+def test_model_settings_are_declared_and_become_options_and_config_values(monkeypatch):
+    """A model's own operator settings come from its descriptor: shared
+    configuration, CLI options and validation read the declarations."""
+    from imago.backends import registry
+    from imago.backends.base import ModelSetting
+    from imago.cli_options import build_config_parser
+    from imago.config import config_options
+    from imago.workflow_config import WorkflowConfig
+
+    declared = registry.model_settings()
+    options = config_options(build_config_parser())
+    defaults = WorkflowConfig()
+    for name, setting in declared.items():
+        assert setting.option in options
+        assert defaults.setting(name) == setting.default
+    with pytest.raises(ValueError, match="unknown model settings"):
+        defaults.with_settings(not_declared=1)
+    with pytest.raises(ValueError, match="int, float or string"):
+        ModelSetting("flag", True, "a boolean")
+    krea = get_backend("krea2").descriptor
+    clash = replace(krea, settings=(ModelSetting(krea.settings[0].name, 99.0, "another default"),))
+    monkeypatch.setattr(registry, "registered_descriptors", lambda: (krea, clash))
+    with pytest.raises(ValueError, match="different defaults"):
+        registry.model_settings()

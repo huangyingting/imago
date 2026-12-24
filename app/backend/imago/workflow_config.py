@@ -12,12 +12,11 @@ import torch
 from .limits import MAX_PROMPT_LENGTH
 from .model_layout import SEEDVR2_DIR
 from . import dlss5, final_cleanup, loaders, resolution, restoration, tonal_balance
-from .backends.base import EDIT_GROUNDING_PX
 from .defaults import PIPELINE_DEFAULTS
 from .profiles import CONFIG_SCHEMA, DEFAULT_ENHANCEMENT_PRESET, DEFAULT_PROFILE, DEFAULT_PROFILE_REVISION
 from .seedvr2 import SeedVR2Config
 from .bundles import backend_for_model, default_bundle
-from .backends.registry import descriptor_for, expansion_prompt
+from .backends.registry import descriptor_for, expansion_prompt, model_settings as declared_model_settings
 from .prompt_styles import (
     apply_prompt_negative_append,
     apply_prompt_prefix,
@@ -155,11 +154,6 @@ class WorkflowConfig:
     visual_relay_mode: str = PIPELINE_DEFAULTS["visual_relay_mode"]
     visual_relay_source_prefix: str = PIPELINE_DEFAULTS["visual_relay_source_prefix"]
     visual_relay_target_prefix: str = PIPELINE_DEFAULTS["visual_relay_target_prefix"]
-    visual_relay_source_longest_side: int = PIPELINE_DEFAULTS["visual_relay_source_longest_side"]
-    visual_relay_grounding_px: int = PIPELINE_DEFAULTS["visual_relay_grounding_px"]
-    visual_relay_grounding_system_prompt: str = PIPELINE_DEFAULTS["visual_relay_grounding_system_prompt"]
-    visual_relay_depth_strength: float = PIPELINE_DEFAULTS["visual_relay_depth_strength"]
-    visual_relay_clean_reference_boost: float = PIPELINE_DEFAULTS["visual_relay_clean_reference_boost"]
 
     # --- reference images ---
     #: One of the selected model's reference modes, or ``None``.
@@ -203,11 +197,12 @@ class WorkflowConfig:
     negative_guidance_strength: float = PIPELINE_DEFAULTS["negative_guidance_strength"]
     negative_guidance_steps: int = PIPELINE_DEFAULTS["negative_guidance_steps"]
 
-    # --- grounded edit ---
-    edit_subject_boost: float = PIPELINE_DEFAULTS["edit_subject_boost"]
-    edit_scene_boost: float = PIPELINE_DEFAULTS["edit_scene_boost"]
-    edit_grounding_px: int = EDIT_GROUNDING_PX
-    edit_system_prompt: str = PIPELINE_DEFAULTS["edit_system_prompt"]
+    # --- model settings and grounded edit ---
+    #: Every declared model setting's value as ``(name, value)`` pairs
+    #: (``ModelSetting``; read with :meth:`setting`).
+    model_settings: tuple[tuple[str, Any], ...] = field(
+        default_factory=lambda: tuple((name, item.default) for name, item in declared_model_settings().items()),
+    )
     # None prepends the reference mode's own prefix; "" prepends none.
     edit_prompt_prefix: str | None = None
 
@@ -449,6 +444,17 @@ class WorkflowConfig:
 
     def reference_paths(self, role: str) -> tuple[str, ...]:
         return tuple(path for name, path, _id in self.references if name == role)
+
+    def setting(self, name: str) -> Any:
+        """The value of model setting ``name``."""
+        return dict(self.model_settings)[name]
+
+    def with_settings(self, **values: Any) -> WorkflowConfig:
+        """This configuration with model settings replaced by ``values``."""
+        settings = dict(self.model_settings)
+        if unknown := set(values) - set(settings):
+            raise ValueError(f"unknown model settings: {sorted(unknown)}")
+        return replace(self, model_settings=tuple({**settings, **values}.items()))
 
     def with_references(
         self,

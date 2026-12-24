@@ -31,13 +31,6 @@ DEFAULT_TARGET_PREFIX = (
 )
 
 
-DEFAULT_GROUNDING_SYSTEM_PROMPT = (
-    "Use the reference image only for scene geometry, composition, identities, "
-    "poses, expressions, and object placement. Render the requested target "
-    "medium instead of reproducing a picture, poster, canvas, border, or frame."
-)
-
-
 @dataclass(frozen=True)
 class RelayPreset:
     """One selectable prompt prefix for either relay stage."""

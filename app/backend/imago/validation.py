@@ -33,6 +33,7 @@ from .marlin import WEIGHT_ONLY_FP8_BACKENDS
 from .negative_prompt import validate_negative_prompt
 from .backends.registry import (
     descriptor_for,
+    model_settings,
     registered_descriptors,
     require_expansion_prompt,
     resolve_backend,
@@ -146,7 +147,6 @@ def _validate_names_and_text(cfg: WorkflowConfig) -> None:
     if cfg.blend_refiner_model_name is not None:
         _string(cfg.blend_refiner_model_name, "blend-refiner-model")
     _string(cfg.subdir, "subdir", allow_empty=True)
-    _string(cfg.edit_system_prompt, "edit-system-prompt", allow_empty=True)
     _string(
         cfg.visual_relay_source_prefix,
         "visual-relay-source-prefix",
@@ -167,11 +167,6 @@ def _validate_names_and_text(cfg: WorkflowConfig) -> None:
             "visual-relay-target-prefix must be at most "
             f"{visual_relay.MAX_PREFIX_LENGTH} characters"
         )
-    _string(
-        cfg.visual_relay_grounding_system_prompt,
-        "visual-relay-grounding-system-prompt",
-        allow_empty=True,
-    )
     if cfg.reference_mode is not None:
         _string(cfg.reference_mode, "reference-mode")
     if not isinstance(cfg.references, tuple):
@@ -277,8 +272,25 @@ def _validate_lora_entries(cfg: WorkflowConfig) -> None:
             seen_triggers.add(trigger)
 
 
+def _validate_model_settings(cfg: WorkflowConfig) -> None:
+    """Every declared model setting, typed like its default (the model
+    checks its range)."""
+    declared = model_settings()
+    values = dict(cfg.model_settings)
+    if set(values) != set(declared):
+        raise ValueError(f"model settings must be exactly the declared ones: {sorted(declared)}")
+    for name, setting in declared.items():
+        if isinstance(setting.default, str):
+            _string(values[name], setting.option, allow_empty=True)
+        elif isinstance(setting.default, int):
+            _integer(values[name], setting.option)
+        else:
+            _number(values[name], setting.option)
+
+
 def _validate_value_types(cfg: WorkflowConfig) -> None:
     """Numeric and boolean option types."""
+    _validate_model_settings(cfg)
     for option, value in (
         ("batch-size", cfg.batch_size),
         ("steps", cfg.steps),
@@ -287,9 +299,6 @@ def _validate_value_types(cfg: WorkflowConfig) -> None:
         ("seed", cfg.seed),
         ("api-port", cfg.api_port),
         ("mcp-port", cfg.mcp_port),
-        ("edit-grounding-px", cfg.edit_grounding_px),
-        ("visual-relay-source-longest-side", cfg.visual_relay_source_longest_side),
-        ("visual-relay-grounding-px", cfg.visual_relay_grounding_px),
         ("negative-guidance-steps", cfg.negative_guidance_steps),
     ):
         _integer(value, option)
@@ -302,14 +311,7 @@ def _validate_value_types(cfg: WorkflowConfig) -> None:
         ("prompt-adherence-strength", cfg.prompt_adherence_strength),
         ("prompt-adherence-text-scale", cfg.prompt_adherence_text_scale),
         ("negative-guidance-strength", cfg.negative_guidance_strength),
-        ("edit-subject-boost", cfg.edit_subject_boost),
-        ("edit-scene-boost", cfg.edit_scene_boost),
-        ("visual-relay-depth-strength", cfg.visual_relay_depth_strength),
         ("reference-strength", cfg.reference_strength),
-        (
-            "visual-relay-clean-reference-boost",
-            cfg.visual_relay_clean_reference_boost,
-        ),
         ("color-match-strength", cfg.color_match_strength),
         ("blend-factor", cfg.blend_factor),
         ("dlss5-intensity", cfg.dlss5_intensity),
