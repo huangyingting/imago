@@ -890,10 +890,8 @@ export function RedrawEditorModal({
   const handleRedraw = useCallback(async () => {
     if (!canRedraw) return;
 
-    const parsedSeed =
-      seedInput.trim() !== "" && /^\d+$/.test(seedInput.trim())
-        ? Number.parseInt(seedInput.trim(), 10)
-        : undefined;
+    // Seeds reach 2^64 - 1, beyond a JavaScript number's exact range.
+    const parsedSeed = /^\d+$/.test(seedInput.trim()) ? BigInt(seedInput.trim()) : undefined;
 
     const sharedItemParams: Omit<RegionRedrawItemRequest, "mask_png" | "bbox" | "label"> = {
       mode,

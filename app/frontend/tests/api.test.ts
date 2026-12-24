@@ -462,3 +462,26 @@ describe("studio configuration cache", () => {
     expect(api.cachedDefaults()).toBeNull();
   });
 });
+
+describe("region redraw API", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("sends a 64-bit seed exactly", async () => {
+    const request = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ preview_id: "p", preview_url: "/p", width: 1, height: 1, total_ms: 1, regions_applied: [] }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    vi.stubGlobal("fetch", request);
+
+    await api.redrawRegions({
+      image_id: "image",
+      regions: [{ mode: "refine", label: "custom", mask_png: "data:", seed: 18446744073709551615n }],
+    } as Parameters<typeof api.redrawRegions>[0]);
+
+    expect(String(request.mock.calls[0][1].body)).toContain('"seed":18446744073709551615');
+  });
+});

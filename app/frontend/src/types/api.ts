@@ -1746,7 +1746,8 @@ export interface RegionRedrawItemRequest {
   denoise?: number;
   steps?: number;
   cfg?: number;
-  seed?: number;
+  /** Exact up to 2^64 - 1: sent as a bigint when it exceeds 2^53. */
+  seed?: number | bigint;
   context_scale?: number;
   guide_size?: number;
   dilate_px?: number;
