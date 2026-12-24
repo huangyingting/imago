@@ -18,7 +18,7 @@ from .profiles import CONFIG_SCHEMA, DEFAULT_ENHANCEMENT_PRESET, DEFAULT_PROFILE
 from .seedvr2 import SeedVR2Config
 from .bundles import backend_for_model, default_bundle
 from .backends.registry import descriptor_for, expansion_prompt
-from .prompt_styles import apply_prompt_prefix
+from .prompt_styles import apply_prompt_negative_append, apply_prompt_prefix
 
 if TYPE_CHECKING:
     from .backends.base import ReferenceMode
@@ -330,6 +330,34 @@ class WorkflowConfig:
                 f"{MAX_PROMPT_LENGTH} characters"
             )
         return effective
+
+    def resolve_effective_negative_prompt(
+        self,
+        base_negative: str | None = None,
+        *,
+        cfg_scale: float | None = None,
+        negative_guidance_strength: float | None = None,
+    ) -> str:
+        """Negative prompt with any style-level negative terms appended.
+
+        Style negative terms are only appended when the render actually uses
+        negative conditioning (``cfg != 1.0`` or positive negative guidance)
+        and is not a default-prompt edit operation, so CFG-free models and
+        distilled programs stay untouched.
+        """
+        negative = self.negative_prompt if base_negative is None else base_negative
+        mode = self.reference_spec()
+        if mode is not None and mode.default_prompt:
+            return negative
+        effective_cfg = self.cfg if cfg_scale is None else cfg_scale
+        effective_neg_guidance = (
+            self.negative_guidance_strength
+            if negative_guidance_strength is None
+            else negative_guidance_strength
+        )
+        if float(effective_cfg) == 1.0 and float(effective_neg_guidance) <= 0.0:
+            return negative
+        return apply_prompt_negative_append(negative, self.prompt_style)
 
     def resolve_size(self) -> tuple[int, int]:
         if self.width and self.height:

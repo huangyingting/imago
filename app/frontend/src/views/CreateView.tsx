@@ -50,6 +50,7 @@ import { useI18n } from "../i18n";
 import { composerText, type ComposerTextParams } from "../features/studio/text";
 import { canonicalRecipeFingerprint } from "../features/studio/domain/recipeFingerprint";
 import { NEGATIVE_PROMPT_SUGGESTION, composeVisualRelayModes, enhancementTypeFields, finishingSummary, generationSummary, isActiveVisualRelayMode, matchingEnhancementType, matchingSize, outputFormatName, remapFraming, sizeKey } from "../features/studio/domain/presentation";
+import { applyModelPreset, carriedModelPresetSizes, matchingModelPreset } from "../features/studio/domain/modelPresets";
 import {
   planPromptQueue,
 } from "../features/studio/domain/promptQueue";
@@ -466,6 +467,8 @@ function CreateViewComponent({
   );
   const visualRelayPresets = options?.visual_relay_presets;
   const selectedEnhancementPreset = matchingEnhancementType(options?.enhancement.presets ?? [], values);
+  const matchedModelPreset = matchingModelPreset(selectedBackend, values, options);
+  const carriedModelSizes = carriedModelPresetSizes(selectedBackend, values);
   const carriedPresetSizes = options?.enhancement.presets
     .map((preset) => preset.sizes)
     .find(
@@ -473,7 +476,7 @@ function CreateViewComponent({
         presetSizes &&
         matchingSize(presetSizes, values.width, values.height),
     );
-  const sizes = selectedBackend?.sizes ??
+  const sizes = matchedModelPreset?.sizes ?? carriedModelSizes ?? selectedBackend?.sizes ??
     selectedEnhancementPreset?.sizes ?? carriedPresetSizes ?? standardSizes;
   const selectedSize = matchingSize(sizes, values.width, values.height);
   const toggleSettings = (group: StudioSettingsGroup) => {
@@ -1018,6 +1021,28 @@ function CreateViewComponent({
         height: String(preset.height),
       },
     });
+    setSubmitError(null);
+  };
+
+  const selectModelPreset = (presetId: string) => {
+    if (!selectedBackend) return;
+    const preset = selectedBackend.model_presets?.find((entry) => entry.id === presetId);
+    if (!preset) return;
+    const current = latestValuesRef.current;
+    const leaving = composerWorkflow(selectedBackend, current.workflow);
+    const targetWorkflow = preset.workflow
+      ? composerWorkflow(selectedBackend, preset.workflow)
+      : leaving;
+    if (targetWorkflow?.fixed_steps && !leaving?.fixed_steps) {
+      standardSamplingRef.current = {
+        steps: current.steps,
+        cfg: current.cfg,
+        sampler: current.sampler,
+        scheduler: current.scheduler,
+      };
+    }
+    const next = applyModelPreset(current, preset, selectedBackend, options, sizes);
+    dispatchForm({ type: "replace-values", values: next });
     setSubmitError(null);
   };
 
@@ -1786,6 +1811,8 @@ function CreateViewComponent({
                   options={options}
                   allowedModels={activeWorkflow?.models}
                   styleReferenceEnabled={styleReferenceEnabled}
+                  matchedModelPreset={matchedModelPreset}
+                  onSelectModelPreset={selectModelPreset}
                   onFieldChange={setField}
                   onRandomizeSeed={() => {
                     restoredSeedRef.current = null;

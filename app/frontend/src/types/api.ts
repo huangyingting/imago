@@ -414,6 +414,30 @@ export interface RefineDefaults {
   cfg: number;
 }
 
+export interface ModelPresetLoraOption {
+  name: string;
+  strength: number;
+}
+
+export interface ModelPresetOption {
+  id: string;
+  label: string;
+  description: string;
+  workflow: string | null;
+  steps: number | null;
+  cfg: number | null;
+  sampler: Sampler | null;
+  scheduler: Scheduler | null;
+  megapixels: number | null;
+  long_side: number | null;
+  negative_prompt: string | null;
+  loras: ModelPresetLoraOption[] | null;
+  missing_loras?: string[];
+  enhancement_preset: string | null;
+  toggles: Record<string, boolean>;
+  sizes: SizePresetOption[] | null;
+}
+
 export interface ModelBackend {
   /** The visual relay modes the model declares (``off`` is implied). */
   visual_relay_modes: string[];
@@ -461,6 +485,7 @@ export interface ModelBackend {
   lora_families: string[];
   lora_formats: string[];
   sizes?: SizePresetOption[];
+  model_presets?: ModelPresetOption[];
   /** Canvas constraints of the model's renderer. */
   resolution: {
     multiple: number;
@@ -502,6 +527,8 @@ export interface PromptStyleOption {
   group: string;
   description: string;
   prefix: string;
+  suffix?: string;
+  negative_append?: string;
 }
 
 /** An inclusive bound; without ``max`` only the minimum applies. */

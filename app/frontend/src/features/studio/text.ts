@@ -309,40 +309,70 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Built-in anatomy filter": "内置人体负向词",
   "Built-in filter on": "已启用内置负向词",
   "Applies the model's tested anti-distortion negative terms automatically on CFG runs (zero extra render time).": "使用 CFG 时自动启用该模型的内置负向词，不增加生成时间。",
-  "Style look": "风格前置词",
+  "Model preset": "模型预设",
+  "Quickly apply a tested resolution, sampling, and finishing preset for the selected model without changing your aspect ratio or style look.":
+    "为当前模型一键套用实测推荐的分辨率、采样与放大组合，不改动当前画幅比例和风格外观。",
+  "{description} Optional preset LoRA is not installed on this worker and was skipped.":
+    "{description} 该预设可选 LoRA 未安装，已自动跳过。",
+  "Style look": "风格外观",
   "Off (use prompt as-is)": "关闭（按原提示词）",
   "Custom prefix": "自定义前置词",
-  "Prepends a tested HD photography, cinema, or art-style prefix before your prompt (works on every model, zero extra render time).": "在提示词前自动加入实测高清风格前置词，全模型通用且不增加生成时间。",
+  "Applies a tested photorealistic cinema, film-stock, or photography look (prefix, suffix, and CFG negative terms) without extra render time.":
+    "自动套用 16 种实测纯写实电影、胶片或摄影风格（前置词、后置词及 CFG 负向词），全模型通用且不增加生成时间。",
   "Prepended before your prompt on every render and saved in recipes.": "每次生成时自动加在提示词最前，并随配方保存。",
   "e.g. Cinematic 35mm film still, dramatic lighting...": "例如：35mm 电影胶片感、明暗光影...",
-  "Cinema": "电影风格",
-  "Photography": "摄影风格",
-  "Vintage & Art": "复古与艺术",
-  "CG & Illustration": "3D 与插画",
-  "Period cinema 35mm": "古装电影胶片",
-  "Cinematic 35mm film": "现代电影胶片",
-  "Nocturnal 35mm film": "暗夜高感胶片",
-  "Leica documentary": "Leica 纪实摄影",
-  "Ultra-detailed 150MP": "超清写实细节",
-  "Editorial magazine": "杂志时尚大片",
-  "Portra 400 portrait": "Portra 人像胶片",
-  "Medium-format vintage": "高清复古胶片",
-  "Fine art monochrome": "黑白艺术大片",
-  "Classical oil painting": "古典大师油画",
-  "Cinematic 3D CGI": "电影级 3D CG",
-  "2D anime film art": "精致 2D 动漫",
-  "ARRI Alexa 65 + Cooke prime lenses, 35mm film grain, real actors in period costume on a practical set.": "ARRI Alexa 65 + Cooke 电影镜头，35mm 胶片颗粒，实景古装演员与真实毛孔细节。",
-  "ARRI Alexa 65 + Cooke prime lenses, subtle 35mm grain, real actors on a practical set with natural skin.": "ARRI Alexa 65 + Cooke 电影镜头，35mm 细腻颗粒，实景演员与真实皮肤纹理。",
-  "Panavision anamorphic lenses on Kodak Vision3 500T film stock, deep blacks and fine nocturnal film grain.": "Panavision 变形镜头 + Vision3 500T 高感胶片，深邃暗部与真实实景质感。",
-  "Leica M11 50mm f/1.4 Summilux documentary realism with raw skin pores, stray hairs, and optical fidelity.": "Leica M11 50mm 纪实写实，保留自然毛孔、发丝与光学影调，无磨皮。",
-  "Phase One IQ4 150MP medium-format optical micro-contrast for pores, lashes, and fine fabric weave.": "中画幅 150MP 光学微对比，清晰还原毛孔、睫毛与织物纹理，无磨皮。",
-  "Hasselblad X2D medium-format 90mm portrait with refined tonal separation and crisp garment textures.": "哈苏 X2D 中画幅杂志肖像，高级影调层次、自然皮肤质感与服装细节。",
-  "Canon RF 85mm f/1.2L with Kodak Portra 400 film color response, organic tonal roll-off, and natural skin.": "85mm f/1.2 人像镜头 + Portra 400 柔和胶片色调，自然肤质与浅景深。",
-  "Mamiya RZ67 110mm f/2.8 on Kodachrome 64 film with sharp optical focus and 1990s analog grain.": "中画幅 6×7 复古胶片，清晰焦平面、90 年代胶片色调与细腻颗粒。",
-  "Leica M11 Monochrom 50mm APO-Summicron pure black-and-white frame with ten-zone silver-gelatin tones.": "Leica 黑白单色摄影，丰富黑白灰影调与清晰人像微细节，纯黑白单帧。",
-  "Textured linen canvas with visible oil brushstrokes, translucent glazes, and tactile painterly depth.": "古典画布油画，清晰可见的油画层次与画布织纹，纯绘画媒介。",
-  "UE5 / Octane 3D animated film frame with stylized sculpt, subsurface skin shader, and PBR materials.": "电影级 UE5/Octane 3D CG 动画帧，次表面皮肤与发丝布料物理渲染。",
-  "Theatrical 2D Japanese anime frame with crisp ink linework, cel-and-watercolor shading, and 2D artwork.": "电影级 2D 动漫帧，清晰手绘线条、水彩明暗上色与纯 2D 背景美术。",
+  "Modern & Emotional": "现代与情感电影",
+  "Eastern & Epic": "东方与史诗电影",
+  "Action, Sci-Fi & Suspense": "动作、科幻与悬疑",
+  "Auteur Directors": "风格化名导",
+  "Modern Urban Drama": "现代都市剧情",
+  "Romantic Love Story": "浪漫爱情",
+  "Youth Art-House": "青春文艺",
+  "Upscale Comedy & Life": "都市轻喜剧",
+  "Historical Period Epic": "古装历史史诗",
+  "Wuxia Martial Poetics": "武侠江湖",
+  "War & Historical Realism": "战争史诗",
+  "Live-Action High Fantasy": "写实奇幻史诗",
+  "Action Blockbuster": "动作大片",
+  "Hard Sci-Fi Cinema": "科幻未来",
+  "Mystery & Suspense Thriller": "悬疑惊悚",
+  "Modern Neo-Noir Crime": "现代黑色犯罪",
+  "Zhang Yimou · Sculptural Color": "张艺谋 · 东方浓烈美学",
+  "Wes Anderson · Pastel Symmetry": "韦斯·安德森 · 对称粉彩",
+  "Wong Kar-wai · 90s HK 35mm": "王家卫 · 港风迷离",
+  "Denis Villeneuve · Monumental": "维伦纽瓦 · 巨物史诗",
+  "65mm large-format contemporary prestige cinema — balanced natural daylight and warm practicals, lifelike skin pores, neutral fidelity.":
+    "65mm 大画幅顶级现代院线画质，平衡自然建筑日光与温暖实景光、真实毛孔肤质与克制中性色彩。",
+  "Luminous late-afternoon golden-rose daylight, flattering natural skin warmth, backlit hair rim glow, and silky shallow-focus bokeh.":
+    "通透午后暖金玫瑰落日与温柔逆光发丝轮廓，迷人自然肤色与丝滑大光圈散景，克制浪漫不过曝。",
+  "Fresh airy East Asian spring-daylight art-house cinema — sky-cyan and ivory transparency, lifted clean shadows, crisp facial clarity.":
+    "清透东亚青春文艺春日日光，天青象牙空气感高光、干净无死黑阴影与清晰眼神发丝。",
+  "Bright sunlit contemporary slice-of-life cinema with lively clean natural colors, open shadow detail, and crisp cheerful polish.":
+    "明亮阳光都市轻喜剧电影质感，鲜活干净的自然色彩、通透暗部与明快高级商业院线光泽。",
+  "Stately 65mm historical epic cinema — dignified architectural depth, warm lantern-gold and daylight harmony, museum-grade fabric.":
+    "端庄大气的 65mm 古装历史史诗电影，宫灯暖金与自然日光交融、博物馆级丝绸木雕肌理与克制色调。",
+  "Poetic Chinese wuxia cinema — drifting mountain mist and fine rain, refined ink-jade and warm bronze contrast, kinetic clarity.":
+    "诗意东方武侠江湖电影，山雾细雨氛围与墨青竹翠、古铜暖调对比，雨滴与飘动衣袂清晰锐利。",
+  "Disciplined silver-retention historical war realism — desaturated cool-olive and slate tones, weathered textures, clear face light.":
+    "克制留银漂白历史战争史诗，低饱和冷橄榄与钢灰色调、真实做旧布料金属质感与清晰可读面光。",
+  "Practical-set 65mm live-action fantasy epic — volumetric golden sunbeams through mist, jewel-emerald and antique-gold, zero CGI.":
+    "实景 65mm 真人奇幻史诗大片，穿透薄雾的金色体积光束与深邃宝石绿古金影调，零游戏 CG 塑料感。",
+  "Anamorphic theatrical action cinema — tasteful steel-teal shadows vs warm amber-copper key light, subtle oval bokeh and cyan flare.":
+    "好莱坞宽银幕动作大片，克制钢青暗部碰撞炽热琥珀铜面光、椭圆焦外与青色拉丝耀斑，锐利不糊。",
+  "Sleek 65mm prestige hard sci-fi — cool sapphire-titanium architectural precision, balanced warm face light, crisp reflections.":
+    "顶级 65mm 硬科幻院线质感，冷冽蓝宝钛金精密建筑空间搭配清晰暖色面光与洁净玻璃金属反光。",
+  "Controlled cool slate-teal psychological thriller lighting with crisp directional key light sculpting the face against taut depth.":
+    "克制冷青岩灰心理悬疑惊悚布光，精准侧逆窗光勾勒清晰面部神态，紧张深邃却不压黑发闷。",
+  "Rain-slicked blue-hour twilight crime cinema — wet street reflections, warm amber practical face key light vs cool twilight.":
+    "雨后蓝调暮色现代黑色犯罪电影，湿润街景倒影、温暖琥珀实景面光碰撞冷蓝夜色，凌厉通透。",
+  "Monumental Chinese art-cinema visual grandeur — disciplined lacquer-crimson and lantern-gold vs deep slate-jade architecture.":
+    "张艺谋式东方视觉史诗美学，克制凝练的朱漆红、宫灯金与青瓦岩灰强烈雕塑性色彩碰撞及宏大构图。",
+  "Dead-center planar symmetrical live-action framing with sunlit buttercream, coral-peach, pale mint, and powder-blue design.":
+    "韦斯·安德森式中心严格对称实拍构图，奶油黄、珊瑚粉、浅薄荷与天蓝明快童话级粉彩美术。",
+  "Refined 1990s Hong Kong auteur cinema — lush emerald-jade ambience, warm tungsten-amber face light, subtle red-orange glow.":
+    "王家卫式 90 年代港风迷离电影，雅致翡翠绿氛围搭配温暖琥珀面光与细腻红橙胶片光晕。",
+  "Colossal minimalist IMAX 65mm scale — hushed atmospheric mist, sculpted light, disciplined sand-ochre and misty-slate restraint.":
+    "维伦纽瓦式 IMAX 65mm 巨物极简史诗，静谧宏大建筑尺度、轻薄空气雾霭与克制沙赭岩灰影调。",
   "Generation recipes": "生成配方",
   Recipe: "配方",
   "Choose recipe": "选择配方",

@@ -7,6 +7,7 @@ import logging
 import os
 import threading
 import time
+from collections.abc import Collection
 from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
@@ -56,6 +57,8 @@ from .loaders import LORA_COLLECTION_MANIFEST, LORA_COLLECTION_METADATA, MODEL_S
 from .seedvr2.color_fix import COLOR_CORRECTIONS
 from .profiles import enhancement_preset_options, get_base_profile
 from .resolution import (
+    PRESET_LONG_SIDE,
+    PRESET_MULTIPLE,
     aspect_ratio_presets,
     megapixel_aspect_ratio_presets,
     resolve_dimensions,
@@ -461,12 +464,60 @@ def generation_defaults(job_config: WorkflowConfig, recipes: RecipeStore) -> dic
     }
 
 
+def _resolve_model_presets(
+    descriptor: Any,
+    installed_loras: Collection[str] | None,
+) -> list[dict[str, Any]]:
+    """Resolve concrete framing sizes and installed LoRA availability for
+    each of ``descriptor``'s curated model presets."""
+    default_multiple = (
+        descriptor.size_presets.multiple
+        if descriptor.size_presets is not None
+        else max(PRESET_MULTIPLE, descriptor.resolution.multiple)
+    )
+    default_sizes = (
+        megapixel_aspect_ratio_presets(
+            descriptor.size_presets.megapixels,
+            descriptor.size_presets.multiple,
+        )
+        if descriptor.size_presets is not None
+        else aspect_ratio_presets(PRESET_LONG_SIDE, default_multiple)
+    )
+    resolved: list[dict[str, Any]] = []
+    for preset in descriptor.model_presets:
+        entry = preset.as_json()
+        multiple = preset.size_multiple or default_multiple
+        if preset.megapixels is not None:
+            preset_sizes = megapixel_aspect_ratio_presets(preset.megapixels, multiple)
+        elif preset.long_side is not None:
+            preset_sizes = aspect_ratio_presets(preset.long_side, multiple)
+        else:
+            preset_sizes = None
+        # Omit redundant size tables when a preset keeps the backend's default
+        # resolution tier, so standard composer sizes stay authoritative.
+        entry["sizes"] = None if preset_sizes == default_sizes else preset_sizes
+        if preset.loras is not None and installed_loras is not None:
+            available = []
+            missing = []
+            for item in preset.loras:
+                if item.name in installed_loras:
+                    available.append(item.as_json())
+                else:
+                    missing.append(item.name)
+            entry["loras"] = available
+            if missing:
+                entry["missing_loras"] = missing
+        resolved.append(entry)
+    return resolved
+
+
 def model_backend_payload(
     model: str,
     backend_id: str,
     *,
     decode_vaes: list[str] = (),
     declared_name: str | None = None,
+    installed_loras: Collection[str] | None = None,
 ) -> dict[str, Any]:
     """Everything the Studio knows about one checkpoint: its backend
     descriptor with its presets (steps, samplers, schedulers, workflows,
@@ -485,6 +536,7 @@ def model_backend_payload(
     )
     payload = {
         **descriptor.as_json(),
+        "model_presets": _resolve_model_presets(descriptor, installed_loras),
         "model_label": model_label,
         "model_badge": model_badge,
         "decode_vaes": (
@@ -573,6 +625,12 @@ def build_composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
     adapter would only invite a selection the pipeline overrides.
     """
     lora_collections = available_supported_lora_collections(cfg.model_root)
+    installed_loras = frozenset(
+        item["path"]
+        for collection in lora_collections
+        for item in collection.get("items", ())
+        if isinstance(item.get("path"), str)
+    )
     diffusion_models = available_generation_models(cfg.model_root)
 
     family_order = {
@@ -589,6 +647,7 @@ def build_composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
             backend_ids[model],
             decode_vaes=decode_vaes,
             declared_name=declared_names.get(model),
+            installed_loras=installed_loras,
         )
         for model in diffusion_models
     }
