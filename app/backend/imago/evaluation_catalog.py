@@ -3,7 +3,6 @@ cases, scenarios and profiles comparisons and evaluation runs draw from."""
 
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass, field
 from typing import Iterable
 

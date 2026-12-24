@@ -5,7 +5,7 @@ from threading import Event, Lock, Thread
 import torch
 from PIL import Image
 
-from imago import batch, http_api, image_output, render_loops, runtime_status, workflow, workflow_config
+from imago import batch, image_output, render_loops, runtime_status, workflow, workflow_config
 
 
 def test_cpu_saves_serialize_without_blocking_the_next_inference(monkeypatch, tmp_path):

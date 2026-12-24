@@ -41,7 +41,7 @@ from imago import limits as limits_module
 from imago.backends.krea2_contract import bundled_asset
 from imago import favorites as favorites_module
 from imago.http_routes import images as http_images
-from imago import composer_options, depth_estimation, http_api, image_catalog, job_requests, jobs as jobs_module, metadata
+from imago import composer_options, depth_estimation, http_api, image_catalog, job_requests, metadata
 from imago.cli_options import build_config_parser
 from imago.comparisons import COMPARISON_STORE_VERSION
 from imago.comparison_runs import MAX_COMPARISON_RUNS

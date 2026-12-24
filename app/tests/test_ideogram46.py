@@ -12,7 +12,7 @@ import torch
 import torch.nn as nn
 from safetensors.torch import save_file
 
-from imago import bundles, memory_admission, planning, sampling, validation, workflow, workflow_config
+from imago import bundles, memory_admission, planning, sampling, validation, workflow_config
 from imago.backends import registry
 from imago.backends.base import RedrawRequest, RenderInputs, RenderRequest
 from imago.backends.refine_tiling import redraw

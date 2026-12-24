@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 import torch
 
-from imago import composer_options, http_api
+from imago import composer_options
 from imago.job_requests import InvalidJobRequest, JobEnhancement, JobLora
 from imago.recipes import InvalidRecipeRequest, RecipeStore
 from imago.workflow_config import WorkflowConfig
