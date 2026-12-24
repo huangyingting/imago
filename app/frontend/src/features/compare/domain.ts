@@ -17,6 +17,7 @@ import type {
   ComparisonSuite,
   ComparisonVariant,
 } from "../../types/api";
+import { readStored, writeStored } from "../../lib/storage";
 
 /** A request to open one comparison run, e.g. from a job notification. */
 export interface ComparisonFocus {
@@ -381,24 +382,11 @@ export function visibleComparisonPrompt(
 }
 
 export function readStoredComparisonId(): string | null {
-  try {
-    return window.localStorage.getItem(SELECTED_COMPARISON_STORAGE_KEY);
-  } catch {
-    // Comparisons still work when browser storage is unavailable.
-    return null;
-  }
+  return readStored(SELECTED_COMPARISON_STORAGE_KEY);
 }
 
 export function persistComparisonId(id: string | null): void {
-  try {
-    if (id) {
-      window.localStorage.setItem(SELECTED_COMPARISON_STORAGE_KEY, id);
-    } else {
-      window.localStorage.removeItem(SELECTED_COMPARISON_STORAGE_KEY);
-    }
-  } catch {
-    // Ignore unavailable local storage.
-  }
+  writeStored(SELECTED_COMPARISON_STORAGE_KEY, id);
 }
 
 function loraSearchTerms(target: ComparisonRunSummary["base_loras"][number]) {

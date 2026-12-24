@@ -16,6 +16,7 @@ import {
   writeStoredWorkflowRunId,
 } from "../features/workflows/domain";
 import { useI18n } from "../i18n";
+import { useJobRefresh } from "../hooks/useJobRefresh";
 import type { NotificationInput } from "../hooks/useNotifications";
 import { api, errorMessage } from "../lib/api";
 import type {
@@ -202,30 +203,17 @@ export function WorkflowsView({
     return () => controller.abort();
   }, [selectedRunId, loadRunDetail]);
 
-  // Refresh runs whenever job status events arrive over SSE.
-  useEffect(() => {
-    if (jobsVersion === 0) return;
-    void loadRuns();
-    if (selectedRunId) {
-      void loadRunDetail(selectedRunId);
-    }
-  }, [jobsVersion, selectedRunId, loadRuns, loadRunDetail]);
-
-  // Poll gently while any run is active as a safety net alongside SSE.
+  // Refresh runs on job events, polling gently while any run is active.
   const hasActiveRun =
     runs.some((run) => isActiveRunStatus(run.status)) ||
     (activeRun ? isActiveRunStatus(activeRun.status) : false);
 
-  useEffect(() => {
-    if (!hasActiveRun) return;
-    const timer = window.setInterval(() => {
-      void loadRuns();
-      if (selectedRunId) {
-        void loadRunDetail(selectedRunId);
-      }
-    }, 4_000);
-    return () => window.clearInterval(timer);
-  }, [hasActiveRun, selectedRunId, loadRuns, loadRunDetail]);
+  useJobRefresh(() => {
+    void loadRuns();
+    if (selectedRunId) {
+      void loadRunDetail(selectedRunId);
+    }
+  }, { jobsVersion, active: hasActiveRun, intervalMs: 4_000 });
 
   const notifyToast = useCallback(
     (

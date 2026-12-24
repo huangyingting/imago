@@ -15,6 +15,7 @@ import type {
   WorkflowTemplateVariable,
   WorkflowTemplateVariableOption,
 } from "../../types/api";
+import { readStored, writeStored } from "../../lib/storage";
 
 const STORAGE_RUN_KEY = "imago-studio:workflow-run";
 
@@ -562,23 +563,11 @@ export function runCompletedCount(run: WorkflowRun): number {
 }
 
 export function readStoredWorkflowRunId(): string | null {
-  try {
-    return window.localStorage.getItem(STORAGE_RUN_KEY) || null;
-  } catch {
-    return null;
-  }
+  return readStored(STORAGE_RUN_KEY) || null;
 }
 
 export function writeStoredWorkflowRunId(runId: string | null): void {
-  try {
-    if (runId) {
-      window.localStorage.setItem(STORAGE_RUN_KEY, runId);
-    } else {
-      window.localStorage.removeItem(STORAGE_RUN_KEY);
-    }
-  } catch {
-    // Ignore storage failures in private browsing modes.
-  }
+  writeStored(STORAGE_RUN_KEY, runId);
 }
 
 export function modelDisplayName(

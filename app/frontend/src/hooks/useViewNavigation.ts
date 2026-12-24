@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import type { ViewId } from "../types/api";
+import { readStored, writeStored } from "../lib/storage";
 
 const STORAGE_KEY = "imago-studio:view";
 const VIEWS = new Set<ViewId>([
@@ -28,15 +29,8 @@ function initialView(): ViewId {
   if (hashView) {
     return hashView;
   }
-  try {
-    const saved = window.localStorage.getItem(STORAGE_KEY);
-    if (saved && VIEWS.has(saved as ViewId)) {
-      return saved as ViewId;
-    }
-  } catch {
-    // Storage can be disabled; hash navigation still works.
-  }
-  return "studio";
+  const saved = readStored(STORAGE_KEY);
+  return saved && VIEWS.has(saved as ViewId) ? (saved as ViewId) : "studio";
 }
 
 export function useViewNavigation() {
@@ -51,11 +45,7 @@ export function useViewNavigation() {
     }
     setViewState(next);
     window.history.pushState(null, "", `#${next}`);
-    try {
-      window.localStorage.setItem(STORAGE_KEY, next);
-    } catch {
-      // Ignore unavailable local storage.
-    }
+    writeStored(STORAGE_KEY, next);
   }, [view]);
 
   useEffect(() => {
@@ -63,11 +53,7 @@ export function useViewNavigation() {
       const next = viewFromHash();
       if (next) {
         setViewState(next);
-        try {
-          window.localStorage.setItem(STORAGE_KEY, next);
-        } catch {
-          // Ignore unavailable local storage.
-        }
+        writeStored(STORAGE_KEY, next);
       } else {
         window.history.replaceState(null, "", `#${view}`);
       }

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { readStored, writeStored } from "../lib/storage";
 
 export type ThemePreference = "light" | "dark";
 
@@ -17,12 +18,8 @@ function storedPreference(): ThemePreference | null {
   if (typeof window === "undefined") {
     return null;
   }
-  try {
-    const value = window.localStorage.getItem(STORAGE_KEY);
-    return value === "light" || value === "dark" ? value : null;
-  } catch {
-    return null;
-  }
+  const value = readStored(STORAGE_KEY);
+  return value === "light" || value === "dark" ? value : null;
 }
 
 export function useTheme() {
@@ -56,11 +53,7 @@ export function useTheme() {
     setFollowsSystem(false);
     setTheme((current) => {
       const next = current === "light" ? "dark" : "light";
-      try {
-        window.localStorage.setItem(STORAGE_KEY, next);
-      } catch {
-        /* Private browsing modes may reject persistence. */
-      }
+      writeStored(STORAGE_KEY, next);
       return next;
     });
   }, []);

@@ -44,6 +44,7 @@ import {
 } from "../lib/gallery";
 import { isEditableTarget } from "../lib/keyboard";
 import type { ImageOrigin, ImageRecord } from "../types/api";
+import { readStored, writeStored } from "../lib/storage";
 
 export interface GalleryFocus {
   /** Absolute path reported by the job that produced the image. */
@@ -115,15 +116,8 @@ function initialDensity(): Density {
   if (typeof window === "undefined") {
     return "cozy";
   }
-  try {
-    const stored = window.localStorage.getItem(DENSITY_KEY);
-    if (stored === "compact" || stored === "cozy" || stored === "roomy") {
-      return stored;
-    }
-  } catch {
-    /* Persistence is best effort only. */
-  }
-  return "cozy";
+  const stored = readStored(DENSITY_KEY);
+  return stored === "compact" || stored === "cozy" || stored === "roomy" ? stored : "cozy";
 }
 
 
@@ -775,11 +769,7 @@ function GalleryViewComponent({
 
   const changeDensity = (next: Density) => {
     setDensity(next);
-    try {
-      window.localStorage.setItem(DENSITY_KEY, next);
-    } catch {
-      /* Persistence is best effort only. */
-    }
+    writeStored(DENSITY_KEY, next);
   };
 
   const clearFilters = () => {
