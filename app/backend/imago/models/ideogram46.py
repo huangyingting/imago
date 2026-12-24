@@ -34,9 +34,10 @@ from ..int8 import (
     ConvRotInt8Linear,
     device_supports_int8_attention,
     fuse_parallel_linears,
-    int8_attention,
     quantize_turbo,
+    scaled_dot_product_attention,
 )
+from .layers import RMSNorm
 
 OUTPUT_IMAGE_INDICATOR = 2
 LLM_TOKEN_INDICATOR = 3
@@ -218,18 +219,6 @@ class Ideogram46MRoPE(nn.Module):
         return emb.cos(), emb.sin()
 
 
-class Ideogram46RMSNorm(nn.Module):
-    def __init__(self, dim: int, eps: float = 1e-5) -> None:
-        super().__init__()
-        self.weight = nn.Parameter(torch.ones(dim))
-        self.eps = eps
-
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        x_f32 = x.float()
-        normed = x_f32 * torch.rsqrt(x_f32.pow(2).mean(dim=-1, keepdim=True) + self.eps)
-        return normed.to(x.dtype) * self.weight
-
-
 class Ideogram46EmbedScalar(nn.Module):
     """Sinusoidal scalar timestep embedding + 2-layer SiLU MLP.
 
@@ -276,8 +265,8 @@ class Ideogram46Attention(nn.Module):
         self.num_heads = num_heads
         self.head_dim = emb_dim // num_heads
         self.qkv = nn.Linear(emb_dim, 3 * emb_dim, bias=False)
-        self.norm_q = Ideogram46RMSNorm(self.head_dim, eps=norm_eps)
-        self.norm_k = Ideogram46RMSNorm(self.head_dim, eps=norm_eps)
+        self.norm_q = RMSNorm(self.head_dim, eps=norm_eps)
+        self.norm_k = RMSNorm(self.head_dim, eps=norm_eps)
         self.o = nn.Linear(emb_dim, emb_dim, bias=False)
         self._use_int8_attention = False
 
@@ -295,11 +284,7 @@ class Ideogram46Attention(nn.Module):
         k = self.norm_k(k).transpose(1, 2)
         v = v.transpose(1, 2)
         q, k = apply_rotary_pos_emb(q, k, cos, sin)
-        if self._use_int8_attention and attn_mask is None:
-
-            out = int8_attention(q, k, v)
-        else:
-            out = F.scaled_dot_product_attention(q, k, v, attn_mask=attn_mask)
+        out = scaled_dot_product_attention(q, k, v, use_int8=self._use_int8_attention, attn_mask=attn_mask)
         out = out.transpose(1, 2).reshape(bsz, seq_len, self.emb_dim)
         return self.o(out)
 
@@ -353,10 +338,10 @@ class Ideogram46TransformerBlock(nn.Module):
             config.emb_dim, config.num_heads, norm_eps=config.norm_eps,
         )
         self.feed_forward = Ideogram46MLP(config.emb_dim, config.intermediate_size)
-        self.attention_norm1 = Ideogram46RMSNorm(config.emb_dim, eps=config.norm_eps)
-        self.attention_norm2 = Ideogram46RMSNorm(config.emb_dim, eps=config.norm_eps)
-        self.ffn_norm1 = Ideogram46RMSNorm(config.emb_dim, eps=config.norm_eps)
-        self.ffn_norm2 = Ideogram46RMSNorm(config.emb_dim, eps=config.norm_eps)
+        self.attention_norm1 = RMSNorm(config.emb_dim, eps=config.norm_eps)
+        self.attention_norm2 = RMSNorm(config.emb_dim, eps=config.norm_eps)
+        self.ffn_norm1 = RMSNorm(config.emb_dim, eps=config.norm_eps)
+        self.ffn_norm2 = RMSNorm(config.emb_dim, eps=config.norm_eps)
         self.adaln_modulation = nn.Linear(config.adaln_dim, 4 * config.emb_dim, bias=True)
 
     def forward(
@@ -410,7 +395,7 @@ class Ideogram46Transformer(nn.Module):
         self.adaln_proj = nn.Linear(c.emb_dim, c.adaln_dim, bias=True)
         self.input_proj = nn.Linear(c.in_channels, c.emb_dim, bias=True)
         self.ref_latent_proj = nn.Linear(c.ref_in_channels, c.emb_dim, bias=True)
-        self.llm_cond_norm = Ideogram46RMSNorm(c.llm_features_dim, eps=c.llm_norm_eps)
+        self.llm_cond_norm = RMSNorm(c.llm_features_dim, eps=c.llm_norm_eps)
         self.llm_cond_proj = nn.Linear(c.llm_features_dim, c.emb_dim, bias=True)
         self.embed_image_indicator = nn.Embedding(2, c.emb_dim)
         self.reference_latent_indicator = nn.Embedding(2, c.emb_dim)

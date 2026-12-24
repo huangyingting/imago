@@ -20,7 +20,7 @@ from .base import RefineSettings, RenderRequest, StageTimer, progress_label
 from .configuration import RuntimeEnvironment, bundle_assets, runtime_settings, settings_options
 from .z_image_contract import DENOISE_PROGRAM_ID, DESCRIPTOR, SAMPLER, SCHEDULER
 from .render_planning import CompiledRender, single_pass
-from ..int8 import device_supports_int8_attention, fuse_parallel_linears, quantize_turbo
+from ..int8 import device_supports_int8_attention, fuse_parallel_linears, quantize_turbo, scaled_dot_product_attention
 
 
 if TYPE_CHECKING:
@@ -125,19 +125,7 @@ def _build_z_attn_processor(use_int8_attention: bool):
             if attention_mask is not None and attention_mask.ndim == 2:
                 attention_mask = attention_mask[:, None, None, :]
 
-            if (
-                self.use_int8_attention
-                and attention_mask is None
-                and q.is_cuda
-                and q.shape[-1] in (64, 128)
-            ):
-                import comfy_kitchen as ck
-
-                out = ck.int8_attention(q, k, v)
-            else:
-                out = torch.nn.functional.scaled_dot_product_attention(
-                    q, k, v, attn_mask=attention_mask, dropout_p=0.0, is_causal=False
-                )
+            out = scaled_dot_product_attention(q, k, v, use_int8=self.use_int8_attention, attn_mask=attention_mask)
 
             hidden_states = out.transpose(1, 2).flatten(2, 3).to(dtype_q)
             output = attn.to_out[0](hidden_states)

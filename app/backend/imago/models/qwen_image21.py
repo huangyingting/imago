@@ -24,8 +24,8 @@ from torch import Tensor
 from ..int8 import (
     ConvRotInt8Linear,
     device_supports_int8_attention,
-    int8_attention,
     quantize_turbo,
+    scaled_dot_product_attention,
 )
 
 # 64-channel latent normalization constants from Qwen-Image-2.1 VAE.
@@ -244,15 +244,7 @@ class Attention(nn.Module):
         return q, k, v
 
     def _sdpa(self, q: Tensor, k: Tensor, v: Tensor, mask: Tensor | None = None) -> Tensor:
-        if (
-            self._use_int8_attention
-            and mask is None
-            and q.is_cuda
-            and q.dtype in (torch.bfloat16, torch.float16)
-            and self.dim_head in (64, 128)
-        ):
-            return int8_attention(q, k, v)
-        return F.scaled_dot_product_attention(q, k, v, attn_mask=mask)
+        return scaled_dot_product_attention(q, k, v, use_int8=self._use_int8_attention, attn_mask=mask)
 
     def forward_cached(
         self,

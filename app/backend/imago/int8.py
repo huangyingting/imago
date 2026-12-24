@@ -104,6 +104,29 @@ def int8_attention(
     return torch.ops.comfy_kitchen.int8_attention(q, k, v, scale)
 
 
+def scaled_dot_product_attention(
+    q: Tensor,
+    k: Tensor,
+    v: Tensor,
+    *,
+    use_int8: bool,
+    attn_mask: Tensor | None = None,
+    **options,
+) -> Tensor:
+    """Attention over ``(B, H, L, D)``: the INT8 kernel when ``use_int8`` is
+    set and it takes the inputs (CUDA, BF16/FP16, head dim 64 or 128, no
+    mask), else PyTorch's SDPA with ``attn_mask`` and ``options``."""
+    if (
+        use_int8
+        and attn_mask is None
+        and q.is_cuda
+        and q.dtype in (torch.bfloat16, torch.float16)
+        and q.shape[-1] in (64, 128)
+    ):
+        return int8_attention(q, k, v)
+    return torch.nn.functional.scaled_dot_product_attention(q, k, v, attn_mask=attn_mask, **options)
+
+
 def resolve_int8_backend(
     requested: str,
     device: str | torch.device,

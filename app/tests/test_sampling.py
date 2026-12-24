@@ -27,7 +27,7 @@ def test_krea_attention_uses_native_grouped_query_attention(monkeypatch):
     attention = Attention(dim=128, heads=4, kvheads=1)
     attention(torch.randn(2, 5, 128))
 
-    assert calls == [(4, 1, {"enable_gqa": True})]
+    assert calls == [(4, 1, {"attn_mask": None, "enable_gqa": True})]
 
 
 def test_prepared_krea_inputs_match_direct_forward():

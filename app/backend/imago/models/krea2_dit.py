@@ -24,8 +24,8 @@ from ..int8 import (
     ConvRotInt8Linear,
     device_supports_int8_attention,
     fuse_parallel_linears,
-    int8_attention,
     quantize_turbo,
+    scaled_dot_product_attention,
 )
 from ..native_fp8 import NativeFP8Linear, linear_group
 
@@ -361,20 +361,10 @@ class Attention(nn.Module):
             q, k = apply_rope(q, k, freqs)
         if isinstance(attention_bias, ReferenceAttentionBias):
             out = reference_attention(q, k, v, attention_bias)
-        elif (
-            self._use_int8_attention
-            and attention_bias is None
-            and q.is_cuda
-            and q.dtype in (torch.bfloat16, torch.float16)
-            and self.headdim in (64, 128)
-        ):
-            out = int8_attention(q, k, v)
         else:
-            options = {"enable_gqa": self.kvheads != self.heads}
-            if attention_bias is not None:
-                options["attn_mask"] = attention_bias
-            out = F.scaled_dot_product_attention(
-                q, k, v, **options,
+            out = scaled_dot_product_attention(
+                q, k, v, use_int8=self._use_int8_attention, attn_mask=attention_bias,
+                enable_gqa=self.kvheads != self.heads,
             )
         out = rearrange(out, "B H L D -> B L (H D)")
         return self.wo(out * F.sigmoid(gate))
