@@ -245,6 +245,7 @@ DESCRIPTOR = BackendDescriptor(
     backend_id="ideogram46",
     family="ideogram46",
     family_label="Ideogram 4.6",
+    vision_language=True,
     display_name="Ideogram 4.6 dev",
     variant="dev",
     tasks=frozenset({"text_to_image", "edit", "refine"}),

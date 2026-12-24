@@ -85,9 +85,6 @@ class FakeBackend:
     def runtime(self, cfg, plan=None):
         return FAKE_RUNTIME
 
-    def conditioning_runtime(self, cfg):
-        return FAKE_RUNTIME
-
     def isolated_runtime(self, cfg, plan):
         return FAKE_ISOLATED
 

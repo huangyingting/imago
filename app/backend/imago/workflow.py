@@ -71,7 +71,7 @@ from .validation import preflight
 from .workflow_config import (
     WorkflowConfig,
 )
-from .bundles import backend_for_model
+from .bundles import backend_for_model, required_template_bundle
 from .backends.refine_tiling import redraw
 from .backends.render_planning import guidance_plan
 
@@ -371,13 +371,26 @@ def _admit_runtime(
 
 
 def _conditioning_pipeline(cfg: WorkflowConfig):
-    """The vision-language runtime for descriptions and prompt expansion; it
-    must not evict the active diffusion model."""
+    """The vision-language runtime that describes images and expands themes
+    without evicting the active diffusion model: the active model's runtime
+    when that model is a vision-language one (its encoder is already
+    resident), else the first vision-language model's current runtime or one
+    for its declared bundle, which loads only the parts the work touches."""
 
+    active = RESIDENCY.status()["active_backend"]
+    if active is not None and descriptor_for(active).vision_language:
+        runtime = get_backend(active).runtimes.current()
+        if runtime is not None:
+            return runtime
     provider = vision_language_descriptor()
     if provider is None:
         raise RuntimeError("no registered backend provides a vision-language runtime")
-    return get_backend(provider.backend_id).conditioning_runtime(cfg)
+    backend = get_backend(provider.backend_id)
+    current = backend.runtimes.current()
+    if current is not None:
+        return current
+    model = required_template_bundle(provider.backend_id).model
+    return backend.new_runtime(backend.models_for(replace(cfg.without_references(), **redraw_settings(provider, model))))
 
 
 UPSCALER_OWNER = "finish:upscaler"
@@ -599,7 +612,8 @@ def describe_image(
     """Describe an uploaded image as a reusable generation prompt."""
     image, width, height = _load_description_image(data, content_type)
     with _INFERENCE_COORDINATOR.acquire(interactive=True):
-        description = _conditioning_pipeline(config).analyze_images(
+        runtime = _conditioning_pipeline(config)
+        description = runtime.analyze_images(
             [image],
             image_description.INSTRUCTION,
             grounding_px=image_description.GROUNDING_PX,
@@ -611,7 +625,7 @@ def describe_image(
         description=description,
         width=width,
         height=height,
-        model=config.text_encoder_model_name,
+        model=runtime.components["text_encoder"].assets[0].name,
     )
 
 

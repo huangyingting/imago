@@ -126,12 +126,12 @@ def test_krea_residency_measures_loaded_components_and_evicts_them():
     assert manager.resident_bytes() == 0
 
 
-def test_krea_auxiliary_conditioning_is_registered_without_replacing_active_dit(monkeypatch):
+def test_descriptions_use_the_active_vision_language_runtime_without_replacing_its_dit(monkeypatch):
     backend = fresh_krea2_backend(monkeypatch)
     cfg = cpu_config(save=False, fp8_backend="convert", int8_backend="convert")
     pipe = workflow._cached_pipeline(cfg)
     pipe.install("dit", (torch.nn.Linear(1, 1), {}))
-    conditioning = backend.conditioning_runtime(cfg)
+    conditioning = workflow._conditioning_pipeline(cfg)
     assert conditioning is pipe
     conditioning.install("text_encoder", torch.nn.Linear(1, 1))
     assert pipe.loaded("dit") is not None

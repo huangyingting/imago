@@ -463,6 +463,15 @@ class ComponentRuntime:
         """A negative prompt encodes like any prompt unless a model overrides it."""
         return self.encode_prompt(prompt)  # type: ignore[attr-defined]
 
+    def expand_theme(self, theme: str, seed: int, system_prompt: str) -> str:
+        """One image prompt for ``theme`` from a vision-language text encoder
+        (a ``vision_language`` model's)."""
+        return self.text_encoder.generate_prompt(theme, seed, system_prompt=system_prompt)  # type: ignore[attr-defined]
+
+    def analyze_images(self, images: list[Any], prompt: str, **options: Any) -> str:
+        """Answer ``prompt`` about ``images`` with a vision-language text encoder."""
+        return self.text_encoder.analyze_images(images, prompt, **options)  # type: ignore[attr-defined]
+
     def release(self) -> None:
         """Drop runtime-local caches; components stay shared until evicted."""
         for derived in self._role_caches.values():

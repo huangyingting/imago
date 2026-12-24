@@ -1,7 +1,9 @@
 from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
+from pathlib import Path
 import threading
 import time
+from types import SimpleNamespace
 
 import pytest
 from PIL import Image
@@ -19,6 +21,8 @@ def test_describe_image_uses_qwen_as_a_prompt_writer(monkeypatch):
     calls = []
 
     class Pipeline:
+        components = {"text_encoder": SimpleNamespace(assets=(Path("text_encoders/qwen3vl_4b_bf16.safetensors"),))}
+
         def analyze_images(self, images, prompt, **kwargs):
             calls.append((images, prompt, kwargs))
             return "A cobalt ceramic vessel on a weathered oak table."
@@ -28,11 +32,8 @@ def test_describe_image_uses_qwen_as_a_prompt_writer(monkeypatch):
         "_conditioning_pipeline",
         lambda _cfg, _plan=None: Pipeline(),
     )
-    cfg = workflow_config.WorkflowConfig(
-        text_encoder_model_name="qwen3vl_4b_bf16.safetensors"
-    )
-
-    result = workflow.describe_image(cfg, _png(), "image/png")
+    # The description names the encoder that wrote it, whichever model's.
+    result = workflow.describe_image(workflow_config.WorkflowConfig(), _png(), "image/png")
 
     assert result.as_json() == {
         "description": "A cobalt ceramic vessel on a weathered oak table.",
@@ -91,6 +92,8 @@ def test_qwen_descriptions_are_serialized(monkeypatch):
     most_active = 0
 
     class Pipeline:
+        components = {"text_encoder": SimpleNamespace(assets=(Path("qwen3vl.safetensors"),))}
+
         def analyze_images(self, *_args, **_kwargs):
             nonlocal active, most_active
             with state_lock:
@@ -166,3 +169,20 @@ def test_interactive_description_runs_before_waiting_background_work():
         background_future.result(timeout=2)
 
     assert order == ["interactive", "background"]
+
+
+def test_descriptions_use_the_active_model_when_it_is_vision_language(monkeypatch):
+    """A resident vision-language encoder serves descriptions; other active
+    models leave them to the provider (the model declaring expansion)."""
+    from imago.backends import registry
+
+    qwen_runtime, krea_runtime = object(), object()
+    backends = {
+        "qwen_image": SimpleNamespace(runtimes=SimpleNamespace(current=lambda: qwen_runtime)),
+        "krea2": SimpleNamespace(runtimes=SimpleNamespace(current=lambda: krea_runtime)),
+    }
+    monkeypatch.setattr(workflow, "get_backend", lambda backend_id: backends[backend_id])
+    assert registry.vision_language_descriptor().backend_id == "krea2"
+    for active, expected in (("qwen_image", qwen_runtime), ("z_image", krea_runtime), (None, krea_runtime)):
+        monkeypatch.setattr(workflow.RESIDENCY, "status", lambda active=active: {"active_backend": active})
+        assert workflow._conditioning_pipeline(workflow_config.WorkflowConfig()) is expected

@@ -230,6 +230,7 @@ DESCRIPTOR = BackendDescriptor(
     backend_id="qwen_image",
     family="qwen_image",
     family_label="Qwen Image 2.1",
+    vision_language=True,
     display_name="Qwen Image 2.1",
     variant="base",
     tasks=frozenset({"text_to_image", "edit", "refine"}),

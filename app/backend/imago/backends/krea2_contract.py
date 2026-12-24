@@ -309,8 +309,8 @@ CAPABILITIES = (
     *REFINE_CAPABILITIES,
 )
 
-#: Krea's official prompt-expansion instructions; Krea 2's encoder, the
-#: service's vision-language model, expands themes with them.
+#: Krea's official prompt-expansion instructions; every vision-language
+#: encoder that expands a theme for the service follows them.
 _EXPANSION_INSTRUCTIONS = """You are an expert prompt engineer for text-to-image models. Your task is to expand the user's prompt into a highly effective image-generation prompt.
 
 Think step by step about the request before writing the answer:

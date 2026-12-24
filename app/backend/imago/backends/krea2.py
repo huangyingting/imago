@@ -9,7 +9,6 @@ from typing import TYPE_CHECKING, Any, Callable
 from .. import depth_estimation, loaders
 from . import krea2_assets, krea2_loading, krea2_relay
 from .krea2_pipeline import Krea2Models, Krea2Pipeline
-from ..planning import resolve_execution_plan
 from .base import MultipassRender, RenderRequest, StageTimer
 from .component_backend import ComponentBackend, RuntimeSession
 from .configuration import RuntimeEnvironment, runtime_settings
@@ -178,26 +177,6 @@ class Krea2Backend(ComponentBackend):
             krea2_assets.validate_style_reference_models(cfg)
         elif render.conditioning.protocol == "identity":
             krea2_assets.validate_identity_edit_models(cfg)
-
-    def conditioning_runtime(self, cfg: Any) -> Krea2Pipeline:
-        """Descriptions and expansion share the text encoder without replacing
-        the active diffusion runtime."""
-        models = Krea2Models(
-            model_root=cfg.model_root,
-            text_encoder_model_name=cfg.text_encoder_model_name,
-            device=cfg.device,
-            dtype=cfg.dtype,
-            fp8_backend=cfg.fp8_backend,
-            int8_backend=cfg.int8_backend,
-        )
-        current = self.runtimes.current()
-        if current is not None and current.models.text_encoder_key == models.text_encoder_key:
-            return current
-        if current is None:
-            plan = resolve_execution_plan(cfg)
-            if plan.render.foundation.backend_id == BACKEND_ID:
-                return self.runtime(cfg, plan)
-        return self.new_runtime(models)
 
     def isolated_runtime(self, cfg: Any, plan: ExecutionPlan) -> Krea2Pipeline:
         """An uncompiled multi-pass pipeline whose DiT carries the depth
