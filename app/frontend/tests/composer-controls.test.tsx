@@ -787,7 +787,7 @@ describe("Composer model selection", () => {
     await openMenu(harness, "model");
     await chooseOption(harness, "moss_image_sft");
     expect(harness.container.querySelector<HTMLInputElement>("#steps")?.value).toBe("25");
-    expect(harness.container.querySelector<HTMLInputElement>("#cfg")?.value).toBe("3");
+    expect(harness.container.querySelector<HTMLInputElement>("#cfg")?.value).toBe("2.8");
     expect(harness.container.querySelector<HTMLInputElement>("#cfg")?.disabled).toBe(false);
     expect(harness.container.querySelector("#settings-negative")).not.toBeNull();
     expect(harness.container.querySelector<HTMLInputElement>("#negative-prompt")?.value).toContain("severed hands");
@@ -901,7 +901,7 @@ describe("Composer model selection", () => {
     await chooseOption(harness, "moss_image_sft");
     expect(harness.container.querySelector<HTMLInputElement>("#steps")?.value).toBe("25");
     expect(harness.container.querySelector<HTMLInputElement>("#steps")?.max).toBe("100");
-    expect(harness.container.querySelector<HTMLInputElement>("#cfg")?.value).toBe("3");
+    expect(harness.container.querySelector<HTMLInputElement>("#cfg")?.value).toBe("2.8");
     expect(harness.container.querySelector<HTMLButtonElement>("#scheduler")?.textContent).toContain("beta");
     // The decoder list is the service's compatible set for this model.
     expect(harness.container.querySelector("#decode-vae")?.textContent).toContain(
@@ -912,7 +912,7 @@ describe("Composer model selection", () => {
     expect(harness.container.querySelector<HTMLButtonElement>("#sampler")?.disabled).toBe(false);
     await promptAndSubmit(harness);
     expect(submit.mock.calls[0]?.[0]?.params).toMatchObject({
-      model: "moss_image_sft", steps: 25, cfg: 3, sampler: "er_sde", scheduler: "beta",
+      model: "moss_image_sft", steps: 25, cfg: 2.8, sampler: "er_sde", scheduler: "beta",
       loras: [], decode_vae: backendFor(MOSS_MODEL).decode_vaes[0],
     });
     await openMenu(harness, "model");

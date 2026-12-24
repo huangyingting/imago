@@ -670,10 +670,12 @@ def test_moss_descriptor_owns_workflows_and_negative_prompt():
         DEFAULT_MOSS_NEGATIVE_PROMPT,
         DESCRIPTOR as MOSS_IMAGE_DESCRIPTOR,
         DMD_DESCRIPTOR as MOSS_IMAGE_DMD_DESCRIPTOR,
+        FINE_CINEMA_NEGATIVE_PROMPT,
         PROTOCOLS,
     )
 
-    assert MOSS_IMAGE_DESCRIPTOR.default_negative_prompt == DEFAULT_MOSS_NEGATIVE_PROMPT
+    assert MOSS_IMAGE_DESCRIPTOR.default_negative_prompt == FINE_CINEMA_NEGATIVE_PROMPT
+    assert FINE_CINEMA_NEGATIVE_PROMPT.startswith(DEFAULT_MOSS_NEGATIVE_PROMPT)
     # Every workflow the composer offers has its protocol and denoise program.
     assert set(PROTOCOLS) == set(MOSS_IMAGE_DESCRIPTOR.workflow_ids())
     assert {f"denoise.{protocol.program_id}" for protocol in PROTOCOLS.values()} == {

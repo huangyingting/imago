@@ -132,7 +132,7 @@ def test_moss_plan_and_job_defaults_are_model_specific():
     )
     validate_settings(cfg)
     plan = resolve_execution_plan(cfg)
-    assert (plan.render.denoise.steps, plan.render.denoise.cfg) == (25, 3)
+    assert (plan.render.denoise.steps, plan.render.denoise.cfg) == (25, 2.8)
     assert (plan.render.denoise.sampler, plan.render.denoise.scheduler) == ("er_sde", "beta")
     assert plan.render.denoise.program_id == "moss-image"
     assert plan.render.foundation.model == MODEL_NAME
@@ -147,8 +147,8 @@ def test_moss_plan_and_job_defaults_are_model_specific():
     krea = JobParameters(model="krea2/base.safetensors").apply_recipe(cfg, "portrait")
     assert (krea.steps, krea.cfg, krea.scheduler) == (8, 1, "simple")
     assert krea.negative_prompt == ""
-    from imago.backends.moss_image_contract import DEFAULT_MOSS_NEGATIVE_PROMPT
-    assert cfg.negative_prompt == DEFAULT_MOSS_NEGATIVE_PROMPT
+    from imago.backends.moss_image_contract import FINE_CINEMA_NEGATIVE_PROMPT
+    assert cfg.negative_prompt == FINE_CINEMA_NEGATIVE_PROMPT
 
 
 def test_dmd_catalog_requires_adapter_and_complete_official_base(shared_dmd_bundle, shared_bundle):
@@ -187,7 +187,7 @@ def test_dmd_family_switch_defaults_and_metadata():
     assert protocol["distillation"]["revision"] == "f95df83b5e90ae91ea412434b3f9b7f1c8c6314f"
     assert protocol["distillation"]["merged"] is False
     restored = JobParameters(model=MODEL_NAME).apply_recipe(dmd, "a poster")
-    assert (restored.steps, restored.cfg) == (25, 3)
+    assert (restored.steps, restored.cfg) == (25, 2.8)
     normalized, runtime, _ = normalize_settings({"params": JobParameters.effective_json(dmd)})
     assert runtime.steps == 8 and runtime.cfg == 1
     assert "decode_vae" not in normalized["params"]
@@ -264,7 +264,7 @@ def test_moss_metadata_records_actual_components_and_sampling_protocol():
 
 @pytest.mark.parametrize(
     ("profile", "model", "steps", "cfg_value", "scheduler"),
-    [("moss-image-sft", MODEL_NAME, 25, 3, "beta"), ("moss-image-sft-dmd", DMD_NAME, 8, 1, "moss")],
+    [("moss-image-sft", MODEL_NAME, 25, 2.8, "beta"), ("moss-image-sft-dmd", DMD_NAME, 8, 1, "moss")],
 )
 def test_moss_cli_profile_round_trip(tmp_path, profile, model, steps, cfg_value, scheduler):
     from imago.cli import main
