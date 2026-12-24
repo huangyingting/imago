@@ -1,6 +1,5 @@
 import { imageTypeNames } from "../../../lib/imageDescription";
 import {
-  type ActionDispatch,
   type ChangeEvent,
   type Dispatch,
   type RefObject,
@@ -10,22 +9,17 @@ import {
 } from "react";
 import { api, errorMessage } from "../../../lib/api";
 import { formatBytes } from "../../../lib/format";
-import type { GenerationField, GenerationFormValues, VisualGuidanceSource } from "../../../lib/generation";
-import type { ComposerOptions, IdentityReference } from "../../../types/api";
+import type {  GenerationFormValues, VisualGuidanceSource } from "../../../lib/generation";
+import type {  IdentityReference } from "../../../types/api";
 import { enhancementTypeFields } from "../domain/presentation";
-import type { StudioFormEvent } from "../state/studioFormReducer";
-import type { ComposerTextParams } from "../text";
+import type { StudioForm } from "./studioForm";
 
 export interface UseStyleReferencesInputs {
-  c: (key: string, params?: ComposerTextParams) => string;
-  dispatchForm: ActionDispatch<[event: StudioFormEvent]>;
-  options: ComposerOptions | null;
+  form: StudioForm;
   setStyleReferenceEnabled: Dispatch<SetStateAction<boolean>>;
   setStyleReferenceUploadBusy: Dispatch<SetStateAction<boolean>>;
   setStyleReferenceUploadError: Dispatch<SetStateAction<string | null>>;
   setStyleReferences: Dispatch<SetStateAction<IdentityReference[]>>;
-  setSubmitError: Dispatch<SetStateAction<string | null>>;
-  setTouched: Dispatch<SetStateAction<Set<GenerationField>>>;
   setUnavailableStyleReferenceIds: Dispatch<SetStateAction<ReadonlySet<string>>>;
   setVisualGuidanceSource: Dispatch<SetStateAction<VisualGuidanceSource>>;
   styleReferenceAvailable: boolean;
@@ -37,21 +31,16 @@ export interface UseStyleReferencesInputs {
   styleReferences: IdentityReference[];
   /** What the model's Style Reference mode fixes for the base render. */
   styleSettings: { workflow?: string; steps?: number; cfg?: number };
-  values: GenerationFormValues;
   visualGuidanceSource: VisualGuidanceSource;
 }
 
 /** Style Reference mode, uploads, preview availability, removal, and ordering. */
 export function useStyleReferences({
-  c,
-  dispatchForm,
-  options,
+  form,
   setStyleReferenceEnabled,
   setStyleReferenceUploadBusy,
   setStyleReferenceUploadError,
   setStyleReferences,
-  setSubmitError,
-  setTouched,
   setUnavailableStyleReferenceIds,
   setVisualGuidanceSource,
   styleReferenceAvailable,
@@ -62,9 +51,16 @@ export function useStyleReferences({
   styleReferenceRestoreRef,
   styleReferences,
   styleSettings,
-  values,
   visualGuidanceSource,
 }: UseStyleReferencesInputs) {
+  const {
+    c,
+    dispatchForm,
+    options,
+    setSubmitError,
+    setTouched,
+    values,
+  } = form;
   // Dropped files upload one after another through one render's closure;
   // duplicate and limit checks must see the latest list.
   const latestStyleReferencesRef = useRef(styleReferences);

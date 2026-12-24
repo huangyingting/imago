@@ -2,33 +2,35 @@ import type { ClipboardEvent, Dispatch, RefObject, SetStateAction } from "react"
 import type { ImageDescriptionSession } from "../../../components/ImageDescriptionPanel";
 import type { Translate } from "../../../i18n";
 import { api, errorMessage } from "../../../lib/api";
-import type { GenerationFormValues } from "../../../lib/generation";
 import { clipboardImage, imageUploadError } from "../../../lib/imageDescription";
 import type { ComposerLimits } from "../../../types/api";
+import type { StudioForm } from "./studioForm";
 
 export interface UseImageDescriptionActionsInputs {
+  form: StudioForm;
   descriptionAbortRef: RefObject<AbortController | null>;
   descriptionDialog: ImageDescriptionSession & { open: boolean; };
   descriptionRequestRef: RefObject<number>;
-  formRef: RefObject<HTMLFormElement | null>;
   /** The service's upload rules; absent until the composer options load. */
   limits: ComposerLimits | undefined;
   setDescriptionDialog: Dispatch<SetStateAction<ImageDescriptionSession & { open: boolean; }>>;
-  setField: <K extends keyof GenerationFormValues>(field: K, value: GenerationFormValues[K]) => void;
   t: Translate;
 }
 
 /** Image description from uploads and pasted images into the prompt or negative prompt. */
 export function useImageDescriptionActions({
+  form,
   descriptionAbortRef,
   descriptionDialog,
   descriptionRequestRef,
-  formRef,
   limits,
   setDescriptionDialog,
-  setField,
   t,
 }: UseImageDescriptionActionsInputs) {
+  const {
+    formRef,
+    setField,
+  } = form;
   const describeFile = async (file: File) => {
     const validationError = limits ? imageUploadError(file, limits, t) : null;
     if (validationError) {

@@ -1,30 +1,29 @@
-import type { ActionDispatch, Dispatch, SetStateAction } from "react";
 import { offersFinishStage, type GenerationFormValues } from "../../../lib/generation";
 import { dlss5FormValues, generationFormFromEnhancement, refinePresetFields } from "../../../lib/generation/form";
-import type { ComposerOptions, ModelBackend, SizePresetOption } from "../../../types/api";
+import type { ModelBackend, SizePresetOption } from "../../../types/api";
 import { enhancementTypeFields, remapFraming } from "../domain/presentation";
-import type { StudioFormEvent } from "../state/studioFormReducer";
+import type { StudioForm } from "./studioForm";
 
 export interface UseEnhancementActionsInputs {
-  dispatchForm: ActionDispatch<[event: StudioFormEvent]>;
-  options: ComposerOptions | null;
+  form: StudioForm;
   selectedBackend: ModelBackend | undefined;
-  setSubmitError: Dispatch<SetStateAction<string | null>>;
   sizes: SizePresetOption[];
   standardSizes: SizePresetOption[];
-  values: GenerationFormValues;
 }
 
 /** Enhancement preset selection and per-stage pipeline settings, including refine-model defaults. */
 export function useEnhancementActions({
-  dispatchForm,
-  options,
+  form,
   selectedBackend,
-  setSubmitError,
   sizes,
   standardSizes,
-  values,
 }: UseEnhancementActionsInputs) {
+  const {
+    dispatchForm,
+    options,
+    setSubmitError,
+    values,
+  } = form;
   const refineDefaultsPatch = (
     modelName: string,
     width: string,
