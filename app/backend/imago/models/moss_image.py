@@ -14,25 +14,15 @@ import diffusers  # noqa: F401 -- initialize the lazy package before any concurr
 from diffusers.configuration_utils import ConfigMixin, register_to_config
 from diffusers.models.modeling_utils import ModelMixin
 from torch import Tensor, nn
-from torch.nn import functional as F
 
 from ..int8 import (
     device_supports_int8_attention,
     fuse_parallel_linears,
-    int8_attention,
     prequantized as is_prequantized,
     quantize_turbo,
+    scaled_dot_product_attention,
 )
-
-
-class RMSNorm(nn.Module):
-    def __init__(self, dim: int):
-        super().__init__()
-        self.weight = nn.Parameter(torch.ones(dim))
-
-    def forward(self, x: Tensor) -> Tensor:
-        y = x.float() * torch.rsqrt(x.float().square().mean(-1, keepdim=True) + 1e-6)
-        return y.to(x.dtype) * self.weight
+from .layers import RMSNorm
 
 
 def situ(hidden: Tensor, gate: Tensor) -> Tensor:
@@ -59,15 +49,7 @@ def attention(
     q = rotate(q.reshape(shape), rope).transpose(1, 2).to(v.dtype)
     k = rotate(k.reshape(shape), rope).transpose(1, 2).to(v.dtype)
     v = v.reshape(shape).transpose(1, 2)
-    if (
-        use_int8_attention
-        and q.is_cuda
-        and v.dtype in (torch.bfloat16, torch.float16)
-        and q.shape[-1] in (64, 128)
-    ):
-        out = int8_attention(q, k, v)
-    else:
-        out = F.scaled_dot_product_attention(q, k, v)
+    out = scaled_dot_product_attention(q, k, v, use_int8=use_int8_attention)
     return out.transpose(1, 2).flatten(2)
 
 
