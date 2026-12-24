@@ -8,19 +8,14 @@ from urllib.parse import parse_qs
 
 from ..image_catalog import InvalidImageRequest
 from ..identity_references import InvalidIdentityReference
+from . import requires
 
 
 class ReferenceRoutes:
     """Uploaded identity and edit reference images."""
 
+    @requires("identity_references")
     def _get_identity_references(self, target: Any, parts: list[str]) -> None:
-        if self.identity_references is None:
-            self._error(
-                HTTPStatus.NOT_FOUND,
-                "not_found",
-                "endpoint not found",
-            )
-            return
         if target.query:
             raise InvalidImageRequest(
                 "identity references does not accept query parameters"

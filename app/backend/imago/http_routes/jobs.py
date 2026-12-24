@@ -12,19 +12,14 @@ from ..jobs import JobNotFoundError
 from ..job_requests import InvalidJobRequest, SubmittedJobSchemaError
 from ..output_paths import comparison_run_id_from_subdir
 from ..planning import resolve_execution_plan
+from . import requires
 
 
 class JobRoutes:
     """Submitted jobs: listing, submission, promotion, previews, and cancellation."""
 
+    @requires("submitted_jobs")
     def _get_jobs(self, target: Any, parts: list[str]) -> None:
-        if self.submitted_jobs is None:
-            self._error(
-                HTTPStatus.NOT_FOUND,
-                "not_found",
-                "endpoint not found",
-            )
-            return
         query = self._query(
             target.query,
             {"limit", "cursor"},
@@ -65,18 +60,12 @@ class JobRoutes:
         self._json(HTTPStatus.OK, {"program": resolve_execution_plan(job.render_config(self.job_config)).as_json()})
         return
 
+    @requires("submitted_jobs")
     def _get_job(self, target: Any, parts: list[str]) -> None:
         if target.query:
             raise InvalidImageRequest(
                 "job status does not accept query parameters"
             )
-        if self.submitted_jobs is None:
-            self._error(
-                HTTPStatus.NOT_FOUND,
-                "not_found",
-                "endpoint not found",
-            )
-            return
         self._json(
             HTTPStatus.OK,
             {"job": self.submitted_jobs.get(parts[2]).as_json()},
@@ -180,14 +169,8 @@ class JobRoutes:
         self._json(HTTPStatus.OK, preview)
         return
 
+    @requires("submitted_jobs")
     def _cancel_job(self, job_id: str, raw_query: str) -> None:
-        if self.submitted_jobs is None:
-            self._error(
-                HTTPStatus.NOT_FOUND,
-                "not_found",
-                "endpoint not found",
-            )
-            return
         if raw_query:
             self._error(
                 HTTPStatus.BAD_REQUEST,
@@ -209,14 +192,8 @@ class JobRoutes:
         self.submitted_jobs.cancel(job_id)
         self._headers(HTTPStatus.NO_CONTENT, "application/json", 0)
 
+    @requires("submitted_jobs")
     def _clear_queued_jobs(self, raw_query: str) -> None:
-        if self.submitted_jobs is None:
-            self._error(
-                HTTPStatus.NOT_FOUND,
-                "not_found",
-                "endpoint not found",
-            )
-            return
         query = self._query(raw_query, {"state"})
         # Clearing the backlog is destructive, so the caller has to
         # name the state it means to drop instead of relying on a
