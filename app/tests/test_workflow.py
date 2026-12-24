@@ -4,7 +4,7 @@ from PIL import Image
 
 from imago.backends.krea2_pipeline import Krea2Pipeline
 from imago import limits, workflow, workflow_config
-from imago.backends.base import EDIT_GROUNDING_PX
+from imago.backends.krea2_contract import EDIT_GROUNDING_PX
 from imago.backends.krea2_contract import IDENTITY_EDIT_PROMPT_PREFIX
 
 
@@ -557,7 +557,6 @@ def test_workflow_routes_grounded_references_through_edit_sampler(
     )
     cfg = workflow_config.WorkflowConfig(
         prompt="Change her coat to red.",
-        edit_subject_boost=4.0,
         width=32,
         height=32,
         loras=[],
@@ -568,7 +567,9 @@ def test_workflow_routes_grounded_references_through_edit_sampler(
         run_blend=False,
         device="cpu",
         dtype=torch.float32,
-    ).with_references("identity", (("subject", str(subject), ""), ("scene", str(scene), "")))
+    ).with_settings(edit_subject_boost=4.0).with_references(
+        "identity", (("subject", str(subject), ""), ("scene", str(scene), "")),
+    )
 
     result = workflow.run_workflow(cfg)
 

@@ -13,7 +13,6 @@ from types import MappingProxyType
 from typing import Any
 
 from .visual_relay import (
-    DEFAULT_GROUNDING_SYSTEM_PROMPT,
     DEFAULT_SOURCE_PREFIX,
     DEFAULT_TARGET_PREFIX,
 )
@@ -51,11 +50,6 @@ PIPELINE_DEFAULTS: MappingProxyType[str, Any] = MappingProxyType({
     "visual_relay_mode": "off",
     "visual_relay_source_prefix": DEFAULT_SOURCE_PREFIX,
     "visual_relay_target_prefix": DEFAULT_TARGET_PREFIX,
-    "visual_relay_source_longest_side": 1024,
-    "visual_relay_grounding_px": 1024,
-    "visual_relay_grounding_system_prompt": DEFAULT_GROUNDING_SYSTEM_PROMPT,
-    "visual_relay_depth_strength": 1.0,
-    "visual_relay_clean_reference_boost": 0.5,
     # --- resolution ---
     "aspect_ratio": "1:1",
     "megapixels": 4.0,
@@ -73,10 +67,6 @@ PIPELINE_DEFAULTS: MappingProxyType[str, Any] = MappingProxyType({
     "prompt_adherence_text_scale": 1.0,
     "negative_guidance_strength": 0.0,
     "negative_guidance_steps": 5,
-    # --- grounded edit ---
-    "edit_subject_boost": 1.0,
-    "edit_scene_boost": 1.0,
-    "edit_system_prompt": "",
     # --- tiled redraw ---
     "run_tiled_redraw": False,
     "tiled_redraw_traversal": "checkerboard",

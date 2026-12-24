@@ -68,9 +68,15 @@ class Krea2Backend(ComponentBackend):
 
         details: dict[str, Any] = {}
         if cfg.visual_relay_mode != "off":
+            clean_latent = DESCRIPTOR.visual_relay_modes[cfg.visual_relay_mode].clean_latent
             details["visual_relay"] = {
                 "control_model": _model_id(bundled_asset("depth_control")),
                 "depth_model": _model_id(bundled_asset("depth_estimator")),
+                "source_longest_side": cfg.setting("visual_relay_source_longest_side"),
+                "grounding_px": cfg.setting("visual_relay_grounding_px"),
+                "grounding_system_prompt": cfg.setting("visual_relay_grounding_system_prompt"),
+                "depth_strength": cfg.setting("visual_relay_depth_strength"),
+                "clean_reference_boost": cfg.setting("visual_relay_clean_reference_boost") if clean_latent else 0.0,
                 "identity_adapter": (
                     {"name": _model_id(bundled_asset("identity")), "strength": 1.0}
                     if cfg.visual_relay_mode == "fidelity" else None
@@ -79,12 +85,12 @@ class Krea2Backend(ComponentBackend):
         if cfg.reference_mode == IDENTITY.id:
             details["identity"] = {
                 "adapter": {"name": _model_id(bundled_asset("identity")), "strength": 1.0},
-                "grounding_px": cfg.edit_grounding_px,
+                "grounding_px": cfg.setting("edit_grounding_px"),
                 "prompt_prefix": cfg.resolve_edit_prompt_prefix(),
-                "system_prompt": cfg.edit_system_prompt.strip() or IDENTITY_EDIT_SYSTEM_PROMPT,
-                "system_prompt_source": None if cfg.edit_system_prompt.strip() else "imago",
-                "subject_boost": cfg.edit_subject_boost,
-                "scene_boost": cfg.edit_scene_boost,
+                "system_prompt": cfg.setting("edit_system_prompt").strip() or IDENTITY_EDIT_SYSTEM_PROMPT,
+                "system_prompt_source": None if cfg.setting("edit_system_prompt").strip() else "imago",
+                "subject_boost": cfg.setting("edit_subject_boost"),
+                "scene_boost": cfg.setting("edit_scene_boost"),
             }
         elif cfg.reference_mode == STYLE.id:
             details["style_reference"] = {
@@ -97,15 +103,15 @@ class Krea2Backend(ComponentBackend):
                 "type": "depth",
                 "control_model": _model_id(bundled_asset("depth_control")),
                 "depth_model": _model_id(bundled_asset("depth_estimator")),
-                "grounding_px": cfg.visual_relay_grounding_px,
-                "grounding_system_prompt": cfg.visual_relay_grounding_system_prompt,
+                "grounding_px": cfg.setting("visual_relay_grounding_px"),
+                "grounding_system_prompt": cfg.setting("visual_relay_grounding_system_prompt"),
                 "identity_adapter": (
                     {"name": _model_id(bundled_asset("identity")), "strength": 1.0}
                     if fidelity else None
                 ),
                 "clean_latent": fidelity,
-                "clean_reference_boost": cfg.visual_relay_clean_reference_boost if fidelity else 0.0,
-                "clean_reference_longest_side": cfg.visual_relay_source_longest_side,
+                "clean_reference_boost": cfg.setting("visual_relay_clean_reference_boost") if fidelity else 0.0,
+                "clean_reference_longest_side": cfg.setting("visual_relay_source_longest_side"),
             }
         return {"models": {}, "base": {DESCRIPTOR.family: details} if details else {}}
 
@@ -129,10 +135,10 @@ class Krea2Backend(ComponentBackend):
             steps=request.plan.render.denoise.steps,
             sampler=request.plan.render.denoise.sampler,
             scheduler=request.plan.render.denoise.scheduler,
-            grounding_px=cfg.visual_relay_grounding_px,
-            grounding_system_prompt=cfg.visual_relay_grounding_system_prompt,
+            grounding_px=cfg.setting("visual_relay_grounding_px"),
+            grounding_system_prompt=cfg.setting("visual_relay_grounding_system_prompt"),
             depth_model=depth_path,
-            clean_reference_boost=cfg.visual_relay_clean_reference_boost,
+            clean_reference_boost=cfg.setting("visual_relay_clean_reference_boost"),
             progress=say,
             degrid=cfg.vae_degrid,
         )
@@ -142,7 +148,7 @@ class Krea2Backend(ComponentBackend):
                 mode=cfg.visual_relay_mode,
                 source_prefix=cfg.visual_relay_source_prefix,
                 target_prefix=cfg.visual_relay_target_prefix,
-                source_longest_side=cfg.visual_relay_source_longest_side,
+                source_longest_side=cfg.setting("visual_relay_source_longest_side"),
                 **shared,
             )
             return MultipassRender(
@@ -154,7 +160,7 @@ class Krea2Backend(ComponentBackend):
             runtime,
             source=request.references[0],
             mode=cfg.reference_variant,
-            clean_reference_longest_side=cfg.visual_relay_source_longest_side,
+            clean_reference_longest_side=cfg.setting("visual_relay_source_longest_side"),
             **shared,
         )
         return MultipassRender(
@@ -190,7 +196,7 @@ class Krea2Backend(ComponentBackend):
             "controlnet", bundled_asset("depth_control"), cfg.model_root,
             f"{label} depth ControlNet-LoRA",
         )
-        strength = cfg.visual_relay_depth_strength if relay else cfg.reference_strength
+        strength = cfg.setting("visual_relay_depth_strength") if relay else cfg.reference_strength
         runtime_loras = models.runtime_loras
         if (cfg.visual_relay_mode if relay else cfg.reference_variant) == "fidelity":
             loaders.require_model("loras", bundled_asset("identity"), cfg.model_root, f"{label} Identity Edit adapter")
@@ -225,16 +231,16 @@ class Krea2Backend(ComponentBackend):
                 cond = pipe.encode_grounded(
                     prompt,
                     references,
-                    cfg.edit_grounding_px,
-                    cfg.edit_system_prompt,
+                    cfg.setting("edit_grounding_px"),
+                    cfg.setting("edit_system_prompt"),
                     reference_keys=keys,
                 )
                 negative_cond = (
                     pipe.encode_grounded_weighted(
                         cfg.negative_prompt,
                         references,
-                        cfg.edit_grounding_px,
-                        cfg.edit_system_prompt,
+                        cfg.setting("edit_grounding_px"),
+                        cfg.setting("edit_system_prompt"),
                         reference_keys=keys,
                     )
                     if request.uses_negative

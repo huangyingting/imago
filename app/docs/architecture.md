@@ -730,7 +730,7 @@ manifests stay in the workflow. A plan whose strategy is not `single-pass` (Krea
 `visual-relay` and `structure-control`) runs `backend.render_multipass(runtime,
 RenderRequest(...))` on `backend.isolated_runtime`; it returns a
 `MultipassRender` (base image, stage images, rendered prompt) and the workflow
-applies the same non-diffusion finish. Hooks a model needs only for what its descriptor declares are optional
+applies the same non-diffusion finish. Settings only a model's runtime reads (Krea 2's grounding sizes, edit boosts and relay strengths) are `ModelSetting`s its descriptor declares: the shared configuration, CLI options, TOML keys, profiles and type validation are generated from the declarations, and the model reads them with `cfg.setting(name)` and checks their ranges. Hooks a model needs only for what its descriptor declares are optional
 protocols in `backends/base.py`, and a contract test ties each to the
 declaration: `validate_assets` (format checks beyond the shared completeness
 check), `validate_lora` (models implementing `loras`), `edit_canvas_dimensions`

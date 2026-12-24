@@ -5,8 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from .backends.registry import descriptor_for
-from .backends.base import EDIT_GROUNDING_PX, BackendDescriptor
+from .backends.registry import descriptor_for, model_settings
+from .backends.base import BackendDescriptor
 from .bundles import declared_bundles, default_bundle, default_loras
 from .defaults import PIPELINE_DEFAULTS
 from .limits import BASE_ONLY_PRESET
@@ -136,11 +136,6 @@ _BASE_VALUES = {
         "visual-relay-mode",
         "visual-relay-source-prefix",
         "visual-relay-target-prefix",
-        "visual-relay-source-longest-side",
-        "visual-relay-grounding-px",
-        "visual-relay-grounding-system-prompt",
-        "visual-relay-depth-strength",
-        "visual-relay-clean-reference-boost",
     ),
 }
 
@@ -191,12 +186,10 @@ _ENHANCEMENT_VALUES = {
 #: Every enhancement stage setting a preset may set.
 ENHANCEMENT_SETTING_KEYS = frozenset(_ENHANCEMENT_VALUES)
 
-#: Grounded-edit tunables shared by every profile; a model's reference mode
-#: declares the sampling and adapters it needs.
+#: Model settings and the edit prompt prefix, shared by every profile; a
+#: model's reference mode declares the sampling and adapters it needs.
 _GROUNDED_EDIT = {
-    **_defaults("edit-subject-boost", "edit-scene-boost"),
-    "edit-grounding-px": EDIT_GROUNDING_PX,
-    **_defaults("edit-system-prompt"),
+    **{setting.option: setting.default for setting in model_settings().values()},
     # None prepends the reference mode's own prefix.
     "edit-prompt-prefix": None,
 }

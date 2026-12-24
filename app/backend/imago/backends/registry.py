@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Callable
 from pathlib import Path
 
 from ..lru import LruCache
-from .base import AssetCheckingBackend, BackendDescriptor, ExpansionPrompt, LoraBackend, ModelBackend
+from .base import AssetCheckingBackend, BackendDescriptor, ExpansionPrompt, LoraBackend, ModelBackend, ModelSetting
 from .descriptors import BUILTIN_DESCRIPTORS
 from ..loaders import LORA_COLLECTION_MANIFEST, resolve_model
 
@@ -89,6 +89,17 @@ def descriptor_for(backend_id: str) -> BackendDescriptor:
 
 def registered_descriptors() -> tuple[BackendDescriptor, ...]:
     return tuple(descriptor_for(backend_id) for backend_id in registered_backends())
+
+
+def model_settings() -> dict[str, ModelSetting]:
+    """Every registered model's declared settings by name; models declaring
+    one name share it and must agree on its default."""
+    declared: dict[str, ModelSetting] = {}
+    for descriptor in registered_descriptors():
+        for setting in descriptor.settings:
+            if declared.setdefault(setting.name, setting).default != setting.default:
+                raise ValueError(f"models declare setting {setting.name!r} with different defaults")
+    return declared
 
 
 def vision_language_descriptor() -> BackendDescriptor | None:

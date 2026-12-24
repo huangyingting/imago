@@ -531,7 +531,7 @@ def test_profile_application_keeps_the_reference_mode(tmp_path):
     # The identity mode fixes its sampling and LoRAs; profile tunables stay.
     assert cfg.sampler_name == "euler"
     assert cfg.loras == []
-    assert cfg.edit_grounding_px == 512
+    assert cfg.setting("edit_grounding_px") == 512
 
 
 def test_service_profiles_are_canonical_and_composed(capsys):
@@ -2215,8 +2215,8 @@ def test_toml_configures_grounded_edit_tunables(tmp_path):
 
     cfg = config_from_args(parse_args(["--config", str(file)]))
 
-    assert cfg.edit_subject_boost == 4
-    assert cfg.edit_scene_boost == 2
+    assert cfg.setting("edit_subject_boost") == 4
+    assert cfg.setting("edit_scene_boost") == 2
     assert cfg.edit_prompt_prefix == "Use this identity for the lead."
 
 

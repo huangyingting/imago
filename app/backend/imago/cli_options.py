@@ -14,7 +14,7 @@ from pathlib import Path
 import torch
 
 from . import blend, color_match, dlss5, enhancers, final_cleanup, loaders, restoration, tonal_balance, visual_relay
-from .backends.registry import known_samplers, known_schedulers
+from .backends.registry import known_samplers, known_schedulers, model_settings
 from .bundles import default_loras
 from .config import DEFAULT_SOURCE_RECONCILE_INTERVAL, config_options, load_config
 from .int8 import INT8_BACKENDS
@@ -314,23 +314,6 @@ def _add_reference_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> Non
                    help="strength for reference modes that take one")
     g.add_argument("--reference-variant", default=None,
                    help="variant for reference modes that offer several")
-    g.add_argument(
-        "--edit-subject-boost",
-        type=float,
-        default=d.edit_subject_boost,
-        help="target-to-subject-reference attention multiplier",
-    )
-    g.add_argument(
-        "--edit-scene-boost",
-        type=float,
-        default=d.edit_scene_boost,
-        help="target-to-scene-reference multiplier in two-reference edits",
-    )
-    g.add_argument("--edit-grounding-px", type=int,
-                   default=d.edit_grounding_px,
-                   help="image-grounding longest-side cap; 0 keeps native resolution")
-    g.add_argument("--edit-system-prompt", default=d.edit_system_prompt,
-                   help="optional image-grounding system prompt override")
     g.add_argument("--edit-prompt-prefix", default=d.edit_prompt_prefix,
                    help="text prepended once to prompts while edit mode is enabled")
 
@@ -352,35 +335,14 @@ def _add_visual_relay_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> 
         default=d.visual_relay_target_prefix,
         help="target-medium instructions prepended to the same user prompt",
     )
-    g.add_argument(
-        "--visual-relay-source-longest-side",
-        type=int,
-        default=d.visual_relay_source_longest_side,
-        help="maximum source-intermediate side length",
-    )
-    g.add_argument(
-        "--visual-relay-grounding-px",
-        type=int,
-        default=d.visual_relay_grounding_px,
-        help="image-grounding longest-side cap for the source intermediate",
-    )
-    g.add_argument(
-        "--visual-relay-grounding-system-prompt",
-        default=d.visual_relay_grounding_system_prompt,
-        help="system instruction for target-medium grounding",
-    )
-    g.add_argument(
-        "--visual-relay-depth-strength",
-        type=float,
-        default=d.visual_relay_depth_strength,
-        help="depth control adapter strength",
-    )
-    g.add_argument(
-        "--visual-relay-clean-reference-boost",
-        type=float,
-        default=d.visual_relay_clean_reference_boost,
-        help="fidelity-mode attention multiplier for the clean source latent",
-    )
+
+
+def _add_model_settings_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> None:
+    """The settings models declare for their own runtimes (``ModelSetting``)."""
+    for setting in model_settings().values():
+        g.add_argument(
+            f"--{setting.option}", type=type(setting.default), default=d.setting(setting.name), help=setting.help,
+        )
 
 
 def _add_models_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> None:
@@ -684,6 +646,7 @@ _CONFIG_OPTION_GROUPS: tuple[
     ("conditioning enhancers", _add_conditioning_enhancers_options),
     ("Reference images", _add_reference_options),
     ("visual relay", _add_visual_relay_options),
+    ("model settings", _add_model_settings_options),
     ("models", _add_models_options),
     ("Tiled redraw", _add_tiled_redraw_options),
     ("ColorMatch", _add_colormatch_options),
@@ -902,6 +865,7 @@ def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
         "final_cleanup_strength": final_cleanup_strength,
         "restoration_strength": restoration_strength,
         "dtype": DTYPES[dtype_name],
+        "model_settings": tuple((name, getattr(args, name)) for name in model_settings()),
     })
     try:
         if args.reference_mode:

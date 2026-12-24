@@ -131,7 +131,7 @@ def test_workflow_routes_visual_relay_through_normal_finish(monkeypatch, dlss_up
     assert observed["prompt"] == "one prompt"
     assert observed["mode"] == "fast"
     # The isolated DiT declares its depth control; fast relay adds no identity adapter.
-    assert observed["models"].depth_control == ("/models/controlnet.safetensors", cfg.visual_relay_depth_strength)
+    assert observed["models"].depth_control == ("/models/controlnet.safetensors", cfg.setting("visual_relay_depth_strength"))
     assert observed["models"].runtime_loras == ()
     assert output.rendered_prompt == "target prefix, one prompt"
     assert output.result.stages["relay_source"] is source

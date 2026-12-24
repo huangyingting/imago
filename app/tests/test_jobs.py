@@ -430,11 +430,8 @@ def test_submitted_job_snapshots_durable_identity_references(tmp_path):
         height=1_408,
         run_tiled_redraw=False,
         loras=[("style.safetensors", 0.5)],
-        edit_subject_boost=4.0,
-        edit_scene_boost=2.0,
-        edit_grounding_px=640,
         edit_prompt_prefix="Keep this person recognizable",
-    )
+    ).with_settings(edit_subject_boost=4.0, edit_scene_boost=2.0, edit_grounding_px=640)
     identity_lora = model_root / "loras" / bundled_asset("identity")
     identity_lora.parent.mkdir(parents=True)
     identity_lora.touch()
@@ -478,9 +475,9 @@ def test_submitted_job_snapshots_durable_identity_references(tmp_path):
     assert render.loras == []
     adapters = resolve_execution_plan(render).render.foundation.static_adapters
     assert [adapter.model for adapter in adapters] == [bundled_asset("identity")]
-    assert render.edit_subject_boost == 4.0
-    assert render.edit_scene_boost == 2.0
-    assert render.edit_grounding_px == 640
+    assert render.setting("edit_subject_boost") == 4.0
+    assert render.setting("edit_scene_boost") == 2.0
+    assert render.setting("edit_grounding_px") == 640
     assert render.edit_prompt_prefix == "Keep this person recognizable"
     assert render.run_tiled_redraw is False
 
