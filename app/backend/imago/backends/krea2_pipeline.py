@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import threading
 from collections.abc import Callable, Hashable, Iterable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
@@ -23,7 +22,7 @@ from .base import RefineSettings
 from .configuration import settings_options
 from .render_planning import GuidancePlan, RuntimeAdapterWindow, adapter_windows
 from .krea2_contract import DESCRIPTOR, IDENTITY_EDIT_SYSTEM_PROMPT, PROMPT_SYSTEM, SHIFT, bundled_asset
-from ..lru import LruCache, tensor_version
+from ..lru import LruCache
 
 if TYPE_CHECKING:
     # Imported where used: the encoder module loads transformers.
@@ -209,7 +208,6 @@ class Krea2Pipeline(ComponentRuntime):
         self.dtype = self.models.dtype
         self.model_sampling = sampling.FlowModelSampling(shift=SHIFT)
         self.components = _components(self.models)
-        self._sampler_cache_lock = threading.Lock()
 
     # --- components ------------------------------------------------------------
     @property
@@ -303,24 +301,12 @@ class Krea2Pipeline(ComponentRuntime):
         roles, entries, max_bytes = _DERIVED_CACHES[name]
         return self.role_cache(roles, name, max_entries=entries, max_bytes=max_bytes)
 
-    def release_dit(self) -> None:
-        """Move the DiT off the GPU (to host memory when it fits)."""
-        self.evict("dit")
-
     # --- conditioning and latent operations -----------------------------------
     def encode_prompt(self, prompt: str) -> Tensor:
-        """Encode text; cached conditioning should be treated as read-only."""
-        with self._sampler_cache_lock:
-            entry = self._cache("prompts").get(prompt)
-            if entry is not None:
-                version, conditioning = entry
-                if version is not None and tensor_version(conditioning) == version:
-                    return conditioning
-                self._cache("prompts").pop(prompt)
-        conditioning = krea2_conditioning.encode(self.text_encoder, prompt)
-        with self._sampler_cache_lock:
-            self._cache("prompts").put(prompt, (tensor_version(conditioning), conditioning))
-        return conditioning
+        """Encode text; cached conditioning is read-only."""
+        return self._cache("prompts").get_or_compute(
+            prompt, lambda: krea2_conditioning.encode(self.text_encoder, prompt),
+        )
 
     def encode_negative(self, prompt: str) -> Tensor:
         """Encode CFG negative text with ``(concept:weight)`` syntax."""
@@ -560,39 +546,19 @@ class Krea2Pipeline(ComponentRuntime):
         prompt_adherence_text_scale: float,
     ) -> Tensor:
         dit = self.dit
-        version = tensor_version(cond)
-        key = (
-            id(cond),
-            version,
-            batch_size,
-            prompt_adherence_strength,
-            prompt_adherence_text_scale,
-        )
-        with self._sampler_cache_lock:
-            if version is None:
-                return dit.prepare_context(
-                    cond.to(self.device, self.dtype),
-                    batch_size,
-                    prompt_adherence_strength,
-                    prompt_adherence_text_scale,
-                )
-            entry = self._cache("prepared_contexts").get(key)
-            if entry is not None:
-                return entry[1]
-            stale = [
-                old_key for old_key in self._cache("prepared_contexts")
-                if old_key[0] == id(cond) and old_key[1] != version
-            ]
-            for old_key in stale:
-                self._cache("prepared_contexts").pop(old_key)
-            context = dit.prepare_context(
+        # Keyed by the (read-only) conditioning tensor, which the entry keeps
+        # alive so its id is not reused while remembered.
+        key = (id(cond), batch_size, prompt_adherence_strength, prompt_adherence_text_scale)
+        _, context = self._cache("prepared_contexts").get_or_compute(key, lambda: (
+            cond,
+            dit.prepare_context(
                 cond.to(self.device, self.dtype),
                 batch_size,
                 prompt_adherence_strength,
                 prompt_adherence_text_scale,
-            )
-            self._cache("prepared_contexts").put(key, (cond, context))
-            return context
+            ),
+        ))
+        return context
 
     def _prepare_frequencies(self, latent: Tensor, text_length: int) -> Tensor:
         dit = self.dit
@@ -603,17 +569,13 @@ class Krea2Pipeline(ComponentRuntime):
             text_length,
             str(latent.device),
         )
-        with self._sampler_cache_lock:
-            freqs = self._cache("frequencies").get(key)
-            if freqs is not None:
-                return freqs
-            return self._cache("frequencies").put(key, dit.prepare_frequencies(
-                    latent.shape[0],
-                    latent.shape[-2],
-                    latent.shape[-1],
-                    text_length,
-                    latent.device,
-                ))
+        return self._cache("frequencies").get_or_compute(key, lambda: dit.prepare_frequencies(
+            latent.shape[0],
+            latent.shape[-2],
+            latent.shape[-1],
+            text_length,
+            latent.device,
+        ))
 
     def _prepare_sigmas(
         self,

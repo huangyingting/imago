@@ -246,6 +246,8 @@ def test_workflow_routes_grounded_weighted_negative(monkeypatch):
     negative_cond = torch.ones(1, 3, 8)
 
     class Pipeline:
+        dit = object()
+
         @staticmethod
         def encode_grounded(prompt, references, *_args, **_kwargs):
             calls.append(("positive", prompt, len(references)))

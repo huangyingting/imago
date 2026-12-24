@@ -507,7 +507,7 @@ class QwenImageBackend(ComponentBackend):
 
     edit_canvas_dimensions = staticmethod(edit_canvas_dimensions)
 
-    def prepare_render(
+    def prepare_session(
         self,
         runtime: QwenImageRuntime,
         request: RenderRequest,
@@ -535,7 +535,7 @@ class QwenImageBackend(ComponentBackend):
                     vlm_images.append(vlm_rgb)
                     ref_latents.append(runtime.encode_vae(vae_rgba))
 
-        with self.encoding_prompt(stage, say, runtime):
+        with self.encoding_prompt(stage, say):
             pos, pos_slots = runtime.encode_conditioning(
                 prompt,
                 vlm_images,

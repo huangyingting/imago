@@ -471,41 +471,6 @@ def test_sampling_cache_separates_prompt_adherence_settings():
     assert dit.prepare_context_settings == [(0.0, 1.0), (0.5, 1.0)]
 
 
-def test_sampling_cache_invalidates_mutated_conditioning():
-    pipe = Krea2Pipeline(Krea2Models(device="cpu", dtype=torch.float32))
-    dit = PreparedDiT()
-    pipe.install("dit", (dit, {}))
-    cond = torch.zeros(1, 3, 8)
-    latent = pipe.empty_latent(32, 32)
-
-    pipe.sample(
-        cond,
-        latent,
-        seed=1,
-        steps=1,
-        sampler_name="euler",
-        disable_pbar=True,
-        latent_is_empty=True,
-        guidance=guidance_plan(1.0),
-        scheduler="sgm_uniform",
-    )
-    cond.add_(1)
-    pipe.sample(
-        cond,
-        latent,
-        seed=1,
-        steps=1,
-        sampler_name="euler",
-        disable_pbar=True,
-        latent_is_empty=True,
-        guidance=guidance_plan(1.0),
-        scheduler="sgm_uniform",
-    )
-
-    assert dit.prepare_context_calls == 2
-    assert dit.prepare_frequencies_calls == 1
-
-
 def test_cfg_runs_positive_and_negative_denoisers(monkeypatch):
     pipe = Krea2Pipeline(Krea2Models(device="cpu", dtype=torch.float32))
     calls = []

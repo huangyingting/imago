@@ -486,7 +486,7 @@ class Ideogram46Backend(ComponentBackend):
 
     edit_canvas_dimensions = staticmethod(edit_canvas_dimensions)
 
-    def prepare_render(
+    def prepare_session(
         self,
         runtime: Ideogram46Runtime,
         request: RenderRequest,
@@ -556,7 +556,7 @@ class Ideogram46Backend(ComponentBackend):
             if not raw_refs and resolve_structured_style(inputs.prompt_style) is not None:
                 effective_prompt = format_prompt_style(effective_prompt, inputs.prompt_style)
 
-        with self.encoding_prompt(stage, say, runtime):
+        with self.encoding_prompt(stage, say):
             conditioning = runtime.encode_conditioning(
                 effective_prompt,
                 has_references=bool(raw_refs),

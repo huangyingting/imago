@@ -461,7 +461,7 @@ class ZImageBackend(ComponentBackend):
     model_config = staticmethod(model_config)
     runtime_class = ZImageRuntime
 
-    def prepare_render(
+    def prepare_session(
         self,
         runtime: ZImageRuntime,
         request: RenderRequest,
@@ -470,10 +470,10 @@ class ZImageBackend(ComponentBackend):
         say,
     ) -> RuntimeSession:
         denoise = request.plan.render.denoise
-        with self.encoding_prompt(stage, say, runtime):
+        with self.encoding_prompt(stage, say):
             prompt_embeds = runtime.encode_prompt(request.prompt)
             negative_embeds = (
-                runtime.encode_prompt(request.inputs.negative_prompt or "")
+                runtime.encode_negative(request.inputs.negative_prompt or "")
                 if request.uses_negative
                 else None
             )
