@@ -66,6 +66,7 @@ export function WorkflowWizard(props: WorkflowWizardProps) {
     setStep,
     slotBindings,
     setSlotBindings,
+    recordReferenceQuality,
     galleryPickerSlot,
     setGalleryPickerSlot,
     maskPainterSlot,
@@ -135,6 +136,7 @@ export function WorkflowWizard(props: WorkflowWizardProps) {
             for (const ref of references) {
               onReferenceUploaded(ref);
             }
+            recordReferenceQuality(references);
             const newIds = references.map((ref) => ref.id);
             setSlotBindings((prev) => ({
               ...prev,
@@ -156,6 +158,7 @@ export function WorkflowWizard(props: WorkflowWizardProps) {
           onClose={() => setMaskPainterSlot(null)}
           onSaved={(reference) => {
             onReferenceUploaded(reference);
+            recordReferenceQuality([reference]);
             setSlotBindings((prev) => ({
               ...prev,
               [maskPainterSlot.key]: [reference.id],

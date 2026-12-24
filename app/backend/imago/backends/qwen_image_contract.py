@@ -247,6 +247,7 @@ DESCRIPTOR = BackendDescriptor(
             (ImageRole("source", min=1), ImageRole("reference", max=9)),
             source_canvas=True,
             prompt_reference_template="<image{index}>",
+            vision_conditioned=True,
         ),
         ReferenceMode(
             "remove_background", "edit", REMOVE_BACKGROUND_LABEL,

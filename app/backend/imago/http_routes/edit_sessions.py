@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
 from http import HTTPStatus
 import sqlite3
 from typing import Any
@@ -11,10 +10,11 @@ from ..edit_sessions import (
     InvalidEditSessionRequest,
     create_edit_session,
     promote_edit_turn,
+    retry_edit_turn,
     submit_edit_turn,
 )
 from ..identity_references import InvalidIdentityReference
-from ..image_catalog import InvalidImageRequest
+from ..image_catalog import ImageNotFoundError, InvalidImageRequest
 from ..job_requests import InvalidJobRequest, SubmittedJobSchemaError
 from . import requires
 
@@ -26,10 +26,7 @@ class EditSessionRoutes:
         if self.job_config is None:
             return None, []
         with self.api._defaults_lock:
-            snapshot = replace(
-                self.job_config,
-                loras=list(self.job_config.loras),
-            )
+            snapshot = self.job_config.snapshot()
         options = self.api._composer_options_for(snapshot)
         return snapshot, list(options.get("models") or ())
 
@@ -99,6 +96,8 @@ class EditSessionRoutes:
                     base_config=snapshot or self.job_config,
                     installed_models=installed_models,
                 )
+        except ImageNotFoundError:
+            raise
         except (InvalidEditSessionRequest, InvalidIdentityReference) as exc:
             self._error(
                 HTTPStatus.BAD_REQUEST,
@@ -203,6 +202,60 @@ class EditSessionRoutes:
                 "session": self.api._edit_session_payload(session, include_turns=True),
                 "job": promoted_job.as_json(),
             },
+        )
+
+    def _post_edit_session_turn_retry(
+        self,
+        parts: list[str],
+        payload: Any,
+    ) -> None:
+        if self.identity_references is None:
+            self._error(
+                HTTPStatus.SERVICE_UNAVAILABLE,
+                "references_unavailable",
+                "reference image storage is unavailable",
+            )
+            return
+        identity_guard = self.identity_references.submission_guard()
+        try:
+            snapshot, installed_models = self._installed_models_snapshot()
+            with self.api._defaults_lock, identity_guard:
+                session, turn = retry_edit_turn(
+                    parts[2],
+                    parts[4],
+                    payload,
+                    sessions=self.edit_sessions,
+                    identity_references=self.identity_references,
+                    submitted_jobs=self.submitted_jobs,
+                    base_config=snapshot or self.job_config,
+                    installed_models=installed_models,
+                )
+        except (
+            InvalidEditSessionRequest,
+            InvalidIdentityReference,
+            InvalidJobRequest,
+        ) as exc:
+            self._error(
+                HTTPStatus.BAD_REQUEST,
+                "invalid_edit_turn",
+                str(exc),
+            )
+            return
+        except (OSError, sqlite3.DatabaseError, SubmittedJobSchemaError):
+            self._server_error(
+                "edit_session_store_error",
+                "edit turn retry could not be enqueued",
+                "edit turn retry failed",
+            )
+            return
+        hydrated = self.api._edit_session_payload(session, include_turns=True)
+        hydrated_turn = next(
+            (t for t in hydrated.get("turns", ()) if t["id"] == turn["id"]),
+            None,
+        )
+        self._json(
+            HTTPStatus.ACCEPTED,
+            {"session": hydrated, "turn": hydrated_turn},
         )
 
     def _delete_edit_session(self, parts: list[str]) -> None:

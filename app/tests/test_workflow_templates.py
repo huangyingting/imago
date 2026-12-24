@@ -1173,3 +1173,108 @@ def test_workflow_run_promote_and_retry_failed_endpoints(tmp_path: Path):
         assert item1["attempts"] == 2
         assert item1["job_id"] != job1.job_id
 
+
+def test_builtin_template_previews_assets_http_and_capability_routing(tmp_path: Path):
+    from imago.workflow_templates import resolve_template_preview_path
+
+    # 1. Every built-in template ships valid <=480px WebP preview assets on disk
+    assert len(BUILTIN_TEMPLATES) >= 21
+    for tpl in BUILTIN_TEMPLATES:
+        assert tpl.preview is not None, f"{tpl.template_id} missing preview manifest"
+        frame_objs = [
+            f
+            for f in (
+                tpl.preview.before,
+                tpl.preview.after,
+                tpl.preview.input,
+                *tpl.preview.frames,
+            )
+            if f is not None
+        ]
+        assert frame_objs, f"{tpl.template_id} preview has no frames"
+        for filename in dict.fromkeys(f.file for f in frame_objs):
+            path, content_type = resolve_template_preview_path(tpl.template_id, filename)
+            assert content_type == "image/webp"
+            with Image.open(path) as img:
+                assert max(img.size) <= 480
+                if tpl.template_id == "batch-remove-background" and filename == "after.webp":
+                    assert img.mode == "RGBA"
+                    alpha_min, alpha_max = img.getchannel("A").getextrema()
+                    assert alpha_min < 255 and alpha_max > 0
+
+    # Traversal and invalid preview filenames are rejected
+    with pytest.raises(WorkflowTemplateNotFoundError):
+        resolve_template_preview_path("wedding-portrait-set", "../01-portraits.json")
+    with pytest.raises(WorkflowTemplateNotFoundError):
+        resolve_template_preview_path("nonexistent-template", "after.webp")
+
+    # 2. Capability-driven routing prefers vision_conditioned & matching toggles
+    cfg = _base_config(tmp_path)
+    store = WorkflowTemplateStore(tmp_path)
+    eligible = [IDEOGRAM_MODEL, QWEN_MODEL]
+    model_backends = {
+        IDEOGRAM_MODEL: {
+            "backend_params": ["snapback", "magic_prompt"],
+            "reference_modes": [
+                {"id": "instruction", "vision_conditioned": False},
+            ],
+        },
+        QWEN_MODEL: {
+            "backend_params": [],
+            "reference_modes": [
+                {"id": "instruction", "vision_conditioned": True},
+                {"id": "remove_background", "vision_conditioned": True},
+            ],
+        },
+    }
+    cutout_tpl = store.get("batch-remove-background")
+    assert cutout_tpl.defaults.get("draft") is False
+    assert recommend_model_for_template(cutout_tpl, [QWEN_MODEL], model_backends) == QWEN_MODEL
+    # Toggle-enabled template prefers backend declaring the toggle (snapback)
+    localize_tpl = store.get("batch-text-localize")
+    assert recommend_model_for_template(localize_tpl, eligible, model_backends) == IDEOGRAM_MODEL
+    # Open-ended instruction template without special toggles prefers vision_conditioned
+    batch_tpl = store.get("prompt-file-reference-batch")
+    assert batch_tpl.required_reference_mode == "instruction"
+    assert recommend_model_for_template(batch_tpl, eligible, model_backends) == QWEN_MODEL
+
+    # 3. HTTP endpoint serves WebP previews with immutable caching and 404 on unknown files
+    source_out = Path(cfg.output_dir)
+    job_out = Path(cfg.job_output_dir)
+    state_dir = tmp_path / "state"
+    source_out.mkdir(parents=True)
+    job_out.mkdir(parents=True)
+    state_dir.mkdir(parents=True)
+    catalog = ImageCatalog(source_out, state_dir, job_out)
+    status = RuntimeStatus("serve")
+    queue = SubmittedJobQueue(state_dir / "submitted-jobs.sqlite3")
+
+    with HttpApiServer(
+        "127.0.0.1",
+        0,
+        catalog,
+        status,
+        submitted_jobs=queue,
+        job_config=cfg,
+        backfill_thumbnails=False,
+    ) as api:
+        host, port = api.address
+        base = f"http://{host}:{port}"
+
+        req = Request(
+            f"{base}/v1/workflow-templates/structure-restyling-set/previews/shot1.webp",
+            method="GET",
+        )
+        with urlopen(req, timeout=10) as resp:
+            assert resp.status == 200
+            assert resp.headers.get("Content-Type") == "image/webp"
+            assert "immutable" in (resp.headers.get("Cache-Control") or "")
+            assert len(resp.read()) > 100
+
+        with pytest.raises(HTTPError) as exc_info:
+            urlopen(
+                f"{base}/v1/workflow-templates/structure-restyling-set/previews/missing.webp",
+                timeout=10,
+            )
+        assert exc_info.value.code == 404
+

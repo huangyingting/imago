@@ -13,6 +13,7 @@ import {
   X,
 } from "lucide-react";
 
+import { ImageQualityNotice } from "../../../components/ImageQualityNotice";
 import { serviceLabel } from "../../../i18n";
 import type { WorkflowSeedStrategy, WorkflowTemplate } from "../../../types/api";
 import {
@@ -182,6 +183,7 @@ export function InputsStep({ wizard, template: selectedTemplate }: { wizard: Wor
     t,
     setStep,
     slotBindings,
+    referenceQualityById,
     variableValues,
     setVariableValues,
     uploadingSlot,
@@ -288,6 +290,19 @@ export function InputsStep({ wizard, template: selectedTemplate }: { wizard: Wor
                   ))}
                 </div>
               )}
+
+              {boundIds.map((refId, index) => {
+                const quality = referenceQualityById[refId];
+                if (!quality || quality.warnings.length === 0) return null;
+                return (
+                  <ImageQualityNotice
+                    key={`quality-${refId}-${index}`}
+                    quality={quality}
+                    compact
+                    label={boundIds.length > 1 ? `#${index + 1}` : undefined}
+                  />
+                );
+              })}
 
               <div
                 className={`workflow-dropzone ${!canAddMore ? "is-full" : ""}`}

@@ -188,6 +188,48 @@
         },
         "seed_strategy": "incremental",
         "draft": true
+      },
+      "preview": {
+        "kind": "multi_shot",
+        "aspect_ratio": "1:1",
+        "input": {
+          "file": "input.webp",
+          "label": "Character ref",
+          "i18n": {
+            "zh-CN": {
+              "label": "角色原图"
+            }
+          }
+        },
+        "frames": [
+          {
+            "file": "shot1.webp",
+            "label": "Front Turnaround",
+            "i18n": {
+              "zh-CN": {
+                "label": "正面设定"
+              }
+            }
+          },
+          {
+            "file": "shot2.webp",
+            "label": "Side Profile",
+            "i18n": {
+              "zh-CN": {
+                "label": "侧面设定"
+              }
+            }
+          },
+          {
+            "file": "shot3.webp",
+            "label": "Expression Sheet",
+            "i18n": {
+              "zh-CN": {
+                "label": "多表情包"
+              }
+            }
+          }
+        ]
       }
     },
     {
@@ -261,6 +303,28 @@
         "seed_strategy": "fixed",
         "draft": true,
         "reference_resolution": 1536
+      },
+      "preview": {
+        "kind": "before_after",
+        "aspect_ratio": "4:5",
+        "before": {
+          "file": "before.webp",
+          "label": "English",
+          "i18n": {
+            "zh-CN": {
+              "label": "英文原海报"
+            }
+          }
+        },
+        "after": {
+          "file": "after.webp",
+          "label": "Localized",
+          "i18n": {
+            "zh-CN": {
+              "label": "中文本地化"
+            }
+          }
+        }
       }
     },
     {
@@ -443,6 +507,48 @@
         },
         "seed_strategy": "incremental",
         "draft": true
+      },
+      "preview": {
+        "kind": "multi_shot",
+        "aspect_ratio": "4:3",
+        "input": {
+          "file": "input.webp",
+          "label": "Subject ref",
+          "i18n": {
+            "zh-CN": {
+              "label": "主体参考"
+            }
+          }
+        },
+        "frames": [
+          {
+            "file": "shot1.webp",
+            "label": "Wide Establishing",
+            "i18n": {
+              "zh-CN": {
+                "label": "广角全景"
+              }
+            }
+          },
+          {
+            "file": "shot2.webp",
+            "label": "Macro Close-up",
+            "i18n": {
+              "zh-CN": {
+                "label": "特写镜头"
+              }
+            }
+          },
+          {
+            "file": "shot3.webp",
+            "label": "Low-Angle Hero",
+            "i18n": {
+              "zh-CN": {
+                "label": "低角度仰拍"
+              }
+            }
+          }
+        ]
       }
     }
   ]

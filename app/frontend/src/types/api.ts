@@ -262,6 +262,7 @@ export interface ReferenceMode {
   prompt_reference_template?: string;
   alpha_output: boolean;
   keeps_loras: boolean;
+  vision_conditioned?: boolean;
   /** Configuration selecting the mode fixes (workflow, steps, CFG, ...). */
   settings: Record<string, string | number | boolean>;
 }
@@ -683,6 +684,35 @@ export interface ComposerOptions {
   };
 }
 
+export type ImageQualityGrade = "good" | "fair" | "poor";
+
+export interface ImageQualityWarning {
+  code: string;
+  severity: "info" | "warn";
+  message: string;
+  params?: Record<string, unknown>;
+  suggestion?: string;
+}
+
+export interface ImageQualityMetrics {
+  width: number;
+  height: number;
+  source_width?: number;
+  source_height?: number;
+  aspect_ratio: number;
+  sharpness?: number;
+  brightness?: number;
+  contrast?: number;
+  has_alpha?: boolean;
+  mask_coverage?: number;
+}
+
+export interface ImageQualityReport {
+  grade: ImageQualityGrade;
+  warnings: ImageQualityWarning[];
+  metrics: ImageQualityMetrics;
+}
+
 export interface IdentityReference {
   id: string;
   url: string;
@@ -692,6 +722,7 @@ export interface IdentityReference {
   source_width?: number;
   source_height?: number;
   resized?: boolean;
+  quality?: ImageQualityReport;
 }
 
 export interface IdentityReferenceResponse {
@@ -1412,6 +1443,23 @@ export interface WorkflowTemplateDefaults {
   seedvr2?: boolean;
 }
 
+export interface TemplatePreviewFrame {
+  file: string;
+  label?: string;
+  url?: string;
+  i18n?: WorkflowTemplateI18n;
+}
+
+export interface TemplatePreview {
+  kind: "before_after" | "multi_shot";
+  aspect_ratio?: string;
+  before?: TemplatePreviewFrame;
+  after?: TemplatePreviewFrame;
+  input?: TemplatePreviewFrame;
+  frames?: TemplatePreviewFrame[];
+  transparent?: boolean;
+}
+
 export interface WorkflowTemplate {
   id: string;
   name: string;
@@ -1426,6 +1474,7 @@ export interface WorkflowTemplate {
   defaults: WorkflowTemplateDefaults;
   produces?: string[];
   accepts?: string[];
+  preview?: TemplatePreview;
   i18n?: WorkflowTemplateI18n;
   builtin: boolean;
   created_at: string;
@@ -1696,6 +1745,8 @@ export interface EditSessionTurn {
   id: string;
   index: number;
   parent_turn_id: string | null;
+  retried_from_turn_id?: string | null;
+  chain_depth?: number;
   instruction: string;
   compiled_prompt: string;
   model: string;
@@ -1729,7 +1780,9 @@ export interface EditSession {
   original_width: number | null;
   original_height: number | null;
   base_recovered: boolean;
+  source_downscaled?: boolean;
   recovered_from_job_id: string | null;
+  source_quality?: ImageQualityReport | null;
   model: string;
   mode: string;
   reference_resolution: number;
@@ -1786,6 +1839,17 @@ export interface PromoteEditTurnRequest {
 export interface PromoteEditTurnResponse {
   session: EditSession;
   job: Job;
+}
+
+export interface RetryEditTurnRequest {
+  instruction?: string;
+  seed?: number | bigint;
+  model?: string;
+  mode?: string;
+  reference_resolution?: number;
+  steps?: number;
+  toggles?: Record<string, boolean>;
+  draft?: boolean;
 }
 
 /* ----------------------------------------------------- targeted region redraw */

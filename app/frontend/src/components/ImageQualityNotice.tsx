@@ -1,0 +1,169 @@
+import { AlertTriangle, Info } from "lucide-react";
+
+import { useI18n, type Translate } from "../i18n";
+import type { ImageQualityReport, ImageQualityWarning } from "../types/api";
+
+function localizedWarning(
+  warning: ImageQualityWarning,
+  t: Translate,
+): { title: string; tip: string } {
+  switch (warning.code) {
+    case "very_low_resolution":
+      return {
+        title: t("Very low image resolution"),
+        tip: t(
+          "Upload a photo at least 768px on its longest side so faces, text, and surface details stay sharp.",
+        ),
+      };
+    case "low_resolution":
+      return {
+        title: t("Modest image resolution"),
+        tip: t(
+          "Works for quick drafts, though 1024px or larger produces cleaner identity and fabric texture.",
+        ),
+      };
+    case "downscaled_for_speed":
+      return {
+        title: t("High-resolution input scaled to working base"),
+        tip: t(
+          "Editing runs on a fast base canvas (<=2048px); use Finish 4K on your favorite result afterward.",
+        ),
+      };
+    case "extreme_aspect_ratio":
+      return {
+        title: t("Extreme aspect ratio"),
+        tip: t(
+          "Very narrow or wide panoramas can stretch composition; cropping closer to 1:1–2:3 gives steadier results.",
+        ),
+      };
+    case "has_transparency":
+      return {
+        title: t("Transparent background detected"),
+        tip: t(
+          "Ideal for product cutouts and compositing; standard photo edits will synthesize a full background.",
+        ),
+      };
+    case "flat_image":
+      return {
+        title: t("Image looks nearly uniform or blank"),
+        tip: t(
+          "Check that the right photo was uploaded—blank or solid-color inputs cannot guide structure or identity.",
+        ),
+      };
+    case "blurry_image":
+      return {
+        title: t("Photo appears soft or out of focus"),
+        tip: t(
+          "A sharper source photo preserves facial likeness, typography, and fine details much more reliably.",
+        ),
+      };
+    case "underexposed":
+      return {
+        title: t("Photo is very dark"),
+        tip: t(
+          "Severe underexposure hides shadow detail; a brighter input helps the model read subjects accurately.",
+        ),
+      };
+    case "overexposed":
+      return {
+        title: t("Photo highlights look blown out"),
+        tip: t(
+          "Overexposed areas lose texture; a more balanced exposure produces more natural lighting.",
+        ),
+      };
+    case "low_contrast":
+      return {
+        title: t("Low contrast or hazy photo"),
+        tip: t(
+          "Consider using Old Photo Restoration first or providing a clearer shot for stronger subject separation.",
+        ),
+      };
+    case "mask_empty":
+      return {
+        title: t("Mask has no painted region"),
+        tip: t(
+          "Paint over the target area you want edited before running the workflow.",
+        ),
+      };
+    case "mask_full":
+      return {
+        title: t("Mask covers the entire image"),
+        tip: t(
+          "Leave surrounding areas unmasked if you only intend to modify a local region.",
+        ),
+      };
+    default:
+      return {
+        title: warning.message,
+        tip: warning.suggestion ?? "",
+      };
+  }
+}
+
+/** Non-blocking upload image quality check summary with actionable tips. */
+export function ImageQualityNotice({
+  quality,
+  compact = false,
+  label,
+}: {
+  quality?: ImageQualityReport | null;
+  compact?: boolean;
+  label?: string;
+}) {
+  const { t } = useI18n();
+  if (!quality || quality.warnings.length === 0) {
+    return null;
+  }
+
+  const hasWarning = quality.warnings.some((item) => item.severity === "warn");
+  const tone =
+    quality.grade === "poor"
+      ? "poor"
+      : hasWarning || quality.grade === "fair"
+        ? "caution"
+        : "info";
+
+  return (
+    <div
+      className={`quality-notice quality-notice--${tone} ${compact ? "quality-notice--compact" : ""}`}
+      role="status"
+      aria-live="polite"
+    >
+      <div className="quality-notice__head">
+        {tone === "info" ? (
+          <Info size={14} aria-hidden="true" />
+        ) : (
+          <AlertTriangle size={14} aria-hidden="true" />
+        )}
+        <span className="quality-notice__summary">
+          {label ? `${label} · ` : ""}
+          {tone === "poor"
+            ? t("Image quality needs attention")
+            : tone === "caution"
+              ? t("Image quality tip")
+              : t("Input note")}
+        </span>
+        {quality.metrics && (
+          <span className="quality-notice__dims">
+            {quality.metrics.width}×{quality.metrics.height}
+          </span>
+        )}
+      </div>
+
+      <ul className="quality-notice__list">
+        {quality.warnings.map((warning) => {
+          const copy = localizedWarning(warning, t);
+          return (
+            <li key={warning.code} className="quality-notice__item">
+              <strong>{copy.title}</strong>
+              {!compact && copy.tip ? <span> — {copy.tip}</span> : null}
+              {compact && copy.tip ? (
+                <span className="quality-notice__tip">{copy.tip}</span>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}

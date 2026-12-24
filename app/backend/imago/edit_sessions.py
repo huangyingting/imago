@@ -30,6 +30,7 @@ from .bundles import BundleError, backend_for_model
 from .fields import bool_field, int_field, text_field, utc_now
 from .image_description import CONTENT_TYPES_BY_FORMAT
 from .image_output import ALPHA_OUTPUT_FORMAT
+from .image_quality import analyze_image_quality
 from .jobs import JobNotFoundError, SubmittedJob, SubmittedJobQueue
 from .limits import MAX_PROMPT_LENGTH, MAX_SEED as MAX_JOB_SEED
 from .metadata import read_generation_manifest
@@ -52,6 +53,12 @@ MAX_EXTRA_REFERENCES = 8
 DEFAULT_EDIT_RESOLUTION = 1536
 MIN_EDIT_RESOLUTION = 512
 MAX_EDIT_RESOLUTION = 2048
+#: Oversized photos (for example 4K images without a saved draft base) are
+#: Lanczos-downscaled to this longest side so every conversational edit turn
+#: stays fast and sharp while final 4K promotion handles high-res output.
+MAX_EDIT_BASE_SIDE = 2048
+#: Maximum lineage hops walked when searching for a pre-upscale draft PNG.
+_MAX_RECOVERY_HOPS = 4
 
 _REF_ID_PATTERN = re.compile(r"^[0-9a-f]{32}$")
 _PLACEHOLDER_PATTERN = re.compile(r"\{\{\s*([a-z][a-z0-9_]*)\s*\}\}")
@@ -190,7 +197,10 @@ def _resolve_model_and_mode(
         candidates.insert(0, base_config.dit_model_name)
 
     # Prefer models supporting the requested mode (or "instruction" by default).
+    # Among exact-mode matches, prefer vision-conditioned backends so open-ended
+    # conversational edits preserve multi-subject and semantic grounding best.
     preferred_mode = mode_filter or "instruction"
+    exact_matches: list[tuple[str, BackendDescriptor, ReferenceMode]] = []
     fallback: tuple[str, BackendDescriptor, ReferenceMode] | None = None
     for model in candidates:
         try:
@@ -202,10 +212,16 @@ def _resolve_model_and_mode(
             continue
         exact = next((m for m in modes if m.id == preferred_mode), None)
         if exact is not None:
-            return model, descriptor, exact
-        if mode_filter is None and fallback is None:
+            exact_matches.append((model, descriptor, exact))
+        elif mode_filter is None and fallback is None:
             fallback = (model, descriptor, modes[0])
 
+    if exact_matches:
+        vision_match = next(
+            (item for item in exact_matches if item[2].vision_conditioned),
+            None,
+        )
+        return vision_match if vision_match is not None else exact_matches[0]
     if fallback is not None:
         return fallback
     raise InvalidEditSessionRequest(
@@ -316,33 +332,57 @@ def _recover_pre_upscale_base(
     submitted_jobs: SubmittedJobQueue,
     base_config: WorkflowConfig,
 ) -> tuple[Path, str] | None:
-    """If ``image_path`` is a 4K promoted gallery image whose original pre-upscale
-    draft PNG is still on disk, return ``(base_path, draft_job_id)``."""
-    try:
-        manifest = read_generation_manifest(image_path)
-    except Exception:
-        return None
-    if not isinstance(manifest, Mapping):
-        return None
-    promoted_from = manifest.get("promoted_from")
-    if not isinstance(promoted_from, str) or not promoted_from:
-        return None
-    try:
-        draft_job = submitted_jobs.get(promoted_from)
-    except JobNotFoundError:
-        return None
-    if (
-        draft_job.state != "succeeded"
-        or not draft_job.config_snapshot
-        or not draft_job.config_snapshot.get("draft")
-        or not draft_job.result_paths
-    ):
-        return None
-    base_path = Path(draft_job.result_paths[0]).resolve()
+    """Walk up to ``_MAX_RECOVERY_HOPS`` of ``promoted_from`` lineage on
+    ``image_path``; if an intact pre-upscale draft PNG is still on disk, return
+    ``(base_path, draft_job_id)``."""
     output_root = Path(base_config.job_output_dir).expanduser().resolve()
-    if not base_path.is_relative_to(output_root) or not base_path.is_file():
-        return None
-    return base_path, promoted_from
+    current_path = image_path
+    seen_jobs: set[str] = set()
+    for _ in range(_MAX_RECOVERY_HOPS):
+        try:
+            manifest = read_generation_manifest(current_path)
+        except Exception:
+            return None
+        if not isinstance(manifest, Mapping):
+            return None
+        promoted_from = manifest.get("promoted_from")
+        if (
+            not isinstance(promoted_from, str)
+            or not promoted_from
+            or promoted_from in seen_jobs
+        ):
+            return None
+        seen_jobs.add(promoted_from)
+        try:
+            parent_job = submitted_jobs.get(promoted_from)
+        except JobNotFoundError:
+            return None
+        if parent_job.state != "succeeded" or not parent_job.result_paths:
+            return None
+        candidate_path = Path(parent_job.result_paths[0]).resolve()
+        if not candidate_path.is_relative_to(output_root) or not candidate_path.is_file():
+            return None
+        if parent_job.config_snapshot and parent_job.config_snapshot.get("draft"):
+            return candidate_path, promoted_from
+        current_path = candidate_path
+    return None
+
+
+def _analyze_path_quality(
+    path: Path,
+    *,
+    source_size: tuple[int, int] | None = None,
+    resized: bool = False,
+) -> dict[str, Any]:
+    with Image.open(path) as opened:
+        opened.load()
+        transposed = ImageOps.exif_transpose(opened)
+        return analyze_image_quality(
+            transposed,
+            source_size=source_size or transposed.size,
+            kind="source",
+            resized=resized,
+        )
 
 
 def create_edit_session(
@@ -382,9 +422,11 @@ def create_edit_session(
 
     source_image_id: str | None = None
     base_recovered = False
+    source_downscaled = False
     recovered_from_job_id: str | None = None
     original_width: int | None = None
     original_height: int | None = None
+    source_quality: dict[str, Any] | None = None
     inferred_title = "Edit session"
 
     if raw_image_id is not None:
@@ -405,24 +447,54 @@ def create_edit_session(
                 base_path.read_bytes(),
                 _content_type_for_path(base_path),
                 kind="source",
+                max_side=MAX_EDIT_BASE_SIDE,
             )
             source_ref_id = stored.reference_id
-            source_width, source_height = _image_dimensions(base_path)
+            source_width, source_height = stored.width, stored.height
             base_recovered = True
+            source_downscaled = (
+                stored.width != stored.source_width
+                or stored.height != stored.source_height
+            )
             recovered_from_job_id = draft_job_id
+            source_quality = dict(stored.quality) if stored.quality is not None else None
         else:
             stored = identity_references.put_edit(
                 record.path.read_bytes(),
                 _content_type_for_path(record.path),
                 kind="source",
+                max_side=MAX_EDIT_BASE_SIDE,
             )
             source_ref_id = stored.reference_id
-            source_width, source_height = original_width, original_height
+            source_width, source_height = stored.width, stored.height
+            source_downscaled = (
+                source_width != original_width or source_height != original_height
+            )
+            source_quality = dict(stored.quality) if stored.quality is not None else None
     else:
         source_ref_id = _validate_ref_id(raw_ref_id, "source_reference_id")
         ref_path = identity_references.resolve(source_ref_id)
-        source_width, source_height = _image_dimensions(ref_path)
-        original_width, original_height = source_width, source_height
+        original_width, original_height = _image_dimensions(ref_path)
+        if max(original_width, original_height) > MAX_EDIT_BASE_SIDE:
+            stored = identity_references.put_edit(
+                ref_path.read_bytes(),
+                _content_type_for_path(ref_path),
+                kind="source",
+                max_side=MAX_EDIT_BASE_SIDE,
+            )
+            source_ref_id = stored.reference_id
+            source_width, source_height = stored.width, stored.height
+            source_downscaled = (
+                source_width != original_width or source_height != original_height
+            )
+            source_quality = dict(stored.quality) if stored.quality is not None else None
+        else:
+            source_width, source_height = original_width, original_height
+            source_quality = _analyze_path_quality(
+                ref_path,
+                source_size=(original_width, original_height),
+                resized=False,
+            )
 
     model, descriptor, ref_mode = _resolve_model_and_mode(
         base_config,
@@ -458,7 +530,9 @@ def create_edit_session(
         "original_width": original_width,
         "original_height": original_height,
         "base_recovered": base_recovered,
+        "source_downscaled": source_downscaled,
         "recovered_from_job_id": recovered_from_job_id,
+        "source_quality": source_quality,
         "model": model,
         "mode": ref_mode.id,
         "reference_resolution": reference_resolution,
@@ -495,6 +569,7 @@ def submit_edit_turn(
         "draft",
         "width",
         "height",
+        "retried_from_turn_id",
     }
     unknown = set(payload) - allowed
     if unknown:
@@ -533,6 +608,12 @@ def submit_edit_turn(
     parent_idx: int | None = None
     if parent_turn_id is None:
         input_ref_id = str(session["source_reference_id"])
+        try:
+            identity_references.resolve(input_ref_id)
+        except Exception as exc:
+            raise InvalidEditSessionRequest(
+                "session source image is no longer available on disk"
+            ) from exc
     else:
         parent_idx = next(
             (i for i, t in enumerate(turns) if t.get("id") == parent_turn_id),
@@ -570,6 +651,7 @@ def submit_edit_turn(
                 output_path.read_bytes(),
                 _content_type_for_path(output_path),
                 kind="source",
+                max_side=MAX_EDIT_BASE_SIDE,
             )
             input_ref_id = stored.reference_id
             parent["result_reference_id"] = input_ref_id
@@ -659,11 +741,17 @@ def submit_edit_turn(
     if is_draft:
         job_request["draft"] = True
 
+    retried_from_turn_id: str | None = None
+    raw_retried_from = payload.get("retried_from_turn_id")
+    if raw_retried_from is not None and str(raw_retried_from).strip():
+        retried_from_turn_id = _text(raw_retried_from, "retried_from_turn_id", 64)
+
     turn_id = uuid.uuid4().hex[:16]
     turn_record: dict[str, Any] = {
         "id": turn_id,
         "index": len(turns),
         "parent_turn_id": parent_turn_id,
+        "retried_from_turn_id": retried_from_turn_id,
         "instruction": instruction,
         "compiled_prompt": compiled_prompt,
         "model": model,
@@ -795,6 +883,86 @@ def promote_edit_turn(
     return updated_session, promoted_job
 
 
+def retry_edit_turn(
+    session_id: str,
+    turn_id: str,
+    payload: object,
+    *,
+    sessions: EditSessionStore,
+    identity_references: IdentityReferenceStore,
+    submitted_jobs: SubmittedJobQueue,
+    base_config: WorkflowConfig,
+    installed_models: Sequence[str] | None = None,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Re-run an existing edit turn as a non-destructive sibling attempt with a
+    fresh seed (or optional seed/model/steps override)."""
+    if payload is None:
+        payload = {}
+    if not isinstance(payload, Mapping):
+        raise InvalidEditSessionRequest("retry payload must be a JSON object")
+    unknown = set(payload) - {"seed", "model", "steps"}
+    if unknown:
+        raise InvalidEditSessionRequest(
+            f"unknown retry field: {sorted(unknown)[0]}"
+        )
+
+    session = sessions.get(session_id)
+    turns = session.get("turns") or ()
+    target = next((t for t in turns if t.get("id") == turn_id), None)
+    if target is None:
+        raise EditSessionNotFoundError(f"edit turn not found: {turn_id}")
+
+    retry_payload: dict[str, Any] = {
+        "instruction": target.get("instruction", ""),
+        "parent_turn_id": target.get("parent_turn_id"),
+        "extra_reference_ids": list(target.get("extra_reference_ids") or ()),
+        "model": payload.get("model", target.get("model", session.get("model"))),
+        "mode": target.get("mode", session.get("mode")),
+        "reference_resolution": target.get(
+            "reference_resolution",
+            session.get("reference_resolution", DEFAULT_EDIT_RESOLUTION),
+        ),
+        "toggles": dict(target.get("toggles") or {}),
+        "draft": bool(target.get("draft", True)),
+        "retried_from_turn_id": turn_id,
+    }
+    if "seed" in payload and payload["seed"] is not None:
+        retry_payload["seed"] = payload["seed"]
+    if "steps" in payload and payload["steps"] is not None:
+        retry_payload["steps"] = payload["steps"]
+    elif target.get("steps") is not None:
+        retry_payload["steps"] = target["steps"]
+
+    return submit_edit_turn(
+        session_id,
+        retry_payload,
+        sessions=sessions,
+        identity_references=identity_references,
+        submitted_jobs=submitted_jobs,
+        base_config=base_config,
+        installed_models=installed_models,
+    )
+
+
+def _turn_chain_depths(raw_turns: Sequence[Mapping[str, Any]]) -> dict[str, int]:
+    parents = {
+        str(t["id"]): (str(t["parent_turn_id"]) if t.get("parent_turn_id") else None)
+        for t in raw_turns
+        if isinstance(t, Mapping) and isinstance(t.get("id"), str)
+    }
+    depths: dict[str, int] = {}
+    for tid in parents:
+        depth = 1
+        cur = parents[tid]
+        seen = {tid}
+        while cur is not None and cur in parents and cur not in seen:
+            seen.add(cur)
+            depth += 1
+            cur = parents[cur]
+        depths[tid] = depth
+    return depths
+
+
 def summarize_edit_session(
     session: Mapping[str, Any],
     jobs_by_id: Mapping[str, SubmittedJob],
@@ -804,6 +972,7 @@ def summarize_edit_session(
 ) -> dict[str, Any]:
     """Reconcile a persisted edit session against live jobs and catalog records."""
     raw_turns = session.get("turns") or ()
+    chain_depths = _turn_chain_depths(raw_turns)
     active_count = 0
     succeeded_count = 0
     hydrated_turns: list[dict[str, Any]] = []
@@ -873,6 +1042,8 @@ def summarize_edit_session(
                     "id": turn["id"],
                     "index": turn["index"],
                     "parent_turn_id": turn.get("parent_turn_id"),
+                    "retried_from_turn_id": turn.get("retried_from_turn_id"),
+                    "chain_depth": chain_depths.get(str(turn["id"]), 1),
                     "instruction": turn.get("instruction", ""),
                     "compiled_prompt": turn.get("compiled_prompt", ""),
                     "model": turn.get("model", session.get("model")),
@@ -914,7 +1085,13 @@ def summarize_edit_session(
         "original_width": session.get("original_width"),
         "original_height": session.get("original_height"),
         "base_recovered": bool(session.get("base_recovered", False)),
+        "source_downscaled": bool(session.get("source_downscaled", False)),
         "recovered_from_job_id": session.get("recovered_from_job_id"),
+        **(
+            {"source_quality": session["source_quality"]}
+            if session.get("source_quality") is not None
+            else {}
+        ),
         "model": session["model"],
         "mode": session["mode"],
         "reference_resolution": session.get(

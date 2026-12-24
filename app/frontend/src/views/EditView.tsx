@@ -1,4 +1,5 @@
 import {
+  AlertTriangle,
   GitBranch,
   ImagePlus,
   Images,
@@ -15,6 +16,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { ImageQualityNotice } from "../components/ImageQualityNotice";
 import type { NotificationInput } from "../hooks/useNotifications";
 import { serviceLabel, useI18n } from "../i18n";
 import { api, errorMessage } from "../lib/api";
@@ -369,7 +371,9 @@ export function EditView({
           tone: "success",
           title: created.base_recovered
             ? t("Base canvas recovered for chat editing")
-            : t("Edit session started"),
+            : created.source_downscaled
+              ? t("High-res input scaled for fast editing")
+              : t("Edit session started"),
         });
         window.requestAnimationFrame(() => composerInputRef.current?.focus());
       } catch (error) {
@@ -520,6 +524,31 @@ export function EditView({
       onNotify({
         tone: "error",
         title: t("Could not submit edit"),
+        description: msg,
+      });
+    } finally {
+      setSendingTurn(false);
+    }
+  };
+
+  const handleRetryTurn = async (turn: EditSessionTurn) => {
+    if (!activeSession) return;
+    setSendingTurn(true);
+    setComposerError(null);
+    try {
+      const response = await api.retryEditTurn(activeSession.id, turn.id, {});
+      showSession(response.session);
+      setSessions((prev) => [
+        response.session,
+        ...prev.filter((item) => item.id !== response.session.id),
+      ]);
+      setSelectedTurnId(response.turn.id);
+    } catch (error) {
+      const msg = errorMessage(error, locale);
+      setComposerError(msg);
+      onNotify({
+        tone: "error",
+        title: t("Could not retry turn"),
         description: msg,
       });
     } finally {
@@ -920,6 +949,9 @@ export function EditView({
                   const parentTurn = turn.parent_turn_id
                     ? turns.find((item) => item.id === turn.parent_turn_id)
                     : null;
+                  const retriedFromTurn = turn.retried_from_turn_id
+                    ? turns.find((item) => item.id === turn.retried_from_turn_id)
+                    : null;
                   const promotedOk = turn.promoted_jobs.some(
                     (job) => job.state === "succeeded",
                   );
@@ -938,9 +970,23 @@ export function EditView({
                             ? t("from #{index}", { index: parentTurn.index })
                             : t("from Original")}
                         </span>
+                        {retriedFromTurn && (
+                          <span className="edit-turn__meta">
+                            {t("Retried from #{index}", {
+                              index: retriedFromTurn.index,
+                            })}
+                          </span>
+                        )}
                         <span className="edit-turn__meta">
                           {turn.reference_resolution}px
                         </span>
+                        {(turn.chain_depth ?? 0) >= 4 && (
+                          <span className="edit-turn__meta">
+                            {t("Depth {depth}", {
+                              depth: turn.chain_depth ?? 0,
+                            })}
+                          </span>
+                        )}
                         {promotedOk && (
                           <span className="workflow-status-pill workflow-status-pill--ok">
                             4K
@@ -1007,16 +1053,10 @@ export function EditView({
                           type="button"
                           className="text-button"
                           disabled={sendingTurn}
-                          onClick={() =>
-                            void submitInstruction(
-                              turn.instruction,
-                              turn.parent_turn_id,
-                              turn.extra_reference_ids,
-                            )
-                          }
+                          onClick={() => void handleRetryTurn(turn)}
                         >
                           <RotateCcw size={12} aria-hidden="true" />
-                          <span>{t("Retry")}</span>
+                          <span>{t("Retry with new seed")}</span>
                         </button>
                         {turn.state === "succeeded" &&
                           turn.draft &&
@@ -1067,6 +1107,18 @@ export function EditView({
                 )}
               </div>
 
+              {(effectiveParentTurn?.chain_depth ?? 0) >= 4 && (
+                <div className="edit-composer__depth-warn" role="status">
+                  <AlertTriangle size={14} aria-hidden="true" />
+                  <span>
+                    {t(
+                      "Turn depth {depth} — after several chained edits, small details can drift. Branch from Original or an earlier turn to stay sharp.",
+                      { depth: effectiveParentTurn?.chain_depth ?? 0 },
+                    )}
+                  </span>
+                </div>
+              )}
+
               {extraRefs.length > 0 && (
                 <div className="edit-composer__refs">
                   {extraRefs.map((ref, idx) => {
@@ -1101,6 +1153,17 @@ export function EditView({
                     );
                   })}
                 </div>
+              )}
+
+              {extraRefs.map((ref, idx) =>
+                ref.quality && ref.quality.warnings.length > 0 ? (
+                  <ImageQualityNotice
+                    key={`extra-quality-${ref.id}`}
+                    quality={ref.quality}
+                    compact
+                    label={`{{ref${idx + 2}}}`}
+                  />
+                ) : null,
               )}
 
               {composerError && (

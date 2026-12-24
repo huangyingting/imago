@@ -347,3 +347,156 @@ def test_edit_session_recovers_pre_upscale_base_from_promoted_gallery_image(
         assert session["original_width"] == 3840
         assert session["original_height"] == 2880
         assert session["source_image_id"] == promoted_record.image_id
+
+
+def test_edit_session_4k_downscale_fallback_multihop_retry_and_missing_image(
+    tmp_path: Path,
+):
+    cfg = _base_config(tmp_path)
+    source_out = Path(cfg.output_dir)
+    job_out = Path(cfg.job_output_dir)
+    state_dir = tmp_path / "state"
+    source_out.mkdir(parents=True)
+    job_out.mkdir(parents=True)
+    state_dir.mkdir(parents=True)
+
+    catalog = ImageCatalog(source_out, state_dir, job_out)
+    status = RuntimeStatus("serve")
+    queue = SubmittedJobQueue(state_dir / "submitted-jobs.sqlite3")
+
+    # 1. Standalone 4K image with NO draft lineage -> automatic Lanczos downscale <= 2048px
+    standalone_4k = job_out / "standalone_4k.png"
+    standalone_4k.write_bytes(_png_bytes((4096, 3072), (80, 120, 160)))
+
+    # 2. Two-hop promoted lineage: draft -> hop1 -> hop2
+    draft_job = queue.submit(
+        {"prompt": "Base portrait", "draft": True, "params": {"seed": 1}},
+        cfg,
+    )
+    queue.claim_next()
+    draft_path = job_out / "hop_draft.png"
+    draft_path.write_bytes(_png_bytes((1024, 1024), (90, 90, 90)))
+    queue.complete(draft_job.job_id, [str(draft_path)])
+
+    hop1_job = queue.submit(
+        {"prompt": "Hop 1", "draft": False, "params": {"seed": 2}},
+        cfg,
+    )
+    queue.claim_next()
+    hop1_path = job_out / "hop1.png"
+    hop1_path.write_bytes(
+        _png_bytes(
+            (2048, 2048),
+            (95, 95, 95),
+            manifest={
+                "schema": SCHEMA,
+                "schema_version": SCHEMA_VERSION,
+                "promoted_from": draft_job.job_id,
+            },
+        )
+    )
+    queue.complete(hop1_job.job_id, [str(hop1_path)])
+
+    hop2_path = job_out / "hop2_4k.png"
+    hop2_path.write_bytes(
+        _png_bytes(
+            (4096, 4096),
+            (100, 100, 100),
+            manifest={
+                "schema": SCHEMA,
+                "schema_version": SCHEMA_VERSION,
+                "promoted_from": hop1_job.job_id,
+            },
+        )
+    )
+
+    # 3. Gallery record whose backing file was deleted after indexing -> clean 404
+    deleted_path = job_out / "vanished.png"
+    deleted_path.write_bytes(_png_bytes((512, 512), (40, 40, 40)))
+    catalog.reconcile()
+    standalone_record = catalog.resolve_output_path(str(standalone_4k))
+    hop2_record = catalog.resolve_output_path(str(hop2_path))
+    deleted_record = catalog.resolve_output_path(str(deleted_path))
+    assert standalone_record is not None
+    assert hop2_record is not None
+    assert deleted_record is not None
+    deleted_path.unlink()
+
+    with HttpApiServer(
+        "127.0.0.1",
+        0,
+        catalog,
+        status,
+        submitted_jobs=queue,
+        job_config=cfg,
+        backfill_thumbnails=False,
+    ) as api:
+        host, port = api.address
+        base = f"http://{host}:{port}"
+
+        # Standalone 4K downscales cleanly without recovery
+        code, created = _http_json(
+            f"{base}/v1/edit-sessions",
+            method="POST",
+            payload={"source_image_id": standalone_record.image_id},
+        )
+        assert code == 201, created
+        sess = created["session"]
+        assert sess["base_recovered"] is False
+        assert sess["source_downscaled"] is True
+        assert sess["original_width"] == 4096
+        assert sess["original_height"] == 3072
+        assert max(sess["source_width"], sess["source_height"]) <= 2048
+        assert sess["source_quality"]["metrics"]["source_width"] == 4096
+        assert sess["source_quality"]["metrics"]["source_height"] == 3072
+
+        # Submit Turn 0 and retry non-destructively via POST .../turns/<id>/retry
+        code, t0_body = _http_json(
+            f"{base}/v1/edit-sessions/{sess['id']}/turns",
+            method="POST",
+            payload={
+                "instruction": "Make the lighting dramatic neon",
+                "model": QWEN_MODEL,
+                "seed": 111,
+            },
+        )
+        assert code == 202, t0_body
+        t0 = t0_body["turn"]
+        assert t0["chain_depth"] == 1
+        assert t0["retried_from_turn_id"] is None
+
+        code, retry_body = _http_json(
+            f"{base}/v1/edit-sessions/{sess['id']}/turns/{t0['id']}/retry",
+            method="POST",
+            payload={"seed": 222},
+        )
+        assert code == 202, retry_body
+        t1 = retry_body["turn"]
+        assert t1["id"] != t0["id"]
+        assert t1["index"] == 1
+        assert t1["parent_turn_id"] == t0["parent_turn_id"]
+        assert t1["retried_from_turn_id"] == t0["id"]
+        assert t1["chain_depth"] == 1
+        assert t1["seed"] == 222
+        assert len(retry_body["session"]["turns"]) == 2
+
+        # Multi-hop lineage walks hop2 -> hop1 -> draft
+        code, multi = _http_json(
+            f"{base}/v1/edit-sessions",
+            method="POST",
+            payload={"source_image_id": hop2_record.image_id},
+        )
+        assert code == 201, multi
+        assert multi["session"]["base_recovered"] is True
+        assert multi["session"]["recovered_from_job_id"] == draft_job.job_id
+        assert multi["session"]["source_width"] == 1024
+        assert multi["session"]["source_height"] == 1024
+
+        # Vanished gallery image file returns clean 404 image_not_found
+        code, missing = _http_json(
+            f"{base}/v1/edit-sessions",
+            method="POST",
+            payload={"source_image_id": deleted_record.image_id},
+        )
+        assert code == 404, missing
+        assert missing["error"]["code"] == "image_not_found"
