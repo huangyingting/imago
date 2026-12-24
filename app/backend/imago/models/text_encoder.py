@@ -25,7 +25,7 @@ import math
 import os
 import re
 import threading
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -393,6 +393,34 @@ def _without_thinking(text: str) -> str:
     if "</think>" in text:
         text = text.rsplit("</think>", 1)[-1].strip()
     return text
+
+
+class _StaticKeyValues:
+    """The key/value cache of one generation in fixed buffers: a prompt's
+    cache followed by room for ``max_new_tokens``. The model writes each
+    layer's new entry at ``position``, a device tensor, so a captured
+    decode step replays at every position."""
+
+    def __init__(self, prompt_cache: Any, max_new_tokens: int):
+        layers = prompt_cache.layers
+        self.prompt_length = int(layers[0].keys.shape[2])
+        self.capacity = self.prompt_length + max_new_tokens
+        self.keys: list[torch.Tensor] = []
+        self.values: list[torch.Tensor] = []
+        for layer in layers:
+            for cached, buffers in ((layer.keys, self.keys), (layer.values, self.values)):
+                buffer = cached.new_zeros((*cached.shape[:2], self.capacity, cached.shape[3]))
+                buffer[:, :, : self.prompt_length] = cached
+                buffers.append(buffer)
+        # The first free slot, so a warm-up step never overwrites the prompt.
+        self.position = torch.full((1,), self.prompt_length, dtype=torch.long, device=self.keys[0].device)
+
+    def update(
+        self, keys: torch.Tensor, values: torch.Tensor, layer_idx: int, *_args: Any, **_kwargs: Any,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        self.keys[layer_idx].index_copy_(2, self.position, keys)
+        self.values[layer_idx].index_copy_(2, self.position, values)
+        return self.keys[layer_idx], self.values[layer_idx]
 
 
 class Qwen3VLTextEncoder(torch.nn.Module):
@@ -1163,45 +1191,10 @@ class Qwen3VLTextEncoder(torch.nn.Module):
         )
         return indices.gather(-1, selected)
 
-    def _decode_from_tokens(
-        self,
-        input_ids: torch.Tensor,
-        generator: torch.Generator | None,
-        sampling: tuple[float, int, float, float],
-        stop_ids: Iterable[int],
-        max_new_tokens: int,
-    ) -> list[int]:
-        """Generate after a tokenized text prompt until a ``stop_ids`` token
-        or ``max_new_tokens``; ``sampling`` is ``_select_token``'s
-        temperature, top-k, top-p and repetition penalty."""
-        stop = set(stop_ids)
-        generated: list[int] = []
-        past_key_values = None
-        for _ in range(max_new_tokens):
-            current_ids = input_ids if past_key_values is None else input_ids[:, -1:]
-            output = self.model(input_ids=current_ids, past_key_values=past_key_values, use_cache=True)
-            past_key_values = output.past_key_values
-            token = self._select_token(output.last_hidden_state[:, -1], generated, generator, *sampling)
-            token_id = int(token.item())
-            if token_id in stop:
-                break
-            generated.append(token_id)
-            input_ids = token
-        return generated
-
-    def _decode_from_prepared(
-        self,
-        prepared: Any,
-        generator: torch.Generator | None,
-        sampling: tuple[float, int, float, float],
-        stop_ids: Iterable[int],
-        max_new_tokens: int,
-    ) -> list[int]:
-        """``_decode_from_tokens`` after a prepared multimodal prompt, whose
-        image tokens carry 3D positions."""
-        stop = set(stop_ids)
-        generated: list[int] = []
-        output = self.model(
+    def _prefill_prepared(self, prepared: Any) -> Any:
+        """The model output of a prepared multimodal prompt, whose image
+        tokens carry 3D positions."""
+        return self.model(
             input_ids=None,
             inputs_embeds=prepared.inputs_embeds,
             attention_mask=prepared.attention_mask,
@@ -1210,20 +1203,80 @@ class Qwen3VLTextEncoder(torch.nn.Module):
             deepstack_visual_embeds=prepared.deepstack_visual_embeds,
             use_cache=True,
         )
-        for _ in range(max_new_tokens):
-            token = self._select_token(output.last_hidden_state[:, -1], generated, generator, *sampling)
+
+    def _decode(
+        self,
+        prompt: Any,
+        rope_start: int,
+        generator: torch.Generator | None,
+        sampling: tuple[float, int, float, float],
+        stop_ids: Iterable[int],
+        max_new_tokens: int,
+    ) -> list[int]:
+        """Generate after ``prompt`` (the model output of the whole prompt)
+        until a ``stop_ids`` token or ``max_new_tokens``, the ``k``-th new
+        token at rotary position ``rope_start + k``; ``sampling`` is
+        ``_select_token``'s temperature, top-k, top-p and repetition penalty."""
+        stop = set(stop_ids)
+        generated: list[int] = []
+        token = self._select_token(prompt.last_hidden_state[:, -1], generated, generator, *sampling)
+        token_id = int(token.item())
+        if token_id in stop:
+            return generated
+        step = self._decode_step(prompt.past_key_values, max_new_tokens)
+        while True:
+            generated.append(token_id)
+            if len(generated) == max_new_tokens:
+                return generated
+            hidden = step(token, rope_start + len(generated) - 1)
+            token = self._select_token(hidden, generated, generator, *sampling)
             token_id = int(token.item())
             if token_id in stop:
-                break
-            generated.append(token_id)
-            position = prepared.next_position + len(generated) - 1
-            output = self.model(
-                input_ids=token,
-                past_key_values=output.past_key_values,
-                position_ids=torch.full((3, 1, 1), position, dtype=torch.long, device=self.device),
-                use_cache=True,
-            )
-        return generated
+                return generated
+
+    def _decode_step(self, prompt_cache: Any, max_new_tokens: int) -> Callable[[torch.Tensor, int], torch.Tensor]:
+        """``step(token, rope_position)``: the last hidden state after feeding
+        the next ``token``, whose keys and values land in static buffers
+        after ``prompt_cache``'s. On CUDA one captured step replays per
+        token: decoding launches a graph instead of every kernel of every
+        layer (about 5x faster on an H100)."""
+        cache = _StaticKeyValues(prompt_cache, max_new_tokens)
+        token = torch.zeros((1, 1), dtype=torch.long, device=self.device)
+        rope = torch.zeros((3, 1, 1), dtype=torch.long, device=self.device)
+        keys = torch.arange(cache.capacity, device=self.device)
+
+        def forward() -> torch.Tensor:
+            visible = (keys <= cache.position).view(1, 1, 1, -1)
+            return self.model(
+                input_ids=token, past_key_values=cache, position_ids=rope, attention_mask=visible, use_cache=True,
+            ).last_hidden_state[:, -1]
+
+        graph = None
+        if torch.device(self.device).type == "cuda":
+            # Warm up on a side stream, then capture without asserting that
+            # other threads (a DiT loading meanwhile) stay off the GPU.
+            stream = torch.cuda.Stream()
+            stream.wait_stream(torch.cuda.current_stream())
+            with torch.cuda.stream(stream):
+                forward()
+            torch.cuda.current_stream().wait_stream(stream)
+            graph = torch.cuda.CUDAGraph()
+            with torch.cuda.graph(graph, capture_error_mode="thread_local"):
+                hidden = forward()
+        written = cache.prompt_length
+
+        def step(next_token: torch.Tensor, rope_position: int) -> torch.Tensor:
+            nonlocal written
+            cache.position.fill_(written)
+            rope.fill_(rope_position)
+            token.copy_(next_token)
+            written += 1
+            if graph is None:
+                return forward()
+            graph.replay()
+            return hidden
+
+        return step
 
     @_reproducible_generation
     @torch.inference_mode()
@@ -1283,7 +1336,10 @@ class Qwen3VLTextEncoder(torch.nn.Module):
                     grounding_px,
                     reference_keys=None,
                 )
-                generated = self._decode_from_prepared(prepared, generator, sampling, eos_ids, max_new_tokens)
+                generated = self._decode(
+                    self._prefill_prepared(prepared), prepared.next_position,
+                    generator, sampling, eos_ids, max_new_tokens,
+                )
             else:
                 conversation = chat_conversation(user_prompt, system=system_prompt)
                 input_ids = self.tokenizer(
@@ -1291,7 +1347,10 @@ class Qwen3VLTextEncoder(torch.nn.Module):
                     add_special_tokens=False,
                     return_tensors="pt",
                 )["input_ids"].to(self.device)
-                generated = self._decode_from_tokens(input_ids, generator, sampling, eos_ids, max_new_tokens)
+                generated = self._decode(
+                    self.model(input_ids=input_ids, use_cache=True), input_ids.shape[1],
+                    generator, sampling, eos_ids, max_new_tokens,
+                )
         finally:
             self.offload()
 
@@ -1345,8 +1404,9 @@ class Qwen3VLTextEncoder(torch.nn.Module):
             else None
         )
         try:
-            generated = self._decode_from_prepared(
-                prepared, generator, (temperature, top_k, top_p, repetition_penalty),
+            generated = self._decode(
+                self._prefill_prepared(prepared), prepared.next_position,
+                generator, (temperature, top_k, top_p, repetition_penalty),
                 (self.tokenizer.eos_token_id,), max_new_tokens,
             )
         finally:
@@ -1388,8 +1448,9 @@ class Qwen3VLTextEncoder(torch.nn.Module):
             conversation, add_special_tokens=False, return_tensors="pt"
         )["input_ids"].to(self.device)
         generator = torch.Generator(device=self.device).manual_seed(seed)
-        generated = self._decode_from_tokens(
-            input_ids, generator, (temperature, top_k, top_p, repetition_penalty),
+        generated = self._decode(
+            self.model(input_ids=input_ids, use_cache=True), input_ids.shape[1],
+            generator, (temperature, top_k, top_p, repetition_penalty),
             (self.tokenizer.eos_token_id,), max_new_tokens,
         )
         text = _without_thinking(self.tokenizer.decode(generated, skip_special_tokens=True))

@@ -45,7 +45,11 @@ class _CausalTextModel(torch.nn.Module):
             else torch.tensor([[[0.0, 100.0]]])
         )
         self.calls += 1
-        return SimpleNamespace(last_hidden_state=hidden, past_key_values=object())
+        entry = torch.zeros(1, 1, 1, 2)
+        return SimpleNamespace(
+            last_hidden_state=hidden,
+            past_key_values=SimpleNamespace(layers=[SimpleNamespace(keys=entry, values=entry)]),
+        )
 
 
 def test_text_encoder_restores_requested_dtype_after_assign_loading(monkeypatch):
@@ -175,3 +179,52 @@ def test_text_generation_avoids_the_cudnn_attention_kernel():
     assert torch.backends.cuda.cudnn_sdp_enabled()
     for method in ("generate_chat", "analyze_images", "generate_prompt"):
         assert getattr(Qwen3VLTextEncoder, method).__wrapped__.__name__ == method
+
+
+def test_decoding_writes_each_token_after_the_prompt_and_sees_only_the_tokens_before_it():
+    steps = []
+
+    class _RecordingModel(torch.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.embed_tokens = torch.nn.Embedding(3, 2)
+            with torch.no_grad():
+                self.embed_tokens.weight.copy_(torch.tensor([[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]))
+
+        def forward(self, input_ids=None, past_key_values=None, position_ids=None, attention_mask=None, **_kwargs):
+            if past_key_values is None:
+                prompt = torch.zeros(1, 1, input_ids.shape[1], 2)
+                cache = SimpleNamespace(layers=[SimpleNamespace(keys=prompt, values=prompt)])
+            else:
+                cache = past_key_values
+                entry = torch.ones(1, 1, 1, 2)
+                cache.update(entry, entry, 0)
+                steps.append((
+                    int(cache.position), int(position_ids.flatten()[0]),
+                    int(attention_mask.sum()), float(cache.keys[0].sum()),
+                ))
+            return SimpleNamespace(last_hidden_state=torch.tensor([[[100.0, 0.0]]]), past_key_values=cache)
+
+    encoder = Qwen3VLTextEncoder.__new__(Qwen3VLTextEncoder)
+    torch.nn.Module.__init__(encoder)
+    encoder.device = torch.device("cpu")
+    encoder.model = _RecordingModel()
+    encoder.tokenizer = _Tokenizer()
+
+    prompt = encoder.model(input_ids=torch.zeros(1, 3, dtype=torch.long))
+    generated = encoder._decode(prompt, 7, None, (0.0, 0, 1.0, 1.0), (), 4)
+
+    # Four tokens from the prompt and three decode steps: token k lands at
+    # cache slot 3 + k with rotary position 7 + k, seeing the prompt and
+    # every token before it.
+    assert generated == [1, 1, 1, 1]
+    assert steps == [(3, 7, 4, 2.0), (4, 8, 5, 4.0), (5, 9, 6, 6.0)]
+
+
+def test_static_decode_cache_starts_writing_after_the_prompt():
+    from imago.models.text_encoder import _StaticKeyValues
+
+    prompt = torch.ones(1, 1, 3, 2)
+    cache = _StaticKeyValues(SimpleNamespace(layers=[SimpleNamespace(keys=prompt, values=prompt)]), 2)
+    cache.update(torch.zeros(1, 1, 1, 2), torch.zeros(1, 1, 1, 2), 0)
+    assert cache.keys[0][0, 0, :, 0].tolist() == [1.0, 1.0, 1.0, 0.0, 0.0]
