@@ -59,7 +59,7 @@ def model_config(environment: RuntimeEnvironment, plan: ExecutionPlan) -> ZImage
 
 
 def compile_render(cfg: WorkflowConfig) -> CompiledRender:
-    return single_pass(cfg, DENOISE_PROGRAM_ID, cfg_scale=1.0, sampler=SAMPLER, scheduler=SCHEDULER)
+    return single_pass(cfg, DENOISE_PROGRAM_ID)
 
 
 def turbo_sigmas(count: int) -> Tensor:
@@ -68,6 +68,24 @@ def turbo_sigmas(count: int) -> Tensor:
     base = np.array(torch.linspace(1.0, 1 / count, count).tolist()).astype(np.float32)
     shifted = SHIFT * base / (1 + (SHIFT - 1) * base)
     return torch.cat([torch.from_numpy(shifted).to(torch.float32), torch.zeros(1)])
+
+
+def build_z_image_sigmas(
+    model_sampling: sampling.FlowModelSampling,
+    scheduler: str,
+    steps: int,
+    *,
+    denoise: float = 1.0,
+) -> Tensor:
+    """Build Z-Image's denoise schedule; ``simple`` preserves Turbo's exact
+    shifted linspace while other schedulers use the shared FlowMatch curve."""
+    if scheduler == SCHEDULER:
+        return sampling.executed_sigmas(turbo_sigmas, steps, denoise)
+    return sampling.executed_sigmas(
+        lambda total: sampling.calculate_sigmas(model_sampling, scheduler, total, denoise=1.0),
+        steps,
+        denoise,
+    )
 
 
 def _apply_rotary_emb_real(x_in: Tensor, freqs_cis: Tensor) -> Tensor:
@@ -342,13 +360,18 @@ class ZImageRuntime(ComponentRuntime):
         steps: int,
         seed: int,
         batch_size: int,
+        negative: list[Tensor] | None = None,
+        cfg: float = 1.0,
+        sampler_name: str = SAMPLER,
+        scheduler: str = SCHEDULER,
         init_latent: Tensor | None = None,
         denoise: float = 1.0,
+        cfg_cutoff: float = DESCRIPTOR.cfg_cutoff,
     ) -> Tensor:
-        """Turbo's Euler sampling, without guidance, of the whole batch in one
-        DiT call per step (the transformer takes a list of images); from
-        ``init_latent`` it runs the partial denoise every backend's redraw
-        runs (:func:`imago.sampling.executed_sigmas`)."""
+        """Sample the whole batch in one DiT call per step (the transformer
+        takes a list of images); supports multi-sampler/scheduler schedules,
+        optional tapered CFG via ``cfg_cutoff``, and partial denoise redraws
+        from ``init_latent``."""
         dit = self.dit
         device = self.models.device
         scale = DESCRIPTOR.latent_downsample * 2
@@ -365,18 +388,36 @@ class ZImageRuntime(ComponentRuntime):
             list(prompt_embeds) if len(prompt_embeds) == batch_size
             else [embeds for embeds in prompt_embeds for _ in range(batch_size)]
         )
-        sigmas = sampling.executed_sigmas(turbo_sigmas, steps, denoise).to(device)
+        cfg_val = float(cfg)
+        use_cfg = cfg_val != 1.0 and negative is not None
+        neg_conditioning = (
+            (
+                list(negative) if len(negative) == batch_size
+                else [embeds for embeds in negative for _ in range(batch_size)]
+            )
+            if use_cfg
+            else None
+        )
+        sigmas = build_z_image_sigmas(self._model_sampling, scheduler, steps, denoise=denoise).to(device)
+        guided = sampling.guided_steps(sigmas, cfg_cutoff) if use_cfg else (None, None)
 
-        def velocity(x: Tensor, sigma: Tensor) -> Tensor:
+        def predict(x: Tensor, sigma: Tensor, cond: list[Tensor]) -> Tensor:
             timestep = (1000 - sigma * 1000) / 1000
             output = dit(
-                list(x.to(dit.dtype).unsqueeze(2).unbind(dim=0)), timestep, conditioning, return_dict=False,
+                list(x.to(dit.dtype).unsqueeze(2).unbind(dim=0)), timestep, cond, return_dict=False,
             )[0]
             # The model predicts the direction toward the noise.
             return -torch.stack([item.float() for item in output]).squeeze(2)
 
+        def velocity(x: Tensor, sigma: Tensor) -> Tensor:
+            pos = predict(x, sigma, conditioning)
+            if neg_conditioning is not None and sampling.within_step_bounds(sigma, guided):
+                neg = predict(x, sigma, neg_conditioning)
+                return sampling.cfg_combine(pos, neg, cfg_val)
+            return pos
+
         return sampling.sample(
-            velocity, noise, latent_image, sigmas, SAMPLER,
+            velocity, noise, latent_image, sigmas, sampler_name,
             self._model_sampling, seed=seed, disable_pbar=True,
         )
 
@@ -407,15 +448,24 @@ class ZImageRuntime(ComponentRuntime):
 
     @torch.inference_mode()
     def refine_frame(
-        self, frame: Tensor, conditioning: list[Tensor], negative: Any, seed: int, settings: RefineSettings,
+        self, frame: Tensor, conditioning: list[Tensor], negative: list[Tensor] | None, seed: int, settings: RefineSettings,
     ) -> Tensor:
-        """Partially denoise one BHWC ``[0, 1]`` frame (RefineRuntime); the
-        model takes no negative conditioning."""
-        del negative
+        """Partially denoise one BHWC ``[0, 1]`` frame (RefineRuntime)."""
         batch, height, width, _ = frame.shape
         samples = self.sample_latent(
-            conditioning, width=width, height=height, steps=settings.steps, seed=seed,
-            batch_size=batch, init_latent=self.encode_vae(frame), denoise=settings.denoise,
+            conditioning,
+            width=width,
+            height=height,
+            steps=settings.steps,
+            seed=seed,
+            batch_size=batch,
+            negative=negative,
+            cfg=settings.cfg,
+            sampler_name=settings.sampler,
+            scheduler=settings.scheduler,
+            init_latent=self.encode_vae(frame),
+            denoise=settings.denoise,
+            cfg_cutoff=settings.cfg_cutoff,
         )
         return self.decode_vae(samples)
 
@@ -433,8 +483,14 @@ class ZImageBackend(ComponentBackend):
         stage: StageTimer,
         say,
     ) -> RuntimeSession:
+        denoise = request.plan.render.denoise
         with self.encoding_prompt(stage, say):
             prompt_embeds = runtime.encode_prompt(request.prompt)
+            negative_embeds = (
+                runtime.encode_prompt(request.inputs.negative_prompt or "")
+                if request.uses_negative
+                else None
+            )
         return RuntimeSession(
             runtime,
             prompt_embeds,
@@ -442,7 +498,12 @@ class ZImageBackend(ComponentBackend):
             sample_args={
                 "width": request.width,
                 "height": request.height,
-                "steps": request.plan.render.denoise.steps,
+                "steps": denoise.steps,
                 "batch_size": request.plan.intent.batch_size,
+                "negative": negative_embeds,
+                "cfg": float(denoise.cfg),
+                "sampler_name": denoise.sampler,
+                "scheduler": denoise.scheduler,
+                "cfg_cutoff": denoise.guidance.cutoff,
             },
         )

@@ -18,6 +18,7 @@ from imago.backends.moss_image_contract import (
     FINE_CINEMA_NEGATIVE_PROMPT,
 )
 from imago.backends.qwen_image_contract import DEFAULT_QWEN_IMAGE_NEGATIVE_PROMPT
+from imago.backends.z_image_contract import DEFAULT_Z_IMAGE_NEGATIVE_PROMPT
 from imago.backends.registry import descriptor_for
 from imago.composer_options import _resolve_model_presets, model_backend_payload
 from imago.prompt_styles import (
@@ -168,6 +169,25 @@ def test_resolve_model_presets_filters_installed_loras_and_omits_default_sizes()
     assert qwen_presets["native-2k"]["cfg"] == 1.0
     assert qwen_presets["balanced-1mp"]["cfg"] == 1.0
 
+    # Backend payload for Z-Image Turbo publishes Fine Cinema ER-SDE/beta presets
+    # alongside the 50% tapered negative-CFG preset and stock 9-step baselines.
+    z_payload = model_backend_payload("z_image/z-image-turbo__bf16.safetensors", "z_image")
+    z_presets = {entry["id"]: entry for entry in z_payload["model_presets"]}
+    assert z_presets["fine-cinema-1536"]["steps"] == 12
+    assert z_presets["fine-cinema-1536"]["cfg"] == 1.0
+    assert z_presets["fine-cinema-1536"]["sampler"] == "er_sde"
+    assert z_presets["fine-cinema-1536"]["scheduler"] == "beta"
+    assert z_presets["fine-cinema-1536"]["sizes"] is not None
+    assert z_presets["fine-cinema-1280"]["steps"] == 12
+    assert z_presets["fine-cinema-1k"]["steps"] == 12
+    assert z_presets["fine-cinema-neg"]["cfg"] == 1.35
+    assert z_presets["fine-cinema-neg"]["negative_prompt"] == DEFAULT_Z_IMAGE_NEGATIVE_PROMPT
+    assert z_presets["fast-1k"]["steps"] == 9
+    assert z_presets["fast-1k"]["sampler"] == "euler"
+    assert z_presets["fast-1k"]["scheduler"] == "simple"
+    assert z_presets["native-max"]["steps"] == 9
+    assert z_presets["native-4k"]["steps"] == 9
+
 
 def test_sixteen_photorealistic_prompt_styles_compose_three_parts_idempotently():
     options = prompt_style_options()
@@ -190,6 +210,10 @@ def test_sixteen_photorealistic_prompt_styles_compose_three_parts_idempotently()
             DEFAULT_IDEOGRAM46_NEGATIVE_PROMPT, preset.style_id
         )
         assert len(combined_ideo_neg) < 1000
+        combined_z_neg = apply_prompt_negative_append(
+            DEFAULT_Z_IMAGE_NEGATIVE_PROMPT, preset.style_id
+        )
+        assert len(combined_z_neg) < 1000
 
     styled = apply_prompt_style(
         "A wet lantern-lit alleyway in Hong Kong",
@@ -293,3 +317,28 @@ def test_effective_negative_prompt_is_cfg_gated():
     ideo_neg = ideo_on.resolve_effective_negative_prompt()
     assert ideo_neg.startswith(DEFAULT_IDEOGRAM46_NEGATIVE_PROMPT)
     assert hk_cinema.negative_append in ideo_neg
+
+    # Z-Image Turbo skips style negative_append at CFG 1.0 and appends it at tapered CFG 1.35.
+    z_off = WorkflowConfig(
+        dit_model_name="z_image/z-image-turbo__bf16.safetensors",
+        prompt_style="director-wong-kar-wai",
+        negative_prompt="",
+        cfg=1.0,
+        steps=12,
+        sampler_name="er_sde",
+        scheduler="beta",
+    )
+    assert z_off.resolve_effective_negative_prompt() == ""
+
+    z_on = WorkflowConfig(
+        dit_model_name="z_image/z-image-turbo__bf16.safetensors",
+        prompt_style="director-wong-kar-wai",
+        negative_prompt=DEFAULT_Z_IMAGE_NEGATIVE_PROMPT,
+        cfg=1.35,
+        steps=12,
+        sampler_name="er_sde",
+        scheduler="beta",
+    )
+    z_neg = z_on.resolve_effective_negative_prompt()
+    assert z_neg.startswith(DEFAULT_Z_IMAGE_NEGATIVE_PROMPT)
+    assert hk_cinema.negative_append in z_neg

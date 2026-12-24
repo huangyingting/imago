@@ -82,10 +82,14 @@ def _refine_config(refine_model, **overrides):
 
 def test_refine_settings_are_validated_against_the_refine_backend():
     validate_settings(_refine_config(Z_MODEL))
-    with pytest.raises(ValueError, match="refine does not support sampler 'er_sde'"):
-        validate_settings(_refine_config(Z_MODEL, tiled_redraw_sampler_name="er_sde"))
-    with pytest.raises(ValueError, match="Z-Image Turbo refine requires CFG 1"):
-        validate_settings(_refine_config(Z_MODEL, tiled_redraw_cfg=2.0))
+    validate_settings(_refine_config(
+        Z_MODEL, tiled_redraw_cfg=1.35, tiled_redraw_sampler_name="er_sde",
+        tiled_redraw_scheduler="beta",
+    ))
+    with pytest.raises(ValueError, match="refine does not support sampler 'dpmpp_2m'"):
+        validate_settings(_refine_config(Z_MODEL, tiled_redraw_sampler_name="dpmpp_2m"))
+    with pytest.raises(ValueError, match="refine does not support scheduler 'ddim_uniform'"):
+        validate_settings(_refine_config(Z_MODEL, tiled_redraw_scheduler="ddim_uniform"))
     validate_settings(_refine_config(
         MOSS_MODEL, tiled_redraw_cfg=2.5, tiled_redraw_sampler_name="er_sde",
         tiled_redraw_scheduler="beta",
