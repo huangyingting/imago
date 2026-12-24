@@ -16,7 +16,7 @@ from imago import bundles, memory_admission, planning, sampling, validation, wor
 from imago.backends import registry
 from imago.backends.base import RedrawRequest, RenderInputs, RenderRequest
 from imago.backends.refine_tiling import redraw
-from imago.backends.render_planning import DenoisePhase, DenoiseProgram, GuidancePlan
+from imago.backends.render_planning import DenoisePhase, DenoiseProgram, GuidancePlan, guidance_plan
 from imago.backends.ideogram46 import (
     Ideogram46Backend,
     Ideogram46Models,
@@ -774,6 +774,7 @@ def test_backend_prepare_render_sample_and_redraw_with_mocks(tmp_path: Path):
             sampler_name="euler",
             scheduler="logit_normal_detail",
         ),
+        guidance=guidance_plan(1.35),
         vae_degrid=False,
     )
     refined = redraw(backend.descriptor.refine_tiling, runtime, redraw_req)
@@ -850,7 +851,7 @@ def test_logit_normal_detail_schedule_and_tapered_cfg_with_independent_mrope(tmp
         sampler_name="euler",
         scheduler="logit_normal_detail",
         negative_features=neg_feat,
-        cfg_scale=1.0,
+        guidance=guidance_plan(1.0),
     )
     assert seen_text_lens == [7, 7, 7, 7]
 
@@ -865,8 +866,7 @@ def test_logit_normal_detail_schedule_and_tapered_cfg_with_independent_mrope(tmp
         sampler_name="euler",
         scheduler="logit_normal_detail",
         negative_features=neg_feat,
-        cfg_scale=1.35,
-        cfg_cutoff=0.75,
+        guidance=guidance_plan(1.35, cutoff=0.75),
     )
     assert seen_text_lens == [7, 3, 7, 3, 7, 3, 7]
     assert not torch.allclose(out_cfg, out_nocfg)
@@ -988,7 +988,7 @@ def test_ideogram46_structured_json_prompt_styles_and_magic_prompt_merge(tmp_pat
     assert session_prompt["compositional_deconstruction"]["background"] == "wet stone"
     assert "Wes Anderson" in session_prompt["style_description"]["aesthetics"]
     assert session.sample_args["scheduler"] == "logit_normal_detail"
-    assert session.sample_args["cfg_scale"] == 1.35
+    assert session.sample_args["guidance"].scale == 1.35
     assert session.sample_args["negative_features"] is not None
     assert len(encoded_prompts) == 2
     assert "blurry, deformed hands" in encoded_prompts[1]
@@ -1766,6 +1766,7 @@ def test_rubber_duck_fixes_prepare_render_redraw_validation_and_planning(tmp_pat
             negative=None,
             upscale_model=None,
             params=TiledRedrawParams(steps=2, denoise=0.0, upscale_by=1.0, scheduler="logit_normal", sampler_name="euler"),
+            guidance=GuidancePlan(),
         ),
     )
     assert torch.equal(out_zero, base_img)
@@ -1780,6 +1781,7 @@ def test_rubber_duck_fixes_prepare_render_redraw_validation_and_planning(tmp_pat
             negative=None,
             upscale_model=None,
             params=TiledRedrawParams(steps=2, denoise=0.4, upscale_by=2.0, order="disabled", scheduler="logit_normal", sampler_name="euler"),
+            guidance=GuidancePlan(),
         ),
     )
     assert out_disabled.shape == (1, 512, 512, 3)

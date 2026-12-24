@@ -34,7 +34,7 @@ from .base import (
 )
 from ..models.qwen_chat import chat_template
 from .render_planning import (
-    AdapterPlan, CompiledRender, DenoisePhase, DenoiseProgram, GuidancePlan, reference_roles,
+    AdapterPlan, CompiledRender, DenoisePhase, DenoiseProgram, GuidancePlan, guidance_plan, reference_roles,
 )
 from .training import (
     Captioner, Checkout, PinnedFile, TrainedAdapter, Trainer, TrainingAsset, TrainingProfile,
@@ -796,15 +796,12 @@ def compile_render(cfg: SupportsPlanning) -> CompiledRender:
     )
     if strategy != "single-pass" or conditioning == "style-reference":
         guidance = GuidancePlan("none", 1.0)
-    elif cfg.negative_guidance_strength:
-        guidance = GuidancePlan(
-            GUIDANCE_EARLY_NEGATIVE[0],
-            denoise.cfg,
-            cfg.negative_guidance_strength,
-            min(cfg.negative_guidance_steps, denoise.steps),
-        )
     else:
-        guidance = GuidancePlan("cfg" if denoise.cfg != 1 else "none", denoise.cfg)
+        guidance = guidance_plan(
+            denoise.cfg,
+            negative_strength=cfg.negative_guidance_strength,
+            negative_steps=min(cfg.negative_guidance_steps, denoise.steps),
+        )
     return CompiledRender(
         strategy, conditioning, roles, replace(denoise, guidance=guidance),
         (*static, *identity), runtime,

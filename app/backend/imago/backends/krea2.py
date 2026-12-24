@@ -274,12 +274,6 @@ class Krea2Backend(ComponentBackend):
                     if request.uses_negative
                     else None
                 )
-        if cfg.negative_guidance_strength:
-            say(
-                "negative-conditioning guidance: "
-                f"{cfg.negative_guidance_strength:g} for the first "
-                f"{min(cfg.negative_guidance_steps, request.plan.render.denoise.steps)} steps"
-            )
 
         source_latents = subject_boost_mask = None
         plural = "s" if len(references) != 1 else ""

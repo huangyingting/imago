@@ -11,6 +11,7 @@ from imago import restoration, workflow, workflow_config
 from imago.backends import registry
 from imago.backends.configuration import RuntimeEnvironment
 from imago.backends.moss_image import MossBackend, MossRuntime, apply_adapter, model_config
+from imago.backends.render_planning import guidance_plan
 from imago.lora import LoraFile
 from imago.bundles import declared_bundle
 from imago.metadata import PNG_KEY, build_generation_manifest
@@ -66,7 +67,7 @@ def test_native_runtime_matches_official_euler_cfg_noise_and_latent_unpack(batch
     conditioning = torch.zeros(1, 3, 16)
     images = pipe.decode_vae(pipe.sample_latent(
         conditioning, None if dmd else conditioning,
-        width=32, height=32, steps=cfg.steps, cfg=cfg.cfg, seed=42,
+        width=32, height=32, steps=cfg.steps, guidance=guidance_plan(cfg.cfg), seed=42,
         batch_size=batch_size, sampler_name="euler", scheduler="moss",
         uncond_skip_layers=(22,), uncond_skip_percent=(0.0, 1.0),
     ))
@@ -271,6 +272,7 @@ def test_moss_backend_native_redraw_whole_frame_and_tiled():
             negative=neg,
             upscale_model=None,
             params=params,
+            guidance=guidance_plan(params.cfg),
         ),
     )
     assert out.shape == (1, 96, 96, 3)

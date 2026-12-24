@@ -73,6 +73,7 @@ class SupportsPlanning(Protocol):
     prompt_adherence_strength: float
     prompt_adherence_text_scale: float
     negative_guidance_strength: float
+    negative_guidance_steps: int
     negative_prompt: str
     extension: str
     quality: int

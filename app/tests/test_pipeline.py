@@ -4,7 +4,7 @@ import torch
 from imago import lora
 from imago.backends import krea2_conditioning, krea2_pipeline as pipeline_module
 from imago.backends.krea2_pipeline import Krea2Models, Krea2Pipeline
-from imago.backends.render_planning import RuntimeAdapterWindow
+from imago.backends.render_planning import RuntimeAdapterWindow, guidance_plan
 
 
 class RecordingVAE:
@@ -437,7 +437,7 @@ def test_sampling_prepares_static_dit_inputs_once(monkeypatch):
             sampler_name="euler",
             disable_pbar=True,
             latent_is_empty=True,
-            cfg=1.0,
+            guidance=guidance_plan(1.0),
             scheduler="sgm_uniform",
         )
 
@@ -464,7 +464,7 @@ def test_sampling_cache_separates_prompt_adherence_settings():
             disable_pbar=True,
             prompt_adherence_strength=strength,
             latent_is_empty=True,
-            cfg=1.0,
+            guidance=guidance_plan(1.0),
             scheduler="sgm_uniform",
         )
 
@@ -486,7 +486,7 @@ def test_sampling_cache_invalidates_mutated_conditioning():
         sampler_name="euler",
         disable_pbar=True,
         latent_is_empty=True,
-        cfg=1.0,
+        guidance=guidance_plan(1.0),
         scheduler="sgm_uniform",
     )
     cond.add_(1)
@@ -498,7 +498,7 @@ def test_sampling_cache_invalidates_mutated_conditioning():
         sampler_name="euler",
         disable_pbar=True,
         latent_is_empty=True,
-        cfg=1.0,
+        guidance=guidance_plan(1.0),
         scheduler="sgm_uniform",
     )
 
@@ -526,7 +526,7 @@ def test_cfg_runs_positive_and_negative_denoisers(monkeypatch):
         latent,
         seed=1,
         steps=1,
-        cfg=2.0,
+        guidance=guidance_plan(2.0),
         sampler_name="euler",
         disable_pbar=True,
         negative_cond=torch.tensor(1.0),
@@ -535,63 +535,7 @@ def test_cfg_runs_positive_and_negative_denoisers(monkeypatch):
     )
 
     assert output.shape == latent.shape
-    assert calls == [1.0, 3.0]
-
-
-def test_negative_conditioning_guidance_applies_unmodified_direction():
-    positive_output = torch.tensor([[[[1.0, 2.0, 4.0]]]])
-    guidance_direction = torch.tensor([[[[1.0, 0.0, 3.0]]]])
-    negative_output = positive_output - guidance_direction
-
-    denoiser = Krea2Pipeline._negative_conditioning_denoiser(
-        lambda _x, _sigma: positive_output,
-        lambda _x, _sigma: negative_output,
-        0.2,
-        5,
-        torch.tensor([1.0, 0.5, 0.0]),
-    )
-    output = denoiser(
-        torch.zeros_like(positive_output),
-        torch.tensor(1.0),
-    )
-
-    assert torch.allclose(
-        output,
-        positive_output + 0.2 * guidance_direction,
-    )
-    assert output.mean() != positive_output.mean()
-    assert output.std(unbiased=False) != positive_output.std(unbiased=False)
-
-
-def test_negative_conditioning_guidance_stops_after_configured_steps():
-    calls = {"positive": 0, "negative": 0}
-
-    def positive(x, _sigma):
-        calls["positive"] += 1
-        return torch.full_like(x, 3.0)
-
-    def negative(x, _sigma):
-        calls["negative"] += 1
-        return torch.full_like(x, 1.0)
-
-    denoiser = Krea2Pipeline._negative_conditioning_denoiser(
-        positive,
-        negative,
-        0.2,
-        2,
-        torch.tensor([1.0, 0.75, 0.5, 0.25, 0.0]),
-    )
-    # Steps, not calls: the second step is evaluated twice (as a two-stage
-    # sampler does), and both calls are guided.
-    outputs = [
-        denoiser(torch.zeros(1), torch.tensor(sigma))
-        for sigma in (1.0, 0.75, 0.6, 0.5, 0.25)
-    ]
-
-    assert calls == {"positive": 5, "negative": 3}
-    assert [output.item() for output in outputs] == pytest.approx(
-        [3.4, 3.4, 3.4, 3.0, 3.0]
-    )
+    assert calls == [3.0, 1.0]
 
 
 def test_zero_negative_guidance_does_not_build_negative_denoiser(monkeypatch):
@@ -617,9 +561,8 @@ def test_zero_negative_guidance_does_not_build_negative_denoiser(monkeypatch):
         seed=1,
         steps=1,
         negative_cond=torch.tensor(1.0),
-        negative_guidance_strength=0.0,
         latent_is_empty=True,
-        cfg=1.0,
+        guidance=guidance_plan(1.0),
         sampler_name="euler_ancestral",
         scheduler="sgm_uniform",
     )
@@ -865,7 +808,7 @@ def test_edit_cfg_reuses_projected_source_tokens(monkeypatch):
         latent,
         seed=1,
         steps=1,
-        cfg=2.0,
+        guidance=guidance_plan(2.0),
         sampler_name="euler",
         scheduler="simple",
         negative_cond=torch.ones(1, 2, 8),
@@ -904,7 +847,7 @@ def test_edit_sampling_cache_reuses_projected_sources(monkeypatch):
             latent,
             seed=1,
             steps=1,
-            cfg=1.0,
+            guidance=guidance_plan(1.0),
             sampler_name="euler",
             scheduler=scheduler,
             source_cache_key=(("sha256-a",), 32, 32, "fit"),
@@ -1128,20 +1071,3 @@ def test_every_sampling_run_names_its_options():
     ]
     assert calls
     assert [call for call in calls if call[2] > 2] == []
-
-
-def test_cfg_cutoff_runs_the_negative_prediction_only_on_guided_steps():
-    calls = {"negative": 0}
-
-    def negative(x, _sigma):
-        calls["negative"] += 1
-        return torch.zeros_like(x)
-
-    denoiser = Krea2Pipeline._guided_denoiser(
-        lambda x, _sigma: torch.ones_like(x), negative, 3.0,
-        torch.tensor([1.0, 0.75, 0.5, 0.25, 0.0]), 0.5,
-    )
-    outputs = [denoiser(torch.zeros(1), torch.tensor(sigma)).item() for sigma in (1.0, 0.75, 0.5, 0.25)]
-
-    assert outputs == [3.0, 3.0, 1.0, 1.0]
-    assert calls["negative"] == 2

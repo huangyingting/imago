@@ -73,6 +73,7 @@ from .workflow_config import (
 )
 from .bundles import backend_for_model
 from .backends.refine_tiling import redraw
+from .backends.render_planning import guidance_plan
 
 logger = logging.getLogger(__name__)
 
@@ -1090,12 +1091,12 @@ def _redraw(
     if not isinstance(runtime, RefineRuntime):
         raise ValueError(f"backend {descriptor.backend_id!r} does not implement tiled redraw")
     _advance_job("tiled-redraw")
-    conditioning = runtime.encode_prompt(rendered_prompt)
-    negative = (
-        runtime.encode_negative(negative_prompt)
-        if float(params.cfg) != 1.0 or negative_guidance
-        else None
+    guidance = guidance_plan(
+        float(params.cfg), cutoff=descriptor.cfg_cutoff,
+        negative_strength=negative_guidance, negative_steps=max(1, cfg.negative_guidance_steps),
     )
+    conditioning = runtime.encode_prompt(rendered_prompt)
+    negative = runtime.encode_negative(negative_prompt) if guidance.uses_negative else None
     return redraw(
         descriptor.refine_tiling,
         runtime,
@@ -1105,10 +1106,8 @@ def _redraw(
             negative=negative,
             upscale_model=upscale_model,
             params=params,
-            negative_guidance_strength=negative_guidance,
-            negative_guidance_steps=max(1, cfg.negative_guidance_steps),
+            guidance=guidance,
             vae_degrid=cfg.vae_degrid,
-            cfg_cutoff=descriptor.cfg_cutoff,
         ),
     )
 
@@ -1294,6 +1293,12 @@ def _run_workflow(config: WorkflowConfig | None = None,
         stage=lambda name: _stage(timings, name, cfg, width, height),
         say=say,
     )
+    guidance = plan.render.denoise.guidance
+    if guidance.mode == "early_negative":
+        say(
+            f"negative-conditioning guidance: {guidance.negative_strength:g} "
+            f"for the first {guidance.negative_steps} steps"
+        )
     # Seed variance perturbs every model's conditioning the same way.
     session.conditioning = enhancers.vary_conditioning(session.conditioning, request.inputs)
     rendered_prompt = session.rendered_prompt

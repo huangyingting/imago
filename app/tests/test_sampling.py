@@ -9,6 +9,7 @@ import torch
 import torch.nn.functional as F
 
 from imago import lora, sampling
+from imago.backends.render_planning import GuidancePlan, guidance_plan
 from imago.models.krea2_dit import Attention, Krea2Config, SingleStreamDiT
 
 
@@ -891,3 +892,46 @@ def test_guided_steps_keep_the_first_share_of_the_steps():
     assert [s for s in (1.0, 0.75, 0.5, 0.25) if sampling.within_step_bounds(torch.tensor(s), three)] == [1.0, 0.75, 0.5]
     # At least one step stays guided.
     assert sampling.guided_steps(sigmas, 0.01) == (None, 0.75)
+
+
+def _counted(value: float, calls: dict[str, int], name: str):
+    def denoise(x, _sigma):
+        calls[name] += 1
+        return torch.full_like(x, value)
+
+    return denoise
+
+
+def test_cfg_runs_the_negative_prediction_only_on_guided_steps():
+    calls = {"positive": 0, "negative": 0}
+    denoiser = sampling.guided(
+        _counted(1.0, calls, "positive"), _counted(0.0, calls, "negative"),
+        guidance_plan(3.0, cutoff=0.5), torch.tensor([1.0, 0.75, 0.5, 0.25, 0.0]),
+    )
+    outputs = [denoiser(torch.zeros(1), torch.tensor(sigma)).item() for sigma in (1.0, 0.75, 0.5, 0.25)]
+
+    assert outputs == [3.0, 3.0, 1.0, 1.0]
+    assert calls == {"positive": 4, "negative": 2}
+
+
+def test_negative_conditioning_guidance_pushes_away_from_the_negative_on_its_first_steps():
+    calls = {"positive": 0, "negative": 0}
+    denoiser = sampling.guided(
+        _counted(3.0, calls, "positive"), _counted(1.0, calls, "negative"),
+        guidance_plan(1.0, negative_strength=0.2, negative_steps=2), torch.tensor([1.0, 0.75, 0.5, 0.25, 0.0]),
+    )
+    # Steps, not calls: the second step is evaluated twice (as a two-stage
+    # sampler does), and both calls are guided.
+    outputs = [denoiser(torch.zeros(1), torch.tensor(sigma)).item() for sigma in (1.0, 0.75, 0.6, 0.5, 0.25)]
+
+    # The positive prediction plus 0.2 of its distance from the negative one.
+    assert outputs == pytest.approx([3.4, 3.4, 3.4, 3.0, 3.0])
+    assert calls == {"positive": 5, "negative": 3}
+
+
+def test_unguided_sampling_never_reads_a_negative_and_guidance_requires_one():
+    positive = _counted(1.0, {"positive": 0}, "positive")
+    sigmas = torch.tensor([1.0, 0.0])
+    assert sampling.guided(positive, None, GuidancePlan(), sigmas) is positive
+    with pytest.raises(ValueError, match="requires negative conditioning"):
+        sampling.guided(positive, None, guidance_plan(2.0), sigmas)

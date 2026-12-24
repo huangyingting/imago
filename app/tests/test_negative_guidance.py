@@ -9,6 +9,7 @@ from imago import metadata, workflow, workflow_config
 from imago.cli_options import build_config_parser, config_from_args
 from imago.backends import krea2_conditioning
 from imago.backends.krea2_contract import PROMPT_TEMPLATE
+from imago.backends.render_planning import GuidancePlan, guidance_plan
 from imago.models.text_encoder import TOKENIZER_DIR
 from imago.negative_prompt import (
     TokenWeight,
@@ -164,15 +165,8 @@ def test_workflow_uses_positive_only_path_when_guidance_is_disabled(
             return torch.zeros(batch_size, 16, height // 8, width // 8)
 
         @staticmethod
-        def sample(_cond, latent, *_args, **kwargs):
-            calls.append(
-                (
-                    "sample",
-                    kwargs["negative_cond"],
-                    kwargs["negative_guidance_strength"],
-                    kwargs["negative_guidance_steps"],
-                )
-            )
+        def sample(_cond, latent, _seed, _steps, guidance, *_args, **kwargs):
+            calls.append(("sample", kwargs["negative_cond"], guidance))
             return latent
 
         @staticmethod
@@ -184,7 +178,7 @@ def test_workflow_uses_positive_only_path_when_guidance_is_disabled(
 
     assert calls == [
         ("positive", "A group portrait."),
-        ("sample", None, 0.0, 5),
+        ("sample", None, GuidancePlan()),
     ]
 
 
@@ -220,15 +214,8 @@ def test_workflow_routes_weighted_negative_to_independent_branch(
             return torch.zeros(batch_size, 16, height // 8, width // 8)
 
         @staticmethod
-        def sample(_cond, latent, *_args, **kwargs):
-            calls.append(
-                (
-                    "sample",
-                    kwargs["negative_cond"],
-                    kwargs["negative_guidance_strength"],
-                    kwargs["negative_guidance_steps"],
-                )
-            )
+        def sample(_cond, latent, _seed, _steps, guidance, *_args, **kwargs):
+            calls.append(("sample", kwargs["negative_cond"], guidance))
             return latent
 
         @staticmethod
@@ -251,8 +238,7 @@ def test_workflow_routes_weighted_negative_to_independent_branch(
     ]
     assert calls[2][0] == "sample"
     assert calls[2][1] is negative_cond
-    assert calls[2][2] == conditioning_strength
-    assert calls[2][3] == 5
+    assert calls[2][2] == guidance_plan(cfg_value, negative_strength=conditioning_strength, negative_steps=5)
 
 
 def test_workflow_routes_grounded_weighted_negative(monkeypatch):
@@ -286,15 +272,8 @@ def test_workflow_routes_grounded_weighted_negative(monkeypatch):
             return torch.zeros(batch_size, 16, height // 8, width // 8)
 
         @staticmethod
-        def sample_edit(_cond, _sources, latent, *_args, **kwargs):
-            calls.append(
-                (
-                    "sample",
-                    kwargs["negative_cond"],
-                    kwargs["negative_guidance_strength"],
-                    kwargs["negative_guidance_steps"],
-                )
-            )
+        def sample_edit(_cond, _sources, latent, _seed, _steps, guidance, *_args, **kwargs):
+            calls.append(("sample", kwargs["negative_cond"], guidance))
             return latent
 
         @staticmethod
@@ -322,8 +301,7 @@ def test_workflow_routes_grounded_weighted_negative(monkeypatch):
     ]
     assert calls[2][0] == "sample"
     assert calls[2][1] is negative_cond
-    assert calls[2][2] == 0.2
-    assert calls[2][3] == 5
+    assert calls[2][2] == guidance_plan(1.0, negative_strength=0.2, negative_steps=5)
 
 
 def test_profile_cli_validation_and_metadata_expose_negative_conditioning_guidance():

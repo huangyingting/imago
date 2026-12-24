@@ -20,7 +20,7 @@ from ..models.krea2_dit import SingleStreamDiT
 from ..quantization import attach_low_rank_adapter
 from . import krea2_edit as edit
 from .krea2_pipeline import Krea2Pipeline
-from .render_planning import RuntimeAdapterWindow
+from .render_planning import GuidancePlan, RuntimeAdapterWindow
 
 logger = logging.getLogger(__name__)
 
@@ -367,7 +367,7 @@ def run(
         source_latent,
         seed,
         steps,
-        1.0,
+        GuidancePlan(),
         sampler,
         scheduler,
         latent_is_empty=True,

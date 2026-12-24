@@ -10,6 +10,7 @@ from model_fixtures import FakeDit
 from imago import loaders, workflow, workflow_config
 from imago.backends.configuration import RuntimeEnvironment
 from imago.backends.moss_image import MossBackend, MossRuntime, apply_adapter, model_config
+from imago.backends.render_planning import guidance_plan
 from imago.lora import LoraFile
 from imago.bundles import declared_bundle
 from imago.job_requests import InvalidJobRequest, JobParameters
@@ -585,7 +586,7 @@ def test_moody_v2_single_pass_uses_beta_sigmas_and_full_model_cfg(shared_bundle)
         width=32,
         height=32,
         steps=25,
-        cfg=3,
+        guidance=guidance_plan(3),
         seed=42,
         batch_size=1,
         sampler_name="euler",
@@ -667,7 +668,7 @@ def test_moss_er_sde_uses_simple_sigmas_and_early_negative_skip(shared_bundle, m
         width=32,
         height=32,
         steps=25,
-        cfg=2.5,
+        guidance=guidance_plan(2.5),
         seed=42,
         batch_size=1,
         sampler_name="er_sde",
@@ -1076,7 +1077,7 @@ def test_moss_sampler_uses_fp32_noise_cfg_and_negative_block_22(shared_bundle):
     ))
     cond = torch.zeros(1, 3, 16)
     output = pipe.decode_vae(pipe.sample_latent(
-        cond, cond, width=32, height=48, seed=42, steps=2, cfg=3, batch_size=2, sampler_name="euler",
+        cond, cond, width=32, height=48, seed=42, steps=2, guidance=guidance_plan(3), batch_size=2, sampler_name="euler",
         scheduler="moss", uncond_skip_layers=(22,), uncond_skip_percent=(0.0, 1.0),
     ))
     # Item i draws its noise from seed + i and decodes on its own.
@@ -1111,7 +1112,7 @@ def test_moss_decode_undoes_flux2_normalization_and_patch_packing(shared_bundle,
         decode=decode,
     ))
     output = pipe.decode_vae(pipe.sample_latent(
-        torch.zeros(1, 3, 16), None, width=48, height=32, seed=42, steps=1, cfg=1, batch_size=1,
+        torch.zeros(1, 3, 16), None, width=48, height=32, seed=42, steps=1, guidance=guidance_plan(1), batch_size=1,
         sampler_name="euler", scheduler="moss", uncond_skip_layers=(), uncond_skip_percent=(0.0, 0.0),
     ))
     expected = (packed * 2 + 1).reshape(1, 32, 2, 2, 2, 3).permute(

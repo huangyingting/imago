@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import math
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -50,6 +51,7 @@ LOADER = "moss_image"
 if TYPE_CHECKING:
     from ...planning import ExecutionPlan
     from ...quantization import QuantizedCheckpoint
+    from ..render_planning import GuidancePlan
 
 
 @dataclass(frozen=True)
@@ -372,19 +374,16 @@ class MossRuntime(ComponentRuntime):
     @torch.inference_mode()
     def sample_latent(
         self, positive: Tensor, negative: Tensor | None, *, width: int, height: int,
-        steps: int, cfg: float, seed: int, batch_size: int, sampler_name: str, scheduler: str,
+        steps: int, guidance: GuidancePlan, seed: int, batch_size: int, sampler_name: str, scheduler: str,
         uncond_skip_layers: tuple[int, ...], uncond_skip_percent: tuple[float, float],
         init_latent: Tensor | None = None,
         denoise: float = 1.0,
-        cfg_cutoff: float = 1.0,
     ) -> Tensor:
         """Denoise from noise, or ``denoise`` of the way from ``init_latent``
         (a redraw) with the same denoiser. The negative branch skips
         ``uncond_skip_layers`` between the two sampling percentages."""
-        if self.models.dmd and (steps != DMD_STEPS or cfg != 1 or negative is not None):
+        if self.models.dmd and (steps != DMD_STEPS or guidance.uses_negative or negative is not None):
             raise ValueError(f"MOSS DMD requires {DMD_STEPS} steps, CFG 1, and no negative conditioning")
-        if cfg != 1 and negative is None:
-            raise ValueError("MOSS CFG requires negative conditioning")
         model_sampling = MossFlowSampling()
         scale = DESCRIPTOR.latent_downsample
         skip_start, skip_end = uncond_skip_percent
@@ -400,26 +399,23 @@ class MossRuntime(ComponentRuntime):
             return uncond_skip_layers if sigma_end <= value <= sigma_start else ()
 
         def velocity_for(item_positive: Tensor, item_negative: Tensor | None):
-            prepared_cache: dict[str, tuple[Tensor, Tensor] | None] = {}
+            prepared: dict[bool, tuple[Tensor, Tensor]] = {}
 
-            def velocity(latent: Tensor, sigma: Tensor) -> Tensor:
+            def predict(latent: Tensor, sigma: Tensor, *, uncond: bool) -> Tensor:
                 dit = self.dit
-                if "pos" not in prepared_cache:
-                    prepared_cache["pos"] = dit.prepare_conditioning(item_positive, height // scale, width // scale)
-                    prepared_cache["neg"] = (
-                        dit.prepare_conditioning(item_negative, height // scale, width // scale)
-                        if cfg != 1 and item_negative is not None else None
-                    )
-                prediction = dit(latent, sigma * 1000, item_positive, prepared=prepared_cache["pos"]).float()
-                if cfg != 1 and sampling.within_step_bounds(sigma, guided):
-                    uncond = dit(
-                        latent, sigma * 1000, item_negative,
-                        skip_layers=skip_layers_for(sigma), prepared=prepared_cache["neg"],
-                    ).float()
-                    prediction = sampling.cfg_combine(prediction, uncond, cfg)
-                return prediction
+                cond = item_negative if uncond else item_positive
+                if uncond not in prepared:
+                    prepared[uncond] = dit.prepare_conditioning(cond, height // scale, width // scale)
+                return dit(
+                    latent, sigma * 1000, cond,
+                    skip_layers=skip_layers_for(sigma) if uncond else (), prepared=prepared[uncond],
+                ).float()
 
-            return velocity
+            return sampling.guided(
+                partial(predict, uncond=False),
+                partial(predict, uncond=True) if item_negative is not None else None,
+                guidance, sigmas,
+            )
 
         if scheduler == "moss":
             sigmas = sampling.executed_sigmas(moss_sigmas, steps, denoise)
@@ -428,7 +424,6 @@ class MossRuntime(ComponentRuntime):
         else:
             raise ValueError(f"unsupported MOSS single-pass scheduler {scheduler!r}")
         sigmas = sigmas.to(self.models.device)
-        guided = sampling.guided_steps(sigmas, cfg_cutoff)
         batch = init_latent.shape[0] if init_latent is not None else batch_size
         item_shape = (1, DESCRIPTOR.latent_channels, height // scale, width // scale)
 
@@ -494,11 +489,11 @@ class MossRuntime(ComponentRuntime):
         the render's denoiser; the negative branch skips no layers."""
         batch, height, width, _ = frame.shape
         refined = self.sample_latent(
-            conditioning, negative if settings.cfg != 1.0 else None,
-            width=width, height=height, steps=settings.steps, cfg=settings.cfg, seed=seed,
+            conditioning, negative if settings.guidance.uses_negative else None,
+            width=width, height=height, steps=settings.steps, guidance=settings.guidance, seed=seed,
             batch_size=batch, sampler_name=settings.sampler, scheduler=settings.scheduler,
             uncond_skip_layers=(), uncond_skip_percent=(0.0, 0.0),
-            init_latent=self.encode_vae(frame), denoise=settings.denoise, cfg_cutoff=settings.cfg_cutoff,
+            init_latent=self.encode_vae(frame), denoise=settings.denoise,
         )
         return self.decode_vae(refined)
 
@@ -593,13 +588,12 @@ class MossBackend(ComponentBackend):
                 "width": request.width,
                 "height": request.height,
                 "steps": denoise.steps,
-                "cfg": denoise.cfg,
+                "guidance": denoise.guidance,
                 "batch_size": request.plan.intent.batch_size,
                 "sampler_name": denoise.sampler,
                 "scheduler": denoise.scheduler,
                 "uncond_skip_layers": workflow.uncond_skip_layers,
                 "uncond_skip_percent": workflow.uncond_skip_percent,
-                "cfg_cutoff": denoise.guidance.cutoff,
             },
         )
 

@@ -31,6 +31,7 @@ from torch import Tensor
 from . import color_match as color_match_mod, image_ops
 from .backends.base import RefineRuntime, RefineSettings, RenderInputs, RenderRequest
 from .backends.registry import UnknownBackend, descriptor_for, resolve_backend
+from .backends.render_planning import guidance_plan
 from .bundles import BundleError, backend_for_model
 from .limits import MAX_PROMPT_LENGTH, MAX_SEED
 from .planning import resolve_execution_plan
@@ -564,16 +565,16 @@ def _run_crop_refine(
     if not isinstance(runtime, RefineRuntime):
         raise InvalidRedrawRequest(f"backend {descriptor.backend_id!r} does not support refine redraw")
 
+    guidance = guidance_plan(cfg_scale, cutoff=descriptor.cfg_cutoff)
     conditioning = runtime.encode_prompt(prompt)
-    negative = runtime.encode_negative(neg_prompt) if cfg_scale != 1.0 else None
+    negative = runtime.encode_negative(neg_prompt) if guidance.uses_negative else None
     settings = RefineSettings(
         steps=steps,
-        cfg=cfg_scale,
+        guidance=guidance,
         sampler=sampler,
         scheduler=scheduler,
         denoise=denoise,
         degrid=refine_cfg.vae_degrid,
-        cfg_cutoff=descriptor.cfg_cutoff,
     )
     return runtime.refine_frame(crop_bhwc, conditioning, negative, seed, settings)
 
