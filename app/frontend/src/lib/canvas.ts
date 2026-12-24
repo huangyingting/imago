@@ -22,19 +22,22 @@ export function copyCanvas(canvas: HTMLCanvasElement): HTMLCanvasElement {
   return copy;
 }
 
-/** The rectangle a round stroke of ``width`` from ``from`` to ``to`` covers,
- * with a pixel of antialiasing to spare: all a brush segment repaints. */
+/** The whole-pixel rectangle a round stroke of ``width`` from ``from`` to
+ * ``to`` covers, with a pixel of antialiasing to spare: all a brush segment
+ * repaints. Whole pixels keep a clip to it from blending its edges twice. */
 export function strokeRect(
   from: { x: number; y: number },
   to: { x: number; y: number },
   width: number,
 ): CanvasRect {
   const reach = width / 2 + 2;
+  const left = Math.floor(Math.min(from.x, to.x) - reach);
+  const top = Math.floor(Math.min(from.y, to.y) - reach);
   return {
-    x: Math.min(from.x, to.x) - reach,
-    y: Math.min(from.y, to.y) - reach,
-    width: Math.abs(to.x - from.x) + 2 * reach,
-    height: Math.abs(to.y - from.y) + 2 * reach,
+    x: left,
+    y: top,
+    width: Math.ceil(Math.max(from.x, to.x) + reach) - left,
+    height: Math.ceil(Math.max(from.y, to.y) + reach) - top,
   };
 }
 

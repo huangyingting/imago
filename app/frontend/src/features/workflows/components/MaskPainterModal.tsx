@@ -11,7 +11,17 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Modal } from "../../../components/Modal";
 import { useI18n } from "../../../i18n";
 import { api } from "../../../lib/api";
-import { type CanvasRect, canvasPngBlob, copyCanvas, newCanvas, strokeRect } from "../../../lib/canvas";
+import { type CanvasRect, canvasPngBlob, newCanvas } from "../../../lib/canvas";
+import {
+  MaskHistory,
+  binaryMask,
+  clearMask,
+  invertMask,
+  maskHasPaint,
+  newMask,
+  paintMaskStroke,
+  tintMask,
+} from "../../../lib/mask";
 import type { IdentityReference } from "../../../types/api";
 import { referenceFullUrl } from "../domain";
 
@@ -23,6 +33,9 @@ interface MaskPainterModalProps {
 }
 
 const MAX_UNDO_STEPS = 12;
+/** The overlay color of painted areas, and its opacity (0–255). */
+const MASK_TINT = [244, 63, 94] as const;
+const MASK_TINT_ALPHA = 133;
 
 export function MaskPainterModal({
   open,
@@ -36,7 +49,8 @@ export function MaskPainterModal({
   const imageRef = useRef<HTMLImageElement | null>(null);
   const drawingRef = useRef(false);
   const lastPointRef = useRef<{ x: number; y: number } | null>(null);
-  const undoStackRef = useRef<HTMLCanvasElement[]>([]);
+  const historyRef = useRef(new MaskHistory(MAX_UNDO_STEPS));
+  const tintRef = useRef<HTMLCanvasElement | null>(null);
 
   const [tool, setTool] = useState<"brush" | "eraser">("brush");
   const [brushSize, setBrushSize] = useState(48);
@@ -69,26 +83,33 @@ export function MaskPainterModal({
       ctx.fillStyle = "#18181b";
       ctx.fillRect(0, 0, display.width, display.height);
     }
-    ctx.globalAlpha = 0.52;
-    ctx.drawImage(mask, 0, 0, display.width, display.height);
+    let tint = tintRef.current;
+    if (!tint || tint.width !== mask.width || tint.height !== mask.height) {
+      tint = newCanvas(mask.width, mask.height);
+      tintRef.current = tint;
+      rect = undefined;
+    }
+    const maskCtx = mask.getContext("2d", { willReadFrequently: true });
+    const tintCtx = tint.getContext("2d");
+    if (maskCtx && tintCtx) {
+      tintMask(maskCtx, tintCtx, MASK_TINT, MASK_TINT_ALPHA, rect);
+      ctx.drawImage(tint, 0, 0, display.width, display.height);
+    }
     ctx.restore();
   }, []);
 
   const pushUndo = useCallback(() => {
     const mask = maskCanvasRef.current;
     if (!mask) return;
-    undoStackRef.current.push(copyCanvas(mask));
-    if (undoStackRef.current.length > MAX_UNDO_STEPS) {
-      undoStackRef.current.shift();
-    }
-    setCanUndo(undoStackRef.current.length > 0);
+    historyRef.current.push(mask);
+    setCanUndo(true);
   }, []);
 
   const initCanvases = useCallback(
     (w: number, h: number) => {
       setCanvasDims({ width: w, height: h });
-      maskCanvasRef.current = newCanvas(w, h);
-      undoStackRef.current = [];
+      maskCanvasRef.current = newMask(w, h);
+      historyRef.current.clear();
       setCanUndo(false);
       const display = displayCanvasRef.current;
       if (display) {
@@ -153,27 +174,9 @@ export function MaskPainterModal({
   ) => {
     const mask = maskCanvasRef.current;
     if (!mask) return;
-    const ctx = mask.getContext("2d");
-    if (!ctx) return;
-    ctx.save();
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
     const scaledBrush =
       brushSize * Math.max(1, Math.min(mask.width, mask.height) / 768);
-    ctx.lineWidth = scaledBrush;
-    if (tool === "eraser") {
-      ctx.globalCompositeOperation = "destination-out";
-      ctx.strokeStyle = "rgba(0,0,0,1)";
-    } else {
-      ctx.globalCompositeOperation = "source-over";
-      ctx.strokeStyle = "rgba(244, 63, 94, 1)";
-    }
-    ctx.beginPath();
-    ctx.moveTo(from.x, from.y);
-    ctx.lineTo(to.x, to.y);
-    ctx.stroke();
-    ctx.restore();
-    redrawDisplay(strokeRect(from, to, scaledBrush));
+    redrawDisplay(paintMaskStroke(mask, from, to, scaledBrush, tool === "eraser"));
   };
 
   const handlePointerDown = (event: React.PointerEvent<HTMLCanvasElement>) => {
@@ -200,23 +203,15 @@ export function MaskPainterModal({
 
   const handleUndo = () => {
     const mask = maskCanvasRef.current;
-    const prev = undoStackRef.current.pop();
-    setCanUndo(undoStackRef.current.length > 0);
-    if (!mask || !prev) return;
-    const ctx = mask.getContext("2d");
-    if (!ctx) return;
-    // The mask is paint on transparency: clear before drawing the copy.
-    ctx.clearRect(0, 0, mask.width, mask.height);
-    ctx.drawImage(prev, 0, 0);
-    redrawDisplay();
+    if (mask && historyRef.current.restore(mask)) redrawDisplay();
+    setCanUndo(historyRef.current.size > 0);
   };
 
   const handleClear = () => {
     const mask = maskCanvasRef.current;
     if (!mask) return;
     pushUndo();
-    const ctx = mask.getContext("2d");
-    ctx?.clearRect(0, 0, mask.width, mask.height);
+    clearMask(mask);
     redrawDisplay();
   };
 
@@ -224,25 +219,7 @@ export function MaskPainterModal({
     const mask = maskCanvasRef.current;
     if (!mask) return;
     pushUndo();
-    const ctx = mask.getContext("2d");
-    if (!ctx) return;
-    const data = ctx.getImageData(0, 0, mask.width, mask.height);
-    const pixels = data.data;
-    for (let i = 0; i < pixels.length; i += 4) {
-      const painted = pixels[i + 3] > 16;
-      if (painted) {
-        pixels[i] = 0;
-        pixels[i + 1] = 0;
-        pixels[i + 2] = 0;
-        pixels[i + 3] = 0;
-      } else {
-        pixels[i] = 244;
-        pixels[i + 1] = 63;
-        pixels[i + 2] = 94;
-        pixels[i + 3] = 255;
-      }
-    }
-    ctx.putImageData(data, 0, 0);
+    invertMask(mask);
     redrawDisplay();
   };
 
@@ -252,31 +229,13 @@ export function MaskPainterModal({
     setSaving(true);
     setError(null);
     try {
-      // Export binary grayscale mask PNG: white = painted region, black = keep.
-      const out = newCanvas(mask.width, mask.height);
-      const outCtx = out.getContext("2d");
-      const maskCtx = mask.getContext("2d");
-      if (!outCtx || !maskCtx) {
-        throw new Error("Canvas context unavailable.");
-      }
-      const src = maskCtx.getImageData(0, 0, mask.width, mask.height);
-      const dst = outCtx.createImageData(mask.width, mask.height);
-      let paintedPixels = 0;
-      for (let i = 0; i < src.data.length; i += 4) {
-        const on = src.data[i + 3] > 16;
-        const val = on ? 255 : 0;
-        if (on) paintedPixels += 1;
-        dst.data[i] = val;
-        dst.data[i + 1] = val;
-        dst.data[i + 2] = val;
-        dst.data[i + 3] = 255;
-      }
-      if (paintedPixels === 0) {
+      // Export a binary mask PNG: white = painted region, black = keep.
+      if (!maskHasPaint(mask)) {
         setError(t("Paint over at least one area before saving the mask."));
         setSaving(false);
         return;
       }
-      outCtx.putImageData(dst, 0, 0);
+      const out = binaryMask(mask);
       const blob = await canvasPngBlob(out);
       const response = await api.uploadEditReference(blob, "mask");
       onSaved(response.reference);
