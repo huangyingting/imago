@@ -46,6 +46,15 @@ class DenoisePhase:
 
 
 @dataclass(frozen=True)
+class RuntimeAdapterWindow:
+    """Half-open step range in which one runtime-gated adapter is active."""
+
+    adapter_id: str
+    start_step: int
+    end_step: int
+
+
+@dataclass(frozen=True)
 class GuidancePlan:
     """The denoiser's positive/negative prediction composition."""
 
@@ -96,6 +105,15 @@ class DenoiseProgram:
             "guidance": self.guidance.as_json(),
             "phases": [phase.as_json() for phase in self.phases],
         }
+
+
+def adapter_windows(program: DenoiseProgram) -> tuple[RuntimeAdapterWindow, ...]:
+    """The step window of every runtime adapter the program's phases activate."""
+    return tuple(
+        RuntimeAdapterWindow(adapter_id, phase.start_step, phase.end_step)
+        for phase in program.phases
+        for adapter_id in phase.active_runtime_adapters
+    )
 
 
 @dataclass(frozen=True)

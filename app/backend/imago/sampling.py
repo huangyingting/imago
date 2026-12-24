@@ -3,13 +3,18 @@
 from __future__ import annotations
 
 import math
-from typing import Callable, Sequence
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
+from typing import TYPE_CHECKING, Callable, Sequence
 
 import torch
 import torchsde
 from torch import Tensor
 from tqdm.auto import trange
 
+
+if TYPE_CHECKING:
+    from .backends.render_planning import RuntimeAdapterWindow
 
 def flux_time_shift(mu: float, sigma: float, t):
     return math.exp(mu) / (math.exp(mu) + (1 / t - 1) ** sigma)
@@ -194,6 +199,52 @@ def within_step_bounds(sigma: Tensor, bounds: tuple[float | None, float | None])
     value = float(sigma.reshape(-1)[0])
     high, low = bounds
     return (high is None or value <= high) and (low is None or value > low)
+
+
+@contextmanager
+def gated_adapters(
+    denoise: Callable[[Tensor, Tensor], Tensor],
+    gates: Mapping[str, Tensor],
+    windows: Sequence[RuntimeAdapterWindow],
+    sigmas: Tensor,
+) -> Iterator[Callable[[Tensor, Tensor], Tensor]]:
+    """``denoise`` with each runtime adapter's gate (adapter ID -> 0-dim
+    tensor the adapter is scaled by) open only inside its step ``windows`` of
+    ``sigmas``. Gates switch on the device, without a host sync, and every
+    gate is closed before and after sampling."""
+    steps = len(sigmas) - 1
+    bounds: dict[str, list[tuple[float | None, float | None]]] = {}
+    for window in windows:
+        if window.adapter_id not in gates:
+            raise ValueError(f"runtime adapter {window.adapter_id!r} is not loaded")
+        if not 0 <= window.start_step < window.end_step <= steps:
+            raise ValueError(
+                f"runtime adapter {window.adapter_id!r} has invalid "
+                f"step window {window.start_step}:{window.end_step}"
+            )
+        bounds.setdefault(window.adapter_id, []).append(step_bounds(sigmas, window.start_step, window.end_step))
+
+    def gated(x: Tensor, sigma: Tensor) -> Tensor:
+        value = sigma.flatten()[0]
+        for adapter_id, gate in gates.items():
+            active = torch.zeros((), dtype=torch.bool, device=value.device)
+            for high, low in bounds.get(adapter_id, ()):
+                inside = torch.ones_like(active)
+                if high is not None:
+                    inside.logical_and_(value <= high)
+                if low is not None:
+                    inside.logical_and_(value > low)
+                active.logical_or_(inside)
+            gate.copy_(active.to(dtype=gate.dtype, device=gate.device))
+        return denoise(x, sigma)
+
+    for gate in gates.values():
+        gate.zero_()
+    try:
+        yield gated
+    finally:
+        for gate in gates.values():
+            gate.zero_()
 
 
 def batch_item(value: Tensor | None, index: int, batch: int) -> Tensor | None:
