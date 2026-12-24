@@ -83,6 +83,7 @@
   "finish_stages": {
     "blend": "Blend",
     "cleanup": "Cleanup",
+    "color-match": "ColorMatch",
     "dlss5": "DLSS 5",
     "model-upscale": "Model upscale",
     "restoration": "Restore",
