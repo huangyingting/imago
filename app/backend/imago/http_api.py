@@ -164,8 +164,9 @@ def _matches_server_authority(
     return request_address == server_address
 
 
-class BodyRequest(NamedTuple):
-    """A POST or PUT request after its body was read: JSON or the raw upload."""
+class Request(NamedTuple):
+    """A routed request: a POST or PUT carries its body (JSON or the raw
+    upload) once it was read; a GET or DELETE has none."""
 
     target: Any
     parts: list[str]
@@ -174,17 +175,28 @@ class BodyRequest(NamedTuple):
 
 
 @dataclass(frozen=True)
-class BodyRoute:
-    """One POST or PUT endpoint: the paths it serves, the call it makes, the
-    services it needs, its body kind (``json`` or an ``image`` upload), its
-    size limit and the query keys it accepts."""
+class Route:
+    """One endpoint: the requests it serves (``matches(target, parts)``), the
+    call it makes and the services it needs; for a POST or PUT also its body
+    kind (``json`` or an ``image`` upload), size limit and accepted query
+    keys."""
 
-    matches: Callable[[str, list[str]], bool]
-    call: Callable[[Any, BodyRequest], None]
+    matches: Callable[[Any, list[str]], bool]
+    call: Callable[[Any, Request], None]
     requires: tuple[str, ...] = ()
     body: str = "json"
     max_bytes: int = MAX_JOB_REQUEST_BYTES
     query: frozenset[str] = frozenset()
+
+
+def _handler(name: str) -> Callable[[Any, Request], None]:
+    """A GET route's call: handler method ``name`` with the target and parts."""
+
+    def call(handler: Any, request: Request) -> None:
+        getattr(handler, name)(request.target, request.parts)
+
+    call.handler_name = name  # type: ignore[attr-defined]
+    return call
 
 
 #: The services every job-producing endpoint needs.
@@ -661,76 +673,89 @@ class HandlerCore(BaseHTTPRequestHandler):
             return False
         raise InvalidImageRequest(f"{name} must be true or false")
 
-    #: Exact GET paths, checked before the segment patterns below.
-    _GET_ROUTES = {
-        "/health": "_get_health",
-        "/v1/status": "_get_status",
-        "/v1/performance": "_get_performance",
-        "/v1/memory": "_get_memory",
-        "/v1/defaults": "_get_defaults",
-        "/v1/models": "_get_models",
-        "/v1/capabilities": "_get_capabilities",
-        "/v1/recipes": "_get_recipes",
-        "/v1/comparisons": "_get_comparisons",
-        "/v1/workflow-templates": "_get_workflow_templates",
-        "/v1/workflow-runs": "_get_workflow_runs",
-        "/v1/regions/capabilities": "_get_regions_capabilities",
-        "/v1/identity-references": "_get_identity_references",
-        "/v1/events": "_get_events",
-        "/v1/jobs": "_get_jobs",
-        "/v1/images": "_get_images",
-        "/v1/images/resolve": "_get_image_resolve",
-    }
-    #: ``(predicate(parts), method)`` for GET paths with identifiers, in order.
-    _GET_PATTERNS = (
-        (lambda parts: len(parts) == 4 and parts[:2] == ["v1", "comparisons"] and (parts[3] == "export"), "_get_comparison_export"),
-        (lambda parts: len(parts) == 3 and parts[:2] == ["v1", "comparisons"], "_get_comparison"),
-        (lambda parts: len(parts) == 3 and parts[:2] == ["v1", "workflow-runs"], "_get_workflow_run"),
-        (lambda parts: len(parts) == 4 and parts[:3] == ["v1", "regions", "previews"], "_get_region_preview"),
-        (lambda parts: len(parts) == 4 and parts[:2] == ["v1", "identity-references"] and (parts[3] == "thumbnail"), "_get_identity_reference_thumbnail"),
-        (lambda parts: len(parts) == 3 and parts[:2] == ["v1", "identity-references"], "_get_identity_reference"),
-        (lambda parts: len(parts) == 4 and parts[:2] == ["v1", "jobs"] and (parts[3] == "program"), "_get_job_program"),
-        (lambda parts: len(parts) == 3 and parts[:2] == ["v1", "jobs"], "_get_job"),
-        (lambda parts: len(parts) >= 3 and parts[:2] == ["v1", "images"], "_get_image"),
+    #: GET endpoints in match order: exact paths first, then paths with identifiers.
+    _GET_ROUTES: tuple[Route, ...] = (
+        Route(lambda target, _: target.path == "/health", _handler("_get_health")),
+        Route(lambda target, _: target.path == "/v1/status", _handler("_get_status")),
+        Route(lambda target, _: target.path == "/v1/performance", _handler("_get_performance")),
+        Route(lambda target, _: target.path == "/v1/memory", _handler("_get_memory")),
+        Route(lambda target, _: target.path == "/v1/defaults", _handler("_get_defaults")),
+        Route(lambda target, _: target.path == "/v1/models", _handler("_get_models")),
+        Route(lambda target, _: target.path == "/v1/capabilities", _handler("_get_capabilities")),
+        Route(lambda target, _: target.path == "/v1/recipes", _handler("_get_recipes")),
+        Route(lambda target, _: target.path == "/v1/comparisons", _handler("_get_comparisons")),
+        Route(lambda target, _: target.path == "/v1/workflow-templates", _handler("_get_workflow_templates")),
+        Route(lambda target, _: target.path == "/v1/workflow-runs", _handler("_get_workflow_runs")),
+        Route(lambda target, _: target.path == "/v1/regions/capabilities", _handler("_get_regions_capabilities")),
+        Route(lambda target, _: target.path == "/v1/identity-references", _handler("_get_identity_references")),
+        Route(lambda target, _: target.path == "/v1/events", _handler("_get_events")),
+        Route(lambda target, _: target.path == "/v1/jobs", _handler("_get_jobs")),
+        Route(lambda target, _: target.path == "/v1/images", _handler("_get_images")),
+        Route(lambda target, _: target.path == "/v1/images/resolve", _handler("_get_image_resolve")),
+        Route(lambda _, parts: len(parts) == 4 and parts[:2] == ["v1", "comparisons"] and (parts[3] == "export"), _handler("_get_comparison_export")),
+        Route(lambda _, parts: len(parts) == 3 and parts[:2] == ["v1", "comparisons"], _handler("_get_comparison")),
+        Route(lambda _, parts: len(parts) == 3 and parts[:2] == ["v1", "workflow-runs"], _handler("_get_workflow_run")),
+        Route(lambda _, parts: len(parts) == 4 and parts[:3] == ["v1", "regions", "previews"], _handler("_get_region_preview")),
+        Route(lambda _, parts: len(parts) == 4 and parts[:2] == ["v1", "identity-references"] and (parts[3] == "thumbnail"), _handler("_get_identity_reference_thumbnail")),
+        Route(lambda _, parts: len(parts) == 3 and parts[:2] == ["v1", "identity-references"], _handler("_get_identity_reference")),
+        Route(lambda _, parts: len(parts) == 4 and parts[:2] == ["v1", "jobs"] and (parts[3] == "program"), _handler("_get_job_program")),
+        Route(lambda _, parts: len(parts) == 3 and parts[:2] == ["v1", "jobs"], _handler("_get_job")),
+        Route(lambda _, parts: len(parts) >= 3 and parts[:2] == ["v1", "images"], _handler("_get_image")),
     )
-    #: ``(predicate(target, parts), call)`` for DELETE paths, in order.
-    _DELETE_ROUTES = (
-        (lambda _, parts: len(parts) == 3 and parts[:2] == ["v1", "comparisons"],
-         lambda h, target, parts: h._delete_comparison(parts=parts, target=target)),
-        (lambda _, parts: len(parts) == 3 and parts[:2] == ["v1", "workflow-runs"],
-         lambda h, target, parts: h._delete_workflow_run(parts=parts, target=target)),
-        (lambda target, parts: len(parts) == 3 and parts[:2] == ["v1", "workflow-templates"] and not target.query,
-         lambda h, _, parts: h._delete_workflow_template(parts=parts)),
-        (lambda target, parts: len(parts) == 3 and parts[:2] == ["v1", "recipes"] and not target.query,
-         lambda h, _, parts: h._delete_recipe(parts=parts)),
-        (lambda target, _: target.path == "/v1/jobs",
-         lambda h, target, _: h._clear_queued_jobs(target.query)),
-        (lambda _, parts: len(parts) == 3 and parts[:2] == ["v1", "jobs"],
-         lambda h, target, parts: h._cancel_job(parts[2], target.query)),
-        (lambda target, parts: len(parts) == 4 and parts[:2] == ["v1", "images"] and parts[3] == "favorite" and not target.query,
-         lambda h, _, parts: h._set_favorite(parts[2], False)),
-        (lambda target, parts: len(parts) == 3 and parts[:2] == ["v1", "images"] and not target.query,
-         lambda h, _, parts: h._delete_image(parts=parts)),
+    #: DELETE endpoints in match order.
+    _DELETE_ROUTES: tuple[Route, ...] = (
+        Route(
+            lambda _, parts: len(parts) == 3 and parts[:2] == ["v1", "comparisons"],
+            lambda h, r: h._delete_comparison(parts=r.parts, target=r.target),
+        ),
+        Route(
+            lambda _, parts: len(parts) == 3 and parts[:2] == ["v1", "workflow-runs"],
+            lambda h, r: h._delete_workflow_run(parts=r.parts, target=r.target),
+        ),
+        Route(
+            lambda target, parts: len(parts) == 3 and parts[:2] == ["v1", "workflow-templates"] and not target.query,
+            lambda h, r: h._delete_workflow_template(parts=r.parts),
+        ),
+        Route(
+            lambda target, parts: len(parts) == 3 and parts[:2] == ["v1", "recipes"] and not target.query,
+            lambda h, r: h._delete_recipe(parts=r.parts),
+        ),
+        Route(
+            lambda target, _: target.path == "/v1/jobs",
+            lambda h, r: h._clear_queued_jobs(r.target.query),
+        ),
+        Route(
+            lambda _, parts: len(parts) == 3 and parts[:2] == ["v1", "jobs"],
+            lambda h, r: h._cancel_job(r.parts[2], r.target.query),
+        ),
+        Route(
+            lambda target, parts: len(parts) == 4 and parts[:2] == ["v1", "images"] and parts[3] == "favorite" and not target.query,
+            lambda h, r: h._set_favorite(r.parts[2], False),
+        ),
+        Route(
+            lambda target, parts: len(parts) == 3 and parts[:2] == ["v1", "images"] and not target.query,
+            lambda h, r: h._delete_image(parts=r.parts),
+        ),
     )
     #: PUT endpoints in match order (``/v1/images/<id>/favorite`` takes no body).
-    _PUT_ROUTES: tuple[BodyRoute, ...] = (
-        BodyRoute(
-            lambda path, _: path == "/v1/defaults",
+    _PUT_ROUTES: tuple[Route, ...] = (
+        Route(
+            lambda target, _: target.path == "/v1/defaults",
             lambda h, r: h._put_recipe_or_defaults(is_defaults=True, parts=r.parts, payload=r.body),
         ),
-        BodyRoute(
+        Route(
             lambda _, parts: len(parts) == 3 and parts[:2] == ["v1", "recipes"],
             lambda h, r: h._put_recipe_or_defaults(is_defaults=False, parts=r.parts, payload=r.body),
         ),
-        BodyRoute(
+        Route(
             lambda _, parts: len(parts) == 3 and parts[:2] == ["v1", "workflow-templates"],
             lambda h, r: h._put_workflow_template(parts=r.parts, payload=r.body),
         ),
-        BodyRoute(
+        Route(
             lambda _, parts: len(parts) == 3 and parts[:2] == ["v1", "comparisons"],
             lambda h, r: h._put_comparison(parts=r.parts, payload=r.body), requires=_JOB_SERVICES,
         ),
-        BodyRoute(
+        Route(
             lambda _, parts: len(parts) == 4 and parts[:2] == ["v1", "comparisons"] and parts[3] == "review",
             lambda h, r: h._put_comparison_review(parts=r.parts, payload=r.body),
             requires=_JOB_SERVICES, max_bytes=MAX_COMPARISON_REVIEW_REQUEST_BYTES,
@@ -738,74 +763,74 @@ class HandlerCore(BaseHTTPRequestHandler):
     )
     #: POST endpoints in match order: a route serves only when every
     #: service it ``requires`` is configured; otherwise the next matches.
-    _POST_ROUTES: tuple[BodyRoute, ...] = (
-        BodyRoute(
-            lambda path, _: path in {"/v1/generation/validate", "/v1/program/preview"},
+    _POST_ROUTES: tuple[Route, ...] = (
+        Route(
+            lambda target, _: target.path in {"/v1/generation/validate", "/v1/program/preview"},
             lambda h, r: h._post_generation_preview(
                 is_program_preview=r.target.path == "/v1/program/preview", payload=r.body,
             ),
             requires=_JOB_SERVICES,
         ),
-        BodyRoute(lambda path, _: path == "/v1/jobs", lambda h, r: h._post_jobs(payload=r.body), requires=("submitted_jobs",)),
-        BodyRoute(
+        Route(lambda target, _: target.path == "/v1/jobs", lambda h, r: h._post_jobs(payload=r.body), requires=("submitted_jobs",)),
+        Route(
             lambda _, parts: len(parts) == 4 and parts[:2] == ["v1", "jobs"] and parts[3] == "promote",
             lambda h, r: h._post_promote(parts=r.parts, payload=r.body),
             requires=_JOB_SERVICES,
         ),
-        BodyRoute(lambda path, _: path == "/v1/images/delete", lambda h, r: h._post_bulk_delete(payload=r.body)),
-        BodyRoute(lambda path, _: path == "/v1/images/archive", lambda h, r: h._post_archive(payload=r.body)),
-        BodyRoute(lambda path, _: path == "/v1/recipes", lambda h, r: h._post_recipes(payload=r.body)),
-        BodyRoute(
-            lambda path, _: path == "/v1/comparisons",
+        Route(lambda target, _: target.path == "/v1/images/delete", lambda h, r: h._post_bulk_delete(payload=r.body)),
+        Route(lambda target, _: target.path == "/v1/images/archive", lambda h, r: h._post_archive(payload=r.body)),
+        Route(lambda target, _: target.path == "/v1/recipes", lambda h, r: h._post_recipes(payload=r.body)),
+        Route(
+            lambda target, _: target.path == "/v1/comparisons",
             lambda h, r: h._post_comparisons(payload=r.body), requires=_JOB_SERVICES,
         ),
-        BodyRoute(
-            lambda path, _: path == "/v1/comparisons/preview",
+        Route(
+            lambda target, _: target.path == "/v1/comparisons/preview",
             lambda h, r: h._post_comparison_preview(payload=r.body), requires=_JOB_SERVICES,
         ),
-        BodyRoute(lambda path, _: path == "/v1/workflow-templates", lambda h, r: h._post_workflow_templates(payload=r.body)),
-        BodyRoute(
-            lambda path, _: path == "/v1/workflow-runs/preview",
+        Route(lambda target, _: target.path == "/v1/workflow-templates", lambda h, r: h._post_workflow_templates(payload=r.body)),
+        Route(
+            lambda target, _: target.path == "/v1/workflow-runs/preview",
             lambda h, r: h._post_workflow_run_preview(payload=r.body), requires=_JOB_SERVICES,
         ),
-        BodyRoute(
-            lambda path, _: path == "/v1/workflow-runs",
+        Route(
+            lambda target, _: target.path == "/v1/workflow-runs",
             lambda h, r: h._post_workflow_runs(payload=r.body), requires=_JOB_SERVICES,
         ),
-        BodyRoute(
+        Route(
             lambda _, parts: len(parts) == 6 and parts[:2] == ["v1", "workflow-runs"] and parts[3] == "items" and parts[5] == "retry",
             lambda h, r: h._post_workflow_run_item_retry(parts=r.parts, payload=r.body),
             requires=_JOB_SERVICES,
         ),
-        BodyRoute(
+        Route(
             lambda _, parts: len(parts) == 4 and parts[:2] == ["v1", "workflow-runs"] and parts[3] == "cancel",
             lambda h, r: h._post_workflow_run_cancel(parts=r.parts), requires=_JOB_SERVICES,
         ),
-        BodyRoute(
+        Route(
             lambda _, parts: len(parts) == 4 and parts[:2] == ["v1", "workflow-runs"] and parts[3] == "export-references",
             lambda h, r: h._post_workflow_run_export_references(parts=r.parts, payload=r.body),
             requires=(*_JOB_SERVICES, "identity_references"),
         ),
-        BodyRoute(
-            lambda path, _: path == "/v1/workflow-references/from-images",
+        Route(
+            lambda target, _: target.path == "/v1/workflow-references/from-images",
             lambda h, r: h._post_workflow_references_from_images(payload=r.body), requires=("identity_references",),
         ),
         *(
-            BodyRoute(
-                lambda path, _, endpoint=endpoint: path == f"/v1/regions/{endpoint}",
+            Route(
+                lambda target, _, endpoint=endpoint: target.path == f"/v1/regions/{endpoint}",
                 lambda h, r, endpoint=endpoint: getattr(h, f"_post_regions_{endpoint}")(payload=r.body),
                 requires=("job_config",), max_bytes=MAX_REGION_REQUEST_BYTES,
             )
             for endpoint in ("detect", "segment", "redraw", "save")
         ),
-        BodyRoute(
-            lambda path, _: path == "/v1/images/describe",
+        Route(
+            lambda target, _: target.path == "/v1/images/describe",
             lambda h, r: h._post_image_description(content_type=r.content_type, raw=r.body),
             requires=("image_describer",), body="image", max_bytes=MAX_IMAGE_DESCRIPTION_BYTES,
         ),
         *(
-            BodyRoute(
-                lambda path, _, endpoint=endpoint: path == endpoint,
+            Route(
+                lambda target, _, endpoint=endpoint: target.path == endpoint,
                 lambda h, r, edit=edit: h._post_reference_upload(
                     content_type=r.content_type, is_edit_reference=edit, raw=r.body, target=r.target,
                 ),
@@ -822,12 +847,9 @@ class HandlerCore(BaseHTTPRequestHandler):
         try:
             if self._ui(target.path):
                 return
-            route = self._GET_ROUTES.get(target.path) or next(
-                (method for matches, method in self._GET_PATTERNS if matches(parts)),
-                None,
-            )
+            route = next((route for route in self._GET_ROUTES if route.matches(target, parts)), None)
             if route is not None:
-                getattr(self, route)(target, parts)
+                route.call(self, Request(target, parts, None, ""))
                 return
             self._error(
                 HTTPStatus.NOT_FOUND,
@@ -947,7 +969,7 @@ class HandlerCore(BaseHTTPRequestHandler):
             return
         target = urlsplit(self.path)
         parts = [part for part in target.path.split("/") if part]
-        route = next((call for matches, call in self._DELETE_ROUTES if matches(target, parts)), None)
+        route = next((route for route in self._DELETE_ROUTES if route.matches(target, parts)), None)
         if route is None:
             self._error(
                 HTTPStatus.NOT_FOUND,
@@ -956,22 +978,22 @@ class HandlerCore(BaseHTTPRequestHandler):
             )
             return
         try:
-            route(self, target, parts)
+            route.call(self, Request(target, parts, None, ""))
         except DOMAIN_ERROR_TYPES as exc:
             self._domain_error(exc)
 
-    def _route(self, routes: tuple[BodyRoute, ...], path: str, parts: list[str]) -> BodyRoute | None:
-        """The first of ``routes`` serving ``path`` whose services are configured."""
+    def _route(self, routes: tuple[Route, ...], target: Any, parts: list[str]) -> Route | None:
+        """The first of ``routes`` serving ``target`` whose services are configured."""
         return next(
             (
                 route for route in routes
-                if route.matches(path, parts)
+                if route.matches(target, parts)
                 and all(getattr(self, service) is not None for service in route.requires)
             ),
             None,
         )
 
-    def _read_route_body(self, route: BodyRoute, target: Any, parts: list[str]) -> BodyRequest | None:
+    def _read_route_body(self, route: Route, target: Any, parts: list[str]) -> Request | None:
         """Check ``route``'s query, content type and length, then read its
         body: parsed JSON or the raw upload. ``None`` once an error is sent."""
         if target.query and (not route.query or set(parse_qs(target.query)) != route.query):
@@ -1041,7 +1063,7 @@ class HandlerCore(BaseHTTPRequestHandler):
             )
             return None
         if upload:
-            return BodyRequest(target, parts, raw, content_type)
+            return Request(target, parts, raw, content_type)
         try:
             payload = json.loads(raw.decode("utf-8"))
         except (
@@ -1056,7 +1078,7 @@ class HandlerCore(BaseHTTPRequestHandler):
                 "request body must be valid UTF-8 JSON",
             )
             return None
-        return BodyRequest(target, parts, payload, content_type)
+        return Request(target, parts, payload, content_type)
 
     def do_POST(self) -> None:
         if not self._accepts_mutation():
@@ -1087,7 +1109,7 @@ class HandlerCore(BaseHTTPRequestHandler):
             except DOMAIN_ERROR_TYPES as exc:
                 self._domain_error(exc)
             return
-        route = self._route(self._POST_ROUTES, target.path, parts)
+        route = self._route(self._POST_ROUTES, target, parts)
         if route is None:
             self._method_not_allowed()
             return
@@ -1115,7 +1137,7 @@ class HandlerCore(BaseHTTPRequestHandler):
             except DOMAIN_ERROR_TYPES as exc:
                 self._domain_error(exc)
             return
-        route = self._route(self._PUT_ROUTES, target.path, parts)
+        route = self._route(self._PUT_ROUTES, target, parts)
         if route is None:
             self._method_not_allowed()
             return

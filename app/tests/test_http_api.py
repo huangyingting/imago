@@ -4894,7 +4894,7 @@ def test_http_api_compresses_and_revalidates_configuration_json(tmp_path):
 
 def test_get_route_tables_resolve_to_handler_methods():
     handler = http_api.ApiRequestHandler
-    names = [*handler._GET_ROUTES.values(), *(method for _match, method in handler._GET_PATTERNS)]
+    names = [route.call.handler_name for route in handler._GET_ROUTES]
     assert names
     for name in names:
         assert callable(getattr(handler, name, None)), name
