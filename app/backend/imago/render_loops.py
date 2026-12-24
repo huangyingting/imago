@@ -490,6 +490,18 @@ def _wait_for_gpu_memory(
     return stop_event.wait(GPU_BUSY_RETRY_SECONDS)
 
 
+def _next_job_owners(submitted_jobs: jobs.SubmittedJobQueue, base: WorkflowConfig) -> frozenset[str] | None:
+    """What the next queued job will load, for residency to keep; ``None``
+    when nothing is queued or the next job cannot be read (it then fails on
+    its own turn, not the running job's)."""
+    try:
+        queued = submitted_jobs.peek_next()
+        return job_owners(queued.render_config(base)) if queued is not None else None
+    except Exception:
+        logger.warning("cannot plan residency for the next queued job", exc_info=True)
+        return None
+
+
 def _render_next_submitted(
     cfg: WorkflowConfig,
     submitted_jobs: jobs.SubmittedJobQueue,
@@ -550,10 +562,7 @@ def _render_next_submitted(
             else cfg
         )
         render_cfg = job.render_config(render_base)
-        queued = submitted_jobs.peek_next()
-        RESIDENCY.plan_next_job(
-            job_owners(queued.render_config(render_base)) if queued is not None else None
-        )
+        RESIDENCY.plan_next_job(_next_job_owners(submitted_jobs, render_base))
         result = (
             render(render_cfg, runtime)
             if runtime is not None

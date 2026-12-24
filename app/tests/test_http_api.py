@@ -4898,3 +4898,16 @@ def test_get_route_tables_resolve_to_handler_methods():
     assert names
     for name in names:
         assert callable(getattr(handler, name, None)), name
+
+
+def test_http_api_answers_404_for_unknown_paths_and_405_for_another_methods_path(tmp_path):
+    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    with HttpApiServer("127.0.0.1", 0, catalog, RuntimeStatus("source")) as server:
+        host, port = server.address
+        base = f"http://{host}:{port}"
+        json_headers = {"Content-Type": "application/json"}
+        unknown = _request(base, "/v1/no-such-endpoint", method="POST", data=b"{}", headers=json_headers)
+        unknown_put = _request(base, "/v1/no-such-endpoint", method="PUT", data=b"{}", headers=json_headers)
+        get_only = _request(base, "/v1/status", method="POST", data=b"{}", headers=json_headers)
+    assert unknown[0] == unknown_put[0] == HTTPStatus.NOT_FOUND
+    assert get_only[0] == HTTPStatus.METHOD_NOT_ALLOWED
