@@ -2941,7 +2941,7 @@ def test_lora_trigger_buckets_survive_reopen_and_retry(tmp_path):
                 (submitted.job_id,),
             ).fetchone()["request_json"]
         )
-        assert stored["schema_version"] == jobs_module.JOB_REQUEST_SCHEMA_VERSION == 22
+        assert stored["schema_version"] == jobs_module.JOB_REQUEST_SCHEMA_VERSION == 23
         assert stored["params"]["loras"] == request["params"]["loras"]
         first = queue.claim_next()
         assert first is not None
@@ -3067,3 +3067,14 @@ def test_enhancement_stage_table_maps_every_stage_field_to_a_config_field():
         for path, _parse in table.values():
             owner, _, name = path.rpartition(".")
             assert hasattr(getattr(cfg, owner) if owner else cfg, name), path
+
+
+def test_a_config_snapshot_restores_model_settings_exactly():
+    import json
+
+    from imago.job_requests import restore_config, snapshot_config
+
+    cfg = WorkflowConfig(loras=[]).with_settings(edit_subject_boost=3.0)
+    restored = restore_config(json.loads(json.dumps(snapshot_config(cfg))))
+    assert restored.model_settings == cfg.model_settings
+    assert restored.setting("edit_subject_boost") == 3.0
