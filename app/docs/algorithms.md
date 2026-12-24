@@ -474,6 +474,16 @@ negative-conditioning evaluation.
 Identity Edit reuses prepared reference context across positive and negative
 passes where possible.
 
+A model's contract may end CFG early (`BackendDescriptor.cfg_cutoff`, the share
+of executed steps guided; `1` guides every step). Qwen-Image 2.1 and
+Ideogram 4.6 declare `0.75`: their last quarter of steps runs the positive
+prediction alone, which avoids halos and skips a quarter of the negative
+passes. The render plan records the cutoff in its guidance, redraws apply the
+refine model's, and every sampler takes the guided steps from
+`sampling.guided_steps`. A step window spans `(sigmas[k + 1], sigmas[k]]` for
+step `k`, so it counts steps rather than model calls whatever the sampler
+evaluates inside a step.
+
 Negative-conditioning guidance is an independent configuration mode:
 
 ```text
@@ -482,7 +492,8 @@ guided = positive + strength * (positive - negative)
 
 The guided output is returned without mean, standard-deviation, or rescale
 adjustment. The equation is used only for the configured number of initial
-guidance steps; later steps return the positive prediction directly. Strength
+guidance steps (the same step window); later steps return the positive
+prediction directly. Strength
 `0.2` is therefore equivalent to ordinary CFG `1.2` within those early steps,
 while keeping the positive evaluation and additional negative-conditioning
 guidance amount
