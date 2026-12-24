@@ -30,9 +30,7 @@ import { ResultGrid } from "../features/compare/components/ResultGrid";
 import { ReviewPanel } from "../features/compare/components/ReviewPanel";
 import { ReviewSummaryLine } from "../features/compare/components/ReviewSummaryLine";
 import {
-  type AdditionalConfigurationDraft,
   type ComparisonLoraDraft,
-  type ComparisonPlannerMode,
   PREVIEW_DELAY_MS,
   type SelectedComparisonResult,
   comparisonSearchText,
@@ -62,15 +60,11 @@ import type {
   ComparisonReview,
   ComparisonRun,
   ComparisonRunSummary,
-  ComparisonSamplingProfile,
-  ComparisonSuite,
-  ComparisonSweepMode,
-  Sampler,
-  Scheduler,
 } from "../types/api";
 import { useComparisonRunActions } from "../features/compare/hooks/useComparisonRunActions";
 import { useApplyRunSettings } from "../features/compare/hooks/useApplyRunSettings";
 import { useComparisonConfigurations } from "../features/compare/hooks/useComparisonConfigurations";
+import { useComparisonPlanner } from "../features/compare/hooks/useComparisonPlanner";
 import { useComparisonDraft } from "../features/compare/hooks/useComparisonDraft";
 import { useComparisonNavigation } from "../features/compare/hooks/useComparisonNavigation";
 
@@ -147,62 +141,35 @@ function CompareViewComponent({
   const runNameRef = useRef<HTMLInputElement>(null);
   const deleteRunKeepRef = useRef<HTMLButtonElement>(null);
 
-  const [kind, setKind] = useState<ComparisonPlannerMode>("suite");
-  const [baseModel, setBaseModel] = useState("");
-  const [targetModel, setTargetModel] = useState("");
-  const [baseLoras, setBaseLoras] = useState<ComparisonLoraDraft[]>([]);
-  const [targetLoras, setTargetLoras] = useState<ComparisonLoraDraft[]>([]);
-  const [includeTargetConfiguration, setIncludeTargetConfiguration] =
-    useState(true);
-  const [additionalConfigurations, setAdditionalConfigurations] = useState<
-    AdditionalConfigurationDraft[]
-  >([]);
-  const nextConfigurationKeyRef = useRef(1);
-  // The template and built-in prompt start as the service lists first.
-  const [templateId, setTemplateId] = useState("");
-  const [sweepLoraId, setSweepLoraId] = useState("");
-  const [sweepPromptMode, setSweepPromptMode] =
-    useState<"builtin" | "custom">("builtin");
-  const [sweepScenarioId, setSweepScenarioId] = useState("");
-  const [sweepPrompt, setSweepPrompt] = useState("");
-  const [sweepMode, setSweepMode] =
-    useState<ComparisonSweepMode>("strength");
-  const [sweepStart, setSweepStart] = useState(0);
-  const [sweepEnd, setSweepEnd] = useState(1);
-  const [sweepStep, setSweepStep] = useState(0.2);
-  const [triggerStrength, setTriggerStrength] = useState(1);
-  const [triggerWord, setTriggerWord] = useState("");
-  const [sweepBatches, setSweepBatches] = useState(1);
-  const [suiteSeedBatches, setSuiteSeedBatches] = useState<number>(1);
-  const [strictAttribution, setStrictAttribution] = useState(false);
-  const [protocol, setProtocol] = useState<ComparisonSuite>("quick");
-  const [samplingProfile, setSamplingProfile] =
-    useState<ComparisonSamplingProfile>("canonical");
-  const [overrideSampling, setOverrideSampling] = useState(false);
-  const [sampler, setSampler] = useState<Sampler>("");
-  const [scheduler, setScheduler] = useState<Scheduler>("");
-  // The chosen render size; the service's default until one is chosen.
-  const [chosenSize, setSize] = useState<number | null>(null);
-  const size = chosenSize ?? options?.limits.sizes[0] ?? 0;
-  const [steps, setSteps] = useState(0);
-  // Until the comparison overrides it, sampling is the base model's own
-  // published preset.
-  const baseSampling = options?.model_sampling[baseModel]?.default;
-  useEffect(() => {
-    if (!baseSampling || overrideSampling) return;
-    setSampler(baseSampling.sampler);
-    setScheduler(baseSampling.scheduler);
-    setSteps(baseSampling.steps);
-  }, [baseSampling, overrideSampling]);
-  // Robustness rotates the base model's own pairs; a model without them
-  // compares canonically.
-  const baseRobustness = options?.model_sampling[baseModel]?.robustness;
-  useEffect(() => {
-    if (baseRobustness === false && samplingProfile === "robustness") {
-      setSamplingProfile("canonical");
-    }
-  }, [baseRobustness, samplingProfile]);
-  const [sensitiveOptIn, setSensitiveOptIn] = useState(false);
+  const planner = useComparisonPlanner(options);
+  const {
+    additionalConfigurations,
+    baseLoras,
+    includeTargetConfiguration,
+    kind,
+    sensitiveOptIn,
+    setAdditionalConfigurations,
+    setBaseLoras,
+    setIncludeTargetConfiguration,
+    setSensitiveOptIn,
+    setStrictAttribution,
+    setSweepEnd,
+    setSweepMode,
+    setSweepScenarioId,
+    setSweepStart,
+    setSweepStep,
+    setTargetLoras,
+    setTriggerStrength,
+    setTriggerWord,
+    size,
+    strictAttribution,
+    sweepLoraId,
+    sweepMode,
+    sweepPromptMode,
+    sweepScenarioId,
+    targetLoras,
+    templateId,
+  } = planner;
   // The service's bounds; nothing is clamped until it answers.
   const maxSuiteSeedBatches = options?.limits.max_suite_seed_batches;
   const maxConfigurations = options?.limits.max_configurations;
@@ -221,7 +188,7 @@ function CompareViewComponent({
     loadIndex,
     selectRun,
   } = useComparisonNavigation({
-    baseModel,
+    planner,
     closeSidebar,
     detailRefreshVersion,
     focus,
@@ -236,8 +203,6 @@ function CompareViewComponent({
     selectedResult,
     selectedRunId,
     selectedRunIdRef,
-    setAdditionalConfigurations,
-    setBaseModel,
     setLoadError,
     setLoading,
     setOptions,
@@ -251,11 +216,6 @@ function CompareViewComponent({
     setSelectedResult,
     setSelectedRunId,
     setSidebarTab,
-    setSuiteSeedBatches,
-    setSweepLoraId,
-    setSweepScenarioId,
-    setTargetModel,
-    setTemplateId,
     sidebarOpen,
     sidebarTab,
     sidebarToggleRef,
@@ -448,38 +408,12 @@ function CompareViewComponent({
     draft,
     draftKey,
   } = useComparisonDraft({
-    additionalConfigurations,
-    baseLoras,
-    baseModel,
+    planner,
     includeSensitive,
-    includeTargetConfiguration,
-    kind,
     options,
-    overrideSampling,
-    protocol,
-    sampler,
-    samplingProfile,
-    scheduler,
-    sensitiveOptIn,
     sensitiveRequired,
-    size,
-    steps,
-    strictAttribution,
-    suiteSeedBatches,
-    sweepBatches,
-    sweepEnd,
-    sweepMode,
-    sweepPrompt,
-    sweepPromptMode,
     sweepScenario,
-    sweepStart,
-    sweepStep,
     sweepTarget,
-    targetLoras,
-    targetModel,
-    templateId,
-    triggerStrength,
-    triggerWord,
   });
   const filteredRuns = useMemo(() => {
     const terms = historyQuery
@@ -537,69 +471,27 @@ function CompareViewComponent({
     selectKind,
     updateAdditionalConfiguration,
   } = useComparisonConfigurations({
-    additionalConfigurations,
-    baseLoras,
-    baseModel,
-    includeTargetConfiguration,
-    kind,
+    planner,
     maxConfigurations,
-    nextConfigurationKeyRef,
     run,
     selectedResult,
-    setAdditionalConfigurations,
-    setBaseModel,
-    setIncludeTargetConfiguration,
-    setKind,
-    setSamplingProfile,
     setSelectedResult,
-    setSensitiveOptIn,
-    setTargetLoras,
-    setTargetModel,
     suiteConfigurationCount,
   });
 
   const {
     useRunSettings,
   } = useApplyRunSettings({
+    planner,
     lastPromptTargetRef,
     lastSweepTargetRef,
     maxSuiteSeedBatches,
-    nextConfigurationKeyRef,
     onNotify,
     options,
     run,
-    setAdditionalConfigurations,
-    setBaseLoras,
-    setBaseModel,
-    setIncludeTargetConfiguration,
-    setKind,
-    setOverrideSampling,
-    setProtocol,
     setRunMenuOpen,
-    setSampler,
-    setSamplingProfile,
-    setScheduler,
-    setSensitiveOptIn,
     setSidebarOpen,
     setSidebarTab,
-    setSize,
-    setSteps,
-    setStrictAttribution,
-    setSuiteSeedBatches,
-    setSweepBatches,
-    setSweepEnd,
-    setSweepLoraId,
-    setSweepMode,
-    setSweepPrompt,
-    setSweepPromptMode,
-    setSweepScenarioId,
-    setSweepStart,
-    setSweepStep,
-    setTargetLoras,
-    setTargetModel,
-    setTemplateId,
-    setTriggerStrength,
-    setTriggerWord,
     t,
   });
 
@@ -629,17 +521,14 @@ function CompareViewComponent({
     sweepStrengths,
     withinRenderBudget,
   } = useComparisonRunActions({
+    planner,
     additionalConfigurationTargets,
-    additionalConfigurations,
-    baseLoras,
     closeSidebar,
     configurationsDiffer,
     draft,
     draftKey,
     exporting,
     includeSensitive,
-    includeTargetConfiguration,
-    kind,
     loadError,
     loadIndex,
     locale,
@@ -647,11 +536,9 @@ function CompareViewComponent({
     maxSuiteSeedBatches,
     onNotify,
     options,
-    overrideSampling,
     preview,
     previewDraftKey,
     previewError,
-    protocol,
     review,
     reviewDirtyRef,
     reviewDraftsRef,
@@ -671,7 +558,6 @@ function CompareViewComponent({
     setDetailRefreshVersion,
     setExporting,
     setLoadError,
-    setProtocol,
     setRefreshing,
     setReview,
     setReviewDirty,
@@ -683,20 +569,9 @@ function CompareViewComponent({
     setRunBusy,
     setRuns,
     setSubmitting,
-    steps,
-    strictAttribution,
     suiteConfigurationCount,
-    suiteSeedBatches,
-    sweepBatches,
-    sweepEnd,
-    sweepMode,
-    sweepStart,
-    sweepStep,
     sweepTarget,
     t,
-    targetLoras,
-    triggerStrength,
-    triggerWord,
   });
   const displayedTarget = displayedRun
     ? displayedRun.kind === "suite"
@@ -993,79 +868,37 @@ function CompareViewComponent({
 
             {kind === "suite" ? (
               <SuitePlanner
+                planner={planner}
                 addSuiteConfiguration={addSuiteConfiguration}
-                additionalConfigurations={additionalConfigurations}
-                baseLoras={baseLoras}
-                baseModel={baseModel}
                 configurationsDiffer={configurationsDiffer}
                 copyBaseLoras={copyBaseLoras}
                 estimatedRenderCount={estimatedRenderCount}
-                includeTargetConfiguration={includeTargetConfiguration}
                 locale={locale}
                 maxConfigurations={maxConfigurations}
                 maxSuiteSeedBatches={maxSuiteSeedBatches}
                 options={options}
-                protocol={protocol}
                 removeLastSuiteConfiguration={removeLastSuiteConfiguration}
                 removeTargetConfiguration={removeTargetConfiguration}
                 selectBaseModel={selectBaseModel}
                 selectedTemplate={selectedTemplate}
-                setAdditionalConfigurations={setAdditionalConfigurations}
-                setBaseLoras={setBaseLoras}
-                setProtocol={setProtocol}
-                setStrictAttribution={setStrictAttribution}
-                setSuiteSeedBatches={setSuiteSeedBatches}
-                setTargetLoras={setTargetLoras}
-                setTargetModel={setTargetModel}
-                setTemplateId={setTemplateId}
-                size={size}
-                strictAttribution={strictAttribution}
                 suiteConfigurationCount={suiteConfigurationCount}
-                suiteSeedBatches={suiteSeedBatches}
                 supportedProtocols={supportedProtocols}
                 t={t}
-                targetLoras={targetLoras}
-                targetModel={targetModel}
-                templateId={templateId}
                 updateAdditionalConfiguration={updateAdditionalConfiguration}
               />
             ) : (
               <SweepPlanner
-                baseLoras={baseLoras}
-                baseModel={baseModel}
+                planner={planner}
                 estimatedRenderCount={estimatedRenderCount}
                 locale={locale}
                 options={options}
                 selectBaseModel={selectBaseModel}
-                setBaseLoras={setBaseLoras}
-                setSweepBatches={setSweepBatches}
-                setSweepEnd={setSweepEnd}
-                setSweepLoraId={setSweepLoraId}
-                setSweepMode={setSweepMode}
-                setSweepPrompt={setSweepPrompt}
-                setSweepPromptMode={setSweepPromptMode}
-                setSweepScenarioId={setSweepScenarioId}
-                setSweepStart={setSweepStart}
-                setSweepStep={setSweepStep}
-                setTriggerStrength={setTriggerStrength}
-                setTriggerWord={setTriggerWord}
-                sweepBatches={sweepBatches}
-                sweepEnd={sweepEnd}
-                sweepLoraId={sweepLoraId}
-                sweepMode={sweepMode}
-                sweepPrompt={sweepPrompt}
-                sweepPromptMode={sweepPromptMode}
                 sweepPromptOptions={sweepPromptOptions}
                 sweepRequiredConcepts={sweepRequiredConcepts}
                 sweepScenario={sweepScenario}
-                sweepScenarioId={sweepScenarioId}
-                sweepStart={sweepStart}
-                sweepStep={sweepStep}
                 sweepStrengths={sweepStrengths}
                 sweepTarget={sweepTarget}
                 t={t}
-                triggerStrength={triggerStrength}
-                triggerWord={triggerWord}
               />
             )}
 
@@ -1099,42 +932,23 @@ function CompareViewComponent({
             )}
 
             <ComparisonPreviewPanel
+              planner={planner}
               protocols={options?.protocols ?? []}
               additionalConfigurationTargets={additionalConfigurationTargets}
-              additionalConfigurations={additionalConfigurations}
-              baseLoras={baseLoras}
-              includeTargetConfiguration={includeTargetConfiguration}
-              kind={kind}
               locale={locale}
               preview={preview}
               previewError={previewError}
               previewing={previewing}
               selectedBaseTargets={selectedBaseTargets}
               selectedTargetConfigurationTargets={selectedTargetConfigurationTargets}
-              size={size}
               stackStrengthsValid={stackStrengthsValid}
-              steps={steps}
               t={t}
-              targetLoras={targetLoras}
             />
 
             <ComparisonAdvancedSettings
-              baseModel={baseModel}
-              kind={kind}
+              planner={planner}
               locale={locale}
               options={options}
-              overrideSampling={overrideSampling}
-              sampler={sampler}
-              samplingProfile={samplingProfile}
-              scheduler={scheduler}
-              setOverrideSampling={setOverrideSampling}
-              setSampler={setSampler}
-              setSamplingProfile={setSamplingProfile}
-              setScheduler={setScheduler}
-              setSize={setSize}
-              setSteps={setSteps}
-              size={size}
-              steps={steps}
               t={t}
             />
           </div>

@@ -1,90 +1,75 @@
 import type { Locale, Translate } from "../../../i18n";
-import type { Dispatch, SetStateAction } from "react";
 import { CircleAlert, Copy, Minus, Plus } from "lucide-react";
 import { SegmentedControl } from "../../../components/SegmentedControl";
 import { Select } from "../../../components/Select";
 import { Tooltip } from "../../../components/Tooltip";
 import type { ComparisonOptions, ComparisonSuite, ComparisonTemplate } from "../../../types/api";
-import { type AdditionalConfigurationDraft, type ComparisonLoraDraft, configurationBadge, protocolLabel, templateDescription } from "../domain";
+import { type AdditionalConfigurationDraft, configurationBadge, protocolLabel, templateDescription } from "../domain";
 import { ConfigurationEditor } from "./ConfigurationEditor";
 import { HelpTip } from "./HelpTip";
+import type { ComparisonPlanner } from "../hooks/useComparisonPlanner";
 
 interface SuitePlannerProps {
+  /** The comparison being planned. */
+  planner: ComparisonPlanner;
   addSuiteConfiguration: () => void;
-  additionalConfigurations: AdditionalConfigurationDraft[];
-  baseLoras: ComparisonLoraDraft[];
-  baseModel: string;
   configurationsDiffer: boolean;
   copyBaseLoras: () => { id: string; strength: number; }[];
   estimatedRenderCount: number;
-  includeTargetConfiguration: boolean;
   locale: Locale;
   maxConfigurations: number | undefined;
   maxSuiteSeedBatches: number | undefined;
   options: ComparisonOptions | null;
-  protocol: ComparisonSuite;
   removeLastSuiteConfiguration: () => void;
   removeTargetConfiguration: () => void;
   selectBaseModel: (value: string) => void;
   selectedTemplate: ComparisonTemplate | null;
-  setAdditionalConfigurations: Dispatch<SetStateAction<AdditionalConfigurationDraft[]>>;
-  setBaseLoras: Dispatch<SetStateAction<ComparisonLoraDraft[]>>;
-  setProtocol: Dispatch<SetStateAction<ComparisonSuite>>;
-  setStrictAttribution: Dispatch<SetStateAction<boolean>>;
-  setSuiteSeedBatches: Dispatch<SetStateAction<number>>;
-  setTargetLoras: Dispatch<SetStateAction<ComparisonLoraDraft[]>>;
-  setTargetModel: Dispatch<SetStateAction<string>>;
-  setTemplateId: Dispatch<SetStateAction<string>>;
-  size: number;
-  strictAttribution: boolean;
   suiteConfigurationCount: number;
-  suiteSeedBatches: number;
   supportedProtocols: ComparisonSuite[];
   t: Translate;
-  targetLoras: ComparisonLoraDraft[];
-  targetModel: string;
-  templateId: string;
   updateAdditionalConfiguration: (index: number, update: (configuration: AdditionalConfigurationDraft) => AdditionalConfigurationDraft) => void;
 }
 
 /** Template-matrix planner for one to N model and LoRA configurations. */
 export function SuitePlanner({
+  planner,
   addSuiteConfiguration,
-  additionalConfigurations,
-  baseLoras,
-  baseModel,
   configurationsDiffer,
   copyBaseLoras,
   estimatedRenderCount,
-  includeTargetConfiguration,
   locale,
   maxConfigurations,
   maxSuiteSeedBatches,
   options,
-  protocol,
   removeLastSuiteConfiguration,
   removeTargetConfiguration,
   selectBaseModel,
   selectedTemplate,
-  setAdditionalConfigurations,
-  setBaseLoras,
-  setProtocol,
-  setStrictAttribution,
-  setSuiteSeedBatches,
-  setTargetLoras,
-  setTargetModel,
-  setTemplateId,
-  size,
-  strictAttribution,
   suiteConfigurationCount,
-  suiteSeedBatches,
   supportedProtocols,
   t,
-  targetLoras,
-  targetModel,
-  templateId,
   updateAdditionalConfiguration,
 }: SuitePlannerProps) {
+  const {
+    additionalConfigurations,
+    baseLoras,
+    baseModel,
+    includeTargetConfiguration,
+    protocol,
+    setAdditionalConfigurations,
+    setBaseLoras,
+    setProtocol,
+    setStrictAttribution,
+    setSuiteSeedBatches,
+    setTargetLoras,
+    setTargetModel,
+    setTemplateId,
+    strictAttribution,
+    suiteSeedBatches,
+    targetLoras,
+    targetModel,
+    templateId,
+  } = planner;
   return (
     <>
       <section className="comparison-workflow-section">

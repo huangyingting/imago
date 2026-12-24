@@ -11,30 +11,25 @@ import type {
   ComparisonRun,
   ComparisonRunSummary,
   ComparisonSubmission,
-  ComparisonSuite,
-  ComparisonSweepMode,
   ComparisonTemplate,
   ComparisonsResponse,
 } from "../../../types/api";
 import {
-  type AdditionalConfigurationDraft,
   type ComparisonLoraDraft,
-  type ComparisonPlannerMode,
   runSummary,
 } from "../domain";
+import type { ComparisonPlanner } from "./useComparisonPlanner";
 
 export interface UseComparisonRunActionsInputs {
+  /** The comparison being planned. */
+  planner: ComparisonPlanner;
   additionalConfigurationTargets: ComparisonLoraTarget[][];
-  additionalConfigurations: AdditionalConfigurationDraft[];
-  baseLoras: ComparisonLoraDraft[];
   closeSidebar: (restoreFocus?: boolean) => void;
   configurationsDiffer: boolean;
   draft: ComparisonSubmission | null;
   draftKey: string | null;
   exporting: ComparisonExportFormat | null;
   includeSensitive: boolean;
-  includeTargetConfiguration: boolean;
-  kind: ComparisonPlannerMode;
   loadError: string | null;
   loadIndex: (signal?: AbortSignal) => Promise<ComparisonsResponse>;
   locale: Locale;
@@ -42,11 +37,9 @@ export interface UseComparisonRunActionsInputs {
   maxSuiteSeedBatches: number | undefined;
   onNotify: (input: NotificationInput) => void;
   options: ComparisonOptions | null;
-  overrideSampling: boolean;
   preview: ComparisonPlan | null;
   previewDraftKey: string | null;
   previewError: string | null;
-  protocol: ComparisonSuite;
   review: ComparisonReview | null;
   reviewDirtyRef: RefObject<boolean>;
   reviewDraftsRef: RefObject<Map<string, ComparisonReview>>;
@@ -66,7 +59,6 @@ export interface UseComparisonRunActionsInputs {
   setDetailRefreshVersion: Dispatch<SetStateAction<number>>;
   setExporting: Dispatch<SetStateAction<ComparisonExportFormat | null>>;
   setLoadError: Dispatch<SetStateAction<string | null>>;
-  setProtocol: Dispatch<SetStateAction<ComparisonSuite>>;
   setRefreshing: Dispatch<SetStateAction<boolean>>;
   setReview: Dispatch<SetStateAction<ComparisonReview | null>>;
   setReviewDirty: Dispatch<SetStateAction<boolean>>;
@@ -78,35 +70,21 @@ export interface UseComparisonRunActionsInputs {
   setRunBusy: Dispatch<SetStateAction<boolean>>;
   setRuns: Dispatch<SetStateAction<ComparisonRunSummary[]>>;
   setSubmitting: Dispatch<SetStateAction<boolean>>;
-  steps: number;
-  strictAttribution: boolean;
   suiteConfigurationCount: number;
-  suiteSeedBatches: number;
-  sweepBatches: number;
-  sweepEnd: number;
-  sweepMode: ComparisonSweepMode;
-  sweepStart: number;
-  sweepStep: number;
   sweepTarget: ComparisonLoraTarget | null;
   t: Translate;
-  targetLoras: ComparisonLoraDraft[];
-  triggerStrength: number;
-  triggerWord: string;
 }
 
 /** Run rename, deletion, submission, review saving, and export, with the submit-readiness checks they share. */
 export function useComparisonRunActions({
+  planner,
   additionalConfigurationTargets,
-  additionalConfigurations,
-  baseLoras,
   closeSidebar,
   configurationsDiffer,
   draft,
   draftKey,
   exporting,
   includeSensitive,
-  includeTargetConfiguration,
-  kind,
   loadError,
   loadIndex,
   locale,
@@ -114,11 +92,9 @@ export function useComparisonRunActions({
   maxSuiteSeedBatches,
   onNotify,
   options,
-  overrideSampling,
   preview,
   previewDraftKey,
   previewError,
-  protocol,
   review,
   reviewDirtyRef,
   reviewDraftsRef,
@@ -138,7 +114,6 @@ export function useComparisonRunActions({
   setDetailRefreshVersion,
   setExporting,
   setLoadError,
-  setProtocol,
   setRefreshing,
   setReview,
   setReviewDirty,
@@ -150,21 +125,30 @@ export function useComparisonRunActions({
   setRunBusy,
   setRuns,
   setSubmitting,
-  steps,
-  strictAttribution,
   suiteConfigurationCount,
-  suiteSeedBatches,
-  sweepBatches,
-  sweepEnd,
-  sweepMode,
-  sweepStart,
-  sweepStep,
   sweepTarget,
   t,
-  targetLoras,
-  triggerStrength,
-  triggerWord,
 }: UseComparisonRunActionsInputs) {
+  const {
+    additionalConfigurations,
+    baseLoras,
+    includeTargetConfiguration,
+    kind,
+    overrideSampling,
+    protocol,
+    setProtocol,
+    steps,
+    strictAttribution,
+    suiteSeedBatches,
+    sweepBatches,
+    sweepEnd,
+    sweepMode,
+    sweepStart,
+    sweepStep,
+    targetLoras,
+    triggerStrength,
+    triggerWord,
+  } = planner;
   const renameRun = async () => {
     if (!run || !runName.trim()) return;
     setRunBusy(true);

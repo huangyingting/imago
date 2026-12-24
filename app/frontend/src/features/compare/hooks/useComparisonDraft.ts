@@ -3,88 +3,61 @@ import type {
   ComparisonLoraTarget,
   ComparisonOptions,
   ComparisonPrompt,
-  ComparisonSamplingProfile,
   ComparisonSubmission,
-  ComparisonSuite,
-  ComparisonSweepMode,
 } from "../../../types/api";
 import {
-  type AdditionalConfigurationDraft,
-  type ComparisonLoraDraft,
-  type ComparisonPlannerMode,
   configurationSignature,
 } from "../domain";
+import type { ComparisonPlanner } from "./useComparisonPlanner";
 
 export interface UseComparisonDraftInputs {
-  additionalConfigurations: AdditionalConfigurationDraft[];
-  baseLoras: ComparisonLoraDraft[];
-  baseModel: string;
+  /** The comparison being planned. */
+  planner: ComparisonPlanner;
   includeSensitive: boolean;
-  includeTargetConfiguration: boolean;
-  kind: ComparisonPlannerMode;
   options: ComparisonOptions | null;
-  overrideSampling: boolean;
-  protocol: ComparisonSuite;
-  sampler: string;
-  samplingProfile: ComparisonSamplingProfile;
-  scheduler: string;
-  sensitiveOptIn: boolean;
   sensitiveRequired: boolean;
-  size: number;
-  steps: number;
-  strictAttribution: boolean;
-  suiteSeedBatches: number;
-  sweepBatches: number;
-  sweepEnd: number;
-  sweepMode: ComparisonSweepMode;
-  sweepPrompt: string;
-  sweepPromptMode: "builtin" | "custom";
   sweepScenario: ComparisonPrompt | null;
-  sweepStart: number;
-  sweepStep: number;
   sweepTarget: ComparisonLoraTarget | null;
-  targetLoras: ComparisonLoraDraft[];
-  targetModel: string;
-  templateId: string;
-  triggerStrength: number;
-  triggerWord: string;
 }
 
 /** Builds the comparison request the planner currently describes. */
 export function useComparisonDraft({
-  additionalConfigurations,
-  baseLoras,
-  baseModel,
+  planner,
   includeSensitive,
-  includeTargetConfiguration,
-  kind,
   options,
-  overrideSampling,
-  protocol,
-  sampler,
-  samplingProfile,
-  scheduler,
-  sensitiveOptIn,
   sensitiveRequired,
-  size,
-  steps,
-  strictAttribution,
-  suiteSeedBatches,
-  sweepBatches,
-  sweepEnd,
-  sweepMode,
-  sweepPrompt,
-  sweepPromptMode,
   sweepScenario,
-  sweepStart,
-  sweepStep,
   sweepTarget,
-  targetLoras,
-  targetModel,
-  templateId,
-  triggerStrength,
-  triggerWord,
 }: UseComparisonDraftInputs) {
+  const {
+    additionalConfigurations,
+    baseLoras,
+    baseModel,
+    includeTargetConfiguration,
+    kind,
+    overrideSampling,
+    protocol,
+    sampler,
+    samplingProfile,
+    scheduler,
+    sensitiveOptIn,
+    size,
+    steps,
+    strictAttribution,
+    suiteSeedBatches,
+    sweepBatches,
+    sweepEnd,
+    sweepMode,
+    sweepPrompt,
+    sweepPromptMode,
+    sweepStart,
+    sweepStep,
+    targetLoras,
+    targetModel,
+    templateId,
+    triggerStrength,
+    triggerWord,
+  } = planner;
   const suiteConfigurations = useMemo(
     () => [
       {

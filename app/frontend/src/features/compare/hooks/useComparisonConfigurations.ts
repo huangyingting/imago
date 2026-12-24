@@ -1,61 +1,51 @@
-import { type Dispatch, type RefObject, type SetStateAction, useCallback, useMemo } from "react";
+import { type Dispatch, type SetStateAction, useCallback, useMemo } from "react";
 import type {
   ComparisonCase,
   ComparisonRun,
-  ComparisonSamplingProfile,
   ComparisonVariant,
 } from "../../../types/api";
 import type {
   AdditionalConfigurationDraft,
-  ComparisonLoraDraft,
   ComparisonPlannerMode,
   SelectedComparisonResult,
 } from "../domain";
+import type { ComparisonPlanner } from "./useComparisonPlanner";
 
 export interface UseComparisonConfigurationsInputs {
-  additionalConfigurations: AdditionalConfigurationDraft[];
-  baseLoras: ComparisonLoraDraft[];
-  baseModel: string;
-  includeTargetConfiguration: boolean;
-  kind: ComparisonPlannerMode;
+  /** The comparison being planned. */
+  planner: ComparisonPlanner;
   maxConfigurations: number | undefined;
-  nextConfigurationKeyRef: RefObject<number>;
   run: ComparisonRun | null;
   selectedResult: SelectedComparisonResult | null;
-  setAdditionalConfigurations: Dispatch<SetStateAction<AdditionalConfigurationDraft[]>>;
-  setBaseModel: Dispatch<SetStateAction<string>>;
-  setIncludeTargetConfiguration: Dispatch<SetStateAction<boolean>>;
-  setKind: Dispatch<SetStateAction<ComparisonPlannerMode>>;
-  setSamplingProfile: Dispatch<SetStateAction<ComparisonSamplingProfile>>;
   setSelectedResult: Dispatch<SetStateAction<SelectedComparisonResult | null>>;
-  setSensitiveOptIn: Dispatch<SetStateAction<boolean>>;
-  setTargetLoras: Dispatch<SetStateAction<ComparisonLoraDraft[]>>;
-  setTargetModel: Dispatch<SetStateAction<string>>;
   suiteConfigurationCount: number;
 }
 
 /** Configuration editing for the planner and selection of the result shown in the viewer. */
 export function useComparisonConfigurations({
-  additionalConfigurations,
-  baseLoras,
-  baseModel,
-  includeTargetConfiguration,
-  kind,
+  planner,
   maxConfigurations,
-  nextConfigurationKeyRef,
   run,
   selectedResult,
-  setAdditionalConfigurations,
-  setBaseModel,
-  setIncludeTargetConfiguration,
-  setKind,
-  setSamplingProfile,
   setSelectedResult,
-  setSensitiveOptIn,
-  setTargetLoras,
-  setTargetModel,
   suiteConfigurationCount,
 }: UseComparisonConfigurationsInputs) {
+  const {
+    additionalConfigurations,
+    baseLoras,
+    baseModel,
+    includeTargetConfiguration,
+    kind,
+    nextConfigurationKeyRef,
+    setAdditionalConfigurations,
+    setBaseModel,
+    setIncludeTargetConfiguration,
+    setKind,
+    setSamplingProfile,
+    setSensitiveOptIn,
+    setTargetLoras,
+    setTargetModel,
+  } = planner;
   const selectBaseModel = (value: string) => {
     setBaseModel(value);
   };

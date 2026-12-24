@@ -1,93 +1,72 @@
 import type { Locale, Translate } from "../../../i18n";
-import type { Dispatch, SetStateAction } from "react";
 import { SegmentedControl } from "../../../components/SegmentedControl";
 import { Select } from "../../../components/Select";
 import type {
   ComparisonLoraTarget,
   ComparisonOptions,
   ComparisonPrompt,
-  ComparisonSweepMode,
 } from "../../../types/api";
-import { type ComparisonLoraDraft, categoryLabel, formatStrength, promptLabel, promptPeopleLabel, targetLabel } from "../domain";
+import { categoryLabel, formatStrength, promptLabel, promptPeopleLabel, targetLabel } from "../domain";
 import { ConfigurationEditor } from "./ConfigurationEditor";
 import { HelpTip } from "./HelpTip";
+import type { ComparisonPlanner } from "../hooks/useComparisonPlanner";
 
 interface SweepPlannerProps {
-  baseLoras: ComparisonLoraDraft[];
-  baseModel: string;
+  /** The comparison being planned. */
+  planner: ComparisonPlanner;
   estimatedRenderCount: number;
   locale: Locale;
   options: ComparisonOptions | null;
   selectBaseModel: (value: string) => void;
-  setBaseLoras: Dispatch<SetStateAction<ComparisonLoraDraft[]>>;
-  setSweepBatches: Dispatch<SetStateAction<number>>;
-  setSweepEnd: Dispatch<SetStateAction<number>>;
-  setSweepLoraId: Dispatch<SetStateAction<string>>;
-  setSweepMode: Dispatch<SetStateAction<ComparisonSweepMode>>;
-  setSweepPrompt: Dispatch<SetStateAction<string>>;
-  setSweepPromptMode: Dispatch<SetStateAction<"builtin" | "custom">>;
-  setSweepScenarioId: Dispatch<SetStateAction<string>>;
-  setSweepStart: Dispatch<SetStateAction<number>>;
-  setSweepStep: Dispatch<SetStateAction<number>>;
-  setTriggerStrength: Dispatch<SetStateAction<number>>;
-  setTriggerWord: Dispatch<SetStateAction<string>>;
-  sweepBatches: number;
-  sweepEnd: number;
-  sweepLoraId: string;
-  sweepMode: ComparisonSweepMode;
-  sweepPrompt: string;
-  sweepPromptMode: "builtin" | "custom";
   sweepPromptOptions: { scenario: ComparisonPrompt; recommendation: string; }[];
   sweepRequiredConcepts: string[];
   sweepScenario: ComparisonPrompt | null;
-  sweepScenarioId: string;
-  sweepStart: number;
-  sweepStep: number;
   sweepStrengths: number[];
   sweepTarget: ComparisonLoraTarget | null;
   t: Translate;
-  triggerStrength: number;
-  triggerWord: string;
 }
 
 /** LoRA strength sweep and trigger-isolation planner. */
 export function SweepPlanner({
-  baseLoras,
-  baseModel,
+  planner,
   estimatedRenderCount,
   locale,
   options,
   selectBaseModel,
-  setBaseLoras,
-  setSweepBatches,
-  setSweepEnd,
-  setSweepLoraId,
-  setSweepMode,
-  setSweepPrompt,
-  setSweepPromptMode,
-  setSweepScenarioId,
-  setSweepStart,
-  setSweepStep,
-  setTriggerStrength,
-  setTriggerWord,
-  sweepBatches,
-  sweepEnd,
-  sweepLoraId,
-  sweepMode,
-  sweepPrompt,
-  sweepPromptMode,
   sweepPromptOptions,
   sweepRequiredConcepts,
   sweepScenario,
-  sweepScenarioId,
-  sweepStart,
-  sweepStep,
   sweepStrengths,
   sweepTarget,
   t,
-  triggerStrength,
-  triggerWord,
 }: SweepPlannerProps) {
+  const {
+    baseLoras,
+    baseModel,
+    setBaseLoras,
+    setSweepBatches,
+    setSweepEnd,
+    setSweepLoraId,
+    setSweepMode,
+    setSweepPrompt,
+    setSweepPromptMode,
+    setSweepScenarioId,
+    setSweepStart,
+    setSweepStep,
+    setTriggerStrength,
+    setTriggerWord,
+    sweepBatches,
+    sweepEnd,
+    sweepLoraId,
+    sweepMode,
+    sweepPrompt,
+    sweepPromptMode,
+    sweepScenarioId,
+    sweepStart,
+    sweepStep,
+    triggerStrength,
+    triggerWord,
+  } = planner;
   return (
     <>
       <section className="comparison-workflow-section">
