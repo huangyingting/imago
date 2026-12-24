@@ -182,27 +182,8 @@ export function parseApiJson(text: string): unknown {
   return JSON.parse(preserveLargeSeedIntegers(text));
 }
 
-export function serializeJobSubmission(payload: JobSubmission): string {
-  const seed = payload.params?.seed;
-  if (typeof seed !== "bigint") {
-    return JSON.stringify(payload);
-  }
-
-  const marker = "__IMAGO_EXACT_UINT64_SEED__";
-  const marked: JobSubmission = {
-    ...payload,
-    params: {
-      ...payload.params,
-      seed: marker as "random",
-    },
-  };
-  return JSON.stringify(marked).replace(
-    `"seed":"${marker}"`,
-    `"seed":${seed.toString()}`,
-  );
-}
-
-function serializeExactJson(payload: unknown): string {
+/** ``payload`` as JSON with every bigint written as an exact integer. */
+export function serializeExactJson(payload: unknown): string {
   const markers = new Map<string, string>();
   let index = 0;
   const serialized = JSON.stringify(payload, (_key, value) => {
@@ -501,7 +482,7 @@ export const api = {
     return requestJson("/v1/jobs", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: serializeJobSubmission(payload),
+      body: serializeExactJson(payload),
       signal,
     });
   },
@@ -869,7 +850,7 @@ export const api = {
     return requestJson("/v1/regions/redraw", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
+      body: serializeExactJson(payload),
       signal,
     });
   },

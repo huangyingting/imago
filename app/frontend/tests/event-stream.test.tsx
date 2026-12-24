@@ -2,7 +2,7 @@ import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useEventStream } from "../src/hooks/useEventStream";
-import { serializeJobSubmission } from "../src/lib/api";
+import { serializeExactJson } from "../src/lib/api";
 import {
   generationRemixFromJob,
   jobResubmission,
@@ -171,7 +171,7 @@ describe("useEventStream", () => {
     const retry = jobResubmission(received);
     expect(retry?.params?.seed).toBe(retrySeed);
     if (!retry) throw new Error("No retry submission generated");
-    expect(serializeJobSubmission(retry)).toContain(`"seed":${seed}`);
+    expect(serializeExactJson(retry)).toContain(`"seed":${seed}`);
     expect(generationRemixFromJob(received)?.values.seed).toBe(seed);
     expect(harness.current.lastEventId).toBe(8);
     harness.unmount();

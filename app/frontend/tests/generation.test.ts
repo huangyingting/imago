@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { serializeJobSubmission } from "../src/lib/api";
+import { serializeExactJson } from "../src/lib/api";
 import type { ComposerOptions, Job, ModelBackend } from "../src/types/api";
 import {
   expectedOutputSize,
@@ -1424,9 +1424,9 @@ describe("validateGenerationForm", () => {
   });
 });
 
-describe("serializeJobSubmission", () => {
+describe("serializeExactJson", () => {
   it("preserves the full uint64 seed as an unquoted JSON integer", () => {
-    const serialized = serializeJobSubmission({
+    const serialized = serializeExactJson({
       prompt: "exact seed",
       params: { seed: BigInt(COMPOSER_LIMITS.max_seed) },
     });
