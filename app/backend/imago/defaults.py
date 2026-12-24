@@ -70,7 +70,6 @@ PIPELINE_DEFAULTS: MappingProxyType[str, Any] = MappingProxyType({
     "seed_variance_granularity": "values",
     "seed_variance_mask_percent": 0.0,
     "seed_variance_mask_starts_at": "beginning",
-    "prompt_adherence_strength": 0.0,
     "prompt_adherence_text_scale": 1.0,
     "negative_guidance_strength": 0.0,
     "negative_guidance_steps": 5,

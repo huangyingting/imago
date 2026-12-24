@@ -210,6 +210,7 @@ export interface JobSubmitParams {
   negative_prompt?: string;
   negative_guidance_strength?: number;
   negative_guidance_steps?: number;
+  prompt_adherence_strength?: number;
   cfg?: number;
   sampler?: Sampler;
   scheduler?: Scheduler;
@@ -313,6 +314,7 @@ export interface GenerationParams {
   negative_prompt: string;
   negative_guidance_strength: number;
   negative_guidance_steps: number;
+  prompt_adherence_strength?: number;
   cfg: number;
   sampler: Sampler;
   scheduler: Scheduler;
@@ -388,6 +390,7 @@ export interface WorkflowOption {
   cfg?: number | null;
   fixed_steps?: boolean;
   creative_adapters?: boolean;
+  unsupported?: string[];
 }
 
 export interface ModelComposerPolicy {
@@ -431,6 +434,7 @@ export interface ModelPresetOption {
   megapixels: number | null;
   long_side: number | null;
   negative_prompt: string | null;
+  prompt_adherence_strength?: number | null;
   loras: ModelPresetLoraOption[] | null;
   missing_loras?: string[];
   enhancement_preset: string | null;
@@ -465,6 +469,7 @@ export interface ModelBackend {
   default_steps: number;
   default_cfg: number;
   default_negative_prompt: string;
+  default_prompt_adherence_strength?: number;
   /** Whether the model reads `(concept:weight)` negative syntax; the
    * service rejects weighted negatives for models that do not. */
   weighted_negative_prompt: boolean;
@@ -582,6 +587,7 @@ export interface ComposerLimits {
   /** The format images with an alpha channel are written in. */
   alpha_output_format: OutputFormat;
   negative_guidance_strength: Required<NumericRange>;
+  prompt_adherence_strength: Required<NumericRange>;
   final_cleanup_strength: Required<NumericRange> & { recommended: number };
   restoration_strength: Required<NumericRange>;
   min_dlss5_input_side: number;

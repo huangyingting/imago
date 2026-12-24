@@ -904,6 +904,7 @@ describe("validateGenerationForm", () => {
       scheduler: "simple",
       negativeGuidanceStrength: "0",
       negativeGuidanceSteps: "5",
+      promptAdherenceStrength: "0",
       visualRelayMode: "fast",
       outputSubdir: "editorial/dusk",
       loras: [{ name: "grain.safetensors", strength: 0.65, triggers: [] }],
@@ -926,6 +927,7 @@ describe("validateGenerationForm", () => {
         scheduler: "simple",
         negative_guidance_strength: 0,
         negative_guidance_steps: 5,
+        prompt_adherence_strength: 0,
         final_cleanup: false,
         final_cleanup_strength: 0.4,
         restoration_mode: "off",
@@ -1983,6 +1985,7 @@ describe("validateGenerationSettings", () => {
         negative_prompt: "",
         negative_guidance_strength: 0,
         negative_guidance_steps: 5,
+        prompt_adherence_strength: 0.4,
         cfg: 1,
         sampler: "er_sde",
         scheduler: "simple",
@@ -2177,6 +2180,107 @@ describe("validateGenerationSettings", () => {
       .toBe("genre-period-epic");
     // Before the options load the value is sent as it is; the service decides.
     expect(validateGenerationForm(stale, "en-US").payload?.params?.prompt_style).toBe("period-cinema");
+  });
+
+  it("validates prompt_adherence_strength on Krea 2, forces 0 on disabled modes, and omits on other backends", () => {
+    const krea = backendFor(KREA2_MODEL);
+    const moss = backendFor(MOSS_MODEL);
+    const kreaBase = { ...COMPLETE_FORM, decodeVae: "", prompt: "Sunlit portrait" };
+
+    const valid = validateGenerationForm(
+      { ...kreaBase, promptAdherenceStrength: "0.4" },
+      "en-US",
+      { backend: krea, limits: COMPOSER_LIMITS },
+    );
+    expect(valid.errors).toEqual({});
+    expect(valid.payload?.params?.prompt_adherence_strength).toBe(0.4);
+
+    const outOfBounds = validateGenerationForm(
+      { ...kreaBase, promptAdherenceStrength: "2.5" },
+      "en-US",
+      { backend: krea, limits: COMPOSER_LIMITS },
+    );
+    expect(outOfBounds.errors.promptAdherenceStrength).toBe("Prompt adherence must be between 0 and 2.");
+
+    const fastWorkflow = validateGenerationForm(
+      {
+        ...kreaBase,
+        workflow: "fast",
+        steps: "4",
+        sampler: "euler",
+        scheduler: "simple",
+        promptAdherenceStrength: "0.4",
+      },
+      "en-US",
+      { backend: krea, limits: COMPOSER_LIMITS },
+    );
+    expect(fastWorkflow.errors).toEqual({});
+    expect(fastWorkflow.payload?.params?.prompt_adherence_strength).toBe(0);
+
+    const onMoss = validateGenerationForm(
+      {
+        ...kreaBase,
+        model: MOSS_MODEL,
+        steps: String(moss.default_steps),
+        cfg: String(moss.default_cfg),
+        sampler: moss.default_sampler,
+        scheduler: moss.default_scheduler,
+        width: "1440",
+        height: "1440",
+        loras: [],
+        promptAdherenceStrength: "0.4",
+      },
+      "en-US",
+      { backend: moss, limits: COMPOSER_LIMITS },
+    );
+    expect(onMoss.errors).toEqual({});
+    expect(onMoss.payload?.params?.prompt_adherence_strength).toBeUndefined();
+  });
+
+  it("allows negative guidance with a blank negative prompt when a prompt style provides negative_append", () => {
+    const krea = backendFor(KREA2_MODEL);
+    const styles = [{
+      id: "director-wong-kar-wai",
+      label: "Wong Kar-wai",
+      group: "Auteur Directors",
+      description: "",
+      prefix: "shot on 35mm",
+      suffix: "neon haze",
+      negative_append: "illustration, anime, 3D render",
+    }];
+
+    const withStyle = validateGenerationForm(
+      {
+        ...COMPLETE_FORM,
+        decodeVae: "",
+        prompt: "Rainy midnight diner",
+        negativePrompt: "",
+        promptStyle: "director-wong-kar-wai",
+        negativeGuidanceStrength: "0.15",
+        negativeGuidanceSteps: "5",
+      },
+      "en-US",
+      { backend: krea, limits: COMPOSER_LIMITS, promptStyles: styles },
+    );
+    expect(withStyle.errors).toEqual({});
+    expect(withStyle.payload?.params?.negative_guidance_strength).toBe(0.15);
+
+    const withoutStyle = validateGenerationForm(
+      {
+        ...COMPLETE_FORM,
+        decodeVae: "",
+        prompt: "Rainy midnight diner",
+        negativePrompt: "",
+        promptStyle: "off",
+        negativeGuidanceStrength: "0.15",
+        negativeGuidanceSteps: "5",
+      },
+      "en-US",
+      { backend: krea, limits: COMPOSER_LIMITS, promptStyles: styles },
+    );
+    expect(withoutStyle.errors.negativePrompt).toBe(
+      "Add a negative prompt when negative guidance is enabled.",
+    );
   });
 });
 

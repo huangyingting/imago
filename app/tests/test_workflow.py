@@ -241,7 +241,7 @@ def test_workflow_routes_style_references_through_the_ostris_protocol(
             42,
             8,
             "er_sde",
-            "simple",
+            "beta",
             ("hash-one", "hash-two"),
         ),
     ]

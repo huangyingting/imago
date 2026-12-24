@@ -1,4 +1,4 @@
-import { useEffect, type Dispatch, type RefObject, type SetStateAction } from "react";
+import { useEffect, useRef, type Dispatch, type RefObject, type SetStateAction } from "react";
 import type { ActiveVisualGuidanceSource, GenerationFormValues, VisualGuidanceSource } from "../../../lib/generation";
 import type {
   ComposerChoiceOption,
@@ -91,6 +91,7 @@ export function useGuidanceWorkflows({
     setPendingRecipeId,
     setRecipeMenuOpen,
   } = dialogs;
+  const promptAdherenceRestoreRef = useRef<string | null>(null);
 
   const preferredGuidanceMode = (): GuidanceCanvasMode =>
     structureReference && structureControlCapability?.available
@@ -145,6 +146,7 @@ export function useGuidanceWorkflows({
       // it when guidance turns off below would overwrite the new model's presets.
       styleReferenceRestoreRef.current = null;
       styleReferenceGuidanceRestoreRef.current = null;
+      promptAdherenceRestoreRef.current = null;
       setField("model", target.models[0]);
     }
     if (target?.canvas === "prompt") {
@@ -229,9 +231,20 @@ export function useGuidanceWorkflows({
       }
       if (styleReferenceEnabled) {
         setStyleReferenceMode(false);
+        promptAdherenceRestoreRef.current = null;
       }
       setVisualGuidanceSource("off");
-      dispatchForm({ type: "patch-fields", values: { visualRelayMode: "off" } });
+      const restorePromptAdherence = promptAdherenceRestoreRef.current;
+      promptAdherenceRestoreRef.current = null;
+      dispatchForm({
+        type: "patch-fields",
+        values: {
+          visualRelayMode: "off",
+          ...(restorePromptAdherence !== null
+            ? { promptAdherenceStrength: restorePromptAdherence }
+            : {}),
+        },
+      });
       return;
     }
 
@@ -240,17 +253,33 @@ export function useGuidanceWorkflows({
         ? { loras: styleReferenceRestoreRef.current.loras }
         : {};
     if (nextMode !== "style" && styleReferenceEnabled) {
+      if (
+        promptAdherenceRestoreRef.current === null &&
+        styleReferenceRestoreRef.current?.promptAdherenceStrength !== undefined
+      ) {
+        promptAdherenceRestoreRef.current =
+          styleReferenceRestoreRef.current.promptAdherenceStrength;
+      }
       styleReferenceRestoreRef.current = null;
       styleReferenceGuidanceRestoreRef.current = null;
+    } else if (
+      nextMode !== "style" &&
+      promptAdherenceRestoreRef.current === null &&
+      Number(latestValuesRef.current.promptAdherenceStrength) > 0
+    ) {
+      promptAdherenceRestoreRef.current =
+        latestValuesRef.current.promptAdherenceStrength;
     }
 
     const clearConflicting = latestValuesRef.current.tiledRedrawEnabled ||
-      Number(latestValuesRef.current.negativeGuidanceStrength) > 0;
+      Number(latestValuesRef.current.negativeGuidanceStrength) > 0 ||
+      Number(latestValuesRef.current.promptAdherenceStrength) > 0;
     const conflictPatch: Partial<GenerationFormValues> = clearConflicting
       ? {
           tiledRedrawEnabled: false,
           colorMatchEnabled: false,
           negativeGuidanceStrength: "0",
+          promptAdherenceStrength: "0",
           ...enhancementTypeFields(options?.enhancement.presets ?? [], {
             ...latestValuesRef.current,
             tiledRedrawEnabled: false,

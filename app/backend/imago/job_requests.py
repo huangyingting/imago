@@ -16,7 +16,7 @@ import torch
 from safetensors import SafetensorError
 
 from . import dlss5, loaders, restoration, visual_relay
-from .backends.base import BACKEND_TOGGLES, BackendDescriptor
+from .backends.base import BACKEND_TOGGLES, BackendDescriptor, features_off
 from .identity_references import InvalidIdentityReference
 from .image_output import ALPHA_OUTPUT_FORMAT, OUTPUT_EXTENSIONS
 from .output_paths import COMPARISON_OUTPUT_DIRECTORY, IDLE_OUTPUT_DIRECTORY
@@ -56,6 +56,7 @@ JOB_PARAMETER_NAMES = frozenset(
         "negative_prompt",
         "negative_guidance_strength",
         "negative_guidance_steps",
+        "prompt_adherence_strength",
         "cfg",
         "sampler",
         "scheduler",
@@ -136,7 +137,8 @@ def _model_id(
 REQUEST_CONFIG_FIELDS: dict[str, str] = {
     **{name: name for name in (
         "seed", "acceleration_mode", "width", "height", "steps", "batch_size", "negative_prompt",
-        "negative_guidance_strength", "negative_guidance_steps", "cfg", "scheduler", "visual_relay_mode",
+        "negative_guidance_strength", "negative_guidance_steps", "prompt_adherence_strength", "cfg",
+        "scheduler", "visual_relay_mode",
         "visual_relay_source_prefix", "visual_relay_target_prefix", "prompt_style", "prompt_prefix",
         "final_cleanup_strength", "restoration_mode", "restoration_strength", *BACKEND_TOGGLES,
     )},
@@ -1010,6 +1012,7 @@ _PARAMETER_PARSERS: dict[str, Callable[[object], Any]] = {
     "negative_prompt": _bounded_text("negative_prompt", MAX_PROMPT_LENGTH),
     "negative_guidance_strength": lambda raw: _number(raw, "negative_guidance_strength"),
     "negative_guidance_steps": _bounded_int("negative_guidance_steps", MAX_SAMPLING_STEPS),
+    "prompt_adherence_strength": lambda raw: _number(raw, "prompt_adherence_strength"),
     "cfg": lambda raw: _number(raw, "cfg"),
     "sampler": lambda raw: _text(raw, "params.sampler"),
     "scheduler": lambda raw: _text(raw, "params.scheduler"),
@@ -1047,6 +1050,7 @@ class JobParameters:
     negative_prompt: str | None = None
     negative_guidance_strength: float | None = None
     negative_guidance_steps: int | None = None
+    prompt_adherence_strength: float | None = None
     cfg: float | None = None
     sampler: str | None = None
     scheduler: str | None = None
@@ -1174,6 +1178,21 @@ class JobParameters:
             )
             if key in preset
         )
+        if option is not None and option.unsupported:
+            updates.update(features_off(option.unsupported))
+        elif (
+            not backend_changed
+            and selected_workflow != base.workflow
+            and selected_descriptor.implements("prompt_adherence")
+        ):
+            updates["prompt_adherence_strength"] = selected_descriptor.default_prompt_adherence_strength
+        effective_visual_relay = (
+            self.visual_relay_mode
+            if self.visual_relay_mode is not None
+            else updates.get("visual_relay_mode", base.visual_relay_mode)
+        )
+        if effective_visual_relay != "off":
+            updates.update(features_off(("prompt_adherence",)))
         updates.update(
             (field_name, value)
             for name, field_name in REQUEST_CONFIG_FIELDS.items()
@@ -1207,6 +1226,7 @@ class JobParameters:
         # takes stays while it decodes the model's latents (``apply_recipe``).
         updates: dict[str, Any] = {
             **descriptor.settings_it_lacks(),
+            "prompt_adherence_strength": descriptor.default_prompt_adherence_strength,
             "workflow": "standard",
             # LoRAs are trained for one family.
             "loras": [],
@@ -1310,6 +1330,11 @@ class JobParameters:
             "negative_prompt": cfg.negative_prompt,
             "negative_guidance_strength": cfg.negative_guidance_strength,
             "negative_guidance_steps": cfg.negative_guidance_steps,
+            **(
+                {"prompt_adherence_strength": cfg.prompt_adherence_strength}
+                if foundation_descriptor.implements("prompt_adherence")
+                else {}
+            ),
             "cfg": denoise.cfg,
             "sampler": denoise.sampler,
             "scheduler": denoise.scheduler,

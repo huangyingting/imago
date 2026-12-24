@@ -201,7 +201,7 @@ def test_descriptor_discovery_does_not_instantiate_runtimes(isolated_registry):
 @pytest.mark.parametrize(
     ("backend_id", "sampler", "scheduler"),
     [
-        ("krea2", "er_sde", "simple"),
+        ("krea2", "er_sde", "beta"),
         ("moss_image", "er_sde", "beta"),
         ("moss_image_dmd", "euler", "moss"),
     ],

@@ -349,6 +349,7 @@ export function ImageDetailDrawer({
           // the edit model (mirrors the Studio's model-switch reset).
           loras: [],
           negativeGuidanceStrength: "0",
+          promptAdherenceStrength: "0",
           workflow: "standard",
           visualRelayMode: "off",
           editMode: mode,

@@ -23,7 +23,11 @@ DEFAULT_PROFILE_REVISION = 1
 
 def _sampling(descriptor: BackendDescriptor, model: str) -> dict[str, Any]:
     """Base-profile sampling values taken from ``model``'s own preset."""
-    return {"dit-model": model, **descriptor.sampling_preset()}
+    return {
+        "dit-model": model,
+        **descriptor.sampling_preset(),
+        "prompt-adherence-strength": descriptor.default_prompt_adherence_strength,
+    }
 
 
 _DEFAULT_BUNDLE = default_bundle()
@@ -120,7 +124,6 @@ _BASE_VALUES = {
         "seed-variance-granularity",
         "seed-variance-mask-percent",
         "seed-variance-mask-starts-at",
-        "prompt-adherence-strength",
         "prompt-adherence-text-scale",
         "negative-guidance-strength",
         "negative-guidance-steps",
@@ -227,6 +230,7 @@ _BASE_PROFILES: dict[str, dict[int, BaseProfile]] = {
                 **_BASE_VALUES,
                 "visual-relay-mode": _DEFAULT_VISUAL_RELAY_MODE,
                 "dit-model": _DEFAULT_BUNDLE.model,
+                "prompt-adherence-strength": 0.0,
                 "loras": [],
             },
         ),

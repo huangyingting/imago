@@ -50,7 +50,10 @@ IDENTITY_ADAPTER_ID = "protocol.identity"
 #: The flow-matching shift of every Krea 2 schedule.
 SHIFT = 1.15
 
-STANDARD = WorkflowOption("standard", "Standard", steps=8, sampler="er_sde", scheduler="simple", cfg=1.0)
+#: Zero-cost prompt adherence conditioning strength tuned on H100 NVL (issue #263).
+DEFAULT_PROMPT_ADHERENCE_STRENGTH = 0.4
+
+STANDARD = WorkflowOption("standard", "Standard", steps=8, sampler="er_sde", scheduler="beta", cfg=1.0)
 FAST_STEPS = 4
 EXPLORE_STEPS = 8
 #: Guidance and conditioning shaping the fixed programs were not tuned with.
@@ -146,6 +149,7 @@ STRUCTURE = ReferenceMode(
             "Also use Identity guidance and a clean source latent to retain the subject more closely.",
         ),
     },
+    settings={"prompt_adherence_strength": 0.0, "prompt_adherence_text_scale": 1.0},
 )
 VISUAL_RELAY_MODES = {
     "fast": VisualRelayMode("Fast", "Faster. Preserves composition with a reference image and depth guidance."),
@@ -158,8 +162,9 @@ MODEL_PRESETS = (
         id="detail-4k",
         label="Detail · 4K (SeedVR2 + Blend)",
         description=(
-            "Recommended default for crisp 4K output: tuned 8-step ER-SDE/simple 2K base "
-            "paired with SeedVR2 + Blend 4K finishing for sharp textures and natural detail."
+            "Recommended default for highest-detail 4K output: tuned 8-step ER-SDE/beta 2K base "
+            "(2048px long side) with zero-cost prompt adherence (0.4), paired with SeedVR2 + Blend "
+            "4K finishing for sharp textures and faithful lighting."
         ),
         workflow=STANDARD.id,
         steps=STANDARD.steps,
@@ -167,14 +172,33 @@ MODEL_PRESETS = (
         sampler=STANDARD.sampler,
         scheduler=STANDARD.scheduler,
         long_side=2048,
+        prompt_adherence_strength=DEFAULT_PROMPT_ADHERENCE_STRENGTH,
+        enhancement_preset="seedvr2-blend",
+    ),
+    ModelPreset(
+        id="fast-4k",
+        label="Fast · 4K (1664px + SeedVR2)",
+        description=(
+            "Speed-optimized 4K pipeline: 8-step ER-SDE/beta at 1664px long side with zero-cost "
+            "prompt adherence (0.4) plus SeedVR2 + Blend 4K finishing. ~34% faster base render "
+            "with near-identical 4K output quality."
+        ),
+        workflow=STANDARD.id,
+        steps=STANDARD.steps,
+        cfg=STANDARD.cfg,
+        sampler=STANDARD.sampler,
+        scheduler=STANDARD.scheduler,
+        long_side=1664,
+        prompt_adherence_strength=DEFAULT_PROMPT_ADHERENCE_STRENGTH,
         enhancement_preset="seedvr2-blend",
     ),
     ModelPreset(
         id="standard-2k",
         label="Standard · 2K base",
         description=(
-            "Tuned 8-step ER-SDE/simple 2K baseline (2048px long side) without 4K upscaling. "
-            "Balanced speed and quality for everyday 2K renders and LoRA workflows."
+            "Tuned 8-step ER-SDE/beta 2K baseline (2048px long side) with zero-cost prompt "
+            "adherence (0.4) and no 4K upscaling. Balanced speed and sharpness for everyday "
+            "2K renders and LoRA workflows."
         ),
         workflow=STANDARD.id,
         steps=STANDARD.steps,
@@ -182,6 +206,7 @@ MODEL_PRESETS = (
         sampler=STANDARD.sampler,
         scheduler=STANDARD.scheduler,
         long_side=2048,
+        prompt_adherence_strength=DEFAULT_PROMPT_ADHERENCE_STRENGTH,
         enhancement_preset=BASE_ONLY_PRESET,
     ),
     ModelPreset(
@@ -197,6 +222,7 @@ MODEL_PRESETS = (
         sampler=FAST.sampler,
         scheduler=FAST.scheduler,
         long_side=2048,
+        prompt_adherence_strength=0.0,
         enhancement_preset=BASE_ONLY_PRESET,
     ),
     ModelPreset(
@@ -212,6 +238,7 @@ MODEL_PRESETS = (
         sampler=EXPLORE.sampler,
         scheduler=EXPLORE.scheduler,
         long_side=2048,
+        prompt_adherence_strength=0.0,
         loras=(),
         enhancement_preset=BASE_ONLY_PRESET,
     ),
@@ -235,21 +262,26 @@ TRANSLATIONS = {
         VISUAL_RELAY_MODES["fidelity"].description: "速度较慢；增加身份引导，更准确地保留主体。",
         MODEL_PRESETS[0].label: "细节 · 4K（SeedVR2 + 混合）",
         MODEL_PRESETS[0].description: (
-            "推荐默认 4K 细节方案：调优 8 步 ER-SDE/simple 2K 底图搭配 SeedVR2 混合 4K 输出，"
-            "纹理锐利自然。"
+            "推荐默认高细节 4K 方案：调优 8 步 ER-SDE/beta 原生 2K 底图（2048px 长边）"
+            "叠加零耗时提示词遵循增强（0.4），搭配 SeedVR2 + 混合 4K 输出，纹理锐利、光影扎实。"
         ),
-        MODEL_PRESETS[1].label: "标准 · 2K 底图",
+        MODEL_PRESETS[1].label: "快速 · 4K（1664px + SeedVR2）",
         MODEL_PRESETS[1].description: (
-            "调优 8 步 ER-SDE/simple 原生 2K 基线（2048px 长边，无后期放大），"
-            "适合日常 2K 出图与常规 LoRA 搭配。"
+            "速度优先 4K 方案：8 步 ER-SDE/beta 在 1664px 长边叠加零耗时提示词遵循增强（0.4），"
+            "再经 SeedVR2 + 混合放大至 4K；底图提速约 34%，4K 观感接近 2K 底图方案。"
         ),
-        MODEL_PRESETS[2].label: "极速 · 4 步草稿",
+        MODEL_PRESETS[2].label: "标准 · 2K 底图",
         MODEL_PRESETS[2].description: (
+            "调优 8 步 ER-SDE/beta 原生 2K 基线（2048px 长边，零耗时提示词遵循 0.4，无后期放大），"
+            "兼顾速度与质感，适合日常 2K 出图与常规 LoRA 搭配。"
+        ),
+        MODEL_PRESETS[3].label: "极速 · 4 步草稿",
+        MODEL_PRESETS[3].description: (
             "固定 4 步蒸馏 Euler/simple 极速草稿（2048px 长边，无放大），"
             "渲染耗时减半，适合快速探索构图与提示词。"
         ),
-        MODEL_PRESETS[3].label: "探索 · 8 步多样化",
-        MODEL_PRESETS[3].description: (
+        MODEL_PRESETS[4].label: "探索 · 8 步多样化",
+        MODEL_PRESETS[4].description: (
             "固定 8 步 SDA 多样化采样（不加载创意 LoRA），显著拓宽不同随机种子间的视觉与构图变化，"
             "适合创意发散。"
         ),
@@ -671,6 +703,7 @@ DESCRIPTOR = BackendDescriptor(
     default_scheduler=STANDARD.scheduler,
     default_steps=STANDARD.steps,
     default_cfg=STANDARD.cfg,
+    default_prompt_adherence_strength=DEFAULT_PROMPT_ADHERENCE_STRENGTH,
     composer=ComposerPolicy(
         steps_min=6, steps_max=12,
         workflow_param="workflow", workflow_label="Sampling",
