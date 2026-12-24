@@ -264,6 +264,48 @@
         },
         "seed_strategy": "incremental",
         "draft": true
+      },
+      "preview": {
+        "kind": "multi_shot",
+        "aspect_ratio": "1:1",
+        "input": {
+          "file": "input.webp",
+          "label": "Product ref",
+          "i18n": {
+            "zh-CN": {
+              "label": "商品原图"
+            }
+          }
+        },
+        "frames": [
+          {
+            "file": "shot1.webp",
+            "label": "White Hero",
+            "i18n": {
+              "zh-CN": {
+                "label": "纯白主图"
+              }
+            }
+          },
+          {
+            "file": "shot2.webp",
+            "label": "Marble Pedestal",
+            "i18n": {
+              "zh-CN": {
+                "label": "石膏展台"
+              }
+            }
+          },
+          {
+            "file": "shot3.webp",
+            "label": "Lifestyle Flatlay",
+            "i18n": {
+              "zh-CN": {
+                "label": "生活场景"
+              }
+            }
+          }
+        ]
       }
     },
     {
@@ -389,6 +431,28 @@
         "seed_strategy": "fixed",
         "draft": true,
         "reference_resolution": 1536
+      },
+      "preview": {
+        "kind": "before_after",
+        "aspect_ratio": "1:1",
+        "before": {
+          "file": "before.webp",
+          "label": "Flat light",
+          "i18n": {
+            "zh-CN": {
+              "label": "普通实拍"
+            }
+          }
+        },
+        "after": {
+          "file": "after.webp",
+          "label": "Rim relit",
+          "i18n": {
+            "zh-CN": {
+              "label": "棚拍精修打光"
+            }
+          }
+        }
       }
     }
   ]

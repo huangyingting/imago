@@ -23,6 +23,7 @@ from ..workflow_templates import (
     WorkflowTemplateNotFoundError,
     eligible_models_for_template,
     recommend_model_for_template,
+    resolve_template_preview_path,
 )
 from ..workflow_runs import (
     attach_workflow_job_ids,
@@ -82,6 +83,31 @@ class WorkflowRoutes:
         payload["eligible_models"] = eligible
         payload["recommended_model"] = recommended
         return payload
+
+    def _get_workflow_template_preview(self, target: Any, parts: list[str]) -> None:
+        if target.query:
+            self._error(
+                HTTPStatus.NOT_FOUND,
+                "workflow_template_preview_not_found",
+                "template preview not found",
+            )
+            return
+        try:
+            path, content_type = resolve_template_preview_path(parts[2], parts[4])
+        except WorkflowTemplateNotFoundError:
+            self._error(
+                HTTPStatus.NOT_FOUND,
+                "workflow_template_preview_not_found",
+                "template preview not found",
+            )
+            return
+        stat = path.stat()
+        self._file(
+            path,
+            content_type,
+            cache_control="public, max-age=31536000, immutable",
+            etag=f'"{parts[2]}-{parts[4]}-{stat.st_size}-{stat.st_mtime_ns}"',
+        )
 
     def _get_workflow_templates(self, target: Any, parts: list[str]) -> None:
         if target.query:

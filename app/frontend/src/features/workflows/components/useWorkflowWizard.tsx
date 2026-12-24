@@ -3,6 +3,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useI18n } from "../../../i18n";
 import { api, errorMessage, exactSeed } from "../../../lib/api";
 import type {
+  IdentityReference,
+  ImageQualityReport,
   WorkflowRunPreview,
   WorkflowRunSettings,
   WorkflowRunSubmission,
@@ -69,6 +71,29 @@ export function useWorkflowWizard({
   const [slotBindings, setSlotBindings] = useState<Record<string, string[]>>(
     {},
   );
+  const [uploadedQualityById, setUploadedQualityById] = useState<
+    Record<string, ImageQualityReport>
+  >({});
+  const recordReferenceQuality = useCallback((refs: IdentityReference[]) => {
+    setUploadedQualityById((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      for (const ref of refs) {
+        if (ref.quality) {
+          next[ref.id] = ref.quality;
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, []);
+  const referenceQualityById = useMemo(() => {
+    const merged: Record<string, ImageQualityReport> = {};
+    for (const ref of recentReferences) {
+      if (ref.quality) merged[ref.id] = ref.quality;
+    }
+    return { ...merged, ...uploadedQualityById };
+  }, [recentReferences, uploadedQualityById]);
   const [variableValues, setVariableValues] = useState<Record<string, string>>(
     {},
   );
@@ -194,6 +219,7 @@ export function useWorkflowWizard({
           for (const ref of response.references) {
             onReferenceUploaded(ref);
           }
+          recordReferenceQuality(response.references);
           const boundIds = response.references.map((ref) => ref.id);
           initializeTemplateState(template, {
             slots: boundIds.length > 0 ? { [primarySlot.key]: boundIds } : {},
@@ -470,6 +496,7 @@ export function useWorkflowWizard({
             : await api.uploadEditReference(blob, uploadKind);
         uploadedIds.push(response.reference.id);
         onReferenceUploaded(response.reference);
+        recordReferenceQuality([response.reference]);
       }
       setSlotBindings((prev) => ({
         ...prev,
@@ -644,6 +671,8 @@ export function useWorkflowWizard({
     setSelectedTemplateId,
     slotBindings,
     setSlotBindings,
+    referenceQualityById,
+    recordReferenceQuality,
     variableValues,
     setVariableValues,
     uploadingSlot,

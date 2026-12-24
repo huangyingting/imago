@@ -48,6 +48,48 @@
         },
         "seed_strategy": "incremental",
         "draft": true
+      },
+      "preview": {
+        "kind": "multi_shot",
+        "aspect_ratio": "4:5",
+        "input": {
+          "file": "input.webp",
+          "label": "Model + Product",
+          "i18n": {
+            "zh-CN": {
+              "label": "模特+商品"
+            }
+          }
+        },
+        "frames": [
+          {
+            "file": "shot1.webp",
+            "label": "Line 1 · Close-up",
+            "i18n": {
+              "zh-CN": {
+                "label": "第1行 · 特写种草"
+              }
+            }
+          },
+          {
+            "file": "shot2.webp",
+            "label": "Line 2 · Vanity",
+            "i18n": {
+              "zh-CN": {
+                "label": "第2行 · 梳妆台"
+              }
+            }
+          },
+          {
+            "file": "shot3.webp",
+            "label": "Line 3 · Sunlit",
+            "i18n": {
+              "zh-CN": {
+                "label": "第3行 · 阳光露台"
+              }
+            }
+          }
+        ]
       }
     }
   ]

@@ -1051,6 +1051,64 @@ const EN_US = {
     "Fast drafts ready — promote winners to 4K ({count})",
   "Promote {count} to 4K": "Promote {count} to 4K",
   "Promote all to 4K": "Promote all to 4K",
+  "Very low image resolution": "Very low image resolution",
+  "Upload a photo at least 768px on its longest side so faces, text, and surface details stay sharp.":
+    "Upload a photo at least 768px on its longest side so faces, text, and surface details stay sharp.",
+  "Modest image resolution": "Modest image resolution",
+  "Works for quick drafts, though 1024px or larger produces cleaner identity and fabric texture.":
+    "Works for quick drafts, though 1024px or larger produces cleaner identity and fabric texture.",
+  "High-resolution input scaled to working base":
+    "High-resolution input scaled to working base",
+  "Editing runs on a fast base canvas (<=2048px); use Finish 4K on your favorite result afterward.":
+    "Editing runs on a fast base canvas (<=2048px); use Finish 4K on your favorite result afterward.",
+  "Extreme aspect ratio": "Extreme aspect ratio",
+  "Very narrow or wide panoramas can stretch composition; cropping closer to 1:1–2:3 gives steadier results.":
+    "Very narrow or wide panoramas can stretch composition; cropping closer to 1:1–2:3 gives steadier results.",
+  "Transparent background detected": "Transparent background detected",
+  "Ideal for product cutouts and compositing; standard photo edits will synthesize a full background.":
+    "Ideal for product cutouts and compositing; standard photo edits will synthesize a full background.",
+  "Image looks nearly uniform or blank": "Image looks nearly uniform or blank",
+  "Check that the right photo was uploaded—blank or solid-color inputs cannot guide structure or identity.":
+    "Check that the right photo was uploaded—blank or solid-color inputs cannot guide structure or identity.",
+  "Photo appears soft or out of focus": "Photo appears soft or out of focus",
+  "A sharper source photo preserves facial likeness, typography, and fine details much more reliably.":
+    "A sharper source photo preserves facial likeness, typography, and fine details much more reliably.",
+  "Photo is very dark": "Photo is very dark",
+  "Severe underexposure hides shadow detail; a brighter input helps the model read subjects accurately.":
+    "Severe underexposure hides shadow detail; a brighter input helps the model read subjects accurately.",
+  "Photo highlights look blown out": "Photo highlights look blown out",
+  "Overexposed areas lose texture; a more balanced exposure produces more natural lighting.":
+    "Overexposed areas lose texture; a more balanced exposure produces more natural lighting.",
+  "Low contrast or hazy photo": "Low contrast or hazy photo",
+  "Consider using Old Photo Restoration first or providing a clearer shot for stronger subject separation.":
+    "Consider using Old Photo Restoration first or providing a clearer shot for stronger subject separation.",
+  "Mask has no painted region": "Mask has no painted region",
+  "Paint over the target area you want edited before running the workflow.":
+    "Paint over the target area you want edited before running the workflow.",
+  "Mask covers the entire image": "Mask covers the entire image",
+  "Leave surrounding areas unmasked if you only intend to modify a local region.":
+    "Leave surrounding areas unmasked if you only intend to modify a local region.",
+  "Image quality needs attention": "Image quality needs attention",
+  "Image quality tip": "Image quality tip",
+  "Input note": "Input note",
+  "{title} before and after preview": "{title} before and after preview",
+  "Before": "Before",
+  "After": "After",
+  "Hover to compare": "Hover to compare",
+  "{title} multi-shot preview": "{title} multi-shot preview",
+  "{count} preview shots": "{count} preview shots",
+  "Input reference": "Input reference",
+  "Input": "Input",
+  "Scaled 4K input ({origW}×{origH}) down to a fast {baseW}×{baseH} working canvas. Finish in 4K once your edits look right.":
+    "Scaled 4K input ({origW}×{origH}) down to a fast {baseW}×{baseH} working canvas. Finish in 4K once your edits look right.",
+  "High-res input scaled for fast editing":
+    "High-res input scaled for fast editing",
+  "Turn depth {depth} — after several chained edits, small details can drift. Branch from Original or an earlier turn to stay sharp.":
+    "Turn depth {depth} — after several chained edits, small details can drift. Branch from Original or an earlier turn to stay sharp.",
+  "Retry with new seed": "Retry with new seed",
+  "Retried from #{index}": "Retried from #{index}",
+  "Could not retry turn": "Could not retry turn",
+  "Depth {depth}": "Depth {depth}",
 } as const;
 
 export type MessageKey = keyof typeof EN_US;
@@ -2065,6 +2123,62 @@ const ZH_CN: Record<MessageKey, string> = {
     "底图样片已就绪——可将满意成片一键升至 4K（共 {count} 张）",
   "Promote {count} to 4K": "所选 {count} 张升 4K",
   "Promote all to 4K": "全部升 4K",
+  "Very low image resolution": "图片分辨率过低",
+  "Upload a photo at least 768px on its longest side so faces, text, and surface details stay sharp.":
+    "建议上传长边不低于 768px 的图片，以便五官、文字与材质细节保持清晰。",
+  "Modest image resolution": "图片分辨率偏小",
+  "Works for quick drafts, though 1024px or larger produces cleaner identity and fabric texture.":
+    "可用于快速草稿，但 1024px 以上原图的人物还原和材质表现会更稳定。",
+  "High-resolution input scaled to working base": "高分辨率原图已缩放为高速底图",
+  "Editing runs on a fast base canvas (<=2048px); use Finish 4K on your favorite result afterward.":
+    "修图默认在 ≤2048px 的高速底图画布上进行，满意后再一键精修输出 4K。",
+  "Extreme aspect ratio": "画面宽高比过于极端",
+  "Very narrow or wide panoramas can stretch composition; cropping closer to 1:1–2:3 gives steadier results.":
+    "过窄或过宽的画幅容易导致构图拉伸，建议裁切至接近 1:1～2:3 比例以获得更稳的效果。",
+  "Transparent background detected": "检测到透明通道背景",
+  "Ideal for product cutouts and compositing; standard photo edits will synthesize a full background.":
+    "适合商品抠图与合成；若进行常规修图，模型会自动补全完整背景。",
+  "Image looks nearly uniform or blank": "图片几乎为纯色或空白",
+  "Check that the right photo was uploaded—blank or solid-color inputs cannot guide structure or identity.":
+    "请确认是否传错了文件——空白或纯色图片无法提供有效的结构与人物参考。",
+  "Photo appears soft or out of focus": "图片偏模糊或失焦",
+  "A sharper source photo preserves facial likeness, typography, and fine details much more reliably.":
+    "更清晰的原图能显著提升人物五官一致性、文字清晰度与局部细节稳定性。",
+  "Photo is very dark": "图片整体偏暗",
+  "Severe underexposure hides shadow detail; a brighter input helps the model read subjects accurately.":
+    "严重欠曝会丢失暗部信息，适当提亮或换用曝光正常的照片效果更佳。",
+  "Photo highlights look blown out": "图片高光过曝",
+  "Overexposed areas lose texture; a more balanced exposure produces more natural lighting.":
+    "大面积过曝区域缺少纹理细节，曝光均衡的原图光影还原会更自然。",
+  "Low contrast or hazy photo": "图片对比度偏低或偏灰雾",
+  "Consider using Old Photo Restoration first or providing a clearer shot for stronger subject separation.":
+    "建议先使用「老照片修复」模板去雾提清，或换用对比度更分明的照片。",
+  "Mask has no painted region": "蒙版尚未涂抹有效区域",
+  "Paint over the target area you want edited before running the workflow.":
+    "请先用画笔涂抹需要修改的目标区域，再运行模板。",
+  "Mask covers the entire image": "蒙版覆盖了整张图片",
+  "Leave surrounding areas unmasked if you only intend to modify a local region.":
+    "若只需局部修改，请保留周围区域不涂抹，以免影响不需要改动的部分。",
+  "Image quality needs attention": "图片质量提示（需关注）",
+  "Image quality tip": "图片质量建议",
+  "Input note": "输入说明",
+  "{title} before and after preview": "{title} 修改前后对比预览",
+  "Before": "原图",
+  "After": "效果",
+  "Hover to compare": "悬停对比前后",
+  "{title} multi-shot preview": "{title} 多镜头效果预览",
+  "{count} preview shots": "{count} 组示例效果",
+  "Input reference": "输入参考图",
+  "Input": "原图",
+  "Scaled 4K input ({origW}×{origH}) down to a fast {baseW}×{baseH} working canvas. Finish in 4K once your edits look right.":
+    "已将 4K 原图（{origW}×{origH}）高质量缩放至 {baseW}×{baseH} 底图画布以加速多轮修图，满意后再一键升 4K。",
+  "High-res input scaled for fast editing": "高分辨率原图已缩放为高速底图",
+  "Turn depth {depth} — after several chained edits, small details can drift. Branch from Original or an earlier turn to stay sharp.":
+    "当前已连续修改 {depth} 轮——多轮串行编辑后细节可能产生累积漂移，建议从原图或较早轮次分叉以保持清晰。",
+  "Retry with new seed": "换种子重试",
+  "Retried from #{index}": "重试自第 {index} 轮",
+  "Could not retry turn": "重试该轮失败",
+  "Depth {depth}": "第 {depth} 层",
 };
 
 const MESSAGES: Record<Locale, Record<MessageKey, string>> = {

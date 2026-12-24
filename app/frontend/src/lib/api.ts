@@ -17,6 +17,7 @@ import type {
   GenerationDefaults,
   PromoteEditTurnRequest,
   PromoteEditTurnResponse,
+  RetryEditTurnRequest,
   RecipeDraft,
   RecipeResponse,
   RecipesResponse,
@@ -918,6 +919,23 @@ export const api = {
   ): Promise<PromoteEditTurnResponse> {
     return requestJson(
       `/v1/edit-sessions/${encodeURIComponent(sessionId)}/turns/${encodeURIComponent(turnId)}/promote`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: serializeExactJson(payload),
+        signal,
+      },
+    );
+  },
+
+  retryEditTurn(
+    sessionId: string,
+    turnId: string,
+    payload: RetryEditTurnRequest = {},
+    signal?: AbortSignal,
+  ): Promise<SubmitEditTurnResponse> {
+    return requestJson(
+      `/v1/edit-sessions/${encodeURIComponent(sessionId)}/turns/${encodeURIComponent(turnId)}/retry`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },

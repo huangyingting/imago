@@ -3,6 +3,7 @@ import { AlertCircle, ArrowRight, Copy, Download, Pencil, Sparkles, Trash2 } fro
 import { serviceLabel, useI18n, type Translate } from "../../../i18n";
 import type { ModelBackend, WorkflowTemplate } from "../../../types/api";
 import { modelDisplayName, shotLabel, slotLabel, templateDescription, templateTitle } from "../domain";
+import { TemplatePreviewMedia } from "./TemplatePreviewMedia";
 
 function modeBadgeText(
   template: WorkflowTemplate,
@@ -61,6 +62,9 @@ export function TemplateCard({
       key={template.id}
       className={`workflow-card ${unavailable ? "is-unavailable" : ""}`}
     >
+      {template.preview && (
+        <TemplatePreviewMedia preview={template.preview} title={title} />
+      )}
       <div className="workflow-card__top">
         <span className="workflow-badge">
           {serviceLabel(categoryLabel, locale, t)}

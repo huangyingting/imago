@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
+import { ImageQualityNotice } from "../../components/ImageQualityNotice";
 import { serviceLabel, useI18n } from "../../i18n";
 import type {
   ComposerOptions,
@@ -141,6 +142,27 @@ export function EditCompareStage({
             )}
           </span>
         </div>
+      )}
+
+      {!session.base_recovered && session.source_downscaled && (
+        <div className="edit-stage__banner" role="status">
+          <Info size={15} aria-hidden="true" />
+          <span>
+            {t(
+              "Scaled 4K input ({origW}×{origH}) down to a fast {baseW}×{baseH} working canvas. Finish in 4K once your edits look right.",
+              {
+                baseW: session.source_width ?? "?",
+                baseH: session.source_height ?? "?",
+                origW: session.original_width ?? "?",
+                origH: session.original_height ?? "?",
+              },
+            )}
+          </span>
+        </div>
+      )}
+
+      {session.source_quality && (
+        <ImageQualityNotice compact quality={session.source_quality} />
       )}
 
       <div className="edit-stage__toolbar">

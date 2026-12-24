@@ -13,8 +13,18 @@
       "category": "cutout",
       "execution_mode": "per_image",
       "required_reference_mode": "remove_background",
-      "produces": ["cutout", "product"],
-      "accepts": ["photo", "product", "portrait", "restored", "character", "any"],
+      "produces": [
+        "cutout",
+        "product"
+      ],
+      "accepts": [
+        "photo",
+        "product",
+        "portrait",
+        "restored",
+        "character",
+        "any"
+      ],
       "slots": [
         {
           "key": "photo",
@@ -38,7 +48,31 @@
       "defaults": {
         "use_source_size": true,
         "output_format": "png",
-        "seed_strategy": "fixed"
+        "seed_strategy": "fixed",
+        "draft": false
+      },
+      "preview": {
+        "kind": "before_after",
+        "aspect_ratio": "1:1",
+        "before": {
+          "file": "before.webp",
+          "label": "Original",
+          "i18n": {
+            "zh-CN": {
+              "label": "原图"
+            }
+          }
+        },
+        "after": {
+          "file": "after.webp",
+          "label": "RGBA Cutout",
+          "i18n": {
+            "zh-CN": {
+              "label": "透明底抠图"
+            }
+          }
+        },
+        "transparent": true
       }
     }
   ]

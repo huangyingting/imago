@@ -326,6 +326,9 @@ class ReferenceMode:
     prompt_reference_template: str = ""
     #: The result keeps an alpha channel, so it is saved as PNG.
     alpha_output: bool = False
+    #: Reference images are encoded through a multimodal vision encoder in
+    #: addition to latent tokens (stronger semantic/multi-subject grounding).
+    vision_conditioned: bool = False
     #: Configuration the mode fixes when a request selects it.
     settings: Mapping[str, Any] = field(default_factory=dict)
     #: Which configured LoRAs the mode keeps, judged by their catalog entry;
@@ -351,6 +354,7 @@ class ReferenceMode:
             "default_prompt": self.default_prompt,
             "prompt_reference_template": self.prompt_reference_template,
             "alpha_output": self.alpha_output,
+            "vision_conditioned": self.vision_conditioned,
             "keeps_loras": self.keeps_lora is None,
             # What selecting the mode fixes, so clients apply and check it.
             "settings": dict(self.settings),

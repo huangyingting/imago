@@ -50,6 +50,28 @@
         "seed_strategy": "fixed",
         "draft": true,
         "reference_resolution": 1536
+      },
+      "preview": {
+        "kind": "before_after",
+        "aspect_ratio": "4:5",
+        "before": {
+          "file": "before.webp",
+          "label": "Original scan",
+          "i18n": {
+            "zh-CN": {
+              "label": "修复前原照"
+            }
+          }
+        },
+        "after": {
+          "file": "after.webp",
+          "label": "Restored",
+          "i18n": {
+            "zh-CN": {
+              "label": "修复还原"
+            }
+          }
+        }
       }
     },
     {
@@ -104,6 +126,28 @@
         "seed_strategy": "fixed",
         "draft": true,
         "reference_resolution": 1536
+      },
+      "preview": {
+        "kind": "before_after",
+        "aspect_ratio": "4:5",
+        "before": {
+          "file": "before.webp",
+          "label": "Original",
+          "i18n": {
+            "zh-CN": {
+              "label": "精修前"
+            }
+          }
+        },
+        "after": {
+          "file": "after.webp",
+          "label": "Cleaned",
+          "i18n": {
+            "zh-CN": {
+              "label": "无损去瑕"
+            }
+          }
+        }
       }
     },
     {
@@ -201,6 +245,28 @@
         "seed_strategy": "fixed",
         "draft": true,
         "reference_resolution": 1536
+      },
+      "preview": {
+        "kind": "before_after",
+        "aspect_ratio": "4:5",
+        "before": {
+          "file": "before.webp",
+          "label": "Monochrome",
+          "i18n": {
+            "zh-CN": {
+              "label": "泛黄原照"
+            }
+          }
+        },
+        "after": {
+          "file": "after.webp",
+          "label": "Colorized",
+          "i18n": {
+            "zh-CN": {
+              "label": "自然上色"
+            }
+          }
+        }
       }
     },
     {
@@ -273,6 +339,28 @@
         "seed_strategy": "fixed",
         "draft": true,
         "reference_resolution": 1536
+      },
+      "preview": {
+        "kind": "before_after",
+        "aspect_ratio": "4:3",
+        "before": {
+          "file": "before.webp",
+          "label": "Crowded",
+          "i18n": {
+            "zh-CN": {
+              "label": "消除前"
+            }
+          }
+        },
+        "after": {
+          "file": "after.webp",
+          "label": "Decluttered",
+          "i18n": {
+            "zh-CN": {
+              "label": "路人杂物消除"
+            }
+          }
+        }
       }
     },
     {
@@ -391,6 +479,28 @@
         "seed_strategy": "fixed",
         "draft": true,
         "reference_resolution": 1536
+      },
+      "preview": {
+        "kind": "before_after",
+        "aspect_ratio": "4:3",
+        "before": {
+          "file": "before.webp",
+          "label": "Midday",
+          "i18n": {
+            "zh-CN": {
+              "label": "原图光照"
+            }
+          }
+        },
+        "after": {
+          "file": "after.webp",
+          "label": "Blue hour",
+          "i18n": {
+            "zh-CN": {
+              "label": "蓝调暮色重塑"
+            }
+          }
+        }
       }
     }
   ]

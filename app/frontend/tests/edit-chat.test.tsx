@@ -335,4 +335,122 @@ describe("EditView conversational editing", () => {
 
     harness.unmount();
   });
+
+  it("shows 4K downscale banner, quality notice, depth warning, and calls retryEditTurn", async () => {
+    const deepTurn = {
+      id: "turn-4",
+      index: 4,
+      parent_turn_id: "turn-3",
+      retried_from_turn_id: null,
+      chain_depth: 4,
+      instruction: "Add soft sunset rim light",
+      compiled_prompt: "Add soft sunset rim light",
+      extra_reference_ids: [],
+      input_reference_id: "ref-turn-3",
+      model: "qwen_image/qwen-image-2.1__bf16.safetensors",
+      mode: "instruction",
+      reference_resolution: 1536,
+      steps: 25,
+      draft: true,
+      toggles: {},
+      seed: 100,
+      job_id: "job-t4",
+      state: "succeeded" as const,
+      error: null,
+      outputs: [],
+      result_image_id: "img-t4",
+      result_reference_id: "ref-t4",
+      created_at: "2026-04-12T00:04:00Z",
+      finished_at: "2026-04-12T00:04:10Z",
+      promoted_jobs: [],
+    };
+    const retriedTurn = {
+      ...deepTurn,
+      id: "turn-5",
+      index: 5,
+      retried_from_turn_id: "turn-4",
+      seed: 202,
+      job_id: "job-t5",
+      state: "queued" as const,
+      result_image_id: null,
+      result_reference_id: null,
+    };
+    const session = makeSession({
+      base_recovered: false,
+      source_downscaled: true,
+      source_width: 1368,
+      source_height: 2048,
+      original_width: 4096,
+      original_height: 6144,
+      source_quality: {
+        grade: "fair",
+        warnings: [
+          {
+            code: "blurry_image",
+            severity: "warn",
+            message: "Image looks soft or out of focus.",
+          },
+        ],
+        metrics: {
+          width: 1368,
+          height: 2048,
+          source_width: 4096,
+          source_height: 6144,
+          aspect_ratio: 1.5,
+          sharpness: 12.4,
+          brightness: 128,
+          contrast: 70,
+          has_alpha: false,
+        },
+      },
+      turns: [deepTurn],
+    });
+    const afterRetry = {
+      ...session,
+      turn_count: 2,
+      turns: [deepTurn, retriedTurn],
+    };
+
+    vi.spyOn(api, "defaults").mockResolvedValue(makeDefaults());
+    vi.spyOn(api, "workflowTemplates").mockRejectedValue(new Error("optional"));
+    vi.spyOn(api, "editSessions").mockResolvedValue({ sessions: [session] });
+    vi.spyOn(api, "editSession").mockResolvedValue({ session });
+    const retrySpy = vi.spyOn(api, "retryEditTurn").mockResolvedValue({
+      session: afterRetry,
+      turn: retriedTurn,
+    });
+
+    const harness = render(
+      <EditView
+        jobsVersion={0}
+        launch={null}
+        onLaunchHandled={() => {}}
+        onOpenGallery={() => {}}
+        onNotify={() => {}}
+      />,
+    );
+
+    await harness.act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(harness.container.textContent).toContain(
+      "Scaled 4K input (4096×6144) down to a fast 1368×2048 working canvas.",
+    );
+    expect(harness.container.textContent).toContain(
+      "Photo appears soft or out of focus",
+    );
+    expect(harness.container.textContent).toContain("Turn depth 4");
+
+    await harness.act(async () => {
+      findButton(harness.container, "Retry with new seed").click();
+      await Promise.resolve();
+    });
+
+    expect(retrySpy).toHaveBeenCalledWith(session.id, "turn-4", {});
+    expect(harness.container.textContent).toContain("Retried from #4");
+
+    harness.unmount();
+  });
 });

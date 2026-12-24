@@ -157,6 +157,48 @@
         },
         "seed_strategy": "incremental",
         "draft": true
+      },
+      "preview": {
+        "kind": "multi_shot",
+        "aspect_ratio": "4:5",
+        "input": {
+          "file": "input.webp",
+          "label": "Input portrait",
+          "i18n": {
+            "zh-CN": {
+              "label": "原始人像"
+            }
+          }
+        },
+        "frames": [
+          {
+            "file": "shot1.webp",
+            "label": "Studio Classic",
+            "i18n": {
+              "zh-CN": {
+                "label": "经典影棚光"
+              }
+            }
+          },
+          {
+            "file": "shot2.webp",
+            "label": "Golden Garden",
+            "i18n": {
+              "zh-CN": {
+                "label": "日落花园"
+              }
+            }
+          },
+          {
+            "file": "shot3.webp",
+            "label": "Editorial B&W",
+            "i18n": {
+              "zh-CN": {
+                "label": "黑白杂志"
+              }
+            }
+          }
+        ]
       }
     },
     {
@@ -310,6 +352,48 @@
         },
         "seed_strategy": "incremental",
         "draft": true
+      },
+      "preview": {
+        "kind": "multi_shot",
+        "aspect_ratio": "4:5",
+        "input": {
+          "file": "input.webp",
+          "label": "Couple refs",
+          "i18n": {
+            "zh-CN": {
+              "label": "双人参考"
+            }
+          }
+        },
+        "frames": [
+          {
+            "file": "shot1.webp",
+            "label": "Studio Classic",
+            "i18n": {
+              "zh-CN": {
+                "label": "影棚正装"
+              }
+            }
+          },
+          {
+            "file": "shot2.webp",
+            "label": "Garden Walk",
+            "i18n": {
+              "zh-CN": {
+                "label": "林荫漫步"
+              }
+            }
+          },
+          {
+            "file": "shot3.webp",
+            "label": "Sunset Coast",
+            "i18n": {
+              "zh-CN": {
+                "label": "海岸日落"
+              }
+            }
+          }
+        ]
       }
     },
     {
@@ -538,6 +622,48 @@
         },
         "seed_strategy": "incremental",
         "draft": true
+      },
+      "preview": {
+        "kind": "multi_shot",
+        "aspect_ratio": "4:5",
+        "input": {
+          "file": "input.webp",
+          "label": "Input photo",
+          "i18n": {
+            "zh-CN": {
+              "label": "原始人像"
+            }
+          }
+        },
+        "frames": [
+          {
+            "file": "shot1.webp",
+            "label": "Standard ID",
+            "i18n": {
+              "zh-CN": {
+                "label": "标准证件照"
+              }
+            }
+          },
+          {
+            "file": "shot2.webp",
+            "label": "Executive Studio",
+            "i18n": {
+              "zh-CN": {
+                "label": "商务形象照"
+              }
+            }
+          },
+          {
+            "file": "shot3.webp",
+            "label": "Warm Office",
+            "i18n": {
+              "zh-CN": {
+                "label": "自然窗光职业照"
+              }
+            }
+          }
+        ]
       }
     },
     {
@@ -694,6 +820,48 @@
         },
         "seed_strategy": "incremental",
         "draft": true
+      },
+      "preview": {
+        "kind": "multi_shot",
+        "aspect_ratio": "4:5",
+        "input": {
+          "file": "input.webp",
+          "label": "Model + Garment",
+          "i18n": {
+            "zh-CN": {
+              "label": "模特+服装"
+            }
+          }
+        },
+        "frames": [
+          {
+            "file": "shot1.webp",
+            "label": "Studio Full",
+            "i18n": {
+              "zh-CN": {
+                "label": "棚拍全身"
+              }
+            }
+          },
+          {
+            "file": "shot2.webp",
+            "label": "Street Candid",
+            "i18n": {
+              "zh-CN": {
+                "label": "街头抓拍"
+              }
+            }
+          },
+          {
+            "file": "shot3.webp",
+            "label": "Cafe Editorial",
+            "i18n": {
+              "zh-CN": {
+                "label": "咖啡馆画报"
+              }
+            }
+          }
+        ]
       }
     },
     {
@@ -903,6 +1071,48 @@
         },
         "seed_strategy": "incremental",
         "draft": true
+      },
+      "preview": {
+        "kind": "multi_shot",
+        "aspect_ratio": "4:5",
+        "input": {
+          "file": "input.webp",
+          "label": "Input portrait",
+          "i18n": {
+            "zh-CN": {
+              "label": "原始人像"
+            }
+          }
+        },
+        "frames": [
+          {
+            "file": "shot1.webp",
+            "label": "Theme Hero",
+            "i18n": {
+              "zh-CN": {
+                "label": "主题主视觉"
+              }
+            }
+          },
+          {
+            "file": "shot2.webp",
+            "label": "Window Light",
+            "i18n": {
+              "zh-CN": {
+                "label": "静谧窗光"
+              }
+            }
+          },
+          {
+            "file": "shot3.webp",
+            "label": "Cinema Still",
+            "i18n": {
+              "zh-CN": {
+                "label": "电影定格"
+              }
+            }
+          }
+        ]
       }
     },
     {
@@ -1110,6 +1320,48 @@
         },
         "seed_strategy": "incremental",
         "draft": true
+      },
+      "preview": {
+        "kind": "multi_shot",
+        "aspect_ratio": "4:3",
+        "input": {
+          "file": "input.webp",
+          "label": "Members",
+          "i18n": {
+            "zh-CN": {
+              "label": "成员参考"
+            }
+          }
+        },
+        "frames": [
+          {
+            "file": "shot1.webp",
+            "label": "Studio Duo",
+            "i18n": {
+              "zh-CN": {
+                "label": "影棚合影"
+              }
+            }
+          },
+          {
+            "file": "shot2.webp",
+            "label": "Autumn Park",
+            "i18n": {
+              "zh-CN": {
+                "label": "秋日公园"
+              }
+            }
+          },
+          {
+            "file": "shot3.webp",
+            "label": "Cafe Candid",
+            "i18n": {
+              "zh-CN": {
+                "label": "咖啡馆抓拍"
+              }
+            }
+          }
+        ]
       }
     },
     {
@@ -1239,6 +1491,48 @@
         "height": 1536,
         "seed_strategy": "incremental",
         "draft": true
+      },
+      "preview": {
+        "kind": "multi_shot",
+        "aspect_ratio": "4:5",
+        "input": {
+          "file": "input.webp",
+          "label": "Identity ref",
+          "i18n": {
+            "zh-CN": {
+              "label": "身份参考"
+            }
+          }
+        },
+        "frames": [
+          {
+            "file": "shot1.webp",
+            "label": "Cafe Editorial",
+            "i18n": {
+              "zh-CN": {
+                "label": "街角咖啡馆"
+              }
+            }
+          },
+          {
+            "file": "shot2.webp",
+            "label": "Autumn Trail",
+            "i18n": {
+              "zh-CN": {
+                "label": "秋日森林"
+              }
+            }
+          },
+          {
+            "file": "shot3.webp",
+            "label": "Studio B&W",
+            "i18n": {
+              "zh-CN": {
+                "label": "高反差黑白"
+              }
+            }
+          }
+        ]
       }
     }
   ]

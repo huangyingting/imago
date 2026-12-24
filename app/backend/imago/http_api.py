@@ -707,6 +707,7 @@ class HandlerCore(BaseHTTPRequestHandler):
         Route(lambda target, _: target.path == "/v1/images/resolve", _handler("_get_image_resolve")),
         Route(lambda _, parts: len(parts) == 4 and parts[:2] == ["v1", "comparisons"] and (parts[3] == "export"), _handler("_get_comparison_export")),
         Route(lambda _, parts: len(parts) == 3 and parts[:2] == ["v1", "comparisons"], _handler("_get_comparison")),
+        Route(lambda _, parts: len(parts) == 5 and parts[:2] == ["v1", "workflow-templates"] and parts[3] == "previews", _handler("_get_workflow_template_preview")),
         Route(lambda _, parts: len(parts) == 3 and parts[:2] == ["v1", "workflow-runs"], _handler("_get_workflow_run")),
         Route(lambda _, parts: len(parts) == 3 and parts[:2] == ["v1", "edit-sessions"], _handler("_get_edit_session")),
         Route(lambda _, parts: len(parts) == 4 and parts[:3] == ["v1", "regions", "previews"], _handler("_get_region_preview")),
@@ -847,6 +848,11 @@ class HandlerCore(BaseHTTPRequestHandler):
         Route(
             lambda _, parts: len(parts) == 6 and parts[:2] == ["v1", "edit-sessions"] and parts[3] == "turns" and parts[5] == "promote",
             lambda h, r: h._post_edit_session_turn_promote(parts=r.parts, payload=r.body),
+            requires=_JOB_SERVICES,
+        ),
+        Route(
+            lambda _, parts: len(parts) == 6 and parts[:2] == ["v1", "edit-sessions"] and parts[3] == "turns" and parts[5] == "retry",
+            lambda h, r: h._post_edit_session_turn_retry(parts=r.parts, payload=r.body),
             requires=_JOB_SERVICES,
         ),
         Route(

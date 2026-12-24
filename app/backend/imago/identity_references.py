@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from hashlib import blake2b
 from pathlib import Path
-from typing import Any, Callable, Collection, Iterator
+from typing import Any, Callable, Collection, Iterator, Mapping
 
 from PIL import Image, ImageOps
 
@@ -21,6 +21,7 @@ from .image_description import (
     MAX_UPLOAD_BYTES,
     SUPPORTED_CONTENT_TYPES,
 )
+from .image_quality import analyze_image_quality
 from .state import atomic_file
 
 
@@ -49,9 +50,10 @@ class IdentityReference:
     height: int
     source_width: int
     source_height: int
+    quality: Mapping[str, Any] | None = None
 
     def as_json(self) -> dict[str, Any]:
-        return {
+        payload: dict[str, Any] = {
             "id": self.reference_id,
             "width": self.width,
             "height": self.height,
@@ -66,6 +68,9 @@ class IdentityReference:
                 f"/v1/identity-references/{self.reference_id}/thumbnail"
             ),
         }
+        if self.quality is not None:
+            payload["quality"] = self.quality
+        return payload
 
 
 class IdentityReferenceStore:
@@ -90,7 +95,10 @@ class IdentityReferenceStore:
             yield
 
     @staticmethod
-    def _normalize(data: bytes, content_type: str) -> tuple[bytes, tuple[int, int]]:
+    def _normalize(
+        data: bytes,
+        content_type: str,
+    ) -> tuple[bytes, tuple[int, int], dict[str, Any]]:
         if content_type not in SUPPORTED_CONTENT_TYPES:
             raise InvalidIdentityReference(
                 "image must be PNG, JPEG, or WebP"
@@ -141,25 +149,42 @@ class IdentityReferenceStore:
                 "image is corrupt or unsupported"
             ) from exc
 
+        resized = False
         if max(normalized.size) > MAX_REFERENCE_SIDE:
             normalized.thumbnail(
                 (MAX_REFERENCE_SIDE, MAX_REFERENCE_SIDE),
                 Image.Resampling.LANCZOS,
             )
+            resized = True
+        quality = analyze_image_quality(
+            normalized,
+            source_size=source_size,
+            kind="source",
+            resized=resized,
+        )
         encoded = io.BytesIO()
         normalized.save(encoded, format="PNG", compress_level=6)
-        return encoded.getvalue(), source_size
+        return encoded.getvalue(), source_size, quality
 
     def put(self, data: bytes, content_type: str) -> IdentityReference:
         """Normalize an upload and persist one deduplicated local reference."""
-        normalized, source_size = self._normalize(data, content_type)
-        return self._store(normalized, source_size)
+        normalized, source_size, quality = self._normalize(data, content_type)
+        return self._store(normalized, source_size, quality=quality)
 
-    def put_edit(self, data: bytes, content_type: str, kind: str) -> IdentityReference:
+    def put_edit(
+        self,
+        data: bytes,
+        content_type: str,
+        kind: str,
+        *,
+        max_side: int | None = None,
+    ) -> IdentityReference:
         if kind not in {"source", "mask"}:
             raise InvalidIdentityReference("edit upload kind must be source or mask")
         if content_type not in SUPPORTED_CONTENT_TYPES or not data or len(data) > MAX_UPLOAD_BYTES:
             raise InvalidIdentityReference("invalid or oversized edit image upload")
+        if max_side is not None and (isinstance(max_side, bool) or max_side < 64):
+            raise InvalidIdentityReference("max_side must be at least 64 pixels")
         try:
             with Image.open(io.BytesIO(data)) as opened:
                 if opened.format != SUPPORTED_CONTENT_TYPES[content_type] or getattr(opened, "n_frames", 1) != 1:
@@ -176,15 +201,36 @@ class IdentityReferenceStore:
                         normalized = transposed.convert("L")
                 else:
                     normalized = transposed.convert("RGBA" if "A" in transposed.getbands() else "RGB")
+                resized = False
+                if max_side is not None and max(normalized.size) > max_side:
+                    resampler = (
+                        Image.Resampling.BILINEAR
+                        if kind == "mask"
+                        else Image.Resampling.LANCZOS
+                    )
+                    normalized.thumbnail((max_side, max_side), resampler)
+                    resized = True
+                quality = analyze_image_quality(
+                    normalized,
+                    source_size=size,
+                    kind=kind,
+                    resized=resized,
+                )
                 output = io.BytesIO()
                 normalized.save(output, format="PNG", compress_level=6)
-                return self._store(output.getvalue(), size)
+                return self._store(output.getvalue(), size, quality=quality)
         except InvalidIdentityReference:
             raise
         except (Image.DecompressionBombError, OSError, ValueError) as exc:
             raise InvalidIdentityReference("edit image is corrupt or unsupported") from exc
 
-    def _store(self, normalized: bytes, source_size: tuple[int, int]) -> IdentityReference:
+    def _store(
+        self,
+        normalized: bytes,
+        source_size: tuple[int, int],
+        *,
+        quality: Mapping[str, Any] | None = None,
+    ) -> IdentityReference:
         reference_id = blake2b(normalized, digest_size=16).hexdigest()
         path = self.root / f"{reference_id}.png"
         with self._write_lock:
@@ -207,6 +253,7 @@ class IdentityReferenceStore:
             height=height,
             source_width=source_size[0],
             source_height=source_size[1],
+            quality=quality,
         )
 
     def _stored_newest_first(self) -> list[tuple[int, Path]]:

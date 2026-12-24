@@ -73,7 +73,18 @@ _SLOT_KEY_PATTERN = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
 _TAG_PATTERN = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
 _LOCALE_PATTERN = re.compile(r"^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$")
 _RESERVED_TOKEN_PATTERN = re.compile(r"^(?:source|ref[0-9]+)$")
+_PREVIEW_FILENAME_PATTERN = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}\.(?:webp|png|jpe?g)$")
+_ASPECT_RATIO_PATTERN = re.compile(r"^[1-9][0-9]{0,2}:[1-9][0-9]{0,2}$")
+_PREVIEW_KINDS = frozenset({"before_after", "multi_shot", "single"})
+_PREVIEW_CONTENT_TYPES = {
+    ".webp": "image/webp",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+}
+MAX_PREVIEW_FRAMES = 8
 _WORKFLOW_CATALOG_DIR = Path(__file__).resolve().parent / "workflow_catalog"
+_WORKFLOW_PREVIEW_DIR = _WORKFLOW_CATALOG_DIR / "previews"
 _SLUG_RE = re.compile(r"[^a-z0-9]+")
 
 
@@ -303,6 +314,48 @@ class TemplateShot:
 
 
 @dataclass(frozen=True)
+class TemplatePreviewFrame:
+    file: str
+    label: str = ""
+    i18n: Mapping[str, Mapping[str, str]] = None  # type: ignore[assignment]
+
+    def __post_init__(self) -> None:
+        if self.i18n is None:
+            object.__setattr__(self, "i18n", {})
+
+    def as_json(self, template_id: str) -> dict[str, Any]:
+        serialized_i18n = _serialize_i18n(self.i18n)
+        return {
+            "file": self.file,
+            "url": f"/v1/workflow-templates/{template_id}/previews/{self.file}",
+            **({"label": self.label} if self.label else {}),
+            **({"i18n": serialized_i18n} if serialized_i18n else {}),
+        }
+
+
+@dataclass(frozen=True)
+class TemplatePreview:
+    kind: str
+    aspect_ratio: str = "4:5"
+    before: TemplatePreviewFrame | None = None
+    after: TemplatePreviewFrame | None = None
+    input: TemplatePreviewFrame | None = None
+    frames: tuple[TemplatePreviewFrame, ...] = ()
+    transparent: bool = False
+
+    def as_json(self, template_id: str) -> dict[str, Any]:
+        return {
+            "kind": self.kind,
+            "aspect_ratio": self.aspect_ratio,
+            **({"before": self.before.as_json(template_id)} if self.before is not None else {}),
+            **({"after": self.after.as_json(template_id)} if self.after is not None else {}),
+            **({"input": self.input.as_json(template_id)} if self.input is not None else {}),
+            **({"frames": [frame.as_json(template_id) for frame in self.frames]} if self.frames else {}),
+            **({"transparent": True} if self.transparent else {}),
+        }
+
+
+@dataclass(frozen=True)
 class WorkflowTemplate:
     template_id: str
     name: str
@@ -317,6 +370,7 @@ class WorkflowTemplate:
     defaults: Mapping[str, Any] = None  # type: ignore[assignment]
     produces: tuple[str, ...] = ()
     accepts: tuple[str, ...] = ()
+    preview: TemplatePreview | None = None
     i18n: Mapping[str, Mapping[str, str]] = None  # type: ignore[assignment]
     builtin: bool = False
     created_at: str = ""
@@ -344,6 +398,11 @@ class WorkflowTemplate:
             "defaults": dict(self.defaults),
             "produces": list(self.produces),
             "accepts": list(self.accepts),
+            **(
+                {"preview": self.preview.as_json(self.template_id)}
+                if self.preview is not None
+                else {}
+            ),
             **({"i18n": serialized_i18n} if serialized_i18n else {}),
             "builtin": self.builtin,
             "created_at": self.created_at,
@@ -452,6 +511,18 @@ def eligible_models_for_template(
     return eligible
 
 
+def _mode_is_vision_conditioned(
+    model_meta: Mapping[str, Any] | None,
+    mode_id: str | None,
+) -> bool:
+    if not model_meta or not mode_id:
+        return False
+    for mode in model_meta.get("reference_modes") or ():
+        if isinstance(mode, Mapping) and mode.get("id") == mode_id:
+            return bool(mode.get("vision_conditioned"))
+    return False
+
+
 def recommend_model_for_template(
     template: WorkflowTemplate,
     eligible: Sequence[str],
@@ -467,7 +538,8 @@ def recommend_model_for_template(
         return preferred
 
     # When a template enables specific backend toggles by default (for example
-    # pixel-preserving blending), prefer eligible models that declare them.
+    # pixel-preserving blending or typography prompt expansion), prefer eligible
+    # models that declare them.
     enabled_toggles = {
         name
         for name, val in (template.defaults.get("toggles") or {}).items()
@@ -482,10 +554,44 @@ def recommend_model_for_template(
         ]
         if matching:
             pool = matching
+    elif template.required_reference_mode:
+        # Otherwise, for reference-guided templates, prefer vision-conditioned
+        # backends (multimodal reference encoding alongside latent tokens).
+        vision_matching = [
+            model
+            for model in eligible
+            if _mode_is_vision_conditioned(
+                model_backends.get(model),
+                template.required_reference_mode,
+            )
+        ]
+        if vision_matching:
+            pool = vision_matching
 
     if default_model and default_model in pool:
         return default_model
     return pool[0]
+
+
+def resolve_template_preview_path(
+    template_id: str,
+    filename: str,
+    *,
+    preview_root: Path = _WORKFLOW_PREVIEW_DIR,
+) -> tuple[Path, str]:
+    """Validate and resolve a packaged built-in template preview asset."""
+    if not _TEMPLATE_ID_PATTERN.fullmatch(template_id):
+        raise WorkflowTemplateNotFoundError(f"unknown template preview: {template_id}")
+    if not _PREVIEW_FILENAME_PATTERN.fullmatch(filename):
+        raise WorkflowTemplateNotFoundError(f"invalid preview filename: {filename}")
+    root = preview_root.resolve()
+    candidate = (root / template_id / filename).resolve()
+    if not candidate.is_relative_to(root) or not candidate.is_file():
+        raise WorkflowTemplateNotFoundError(
+            f"template preview not found: {template_id}/{filename}"
+        )
+    content_type = _PREVIEW_CONTENT_TYPES.get(candidate.suffix.lower(), "application/octet-stream")
+    return candidate, content_type
 
 
 def _parse_i18n(
@@ -846,6 +952,92 @@ def _declares_default_prompt(mode_id: str | None) -> bool:
     )
 
 
+def _parse_preview_frame(raw: object, field: str) -> TemplatePreviewFrame:
+    if not isinstance(raw, Mapping):
+        raise InvalidWorkflowTemplateRequest(f"{field} must be an object")
+    filename = _text(raw.get("file"), f"{field}.file", 80)
+    if not _PREVIEW_FILENAME_PATTERN.fullmatch(filename):
+        raise InvalidWorkflowTemplateRequest(
+            f"{field}.file must be a lowercase webp, png, or jpeg filename"
+        )
+    label = _text(raw.get("label", ""), f"{field}.label", MAX_SLOT_LABEL, allow_empty=True)
+    i18n = _parse_i18n(raw.get("i18n"), f"{field}.i18n", {"label": MAX_SLOT_LABEL})
+    return TemplatePreviewFrame(file=filename, label=label, i18n=i18n)
+
+
+def _parse_preview(raw: object) -> TemplatePreview | None:
+    if raw is None:
+        return None
+    if not isinstance(raw, Mapping):
+        raise InvalidWorkflowTemplateRequest("preview must be an object")
+    allowed = {"kind", "aspect_ratio", "before", "after", "input", "frames", "transparent"}
+    unknown = set(raw) - allowed
+    if unknown:
+        raise InvalidWorkflowTemplateRequest(
+            f"unknown preview field: {sorted(unknown)[0]}"
+        )
+    kind = _text(raw.get("kind"), "preview.kind", 24)
+    if kind not in _PREVIEW_KINDS:
+        raise InvalidWorkflowTemplateRequest(
+            f"preview.kind must be one of: {', '.join(sorted(_PREVIEW_KINDS))}"
+        )
+    aspect_ratio = _text(raw.get("aspect_ratio", "4:5"), "preview.aspect_ratio", 16)
+    if not _ASPECT_RATIO_PATTERN.fullmatch(aspect_ratio):
+        raise InvalidWorkflowTemplateRequest(
+            "preview.aspect_ratio must have the form W:H (for example 4:5 or 1:1)"
+        )
+    before = (
+        _parse_preview_frame(raw["before"], "preview.before")
+        if raw.get("before") is not None
+        else None
+    )
+    after = (
+        _parse_preview_frame(raw["after"], "preview.after")
+        if raw.get("after") is not None
+        else None
+    )
+    input_frame = (
+        _parse_preview_frame(raw["input"], "preview.input")
+        if raw.get("input") is not None
+        else None
+    )
+    raw_frames = raw.get("frames", [])
+    if raw_frames is None:
+        raw_frames = []
+    if not isinstance(raw_frames, list):
+        raise InvalidWorkflowTemplateRequest("preview.frames must be a list")
+    if len(raw_frames) > MAX_PREVIEW_FRAMES:
+        raise InvalidWorkflowTemplateRequest(
+            f"preview.frames may contain at most {MAX_PREVIEW_FRAMES} frames"
+        )
+    frames = tuple(
+        _parse_preview_frame(item, f"preview.frames[{idx}]")
+        for idx, item in enumerate(raw_frames)
+    )
+    transparent = _bool(raw.get("transparent"), "preview.transparent", default=False)
+    if kind == "before_after" and (before is None or after is None):
+        raise InvalidWorkflowTemplateRequest(
+            "before_after previews require both 'before' and 'after' frames"
+        )
+    if kind == "multi_shot" and len(frames) < 2:
+        raise InvalidWorkflowTemplateRequest(
+            "multi_shot previews require at least 2 frames"
+        )
+    if kind == "single" and after is None and not frames:
+        raise InvalidWorkflowTemplateRequest(
+            "single previews require 'after' or at least one frame"
+        )
+    return TemplatePreview(
+        kind=kind,
+        aspect_ratio=aspect_ratio,
+        before=before,
+        after=after,
+        input=input_frame,
+        frames=frames,
+        transparent=transparent,
+    )
+
+
 def parse_template_payload(
     payload: object,
     *,
@@ -946,6 +1138,7 @@ def parse_template_payload(
     defaults = _parse_defaults(payload.get("defaults"))
     produces = _parse_tags(payload.get("produces"), "produces")
     accepts = _parse_tags(payload.get("accepts"), "accepts")
+    preview = _parse_preview(payload.get("preview"))
     i18n = _parse_i18n(
         payload.get("i18n"),
         "i18n",
@@ -980,6 +1173,7 @@ def parse_template_payload(
         defaults=defaults,
         produces=produces,
         accepts=accepts,
+        preview=preview,
         i18n=i18n,
         builtin=builtin,
         created_at="" if builtin else (created_at or now),

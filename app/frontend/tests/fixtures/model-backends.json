@@ -423,7 +423,8 @@
         "strength": null,
         "task": "edit",
         "variant_text": {},
-        "variants": []
+        "variants": [],
+        "vision_conditioned": false
       }
     ],
     "refine_defaults": {
@@ -917,7 +918,8 @@
         "strength": null,
         "task": "edit",
         "variant_text": {},
-        "variants": []
+        "variants": [],
+        "vision_conditioned": false
       }
     ],
     "refine_defaults": {
@@ -1411,7 +1413,8 @@
         "strength": null,
         "task": "edit",
         "variant_text": {},
-        "variants": []
+        "variants": [],
+        "vision_conditioned": false
       }
     ],
     "refine_defaults": {
@@ -1845,7 +1848,8 @@
         "strength": null,
         "task": "edit",
         "variant_text": {},
-        "variants": []
+        "variants": [],
+        "vision_conditioned": false
       },
       {
         "alpha_output": false,
@@ -1879,7 +1883,8 @@
         "strength": null,
         "task": "style_reference",
         "variant_text": {},
-        "variants": []
+        "variants": [],
+        "vision_conditioned": false
       },
       {
         "alpha_output": false,
@@ -1919,7 +1924,8 @@
         "variants": [
           "fast",
           "fidelity"
-        ]
+        ],
+        "vision_conditioned": false
       }
     ],
     "refine_defaults": {
@@ -2381,7 +2387,8 @@
         "strength": null,
         "task": "edit",
         "variant_text": {},
-        "variants": []
+        "variants": [],
+        "vision_conditioned": false
       },
       {
         "alpha_output": false,
@@ -2415,7 +2422,8 @@
         "strength": null,
         "task": "style_reference",
         "variant_text": {},
-        "variants": []
+        "variants": [],
+        "vision_conditioned": false
       },
       {
         "alpha_output": false,
@@ -2455,7 +2463,8 @@
         "variants": [
           "fast",
           "fidelity"
-        ]
+        ],
+        "vision_conditioned": false
       }
     ],
     "refine_defaults": {
@@ -2917,7 +2926,8 @@
         "strength": null,
         "task": "edit",
         "variant_text": {},
-        "variants": []
+        "variants": [],
+        "vision_conditioned": false
       },
       {
         "alpha_output": false,
@@ -2951,7 +2961,8 @@
         "strength": null,
         "task": "style_reference",
         "variant_text": {},
-        "variants": []
+        "variants": [],
+        "vision_conditioned": false
       },
       {
         "alpha_output": false,
@@ -2991,7 +3002,8 @@
         "variants": [
           "fast",
           "fidelity"
-        ]
+        ],
+        "vision_conditioned": false
       }
     ],
     "refine_defaults": {
@@ -5234,7 +5246,8 @@
         "strength": null,
         "task": "edit",
         "variant_text": {},
-        "variants": []
+        "variants": [],
+        "vision_conditioned": true
       },
       {
         "alpha_output": true,
@@ -5261,7 +5274,8 @@
         "strength": null,
         "task": "edit",
         "variant_text": {},
-        "variants": []
+        "variants": [],
+        "vision_conditioned": false
       }
     ],
     "refine_defaults": {
@@ -6109,7 +6123,8 @@
         "strength": null,
         "task": "edit",
         "variant_text": {},
-        "variants": []
+        "variants": [],
+        "vision_conditioned": true
       },
       {
         "alpha_output": true,
@@ -6136,7 +6151,8 @@
         "strength": null,
         "task": "edit",
         "variant_text": {},
-        "variants": []
+        "variants": [],
+        "vision_conditioned": false
       }
     ],
     "refine_defaults": {
