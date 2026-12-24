@@ -15,6 +15,7 @@ from ..models.flux2_vae import (
 )
 from .base import (
     MemoryProfile,
+    GUIDANCE_CFG,
     GUIDANCE_NONE,
     REFINE_CAPABILITIES,
     BackendDescriptor,
@@ -34,6 +35,19 @@ from .base import (
 #: The model's one denoise program.
 DENOISE_PROGRAM_ID = "ideogram-4.6"
 
+#: Empirically verified negative prompt for Ideogram 4.6 tapered CFG runs
+#: (issue #256): suppresses single- and multi-person limb/hand artifacts,
+#: oversharpening halos, plastic airbrushing, muddy shadows, and non-photo drift.
+DEFAULT_IDEOGRAM46_NEGATIVE_PROMPT = (
+    "deformed anatomy, distorted limbs, extra fingers, missing fingers, "
+    "fused fingers, extra limbs, merged bodies, fused arms, shared limbs between people, "
+    "tangled distorted limbs, unnatural hand pose, floating extra hand, "
+    "blurry mushy details, coarse noise, oversharpened halos, plastic airbrushed skin, "
+    "waxy smooth face, crushed pitch-black shadows, muddy dim face, "
+    "overexposed blown-out highlights, watermark, text, logo, signature, "
+    "illustration, 3D render, CGI, anime, cartoon"
+)
+
 CAPABILITIES = (
     CapabilityContract(
         "conditioning.text", 1, "conditioning",
@@ -45,25 +59,58 @@ CAPABILITIES = (
     ),
     CapabilityContract(
         f"denoise.{DENOISE_PROGRAM_ID}", 1, "denoise",
-        "Ideogram 4.6 dev CFG-free rectified-flow sampling with a resolution-shifted logit-normal schedule",
+        "Ideogram 4.6 dev rectified-flow sampling with resolution-shifted logit-normal schedules and optional tapered CFG",
         allowed_conditioning=("text", "edit"),
-        exact_scheduler="logit_normal",
         allows_creative_adapters=False,
     ),
-    *guidance_contracts(GUIDANCE_NONE),
+    *guidance_contracts(GUIDANCE_NONE, GUIDANCE_CFG),
     *REFINE_CAPABILITIES,
 )
 
 DEFAULT_STEPS = 12
 STEPS_HINT = (
-    f"Ideogram 4.6 dev: {DEFAULT_STEPS} steps, logit-normal schedule, CFG-free "
-    "(Euler, RES Multistep, ER-SDE, or SA-Solver PECE)."
+    f"Ideogram 4.6 dev: {DEFAULT_STEPS} steps (CFG 1) for fast stock renders, or 16 steps "
+    "ER-SDE / logit_normal_detail with tapered CFG 1.35 for Fine Cinema and negative prompts."
 )
 MODEL_PRESETS = (
     ModelPreset(
+        id="fine-cinema-2k",
+        label="Fine Cinema · 2K (CFG 1.35)",
+        description=(
+            "16-step ER-SDE with detail logit-normal schedule and 75% tapered CFG 1.35 at "
+            "2048px long side — unlocks negative prompts and zero-latency cinema style JSON."
+        ),
+        steps=16,
+        cfg=1.35,
+        sampler="er_sde",
+        scheduler="logit_normal_detail",
+        long_side=2048,
+        size_multiple=32,
+        negative_prompt=DEFAULT_IDEOGRAM46_NEGATIVE_PROMPT,
+        enhancement_preset=BASE_ONLY_PRESET,
+        toggles={"magic_prompt": False},
+    ),
+    ModelPreset(
+        id="fine-cinema-4k",
+        label="Fine Cinema · 4K Direct (CFG 1.35)",
+        description=(
+            "Direct 4096px native 4K cinema render (16-step ER-SDE, detail logit-normal, "
+            "75% tapered CFG 1.35) with negative prompt anatomy and optical guards."
+        ),
+        steps=16,
+        cfg=1.35,
+        sampler="er_sde",
+        scheduler="logit_normal_detail",
+        long_side=4096,
+        size_multiple=32,
+        negative_prompt=DEFAULT_IDEOGRAM46_NEGATIVE_PROMPT,
+        enhancement_preset=BASE_ONLY_PRESET,
+        toggles={"magic_prompt": False},
+    ),
+    ModelPreset(
         id="balanced-2k",
         label="Balanced · 2K native",
-        description="Official 12-step Euler/logit-normal baseline at 2048px long side without Magic Prompt.",
+        description="Official 12-step Euler/logit-normal CFG-free baseline at 2048px long side without Magic Prompt.",
         steps=DEFAULT_STEPS,
         cfg=1.0,
         sampler="euler",
@@ -89,7 +136,7 @@ MODEL_PRESETS = (
     ModelPreset(
         id="native-4k",
         label="Native 4K Direct · 16 steps",
-        description="Direct 4096px long-side native 4K render (16 steps, RES Multistep) with no post-upscaler needed.",
+        description="Direct 4096px long-side native 4K CFG-free render (16 steps, RES Multistep) with no post-upscaler needed.",
         steps=16,
         cfg=1.0,
         sampler="res_multistep",
@@ -103,15 +150,25 @@ MODEL_PRESETS = (
 TRANSLATIONS = {
     "zh-CN": {
         STEPS_HINT: (
-            f"Ideogram 4.6 dev：{DEFAULT_STEPS} 步，logit-normal 调度，无需 CFG"
-            "（Euler、RES Multistep、ER-SDE 或 SA-Solver PECE）。"
+            f"Ideogram 4.6 dev：快速基线用 {DEFAULT_STEPS} 步（CFG 1），"
+            "电影精微画质与负向提示词推荐 16 步 ER-SDE / logit_normal_detail 搭配渐退 CFG 1.35。"
         ),
-        MODEL_PRESETS[0].label: "均衡 · 原生 2K",
-        MODEL_PRESETS[0].description: "官方 12 步 Euler/logit-normal 2048px 长边基线（关闭 Magic Prompt）。",
-        MODEL_PRESETS[1].label: "Magic Prompt · 2K",
-        MODEL_PRESETS[1].description: "12 步 Euler/logit-normal 2048px 长边并开启 Magic Prompt 智能扩写。",
-        MODEL_PRESETS[2].label: "原生 4K 直出 · 16 步",
-        MODEL_PRESETS[2].description: "4096px 长边原生 4K 直接渲染（16 步 RES Multistep），无需后期放大。",
+        MODEL_PRESETS[0].label: "电影精微 · 原生 2K（CFG 1.35）",
+        MODEL_PRESETS[0].description: (
+            "16 步 ER-SDE + 细节 logit-normal 调度 + 前 75% 渐退 CFG 1.35（2048px 长边），"
+            "原生支持负向提示词与零延迟结构化电影风格模板。"
+        ),
+        MODEL_PRESETS[1].label: "电影精微 · 原生 4K 直出（CFG 1.35）",
+        MODEL_PRESETS[1].description: (
+            "4096px 长边原生 4K 电影直出（16 步 ER-SDE、细节 logit-normal、前 75% 渐退 CFG 1.35），"
+            "内置多人肢体与光学画质负向防护。"
+        ),
+        MODEL_PRESETS[2].label: "均衡 · 原生 2K",
+        MODEL_PRESETS[2].description: "官方 12 步 Euler/logit-normal 无 CFG 2048px 长边基线（关闭 Magic Prompt）。",
+        MODEL_PRESETS[3].label: "Magic Prompt · 2K",
+        MODEL_PRESETS[3].description: "12 步 Euler/logit-normal 2048px 长边并开启 Magic Prompt 智能扩写。",
+        MODEL_PRESETS[4].label: "原生 4K 直出 · 16 步",
+        MODEL_PRESETS[4].description: "4096px 长边原生 4K 无 CFG 直接渲染（16 步 RES Multistep），无需后期放大。",
     },
 }
 
@@ -124,7 +181,7 @@ DESCRIPTOR = BackendDescriptor(
     variant="dev",
     tasks=frozenset({"text_to_image", "edit", "refine"}),
     features=frozenset({"seed_variance"}),
-    guidance_modes=("none",),
+    guidance_modes=("none", "cfg"),
     latent_channels=FLUX2_LATENT_CHANNELS,
     latent_downsample=FLUX2_LATENT_DOWNSAMPLE,
     latent_arch=FLUX2_LATENT_ARCH,
@@ -145,11 +202,12 @@ DESCRIPTOR = BackendDescriptor(
     ),
     backend_params=("magic_prompt", "snapback"),
     samplers=("euler", "res_multistep", "er_sde", "sa_solver_pece"),
-    schedulers=("logit_normal",),
+    schedulers=("logit_normal", "logit_normal_detail"),
     default_sampler="euler",
     default_scheduler="logit_normal",
     default_steps=DEFAULT_STEPS,
     default_cfg=1,
+    default_negative_prompt=DEFAULT_IDEOGRAM46_NEGATIVE_PROMPT,
     model_presets=MODEL_PRESETS,
     translations=TRANSLATIONS,
     minimum_cfg=1,
@@ -179,6 +237,7 @@ DESCRIPTOR = BackendDescriptor(
     runtime="imago.backends.ideogram46:Ideogram46Backend",
     capabilities=CAPABILITIES,
     render_compiler="imago.backends.ideogram46:compile_render",
+    prompt_style_formatter="imago.backends.ideogram46:format_prompt_style",
     checkpoint_signature=CheckpointSignature(all_keys=frozenset({
         "input_proj.weight",
         "ref_latent_proj.weight",

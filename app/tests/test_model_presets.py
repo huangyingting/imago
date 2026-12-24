@@ -11,6 +11,7 @@ from imago.backends.base import (
     ModelPresetLora,
     RenderInputs,
 )
+from imago.backends.ideogram46_contract import DEFAULT_IDEOGRAM46_NEGATIVE_PROMPT
 from imago.backends.moss_image_contract import (
     ATMOSPHERIC_PHOTOGRAPHY_LORA,
     DEFAULT_MOSS_NEGATIVE_PROMPT,
@@ -134,6 +135,15 @@ def test_resolve_model_presets_filters_installed_loras_and_omits_default_sizes()
     # Backend payload for Ideogram omits redundant 2K sizes and keeps native 4K sizes.
     ideogram_payload = model_backend_payload("ideogram46/ideogram_4.6_bf16.safetensors", "ideogram46")
     ideogram_presets = {entry["id"]: entry for entry in ideogram_payload["model_presets"]}
+    assert ideogram_presets["fine-cinema-2k"]["sizes"] is None
+    assert ideogram_presets["fine-cinema-2k"]["steps"] == 16
+    assert ideogram_presets["fine-cinema-2k"]["cfg"] == 1.35
+    assert ideogram_presets["fine-cinema-2k"]["sampler"] == "er_sde"
+    assert ideogram_presets["fine-cinema-2k"]["scheduler"] == "logit_normal_detail"
+    assert ideogram_presets["fine-cinema-2k"]["negative_prompt"] == DEFAULT_IDEOGRAM46_NEGATIVE_PROMPT
+    assert ideogram_presets["fine-cinema-4k"]["sizes"] is not None
+    fine_4k_wide = next(s for s in ideogram_presets["fine-cinema-4k"]["sizes"] if s["ratio"] == "16:9")
+    assert (fine_4k_wide["width"], fine_4k_wide["height"]) == (4096, 2304)
     assert ideogram_presets["balanced-2k"]["sizes"] is None
     assert ideogram_presets["magic-2k"]["toggles"] == {"magic_prompt": True}
     assert ideogram_presets["native-4k"]["sizes"] is not None
@@ -149,12 +159,19 @@ def test_sixteen_photorealistic_prompt_styles_compose_three_parts_idempotently()
 
     for preset in PROMPT_STYLE_PRESETS:
         assert preset.prefix and preset.suffix and preset.negative_append
+        assert preset.structured_style is not None
+        assert preset.structured_style.medium == "photograph"
+        assert len(preset.structured_style.color_palette) == 5
         # Every preset is strictly photorealistic, guards against non-photo drift,
-        # and stays compact enough to compose cleanly with MOSS anatomy negatives.
+        # and stays compact enough to compose cleanly with MOSS & Ideogram anatomy negatives.
         for non_photo in ("illustration", "oil painting", "3D render", "anime"):
             assert non_photo in preset.negative_append
         combined_neg = apply_prompt_negative_append(DEFAULT_MOSS_NEGATIVE_PROMPT, preset.style_id)
         assert len(combined_neg) < 1000
+        combined_ideo_neg = apply_prompt_negative_append(
+            DEFAULT_IDEOGRAM46_NEGATIVE_PROMPT, preset.style_id
+        )
+        assert len(combined_ideo_neg) < 1000
 
     styled = apply_prompt_style(
         "A wet lantern-lit alleyway in Hong Kong",
@@ -233,3 +250,28 @@ def test_effective_negative_prompt_is_cfg_gated():
     effective_krea = krea_on.resolve_effective_negative_prompt()
     assert effective_krea.startswith("watermark, ")
     assert hk_cinema.negative_append in effective_krea
+
+    # Ideogram 4.6 skips style negative_append at CFG 1.0 and appends it at CFG 1.35.
+    ideo_off = WorkflowConfig(
+        dit_model_name="ideogram46/ideogram_4.6_bf16.safetensors",
+        prompt_style="director-wong-kar-wai",
+        negative_prompt="",
+        cfg=1.0,
+        steps=12,
+        sampler_name="euler",
+        scheduler="logit_normal",
+    )
+    assert ideo_off.resolve_effective_negative_prompt() == ""
+
+    ideo_on = WorkflowConfig(
+        dit_model_name="ideogram46/ideogram_4.6_bf16.safetensors",
+        prompt_style="director-wong-kar-wai",
+        negative_prompt=DEFAULT_IDEOGRAM46_NEGATIVE_PROMPT,
+        cfg=1.35,
+        steps=16,
+        sampler_name="er_sde",
+        scheduler="logit_normal_detail",
+    )
+    ideo_neg = ideo_on.resolve_effective_negative_prompt()
+    assert ideo_neg.startswith(DEFAULT_IDEOGRAM46_NEGATIVE_PROMPT)
+    assert hk_cinema.negative_append in ideo_neg

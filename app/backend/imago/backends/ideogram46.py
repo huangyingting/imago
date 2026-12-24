@@ -9,6 +9,8 @@ per-channel shift/scale constants).
 from __future__ import annotations
 
 from dataclasses import dataclass
+import json
+import math
 from pathlib import Path
 from typing import Any
 
@@ -17,11 +19,10 @@ from torch import Tensor
 
 from .. import image_ops, loaders, sampling, snapback
 from ..components import COMPONENTS, Component, ComponentCache, ComponentRuntime, model_part
+from ..prompt_styles import apply_prompt_style, resolve_structured_style
 from ..resolution import fit_dimensions, longest_side_dimensions
 from ..models.ideogram46 import (
     DEFAULT_ALPHA,
-    DEFAULT_MU,
-    DEFAULT_STD,
     IDEOGRAM46_MAX_TEXT_TOKENS,
     MAX_REFERENCE_TOKENS,
     QWEN3_VL_ACTIVATION_LAYERS,
@@ -29,6 +30,7 @@ from ..models.ideogram46 import (
     load_ideogram46_transformer,
     normalize_and_pack_reference_latent,
     patch_and_normalize_latent,
+    schedule_params_for,
     schedule_sigmas,
     unpatch_and_denormalize_latent,
 )
@@ -52,6 +54,41 @@ from ..bundles import required_template_bundle
 BACKEND_ID = "ideogram46"
 #: References encode at sides of whole 2x2 patches of the 16-pixel latent grid.
 _REFERENCE_MULTIPLE = 32
+#: Fraction of executed steps that apply CFG when ``cfg_scale != 1.0``; the
+#: final 25% tapers back to single-pass conditional polish to avoid halos.
+DEFAULT_CFG_CUTOFF = 0.75
+
+
+def format_prompt_style(
+    prompt: str,
+    style_id: str,
+    custom_prefix: str = "",
+) -> str:
+    """Format a curated prompt style into Ideogram 4.6's native JSON caption schema.
+
+    Leaves ``"off"`` untouched, delegates ``"custom"`` to standard prefixing,
+    and merges ``style_description`` cleanly if ``prompt`` is already an
+    Ideogram structured JSON caption.
+    """
+    structured = resolve_structured_style(style_id)
+    if structured is None:
+        return apply_prompt_style(prompt, style_id, custom_prefix)
+    body = prompt.strip()
+    if not body:
+        return prompt
+    if is_magic_prompt_caption(body):
+        payload = json.loads(body)
+        if isinstance(payload, dict):
+            payload["style_description"] = structured.as_dict()
+            return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+    return json.dumps(
+        {
+            "high_level_description": body,
+            "style_description": structured.as_dict(),
+        },
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
 
 
 def prompt_text(prompt: str, *, add_generation_prompt: bool = True) -> str:
@@ -124,7 +161,7 @@ def prepare_reference_image(
 def compile_render(cfg: Any) -> CompiledRender:
     """Compile an Ideogram 4.6 render plan from a validated WorkflowConfig."""
     return single_pass(
-        cfg, DENOISE_PROGRAM_ID, cfg_scale=1.0,
+        cfg, DENOISE_PROGRAM_ID,
         adapters=(_magic_prompt_adapter(),) if getattr(cfg, "magic_prompt", False) else (),
     )
 
@@ -325,12 +362,16 @@ class Ideogram46Runtime(ComponentRuntime):
         seed: int,
         batch_size: int = 1,
         sampler_name: str = "euler",
+        scheduler: str = "logit_normal",
+        negative_features: Tensor | None = None,
+        cfg_scale: float = 1.0,
+        cfg_cutoff: float = DEFAULT_CFG_CUTOFF,
         ref_tokens: Tensor | None = None,
         ref_grids: tuple[tuple[int, int], ...] = (),
         init_latent: Tensor | None = None,
         denoise: float = 1.0,
-        mu: float = DEFAULT_MU,
-        std: float = DEFAULT_STD,
+        mu: float | None = None,
+        std: float | None = None,
         alpha: float = DEFAULT_ALPHA,
     ) -> Tensor:
         dit = self.dit
@@ -338,6 +379,10 @@ class Ideogram46Runtime(ComponentRuntime):
         grid_h, grid_w = height // DESCRIPTOR.latent_downsample, width // DESCRIPTOR.latent_downsample
         n_img = grid_h * grid_w
         num_text = int(llm_features.shape[1])
+
+        sched_mu, sched_std = schedule_params_for(scheduler)
+        effective_mu = sched_mu if mu is None else float(mu)
+        effective_std = sched_std if std is None else float(std)
 
         ref_batch: Tensor | None = None
         if ref_tokens is not None and ref_tokens.shape[0] > 0:
@@ -357,23 +402,63 @@ class Ideogram46Runtime(ComponentRuntime):
         )
         cos, sin = dit.rotary_emb(pos_ids)
         sigmas = sampling.executed_sigmas(
-            schedule_sigmas(height, width, mu=mu, std=std, alpha=alpha), steps, denoise,
+            schedule_sigmas(
+                height, width, mu=effective_mu, std=effective_std, alpha=alpha,
+            ),
+            steps,
+            denoise,
         ).to(device)
+
+        use_cfg = float(cfg_scale) != 1.0 and negative_features is not None and float(cfg_cutoff) > 0.0
+        neg_embeds: Tensor | None = None
+        neg_cos: Tensor | None = None
+        neg_sin: Tensor | None = None
+        cutoff_sigma = float("inf")
+        if use_cfg:
+            assert negative_features is not None
+            neg_embeds, _ = dit.project_conditioning(
+                negative_features.to(device=device, dtype=self.models.dtype),
+                None,
+            )
+            neg_pos_ids = build_sequence_positions(
+                int(negative_features.shape[1]), list(ref_grids), grid_h, grid_w, device=device,
+            )
+            neg_cos, neg_sin = dit.rotary_emb(neg_pos_ids)
+            n_steps = max(1, len(sigmas) - 1)
+            if float(cfg_cutoff) >= 1.0:
+                cutoff_sigma = -1.0
+            else:
+                active = min(n_steps, max(1, math.ceil(n_steps * float(cfg_cutoff))))
+                cutoff_sigma = float(sigmas[active].item())
+
         # ``t = 1 - sigma`` runs from noise to clean (an identity shift), and
         # the model's velocity points toward the clean image.
         model_sampling = sampling.FlowModelSampling(shift=0.0)
+        cfg_val = float(cfg_scale)
 
-        def velocity_for(llm_embeds: Tensor):
+        def velocity_for(llm_embeds: Tensor, neg_item: Tensor | None):
             def velocity(x: Tensor, sigma: Tensor) -> Tensor:
                 t_tensor = (1.0 - sigma.float()).clamp(0.0, 1.0).to(device=device)
-                return -dit.forward_step(
+                v_pos = -dit.forward_step(
                     x, llm_embeds, ref_embeds, t_tensor, cos, sin, segment_ids=None,
                 ).float()
+                if neg_item is None or float(sigma.item()) <= cutoff_sigma:
+                    return v_pos
+                assert neg_cos is not None and neg_sin is not None
+                v_neg = -dit.forward_step(
+                    x, neg_item, ref_embeds, t_tensor, neg_cos, neg_sin, segment_ids=None,
+                ).float()
+                return v_neg + cfg_val * (v_pos - v_neg)
 
             return velocity
 
         def render(index: int, item_seed: int) -> Tensor:
-            velocity = velocity_for(sampling.batch_item(batch_embeds, index, batch_size))
+            neg_item = (
+                sampling.batch_item(neg_embeds, index, batch_size)
+                if neg_embeds is not None
+                else None
+            )
+            velocity = velocity_for(sampling.batch_item(batch_embeds, index, batch_size), neg_item)
             noise = sampling.seeded_noise((1, n_img, dit.config.in_channels), item_seed).to(device=device)
             if init_latent is not None and denoise < 1.0:
                 clean = init_latent[index : index + 1].to(device=device, dtype=torch.float32)
@@ -395,9 +480,7 @@ class Ideogram46Runtime(ComponentRuntime):
         self, frame: Tensor, conditioning: Tensor, negative: Tensor | None, seed: int,
         settings: RefineSettings,
     ) -> Tensor:
-        """Partially denoise one BHWC ``[0, 1]`` frame (RefineRuntime); the
-        model takes no negative conditioning."""
-        del negative
+        """Partially denoise one BHWC ``[0, 1]`` frame (RefineRuntime)."""
         batch, h, w, _ = frame.shape
         sampled = self.sample_latent(
             conditioning,
@@ -407,6 +490,9 @@ class Ideogram46Runtime(ComponentRuntime):
             seed=seed,
             batch_size=batch,
             sampler_name=settings.sampler,
+            scheduler=settings.scheduler,
+            negative_features=negative if float(settings.cfg) != 1.0 else None,
+            cfg_scale=float(settings.cfg),
             init_latent=self.encode_vae(frame),
             denoise=settings.denoise,
         )
@@ -488,12 +574,22 @@ class Ideogram46Backend(ComponentBackend):
                     reference_keys=tuple(request.reference_keys),
                     seed=inputs.seed,
                 )
+            if not raw_refs and resolve_structured_style(inputs.prompt_style) is not None:
+                effective_prompt = format_prompt_style(effective_prompt, inputs.prompt_style)
 
         say(progress_label(1, f"encoding prompt ({self.descriptor.display_name})"))
         with stage("text_encode"):
             conditioning = runtime.encode_conditioning(
                 effective_prompt,
                 has_references=bool(raw_refs),
+            )
+            negative = (
+                runtime.encode_conditioning(
+                    inputs.negative_prompt,
+                    has_references=bool(raw_refs),
+                )
+                if request.uses_negative
+                else None
             )
 
         return RuntimeSession(
@@ -506,6 +602,9 @@ class Ideogram46Backend(ComponentBackend):
                 "steps": denoise.steps,
                 "batch_size": request.plan.intent.batch_size,
                 "sampler_name": denoise.sampler,
+                "scheduler": denoise.scheduler,
+                "negative_features": negative,
+                "cfg_scale": float(denoise.cfg),
                 "ref_tokens": ref_tokens,
                 "ref_grids": tuple(ref_grids),
             },

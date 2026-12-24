@@ -21,13 +21,20 @@ from imago.backends.ideogram46 import (
     Ideogram46Backend,
     Ideogram46Models,
     Ideogram46Runtime,
+    compile_render,
     edit_canvas_dimensions,
     encode_text,
+    format_prompt_style,
     prompt_text,
 )
-from imago.backends.ideogram46_contract import DESCRIPTOR as IDEOGRAM46_DESCRIPTOR
+from imago.backends.ideogram46_contract import (
+    DEFAULT_IDEOGRAM46_NEGATIVE_PROMPT,
+    DESCRIPTOR as IDEOGRAM46_DESCRIPTOR,
+)
 from imago.model_layout import parse_checkpoint_display
 from imago.models.ideogram46 import (
+    DETAIL_MU,
+    DETAIL_STD,
     IMAGE_POSITION_OFFSET,
     INPUT_IMAGE_LATENT_INDICATOR,
     LATENT_SCALE,
@@ -42,6 +49,7 @@ from imago.models.ideogram46 import (
     load_ideogram46_transformer,
     normalize_and_pack_reference_latent,
     patch_and_normalize_latent,
+    schedule_params_for,
     schedule_sigmas,
     unpatch_and_denormalize_latent,
 )
@@ -624,9 +632,21 @@ def test_validation_rejects_unsupported_settings():
         scheduler="logit_normal",
     )
     validate_settings(workflow_config.WorkflowConfig(**base))
+    # Detail schedule + tapered CFG (e.g. Fine Cinema preset) are supported.
+    validate_settings(
+        workflow_config.WorkflowConfig(
+            **{
+                **base,
+                "steps": 16,
+                "cfg": 1.35,
+                "sampler_name": "er_sde",
+                "scheduler": "logit_normal_detail",
+            }
+        )
+    )
 
-    with pytest.raises(ValueError, match="requires CFG 1"):
-        validate_settings(workflow_config.WorkflowConfig(**{**base, "cfg": 2.0}))
+    with pytest.raises(ValueError, match="CFG"):
+        validate_settings(workflow_config.WorkflowConfig(**{**base, "cfg": 0.5}))
     with pytest.raises(ValueError, match="sampler must be one of"):
         validate_settings(workflow_config.WorkflowConfig(**{**base, "sampler_name": "bogus_sampler"}))
     with pytest.raises(ValueError, match="logit_normal"):
@@ -743,21 +763,233 @@ def test_backend_prepare_render_sample_and_redraw_with_mocks(tmp_path: Path):
     redraw_req = RedrawRequest(
         image=torch.full((1, 256, 256, 3), 0.5, dtype=torch.float32),
         conditioning=runtime.encode_prompt("crisp texture"),
-        negative=None,
+        negative=runtime.encode_negative("blurry"),
         upscale_model=None,
         params=TiledRedrawParams(
             steps=2,
             denoise=0.5,
-            cfg=1.0,
+            cfg=1.35,
             seed=11,
             upscale_by=1.0,
             sampler_name="euler",
-            scheduler="logit_normal",
+            scheduler="logit_normal_detail",
         ),
         vae_degrid=False,
     )
     refined = redraw(backend.descriptor.refine_tiling, runtime, redraw_req)
     assert refined.shape == (1, 256, 256, 3)
+
+
+def test_logit_normal_detail_schedule_and_tapered_cfg_with_independent_mrope(tmp_path: Path):
+    assert schedule_params_for("logit_normal") == (1.25, 2.25)
+    assert schedule_params_for("logit_normal_detail") == (DETAIL_MU, DETAIL_STD)
+    with pytest.raises(ValueError, match="unknown Ideogram 4.6 scheduler"):
+        schedule_params_for("simple")
+
+    # Detail schedule spends more steps in mid-to-low noise than stock logit_normal.
+    stock_sigmas = schedule_sigmas(1024, 1024)(16)
+    detail_sigmas = schedule_sigmas(1024, 1024, mu=DETAIL_MU, std=DETAIL_STD)(16)
+    assert float(detail_sigmas[8]) < float(stock_sigmas[8])
+    assert float(detail_sigmas[-1]) == 0.0
+
+    # compile_render honors CFG=1.0 -> guidance.none and CFG>1.0 -> guidance.cfg.
+    stock_cfg = workflow_config.WorkflowConfig(
+        dit_model_name="ideogram46/ideogram_4.6_bf16.safetensors",
+        loras=[],
+        steps=12,
+        cfg=1.0,
+        sampler_name="euler",
+        scheduler="logit_normal",
+    )
+    cinema_cfg = workflow_config.WorkflowConfig(
+        dit_model_name="ideogram46/ideogram_4.6_bf16.safetensors",
+        loras=[],
+        steps=16,
+        cfg=1.35,
+        sampler_name="er_sde",
+        scheduler="logit_normal_detail",
+        negative_prompt=DEFAULT_IDEOGRAM46_NEGATIVE_PROMPT,
+    )
+    assert compile_render(stock_cfg).denoise.guidance == GuidancePlan("none", 1.0)
+    assert compile_render(cinema_cfg).denoise.guidance == GuidancePlan("cfg", 1.35)
+    assert compile_render(cinema_cfg).denoise.scheduler == "logit_normal_detail"
+
+    # Tapered CFG uses independent MRoPE lengths and tapers off after 75% of steps.
+    torch.manual_seed(0)
+    cfg = _tiny_config()
+    dit = Ideogram46Transformer(cfg).eval()
+    models = Ideogram46Models(
+        dit=tmp_path / "dit",
+        text_encoder=tmp_path / "te.safetensors",
+        vae=tmp_path / "vae.safetensors",
+        device="cpu",
+        dtype=torch.float32,
+    )
+    runtime = Ideogram46Runtime(models)
+    runtime.install("dit", dit)
+
+    pos_feat = torch.randn(1, 7, cfg.llm_features_dim)
+    neg_feat = torch.randn(1, 3, cfg.llm_features_dim)
+
+    seen_text_lens: list[int] = []
+    orig_forward_step = dit.forward_step
+
+    def _counting_forward_step(x_img, llm_embeds, ref_embeds, t, cos, sin, segment_ids=None):
+        seen_text_lens.append(int(llm_embeds.shape[1]))
+        return orig_forward_step(x_img, llm_embeds, ref_embeds, t, cos, sin, segment_ids=segment_ids)
+
+    dit.forward_step = _counting_forward_step  # type: ignore[method-assign]
+
+    # CFG=1.0 fast path: strictly 4 DiT forward passes, zero negative branch evaluations.
+    out_nocfg = runtime.sample_latent(
+        pos_feat,
+        width=64,
+        height=64,
+        steps=4,
+        seed=42,
+        sampler_name="euler",
+        scheduler="logit_normal_detail",
+        negative_features=neg_feat,
+        cfg_scale=1.0,
+    )
+    assert seen_text_lens == [7, 7, 7, 7]
+
+    # CFG=1.35 with 75% taper over 4 Euler steps: 3 dual passes (pos+neg) + 1 final pos-only polish = 7 calls.
+    seen_text_lens.clear()
+    out_cfg = runtime.sample_latent(
+        pos_feat,
+        width=64,
+        height=64,
+        steps=4,
+        seed=42,
+        sampler_name="euler",
+        scheduler="logit_normal_detail",
+        negative_features=neg_feat,
+        cfg_scale=1.35,
+        cfg_cutoff=0.75,
+    )
+    assert seen_text_lens == [7, 3, 7, 3, 7, 3, 7]
+    assert not torch.allclose(out_cfg, out_nocfg)
+
+
+def test_ideogram46_structured_json_prompt_styles_and_magic_prompt_merge(tmp_path: Path):
+    from imago.prompt_styles import PROMPT_STYLE_PRESETS
+
+    # 1. All 16 curated cinema styles format into native Ideogram 4.6 JSON captions.
+    for preset in PROMPT_STYLE_PRESETS:
+        formatted = format_prompt_style("故宫红墙下的少女，自然电影光影", preset.style_id)
+        parsed = json.loads(formatted)
+        assert parsed["high_level_description"] == "故宫红墙下的少女，自然电影光影"
+        sd = parsed["style_description"]
+        assert sd["medium"] == "photograph"
+        assert sd["aesthetics"] and sd["lighting"] and sd["photo"]
+        assert len(sd["color_palette"]) == 5
+        assert all(c.startswith("#") and len(c) == 7 for c in sd["color_palette"])
+        # Idempotent re-application and UTF-8 preservation.
+        assert "故宫红墙" in formatted
+        assert format_prompt_style(formatted, preset.style_id) == formatted
+
+    # 2. "off" leaves prompts untouched; "custom" uses standard prose prefixing.
+    assert format_prompt_style("a red apple", "off") == "a red apple"
+    assert format_prompt_style("a red apple", "custom", "35mm still,") == "35mm still, a red apple"
+
+    # 3. Existing Ideogram JSON caption receives merged style_description cleanly.
+    existing = json.dumps(
+        {
+            "high_level_description": "A rainy alley",
+            "compositional_deconstruction": {"background": "wet stone", "elements": []},
+        },
+        separators=(",", ":"),
+    )
+    merged = json.loads(format_prompt_style(existing, "director-wong-kar-wai"))
+    assert merged["compositional_deconstruction"]["background"] == "wet stone"
+    assert "Wong Kar-wai" in merged["style_description"]["aesthetics"]
+
+    # 4. WorkflowConfig dispatches through descriptor.prompt_style_formatter for T2I,
+    # defers when magic_prompt=True, and does not wrap edit instructions into T2I JSON.
+    t2i_cfg = workflow_config.WorkflowConfig(
+        dit_model_name="ideogram46/ideogram_4.6_bf16.safetensors",
+        prompt="A lone traveler in misty bamboo",
+        prompt_style="genre-wuxia-jianghu",
+        magic_prompt=False,
+    )
+    t2i_effective = json.loads(t2i_cfg.resolve_effective_prompt())
+    assert t2i_effective["high_level_description"] == "A lone traveler in misty bamboo"
+    assert "wuxia" in t2i_effective["style_description"]["aesthetics"].lower()
+
+    magic_cfg = workflow_config.WorkflowConfig(
+        dit_model_name="ideogram46/ideogram_4.6_bf16.safetensors",
+        prompt="A lone traveler in misty bamboo",
+        prompt_style="genre-wuxia-jianghu",
+        magic_prompt=True,
+    )
+    assert magic_cfg.resolve_effective_prompt() == "A lone traveler in misty bamboo"
+
+    edit_cfg = workflow_config.WorkflowConfig(
+        dit_model_name="ideogram46/ideogram_4.6_bf16.safetensors",
+        prompt="Turn the coat crimson",
+        prompt_style="director-zhang-yimou",
+        magic_prompt=False,
+    ).with_references("instruction", (("source", "src.png", ""),))
+    edit_effective = edit_cfg.resolve_effective_prompt()
+    assert not edit_effective.startswith("{")
+    assert "Turn the coat crimson" in edit_effective
+
+    # 5. prepare_render encodes negative when CFG>1 and merges style_description onto Magic Prompt output.
+    encoded_prompts: list[str] = []
+
+    class _RecordingEncoder:
+        def decoder_layer_outputs(self, conversation: str, layers, **_kwargs):
+            encoded_prompts.append(conversation)
+            return tuple(torch.zeros(1, 4, 4) for _ in layers), []
+
+    lora_file = tmp_path / "magic.safetensors"
+    lora_file.write_bytes(b"placeholder")
+    models = Ideogram46Models(
+        dit=tmp_path / "dit",
+        text_encoder=tmp_path / "te.safetensors",
+        vae=tmp_path / "vae.safetensors",
+        magic_prompt_lora=lora_file,
+        device="cpu",
+        dtype=torch.float32,
+    )
+    runtime = Ideogram46Runtime(models)
+    runtime.install("text_encoder", _RecordingEncoder())
+    runtime.expand_magic_prompt = lambda *_a, **_kw: existing  # type: ignore[method-assign]
+
+    backend = Ideogram46Backend()
+    denoise_plan = DenoiseProgram(
+        "ideogram-4.6", 1, "er_sde", "logit_normal_detail", 16, 1.35, (DenoisePhase(0, 16),),
+        guidance=GuidancePlan("cfg", 1.35),
+    )
+    fake_plan = SimpleNamespace(
+        render=SimpleNamespace(denoise=denoise_plan),
+        intent=SimpleNamespace(batch_size=1),
+    )
+    req = RenderRequest(
+        plan=fake_plan,
+        inputs=_render_inputs(
+            magic_prompt=True,
+            prompt_style="director-wes-anderson",
+            negative_prompt="blurry, deformed hands",
+            vae_degrid=False,
+        ),
+        prompt="A grand hotel concierge",
+        width=1024,
+        height=576,
+        references=(),
+    )
+    session = backend.prepare_render(
+        runtime, req, stage=lambda _name: nullcontext(), say=lambda _msg: None,
+    )
+    session_prompt = json.loads(session.rendered_prompt)
+    assert session_prompt["compositional_deconstruction"]["background"] == "wet stone"
+    assert "Wes Anderson" in session_prompt["style_description"]["aesthetics"]
+    assert session.sample_args["scheduler"] == "logit_normal_detail"
+    assert session.sample_args["cfg_scale"] == 1.35
+    assert session.sample_args["negative_features"] is not None
+    assert len(encoded_prompts) == 2
+    assert "blurry, deformed hands" in encoded_prompts[1]
 
 
 def test_descriptor_workflows_and_display_helpers():

@@ -16,13 +16,14 @@
       "conditioning.edit",
       "denoise.ideogram-4.6",
       "guidance.none",
+      "guidance.cfg",
       "finish.tiled-redraw",
       "finish.color-match"
     ],
     "cfg_free_tasks": [],
     "composer": {
       "fixed_steps": null,
-      "steps_hint": "Ideogram 4.6 dev: 12 steps, logit-normal schedule, CFG-free (Euler, RES Multistep, ER-SDE, or SA-Solver PECE).",
+      "steps_hint": "Ideogram 4.6 dev: 12 steps (CFG 1) for fast stock renders, or 16 steps ER-SDE / logit_normal_detail with tapered CFG 1.35 for Fine Cinema and negative prompts.",
       "steps_hints": {},
       "steps_max": 32,
       "steps_min": 4,
@@ -34,7 +35,7 @@
     "decode_vae_labels": {},
     "decode_vaes": [],
     "default_cfg": 1.0,
-    "default_negative_prompt": "",
+    "default_negative_prompt": "deformed anatomy, distorted limbs, extra fingers, missing fingers, fused fingers, extra limbs, merged bodies, fused arms, shared limbs between people, tangled distorted limbs, unnatural hand pose, floating extra hand, blurry mushy details, coarse noise, oversharpened halos, plastic airbrushed skin, waxy smooth face, crushed pitch-black shadows, muddy dim face, overexposed blown-out highlights, watermark, text, logo, signature, illustration, 3D render, CGI, anime, cartoon",
     "default_sampler": "euler",
     "default_scheduler": "logit_normal",
     "default_steps": 12,
@@ -46,7 +47,8 @@
     ],
     "fixed_steps": null,
     "guidance_modes": [
-      "none"
+      "none",
+      "cfg"
     ],
     "id": "ideogram46",
     "latent": {
@@ -67,8 +69,138 @@
     "model_label": "Local Finetune",
     "model_presets": [
       {
+        "cfg": 1.35,
+        "description": "16-step ER-SDE with detail logit-normal schedule and 75% tapered CFG 1.35 at 2048px long side — unlocks negative prompts and zero-latency cinema style JSON.",
+        "enhancement_preset": "base-only",
+        "id": "fine-cinema-2k",
+        "label": "Fine Cinema · 2K (CFG 1.35)",
+        "long_side": 2048,
+        "loras": null,
+        "megapixels": null,
+        "negative_prompt": "deformed anatomy, distorted limbs, extra fingers, missing fingers, fused fingers, extra limbs, merged bodies, fused arms, shared limbs between people, tangled distorted limbs, unnatural hand pose, floating extra hand, blurry mushy details, coarse noise, oversharpened halos, plastic airbrushed skin, waxy smooth face, crushed pitch-black shadows, muddy dim face, overexposed blown-out highlights, watermark, text, logo, signature, illustration, 3D render, CGI, anime, cartoon",
+        "sampler": "er_sde",
+        "scheduler": "logit_normal_detail",
+        "sizes": null,
+        "steps": 16,
+        "toggles": {
+          "magic_prompt": false
+        },
+        "workflow": null
+      },
+      {
+        "cfg": 1.35,
+        "description": "Direct 4096px native 4K cinema render (16-step ER-SDE, detail logit-normal, 75% tapered CFG 1.35) with negative prompt anatomy and optical guards.",
+        "enhancement_preset": "base-only",
+        "id": "fine-cinema-4k",
+        "label": "Fine Cinema · 4K Direct (CFG 1.35)",
+        "long_side": 4096,
+        "loras": null,
+        "megapixels": null,
+        "negative_prompt": "deformed anatomy, distorted limbs, extra fingers, missing fingers, fused fingers, extra limbs, merged bodies, fused arms, shared limbs between people, tangled distorted limbs, unnatural hand pose, floating extra hand, blurry mushy details, coarse noise, oversharpened halos, plastic airbrushed skin, waxy smooth face, crushed pitch-black shadows, muddy dim face, overexposed blown-out highlights, watermark, text, logo, signature, illustration, 3D render, CGI, anime, cartoon",
+        "sampler": "er_sde",
+        "scheduler": "logit_normal_detail",
+        "sizes": [
+          {
+            "height": 4096,
+            "label": "Square",
+            "orientation": "square",
+            "ratio": "1:1",
+            "width": 4096
+          },
+          {
+            "height": 4096,
+            "label": "Portrait Photo",
+            "orientation": "portrait",
+            "ratio": "2:3",
+            "width": 2720
+          },
+          {
+            "height": 2720,
+            "label": "Photo",
+            "orientation": "landscape",
+            "ratio": "3:2",
+            "width": 4096
+          },
+          {
+            "height": 4096,
+            "label": "Portrait Standard",
+            "orientation": "portrait",
+            "ratio": "3:4",
+            "width": 3072
+          },
+          {
+            "height": 3072,
+            "label": "Standard",
+            "orientation": "landscape",
+            "ratio": "4:3",
+            "width": 4096
+          },
+          {
+            "height": 4096,
+            "label": "Portrait Social",
+            "orientation": "portrait",
+            "ratio": "4:5",
+            "width": 3264
+          },
+          {
+            "height": 3264,
+            "label": "Social",
+            "orientation": "landscape",
+            "ratio": "5:4",
+            "width": 4096
+          },
+          {
+            "height": 4096,
+            "label": "Tall Portrait",
+            "orientation": "portrait",
+            "ratio": "3:5",
+            "width": 2464
+          },
+          {
+            "height": 2464,
+            "label": "Wide Photo",
+            "orientation": "landscape",
+            "ratio": "5:3",
+            "width": 4096
+          },
+          {
+            "height": 4096,
+            "label": "Portrait Widescreen",
+            "orientation": "portrait",
+            "ratio": "9:16",
+            "width": 2304
+          },
+          {
+            "height": 2304,
+            "label": "Widescreen",
+            "orientation": "landscape",
+            "ratio": "16:9",
+            "width": 4096
+          },
+          {
+            "height": 4096,
+            "label": "Portrait Ultrawide",
+            "orientation": "portrait",
+            "ratio": "9:21",
+            "width": 1760
+          },
+          {
+            "height": 1760,
+            "label": "Ultrawide",
+            "orientation": "landscape",
+            "ratio": "21:9",
+            "width": 4096
+          }
+        ],
+        "steps": 16,
+        "toggles": {
+          "magic_prompt": false
+        },
+        "workflow": null
+      },
+      {
         "cfg": 1.0,
-        "description": "Official 12-step Euler/logit-normal baseline at 2048px long side without Magic Prompt.",
+        "description": "Official 12-step Euler/logit-normal CFG-free baseline at 2048px long side without Magic Prompt.",
         "enhancement_preset": "base-only",
         "id": "balanced-2k",
         "label": "Balanced · 2K native",
@@ -106,7 +238,7 @@
       },
       {
         "cfg": 1.0,
-        "description": "Direct 4096px long-side native 4K render (16 steps, RES Multistep) with no post-upscaler needed.",
+        "description": "Direct 4096px long-side native 4K CFG-free render (16 steps, RES Multistep) with no post-upscaler needed.",
         "enhancement_preset": "base-only",
         "id": "native-4k",
         "label": "Native 4K Direct · 16 steps",
@@ -279,7 +411,8 @@
       "sa_solver_pece"
     ],
     "schedulers": [
-      "logit_normal"
+      "logit_normal",
+      "logit_normal_detail"
     ],
     "schema_version": 1,
     "tasks": [
@@ -290,12 +423,16 @@
     "translations": {
       "zh-CN": {
         "12-step Euler/logit-normal at 2048px long side with Magic Prompt caption expansion enabled.": "12 步 Euler/logit-normal 2048px 长边并开启 Magic Prompt 智能扩写。",
+        "16-step ER-SDE with detail logit-normal schedule and 75% tapered CFG 1.35 at 2048px long side — unlocks negative prompts and zero-latency cinema style JSON.": "16 步 ER-SDE + 细节 logit-normal 调度 + 前 75% 渐退 CFG 1.35（2048px 长边），原生支持负向提示词与零延迟结构化电影风格模板。",
         "Balanced · 2K native": "均衡 · 原生 2K",
-        "Direct 4096px long-side native 4K render (16 steps, RES Multistep) with no post-upscaler needed.": "4096px 长边原生 4K 直接渲染（16 步 RES Multistep），无需后期放大。",
-        "Ideogram 4.6 dev: 12 steps, logit-normal schedule, CFG-free (Euler, RES Multistep, ER-SDE, or SA-Solver PECE).": "Ideogram 4.6 dev：12 步，logit-normal 调度，无需 CFG（Euler、RES Multistep、ER-SDE 或 SA-Solver PECE）。",
+        "Direct 4096px long-side native 4K CFG-free render (16 steps, RES Multistep) with no post-upscaler needed.": "4096px 长边原生 4K 无 CFG 直接渲染（16 步 RES Multistep），无需后期放大。",
+        "Direct 4096px native 4K cinema render (16-step ER-SDE, detail logit-normal, 75% tapered CFG 1.35) with negative prompt anatomy and optical guards.": "4096px 长边原生 4K 电影直出（16 步 ER-SDE、细节 logit-normal、前 75% 渐退 CFG 1.35），内置多人肢体与光学画质负向防护。",
+        "Fine Cinema · 2K (CFG 1.35)": "电影精微 · 原生 2K（CFG 1.35）",
+        "Fine Cinema · 4K Direct (CFG 1.35)": "电影精微 · 原生 4K 直出（CFG 1.35）",
+        "Ideogram 4.6 dev: 12 steps (CFG 1) for fast stock renders, or 16 steps ER-SDE / logit_normal_detail with tapered CFG 1.35 for Fine Cinema and negative prompts.": "Ideogram 4.6 dev：快速基线用 12 步（CFG 1），电影精微画质与负向提示词推荐 16 步 ER-SDE / logit_normal_detail 搭配渐退 CFG 1.35。",
         "Magic Prompt · 2K": "Magic Prompt · 2K",
         "Native 4K Direct · 16 steps": "原生 4K 直出 · 16 步",
-        "Official 12-step Euler/logit-normal baseline at 2048px long side without Magic Prompt.": "官方 12 步 Euler/logit-normal 2048px 长边基线（关闭 Magic Prompt）。"
+        "Official 12-step Euler/logit-normal CFG-free baseline at 2048px long side without Magic Prompt.": "官方 12 步 Euler/logit-normal 无 CFG 2048px 长边基线（关闭 Magic Prompt）。"
       }
     },
     "variant": "dev",
@@ -323,13 +460,14 @@
       "conditioning.edit",
       "denoise.ideogram-4.6",
       "guidance.none",
+      "guidance.cfg",
       "finish.tiled-redraw",
       "finish.color-match"
     ],
     "cfg_free_tasks": [],
     "composer": {
       "fixed_steps": null,
-      "steps_hint": "Ideogram 4.6 dev: 12 steps, logit-normal schedule, CFG-free (Euler, RES Multistep, ER-SDE, or SA-Solver PECE).",
+      "steps_hint": "Ideogram 4.6 dev: 12 steps (CFG 1) for fast stock renders, or 16 steps ER-SDE / logit_normal_detail with tapered CFG 1.35 for Fine Cinema and negative prompts.",
       "steps_hints": {},
       "steps_max": 32,
       "steps_min": 4,
@@ -341,7 +479,7 @@
     "decode_vae_labels": {},
     "decode_vaes": [],
     "default_cfg": 1.0,
-    "default_negative_prompt": "",
+    "default_negative_prompt": "deformed anatomy, distorted limbs, extra fingers, missing fingers, fused fingers, extra limbs, merged bodies, fused arms, shared limbs between people, tangled distorted limbs, unnatural hand pose, floating extra hand, blurry mushy details, coarse noise, oversharpened halos, plastic airbrushed skin, waxy smooth face, crushed pitch-black shadows, muddy dim face, overexposed blown-out highlights, watermark, text, logo, signature, illustration, 3D render, CGI, anime, cartoon",
     "default_sampler": "euler",
     "default_scheduler": "logit_normal",
     "default_steps": 12,
@@ -353,7 +491,8 @@
     ],
     "fixed_steps": null,
     "guidance_modes": [
-      "none"
+      "none",
+      "cfg"
     ],
     "id": "ideogram46",
     "latent": {
@@ -374,8 +513,138 @@
     "model_label": "Ideogram 4.6 dev",
     "model_presets": [
       {
+        "cfg": 1.35,
+        "description": "16-step ER-SDE with detail logit-normal schedule and 75% tapered CFG 1.35 at 2048px long side — unlocks negative prompts and zero-latency cinema style JSON.",
+        "enhancement_preset": "base-only",
+        "id": "fine-cinema-2k",
+        "label": "Fine Cinema · 2K (CFG 1.35)",
+        "long_side": 2048,
+        "loras": null,
+        "megapixels": null,
+        "negative_prompt": "deformed anatomy, distorted limbs, extra fingers, missing fingers, fused fingers, extra limbs, merged bodies, fused arms, shared limbs between people, tangled distorted limbs, unnatural hand pose, floating extra hand, blurry mushy details, coarse noise, oversharpened halos, plastic airbrushed skin, waxy smooth face, crushed pitch-black shadows, muddy dim face, overexposed blown-out highlights, watermark, text, logo, signature, illustration, 3D render, CGI, anime, cartoon",
+        "sampler": "er_sde",
+        "scheduler": "logit_normal_detail",
+        "sizes": null,
+        "steps": 16,
+        "toggles": {
+          "magic_prompt": false
+        },
+        "workflow": null
+      },
+      {
+        "cfg": 1.35,
+        "description": "Direct 4096px native 4K cinema render (16-step ER-SDE, detail logit-normal, 75% tapered CFG 1.35) with negative prompt anatomy and optical guards.",
+        "enhancement_preset": "base-only",
+        "id": "fine-cinema-4k",
+        "label": "Fine Cinema · 4K Direct (CFG 1.35)",
+        "long_side": 4096,
+        "loras": null,
+        "megapixels": null,
+        "negative_prompt": "deformed anatomy, distorted limbs, extra fingers, missing fingers, fused fingers, extra limbs, merged bodies, fused arms, shared limbs between people, tangled distorted limbs, unnatural hand pose, floating extra hand, blurry mushy details, coarse noise, oversharpened halos, plastic airbrushed skin, waxy smooth face, crushed pitch-black shadows, muddy dim face, overexposed blown-out highlights, watermark, text, logo, signature, illustration, 3D render, CGI, anime, cartoon",
+        "sampler": "er_sde",
+        "scheduler": "logit_normal_detail",
+        "sizes": [
+          {
+            "height": 4096,
+            "label": "Square",
+            "orientation": "square",
+            "ratio": "1:1",
+            "width": 4096
+          },
+          {
+            "height": 4096,
+            "label": "Portrait Photo",
+            "orientation": "portrait",
+            "ratio": "2:3",
+            "width": 2720
+          },
+          {
+            "height": 2720,
+            "label": "Photo",
+            "orientation": "landscape",
+            "ratio": "3:2",
+            "width": 4096
+          },
+          {
+            "height": 4096,
+            "label": "Portrait Standard",
+            "orientation": "portrait",
+            "ratio": "3:4",
+            "width": 3072
+          },
+          {
+            "height": 3072,
+            "label": "Standard",
+            "orientation": "landscape",
+            "ratio": "4:3",
+            "width": 4096
+          },
+          {
+            "height": 4096,
+            "label": "Portrait Social",
+            "orientation": "portrait",
+            "ratio": "4:5",
+            "width": 3264
+          },
+          {
+            "height": 3264,
+            "label": "Social",
+            "orientation": "landscape",
+            "ratio": "5:4",
+            "width": 4096
+          },
+          {
+            "height": 4096,
+            "label": "Tall Portrait",
+            "orientation": "portrait",
+            "ratio": "3:5",
+            "width": 2464
+          },
+          {
+            "height": 2464,
+            "label": "Wide Photo",
+            "orientation": "landscape",
+            "ratio": "5:3",
+            "width": 4096
+          },
+          {
+            "height": 4096,
+            "label": "Portrait Widescreen",
+            "orientation": "portrait",
+            "ratio": "9:16",
+            "width": 2304
+          },
+          {
+            "height": 2304,
+            "label": "Widescreen",
+            "orientation": "landscape",
+            "ratio": "16:9",
+            "width": 4096
+          },
+          {
+            "height": 4096,
+            "label": "Portrait Ultrawide",
+            "orientation": "portrait",
+            "ratio": "9:21",
+            "width": 1760
+          },
+          {
+            "height": 1760,
+            "label": "Ultrawide",
+            "orientation": "landscape",
+            "ratio": "21:9",
+            "width": 4096
+          }
+        ],
+        "steps": 16,
+        "toggles": {
+          "magic_prompt": false
+        },
+        "workflow": null
+      },
+      {
         "cfg": 1.0,
-        "description": "Official 12-step Euler/logit-normal baseline at 2048px long side without Magic Prompt.",
+        "description": "Official 12-step Euler/logit-normal CFG-free baseline at 2048px long side without Magic Prompt.",
         "enhancement_preset": "base-only",
         "id": "balanced-2k",
         "label": "Balanced · 2K native",
@@ -413,7 +682,7 @@
       },
       {
         "cfg": 1.0,
-        "description": "Direct 4096px long-side native 4K render (16 steps, RES Multistep) with no post-upscaler needed.",
+        "description": "Direct 4096px long-side native 4K CFG-free render (16 steps, RES Multistep) with no post-upscaler needed.",
         "enhancement_preset": "base-only",
         "id": "native-4k",
         "label": "Native 4K Direct · 16 steps",
@@ -586,7 +855,8 @@
       "sa_solver_pece"
     ],
     "schedulers": [
-      "logit_normal"
+      "logit_normal",
+      "logit_normal_detail"
     ],
     "schema_version": 1,
     "tasks": [
@@ -597,12 +867,16 @@
     "translations": {
       "zh-CN": {
         "12-step Euler/logit-normal at 2048px long side with Magic Prompt caption expansion enabled.": "12 步 Euler/logit-normal 2048px 长边并开启 Magic Prompt 智能扩写。",
+        "16-step ER-SDE with detail logit-normal schedule and 75% tapered CFG 1.35 at 2048px long side — unlocks negative prompts and zero-latency cinema style JSON.": "16 步 ER-SDE + 细节 logit-normal 调度 + 前 75% 渐退 CFG 1.35（2048px 长边），原生支持负向提示词与零延迟结构化电影风格模板。",
         "Balanced · 2K native": "均衡 · 原生 2K",
-        "Direct 4096px long-side native 4K render (16 steps, RES Multistep) with no post-upscaler needed.": "4096px 长边原生 4K 直接渲染（16 步 RES Multistep），无需后期放大。",
-        "Ideogram 4.6 dev: 12 steps, logit-normal schedule, CFG-free (Euler, RES Multistep, ER-SDE, or SA-Solver PECE).": "Ideogram 4.6 dev：12 步，logit-normal 调度，无需 CFG（Euler、RES Multistep、ER-SDE 或 SA-Solver PECE）。",
+        "Direct 4096px long-side native 4K CFG-free render (16 steps, RES Multistep) with no post-upscaler needed.": "4096px 长边原生 4K 无 CFG 直接渲染（16 步 RES Multistep），无需后期放大。",
+        "Direct 4096px native 4K cinema render (16-step ER-SDE, detail logit-normal, 75% tapered CFG 1.35) with negative prompt anatomy and optical guards.": "4096px 长边原生 4K 电影直出（16 步 ER-SDE、细节 logit-normal、前 75% 渐退 CFG 1.35），内置多人肢体与光学画质负向防护。",
+        "Fine Cinema · 2K (CFG 1.35)": "电影精微 · 原生 2K（CFG 1.35）",
+        "Fine Cinema · 4K Direct (CFG 1.35)": "电影精微 · 原生 4K 直出（CFG 1.35）",
+        "Ideogram 4.6 dev: 12 steps (CFG 1) for fast stock renders, or 16 steps ER-SDE / logit_normal_detail with tapered CFG 1.35 for Fine Cinema and negative prompts.": "Ideogram 4.6 dev：快速基线用 12 步（CFG 1），电影精微画质与负向提示词推荐 16 步 ER-SDE / logit_normal_detail 搭配渐退 CFG 1.35。",
         "Magic Prompt · 2K": "Magic Prompt · 2K",
         "Native 4K Direct · 16 steps": "原生 4K 直出 · 16 步",
-        "Official 12-step Euler/logit-normal baseline at 2048px long side without Magic Prompt.": "官方 12 步 Euler/logit-normal 2048px 长边基线（关闭 Magic Prompt）。"
+        "Official 12-step Euler/logit-normal CFG-free baseline at 2048px long side without Magic Prompt.": "官方 12 步 Euler/logit-normal 无 CFG 2048px 长边基线（关闭 Magic Prompt）。"
       }
     },
     "variant": "dev",
@@ -630,13 +904,14 @@
       "conditioning.edit",
       "denoise.ideogram-4.6",
       "guidance.none",
+      "guidance.cfg",
       "finish.tiled-redraw",
       "finish.color-match"
     ],
     "cfg_free_tasks": [],
     "composer": {
       "fixed_steps": null,
-      "steps_hint": "Ideogram 4.6 dev: 12 steps, logit-normal schedule, CFG-free (Euler, RES Multistep, ER-SDE, or SA-Solver PECE).",
+      "steps_hint": "Ideogram 4.6 dev: 12 steps (CFG 1) for fast stock renders, or 16 steps ER-SDE / logit_normal_detail with tapered CFG 1.35 for Fine Cinema and negative prompts.",
       "steps_hints": {},
       "steps_max": 32,
       "steps_min": 4,
@@ -648,7 +923,7 @@
     "decode_vae_labels": {},
     "decode_vaes": [],
     "default_cfg": 1.0,
-    "default_negative_prompt": "",
+    "default_negative_prompt": "deformed anatomy, distorted limbs, extra fingers, missing fingers, fused fingers, extra limbs, merged bodies, fused arms, shared limbs between people, tangled distorted limbs, unnatural hand pose, floating extra hand, blurry mushy details, coarse noise, oversharpened halos, plastic airbrushed skin, waxy smooth face, crushed pitch-black shadows, muddy dim face, overexposed blown-out highlights, watermark, text, logo, signature, illustration, 3D render, CGI, anime, cartoon",
     "default_sampler": "euler",
     "default_scheduler": "logit_normal",
     "default_steps": 12,
@@ -660,7 +935,8 @@
     ],
     "fixed_steps": null,
     "guidance_modes": [
-      "none"
+      "none",
+      "cfg"
     ],
     "id": "ideogram46",
     "latent": {
@@ -681,8 +957,138 @@
     "model_label": "Ideogram 4.6 dev INT8",
     "model_presets": [
       {
+        "cfg": 1.35,
+        "description": "16-step ER-SDE with detail logit-normal schedule and 75% tapered CFG 1.35 at 2048px long side — unlocks negative prompts and zero-latency cinema style JSON.",
+        "enhancement_preset": "base-only",
+        "id": "fine-cinema-2k",
+        "label": "Fine Cinema · 2K (CFG 1.35)",
+        "long_side": 2048,
+        "loras": null,
+        "megapixels": null,
+        "negative_prompt": "deformed anatomy, distorted limbs, extra fingers, missing fingers, fused fingers, extra limbs, merged bodies, fused arms, shared limbs between people, tangled distorted limbs, unnatural hand pose, floating extra hand, blurry mushy details, coarse noise, oversharpened halos, plastic airbrushed skin, waxy smooth face, crushed pitch-black shadows, muddy dim face, overexposed blown-out highlights, watermark, text, logo, signature, illustration, 3D render, CGI, anime, cartoon",
+        "sampler": "er_sde",
+        "scheduler": "logit_normal_detail",
+        "sizes": null,
+        "steps": 16,
+        "toggles": {
+          "magic_prompt": false
+        },
+        "workflow": null
+      },
+      {
+        "cfg": 1.35,
+        "description": "Direct 4096px native 4K cinema render (16-step ER-SDE, detail logit-normal, 75% tapered CFG 1.35) with negative prompt anatomy and optical guards.",
+        "enhancement_preset": "base-only",
+        "id": "fine-cinema-4k",
+        "label": "Fine Cinema · 4K Direct (CFG 1.35)",
+        "long_side": 4096,
+        "loras": null,
+        "megapixels": null,
+        "negative_prompt": "deformed anatomy, distorted limbs, extra fingers, missing fingers, fused fingers, extra limbs, merged bodies, fused arms, shared limbs between people, tangled distorted limbs, unnatural hand pose, floating extra hand, blurry mushy details, coarse noise, oversharpened halos, plastic airbrushed skin, waxy smooth face, crushed pitch-black shadows, muddy dim face, overexposed blown-out highlights, watermark, text, logo, signature, illustration, 3D render, CGI, anime, cartoon",
+        "sampler": "er_sde",
+        "scheduler": "logit_normal_detail",
+        "sizes": [
+          {
+            "height": 4096,
+            "label": "Square",
+            "orientation": "square",
+            "ratio": "1:1",
+            "width": 4096
+          },
+          {
+            "height": 4096,
+            "label": "Portrait Photo",
+            "orientation": "portrait",
+            "ratio": "2:3",
+            "width": 2720
+          },
+          {
+            "height": 2720,
+            "label": "Photo",
+            "orientation": "landscape",
+            "ratio": "3:2",
+            "width": 4096
+          },
+          {
+            "height": 4096,
+            "label": "Portrait Standard",
+            "orientation": "portrait",
+            "ratio": "3:4",
+            "width": 3072
+          },
+          {
+            "height": 3072,
+            "label": "Standard",
+            "orientation": "landscape",
+            "ratio": "4:3",
+            "width": 4096
+          },
+          {
+            "height": 4096,
+            "label": "Portrait Social",
+            "orientation": "portrait",
+            "ratio": "4:5",
+            "width": 3264
+          },
+          {
+            "height": 3264,
+            "label": "Social",
+            "orientation": "landscape",
+            "ratio": "5:4",
+            "width": 4096
+          },
+          {
+            "height": 4096,
+            "label": "Tall Portrait",
+            "orientation": "portrait",
+            "ratio": "3:5",
+            "width": 2464
+          },
+          {
+            "height": 2464,
+            "label": "Wide Photo",
+            "orientation": "landscape",
+            "ratio": "5:3",
+            "width": 4096
+          },
+          {
+            "height": 4096,
+            "label": "Portrait Widescreen",
+            "orientation": "portrait",
+            "ratio": "9:16",
+            "width": 2304
+          },
+          {
+            "height": 2304,
+            "label": "Widescreen",
+            "orientation": "landscape",
+            "ratio": "16:9",
+            "width": 4096
+          },
+          {
+            "height": 4096,
+            "label": "Portrait Ultrawide",
+            "orientation": "portrait",
+            "ratio": "9:21",
+            "width": 1760
+          },
+          {
+            "height": 1760,
+            "label": "Ultrawide",
+            "orientation": "landscape",
+            "ratio": "21:9",
+            "width": 4096
+          }
+        ],
+        "steps": 16,
+        "toggles": {
+          "magic_prompt": false
+        },
+        "workflow": null
+      },
+      {
         "cfg": 1.0,
-        "description": "Official 12-step Euler/logit-normal baseline at 2048px long side without Magic Prompt.",
+        "description": "Official 12-step Euler/logit-normal CFG-free baseline at 2048px long side without Magic Prompt.",
         "enhancement_preset": "base-only",
         "id": "balanced-2k",
         "label": "Balanced · 2K native",
@@ -720,7 +1126,7 @@
       },
       {
         "cfg": 1.0,
-        "description": "Direct 4096px long-side native 4K render (16 steps, RES Multistep) with no post-upscaler needed.",
+        "description": "Direct 4096px long-side native 4K CFG-free render (16 steps, RES Multistep) with no post-upscaler needed.",
         "enhancement_preset": "base-only",
         "id": "native-4k",
         "label": "Native 4K Direct · 16 steps",
@@ -893,7 +1299,8 @@
       "sa_solver_pece"
     ],
     "schedulers": [
-      "logit_normal"
+      "logit_normal",
+      "logit_normal_detail"
     ],
     "schema_version": 1,
     "tasks": [
@@ -904,12 +1311,16 @@
     "translations": {
       "zh-CN": {
         "12-step Euler/logit-normal at 2048px long side with Magic Prompt caption expansion enabled.": "12 步 Euler/logit-normal 2048px 长边并开启 Magic Prompt 智能扩写。",
+        "16-step ER-SDE with detail logit-normal schedule and 75% tapered CFG 1.35 at 2048px long side — unlocks negative prompts and zero-latency cinema style JSON.": "16 步 ER-SDE + 细节 logit-normal 调度 + 前 75% 渐退 CFG 1.35（2048px 长边），原生支持负向提示词与零延迟结构化电影风格模板。",
         "Balanced · 2K native": "均衡 · 原生 2K",
-        "Direct 4096px long-side native 4K render (16 steps, RES Multistep) with no post-upscaler needed.": "4096px 长边原生 4K 直接渲染（16 步 RES Multistep），无需后期放大。",
-        "Ideogram 4.6 dev: 12 steps, logit-normal schedule, CFG-free (Euler, RES Multistep, ER-SDE, or SA-Solver PECE).": "Ideogram 4.6 dev：12 步，logit-normal 调度，无需 CFG（Euler、RES Multistep、ER-SDE 或 SA-Solver PECE）。",
+        "Direct 4096px long-side native 4K CFG-free render (16 steps, RES Multistep) with no post-upscaler needed.": "4096px 长边原生 4K 无 CFG 直接渲染（16 步 RES Multistep），无需后期放大。",
+        "Direct 4096px native 4K cinema render (16-step ER-SDE, detail logit-normal, 75% tapered CFG 1.35) with negative prompt anatomy and optical guards.": "4096px 长边原生 4K 电影直出（16 步 ER-SDE、细节 logit-normal、前 75% 渐退 CFG 1.35），内置多人肢体与光学画质负向防护。",
+        "Fine Cinema · 2K (CFG 1.35)": "电影精微 · 原生 2K（CFG 1.35）",
+        "Fine Cinema · 4K Direct (CFG 1.35)": "电影精微 · 原生 4K 直出（CFG 1.35）",
+        "Ideogram 4.6 dev: 12 steps (CFG 1) for fast stock renders, or 16 steps ER-SDE / logit_normal_detail with tapered CFG 1.35 for Fine Cinema and negative prompts.": "Ideogram 4.6 dev：快速基线用 12 步（CFG 1），电影精微画质与负向提示词推荐 16 步 ER-SDE / logit_normal_detail 搭配渐退 CFG 1.35。",
         "Magic Prompt · 2K": "Magic Prompt · 2K",
         "Native 4K Direct · 16 steps": "原生 4K 直出 · 16 步",
-        "Official 12-step Euler/logit-normal baseline at 2048px long side without Magic Prompt.": "官方 12 步 Euler/logit-normal 2048px 长边基线（关闭 Magic Prompt）。"
+        "Official 12-step Euler/logit-normal CFG-free baseline at 2048px long side without Magic Prompt.": "官方 12 步 Euler/logit-normal 无 CFG 2048px 长边基线（关闭 Magic Prompt）。"
       }
     },
     "variant": "dev",
