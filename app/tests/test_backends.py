@@ -483,18 +483,36 @@ def test_z_image_bundle_and_plan_resolution():
     assert plan.render.foundation.bundle_id == "z-image-turbo"
     assert plan.render.denoise.program_id == "z-image-turbo"
     assert plan.render.denoise.steps == 9
+    assert plan.render.denoise.guidance.mode == "none"
 
-    with pytest.raises(ValueError, match="CFG 1"):
+    cfg_plan = planning.resolve_execution_plan(
+        workflow_config.WorkflowConfig(
+            dit_model_name="z_image/z-image-turbo__bf16.safetensors",
+            loras=(),
+            width=1024,
+            height=1024,
+            steps=12,
+            cfg=1.35,
+            sampler_name="er_sde",
+            scheduler="beta",
+        )
+    )
+    assert cfg_plan.render.denoise.sampler == "er_sde"
+    assert cfg_plan.render.denoise.scheduler == "beta"
+    assert cfg_plan.render.denoise.guidance.mode == "cfg"
+    assert cfg_plan.render.denoise.guidance.cutoff == 0.5
+
+    with pytest.raises(ValueError, match="sampler"):
         planning.resolve_execution_plan(
             workflow_config.WorkflowConfig(
                 dit_model_name="z_image/z-image-turbo__bf16.safetensors",
                 loras=(),
                 width=1024,
                 height=1024,
-                steps=9,
-                cfg=2.0,
-                sampler_name="euler",
-                scheduler="simple",
+                steps=12,
+                cfg=1.0,
+                sampler_name="dpmpp_2m",
+                scheduler="beta",
             )
         )
 
@@ -684,13 +702,32 @@ def test_z_image_recipe_update_strips_inherited_decode_vae(tmp_path):
     )
     assert updated.settings["params"]["steps"] == 4
     assert "decode_vae" not in updated.settings["params"]
-    with pytest.raises(recipes.InvalidRecipeRequest, match="CFG 1"):
+    cfg_updated = store.update(
+        created.recipe_id,
+        {
+            "name": created.name,
+            "description": created.description,
+            "params": {
+                **created.settings["params"],
+                "steps": 12,
+                "cfg": 1.35,
+                "sampler": "er_sde",
+                "scheduler": "beta",
+            },
+            "output": created.settings["output"],
+            "enhancement": created.settings["enhancement"],
+        },
+    )
+    assert cfg_updated.settings["params"]["cfg"] == 1.35
+    assert cfg_updated.settings["params"]["sampler"] == "er_sde"
+    assert cfg_updated.settings["params"]["scheduler"] == "beta"
+    with pytest.raises(recipes.InvalidRecipeRequest, match="sampler"):
         store.update(
             created.recipe_id,
             {
                 "name": created.name,
                 "description": created.description,
-                "params": {**created.settings["params"], "cfg": 2.0},
+                "params": {**created.settings["params"], "sampler": "dpmpp_2m"},
                 "output": created.settings["output"],
                 "enhancement": created.settings["enhancement"],
             },
