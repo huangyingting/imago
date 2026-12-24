@@ -263,7 +263,7 @@ describe("CreateView model preset control", () => {
     await pickOption(harness, "16:9");
 
     await openSelect(harness, "prompt-style");
-    await pickOption(harness, "HK Lush 35mm");
+    await pickOption(harness, "HK Neon-Emerald 35mm");
 
     await openSelect(harness, "model-preset");
     await pickOption(harness, "Fine Cinema · 3 MP base");
@@ -332,9 +332,9 @@ describe("CreateView model preset control", () => {
     );
     // Off + 16 photorealistic presets + Custom prefix = 18 options.
     expect(styleLabels).toHaveLength(18);
-    expect(styleLabels.some((label) => label?.includes("港风暖金翡翠 35mm"))).toBe(true);
-    expect(styleLabels.some((label) => label?.includes("日系空气感胶片"))).toBe(true);
-    expect(styleLabels.some((label) => label?.includes("银盐黑白胶片"))).toBe(true);
+    expect(styleLabels.some((label) => label?.includes("港风翡翠光晕 35mm"))).toBe(true);
+    expect(styleLabels.some((label) => label?.includes("日系奶油空气感"))).toBe(true);
+    expect(styleLabels.some((label) => label?.includes("高反差银盐黑白"))).toBe(true);
     harness.unmount();
   });
 });

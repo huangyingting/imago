@@ -11,17 +11,15 @@ MAX_PROMPT_PREFIX_LENGTH = 2_048
 #: appended by every photorealistic style preset on CFG-capable runs.
 _PHOTOREAL_NEGATIVE = (
     "letterbox, black bars, cinema bars, 2.39:1 bars, harsh digital sharpening, "
-    "halos, oversharpened micro-noise, coarse film grain, gritty noise, "
-    "blotchy rough skin, posterized shadows, plastic airbrushed skin, "
-    "illustration, oil painting, watercolor, 3D render, CGI, anime, cartoon"
+    "plastic airbrushed skin, illustration, oil painting, watercolor, "
+    "3D render, CGI, anime, cartoon"
 )
-#: Exposure guard added to luminous photorealistic presets so moody base
-#: checkpoints stay well-exposed with open shadow detail instead of crushing
-#: midtones into low-key gloom or blowing out bright skies.
-_LUMINOUS_PHOTOREAL_NEGATIVE = (
-    f"{_PHOTOREAL_NEGATIVE}, underexposed, overly dark, "
-    "pitch-black shadows, crushed blacks, dark murky gloom, "
-    "overexposed blown-out white sky"
+#: Face-legibility guard added to dramatic/high-contrast presets so subjects
+#: stay brightly lit and readable without flattening the style into neutral
+#: midday daylight.
+_FACE_LIT_NEGATIVE = (
+    f"{_PHOTOREAL_NEGATIVE}, pitch-black muddy face, "
+    "completely dark unreadable shadows, underexposed murky gloom"
 )
 
 
@@ -48,390 +46,428 @@ class PromptStylePreset:
 
 
 PROMPT_STYLE_PRESETS: tuple[PromptStylePreset, ...] = (
-    # --- Group 1: Director cinema ---
+    # --- Group 1: Auteur Cinema ---
     PromptStylePreset(
         style_id="director-imax-realism",
         label="IMAX 65mm Realism",
-        group="Director cinema",
+        group="Auteur Cinema",
         description=(
-            "65mm large-format prime optical clarity with full-bleed framing, "
-            "fine organic skin micro-texture, and zero coarse grain."
+            "65mm large-format neutral daylight benchmark with razor-clean "
+            "resolving power, true-to-life skin pores, and zero color tint."
         ),
         prefix=(
-            "Full-bleed photographic film still captured on a 65mm large-format "
-            "cinema camera with precision prime optics, ultra-clean resolving power, "
-            "natural unretouched human skin with subtle fine pores and delicate "
-            "highlights, authentic tactile fabrics and practical-set depth."
+            "Full-bleed photographic film still shot on 65mm large-format "
+            "cinema optics, crystal-clear neutral daylight fidelity, "
+            "razor-clean resolving power, authentic unretouched skin pores "
+            "and natural true-to-life color balance."
         ),
         suffix=(
-            "Edge-to-edge full-frame image filling the entire canvas with no "
-            "letterbox bars; clean finely resolved optical detail, silky highlight "
-            "roll-off, neutral natural color fidelity and tonal depth, ultra-fine "
-            "nearly imperceptible grain."
+            "Edge-to-edge full-frame cinema reference with no letterbox bars; "
+            "pure neutral color science, silky highlight roll-off, clean "
+            "natural tonal range with zero artificial color tint."
         ),
-        negative_append=_LUMINOUS_PHOTOREAL_NEGATIVE,
+        negative_append=f"{_FACE_LIT_NEGATIVE}, heavy color tint, stylized color grade",
     ),
     PromptStylePreset(
         style_id="director-hk-cinema",
-        label="HK Lush 35mm",
-        group="Director cinema",
+        label="HK Neon-Emerald 35mm",
+        group="Auteur Cinema",
         description=(
-            "Luminous 1990s Hong Kong 35mm color harmony — glowing emerald-teal "
-            "and warm amber-gold practicals with open well-exposed midtones."
+            "1990s Hong Kong auteur 35mm cinema — saturated emerald-jade green "
+            "ambience, warm tungsten-amber practicals, and red-orange halation."
         ),
         prefix=(
-            "Full-bleed 35mm cinema still inspired by 1990s Hong Kong auteur "
-            "cinematography on tungsten-balanced cinema film with vintage fast "
-            "prime lenses, well-exposed luminous midtones, refined glowing "
-            "emerald-teal and warm amber-gold color harmony, subtle optical "
-            "halation on bright practical highlights, natural unretouched skin "
-            "with delicate sheen."
+            "Full-bleed Wong Kar-wai 1990s Hong Kong cinema film still shot on "
+            "high-speed 35mm film with vintage fast lenses, saturated rich "
+            "emerald-jade green ambient color cast paired with glowing warm "
+            "tungsten-amber practical light illuminating the subject's face, "
+            "dreamy red-orange optical halation blooming around bright lights, "
+            "lush nostalgic step-printed cinema mood and shallow cinematic bokeh."
         ),
         suffix=(
-            "Edge-to-edge full-frame composition with no black bars; clean well-lit "
-            "exposure with open translucent shadow detail, painterly warmth balancing "
-            "glowing amber highlights and airy jade-cyan accents, fine smooth "
-            "photochemical film texture."
+            "Edge-to-edge full-frame 35mm film frame with no black bars; "
+            "unmistakable lush emerald-green and glowing golden-amber color "
+            "grading, soft romantic halation glow, bright luminous warm key "
+            "light on the face against rich atmospheric color depth."
         ),
-        negative_append=_LUMINOUS_PHOTOREAL_NEGATIVE,
+        negative_append=(
+            f"{_FACE_LIT_NEGATIVE}, plain neutral daylight, "
+            "sterile white balance, flat clinical color"
+        ),
     ),
     PromptStylePreset(
-        style_id="director-monolith-epic",
-        label="Luminous Monolith",
-        group="Director cinema",
+        style_id="cinema-teal-orange",
+        label="Anamorphic Teal & Orange",
+        group="Auteur Cinema",
         description=(
-            "Monumental architectural scale bathed in sculpted daylight and "
-            "luminous atmospheric mist, muted ochre-ivory-slate grading, crisp detail."
+            "Hollywood blockbuster anamorphic grading — saturated steel-teal "
+            "shadows vs glowing copper-amber highlights, oval bokeh, cyan flare."
         ),
         prefix=(
-            "Full-bleed large-format 65mm cinema still shot on wide cinema prime "
-            "optics, monumental quiet architectural framing, generous sculpted "
-            "daylight cutting through luminous atmospheric mist, restrained muted "
-            "warm-ochre, pale-ivory, and misty-slate color grading, crisp natural "
-            "textures."
+            "Full-bleed Hollywood blockbuster anamorphic cinema still shot on "
+            "wide anamorphic prime lenses, bold dramatic teal-and-orange "
+            "theatrical color grading with deep saturated steel-teal shadows "
+            "and background contrasting strongly against radiant glowing "
+            "copper-amber warm highlights on the subject, stretched vertical "
+            "oval anamorphic bokeh and subtle horizontal cyan optical lens flare."
         ),
         suffix=(
-            "Edge-to-edge full-frame image without letterbox borders; immense sense "
-            "of spatial scale and clean cinematic depth, well-exposed clear midtones "
-            "with open readable shadow detail and silky controlled highlights, finely "
-            "resolved detail free of harsh sharpening."
+            "Edge-to-edge full-frame blockbuster film grade with no black bars; "
+            "unmistakable high-budget cyan-teal vs warm-amber split toning, "
+            "crisp sculpted cinematic lighting, glossy theatrical depth and "
+            "rich color separation."
         ),
-        negative_append=_LUMINOUS_PHOTOREAL_NEGATIVE,
+        negative_append=(
+            f"{_FACE_LIT_NEGATIVE}, flat neutral daylight, "
+            "dull muted washed-out color, plain snapshot"
+        ),
     ),
     PromptStylePreset(
-        style_id="director-golden-humanist",
-        label="Golden-Hour Humanist",
-        group="Director cinema",
+        style_id="cinema-pastel-symmetry",
+        label="Pastel Symmetry Cinema",
+        group="Auteur Cinema",
         description=(
-            "Poetic 65mm magic-hour natural sunlight, glowing warm hair rim light, "
-            "open airy optical depth, and authentic unposed warmth."
+            "Dead-center symmetrical live-action framing with storybook pastel "
+            "production design in buttercream, coral-peach, and pale mint."
         ),
         prefix=(
-            "Full-bleed poetic natural-light cinema still shot on 65mm large-format "
-            "film during golden magic hour, luminous low-angle warm sunlight creating "
-            "delicate golden rim light along hair and shoulders, open airy optical "
-            "depth, honest unposed human presence with finely resolved natural skin."
+            "Full-bleed dead-center symmetrical live-action cinema still with "
+            "precision planar geometry and storybook theatrical color direction, "
+            "curated sunlit warm pastel color palette of buttercream yellow, "
+            "muted coral-peach, pale mint-sage, and soft powder blue, crisp "
+            "even luminous front-lighting, immaculate whimsical real-world "
+            "production design aesthetic."
         ),
         suffix=(
-            "Edge-to-edge full-frame composition with no black bars; gentle organic "
-            "flare-free warm sunlight roll-off, radiant golden-hour color harmony, "
-            "finely resolved tactile textures with smooth clean tonal transitions."
+            "Edge-to-edge full-frame live-action film frame with no borders; "
+            "unmistakable centered symmetrical balance, joyful sunlit "
+            "warm-pastel color grading, crisp sharp focus throughout and "
+            "charmingly stylized real-world theatrical polish."
         ),
-        negative_append=_LUMINOUS_PHOTOREAL_NEGATIVE,
+        negative_append=(
+            f"{_FACE_LIT_NEGATIVE}, dark gloomy shadows, "
+            "muddy brown tones, gritty handheld chaos"
+        ),
     ),
-    # --- Group 2: Light & Atmosphere ---
+    # --- Group 2: Dramatic Light & Time ---
     PromptStylePreset(
-        style_id="cinema-window-classical",
-        label="Window-Light Classical",
-        group="Light & Atmosphere",
+        style_id="cinema-blue-hour",
+        label="Blue Hour Warm-vs-Cool",
+        group="Dramatic Light & Time",
         description=(
-            "Generous soft directional north-window daylight with gentle sculptural "
-            "modeling, radiant skin, and open readable shadows."
+            "Post-sunset electric cobalt-indigo twilight outdoors clashing "
+            "against glowing golden-amber interior lamps illuminating the face."
         ),
         prefix=(
-            "Full-bleed prestige cinema still lit by generous soft directional "
-            "north-window daylight, gentle sculptural light modeling wrapping "
-            "smoothly across faces and woven fabrics, luminous warm ivory highlights "
-            "transitioning smoothly into open readable cool-umber shadows, "
-            "ultra-clean cinema prime clarity and finely resolved natural skin."
+            "Full-bleed twilight blue-hour cinema still captured right after "
+            "sunset, intense deep electric cobalt-indigo blue twilight sky and "
+            "cool blue ambient light outdoors contrasting dramatically against "
+            "glowing warm golden-amber interior tungsten lamps warmly "
+            "illuminating the subject's face and skin, luminous dusk "
+            "reflections on wet surfaces."
         ),
         suffix=(
-            "Edge-to-edge full-frame photograph with no cinema bars; well-exposed "
-            "gallery-grade luminance where faces and textures stay bright and radiant "
-            "while preserving three-dimensional shadow depth with zero black crush, "
-            "realistic catchlights, smooth fine-grained cinematic finish."
+            "Edge-to-edge full-frame photograph with no black bars; "
+            "breathtaking warm-amber key light versus deep luminous "
+            "cobalt-blue twilight contrast, glowing practical lamps, rich "
+            "jewel-like dusk atmosphere with clear radiant face illumination."
         ),
-        negative_append=_LUMINOUS_PHOTOREAL_NEGATIVE,
+        negative_append=(
+            f"{_FACE_LIT_NEGATIVE}, bright flat midday daylight, "
+            "dull grey overcast, colorless flat light"
+        ),
+    ),
+    PromptStylePreset(
+        style_id="cinema-golden-backlight",
+        label="Golden-Hour Sun Flare",
+        group="Dramatic Light & Time",
+        description=(
+            "Blazing low-angle golden sunset light pouring diagonally through "
+            "warm atmospheric haze with glowing backlit hair rim halos."
+        ),
+        prefix=(
+            "Full-bleed incandescent golden-hour sunset cinema still bathed in "
+            "blazing low-angle golden sunlight pouring diagonally across the "
+            "frame, radiant warm amber-honey rim light glowing brightly along "
+            "hair and shoulders, dreamy golden volumetric sun flare and "
+            "atmospheric warm light haze filling the air."
+        ),
+        suffix=(
+            "Edge-to-edge full-frame photograph with no black bars; dramatic "
+            "glowing golden-amber warmth throughout the entire image, dazzling "
+            "backlit hair halo, lush radiant sunset brilliance and poetic "
+            "optical warmth."
+        ),
+        negative_append=(
+            f"{_FACE_LIT_NEGATIVE}, cold blue overcast, "
+            "flat shadowless light, gloomy grey tone"
+        ),
     ),
     PromptStylePreset(
         style_id="cinema-japanese-air",
-        label="Japanese Airy Daylight",
-        group="Light & Atmosphere",
+        label="Japanese High-Key Airy",
+        group="Dramatic Light & Time",
         description=(
-            "Bright soft overcast spring daylight with lifted cool sky-cyan "
-            "highlights, airy pastel shadows, and serene Japanese cinema transparency."
+            "Bright luminous Japanese art-house high-key spring daylight with "
+            "airy pale sky-cyan highlights, lifted pastel shadows, zero blacks."
         ),
         prefix=(
-            "Full-bleed Japanese art-house cinema still shot in bright soft overcast "
-            "spring daylight with fast prime optics, luminous airy exposure filled "
-            "with gentle natural window light, subtle cool sky-cyan highlights and "
-            "softly lifted pastel shadows, delicate breathable skin texture with "
-            "clear facial detail."
+            "Full-bleed Japanese art-house cinema still captured in bright "
+            "luminous high-key spring daylight, airy pale sky-cyan and "
+            "milky-ivory highlights glowing softly around windows and bright "
+            "edges, gently lifted pastel shadows with zero heavy blacks, "
+            "breathable natural skin with clear facial detail and ethereal "
+            "poetic daylight stillness."
         ),
         suffix=(
-            "Edge-to-edge full-frame composition with no black bars; calm poetic "
-            "transparency, clean airy cool-pastel balance without blowing out facial "
-            "highlights, soft natural daylight roll-off, understated everyday cinema "
-            "atmosphere."
+            "Edge-to-edge full-frame film still with no black bars; "
+            "unmistakably bright airy Japanese cyan-pastel transparency, "
+            "feather-soft highlight bloom without washing out the face, "
+            "pure serene high-key atmosphere."
         ),
         negative_append=(
-            f"{_PHOTOREAL_NEGATIVE}, underexposed, dark heavy shadows, "
-            "crushed blacks, moody gloomy contrast, overexposed washed-out face, "
-            "garish oversaturated colors"
+            f"{_PHOTOREAL_NEGATIVE}, dark heavy shadows, crushed blacks, "
+            "moody contrast, warm dark brown cast, garish saturation, "
+            "overexposed washed-out face"
         ),
     ),
     PromptStylePreset(
-        style_id="cinema-sunlit-summer",
-        label="Sun-Drenched 35mm",
-        group="Light & Atmosphere",
+        style_id="cinema-dramatic-beam",
+        label="Sculpted Shaft-of-Light",
+        group="Dramatic Light & Time",
         description=(
-            "Radiant late-afternoon dappled sunbeams, vibrant natural greens, "
-            "warm lively 35mm contrast, and crisp sunlit highlights."
+            "High-drama diagonal golden sunbeam cutting through floating dust "
+            "motes to spotlight the face against deep moody interior shadows."
         ),
         prefix=(
-            "Full-bleed sunlit summer 35mm motion-picture still captured in radiant "
-            "late-afternoon sunshine, crisp dappled warm sunbeams and lively foliage "
-            "shadows, luminous golden warmth with vibrant natural greens and rich "
-            "sunlit organic color saturation, classic 35mm optical depth."
+            "Full-bleed high-drama chiaroscuro cinema still lit by a bold "
+            "single directional shaft of warm golden sunlight slashing "
+            "diagonally through visible floating dust motes in the air, "
+            "brightly and radiantly illuminating the subject's face, eyes, and "
+            "hands while the surrounding interior falls into deep moody "
+            "natural shadows with subtle readable ambient detail."
         ),
         suffix=(
-            "Edge-to-edge full-frame photograph with no letterbox bars; sun-drenched "
-            "lively contrast, sparkling clean highlights, warm nostalgic 35mm cinema "
-            "color grading and fine organic film texture."
+            "Edge-to-edge full-frame theatrical photograph with no black bars; "
+            "intense bright sunlit focal spotlight on the subject contrasted "
+            "against rich dark unlit room background, crisp atmospheric "
+            "Tyndall light beam."
         ),
         negative_append=(
-            f"{_LUMINOUS_PHOTOREAL_NEGATIVE}, cold clinical blue cast, "
-            "bleak desaturated gloom"
+            f"{_PHOTOREAL_NEGATIVE}, flat even diffuse lighting, "
+            "shadowless bright room, muddy dark obscured face, "
+            "embossed wall texture"
+        ),
+    ),
+    # --- Group 3: Film Chemistry & Optics ---
+    PromptStylePreset(
+        style_id="film-bleach-bypass",
+        label="Bleach-Bypass Steel",
+        group="Film Chemistry & Optics",
+        description=(
+            "Silver-retention 35mm bleach-bypass process — punchy metallic "
+            "high contrast, heavily desaturated steel-olive palette, crisp grit."
+        ),
+        prefix=(
+            "Full-bleed silver-retention bleach-bypass 35mm motion-picture "
+            "still, striking punchy high-contrast metallic film chemistry, "
+            "heavily desaturated cool steel-olive and gunmetal-slate color "
+            "palette with pale understated skin tones, bright gleaming silver "
+            "specular highlights, crisp gritty photochemical micro-texture."
+        ),
+        suffix=(
+            "Edge-to-edge full-frame cinema print with no black bars; "
+            "unmistakable bleach-bypass metallic silver sheen, stark "
+            "desaturated cool-steel contrast and intense crisp realism."
+        ),
+        negative_append=(
+            f"{_FACE_LIT_NEGATIVE}, vibrant saturated colors, "
+            "warm golden orange glow, soft dreamy pastel"
         ),
     ),
     PromptStylePreset(
-        style_id="cinema-nordic-overcast",
-        label="Cool Overcast Realism",
-        group="Light & Atmosphere",
+        style_id="film-vintage-70s",
+        label="1970s Warm Amber Film",
+        group="Film Chemistry & Optics",
         description=(
-            "Crisp diffused silver-blue overcast daylight with restrained "
-            "steel-slate neutral grading and serene, well-exposed atmospheric clarity."
+            "Nostalgic 1970s Kodak 35mm print with warm honey-amber, faded "
+            "ochre, and golden-tobacco patina, matte shadows, soft halation."
         ),
         prefix=(
-            "Full-bleed minimalist realism cinema still filmed under crisp diffused "
-            "cool overcast daylight, clean silver-blue ambient illumination wrapping "
-            "softly across faces and architecture, restrained cool steel-slate and "
-            "muted neutral color grading, razor-clean prime optical focus."
+            "Full-bleed authentic 1970s vintage Kodak 35mm cinema photograph, "
+            "rich nostalgic warm honey-amber, faded ochre, and golden-tobacco "
+            "photochemical color shift across the entire image, gently lifted "
+            "warm matte shadows, soft golden vintage lens halation and creamy "
+            "retro analog print warmth."
         ),
         suffix=(
-            "Edge-to-edge full-frame image without black bars; cool serene "
-            "atmospheric clarity, clean well-exposed midtones with crisp sculpted "
-            "tonal separation, refined understated calm without murky darkness."
+            "Edge-to-edge full-frame retro film photograph with no borders; "
+            "unmistakably warm nostalgic 1970s golden-brown analog color "
+            "patina, soft velvety contrast and authentic photochemical grain."
         ),
         negative_append=(
-            f"{_LUMINOUS_PHOTOREAL_NEGATIVE}, heavy orange yellow cast, "
-            "warm sunset tint, garish neon"
-        ),
-    ),
-    # --- Group 3: Film Stock & Period ---
-    PromptStylePreset(
-        style_id="period-cinema",
-        label="Prestige Drama 35mm",
-        group="Film Stock & Period",
-        description=(
-            "Classic tungsten-daylight 35mm cinema stock with tactile fabric and "
-            "wood micro-textures, stately framing, and dignified theatrical warmth."
-        ),
-        prefix=(
-            "Full-bleed theatrical drama film still shot on warm tungsten-daylight "
-            "35mm motion-picture stock with classic cinema prime lenses, authentic "
-            "tactile fabric weave, rich wood and natural material micro-textures, "
-            "composed stately framing and luminous unretouched actor skin."
-        ),
-        suffix=(
-            "Edge-to-edge full-frame photograph with no letterbox bars; dignified "
-            "warm theatrical film color grading, balanced practical and natural "
-            "light with open readable shadow detail, silky analog highlight roll-off "
-            "and fine photochemical texture."
-        ),
-        negative_append=_LUMINOUS_PHOTOREAL_NEGATIVE,
-    ),
-    PromptStylePreset(
-        style_id="film-portra-warm",
-        label="Portra 400 Warm",
-        group="Film Stock & Period",
-        description=(
-            "Medium-format Portra 400 color negative response with creamy peach-gold "
-            "skin tones, generous shadow latitude, and silky analog roll-off."
-        ),
-        prefix=(
-            "Full-bleed medium-format color negative photograph capturing authentic "
-            "Portra 400 analog color response, creamy luminous peach-gold skin tones, "
-            "soft gentle contrast with generous shadow latitude, warm pastel midtones "
-            "and silky organic highlight roll-off, natural shallow depth of field."
-        ),
-        suffix=(
-            "Edge-to-edge full-frame photograph with no borders; timeless warm "
-            "analog print aesthetic, delicate low-contrast elegance, clean natural "
-            "skin pores and fine chemical grain free of digital harshness."
-        ),
-        negative_append=(
-            f"{_LUMINOUS_PHOTOREAL_NEGATIVE}, harsh digital contrast, "
-            "cold blue clinical tint, oversaturated HDR"
+            f"{_FACE_LIT_NEGATIVE}, cold modern digital blue, "
+            "sterile clinical sharp neutral white balance"
         ),
     ),
     PromptStylePreset(
-        style_id="film-fuji-emerald",
-        label="Fujifilm Cool Emerald",
-        group="Film Stock & Period",
+        style_id="film-promist-dream",
+        label="Pro-Mist Dream Halation",
+        group="Film Chemistry & Optics",
         description=(
-            "35mm Japanese color negative with subtle jade-cyan shadow bias, crisp "
-            "clean whites, fresh true-to-life skin, and smooth 50mm bokeh."
+            "Heavy 1/2 Black Pro-Mist optical diffusion on tungsten film with "
+            "blooming crimson-orange halation halos and pearlescent glow."
         ),
         prefix=(
-            "Full-bleed 35mm Japanese color negative photograph with authentic "
-            "cool-toned emerald-cyan shadow bias and crisp luminous highlights, "
-            "clear clean whites, true-to-life fresh skin fidelity, breezy urban "
-            "realism and smooth vintage 50mm prime bokeh."
+            "Full-bleed dreamy optical cinema photograph shot through a heavy "
+            "1/2 Black Pro-Mist diffusion filter on tungsten film with "
+            "unmistakable glowing red-orange CineStill halation halos blooming "
+            "radiantly around every lamp, bright window, and specular "
+            "highlight, soft pearlescent atmospheric glow, velvety lifted "
+            "pastel-magenta and warm-ivory shadows."
         ),
         suffix=(
-            "Edge-to-edge full-frame photograph with no black bars; crisp cool-fresh "
-            "analog transparency, subtle jade-mint tint in ambient shadows balanced "
-            "with clean natural daylight, ultra-fine film texture."
+            "Edge-to-edge full-frame photograph with no borders; unmistakably "
+            "soft luminous optical bloom and glowing crimson-amber light halos "
+            "across every highlight, romantic dreamlike soft-focus realism "
+            "while keeping eyes sharp."
         ),
         negative_append=(
-            f"{_LUMINOUS_PHOTOREAL_NEGATIVE}, heavy warm orange cast, "
-            "sepia vintage yellow tint, murky shadows"
+            f"{_FACE_LIT_NEGATIVE}, clinical razor-sharp digital crispness, "
+            "dry harsh high-clarity contrast, zero bloom"
         ),
     ),
     PromptStylePreset(
-        style_id="film-kodachrome-64",
-        label="Archival Slide 64",
-        group="Film Stock & Period",
+        style_id="film-cross-process",
+        label="Cross-Processed Vivid",
+        group="Film Chemistry & Optics",
         description=(
-            "Fine-grain archival daylight reversal transparency film with rich tonal "
-            "density, deep clean primaries, and punchy documentary micro-contrast."
+            "Experimental E-6-in-C-41 cross-processed 35mm film — vibrant "
+            "turquoise-emerald shadows, golden midtones, electric analog pop."
         ),
         prefix=(
-            "Full-bleed archival color reversal slide photograph on crisp fine-grain "
-            "daylight transparency film, rich luminous tonal density with deep clean "
-            "primaries and crisp micro-contrast, razor-sharp optical focus and "
-            "authentic late-20th-century documentary color fidelity."
+            "Full-bleed authentic cross-processed E-6-in-C-41 analog 35mm film "
+            "photograph, dramatic experimental photochemical color shift with "
+            "vibrant turquoise-cyan shadows, rich emerald-green and warm "
+            "golden-yellow midtones, punchy heightened analog contrast, "
+            "saturated jewel-like color pop and subtle classic lens vignette."
         ),
         suffix=(
-            "Edge-to-edge full-frame photograph with no borders; vibrant positive "
-            "transparency brilliance, clean anchored shadows with brightly lit faces, "
-            "crisp optical clarity and authentic analog permanence."
+            "Edge-to-edge full-frame analog photograph with no borders; "
+            "unmistakable bold retro cross-processed cyan-emerald-gold color "
+            "chemistry, punchy lively contrast and electric analog vibrancy."
         ),
         negative_append=(
-            f"{_LUMINOUS_PHOTOREAL_NEGATIVE}, washed-out faded low contrast, "
-            "muddy pastel haze, hazy milky blacks"
+            f"{_FACE_LIT_NEGATIVE}, neutral accurate white balance, "
+            "dull desaturated grey, muted flat tone"
         ),
     ),
-    # --- Group 4: Photography & Editorial ---
+    # --- Group 4: Distinctive Photography ---
     PromptStylePreset(
-        style_id="photo-editorial-fashion",
-        label="Luxury Editorial",
-        group="Photography & Editorial",
+        style_id="photo-direct-flash",
+        label="90s Direct Flash Candid",
+        group="Distinctive Photography",
         description=(
-            "Medium-format magazine editorial portraiture with sculpted clean "
-            "daylight bounce, radiant skin texture, and crisp luxury garment drape."
+            "Raw 1990s 35mm point-and-shoot direct xenon flash candid with "
+            "bright front speculars, crisp close drop shadow, rapid falloff."
         ),
         prefix=(
-            "Full-bleed high-fashion magazine editorial photograph shot on "
-            "medium-format portrait prime optics, sculpted clean studio-and-window "
-            "bounce lighting, luminous glowing skin with refined authentic texture, "
-            "crisp couture garment drape and weave, polished clean tonal separation."
+            "Full-bleed raw 1990s 35mm point-and-shoot candid photograph taken "
+            "with a bright direct on-camera xenon flash, crisp bright "
+            "front-flash specular highlights glinting on skin, glass, and "
+            "surfaces, distinct tight hard flash shadow immediately behind the "
+            "subject, rapid background light falloff into ambient dusk, "
+            "unposed authentic documentary snapshot energy."
         ),
         suffix=(
-            "Edge-to-edge full-frame editorial photograph with no borders; confident "
-            "luxury publication polish, bright radiant key light with clean open "
-            "fill, balanced high-craft color harmony and silky optical depth."
+            "Edge-to-edge full-frame flash photograph with no borders; "
+            "unmistakable raw direct-flash lighting physics, punchy "
+            "high-contrast candid realism, authentic film flash glare and zero "
+            "studio softbox polish."
         ),
         negative_append=(
-            f"{_LUMINOUS_PHOTOREAL_NEGATIVE}, amateur snapshot, "
-            "messy harsh flash, muddy drab color"
-        ),
-    ),
-    PromptStylePreset(
-        style_id="photo-street-candid",
-        label="Street Candid Doc",
-        group="Photography & Editorial",
-        description=(
-            "Unposed 35mm rangefinder reportage using pure available light, raw "
-            "unretouched skin pores and stray hairs, and lived-in authenticity."
-        ),
-        prefix=(
-            "Full-bleed candid documentary reportage photograph captured on a "
-            "classic 35mm rangefinder prime lens using pure available ambient light, "
-            "unposed authentic human moment, raw unretouched skin with natural pores, "
-            "fine lines, and stray hairs, genuine lived-in environment."
-        ),
-        suffix=(
-            "Edge-to-edge full-frame photograph with no black bars; honest "
-            "unpolished photojournalistic realism, crisp optical micro-contrast, "
-            "natural everyday color balance and tactile real-world presence."
-        ),
-        negative_append=(
-            f"{_LUMINOUS_PHOTOREAL_NEGATIVE}, posed studio glamour, "
-            "fashion beauty lighting, glossy commercial look"
+            f"{_FACE_LIT_NEGATIVE}, soft diffused natural window light, "
+            "evenly lit bright background, polished studio softbox"
         ),
     ),
     PromptStylePreset(
-        style_id="photo-macro-150mp",
-        label="150MP Hyper-Detail",
-        group="Photography & Editorial",
+        style_id="photo-editorial-glamour",
+        label="High-Fashion Glossy",
+        group="Distinctive Photography",
         description=(
-            "Ultra-sharp medium-format technical photography resolving eyelashes, "
-            "fine pores, and crisp thread weave under pristine neutral light."
+            "Luxury fashion magazine cover studio beauty-dish lighting with "
+            "gleaming specular skin highlights, crisp contrast, couture gloss."
         ),
         prefix=(
-            "Full-bleed technical medium-format 150-megapixel photograph captured "
-            "with an ultra-sharp apochromatic prime lens, astonishing optical "
-            "resolving power revealing individual eyelashes, delicate iris texture, "
-            "fine skin pores, and crisp fabric thread weave under clean neutral "
-            "illumination."
+            "Full-bleed high-impact luxury fashion magazine cover photograph "
+            "shot on medium-format portrait optics, sculpted crisp studio "
+            "beauty-dish key light creating radiant glossy highlights across "
+            "cheekbones and fabrics, rich high-contrast polished tonal "
+            "separation, bold fashion-forward editorial poise and crisp "
+            "sculptural couture styling."
         ),
         suffix=(
-            "Edge-to-edge full-frame photograph with no borders; clinical "
-            "museum-grade sharpness without artificial sharpening halos, pristine "
-            "neutral color accuracy, breathtaking micro-texture density across "
-            "every surface."
+            "Edge-to-edge full-frame luxury editorial photograph with no "
+            "borders; unmistakable glossy magazine-grade studio lighting "
+            "drama, crisp luxurious contrast, gleaming skin highlights and "
+            "polished commercial authority."
         ),
         negative_append=(
-            f"{_LUMINOUS_PHOTOREAL_NEGATIVE}, soft focus, blurry details, "
-            "hazy dreamy glow, heavy film grain"
+            f"{_FACE_LIT_NEGATIVE}, casual amateur snapshot, "
+            "dull flat dreary overcast, muddy low contrast"
+        ),
+    ),
+    PromptStylePreset(
+        style_id="photo-cyber-neon",
+        label="Neon Rainy-Night Glow",
+        group="Distinctive Photography",
+        description=(
+            "Vivid electric magenta-pink and cyan-blue neon signage light, "
+            "shimmering wet bokeh reflections, bright dual-tone rim light."
+        ),
+        prefix=(
+            "Full-bleed vivid neon-lit rainy-night urban photograph bathed in "
+            "radiant electric magenta-pink and glowing cyan-blue neon signage "
+            "light, vibrant colorful neon bokeh reflections shimmering across "
+            "wet window glass and rain-slicked streets, crisp dual-tone "
+            "magenta and cyan rim light brightly illuminating the subject's "
+            "face and hair."
+        ),
+        suffix=(
+            "Edge-to-edge full-frame nocturnal photograph with no black bars; "
+            "unmistakably vivid luminous neon-magenta and electric-cyan "
+            "nightlife atmosphere, bright glowing wet reflections and clean "
+            "colorful face illumination without murky black crush."
+        ),
+        negative_append=(
+            f"{_FACE_LIT_NEGATIVE}, bright daytime sunlight, "
+            "plain neutral white daylight, drab overcast grey"
         ),
     ),
     PromptStylePreset(
         style_id="photo-silver-monochrome",
-        label="Silver Monochrome",
-        group="Photography & Editorial",
+        label="High-Contrast Silver B&W",
+        group="Distinctive Photography",
         description=(
-            "Pure neutral silver-gelatin black-and-white darkroom print with "
-            "luminous porcelain highlights, velvety detailed blacks, and zero color cast."
+            "Dramatic darkroom silver-gelatin monochrome print with gleaming "
+            "silver-white face highlights, deep obsidian blacks, pure B&W."
         ),
         prefix=(
-            "Full-bleed fine-art black-and-white monochrome photograph captured on a "
-            "dedicated monochrome rangefinder sensor with apochromatic prime optics, "
-            "luminous ten-zone silver-gelatin tonal scale, radiant porcelain "
-            "highlights, velvety yet detailed blacks, crisp tactile skin and fabric "
-            "texture."
+            "Full-bleed dramatic fine-art black-and-white silver-gelatin "
+            "darkroom photograph captured on a dedicated monochrome camera, "
+            "bold sculpted high-contrast lighting with luminous gleaming "
+            "silver-white highlights on the face and rich deep velvety "
+            "obsidian blacks, crisp graphic light-and-shadow drama and pure "
+            "timeless neutral grayscale."
         ),
         suffix=(
-            "Edge-to-edge full-frame pure monochrome photograph with no borders; "
-            "completely colorless neutral silver-grey tonal elegance, sculpted "
-            "directional light, timeless gallery darkroom print clarity."
+            "Edge-to-edge full-frame pure black-and-white photograph with no "
+            "borders; completely colorless dramatic silver-gelatin tonal "
+            "punch, stark sculptural contrast and gallery master-print clarity."
         ),
         negative_append=(
             f"{_PHOTOREAL_NEGATIVE}, color, colored photo, sepia tint, "
-            "warm brown tint, blue tint, underexposed muddy dark greys, "
-            "flat washed-out contrast"
+            "warm brown tint, blue tint, flat low-contrast muddy grey"
         ),
     ),
 )
