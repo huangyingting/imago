@@ -23,13 +23,13 @@ from ..models.qwen_chat import IMAGE_SLOT, chat_template
 from ..components import COMPONENTS, Component, ComponentCache, ComponentRuntime, model_part
 from .base import RefineSettings
 from .configuration import settings_options
+from .render_planning import RuntimeAdapterWindow, adapter_windows
 from .krea2_contract import DESCRIPTOR, IDENTITY_EDIT_SYSTEM_PROMPT, PROMPT_SYSTEM, SHIFT, bundled_asset
 from ..lru import LruCache, tensor_version
 
 if TYPE_CHECKING:
     # Imported where used: the encoder module loads transformers.
     from ..models.text_encoder import Qwen3VLTextEncoder
-    from ..planning import ExecutionPlan
     from .base import RenderRequest
 
 #: Pixel budget of each style image the vision tower reads.
@@ -145,25 +145,6 @@ class Krea2Models:
             self.model_root, self.text_encoder_model_name, self.device,
             self.dtype, self.fp8_backend, self.int8_backend,
         )
-
-
-@dataclass(frozen=True)
-class RuntimeAdapterWindow:
-    """Half-open active step range for one runtime-gated adapter."""
-
-    adapter_id: str
-    start_step: int
-    end_step: int
-
-
-def runtime_adapter_windows(
-    plan: ExecutionPlan,
-) -> tuple[RuntimeAdapterWindow, ...]:
-    return tuple(
-        RuntimeAdapterWindow(adapter_id, phase.start_step, phase.end_step)
-        for phase in plan.render.denoise.phases
-        for adapter_id in phase.active_runtime_adapters
-    )
 
 
 OWNER = "krea2"
@@ -510,7 +491,7 @@ class Krea2Pipeline(ComponentRuntime):
             negative_cond=negative,
             negative_guidance_strength=cfg.negative_guidance_strength,
             negative_guidance_steps=cfg.negative_guidance_steps,
-            runtime_adapter_windows=runtime_adapter_windows(request.plan),
+            runtime_adapter_windows=adapter_windows(request.plan.render.denoise),
             cfg_cutoff=denoise.guidance.cutoff,
         )
 
@@ -847,54 +828,16 @@ class Krea2Pipeline(ComponentRuntime):
         if len(sigmas) <= 1:
             return latent
 
-        windows_by_adapter: dict[
-            str,
-            list[tuple[float | None, float | None]],
-        ] = {}
-        for window in runtime_adapter_windows:
-            if window.adapter_id not in self._runtime_adapter_gates:
-                raise ValueError(
-                    f"runtime adapter {window.adapter_id!r} is not loaded"
-                )
-            if not 0 <= window.start_step < window.end_step <= steps:
-                raise ValueError(
-                    f"runtime adapter {window.adapter_id!r} has invalid "
-                    f"step window {window.start_step}:{window.end_step}"
-                )
-            windows_by_adapter.setdefault(window.adapter_id, []).append(
-                sampling.step_bounds(full_sigmas, window.start_step, window.end_step)
-            )
-
         noise = sampling.prepare_noise(latent, seed).to(self.device)
         latent_image = latent.to(self.device)
         if not latent_is_empty:
             latent_image = krea2_vae.process_latent_in(latent_image)
 
-        denoise = make_denoiser(latent_image, sigmas)
-
-        def gated_denoise(x: Tensor, sigma: Tensor) -> Tensor:
-            sigma_value = sigma.flatten()[0]
-            for adapter_id, gate in self._runtime_adapter_gates.items():
-                active = torch.zeros(
-                    (),
-                    dtype=torch.bool,
-                    device=sigma_value.device,
-                )
-                for high, low in windows_by_adapter.get(adapter_id, ()):
-                    in_window = torch.ones_like(active)
-                    if high is not None:
-                        in_window.logical_and_(sigma_value <= high)
-                    if low is not None:
-                        in_window.logical_and_(sigma_value > low)
-                    active.logical_or_(in_window)
-                gate.copy_(active.to(dtype=gate.dtype, device=gate.device))
-            return denoise(x, sigma)
-
-        for gate in self._runtime_adapter_gates.values():
-            gate.zero_()
-        try:
+        with sampling.gated_adapters(
+            make_denoiser(latent_image, sigmas), self._runtime_adapter_gates, runtime_adapter_windows, full_sigmas,
+        ) as denoise:
             samples = sampling.sample(
-                gated_denoise,
+                denoise,
                 noise,
                 latent_image,
                 sigmas,
@@ -903,10 +846,7 @@ class Krea2Pipeline(ComponentRuntime):
                 seed=seed,
                 disable_pbar=disable_pbar,
             )
-            return krea2_vae.process_latent_out(samples.float())
-        finally:
-            for gate in self._runtime_adapter_gates.values():
-                gate.zero_()
+        return krea2_vae.process_latent_out(samples.float())
 
     @torch.no_grad()
     def sample(

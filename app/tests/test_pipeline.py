@@ -3,11 +3,8 @@ import torch
 
 from imago import lora
 from imago.backends import krea2_conditioning, krea2_pipeline as pipeline_module
-from imago.backends.krea2_pipeline import (
-    Krea2Models,
-    Krea2Pipeline,
-    RuntimeAdapterWindow,
-)
+from imago.backends.krea2_pipeline import Krea2Models, Krea2Pipeline
+from imago.backends.render_planning import RuntimeAdapterWindow
 
 
 class RecordingVAE:

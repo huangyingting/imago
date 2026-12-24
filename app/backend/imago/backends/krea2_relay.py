@@ -19,7 +19,8 @@ from ..models import krea2_vae
 from ..models.krea2_dit import SingleStreamDiT
 from ..quantization import attach_low_rank_adapter
 from . import krea2_edit as edit
-from .krea2_pipeline import Krea2Pipeline, RuntimeAdapterWindow
+from .krea2_pipeline import Krea2Pipeline
+from .render_planning import RuntimeAdapterWindow
 
 logger = logging.getLogger(__name__)
 
