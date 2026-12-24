@@ -13,23 +13,24 @@ from imago.backends.base import (
 )
 from imago.backends.moss_image_contract import (
     ATMOSPHERIC_PHOTOGRAPHY_LORA,
+    DEFAULT_MOSS_NEGATIVE_PROMPT,
     FINE_CINEMA_NEGATIVE_PROMPT,
 )
 from imago.backends.registry import descriptor_for
 from imago.composer_options import _resolve_model_presets, model_backend_payload
 from imago.prompt_styles import (
     PROMPT_STYLE_BY_ID,
+    PROMPT_STYLE_PRESETS,
     apply_prompt_negative_append,
     apply_prompt_style,
     prompt_style_options,
 )
 
-DIRECTOR_CINEMA_STYLE_IDS = (
-    "director-imax-realism",
-    "director-hk-noir",
-    "director-monolith-epic",
-    "director-chiaroscuro",
-    "director-golden-humanist",
+PHOTOREAL_STYLE_GROUPS = (
+    "Director cinema",
+    "Light & Atmosphere",
+    "Film Stock & Period",
+    "Photography & Editorial",
 )
 from imago.sampling import SAMPLERS, SCHEDULERS
 from imago.workflow_config import WorkflowConfig
@@ -120,10 +121,15 @@ def test_resolve_model_presets_filters_installed_loras_and_omits_default_sizes()
         entry["id"]: entry
         for entry in _resolve_model_presets(moss, installed_loras={ATMOSPHERIC_PHOTOGRAPHY_LORA})
     }
+    assert with_lora["fine-cinema-base"]["cfg"] == 2.8
     assert with_lora["fine-cinema-base"]["loras"] == [
-        {"name": ATMOSPHERIC_PHOTOGRAPHY_LORA, "strength": 0.25},
+        {"name": ATMOSPHERIC_PHOTOGRAPHY_LORA, "strength": 0.15},
     ]
     assert "missing_loras" not in with_lora["fine-cinema-base"]
+    # Multi-person anatomy guards are embedded in MOSS's default & cinema negative prompts.
+    for phrase in ("merged bodies", "fused arms", "shared limbs between people", "tangled distorted limbs"):
+        assert phrase in DEFAULT_MOSS_NEGATIVE_PROMPT
+        assert phrase in FINE_CINEMA_NEGATIVE_PROMPT
 
     # Backend payload for Ideogram omits redundant 2K sizes and keeps native 4K sizes.
     ideogram_payload = model_backend_payload("ideogram46/ideogram_4.6_bf16.safetensors", "ideogram46")
@@ -135,39 +141,42 @@ def test_resolve_model_presets_filters_installed_loras_and_omits_default_sizes()
     assert (native_4k_wide["width"], native_4k_wide["height"]) == (4096, 2304)
 
 
-def test_director_cinema_prompt_styles_compose_three_parts_idempotently():
-    options = {entry["id"]: entry for entry in prompt_style_options()}
-    for style_id in DIRECTOR_CINEMA_STYLE_IDS:
-        preset = PROMPT_STYLE_BY_ID[style_id]
-        assert preset.group == "Director cinema"
+def test_sixteen_photorealistic_prompt_styles_compose_three_parts_idempotently():
+    options = prompt_style_options()
+    assert len(PROMPT_STYLE_PRESETS) == 16
+    assert len(options) == 16
+    assert tuple(dict.fromkeys(entry["group"] for entry in options)) == PHOTOREAL_STYLE_GROUPS
+
+    for preset in PROMPT_STYLE_PRESETS:
         assert preset.prefix and preset.suffix and preset.negative_append
-        assert options[style_id]["suffix"] == preset.suffix
-        assert options[style_id]["negative_append"] == preset.negative_append
+        # Every preset is strictly photorealistic and guards against non-photo drift.
+        for non_photo in ("illustration", "oil painting", "3D render", "anime"):
+            assert non_photo in preset.negative_append
 
     styled = apply_prompt_style(
-        "A wet neon alleyway in Hong Kong",
-        style_id="director-hk-noir",
+        "A wet lantern-lit alleyway in Hong Kong",
+        style_id="director-hk-cinema",
     )
-    hk_noir = PROMPT_STYLE_BY_ID["director-hk-noir"]
-    assert styled.startswith(hk_noir.prefix)
-    assert styled.endswith(hk_noir.suffix)
-    assert apply_prompt_style(styled, style_id="director-hk-noir") == styled
+    hk_cinema = PROMPT_STYLE_BY_ID["director-hk-cinema"]
+    assert styled.startswith(hk_cinema.prefix)
+    assert styled.endswith(hk_cinema.suffix)
+    assert apply_prompt_style(styled, style_id="director-hk-cinema") == styled
 
-    neg = apply_prompt_negative_append("deformed hands, blurry", style_id="director-hk-noir")
+    neg = apply_prompt_negative_append("deformed hands, blurry", style_id="director-hk-cinema")
     assert neg.startswith("deformed hands, blurry, ")
-    assert hk_noir.negative_append in neg
-    assert apply_prompt_negative_append(neg, style_id="director-hk-noir") == neg
+    assert hk_cinema.negative_append in neg
+    assert apply_prompt_negative_append(neg, style_id="director-hk-cinema") == neg
 
 
 def test_effective_negative_prompt_is_cfg_gated():
-    hk_noir = PROMPT_STYLE_BY_ID["director-hk-noir"]
+    hk_cinema = PROMPT_STYLE_BY_ID["director-hk-cinema"]
 
-    # MOSS SFT (CFG 2.4) combines user negative prompt with style negative_append.
+    # MOSS SFT (CFG 2.8) combines user negative prompt with style negative_append.
     moss_cfg = WorkflowConfig(
         dit_model_name="moss_image_sft",
-        prompt_style="director-hk-noir",
+        prompt_style="director-hk-cinema",
         negative_prompt="blurry",
-        cfg=2.4,
+        cfg=2.8,
         steps=30,
         sampler_name="er_sde",
         scheduler="simple",
@@ -177,12 +186,12 @@ def test_effective_negative_prompt_is_cfg_gated():
     moss_plan = planning.resolve_execution_plan(moss_cfg)
     moss_inputs = RenderInputs.from_config(moss_cfg, moss_plan.render.conditioning.protocol)
     assert moss_inputs.negative_prompt.startswith("blurry, ")
-    assert hk_noir.negative_append in moss_inputs.negative_prompt
+    assert hk_cinema.negative_append in moss_inputs.negative_prompt
 
     # MOSS DMD (CFG 1.0 / no CFG) skips style negative_append cleanly.
     dmd_cfg = WorkflowConfig(
         dit_model_name="moss_image_sft_dmd",
-        prompt_style="director-hk-noir",
+        prompt_style="director-hk-cinema",
         negative_prompt="",
         cfg=1.0,
         steps=8,
@@ -198,7 +207,7 @@ def test_effective_negative_prompt_is_cfg_gated():
     # Krea2 ignores style negative_append when negative guidance is off, and applies it when on.
     krea_off = WorkflowConfig(
         dit_model_name="krea2/krea2-turbo__bf16.safetensors",
-        prompt_style="director-hk-noir",
+        prompt_style="director-hk-cinema",
         negative_prompt="",
         cfg=1.0,
         negative_guidance_strength=0.0,
@@ -210,7 +219,7 @@ def test_effective_negative_prompt_is_cfg_gated():
 
     krea_on = WorkflowConfig(
         dit_model_name="krea2/krea2-turbo__bf16.safetensors",
-        prompt_style="director-hk-noir",
+        prompt_style="director-hk-cinema",
         negative_prompt="watermark",
         cfg=1.0,
         negative_guidance_strength=0.8,
@@ -220,4 +229,4 @@ def test_effective_negative_prompt_is_cfg_gated():
     )
     effective_krea = krea_on.resolve_effective_negative_prompt()
     assert effective_krea.startswith("watermark, ")
-    assert hk_noir.negative_append in effective_krea
+    assert hk_cinema.negative_append in effective_krea

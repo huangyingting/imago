@@ -317,54 +317,62 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Style look": "风格外观",
   "Off (use prompt as-is)": "关闭（按原提示词）",
   "Custom prefix": "自定义前置词",
-  "Applies a tested cinema, photography, or art-style framing (prefix, suffix, and CFG negative terms) without extra render time.":
-    "自动套用实测电影、摄影或艺术风格框定（前置词、后置词及 CFG 负向词），全模型通用且不增加生成时间。",
+  "Applies a tested photorealistic cinema, film-stock, or photography look (prefix, suffix, and CFG negative terms) without extra render time.":
+    "自动套用 16 种实测纯写实电影、胶片或摄影风格（前置词、后置词及 CFG 负向词），全模型通用且不增加生成时间。",
   "Prepended before your prompt on every render and saved in recipes.": "每次生成时自动加在提示词最前，并随配方保存。",
   "e.g. Cinematic 35mm film still, dramatic lighting...": "例如：35mm 电影胶片感、明暗光影...",
   "Director cinema": "导演电影流派",
-  "Cinema": "电影风格",
-  "Photography": "摄影风格",
-  "Vintage & Art": "复古与艺术",
-  "CG & Illustration": "3D 与插画",
-  "IMAX 65mm natural realism": "IMAX 65mm 自然写实",
-  "Wong Kar-wai 500T neon noir": "王家卫 500T 霓虹夜色",
-  "Villeneuve atmospheric monolith": "维伦纽瓦 巨构史诗",
-  "Deakins candlelit chiaroscuro": "迪金斯 烛光伦勃朗明暗",
-  "Malick golden-hour humanist": "马力克 黄金时刻人文光",
-  "ARRI Alexa 65 / 65mm prime optical clarity with full-bleed framing, fine organic skin micro-texture, and zero coarse grain (issue #250).":
-    "ARRI Alexa 65 / 65mm 定焦光学通透质感，满画幅无黑边、细腻自然肤质与极细微颗粒（实测 #250）。",
-  "Christopher Doyle / Kodak Vision3 500T tungsten-jade atmospheric night color, lush wet reflections, and lyrical optical halation (issue #250).":
-    "杜可风 / 柯达 500T 钨丝灯与翡翠绿暗部氛围，湿润反光与温柔光学晕光（实测 #250）。",
-  "Roger Deakins / Greig Fraser monumental architectural scale, luminous atmospheric haze, muted earth-slate palette, and crisp fine detail (issue #250).":
-    "罗杰·迪金斯 / 格雷格·弗雷泽风格宏大空间尺度、通透空气薄雾与克制冷暖灰棕影调（实测 #250）。",
-  "Single-source motivated practical lighting, sculptural shadow modeling, warm-amber vs cool-slate contrast, and finely resolved skin (issue #250).":
-    "单源实景光雕琢立体明暗层次，暖琥珀主光对照冷灰蓝阴影，皮肤纹理细腻通透（实测 #250）。",
-  "Emmanuel Lubezki natural magic-hour backlight, luminous sun-kissed skin and hair rim light, organic airy depth, and delicate warmth (issue #250).":
-    "卢贝兹基式自然魔法时刻逆光、柔和发丝轮廓光与清透温暖的人文空气感（实测 #250）。",
-  "Period cinema 35mm": "古装电影胶片",
-  "Cinematic 35mm film": "现代电影胶片",
-  "Nocturnal 35mm film": "暗夜高感胶片",
-  "Leica documentary": "Leica 纪实摄影",
-  "Ultra-detailed 150MP": "超清写实细节",
-  "Editorial magazine": "杂志时尚大片",
-  "Portra 400 portrait": "Portra 人像胶片",
-  "Medium-format vintage": "高清复古胶片",
-  "Fine art monochrome": "黑白艺术大片",
-  "Classical oil painting": "古典大师油画",
-  "Cinematic 3D CGI": "电影级 3D CG",
-  "2D anime film art": "精致 2D 动漫",
-  "ARRI Alexa 65 + Cooke prime lenses, 35mm film grain, real actors in period costume on a practical set.": "ARRI Alexa 65 + Cooke 电影镜头，35mm 胶片颗粒，实景古装演员与真实毛孔细节。",
-  "ARRI Alexa 65 + Cooke prime lenses, subtle 35mm grain, real actors on a practical set with natural skin.": "ARRI Alexa 65 + Cooke 电影镜头，35mm 细腻颗粒，实景演员与真实皮肤纹理。",
-  "Panavision anamorphic lenses on Kodak Vision3 500T film stock, deep blacks and fine nocturnal film grain.": "Panavision 变形镜头 + Vision3 500T 高感胶片，深邃暗部与真实实景质感。",
-  "Leica M11 50mm f/1.4 Summilux documentary realism with raw skin pores, stray hairs, and optical fidelity.": "Leica M11 50mm 纪实写实，保留自然毛孔、发丝与光学影调，无磨皮。",
-  "Phase One IQ4 150MP medium-format optical micro-contrast for pores, lashes, and fine fabric weave.": "中画幅 150MP 光学微对比，清晰还原毛孔、睫毛与织物纹理，无磨皮。",
-  "Hasselblad X2D medium-format 90mm portrait with refined tonal separation and crisp garment textures.": "哈苏 X2D 中画幅杂志肖像，高级影调层次、自然皮肤质感与服装细节。",
-  "Canon RF 85mm f/1.2L with Kodak Portra 400 film color response, organic tonal roll-off, and natural skin.": "85mm f/1.2 人像镜头 + Portra 400 柔和胶片色调，自然肤质与浅景深。",
-  "Mamiya RZ67 110mm f/2.8 on Kodachrome 64 film with sharp optical focus and 1990s analog grain.": "中画幅 6×7 复古胶片，清晰焦平面、90 年代胶片色调与细腻颗粒。",
-  "Leica M11 Monochrom 50mm APO-Summicron pure black-and-white frame with ten-zone silver-gelatin tones.": "Leica 黑白单色摄影，丰富黑白灰影调与清晰人像微细节，纯黑白单帧。",
-  "Textured linen canvas with visible oil brushstrokes, translucent glazes, and tactile painterly depth.": "古典画布油画，清晰可见的油画层次与画布织纹，纯绘画媒介。",
-  "UE5 / Octane 3D animated film frame with stylized sculpt, subsurface skin shader, and PBR materials.": "电影级 UE5/Octane 3D CG 动画帧，次表面皮肤与发丝布料物理渲染。",
-  "Theatrical 2D Japanese anime frame with crisp ink linework, cel-and-watercolor shading, and 2D artwork.": "电影级 2D 动漫帧，清晰手绘线条、水彩明暗上色与纯 2D 背景美术。",
+  "Light & Atmosphere": "自然光影与氛围",
+  "Film Stock & Period": "经典胶片与年代",
+  "Photography & Editorial": "纪实摄影与画报",
+  "IMAX 65mm Realism": "IMAX 65mm 写实电影",
+  "HK Lush 35mm": "港风暖金翡翠 35mm",
+  "Luminous Monolith": "宏大建筑美学",
+  "Golden-Hour Humanist": "黄金时刻人文光",
+  "Window-Light Classical": "柔光古典窗光",
+  "Japanese Airy Daylight": "日系空气感胶片",
+  "Sun-Drenched 35mm": "盛夏暖阳 35mm",
+  "Cool Overcast Realism": "冷调阴天写实",
+  "Prestige Drama 35mm": "正剧电影 35mm",
+  "Portra 400 Warm": "Portra 400 暖调人像",
+  "Fujifilm Cool Emerald": "富士清冷青绿胶片",
+  "Archival Slide 64": "复古正片 64",
+  "Luxury Editorial": "高端时尚画报",
+  "Street Candid Doc": "人文街拍纪实",
+  "150MP Hyper-Detail": "中画幅 150MP 极致解析",
+  "Silver Monochrome": "银盐黑白胶片",
+  "65mm large-format prime optical clarity with full-bleed framing, fine organic skin micro-texture, and zero coarse grain.":
+    "65mm 大画幅定焦光学通透质感，满画幅无黑边、自然细腻肤质与极细微颗粒。",
+  "Luminous 1990s Hong Kong 35mm color harmony — glowing emerald-teal and warm amber-gold practicals with open well-exposed midtones.":
+    "通透 90 年代港风 35mm 色彩诗意，翡翠青与暖琥珀灯光层次分明，中间调明亮不压暗。",
+  "Monumental architectural scale bathed in sculpted daylight and luminous atmospheric mist, muted ochre-ivory-slate grading, crisp detail.":
+    "宏大建筑尺度搭配通透日光与清朗空气薄雾，克制暖赭石与雾灰影调，细节锐利无阴郁压黑。",
+  "Poetic 65mm magic-hour natural sunlight, glowing warm hair rim light, open airy optical depth, and authentic unposed warmth.":
+    "65mm 黄金时刻自然低角度阳光、柔和发丝轮廓光与清透温暖的人文空气感。",
+  "Generous soft directional north-window daylight with gentle sculptural modeling, radiant skin, and open readable shadows.":
+    "充沛柔和的北向窗光立体塑形，肤质通透、暗部层次清晰可读，避免死黑压抑。",
+  "Bright soft overcast spring daylight with lifted cool sky-cyan highlights, airy pastel shadows, and serene Japanese cinema transparency.":
+    "明亮清透的春日柔光与空气感冷青高光，轻盈胶片阴影与克制日系文艺电影氛围。",
+  "Radiant late-afternoon dappled sunbeams, vibrant natural greens, warm lively 35mm contrast, and crisp sunlit highlights.":
+    "通透午后暖阳与树影斑驳光感，鲜活自然绿意与明朗温暖的 35mm 胶片反差。",
+  "Crisp diffused silver-blue overcast daylight with restrained steel-slate neutral grading and serene, well-exposed atmospheric clarity.":
+    "清冷均匀的银蓝阴天漫射日光，克制钢灰中性色调，画面通透沉静不发暗。",
+  "Classic tungsten-daylight 35mm cinema stock with tactile fabric and wood micro-textures, stately framing, and dignified theatrical warmth.":
+    "经典 35mm 正剧电影胶片，细腻织物与木质肌理、端庄构图与温润院线色彩。",
+  "Medium-format Portra 400 color negative response with creamy peach-gold skin tones, generous shadow latitude, and silky analog roll-off.":
+    "中画幅 Portra 400 彩色负片质感，奶油暖调肤色、宽容暗部层次与丝滑高光过渡。",
+  "35mm Japanese color negative with subtle jade-cyan shadow bias, crisp clean whites, fresh true-to-life skin, and smooth 50mm bokeh.":
+    "35mm 日系彩色负片，暗部带清冷青绿偏向、高光洁净通透与自然肤色还原。",
+  "Fine-grain archival daylight reversal transparency film with rich tonal density, deep clean primaries, and punchy documentary micro-contrast.":
+    "精细颗粒日光反转正片质感，浓郁通透的原色密度、干净暗部与扎实微反差。",
+  "Medium-format magazine editorial portraiture with sculpted clean daylight bounce, radiant skin texture, and crisp luxury garment drape.":
+    "中画幅时尚杂志大片质感，立体柔光塑形、通透肤质与利落高级服饰垂坠肌理。",
+  "Unposed 35mm rangefinder reportage using pure available light, raw unretouched skin pores and stray hairs, and lived-in authenticity.":
+    "35mm 旁轴纯自然光纪实街拍，保留原始毛孔与发丝，真实不摆拍的临场呼吸感。",
+  "Ultra-sharp medium-format technical photography resolving eyelashes, fine pores, and crisp thread weave under pristine neutral light.":
+    "超高解析力中画幅定焦实拍，根根分明的睫毛、皮肤微纹理与织物经纬清晰锐利。",
+  "Pure neutral silver-gelatin black-and-white darkroom print with luminous porcelain highlights, velvety detailed blacks, and zero color cast.":
+    "纯正中性银盐黑白暗房印相质感，通透瓷白高光、丝绒级暗部层次与零偏色灰度。",
   "Generation recipes": "生成配方",
   Recipe: "配方",
   "Choose recipe": "选择配方",

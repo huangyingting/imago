@@ -2197,7 +2197,7 @@
       "flux2-vae__f32.safetensors"
     ],
     "default_cfg": 3.0,
-    "default_negative_prompt": "Amputee, severed hands, severed feet, twisted arms, twisted legs, multiple arms, multiple thighs, extra fingers, fused fingers, melted limbs, worst quality, bad anatomy, watermark, jpeg artifacts",
+    "default_negative_prompt": "Amputee, severed hands, severed feet, twisted arms, twisted legs, multiple arms, multiple thighs, extra limbs, extra arms, extra legs, extra hands, extra feet, missing limbs, floating limbs, disconnected hands, merged bodies, conjoined limbs, fused arms, fused legs, fused hands, shared limbs between people, tangled distorted limbs, extra fingers, missing fingers, fused fingers, mutated hands, backwards elbows, backwards knees, dislocated joints, melted limbs, anatomically impossible limbs, worst quality, bad anatomy, watermark, jpeg artifacts",
     "default_sampler": "er_sde",
     "default_scheduler": "beta",
     "default_steps": 25,
@@ -2246,7 +2246,7 @@
         "long_side": null,
         "loras": [],
         "megapixels": 2.0,
-        "negative_prompt": "Amputee, severed hands, severed feet, twisted arms, twisted legs, multiple arms, multiple thighs, extra fingers, fused fingers, melted limbs, worst quality, bad anatomy, watermark, jpeg artifacts",
+        "negative_prompt": "Amputee, severed hands, severed feet, twisted arms, twisted legs, multiple arms, multiple thighs, extra limbs, extra arms, extra legs, extra hands, extra feet, missing limbs, floating limbs, disconnected hands, merged bodies, conjoined limbs, fused arms, fused legs, fused hands, shared limbs between people, tangled distorted limbs, extra fingers, missing fingers, fused fingers, mutated hands, backwards elbows, backwards knees, dislocated joints, melted limbs, anatomically impossible limbs, worst quality, bad anatomy, watermark, jpeg artifacts",
         "sampler": "er_sde",
         "scheduler": "beta",
         "sizes": null,
@@ -2255,8 +2255,8 @@
         "workflow": "standard"
       },
       {
-        "cfg": 2.4,
-        "description": "Issue #250 cinema quality recipe: 3 MP native base, 30 steps, CFG 2.4, subtle Atmospheric Photography LoRA (0.25), and anti-roughness negative prompt.",
+        "cfg": 2.8,
+        "description": "Issue #250 cinema quality recipe: 3 MP native base, 30 steps, CFG 2.8 (stronger multi-person anatomy guidance), subtle Atmospheric Photography LoRA (0.15), and anti-roughness negative prompt.",
         "enhancement_preset": "base-only",
         "id": "fine-cinema-base",
         "label": "Fine Cinema · 3 MP base",
@@ -2264,11 +2264,11 @@
         "loras": [
           {
             "name": "moss_image/styles/moss-atmospheric-photography__v1.0.0.safetensors",
-            "strength": 0.25
+            "strength": 0.15
           }
         ],
         "megapixels": 3.0,
-        "negative_prompt": "Amputee, severed hands, severed feet, twisted arms, twisted legs, multiple arms, multiple thighs, extra fingers, fused fingers, melted limbs, worst quality, bad anatomy, watermark, jpeg artifacts, letterbox, black bars, cinema bars, harsh digital sharpening, halos, oversharpened micro-noise, coarse film grain, gritty noise, blotchy rough skin, posterized shadows, plastic airbrushed skin",
+        "negative_prompt": "Amputee, severed hands, severed feet, twisted arms, twisted legs, multiple arms, multiple thighs, extra limbs, extra arms, extra legs, extra hands, extra feet, missing limbs, floating limbs, disconnected hands, merged bodies, conjoined limbs, fused arms, fused legs, fused hands, shared limbs between people, tangled distorted limbs, extra fingers, missing fingers, fused fingers, mutated hands, backwards elbows, backwards knees, dislocated joints, melted limbs, anatomically impossible limbs, worst quality, bad anatomy, watermark, jpeg artifacts, letterbox, black bars, cinema bars, harsh digital sharpening, halos, oversharpened micro-noise, coarse film grain, gritty noise, blotchy rough skin, posterized shadows, plastic airbrushed skin",
         "sampler": "er_sde",
         "scheduler": "beta",
         "sizes": [
@@ -2369,8 +2369,8 @@
         "workflow": "standard"
       },
       {
-        "cfg": 2.4,
-        "description": "Issue #250 cinema quality recipe paired with SeedVR2 + Blend 4K finishing for silky fine-grained detail.",
+        "cfg": 2.8,
+        "description": "Issue #250 cinema quality recipe (CFG 2.8, light 0.15 atmospheric LoRA) paired with SeedVR2 + Blend 4K finishing for silky fine-grained detail.",
         "enhancement_preset": "seedvr2-blend",
         "id": "fine-cinema-4k",
         "label": "Fine Cinema · 4K (SeedVR2 + Blend)",
@@ -2378,11 +2378,11 @@
         "loras": [
           {
             "name": "moss_image/styles/moss-atmospheric-photography__v1.0.0.safetensors",
-            "strength": 0.25
+            "strength": 0.15
           }
         ],
         "megapixels": 3.0,
-        "negative_prompt": "Amputee, severed hands, severed feet, twisted arms, twisted legs, multiple arms, multiple thighs, extra fingers, fused fingers, melted limbs, worst quality, bad anatomy, watermark, jpeg artifacts, letterbox, black bars, cinema bars, harsh digital sharpening, halos, oversharpened micro-noise, coarse film grain, gritty noise, blotchy rough skin, posterized shadows, plastic airbrushed skin",
+        "negative_prompt": "Amputee, severed hands, severed feet, twisted arms, twisted legs, multiple arms, multiple thighs, extra limbs, extra arms, extra legs, extra hands, extra feet, missing limbs, floating limbs, disconnected hands, merged bodies, conjoined limbs, fused arms, fused legs, fused hands, shared limbs between people, tangled distorted limbs, extra fingers, missing fingers, fused fingers, mutated hands, backwards elbows, backwards knees, dislocated joints, melted limbs, anatomically impossible limbs, worst quality, bad anatomy, watermark, jpeg artifacts, letterbox, black bars, cinema bars, harsh digital sharpening, halos, oversharpened micro-noise, coarse film grain, gritty noise, blotchy rough skin, posterized shadows, plastic airbrushed skin",
         "sampler": "er_sde",
         "scheduler": "beta",
         "sizes": [
@@ -2491,7 +2491,7 @@
         "long_side": null,
         "loras": [],
         "megapixels": 2.0,
-        "negative_prompt": "Amputee, severed hands, severed feet, twisted arms, twisted legs, multiple arms, multiple thighs, extra fingers, fused fingers, melted limbs, worst quality, bad anatomy, watermark, jpeg artifacts",
+        "negative_prompt": "Amputee, severed hands, severed feet, twisted arms, twisted legs, multiple arms, multiple thighs, extra limbs, extra arms, extra legs, extra hands, extra feet, missing limbs, floating limbs, disconnected hands, merged bodies, conjoined limbs, fused arms, fused legs, fused hands, shared limbs between people, tangled distorted limbs, extra fingers, missing fingers, fused fingers, mutated hands, backwards elbows, backwards knees, dislocated joints, melted limbs, anatomically impossible limbs, worst quality, bad anatomy, watermark, jpeg artifacts",
         "sampler": "er_sde",
         "scheduler": "simple",
         "sizes": null,
@@ -2643,14 +2643,14 @@
         "Fast · 12-step DMD": "快速 · 12 步 DMD",
         "Fine Cinema · 3 MP base": "电影精微 · 3 MP 底图",
         "Fine Cinema · 4K (SeedVR2 + Blend)": "电影精微 · 4K（SeedVR2 + 混合）",
-        "Issue #250 cinema quality recipe paired with SeedVR2 + Blend 4K finishing for silky fine-grained detail.": "实测电影精细画质方案（#250）搭配 SeedVR2 + 细节混合 4K 输出，细腻无粗糙噪点。",
-        "Issue #250 cinema quality recipe: 3 MP native base, 30 steps, CFG 2.4, subtle Atmospheric Photography LoRA (0.25), and anti-roughness negative prompt.": "实测电影精细画质方案（#250）：3 MP 原生底图、30 步、CFG 2.4、轻度氛围摄影 LoRA（0.25）及防粗糙负向词。",
+        "Issue #250 cinema quality recipe (CFG 2.8, light 0.15 atmospheric LoRA) paired with SeedVR2 + Blend 4K finishing for silky fine-grained detail.": "实测电影精细画质方案（CFG 2.8、轻度 0.15 氛围 LoRA）搭配 SeedVR2 + 细节混合 4K 输出，细腻无粗糙噪点。",
+        "Issue #250 cinema quality recipe: 3 MP native base, 30 steps, CFG 2.8 (stronger multi-person anatomy guidance), subtle Atmospheric Photography LoRA (0.15), and anti-roughness negative prompt.": "实测电影精细画质方案（#250）：3 MP 原生底图、30 步、CFG 2.8（增强多人肢体约束）、轻度氛围摄影 LoRA（0.15）及防粗糙负向词。",
         "MOSS Universal: 25 steps, CFG 3, ER-SDE, beta schedule, 2 MP (works across all MOSS models).": "MOSS 通用设定：25 步，CFG 3，ER-SDE，beta 调度，2 MP（全 MOSS 模型通用）。",
         "MOSS workflow": "MOSS 工作流",
         "Semi-distilled 12-step ER-SDE/simple workflow at 2 MP for rapid iteration (~4.5s base).": "12 步半蒸馏 ER-SDE/simple 快速方案，2 MP 画布快速出图试错（底图约 4.5s）。",
         "Standard (25 steps)": "标准（25 步推荐）",
         "Standard (25 steps) is recommended for maximum stability; Fast (12-step DMD) halves sampling time using the built-in DMD LoRA at 0.5 strength.": "标准（25 步）为全 MOSS 通用稳定设定；快速（12 步 DMD）自动启用内置 DMD LoRA（强度 0.5），速度翻倍。",
-        "Universal 25-step ER-SDE/beta baseline at 2 MP (CFG 3.0) with built-in anatomy protection.": "通用 25 步 ER-SDE/beta 基础配置，2 MP 原生画布（CFG 3.0）并启用内置人体负向保护。"
+        "Universal 25-step ER-SDE/beta baseline at 2 MP (CFG 3.0) with built-in anatomy protection.": "通用 25 步 ER-SDE/beta 基础配置，2 MP 原生画布（CFG 3.0）并启用单人及多人肢体防畸变负向保护。"
       }
     },
     "variant": "sft",
@@ -2724,7 +2724,7 @@
       "flux2-vae__f32.safetensors"
     ],
     "default_cfg": 3.0,
-    "default_negative_prompt": "Amputee, severed hands, severed feet, twisted arms, twisted legs, multiple arms, multiple thighs, extra fingers, fused fingers, melted limbs, worst quality, bad anatomy, watermark, jpeg artifacts",
+    "default_negative_prompt": "Amputee, severed hands, severed feet, twisted arms, twisted legs, multiple arms, multiple thighs, extra limbs, extra arms, extra legs, extra hands, extra feet, missing limbs, floating limbs, disconnected hands, merged bodies, conjoined limbs, fused arms, fused legs, fused hands, shared limbs between people, tangled distorted limbs, extra fingers, missing fingers, fused fingers, mutated hands, backwards elbows, backwards knees, dislocated joints, melted limbs, anatomically impossible limbs, worst quality, bad anatomy, watermark, jpeg artifacts",
     "default_sampler": "er_sde",
     "default_scheduler": "beta",
     "default_steps": 25,
@@ -2773,7 +2773,7 @@
         "long_side": null,
         "loras": [],
         "megapixels": 2.0,
-        "negative_prompt": "Amputee, severed hands, severed feet, twisted arms, twisted legs, multiple arms, multiple thighs, extra fingers, fused fingers, melted limbs, worst quality, bad anatomy, watermark, jpeg artifacts",
+        "negative_prompt": "Amputee, severed hands, severed feet, twisted arms, twisted legs, multiple arms, multiple thighs, extra limbs, extra arms, extra legs, extra hands, extra feet, missing limbs, floating limbs, disconnected hands, merged bodies, conjoined limbs, fused arms, fused legs, fused hands, shared limbs between people, tangled distorted limbs, extra fingers, missing fingers, fused fingers, mutated hands, backwards elbows, backwards knees, dislocated joints, melted limbs, anatomically impossible limbs, worst quality, bad anatomy, watermark, jpeg artifacts",
         "sampler": "er_sde",
         "scheduler": "beta",
         "sizes": null,
@@ -2782,8 +2782,8 @@
         "workflow": "standard"
       },
       {
-        "cfg": 2.4,
-        "description": "Issue #250 cinema quality recipe: 3 MP native base, 30 steps, CFG 2.4, subtle Atmospheric Photography LoRA (0.25), and anti-roughness negative prompt.",
+        "cfg": 2.8,
+        "description": "Issue #250 cinema quality recipe: 3 MP native base, 30 steps, CFG 2.8 (stronger multi-person anatomy guidance), subtle Atmospheric Photography LoRA (0.15), and anti-roughness negative prompt.",
         "enhancement_preset": "base-only",
         "id": "fine-cinema-base",
         "label": "Fine Cinema · 3 MP base",
@@ -2791,11 +2791,11 @@
         "loras": [
           {
             "name": "moss_image/styles/moss-atmospheric-photography__v1.0.0.safetensors",
-            "strength": 0.25
+            "strength": 0.15
           }
         ],
         "megapixels": 3.0,
-        "negative_prompt": "Amputee, severed hands, severed feet, twisted arms, twisted legs, multiple arms, multiple thighs, extra fingers, fused fingers, melted limbs, worst quality, bad anatomy, watermark, jpeg artifacts, letterbox, black bars, cinema bars, harsh digital sharpening, halos, oversharpened micro-noise, coarse film grain, gritty noise, blotchy rough skin, posterized shadows, plastic airbrushed skin",
+        "negative_prompt": "Amputee, severed hands, severed feet, twisted arms, twisted legs, multiple arms, multiple thighs, extra limbs, extra arms, extra legs, extra hands, extra feet, missing limbs, floating limbs, disconnected hands, merged bodies, conjoined limbs, fused arms, fused legs, fused hands, shared limbs between people, tangled distorted limbs, extra fingers, missing fingers, fused fingers, mutated hands, backwards elbows, backwards knees, dislocated joints, melted limbs, anatomically impossible limbs, worst quality, bad anatomy, watermark, jpeg artifacts, letterbox, black bars, cinema bars, harsh digital sharpening, halos, oversharpened micro-noise, coarse film grain, gritty noise, blotchy rough skin, posterized shadows, plastic airbrushed skin",
         "sampler": "er_sde",
         "scheduler": "beta",
         "sizes": [
@@ -2896,8 +2896,8 @@
         "workflow": "standard"
       },
       {
-        "cfg": 2.4,
-        "description": "Issue #250 cinema quality recipe paired with SeedVR2 + Blend 4K finishing for silky fine-grained detail.",
+        "cfg": 2.8,
+        "description": "Issue #250 cinema quality recipe (CFG 2.8, light 0.15 atmospheric LoRA) paired with SeedVR2 + Blend 4K finishing for silky fine-grained detail.",
         "enhancement_preset": "seedvr2-blend",
         "id": "fine-cinema-4k",
         "label": "Fine Cinema · 4K (SeedVR2 + Blend)",
@@ -2905,11 +2905,11 @@
         "loras": [
           {
             "name": "moss_image/styles/moss-atmospheric-photography__v1.0.0.safetensors",
-            "strength": 0.25
+            "strength": 0.15
           }
         ],
         "megapixels": 3.0,
-        "negative_prompt": "Amputee, severed hands, severed feet, twisted arms, twisted legs, multiple arms, multiple thighs, extra fingers, fused fingers, melted limbs, worst quality, bad anatomy, watermark, jpeg artifacts, letterbox, black bars, cinema bars, harsh digital sharpening, halos, oversharpened micro-noise, coarse film grain, gritty noise, blotchy rough skin, posterized shadows, plastic airbrushed skin",
+        "negative_prompt": "Amputee, severed hands, severed feet, twisted arms, twisted legs, multiple arms, multiple thighs, extra limbs, extra arms, extra legs, extra hands, extra feet, missing limbs, floating limbs, disconnected hands, merged bodies, conjoined limbs, fused arms, fused legs, fused hands, shared limbs between people, tangled distorted limbs, extra fingers, missing fingers, fused fingers, mutated hands, backwards elbows, backwards knees, dislocated joints, melted limbs, anatomically impossible limbs, worst quality, bad anatomy, watermark, jpeg artifacts, letterbox, black bars, cinema bars, harsh digital sharpening, halos, oversharpened micro-noise, coarse film grain, gritty noise, blotchy rough skin, posterized shadows, plastic airbrushed skin",
         "sampler": "er_sde",
         "scheduler": "beta",
         "sizes": [
@@ -3018,7 +3018,7 @@
         "long_side": null,
         "loras": [],
         "megapixels": 2.0,
-        "negative_prompt": "Amputee, severed hands, severed feet, twisted arms, twisted legs, multiple arms, multiple thighs, extra fingers, fused fingers, melted limbs, worst quality, bad anatomy, watermark, jpeg artifacts",
+        "negative_prompt": "Amputee, severed hands, severed feet, twisted arms, twisted legs, multiple arms, multiple thighs, extra limbs, extra arms, extra legs, extra hands, extra feet, missing limbs, floating limbs, disconnected hands, merged bodies, conjoined limbs, fused arms, fused legs, fused hands, shared limbs between people, tangled distorted limbs, extra fingers, missing fingers, fused fingers, mutated hands, backwards elbows, backwards knees, dislocated joints, melted limbs, anatomically impossible limbs, worst quality, bad anatomy, watermark, jpeg artifacts",
         "sampler": "er_sde",
         "scheduler": "simple",
         "sizes": null,
@@ -3170,14 +3170,14 @@
         "Fast · 12-step DMD": "快速 · 12 步 DMD",
         "Fine Cinema · 3 MP base": "电影精微 · 3 MP 底图",
         "Fine Cinema · 4K (SeedVR2 + Blend)": "电影精微 · 4K（SeedVR2 + 混合）",
-        "Issue #250 cinema quality recipe paired with SeedVR2 + Blend 4K finishing for silky fine-grained detail.": "实测电影精细画质方案（#250）搭配 SeedVR2 + 细节混合 4K 输出，细腻无粗糙噪点。",
-        "Issue #250 cinema quality recipe: 3 MP native base, 30 steps, CFG 2.4, subtle Atmospheric Photography LoRA (0.25), and anti-roughness negative prompt.": "实测电影精细画质方案（#250）：3 MP 原生底图、30 步、CFG 2.4、轻度氛围摄影 LoRA（0.25）及防粗糙负向词。",
+        "Issue #250 cinema quality recipe (CFG 2.8, light 0.15 atmospheric LoRA) paired with SeedVR2 + Blend 4K finishing for silky fine-grained detail.": "实测电影精细画质方案（CFG 2.8、轻度 0.15 氛围 LoRA）搭配 SeedVR2 + 细节混合 4K 输出，细腻无粗糙噪点。",
+        "Issue #250 cinema quality recipe: 3 MP native base, 30 steps, CFG 2.8 (stronger multi-person anatomy guidance), subtle Atmospheric Photography LoRA (0.15), and anti-roughness negative prompt.": "实测电影精细画质方案（#250）：3 MP 原生底图、30 步、CFG 2.8（增强多人肢体约束）、轻度氛围摄影 LoRA（0.15）及防粗糙负向词。",
         "MOSS Universal: 25 steps, CFG 3, ER-SDE, beta schedule, 2 MP (works across all MOSS models).": "MOSS 通用设定：25 步，CFG 3，ER-SDE，beta 调度，2 MP（全 MOSS 模型通用）。",
         "MOSS workflow": "MOSS 工作流",
         "Semi-distilled 12-step ER-SDE/simple workflow at 2 MP for rapid iteration (~4.5s base).": "12 步半蒸馏 ER-SDE/simple 快速方案，2 MP 画布快速出图试错（底图约 4.5s）。",
         "Standard (25 steps)": "标准（25 步推荐）",
         "Standard (25 steps) is recommended for maximum stability; Fast (12-step DMD) halves sampling time using the built-in DMD LoRA at 0.5 strength.": "标准（25 步）为全 MOSS 通用稳定设定；快速（12 步 DMD）自动启用内置 DMD LoRA（强度 0.5），速度翻倍。",
-        "Universal 25-step ER-SDE/beta baseline at 2 MP (CFG 3.0) with built-in anatomy protection.": "通用 25 步 ER-SDE/beta 基础配置，2 MP 原生画布（CFG 3.0）并启用内置人体负向保护。"
+        "Universal 25-step ER-SDE/beta baseline at 2 MP (CFG 3.0) with built-in anatomy protection.": "通用 25 步 ER-SDE/beta 基础配置，2 MP 原生画布（CFG 3.0）并启用单人及多人肢体防畸变负向保护。"
       }
     },
     "variant": "sft",

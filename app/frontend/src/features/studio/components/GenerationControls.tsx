@@ -110,7 +110,7 @@ export function GenerationControls({
   const selectedPromptStyle = promptStyles.find((item) => item.id === promptStyleValue);
   const promptStyleHint = selectedPromptStyle
     ? c(selectedPromptStyle.description)
-    : c("Applies a tested cinema, photography, or art-style framing (prefix, suffix, and CFG negative terms) without extra render time.");
+    : c("Applies a tested photorealistic cinema, film-stock, or photography look (prefix, suffix, and CFG negative terms) without extra render time.");
 
   const modelPresets = backend?.model_presets ?? [];
   const modelPresetValue = matchedModelPreset?.id ?? CUSTOM_PRESET_ID;

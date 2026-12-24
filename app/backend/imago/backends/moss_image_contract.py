@@ -62,12 +62,17 @@ class MossProtocol:
 
 DEFAULT_MOSS_NEGATIVE_PROMPT = (
     "Amputee, severed hands, severed feet, twisted arms, twisted legs, "
-    "multiple arms, multiple thighs, extra fingers, fused fingers, melted limbs, "
+    "multiple arms, multiple thighs, extra limbs, extra arms, extra legs, "
+    "extra hands, extra feet, missing limbs, floating limbs, disconnected hands, "
+    "merged bodies, conjoined limbs, fused arms, fused legs, fused hands, "
+    "shared limbs between people, tangled distorted limbs, extra fingers, "
+    "missing fingers, fused fingers, mutated hands, backwards elbows, "
+    "backwards knees, dislocated joints, melted limbs, anatomically impossible limbs, "
     "worst quality, bad anatomy, watermark, jpeg artifacts"
 )
 #: Issue #250 anti-roughness / anti-letterbox cinema negative prompt; begins
 #: verbatim with ``DEFAULT_MOSS_NEGATIVE_PROMPT`` so the Studio's built-in
-#: anatomy filter stays active.
+#: single- and multi-person anatomy filter stays active.
 FINE_CINEMA_NEGATIVE_PROMPT = (
     f"{DEFAULT_MOSS_NEGATIVE_PROMPT}, "
     "letterbox, black bars, cinema bars, harsh digital sharpening, halos, "
@@ -148,34 +153,35 @@ MODEL_PRESETS = (
         id="fine-cinema-base",
         label="Fine Cinema · 3 MP base",
         description=(
-            "Issue #250 cinema quality recipe: 3 MP native base, 30 steps, CFG 2.4, "
-            "subtle Atmospheric Photography LoRA (0.25), and anti-roughness negative prompt."
+            "Issue #250 cinema quality recipe: 3 MP native base, 30 steps, CFG 2.8 "
+            "(stronger multi-person anatomy guidance), subtle Atmospheric Photography "
+            "LoRA (0.15), and anti-roughness negative prompt."
         ),
         workflow=STANDARD.id,
         steps=30,
-        cfg=2.4,
+        cfg=2.8,
         sampler="er_sde",
         scheduler="beta",
         megapixels=3.0,
         negative_prompt=FINE_CINEMA_NEGATIVE_PROMPT,
-        loras=(ModelPresetLora(ATMOSPHERIC_PHOTOGRAPHY_LORA, 0.25),),
+        loras=(ModelPresetLora(ATMOSPHERIC_PHOTOGRAPHY_LORA, 0.15),),
         enhancement_preset=BASE_ONLY_PRESET,
     ),
     ModelPreset(
         id="fine-cinema-4k",
         label="Fine Cinema · 4K (SeedVR2 + Blend)",
         description=(
-            "Issue #250 cinema quality recipe paired with SeedVR2 + Blend 4K finishing "
-            "for silky fine-grained detail."
+            "Issue #250 cinema quality recipe (CFG 2.8, light 0.15 atmospheric LoRA) "
+            "paired with SeedVR2 + Blend 4K finishing for silky fine-grained detail."
         ),
         workflow=STANDARD.id,
         steps=30,
-        cfg=2.4,
+        cfg=2.8,
         sampler="er_sde",
         scheduler="beta",
         megapixels=3.0,
         negative_prompt=FINE_CINEMA_NEGATIVE_PROMPT,
-        loras=(ModelPresetLora(ATMOSPHERIC_PHOTOGRAPHY_LORA, 0.25),),
+        loras=(ModelPresetLora(ATMOSPHERIC_PHOTOGRAPHY_LORA, 0.15),),
         enhancement_preset="seedvr2-blend",
     ),
     ModelPreset(
@@ -239,11 +245,11 @@ TRANSLATIONS = {
             "搭配人物 LoRA 时可调高至 16-20 步。"
         ),
         MODEL_PRESETS[0].label: "均衡 · 2 MP 基础",
-        MODEL_PRESETS[0].description: "通用 25 步 ER-SDE/beta 基础配置，2 MP 原生画布（CFG 3.0）并启用内置人体负向保护。",
+        MODEL_PRESETS[0].description: "通用 25 步 ER-SDE/beta 基础配置，2 MP 原生画布（CFG 3.0）并启用单人及多人肢体防畸变负向保护。",
         MODEL_PRESETS[1].label: "电影精微 · 3 MP 底图",
-        MODEL_PRESETS[1].description: "实测电影精细画质方案（#250）：3 MP 原生底图、30 步、CFG 2.4、轻度氛围摄影 LoRA（0.25）及防粗糙负向词。",
+        MODEL_PRESETS[1].description: "实测电影精细画质方案（#250）：3 MP 原生底图、30 步、CFG 2.8（增强多人肢体约束）、轻度氛围摄影 LoRA（0.15）及防粗糙负向词。",
         MODEL_PRESETS[2].label: "电影精微 · 4K（SeedVR2 + 混合）",
-        MODEL_PRESETS[2].description: "实测电影精细画质方案（#250）搭配 SeedVR2 + 细节混合 4K 输出，细腻无粗糙噪点。",
+        MODEL_PRESETS[2].description: "实测电影精细画质方案（CFG 2.8、轻度 0.15 氛围 LoRA）搭配 SeedVR2 + 细节混合 4K 输出，细腻无粗糙噪点。",
         MODEL_PRESETS[3].label: "快速草稿 · 12 步 DMD",
         MODEL_PRESETS[3].description: "12 步半蒸馏 ER-SDE/simple 快速方案，2 MP 画布快速出图试错（底图约 4.5s）。",
     },
