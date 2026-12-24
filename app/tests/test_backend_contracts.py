@@ -1022,3 +1022,20 @@ def test_weighted_negative_prompts_are_a_declared_capability():
                 planning.reject_unread_negative_weights(descriptor, "blurry, (bad hands:1.4)")
     assert has_weighted_concepts("(a:-1)") and has_weighted_concepts("x, (a:2)")
     assert not has_weighted_concepts(r"\(a:2\), (plain), b")
+
+
+def test_cfg_cutoff_is_declared_by_the_contract_and_planned_only_with_cfg():
+    from imago.backends.registry import registered_descriptors
+    from imago.workflow_config import WorkflowConfig
+
+    for descriptor in registered_descriptors():
+        assert 0 < descriptor.cfg_cutoff <= 1
+    guided = planning._compile_for_backend("ideogram46", WorkflowConfig(cfg=1.35, scheduler="logit_normal"))
+    assert guided.denoise.guidance.cutoff == 0.75
+    assert guided.denoise.guidance.as_json()["cutoff"] == 0.75
+    unguided = planning._compile_for_backend("ideogram46", WorkflowConfig(cfg=1.0, scheduler="logit_normal"))
+    assert unguided.denoise.guidance.cutoff == 1.0
+    # A model without a cutoff plans every step guided, with unchanged JSON.
+    every_step = planning._compile_for_backend("qwen_image", WorkflowConfig(cfg=4.0))
+    assert every_step.denoise.guidance.cutoff == 1.0
+    assert "cutoff" not in every_step.denoise.guidance.as_json()

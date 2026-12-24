@@ -10,7 +10,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import json
-import math
 from pathlib import Path
 from typing import Any
 
@@ -54,11 +53,6 @@ from ..bundles import required_template_bundle
 BACKEND_ID = "ideogram46"
 #: References encode at sides of whole 2x2 patches of the 16-pixel latent grid.
 _REFERENCE_MULTIPLE = 32
-#: Fraction of executed steps that apply CFG when ``cfg_scale != 1.0``; the
-#: final 25% tapers back to single-pass conditional polish to avoid halos.
-DEFAULT_CFG_CUTOFF = 0.75
-
-
 def format_prompt_style(
     prompt: str,
     style_id: str,
@@ -365,7 +359,7 @@ class Ideogram46Runtime(ComponentRuntime):
         scheduler: str = "logit_normal",
         negative_features: Tensor | None = None,
         cfg_scale: float = 1.0,
-        cfg_cutoff: float = DEFAULT_CFG_CUTOFF,
+        cfg_cutoff: float = 1.0,
         ref_tokens: Tensor | None = None,
         ref_grids: tuple[tuple[int, int], ...] = (),
         init_latent: Tensor | None = None,
@@ -409,7 +403,7 @@ class Ideogram46Runtime(ComponentRuntime):
             denoise,
         ).to(device)
 
-        use_cfg = float(cfg_scale) != 1.0 and negative_features is not None and float(cfg_cutoff) > 0.0
+        use_cfg = float(cfg_scale) != 1.0 and negative_features is not None
         neg_embeds: Tensor | None = None
         neg_cos: Tensor | None = None
         neg_sin: Tensor | None = None
@@ -424,9 +418,7 @@ class Ideogram46Runtime(ComponentRuntime):
                 int(negative_features.shape[1]), list(ref_grids), grid_h, grid_w, device=device,
             )
             neg_cos, neg_sin = dit.rotary_emb(neg_pos_ids)
-            n_steps = max(1, len(sigmas) - 1)
-            active = min(n_steps, max(1, math.ceil(n_steps * float(cfg_cutoff))))
-            guided_steps = sampling.step_bounds(sigmas, 0, active)
+            guided_steps = sampling.guided_steps(sigmas, float(cfg_cutoff))
 
         # ``t = 1 - sigma`` runs from noise to clean (an identity shift), and
         # the model's velocity points toward the clean image.
@@ -490,6 +482,7 @@ class Ideogram46Runtime(ComponentRuntime):
             scheduler=settings.scheduler,
             negative_features=negative if float(settings.cfg) != 1.0 else None,
             cfg_scale=float(settings.cfg),
+            cfg_cutoff=settings.cfg_cutoff,
             init_latent=self.encode_vae(frame),
             denoise=settings.denoise,
         )
@@ -602,6 +595,7 @@ class Ideogram46Backend(ComponentBackend):
                 "scheduler": denoise.scheduler,
                 "negative_features": negative,
                 "cfg_scale": float(denoise.cfg),
+                "cfg_cutoff": denoise.guidance.cutoff,
                 "ref_tokens": ref_tokens,
                 "ref_grids": tuple(ref_grids),
             },

@@ -572,6 +572,7 @@ def _run_crop_refine(
         scheduler=scheduler,
         denoise=denoise,
         degrid=refine_cfg.vae_degrid,
+        cfg_cutoff=descriptor.cfg_cutoff,
     )
     return runtime.refine_frame(crop_bhwc, conditioning, negative, seed, settings)
 

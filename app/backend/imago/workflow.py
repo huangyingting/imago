@@ -1108,6 +1108,7 @@ def _redraw(
             negative_guidance_strength=negative_guidance,
             negative_guidance_steps=max(1, cfg.negative_guidance_steps),
             vae_degrid=cfg.vae_degrid,
+            cfg_cutoff=descriptor.cfg_cutoff,
         ),
     )
 

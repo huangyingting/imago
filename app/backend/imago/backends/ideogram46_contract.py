@@ -182,6 +182,8 @@ DESCRIPTOR = BackendDescriptor(
     tasks=frozenset({"text_to_image", "edit", "refine"}),
     features=frozenset({"seed_variance"}),
     guidance_modes=("none", "cfg"),
+    # The last quarter of the steps runs without CFG to avoid halos.
+    cfg_cutoff=0.75,
     latent_channels=FLUX2_LATENT_CHANNELS,
     latent_downsample=FLUX2_LATENT_DOWNSAMPLE,
     latent_arch=FLUX2_LATENT_ARCH,

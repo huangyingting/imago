@@ -623,6 +623,9 @@ class BackendDescriptor:
     #: guidance (``visual_relay`` or a reference mode's task): a request
     #: performing one must use CFG 1.
     cfg_free_tasks: frozenset[str] = frozenset()
+    #: Share of the executed steps classifier-free guidance applies to; the
+    #: remaining steps run the conditional prediction alone (1: every step).
+    cfg_cutoff: float = 1.0
     latent_arch: str = ""
     lora_formats: tuple[str, ...] = ()
     output_alpha: bool = False
@@ -1062,6 +1065,8 @@ class RedrawRequest:
     negative_guidance_strength: float = 0.0
     negative_guidance_steps: int = 5
     vae_degrid: bool = True
+    #: The refine model's ``BackendDescriptor.cfg_cutoff``.
+    cfg_cutoff: float = 1.0
 
 
 @dataclass(frozen=True)
@@ -1076,6 +1081,7 @@ class RefineSettings:
     degrid: bool = True
     negative_guidance_strength: float = 0.0
     negative_guidance_steps: int = 5
+    cfg_cutoff: float = 1.0
 
     @classmethod
     def from_request(cls, request: RedrawRequest) -> RefineSettings:
@@ -1086,6 +1092,7 @@ class RefineSettings:
             degrid=request.vae_degrid,
             negative_guidance_strength=request.negative_guidance_strength,
             negative_guidance_steps=request.negative_guidance_steps,
+            cfg_cutoff=request.cfg_cutoff,
         )
 
 
