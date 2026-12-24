@@ -9,7 +9,6 @@ import threading
 import time
 from collections.abc import Collection
 from copy import deepcopy
-from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable
 
@@ -66,7 +65,7 @@ from .resolution import (
 )
 from .recipes import RecipeStore
 from .prompt_styles import MAX_PROMPT_PREFIX_LENGTH, prompt_style_options
-from .validation import conditioning_available, reference_mode_available
+from .validation import reference_mode_available, visual_relay_available
 from .bundles import backend_for_model, declared_bundles
 from .backends.registry import descriptor_for, registered_descriptors
 from .planning import capabilities_for
@@ -676,20 +675,7 @@ def build_composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
         return found
 
     def relay_models(mode: str) -> list[str]:
-        return [
-            model
-            for model in diffusion_models
-            if conditioning_available(
-                replace(
-                    cfg,
-                    dit_model_name=model,
-                    loras=[],
-                    visual_relay_mode=mode,
-                    reference_mode=None,
-                    references=(),
-                )
-            )
-        ]
+        return [model for model in diffusion_models if visual_relay_available(cfg, model, mode)]
 
     modes_by_task, structure_variants, relay_modes = _declared_modes()
     structure_control_models_by_mode = {

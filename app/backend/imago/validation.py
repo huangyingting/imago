@@ -9,7 +9,7 @@ import tempfile
 from dataclasses import replace
 from numbers import Integral, Real
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import torch
 
@@ -46,7 +46,7 @@ from .planning import ACCELERATION_MODES, reject_unread_negative_weights, resolv
 from .profiles import CONFIG_SCHEMA
 from .seedvr2.color_fix import COLOR_CORRECTIONS
 from .prompt_styles import validate_prompt_style
-from .backends.base import PlanAssetBackend
+from .backends.base import FEATURE_SETTINGS, PlanAssetBackend, features_off
 
 if TYPE_CHECKING:
     from .backends.base import BackendDescriptor, ReferenceMode
@@ -776,36 +776,45 @@ def conditioning_available(cfg: WorkflowConfig) -> bool:
 
 def reference_mode_available(cfg: WorkflowConfig, model: str, mode: ReferenceMode, variant: str | None = None) -> bool:
     """Whether this deployment renders ``model``'s reference ``mode`` (its
-    first variant unless ``variant``): ``cfg`` on that model at its standard
-    sampling and a 1024 px canvas, with the features it lacks and anything
-    model-specific off (so the current recipe cannot fail the probe), and one
-    image in each role, so every role's assets are checked."""
-    descriptor = descriptor_for(backend_for_model(cfg.model_root, model))
-    preset = descriptor.sampling_preset()
-    probe = replace(cfg.without_references(), **{
-        **descriptor.settings_it_lacks(),
+    first variant unless ``variant``), with one image in each role so every
+    role's assets are checked."""
+    return conditioning_available(_capability_probe(
+        cfg,
+        model,
+        reference_mode=mode.id,
+        reference_variant=variant if variant is not None else (mode.variants[0] if mode.variants else ""),
+        reference_strength=1.0,
+        references=tuple(
+            (role.role, f"{role.role}-{index}", "") for role in mode.roles for index in range(max(role.min, 1))
+        ),
+    ))
+
+
+def visual_relay_available(cfg: WorkflowConfig, model: str, mode: str) -> bool:
+    """Whether this deployment renders ``model`` with visual relay ``mode``."""
+    return conditioning_available(_capability_probe(cfg, model, visual_relay_mode=mode))
+
+
+def _capability_probe(cfg: WorkflowConfig, model: str, **feature: Any) -> WorkflowConfig:
+    """``cfg`` on ``model`` at its standard sampling, one 1024 px image and
+    every optional feature off, so the current recipe cannot fail a
+    capability probe; ``feature`` is the one under test."""
+    preset = descriptor_for(backend_for_model(cfg.model_root, model)).sampling_preset()
+    return replace(cfg.without_references(), **{
+        **features_off(FEATURE_SETTINGS),
         "dit_model_name": model,
         "workflow": "standard",
         "width": 1024,
         "height": 1024,
+        "batch_size": 1,
         "steps": int(preset["steps"] or cfg.steps),
         "cfg": float(preset["cfg"]) if preset["cfg"] is not None else cfg.cfg,
         "sampler_name": preset["sampler"] or cfg.sampler_name,
         "scheduler": preset["scheduler"] or cfg.scheduler,
-        "decode_vae_name": None,
-        "loras": [],
-        "seed_variance_strength": 0.0,
-        "prompt_adherence_strength": 0.0,
-        "negative_guidance_strength": 0.0,
+        "run_tiled_redraw": False,
         "visual_relay_mode": "off",
-        "reference_mode": mode.id,
-        "reference_variant": variant if variant is not None else (mode.variants[0] if mode.variants else ""),
-        "reference_strength": 1.0,
-        "references": tuple(
-            (role.role, f"{role.role}-{index}", "") for role in mode.roles for index in range(max(role.min, 1))
-        ),
+        **feature,
     })
-    return conditioning_available(probe)
 
 
 def validate_enhancement_models(cfg: WorkflowConfig) -> None:

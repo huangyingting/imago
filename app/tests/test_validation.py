@@ -706,3 +706,31 @@ def test_file_logging_records_context_and_filters_by_level(tmp_path):
         for handler in root.handlers:
             handler.close()
         root.handlers.clear()
+
+
+def test_capability_probes_ignore_the_current_recipes_features(tmp_path):
+    """A recipe with prompt adherence, a batch and tiled redraw on still offers
+    visual relay: the user turns those off when they pick it."""
+    from imago import depth_estimation
+
+    config = WorkflowConfig(model_root=str(tmp_path), width=1_024, height=1_024)
+    write_krea2_checkpoint(tmp_path / "diffusion_models" / config.dit_model_name)
+    control_model = tmp_path / "controlnet" / bundled_asset("depth_control")
+    control_model.parent.mkdir(parents=True)
+    control_model.touch()
+    depth_model = tmp_path / "depth_anything" / bundled_asset("depth_estimator")
+    depth_model.mkdir(parents=True)
+    for name in depth_estimation.DEPTH_MODEL_FILES:
+        (depth_model / name).touch()
+    text_encoder = tmp_path / "text_encoders" / config.text_encoder_model_name
+    text_encoder.parent.mkdir(parents=True)
+    save_file({"model.visual.layer.weight": torch.zeros(1, dtype=torch.bfloat16)}, text_encoder)
+    recipe = replace(
+        config, prompt_adherence_strength=0.5, prompt_adherence_text_scale=1.5,
+        batch_size=2, run_tiled_redraw=True, loras=[("missing.safetensors", 1.0)],
+    )
+
+    with pytest.raises(ValueError, match="requires batch-size=1"):
+        validation.validate_reference_models(replace(recipe, visual_relay_mode="fast"))
+    assert validation.visual_relay_available(recipe, config.dit_model_name, "fast")
+    assert not validation.visual_relay_available(recipe, config.dit_model_name, "fidelity")
