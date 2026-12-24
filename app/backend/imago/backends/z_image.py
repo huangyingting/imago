@@ -198,21 +198,9 @@ class ZImageRuntime(ComponentRuntime):
             "vae": Component(BACKEND_ID, "vae", (models.vae,), (dtype,), models.device, immutable=True),
         }
         self._tokenizer = None
-        self._scheduler = None
         # SHIFT as the shared sampler's exponential shift.
         self._model_sampling = sampling.FlowModelSampling(shift=math.log(SHIFT))
 
-    @property
-    def scheduler(self):
-        if self._scheduler is None:
-            from diffusers import FlowMatchEulerDiscreteScheduler
-
-            self._scheduler = FlowMatchEulerDiscreteScheduler(
-                num_train_timesteps=1000,
-                shift=SHIFT,
-                use_dynamic_shifting=False,
-            )
-        return self._scheduler
 
     @model_part
     def dit(self):
@@ -329,21 +317,17 @@ class ZImageRuntime(ComponentRuntime):
             vae = accel.channels_last(vae)
         return vae
 
-    def _t2i_pipeline(self):
-        from diffusers import ZImagePipeline
-
-        return ZImagePipeline(
-            scheduler=self.scheduler,
-            vae=self.vae,
-            text_encoder=self.text_encoder,
-            tokenizer=self.tokenizer,
-            transformer=self.dit,
-        )
-
     @torch.inference_mode()
     def encode_prompt(self, prompt: str) -> list[Tensor]:
         def encode() -> list[Tensor]:
-            embeds, _ = self._t2i_pipeline().encode_prompt(
+            from diffusers import ZImagePipeline
+
+            # Prompt encoding reads only the text encoder and tokenizer, so a
+            # DiT loading meanwhile and the VAE are not waited for or loaded.
+            encoder_only = ZImagePipeline(
+                scheduler=None, vae=None, text_encoder=self.text_encoder, tokenizer=self.tokenizer, transformer=None,
+            )
+            embeds, _ = encoder_only.encode_prompt(
                 prompt=prompt,
                 device=self.models.device,
                 do_classifier_free_guidance=False,

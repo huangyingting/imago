@@ -35,7 +35,7 @@ from .limits import MAX_PROMPT_LENGTH, MAX_SEED as MAX_JOB_SEED
 from .metadata import read_generation_manifest
 from .output_paths import EDIT_OUTPUT_DIRECTORY
 from .run_store import RunStore
-from .validation import conditioning_available
+from .validation import REFERENCE_RESOLUTION_MULTIPLE, conditioning_available
 
 if TYPE_CHECKING:
     from .identity_references import IdentityReferenceStore
@@ -240,9 +240,10 @@ def _normalize_resolution(value: object, default: int = DEFAULT_EDIT_RESOLUTION)
     if value is None:
         return default
     res = _int(value, "reference_resolution", minimum=0, maximum=MAX_EDIT_RESOLUTION)
-    if res != 0 and res < MIN_EDIT_RESOLUTION:
+    if res != 0 and (res < MIN_EDIT_RESOLUTION or res % REFERENCE_RESOLUTION_MULTIPLE):
         raise InvalidEditSessionRequest(
-            f"reference_resolution must be 0 or between {MIN_EDIT_RESOLUTION} and {MAX_EDIT_RESOLUTION}"
+            f"reference_resolution must be 0 or a multiple of {REFERENCE_RESOLUTION_MULTIPLE} "
+            f"between {MIN_EDIT_RESOLUTION} and {MAX_EDIT_RESOLUTION}"
         )
     return res
 
@@ -641,8 +642,8 @@ def submit_edit_turn(
     }
     if use_source_size:
         ref_payload["use_source_size"] = True
-        if reference_resolution > 0:
-            ref_payload["resolution"] = reference_resolution
+        # 0 asks for the source's own size, which no resolution would mean.
+        ref_payload["resolution"] = reference_resolution
 
     output_subdir = str(session["output_subdir"])
     output_cfg: dict[str, Any] = {"subdir": output_subdir}

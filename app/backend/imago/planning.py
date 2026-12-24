@@ -94,6 +94,7 @@ class SupportsPlanning(Protocol):
 #: The names the Studio shows for the finishing stages a plan lists.
 FINISH_STAGE_LABELS = {
     "tiled-redraw": "Tiled redraw",
+    "color-match": "ColorMatch",
     "model-upscale": "Model upscale",
     "seedvr2": "SeedVR2",
     "blend": "Blend",

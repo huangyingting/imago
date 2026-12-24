@@ -463,3 +463,41 @@ def test_gated_depth_control_leaves_a_closed_pass_untouched(tmp_path):
         update = 0.5 * (x @ tensors[f"blocks.0.{suffix}.A"].T @ tensors[f"blocks.0.{suffix}.B"].T)
         torch.testing.assert_close(layer(x), plain[suffix] + update)
         gate.zero_()
+
+
+def test_controlled_target_hands_the_pipeline_a_denoiser_factory_it_can_call(monkeypatch, tmp_path):
+    """The relay's denoiser factory takes what Krea2Pipeline._run_sample
+    passes it (the latent and the schedule), so a controlled render runs."""
+    from types import SimpleNamespace
+
+    import torch
+
+    from imago.backends import krea2_relay
+
+    called = []
+    monkeypatch.setattr(krea2_relay, "estimate_depth", lambda source, _model, _device: source)
+    monkeypatch.setattr(krea2_relay.edit, "fit_reference_pixels", lambda pixels, *_args, **_kwargs: pixels)
+    monkeypatch.setattr(krea2_relay.krea2_vae, "process_latent_in", lambda latent: latent)
+    monkeypatch.setattr(krea2_relay, "_control_forward", lambda *_args: torch.zeros(1))
+
+    def run_sample(make_denoiser, latent, **_kwargs):
+        denoise = make_denoiser(latent, torch.tensor([1.0, 0.0]))
+        called.append(denoise(latent, torch.tensor(1.0)))
+        return latent
+
+    pipe = SimpleNamespace(
+        device="cpu", dtype=torch.float32, _runtime_adapter_gates={},
+        dit=SimpleNamespace(depth_control_projection=None),
+        encode_grounded=lambda *_args, **_kwargs: torch.zeros(1, 2, 8),
+        empty_latent=lambda width, height: torch.zeros(1, 16, height // 8, width // 8),
+        encode_vae=lambda pixels: pixels,
+        _prepare_context=lambda cond, *_args: cond,
+        _run_sample=run_sample,
+        decode_vae=lambda samples, degrid=True: samples,
+    )
+    krea2_relay._run_controlled_target(
+        pipe, source=torch.zeros(1, 64, 64, 3), target_prompt="p", width=64, height=64, seed=1, steps=2,
+        sampler="euler", scheduler="simple", grounding_px=0, grounding_system_prompt="", depth_model=tmp_path,
+        clean_reference_boost=0.0, clean_reference_longest_side=512, progress=lambda _message: None,
+    )
+    assert len(called) == 1
