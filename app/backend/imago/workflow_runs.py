@@ -4,6 +4,7 @@ the runs stored beside them, their summaries and item retries."""
 from __future__ import annotations
 
 import functools
+import hashlib
 import json
 import math
 import os
@@ -385,7 +386,10 @@ def _resolve_item_seed(
         return base_seed
     if seed_strategy == "incremental":
         return (base_seed + item_index) % (MAX_JOB_SEED + 1)
-    return secrets.randbelow(MAX_JOB_SEED + 1)
+    # Random, but drawn from the base seed: submitting a preview's base seed
+    # renders the item seeds that preview showed.
+    digest = hashlib.blake2b(f"{base_seed}:{item_index}".encode(), digest_size=8).digest()
+    return int.from_bytes(digest, "big") % (MAX_JOB_SEED + 1)
 
 
 def _normalize_run_settings(

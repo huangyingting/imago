@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from contextlib import nullcontext
-from dataclasses import replace
 from http import HTTPStatus
 import sqlite3
 from typing import Any
@@ -96,10 +95,7 @@ class WorkflowRoutes:
             enhancement_presets: list[dict[str, Any]] = []
             if self.job_config is not None:
                 with self.api._defaults_lock:
-                    snapshot = replace(
-                        self.job_config,
-                        loras=list(self.job_config.loras),
-                    )
+                    snapshot = self.job_config.snapshot()
                 options = self.api._composer_options_for(snapshot)
                 installed_models = list(options.get("models") or ())
                 model_backends = dict(options.get("model_backends") or {})

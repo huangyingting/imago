@@ -510,8 +510,14 @@ export function useWorkflowWizard({
   };
 
   const handleLaunch = async () => {
-    const payload = buildSubmission();
-    if (!payload) return;
+    const built = buildSubmission();
+    if (!built) return;
+    // Without a seed of its own, a run draws a new base seed: submit the
+    // preview's so the run renders the seeds the review step showed.
+    const payload =
+      built.settings?.seed === undefined && preview
+        ? { ...built, settings: { ...built.settings, seed: preview.settings.seed } }
+        : built;
     setSubmitting(true);
     setSubmitError(null);
     try {

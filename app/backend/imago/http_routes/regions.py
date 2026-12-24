@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import OrderedDict
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from http import HTTPStatus
 import io
 import re
@@ -103,7 +103,7 @@ class RegionRoutes:
         if self.job_config is None:
             raise InvalidRedrawRequest("region endpoints require a configured generation service")
         with self.api._defaults_lock:
-            return replace(self.job_config, loras=list(self.job_config.loras))
+            return self.job_config.snapshot()
 
     def _installed_models_for_regions(self, snapshot: Any) -> list[str]:
         options = self.api._composer_options_for(snapshot)

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-from dataclasses import replace
 from http import HTTPStatus
 from typing import Any
 
@@ -85,7 +84,7 @@ class ServiceRoutes:
             )
         with self.api._defaults_lock:
             payload = self.api._generation_defaults_payload(include_options=False)
-            snapshot = replace(self.job_config, loras=list(self.job_config.loras))
+            snapshot = self.job_config.snapshot()
         payload["options"] = self.api._composer_options_for(snapshot)
         self._json(HTTPStatus.OK, payload, revalidate=True)
         return
@@ -115,7 +114,7 @@ class ServiceRoutes:
         # Snapshot under the lock and build outside it, as /v1/defaults does:
         # a rebuild after a model-library change must not hold up jobs.
         with self.api._defaults_lock:
-            snapshot = replace(self.job_config, loras=list(self.job_config.loras))
+            snapshot = self.job_config.snapshot()
         options = self.api._composer_options_for(snapshot)
         self._json(HTTPStatus.OK, {"schema": 1, "models": options["model_backends"],
             "stages": {key: {"id": spec.stage_id, "revision": spec.revision,

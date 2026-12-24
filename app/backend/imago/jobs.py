@@ -43,6 +43,7 @@ from .job_requests import (
     JobReferences,
     SubmittedJobSchemaError,
     reference_mode_prompt,
+    resolve_enhancement,
     restore_config,
     snapshot_config,
     normalize_job_output,
@@ -519,12 +520,7 @@ class SubmittedJobQueue:
             if raw_enhancement is None
             else base_config
         )
-        enhancement = JobEnhancement.from_json(
-            raw_enhancement,
-            replace(enhancement_base, dit_model_name=render_config.dit_model_name),
-            source_model=base_config.dit_model_name,
-            canvas=render_config.resolve_size(),
-        )
+        enhancement = resolve_enhancement(raw_enhancement, enhancement_base, render_config)
         # Tiled redraw and color matching rework the base pixels; only a
         # tiled redraw with its own model (and the color match after it)
         # finishes a promoted base.
@@ -606,14 +602,10 @@ class SubmittedJobQueue:
             )
             # An empty Refine model in the request means the job's main
             # model, not the recipe's.
-            enhancement_source = replace(
-                base_config, dit_model_name=render_config.dit_model_name,
-            )
-            enhancement = JobEnhancement.from_json(
+            enhancement = resolve_enhancement(
                 {"preset": BASE_ONLY_PRESET, "revision": 1} if draft else raw_enhancement,
-                enhancement_source,
-                source_model=base_config.dit_model_name,
-                canvas=render_config.resolve_size(),
+                base_config,
+                render_config,
             )
             if promote is not None:
                 render_config, enhancement = self._promotion(
@@ -912,11 +904,6 @@ class SubmittedJobQueue:
             with self._db:
                 self._db.execute("UPDATE submitted_jobs SET request_json=? WHERE job_id=? AND state='running'", (json.dumps(request, ensure_ascii=False), job_id))
         return True
-
-    def cancel_requested(self, job_id: str) -> bool:
-        with self._lock:
-            row = self._db.execute("SELECT request_json FROM submitted_jobs WHERE job_id=?", (job_id,)).fetchone()
-        return bool(row is not None and json.loads(row["request_json"]).get("_cancel_requested"))
 
     def cancel_running(self, job_id: str) -> SubmittedJob:
         with self._lock:
@@ -1229,23 +1216,13 @@ class SubmittedJobQueue:
             )
         raw_parameters = request.get("params")
         parameters = JobParameters.from_json(raw_parameters)
+        # A job stores its enhancement exactly when it stores a configuration.
         config_snapshot = request.get("config")
-        if request.get("enhancement") is not None:
-            base = (
-                restore_config(config_snapshot)
-                if config_snapshot is not None
-                else WorkflowConfig()
-            )
-            enhancement = JobEnhancement.from_json(
-                request.get("enhancement"),
-                base,
-            )
-        elif config_snapshot is not None:
-            enhancement = JobEnhancement.from_config(
-                restore_config(config_snapshot)
-            )
-        else:
-            enhancement = None
+        enhancement = (
+            JobEnhancement.from_json(request["enhancement"], restore_config(config_snapshot))
+            if config_snapshot is not None
+            else None
+        )
         references = JobReferences.from_json(request.get("references"))
         output_subdir, output_format = normalize_job_output(
             request.get("output"),

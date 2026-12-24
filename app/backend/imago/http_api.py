@@ -15,7 +15,7 @@ import sys
 import threading
 import time
 from collections.abc import Iterable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from hashlib import blake2b
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -1445,7 +1445,7 @@ class HttpApiServer:
             resolved = self.recipes.resolve_default(self.job_config)
             self._replace_live_generation_config(resolved)
             payload = self._generation_defaults_payload(include_options=False)
-            snapshot = replace(self.job_config, loras=list(self.job_config.loras))
+            snapshot = self.job_config.snapshot()
         payload["options"] = self._composer_options_for(snapshot)
         return payload
 
@@ -1563,7 +1563,7 @@ class HttpApiServer:
         first request asks for them."""
         try:
             with self._defaults_lock:
-                snapshot = replace(self.job_config, loras=list(self.job_config.loras))
+                snapshot = self.job_config.snapshot()
             self._composer_options_for(snapshot)
             if self.submitted_jobs is not None:
                 self._comparison_options_for(snapshot)
