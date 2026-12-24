@@ -32,6 +32,7 @@ from pathlib import Path
 from typing import Any
 
 import torch
+from .. import cuda_capture
 import torch.nn.functional as F
 from torch.nn.attention import SDPBackend, sdpa_kernel
 from safetensors import safe_open
@@ -821,13 +822,11 @@ class Qwen3VLTextEncoder(torch.nn.Module):
         visual = self._load_visual() if include_visual else None
         self.to_device()
 
-        def _make_hook(lora_a: torch.Tensor, lora_b: torch.Tensor, scale: float):
+        def _make_hook(lora_a: torch.Tensor, lora_b: torch.Tensor):
+            # The scale is folded into ``lora_b``: decoding launches every
+            # kernel of every adapted linear per token.
             def _hook(_module, inputs, output):
-                x = inputs[0]
-                delta = F.linear(F.linear(x.to(lora_a.dtype), lora_a), lora_b)
-                if scale != 1.0:
-                    delta = delta * scale
-                return output + delta.to(output.dtype)
+                return output + F.linear(F.linear(inputs[0].to(lora_a.dtype), lora_a), lora_b).to(output.dtype)
 
             return _hook
 
@@ -844,10 +843,10 @@ class Qwen3VLTextEncoder(torch.nn.Module):
                 except AttributeError:
                     continue
                 a_dev = pair.a.to(device=self.device, dtype=self.dtype)
-                b_dev = pair.b.to(device=self.device, dtype=self.dtype)
-                hook_tensors.extend((a_dev, b_dev))
                 scale = lora_scale(pair, 1.0, adapter.network_alpha)
-                handles.append(module.register_forward_hook(_make_hook(a_dev, b_dev, scale)))
+                b_dev = (pair.b.to(device=self.device, dtype=torch.float32) * scale).to(self.dtype)
+                hook_tensors.extend((a_dev, b_dev))
+                handles.append(module.register_forward_hook(_make_hook(a_dev, b_dev)))
 
             if not handles:
                 raise ValueError(
@@ -861,7 +860,7 @@ class Qwen3VLTextEncoder(torch.nn.Module):
             hook_tensors.clear()
             pairs.clear()
             if self.device.type == "cuda" and torch.cuda.is_available():
-                torch.cuda.empty_cache()
+                cuda_capture.empty_cache()
 
     def to_device(self):
         if not self._on_device:
@@ -893,7 +892,7 @@ class Qwen3VLTextEncoder(torch.nn.Module):
             self.model.to("cpu")
             if (lm_head := getattr(self, "lm_head", None)) is not None:
                 lm_head.to("cpu")
-            torch.cuda.empty_cache()
+            cuda_capture.empty_cache()
             self._on_device = False
         if (
             getattr(self, "_visual", None) is not None
@@ -1253,15 +1252,16 @@ class Qwen3VLTextEncoder(torch.nn.Module):
 
         graph = None
         if torch.device(self.device).type == "cuda":
-            # Warm up on a side stream, then capture without asserting that
-            # other threads (a DiT loading meanwhile) stay off the GPU.
+            # Warm up on a side stream, then capture. Other threads (a DiT
+            # loading meanwhile) may allocate and copy; freeing cached memory
+            # and synchronizing wait for the capture (``cuda_capture``).
             stream = torch.cuda.Stream()
             stream.wait_stream(torch.cuda.current_stream())
             with torch.cuda.stream(stream):
                 forward()
             torch.cuda.current_stream().wait_stream(stream)
             graph = torch.cuda.CUDAGraph()
-            with torch.cuda.graph(graph, capture_error_mode="thread_local"):
+            with cuda_capture.capturing(graph, capture_error_mode="thread_local"):
                 hidden = forward()
         written = cache.prompt_length
 

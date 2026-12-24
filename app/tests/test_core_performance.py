@@ -631,3 +631,21 @@ def test_workflow_decodes_references_before_acquiring_inference(monkeypatch):
     monkeypatch.setattr(workflow, "_run_workflow", infer)
     assert workflow.run_workflow(cfg) is result
     assert calls == ["subject.png", "scene.png", "mask.png"]
+
+
+def test_only_cuda_capture_frees_cached_memory_or_synchronizes_the_device():
+    """Freeing cached memory or synchronizing the device on one thread breaks
+    a CUDA graph capture on another, so every such call waits on the capture
+    lock in ``cuda_capture``."""
+    import re
+    from pathlib import Path
+
+    import imago
+
+    root = Path(imago.__file__).parent
+    raw = re.compile(r"torch\.cuda\.(empty_cache|synchronize)\(")
+    offenders = [
+        str(path.relative_to(root)) for path in root.rglob("*.py")
+        if path.name != "cuda_capture.py" and raw.search(path.read_text())
+    ]
+    assert offenders == []

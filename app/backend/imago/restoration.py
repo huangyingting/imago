@@ -7,6 +7,7 @@ import math
 from numbers import Integral, Real
 
 import torch
+from . import cuda_capture
 import torch.nn.functional as F
 from torch import Tensor
 
@@ -366,7 +367,7 @@ def apply(
                     "restoration model OOM, retrying with tile=%d",
                     current_tile,
                 )
-            torch.cuda.empty_cache()
+            cuda_capture.empty_cache()
             if current_tile < 128:
                 raise
 

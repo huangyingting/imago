@@ -17,6 +17,7 @@ from typing import Callable, Dict, List, Optional, Tuple
 import logging
 import einops
 import torch
+from ... import cuda_capture
 
 logger = logging.getLogger(__name__)
 
@@ -42,7 +43,7 @@ def int_prod(x: torch.LongTensor, dim: int = -1) -> torch.LongTensor:
     if _INT_PROD_NATIVE is None:
         try:
             result = x.prod(dim)
-            torch.cuda.synchronize()
+            cuda_capture.synchronize()
             _INT_PROD_NATIVE = True
             return result
         except RuntimeError as exc:

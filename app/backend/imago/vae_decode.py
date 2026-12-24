@@ -8,6 +8,7 @@ from contextlib import contextmanager
 from typing import Any, Callable, Iterator
 
 import torch
+from . import cuda_capture
 from torch import Tensor
 
 from .gpu_memory import available_cuda_bytes
@@ -110,7 +111,7 @@ def decode_within_memory(
         except torch.cuda.OutOfMemoryError:
             pass
         # Retried outside the handler so the failed attempt's tensors are freed.
-        torch.cuda.empty_cache()
+        cuda_capture.empty_cache()
         logger.warning(
             "%s VAE decode ran out of memory at %dx%d latent; retrying tiled",
             label, z.shape[-1], z.shape[-2],

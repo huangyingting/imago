@@ -14,6 +14,7 @@
 
 from typing import List, Optional, Tuple, Union
 import torch
+from .. import cuda_capture
 from omegaconf import DictConfig, ListConfig
 from torch import Tensor
 
@@ -184,7 +185,7 @@ class VideoDiffusionInfer():
                     raise
                 tiling = {**tiling, "tile_batch_size": batch // 2}
                 self.clear_vae_temporal_caches()
-                torch.cuda.empty_cache()
+                cuda_capture.empty_cache()
                 get_logger(__name__).warning(
                     "SeedVR2 VAE ran out of memory; retrying with %d tiles per batch",
                     tiling["tile_batch_size"],

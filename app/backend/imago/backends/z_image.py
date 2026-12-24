@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 import torch
+from .. import cuda_capture
 from torch import Tensor
 
 from .. import accel, loaders, sampling
@@ -243,7 +244,7 @@ class ZImageRuntime(ComponentRuntime):
                 model, use_int8_attention=use_int8_attn
             )
             if fused > 0:
-                torch.cuda.empty_cache()
+                cuda_capture.empty_cache()
             accel.compile_repeated_blocks(model.layers)
         return model
 

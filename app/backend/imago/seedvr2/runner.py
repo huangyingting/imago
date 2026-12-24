@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Optional
 
 import torch
+from .. import cuda_capture
 from omegaconf import OmegaConf
 from torch import Tensor
 from torchvision.transforms import Compose, Lambda, Normalize
@@ -220,7 +221,7 @@ class SeedVR2Upscaler:
             self._embedding_cache.clear()
             gc.collect()
             if torch.cuda.is_available():
-                torch.cuda.empty_cache()
+                cuda_capture.empty_cache()
 
     # --- inference ---------------------------------------------------------
     def _load_text_embed(self, path: Path, role: str) -> Tensor:
