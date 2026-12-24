@@ -30,8 +30,8 @@ from torch import Tensor
 
 from . import color_match as color_match_mod, image_ops
 from .backends.base import RefineRuntime, RefineSettings, RenderInputs, RenderRequest
-from .backends.registry import descriptor_for, resolve_backend
-from .bundles import backend_for_model
+from .backends.registry import UnknownBackend, descriptor_for, resolve_backend
+from .bundles import BundleError, backend_for_model
 from .limits import MAX_PROMPT_LENGTH, MAX_SEED
 from .planning import resolve_execution_plan
 from .region_detection import InvalidRegionRequest, decode_mask_data_url
@@ -413,7 +413,8 @@ def redraw_capabilities(
         try:
             backend_id = backend_for_model(model_root, model_name)
             descriptor = descriptor_for(backend_id)
-        except Exception:
+        except (BundleError, UnknownBackend, FileNotFoundError):
+            # A checkpoint no backend renders is not a redraw model.
             continue
         modes = supported_modes_for_descriptor(descriptor)
         if not modes:

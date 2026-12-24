@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Callable, Mapping, Sequence
 
 from .backends.base import BACKEND_TOGGLES, BackendDescriptor, ReferenceMode
-from .backends.registry import descriptor_for
+from .backends.registry import UnknownBackend, descriptor_for
 from .bundles import BundleError, backend_for_model
 from .image_output import ALPHA_OUTPUT_FORMAT
 from .jobs import JobNotCancellableError, JobNotFoundError, SubmittedJob, SubmittedJobQueue
@@ -125,7 +125,7 @@ def _resolve_model_and_descriptor(
         try:
             backend_id = backend_for_model(base_config.model_root, model_name)
             descriptors[model_name] = descriptor_for(backend_id)
-        except (BundleError, FileNotFoundError, KeyError):
+        except (BundleError, UnknownBackend, FileNotFoundError):
             continue
 
     model_backends_json = {
