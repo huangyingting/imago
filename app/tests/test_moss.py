@@ -246,14 +246,14 @@ def test_dmd_rejects_incomplete_or_mismatched_adapters_before_mutation():
 def test_moss_metadata_records_actual_components_and_sampling_protocol():
     from imago.prompt_styles import PROMPT_STYLE_BY_ID
 
-    cfg = moss_config(prompt="a poster", prompt_style="period-cinema")
+    cfg = moss_config(prompt="a poster", prompt_style="director-hk-cinema")
     effective = cfg.resolve_effective_prompt()
-    period_preset = PROMPT_STYLE_BY_ID["period-cinema"]
-    assert effective.startswith(period_preset.prefix)
+    hk_preset = PROMPT_STYLE_BY_ID["director-hk-cinema"]
+    assert effective.startswith(hk_preset.prefix)
     assert " a poster " in effective
-    assert effective.endswith(period_preset.suffix)
+    assert effective.endswith(hk_preset.suffix)
     manifest = build_generation_manifest(cfg, effective, 1024, 1024, execution_plan=resolve_execution_plan(cfg))
-    assert manifest["prompt"]["style"] == "period-cinema"
+    assert manifest["prompt"]["style"] == "director-hk-cinema"
     assert manifest["models"]["text_encoder"] == "qwen3.5-9b__bf16"
     assert manifest["models"]["decode_vae"] == "flux2-vae__f32.safetensors"
     assert manifest["base"]["moss_image"]["uncond_skip_layers"] == []

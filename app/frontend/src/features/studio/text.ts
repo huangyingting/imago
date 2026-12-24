@@ -321,58 +321,58 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
     "自动套用 16 种实测纯写实电影、胶片或摄影风格（前置词、后置词及 CFG 负向词），全模型通用且不增加生成时间。",
   "Prepended before your prompt on every render and saved in recipes.": "每次生成时自动加在提示词最前，并随配方保存。",
   "e.g. Cinematic 35mm film still, dramatic lighting...": "例如：35mm 电影胶片感、明暗光影...",
-  "Director cinema": "导演电影流派",
-  "Light & Atmosphere": "自然光影与氛围",
-  "Film Stock & Period": "经典胶片与年代",
-  "Photography & Editorial": "纪实摄影与画报",
-  "IMAX 65mm Realism": "IMAX 65mm 写实电影",
-  "HK Lush 35mm": "港风暖金翡翠 35mm",
-  "Luminous Monolith": "宏大建筑美学",
-  "Golden-Hour Humanist": "黄金时刻人文光",
-  "Window-Light Classical": "柔光古典窗光",
-  "Japanese Airy Daylight": "日系空气感胶片",
-  "Sun-Drenched 35mm": "盛夏暖阳 35mm",
-  "Cool Overcast Realism": "冷调阴天写实",
-  "Prestige Drama 35mm": "正剧电影 35mm",
-  "Portra 400 Warm": "Portra 400 暖调人像",
-  "Fujifilm Cool Emerald": "富士清冷青绿胶片",
-  "Archival Slide 64": "复古正片 64",
-  "Luxury Editorial": "高端时尚画报",
-  "Street Candid Doc": "人文街拍纪实",
-  "150MP Hyper-Detail": "中画幅 150MP 极致解析",
-  "Silver Monochrome": "银盐黑白胶片",
-  "65mm large-format prime optical clarity with full-bleed framing, fine organic skin micro-texture, and zero coarse grain.":
-    "65mm 大画幅定焦光学通透质感，满画幅无黑边、自然细腻肤质与极细微颗粒。",
-  "Luminous 1990s Hong Kong 35mm color harmony — glowing emerald-teal and warm amber-gold practicals with open well-exposed midtones.":
-    "通透 90 年代港风 35mm 色彩诗意，翡翠青与暖琥珀灯光层次分明，中间调明亮不压暗。",
-  "Monumental architectural scale bathed in sculpted daylight and luminous atmospheric mist, muted ochre-ivory-slate grading, crisp detail.":
-    "宏大建筑尺度搭配通透日光与清朗空气薄雾，克制暖赭石与雾灰影调，细节锐利无阴郁压黑。",
-  "Poetic 65mm magic-hour natural sunlight, glowing warm hair rim light, open airy optical depth, and authentic unposed warmth.":
-    "65mm 黄金时刻自然低角度阳光、柔和发丝轮廓光与清透温暖的人文空气感。",
-  "Generous soft directional north-window daylight with gentle sculptural modeling, radiant skin, and open readable shadows.":
-    "充沛柔和的北向窗光立体塑形，肤质通透、暗部层次清晰可读，避免死黑压抑。",
-  "Bright soft overcast spring daylight with lifted cool sky-cyan highlights, airy pastel shadows, and serene Japanese cinema transparency.":
-    "明亮清透的春日柔光与空气感冷青高光，轻盈胶片阴影与克制日系文艺电影氛围。",
-  "Radiant late-afternoon dappled sunbeams, vibrant natural greens, warm lively 35mm contrast, and crisp sunlit highlights.":
-    "通透午后暖阳与树影斑驳光感，鲜活自然绿意与明朗温暖的 35mm 胶片反差。",
-  "Crisp diffused silver-blue overcast daylight with restrained steel-slate neutral grading and serene, well-exposed atmospheric clarity.":
-    "清冷均匀的银蓝阴天漫射日光，克制钢灰中性色调，画面通透沉静不发暗。",
-  "Classic tungsten-daylight 35mm cinema stock with tactile fabric and wood micro-textures, stately framing, and dignified theatrical warmth.":
-    "经典 35mm 正剧电影胶片，细腻织物与木质肌理、端庄构图与温润院线色彩。",
-  "Medium-format Portra 400 color negative response with creamy peach-gold skin tones, generous shadow latitude, and silky analog roll-off.":
-    "中画幅 Portra 400 彩色负片质感，奶油暖调肤色、宽容暗部层次与丝滑高光过渡。",
-  "35mm Japanese color negative with subtle jade-cyan shadow bias, crisp clean whites, fresh true-to-life skin, and smooth 50mm bokeh.":
-    "35mm 日系彩色负片，暗部带清冷青绿偏向、高光洁净通透与自然肤色还原。",
-  "Fine-grain archival daylight reversal transparency film with rich tonal density, deep clean primaries, and punchy documentary micro-contrast.":
-    "精细颗粒日光反转正片质感，浓郁通透的原色密度、干净暗部与扎实微反差。",
-  "Medium-format magazine editorial portraiture with sculpted clean daylight bounce, radiant skin texture, and crisp luxury garment drape.":
-    "中画幅时尚杂志大片质感，立体柔光塑形、通透肤质与利落高级服饰垂坠肌理。",
-  "Unposed 35mm rangefinder reportage using pure available light, raw unretouched skin pores and stray hairs, and lived-in authenticity.":
-    "35mm 旁轴纯自然光纪实街拍，保留原始毛孔与发丝，真实不摆拍的临场呼吸感。",
-  "Ultra-sharp medium-format technical photography resolving eyelashes, fine pores, and crisp thread weave under pristine neutral light.":
-    "超高解析力中画幅定焦实拍，根根分明的睫毛、皮肤微纹理与织物经纬清晰锐利。",
-  "Pure neutral silver-gelatin black-and-white darkroom print with luminous porcelain highlights, velvety detailed blacks, and zero color cast.":
-    "纯正中性银盐黑白暗房印相质感，通透瓷白高光、丝绒级暗部层次与零偏色灰度。",
+  "Auteur Cinema": "作者电影风格",
+  "Dramatic Light & Time": "戏剧光影与时刻",
+  "Film Chemistry & Optics": "胶片化学与光学",
+  "Distinctive Photography": "特色摄影与印相",
+  "IMAX 65mm Realism": "IMAX 65mm 写实参考",
+  "HK Neon-Emerald 35mm": "港风翡翠光晕 35mm",
+  "Anamorphic Teal & Orange": "好莱坞宽银幕青橙",
+  "Pastel Symmetry Cinema": "对称粉彩电影美学",
+  "Blue Hour Warm-vs-Cool": "蓝调时刻冷暖碰撞",
+  "Golden-Hour Sun Flare": "黄金逆光耀斑",
+  "Japanese High-Key Airy": "日系奶油空气感",
+  "Sculpted Shaft-of-Light": "戏剧光束丁达尔",
+  "Bleach-Bypass Steel": "银盐漂白冷峻金属",
+  "1970s Warm Amber Film": "70年代复古暖棕胶片",
+  "Pro-Mist Dream Halation": "黑柔 Pro-Mist 梦境光晕",
+  "Cross-Processed Vivid": "交叉冲洗浓郁胶片",
+  "90s Direct Flash Candid": "90年代直闪纪实",
+  "High-Fashion Glossy": "高反差时尚大片",
+  "Neon Rainy-Night Glow": "赛博霓虹雨夜",
+  "High-Contrast Silver B&W": "高反差银盐黑白",
+  "65mm large-format neutral daylight benchmark with razor-clean resolving power, true-to-life skin pores, and zero color tint.":
+    "65mm 大画幅纯中性日光写实参考，超高光学解析、真实皮肤毛孔与零色偏还原。",
+  "1990s Hong Kong auteur 35mm cinema — saturated emerald-jade green ambience, warm tungsten-amber practicals, and red-orange halation.":
+    "90年代王家卫式港风 35mm 电影，浓郁翡翠绿氛围搭配暖琥珀实景灯光与红橙胶片光晕。",
+  "Hollywood blockbuster anamorphic grading — saturated steel-teal shadows vs glowing copper-amber highlights, oval bokeh, cyan flare.":
+    "好莱坞商业大片变形宽银幕青橙调色，饱和钢青暗部碰撞炽热暖橙高光、椭圆焦外与青色拉丝耀斑。",
+  "Dead-center symmetrical live-action framing with storybook pastel production design in buttercream, coral-peach, and pale mint.":
+    "韦斯·安德森式中心严格对称实拍构图，奶油黄、珊瑚粉与浅薄荷童话级明快粉彩美术。",
+  "Post-sunset electric cobalt-indigo twilight outdoors clashing against glowing golden-amber interior lamps illuminating the face.":
+    "日落后深邃电光钴蓝暮色与室内暖金钨丝灯光强烈碰撞，人物面部温暖明亮。",
+  "Blazing low-angle golden sunset light pouring diagonally through warm atmospheric haze with glowing backlit hair rim halos.":
+    "炽热低角度黄金落日斜射与暖色空气光雾，迷人的逆光发丝轮廓耀斑与通透暖阳。",
+  "Bright luminous Japanese art-house high-key spring daylight with airy pale sky-cyan highlights, lifted pastel shadows, zero blacks.":
+    "明亮清透的日系文艺高调春日日光，天青奶油高光与轻盈无死黑阴影，面部细节清晰通透。",
+  "High-drama diagonal golden sunbeam cutting through floating dust motes to spotlight the face against deep moody interior shadows.":
+    "强戏剧性斜射金色丁达尔光束穿过空气微尘精准打亮面部，与深邃室内暗部形成舞台级明暗对比。",
+  "Silver-retention 35mm bleach-bypass process — punchy metallic high contrast, heavily desaturated steel-olive palette, crisp grit.":
+    "35mm 银盐漂白留银工艺，冷峻高反差金属质感、极低饱和钢灰橄榄影调与硬朗胶片颗粒。",
+  "Nostalgic 1970s Kodak 35mm print with warm honey-amber, faded ochre, and golden-tobacco patina, matte shadows, soft halation.":
+    "复古 70 年代柯达 35mm 胶片印相，怀旧蜂蜜琥珀、褪色暖赭与烟草棕复古影调、柔和哑光暗部。",
+  "Heavy 1/2 Black Pro-Mist optical diffusion on tungsten film with blooming crimson-orange halation halos and pearlescent glow.":
+    "重度 1/2 黑柔滤镜搭配灯光电影卷，高光与灯源四周绽放浓郁红橙 CineStill 光晕与珠光雾感。",
+  "Experimental E-6-in-C-41 cross-processed 35mm film — vibrant turquoise-emerald shadows, golden midtones, electric analog pop.":
+    "实验性 E-6 负冲 C-41 交叉冲洗胶片，高饱和松石翡翠暗部叠加浓烈金黄高光，复古胶片张力十足。",
+  "Raw 1990s 35mm point-and-shoot direct xenon flash candid with bright front speculars, crisp close drop shadow, rapid falloff.":
+    "原汁原味 90 年代胶片傻瓜机正面氙气直闪纪实，皮肤与物体直闪高光、贴身硬投影与自然背景衰减。",
+  "Luxury fashion magazine cover studio beauty-dish lighting with gleaming specular skin highlights, crisp contrast, couture gloss.":
+    "一线时尚杂志封面雷达罩高反差布光，立体通透肌理高光、利落明暗层次与高级定制画报光泽。",
+  "Vivid electric magenta-pink and cyan-blue neon signage light, shimmering wet bokeh reflections, bright dual-tone rim light.":
+    "鲜明赛博洋红与电光青霓虹雨夜实拍，湿润反光焦外与明亮红蓝双色面部轮廓光，绚丽不发黑。",
+  "Dramatic darkroom silver-gelatin monochrome print with gleaming silver-white face highlights, deep obsidian blacks, pure B&W.":
+    "高反差暗房银盐黑白收藏级印相，通透银白面部高光、深邃丝绒纯黑与纯粹无偏色灰度层次。",
   "Generation recipes": "生成配方",
   Recipe: "配方",
   "Choose recipe": "选择配方",

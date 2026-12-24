@@ -27,10 +27,10 @@ from imago.prompt_styles import (
 )
 
 PHOTOREAL_STYLE_GROUPS = (
-    "Director cinema",
-    "Light & Atmosphere",
-    "Film Stock & Period",
-    "Photography & Editorial",
+    "Auteur Cinema",
+    "Dramatic Light & Time",
+    "Film Chemistry & Optics",
+    "Distinctive Photography",
 )
 from imago.sampling import SAMPLERS, SCHEDULERS
 from imago.workflow_config import WorkflowConfig
