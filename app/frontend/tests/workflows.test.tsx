@@ -1372,6 +1372,176 @@ describe("WorkflowsView end-to-end UI flow", () => {
 
     harness.unmount();
   });
+
+  it("supports draft-to-4K promotion, one-click retry-failed, and Chat edit handoff in the run monitor", async () => {
+    const DRAFT_PARTIAL_RUN: WorkflowRun = {
+      ...SAMPLE_RUN,
+      id: "44444444444444444444444444444444",
+      status: "completed_with_errors",
+      counts: {
+        total: 2,
+        queued: 0,
+        running: 0,
+        succeeded: 1,
+        failed: 1,
+        cancelled: 0,
+        missing: 0,
+      },
+      items: [
+        {
+          ...SAMPLE_RUN.items![0],
+          index: 0,
+          shot_id: "chapel",
+          label: "Chapel portrait",
+          prompt: "Bridal portrait.",
+          seed: 100,
+          job_id: "job-draft-0",
+          state: "succeeded",
+          draft: true,
+          attempts: 1,
+          outputs: [
+            {
+              path: "/tmp/draft-0.png",
+              image: {
+                id: "img-draft-0",
+                path: "draft-0.png",
+                origin: "job",
+                format: "png",
+                size: 1234,
+                modified_at: "2026-05-01T10:01:00Z",
+                revision: "rev-draft-0",
+                width: 1024,
+                height: 1536,
+                urls: {
+                  image: "/v1/images/img-draft-0/file",
+                  thumbnail: "/v1/images/img-draft-0/thumbnail",
+                  generation_data: "/v1/images/img-draft-0/generation-data",
+                },
+              },
+            },
+          ],
+          promoted_jobs: [],
+        },
+        {
+          ...SAMPLE_RUN.items![1],
+          index: 1,
+          shot_id: "garden",
+          label: "Garden veil",
+          prompt: "Garden portrait.",
+          seed: 101,
+          job_id: "job-failed-1",
+          state: "failed",
+          draft: true,
+          attempts: 1,
+          error: "GPU OOM",
+          outputs: [],
+          promoted_jobs: [],
+        },
+      ],
+    };
+
+    vi.spyOn(api, "workflowTemplates").mockResolvedValue({
+      ...WORKFLOW_CATALOG,
+      version: 2,
+      templates: [FANOUT_TEMPLATE],
+      installed_models: [IDEOGRAM_MODEL],
+      model_backends: {
+        [IDEOGRAM_MODEL]: MODEL_BACKENDS[IDEOGRAM_MODEL],
+      },
+      sizes: [],
+      enhancement_presets: [
+        {
+          id: "seedvr2-blend",
+          revision: 1,
+          label: "SeedVR2 + Blend",
+          description: "",
+          settings: {} as unknown as import("../src/types/api").EnhancementSettings,
+        },
+      ],
+    });
+    vi.spyOn(api, "identityReferences").mockResolvedValue({ references: [] });
+    vi.spyOn(api, "workflowRuns").mockResolvedValue({
+      runs: [DRAFT_PARTIAL_RUN],
+    });
+    vi.spyOn(api, "workflowRun").mockResolvedValue({ run: DRAFT_PARTIAL_RUN });
+    const promoteSpy = vi
+      .spyOn(api, "promoteWorkflowRun")
+      .mockResolvedValue({
+        run: DRAFT_PARTIAL_RUN,
+        promoted_job_ids: ["job-4k-0"],
+        skipped_indices: [],
+      });
+    const retryFailedSpy = vi
+      .spyOn(api, "retryFailedWorkflowRun")
+      .mockResolvedValue({
+        run: DRAFT_PARTIAL_RUN,
+        retried_indices: [1],
+        skipped_indices: [],
+      });
+
+    const onOpenChatEdit = vi.fn();
+    const harness = render(
+      <WorkflowsView
+        jobsVersion={0}
+        focus={null}
+        onFocusHandled={() => {}}
+        onOpenGallery={() => {}}
+        onOpenChatEdit={onOpenChatEdit}
+        onNotify={() => {}}
+      />,
+    );
+
+    await harness.act(async () => {
+      await Promise.resolve();
+    });
+
+    await harness.act(async () => {
+      findButton(harness.container, "Batch runs").click();
+      await Promise.resolve();
+    });
+
+    // Draft badge & bulk promotion bar appear
+    expect(harness.container.textContent).toContain("Base draft");
+    expect(harness.container.textContent).toContain(
+      "Fast drafts ready — promote winners to 4K (1)",
+    );
+
+    // Choose SeedVR2 + Blend refinish pipeline and promote all drafts to 4K
+    const presetSelect = harness.container.querySelector(
+      '.workflow-promote-bar select',
+    ) as HTMLSelectElement;
+    expect(presetSelect).not.toBeNull();
+    await harness.act(() => {
+      presetSelect.value = "seedvr2-blend";
+      presetSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await harness.act(async () => {
+      findButton(harness.container, "Promote all to 4K").click();
+      await Promise.resolve();
+    });
+    expect(promoteSpy).toHaveBeenCalledWith(DRAFT_PARTIAL_RUN.id, {
+      enhancement: { preset: "seedvr2-blend" },
+    });
+
+    // One-click retry failed requeues all failed/cancelled items
+    await harness.act(async () => {
+      findButton(harness.container, "Retry failed (1)").click();
+      await Promise.resolve();
+    });
+    expect(retryFailedSpy).toHaveBeenCalledWith(DRAFT_PARTIAL_RUN.id);
+
+    // Chat edit button hands off the output image id
+    const chatEditBtn = harness.container.querySelector(
+      '[aria-label="Chat edit"]',
+    ) as HTMLButtonElement | null;
+    expect(chatEditBtn).not.toBeNull();
+    await harness.act(() => {
+      chatEditBtn!.click();
+    });
+    expect(onOpenChatEdit).toHaveBeenCalledWith("img-draft-0");
+
+    harness.unmount();
+  });
 });
 
 
