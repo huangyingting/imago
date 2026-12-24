@@ -74,12 +74,6 @@ class InflatedCausalConv3d(Conv3d):
         self._weight_2d_channels_last = None
         return super()._apply(fn, recurse=recurse)
 
-    def _load_from_state_dict(self, *args, **kwargs):
-        self._weight_2d_sum = None
-        self._weight_2d_version = None
-        self._weight_2d_channels_last = None
-        return super()._load_from_state_dict(*args, **kwargs)
-
     def _still_frame_weight_2d(self, *, channels_last: bool = False) -> Tensor:
         weight = self.weight
         memory_format = (
@@ -391,6 +385,11 @@ class InflatedCausalConv3d(Conv3d):
     def _load_from_state_dict(
         self, state_dict, prefix, local_metadata, strict, missing_keys, unexpected_keys, error_msgs
     ):
+        # New weights (possibly assigned tensors with a fresh version count)
+        # invalidate the summed still-frame weight.
+        self._weight_2d_sum = None
+        self._weight_2d_version = None
+        self._weight_2d_channels_last = None
         if self.inflation_mode != "none":
             state_dict = modify_state_dict(
                 self,

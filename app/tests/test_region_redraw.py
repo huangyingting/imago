@@ -6,7 +6,6 @@ import base64
 import io
 import json
 import threading
-import time
 from pathlib import Path
 from unittest import mock
 from urllib.error import HTTPError

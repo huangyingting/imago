@@ -34,7 +34,6 @@ from . import (
     memory_admission,
     metadata,
     performance,
-    resolution,
     restoration,
     sampling,
     tiled_redraw,
@@ -681,13 +680,8 @@ def _run_dlss5(
             image,
             model_root=cfg.model_root,
             device=cfg.device,
-            intensity=cfg.dlss5_intensity,
-            style=cfg.dlss5_style,
-            tone=cfg.dlss5_tone,
-            structure=cfg.dlss5_structure,
-            skin=cfg.dlss5_skin,
-            auto_mask=cfg.dlss5_auto_mask,
             seed=cfg.resolve_dlss5_seed(),
+            **cfg.dlss5_controls(),
         )
 
     # A redraw may still need the render's own runtime after an early DLSS.
@@ -1233,23 +1227,7 @@ def _run_promotion(
     # RGB-only finishing stages run without alpha; it is re-attached at the end.
     finishing_input, base_alpha = _split_alpha(finishing_input)
     if "tiled-redraw" in finish_ids and cfg.tiled_redraw_model_name:
-        say(progress_label(3, f"Cross-model refine ({cfg.tiled_redraw_model_name})"))
-        with _stage(timings, "tiled_redraw", cfg, width, height):
-            upscale_model = _cached_upscale_model(
-                cfg.upscale_model_name, cfg.device, cfg.model_root
-            )
-            params = _tiled_redraw_params(cfg)
-            upscaled = _redraw(
-                cfg,
-                finishing_input,
-                rendered_prompt,
-                upscale_model,
-                params,
-                width,
-                height,
-            )
-            gc.collect()
-            torch.cuda.empty_cache()
+        upscaled = _run_tiled_redraw(cfg, finishing_input, rendered_prompt, say, timings, width, height)
         stages["tiled_redraw"] = upscaled
         matched = _color_match_stage(cfg, finish_ids, finishing_input, upscaled, timings, say, width, height)
         stages["color_match"] = matched
@@ -1340,15 +1318,7 @@ def _run_workflow(config: WorkflowConfig | None = None,
 
     if "tiled-redraw" in finish_ids:
         upscaled = _run_tiled_redraw(
-            cfg,
-            backend,
-            pipe,
-            session,
-            finishing_rgb,
-            say,
-            timings,
-            width,
-            height,
+            cfg, finishing_rgb, session.rendered_prompt, say, timings, width, height, base=(backend, pipe),
         )
     else:
         say(progress_label(3, "Tiled redraw skipped"))
@@ -1408,22 +1378,24 @@ def _resolve_render_references(
 
 def _run_tiled_redraw(
     cfg: WorkflowConfig,
-    backend: Any,
-    pipe: Any,
-    session: Any,
     finishing_rgb: Tensor,
+    rendered_prompt: str,
     say: Callable[[str], None],
     timings: dict[str, float],
     width: int,
     height: int,
+    *,
+    base: tuple[Any, Any] | None = None,
 ) -> Tensor:
-    """Upscale and redraw the base, with the render's own conditioning or,
-    for another checkpoint or LoRA stack, an independent refine pass."""
+    """Upscale and redraw the base: with the render's own runtime (``base``,
+    the backend and its runtime) or, for another checkpoint or LoRA stack or
+    a promoted draft, an independent refine pass."""
     params = _tiled_redraw_params(cfg)
+    refiner = f" with {cfg.tiled_redraw_model_name}" if cfg.tiled_redraw_model_name else ""
     say(progress_label(
         3,
         f"Redraw x{cfg.tiled_redraw_upscale_by} "
-        f"({cfg.tiled_redraw_traversal}, seed {cfg.tiled_redraw_seed})",
+        f"({cfg.tiled_redraw_traversal}, seed {cfg.tiled_redraw_seed}){refiner}",
     ))
     with _stage(timings, "tiled_redraw", cfg, width, height):
         upscale_model = _cached_upscale_model(
@@ -1432,12 +1404,12 @@ def _run_tiled_redraw(
         upscaled = _redraw(
             cfg,
             finishing_rgb,
-            session.rendered_prompt,
+            rendered_prompt,
             upscale_model,
             params,
             width,
             height,
-            base=(backend, pipe),
+            base=base,
         )
         gc.collect()
         torch.cuda.empty_cache()

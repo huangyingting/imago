@@ -546,14 +546,7 @@ def _validate_enhancements(cfg: WorkflowConfig) -> None:
             raise ValueError(
                 "model upscale cannot be combined with tiled redraw, SeedVR2, or blend"
             )
-    dlss5.validate_controls(
-        intensity=cfg.dlss5_intensity,
-        style=cfg.dlss5_style,
-        tone=cfg.dlss5_tone,
-        structure=cfg.dlss5_structure,
-        skin=cfg.dlss5_skin,
-        auto_mask=cfg.dlss5_auto_mask,
-    )
+    dlss5.validate_controls(**cfg.dlss5_controls())
     dlss5.parse_seed(cfg.dlss5_seed)
     if cfg.dlss5_position not in dlss5.POSITIONS:
         raise ValueError("dlss5-position must be 'before-upscale' or 'final'")

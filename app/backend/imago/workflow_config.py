@@ -11,7 +11,7 @@ import torch
 
 from .limits import MAX_PROMPT_LENGTH
 from .model_layout import SEEDVR2_DIR
-from . import dlss5, final_cleanup, loaders, resolution, restoration, sampling, tonal_balance
+from . import dlss5, final_cleanup, loaders, resolution, restoration, tonal_balance
 from .backends.base import EDIT_GROUNDING_PX
 from .defaults import PIPELINE_DEFAULTS
 from .profiles import CONFIG_SCHEMA, DEFAULT_ENHANCEMENT_PRESET, DEFAULT_PROFILE, DEFAULT_PROFILE_REVISION
@@ -483,3 +483,15 @@ class WorkflowConfig:
     def resolve_dlss5_seed(self) -> int:
         seed = dlss5.parse_seed(self.dlss5_seed)
         return self.seed if seed == "generation" else seed
+
+    def dlss5_controls(self) -> dict[str, Any]:
+        """The DLSS 5 controls, as ``dlss5.enhance`` and
+        ``dlss5.validate_controls`` take them."""
+        return {
+            "intensity": self.dlss5_intensity,
+            "style": self.dlss5_style,
+            "tone": self.dlss5_tone,
+            "structure": self.dlss5_structure,
+            "skin": self.dlss5_skin,
+            "auto_mask": self.dlss5_auto_mask,
+        }
