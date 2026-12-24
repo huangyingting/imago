@@ -368,26 +368,13 @@ class ZImageRuntime(ComponentRuntime):
         init_latent: Tensor | None = None,
         denoise: float = 1.0,
     ) -> Tensor:
-        """Sample the whole batch in one DiT call per step (the transformer
-        takes a list of images) with ``guidance``; supports
-        multi-sampler/scheduler schedules and partial denoise redraws from
-        ``init_latent``."""
+        """Sample with ``guidance``, one image per run like every model;
+        supports multi-sampler/scheduler schedules and partial denoise
+        redraws from ``init_latent``."""
         dit = self.dit
         device = self.models.device
         scale = DESCRIPTOR.latent_downsample * 2
-        # Seeded CPU noise, as every backend draws it: a seed renders the same
-        # image on any device, and each batch item equals its own seed alone.
-        noise = sampling.seeded_noise(
-            (batch_size, dit.in_channels, 2 * (height // scale), 2 * (width // scale)), seed,
-        ).to(device)
-        latent_image = (
-            init_latent.to(device=device, dtype=torch.float32) if init_latent is not None
-            else torch.zeros_like(noise)
-        )
-
-        def batched(embeds: list[Tensor]) -> list[Tensor]:
-            return list(embeds) if len(embeds) == batch_size else [item for item in embeds for _ in range(batch_size)]
-
+        item_shape = (1, dit.in_channels, 2 * (height // scale), 2 * (width // scale))
         sigmas = build_z_image_sigmas(self._model_sampling, scheduler, steps, denoise=denoise).to(device)
 
         def predict(x: Tensor, sigma: Tensor, cond: list[Tensor]) -> Tensor:
@@ -398,15 +385,27 @@ class ZImageRuntime(ComponentRuntime):
             # The model predicts the direction toward the noise.
             return -torch.stack([item.float() for item in output]).squeeze(2)
 
-        velocity = sampling.guided(
-            partial(predict, cond=batched(prompt_embeds)),
-            partial(predict, cond=batched(negative)) if negative is not None else None,
-            guidance, sigmas,
-        )
-        return sampling.sample(
-            velocity, noise, latent_image, sigmas, sampler_name,
-            self._model_sampling, seed=seed, disable_pbar=True,
-        )
+        def item(embeds: list[Tensor], index: int) -> list[Tensor]:
+            """Item ``index``'s conditioning: its own under seed variance, else the prompt's."""
+            return [embeds[index] if len(embeds) == batch_size else embeds[0]]
+
+        def render(index: int, item_seed: int) -> Tensor:
+            noise = sampling.seeded_noise(item_shape, item_seed).to(device)
+            latent_image = (
+                init_latent[index : index + 1].to(device=device, dtype=torch.float32) if init_latent is not None
+                else torch.zeros_like(noise)
+            )
+            velocity = sampling.guided(
+                partial(predict, cond=item(prompt_embeds, index)),
+                partial(predict, cond=item(negative, index)) if negative is not None else None,
+                guidance, sigmas,
+            )
+            return sampling.sample(
+                velocity, noise, latent_image, sigmas, sampler_name,
+                self._model_sampling, seed=item_seed, disable_pbar=True,
+            )
+
+        return sampling.per_item(batch_size, seed, render)
 
     @torch.inference_mode()
     def decode_vae(self, latents: Tensor) -> Tensor:
