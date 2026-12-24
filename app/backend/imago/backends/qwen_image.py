@@ -420,8 +420,8 @@ class QwenImageRuntime(ComponentRuntime):
     def refine_frame(
         self, frame: Tensor, conditioning: Tensor, negative: Tensor | None, seed: int, settings: RefineSettings,
     ) -> Tensor:
-        """Partially denoise one BHWC ``[0, 1]`` frame, keeping its alpha (RefineRuntime)."""
-        _, height, width, channels = frame.shape
+        """Partially denoise one BHWC ``[0, 1]`` RGB frame (RefineRuntime)."""
+        _, height, width, _ = frame.shape
         samples = self.sample_latent(
             conditioning,
             negative=negative,
@@ -438,10 +438,8 @@ class QwenImageRuntime(ComponentRuntime):
             init_latent=self.encode_vae(frame),
             denoise=settings.denoise,
         )
-        # decode_vae adds alpha whenever the decode is not fully opaque;
-        # a refine returns exactly the channels it was given.
-        out_ch = 4 if channels == 4 else 3
-        return self.decode_vae(samples, preserve_alpha=(out_ch == 4), degrid=settings.degrid)[..., :out_ch]
+        # decode_vae adds alpha whenever the decode is not fully opaque.
+        return self.decode_vae(samples, degrid=settings.degrid)[..., :3]
 
 
 class QwenImageBackend(ComponentBackend):

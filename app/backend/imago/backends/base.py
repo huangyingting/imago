@@ -1065,7 +1065,8 @@ class RefineRuntime(Protocol):
     def refine_frame(
         self, frame: Tensor, conditioning: Any, negative: Any, seed: int, settings: RefineSettings,
     ) -> Tensor:
-        """Partially denoise one BHWC ``[0, 1]`` frame at its size."""
+        """Partially denoise one BHWC ``[0, 1]`` RGB frame at its size;
+        redraws split alpha off before and re-attach it after."""
 
 
 def import_model_libraries() -> None:
