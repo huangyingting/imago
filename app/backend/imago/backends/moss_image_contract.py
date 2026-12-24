@@ -26,7 +26,6 @@ from .base import (
     ComposerPolicy,
     LicensePolicy,
     ModelPreset,
-    ModelPresetLora,
     RefineDefaults,
     RefineTiling,
     ResolutionPolicy,
@@ -79,13 +78,11 @@ FINE_CINEMA_NEGATIVE_PROMPT = (
     "oversharpened micro-noise, coarse film grain, gritty noise, blotchy rough skin, "
     "posterized shadows, plastic airbrushed skin"
 )
-ATMOSPHERIC_PHOTOGRAPHY_LORA = (
-    "moss_image/styles/moss-atmospheric-photography__v1.0.0.safetensors"
-)
 
 #: Every MOSS workflow's framings.
 SIZE_PRESETS = SizePresets(megapixels=2.0, multiple=32)
-MOSS_CFG = 3.0
+MOSS_CFG = 2.8
+FAST_CFG = 3.0
 STANDARD_STEPS = 25
 FAST_STEPS = 12
 #: The protocol of each MOSS workflow, by workflow id.
@@ -114,7 +111,7 @@ FAST_LABEL = f"Fast · {FAST_STEPS}-step DMD"
 STANDARD = WorkflowOption(
     "standard", STANDARD_LABEL, steps=STANDARD_STEPS, sampler="er_sde", scheduler="beta", cfg=MOSS_CFG,
 )
-FAST = WorkflowOption("fast", FAST_LABEL, steps=FAST_STEPS, sampler="er_sde", scheduler="simple", cfg=MOSS_CFG)
+FAST = WorkflowOption("fast", FAST_LABEL, steps=FAST_STEPS, sampler="er_sde", scheduler="simple", cfg=FAST_CFG)
 WORKFLOW_LABEL = "MOSS workflow"
 WORKFLOW_HINT = (
     f"Standard ({STANDARD.steps} steps) is recommended for maximum stability; "
@@ -137,46 +134,47 @@ DMD_STEPS_HINT = f"MOSS DMD: {DMD_STEPS} steps, no CFG, Euler, shift {SHIFT:g}."
 MODEL_PRESETS = (
     ModelPreset(
         id="fine-cinema-2mp-4k",
-        label="Fine Cinema · 4K Fast (2 MP + SeedVR2)",
+        label="Fine Cinema · 4K (2 MP + SeedVR2)",
         description=(
-            "Optimal speed + quality 4K cinema recipe (#261): 25-step ER-SDE/beta at 2 MP "
-            "(CFG 2.8, subtle 0.15 atmospheric LoRA) paired with SeedVR2 + Blend 4K finishing "
-            "— ~1.9× faster than 30-step 3 MP with matching 4K skin and signage detail."
+            "Recommended default for 4K cinema photography and multi-person anatomy: "
+            "25-step ER-SDE/beta (CFG 2.8, pure model without LoRA) at 2 MP + SeedVR2 + "
+            "Blend 4K. ~1.9× faster than 3 MP with strong anatomy and anti-roughness protection."
         ),
         workflow=STANDARD.id,
         steps=STANDARD.steps,
-        cfg=2.8,
-        sampler="er_sde",
-        scheduler="beta",
+        cfg=STANDARD.cfg,
+        sampler=STANDARD.sampler,
+        scheduler=STANDARD.scheduler,
         megapixels=SIZE_PRESETS.megapixels,
         negative_prompt=FINE_CINEMA_NEGATIVE_PROMPT,
-        loras=(ModelPresetLora(ATMOSPHERIC_PHOTOGRAPHY_LORA, 0.15),),
+        loras=(),
         enhancement_preset="seedvr2-blend",
     ),
     ModelPreset(
         id="fine-cinema-4k",
         label="Fine Cinema · 4K HQ (3 MP + SeedVR2)",
         description=(
-            "Max-detail 4K cinema recipe (#250, #261): 25-step ER-SDE/beta at 3 MP "
-            "(CFG 2.8, light 0.15 atmospheric LoRA) paired with SeedVR2 + Blend 4K finishing "
-            "(matches 30–36 steps after SeedVR2 at lower latency)."
+            "Maximum-detail 4K cinema render from a 3 MP native base: 25-step ER-SDE/beta "
+            "(CFG 2.8, no LoRA) + SeedVR2 + Blend 4K. Best for wide scenes, small faces, "
+            "and intricate signage."
         ),
         workflow=STANDARD.id,
         steps=STANDARD.steps,
-        cfg=2.8,
-        sampler="er_sde",
-        scheduler="beta",
+        cfg=STANDARD.cfg,
+        sampler=STANDARD.sampler,
+        scheduler=STANDARD.scheduler,
         megapixels=3.0,
         negative_prompt=FINE_CINEMA_NEGATIVE_PROMPT,
-        loras=(ModelPresetLora(ATMOSPHERIC_PHOTOGRAPHY_LORA, 0.15),),
+        loras=(),
         enhancement_preset="seedvr2-blend",
     ),
     ModelPreset(
         id="fast-4k",
         label="Fast · 4K (12-step DMD + SeedVR2)",
         description=(
-            "Semi-distilled 12-step ER-SDE/simple DMD at 2 MP with cinema negative prompt "
-            "and SeedVR2 + Blend 4K finishing (~3× faster 4K throughput, #261)."
+            "High-speed 4K delivery via built-in 12-step DMD acceleration (CFG 3.0, 2 MP) "
+            "with cinema negative protection and SeedVR2 + Blend 4K finishing (~3× faster "
+            "4K throughput)."
         ),
         workflow=FAST.id,
         steps=FAST.steps,
@@ -192,27 +190,30 @@ MODEL_PRESETS = (
         id="fine-cinema-base",
         label="Fine Cinema · 3 MP base",
         description=(
-            "Issue #250 cinema quality recipe: 3 MP native base, 30 steps, CFG 2.8 "
-            "(stronger multi-person anatomy guidance), subtle Atmospheric Photography "
-            "LoRA (0.15), and anti-roughness negative prompt."
+            "Native 3 MP high-detail cinema render without 4K upscaling: 30-step ER-SDE/beta "
+            "(CFG 2.8, no LoRA) with anatomy and anti-roughness protection for crisp direct "
+            "3 MP output."
         ),
         workflow=STANDARD.id,
         steps=30,
-        cfg=2.8,
-        sampler="er_sde",
-        scheduler="beta",
+        cfg=STANDARD.cfg,
+        sampler=STANDARD.sampler,
+        scheduler=STANDARD.scheduler,
         megapixels=3.0,
         negative_prompt=FINE_CINEMA_NEGATIVE_PROMPT,
-        loras=(ModelPresetLora(ATMOSPHERIC_PHOTOGRAPHY_LORA, 0.15),),
+        loras=(),
         enhancement_preset=BASE_ONLY_PRESET,
     ),
     ModelPreset(
         id="balanced",
         label="Balanced · 2 MP",
-        description="Universal 25-step ER-SDE/beta baseline at 2 MP (CFG 3.0) with built-in anatomy protection.",
+        description=(
+            "Classic 2 MP native baseline without 4K upscaling: 25-step ER-SDE/beta (CFG 3.0) "
+            "with core anatomy protection. Great for fast 2 MP review or pairing with custom LoRAs."
+        ),
         workflow=STANDARD.id,
         steps=STANDARD.steps,
-        cfg=STANDARD.cfg,
+        cfg=3.0,
         sampler=STANDARD.sampler,
         scheduler=STANDARD.scheduler,
         megapixels=SIZE_PRESETS.megapixels,
@@ -223,7 +224,10 @@ MODEL_PRESETS = (
     ModelPreset(
         id="fast-draft",
         label="Fast Draft · 12-step DMD",
-        description="Semi-distilled 12-step ER-SDE/simple workflow at 2 MP for rapid iteration (~4.5s base).",
+        description=(
+            "Fastest 2 MP native draft using built-in 12-step DMD acceleration (~4.5s base, "
+            "no upscaler). Built for rapid prompt, pose, and composition iteration."
+        ),
         workflow=FAST.id,
         steps=FAST.steps,
         cfg=FAST.cfg,
@@ -238,26 +242,32 @@ MODEL_PRESETS = (
 
 DMD_MODEL_PRESETS = (
     ModelPreset(
-        id="fast-2mp",
-        label="Fast · 2 MP base",
-        description="Fixed 8-step CFG-free DMD distillation at 2 MP without post-upscaling.",
-        steps=DMD_STEPS,
-        cfg=1.0,
-        sampler=DMD_SAMPLER,
-        scheduler=DMD_SCHEDULER,
-        megapixels=SIZE_PRESETS.megapixels,
-        enhancement_preset=BASE_ONLY_PRESET,
-    ),
-    ModelPreset(
         id="fast-4k",
         label="Fast + 4K (SeedVR2 + Blend)",
-        description="8-step 2 MP DMD base paired with SeedVR2 + Blend 4K upscaling.",
+        description=(
+            "Recommended default for ultra-fast MOSS 4K: fixed 8-step CFG-free DMD "
+            "distillation at 2 MP paired with SeedVR2 + Blend 4K upscaling."
+        ),
         steps=DMD_STEPS,
         cfg=1.0,
         sampler=DMD_SAMPLER,
         scheduler=DMD_SCHEDULER,
         megapixels=SIZE_PRESETS.megapixels,
         enhancement_preset="seedvr2-blend",
+    ),
+    ModelPreset(
+        id="fast-2mp",
+        label="Fast · 2 MP base",
+        description=(
+            "Fixed 8-step CFG-free DMD distillation at 2 MP without upscaling. "
+            "Lowest-latency MOSS output for instant layout and prompt drafts."
+        ),
+        steps=DMD_STEPS,
+        cfg=1.0,
+        sampler=DMD_SAMPLER,
+        scheduler=DMD_SCHEDULER,
+        megapixels=SIZE_PRESETS.megapixels,
+        enhancement_preset=BASE_ONLY_PRESET,
     ),
 )
 
@@ -280,36 +290,51 @@ TRANSLATIONS = {
             f"CFG {FAST.cfg:g}，ER-SDE，{FAST.scheduler} 调度（底图约 4.5s）；"
             "搭配人物 LoRA 时可调高至 16-20 步。"
         ),
-        MODEL_PRESETS[0].label: "电影精微 · 4K 快速（2 MP + SeedVR2）",
+        MODEL_PRESETS[0].label: "电影精微 · 4K（2 MP + SeedVR2）",
         MODEL_PRESETS[0].description: (
-            "实测速度画质兼优 4K 电影方案（#261）：25 步 ER-SDE/beta（2 MP、CFG 2.8、轻度 0.15 氛围 LoRA）"
-            "搭配 SeedVR2 + 细节混合 4K 输出，比 30 步 3 MP 快约 1.9 倍且细节相当。"
+            "推荐默认 4K 电影摄影与多人自然构图方案：25 步 ER-SDE/beta（CFG 2.8，纯模型不叠加 LoRA）"
+            "2 MP 底图 + SeedVR2 混合 4K 输出。内置肢体与防粗糙负向防护，比 3 MP 快约 1.9 倍。"
         ),
         MODEL_PRESETS[1].label: "电影精微 · 4K 精修（3 MP + SeedVR2）",
         MODEL_PRESETS[1].description: (
-            "高细节 4K 电影方案（#250、#261）：25 步 ER-SDE/beta（3 MP、CFG 2.8、轻度 0.15 氛围 LoRA）"
-            "搭配 SeedVR2 + 细节混合 4K 输出，经 SeedVR2 精修后画质与 30–36 步相当且更快。"
+            "最高解析力 4K 电影精修方案：25 步 ER-SDE/beta（CFG 2.8，不叠加 LoRA）"
+            "3 MP 原生底图 + SeedVR2 混合 4K 输出。适合大场景群像、远景人脸与精细文字招牌。"
         ),
-        MODEL_PRESETS[2].label: "快速 · 4K（12 步 DMD + SeedVR2）",
+        MODEL_PRESETS[2].label: "极速 · 4K（12 步 DMD + SeedVR2）",
         MODEL_PRESETS[2].description: (
-            "12 步半蒸馏 ER-SDE/simple DMD（2 MP）搭配防粗糙电影负向词与 SeedVR2 + 细节混合 4K，"
-            "4K 出图提速约 3 倍（#261）。"
+            "内置 12 步 DMD 加速的高速 4K 方案（CFG 3.0，2 MP）搭配电影负向防护与 "
+            "SeedVR2 混合 4K 输出，4K 吞吐提速约 3 倍。"
         ),
         MODEL_PRESETS[3].label: "电影精微 · 3 MP 底图",
-        MODEL_PRESETS[3].description: "实测电影精细画质方案（#250）：3 MP 原生底图、30 步、CFG 2.8（增强多人肢体约束）、轻度氛围摄影 LoRA（0.15）及防粗糙负向词。",
-        MODEL_PRESETS[4].label: "均衡 · 2 MP 基础",
-        MODEL_PRESETS[4].description: "通用 25 步 ER-SDE/beta 基础配置，2 MP 原生画布（CFG 3.0）并启用单人及多人肢体防畸变负向保护。",
+        MODEL_PRESETS[3].description: (
+            "高细节 3 MP 原生电影直出（不做 4K 放大）：30 步 ER-SDE/beta（CFG 2.8，不叠加 LoRA），"
+            "内置多人肢体与防粗糙负向防护。"
+        ),
+        MODEL_PRESETS[4].label: "均衡 · 2 MP 底图",
+        MODEL_PRESETS[4].description: (
+            "经典 2 MP 原生底图（不做 4K 放大）：25 步 ER-SDE/beta（CFG 3.0）搭配基础肢体防护，"
+            "适合快速 2 MP 预览或自由叠加自选 LoRA。"
+        ),
         MODEL_PRESETS[5].label: "快速草稿 · 12 步 DMD",
-        MODEL_PRESETS[5].description: "12 步半蒸馏 ER-SDE/simple 快速方案，2 MP 画布快速出图试错（底图约 4.5s）。",
+        MODEL_PRESETS[5].description: (
+            "内置 12 步 DMD 加速的极速 2 MP 草稿（底图约 4.5s，无放大），"
+            "专为高速迭代提示词、姿势与构图而设计。"
+        ),
     },
 }
 DMD_TRANSLATIONS = {
     "zh-CN": {
         DMD_STEPS_HINT: f"MOSS DMD：{DMD_STEPS} 步，无 CFG，Euler，偏移 {SHIFT:g}。",
-        DMD_MODEL_PRESETS[0].label: "极速 · 2 MP 底图",
-        DMD_MODEL_PRESETS[0].description: "固定 8 步无 CFG DMD 蒸馏底图（2 MP），不做后期放大。",
-        DMD_MODEL_PRESETS[1].label: "极速 + 4K（SeedVR2 + 混合）",
-        DMD_MODEL_PRESETS[1].description: "8 步 2 MP DMD 底图搭配 SeedVR2 + 细节混合 4K 放大。",
+        DMD_MODEL_PRESETS[0].label: "极速 + 4K（SeedVR2 + 混合）",
+        DMD_MODEL_PRESETS[0].description: (
+            "推荐默认极速 MOSS 4K 方案：固定 8 步无 CFG DMD 蒸馏（2 MP 底图）搭配 "
+            "SeedVR2 混合 4K 放大，兼顾高分辨率与极致速度。"
+        ),
+        DMD_MODEL_PRESETS[1].label: "极速 · 2 MP 底图",
+        DMD_MODEL_PRESETS[1].description: (
+            "固定 8 步无 CFG DMD 蒸馏 2 MP 直出（无后期放大），MOSS 系列最低延迟，"
+            "适合即时构图与提示词草稿。"
+        ),
     },
 }
 
@@ -383,7 +408,7 @@ DESCRIPTOR = BackendDescriptor(
     required_roles=("dit", "text_encoder", "tokenizer", "vae"),
     lora_families=("moss_image",),
     lora_formats=("native_diffusion_model", "peft_transformer", "kohya_lora_unet"),
-    default_negative_prompt=DEFAULT_MOSS_NEGATIVE_PROMPT,
+    default_negative_prompt=FINE_CINEMA_NEGATIVE_PROMPT,
     builtin_adapter_roles=BUILTIN_ADAPTER_ROLES,
     runtime="imago.backends.moss_image:MossBackend",
     capabilities=CAPABILITIES,

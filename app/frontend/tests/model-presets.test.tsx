@@ -17,6 +17,7 @@ import {
   KREA2_MODEL,
   MOSS_MODEL,
   QWEN_MODEL,
+  Z_IMAGE_MODEL,
   backendFor,
   backendLike,
   checkpointBackends,
@@ -25,30 +26,20 @@ import {
 } from "./backendFixtures";
 import { render, type RenderHarness } from "./harness";
 
-const ATMOSPHERIC_LORA =
+const OPTIONAL_STYLE_LORA =
   "moss_image/styles/moss-atmospheric-photography__v1.0.0.safetensors";
 
-function mossOptionsWithLora(installed: boolean): ComposerOptions {
-  const moss = backendLike(MOSS_MODEL);
-  if (!installed) {
-    moss.model_presets = moss.model_presets?.map((preset) =>
-      preset.loras?.some((item) => item.name === ATMOSPHERIC_LORA)
-        ? {
-            ...preset,
-            loras: preset.loras.filter((item) => item.name !== ATMOSPHERIC_LORA),
-            missing_loras: [ATMOSPHERIC_LORA],
-          }
-        : preset,
-    );
-  }
+function studioOptions(installedLora = false): ComposerOptions {
   return composerOptions({
-    models: [KREA2_MODEL, MOSS_MODEL, IDEOGRAM_MODEL],
+    models: [KREA2_MODEL, MOSS_MODEL, IDEOGRAM_MODEL, QWEN_MODEL, Z_IMAGE_MODEL],
     model_backends: checkpointBackends({
       [KREA2_MODEL]: backendLike(KREA2_MODEL),
-      [MOSS_MODEL]: moss,
+      [MOSS_MODEL]: backendLike(MOSS_MODEL),
       [IDEOGRAM_MODEL]: backendLike(IDEOGRAM_MODEL),
+      [QWEN_MODEL]: backendLike(QWEN_MODEL),
+      [Z_IMAGE_MODEL]: backendLike(Z_IMAGE_MODEL),
     }),
-    lora_collections: installed
+    lora_collections: installedLora
       ? [
           {
             schema: 1,
@@ -61,7 +52,7 @@ function mossOptionsWithLora(installed: boolean): ComposerOptions {
               {
                 id: "atmospheric-photography",
                 label: "Atmospheric Photography",
-                path: ATMOSPHERIC_LORA,
+                path: OPTIONAL_STYLE_LORA,
                 version: "1.0.0",
                 description: "Film atmosphere",
                 default_strength: 0.25,
@@ -120,8 +111,10 @@ async function openSelect(harness: RenderHarness, id: string) {
 }
 
 async function pickOption(harness: RenderHarness, text: string) {
-  const option = [...document.querySelectorAll<HTMLElement>(".select__option")]
-    .find((node) => node.textContent?.includes(text));
+  const options = [...document.querySelectorAll<HTMLElement>(".select__option")];
+  const option =
+    options.find((node) => node.querySelector(".select__label")?.textContent?.includes(text)) ??
+    options.find((node) => node.textContent?.includes(text));
   expect(option, `expected option containing "${text}"`).toBeInstanceOf(HTMLElement);
   await harness.act(() => {
     option!.click();
@@ -133,16 +126,16 @@ afterEach(() => {
 });
 
 describe("model presets domain", () => {
-  it("applies MOSS Fine Cinema at 3 MP, preserves framing/style/DLSS 5, and handles optional LoRA", () => {
-    const installedOptions = mossOptionsWithLora(true);
-    const moss = installedOptions.model_backends[MOSS_MODEL];
+  it("applies MOSS Fine Cinema purely via parameters (no bundled LoRA) and preserves framing/style/DLSS 5", () => {
+    const options = studioOptions(true);
+    const moss = options.model_backends[MOSS_MODEL];
     const fineBase = moss.model_presets!.find((p) => p.id === "fine-cinema-base")!;
     const balanced = moss.model_presets!.find((p) => p.id === "balanced")!;
 
     const baseForm = {
       ...formFromDefaults(INITIAL_GENERATION_FORM, {
         ...GENERATION_DEFAULTS,
-        options: installedOptions,
+        options,
       }),
       model: MOSS_MODEL,
       prompt: "A lantern-lit alleyway in the rain",
@@ -157,7 +150,7 @@ describe("model presets domain", () => {
       baseForm,
       fineBase,
       moss,
-      installedOptions,
+      options,
       moss.sizes!,
     );
 
@@ -170,70 +163,80 @@ describe("model presets domain", () => {
     expect(applied.negativePrompt).toContain("Amputee");
     expect(applied.negativePrompt).toContain("merged bodies");
     expect(applied.negativePrompt).toContain("plastic airbrushed skin");
-    expect(applied.loras).toEqual([
-      { name: ATMOSPHERIC_LORA, strength: 0.15, triggers: ["atmospheric film"] },
-    ]);
+    expect(applied.loras).toEqual([]);
     // Unrelated user settings remain untouched.
     expect(applied.prompt).toBe(baseForm.prompt);
     expect(applied.promptStyle).toBe("director-zhang-yimou");
     expect(applied.seed).toBe("42");
     expect(applied.dlss5Enabled).toBe(true);
     expect(applied.seedvr2Enabled).toBe(false);
-    expect(matchingModelPreset(moss, applied, installedOptions)?.id).toBe("fine-cinema-base");
+    expect(matchingModelPreset(moss, applied, options)?.id).toBe("fine-cinema-base");
 
     // Tweaking steps turns preset display to Custom while keeping the 3 MP framing table.
     const tweaked = { ...applied, steps: "28" };
-    expect(matchingModelPreset(moss, tweaked, installedOptions)).toBeNull();
+    expect(matchingModelPreset(moss, tweaked, options)).toBeNull();
     expect(carriedModelPresetSizes(moss, tweaked)).toEqual(fineBase.sizes);
 
     // MOSS optimal 2 MP 4K and 12-step Fast DMD 4K presets toggle SeedVR2 + Blend cleanly.
     const fine2mp4k = moss.model_presets!.find((p) => p.id === "fine-cinema-2mp-4k")!;
     const fast4k = moss.model_presets!.find((p) => p.id === "fast-4k")!;
-    const withFine2mp4k = applyModelPreset(baseForm, fine2mp4k, moss, installedOptions, moss.sizes!);
+    const withFine2mp4k = applyModelPreset(baseForm, fine2mp4k, moss, options, moss.sizes!);
     expect(withFine2mp4k.steps).toBe("25");
     expect(withFine2mp4k.cfg).toBe("2.8");
     expect(withFine2mp4k.width).toBe("1920");
     expect(withFine2mp4k.height).toBe("1088");
+    expect(withFine2mp4k.loras).toEqual([]);
     expect(withFine2mp4k.seedvr2Enabled).toBe(true);
-    expect(matchingModelPreset(moss, withFine2mp4k, installedOptions)?.id).toBe("fine-cinema-2mp-4k");
+    expect(matchingModelPreset(moss, withFine2mp4k, options)?.id).toBe("fine-cinema-2mp-4k");
 
-    const withFast4k = applyModelPreset(withFine2mp4k, fast4k, moss, installedOptions, moss.sizes!);
+    const withFast4k = applyModelPreset(withFine2mp4k, fast4k, moss, options, moss.sizes!);
     expect(withFast4k.workflow).toBe("fast");
     expect(withFast4k.steps).toBe("12");
+    expect(withFast4k.loras).toEqual([]);
     expect(withFast4k.seedvr2Enabled).toBe(true);
-    expect(matchingModelPreset(moss, withFast4k, installedOptions)?.id).toBe("fast-4k");
+    expect(matchingModelPreset(moss, withFast4k, options)?.id).toBe("fast-4k");
 
     // Switching back to Balanced remaps 16:9 back to the default 2 MP grid.
     const backToBalanced = applyModelPreset(
       applied,
       balanced,
       moss,
-      installedOptions,
+      options,
       fineBase.sizes!,
     );
     expect(backToBalanced.width).toBe("1920");
     expect(backToBalanced.height).toBe("1088");
-    expect(matchingModelPreset(moss, backToBalanced, installedOptions)?.id).toBe("balanced");
+    expect(matchingModelPreset(moss, backToBalanced, options)?.id).toBe("balanced");
 
-    // When the optional LoRA is not installed, applying skips it and still matches the preset.
-    const missingOptions = mossOptionsWithLora(false);
-    const mossMissing = missingOptions.model_backends[MOSS_MODEL];
-    const fineBaseMissing = mossMissing.model_presets!.find((p) => p.id === "fine-cinema-base")!;
+    // Synthetic preset with an optional LoRA attaches it when installed and skips it when missing.
+    const syntheticWithLora = {
+      ...fineBase,
+      id: "synthetic-lora-preset",
+      loras: [{ name: OPTIONAL_STYLE_LORA, strength: 0.15 }],
+    };
+    const appliedWithLora = applyModelPreset(
+      baseForm,
+      syntheticWithLora,
+      moss,
+      options,
+      moss.sizes!,
+    );
+    expect(appliedWithLora.loras).toEqual([
+      { name: OPTIONAL_STYLE_LORA, strength: 0.15, triggers: ["atmospheric film"] },
+    ]);
+    const missingOptions = studioOptions(false);
     const appliedWithoutLora = applyModelPreset(
       baseForm,
-      fineBaseMissing,
-      mossMissing,
+      syntheticWithLora,
+      moss,
       missingOptions,
-      mossMissing.sizes!,
+      moss.sizes!,
     );
     expect(appliedWithoutLora.loras).toEqual([]);
-    expect(matchingModelPreset(mossMissing, appliedWithoutLora, missingOptions)?.id).toBe(
-      "fine-cinema-base",
-    );
   });
 
   it("applies Ideogram 4.6 Fine Cinema 2K/4K, toggles, and native 4K resolution tiers", () => {
-    const options = mossOptionsWithLora(false);
+    const options = studioOptions(false);
     const ideogram = backendFor(IDEOGRAM_MODEL);
     const fine2k = ideogram.model_presets!.find((p) => p.id === "fine-cinema-2k")!;
     const fine4k = ideogram.model_presets!.find((p) => p.id === "fine-cinema-4k")!;
@@ -324,10 +327,11 @@ describe("model presets domain", () => {
     expect(withFine4k.steps).toBe("25");
     expect(withFine4k.cfg).toBe("1.6");
     expect(withFine4k.seedvr2Enabled).toBe(true);
+    expect(fine4k.sizes).toBeNull();
     expect(Number(withFine4k.width) * Number(withFine4k.height)).toBeLessThan(2_000_000);
     expect(matchingModelPreset(qwen, withFine4k, options)?.id).toBe("fine-cinema-4k");
 
-    const withFine2mp4k = applyModelPreset(withFine4k, fine2mp4k, qwen, options, fine4k.sizes!);
+    const withFine2mp4k = applyModelPreset(withFine4k, fine2mp4k, qwen, options, qwen.sizes!);
     expect(withFine2mp4k.seedvr2Enabled).toBe(true);
     expect(matchingModelPreset(qwen, withFine2mp4k, options)?.id).toBe("fine-cinema-2mp-4k");
 
@@ -350,10 +354,11 @@ describe("model presets domain", () => {
     const withFine15 = applyModelPreset(withFineHq, fine15mp, qwen, options, fine2kHq.sizes!);
     expect(withFine15.steps).toBe("25");
     expect(withFine15.cfg).toBe("1.6");
+    expect(fine15mp.sizes).toBeNull();
     expect(Number(withFine15.width) * Number(withFine15.height)).toBeLessThan(2_000_000);
     expect(matchingModelPreset(qwen, withFine15, options)?.id).toBe("fine-cinema-1.5mp");
 
-    const withNative2k = applyModelPreset(withFine15, native2k, qwen, options, fine15mp.sizes!);
+    const withNative2k = applyModelPreset(withFine15, native2k, qwen, options, qwen.sizes!);
     expect(withNative2k.cfg).toBe("1");
     expect(withNative2k.sampler).toBe("euler");
     expect(withNative2k.scheduler).toBe("simple");
@@ -362,9 +367,78 @@ describe("model presets domain", () => {
 });
 
 describe("CreateView model preset control", () => {
+  it("auto-selects optimal 4K defaults across all model families and renders dropdown capability explanations", async () => {
+    const harness = await mountView(studioOptions(false), "en-US");
+    try {
+      // Default Krea 2 model lands on Detail 4K.
+      expect(harness.container.querySelector("#model-preset")?.textContent).toContain("Detail · 4K");
+
+      // Switching to MOSS SFT auto-selects Fine Cinema 4K (2 MP + SeedVR2) with cinema negative prompt and no LoRAs.
+      await openSelect(harness, "model");
+      await pickOption(harness, MOSS_MODEL);
+      expect(harness.container.querySelector("#model-preset")?.textContent).toContain(
+        "Fine Cinema · 4K (2 MP + SeedVR2)",
+      );
+      await harness.act(() => {
+        harness.container
+          .querySelector<HTMLButtonElement>("#settings-negative .settings-section__toggle")
+          ?.click();
+      });
+      expect(harness.container.querySelector<HTMLTextAreaElement>("#negative-prompt")?.value).toContain(
+        "plastic airbrushed skin",
+      );
+
+      // Opening the preset dropdown renders capability explanations inside each option.
+      await openSelect(harness, "model-preset");
+      const menuHints = [...document.querySelectorAll(".select__option small")].map(
+        (node) => node.textContent ?? "",
+      );
+      expect(menuHints.length).toBeGreaterThanOrEqual(6);
+      expect(menuHints.some((hint) => hint.includes("Recommended default for 4K"))).toBe(true);
+      await harness.act(() => {
+        harness.container.querySelector<HTMLButtonElement>("#model-preset")?.click();
+      });
+
+      // Switching to Ideogram 4.6 swaps negative prompt cleanly and lands on Fine Cinema 4K.
+      await openSelect(harness, "model");
+      await pickOption(harness, IDEOGRAM_MODEL);
+      expect(harness.container.querySelector("#model-preset")?.textContent).toContain(
+        "Fine Cinema · 4K",
+      );
+      expect(harness.container.querySelector<HTMLTextAreaElement>("#negative-prompt")?.value).toContain(
+        "text overlay",
+      );
+
+      // Switching to Qwen 2.1 swaps negative prompt cleanly and lands on Fine Cinema 4K Fast.
+      await openSelect(harness, "model");
+      await pickOption(harness, QWEN_MODEL);
+      expect(harness.container.querySelector("#model-preset")?.textContent).toContain(
+        "Fine Cinema · 4K Fast",
+      );
+      expect(harness.container.querySelector<HTMLTextAreaElement>("#negative-prompt")?.value).toContain(
+        "merged bodies",
+      );
+
+      // Switching to Z-Image Turbo lands on Fine Cinema 4K (1536 tier, 12 steps ER-SDE/beta).
+      await openSelect(harness, "model");
+      await pickOption(harness, Z_IMAGE_MODEL);
+      expect(harness.container.querySelector("#model-preset")?.textContent).toContain(
+        "Fine Cinema · 4K",
+      );
+      await harness.act(() => {
+        harness.container
+          .querySelector<HTMLButtonElement>("#settings-sampling .settings-section__toggle")
+          ?.click();
+      });
+      expect(harness.container.querySelector<HTMLInputElement>("#steps")?.value).toBe("12");
+    } finally {
+      harness.unmount();
+    }
+  });
+
   it("renders inline below Model, applies MOSS Fine Cinema + Director cinema style, and submits exact params", async () => {
     const submit = vi.spyOn(api, "submitJob").mockResolvedValue({ job: {} } as never);
-    const harness = await mountView(mossOptionsWithLora(true), "en-US");
+    const harness = await mountView(studioOptions(true), "en-US");
 
     await openSelect(harness, "model");
     await pickOption(harness, MOSS_MODEL);
@@ -412,7 +486,7 @@ describe("CreateView model preset control", () => {
       sampler: "er_sde",
       scheduler: "beta",
       prompt_style: "director-zhang-yimou",
-      loras: [{ name: ATMOSPHERIC_LORA, strength: 0.15 }],
+      loras: [],
     });
     expect(submit.mock.calls[0]?.[0]?.params?.negative_prompt).toContain(
       "plastic airbrushed skin",
@@ -420,8 +494,8 @@ describe("CreateView model preset control", () => {
     harness.unmount();
   });
 
-  it("localizes Model preset and all 16 photorealistic styles in zh-CN", async () => {
-    const harness = await mountView(mossOptionsWithLora(false), "zh-CN");
+  it("localizes Model preset, capability explanations, and all 16 photorealistic styles in zh-CN", async () => {
+    const harness = await mountView(studioOptions(false), "zh-CN");
 
     await openSelect(harness, "model");
     await pickOption(harness, MOSS_MODEL);
@@ -431,14 +505,18 @@ describe("CreateView model preset control", () => {
     ).toContain("模型预设");
 
     await openSelect(harness, "model-preset");
-    const presetLabels = [...document.querySelectorAll(".select__option")].map(
+    const presetLabels = [...document.querySelectorAll(".select__option .select__label")].map(
+      (node) => node.textContent,
+    );
+    const presetHints = [...document.querySelectorAll(".select__option small")].map(
       (node) => node.textContent,
     );
     expect(presetLabels.some((label) => label?.includes("电影精微 · 3 MP 底图"))).toBe(true);
+    expect(presetHints.some((hint) => hint?.includes("推荐默认 4K"))).toBe(true);
     await pickOption(harness, "电影精微 · 3 MP 底图");
 
     expect(harness.container.querySelector("#model-preset-hint")?.textContent).toContain(
-      "可选 LoRA 未安装",
+      "3 MP 原生电影直出",
     );
 
     await openSelect(harness, "prompt-style");

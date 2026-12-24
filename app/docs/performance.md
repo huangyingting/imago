@@ -270,14 +270,15 @@ This is a property of Inductor, not of any model's code.
 ## 5. Model-specific sampling & pipeline practices
 
 ### 5.1 MOSS-Image universal vs. fast workflow (`STANDARD`, `FAST` and `PROTOCOLS` in `backends/moss_image_contract.py`)
-- **Universal baseline (quality):** `25 steps`, `er_sde`, `beta`, `CFG 3.0`,
-  `2.0 MP` (`1184 × 1760` or `1440 × 1440`), no layer skipping, default-on
-  anatomy negative prompt (~11–13 s base on H100, ~21.5 s total 4K with
+- **Universal baseline (quality, default):** `25 steps`, `er_sde`, `beta`,
+  `CFG 2.8`, `2.0 MP` (`1440 × 1440` or `1920 × 1088`), no layer skipping, no
+  bundled LoRA, cinema anatomy negative prompt (`~17.8 s` total 4K on H100 with
   `SeedVR2 + Blend`).
 - **Fast 12-step DMD (`workflow="fast"`):** Auto-attaches the internal
   8-step DMD LoRA at `0.50` strength (`12 steps`, `er_sde`, `simple`, `CFG 3.0`,
-  skip layer 22 in `0..0.5`), cutting base sampling roughly in half (~4.5 s)
-  while preserving user LoRA compatibility and prompt responsiveness.
+  skip layer 22 in `0..0.5`), cutting base sampling roughly in half (`~11.1 s`
+  total 4K on H100) while preserving user LoRA compatibility and prompt
+  responsiveness.
 - **Whole-frame 2K self-refine (MOSS's `refine_tiling`):** Run seamless
   whole-frame img2img up to `4.72 MP` (~2176 × 2176, ~7.2 s, zero tile seams)
   and switch to cosine-feathered overlapping tiles only above that threshold.

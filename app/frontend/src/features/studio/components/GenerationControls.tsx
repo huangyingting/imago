@@ -162,6 +162,7 @@ export function GenerationControls({
               ...modelPresets.map((preset) => ({
                 value: preset.id,
                 label: c(preset.label),
+                hint: preset.description ? c(preset.description) : undefined,
               })),
               ...(matchedModelPreset ? [] : [{ value: CUSTOM_PRESET_ID, label: c("Custom") }]),
             ]}
