@@ -124,12 +124,11 @@ def test_accepted_loras_are_rechecked_only_when_their_file_changes(monkeypatch, 
 def test_optional_backend_hooks_follow_the_descriptor(backend_id: str):
     """A backend implements an optional hook when its descriptor declares
     what the hook serves (variants sharing a class may decline it)."""
-    from imago.backends.base import LoraBackend, SourceCanvasBackend, VisionLanguageBackend
+    from imago.backends.base import LoraBackend, SourceCanvasBackend
 
     backend = get_backend(backend_id)
     descriptor = backend.descriptor
     assert isinstance(backend, LoraBackend) or not descriptor.implements("loras")
-    assert isinstance(backend, VisionLanguageBackend) == descriptor.vision_language
     assert isinstance(backend, SourceCanvasBackend) == any(
         mode.source_canvas for mode in descriptor.reference_modes
     )
@@ -394,7 +393,7 @@ def _parameter_names(fn) -> list[str]:
 @pytest.mark.parametrize("backend_id", registered_backends())
 @pytest.mark.parametrize("protocol", [
     "ModelBackend", "AssetCheckingBackend", "LoraBackend", "SourceCanvasBackend",
-    "VisionLanguageBackend", "PlanAssetBackend", "MetadataBackend", "MultipassBackend",
+    "PlanAssetBackend", "MetadataBackend", "MultipassBackend",
 ])
 def test_backend_method_signatures_match_protocol(backend_id: str, protocol):
     from imago.backends import base

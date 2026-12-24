@@ -694,8 +694,9 @@ class BackendDescriptor:
     capabilities: tuple[CapabilityContract, ...] = ()
     #: ``"module:Class"`` constructing the backend runtime (a ``ModelBackend``).
     runtime: str = ""
-    #: Whether the backend's conditioning runtime is a vision-language model
-    #: that can describe images and expand prompts for the service.
+    #: Whether the runtime's text encoder is a vision-language model that
+    #: describes images and expands prompt themes for the service
+    #: (``ComponentRuntime.analyze_images`` and ``expand_theme``).
     vision_language: bool = False
     #: Instructions the vision-language runtime expands prompt themes with;
     #: theme expansion is unavailable without them.
@@ -1189,14 +1190,6 @@ class SourceCanvasBackend(Protocol):
 
     def edit_canvas_dimensions(self, width: int, height: int, resolution: int | None) -> tuple[int, int]:
         """The output canvas for a ``width`` x ``height`` source."""
-
-
-@runtime_checkable
-class VisionLanguageBackend(Protocol):
-    """The backend of a ``vision_language`` descriptor."""
-
-    def conditioning_runtime(self, cfg: Any) -> Any:
-        """Return a runtime for text/VLM work without evicting the active DiT."""
 
 
 @runtime_checkable

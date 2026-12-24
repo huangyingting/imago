@@ -136,12 +136,6 @@ class Krea2Models:
             for adapter, name, strength in self.runtime_loras
         ))
 
-    @property
-    def text_encoder_key(self) -> tuple:
-        return (
-            self.model_root, self.text_encoder_model_name, self.device,
-            self.dtype, self.fp8_backend, self.int8_backend,
-        )
 
 
 OWNER = "krea2"
@@ -397,24 +391,6 @@ class Krea2Pipeline(ComponentRuntime):
             references,
             reference_keys=reference_keys,
         ))
-
-    def expand_theme(
-        self,
-        theme: str,
-        seed: int,
-        system_prompt: str,
-    ) -> str:
-        """Generate one image prompt with the same resident Qwen model used for encoding."""
-        return self.text_encoder.generate_prompt(theme, seed, system_prompt=system_prompt)
-
-    def analyze_images(
-        self,
-        images: list[Tensor],
-        prompt: str,
-        **kwargs,
-    ) -> str:
-        """Answer ``prompt`` about ``images`` with the vision-language encoder."""
-        return self.text_encoder.analyze_images(images, prompt, **kwargs)
 
     def sample_latent(
         self,

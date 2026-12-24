@@ -92,14 +92,18 @@ def registered_descriptors() -> tuple[BackendDescriptor, ...]:
 
 
 def vision_language_descriptor() -> BackendDescriptor | None:
-    """The backend whose conditioning runtime describes images and expands
-    prompt themes for the service, if one is registered."""
-    return next((descriptor for descriptor in registered_descriptors() if descriptor.vision_language), None)
+    """The vision-language model that describes images and expands prompt
+    themes when the active model is not one: the one declaring expansion
+    instructions, else the first registered."""
+    models = [descriptor for descriptor in registered_descriptors() if descriptor.vision_language]
+    return next((descriptor for descriptor in models if descriptor.expansion_prompt is not None), None) or next(
+        iter(models), None,
+    )
 
 
 def expansion_prompt() -> ExpansionPrompt | None:
-    """The instructions the vision-language backend expands themes with;
-    ``None`` when no registered backend can expand them."""
+    """The instructions every vision-language runtime expands themes with
+    (the provider's); ``None`` when no registered backend can expand them."""
     provider = vision_language_descriptor()
     return provider.expansion_prompt if provider is not None else None
 

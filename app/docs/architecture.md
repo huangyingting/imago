@@ -464,11 +464,15 @@ components it used are prefetched into free GPU memory while outputs save.
 `GET /v1/memory` reports residents, host memory and how requests were served.
 The outer OOM handler releases every component.
 
-Theme expansion and descriptions use the runtime of the backend whose
-descriptor is `vision_language` (for example Krea 2's Qwen3-VL); they do not
-replace the active diffusion backend. Themes expand with the `expansion_prompt`
-that descriptor declares (for Krea 2, Krea's official instructions, recorded
-with their source in image metadata); without one, theme mode is rejected.
+Theme expansion and descriptions run on a `vision_language` model's text
+encoder (`ComponentRuntime.expand_theme` and `analyze_images`) without
+replacing the active diffusion backend: the active model's runtime when it is
+one (Krea 2, Qwen-Image and Ideogram 4.6 all condition on Qwen3-VL, so its
+encoder is already resident), else the provider's, the vision-language model
+declaring an `expansion_prompt`. Themes expand with those instructions (for
+Krea 2, Krea's official ones, recorded with their source in image metadata);
+without them, theme mode is rejected. A description reports the encoder that
+wrote it.
 
 Weighted negative syntax is resolved before conditioning, only for models
 whose descriptor declares `weighted_negative_prompt`; other models reject it. Negative-conditioning
@@ -730,8 +734,7 @@ applies the same non-diffusion finish. Hooks a model needs only for what its des
 protocols in `backends/base.py`, and a contract test ties each to the
 declaration: `validate_assets` (format checks beyond the shared completeness
 check), `validate_lora` (models implementing `loras`), `edit_canvas_dimensions`
-(reference modes with a source canvas), `conditioning_runtime` (the
-vision-language provider), `validate_plan_assets` (assets beyond the bundle),
+(reference modes with a source canvas), `validate_plan_assets` (assets beyond the bundle),
 `generation_metadata` (model-specific manifest details) and `render_multipass`.
 The Studio offers a model's reference modes, their variants and visual relay
 only when `validation.conditioning_available` can plan them for that model and
