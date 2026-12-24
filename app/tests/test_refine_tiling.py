@@ -90,7 +90,7 @@ def test_krea2_refines_a_frame_like_every_model():
 
     sampled = []
     pipe = SimpleNamespace(device="cpu")
-    pipe.vae_encode = lambda frame: frame.movedim(-1, 1)
+    pipe.encode_vae = lambda frame: frame.movedim(-1, 1)
     pipe.decode_vae = lambda latent, degrid=True: latent.movedim(1, -1)
 
     def sample(cond, latent, **kwargs):

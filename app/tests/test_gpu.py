@@ -77,7 +77,7 @@ def test_sampling_is_seed_deterministic(pipeline):
 def test_vae_round_trip(pipeline):
     torch.manual_seed(0)
     image = torch.rand(1, 128, 128, 3)
-    latent = pipeline.vae_encode(image)
+    latent = pipeline.encode_vae(image)
     assert latent.shape == (1, 16, 16, 16)
     decoded = pipeline.decode_vae(latent)
     assert decoded.shape == image.shape

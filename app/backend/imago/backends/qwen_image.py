@@ -28,7 +28,7 @@ from ..models.text_encoder import (
 )
 from ..degrid import suppress_vae_nyquist_grid
 from ..vae_decode import decode_items
-from ..components import COMPONENTS, Component, ComponentCache, ComponentRuntime
+from ..components import COMPONENTS, Component, ComponentCache, ComponentRuntime, model_part
 from .component_backend import ComponentBackend, RuntimeSession
 from .base import RefineSettings, RenderRequest, StageTimer, progress_label
 from .configuration import RuntimeEnvironment, bundle_assets, runtime_settings, settings_options
@@ -230,11 +230,8 @@ class QwenImageRuntime(ComponentRuntime):
         }
         self._model_sampling = sampling.FlowModelSampling(shift=QWEN_IMAGE21_SHIFT)
 
-    @property
+    @model_part
     def dit(self) -> QwenImage21Transformer2DModel:
-        return self.component("dit", self._load_dit)
-
-    def _load_dit(self) -> QwenImage21Transformer2DModel:
         from safetensors.torch import load_file
 
         model = loaders.build_quantized_dit(
@@ -256,18 +253,12 @@ class QwenImageRuntime(ComponentRuntime):
             accel.compile_repeated_blocks(model.transformer_blocks)
         return model
 
-    @property
+    @model_part
     def text_encoder(self) -> Qwen3VLTextEncoder:
-        return self.component("text_encoder", self._load_text_encoder)
-
-    def _load_text_encoder(self) -> Qwen3VLTextEncoder:
         return load_qwen3vl_8b_from(self.models)
 
-    @property
+    @model_part
     def vae(self):
-        return self.component("vae", self._load_vae)
-
-    def _load_vae(self):
         from diffusers import AutoencoderKLQwenImage21
         from safetensors.torch import load_file
 

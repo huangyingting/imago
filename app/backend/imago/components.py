@@ -361,11 +361,30 @@ class ComponentCache:
 COMPONENTS = ComponentCache()
 
 
+class model_part(Generic[T]):
+    """A runtime's model part as an attribute named like its role: the
+    decorated method loads the part, and reading the attribute returns it
+    through the component cache, loading it on first use."""
+
+    def __init__(self, load: Callable[[Any], T]) -> None:
+        self.load = load
+        self.__doc__ = load.__doc__
+
+    def __set_name__(self, owner: type, name: str) -> None:
+        self.role = name
+
+    def __get__(self, runtime: ComponentRuntime | None, owner: type | None = None) -> Any:
+        if runtime is None:
+            return self
+        return runtime.component(self.role, lambda: self.load(runtime))
+
+
 class ComponentRuntime:
     """Base for runtimes whose model parts live in a :class:`ComponentCache`.
 
     Subclasses set ``self.components`` (role -> :class:`Component`) and load
-    parts with :meth:`component`; everything else is shared.
+    parts with :class:`model_part` loaders (or :meth:`component`); everything
+    else is shared.
     """
 
     components: dict[str, Component]
@@ -426,6 +445,14 @@ class ComponentRuntime:
 
     def evict(self, role: str) -> None:
         self.cache.evict(self.components[role])
+
+    @property
+    def decode_vae_model(self) -> Any:
+        """The VAE that decodes renders: the ``decode_vae`` part when the
+        runtime declares one (loaded by ``_load_decode_vae``), else ``vae``."""
+        if "decode_vae" not in self.components:
+            return self.vae  # type: ignore[attr-defined]
+        return self.component("decode_vae", self._load_decode_vae)  # type: ignore[attr-defined]
 
     @property
     def device(self) -> Any:

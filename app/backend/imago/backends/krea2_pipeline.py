@@ -20,7 +20,7 @@ from ..models.krea2_dit import SingleStreamDiT
 from ..degrid import suppress_vae_nyquist_grid
 from ..models.krea2_vae import WanVAE
 from ..models.qwen_chat import IMAGE_SLOT, chat_template
-from ..components import COMPONENTS, Component, ComponentCache, ComponentRuntime
+from ..components import COMPONENTS, Component, ComponentCache, ComponentRuntime, model_part
 from .base import RefineSettings
 from .configuration import settings_options
 from .krea2_contract import DESCRIPTOR, IDENTITY_EDIT_SYSTEM_PROMPT, PROMPT_SYSTEM, SHIFT, bundled_asset
@@ -177,7 +177,7 @@ def _components(config: Krea2Models) -> dict[str, Component]:
     adapters = tuple(path("loras", name) for name, _strength in config.loras) + tuple(
         path("loras", name) for _adapter, name, _strength in config.runtime_loras
     )
-    return {
+    components = {
         # Runtime adapter gates are buffers, which a kept copy always refreshes.
         "dit": Component(
             OWNER, "dit",
@@ -194,11 +194,13 @@ def _components(config: Krea2Models) -> dict[str, Component]:
             (dtype, config.fp8_backend, config.int8_backend), config.device, immutable=True,
         ),
         "vae": Component(OWNER, "vae", (path("vae", config.vae_name),), (dtype,), config.device, immutable=True),
-        "decode_vae": Component(
+    }
+    if config.decode_vae_name != config.vae_name:
+        components["decode_vae"] = Component(
             OWNER, "decode_vae", (path("vae", config.decode_vae_name),), (dtype,), config.device,
             immutable=True,
-        ),
-    }
+        )
+    return components
 
 
 #: Caches derived from model parts: the parts they depend on, how many
@@ -296,31 +298,19 @@ class Krea2Pipeline(ComponentRuntime):
                 accel.compile_repeated_blocks(dit.blocks)
         return dit, runtime_adapter_gates
 
-    @property
+    @model_part
     def vae(self) -> WanVAE:
-        return self.component("vae", self._load_vae)
-
-    def _load_vae(self) -> WanVAE:
         return krea2_loading.load_vae(
             self.models.vae_name, self.device, self.dtype, self.models.model_root
         )
-
-    @property
-    def decode_vae_model(self) -> WanVAE:
-        if self.models.decode_vae_name == self.models.vae_name:
-            return self.vae
-        return self.component("decode_vae", self._load_decode_vae)
 
     def _load_decode_vae(self) -> WanVAE:
         return krea2_loading.load_vae(
             self.models.decode_vae_name, self.device, self.dtype, self.models.model_root,
         )
 
-    @property
+    @model_part
     def text_encoder(self):
-        return self.component("text_encoder", self._load_text_encoder)
-
-    def _load_text_encoder(self):
         return krea2_loading.load_text_encoder(
             self.models.text_encoder_model_name,
             self.device,
@@ -367,7 +357,7 @@ class Krea2Pipeline(ComponentRuntime):
     def _encode_sources(self, fitted: Iterable[Tensor]) -> tuple[Tensor, ...]:
         """VAE-encode fitted reference images into model-space latents."""
         return tuple(
-            krea2_vae.process_latent_in(self.vae_encode(image).to(self.device)).to(self.dtype)
+            krea2_vae.process_latent_in(self.encode_vae(image).to(self.device)).to(self.dtype)
             for image in fitted
         )
 
@@ -531,7 +521,7 @@ class Krea2Pipeline(ComponentRuntime):
         )
 
     @torch.no_grad()
-    def vae_encode(self, image: Tensor) -> Tensor:
+    def encode_vae(self, image: Tensor) -> Tensor:
         """Encode BHWC pixels in ``[0, 1]`` to ``(B, 16, h, w)`` latents."""
         pixels = image[:, :, :, :3]
         scale = DESCRIPTOR.latent_downsample
@@ -574,7 +564,7 @@ class Krea2Pipeline(ComponentRuntime):
         """Partially denoise one BHWC ``[0, 1]`` frame (RefineRuntime)."""
         samples = self.sample(
             conditioning,
-            self.vae_encode(frame),
+            self.encode_vae(frame),
             seed=seed,
             steps=settings.steps,
             cfg=settings.cfg,
