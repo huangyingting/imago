@@ -10,6 +10,7 @@ import type {
   Sampler,
   Scheduler,
   ModelBackend,
+  PromptStyleOption,
 } from "../../types/api";
 import type { Locale } from "../../i18n";
 import {
@@ -20,6 +21,7 @@ import {
 } from "./capabilities";
 import {
   expectedOutputSize,
+  offeredPromptStyle,
   outputSizeRules,
   type GenerationErrors,
   type GenerationField,
@@ -747,7 +749,7 @@ export function validateGenerationForm(
   params.final_cleanup = values.finalCleanup;
   params.restoration_mode = values.restorationMode;
   params.tonal_balance = values.tonalBalance;
-  const promptStyle = values.promptStyle || "off";
+  const promptStyle = offeredPromptStyle(values.promptStyle, context.promptStyles);
   params.prompt_style = promptStyle;
   if (promptStyle === "custom") {
     const prefix = values.promptPrefix.trim();
@@ -1155,6 +1157,7 @@ export function validateGenerationSettings(
   backend?: ModelBackend,
   limits?: ComposerLimits,
   redrawBackend?: ModelBackend,
+  promptStyles?: readonly PromptStyleOption[],
 ): GenerationSettingsValidation {
   const validation = validateGenerationForm({
     ...values,
@@ -1170,7 +1173,7 @@ export function validateGenerationSettings(
             : {}),
         }
       : {}),
-  }, locale, { backend, limits, redrawBackend });
+  }, locale, { backend, limits, redrawBackend, promptStyles });
   const errors = { ...validation.errors };
   delete errors.prompt;
   if (!values.width.trim() || !values.height.trim()) {
@@ -1249,7 +1252,7 @@ export function validateGenerationSettings(
         restoration_mode: values.restorationMode,
         restoration_strength: Number(values.restorationStrength),
         tonal_balance: values.tonalBalance,
-        prompt_style: values.promptStyle || "off",
+        prompt_style: offeredPromptStyle(values.promptStyle, promptStyles),
         ...(values.promptStyle === "custom"
           ? { prompt_prefix: values.promptPrefix.trim() }
           : {}),

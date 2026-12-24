@@ -2160,4 +2160,21 @@ describe("validateGenerationSettings", () => {
     expect(result.settings?.params?.prompt_style).toBe("custom");
     expect(result.settings?.params?.prompt_prefix).toBe("");
   });
+
+  it("sends a prompt style the service no longer offers as off, as the menu shows it", () => {
+    const styles = [{
+      id: "genre-period-epic", label: "Period Epic", group: "Eastern & Epic",
+      description: "", prefix: "", suffix: "", negative_append: "",
+    }];
+    const stale = { ...COMPLETE_FORM, prompt: "a harbour", promptStyle: "period-cinema" };
+    expect(validateGenerationForm(stale, "en-US", { promptStyles: styles }).payload?.params?.prompt_style)
+      .toBe("off");
+    expect(validateGenerationSettings(stale, "en-US", undefined, undefined, undefined, styles).settings?.params?.prompt_style)
+      .toBe("off");
+    const offered = { ...stale, promptStyle: "genre-period-epic" };
+    expect(validateGenerationForm(offered, "en-US", { promptStyles: styles }).payload?.params?.prompt_style)
+      .toBe("genre-period-epic");
+    // Before the options load the value is sent as it is; the service decides.
+    expect(validateGenerationForm(stale, "en-US").payload?.params?.prompt_style).toBe("period-cinema");
+  });
 });
