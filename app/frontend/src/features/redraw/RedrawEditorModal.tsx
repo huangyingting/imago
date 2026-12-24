@@ -40,7 +40,16 @@ import type { NotificationInput } from "../../hooks/useNotifications";
 import { lockScroll, unlockScroll } from "../../hooks/useOverlay";
 import { useI18n } from "../../i18n";
 import { api, errorMessage } from "../../lib/api";
-import { type CanvasRect, canvasPngDataUrl, copyCanvas, newCanvas, strokeRect } from "../../lib/canvas";
+import { type CanvasRect, canvasPngDataUrl, newCanvas } from "../../lib/canvas";
+import {
+  MaskHistory,
+  clearMask,
+  invertMask,
+  maskHasPaint,
+  newMask,
+  paintMaskStroke,
+  tintMask,
+} from "../../lib/mask";
 import { thumbnailUrl } from "../../lib/images";
 import type {
   DetectedRegion,
@@ -132,53 +141,6 @@ const REGION_TINTS: Record<RegionLabel, readonly [number, number, number]> = {
   person: [167, 139, 250],
 };
 
-/**
- * Write ``rect`` (all of ``target`` by default) of ``target`` as ``rgb``
- * wherever the white-on-black ``mask`` is painted, at up to ``maxAlpha``.
- * Only the rectangle is read and written, so a brush segment costs a
- * few thousand pixels instead of the whole canvas.
- */
-function tintMask(
-  mask: CanvasRenderingContext2D,
-  target: CanvasRenderingContext2D,
-  rgb: readonly [number, number, number],
-  maxAlpha: number,
-  rect?: CanvasRect,
-): void {
-  const { width, height } = target.canvas;
-  const left = Math.max(0, Math.floor(rect?.x ?? 0));
-  const top = Math.max(0, Math.floor(rect?.y ?? 0));
-  const right = Math.min(width, Math.ceil(rect ? rect.x + rect.width : width));
-  const bottom = Math.min(height, Math.ceil(rect ? rect.y + rect.height : height));
-  if (right <= left || bottom <= top) return;
-  const source = mask.getImageData(left, top, right - left, bottom - top).data;
-  const tint = target.createImageData(right - left, bottom - top);
-  const pixels = tint.data;
-  for (let i = 0; i < source.length; i += 4) {
-    const value = source[i];
-    if (value > 16) {
-      pixels[i] = rgb[0];
-      pixels[i + 1] = rgb[1];
-      pixels[i + 2] = rgb[2];
-      pixels[i + 3] = Math.round((value / 255) * maxAlpha);
-    }
-  }
-  target.putImageData(tint, left, top);
-}
-
-function canvasHasPaintedPixels(canvas: HTMLCanvasElement | null): boolean {
-  if (!canvas || canvas.width <= 0 || canvas.height <= 0) return false;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return false;
-  const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
-  for (let i = 0; i < data.length; i += 4) {
-    if (data[i] > 16 || data[i + 1] > 16 || data[i + 2] > 16) {
-      return true;
-    }
-  }
-  return false;
-}
-
 export function RedrawEditorModal({
   image,
   initialPrompt = "",
@@ -255,7 +217,7 @@ export function RedrawEditorModal({
   const maskTintRef = useRef<HTMLCanvasElement | null>(null);
   const regionTintsRef = useRef<Map<string, HTMLCanvasElement>>(new Map());
   const detectedMaskImgsRef = useRef<Map<string, HTMLImageElement>>(new Map());
-  const undoStackRef = useRef<HTMLCanvasElement[]>([]);
+  const historyRef = useRef(new MaskHistory(MAX_UNDO_STEPS));
   const samBaseRef = useRef<ImageData | null>(null);
   const drawingRef = useRef(false);
   const lastPointRef = useRef<{ x: number; y: number } | null>(null);
@@ -485,16 +447,9 @@ export function RedrawEditorModal({
 
   // Initialize hidden mask canvas & load active step image onto display canvas
   useEffect(() => {
-    const maskCanvas = newCanvas(canvasSize.width, canvasSize.height);
-    // Brush strokes read back small rectangles of the mask on every move.
-    const mctx = maskCanvas.getContext("2d", { willReadFrequently: true });
-    if (mctx) {
-      mctx.fillStyle = "#000000";
-      mctx.fillRect(0, 0, maskCanvas.width, maskCanvas.height);
-    }
-    maskCanvasRef.current = maskCanvas;
+    maskCanvasRef.current = newMask(canvasSize.width, canvasSize.height);
     maskTintRef.current = null;
-    undoStackRef.current = [];
+    historyRef.current.clear();
     samBaseRef.current = null;
     setUndoCount(0);
     setCustomMaskDirty(false);
@@ -532,23 +487,18 @@ export function RedrawEditorModal({
   const pushUndoSnapshot = useCallback(() => {
     const maskCanvas = maskCanvasRef.current;
     if (!maskCanvas) return;
-    undoStackRef.current.push(copyCanvas(maskCanvas));
-    if (undoStackRef.current.length > MAX_UNDO_STEPS) {
-      undoStackRef.current.shift();
-    }
-    setUndoCount(undoStackRef.current.length);
+    historyRef.current.push(maskCanvas);
+    setUndoCount(historyRef.current.size);
   }, []);
 
   // Copy currently selected detected masks onto the editable mask canvas when entering custom mask edit
   const materializeDetectedRegionsIntoMaskCanvas = useCallback(() => {
     if (customMaskDirty) return;
     const maskCanvas = maskCanvasRef.current;
-    if (!maskCanvas) return;
-    const ctx = maskCanvas.getContext("2d");
-    if (!ctx) return;
+    const ctx = maskCanvas?.getContext("2d");
+    if (!maskCanvas || !ctx) return;
 
-    ctx.fillStyle = "#000000";
-    ctx.fillRect(0, 0, maskCanvas.width, maskCanvas.height);
+    clearMask(maskCanvas);
 
     const sx = maskCanvas.width / Math.max(1, activeStep.width);
     const sy = maskCanvas.height / Math.max(1, activeStep.height);
@@ -570,16 +520,11 @@ export function RedrawEditorModal({
 
   const handleUndo = useCallback(() => {
     const maskCanvas = maskCanvasRef.current;
-    if (!maskCanvas || undoStackRef.current.length === 0) return;
-    const ctx = maskCanvas.getContext("2d");
-    if (!ctx) return;
-    const previous = undoStackRef.current.pop();
-    if (!previous) return;
-    ctx.drawImage(previous, 0, 0);
-    setUndoCount(undoStackRef.current.length);
+    if (!maskCanvas || !historyRef.current.restore(maskCanvas)) return;
+    setUndoCount(historyRef.current.size);
     setSmartPoints([]);
     samBaseRef.current = null;
-    const hasPixels = canvasHasPaintedPixels(maskCanvas);
+    const hasPixels = maskHasPaint(maskCanvas);
     setHasCustomMask(hasPixels);
     if (!hasPixels && detectedRegions.length > 0 && selectedRegionIds.size > 0) {
       setCustomMaskDirty(false);
@@ -613,14 +558,10 @@ export function RedrawEditorModal({
   const handleClearMask = useCallback(() => {
     const maskCanvas = maskCanvasRef.current;
     if (maskCanvas) {
-      const ctx = maskCanvas.getContext("2d");
-      if (ctx) {
-        if (customMaskDirty && hasCustomMask) {
-          pushUndoSnapshot();
-        }
-        ctx.fillStyle = "#000000";
-        ctx.fillRect(0, 0, maskCanvas.width, maskCanvas.height);
+      if (customMaskDirty && hasCustomMask) {
+        pushUndoSnapshot();
       }
+      clearMask(maskCanvas);
     }
     setCustomMaskDirty(false);
     setHasCustomMask(false);
@@ -633,21 +574,14 @@ export function RedrawEditorModal({
   const handleInvertMask = useCallback(() => {
     const maskCanvas = maskCanvasRef.current;
     if (!maskCanvas) return;
-    const ctx = maskCanvas.getContext("2d");
-    if (!ctx) return;
 
     if (!customMaskDirty) {
       materializeDetectedRegionsIntoMaskCanvas();
     }
     pushUndoSnapshot();
-    // The mask is opaque grey: white minus each pixel inverts it in one draw.
-    ctx.save();
-    ctx.globalCompositeOperation = "difference";
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(0, 0, maskCanvas.width, maskCanvas.height);
-    ctx.restore();
+    invertMask(maskCanvas);
     setCustomMaskDirty(true);
-    setHasCustomMask(canvasHasPaintedPixels(maskCanvas));
+    setHasCustomMask(maskHasPaint(maskCanvas));
     setSmartPoints([]);
     samBaseRef.current = null;
     setMaskVersion((v) => v + 1);
@@ -764,23 +698,7 @@ export function RedrawEditorModal({
     (from: { x: number; y: number }, to: { x: number; y: number }) => {
       const maskCanvas = maskCanvasRef.current;
       if (!maskCanvas) return;
-      const ctx = maskCanvas.getContext("2d");
-      if (!ctx) return;
-      ctx.save();
-      ctx.strokeStyle = tool === "eraser" ? "#000000" : "#ffffff";
-      ctx.fillStyle = tool === "eraser" ? "#000000" : "#ffffff";
-      ctx.lineWidth = brushSize;
-      ctx.lineCap = "round";
-      ctx.lineJoin = "round";
-      ctx.beginPath();
-      ctx.moveTo(from.x, from.y);
-      ctx.lineTo(to.x, to.y);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(to.x, to.y, brushSize / 2, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-      renderCanvas(strokeRect(from, to, brushSize));
+      renderCanvas(paintMaskStroke(maskCanvas, from, to, brushSize, tool === "eraser"));
     },
     [brushSize, renderCanvas, tool],
   );
@@ -821,7 +739,7 @@ export function RedrawEditorModal({
         mctx.globalCompositeOperation = "lighten";
         mctx.drawImage(samMaskImg, 0, 0, maskCanvas.width, maskCanvas.height);
         mctx.restore();
-        setHasCustomMask(canvasHasPaintedPixels(maskCanvas));
+        setHasCustomMask(maskHasPaint(maskCanvas));
         setMaskVersion((v) => v + 1);
       } catch (error) {
         setSmartPoints(smartPoints);
@@ -907,7 +825,7 @@ export function RedrawEditorModal({
     if (!drawingRef.current) return;
     drawingRef.current = false;
     lastPointRef.current = null;
-    setHasCustomMask(tool === "eraser" ? canvasHasPaintedPixels(maskCanvasRef.current) : true);
+    setHasCustomMask(tool === "eraser" ? maskHasPaint(maskCanvasRef.current) : true);
   }, [tool]);
 
   const handleCanvasContextMenu = useCallback(
