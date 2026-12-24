@@ -1448,7 +1448,7 @@ def test_ideogram46_supported_samplers_and_const_duality(tmp_path: Path):
     from imago.backends.ideogram46 import compile_render
 
     assert IDEOGRAM46_DESCRIPTOR.backend_params == ("magic_prompt", "snapback")
-    assert IDEOGRAM46_DESCRIPTOR.default_sampler == "euler"
+    assert IDEOGRAM46_DESCRIPTOR.default_sampler == "er_sde"
     assert IDEOGRAM46_DESCRIPTOR.samplers == (
         "euler",
         "res_multistep",

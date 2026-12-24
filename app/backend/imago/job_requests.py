@@ -1219,13 +1219,19 @@ class JobParameters:
             "tiled_redraw_model_name": None,
             "tiled_redraw_loras": (),
         }
+        prev_builtin_negs = {
+            text.strip()
+            for text in (
+                previous.default_negative_prompt,
+                *(preset.negative_prompt or "" for preset in previous.model_presets),
+            )
+            if text.strip()
+        }
         if "cfg" not in descriptor.guidance_modes:
             updates["negative_prompt"] = ""
-        elif descriptor.default_negative_prompt and not base.negative_prompt.strip():
+        elif not base.negative_prompt.strip() or base.negative_prompt.strip() in prev_builtin_negs:
+            # Swap untouched built-in negative prompts cleanly across backends.
             updates["negative_prompt"] = descriptor.default_negative_prompt
-        elif previous.default_negative_prompt and base.negative_prompt.strip() == previous.default_negative_prompt:
-            # Do not carry one backend's built-in negative prompt over.
-            updates["negative_prompt"] = ""
         multiple = descriptor.resolution.multiple
         if (
             self.width is None
