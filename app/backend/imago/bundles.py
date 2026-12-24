@@ -36,7 +36,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Iterable
 
-from .backends.base import LicensePolicy
+from .backends.base import BackendDescriptor, LicensePolicy
 from .loaders import available_models, normalize_model_root
 from .quantization import strip_checkpoint_prefix
 from .backends.registry import descriptor_for, registered_descriptors
@@ -438,6 +438,15 @@ def resolve_bundle(
             )
         bundle = _local_bundle(cfg, model, backend_id)
     return bundle
+
+
+def descriptor_for_model(model_root: str, model: str | None) -> "BackendDescriptor | None":
+    """The descriptor of the backend that renders ``model``, or None when
+    none does (an unknown or missing checkpoint)."""
+    try:
+        return descriptor_for(backend_for_model(model_root, model))
+    except (ValueError, FileNotFoundError):
+        return None
 
 
 def backend_for_model(model_root: str, model: str | None) -> str:

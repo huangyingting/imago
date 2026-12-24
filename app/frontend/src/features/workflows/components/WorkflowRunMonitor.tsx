@@ -31,6 +31,7 @@ import {
   runCompletedCount,
   templateTitle,
 } from "../domain";
+import { downloadBlob, safeFileName } from "../../../lib/download";
 
 interface WorkflowRunMonitorProps {
   runs: WorkflowRun[];
@@ -280,18 +281,7 @@ export function WorkflowRunMonitor({
     setBusyKey("zip");
     try {
       const archive = await api.archiveImages(downloadableImageIds);
-      const url = URL.createObjectURL(archive);
-      const anchor = document.createElement("a");
-      const safeName = activeRun.name
-        .toLowerCase()
-        .replace(/[^a-z0-9_-]+/g, "-")
-        .replace(/^-+|-+$/g, "") || "workflow-run";
-      anchor.href = url;
-      anchor.download = `${safeName}-${downloadableImageIds.length}.zip`;
-      document.body.append(anchor);
-      anchor.click();
-      anchor.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
+      downloadBlob(archive, `${safeFileName(activeRun.name, "workflow-run")}-${downloadableImageIds.length}.zip`);
       onNotify?.(
         "success",
         t("Downloading {count} image(s) as ZIP", {

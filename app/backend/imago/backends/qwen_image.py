@@ -466,7 +466,7 @@ class QwenImageRuntime(ComponentRuntime):
                 )
                 return sampling.sample(
                     velocity, noise, latent_image, sigmas, sampler_name, model_sampling,
-                    seed=item_seed, disable_pbar=True,
+                    seed=item_seed,
                 )
 
         # One image per sampling run: each runs the same compiled batch-1

@@ -2,6 +2,12 @@ import type { ImageRecord } from "../types/api";
 import { api } from "./api";
 
 /** Widths requested for gallery tiles; the largest never exceeds 512px. */
+/** A dropped or picked file as an image upload: files the browser could not
+ * type are sent as PNG. */
+export async function asImageBlob(file: File): Promise<Blob> {
+  return file.type ? file : new Blob([await file.arrayBuffer()], { type: "image/png" });
+}
+
 export const GRID_THUMBNAIL_SIDES = [256, 512] as const;
 
 /** Side length used for the click-to-load detail preview. */

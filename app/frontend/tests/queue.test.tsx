@@ -11,6 +11,7 @@ import { render } from "./harness";
 
 function status(overrides: Partial<ServiceStatus> = {}): ServiceStatus {
   return {
+    instance_id: "test",
     mode: "source",
     state: "running",
     ready: true,

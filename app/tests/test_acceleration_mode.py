@@ -330,14 +330,13 @@ def test_moss_qkv_fusion_and_batched_forward_matches_unfused():
     img = torch.randn(2, 4, 4, 4)
     t = torch.tensor([0.5, 0.25])
     txt = torch.randn(2, 6, 32)
-    mask = torch.ones(2, 6, dtype=torch.bool)
     with torch.no_grad():
-        ref = model(img, t, txt, mask)
+        ref = model(img, t, txt)
         model.optimize_for_inference()
-        out_fused = model(img, t, txt, mask)
+        out_fused = model(img, t, txt)
         # Cached conditioning path must match full forward
-        cond = model.prepare_conditioning(txt, 4, 4, mask)
-        out_cached = model(img, t, txt, mask, prepared=cond)
+        cond = model.prepare_conditioning(txt, 4, 4)
+        out_cached = model(img, t, txt, prepared=cond)
     assert torch.allclose(out_fused, ref, atol=1e-5, rtol=1e-5)
     assert torch.allclose(out_cached, ref, atol=1e-5, rtol=1e-5)
 

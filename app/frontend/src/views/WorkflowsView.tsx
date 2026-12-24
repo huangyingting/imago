@@ -1,5 +1,5 @@
 import { Layers, Wand2 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import { TemplateEditorModal } from "../features/workflows/components/TemplateEditorModal";
 import { WorkflowRunMonitor } from "../features/workflows/components/WorkflowRunMonitor";
@@ -9,14 +9,14 @@ import {
 } from "../features/workflows/components/WorkflowWizard";
 import {
   isActiveRunStatus,
-  readStoredWorkflowRunId,
   templateTitle,
   declaredReferenceMode,
   uploadKindForSlot,
-  writeStoredWorkflowRunId,
+  WORKFLOW_RUN_STORAGE_KEY,
 } from "../features/workflows/domain";
 import { useI18n } from "../i18n";
 import { useJobRefresh } from "../hooks/useJobRefresh";
+import { useSelectedRecords } from "../hooks/useSelectedRecords";
 import type { NotificationInput } from "../hooks/useNotifications";
 import { api, errorMessage } from "../lib/api";
 import type {
@@ -30,6 +30,11 @@ import type {
   WorkflowTemplateDraft,
   WorkflowTemplatesResponse,
 } from "../types/api";
+
+const loadRunList = (signal?: AbortSignal) =>
+  api.workflowRuns(30, signal).then((response) => response.runs);
+const loadRunRecord = (id: string, signal?: AbortSignal) =>
+  api.workflowRun(id, signal).then((response) => response.run);
 
 export interface WorkflowFocus {
   runId: string;
@@ -75,19 +80,22 @@ export function WorkflowsView({
   const [maxSlotItems, setMaxSlotItems] = useState(1);
   const [outputSide, setOutputSide] = useState<Required<NumericRange> | null>(null);
   const [categories, setCategories] = useState<WorkflowTemplatesResponse["categories"]>([]);
-  const [toggleLabels, setToggleLabels] = useState<Record<string, string>>({});
+  const [limits, setLimits] = useState(() => api.cachedDefaults()?.options.limits ?? null);
   const [recentReferences, setRecentReferences] = useState<IdentityReference[]>([]);
   const [stagedImageIds, setStagedImageIds] = useState<string[]>([]);
   const [catalogLoading, setCatalogLoading] = useState(true);
-  const [catalogError, setCatalogError] = useState<string | null>(null);
+  // Kept raw so its message follows the current language.
+  const [catalogError, setCatalogError] = useState<unknown>(null);
 
-  const [runs, setRuns] = useState<WorkflowRun[]>([]);
-  const [runsLoading, setRunsLoading] = useState(true);
-  const [selectedRunId, setSelectedRunId] = useState<string | null>(() =>
-    readStoredWorkflowRunId(),
-  );
-  const [activeRun, setActiveRun] = useState<WorkflowRun | null>(null);
-  const [detailLoading, setDetailLoading] = useState(false);
+  const {
+    records: runs, loading: runsLoading, selectedId: selectedRunId, select: selectRun, active: activeRun,
+    detailLoading, show: showRun, refresh: refreshRuns, upsert: upsertRun, remove: removeRun,
+  } = useSelectedRecords<WorkflowRun>({
+    list: loadRunList,
+    detail: loadRunRecord,
+    storageKey: WORKFLOW_RUN_STORAGE_KEY,
+    autoSelect: true,
+  });
 
   const [editorState, setEditorState] = useState<{
     open: boolean;
@@ -104,87 +112,42 @@ export function WorkflowsView({
     setCatalogLoading(true);
     setCatalogError(null);
     try {
-      const [catalog, refs] = await Promise.all([
+      const [catalog, refs, defaults] = await Promise.all([
         api.workflowTemplates(signal),
         api.identityReferences(signal).catch(() => ({ references: [] })),
+        // Without the defaults the wizard shows toggle ids and no edit sizes.
+        api.currentDefaults(signal).catch(() => null),
       ]);
       if (signal?.aborted) return;
       setTemplates(catalog.templates);
       setModelBackends(catalog.model_backends);
       setSizes(catalog.sizes);
-      setEnhancementPresets(catalog.enhancement_presets ?? []);
+      setEnhancementPresets(catalog.enhancement_presets);
       setMaxSlotItems(catalog.max_slot_items);
       setOutputSide(catalog.output_side);
       setCategories(catalog.categories);
-      setToggleLabels(catalog.toggle_labels);
+      if (defaults) setLimits(defaults.options.limits);
       setRecentReferences(refs.references);
     } catch (error) {
       if (signal?.aborted) return;
-      setCatalogError(errorMessage(error, locale));
+      setCatalogError(error);
     } finally {
       if (!signal?.aborted) setCatalogLoading(false);
-    }
-  }, []);
-
-  const loadRuns = useCallback(async (signal?: AbortSignal) => {
-    setRunsLoading(true);
-    try {
-      const response = await api.workflowRuns(30, signal);
-      if (signal?.aborted) return;
-      setRuns(response.runs);
-      setSelectedRunId((current) => {
-        if (current && response.runs.some((run) => run.id === current)) {
-          return current;
-        }
-        const first = response.runs[0]?.id ?? null;
-        writeStoredWorkflowRunId(first);
-        return first;
-      });
-    } catch {
-      // Keep previous list on transient polling errors.
-    } finally {
-      if (!signal?.aborted) setRunsLoading(false);
-    }
-  }, []);
-
-  // Numbers detail requests: only the latest one's reply is shown, so a slow
-  // poll for a previously selected run never replaces the current one.
-  const detailRequest = useRef(0);
-  const showRun = useCallback((run: WorkflowRun | null) => {
-    detailRequest.current += 1;
-    setActiveRun(run);
-  }, []);
-  const loadRunDetail = useCallback(async (runId: string, signal?: AbortSignal) => {
-    const request = ++detailRequest.current;
-    setDetailLoading(true);
-    try {
-      const response = await api.workflowRun(runId, signal);
-      if (signal?.aborted || request !== detailRequest.current) return;
-      setActiveRun(response.run);
-    } catch {
-      // A failed refresh keeps the run on screen; only a failed first load clears it.
-      if (!signal?.aborted && request === detailRequest.current) {
-        setActiveRun((current) => (current?.id === runId ? current : null));
-      }
-    } finally {
-      if (!signal?.aborted && request === detailRequest.current) setDetailLoading(false);
     }
   }, []);
 
   useEffect(() => {
     const controller = new AbortController();
     void loadCatalog(controller.signal);
-    void loadRuns(controller.signal);
     return () => controller.abort();
-  }, [loadCatalog, loadRuns]);
+  }, [loadCatalog]);
 
   useEffect(() => {
     if (!focus) return;
-    setSelectedRunId(focus.runId);
-    writeStoredWorkflowRunId(focus.runId);
+    selectRun(focus.runId);
     setTab("runs");
     onFocusHandled(focus.token);
-  }, [focus, onFocusHandled]);
+  }, [focus, onFocusHandled, selectRun]);
 
   useEffect(() => {
     if (!stagedImages) return;
@@ -193,27 +156,12 @@ export function WorkflowsView({
     onStagedImagesHandled?.(stagedImages.token);
   }, [stagedImages, onStagedImagesHandled]);
 
-  useEffect(() => {
-    if (!selectedRunId) {
-      showRun(null);
-      return;
-    }
-    const controller = new AbortController();
-    void loadRunDetail(selectedRunId, controller.signal);
-    return () => controller.abort();
-  }, [selectedRunId, loadRunDetail]);
-
   // Refresh runs on job events, polling gently while any run is active.
   const hasActiveRun =
     runs.some((run) => isActiveRunStatus(run.status)) ||
     (activeRun ? isActiveRunStatus(activeRun.status) : false);
 
-  useJobRefresh(() => {
-    void loadRuns();
-    if (selectedRunId) {
-      void loadRunDetail(selectedRunId);
-    }
-  }, { jobsVersion, active: hasActiveRun, intervalMs: 4_000 });
+  useJobRefresh(refreshRuns, { jobsVersion, active: hasActiveRun, intervalMs: 4_000 });
 
   const notifyToast = useCallback(
     (
@@ -226,16 +174,10 @@ export function WorkflowsView({
     [onNotify],
   );
 
-  const handleSelectRun = (runId: string) => {
-    setSelectedRunId(runId);
-    writeStoredWorkflowRunId(runId);
-  };
-
   const handleRunCreated = (run: WorkflowRun) => {
-    setRuns((prev) => [run, ...prev.filter((item) => item.id !== run.id)]);
-    setSelectedRunId(run.id);
+    upsertRun(run, { first: true });
+    selectRun(run.id);
     showRun(run);
-    writeStoredWorkflowRunId(run.id);
     setTab("runs");
   };
 
@@ -276,121 +218,69 @@ export function WorkflowsView({
     }
   };
 
-  const handleRetryItem = async (
-    runId: string,
-    index: number,
-    prompt?: string,
+  /** Run ``action`` on a run, show the run it returns and toast the outcome. */
+  const runAction = async <R extends { run: WorkflowRun }>(
+    action: () => Promise<R>,
+    success: (response: R) => [tone: "success" | "info", title: string, description?: string],
+    failure: string,
   ) => {
     try {
-      const response = await api.retryWorkflowRunItem(
-        runId,
-        index,
-        prompt !== undefined ? { prompt } : {},
-      );
-      showRun(response.run);
-      setRuns((prev) =>
-        prev.map((item) => (item.id === runId ? response.run : item)),
-      );
-      notifyToast("info", t("Shot requeued"));
+      const response = await action();
+      upsertRun(response.run);
+      notifyToast(...success(response));
     } catch (error) {
-      notifyToast(
-        "error",
-        t("Retry failed"),
-        errorMessage(error, locale),
-      );
+      notifyToast("error", failure, errorMessage(error, locale));
     }
   };
 
-  const handleRetryFailed = async (runId: string) => {
-    try {
-      const response = await api.retryFailedWorkflowRun(runId);
-      showRun(response.run);
-      setRuns((prev) =>
-        prev.map((item) => (item.id === runId ? response.run : item)),
-      );
-      notifyToast(
+  const handleRetryItem = (runId: string, index: number, prompt?: string) =>
+    runAction(
+      () => api.retryWorkflowRunItem(runId, index, prompt !== undefined ? { prompt } : {}),
+      () => ["info", t("Shot requeued")],
+      t("Retry failed"),
+    );
+
+  const handleRetryFailed = (runId: string) =>
+    runAction(
+      () => api.retryFailedWorkflowRun(runId),
+      (response) => [
         "info",
         t("Failed shots requeued"),
-        t("{count} shot(s) queued", {
-          count: response.retried_indices.length,
-        }),
-      );
-    } catch (error) {
-      notifyToast(
-        "error",
-        t("Retry failed"),
-        errorMessage(error, locale),
-      );
-    }
-  };
+        t("{count} shot(s) queued", { count: response.retried_indices.length }),
+      ],
+      t("Retry failed"),
+    );
 
-  const handlePromoteItems = async (
-    runId: string,
-    itemIndices?: number[],
-    preset?: string,
-  ) => {
-    try {
-      const response = await api.promoteWorkflowRun(runId, {
-        ...(itemIndices && itemIndices.length > 0
-          ? { item_indices: itemIndices }
-          : {}),
-        ...(preset && preset !== "default"
-          ? { enhancement: { preset } }
-          : {}),
-      });
-      showRun(response.run);
-      setRuns((prev) =>
-        prev.map((item) => (item.id === runId ? response.run : item)),
-      );
-      notifyToast(
+  const handlePromoteItems = (runId: string, itemIndices?: number[], preset?: string) =>
+    runAction(
+      () =>
+        api.promoteWorkflowRun(runId, {
+          ...(itemIndices && itemIndices.length > 0 ? { item_indices: itemIndices } : {}),
+          ...(preset && preset !== "default" ? { enhancement: { preset } } : {}),
+        }),
+      (response) => [
         "success",
         t("4K finish queued"),
-        t("{count} shot(s) queued for 4K", {
-          count: response.promoted_job_ids.length,
-        }),
-      );
-    } catch (error) {
-      notifyToast(
-        "error",
-        t("Could not promote draft"),
-        errorMessage(error, locale),
-      );
-    }
-  };
+        t("{count} shot(s) queued for 4K", { count: response.promoted_job_ids.length }),
+      ],
+      t("Could not promote draft"),
+    );
 
-  const handleCancelRun = async (runId: string) => {
-    try {
-      const response = await api.cancelWorkflowRun(runId);
-      showRun(response.run);
-      setRuns((prev) =>
-        prev.map((item) => (item.id === runId ? response.run : item)),
-      );
-      notifyToast(
+  const handleCancelRun = (runId: string) =>
+    runAction(
+      () => api.cancelWorkflowRun(runId),
+      (response) => [
         "info",
         t("Queued shots cancelled"),
         t("{count} cancelled", { count: response.cancelled_job_ids.length }),
-      );
-    } catch (error) {
-      notifyToast(
-        "error",
-        t("Could not cancel run"),
-        errorMessage(error, locale),
-      );
-    }
-  };
+      ],
+      t("Could not cancel run"),
+    );
 
   const handleDeleteRun = async (runId: string) => {
     try {
       await api.deleteWorkflowRun(runId);
-      setRuns((prev) => {
-        const next = prev.filter((item) => item.id !== runId);
-        if (selectedRunId === runId) {
-          const fallback = next[0]?.id ?? null;
-          setSelectedRunId(fallback);
-          writeStoredWorkflowRunId(fallback);
-        }
-        return next;
-      });
+      removeRun(runId);
       notifyToast("info", t("Run deleted"));
     } catch (error) {
       notifyToast(
@@ -535,9 +425,9 @@ export function WorkflowsView({
         </div>
       </header>
 
-      {catalogError && tab === "wizard" && (
+      {catalogError !== null && tab === "wizard" && (
         <p className="workflow-inline-error" role="alert">
-          {catalogError}
+          {errorMessage(catalogError, locale)}
         </p>
       )}
 
@@ -554,7 +444,8 @@ export function WorkflowsView({
             enhancementPresets={enhancementPresets}
             outputSide={outputSide}
             categories={categories}
-            toggleLabels={toggleLabels}
+            toggleLabels={limits?.toggle_labels ?? {}}
+            editResolution={limits?.edit_resolution ?? null}
             recentReferences={recentReferences}
             stagedImageIds={stagedImageIds}
             onClearStagedImages={() => setStagedImageIds([])}
@@ -619,11 +510,8 @@ export function WorkflowsView({
           loadingDetail={detailLoading}
           modelBackends={modelBackends}
           enhancementPresets={enhancementPresets}
-          onSelectRun={handleSelectRun}
-          onRefresh={() => {
-            void loadRuns();
-            if (selectedRunId) void loadRunDetail(selectedRunId);
-          }}
+          onSelectRun={selectRun}
+          onRefresh={refreshRuns}
           onRetryItem={handleRetryItem}
           onRetryFailed={handleRetryFailed}
           onPromoteItems={handlePromoteItems}

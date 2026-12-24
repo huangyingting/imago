@@ -30,9 +30,9 @@ from torch import Tensor
 
 from . import color_match as color_match_mod, image_ops
 from .backends.base import RefineSettings, RenderInputs, RenderRequest
-from .backends.registry import UnknownBackend, descriptor_for, resolve_backend
+from .backends.registry import descriptor_for, resolve_backend
 from .backends.render_planning import guidance_plan
-from .bundles import BundleError, backend_for_model
+from .bundles import descriptor_for_model
 from .limits import MAX_PROMPT_LENGTH, MAX_SEED
 from .planning import resolve_execution_plan
 from .region_detection import InvalidRegionRequest, decode_mask_data_url
@@ -385,21 +385,27 @@ def composite_redrawn_crop(
     return result
 
 
-#: Reference modes that redraw a region, by redraw mode, in preference order:
-#: an identity redraw falls back to an instruction editor told which image
-#: carries the identity.
-_REGION_REFERENCE_MODES = {"edit": ("instruction",), "identity": ("identity", "instruction")}
+#: The redraw modes a reference mode serves.
+_REGION_REFERENCE_MODES = ("edit", "identity")
 
 
 def _region_mode(descriptor: Any, mode: str) -> Any:
     """The reference mode ``descriptor`` redraws a region with in redraw
-    ``mode``: the image being edited fills its first role and an added
-    reference its second. ``None`` when it has none."""
-    return next(
-        (found for mode_id in _REGION_REFERENCE_MODES.get(mode, ())
-         if (found := descriptor.reference_mode(mode_id)) is not None),
-        None,
-    )
+    ``mode``: the image being edited fills its first image role, and an
+    identity redraw's reference photo its second. An edit takes a free-form
+    edit of the source; an identity redraw prefers a mode that conditions on
+    the subject directly over an instruction editor told which image carries
+    the identity. ``None`` when it has none."""
+    edits = [found for found in descriptor.reference_modes if found.task == "edit"]
+    if mode == "edit":
+        return next((found for found in edits if found.free_form), None)
+    if mode == "identity":
+        return next(
+            (found for found in sorted(edits, key=lambda found: found.source_canvas)
+             if len(found.image_roles) >= 2),
+            None,
+        )
+    return None
 
 
 def supported_modes_for_descriptor(descriptor: Any) -> list[str]:
@@ -419,10 +425,8 @@ def redraw_capabilities(
     recommended: dict[str, str | None] = {mode: None for mode in REDRAW_MODES}
 
     for model_name in installed_models:
-        try:
-            backend_id = backend_for_model(model_root, model_name)
-            descriptor = descriptor_for(backend_id)
-        except (BundleError, UnknownBackend, FileNotFoundError):
+        descriptor = descriptor_for_model(model_root, model_name)
+        if descriptor is None:
             # A checkpoint no backend renders is not a redraw model.
             continue
         modes = supported_modes_for_descriptor(descriptor)
@@ -451,16 +455,16 @@ def redraw_capabilities(
 
     # Prefer models that declare dedicated edit / identity reference modes.
     recommended["edit"] = next((m["model"] for m in models_info if "edit" in m["modes"]), None)
-    recommended["identity"] = (
-        next(
-            (
-                m["model"]
-                for m in models_info
-                if descriptor_for(m["backend"]).reference_mode("identity") is not None
-            ),
-            None,
-        )
-        or next((m["model"] for m in models_info if "identity" in m["modes"]), None)
+    # A mode conditioning on the subject directly beats an instruction editor.
+    recommended["identity"] = next(
+        (
+            m["model"]
+            for m in sorted(
+                (m for m in models_info if "identity" in m["modes"]),
+                key=lambda m: _region_mode(descriptor_for(m["backend"]), "identity").source_canvas,
+            )
+        ),
+        None,
     )
 
     return {
@@ -490,9 +494,9 @@ def _resolve_region_prompt(
 
     region_mode = _region_mode(descriptor, "identity") if descriptor is not None else None
     if spec.mode == "identity" and region_mode is not None:
-        if region_mode.id != "identity":
-            # Instruction-edit backend acting as identity rescue: explicitly
-            # reference image 1 (cropped scene) and image 2 (identity photo).
+        if region_mode.source_canvas:
+            # An instruction editor acting as identity rescue: cite image 1
+            # (the cropped scene) and image 2 (the identity photo).
             img1 = region_mode.cite(1, "image 1")
             img2 = region_mode.cite(2, "image 2")
             base_instruction = (
@@ -692,8 +696,9 @@ def redraw_regions(
             if not model_name:
                 raise InvalidRedrawRequest(f"no installed model supports redraw mode {mode!r}")
 
-            backend_id = backend_for_model(config.model_root, model_name)
-            descriptor = descriptor_for(backend_id)
+            descriptor = descriptor_for_model(config.model_root, model_name)
+            if descriptor is None:
+                raise InvalidRedrawRequest(f"model {model_name!r} is not recognized by any installed backend")
             if mode not in supported_modes_for_descriptor(descriptor):
                 raise InvalidRedrawRequest(
                     f"model {model_name!r} ({descriptor.display_name}) does not support {mode!r} redraw"

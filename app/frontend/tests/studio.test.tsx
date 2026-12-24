@@ -26,6 +26,7 @@ import {
 import { overlay, render } from "./harness";
 
 const STATUS: ServiceStatus = {
+  instance_id: "test",
   mode: "queue",
   state: "running",
   ready: true,

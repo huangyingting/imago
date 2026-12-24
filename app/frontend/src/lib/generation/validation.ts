@@ -567,6 +567,23 @@ function canvasError(
   return null;
 }
 
+/** The prompt rule alone (untranslated), which a queued line also meets
+ * when the rest of the form validated with another line. */
+export function promptError(
+  prompt: string,
+  editMode: string | undefined,
+  context: GenerationValidationContext,
+): string | undefined {
+  // A mode that supplies its own prompt runs without one.
+  if (!prompt && !referenceMode(context.backend, editMode)?.default_prompt) {
+    return "Enter a prompt to generate an image.";
+  }
+  if (context.limits && prompt.length > context.limits.max_prompt_length) {
+    return `Prompt must be at most ${context.limits.max_prompt_length.toLocaleString("en-US")} characters.`;
+  }
+  return undefined;
+}
+
 export function validateGenerationForm(
   values: GenerationFormValues,
   locale: Locale = "en-US",
@@ -581,12 +598,8 @@ export function validateGenerationForm(
   const params: NonNullable<JobSubmission["params"]> = {};
   let control: JobReferences | undefined;
 
-  // A mode that supplies its own prompt runs without one.
-  if (!prompt && !referenceMode(context.backend, values.editMode)?.default_prompt) {
-    errors.prompt = "Enter a prompt to generate an image.";
-  } else if (limits && prompt.length > limits.max_prompt_length) {
-    errors.prompt = `Prompt must be at most ${limits.max_prompt_length.toLocaleString("en-US")} characters.`;
-  }
+  const promptProblem = promptError(prompt, values.editMode, context);
+  if (promptProblem) errors.prompt = promptProblem;
 
   params.acceleration_mode = values.accelerationMode;
   const workflow = values.workflow || "standard";

@@ -279,7 +279,7 @@ export function ImageDetailDrawer({
     if (!onRemix) return undefined;
     let live = true;
     void (async () => {
-      const defaults = api.cachedDefaults() ?? (await api.defaults());
+      const defaults = await api.currentDefaults();
       if (live) {
         setEditWorkflows(defaults.options.workflows.filter((item) => item.edit_mode && item.models.length > 0));
       }
@@ -296,7 +296,7 @@ export function ImageDetailDrawer({
     if (metadata?.draft !== true) return undefined;
     let live = true;
     void (async () => {
-      const defaults = api.cachedDefaults() ?? (await api.defaults());
+      const defaults = await api.currentDefaults();
       if (!live) return;
       const backends = defaults.options.model_backends;
       setRefineModels(defaults.options.enhancement.refinement_models.map((id) => ({
@@ -318,7 +318,7 @@ export function ImageDetailDrawer({
     try {
       // The Studio workflow names the edit mode; its model comes from the
       // installed workflows, which differ per node.
-      const defaults = api.cachedDefaults() ?? (await api.defaults());
+      const defaults = await api.currentDefaults();
       const workflow = defaults.options.workflows.find((item) => item.id === workflowId);
       const model = workflow?.models[0];
       const mode = workflow?.edit_mode;

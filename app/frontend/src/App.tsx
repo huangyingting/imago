@@ -37,6 +37,8 @@ import type { ComparisonFocus } from "./views/CompareView";
 import type { EditLaunch } from "./views/EditView";
 import type { GalleryFocus, GalleryUpdate } from "./views/GalleryView";
 import type { WorkflowFocus, WorkflowStagedImages } from "./views/WorkflowsView";
+import { useCoalescedRefresh } from "./hooks/useCoalescedRefresh";
+import { isActiveRunStatus, runCompletedCount } from "./features/workflows/domain";
 
 const FALLBACK_POLL_MS = 5_000;
 
@@ -78,31 +80,14 @@ export function serviceInstanceChanged(
   previous: ServiceStatus | null,
   next: ServiceStatus,
 ): boolean {
-  if (!previous) {
-    return false;
-  }
-  if (previous.instance_id || next.instance_id) {
-    return previous.instance_id !== next.instance_id;
-  }
-  return next.uptime_seconds + 30 < previous.uptime_seconds;
+  return previous !== null && previous.instance_id !== next.instance_id;
 }
 
-function comparisonRunId(job: Job): string | null {
-  const subdir = job.request.output?.subdir ?? job.effective?.output.subdir;
-  return /^comparisons\/([0-9a-f]{32})(?:\/|$)/.exec(subdir ?? "")?.[1]
-    ?? null;
-}
-
-function workflowRunId(job: Job): string | null {
-  const subdir = job.request.output?.subdir ?? job.effective?.output.subdir;
-  return /^workflows\/([0-9a-f]{32})(?:\/|$)/.exec(subdir ?? "")?.[1]
-    ?? null;
-}
-
-function editSessionId(job: Job): string | null {
-  const subdir = job.request.output?.subdir ?? job.effective?.output.subdir;
-  return /^edits\/([0-9a-f]{32})(?:\/|$)/.exec(subdir ?? "")?.[1]
-    ?? null;
+/** The comparison, workflow run or edit session a job renders for, by its output folder. */
+function ownerId(job: Job, owner: "comparisons" | "workflows" | "edits"): string | null {
+  const subdir = job.request.output?.subdir ?? job.effective?.output.subdir ?? "";
+  const match = /^(comparisons|workflows|edits)\/([0-9a-f]{32})(?:\/|$)/.exec(subdir);
+  return match?.[1] === owner ? match[2] : null;
 }
 
 export default function App() {
@@ -138,16 +123,12 @@ export default function App() {
   const [comparisonFocus, setComparisonFocus] =
     useState<ComparisonFocus | null>(null);
   const comparisonFocusSequence = useRef(0);
-  const comparisonRefreshInFlight = useRef(new Set<string>());
-  const comparisonRefreshPending = useRef(new Set<string>());
   const [workflowFocus, setWorkflowFocus] =
     useState<WorkflowFocus | null>(null);
   const workflowFocusSequence = useRef(0);
   const [workflowStagedImages, setWorkflowStagedImages] =
     useState<WorkflowStagedImages | null>(null);
   const workflowStagedSequence = useRef(0);
-  const workflowRefreshInFlight = useRef(new Set<string>());
-  const workflowRefreshPending = useRef(new Set<string>());
   const [studioRemix, setStudioRemix] =
     useState<PendingGenerationRemix | null>(null);
   const studioRemixSequence = useRef(0);
@@ -336,126 +317,77 @@ export default function App() {
     [handleRemix],
   );
 
-  const refreshComparisonNotification = useCallback((runId: string) => {
-    if (comparisonRefreshInFlight.current.has(runId)) {
-      comparisonRefreshPending.current.add(runId);
-      return;
+  const refreshComparisonNotification = useCoalescedRefresh(async (runId: string) => {
+    try {
+      const { run } = await api.comparison(runId);
+      const { progress } = run;
+      const terminal = progress.state === "succeeded" || progress.state === "failed";
+      const statePriority = terminal ? 2 : progress.state === "running" ? 1 : 0;
+      notify({
+        key: `comparison:${runId}`,
+        priority: progress.completed * 4 + statePriority,
+        tone: progress.state === "succeeded"
+          ? "success"
+          : progress.state === "failed"
+            ? "error"
+            : "progress",
+        title: progress.state === "succeeded"
+          ? t("Comparison ready")
+          : progress.state === "failed"
+            ? t("Comparison incomplete")
+            : t("Generating comparison"),
+        description: t("{completed} of {total} prompts rendered", {
+          completed: progress.completed,
+          total: progress.total,
+        }),
+        action: {
+          label: t("Compare"),
+          onSelect: () => handleOpenComparison(runId),
+        },
+      });
+    } catch (error) {
+      console.warn(`Could not refresh comparison ${runId}`, error);
     }
-    comparisonRefreshInFlight.current.add(runId);
-    const refresh = async () => {
-      try {
-        const { run } = await api.comparison(runId);
-        const { progress } = run;
-        const terminal = progress.state === "succeeded"
-          || progress.state === "failed";
-        const statePriority = terminal
-          ? 2
-          : progress.state === "running"
-            ? 1
-            : 0;
-        notify({
-          key: `comparison:${runId}`,
-          priority: progress.completed * 4 + statePriority,
-          tone: progress.state === "succeeded"
-            ? "success"
-            : progress.state === "failed"
-              ? "error"
-              : "progress",
-          title: progress.state === "succeeded"
-            ? t("Comparison ready")
-            : progress.state === "failed"
-              ? t("Comparison incomplete")
-              : t("Generating comparison"),
-          description: t("{completed} of {total} prompts rendered", {
-            completed: progress.completed,
-            total: progress.total,
-          }),
-          action: {
-            label: t("Compare"),
-            onSelect: () => handleOpenComparison(runId),
-          },
-        });
-      } catch (error) {
-        console.warn(`Could not refresh comparison ${runId}`, error);
-      } finally {
-        if (comparisonRefreshPending.current.delete(runId)) {
-          void refresh();
-        } else {
-          comparisonRefreshInFlight.current.delete(runId);
-        }
-      }
-    };
-    void refresh();
-  }, [handleOpenComparison, notify, t]);
+  });
 
-  const refreshWorkflowNotification = useCallback(
-    (runId: string) => {
-      if (workflowRefreshInFlight.current.has(runId)) {
-        workflowRefreshPending.current.add(runId);
-        return;
-      }
-      workflowRefreshInFlight.current.add(runId);
-      const refresh = async () => {
-        try {
-          const { run } = await api.workflowRun(runId);
-          const { counts: runCounts, status: runStatus } = run;
-          const completed =
-            runCounts.succeeded +
-            runCounts.failed +
-            runCounts.cancelled +
-            runCounts.missing;
-          const terminal =
-            runStatus === "completed" ||
-            runStatus === "completed_with_errors" ||
-            runStatus === "failed" ||
-            runStatus === "cancelled";
-          const statePriority = terminal
-            ? 2
-            : runStatus === "running"
-              ? 1
-              : 0;
-          notify({
-            key: `workflow:${runId}`,
-            priority: completed * 4 + statePriority,
-            tone:
-              runStatus === "completed"
-                ? "success"
-                : runStatus === "failed" || runStatus === "completed_with_errors"
-                  ? "error"
-                  : runStatus === "cancelled"
-                    ? "info"
-                    : "progress",
-            title:
-              runStatus === "completed"
-                ? t("Workflow ready")
-                : runStatus === "failed" || runStatus === "completed_with_errors"
-                  ? t("Workflow finished with errors")
-                  : runStatus === "cancelled"
-                    ? t("Workflow cancelled")
-                    : t("Running workflow"),
-            description: t("{completed} of {total} shots rendered", {
-              completed,
-              total: runCounts.total,
-            }),
-            action: {
-              label: t("View run"),
-              onSelect: () => handleOpenWorkflow(runId),
-            },
-          });
-        } catch (error) {
-          console.warn(`Could not refresh workflow run ${runId}`, error);
-        } finally {
-          if (workflowRefreshPending.current.delete(runId)) {
-            void refresh();
-          } else {
-            workflowRefreshInFlight.current.delete(runId);
-          }
-        }
-      };
-      void refresh();
-    },
-    [handleOpenWorkflow, notify, t],
-  );
+  const refreshWorkflowNotification = useCoalescedRefresh(async (runId: string) => {
+    try {
+      const { run } = await api.workflowRun(runId);
+      const { status: runStatus } = run;
+      const completed = runCompletedCount(run);
+      const statePriority = !isActiveRunStatus(runStatus) ? 2 : runStatus === "running" ? 1 : 0;
+      notify({
+        key: `workflow:${runId}`,
+        priority: completed * 4 + statePriority,
+        tone:
+          runStatus === "completed"
+            ? "success"
+            : runStatus === "failed" || runStatus === "completed_with_errors"
+              ? "error"
+              : runStatus === "cancelled"
+                ? "info"
+                : "progress",
+        title:
+          runStatus === "completed"
+            ? t("Workflow ready")
+            : runStatus === "failed" || runStatus === "completed_with_errors"
+              ? t("Workflow finished with errors")
+              : runStatus === "cancelled"
+                ? t("Workflow cancelled")
+                : t("Running workflow"),
+        description: t("{completed} of {total} shots rendered", {
+          completed,
+          total: run.counts.total,
+        }),
+        action: {
+          label: t("View run"),
+          onSelect: () => handleOpenWorkflow(runId),
+        },
+      });
+    } catch (error) {
+      console.warn(`Could not refresh workflow run ${runId}`, error);
+    }
+  });
 
   const handleJobEvent = useCallback(
     (event: JobEvent) => {
@@ -476,16 +408,16 @@ export default function App() {
       if (!job || event.event === "cancelled") {
         if (job) {
           setAcceptedJobs((current) => current.filter((item) => item.id !== job.id));
-          const runId = comparisonRunId(job);
+          const runId = ownerId(job, "comparisons");
           if (runId) {
             refreshComparisonNotification(runId);
           }
-          const wfRunId = workflowRunId(job);
+          const wfRunId = ownerId(job, "workflows");
           if (wfRunId) {
             setWorkflowsVersion((version) => version + 1);
             refreshWorkflowNotification(wfRunId);
           }
-          const sessionId = editSessionId(job);
+          const sessionId = ownerId(job, "edits");
           if (sessionId) {
             setEditSessionsVersion((version) => version + 1);
           }
@@ -494,18 +426,18 @@ export default function App() {
         return;
       }
       setAcceptedJobs((current) => rememberJob(current, job));
-      const runId = comparisonRunId(job);
+      const runId = ownerId(job, "comparisons");
       if (runId) {
         refreshComparisonNotification(runId);
         return;
       }
-      const wfRunId = workflowRunId(job);
+      const wfRunId = ownerId(job, "workflows");
       if (wfRunId) {
         setWorkflowsVersion((version) => version + 1);
         refreshWorkflowNotification(wfRunId);
         return;
       }
-      const sessionId = editSessionId(job);
+      const sessionId = ownerId(job, "edits");
       if (sessionId) {
         setEditSessionsVersion((version) => version + 1);
         const notificationKey = `edit:${job.id}`;
@@ -626,10 +558,9 @@ export default function App() {
     }
   }, [acceptStatus, fallback.data]);
 
+  // Only the polled status reports disk usage; live status events do not.
   const storage = usePolling({load: loadStatus, intervalMs: 60_000});
-  useEffect(() => {
-    if (storage.data?.storage) setStatus((current) => current ? {...current, storage: storage.data!.storage} : current);
-  }, [storage.data]);
+  const diskWarning = storage.data?.storage?.some((entry) => entry.level !== "ok") ?? false;
 
   useEffect(() => prefetchViewsWhenIdle(), []);
 
@@ -662,6 +593,7 @@ export default function App() {
       status={
         <StatusBar
           status={status}
+          diskWarning={diskWarning}
           streamState={stream.state}
           counts={counts}
           queueOpen={queueOpen}

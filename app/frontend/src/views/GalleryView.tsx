@@ -45,6 +45,7 @@ import {
 import { isEditableTarget } from "../lib/keyboard";
 import type { ImageOrigin, ImageRecord } from "../types/api";
 import { readStored, writeStored } from "../lib/storage";
+import { downloadBlob } from "../lib/download";
 
 export interface GalleryFocus {
   /** Absolute path reported by the job that produced the image. */
@@ -132,6 +133,8 @@ function GalleryViewComponent({
   onNotify,
 }: GalleryViewProps) {
   const { locale, t } = useI18n();
+  const localeRef = useRef(locale);
+  localeRef.current = locale;
   const [images, setImages] = useState<ImageRecord[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -723,7 +726,7 @@ function GalleryViewComponent({
           title: missing
             ? t("Image no longer available")
             : t("Could not open image"),
-          description: missing ? undefined : errorMessage(cause, locale),
+          description: missing ? undefined : errorMessage(cause, localeRef.current),
         });
         onFocusHandled?.(focus.token);
       });
@@ -862,15 +865,7 @@ function GalleryViewComponent({
     setBulkBusy("download");
     try {
       const archive = await api.archiveImages(ids);
-      const url = URL.createObjectURL(archive);
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = `imago-images-${ids.length}.zip`;
-      document.body.append(anchor);
-      anchor.click();
-      anchor.remove();
-      // Revoking straight away can cancel the download in some browsers.
-      window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
+      downloadBlob(archive, `imago-images-${ids.length}.zip`);
       onNotify({
         tone: "success",
         title: t(

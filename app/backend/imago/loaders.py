@@ -608,6 +608,9 @@ def _shared_lora_collection(manifest: Path, lora_root: Path) -> dict[str, Any]:
     collection = _parse_lora_collection(manifest, lora_root)
     if metadata_bytes is not None:
         _apply_lora_collection_metadata(metadata, collection)
+    for item in collection["items"]:
+        # Trigger words are optional unless the metadata says otherwise.
+        item.setdefault("trigger_policy", "optional")
     for stale in [k for k in _LORA_COLLECTION_CACHE if k[:2] == key[:2]]:
         _LORA_COLLECTION_CACHE.pop(stale)
     _LORA_COLLECTION_CACHE.put(key, collection)

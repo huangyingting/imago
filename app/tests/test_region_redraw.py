@@ -589,3 +589,27 @@ def test_region_edits_key_references_by_their_pixels_and_fill_the_modes_declared
     assert seen[0] != seen[1]
     assert configs[0].reference_mode == "instruction"
     assert [role for role, _, _ in configs[0].references] == [descriptor.reference_mode("instruction").roles[0].role]
+
+
+def test_region_modes_follow_what_each_reference_mode_declares():
+    """An edit region takes a free-form edit of the source; an identity
+    region a mode taking a second image, one conditioning on the subject
+    directly before an instruction editor."""
+    from imago.backends.registry import registered_descriptors
+    from imago.region_redraw import _region_mode, supported_modes_for_descriptor
+
+    found = {
+        descriptor.backend_id: (
+            supported_modes_for_descriptor(descriptor),
+            getattr(_region_mode(descriptor, "identity"), "id", None),
+        )
+        for descriptor in registered_descriptors()
+    }
+    assert found == {
+        "ideogram46": (["refine", "edit", "identity"], "instruction"),
+        "krea2": (["refine", "identity"], "identity"),
+        "moss_image": (["refine"], None),
+        "moss_image_dmd": ([], None),
+        "qwen_image": (["refine", "edit", "identity"], "instruction"),
+        "z_image": (["refine"], None),
+    }

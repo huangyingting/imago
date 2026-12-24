@@ -336,7 +336,7 @@ def _run_controlled_target(
     )
     samples = pipe._run_sample(
         make_denoiser, target_latent, seed=seed, steps=steps, sampler_name=sampler,
-        scheduler=scheduler, denoise=1.0, disable_pbar=False, latent_is_empty=True,
+        scheduler=scheduler, denoise=1.0, latent_is_empty=True,
         runtime_adapter_windows=windows,
     )
     return pipe.decode_vae(samples, degrid=degrid), depth

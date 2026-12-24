@@ -8,11 +8,9 @@ import sqlite3
 from typing import Any
 
 from ..image_catalog import ImageNotFoundError, InvalidImageRequest
-from ..image_description import CONTENT_TYPES_BY_FORMAT
 from ..identity_references import InvalidIdentityReference
 from ..jobs import JobNotFoundError
 from ..job_requests import InvalidJobRequest, SubmittedJobSchemaError
-from ..backends.base import BACKEND_TOGGLES, FEATURE_SETTINGS
 from ..workflow_templates import (
     TEMPLATE_CATEGORIES,
     InvalidWorkflowRunRequest,
@@ -41,15 +39,14 @@ from . import requires
 
 
 def catalog_vocabulary() -> dict[str, Any]:
-    """The bounds, template categories (in display order) and backend toggle
-    labels the template catalog publishes."""
+    """The bounds and template categories (in display order) the template
+    catalog publishes."""
     return {
         # The most images one template slot may take.
         "max_slot_items": MAX_RUN_ITEMS,
         # Bounds of a requested output width or height.
         "output_side": {"min": MIN_OUTPUT_SIDE, "max": MAX_OUTPUT_SIDE},
         "categories": [{"id": category, "label": label} for category, label in TEMPLATE_CATEGORIES],
-        "toggle_labels": {name: FEATURE_SETTINGS[name].label for name in BACKEND_TOGGLES},
     }
 
 class WorkflowRoutes:
@@ -510,13 +507,7 @@ class WorkflowRoutes:
             return None
         try:
             record = self.catalog.resolve_output_path(job.result_paths[0])
-            content_type = CONTENT_TYPES_BY_FORMAT.get(record.image_format.upper())
-            if content_type is None:
-                return None
-            data = record.path.read_bytes()
-            if kind == "source":
-                return self.identity_references.put_edit(data, content_type, "source")
-            return self.identity_references.put(data, content_type)
+            return self.identity_references.put_file(record.path, "source" if kind == "source" else None)
         except (ImageNotFoundError, InvalidImageRequest, InvalidIdentityReference, OSError):
             return None
 
@@ -541,7 +532,7 @@ class WorkflowRoutes:
             )
             return
 
-        items = list(run.get("items") or ())
+        items = list(run["items"])
         if selected_indices is not None:
             if any(idx >= len(items) for idx in selected_indices):
                 self._error(
@@ -640,17 +631,7 @@ class WorkflowRoutes:
         for image_id in deduped_ids:
             try:
                 record = self.catalog.get(image_id)
-                content_type = CONTENT_TYPES_BY_FORMAT.get(
-                    record.image_format.upper()
-                )
-                if content_type is None:
-                    skipped_ids.append(image_id)
-                    continue
-                data = record.path.read_bytes()
-                if kind in {"source", "mask"}:
-                    ref = self.identity_references.put_edit(data, content_type, kind)
-                else:
-                    ref = self.identity_references.put(data, content_type)
+                ref = self.identity_references.put_file(record.path, kind if kind in {"source", "mask"} else None)
             except (
                 ImageNotFoundError,
                 InvalidImageRequest,

@@ -12,6 +12,7 @@ from ..lru import LruCache
 from .base import AssetCheckingBackend, BackendDescriptor, ExpansionPrompt, LoraBackend, ModelBackend, ModelSetting
 from .descriptors import BUILTIN_DESCRIPTORS
 from ..loaders import LORA_COLLECTION_MANIFEST, resolve_model
+from ..state import file_identity
 
 if TYPE_CHECKING:
     from ..planning import ExecutionPlan
@@ -194,14 +195,6 @@ def validate_bundle(model_root: str, bundle) -> None:
 _VALID_LORAS: LruCache[tuple, Path] = LruCache(4096)
 
 
-def _file_identity(path: str | Path) -> tuple | None:
-    try:
-        stat = Path(path).stat()
-    except OSError:
-        return None
-    return (str(path), stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns)
-
-
 def validate_lora(
     backend_id: str, name: str, model_root: str, *, model_path: str | Path | None = None,
 ) -> Path:
@@ -215,8 +208,8 @@ def validate_lora(
     lora = Path(resolve_model("loras", name, model_root))
     key = (
         backend_id, name, model_root,
-        _file_identity(lora), _file_identity(lora.parent / LORA_COLLECTION_MANIFEST),
-        None if model_path is None else _file_identity(model_path),
+        file_identity(lora), file_identity(lora.parent / LORA_COLLECTION_MANIFEST),
+        None if model_path is None else file_identity(model_path),
     )
     cached = _VALID_LORAS.get(key) if key[3] is not None else None
     if cached is not None:

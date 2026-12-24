@@ -339,6 +339,16 @@ class ReferenceMode:
         return next((item for item in self.roles if item.role == name), None)
 
     @property
+    def image_roles(self) -> tuple[ImageRole, ...]:
+        """The roles that take images (not masks), in declared order."""
+        return tuple(role for role in self.roles if not role.mask)
+
+    @property
+    def free_form(self) -> bool:
+        """Whether the mode edits the source image as a prompt instructs."""
+        return self.source_canvas and not self.default_prompt
+
+    @property
     def instructs(self) -> bool:
         """Whether the prompt instructs an operation on the source rather
         than describing a picture, so prompt styles do not wrap it."""
@@ -947,6 +957,26 @@ class BackendDescriptor:
     def takes(self, name: str) -> bool:
         """Whether the backend implements feature ``name`` or honours the toggle."""
         return name in self.features or name in self.backend_params
+
+    def toggle_settings(
+        self, base: Mapping[str, Any] | None, requested: object, *, field: str, error: type[Exception],
+    ) -> dict[str, bool]:
+        """The backend toggles a request sets: ``base``'s, overridden by the
+        ``requested`` object's, keeping those this backend honours. ``error``
+        names ``field`` for a malformed or unknown toggle."""
+        merged = {name: bool(value) for name, value in (base or {}).items() if name in self.backend_params}
+        if requested is None:
+            return merged
+        if not isinstance(requested, Mapping):
+            raise error(f"{field} must be an object")
+        for name, value in requested.items():
+            if name not in BACKEND_TOGGLES:
+                raise error(f"unknown backend toggle: {name}")
+            if value is not None and not isinstance(value, bool):
+                raise error(f"{field}.{name} must be a boolean")
+            if name in self.backend_params:
+                merged[name] = bool(value)
+        return merged
 
     def settings_it_lacks(self) -> dict[str, Any]:
         """The configuration turning off every feature and toggle the backend

@@ -142,8 +142,8 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Enter a fixed seed or click Random for fresh texture per render.":
     "填固定种子可复现，点「随机」则每次生成全新微纹理。",
   "Compute acceleration": "计算加速",
-  "Standard uses lossless compute precision. INT8 Turbo enables dynamic ConvRot INT8 and INT8 attention across DiT and SeedVR2 for ~2x faster inference on A100/Ampere+ GPUs.":
-    "标准模式保持无损计算精度；INT8 加速（方案B）对 DiT 与 SeedVR2 启用动态 ConvRot INT8 与 INT8 注意力，在 A100 等 GPU 上推理提速约 2×，跨模型通用。",
+  "Standard uses lossless compute precision. INT8 Turbo runs the DiT and SeedVR2 linears in dynamic ConvRot INT8, and their attention in INT8 on GPUs where that is faster, for quicker inference.":
+    "标准模式保持无损计算精度；INT8 加速以动态 ConvRot INT8 运行 DiT 与 SeedVR2 的线性层，并在 INT8 注意力更快的 GPU 上启用它，以加快推理。",
   "Refine model": "精修模型",
   "Refine strength": "精修强度",
   "Advanced redraw settings": "高级重绘参数",

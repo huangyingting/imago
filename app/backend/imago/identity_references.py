@@ -17,6 +17,7 @@ from PIL import Image, ImageOps
 
 from .limits import ID_PATTERN
 from .image_description import (
+    CONTENT_TYPES_BY_FORMAT,
     MAX_IMAGE_PIXELS,
     MAX_UPLOAD_BYTES,
     SUPPORTED_CONTENT_TYPES,
@@ -171,6 +172,22 @@ class IdentityReferenceStore:
         normalized, source_size, quality = self._normalize(data, content_type)
         return self._store(normalized, source_size, quality=quality)
 
+    def put_file(self, path: Path, kind: str | None = None, *, max_side: int | None = None) -> IdentityReference:
+        """Store an image file (a gallery image or a job output) as a
+        reference, or as an edit ``kind`` upload, in the format it holds."""
+        try:
+            with Image.open(path) as opened:
+                image_format = opened.format
+        except (OSError, Image.UnidentifiedImageError) as exc:
+            raise InvalidIdentityReference(f"image could not be read: {exc}") from exc
+        content_type = CONTENT_TYPES_BY_FORMAT.get(image_format or "")
+        if content_type is None:
+            raise InvalidIdentityReference(f"unsupported image format {image_format!r}")
+        data = path.read_bytes()
+        if kind is None:
+            return self.put(data, content_type)
+        return self.put_edit(data, content_type, kind, max_side=max_side)
+
     def put_edit(
         self,
         data: bytes,
@@ -240,10 +257,7 @@ class IdentityReferenceStore:
                     temporary.write_bytes(normalized)
             else:
                 os.utime(path)
-            protected = {reference_id}
-            if self._protected_reference_ids is not None:
-                protected.update(self._protected_reference_ids())
-            self._prune_locked(protected)
+            self._prune_locked(reference_id)
         with Image.open(io.BytesIO(normalized)) as image:
             width, height = image.size
         return IdentityReference(
@@ -271,14 +285,19 @@ class IdentityReferenceStore:
         candidates.sort(key=lambda item: (item[0], item[1].name), reverse=True)
         return candidates
 
-    def _prune_locked(self, protected: set[str]) -> None:
-        """Bound reusable history while preserving active job inputs."""
+    def _prune_locked(self, stored_id: str) -> None:
+        """Bound reusable history while preserving ``stored_id`` and active
+        job inputs, which are only gathered once the bound is passed."""
 
         candidates = self._stored_newest_first()
+        if len(candidates) <= MAX_STORED_REFERENCES:
+            return
         retained = {
             path.stem for _modified, path in candidates[:MAX_STORED_REFERENCES]
         }
-        retained.update(protected)
+        retained.add(stored_id)
+        if self._protected_reference_ids is not None:
+            retained.update(self._protected_reference_ids())
         for _modified, path in candidates:
             if path.stem in retained:
                 continue

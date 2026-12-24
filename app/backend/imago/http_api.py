@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import contextlib
 import gzip
 import ipaddress
 import json
@@ -33,6 +32,7 @@ from .workflow_templates import (
     WorkflowTemplateNotFoundError,
     WorkflowTemplateStore,
 )
+from .run_store import RunStore
 from .workflow_runs import WorkflowRunStore, summarize_workflow_run
 from .edit_sessions import (
     EditSessionNotFoundError,
@@ -1474,6 +1474,11 @@ class HttpApiServer:
                 payload["counts"] = self.submitted_jobs.counts()
             except Exception:  # pragma: no cover - counts are advisory
                 logger.debug("job counts unavailable for event", exc_info=True)
+        if event == "cancelled":
+            # A run reads a job the queue dropped as cancelled, not missing.
+            for store in (self.workflow_runs, self.edit_sessions):
+                if store is not None and store.mark_cancelled(job.job_id, job.output_subdir):
+                    break
         self.events.publish("jobs", payload)
         if event in {"succeeded", "failed", "cancelled"}:
             self._prune_comparison_runs()
@@ -1643,17 +1648,9 @@ class HttpApiServer:
 
     def _jobs_by_id(self, job_ids: Iterable[Any]) -> dict[str, SubmittedJob]:
         """The submitted jobs among ``job_ids`` that still exist."""
-        found: dict[str, SubmittedJob] = {}
         if self.submitted_jobs is None:
-            return found
-        for job_id in job_ids:
-            if not isinstance(job_id, str) or job_id in found:
-                continue
-            try:
-                found[job_id] = self.submitted_jobs.get(job_id)
-            except JobNotFoundError:
-                continue
-        return found
+            return {}
+        return self.submitted_jobs.get_many(job_ids)
 
     def _catalog_image(self, output_path: str) -> dict[str, Any] | None:
         """A job output's catalog record, or None when it is not in the catalog."""
@@ -1684,7 +1681,7 @@ class HttpApiServer:
         include_items: bool,
     ) -> dict[str, Any]:
         job_ids: list[str | None] = []
-        for item in run.get("items") or ():
+        for item in run["items"]:
             job_ids.append(item.get("job_id"))
             job_ids.extend(item.get("promote_job_ids") or ())
         return summarize_workflow_run(
@@ -1743,32 +1740,22 @@ class HttpApiServer:
         shutil.rmtree(run_directory)
         return True
 
-    def _prune_workflow_runs(self) -> None:
-        """Drop the oldest workflow runs beyond the retained count once their
-        jobs have left the queue; their images stay in the gallery."""
+    def _prune_runs(self, store: RunStore) -> None:
+        """Drop the oldest runs of ``store`` beyond its retained count once
+        their jobs have left the queue; their images stay in the gallery."""
         if self.submitted_jobs is None:
             return
         try:
-            candidates = self.workflow_runs.retention_candidates(self.submitted_jobs.active_job_ids())
-            for run_id in candidates:
-                with contextlib.suppress(WorkflowRunNotFoundError):
-                    self.workflow_runs.delete(run_id)
+            for run_id in store.retention_candidates(self.submitted_jobs.active_job_ids()):
+                store.delete_idle(run_id)
         except (OSError, sqlite3.DatabaseError):
-            logger.exception("workflow run retention cleanup failed")
+            logger.exception("%s retention cleanup failed", store.label)
+
+    def _prune_workflow_runs(self) -> None:
+        self._prune_runs(self.workflow_runs)
 
     def _prune_edit_sessions(self) -> None:
-        """Drop the oldest edit sessions beyond retention once idle."""
-        if self.submitted_jobs is None:
-            return
-        try:
-            candidates = self.edit_sessions.retention_candidates(
-                self.submitted_jobs.active_job_ids()
-            )
-            for session_id in candidates:
-                with contextlib.suppress(EditSessionNotFoundError):
-                    self.edit_sessions.delete(session_id)
-        except (OSError, sqlite3.DatabaseError):
-            logger.exception("edit session retention cleanup failed")
+        self._prune_runs(self.edit_sessions)
 
     def _prune_comparison_runs(self) -> None:
         if self.submitted_jobs is None or self.job_config is None:
@@ -1784,14 +1771,12 @@ class HttpApiServer:
         for run_id in candidates:
             try:
                 with self._comparison_delete_lock:
-                    run = self.comparisons.get(run_id)
-                    if self.comparisons.job_ids(run) & self.submitted_jobs.active_job_ids():
+                    if self.comparisons.delete_idle(run_id) is None:
                         continue
                     catalog_changed = (
                         self._delete_comparison_output(run_id)
                         or catalog_changed
                     )
-                    self.comparisons.delete(run_id)
             except ComparisonNotFoundError:
                 continue
             except (OSError, sqlite3.DatabaseError):

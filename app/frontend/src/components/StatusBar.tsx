@@ -8,6 +8,8 @@ import { Tooltip } from "./Tooltip";
 
 interface StatusBarProps {
   status: ServiceStatus | null;
+  /** A storage volume the service writes to is running low. */
+  diskWarning: boolean;
   streamState: StreamState;
   counts: JobCounts | null;
   queueOpen: boolean;
@@ -20,6 +22,7 @@ interface StatusBarProps {
  */
 export function StatusBar({
   status,
+  diskWarning,
   streamState,
   counts,
   queueOpen,
@@ -85,7 +88,7 @@ export function StatusBar({
         ) : null}
       </span>
 
-      {status?.storage?.some((entry) => entry.level !== "ok") && <span className="status__stage status__stage--error"><CircleAlert size={12} aria-hidden="true" />{t("Disk space warning")}</span>}
+      {diskWarning && <span className="status__stage status__stage--error"><CircleAlert size={12} aria-hidden="true" />{t("Disk space warning")}</span>}
       {lane && (
         <span className="status__lane">
           <span>

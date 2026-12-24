@@ -18,6 +18,7 @@ from ...int8 import (
 from ...models.moss_image import MOSSImageTransformer
 from ...quantization import QuantizedCheckpoint, parse_quantized_checkpoint, strip_checkpoint_prefix
 from ...loaders import finalize_dit_quantization, load_quantized_into
+from ...state import file_identity
 
 logger = logging.getLogger(__name__)
 _DTYPES = {
@@ -136,15 +137,14 @@ def _model(checkpoint: QuantizedCheckpoint) -> MOSSImageTransformer:
 
 
 @lru_cache(maxsize=128)
-def _validate(path: Path, device: int, inode: int, size: int, mtime: int, ctime: int) -> tuple[int, int, int]:
-    del device, inode, size, mtime, ctime
+def _validate(path: Path, identity: tuple) -> tuple[int, int, int]:
+    del identity
     model = _model(_read(path, header_only=True))
     return model.config.latent_channels, model.config.text_dim, len(model.layers)
 
 
 def validate_checkpoint(path: Path) -> tuple[int, int, int]:
-    stat = path.stat()
-    return _validate(path, stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
+    return _validate(path, file_identity(path))
 
 
 def load_checkpoint(

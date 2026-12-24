@@ -37,10 +37,5 @@
   "output_side": {
     "max": 8192,
     "min": 64
-  },
-  "toggle_labels": {
-    "magic_prompt": "Magic Prompt",
-    "snapback": "Diff snapback",
-    "vae_degrid": "VAE degridding"
   }
 }

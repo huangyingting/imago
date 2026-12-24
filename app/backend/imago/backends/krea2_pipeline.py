@@ -508,7 +508,6 @@ class Krea2Pipeline(ComponentRuntime):
             sampler_name=settings.sampler,
             scheduler=settings.scheduler,
             denoise=settings.denoise,
-            disable_pbar=True,
             latent_is_empty=False,
             negative_cond=negative,
         )
@@ -624,9 +623,11 @@ class Krea2Pipeline(ComponentRuntime):
             subject_boost_mask=subject_boost_mask,
             prepared_sources=prepared_sources,
         )
+        dit = self.dit
+
         def denoise(x: Tensor, sigma: Tensor) -> Tensor:
             output = edit.edit_forward(
-                self.dit,
+                dit,
                 x.to(self.dtype),
                 sigma.to(self.device).float(),
                 context,
@@ -653,9 +654,11 @@ class Krea2Pipeline(ComponentRuntime):
             prepared_sources=prepared_sources,
         )
 
+        dit = self.dit
+
         def denoise(x: Tensor, sigma: Tensor) -> Tensor:
             return style_reference.style_reference_forward(
-                self.dit,
+                dit,
                 x.to(self.dtype),
                 sigma.to(self.device).float(),
                 context,
@@ -674,7 +677,6 @@ class Krea2Pipeline(ComponentRuntime):
         sampler_name: str,
         scheduler: str,
         denoise: float,
-        disable_pbar: bool,
         latent_is_empty: bool,
         runtime_adapter_windows: tuple[RuntimeAdapterWindow, ...] = (),
     ) -> Tensor:
@@ -700,7 +702,6 @@ class Krea2Pipeline(ComponentRuntime):
                 sampler_name,
                 self.model_sampling,
                 seed=seed,
-                disable_pbar=disable_pbar,
             )
         return krea2_vae.process_latent_out(samples.float())
 
@@ -717,7 +718,6 @@ class Krea2Pipeline(ComponentRuntime):
         *,
         latent_is_empty: bool,
         denoise: float = 1.0,
-        disable_pbar: bool = False,
         prompt_adherence_strength: float = 0.0,
         prompt_adherence_text_scale: float = 1.0,
         negative_cond: Tensor | None = None,
@@ -758,7 +758,7 @@ class Krea2Pipeline(ComponentRuntime):
                 sampling.batch_item(cond, index, batch), sampling.batch_item(negative_cond, index, batch),
             ),
             latent[index : index + 1], seed=item_seed, steps=steps, sampler_name=sampler_name,
-            scheduler=scheduler, denoise=denoise, disable_pbar=disable_pbar,
+            scheduler=scheduler, denoise=denoise,
             latent_is_empty=latent_is_empty, runtime_adapter_windows=runtime_adapter_windows,
         ))
 
@@ -833,7 +833,6 @@ class Krea2Pipeline(ComponentRuntime):
         subject_boost: float = 1.0,
         scene_boost: float = 1.0,
         subject_boost_mask: Tensor | None = None,
-        disable_pbar: bool = False,
         prompt_adherence_strength: float = 0.0,
         prompt_adherence_text_scale: float = 1.0,
         source_cache_key: tuple | None = None,
@@ -885,7 +884,7 @@ class Krea2Pipeline(ComponentRuntime):
         return sampling.per_item(batch, seed, lambda index, item_seed: self._run_sample(
             make_denoiser_for(sampling.batch_item(cond, index, batch), sampling.batch_item(negative_cond, index, batch)),
             latent[index : index + 1], seed=item_seed, steps=steps, sampler_name=sampler_name,
-            scheduler=scheduler, denoise=1.0, disable_pbar=disable_pbar, latent_is_empty=True,
+            scheduler=scheduler, denoise=1.0, latent_is_empty=True,
         ))
 
     @torch.no_grad()
@@ -899,7 +898,6 @@ class Krea2Pipeline(ComponentRuntime):
         sampler_name: str,
         scheduler: str,
         *,
-        disable_pbar: bool = False,
         source_cache_key: tuple | None = None,
     ) -> Tensor:
         """Sample with the protocol expected by the Ostris style-reference LoRA."""
@@ -925,5 +923,5 @@ class Krea2Pipeline(ComponentRuntime):
 
         return self._run_sample(
             make_denoiser, latent, seed=seed, steps=steps, sampler_name=sampler_name,
-            scheduler=scheduler, denoise=1.0, disable_pbar=disable_pbar, latent_is_empty=True,
+            scheduler=scheduler, denoise=1.0, latent_is_empty=True,
         )

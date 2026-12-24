@@ -365,8 +365,6 @@ class _BrownianTreeNoiseSampler:
 
 # --- samplers -----------------------------------------------------------------------
 
-Denoiser = Callable[[Tensor, Tensor], Tensor]
-
 
 def _zero_step_flags(
     sigmas: Tensor,
@@ -676,6 +674,8 @@ def sample_dpmpp_2s_ancestral(
     del kwargs
     noise_sampler = default_noise_sampler(x, seed=seed)
     zero_steps = _zero_step_flags(sigmas, zero_steps)
+    # Read once, so no step waits on the device for a sigma.
+    host_sigmas = sigmas.tolist()
     s_in = x.new_ones([x.shape[0]])
     for i in trange(len(sigmas) - 1, disable=disable):
         sigma = sigmas[i]
@@ -687,7 +687,7 @@ def sample_dpmpp_2s_ancestral(
         sigma_down, alpha_ratio, noise_scale = _flow_ancestral_step(
             sigma, sigmas[i + 1], eta
         )
-        if float(sigma.detach()) >= 1.0:
+        if host_sigmas[i] >= 1.0:
             sigma_mid = sigma.new_tensor(0.9999)
         else:
             lambda_start = _flow_lambda(sigma)
@@ -909,8 +909,9 @@ def sample_sa_solver_pece(
     previous_tau = 0.0
     previous_noise: Tensor | float = 0.0
     predictions: list[Tensor] = []
-    lower_order_to_end = bool(float(sigmas[-1].detach()) == 0.0)
-
+    # Read once, so no step waits on the device for a sigma.
+    host_sigmas = sigmas.tolist()
+    lower_order_to_end = host_sigmas[-1] == 0.0
     for i in trange(len(sigmas) - 1, disable=disable):
         denoised = _denoise_step(model, predicted, sigmas[i], s_in, i, callback)
         predictions.append(denoised)
@@ -962,7 +963,7 @@ def sample_sa_solver_pece(
             continue
 
         sigma_next = sigmas[i + 1]
-        sigma_value = float(sigma_next.detach())
+        sigma_value = host_sigmas[i + 1]
         tau = 1.0 if tau_start >= sigma_value >= tau_end else 0.0
         current_lambdas = lambdas[
             i - predictor_used + 1:i + 1
@@ -1142,7 +1143,6 @@ def sample(
     sampler_name: str,
     model_sampling: FlowModelSampling,
     seed: int | None = None,
-    disable_pbar: bool = False,
     callback=None,
     **sampler_kwargs,
 ) -> Tensor:
@@ -1171,7 +1171,7 @@ def sample(
         x,
         sigmas,
         seed=seed,
-        disable=disable_pbar,
+        disable=True,
         callback=callback,
         zero_steps=zero_steps,
         model_sampling=model_sampling,

@@ -3697,6 +3697,7 @@ def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
                     "default_visible": True,
                     "sensitive": False,
                     "compatibility": {"base_models": ["krea2"]},
+                    "trigger_policy": "optional",
                     "families": ["krea2"],
                 }
             ],

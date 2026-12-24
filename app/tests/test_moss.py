@@ -950,25 +950,21 @@ def test_single_file_header_only_int8_is_validated_and_loaded(tmp_path):
     assert model.layers[0].proj.v.weight.dtype == torch.bfloat16
 
 
-def test_native_moss_padding_mask_batch_and_skipping():
+def test_native_moss_batch_and_skipping():
     torch.manual_seed(4)
     model = tiny_dit()
     latent, cond = torch.randn(2, 8, 2, 3), torch.randn(2, 5, 16)
-    mask = torch.tensor([[1, 1, 1, 0, 0], [1, 1, 1, 1, 1]], dtype=torch.bool)
     with torch.inference_mode():
-        output = model(latent, torch.tensor(800), cond, mask)
-        single = model(latent[:1], torch.tensor(800), cond[:1, :3])
-        cond[0, 3:] = 1e8
-        padded = model(latent, torch.tensor(800), cond, mask)
-        skipped = model(latent, torch.tensor(800), cond, mask, skip_layers=(1,))
+        output = model(latent, torch.tensor(800), cond)
+        single = model(latent[:1], torch.tensor(800), cond[:1])
+        skipped = model(latent, torch.tensor(800), cond, skip_layers=(1,))
     torch.testing.assert_close(output[:1], single)
-    torch.testing.assert_close(output, padded)
     assert torch.isfinite(output).all()
     assert not torch.allclose(output, skipped)
     with pytest.raises(ValueError, match="invalid layer"):
         model(latent, torch.tensor(800), cond, skip_layers=(22,))
     with pytest.raises(ValueError, match="valid text token"):
-        model(latent, torch.tensor(800), cond, torch.zeros_like(mask))
+        model(latent, torch.tensor(800), cond[:, :0])
 
 
 def test_native_moss_rope_preserves_fp32_and_checkpoint_keys(tmp_path):

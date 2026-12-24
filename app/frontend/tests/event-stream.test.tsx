@@ -310,7 +310,6 @@ describe("useEventStream", () => {
       vi.advanceTimersByTime(1_100);
     });
     expect(FakeEventSource.instances).toHaveLength(3);
-    expect(harness.current.attempts).toBe(2);
     harness.unmount();
   });
 

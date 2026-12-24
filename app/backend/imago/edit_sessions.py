@@ -23,15 +23,22 @@ from typing import TYPE_CHECKING, Any, Callable, Iterable, Mapping, Sequence
 
 from PIL import Image, ImageOps, UnidentifiedImageError
 
-from .backends.base import BACKEND_TOGGLES, BackendDescriptor, ReferenceMode
-from .backends.registry import UnknownBackend, descriptor_for
-from .bundles import BundleError, backend_for_model
+from .backends.base import BackendDescriptor, ReferenceMode
+
+from .bundles import descriptor_for_model
+from .prompt_tokens import render_prompt_tokens
 from .fields import bool_field, int_field, text_field, utc_now
-from .image_description import CONTENT_TYPES_BY_FORMAT
 from .image_output import ALPHA_OUTPUT_FORMAT
 from .image_quality import analyze_image_quality
 from .jobs import JobNotFoundError, SubmittedJob, SubmittedJobQueue
-from .limits import MAX_PROMPT_LENGTH, MAX_SEED as MAX_JOB_SEED
+from .limits import (
+    DEFAULT_EDIT_RESOLUTION,
+    ID_PATTERN,
+    MAX_EDIT_RESOLUTION,
+    MAX_PROMPT_LENGTH,
+    MAX_SEED as MAX_JOB_SEED,
+    MIN_EDIT_RESOLUTION,
+)
 from .metadata import read_generation_manifest
 from .output_paths import EDIT_OUTPUT_DIRECTORY
 from .run_store import RunStore
@@ -48,10 +55,6 @@ MAX_EDIT_SESSIONS = 100
 MAX_LISTED_EDIT_SESSIONS = 60
 MAX_SESSION_TITLE = 80
 MAX_TURNS_PER_SESSION = 80
-MAX_EXTRA_REFERENCES = 8
-DEFAULT_EDIT_RESOLUTION = 1536
-MIN_EDIT_RESOLUTION = 512
-MAX_EDIT_RESOLUTION = 2048
 #: Oversized photos (for example 4K images without a saved draft base) are
 #: Lanczos-downscaled to this longest side so every conversational edit turn
 #: stays fast and sharp while final 4K promotion handles high-res output.
@@ -59,8 +62,7 @@ MAX_EDIT_BASE_SIDE = 2048
 #: Maximum lineage hops walked when searching for a pre-upscale draft PNG.
 _MAX_RECOVERY_HOPS = 4
 
-_REF_ID_PATTERN = re.compile(r"^[0-9a-f]{32}$")
-_PLACEHOLDER_PATTERN = re.compile(r"\{\{\s*([a-z][a-z0-9_]*)\s*\}\}")
+_REF_ID_PATTERN = re.compile(ID_PATTERN)
 
 
 class InvalidEditSessionRequest(ValueError):
@@ -94,13 +96,6 @@ def _image_dimensions(path: Path) -> tuple[int, int]:
         ) from exc
 
 
-def _content_type_for_path(path: Path) -> str:
-    suffix = path.suffix.lower().lstrip(".")
-    if suffix == "jpg":
-        suffix = "jpeg"
-    return CONTENT_TYPES_BY_FORMAT.get(suffix, "image/png")
-
-
 def _edit_modes_for_descriptor(
     descriptor: BackendDescriptor,
     model: str,
@@ -114,13 +109,10 @@ def _edit_modes_for_descriptor(
 
 
 def _descriptor_for_model(model: str, base_config: WorkflowConfig) -> BackendDescriptor:
-    try:
-        backend_id = backend_for_model(base_config.model_root, model)
-        return descriptor_for(backend_id)
-    except (BundleError, UnknownBackend, ValueError) as exc:
-        raise InvalidEditSessionRequest(
-            f"model {model!r} is not recognized by any installed backend"
-        ) from exc
+    descriptor = descriptor_for_model(base_config.model_root, model)
+    if descriptor is None:
+        raise InvalidEditSessionRequest(f"model {model!r} is not recognized by any installed backend")
+    return descriptor
 
 
 def _resolve_model_and_mode(
@@ -153,7 +145,7 @@ def _resolve_model_and_mode(
                     f"(available: {supported})"
                 )
             return model, descriptor, chosen
-        return model, descriptor, next(filter(_free_form, modes), modes[0])
+        return model, descriptor, next((m for m in modes if m.free_form), modes[0])
 
     candidates: list[str] = []
     if installed_models:
@@ -177,7 +169,7 @@ def _resolve_model_and_mode(
             continue
         exact = (
             next((m for m in modes if m.id == mode_filter), None) if mode_filter is not None
-            else next(filter(_free_form, modes), None)
+            else next((m for m in modes if m.free_form), None)
         )
         if exact is not None:
             exact_matches.append((model, descriptor, exact))
@@ -196,34 +188,6 @@ def _resolve_model_and_mode(
         "no installed model supports conversational image editing"
         + (f" with mode {mode_filter!r}" if mode_filter else "")
     )
-
-
-def _free_form(mode: ReferenceMode) -> bool:
-    """Whether ``mode`` edits the source image as instructed, the edit a
-    conversation makes by default."""
-    return mode.source_canvas and not mode.default_prompt
-
-
-def _normalize_toggles(
-    raw_toggles: object,
-    descriptor: BackendDescriptor,
-    base: Mapping[str, bool] | None = None,
-) -> dict[str, bool]:
-    merged: dict[str, bool] = {}
-    if base:
-        for name, val in base.items():
-            if name in descriptor.backend_params:
-                merged[name] = bool(val)
-    if raw_toggles is None:
-        return merged
-    if not isinstance(raw_toggles, Mapping):
-        raise InvalidEditSessionRequest("toggles must be an object")
-    for name, val in raw_toggles.items():
-        if name not in BACKEND_TOGGLES:
-            raise InvalidEditSessionRequest(f"unknown backend toggle: {name}")
-        if name in descriptor.backend_params:
-            merged[name] = _bool(val, f"toggles.{name}")
-    return merged
 
 
 def _normalize_resolution(value: object, default: int = DEFAULT_EDIT_RESOLUTION) -> int:
@@ -252,11 +216,7 @@ def _compile_chat_prompt(
     for idx in range(1, total_refs + 1):
         tokens[f"ref{idx}"] = ref_mode.cite(idx, f"reference {idx}")
 
-    def replace_match(match: re.Match[str]) -> str:
-        key = match.group(1)
-        return tokens.get(key, match.group(0))
-
-    return _PLACEHOLDER_PATTERN.sub(replace_match, instruction).strip()
+    return render_prompt_tokens(instruction, tokens)
 
 
 def _assign_role_images(
@@ -266,7 +226,7 @@ def _assign_role_images(
 ) -> dict[str, list[str]]:
     """Map the primary canvas + optional extra references into the backend's
     declared non-mask :class:`ReferenceMode` roles."""
-    non_mask_roles = [role for role in ref_mode.roles if not role.mask]
+    non_mask_roles = ref_mode.image_roles
     if not non_mask_roles:
         raise InvalidEditSessionRequest(
             f"edit mode {ref_mode.id!r} declares no image roles"
@@ -276,23 +236,15 @@ def _assign_role_images(
     if not extra_ref_ids:
         return role_images
 
-    # Prefer the second non-mask role (e.g. "reference" or "scene"); otherwise
-    # append to the primary role if it allows multiple images (e.g. "style").
-    if len(non_mask_roles) >= 2:
-        secondary = non_mask_roles[1]
-        if secondary.max is not None and len(extra_ref_ids) > secondary.max:
-            raise InvalidEditSessionRequest(
-                f"edit mode {ref_mode.id!r} accepts at most {secondary.max} extra reference(s)"
-            )
-        role_images[secondary.role] = list(extra_ref_ids)
-        return role_images
-
-    max_primary = primary.max if primary.max is not None else 1 + MAX_EXTRA_REFERENCES
-    if 1 + len(extra_ref_ids) > max_primary:
+    # Extras fill the second image role (e.g. "reference"), or else the
+    # source's own role when it takes several images (e.g. "style").
+    target = non_mask_roles[1] if len(non_mask_roles) >= 2 else primary
+    budget = target.max if target is not primary else primary.max - 1
+    if len(extra_ref_ids) > budget:
         raise InvalidEditSessionRequest(
-            f"edit mode {ref_mode.id!r} accepts at most {max(0, max_primary - 1)} extra reference(s)"
+            f"edit mode {ref_mode.id!r} accepts at most {budget} extra reference(s)"
         )
-    role_images[primary.role].extend(extra_ref_ids)
+    role_images.setdefault(target.role, []).extend(extra_ref_ids)
     return role_images
 
 
@@ -413,12 +365,7 @@ def create_edit_session(
         )
         if recovered is not None:
             base_path, draft_job_id = recovered
-            stored = identity_references.put_edit(
-                base_path.read_bytes(),
-                _content_type_for_path(base_path),
-                kind="source",
-                max_side=MAX_EDIT_BASE_SIDE,
-            )
+            stored = identity_references.put_file(base_path, "source", max_side=MAX_EDIT_BASE_SIDE)
             source_ref_id = stored.reference_id
             source_width, source_height = stored.width, stored.height
             base_recovered = True
@@ -429,12 +376,7 @@ def create_edit_session(
             recovered_from_job_id = draft_job_id
             source_quality = dict(stored.quality) if stored.quality is not None else None
         else:
-            stored = identity_references.put_edit(
-                record.path.read_bytes(),
-                _content_type_for_path(record.path),
-                kind="source",
-                max_side=MAX_EDIT_BASE_SIDE,
-            )
+            stored = identity_references.put_file(record.path, "source", max_side=MAX_EDIT_BASE_SIDE)
             source_ref_id = stored.reference_id
             source_width, source_height = stored.width, stored.height
             source_downscaled = (
@@ -446,12 +388,7 @@ def create_edit_session(
         ref_path = identity_references.resolve(source_ref_id)
         original_width, original_height = _image_dimensions(ref_path)
         if max(original_width, original_height) > MAX_EDIT_BASE_SIDE:
-            stored = identity_references.put_edit(
-                ref_path.read_bytes(),
-                _content_type_for_path(ref_path),
-                kind="source",
-                max_side=MAX_EDIT_BASE_SIDE,
-            )
+            stored = identity_references.put_file(ref_path, "source", max_side=MAX_EDIT_BASE_SIDE)
             source_ref_id = stored.reference_id
             source_width, source_height = stored.width, stored.height
             source_downscaled = (
@@ -476,7 +413,7 @@ def create_edit_session(
         payload.get("reference_resolution"),
         DEFAULT_EDIT_RESOLUTION,
     )
-    toggles = _normalize_toggles(payload.get("toggles"), descriptor)
+    toggles = descriptor.toggle_settings(None, payload.get("toggles"), field="toggles", error=InvalidEditSessionRequest)
 
     raw_title = payload.get("title")
     title = (
@@ -548,7 +485,7 @@ def submit_edit_turn(
         )
 
     session = sessions.get(session_id)
-    turns = [dict(t) for t in (session.get("turns") or ())]
+    turns = [dict(t) for t in session["turns"]]
     if len(turns) >= MAX_TURNS_PER_SESSION:
         raise InvalidEditSessionRequest(
             f"edit session reached the limit of {MAX_TURNS_PER_SESSION} turns"
@@ -556,8 +493,8 @@ def submit_edit_turn(
 
     model, descriptor, ref_mode = _resolve_model_and_mode(
         base_config,
-        requested_model=payload.get("model", session.get("model")),
-        requested_mode=payload.get("mode", session.get("mode")),
+        requested_model=payload.get("model", session["model"]),
+        requested_mode=payload.get("mode", session["mode"]),
         installed_models=installed_models,
     )
 
@@ -592,7 +529,7 @@ def submit_edit_turn(
         if parent_idx is None:
             raise EditSessionNotFoundError(f"edit turn not found: {parent_turn_id}")
         parent = turns[parent_idx]
-        cached_ref = parent.get("result_reference_id")
+        cached_ref = parent["result_reference_id"]
         if isinstance(cached_ref, str) and cached_ref:
             try:
                 identity_references.resolve(cached_ref)
@@ -617,12 +554,7 @@ def submit_edit_turn(
             output_root = Path(base_config.job_output_dir).expanduser().resolve()
             if not output_path.is_relative_to(output_root) or not output_path.is_file():
                 raise InvalidEditSessionRequest("parent turn image is no longer on disk")
-            stored = identity_references.put_edit(
-                output_path.read_bytes(),
-                _content_type_for_path(output_path),
-                kind="source",
-                max_side=MAX_EDIT_BASE_SIDE,
-            )
+            stored = identity_references.put_file(output_path, "source", max_side=MAX_EDIT_BASE_SIDE)
             input_ref_id = stored.reference_id
             parent["result_reference_id"] = input_ref_id
             turns[parent_idx] = parent
@@ -630,10 +562,6 @@ def submit_edit_turn(
     raw_extra = payload.get("extra_reference_ids") or []
     if not isinstance(raw_extra, list):
         raise InvalidEditSessionRequest("extra_reference_ids must be a list")
-    if len(raw_extra) > MAX_EXTRA_REFERENCES:
-        raise InvalidEditSessionRequest(
-            f"extra_reference_ids may contain at most {MAX_EXTRA_REFERENCES} images"
-        )
     extra_ref_ids: list[str] = []
     for idx, item in enumerate(raw_extra):
         ref_id = _validate_ref_id(item, f"extra_reference_ids[{idx}]")
@@ -648,12 +576,10 @@ def submit_edit_turn(
 
     reference_resolution = _normalize_resolution(
         payload.get("reference_resolution"),
-        int(session.get("reference_resolution", DEFAULT_EDIT_RESOLUTION)),
+        session["reference_resolution"],
     )
-    toggles = _normalize_toggles(
-        payload.get("toggles"),
-        descriptor,
-        base=session.get("toggles"),
+    toggles = descriptor.toggle_settings(
+        session["toggles"], payload.get("toggles"), field="toggles", error=InvalidEditSessionRequest,
     )
 
     raw_seed = payload.get("seed")
@@ -664,7 +590,8 @@ def submit_edit_turn(
 
     steps: int | None = None
     if payload.get("steps") is not None:
-        steps = _int(payload["steps"], "steps", minimum=1, maximum=100)
+        # Bounds are the job's: the model's step range and canvas limits.
+        steps = _int(payload["steps"], "steps")
 
     is_draft = _bool(payload.get("draft", True), "draft")
     if ref_mode.alpha_output:
@@ -684,9 +611,9 @@ def submit_edit_turn(
         width = payload.get("width")
         height = payload.get("height")
         if width is not None:
-            params["width"] = _int(width, "width", minimum=256, maximum=4096)
+            params["width"] = _int(width, "width")
         if height is not None:
-            params["height"] = _int(height, "height", minimum=256, maximum=4096)
+            params["height"] = _int(height, "height")
 
     ref_payload: dict[str, Any] = {
         "mode": ref_mode.id,
@@ -793,7 +720,7 @@ def promote_edit_turn(
         )
 
     session = sessions.get(session_id)
-    turns = [dict(t) for t in (session.get("turns") or ())]
+    turns = [dict(t) for t in session["turns"]]
     turn_idx = next((i for i, t in enumerate(turns) if t.get("id") == turn_id), None)
     if turn_idx is None:
         raise EditSessionNotFoundError(f"edit turn not found: {turn_id}")
@@ -834,7 +761,7 @@ def promote_edit_turn(
         nonlocal updated_session, promoted_job
         promoted_job = staged[0]
         turn["promote_job_ids"] = [
-            *(turn.get("promote_job_ids") or ()),
+            *turn["promote_job_ids"],
             promoted_job.job_id,
         ]
         turns[turn_idx] = turn
@@ -877,23 +804,20 @@ def retry_edit_turn(
         )
 
     session = sessions.get(session_id)
-    turns = session.get("turns") or ()
+    turns = session["turns"]
     target = next((t for t in turns if t.get("id") == turn_id), None)
     if target is None:
         raise EditSessionNotFoundError(f"edit turn not found: {turn_id}")
 
     retry_payload: dict[str, Any] = {
         "instruction": target.get("instruction", ""),
-        "parent_turn_id": target.get("parent_turn_id"),
-        "extra_reference_ids": list(target.get("extra_reference_ids") or ()),
-        "model": payload.get("model", target.get("model", session.get("model"))),
-        "mode": target.get("mode", session.get("mode")),
-        "reference_resolution": target.get(
-            "reference_resolution",
-            session.get("reference_resolution", DEFAULT_EDIT_RESOLUTION),
-        ),
-        "toggles": dict(target.get("toggles") or {}),
-        "draft": bool(target.get("draft", True)),
+        "parent_turn_id": target["parent_turn_id"],
+        "extra_reference_ids": list(target["extra_reference_ids"]),
+        "model": payload.get("model", target["model"]),
+        "mode": target["mode"],
+        "reference_resolution": target["reference_resolution"],
+        "toggles": dict(target["toggles"]),
+        "draft": target["draft"],
         "retried_from_turn_id": turn_id,
     }
     if "seed" in payload and payload["seed"] is not None:
@@ -941,7 +865,7 @@ def summarize_edit_session(
     image_lookup: Callable[[str], dict[str, Any] | None] | None = None,
 ) -> dict[str, Any]:
     """Reconcile a persisted edit session against live jobs and catalog records."""
-    raw_turns = session.get("turns") or ()
+    raw_turns = session["turns"]
     chain_depths = _turn_chain_depths(raw_turns)
     active_count = 0
     succeeded_count = 0
@@ -952,7 +876,7 @@ def summarize_edit_session(
         job_id = turn.get("job_id")
         job = jobs_by_id.get(job_id) if isinstance(job_id, str) else None
         if job is None:
-            state = "missing"
+            state = "cancelled" if turn.get("cancelled") else "missing"
             result_paths: list[str] = []
             error = None
             finished_at = None
@@ -980,7 +904,7 @@ def summarize_edit_session(
                 latest_image = record
 
         promoted_jobs = []
-        for p_id in turn.get("promote_job_ids") or ():
+        for p_id in turn["promote_job_ids"]:
             pjob = jobs_by_id.get(p_id) if isinstance(p_id, str) else None
             if pjob is None:
                 continue
@@ -1011,32 +935,29 @@ def summarize_edit_session(
                 {
                     "id": turn["id"],
                     "index": turn["index"],
-                    "parent_turn_id": turn.get("parent_turn_id"),
-                    "retried_from_turn_id": turn.get("retried_from_turn_id"),
+                    "parent_turn_id": turn["parent_turn_id"],
+                    "retried_from_turn_id": turn["retried_from_turn_id"],
                     "chain_depth": chain_depths.get(str(turn["id"]), 1),
-                    "instruction": turn.get("instruction", ""),
-                    "compiled_prompt": turn.get("compiled_prompt", ""),
-                    "model": turn.get("model", session.get("model")),
-                    "mode": turn.get("mode", session.get("mode")),
-                    "reference_resolution": turn.get(
-                        "reference_resolution",
-                        session.get("reference_resolution", DEFAULT_EDIT_RESOLUTION),
-                    ),
-                    "steps": turn.get("steps"),
-                    "seed": turn.get("seed"),
-                    "toggles": turn.get("toggles", {}),
+                    "instruction": turn["instruction"],
+                    "compiled_prompt": turn["compiled_prompt"],
+                    "model": turn["model"],
+                    "mode": turn["mode"],
+                    "reference_resolution": turn["reference_resolution"],
+                    "steps": turn["steps"],
+                    "seed": turn["seed"],
+                    "toggles": turn["toggles"],
                     "draft": (
                         bool(job.config_snapshot.get("draft"))
                         if job is not None and isinstance(job.config_snapshot, Mapping)
-                        else bool(turn.get("draft", True))
+                        else turn["draft"]
                     ),
-                    "input_reference_id": turn.get("input_reference_id"),
-                    "extra_reference_ids": list(turn.get("extra_reference_ids") or ()),
-                    "result_reference_id": turn.get("result_reference_id"),
+                    "input_reference_id": turn["input_reference_id"],
+                    "extra_reference_ids": list(turn["extra_reference_ids"]),
+                    "result_reference_id": turn["result_reference_id"],
                     "job_id": job_id,
                     "state": state,
                     "error": error,
-                    "created_at": turn.get("created_at"),
+                    "created_at": turn["created_at"],
                     "finished_at": finished_at,
                     "outputs": outputs,
                     "promoted_jobs": promoted_jobs,
@@ -1047,16 +968,16 @@ def summarize_edit_session(
         "id": session["id"],
         "title": session["title"],
         "created_at": session["created_at"],
-        "updated_at": session.get("updated_at", session["created_at"]),
+        "updated_at": session["updated_at"],
         "source_reference_id": session["source_reference_id"],
-        "source_image_id": session.get("source_image_id"),
-        "source_width": session.get("source_width"),
-        "source_height": session.get("source_height"),
-        "original_width": session.get("original_width"),
-        "original_height": session.get("original_height"),
-        "base_recovered": bool(session.get("base_recovered", False)),
-        "source_downscaled": bool(session.get("source_downscaled", False)),
-        "recovered_from_job_id": session.get("recovered_from_job_id"),
+        "source_image_id": session["source_image_id"],
+        "source_width": session["source_width"],
+        "source_height": session["source_height"],
+        "original_width": session["original_width"],
+        "original_height": session["original_height"],
+        "base_recovered": session["base_recovered"],
+        "source_downscaled": session["source_downscaled"],
+        "recovered_from_job_id": session["recovered_from_job_id"],
         **(
             {"source_quality": session["source_quality"]}
             if session.get("source_quality") is not None
@@ -1064,10 +985,8 @@ def summarize_edit_session(
         ),
         "model": session["model"],
         "mode": session["mode"],
-        "reference_resolution": session.get(
-            "reference_resolution", DEFAULT_EDIT_RESOLUTION
-        ),
-        "toggles": session.get("toggles", {}),
+        "reference_resolution": session["reference_resolution"],
+        "toggles": session["toggles"],
         "output_subdir": session["output_subdir"],
         "turn_count": len(raw_turns),
         "succeeded_count": succeeded_count,
@@ -1090,6 +1009,7 @@ class EditSessionStore(RunStore):
     max_listed = MAX_LISTED_EDIT_SESSIONS
     retained = MAX_EDIT_SESSIONS
     entries = "turns"
+    output_directory = EDIT_OUTPUT_DIRECTORY
 
     @staticmethod
     def reference_ids(run: dict[str, Any]) -> Iterable[str]:
@@ -1098,4 +1018,4 @@ class EditSessionStore(RunStore):
         yield run["source_reference_id"]
         for turn in run["turns"]:
             yield from (turn[key] for key in ("input_reference_id", "result_reference_id") if turn.get(key))
-            yield from turn.get("extra_reference_ids") or ()
+            yield from turn["extra_reference_ids"]

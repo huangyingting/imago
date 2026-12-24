@@ -41,6 +41,8 @@ class RunStore:
     #: The run's list of entries that each queue a ``job_id`` and the
     #: ``promote_job_ids`` of their promotions.
     entries: ClassVar[str]
+    #: The output folder whose ``<run id>`` subfolders hold the runs' images.
+    output_directory: ClassVar[str]
 
     def __init__(
         self,
@@ -179,6 +181,49 @@ class RunStore:
         """Delete one run and return its snapshot."""
         with self._lock, self._connect() as connection:
             existing = self._read_for_update(connection, run_id)
+            self._delete_related(connection, run_id)
+            connection.execute(f"DELETE FROM {self.table} WHERE run_id = ?", (run_id,))
+        return existing
+
+    def mark_cancelled(self, job_id: str, output_subdir: str) -> bool:
+        """Record that the entry which queued ``job_id`` (a job writing to
+        ``output_subdir``) was cancelled, so it reads as cancelled rather than
+        missing once the queue forgets the job. False when no run of this
+        store owns the job."""
+        root, _, rest = output_subdir.partition("/")
+        run_id = rest.split("/", 1)[0]
+        if root != self.output_directory or not RUN_ID_PATTERN.fullmatch(run_id):
+            return False
+        with self._lock, self._connect() as connection:
+            try:
+                run = self._read_for_update(connection, run_id)
+            except self.not_found:
+                return False
+            marked = False
+            for entry in run[self.entries]:
+                if entry.get("job_id") == job_id:
+                    entry["cancelled"] = True
+                    marked = True
+            if marked:
+                self._write(connection, run)
+        return marked
+
+    def delete_idle(self, run_id: str) -> dict[str, Any] | None:
+        """Delete ``run_id`` unless one of its jobs is queued or running,
+        checked in the same transaction, so a job queued meanwhile keeps its
+        run. Returns the deleted run's snapshot."""
+        with self._lock, self._connect() as connection:
+            try:
+                existing = self._read_for_update(connection, run_id)
+            except self.not_found:
+                return None
+            job_ids = sorted(self.job_ids(existing))
+            if job_ids and connection.execute(
+                f"SELECT 1 FROM submitted_jobs WHERE job_id IN ({','.join('?' * len(job_ids))})"
+                " AND state IN ('queued', 'running') LIMIT 1",
+                job_ids,
+            ).fetchone():
+                return None
             self._delete_related(connection, run_id)
             connection.execute(f"DELETE FROM {self.table} WHERE run_id = ?", (run_id,))
         return existing

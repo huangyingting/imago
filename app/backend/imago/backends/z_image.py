@@ -387,7 +387,7 @@ class ZImageRuntime(ComponentRuntime):
             )
             return sampling.sample(
                 velocity, noise, latent_image, sigmas, sampler_name,
-                self._model_sampling, seed=item_seed, disable_pbar=True,
+                self._model_sampling, seed=item_seed,
             )
 
         return sampling.per_item(batch_size, seed, render)

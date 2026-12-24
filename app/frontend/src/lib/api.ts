@@ -444,6 +444,11 @@ export const api = {
     return cachedDefaults?.value ?? null;
   },
 
+  /** The defaults already loaded, or loaded now. */
+  async currentDefaults(signal?: AbortSignal): Promise<GenerationDefaults> {
+    return api.cachedDefaults() ?? api.defaults(signal);
+  },
+
   setDefaultRecipe(
     recipeId: string,
     signal?: AbortSignal,
