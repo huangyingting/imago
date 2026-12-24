@@ -41,6 +41,18 @@ export function strokeRect(
   };
 }
 
+/** The image at ``src``, loaded for drawing into a canvas that stays
+ * readable (anonymous CORS). */
+export function loadImage(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error("Could not load image"));
+    img.src = src;
+  });
+}
+
 /** ``canvas`` as a PNG, compressed off the main thread. */
 export function canvasPngBlob(canvas: HTMLCanvasElement): Promise<Blob> {
   return new Promise<Blob>((resolve, reject) => {
