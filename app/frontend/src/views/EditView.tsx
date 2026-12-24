@@ -17,6 +17,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { ImageQualityNotice } from "../components/ImageQualityNotice";
+import { useJobRefresh } from "../hooks/useJobRefresh";
 import type { NotificationInput } from "../hooks/useNotifications";
 import { serviceLabel, useI18n } from "../i18n";
 import { api, errorMessage } from "../lib/api";
@@ -37,6 +38,8 @@ import {
   modelDisplayName,
   referenceThumbnailUrl,
 } from "../features/workflows/domain";
+import { readStored, writeStored } from "../lib/storage";
+import { isActiveState } from "../lib/jobs";
 
 export interface EditLaunch {
   imageId?: string;
@@ -55,23 +58,11 @@ interface EditViewProps {
 const STORAGE_SESSION_KEY = "imago-studio:edit-session";
 
 function readStoredSessionId(): string | null {
-  try {
-    return window.localStorage.getItem(STORAGE_SESSION_KEY);
-  } catch {
-    return null;
-  }
+  return readStored(STORAGE_SESSION_KEY);
 }
 
 function writeStoredSessionId(id: string | null) {
-  try {
-    if (id) {
-      window.localStorage.setItem(STORAGE_SESSION_KEY, id);
-    } else {
-      window.localStorage.removeItem(STORAGE_SESSION_KEY);
-    }
-  } catch {
-    // Ignore storage quota / privacy mode errors.
-  }
+  writeStored(STORAGE_SESSION_KEY, id);
 }
 
 function editModesForBackend(backend: ModelBackend | undefined): ReferenceMode[] {
@@ -306,38 +297,21 @@ export function EditView({
   }, [selectedModel, availableModes, selectedMode]);
 
   // Refresh active session whenever edit job SSE updates arrive.
-  useEffect(() => {
-    if (jobsVersion === 0) return;
-    void loadSessions();
-    if (selectedSessionId) {
-      void loadSessionDetail(selectedSessionId);
-    }
-  }, [jobsVersion, selectedSessionId, loadSessions, loadSessionDetail]);
-
   // Gentle fallback poll while any turn or 4K promotion is active.
   const hasActiveWork = useMemo(() => {
     if (sessions.some((item) => item.active_count > 0)) return true;
     const turns = activeSession?.turns ?? [];
     return turns.some(
-      (turn) =>
-        turn.state === "queued" ||
-        turn.state === "running" ||
-        turn.promoted_jobs.some(
-          (job) => job.state === "queued" || job.state === "running",
-        ),
+      (turn) => isActiveState(turn.state) || turn.promoted_jobs.some((job) => isActiveState(job.state)),
     );
   }, [sessions, activeSession]);
 
-  useEffect(() => {
-    if (!hasActiveWork) return;
-    const timer = window.setInterval(() => {
-      void loadSessions();
-      if (selectedSessionId) {
-        void loadSessionDetail(selectedSessionId);
-      }
-    }, 3_000);
-    return () => window.clearInterval(timer);
-  }, [hasActiveWork, selectedSessionId, loadSessions, loadSessionDetail]);
+  useJobRefresh(() => {
+    void loadSessions();
+    if (selectedSessionId) {
+      void loadSessionDetail(selectedSessionId);
+    }
+  }, { jobsVersion, active: hasActiveWork, intervalMs: 3_000 });
 
   const startSessionFromPayload = useCallback(
     async (
@@ -1012,7 +986,7 @@ export function EditView({
                         </div>
                       )}
 
-                      {turn.state === "queued" || turn.state === "running" ? (
+                      {isActiveState(turn.state) ? (
                         <div className="edit-turn__status">
                           <LoaderCircle
                             size={13}

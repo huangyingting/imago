@@ -22,6 +22,7 @@ import {
   referenceFullUrl,
   referenceThumbnailUrl,
 } from "../workflows/domain";
+import { isActiveState } from "../../lib/jobs";
 
 type CompareTarget = "original" | "parent";
 
@@ -113,8 +114,7 @@ export function EditCompareStage({
     setSplitPercent(Math.max(2, Math.min(98, Math.round(pct))));
   };
 
-  const isRunning =
-    selectedTurn?.state === "queued" || selectedTurn?.state === "running";
+  const isRunning = selectedTurn ? isActiveState(selectedTurn.state) : false;
   const canPromote =
     Boolean(selectedTurn) &&
     selectedTurn?.state === "succeeded" &&

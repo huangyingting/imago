@@ -32,7 +32,7 @@ import { usePolling } from "../hooks/usePolling";
 import type { NotificationInput } from "../hooks/useNotifications";
 import { type MessageKey, serviceLabel, useI18n, workflowLabel } from "../i18n";
 import { api, errorMessage } from "../lib/api";
-import { mergeRecentJobs } from "../lib/jobs";
+import { isActiveState, mergeRecentJobs } from "../lib/jobs";
 import {
   generationRemixFromJob,
   jobResubmission,
@@ -110,7 +110,7 @@ function matches(job: Job, filter: Filter): boolean {
     return true;
   }
   if (filter === "active") {
-    return job.state === "queued" || job.state === "running";
+    return isActiveState(job.state);
   }
   return job.state === filter;
 }

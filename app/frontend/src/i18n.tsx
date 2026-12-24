@@ -7,6 +7,7 @@ import {
   useMemo,
   useState,
 } from "react";
+import { readStored, writeStored } from "./lib/storage";
 
 export const LOCALES = ["zh-CN", "en-US"] as const;
 export type Locale = (typeof LOCALES)[number];
@@ -2194,13 +2195,9 @@ function isLocale(value: string | null): value is Locale {
 
 function preferredLocale(): Locale {
   if (typeof window !== "undefined") {
-    try {
-      const stored = window.localStorage.getItem(LOCALE_STORAGE_KEY);
-      if (isLocale(stored)) {
-        return stored;
-      }
-    } catch {
-      // Storage is optional; Chinese remains the production default.
+    const stored = readStored(LOCALE_STORAGE_KEY);
+    if (isLocale(stored)) {
+      return stored;
     }
   }
   return "zh-CN";
@@ -2292,11 +2289,7 @@ export function I18nProvider({
       if (!persist) {
         return;
       }
-      try {
-        window.localStorage.setItem(LOCALE_STORAGE_KEY, next);
-      } catch {
-        // The in-page selection still works when persistence is unavailable.
-      }
+      writeStored(LOCALE_STORAGE_KEY, next);
     },
     [persist],
   );
