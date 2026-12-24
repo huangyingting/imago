@@ -13,14 +13,15 @@ from imago.backends.base import (
 )
 from imago.backends.ideogram46_contract import DEFAULT_IDEOGRAM46_NEGATIVE_PROMPT
 from imago.backends.moss_image_contract import (
-    ATMOSPHERIC_PHOTOGRAPHY_LORA,
     DEFAULT_MOSS_NEGATIVE_PROMPT,
     FINE_CINEMA_NEGATIVE_PROMPT,
 )
 from imago.backends.qwen_image_contract import DEFAULT_QWEN_IMAGE_NEGATIVE_PROMPT
 from imago.backends.z_image_contract import DEFAULT_Z_IMAGE_NEGATIVE_PROMPT
+from imago.backends.descriptors import BUILTIN_DESCRIPTORS
 from imago.backends.registry import descriptor_for
 from imago.composer_options import _resolve_model_presets, model_backend_payload
+from imago.job_requests import JobParameters
 from imago.prompt_styles import (
     PROMPT_STYLE_BY_ID,
     PROMPT_STYLE_PRESETS,
@@ -108,43 +109,84 @@ def test_descriptor_rejects_invalid_model_preset_references():
         )
 
 
-def test_resolve_model_presets_filters_installed_loras_and_omits_default_sizes():
+def test_resolve_model_presets_filters_optional_loras():
+    optional_lora = "preset_test/styles/optional-look__v1.0.0.safetensors"
+    descriptor = _minimal_descriptor(
+        features=frozenset({"loras"}),
+        model_presets=(
+            ModelPreset(
+                id="styled",
+                label="Styled",
+                description="Applies an optional style adapter when installed.",
+                loras=(ModelPresetLora(optional_lora, 0.25),),
+            ),
+        ),
+    )
+
+    missing = _resolve_model_presets(descriptor, installed_loras=set())[0]
+    assert missing["loras"] == []
+    assert missing["missing_loras"] == [optional_lora]
+
+    installed = _resolve_model_presets(descriptor, installed_loras={optional_lora})[0]
+    assert installed["loras"] == [{"name": optional_lora, "strength": 0.25}]
+    assert "missing_loras" not in installed
+
+
+def test_resolve_model_presets_publishes_lora_free_4k_recipes_and_omits_default_sizes():
     moss = descriptor_for("moss_image")
 
-    without_lora = {entry["id"]: entry for entry in _resolve_model_presets(moss, installed_loras=set())}
-    assert without_lora["balanced"]["sizes"] is None
-    assert without_lora["fine-cinema-base"]["sizes"] is not None
-    widescreen = next(s for s in without_lora["fine-cinema-base"]["sizes"] if s["ratio"] == "16:9")
+    resolved = {entry["id"]: entry for entry in _resolve_model_presets(moss, installed_loras=set())}
+    assert resolved["balanced"]["sizes"] is None
+    assert resolved["fine-cinema-base"]["sizes"] is not None
+    widescreen = next(s for s in resolved["fine-cinema-base"]["sizes"] if s["ratio"] == "16:9")
     assert (widescreen["width"], widescreen["height"]) == (2368, 1344)
-    assert without_lora["fine-cinema-base"]["loras"] == []
-    assert without_lora["fine-cinema-base"]["missing_loras"] == [ATMOSPHERIC_PHOTOGRAPHY_LORA]
-    assert without_lora["fine-cinema-base"]["negative_prompt"] == FINE_CINEMA_NEGATIVE_PROMPT
-
-    with_lora = {
-        entry["id"]: entry
-        for entry in _resolve_model_presets(moss, installed_loras={ATMOSPHERIC_PHOTOGRAPHY_LORA})
-    }
-    assert with_lora["fine-cinema-base"]["cfg"] == 2.8
-    assert with_lora["fine-cinema-base"]["loras"] == [
-        {"name": ATMOSPHERIC_PHOTOGRAPHY_LORA, "strength": 0.15},
-    ]
-    assert "missing_loras" not in with_lora["fine-cinema-base"]
+    assert resolved["fine-cinema-base"]["cfg"] == 2.8
+    assert resolved["fine-cinema-base"]["loras"] == []
+    assert "missing_loras" not in resolved["fine-cinema-base"]
+    assert resolved["fine-cinema-base"]["negative_prompt"] == FINE_CINEMA_NEGATIVE_PROMPT
     # Multi-person anatomy guards are embedded in MOSS's default & cinema negative prompts.
     for phrase in ("merged bodies", "fused arms", "shared limbs between people", "tangled distorted limbs"):
         assert phrase in DEFAULT_MOSS_NEGATIVE_PROMPT
         assert phrase in FINE_CINEMA_NEGATIVE_PROMPT
 
-    # Backend payload for Ideogram omits redundant 2K sizes and keeps native 4K sizes.
+    # Empirically verified 4K cinema & fast DMD presets on MOSS SFT (#261), purely parameter-based.
+    assert resolved["fine-cinema-2mp-4k"]["steps"] == 25
+    assert resolved["fine-cinema-2mp-4k"]["cfg"] == 2.8
+    assert resolved["fine-cinema-2mp-4k"]["sizes"] is None
+    assert resolved["fine-cinema-2mp-4k"]["loras"] == []
+    assert resolved["fine-cinema-2mp-4k"]["enhancement_preset"] == "seedvr2-blend"
+    assert resolved["fine-cinema-4k"]["steps"] == 25
+    assert resolved["fine-cinema-4k"]["sizes"] is not None
+    assert resolved["fine-cinema-4k"]["loras"] == []
+    assert resolved["fine-cinema-4k"]["enhancement_preset"] == "seedvr2-blend"
+    assert resolved["fast-4k"]["workflow"] == "fast"
+    assert resolved["fast-4k"]["steps"] == 12
+    assert resolved["fast-4k"]["loras"] == []
+    assert resolved["fast-4k"]["negative_prompt"] == FINE_CINEMA_NEGATIVE_PROMPT
+    assert resolved["fast-4k"]["enhancement_preset"] == "seedvr2-blend"
+
+    # Backend payload for Ideogram publishes optimal 2K + SeedVR2 4K presets alongside
+    # native 2K and opt-in direct 4K, without blocking authentic scene signage in negatives.
+    assert "text overlay" in DEFAULT_IDEOGRAM46_NEGATIVE_PROMPT
+    assert ", text," not in DEFAULT_IDEOGRAM46_NEGATIVE_PROMPT
+    assert ", logo," not in DEFAULT_IDEOGRAM46_NEGATIVE_PROMPT
     ideogram_payload = model_backend_payload("ideogram46/ideogram_4.6_bf16.safetensors", "ideogram46")
     ideogram_presets = {entry["id"]: entry for entry in ideogram_payload["model_presets"]}
+    assert ideogram_presets["fine-cinema-4k"]["sizes"] is None
+    assert ideogram_presets["fine-cinema-4k"]["steps"] == 16
+    assert ideogram_presets["fine-cinema-4k"]["cfg"] == 1.35
+    assert ideogram_presets["fine-cinema-4k"]["scheduler"] == "logit_normal_detail"
+    assert ideogram_presets["fine-cinema-4k"]["enhancement_preset"] == "seedvr2-blend"
+    assert ideogram_presets["fine-cinema-4k-fast"]["steps"] == 12
+    assert ideogram_presets["fine-cinema-4k-fast"]["enhancement_preset"] == "seedvr2-blend"
     assert ideogram_presets["fine-cinema-2k"]["sizes"] is None
     assert ideogram_presets["fine-cinema-2k"]["steps"] == 16
     assert ideogram_presets["fine-cinema-2k"]["cfg"] == 1.35
     assert ideogram_presets["fine-cinema-2k"]["sampler"] == "er_sde"
     assert ideogram_presets["fine-cinema-2k"]["scheduler"] == "logit_normal_detail"
     assert ideogram_presets["fine-cinema-2k"]["negative_prompt"] == DEFAULT_IDEOGRAM46_NEGATIVE_PROMPT
-    assert ideogram_presets["fine-cinema-4k"]["sizes"] is not None
-    fine_4k_wide = next(s for s in ideogram_presets["fine-cinema-4k"]["sizes"] if s["ratio"] == "16:9")
+    assert ideogram_presets["fine-cinema-4k-direct"]["sizes"] is not None
+    fine_4k_wide = next(s for s in ideogram_presets["fine-cinema-4k-direct"]["sizes"] if s["ratio"] == "16:9")
     assert (fine_4k_wide["width"], fine_4k_wide["height"]) == (4096, 2304)
     assert ideogram_presets["balanced-2k"]["sizes"] is None
     assert ideogram_presets["magic-2k"]["toggles"] == {"magic_prompt": True}
@@ -152,9 +194,17 @@ def test_resolve_model_presets_filters_installed_loras_and_omits_default_sizes()
     native_4k_wide = next(s for s in ideogram_presets["native-4k"]["sizes"] if s["ratio"] == "16:9")
     assert (native_4k_wide["width"], native_4k_wide["height"]) == (4096, 2304)
 
-    # Backend payload for Qwen Image 2.1 publishes Fine Cinema tapered-CFG presets alongside CFG-free baselines.
+    # Backend payload for Qwen Image 2.1 defaults to 1.5 MP (32-aligned) and publishes
+    # fast 4K SeedVR2 presets alongside 2K & CFG-free baselines.
     qwen_payload = model_backend_payload("qwen_image/qwen-image-2.1__bf16.safetensors", "qwen_image")
     qwen_presets = {entry["id"]: entry for entry in qwen_payload["model_presets"]}
+    assert qwen_presets["fine-cinema-4k"]["steps"] == 25
+    assert qwen_presets["fine-cinema-4k"]["cfg"] == 1.6
+    assert qwen_presets["fine-cinema-4k"]["sizes"] is None
+    assert qwen_presets["fine-cinema-4k"]["enhancement_preset"] == "seedvr2-blend"
+    assert qwen_presets["fine-cinema-2mp-4k"]["steps"] == 25
+    assert qwen_presets["fine-cinema-2mp-4k"]["sizes"] is not None
+    assert qwen_presets["fine-cinema-2mp-4k"]["enhancement_preset"] == "seedvr2-blend"
     assert qwen_presets["fine-cinema-2k"]["steps"] == 25
     assert qwen_presets["fine-cinema-2k"]["cfg"] == 1.6
     assert qwen_presets["fine-cinema-2k"]["sampler"] == "er_sde"
@@ -165,28 +215,121 @@ def test_resolve_model_presets_filters_installed_loras_and_omits_default_sizes()
     assert (qwen_2k_wide["width"], qwen_2k_wide["height"]) == (2720, 1536)
     assert qwen_presets["fine-cinema-2k-hq"]["steps"] == 30
     assert qwen_presets["fine-cinema-1.5mp"]["cfg"] == 1.6
-    assert qwen_presets["fine-cinema-1.5mp"]["sizes"] is not None
+    assert qwen_presets["fine-cinema-1.5mp"]["sizes"] is None
     assert qwen_presets["native-2k"]["cfg"] == 1.0
     assert qwen_presets["balanced-1mp"]["cfg"] == 1.0
 
-    # Backend payload for Z-Image Turbo publishes Fine Cinema ER-SDE/beta presets
-    # alongside the 50% tapered negative-CFG preset and stock 9-step baselines.
+    # Backend payload for Z-Image Turbo defaults to 2.25 MP (16-aligned, 1536² / 2048×1152)
+    # and publishes Fine Cinema 4K & native ER-SDE/beta presets alongside 9-step baselines.
     z_payload = model_backend_payload("z_image/z-image-turbo__bf16.safetensors", "z_image")
     z_presets = {entry["id"]: entry for entry in z_payload["model_presets"]}
+    assert z_presets["fine-cinema-4k"]["steps"] == 12
+    assert z_presets["fine-cinema-4k"]["sampler"] == "er_sde"
+    assert z_presets["fine-cinema-4k"]["scheduler"] == "beta"
+    assert z_presets["fine-cinema-4k"]["sizes"] is None
+    assert z_presets["fine-cinema-4k"]["enhancement_preset"] == "seedvr2-blend"
+    assert z_presets["fine-cinema-4k-fast"]["steps"] == 12
+    assert z_presets["fine-cinema-4k-fast"]["sizes"] is not None
+    assert z_presets["fine-cinema-4k-fast"]["enhancement_preset"] == "seedvr2-blend"
     assert z_presets["fine-cinema-1536"]["steps"] == 12
     assert z_presets["fine-cinema-1536"]["cfg"] == 1.0
     assert z_presets["fine-cinema-1536"]["sampler"] == "er_sde"
     assert z_presets["fine-cinema-1536"]["scheduler"] == "beta"
-    assert z_presets["fine-cinema-1536"]["sizes"] is not None
+    assert z_presets["fine-cinema-1536"]["sizes"] is None
     assert z_presets["fine-cinema-1280"]["steps"] == 12
     assert z_presets["fine-cinema-1k"]["steps"] == 12
     assert z_presets["fine-cinema-neg"]["cfg"] == 1.35
+    assert z_presets["fine-cinema-neg"]["sizes"] is None
     assert z_presets["fine-cinema-neg"]["negative_prompt"] == DEFAULT_Z_IMAGE_NEGATIVE_PROMPT
     assert z_presets["fast-1k"]["steps"] == 9
     assert z_presets["fast-1k"]["sampler"] == "euler"
     assert z_presets["fast-1k"]["scheduler"] == "simple"
     assert z_presets["native-max"]["steps"] == 9
+    assert z_presets["native-max"]["sizes"] is None
     assert z_presets["native-4k"]["steps"] == 9
+
+
+def test_all_backends_publish_optimal_defaults_and_bilingual_preset_descriptions():
+    expected_first_preset = {
+        "krea2": "detail-4k",
+        "moss_image": "fine-cinema-2mp-4k",
+        "moss_image_dmd": "fast-4k",
+        "ideogram46": "fine-cinema-4k",
+        "qwen_image": "fine-cinema-4k",
+        "z_image": "fine-cinema-4k",
+    }
+    for descriptor in BUILTIN_DESCRIPTORS.values():
+        assert descriptor.model_presets, f"{descriptor.backend_id} must declare model presets"
+        first = descriptor.model_presets[0]
+        assert first.id == expected_first_preset[descriptor.backend_id]
+        # Out-of-the-box sampling defaults match the lead 4K preset on every family.
+        sampling = descriptor.sampling_preset()
+        if first.steps is not None:
+            assert sampling["steps"] == first.steps
+        if first.cfg is not None:
+            assert sampling["cfg"] == pytest.approx(first.cfg)
+        if first.sampler is not None:
+            assert sampling["sampler"] == first.sampler
+        if first.scheduler is not None:
+            assert sampling["scheduler"] == first.scheduler
+        if first.negative_prompt is not None:
+            assert descriptor.default_negative_prompt == first.negative_prompt
+        if descriptor.backend_id != "moss_image_dmd":
+            assert first.enhancement_preset == "seedvr2-blend"
+            resolved_first = _resolve_model_presets(descriptor, installed_loras=set())[0]
+            assert resolved_first["sizes"] is None
+
+        zh_translations = descriptor.translations.get("zh-CN", {})
+        for preset in descriptor.model_presets:
+            assert not preset.loras, f"{descriptor.backend_id}:{preset.id} should not bundle LoRAs"
+            assert preset.description.strip(), f"{descriptor.backend_id}:{preset.id} missing description"
+            assert zh_translations.get(preset.label, "").strip(), (
+                f"{descriptor.backend_id}:{preset.id} missing zh-CN label"
+            )
+            assert zh_translations.get(preset.description, "").strip(), (
+                f"{descriptor.backend_id}:{preset.id} missing zh-CN description"
+            )
+
+
+def test_model_switch_swaps_builtin_negative_prompts_and_keeps_remove_background_fast():
+    base = WorkflowConfig()
+    moss = JobParameters(model="moss_image_sft").apply_recipe(base, "portrait")
+    assert (moss.steps, moss.cfg, moss.sampler_name, moss.scheduler) == (25, 2.8, "er_sde", "beta")
+    assert moss.negative_prompt == FINE_CINEMA_NEGATIVE_PROMPT
+
+    qwen = JobParameters(model="qwen_image/qwen-image-2.1__bf16.safetensors").apply_recipe(moss, "portrait")
+    assert (qwen.steps, qwen.cfg, qwen.sampler_name, qwen.scheduler) == (25, 1.6, "er_sde", "beta")
+    assert qwen.negative_prompt == DEFAULT_QWEN_IMAGE_NEGATIVE_PROMPT
+
+    ideo = JobParameters(model="ideogram46/ideogram_4.6_bf16.safetensors").apply_recipe(qwen, "portrait")
+    assert (ideo.steps, ideo.cfg, ideo.sampler_name, ideo.scheduler) == (16, 1.35, "er_sde", "logit_normal_detail")
+    assert ideo.negative_prompt == DEFAULT_IDEOGRAM46_NEGATIVE_PROMPT
+
+    z_img = JobParameters(model="z_image/z-image-turbo__bf16.safetensors").apply_recipe(ideo, "portrait")
+    assert (z_img.steps, z_img.cfg, z_img.sampler_name, z_img.scheduler) == (12, 1.0, "er_sde", "beta")
+    assert z_img.negative_prompt == DEFAULT_Z_IMAGE_NEGATIVE_PROMPT
+
+    krea = JobParameters(model="krea2/krea2-turbo__bf16.safetensors").apply_recipe(z_img, "portrait")
+    assert krea.negative_prompt == ""
+
+    # User-customized negative prompts stay intact across CFG-capable backends.
+    custom = JobParameters(
+        model="moss_image_sft",
+        negative_prompt="my custom avoid phrase",
+    ).apply_recipe(base, "portrait")
+    switched_custom = JobParameters(
+        model="ideogram46/ideogram_4.6_bf16.safetensors",
+    ).apply_recipe(custom, "portrait")
+    assert switched_custom.negative_prompt == "my custom avoid phrase"
+
+    # Qwen one-click remove_background stays fast & CFG-free despite Qwen's default CFG 1.6.
+    remove_bg = qwen.with_references(
+        "remove_background",
+        [("source", "/tmp/source.png", "ref-1")],
+    )
+    assert (remove_bg.cfg, remove_bg.negative_prompt, remove_bg.sampler_name, remove_bg.scheduler) == (
+        1.0, "", "euler", "simple",
+    )
 
 
 def test_sixteen_photorealistic_prompt_styles_compose_three_parts_idempotently():

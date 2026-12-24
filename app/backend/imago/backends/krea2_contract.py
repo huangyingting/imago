@@ -153,21 +153,12 @@ VISUAL_RELAY_MODES = {
 }
 MODEL_PRESETS = (
     ModelPreset(
-        id="standard-2k",
-        label="Standard · 2K base",
-        description="Tuned 8-step ER-SDE/simple baseline at 2048px long side without post-upscaling.",
-        workflow=STANDARD.id,
-        steps=STANDARD.steps,
-        cfg=STANDARD.cfg,
-        sampler=STANDARD.sampler,
-        scheduler=STANDARD.scheduler,
-        long_side=2048,
-        enhancement_preset=BASE_ONLY_PRESET,
-    ),
-    ModelPreset(
         id="detail-4k",
         label="Detail · 4K (SeedVR2 + Blend)",
-        description="Tuned 8-step 2K base paired with SeedVR2 + Blend 4K finishing for crisp fine textures.",
+        description=(
+            "Recommended default for crisp 4K output: tuned 8-step ER-SDE/simple 2K base "
+            "paired with SeedVR2 + Blend 4K finishing for sharp textures and natural detail."
+        ),
         workflow=STANDARD.id,
         steps=STANDARD.steps,
         cfg=STANDARD.cfg,
@@ -177,9 +168,27 @@ MODEL_PRESETS = (
         enhancement_preset="seedvr2-blend",
     ),
     ModelPreset(
+        id="standard-2k",
+        label="Standard · 2K base",
+        description=(
+            "Tuned 8-step ER-SDE/simple 2K baseline (2048px long side) without 4K upscaling. "
+            "Balanced speed and quality for everyday 2K renders and LoRA workflows."
+        ),
+        workflow=STANDARD.id,
+        steps=STANDARD.steps,
+        cfg=STANDARD.cfg,
+        sampler=STANDARD.sampler,
+        scheduler=STANDARD.scheduler,
+        long_side=2048,
+        enhancement_preset=BASE_ONLY_PRESET,
+    ),
+    ModelPreset(
         id="fast-4step",
         label="Fast · 4-step draft",
-        description="Fixed 4-step distilled Euler/simple program at 2048px long side for quick iteration.",
+        description=(
+            "Fixed 4-step distilled Euler/simple draft at 2048px long side without upscaling. "
+            "Cuts render time in half for rapid composition and prompt exploration."
+        ),
         workflow=FAST.id,
         steps=FAST.steps,
         cfg=FAST.cfg,
@@ -191,7 +200,10 @@ MODEL_PRESETS = (
     ModelPreset(
         id="explore",
         label="Explore · 8-step diverse",
-        description="Fixed 8-step SDA diversity program without creative LoRAs for broader visual variation.",
+        description=(
+            "Fixed 8-step SDA diversity program without creative LoRAs. Widens visual and "
+            "compositional variety across seeds when brainstorming new directions."
+        ),
         workflow=EXPLORE.id,
         steps=EXPLORE.steps,
         cfg=EXPLORE.cfg,
@@ -219,14 +231,26 @@ TRANSLATIONS = {
         VISUAL_RELAY_MODES["fidelity"].label: "高保真转换",
         VISUAL_RELAY_MODES["fast"].description: "速度更快；使用参考图和深度引导保留构图。",
         VISUAL_RELAY_MODES["fidelity"].description: "速度较慢；增加身份引导，更准确地保留主体。",
-        MODEL_PRESETS[0].label: "标准 · 2K 底图",
-        MODEL_PRESETS[0].description: "调优后的 8 步 ER-SDE/simple 基线（2048px 长边），不做后期放大。",
-        MODEL_PRESETS[1].label: "细节 · 4K（SeedVR2 + 混合）",
-        MODEL_PRESETS[1].description: "8 步 2K 底图搭配 SeedVR2 + 细节混合 4K 输出，纹理锐利自然。",
+        MODEL_PRESETS[0].label: "细节 · 4K（SeedVR2 + 混合）",
+        MODEL_PRESETS[0].description: (
+            "推荐默认 4K 细节方案：调优 8 步 ER-SDE/simple 2K 底图搭配 SeedVR2 混合 4K 输出，"
+            "纹理锐利自然。"
+        ),
+        MODEL_PRESETS[1].label: "标准 · 2K 底图",
+        MODEL_PRESETS[1].description: (
+            "调优 8 步 ER-SDE/simple 原生 2K 基线（2048px 长边，无后期放大），"
+            "适合日常 2K 出图与常规 LoRA 搭配。"
+        ),
         MODEL_PRESETS[2].label: "极速 · 4 步草稿",
-        MODEL_PRESETS[2].description: "固定 4 步蒸馏 Euler/simple 快速草稿（2048px 长边），便于高速迭代。",
+        MODEL_PRESETS[2].description: (
+            "固定 4 步蒸馏 Euler/simple 极速草稿（2048px 长边，无放大），"
+            "渲染耗时减半，适合快速探索构图与提示词。"
+        ),
         MODEL_PRESETS[3].label: "探索 · 8 步多样化",
-        MODEL_PRESETS[3].description: "固定 8 步 SDA 多样化采样（不叠加创意 LoRA），适合发散构图探索。",
+        MODEL_PRESETS[3].description: (
+            "固定 8 步 SDA 多样化采样（不加载创意 LoRA），显著拓宽不同随机种子间的视觉与构图变化，"
+            "适合创意发散。"
+        ),
     },
 }
 

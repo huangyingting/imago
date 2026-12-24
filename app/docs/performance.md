@@ -283,20 +283,38 @@ This is a property of Inductor, not of any model's code.
 ## 5. Model-specific sampling & pipeline practices
 
 ### 5.1 MOSS-Image universal vs. fast workflow (`STANDARD`, `FAST` and `PROTOCOLS` in `backends/moss_image_contract.py`)
-- **Universal baseline (quality):** `25 steps`, `er_sde`, `beta`, `CFG 3.0`,
-  `2.0 MP` (`1184 × 1760` or `1440 × 1440`), no layer skipping, default-on
-  anatomy negative prompt (~11–13 s base on H100, ~21.5 s total 4K with
+- **Universal baseline (quality, default):** `25 steps`, `er_sde`, `beta`,
+  `CFG 2.8`, `2.0 MP` (`1440 × 1440` or `1920 × 1088`), no layer skipping, no
+  bundled LoRA, cinema anatomy negative prompt (`~17.8 s` total 4K on H100 with
   `SeedVR2 + Blend`).
 - **Fast 12-step DMD (`workflow="fast"`):** Auto-attaches the internal
   8-step DMD LoRA at `0.50` strength (`12 steps`, `er_sde`, `simple`, `CFG 3.0`,
-  skip layer 22 in `0..0.5`), cutting base sampling roughly in half (~4.5 s)
-  while preserving user LoRA compatibility and prompt responsiveness.
+  skip layer 22 in `0..0.5`), cutting base sampling roughly in half (`~11.1 s`
+  total 4K on H100) while preserving user LoRA compatibility and prompt
+  responsiveness.
 - **Whole-frame 2K self-refine (MOSS's `refine_tiling`):** Run seamless
   whole-frame img2img up to `4.72 MP` (~2176 × 2176, ~7.2 s, zero tile seams)
   and switch to cosine-feathered overlapping tiles only above that threshold.
 
-### 5.2 4K upscaling path
-- For 2.0 MP base outputs, **direct `SeedVR2 + Blend`** (`21.6 s`, `ΔE = 0.78`)
+### 5.2 4K upscaling path (`SeedVR2 + Blend`, issue #261)
+- Across all four cinema model families on H100 NVL (`16:9 → 4096 × 2304`),
+  **moderate native base (`1.5–2.25 MP` / `2K`) + `SeedVR2 + Blend`** (`+2.9 s`
+  SeedVR2 + `+0.45–0.80 s` Blend) dominates both oversized native bases and
+  direct single-pass 4K in both speed and 1:1 4K photographic texture:
+  - **Z-Image Turbo**: `12 steps` `er_sde/beta` @ `1280` (`1.5 MP`) → **`7.2 s`**
+    (faster & cleaner than stock 9-step `native-4k` `8.25 s`); @ `1536`
+    (`2.25 MP`) → **`9.5 s`**.
+  - **MOSS-Image SFT**: `12-step Fast DMD` @ `2 MP` → **`11.1 s`**; `25 steps`
+    Fine Cinema @ `2 MP` → **`17.8 s`** (1.9× faster than old 30-step 3 MP
+    `33.6 s` with matching 1:1 4K detail); `25 steps` @ `3 MP` → **`28.9 s`**
+    (matches 30–36 steps after SeedVR2+Blend).
+  - **Qwen-Image 2.1**: `25 steps` Fine Cinema @ `1.5 MP` → **`16.3 s`**
+    (3.0× faster than `4 MP + 4K` `49.3 s` and 1.8× faster than stock 4 MP
+    `29.7 s`); @ `2.0 MP` → **`22.6 s`**.
+  - **Ideogram 4.6 dev**: `16 steps` Fine Cinema @ `2K` (`2048 × 1152`) →
+    **`20.4 s`** (`12 steps` → **`16.4 s`**) — **5.2×–6.5× faster AND cleaner**
+    than single-pass Native 4K Direct (`106.9 s` warm).
+- For 2.0 MP base outputs, **direct `SeedVR2 + Blend`** (`ΔE = 0.78`)
   outperforms cross-model tiled redraw + SeedVR2 in both speed and color/detail
   fidelity.
 
