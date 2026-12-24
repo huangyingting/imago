@@ -39,6 +39,7 @@ export function useWorkflowWizard({
   templates,
   modelBackends,
   sizes,
+  enhancementPresets = [],
   outputSide,
   categories,
   toggleLabels,
@@ -304,6 +305,12 @@ export function useWorkflowWizard({
     if (!selectedTemplate) return null;
     const parsedWidth = Number.parseInt(run.width, 10);
     const parsedHeight = Number.parseInt(run.height, 10);
+    const parsedSteps =
+      run.steps.trim() !== "" ? Number.parseInt(run.steps.trim(), 10) : null;
+    const parsedRefRes =
+      run.referenceResolution.trim() !== ""
+        ? Number.parseInt(run.referenceResolution.trim(), 10)
+        : null;
     const parsedSeed =
       run.baseSeed.trim() !== "" ? Number.parseInt(run.baseSeed.trim(), 10) : null;
     const parsedStrength =
@@ -323,6 +330,8 @@ export function useWorkflowWizard({
             ? run.referenceVariant
             : activeRefMode.variants[0])
         : undefined;
+    const isCutout = Boolean(activeRefMode?.alpha_output);
+    const effectiveDraft = isCutout ? false : run.draft;
     const settings: WorkflowRunSettings = {
       use_source_size: run.useSourceSize && Boolean(activeRefMode?.source_canvas),
       ...(!run.useSourceSize || !activeRefMode?.source_canvas
@@ -335,6 +344,15 @@ export function useWorkflowWizard({
               : {}),
           }
         : {}),
+      ...(parsedSteps !== null && Number.isFinite(parsedSteps) && parsedSteps >= 1
+        ? { steps: parsedSteps }
+        : {}),
+      ...(activeRefMode?.source_canvas &&
+      parsedRefRes !== null &&
+      Number.isFinite(parsedRefRes) &&
+      parsedRefRes >= 256
+        ? { reference_resolution: parsedRefRes }
+        : {}),
       ...(effectiveVariant ? { reference_variant: effectiveVariant } : {}),
       ...(activeRefMode?.strength &&
       parsedStrength !== null &&
@@ -346,7 +364,13 @@ export function useWorkflowWizard({
         ? { seed: parsedSeed }
         : {}),
       toggles: activeToggles,
-      seedvr2: run.seedvr2,
+      draft: effectiveDraft,
+      ...(!effectiveDraft &&
+      run.enhancementPreset &&
+      run.enhancementPreset !== "default"
+        ? { enhancement_preset: run.enhancementPreset }
+        : {}),
+      seedvr2: effectiveDraft ? false : run.seedvr2,
       tonal_balance: run.tonalBalance,
     };
 
@@ -593,6 +617,7 @@ export function useWorkflowWizard({
     templates,
     modelBackends,
     sizes,
+    enhancementPresets,
     outputSide,
     categories,
     toggleLabels,

@@ -5,6 +5,7 @@ import type { ViewId } from "../types/api";
 const STORAGE_KEY = "imago-studio:view";
 const VIEWS = new Set<ViewId>([
   "studio",
+  "edit",
   "workflows",
   "gallery",
   "compare",

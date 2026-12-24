@@ -13,8 +13,19 @@
       "category": "creative",
       "execution_mode": "fanout",
       "required_reference_mode": "instruction",
-      "produces": ["character", "art", "product"],
-      "accepts": ["character", "portrait", "art", "cutout", "photo", "any"],
+      "produces": [
+        "character",
+        "art",
+        "product"
+      ],
+      "accepts": [
+        "character",
+        "portrait",
+        "art",
+        "cutout",
+        "photo",
+        "any"
+      ],
       "slots": [
         {
           "key": "character",
@@ -52,22 +63,38 @@
             {
               "value": "clean studio 3D collectible blind-box vinyl figure style",
               "label": "3D blind-box vinyl figure",
-              "i18n": { "zh-CN": { "label": "3D 潮玩盲盒手办质感" } }
+              "i18n": {
+                "zh-CN": {
+                  "label": "3D 潮玩盲盒手办质感"
+                }
+              }
             },
             {
               "value": "crisp Japanese anime character production sheet style",
               "label": "Japanese anime sheet",
-              "i18n": { "zh-CN": { "label": "日系动漫角色设定稿" } }
+              "i18n": {
+                "zh-CN": {
+                  "label": "日系动漫角色设定稿"
+                }
+              }
             },
             {
               "value": "charming hand-painted gouache picture-book illustration style",
               "label": "Gouache picture-book",
-              "i18n": { "zh-CN": { "label": "治愈系手绘水粉绘本" } }
+              "i18n": {
+                "zh-CN": {
+                  "label": "治愈系手绘水粉绘本"
+                }
+              }
             },
             {
               "value": "clean studio photorealistic photography",
               "label": "Clean studio photorealism",
-              "i18n": { "zh-CN": { "label": "高清商业棚拍写实风格" } }
+              "i18n": {
+                "zh-CN": {
+                  "label": "高清商业棚拍写实风格"
+                }
+              }
             }
           ]
         }
@@ -76,7 +103,11 @@
         {
           "id": "char-front",
           "label": "Front Reference View",
-          "i18n": { "zh-CN": { "label": "正面标准设定视图" } },
+          "i18n": {
+            "zh-CN": {
+              "label": "正面标准设定视图"
+            }
+          },
           "prompt": "Full-body front-facing character reference turnaround of the exact subject in {{character}}, rendered in {{art_style}}, centered on a clean neutral light gray background, balanced even studio illumination, strictly preserve distinctive markings, colors, proportions, and outfit details.",
           "width": 1024,
           "height": 1280,
@@ -85,7 +116,11 @@
         {
           "id": "char-side",
           "label": "Side Profile View",
-          "i18n": { "zh-CN": { "label": "侧面标准轮廓视图" } },
+          "i18n": {
+            "zh-CN": {
+              "label": "侧面标准轮廓视图"
+            }
+          },
           "prompt": "Full-body crisp side-profile turnaround view of the exact subject in {{character}}, rendered in {{art_style}}, clean neutral light gray background, matching scale, silhouette, colors, and details consistently.",
           "width": 1024,
           "height": 1280,
@@ -94,7 +129,11 @@
         {
           "id": "char-back",
           "label": "Back View",
-          "i18n": { "zh-CN": { "label": "背面标准细节视图" } },
+          "i18n": {
+            "zh-CN": {
+              "label": "背面标准细节视图"
+            }
+          },
           "prompt": "Full-body rear turnaround view of the exact subject in {{character}}, rendered in {{art_style}}, clean neutral light gray background, consistent outfit, hair or fur pattern, and silhouette from behind.",
           "width": 1024,
           "height": 1280,
@@ -103,7 +142,11 @@
         {
           "id": "char-expressions",
           "label": "4-Panel Expression Sheet",
-          "i18n": { "zh-CN": { "label": "四宫格情绪表情表 (1:1)" } },
+          "i18n": {
+            "zh-CN": {
+              "label": "四宫格情绪表情表 (1:1)"
+            }
+          },
           "prompt": "Clean 2x2 four-panel expression sheet of the exact subject in {{character}}, rendered in {{art_style}}, showing four distinct expressive close-ups: joyful smile, surprised wide eyes, shy blush, and confident determined grin, crisp uniform studio background, consistent character identity across all four panels.",
           "width": 1024,
           "height": 1024,
@@ -112,7 +155,11 @@
         {
           "id": "char-figurine",
           "label": "Collector Desk Figurine",
-          "i18n": { "zh-CN": { "label": "桌面潮玩实体手办图" } },
+          "i18n": {
+            "zh-CN": {
+              "label": "桌面潮玩实体手办图"
+            }
+          },
           "prompt": "Macro product photograph of a finely crafted matte vinyl desk figurine modeled faithfully after {{character}}, displayed on a minimal pale wooden display stand on a softly blurred sunlit studio desk, realistic tactile plastic sheen and miniature shadow.",
           "width": 1024,
           "height": 1280,
@@ -121,7 +168,11 @@
         {
           "id": "char-stickers",
           "label": "Die-Cut Sticker Sheet",
-          "i18n": { "zh-CN": { "label": "可爱模切贴纸套装 (1:1)" } },
+          "i18n": {
+            "zh-CN": {
+              "label": "可爱模切贴纸套装 (1:1)"
+            }
+          },
           "prompt": "Clean die-cut vinyl sticker sheet featuring 6 playful mini poses of the exact subject in {{character}}, rendered in {{art_style}}, crisp white sticker borders with subtle drop shadows neatly arranged on a clean pale pastel sheet.",
           "width": 1024,
           "height": 1024,
@@ -132,8 +183,11 @@
         "use_source_size": false,
         "width": 1024,
         "height": 1024,
-        "toggles": { "snapback": false },
-        "seed_strategy": "incremental"
+        "toggles": {
+          "snapback": false
+        },
+        "seed_strategy": "incremental",
+        "draft": true
       }
     },
     {
@@ -149,8 +203,18 @@
       "category": "creative",
       "execution_mode": "per_image",
       "required_reference_mode": "instruction",
-      "produces": ["poster", "design", "product"],
-      "accepts": ["poster", "design", "product", "photo", "any"],
+      "produces": [
+        "poster",
+        "design",
+        "product"
+      ],
+      "accepts": [
+        "poster",
+        "design",
+        "product",
+        "photo",
+        "any"
+      ],
       "slots": [
         {
           "key": "photo",
@@ -191,8 +255,194 @@
       "default_prompt": "In {{photo}}, {{text_instruction}}. Keep the typography crisp, legible, and accurately aligned with surface lighting and perspective, while leaving all artwork, photography, subjects, colors, and untouched regions completely unchanged.",
       "defaults": {
         "use_source_size": true,
-        "toggles": { "snapback": true },
-        "seed_strategy": "fixed"
+        "toggles": {
+          "snapback": true
+        },
+        "seed_strategy": "fixed",
+        "draft": true,
+        "reference_resolution": 1536
+      }
+    },
+    {
+      "id": "multi-angle-variations",
+      "name": "Multi-Angle Camera & Framing Pack",
+      "description": "Generate 6 camera angles and framings (wide establishing, close-up detail, low-angle hero, over-the-shoulder, 3/4 side, and high overview) while keeping the subject and scene consistent.",
+      "i18n": {
+        "zh-CN": {
+          "name": "多机位与景别分镜套系",
+          "description": "基于同一张主体或场景照片，一键生成广角全景、细节特写、低机位仰拍、过肩视角、3/4 侧面和高位俯视等 6 个连贯机位画面。"
+        }
+      },
+      "category": "creative",
+      "execution_mode": "fanout",
+      "required_reference_mode": "instruction",
+      "produces": [
+        "photo",
+        "portrait",
+        "product",
+        "art"
+      ],
+      "accepts": [
+        "photo",
+        "portrait",
+        "product",
+        "character",
+        "art",
+        "any"
+      ],
+      "slots": [
+        {
+          "key": "subject",
+          "label": "Reference scene or subject",
+          "role": "source",
+          "required": true,
+          "multiple": false,
+          "max_items": 1,
+          "mask": false,
+          "fallback_text": "the scene",
+          "description": "Upload one clear photo whose subject, outfit, and setting you want to capture from multiple camera angles.",
+          "i18n": {
+            "zh-CN": {
+              "label": "参考主体或场景图",
+              "description": "上传一张清晰的原图，模型将保持人物、服饰与环境一致并切换不同机位与景别。"
+            }
+          }
+        }
+      ],
+      "variables": [
+        {
+          "key": "lens_look",
+          "label": "Cinematography look",
+          "kind": "select",
+          "default": "natural 35mm cinema photography with consistent color palette and lighting",
+          "required": true,
+          "description": "Overall camera feel preserved across all camera angles.",
+          "i18n": {
+            "zh-CN": {
+              "label": "镜头与画面质感",
+              "description": "保持在所有机位之间统一的影调与拍摄风格。"
+            }
+          },
+          "options": [
+            {
+              "value": "natural 35mm cinema photography with consistent color palette and lighting",
+              "label": "Natural 35mm cinema",
+              "i18n": {
+                "zh-CN": {
+                  "label": "自然 35mm 电影纪实感"
+                }
+              }
+            },
+            {
+              "value": "crisp commercial editorial studio photography with clean directional lighting",
+              "label": "Commercial editorial",
+              "i18n": {
+                "zh-CN": {
+                  "label": "高清商业杂志质感"
+                }
+              }
+            },
+            {
+              "value": "atmospheric golden-hour location photography with rich shallow depth of field",
+              "label": "Golden-hour location",
+              "i18n": {
+                "zh-CN": {
+                  "label": "黄金时刻外景浅景深"
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "shots": [
+        {
+          "id": "angle-wide",
+          "label": "Wide Establishing Shot (16:9)",
+          "i18n": {
+            "zh-CN": {
+              "label": "广角环境全景 (16:9)"
+            }
+          },
+          "prompt": "Wide establishing 24mm camera shot stepping further back from {{subject}}, revealing more of the surrounding environment while keeping the exact subject, wardrobe, props, and atmosphere consistent, {{lens_look}}.",
+          "width": 1536,
+          "height": 896,
+          "enabled": true
+        },
+        {
+          "id": "angle-three-quarter",
+          "label": "Three-Quarter Side Angle",
+          "i18n": {
+            "zh-CN": {
+              "label": "45° 侧面立体机位"
+            }
+          },
+          "prompt": "Medium 50mm three-quarter side camera angle rotated 45 degrees around {{subject}}, keeping identity, details, lighting direction, and background architecture coherent, {{lens_look}}.",
+          "width": 1024,
+          "height": 1280,
+          "enabled": true
+        },
+        {
+          "id": "angle-closeup",
+          "label": "Intimate Close-Up Detail",
+          "i18n": {
+            "zh-CN": {
+              "label": "85mm 细节特写"
+            }
+          },
+          "prompt": "Intimate 85mm close-up shot focusing tightly on the key details and textures of {{subject}}, creamy optical bokeh background matching the original palette and lighting, {{lens_look}}.",
+          "width": 1024,
+          "height": 1280,
+          "enabled": true
+        },
+        {
+          "id": "angle-low-hero",
+          "label": "Low-Angle Hero Perspective",
+          "i18n": {
+            "zh-CN": {
+              "label": "低机位英雄仰拍"
+            }
+          },
+          "prompt": "Dramatic low-angle upward hero shot of {{subject}} captured from knee level looking slightly up, strong sense of presence and depth, faithfully preserving subject identity and setting, {{lens_look}}.",
+          "width": 1024,
+          "height": 1536,
+          "enabled": true
+        },
+        {
+          "id": "angle-over-shoulder",
+          "label": "Over-the-Shoulder Cinematic Frame",
+          "i18n": {
+            "zh-CN": {
+              "label": "过肩电影叙事视角 (16:9)"
+            }
+          },
+          "prompt": "Cinematic over-the-shoulder reverse-angle framing looking past {{subject}} into the scene ahead, coherent background continuation and consistent lighting, {{lens_look}}.",
+          "width": 1536,
+          "height": 896,
+          "enabled": true
+        },
+        {
+          "id": "angle-high-overview",
+          "label": "High-Angle Editorial Overview",
+          "i18n": {
+            "zh-CN": {
+              "label": "高位俯视构图"
+            }
+          },
+          "prompt": "Elevated high-angle camera perspective looking down at {{subject}} from 45 degrees above, clean geometric composition while preserving every detail and color harmony of the original scene, {{lens_look}}.",
+          "width": 1024,
+          "height": 1280,
+          "enabled": true
+        }
+      ],
+      "defaults": {
+        "use_source_size": false,
+        "width": 1024,
+        "height": 1280,
+        "toggles": {
+          "snapback": false
+        },
+        "seed_strategy": "incremental",
+        "draft": true
       }
     }
   ]

@@ -1,6 +1,7 @@
 import { Check } from "lucide-react";
 
 import type {
+  ComposerOptions,
   IdentityReference,
   ModelBackend,
   NumericRange,
@@ -31,6 +32,7 @@ export interface WorkflowWizardProps {
   templates: WorkflowTemplate[];
   modelBackends: Record<string, ModelBackend>;
   sizes: SizePresetOption[];
+  enhancementPresets?: ComposerOptions["enhancement"]["presets"];
   /** Bounds of a requested output side; null until the service lists them. */
   outputSide: Required<NumericRange> | null;
   /** Template categories in display order, as the service publishes them. */

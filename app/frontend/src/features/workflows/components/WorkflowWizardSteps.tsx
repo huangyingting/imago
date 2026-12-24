@@ -204,6 +204,11 @@ export function InputsStep({ wizard, template: selectedTemplate }: { wizard: Wor
     insertTokenIntoPrompt,
     totalUploadedRefs,
     promptLineCount,
+    selectedModel,
+    estimatedItems,
+    submitting,
+    submitError,
+    handleLaunch,
   } = wizard;
   return (
     <section className="workflow-stage">
@@ -563,6 +568,12 @@ export function InputsStep({ wizard, template: selectedTemplate }: { wizard: Wor
         </details>
       )}
 
+      {submitError && (
+        <p className="workflow-inline-error" role="alert">
+          {submitError}
+        </p>
+      )}
+
       <footer className="workflow-stage__foot">
         <button
           type="button"
@@ -580,6 +591,23 @@ export function InputsStep({ wizard, template: selectedTemplate }: { wizard: Wor
               })}
             </span>
           )}
+          {validationIssues.length === 0 &&
+            selectedModel &&
+            estimatedItems > 0 && (
+              <button
+                type="button"
+                className="button button--secondary"
+                disabled={submitting || uploadingSlot !== null}
+                onClick={() => void handleLaunch()}
+              >
+                <Play size={14} aria-hidden="true" />
+                <span>
+                  {submitting
+                    ? t("Launching…")
+                    : t("Quick run ({count})", { count: estimatedItems })}
+                </span>
+              </button>
+            )}
           <button
             type="button"
             className="button button--primary"
@@ -600,6 +628,7 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
   const {
     modelBackends,
     sizes,
+    enhancementPresets,
     outputSide,
     toggleLabels,
     locale,
@@ -657,6 +686,40 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
 
         {selectedTemplate.execution_mode === "fanout" ? (
           <div className="workflow-shot-list">
+            {shots.length > 1 && (
+              <div className="workflow-shot-head-tools">
+                <span>
+                  {t("{enabled} of {total} shots enabled", {
+                    enabled: shots.filter((shot) => shot.enabled).length,
+                    total: shots.length,
+                  })}
+                </span>
+                <div className="workflow-shot-head-tools__actions">
+                  <button
+                    type="button"
+                    className="text-button"
+                    onClick={() =>
+                      setShots((prev) =>
+                        prev.map((shot) => ({ ...shot, enabled: true })),
+                      )
+                    }
+                  >
+                    {t("Select all")}
+                  </button>
+                  <button
+                    type="button"
+                    className="text-button"
+                    onClick={() =>
+                      setShots((prev) =>
+                        prev.map((shot) => ({ ...shot, enabled: false })),
+                      )
+                    }
+                  >
+                    {t("Clear all")}
+                  </button>
+                </div>
+              </div>
+            )}
             {shots.map((shot, idx) => {
               const compiled = preview?.items.find(
                 (item) => item.shot_id === shot.id,
@@ -873,6 +936,66 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
             </div>
           )}
 
+        {!activeRefMode?.alpha_output && (
+          <label className="workflow-field">
+            <span>{t("Output quality mode")}</span>
+            <select
+              value={run.draft ? "draft" : "final"}
+              onChange={(event) => {
+                const isDraft = event.target.value === "draft";
+                updateRun("draft", isDraft);
+                if (!isDraft && !run.seedvr2) {
+                  updateRun("seedvr2", true);
+                }
+              }}
+            >
+              <option value="draft">
+                {t("Fast base drafts (promote winners to 4K)")}
+              </option>
+              <option value="final">{t("Full 4K final images")}</option>
+            </select>
+          </label>
+        )}
+
+        {!activeRefMode?.alpha_output &&
+          !run.draft &&
+          enhancementPresets.length > 0 && (
+            <label className="workflow-field">
+              <span>{t("Refinish pipeline")}</span>
+              <select
+                value={run.enhancementPreset}
+                onChange={(event) =>
+                  updateRun("enhancementPreset", event.target.value)
+                }
+              >
+                <option value="default">{t("Default 4K")}</option>
+                {enhancementPresets.map((preset) => (
+                  <option key={preset.id} value={preset.id}>
+                    {serviceLabel(preset.label, locale, t)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+
+        {activeRefMode?.source_canvas && (
+          <label className="workflow-field">
+            <span>{t("Edit working resolution")}</span>
+            <select
+              value={run.referenceResolution}
+              onChange={(event) =>
+                updateRun("referenceResolution", event.target.value)
+              }
+            >
+              <option value="">{t("Auto")}</option>
+              <option value="1024">1024px · {t("Fastest")}</option>
+              <option value="1280">1280px · {t("Balanced")}</option>
+              <option value="1536">1536px · {t("Recommended")}</option>
+              <option value="2048">2048px · {t("High detail")}</option>
+            </select>
+          </label>
+        )}
+
         {activeRefMode?.source_canvas && (
           <label className="workflow-check">
             <input
@@ -964,6 +1087,18 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
           </label>
         </div>
 
+        <label className="workflow-field">
+          <span>{t("Sampling steps")}</span>
+          <input
+            type="number"
+            min={1}
+            max={100}
+            value={run.steps}
+            placeholder={t("Model default")}
+            onChange={(event) => updateRun("steps", event.target.value)}
+          />
+        </label>
+
         {(selectedBackend?.backend_params ?? []).length > 0 && (
           <div className="workflow-toggles">
             {(selectedBackend?.backend_params ?? []).map((paramId) => (
@@ -987,14 +1122,16 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
         )}
 
         <div className="workflow-toggles">
-          <label className="workflow-check">
-            <input
-              type="checkbox"
-              checked={run.seedvr2}
-              onChange={(event) => updateRun("seedvr2", event.target.checked)}
-            />
-            <span>{t("SeedVR2 4K upscale")}</span>
-          </label>
+          {!run.draft && !activeRefMode?.alpha_output && (
+            <label className="workflow-check">
+              <input
+                type="checkbox"
+                checked={run.seedvr2}
+                onChange={(event) => updateRun("seedvr2", event.target.checked)}
+              />
+              <span>{t("SeedVR2 4K upscale")}</span>
+            </label>
+          )}
           <label className="workflow-check">
             <input
               type="checkbox"

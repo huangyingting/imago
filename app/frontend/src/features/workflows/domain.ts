@@ -23,11 +23,15 @@ export interface RunSettingsDraft {
   useSourceSize: boolean;
   width: string;
   height: string;
+  steps: string;
+  referenceResolution: string;
   referenceVariant: string;
   referenceStrength: string;
   seedStrategy: WorkflowSeedStrategy;
   baseSeed: string;
   toggles: Record<string, boolean>;
+  draft: boolean;
+  enhancementPreset: string;
   seedvr2: boolean;
   tonalBalance: boolean;
 }
@@ -39,15 +43,23 @@ export function runSettingsDraft(
   settings: WorkflowRunSettings = {},
 ): RunSettingsDraft {
   const strength = settings.reference_strength ?? defaults.reference_strength;
+  const steps = settings.steps ?? defaults.steps;
+  const refRes = settings.reference_resolution ?? defaults.reference_resolution;
   return {
     useSourceSize: Boolean(settings.use_source_size ?? defaults.use_source_size),
     width: String(settings.width ?? defaults.width ?? 1024),
     height: String(settings.height ?? defaults.height ?? 1536),
+    steps: steps != null ? String(steps) : "",
+    referenceResolution: refRes != null ? String(refRes) : "",
     referenceVariant: String(settings.reference_variant ?? defaults.reference_variant ?? ""),
     referenceStrength: strength != null ? String(strength) : "",
     seedStrategy: settings.seed_strategy ?? defaults.seed_strategy ?? "incremental",
     baseSeed: settings.seed != null ? String(settings.seed) : "",
     toggles: { ...(defaults.toggles ?? {}), ...(settings.toggles ?? {}) },
+    draft: Boolean(settings.draft ?? defaults.draft),
+    enhancementPreset: String(
+      settings.enhancement_preset ?? defaults.enhancement_preset ?? "default",
+    ),
     seedvr2: Boolean(settings.seedvr2 ?? defaults.seedvr2),
     tonalBalance: Boolean(settings.tonal_balance ?? defaults.tonal_balance),
   };

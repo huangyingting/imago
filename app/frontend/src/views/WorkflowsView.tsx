@@ -19,6 +19,7 @@ import { useI18n } from "../i18n";
 import type { NotificationInput } from "../hooks/useNotifications";
 import { api, errorMessage } from "../lib/api";
 import type {
+  ComposerOptions,
   IdentityReference,
   ModelBackend,
   NumericRange,
@@ -46,6 +47,7 @@ interface WorkflowsViewProps {
   stagedImages?: WorkflowStagedImages | null;
   onStagedImagesHandled?: (token: number) => void;
   onOpenGallery: (outputPath: string) => void;
+  onOpenChatEdit?: (imageId: string) => void;
   onNotify: (input: NotificationInput) => void;
 }
 
@@ -58,6 +60,7 @@ export function WorkflowsView({
   stagedImages = null,
   onStagedImagesHandled,
   onOpenGallery,
+  onOpenChatEdit,
   onNotify,
 }: WorkflowsViewProps) {
   const { locale, t } = useI18n();
@@ -65,6 +68,9 @@ export function WorkflowsView({
   const [templates, setTemplates] = useState<WorkflowTemplate[]>([]);
   const [modelBackends, setModelBackends] = useState<Record<string, ModelBackend>>({});
   const [sizes, setSizes] = useState<SizePresetOption[]>([]);
+  const [enhancementPresets, setEnhancementPresets] = useState<
+    ComposerOptions["enhancement"]["presets"]
+  >([]);
   const [maxSlotItems, setMaxSlotItems] = useState(1);
   const [outputSide, setOutputSide] = useState<Required<NumericRange> | null>(null);
   const [categories, setCategories] = useState<WorkflowTemplatesResponse["categories"]>([]);
@@ -105,6 +111,7 @@ export function WorkflowsView({
       setTemplates(catalog.templates);
       setModelBackends(catalog.model_backends);
       setSizes(catalog.sizes);
+      setEnhancementPresets(catalog.enhancement_presets ?? []);
       setMaxSlotItems(catalog.max_slot_items);
       setOutputSide(catalog.output_side);
       setCategories(catalog.categories);
@@ -290,6 +297,63 @@ export function WorkflowsView({
       notifyToast(
         "error",
         t("Retry failed"),
+        errorMessage(error, locale),
+      );
+    }
+  };
+
+  const handleRetryFailed = async (runId: string) => {
+    try {
+      const response = await api.retryFailedWorkflowRun(runId);
+      setActiveRun(response.run);
+      setRuns((prev) =>
+        prev.map((item) => (item.id === runId ? response.run : item)),
+      );
+      notifyToast(
+        "info",
+        t("Failed shots requeued"),
+        t("{count} shot(s) queued", {
+          count: response.retried_indices.length,
+        }),
+      );
+    } catch (error) {
+      notifyToast(
+        "error",
+        t("Retry failed"),
+        errorMessage(error, locale),
+      );
+    }
+  };
+
+  const handlePromoteItems = async (
+    runId: string,
+    itemIndices?: number[],
+    preset?: string,
+  ) => {
+    try {
+      const response = await api.promoteWorkflowRun(runId, {
+        ...(itemIndices && itemIndices.length > 0
+          ? { item_indices: itemIndices }
+          : {}),
+        ...(preset && preset !== "default"
+          ? { enhancement: { preset } }
+          : {}),
+      });
+      setActiveRun(response.run);
+      setRuns((prev) =>
+        prev.map((item) => (item.id === runId ? response.run : item)),
+      );
+      notifyToast(
+        "success",
+        t("4K finish queued"),
+        t("{count} shot(s) queued for 4K", {
+          count: response.promoted_job_ids.length,
+        }),
+      );
+    } catch (error) {
+      notifyToast(
+        "error",
+        t("Could not promote draft"),
         errorMessage(error, locale),
       );
     }
@@ -488,6 +552,7 @@ export function WorkflowsView({
             templates={templates}
             modelBackends={modelBackends}
             sizes={sizes}
+            enhancementPresets={enhancementPresets}
             outputSide={outputSide}
             categories={categories}
             toggleLabels={toggleLabels}
@@ -554,17 +619,21 @@ export function WorkflowsView({
           loadingRuns={runsLoading}
           loadingDetail={detailLoading}
           modelBackends={modelBackends}
+          enhancementPresets={enhancementPresets}
           onSelectRun={handleSelectRun}
           onRefresh={() => {
             void loadRuns();
             if (selectedRunId) void loadRunDetail(selectedRunId);
           }}
           onRetryItem={handleRetryItem}
+          onRetryFailed={handleRetryFailed}
+          onPromoteItems={handlePromoteItems}
           onCancelRun={handleCancelRun}
           onDeleteRun={handleDeleteRun}
           onReuseRun={handleReuseRun}
           onChainRun={handleChainRun}
           onOpenGallery={onOpenGallery}
+          onOpenChatEdit={onOpenChatEdit}
           onNotify={notifyToast}
         />
       )}
