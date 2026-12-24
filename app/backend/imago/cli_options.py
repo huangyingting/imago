@@ -21,7 +21,7 @@ from .int8 import INT8_BACKENDS
 from .marlin import WEIGHT_ONLY_FP8_BACKENDS
 from .planning import ACCELERATION_MODES
 from .profiles import CONFIG_SCHEMA, get_profile
-from .seedvr2 import FP8_BACKENDS, SeedVR2Config
+from .seedvr2 import SeedVR2Config
 from .seedvr2.color_fix import COLOR_CORRECTIONS
 from .resolution import ASPECT_RATIOS
 from .validation import BLEND_FACTOR_RANGE, COLOR_MATCH_STRENGTH_RANGE, MODEL_UPSCALE_RESOLUTION_RANGE, PROMPT_ADHERENCE_STRENGTH_RANGE, PROMPT_ADHERENCE_TEXT_SCALE_RANGE, TILED_REDRAW_DENOISE_RANGE, validate_settings
@@ -490,7 +490,7 @@ def _add_seedvr2_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> None:
     g.add_argument("--seedvr2-model", default=d.seedvr2.dit_model,
                    help="SeedVR2 DiT checkpoint under model-root/SEEDVR2")
     g.add_argument("--seedvr2-fp8-backend", default=d.seedvr2.fp8_backend,
-                   choices=FP8_BACKENDS,
+                   choices=WEIGHT_ONLY_FP8_BACKENDS,
                    help="mixed-FP8 execution: auto selects native FP8 on CUDA "
                         "capability 8.9+, otherwise conversion when memory safely "
                         "fits it and Marlin as the lower-memory fallback")

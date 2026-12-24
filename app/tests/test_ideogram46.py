@@ -16,7 +16,7 @@ from imago import bundles, memory_admission, planning, sampling, validation, wor
 from imago.backends import registry
 from imago.backends.base import RedrawRequest, RenderInputs, RenderRequest
 from imago.backends.refine_tiling import redraw
-from imago.backends.render_planning import GuidancePlan
+from imago.backends.render_planning import DenoisePhase, DenoiseProgram, GuidancePlan
 from imago.backends.ideogram46 import (
     Ideogram46Backend,
     Ideogram46Models,
@@ -699,8 +699,8 @@ def test_backend_prepare_render_sample_and_redraw_with_mocks(tmp_path: Path):
         scheduler="logit_normal",
     )
     # Build a synthetic plan for 64x64 test execution
-    denoise_plan = planning.DenoiseProgram(
-        "ideogram-4.6", 1, "euler", "logit_normal", 2, 1.0, (planning.DenoisePhase(0, 2),),
+    denoise_plan = DenoiseProgram(
+        "ideogram-4.6", 1, "euler", "logit_normal", 2, 1.0, (DenoisePhase(0, 2),),
         guidance=GuidancePlan("none", 1.0),
     )
     fake_plan = SimpleNamespace(
@@ -1174,8 +1174,8 @@ def test_magic_prompt_bundle_discovery_validation_and_prepare_render(tmp_path: P
         )
     )
     runtime.install("text_encoder", _MockEncoder())
-    denoise_plan = planning.DenoiseProgram(
-        "ideogram-4.6", 1, "euler", "logit_normal", 2, 1.0, (planning.DenoisePhase(0, 2),),
+    denoise_plan = DenoiseProgram(
+        "ideogram-4.6", 1, "euler", "logit_normal", 2, 1.0, (DenoisePhase(0, 2),),
         guidance=GuidancePlan("none", 1.0),
     )
     fake_plan = SimpleNamespace(
@@ -1448,8 +1448,8 @@ def test_rubber_duck_fixes_prepare_render_redraw_validation_and_planning(tmp_pat
 
     rt.install("vae", _CountingVAE())
     rt.install("text_encoder", _SimpleTE())
-    denoise_plan = planning.DenoiseProgram(
-        "ideogram-4.6", 1, "euler", "logit_normal", 2, 1.0, (planning.DenoisePhase(0, 2),),
+    denoise_plan = DenoiseProgram(
+        "ideogram-4.6", 1, "euler", "logit_normal", 2, 1.0, (DenoisePhase(0, 2),),
         guidance=GuidancePlan("none", 1.0),
     )
     fake_plan = SimpleNamespace(

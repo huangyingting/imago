@@ -690,37 +690,17 @@ def test_weight_only_fp8_auto_converts_when_native_is_unavailable(monkeypatch):
         "device_supports_marlin",
         lambda _device, _dtype=None: True,
     )
-    assert loaders._resolve_weight_only_fp8_backend(
-        "auto",
-        "cuda",
-        torch.bfloat16,
-        16 * 1024**3,
-        available_bytes=40 * 1024**3,
-    ) == "convert"
-    assert loaders._resolve_weight_only_fp8_backend(
-        "auto",
-        "cuda",
-        torch.bfloat16,
-        16 * 1024**3,
-        available_bytes=20 * 1024**3,
-    ) == "convert"
+    assert loaders.resolve_fp8_backend("auto", "cuda", torch.bfloat16) == "convert"
+    assert loaders.resolve_fp8_backend("auto", "cuda", torch.bfloat16) == "convert"
 
     monkeypatch.setattr(
         marlin,
         "device_supports_marlin",
         lambda _device, _dtype=None: False,
     )
-    assert loaders._resolve_weight_only_fp8_backend(
-        "auto",
-        "cuda",
-        torch.bfloat16,
-        16 * 1024**3,
-        available_bytes=20 * 1024**3,
-    ) == "convert"
+    assert loaders.resolve_fp8_backend("auto", "cuda", torch.bfloat16) == "convert"
     with pytest.raises(RuntimeError, match="Marlin FP8 is not supported"):
-        loaders._resolve_weight_only_fp8_backend(
-            "marlin", "cuda", torch.bfloat16, 16 * 1024**3
-        )
+        loaders.resolve_fp8_backend("marlin", "cuda", torch.bfloat16)
 
 
 def test_weight_only_fp8_auto_prefers_native(monkeypatch):
@@ -732,19 +712,8 @@ def test_weight_only_fp8_auto_prefers_native(monkeypatch):
         lambda _device, _dtype=None: True,
     )
 
-    assert loaders._resolve_weight_only_fp8_backend(
-        "auto",
-        "cuda",
-        torch.bfloat16,
-        16 * 1024**3,
-        available_bytes=40 * 1024**3,
-    ) == "native"
-    assert loaders._resolve_weight_only_fp8_backend(
-        "native",
-        "cuda",
-        torch.bfloat16,
-        16 * 1024**3,
-    ) == "native"
+    assert loaders.resolve_fp8_backend("auto", "cuda", torch.bfloat16) == "native"
+    assert loaders.resolve_fp8_backend("native", "cuda", torch.bfloat16) == "native"
 
 
 def test_native_fp8_requires_supported_device(monkeypatch):
@@ -757,12 +726,7 @@ def test_native_fp8_requires_supported_device(monkeypatch):
     )
 
     with pytest.raises(RuntimeError, match="native FP8 is not supported"):
-        loaders._resolve_weight_only_fp8_backend(
-            "native",
-            "cuda",
-            torch.bfloat16,
-            16 * 1024**3,
-        )
+        loaders.resolve_fp8_backend("native", "cuda", torch.bfloat16)
 
 
 def test_native_fp8_ada_requires_bfloat16(monkeypatch):

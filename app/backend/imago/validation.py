@@ -42,7 +42,6 @@ from .backends.registry import (
 from .bundles import backend_for_model, resolve_bundle
 from .planning import ACCELERATION_MODES, reject_unread_negative_weights, resolve_execution_plan
 from .profiles import CONFIG_SCHEMA
-from .seedvr2 import FP8_BACKENDS
 from .seedvr2.color_fix import COLOR_CORRECTIONS
 from .prompt_styles import validate_prompt_style
 from .backends.base import PlanAssetBackend
@@ -582,7 +581,7 @@ def _validate_enhancements(cfg: WorkflowConfig) -> None:
             )
         if cfg.seedvr2.dtype not in {"bfloat16", "float16", "float32"}:
             raise ValueError(f"unsupported SeedVR2 dtype {cfg.seedvr2.dtype!r}")
-        if cfg.seedvr2.fp8_backend not in FP8_BACKENDS:
+        if cfg.seedvr2.fp8_backend not in WEIGHT_ONLY_FP8_BACKENDS:
             raise ValueError(
                 f"unsupported SeedVR2 FP8 backend {cfg.seedvr2.fp8_backend!r}"
             )

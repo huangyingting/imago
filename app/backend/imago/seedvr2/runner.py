@@ -25,7 +25,7 @@ from ..model_layout import SEEDVR2_DIR
 from ..resolution import SEEDVR2_MULTIPLE
 from .color_fix import apply_color_correction
 from .config import load_config
-from .infer import FP8_BACKENDS as FP8_BACKENDS, VideoDiffusionInfer
+from .infer import VideoDiffusionInfer
 from .parallel import ensure_model_device, get_device
 from .seed import set_seed
 from .transforms.divisible_crop import DivisibleCrop

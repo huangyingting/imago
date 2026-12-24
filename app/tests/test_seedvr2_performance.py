@@ -592,7 +592,7 @@ def test_native_fp8_respects_compute_dtype_and_explicit_backend(monkeypatch):
         "device_supports_float8",
         lambda device, dtype=None: dtype in {None, torch.float16, torch.bfloat16},
     )
-    with pytest.raises(RuntimeError, match="float16 or bfloat16"):
+    with pytest.raises(RuntimeError, match="native FP8 is not supported.*torch.float32"):
         infer.resolve_float8_backend("native", "cpu", torch.float32, 16)
     assert infer.resolve_float8_backend(
         "auto", "cpu", torch.float32, 16, available_bytes=1 << 40

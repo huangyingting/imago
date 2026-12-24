@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 from .backends.base import FEATURE_SETTINGS, BackendDescriptor, CapabilityContract, ReferenceMode
-from .backends.render_planning import AdapterPlan, CompiledRender, DenoisePhase, DenoiseProgram, GuidancePlan
+from .backends.render_planning import AdapterPlan, CompiledRender, DenoiseProgram
 from .loaders import LoraCatalogEntry
 from .stages import (
     FINISH_SPECS, PRODUCT_SPECS, RENDER_SPECS, RENDER_STAGES, StageGraph, finish_graph, program_graph, render_graph,

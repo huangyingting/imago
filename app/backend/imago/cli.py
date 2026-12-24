@@ -53,7 +53,6 @@ from .profiles import (
     profile_names,
     resolve_profile,
 )
-from .seedvr2 import FP8_BACKENDS
 from .recipes import RecipeStore, InvalidRecipeRequest
 from .residency import RESIDENCY, MemoryAdmissionError
 from .state import atomic_write_text
