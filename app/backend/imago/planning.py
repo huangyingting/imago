@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Protocol
 
 from .backends.base import FEATURE_SETTINGS, BackendDescriptor, CapabilityContract, ReferenceMode
@@ -132,7 +132,16 @@ def capabilities_for(backend_id: str) -> dict[str, CapabilityContract]:
 
 
 def _compile_for_backend(backend_id: str, cfg: SupportsPlanning) -> CompiledRender:
-    return descriptor_for(backend_id).compiler()(cfg)
+    """The backend's compiled render, its CFG limited to the share of steps
+    the backend declares (``BackendDescriptor.cfg_cutoff``)."""
+    descriptor = descriptor_for(backend_id)
+    compiled = descriptor.compiler()(cfg)
+    guidance = compiled.denoise.guidance
+    if guidance.mode != "cfg" or descriptor.cfg_cutoff >= 1:
+        return compiled
+    return replace(compiled, denoise=replace(
+        compiled.denoise, guidance=replace(guidance, cutoff=descriptor.cfg_cutoff),
+    ))
 
 
 @dataclass(frozen=True)

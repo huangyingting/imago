@@ -499,6 +499,7 @@ class Krea2Pipeline(ComponentRuntime):
                 source_cache_key=(request.reference_keys, width, height),
                 negative_guidance_strength=cfg.negative_guidance_strength,
                 negative_guidance_steps=cfg.negative_guidance_steps,
+                cfg_cutoff=denoise.guidance.cutoff,
             )
         return self.sample(
             conditioning, latent, seed, denoise.steps, denoise.cfg,
@@ -510,6 +511,7 @@ class Krea2Pipeline(ComponentRuntime):
             negative_guidance_strength=cfg.negative_guidance_strength,
             negative_guidance_steps=cfg.negative_guidance_steps,
             runtime_adapter_windows=runtime_adapter_windows(request.plan),
+            cfg_cutoff=denoise.guidance.cutoff,
         )
 
     @staticmethod
@@ -576,6 +578,7 @@ class Krea2Pipeline(ComponentRuntime):
             negative_cond=negative,
             negative_guidance_strength=settings.negative_guidance_strength,
             negative_guidance_steps=settings.negative_guidance_steps,
+            cfg_cutoff=settings.cfg_cutoff,
         )
         return self.decode_vae(samples, degrid=settings.degrid)
 
@@ -754,8 +757,14 @@ class Krea2Pipeline(ComponentRuntime):
         return denoise
 
     @staticmethod
-    def _guided_denoiser(positive, negative, cfg: float):
+    def _guided_denoiser(positive, negative, cfg: float, sigmas: Tensor, cutoff: float = 1.0):
+        """CFG over the first ``cutoff`` share of the steps, the positive
+        prediction alone after."""
+        guided = sampling.guided_steps(sigmas, cutoff)
+
         def denoise(x: Tensor, sigma: Tensor) -> Tensor:
+            if not sampling.within_step_bounds(sigma, guided):
+                return positive(x, sigma)
             negative_output = negative(x, sigma)
             positive_output = positive(x, sigma)
             return sampling.cfg_combine(positive_output, negative_output, cfg)
@@ -919,6 +928,7 @@ class Krea2Pipeline(ComponentRuntime):
         negative_guidance_strength: float = 0.0,
         negative_guidance_steps: int = 0,
         runtime_adapter_windows: tuple[RuntimeAdapterWindow, ...] = (),
+        cfg_cutoff: float = 1.0,
     ) -> Tensor:
         """Sample a latent batch from ``latent`` (an empty latent for a
         render, an encoded image for a redraw). ``negative_guidance_steps``
@@ -955,7 +965,7 @@ class Krea2Pipeline(ComponentRuntime):
                         negative_guidance_steps,
                         sigmas,
                     )
-                return self._guided_denoiser(positive, negative, cfg)
+                return self._guided_denoiser(positive, negative, cfg, sigmas, cfg_cutoff)
 
             return make_denoiser
 
@@ -1049,6 +1059,7 @@ class Krea2Pipeline(ComponentRuntime):
         source_cache_key: tuple | None = None,
         negative_guidance_strength: float = 0.0,
         negative_guidance_steps: int = 0,
+        cfg_cutoff: float = 1.0,
     ) -> Tensor:
         """Sample a Krea2 in-context edit from clean source references."""
         self._validate_guidance_settings(
@@ -1099,7 +1110,7 @@ class Krea2Pipeline(ComponentRuntime):
                     negative_guidance_steps,
                     sigmas,
                 )
-            return self._guided_denoiser(positive, negative, cfg)
+            return self._guided_denoiser(positive, negative, cfg, sigmas, cfg_cutoff)
 
         return self._run_sample(
             make_denoiser, latent, seed=seed, steps=steps, sampler_name=sampler_name,

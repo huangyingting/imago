@@ -53,13 +53,17 @@ class GuidancePlan:
     scale: float = 1.0
     negative_strength: float = 0.0
     negative_steps: int = 0
+    #: Share of the steps CFG applies to (the model's ``cfg_cutoff``).
+    cutoff: float = 1.0
 
     def __post_init__(self) -> None:
         if not self.mode:
             raise ValueError("guidance mode is required")
 
     def as_json(self) -> dict[str, Any]:
-        payload = {"mode": self.mode, "scale": self.scale}
+        payload: dict[str, Any] = {"mode": self.mode, "scale": self.scale}
+        if self.cutoff < 1:
+            payload["cutoff"] = self.cutoff
         if self.negative_strength:
             payload.update(
                 negative_strength=self.negative_strength,

@@ -355,6 +355,7 @@ class QwenImageRuntime(ComponentRuntime):
         batch_size: int = 1,
         init_latent: Tensor | None = None,
         denoise: float = 1.0,
+        cfg_cutoff: float = 1.0,
     ) -> Tensor:
         batch = init_latent.shape[0] if init_latent is not None else batch_size
         accel.tune_backends()
@@ -363,6 +364,7 @@ class QwenImageRuntime(ComponentRuntime):
         dtype = self.models.dtype
 
         sigmas = sampling.calculate_sigmas(self._model_sampling, scheduler, steps, denoise=denoise).to(device)
+        guided = sampling.guided_steps(sigmas, cfg_cutoff)
         scale = DESCRIPTOR.latent_downsample
         refs = tuple(ref.to(device=device, dtype=dtype) for ref in ref_latents)
 
@@ -393,7 +395,7 @@ class QwenImageRuntime(ComponentRuntime):
                         prefix_cache=kv_cache,
                         cache_key="pos",
                     ).float()
-                    if neg_cond is not None:
+                    if neg_cond is not None and sampling.within_step_bounds(sigma, guided):
                         pred_neg = dit(
                             x_cast,
                             sigma_1d,
@@ -437,6 +439,7 @@ class QwenImageRuntime(ComponentRuntime):
             seed=seed,
             init_latent=self.encode_vae(frame),
             denoise=settings.denoise,
+            cfg_cutoff=settings.cfg_cutoff,
         )
         # decode_vae adds alpha whenever the decode is not fully opaque.
         return self.decode_vae(samples, degrid=settings.degrid)[..., :3]
@@ -509,6 +512,7 @@ class QwenImageBackend(ComponentBackend):
                 "cfg": float(denoise.cfg),
                 "sampler_name": denoise.sampler,
                 "scheduler": denoise.scheduler,
+                "cfg_cutoff": denoise.guidance.cutoff,
                 "batch_size": request.plan.intent.batch_size,
             },
             decode_args={"preserve_alpha": preserve_alpha, "degrid": inputs.vae_degrid},

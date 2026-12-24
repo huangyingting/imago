@@ -182,6 +182,13 @@ def step_bounds(sigmas: Tensor, start: int, end: int) -> tuple[float | None, flo
     return high, low
 
 
+def guided_steps(sigmas: Tensor, cutoff: float) -> tuple[float | None, float | None]:
+    """:func:`step_bounds` of the first ``cutoff`` share of the executed
+    steps (at least one): the steps a CFG cutoff keeps guided."""
+    steps = max(1, len(sigmas) - 1)
+    return step_bounds(sigmas, 0, min(steps, max(1, math.ceil(steps * cutoff))))
+
+
 def within_step_bounds(sigma: Tensor, bounds: tuple[float | None, float | None]) -> bool:
     """Whether a denoiser call at ``sigma`` falls inside :func:`step_bounds`."""
     value = float(sigma.reshape(-1)[0])

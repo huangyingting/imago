@@ -882,3 +882,12 @@ def test_step_bounds_count_steps_not_denoiser_calls():
     assert inside == [1.0, 0.9, 0.75, 0.6]
     assert sampling.step_bounds(sigmas, 0, 4) == (None, None)
     assert sampling.step_bounds(sigmas, 2, 4) == (0.5, None)
+
+
+def test_guided_steps_keep_the_first_share_of_the_steps():
+    sigmas = torch.tensor([1.0, 0.75, 0.5, 0.25, 0.0])
+    assert sampling.guided_steps(sigmas, 1.0) == (None, None)
+    three = sampling.guided_steps(sigmas, 0.75)
+    assert [s for s in (1.0, 0.75, 0.5, 0.25) if sampling.within_step_bounds(torch.tensor(s), three)] == [1.0, 0.75, 0.5]
+    # At least one step stays guided.
+    assert sampling.guided_steps(sigmas, 0.01) == (None, 0.75)

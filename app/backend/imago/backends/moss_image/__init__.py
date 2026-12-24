@@ -376,6 +376,7 @@ class MossRuntime(ComponentRuntime):
         uncond_skip_layers: tuple[int, ...], uncond_skip_percent: tuple[float, float],
         init_latent: Tensor | None = None,
         denoise: float = 1.0,
+        cfg_cutoff: float = 1.0,
     ) -> Tensor:
         """Denoise from noise, or ``denoise`` of the way from ``init_latent``
         (a redraw) with the same denoiser. The negative branch skips
@@ -410,7 +411,7 @@ class MossRuntime(ComponentRuntime):
                         if cfg != 1 and item_negative is not None else None
                     )
                 prediction = dit(latent, sigma * 1000, item_positive, prepared=prepared_cache["pos"]).float()
-                if cfg != 1:
+                if cfg != 1 and sampling.within_step_bounds(sigma, guided):
                     uncond = dit(
                         latent, sigma * 1000, item_negative,
                         skip_layers=skip_layers_for(sigma), prepared=prepared_cache["neg"],
@@ -427,6 +428,7 @@ class MossRuntime(ComponentRuntime):
         else:
             raise ValueError(f"unsupported MOSS single-pass scheduler {scheduler!r}")
         sigmas = sigmas.to(self.models.device)
+        guided = sampling.guided_steps(sigmas, cfg_cutoff)
         batch = init_latent.shape[0] if init_latent is not None else batch_size
         item_shape = (1, DESCRIPTOR.latent_channels, height // scale, width // scale)
 
@@ -496,7 +498,7 @@ class MossRuntime(ComponentRuntime):
             width=width, height=height, steps=settings.steps, cfg=settings.cfg, seed=seed,
             batch_size=batch, sampler_name=settings.sampler, scheduler=settings.scheduler,
             uncond_skip_layers=(), uncond_skip_percent=(0.0, 0.0),
-            init_latent=self.encode_vae(frame), denoise=settings.denoise,
+            init_latent=self.encode_vae(frame), denoise=settings.denoise, cfg_cutoff=settings.cfg_cutoff,
         )
         return self.decode_vae(refined)
 
@@ -598,6 +600,7 @@ class MossBackend(ComponentBackend):
                 "scheduler": denoise.scheduler,
                 "uncond_skip_layers": workflow.uncond_skip_layers,
                 "uncond_skip_percent": workflow.uncond_skip_percent,
+                "cfg_cutoff": denoise.guidance.cutoff,
             },
         )
 
