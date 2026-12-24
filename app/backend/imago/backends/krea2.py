@@ -251,7 +251,6 @@ class Krea2Backend(ComponentBackend):
         try:
             say(progress_label(1, "encoding prompt"))
             with stage("text_encode"):
-                negative_required = bool(request.plan.render.denoise.cfg != 1.0 or cfg.negative_guidance_strength)
                 if cfg.conditioning == "style-reference":
                     cond = pipe.encode_style_references(
                         prompt, references, reference_keys=keys,
@@ -273,14 +272,14 @@ class Krea2Backend(ComponentBackend):
                             cfg.edit_system_prompt,
                             reference_keys=keys,
                         )
-                        if negative_required
+                        if request.uses_negative
                         else None
                     )
                 else:
                     cond = pipe.encode_prompt(prompt)
                     negative_cond = (
                         pipe.encode_negative(cfg.negative_prompt)
-                        if negative_required
+                        if request.uses_negative
                         else None
                     )
             if cfg.negative_guidance_strength:

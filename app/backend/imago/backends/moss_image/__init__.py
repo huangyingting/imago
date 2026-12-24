@@ -582,7 +582,7 @@ class MossBackend(ComponentBackend):
         # Accelerate's meta-initialization hooks are process-global: never prefetch DiT here.
         with stage("text_encode"):
             positive = runtime.encode_prompt(request.prompt)
-            negative = runtime.encode_negative(request.inputs.negative_prompt) if denoise.cfg != 1 else None
+            negative = runtime.encode_negative(request.inputs.negative_prompt) if request.uses_negative else None
         return RuntimeSession(
             runtime,
             positive,
