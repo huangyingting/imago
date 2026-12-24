@@ -14,7 +14,7 @@ import zipfile
 from collections import deque
 from contextlib import contextmanager
 from copy import deepcopy
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from functools import cached_property
 from hashlib import blake2b

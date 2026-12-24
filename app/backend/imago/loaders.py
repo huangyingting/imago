@@ -54,14 +54,10 @@ class Int8LoadPlan:
     specs: dict[str, ConvRotSpec]
 
 
-def _resolve_weight_only_fp8_backend(
-    requested: str,
-    device: str | torch.device,
-    dtype: torch.dtype,
-    converted_bytes: int,
-    *,
-    available_bytes: int | None = None,
-) -> str:
+def resolve_fp8_backend(requested: str, device: str | torch.device, dtype: torch.dtype) -> str:
+    """The FP8 backend ``requested`` resolves to on ``device``: an explicit
+    one when the device runs it (else an error), and for ``auto`` native FP8
+    where the device has it, otherwise conversion to ``dtype``."""
     if requested not in marlin.WEIGHT_ONLY_FP8_BACKENDS:
         raise ValueError(f"unsupported weight-only FP8 backend {requested!r}")
     if requested == "convert":
@@ -933,17 +929,12 @@ def load_quantized_into(
     converted_bytes = checkpoint.converted_nbytes(dtype)
     reservation = None
     if reserve_conversion and uses_float8 and fp8_backend == "auto":
-        native_auto = _resolve_weight_only_fp8_backend(
-            fp8_backend, device, dtype, converted_bytes, available_bytes=0,
-        ) == "native"
+        native_auto = resolve_fp8_backend(fp8_backend, device, dtype) == "native"
         reservation = None if native_auto else quantization.try_reserve_conversion(device, converted_bytes)
     try:
         backend = (
             "convert" if reservation is not None
-            else _resolve_weight_only_fp8_backend(
-                fp8_backend, device, dtype, converted_bytes,
-                available_bytes=0 if reserve_conversion and fp8_backend == "auto" else None,
-            )
+            else resolve_fp8_backend(fp8_backend, device, dtype)
             if uses_float8 else "convert"
         )
         if backend == "convert":

@@ -38,9 +38,9 @@ from imago.seedvr2.parallel import (
 # from common.fs import download
 
 from imago.seedvr2.dit import na
+from imago.marlin import WEIGHT_ONLY_FP8_BACKENDS
 from imago.quantization import FLOAT8_DTYPES, state_uses_float8
 
-FP8_BACKENDS = ("auto", "native", "marlin", "convert")
 
 
 def device_supports_float8(
@@ -61,46 +61,20 @@ def resolve_float8_backend(
     *,
     available_bytes: int | None = None,
 ) -> str:
-    if requested not in FP8_BACKENDS:
-        raise ValueError(f"unsupported SeedVR2 FP8 backend {requested!r}")
-    if requested == "convert":
-        return requested
-    if requested == "native":
-        if dtype not in {torch.float16, torch.bfloat16}:
-            raise RuntimeError("native FP8 requires float16 or bfloat16 SeedVR2 compute dtype")
-        if not device_supports_float8(device, dtype):
-            raise RuntimeError(
-                f"native FP8 is not supported on {torch.device(device)} with {dtype}; "
-                "use fp8_backend='marlin' or 'convert'"
-            )
-        return requested
-
-    from imago.quantization import conversion_fits_device
+    """``requested`` as :func:`imago.loaders.resolve_fp8_backend` resolves it,
+    except that ``auto`` without native FP8 converts only when the converted
+    weights fit and otherwise runs Marlin where the device has it."""
+    from imago.loaders import resolve_fp8_backend
     from imago.marlin import device_supports_marlin
+    from imago.quantization import conversion_fits_device
 
-    if requested == "marlin":
-        if dtype not in {torch.float16, torch.bfloat16}:
-            raise RuntimeError(
-                "Marlin FP8 requires float16 or bfloat16 SeedVR2 compute dtype"
-            )
-        if not device_supports_marlin(device, dtype):
-            raise RuntimeError(
-                f"Marlin FP8 is not supported on {torch.device(device)} "
-                f"with {dtype}"
-            )
-        return requested
+    if requested != "auto":
+        return resolve_fp8_backend(requested, device, dtype)
     if device_supports_float8(device, dtype):
         return "native"
-    if conversion_fits_device(
-        device,
-        converted_bytes,
-        available_bytes=available_bytes,
-    ):
+    if conversion_fits_device(device, converted_bytes, available_bytes=available_bytes):
         return "convert"
-    if (
-        dtype in {torch.float16, torch.bfloat16}
-        and device_supports_marlin(device, dtype)
-    ):
+    if dtype in {torch.float16, torch.bfloat16} and device_supports_marlin(device, dtype):
         return "marlin"
     return "convert"
 
@@ -254,7 +228,7 @@ class VideoDiffusionInfer():
         if device is not None:
             self.device = get_device(device)
         dtype = getattr(torch, self.config.dit.get("dtype", "bfloat16"))
-        if fp8_backend not in FP8_BACKENDS:
+        if fp8_backend not in WEIGHT_ONLY_FP8_BACKENDS:
             raise ValueError(f"unsupported SeedVR2 FP8 backend {fp8_backend!r}")
         if fp8_backend == "native":
             resolve_float8_backend("native", self.device, dtype, 0)

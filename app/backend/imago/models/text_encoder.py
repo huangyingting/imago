@@ -499,14 +499,7 @@ class Qwen3VLTextEncoder(torch.nn.Module):
         native_auto = (
             uses_float8
             and fp8_backend == "auto"
-            and loaders._resolve_weight_only_fp8_backend(
-                fp8_backend,
-                self.device,
-                dtype,
-                converted_bytes,
-                available_bytes=0,
-            )
-            == "native"
+            and loaders.resolve_fp8_backend(fp8_backend, self.device, dtype) == "native"
         )
         reservation = (
             quantization.try_reserve_conversion(self.device, converted_bytes)
@@ -529,13 +522,7 @@ class Qwen3VLTextEncoder(torch.nn.Module):
         backend = (
             "convert"
             if reservation is not None
-            else loaders._resolve_weight_only_fp8_backend(
-                fp8_backend,
-                self.device,
-                dtype,
-                converted_bytes,
-                available_bytes=0 if fp8_backend == "auto" else None,
-            )
+            else loaders.resolve_fp8_backend(fp8_backend, self.device, dtype)
             if uses_float8
             else "convert"
         )

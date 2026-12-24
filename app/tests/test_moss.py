@@ -775,7 +775,7 @@ def test_fp8_native_path_preserves_weights_and_uses_compute_dtype_activations(tm
 
     path = tmp_path / "fp8.safetensors"
     reference = single_file_checkpoint(path, fp8="row")
-    monkeypatch.setattr(loaders, "_resolve_weight_only_fp8_backend", lambda *args, **kwargs: "native")
+    monkeypatch.setattr(loaders, "resolve_fp8_backend", lambda *args, **kwargs: "native")
     calls = []
 
     class PackedLinear(torch.nn.Module):

@@ -475,7 +475,9 @@ def test_forced_float8_backends_reject_unsupported_devices(monkeypatch):
     import imago.seedvr2.infer as infer
     import imago.marlin as marlin
 
-    monkeypatch.setattr(infer, "device_supports_float8", lambda _device, _dtype=None: False)
+    import imago.native_fp8 as native_fp8
+
+    monkeypatch.setattr(native_fp8, "device_supports_native_fp8", lambda _device, _dtype=None: False)
     monkeypatch.setattr(
         marlin,
         "device_supports_marlin",

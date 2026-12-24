@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any, Callable
 
 from .. import depth_estimation, loaders
 from . import krea2_assets, krea2_loading, krea2_relay
-from .krea2_pipeline import Krea2Models, Krea2Pipeline, runtime_adapter_windows
+from .krea2_pipeline import Krea2Models, Krea2Pipeline
 from ..planning import resolve_execution_plan
 from .base import MultipassRender, RenderRequest, StageTimer, prefetch, progress_label
 from .component_backend import ComponentBackend, RuntimeSession
