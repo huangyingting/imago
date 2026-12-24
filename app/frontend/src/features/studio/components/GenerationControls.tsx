@@ -72,9 +72,13 @@ export function GenerationControls({
     structureControlEnabled ||
     values.visualRelayMode !== "off",
   );
-  const promptAdherenceHint = c(
-    "Strengthens prompt adherence during text conditioning at zero extra render time (0 disables; 0.4 is tuned for Krea 2).",
-  );
+  const tunedPromptAdherence = backend?.default_prompt_adherence_strength;
+  const promptAdherenceHint = tunedPromptAdherence
+    ? c(
+        "Strengthens prompt adherence during text conditioning at zero extra render time (0 disables; {value} is tuned for this model).",
+        { value: String(tunedPromptAdherence) },
+      )
+    : c("Strengthens prompt adherence during text conditioning at zero extra render time (0 disables).");
   const decodeVaeAvailable = caps.supportsDecodeVae;
   const vaeDegridAvailable = caps.supportsVaeDegrid;
   const magicPromptAvailable = caps.supportsMagicPrompt;

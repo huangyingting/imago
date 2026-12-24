@@ -398,8 +398,11 @@ function CreateViewComponent({
         unavailableStyleReferenceIds,
         characterPaths: styleReferenceCharacterPaths,
         styleReferenceCompatiblePaths,
+        // As submission validates: a prompt style can supply the negative prompt.
+        promptStyles: options?.prompt_styles,
       }),
     [
+      options?.prompt_styles,
       locale,
       structureControlAvailable,
       activeStructureReference,

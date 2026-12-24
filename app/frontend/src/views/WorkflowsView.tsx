@@ -1,5 +1,5 @@
 import { Layers, Wand2 } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { TemplateEditorModal } from "../features/workflows/components/TemplateEditorModal";
 import { WorkflowRunMonitor } from "../features/workflows/components/WorkflowRunMonitor";
@@ -146,16 +146,27 @@ export function WorkflowsView({
     }
   }, []);
 
+  // Numbers detail requests: only the latest one's reply is shown, so a slow
+  // poll for a previously selected run never replaces the current one.
+  const detailRequest = useRef(0);
+  const showRun = useCallback((run: WorkflowRun | null) => {
+    detailRequest.current += 1;
+    setActiveRun(run);
+  }, []);
   const loadRunDetail = useCallback(async (runId: string, signal?: AbortSignal) => {
+    const request = ++detailRequest.current;
     setDetailLoading(true);
     try {
       const response = await api.workflowRun(runId, signal);
-      if (signal?.aborted) return;
+      if (signal?.aborted || request !== detailRequest.current) return;
       setActiveRun(response.run);
     } catch {
-      if (!signal?.aborted) setActiveRun(null);
+      // A failed refresh keeps the run on screen; only a failed first load clears it.
+      if (!signal?.aborted && request === detailRequest.current) {
+        setActiveRun((current) => (current?.id === runId ? current : null));
+      }
     } finally {
-      if (!signal?.aborted) setDetailLoading(false);
+      if (!signal?.aborted && request === detailRequest.current) setDetailLoading(false);
     }
   }, []);
 
@@ -183,7 +194,7 @@ export function WorkflowsView({
 
   useEffect(() => {
     if (!selectedRunId) {
-      setActiveRun(null);
+      showRun(null);
       return;
     }
     const controller = new AbortController();
@@ -235,7 +246,7 @@ export function WorkflowsView({
   const handleRunCreated = (run: WorkflowRun) => {
     setRuns((prev) => [run, ...prev.filter((item) => item.id !== run.id)]);
     setSelectedRunId(run.id);
-    setActiveRun(run);
+    showRun(run);
     writeStoredWorkflowRunId(run.id);
     setTab("runs");
   };
@@ -288,7 +299,7 @@ export function WorkflowsView({
         index,
         prompt !== undefined ? { prompt } : {},
       );
-      setActiveRun(response.run);
+      showRun(response.run);
       setRuns((prev) =>
         prev.map((item) => (item.id === runId ? response.run : item)),
       );
@@ -305,7 +316,7 @@ export function WorkflowsView({
   const handleRetryFailed = async (runId: string) => {
     try {
       const response = await api.retryFailedWorkflowRun(runId);
-      setActiveRun(response.run);
+      showRun(response.run);
       setRuns((prev) =>
         prev.map((item) => (item.id === runId ? response.run : item)),
       );
@@ -339,7 +350,7 @@ export function WorkflowsView({
           ? { enhancement: { preset } }
           : {}),
       });
-      setActiveRun(response.run);
+      showRun(response.run);
       setRuns((prev) =>
         prev.map((item) => (item.id === runId ? response.run : item)),
       );
@@ -362,7 +373,7 @@ export function WorkflowsView({
   const handleCancelRun = async (runId: string) => {
     try {
       const response = await api.cancelWorkflowRun(runId);
-      setActiveRun(response.run);
+      showRun(response.run);
       setRuns((prev) =>
         prev.map((item) => (item.id === runId ? response.run : item)),
       );

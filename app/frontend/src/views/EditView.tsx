@@ -132,6 +132,13 @@ export function EditView({
     () => readStoredSessionId(),
   );
   const [activeSession, setActiveSession] = useState<EditSession | null>(null);
+  // Numbers detail requests: only the latest one's reply is shown, so a slow
+  // poll for another session, or from before a turn was submitted, is dropped.
+  const detailRequest = useRef(0);
+  const showSession = useCallback((session: EditSession | null) => {
+    detailRequest.current += 1;
+    setActiveSession(session);
+  }, []);
   const [creatingNew, setCreatingNew] = useState(false);
 
   const [selectedTurnId, setSelectedTurnId] = useState<string | null>(null);
@@ -208,12 +215,10 @@ export function EditView({
       const response = await api.editSessions(40, signal);
       if (signal?.aborted) return;
       setSessions(response.sessions);
-      setSelectedSessionId((current) => {
-        if (current && response.sessions.some((item) => item.id === current)) {
-          return current;
-        }
-        return current;
-      });
+      // A selected session that no longer exists (deleted elsewhere) is cleared.
+      setSelectedSessionId((current) =>
+        current && !response.sessions.some((item) => item.id === current) ? null : current,
+      );
     } catch {
       // Keep previous list on transient network errors.
     } finally {
@@ -223,12 +228,13 @@ export function EditView({
 
   const loadSessionDetail = useCallback(
     async (sessionId: string, signal?: AbortSignal) => {
+      const request = ++detailRequest.current;
       try {
         const response = await api.editSession(sessionId, signal);
-        if (signal?.aborted) return;
+        if (signal?.aborted || request !== detailRequest.current) return;
         setActiveSession(response.session);
       } catch {
-        if (!signal?.aborted) {
+        if (!signal?.aborted && request === detailRequest.current) {
           setActiveSession((prev) => (prev?.id === sessionId ? prev : null));
         }
       }
@@ -254,7 +260,7 @@ export function EditView({
 
   useEffect(() => {
     if (!selectedSessionId) {
-      setActiveSession(null);
+      showSession(null);
       return;
     }
     const controller = new AbortController();
@@ -268,7 +274,8 @@ export function EditView({
     if (!activeSession) return;
     setSelectedModel(activeSession.model);
     setSelectedMode(activeSession.mode);
-    setReferenceResolution(activeSession.reference_resolution || 1536);
+    // 0 keeps the source's own size; it must not become the default.
+    setReferenceResolution(activeSession.reference_resolution ?? 1536);
     setToggles({ ...(activeSession.toggles ?? {}) });
     setReplyParentTurnId(undefined);
     setExtraRefs([]);
@@ -352,7 +359,7 @@ export function EditView({
           created,
           ...prev.filter((item) => item.id !== created.id),
         ]);
-        setActiveSession(created);
+        showSession(created);
         setSelectedSessionId(created.id);
         writeStoredSessionId(created.id);
         setCreatingNew(false);
@@ -496,7 +503,7 @@ export function EditView({
         toggles: activeToggles,
         draft: true,
       });
-      setActiveSession(response.session);
+      showSession(response.session);
       setSessions((prev) => [
         response.session,
         ...prev.filter((item) => item.id !== response.session.id),
@@ -531,7 +538,7 @@ export function EditView({
         turn.id,
         enhancement ? { enhancement } : {},
       );
-      setActiveSession(response.session);
+      showSession(response.session);
       setSessions((prev) =>
         prev.map((item) =>
           item.id === response.session.id ? response.session : item,
@@ -563,7 +570,7 @@ export function EditView({
           const fallback = next[0]?.id ?? null;
           setSelectedSessionId(fallback);
           writeStoredSessionId(fallback);
-          if (!fallback) setActiveSession(null);
+          if (!fallback) showSession(null);
         }
         return next;
       });
@@ -791,7 +798,7 @@ export function EditView({
                     selectedModel || activeSession.model,
                     modelBackends,
                   )}{" "}
-                  · {referenceResolution}px
+                  · {referenceResolution ? `${referenceResolution}px` : t("Source size")}
                 </span>
               </div>
               <button
@@ -851,6 +858,7 @@ export function EditView({
                     <option value="1280">1280px · {t("Balanced")}</option>
                     <option value="1536">1536px · {t("Recommended")}</option>
                     <option value="2048">2048px · {t("High detail")}</option>
+                    {referenceResolution === 0 && <option value="0">{t("Source size")}</option>}
                   </select>
                 </label>
 

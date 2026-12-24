@@ -310,8 +310,10 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Built-in filter on": "已启用内置负向词",
   "Applies the model's tested anti-distortion negative terms automatically on CFG runs (zero extra render time).": "使用 CFG 时自动启用该模型的内置负向词，不增加生成时间。",
   "Prompt adherence": "提示词遵循强度",
-  "Strengthens prompt adherence during text conditioning at zero extra render time (0 disables; 0.4 is tuned for Krea 2).":
-    "在文本条件阶段零耗时增强提示词遵循度（0 表示关闭；0.4 为 Krea 2 实测推荐值）。",
+  "Strengthens prompt adherence during text conditioning at zero extra render time (0 disables; {value} is tuned for this model).":
+    "在文本条件阶段零耗时增强提示词遵循度（0 表示关闭；{value} 为该模型实测推荐值）。",
+  "Strengthens prompt adherence during text conditioning at zero extra render time (0 disables).":
+    "在文本条件阶段零耗时增强提示词遵循度（0 表示关闭）。",
   "Model preset": "模型预设",
   "Quickly apply a tested resolution, sampling, and finishing preset for the selected model without changing your aspect ratio or style look.":
     "为当前模型一键套用实测推荐的分辨率、采样与放大组合，不改动当前画幅比例和风格外观。",

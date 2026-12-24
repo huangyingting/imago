@@ -185,6 +185,18 @@ function preserveLargeSeedIntegers(text: string): string {
   return output;
 }
 
+/**
+ * A seed exactly as a 64-bit integer: typed digits, or a seed the API
+ * returned (which ``parseApiJson`` leaves as a string past 2^53, where a
+ * number would round). ``undefined`` unless it is an unsigned integer.
+ */
+export function exactSeed(value: unknown): bigint | undefined {
+  if (typeof value === "bigint") return value >= 0n ? value : undefined;
+  if (typeof value === "number") return Number.isSafeInteger(value) && value >= 0 ? BigInt(value) : undefined;
+  if (typeof value === "string" && /^\d+$/.test(value.trim())) return BigInt(value.trim());
+  return undefined;
+}
+
 export function parseApiJson(text: string): unknown {
   if (!text.includes('"seed"')) {
     return JSON.parse(text);
