@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 import torch
 
-from imago import batch, cli, http_api, image_catalog, jobs, performance, runtime_status, workflow, workflow_config
+from imago import batch, http_api, image_catalog, jobs, performance, render_loops, runtime_status, workflow, workflow_config
 from imago.backends.krea2 import Krea2Backend
 from imago.backends.krea2_pipeline import Krea2Models, _components
 from imago.components import ComponentCache
@@ -128,13 +128,13 @@ def test_source_queue_records_dispatch_age_for_new_rows(tmp_path, monkeypatch):
     source.write_text("first\n")
     recorder = performance.PerformanceRecorder()
     monkeypatch.setattr(performance, "PERFORMANCE", recorder)
-    monkeypatch.setattr(cli, "_render", lambda cfg: SimpleNamespace(paths=["output.png"], timings={}))
+    monkeypatch.setattr(render_loops, "render", lambda cfg: SimpleNamespace(paths=["output.png"], timings={}))
     with batch.SourceQueue(source, tmp_path / "state") as queue:
         queue.reconcile()
         assert queue.next_pending().queued_at is not None
         with queue._db:
             queue._db.execute("UPDATE source_prompts SET queued_at=?", (int(time.time()) - 10,))
-        assert cli._render_pending(workflow_config.WorkflowConfig(), queue, max_prompts=1) == 1
+        assert render_loops._render_pending(workflow_config.WorkflowConfig(), queue, max_prompts=1) == 1
     event = recorder.snapshot()["recent"][-1]
     assert event["kind"] == "queue_wait" and event["name"] == "source"
     assert event["seconds"] >= 9
@@ -143,12 +143,12 @@ def test_source_queue_records_dispatch_age_for_new_rows(tmp_path, monkeypatch):
 def test_submitted_queue_records_time_between_creation_and_claim(tmp_path, monkeypatch):
     recorder = performance.PerformanceRecorder()
     monkeypatch.setattr(performance, "PERFORMANCE", recorder)
-    monkeypatch.setattr(cli, "_render", lambda cfg, runtime: SimpleNamespace(paths=["output.png"], timings={}))
+    monkeypatch.setattr(render_loops, "render", lambda cfg, runtime: SimpleNamespace(paths=["output.png"], timings={}))
     with jobs.SubmittedJobQueue(tmp_path) as queue:
         monkeypatch.setattr(queue, "_now", lambda: 1000)
         queue.submit("first")
         monkeypatch.setattr(queue, "_now", lambda: 3500)
-        assert cli._render_next_submitted(workflow_config.WorkflowConfig(), queue)
+        assert render_loops._render_next_submitted(workflow_config.WorkflowConfig(), queue)
     assert recorder.snapshot()["recent"] == [{"kind": "queue_wait", "name": "submitted", "seconds": 2.5}]
 
 
@@ -184,13 +184,13 @@ def test_memory_endpoint_reports_residency_host_memory_and_component_traffic(tmp
 
 def test_a_submitted_job_tells_residency_what_the_queued_next_job_needs(tmp_path, monkeypatch):
     planned = []
-    monkeypatch.setattr(cli.RESIDENCY, "plan_next_job", planned.append)
-    monkeypatch.setattr(cli, "job_owners", lambda cfg: frozenset({f"owner-of:{cfg.prompt}"}))
-    monkeypatch.setattr(cli, "_render", lambda cfg: SimpleNamespace(paths=["output.png"], timings={}))
+    monkeypatch.setattr(render_loops.RESIDENCY, "plan_next_job", planned.append)
+    monkeypatch.setattr(render_loops, "job_owners", lambda cfg: frozenset({f"owner-of:{cfg.prompt}"}))
+    monkeypatch.setattr(render_loops, "render", lambda cfg: SimpleNamespace(paths=["output.png"], timings={}))
     with jobs.SubmittedJobQueue(tmp_path) as queue:
         queue.submit("first")
         queue.submit("second")
         assert queue.peek_next().prompt == "first"
-        assert cli._render_next_submitted(workflow_config.WorkflowConfig(), queue)
-        assert cli._render_next_submitted(workflow_config.WorkflowConfig(), queue)
+        assert render_loops._render_next_submitted(workflow_config.WorkflowConfig(), queue)
+        assert render_loops._render_next_submitted(workflow_config.WorkflowConfig(), queue)
     assert planned == [frozenset({"owner-of:second"}), None]

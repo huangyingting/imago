@@ -43,6 +43,7 @@ flowchart TB
     end
 
     subgraph Orchestration
+        LOOPS[render_loops.py]
         BATCH[batch.py]
         JOBS[jobs.py]
         FLOW[workflow.py]
@@ -76,8 +77,10 @@ flowchart TB
     PROF --> PLAN
     CFG --> VAL
     VAL --> PLAN
-    CLI --> BATCH
-    CLI --> FLOW
+    CLI --> LOOPS
+    LOOPS --> BATCH
+    LOOPS --> JOBS
+    LOOPS --> FLOW
     BATCH --> FLOW
     JOBS --> PLAN
     PLAN --> FLOW
@@ -107,6 +110,10 @@ flowchart TB
 - a small public command parser for selecting actions;
 - an internal settings parser that defines TOML keys, defaults, types, and
   effective-config rendering.
+
+The loops the service runs (submitted and idle jobs, prompt files, themes and
+the idle-generation scheduler) live in `render_loops.py`; `cli.py` parses
+arguments, starts the service and hands it to them.
 
 The TOML loader maps canonical long-option keys to parser destinations.
 This prevents separate CLI and configuration schemas from drifting. Generation

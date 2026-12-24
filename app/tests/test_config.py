@@ -15,6 +15,7 @@ from types import SimpleNamespace
 import pytest
 
 import imago.cli as cli
+import imago.render_loops as render_loops
 import imago.cli_options as cli_options
 from imago import config as config_module
 from imago.cli import main
@@ -360,9 +361,9 @@ def test_generate_config_writes_profile_selector_and_round_trips(tmp_path):
     assert cfg.config_schema == 6
     assert cfg.pipeline_profile == "balanced"
     assert cfg.profile_revision == 1
-    assert 0 <= cfg.seed <= cli.MAX_SEED
-    assert 0 <= cfg.tiled_redraw_seed <= cli.MAX_SEED
-    assert 0 <= cfg.seedvr2.seed <= cli.MAX_SEEDVR2_SEED
+    assert 0 <= cfg.seed <= render_loops.MAX_SEED
+    assert 0 <= cfg.tiled_redraw_seed <= render_loops.MAX_SEED
+    assert 0 <= cfg.seedvr2.seed <= render_loops.MAX_SEEDVR2_SEED
 
 
 def test_profile_overrides_take_precedence_and_stay_scoped(tmp_path):
@@ -1122,13 +1123,12 @@ def test_batch_prompt_offsets_keep_seedvr2_seed_in_32_bit_range(tmp_path, monkey
     source.write_text("one prompt\n")
     rendered = []
     monkeypatch.setattr(
-        cli,
-        "_render",
+        render_loops, "render",
         lambda cfg: rendered.append(cfg) or SimpleNamespace(paths=["image.jpg"]),
     )
     cfg = WorkflowConfig(
         output_dir=str(tmp_path / "output"),
-        seedvr2=SeedVR2Config(seed=cli.MAX_SEEDVR2_SEED),
+        seedvr2=SeedVR2Config(seed=render_loops.MAX_SEEDVR2_SEED),
     )
 
     with batch.SourceQueue(source, cfg.output_dir) as queue:
@@ -1139,10 +1139,10 @@ def test_batch_prompt_offsets_keep_seedvr2_seed_in_32_bit_range(tmp_path, monkey
             "counts",
             lambda: pytest.fail("queue-wide count ran in the per-prompt path"),
         )
-        assert cli._render_pending(cfg, queue) == 1
+        assert render_loops._render_pending(cfg, queue) == 1
     assert rendered[0].seedvr2.seed == (
         cfg.seedvr2.seed + prompt.seed_offset
-    ) & cli.MAX_SEEDVR2_SEED
+    ) & render_loops.MAX_SEEDVR2_SEED
 
 
 def test_source_worker_rejects_oversized_prompt_and_continues(
@@ -1158,8 +1158,7 @@ def test_source_worker_rejects_oversized_prompt_and_continues(
     source.write_text(f"{'x' * (MAX_PROMPT_LENGTH + 1)}\nvalid prompt\n")
     rendered = []
     monkeypatch.setattr(
-        cli,
-        "_render",
+        render_loops, "render",
         lambda cfg: rendered.append(cfg.prompt)
         or SimpleNamespace(paths=["image.jpg"]),
     )
@@ -1167,7 +1166,7 @@ def test_source_worker_rejects_oversized_prompt_and_continues(
 
     with batch.SourceQueue(source, tmp_path / "state") as queue:
         queue.reconcile()
-        assert cli._render_pending(cfg, queue) == 1
+        assert render_loops._render_pending(cfg, queue) == 1
         assert queue.failure_count() == 1
         assert queue.counts() == (2, 1, 0)
 
@@ -1195,12 +1194,12 @@ def test_source_worker_finishes_current_prompt_before_shutdown(
         stop_event.set()
         return SimpleNamespace(paths=["image.jpg"])
 
-    monkeypatch.setattr(cli, "_render", render)
+    monkeypatch.setattr(render_loops, "render", render)
     cfg = WorkflowConfig(output_dir=str(tmp_path / "output"))
 
     with batch.SourceQueue(source, tmp_path / "state") as queue:
         queue.reconcile()
-        assert cli._render_pending(cfg, queue, stop_event=stop_event) == 1
+        assert render_loops._render_pending(cfg, queue, stop_event=stop_event) == 1
         assert queue.counts() == (2, 1, 1)
 
     assert rendered == ["first prompt"]
@@ -1208,34 +1207,34 @@ def test_source_worker_finishes_current_prompt_before_shutdown(
 
 def test_deployment_marker_drains_only_the_old_worker(tmp_path, monkeypatch):
     marker = tmp_path / "deploying"
-    monkeypatch.setenv(cli.DEPLOYMENT_MARKER_ENV, str(marker))
+    monkeypatch.setenv(render_loops.DEPLOYMENT_MARKER_ENV, str(marker))
 
     marker.write_text(f"drain {os.getpid()}")
-    assert cli._shutdown_requested(None)
+    assert render_loops._shutdown_requested(None)
 
     marker.write_text(f"starting {os.getpid()}")
-    assert not cli._shutdown_requested(None)
+    assert not render_loops._shutdown_requested(None)
 
     marker.write_text("drain 999999999")
-    assert not cli._shutdown_requested(None)
+    assert not render_loops._shutdown_requested(None)
 
     marker.write_text("starting 999999999")
-    assert not cli._shutdown_requested(None)
+    assert not render_loops._shutdown_requested(None)
 
     marker.write_text(str(os.getpid()))
-    assert cli._shutdown_requested(None)
+    assert render_loops._shutdown_requested(None)
 
     marker.write_text("malformed marker contents")
-    assert cli._shutdown_requested(None)
+    assert render_loops._shutdown_requested(None)
 
     marker.write_text(f"drain {2**63}")
-    assert cli._shutdown_requested(None)
+    assert render_loops._shutdown_requested(None)
 
 
 def test_worker_waits_for_the_starting_deployment_phase(tmp_path, monkeypatch):
     marker = tmp_path / "deploying"
     marker.write_text(f"starting {os.getpid()}")
-    monkeypatch.setenv(cli.DEPLOYMENT_MARKER_ENV, str(marker))
+    monkeypatch.setenv(render_loops.DEPLOYMENT_MARKER_ENV, str(marker))
     waits = 0
 
     class StopEvent:
@@ -1246,7 +1245,7 @@ def test_worker_waits_for_the_starting_deployment_phase(tmp_path, monkeypatch):
                 marker.unlink()
             return False
 
-    cli._wait_for_deployment_start(StopEvent())
+    render_loops.wait_for_deployment_start(StopEvent())
 
     assert waits == 2
 
@@ -1267,7 +1266,7 @@ def test_worker_waits_for_deployment_transaction_resolution(
             journal.unlink()
             return False
 
-    cli._wait_for_deployment_start(StopEvent())
+    render_loops.wait_for_deployment_start(StopEvent())
 
     assert waits == 1
 
@@ -1281,7 +1280,7 @@ def test_worker_rejects_an_abandoned_deployment_transaction(
     monkeypatch.setenv(cli.DEPLOYMENT_JOURNAL_ENV, str(journal))
 
     with pytest.raises(OSError, match="requires recovery"):
-        cli._wait_for_deployment_start(threading.Event())
+        render_loops.wait_for_deployment_start(threading.Event())
 
 
 def test_service_reconciles_source_before_reporting_ready(
@@ -1393,9 +1392,9 @@ def test_service_reconciles_source_before_reporting_ready(
     monkeypatch.setattr(cli, "McpHttpServer", McpServer)
     monkeypatch.setattr(cli, "ImageCatalog", lambda *_args: object())
     monkeypatch.setattr(cli.RuntimeStatus, "ready", ready)
-    monkeypatch.setattr(cli, "_wait_for_deployment_start", wait)
-    monkeypatch.setattr(cli, "preflight", lambda _cfg: events.append("preflight"))
-    monkeypatch.setattr(cli, "_run_source_queue", run_source)
+    monkeypatch.setattr(render_loops, "wait_for_deployment_start", wait)
+    monkeypatch.setattr(render_loops, "preflight", lambda _cfg: events.append("preflight"))
+    monkeypatch.setattr(render_loops, "run_source_queue", run_source)
 
     assert main(["--config", str(config)]) == 0
     assert events.index("source-reconcile") < events.index("api-enter")
@@ -1418,9 +1417,9 @@ def test_service_waits_for_render_prerequisites_and_recovers(monkeypatch):
         if len(attempts) == 1:
             raise FileNotFoundError("missing checkpoint")
 
-    monkeypatch.setattr(cli, "preflight", preflight)
-    monkeypatch.setattr(cli, "SERVICE_READINESS_RETRY_SECONDS", 0.01)
-    assert cli._await_render_readiness(cli.WorkflowConfig(), runtime, stop)
+    monkeypatch.setattr(render_loops, "preflight", preflight)
+    monkeypatch.setattr(render_loops, "SERVICE_READINESS_RETRY_SECONDS", 0.01)
+    assert render_loops.await_render_readiness(cli.WorkflowConfig(), runtime, stop)
     assert len(attempts) == 2
     assert runtime.snapshot()["ready"] is True
     assert runtime.snapshot()["readiness_error"] is None
@@ -1431,8 +1430,8 @@ def test_service_validates_idle_output_as_a_readiness_prerequisite(tmp_path, mon
     stop = threading.Event()
     idle = tmp_path / "idle"
     idle.write_text("not a directory")
-    monkeypatch.setattr(cli, "preflight", lambda _cfg: None)
-    monkeypatch.setattr(cli, "SERVICE_READINESS_RETRY_SECONDS", 0.01)
+    monkeypatch.setattr(render_loops, "preflight", lambda _cfg: None)
+    monkeypatch.setattr(render_loops, "SERVICE_READINESS_RETRY_SECONDS", 0.01)
     attempts = []
 
     def wait(_seconds):
@@ -1443,7 +1442,7 @@ def test_service_validates_idle_output_as_a_readiness_prerequisite(tmp_path, mon
         return False
 
     monkeypatch.setattr(stop, "wait", wait)
-    assert cli._await_render_readiness(cli.WorkflowConfig(), runtime, stop, str(idle))
+    assert render_loops.await_render_readiness(cli.WorkflowConfig(), runtime, stop, str(idle))
     assert len(attempts) == 1 and idle.is_dir()
 
 
@@ -1455,10 +1454,10 @@ def test_worker_drains_only_an_abandoned_deployment_transaction(
     monkeypatch.setenv(cli.DEPLOYMENT_JOURNAL_ENV, str(journal))
 
     journal.write_text(f"transaction-active {os.getpid()}")
-    assert not cli._shutdown_requested(None)
+    assert not render_loops._shutdown_requested(None)
 
     journal.write_text("transaction-active 999999999")
-    assert cli._shutdown_requested(None)
+    assert render_loops._shutdown_requested(None)
 
 
 def test_source_prompt_replaces_default_recipe_prompt_and_keeps_operations(
@@ -1492,14 +1491,13 @@ def test_source_prompt_replaces_default_recipe_prompt_and_keeps_operations(
     assert resolved.seed == 42
     rendered = []
     monkeypatch.setattr(
-        cli,
-        "_render",
+        render_loops, "render",
         lambda cfg: rendered.append(cfg) or SimpleNamespace(paths=["image.png"]),
     )
 
     with batch.SourceQueue(source, resolved.state_dir) as queue:
         queue.reconcile()
-        assert cli._render_pending(resolved, queue) == 1
+        assert render_loops._render_pending(resolved, queue) == 1
 
     assert rendered[0].prompt == "source-owned prompt"
     assert rendered[0].seed != 999
@@ -1528,8 +1526,7 @@ def test_source_file_profile_replaces_recipe_pipeline_and_keeps_operations(
     )
     rendered = []
     monkeypatch.setattr(
-        cli,
-        "_render",
+        render_loops, "render",
         lambda cfg: rendered.append(cfg) or SimpleNamespace(paths=["image.png"]),
     )
     cfg = WorkflowConfig(
@@ -1561,7 +1558,7 @@ def test_source_file_profile_replaces_recipe_pipeline_and_keeps_operations(
     with batch.SourceQueue(source, cfg.state_dir) as queue:
         queue.reconcile()
         prompt = queue.next_pending()
-        assert cli._render_pending(cfg, queue) == 1
+        assert render_loops._render_pending(cfg, queue) == 1
 
     result = rendered[0]
     assert result.prompt == "relay this scene"
@@ -1577,7 +1574,7 @@ def test_source_file_profile_replaces_recipe_pipeline_and_keeps_operations(
     assert result.seedvr2.resolution == 4096
     assert result.seedvr2.max_resolution == 4096
     assert result.reference_mode is None
-    assert result.seed == (cfg.seed + prompt.seed_offset) & cli.MAX_SEED
+    assert result.seed == (cfg.seed + prompt.seed_offset) & render_loops.MAX_SEED
     assert result.output_dir == cfg.output_dir
     assert result.job_output_dir == cfg.job_output_dir
     assert result.subdir == "source-layout"
@@ -1600,8 +1597,7 @@ def test_source_files_route_to_independent_service_profiles(tmp_path, monkeypatc
     )
     rendered = []
     monkeypatch.setattr(
-        cli,
-        "_render",
+        render_loops, "render",
         lambda cfg: rendered.append(cfg) or SimpleNamespace(paths=["image.png"]),
     )
     cfg = WorkflowConfig(
@@ -1612,7 +1608,7 @@ def test_source_files_route_to_independent_service_profiles(tmp_path, monkeypatc
 
     with batch.SourceQueue(source, cfg.state_dir) as queue:
         queue.reconcile()
-        assert cli._render_pending(cfg, queue) == 2
+        assert render_loops._render_pending(cfg, queue) == 2
 
     assert [
         (item.prompt, item.pipeline_profile, item.visual_relay_mode)
@@ -1644,7 +1640,7 @@ def test_source_render_updates_http_runtime_status(tmp_path, monkeypatch):
         status.progress("[2/6] sampling")
         return SimpleNamespace(paths=[str(image)])
 
-    monkeypatch.setattr(cli, "_render", render)
+    monkeypatch.setattr(render_loops, "render", render)
     cfg = WorkflowConfig(
         state_dir=str(tmp_path / "state"),
         output_dir=str(output),
@@ -1652,7 +1648,7 @@ def test_source_render_updates_http_runtime_status(tmp_path, monkeypatch):
 
     with batch.SourceQueue(source, cfg.state_dir) as queue:
         queue.reconcile()
-        assert cli._render_pending(
+        assert render_loops._render_pending(
             cfg,
             queue,
             announce_empty=True,
@@ -1675,15 +1671,13 @@ def test_theme_mode_resumes_with_saved_seeds(tmp_path, monkeypatch):
     expanded = []
     rendered = []
     monkeypatch.setattr(
-        cli,
-        "expand_theme",
+        render_loops, "expand_theme",
         lambda cfg, theme, seed: expanded.append(
             (theme, seed, cfg.theme_system_prompt)
         ) or f"prompt {seed}",
     )
     monkeypatch.setattr(
-        cli,
-        "_render",
+        render_loops, "render",
         lambda cfg: rendered.append(cfg) or SimpleNamespace(paths=["image.jpg"]),
     )
     cfg = WorkflowConfig(
@@ -1695,7 +1689,7 @@ def test_theme_mode_resumes_with_saved_seeds(tmp_path, monkeypatch):
         theme_system_prompt="Use concise prompts.",
     )
 
-    assert cli._render_theme(cfg, "quiet forest", 2) == 2
+    assert render_loops.render_theme(cfg, "quiet forest", 2) == 2
     assert [item[1] for item in expanded] == [100, 101]
     assert {item[2] for item in expanded} == {"Use concise prompts."}
     assert [item.prompt_index for item in rendered] == [0, 1]
@@ -1713,7 +1707,7 @@ def test_theme_mode_resumes_with_saved_seeds(tmp_path, monkeypatch):
         seedvr2=SeedVR2Config(seed=999),
         theme_system_prompt="Use concise prompts.",
     )
-    assert cli._render_theme(resumed, "quiet forest", 3) == 1
+    assert render_loops.render_theme(resumed, "quiet forest", 3) == 1
     assert rendered[-1].prompt_index == 2
     assert rendered[-1].seed == 102
     assert rendered[-1].tiled_redraw_seed == 202
@@ -1745,8 +1739,7 @@ def test_theme_prompt_replaces_default_recipe_prompt(tmp_path, monkeypatch):
     )
     rendered = []
     monkeypatch.setattr(
-        cli,
-        "expand_theme",
+        render_loops, "expand_theme",
         lambda cfg, _theme, _seed: (
             "expanded theme prompt"
             if cfg.seed == 77 and cfg.steps == 10
@@ -1754,12 +1747,11 @@ def test_theme_prompt_replaces_default_recipe_prompt(tmp_path, monkeypatch):
         ),
     )
     monkeypatch.setattr(
-        cli,
-        "_render",
+        render_loops, "render",
         lambda cfg: rendered.append(cfg) or SimpleNamespace(paths=["image.png"]),
     )
 
-    assert cli._render_theme(resolved, "quiet forest", 1) == 1
+    assert render_loops.render_theme(resolved, "quiet forest", 1) == 1
     assert rendered[0].prompt == "expanded theme prompt"
     assert rendered[0].seed == 77
     assert rendered[0].steps == 10
@@ -1803,13 +1795,11 @@ def test_one_shot_prompt_ignores_configured_source(tmp_path, monkeypatch):
     )
     rendered = []
     monkeypatch.setattr(
-        cli,
-        "_render",
+        render_loops, "render",
         lambda cfg: rendered.append(cfg) or SimpleNamespace(paths=["image.jpg"]),
     )
     monkeypatch.setattr(
-        cli,
-        "_render_pending",
+        render_loops, "_render_pending",
         lambda *_args, **_kwargs: pytest.fail("configured source was not ignored"),
     )
 
@@ -1831,8 +1821,7 @@ def test_direct_generation_reuses_bootstrapped_default_recipe(tmp_path, monkeypa
     )
     rendered = []
     monkeypatch.setattr(
-        cli,
-        "_render",
+        render_loops, "render",
         lambda cfg: rendered.append(cfg) or SimpleNamespace(paths=["image.jpg"]),
     )
 
@@ -1871,8 +1860,7 @@ def test_default_recipe_bootstrap_preserves_random_seed_token(tmp_path, monkeypa
     )
     rendered = []
     monkeypatch.setattr(
-        cli,
-        "_render",
+        render_loops, "render",
         lambda cfg: rendered.append(cfg) or SimpleNamespace(paths=["image.jpg"]),
     )
 
@@ -1906,8 +1894,7 @@ def test_original_recipe_bootstrap_rejects_absolute_model_without_pruning(
     )
     original = file.read_bytes()
     monkeypatch.setattr(
-        cli,
-        "_render",
+        render_loops, "render",
         lambda _cfg: pytest.fail("unsafe model migration reached rendering"),
     )
 
@@ -1933,8 +1920,7 @@ def test_one_shot_prompt_ignores_queue_only_settings(tmp_path, monkeypatch):
         f'media-dir = "{tmp_path / "media"}"\n'
     )
     monkeypatch.setattr(
-        cli,
-        "_render",
+        render_loops, "render",
         lambda _cfg: SimpleNamespace(paths=["image.jpg"]),
     )
 
@@ -1977,16 +1963,14 @@ def test_main_routes_configured_input_mode(
     )
     calls = []
     monkeypatch.setattr(
-        cli,
-        "_run_source_queue",
+        render_loops, "run_source_queue",
         lambda _cfg, source, interval, *_service: calls.append(
             ("source", source, interval)
         ) or 0,
     )
     monkeypatch.setattr(cli, "_source_spec", lambda args: args.sources)
     monkeypatch.setattr(
-        cli,
-        "_render_theme",
+        render_loops, "render_theme",
         lambda _cfg, theme, prompt_count, *_service: calls.append(
             ("theme", theme, prompt_count)
         ),
@@ -2033,11 +2017,11 @@ def test_source_fallback_reconciles_while_backlog_remains(monkeypatch):
         clock[0] += 6
         return 1
 
-    monkeypatch.setattr(cli, "_render_pending", render_pending)
-    monkeypatch.setattr(cli.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(render_loops, "_render_pending", render_pending)
+    monkeypatch.setattr(render_loops.time, "monotonic", lambda: clock[0])
 
     with pytest.raises(StopFallback):
-        cli._run_reconciliation_fallback(SimpleNamespace(), queue, 10)
+        render_loops._run_reconciliation_fallback(SimpleNamespace(), queue, 10)
 
     assert queue.reconciliations == 2
     assert render_calls == [(True, 1), (False, 1), (False, 1)]
@@ -2363,14 +2347,14 @@ def test_source_waits_out_a_busy_gpu_without_spending_its_prompt(tmp_path, monke
             raise MemoryAdmissionError("GPU memory admission rejected")
         return SimpleNamespace(paths=["image.jpg"])
 
-    monkeypatch.setattr(cli, "_render", render)
-    monkeypatch.setattr(cli, "GPU_BUSY_RETRY_SECONDS", 0.0)
+    monkeypatch.setattr(render_loops, "render", render)
+    monkeypatch.setattr(render_loops, "GPU_BUSY_RETRY_SECONDS", 0.0)
     cfg = WorkflowConfig(output_dir=str(tmp_path / "output"))
     with batch.SourceQueue(source, tmp_path / "state") as queue:
         queue.reconcile()
         retry_oom = []
         monkeypatch.setattr(queue, "retry_oom", lambda *args, **kwargs: retry_oom.append(args))
-        rendered = cli._render_pending(
+        rendered = render_loops._render_pending(
             cfg, queue, runtime=runtime_status.RuntimeStatus("source"), stop_event=threading.Event(), max_prompts=1,
         )
         assert rendered == 1
