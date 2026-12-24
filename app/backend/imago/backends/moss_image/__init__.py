@@ -20,7 +20,7 @@ from ...quantization import attach_low_rank_adapter, parse_quantized_checkpoint
 from ...components import COMPONENTS, Component, ComponentCache, ComponentRuntime, model_part
 
 from ..component_backend import ComponentBackend, RuntimeSession
-from ..base import RefineSettings, RenderRequest, StageTimer, progress_label
+from ..base import RefineSettings, RenderRequest, StageTimer
 from ..configuration import RuntimeEnvironment, bundle_assets, runtime_settings, settings_options
 from .lora_checks import lora_target, require_moss_lora
 from .schedule import MossFlowSampling, moss_sigmas
@@ -580,9 +580,8 @@ class MossBackend(ComponentBackend):
     def prepare_render(self, runtime, request: RenderRequest, *, stage: StageTimer, say) -> RuntimeSession:
         denoise = request.plan.render.denoise
         workflow = PROTOCOLS[request.inputs.workflow]
-        say(progress_label(1, f"encoding prompt with Qwen3.5 ({self.descriptor.display_name})"))
         # Accelerate's meta-initialization hooks are process-global: never prefetch DiT here.
-        with stage("text_encode"):
+        with self.encoding_prompt(stage, say):
             positive = runtime.encode_prompt(request.prompt)
             negative = runtime.encode_negative(request.inputs.negative_prompt) if request.uses_negative else None
         return RuntimeSession(

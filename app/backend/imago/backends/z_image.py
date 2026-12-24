@@ -16,7 +16,7 @@ from ..quantization import parse_quantized_checkpoint
 from ..vae_decode import decode_items, diffusers_tiling_suspended
 from ..components import COMPONENTS, Component, ComponentCache, ComponentRuntime, model_part
 from .component_backend import ComponentBackend, RuntimeSession
-from .base import RefineSettings, RenderRequest, StageTimer, progress_label
+from .base import RefineSettings, RenderRequest, StageTimer
 from .configuration import RuntimeEnvironment, bundle_assets, runtime_settings, settings_options
 from .z_image_contract import DENOISE_PROGRAM_ID, DESCRIPTOR, SAMPLER, SCHEDULER
 from .render_planning import CompiledRender, single_pass
@@ -433,8 +433,7 @@ class ZImageBackend(ComponentBackend):
         stage: StageTimer,
         say,
     ) -> RuntimeSession:
-        say(progress_label(1, f"encoding prompt ({self.descriptor.display_name})"))
-        with stage("text_encode"):
+        with self.encoding_prompt(stage, say):
             prompt_embeds = runtime.encode_prompt(request.prompt)
         return RuntimeSession(
             runtime,

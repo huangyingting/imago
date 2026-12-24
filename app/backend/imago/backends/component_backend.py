@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Hashable, Mapping
+from collections.abc import Callable, Hashable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, ClassVar
 
@@ -11,6 +12,7 @@ from torch import Tensor
 
 from .. import performance, snapback
 from ..components import COMPONENTS, ComponentCache, ComponentRuntime, RuntimeCache
+from .base import StageTimer, progress_label
 from .configuration import RuntimeEnvironment
 from ..planning import resolve_execution_plan
 
@@ -58,6 +60,13 @@ class ComponentBackend:
     def __init__(self, components: ComponentCache = COMPONENTS):
         self.components = components
         self.runtimes = RuntimeCache(self.new_runtime)
+
+    @contextmanager
+    def encoding_prompt(self, stage: StageTimer, say: Callable[[str], None]) -> Iterator[None]:
+        """Announce and time the prompt encoding a render starts with."""
+        say(progress_label(1, f"encoding prompt ({self.descriptor.display_name})"))
+        with stage("text_encode"):
+            yield
 
     def new_runtime(self, models: Hashable) -> Any:
         return self.runtime_class(models, self.components)

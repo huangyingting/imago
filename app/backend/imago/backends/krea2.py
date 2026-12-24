@@ -10,7 +10,7 @@ from .. import depth_estimation, loaders
 from . import krea2_assets, krea2_loading, krea2_relay
 from .krea2_pipeline import Krea2Models, Krea2Pipeline
 from ..planning import resolve_execution_plan
-from .base import MultipassRender, RenderRequest, StageTimer, prefetch, progress_label
+from .base import MultipassRender, RenderRequest, StageTimer, prefetch
 from .component_backend import ComponentBackend, RuntimeSession
 from .configuration import RuntimeEnvironment, runtime_settings
 from .krea2_contract import DESCRIPTOR, IDENTITY, IDENTITY_EDIT_SYSTEM_PROMPT, STRUCTURE, STYLE, bundled_asset
@@ -249,8 +249,7 @@ class Krea2Backend(ComponentBackend):
         dit_awaited = False
 
         try:
-            say(progress_label(1, "encoding prompt"))
-            with stage("text_encode"):
+            with self.encoding_prompt(stage, say):
                 if cfg.conditioning == "style-reference":
                     cond = pipe.encode_style_references(
                         prompt, references, reference_keys=keys,

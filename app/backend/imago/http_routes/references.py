@@ -32,8 +32,9 @@ class ReferenceRoutes:
         )
         return
 
+    @requires("identity_references")
     def _get_identity_reference_thumbnail(self, target: Any, parts: list[str]) -> None:
-        if self.identity_references is None or target.query:
+        if target.query:
             self._error(
                 HTTPStatus.NOT_FOUND,
                 "not_found",
@@ -59,8 +60,9 @@ class ReferenceRoutes:
         )
         return
 
+    @requires("identity_references")
     def _get_identity_reference(self, target: Any, parts: list[str]) -> None:
-        if self.identity_references is None or target.query:
+        if target.query:
             self._error(
                 HTTPStatus.NOT_FOUND,
                 "not_found",
