@@ -113,10 +113,6 @@ DESCRIPTOR = BackendDescriptor(
         denoise=0.35,
         sampler="euler",
         scheduler="logit_normal",
-        upscale_by=1.5,
-        large_canvas_upscale_by=1.0,
-        large_canvas_threshold=1536,
-        color_match=True,
     ),
     # Measured working memory beyond the weights (issue #220).
     memory=MemoryProfile(
