@@ -4,7 +4,7 @@ import torch
 from imago import lora
 from imago.backends import krea2_conditioning, krea2_pipeline as pipeline_module
 from imago.backends.krea2_pipeline import Krea2Models, Krea2Pipeline
-from imago.backends.render_planning import RuntimeAdapterWindow, guidance_plan
+from imago.backends.render_planning import GuidancePlan, RuntimeAdapterWindow, guidance_plan
 
 
 class RecordingVAE:
@@ -779,7 +779,7 @@ def test_edit_cfg_reuses_projected_source_tokens(monkeypatch):
         negative_cond=torch.ones(1, 2, 8),
     )
 
-    assert result is latent
+    assert torch.equal(result, latent)
     assert prepared == [projected, projected]
 
 
@@ -1036,3 +1036,26 @@ def test_every_sampling_run_names_its_options():
     ]
     assert calls
     assert [call for call in calls if call[2] > 2] == []
+
+
+def test_edit_batches_sample_one_image_per_run_with_its_own_seed_and_conditioning(monkeypatch):
+    """Like plain renders, each edit in a batch samples alone (a batch-1
+    graph) from its item seed, so it equals the single edit of that seed."""
+    pipe = Krea2Pipeline(Krea2Models(device="cpu", dtype=torch.float32))
+    pipe.install("dit", (object(), {}))
+    runs = []
+    monkeypatch.setattr(pipeline_module.edit, "project_edit_sources", lambda *_args, **_kwargs: object())
+    monkeypatch.setattr(pipe, "_make_edit_denoiser", lambda cond, *_args, **_kwargs: cond)
+
+    def run_sample(make_denoiser, latent, *, seed, **_kwargs):
+        runs.append((seed, tuple(latent.shape), float(make_denoiser(latent, torch.tensor([1.0, 0.0])).sum())))
+        return latent
+
+    monkeypatch.setattr(pipe, "_run_sample", run_sample)
+    latent = pipe.empty_latent(32, 32, batch_size=3)
+    cond = torch.arange(3.0).reshape(3, 1, 1)
+    pipe.sample_edit(cond, [torch.zeros_like(latent[:1])], latent, seed=10, steps=1,
+                     guidance=GuidancePlan(), sampler_name="euler", scheduler="simple")
+
+    assert runs == [(10, (1, *latent.shape[1:]), 0.0), (11, (1, *latent.shape[1:]), 1.0),
+                    (12, (1, *latent.shape[1:]), 2.0)]

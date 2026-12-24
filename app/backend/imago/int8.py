@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
 import torch
@@ -588,6 +588,27 @@ def quantize_turbo(
             "%s: quantized %d linears to ConvRot INT8 (turbo)", label, converted,
         )
     return converted
+
+
+def enable_int8_attention(
+    attentions: Iterable[nn.Module],
+    device: torch.device | str,
+    dtype: torch.dtype,
+    *,
+    label: str,
+) -> int:
+    """The attention half of turbo for every model: switch each module in
+    ``attentions`` to INT8 attention when the device runs it. Returns how many
+    modules were switched."""
+    if not device_supports_int8_attention(device, dtype):
+        return 0
+    count = 0
+    for module in attentions:
+        module._use_int8_attention = True
+        count += 1
+    if count:
+        logging.getLogger(__name__).info("%s: INT8 attention on %d layers (turbo)", label, count)
+    return count
 
 
 def fuse_convrot_int8_linears(

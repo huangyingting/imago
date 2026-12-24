@@ -13,7 +13,6 @@ exclusively from registered :class:`BackendDescriptor` declarations.
 
 from __future__ import annotations
 
-from dataclasses import replace as dc_replace
 import functools
 import re
 import secrets
@@ -36,7 +35,7 @@ from .limits import MAX_PROMPT_LENGTH, MAX_SEED as MAX_JOB_SEED
 from .metadata import read_generation_manifest
 from .output_paths import EDIT_OUTPUT_DIRECTORY
 from .run_store import RunStore
-from .validation import REFERENCE_RESOLUTION_MULTIPLE, conditioning_available
+from .validation import REFERENCE_RESOLUTION_MULTIPLE, reference_mode_available
 
 if TYPE_CHECKING:
     from .identity_references import IdentityReferenceStore
@@ -107,44 +106,11 @@ def _edit_modes_for_descriptor(
     model: str,
     base_config: WorkflowConfig,
 ) -> list[ReferenceMode]:
-    modes: list[ReferenceMode] = []
-    preset = descriptor.sampling_preset("standard")
-    for mode in descriptor.reference_modes:
-        if mode.task != "edit":
-            continue
-        probe_refs = tuple(
-            (role.role, f"{role.role}-{idx}", "")
-            for role in mode.roles
-            for idx in range(role.min)
-        )
-        if not probe_refs and mode.roles:
-            probe_refs = ((mode.roles[0].role, f"{mode.roles[0].role}-0", ""),)
-        probe_variant = mode.variants[0] if mode.variants else ""
-        probe = dc_replace(
-            base_config,
-            dit_model_name=model,
-            workflow="standard",
-            width=1024,
-            height=1024,
-            steps=int(preset.get("steps") or base_config.steps),
-            cfg=float(preset["cfg"]) if "cfg" in preset else base_config.cfg,
-            sampler_name=str(preset.get("sampler") or base_config.sampler_name),
-            scheduler=str(preset.get("scheduler") or base_config.scheduler),
-            decode_vae_name=None,
-            loras=[],
-            seed_variance_strength=0.0,
-            prompt_adherence_strength=0.0,
-            negative_guidance_strength=0.0,
-            visual_relay_mode="off",
-            reference_mode=mode.id,
-            reference_variant=probe_variant,
-            reference_strength=1.0,
-            references=probe_refs,
-        )
-        if not conditioning_available(probe):
-            continue
-        modes.append(mode)
-    return modes
+    """``model``'s edit reference modes this deployment can render."""
+    return [
+        mode for mode in descriptor.reference_modes
+        if mode.task == "edit" and reference_mode_available(base_config, model, mode)
+    ]
 
 
 def _descriptor_for_model(model: str, base_config: WorkflowConfig) -> BackendDescriptor:

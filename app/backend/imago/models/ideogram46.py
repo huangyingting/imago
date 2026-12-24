@@ -31,7 +31,7 @@ from ..bundles import checkpoint_weight_files, checkpoint_weights_dir
 from ..loaders import attach_checkpoint_metadata, build_quantized_dit
 from ..quantization import parse_quantized_checkpoint, strip_checkpoint_prefix
 from ..int8 import (
-    device_supports_int8_attention,
+    enable_int8_attention,
     fuse_parallel_linears,
     quantize_turbo,
     scaled_dot_product_attention,
@@ -555,10 +555,7 @@ class Ideogram46Transformer(nn.Module):
 
             quantize_turbo(self, self.layers, device, dtype, label="Ideogram 4.6")
         if int8_turbo or self._checkpoint_int8_attention:
-
-            use_int8_attn = device_supports_int8_attention(device, dtype)
-            for layer in self.layers:
-                layer.attention._use_int8_attention = use_int8_attn
+            enable_int8_attention((layer.attention for layer in self.layers), device, dtype, label="Ideogram 4.6")
         # Quantize first, then fuse, so the fused projection is quantized too.
         for layer in self.layers:
             layer.feed_forward.fuse_projections()

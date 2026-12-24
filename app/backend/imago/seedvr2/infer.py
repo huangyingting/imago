@@ -383,22 +383,15 @@ class VideoDiffusionInfer():
             accel.tune_backends()
 
         if acceleration_mode == "turbo" and self.device.type == "cuda":
-            from imago.int8 import device_supports_int8_attention, quantize_turbo
+            from imago.int8 import enable_int8_attention, quantize_turbo
             from imago.seedvr2.dit.attention import FlashAttentionVarlen
 
             if selected_backend not in ("native", "marlin") and hasattr(self.dit, "blocks"):
                 quantize_turbo(self.dit, self.dit.blocks, self.device, dtype, label="SeedVR2")
-            if device_supports_int8_attention(self.device, dtype):
-                attn_count = 0
-                for module in self.dit.modules():
-                    if isinstance(module, FlashAttentionVarlen):
-                        module.use_int8_attention = True
-                        attn_count += 1
-                if attn_count > 0:
-                    get_logger(__name__).info(
-                        "enabled INT8 attention on %d SeedVR2 layers (turbo)",
-                        attn_count,
-                    )
+            enable_int8_attention(
+                (module for module in self.dit.modules() if isinstance(module, FlashAttentionVarlen)),
+                self.device, dtype, label="SeedVR2",
+            )
 
         # Print model size.
         get_logger(__name__).info("SeedVR2 DiT parameters: %s", f"{num_params:,}")

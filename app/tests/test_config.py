@@ -113,61 +113,6 @@ def test_dlss_toml_overrides(tmp_path):
     assert not cfg.run_seedvr2 and not cfg.run_blend and not cfg.run_tiled_redraw
 
 
-def test_recipe_bootstrap_prunes_generation_keys_but_keeps_operations(tmp_path):
-    file = tmp_path / "imago.toml"
-    _write_config(
-        file,
-        'prompt-mode = "source"\n'
-        'sources = ["/data/prompts"]\n'
-        'state-dir = "/data/state"\n'
-        'media-dir = "/data/media"\n'
-        'subdir = "source/%hostname"\n'
-        'extension = "png"\n'
-        "seed = 42\n"
-        "width = 1024\n"
-        "height = 1536\n"
-        "steps = 10\n"
-        'sampler = "euler"\n'
-        "run-tiled-redraw = false\n"
-        "tiled-redraw-seed = 43\n"
-        "seedvr2-seed = 44\n"
-    )
-    parser = cli_options.build_config_parser()
-    original = file.read_text()
-
-    removed = config_module.prune_recipe_generation_settings(
-        file,
-        config_module.config_options(parser),
-        "stable-default",
-    )
-    parsed = tomllib.loads(file.read_text())
-
-    assert {
-        "seed",
-        "width",
-        "height",
-        "steps",
-        "sampler",
-        "tiled-redraw-seed",
-        "seedvr2-seed",
-    } <= set(removed)
-    assert parsed["default-recipe-id"] == "stable-default"
-    assert parsed["prompt-mode"] == "source"
-    assert parsed["sources"] == ["/data/prompts"]
-    assert parsed["state-dir"] == "/data/state"
-    assert parsed["media-dir"] == "/data/media"
-    assert parsed["subdir"] == "source/%hostname"
-    assert parsed["extension"] == "png"
-    assert "seed" not in parsed
-    assert "pipeline-overrides" not in parsed
-    backups = list(tmp_path.glob("imago.toml.bak.*"))
-    assert len(backups) == 1
-    assert backups[0].read_text() == original
-    assert config_from_args(
-        parse_args(["--config", str(file)])
-    ).default_recipe_id == "stable-default"
-
-
 def test_toml_rejects_an_invalid_default_recipe_id(tmp_path):
     file = tmp_path / "imago.toml"
     _write_config(file, 'default-recipe-id = "../default"\n')
@@ -1828,11 +1773,10 @@ def test_direct_generation_reuses_bootstrapped_default_recipe(tmp_path, monkeypa
         lambda cfg: rendered.append(cfg) or SimpleNamespace(paths=["image.jpg"]),
     )
 
+    written = file.read_text()
     assert main(["--config", str(file), "--prompt", "first prompt"]) == 0
-    first_toml = tomllib.loads(file.read_text())
-    assert first_toml["default-recipe-id"] == "default"
-    assert "seed" not in first_toml
-    assert "pipeline-overrides" not in first_toml
+    # The default recipe owns generation settings; the operator's file is left as written.
+    assert file.read_text() == written
 
     assert main(["--config", str(file), "--apply-profile", "fast"]) == 0
     assert main(["--config", str(file), "--prompt", "second prompt"]) == 0
@@ -1875,7 +1819,6 @@ def test_default_recipe_bootstrap_preserves_random_seed_token(tmp_path, monkeypa
         RecipeStore(state).get_default().settings["params"]["seed"]
         == "random"
     )
-    assert "seed" not in tomllib.loads(file.read_text())
 
 
 def test_original_recipe_bootstrap_rejects_absolute_model_without_pruning(

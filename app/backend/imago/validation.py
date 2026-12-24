@@ -6,6 +6,7 @@ import ipaddress
 import math
 import os
 import tempfile
+from dataclasses import replace
 from numbers import Integral, Real
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -48,7 +49,7 @@ from .prompt_styles import validate_prompt_style
 from .backends.base import PlanAssetBackend
 
 if TYPE_CHECKING:
-    from .backends.base import BackendDescriptor
+    from .backends.base import BackendDescriptor, ReferenceMode
     from .planning import ExecutionPlan
     from .workflow_config import WorkflowConfig
 
@@ -771,6 +772,40 @@ def conditioning_available(cfg: WorkflowConfig) -> bool:
     except (OSError, SafetensorError, ValueError):
         return False
     return True
+
+
+def reference_mode_available(cfg: WorkflowConfig, model: str, mode: ReferenceMode, variant: str | None = None) -> bool:
+    """Whether this deployment renders ``model``'s reference ``mode`` (its
+    first variant unless ``variant``): ``cfg`` on that model at its standard
+    sampling and a 1024 px canvas, with the features it lacks and anything
+    model-specific off (so the current recipe cannot fail the probe), and one
+    image in each role, so every role's assets are checked."""
+    descriptor = descriptor_for(backend_for_model(cfg.model_root, model))
+    preset = descriptor.sampling_preset()
+    probe = replace(cfg.without_references(), **{
+        **descriptor.settings_it_lacks(),
+        "dit_model_name": model,
+        "workflow": "standard",
+        "width": 1024,
+        "height": 1024,
+        "steps": int(preset["steps"] or cfg.steps),
+        "cfg": float(preset["cfg"]) if preset["cfg"] is not None else cfg.cfg,
+        "sampler_name": preset["sampler"] or cfg.sampler_name,
+        "scheduler": preset["scheduler"] or cfg.scheduler,
+        "decode_vae_name": None,
+        "loras": [],
+        "seed_variance_strength": 0.0,
+        "prompt_adherence_strength": 0.0,
+        "negative_guidance_strength": 0.0,
+        "visual_relay_mode": "off",
+        "reference_mode": mode.id,
+        "reference_variant": variant if variant is not None else (mode.variants[0] if mode.variants else ""),
+        "reference_strength": 1.0,
+        "references": tuple(
+            (role.role, f"{role.role}-{index}", "") for role in mode.roles for index in range(max(role.min, 1))
+        ),
+    })
+    return conditioning_available(probe)
 
 
 def validate_enhancement_models(cfg: WorkflowConfig) -> None:

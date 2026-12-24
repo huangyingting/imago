@@ -24,7 +24,6 @@ from typing import TYPE_CHECKING, Any, Callable, NamedTuple
 from urllib.parse import parse_qs, urlsplit
 
 
-from .config import prune_recipe_generation_settings
 from .comparisons import comparison_options, ComparisonNotFoundError, ComparisonReviewConflictError
 from .comparison_runs import ComparisonStore, summarize_comparison_run
 from .workflow_templates import (
@@ -1342,12 +1341,6 @@ class HttpApiServer:
                 prompt=self.job_config.prompt,
             )
             self._replace_live_generation_config(resolved)
-            if self.config_path is not None and self.config_valid:
-                prune_recipe_generation_settings(
-                    self.config_path,
-                    self.config_valid,
-                    self.job_config.default_recipe_id,
-                )
         configured_marker = (
             os.environ.get(DEPLOYMENT_MARKER_ENV)
             if deployment_marker is None

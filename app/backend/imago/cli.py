@@ -35,7 +35,6 @@ from .config import (
     apply_pipeline_profile,
     config_options,
     load_config,
-    prune_recipe_generation_settings,
     render_effective_config,
     write_config_template,
 )
@@ -426,7 +425,7 @@ def _open_startup_recipes(
     mode: str,
 ) -> tuple[RecipeStore, WorkflowConfig]:
     """Open the recipe store and resolve the startup configuration through
-    the default recipe, pruning generation settings it now owns."""
+    the default recipe."""
     recipes = RecipeStore(
         cfg.state_dir,
         default_recipe_id=cfg.default_recipe_id,
@@ -441,11 +440,6 @@ def _open_startup_recipes(
         cfg = recipes.resolve_default(
             cfg,
             prompt=cfg.prompt if mode == "prompt" else None,
-        )
-        prune_recipe_generation_settings(
-            args.config,
-            config_options(build_config_parser()),
-            cfg.default_recipe_id,
         )
     except (InvalidRecipeRequest, OSError, ValueError) as exc:
         raise SystemExit(

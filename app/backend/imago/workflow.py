@@ -1252,7 +1252,10 @@ def _run_promotion(
     if image_dimensions(base)[:2] != (width, height):
         raise ValueError("draft base dimensions do not match the original job")
     stages = {"base": base}
-    rendered_prompt = cfg.resolve_effective_prompt()
+    # The prompt the draft's model rendered (a Magic Prompt expansion, say),
+    # as the draft recorded it; a redraw conditions on it like a render's.
+    draft_prompt = (metadata.read_generation_manifest(cfg.promote_image) or {}).get("prompt", {})
+    rendered_prompt = draft_prompt.get("rendered_positive") or cfg.resolve_effective_prompt()
     finishing_input = _run_dlss5(cfg, base, stages, timings, say, width, height, position="before-upscale")
     # RGB-only finishing stages run without alpha; it is re-attached at the end.
     finishing_input, base_alpha = _split_alpha(finishing_input)
@@ -1267,7 +1270,7 @@ def _run_promotion(
     refs = _resolve_render_references(cfg, inputs)
     return _finished_output(
         cfg, plan, finishing_input, base_alpha, stages, timings, say, width, height,
-        prompt=rendered_prompt, rendered_prompt=rendered_prompt, reference_ids=refs.ids,
+        prompt=cfg.resolve_effective_prompt(), rendered_prompt=rendered_prompt, reference_ids=refs.ids,
     )
 
 
