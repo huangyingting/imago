@@ -1,14 +1,13 @@
 import type { Locale, Translate } from "../../../i18n";
 import { CircleAlert, LoaderCircle } from "lucide-react";
 import type { ComparisonLoraTarget, ComparisonOptions, ComparisonPlan } from "../../../types/api";
-import { type AdditionalConfigurationDraft, type ComparisonLoraDraft, type ComparisonPlannerMode, comparisonWarningMessage, configurationBadge, coverageAxisLabel, differenceVariableLabel, formatStrength, localizedPurpose, promptLabel, protocolLabel, targetLabel, visibleComparisonWarnings } from "../domain";
+import { type ComparisonLoraDraft, comparisonWarningMessage, configurationBadge, coverageAxisLabel, differenceVariableLabel, formatStrength, localizedPurpose, promptLabel, protocolLabel, targetLabel, visibleComparisonWarnings } from "../domain";
+import type { ComparisonPlanner } from "../hooks/useComparisonPlanner";
 
 interface ComparisonPreviewPanelProps {
+  /** The comparison being planned. */
+  planner: ComparisonPlanner;
   additionalConfigurationTargets: ComparisonLoraTarget[][];
-  additionalConfigurations: AdditionalConfigurationDraft[];
-  baseLoras: ComparisonLoraDraft[];
-  includeTargetConfiguration: boolean;
-  kind: ComparisonPlannerMode;
   locale: Locale;
   /** The evaluation protocols the service publishes. */
   protocols: ComparisonOptions["protocols"];
@@ -17,20 +16,14 @@ interface ComparisonPreviewPanelProps {
   previewing: boolean;
   selectedBaseTargets: ComparisonLoraTarget[];
   selectedTargetConfigurationTargets: ComparisonLoraTarget[];
-  size: number;
   stackStrengthsValid: (selections: ComparisonLoraDraft[], targets: ComparisonLoraTarget[]) => boolean;
-  steps: number;
   t: Translate;
-  targetLoras: ComparisonLoraDraft[];
 }
 
 /** Resolved plan preview: coverage, differences, warnings, and render budget. */
 export function ComparisonPreviewPanel({
+  planner,
   additionalConfigurationTargets,
-  additionalConfigurations,
-  baseLoras,
-  includeTargetConfiguration,
-  kind,
   locale,
   protocols,
   preview,
@@ -38,12 +31,16 @@ export function ComparisonPreviewPanel({
   previewing,
   selectedBaseTargets,
   selectedTargetConfigurationTargets,
-  size,
   stackStrengthsValid,
-  steps,
   t,
-  targetLoras,
 }: ComparisonPreviewPanelProps) {
+  const {
+    additionalConfigurations,
+    baseLoras,
+    includeTargetConfiguration,
+    kind,
+    targetLoras,
+  } = planner;
   return (
     <>
       {(previewing || preview || previewError) && (

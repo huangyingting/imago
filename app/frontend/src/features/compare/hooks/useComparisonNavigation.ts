@@ -18,14 +18,15 @@ import type {
 } from "../../../types/api";
 import {
   ACTIVE_POLL_MS,
-  type AdditionalConfigurationDraft,
   type SelectedComparisonResult,
   persistComparisonId,
   runSummary,
 } from "../domain";
+import type { ComparisonPlanner } from "./useComparisonPlanner";
 
 export interface UseComparisonNavigationInputs {
-  baseModel: string;
+  /** The comparison being planned. */
+  planner: ComparisonPlanner;
   closeSidebar: (restoreFocus?: boolean) => void;
   detailRefreshVersion: number;
   focus: ComparisonFocus | null | undefined;
@@ -40,8 +41,6 @@ export interface UseComparisonNavigationInputs {
   selectedResult: SelectedComparisonResult | null;
   selectedRunId: string | null;
   selectedRunIdRef: RefObject<string | null>;
-  setAdditionalConfigurations: Dispatch<SetStateAction<AdditionalConfigurationDraft[]>>;
-  setBaseModel: Dispatch<SetStateAction<string>>;
   setLoadError: Dispatch<SetStateAction<string | null>>;
   setLoading: Dispatch<SetStateAction<boolean>>;
   setOptions: Dispatch<SetStateAction<ComparisonOptions | null>>;
@@ -55,11 +54,6 @@ export interface UseComparisonNavigationInputs {
   setSelectedResult: Dispatch<SetStateAction<SelectedComparisonResult | null>>;
   setSelectedRunId: Dispatch<SetStateAction<string | null>>;
   setSidebarTab: Dispatch<SetStateAction<"new" | "recent">>;
-  setSuiteSeedBatches: Dispatch<SetStateAction<number>>;
-  setSweepLoraId: Dispatch<SetStateAction<string>>;
-  setSweepScenarioId: Dispatch<SetStateAction<string>>;
-  setTargetModel: Dispatch<SetStateAction<string>>;
-  setTemplateId: Dispatch<SetStateAction<string>>;
   sidebarOpen: boolean;
   sidebarTab: "new" | "recent";
   sidebarToggleRef: RefObject<HTMLButtonElement | null>;
@@ -67,7 +61,7 @@ export interface UseComparisonNavigationInputs {
 
 /** Sidebar keyboard navigation, run selection, and run index loading. */
 export function useComparisonNavigation({
-  baseModel,
+  planner,
   closeSidebar,
   detailRefreshVersion,
   focus,
@@ -82,8 +76,6 @@ export function useComparisonNavigation({
   selectedResult,
   selectedRunId,
   selectedRunIdRef,
-  setAdditionalConfigurations,
-  setBaseModel,
   setLoadError,
   setLoading,
   setOptions,
@@ -97,15 +89,20 @@ export function useComparisonNavigation({
   setSelectedResult,
   setSelectedRunId,
   setSidebarTab,
-  setSuiteSeedBatches,
-  setSweepLoraId,
-  setSweepScenarioId,
-  setTargetModel,
-  setTemplateId,
   sidebarOpen,
   sidebarTab,
   sidebarToggleRef,
 }: UseComparisonNavigationInputs) {
+  const {
+    baseModel,
+    setAdditionalConfigurations,
+    setBaseModel,
+    setSuiteSeedBatches,
+    setSweepLoraId,
+    setSweepScenarioId,
+    setTargetModel,
+    setTemplateId,
+  } = planner;
   const handleSidebarKeyDown = useCallback(
     (event: ReactKeyboardEvent<HTMLElement>) => {
       if (

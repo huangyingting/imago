@@ -1,53 +1,43 @@
 import type { Locale, Translate } from "../../../i18n";
-import type { Dispatch, SetStateAction } from "react";
 import { Settings2 } from "lucide-react";
 import { SegmentedControl } from "../../../components/SegmentedControl";
 import { Select } from "../../../components/Select";
 import type { ComparisonOptions, ComparisonSamplingProfile, Sampler, Scheduler } from "../../../types/api";
-import type { ComparisonPlannerMode } from "../domain";
 import { HelpTip } from "./HelpTip";
+import type { ComparisonPlanner } from "../hooks/useComparisonPlanner";
 
 interface ComparisonAdvancedSettingsProps {
+  /** The comparison being planned. */
+  planner: ComparisonPlanner;
   /** The comparison's base model, whose sampling choices apply. */
-  baseModel: string;
-  kind: ComparisonPlannerMode;
   locale: Locale;
   options: ComparisonOptions | null;
-  overrideSampling: boolean;
-  sampler: string;
-  samplingProfile: ComparisonSamplingProfile;
-  scheduler: string;
-  setOverrideSampling: Dispatch<SetStateAction<boolean>>;
-  setSampler: Dispatch<SetStateAction<string>>;
-  setSamplingProfile: Dispatch<SetStateAction<ComparisonSamplingProfile>>;
-  setScheduler: Dispatch<SetStateAction<string>>;
-  setSize: Dispatch<SetStateAction<number | null>>;
-  setSteps: Dispatch<SetStateAction<number>>;
-  size: number;
-  steps: number;
   t: Translate;
 }
 
 /** Sampling profile, render size, and step overrides for a comparison. */
 export function ComparisonAdvancedSettings({
-  baseModel,
-  kind,
+  planner,
   locale,
   options,
-  overrideSampling,
-  sampler,
-  samplingProfile,
-  scheduler,
-  setOverrideSampling,
-  setSampler,
-  setSamplingProfile,
-  setScheduler,
-  setSize,
-  setSteps,
-  size,
-  steps,
   t,
 }: ComparisonAdvancedSettingsProps) {
+  const {
+    baseModel,
+    kind,
+    overrideSampling,
+    sampler,
+    samplingProfile,
+    scheduler,
+    setOverrideSampling,
+    setSampler,
+    setSamplingProfile,
+    setScheduler,
+    setSize,
+    setSteps,
+    size,
+    steps,
+  } = planner;
   const modelSampling = options?.model_sampling[baseModel];
   const presets = modelSampling?.presets ?? [];
   return (

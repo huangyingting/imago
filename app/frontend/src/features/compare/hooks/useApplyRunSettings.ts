@@ -4,103 +4,74 @@ import type { NotificationInput } from "../../../hooks/useNotifications";
 import type {
   ComparisonOptions,
   ComparisonRun,
-  ComparisonSamplingProfile,
-  ComparisonSuite,
-  ComparisonSweepMode,
 } from "../../../types/api";
 import {
-  type AdditionalConfigurationDraft,
   type ComparisonLoraDraft,
-  type ComparisonPlannerMode,
   runConfigurations,
 } from "../domain";
+import type { ComparisonPlanner } from "./useComparisonPlanner";
 
 export interface UseApplyRunSettingsInputs {
+  /** The comparison being planned. */
+  planner: ComparisonPlanner;
   lastPromptTargetRef: RefObject<string>;
   lastSweepTargetRef: RefObject<string>;
   maxSuiteSeedBatches: number | undefined;
-  nextConfigurationKeyRef: RefObject<number>;
   onNotify: (input: NotificationInput) => void;
   options: ComparisonOptions | null;
   run: ComparisonRun | null;
-  setAdditionalConfigurations: Dispatch<SetStateAction<AdditionalConfigurationDraft[]>>;
-  setBaseLoras: Dispatch<SetStateAction<ComparisonLoraDraft[]>>;
-  setBaseModel: Dispatch<SetStateAction<string>>;
-  setIncludeTargetConfiguration: Dispatch<SetStateAction<boolean>>;
-  setKind: Dispatch<SetStateAction<ComparisonPlannerMode>>;
-  setOverrideSampling: Dispatch<SetStateAction<boolean>>;
-  setProtocol: Dispatch<SetStateAction<ComparisonSuite>>;
   setRunMenuOpen: Dispatch<SetStateAction<boolean>>;
-  setSampler: Dispatch<SetStateAction<string>>;
-  setSamplingProfile: Dispatch<SetStateAction<ComparisonSamplingProfile>>;
-  setScheduler: Dispatch<SetStateAction<string>>;
-  setSensitiveOptIn: Dispatch<SetStateAction<boolean>>;
   setSidebarOpen: Dispatch<SetStateAction<boolean>>;
   setSidebarTab: Dispatch<SetStateAction<"new" | "recent">>;
-  setSize: Dispatch<SetStateAction<number | null>>;
-  setSteps: Dispatch<SetStateAction<number>>;
-  setStrictAttribution: Dispatch<SetStateAction<boolean>>;
-  setSuiteSeedBatches: Dispatch<SetStateAction<number>>;
-  setSweepBatches: Dispatch<SetStateAction<number>>;
-  setSweepEnd: Dispatch<SetStateAction<number>>;
-  setSweepLoraId: Dispatch<SetStateAction<string>>;
-  setSweepMode: Dispatch<SetStateAction<ComparisonSweepMode>>;
-  setSweepPrompt: Dispatch<SetStateAction<string>>;
-  setSweepPromptMode: Dispatch<SetStateAction<"builtin" | "custom">>;
-  setSweepScenarioId: Dispatch<SetStateAction<string>>;
-  setSweepStart: Dispatch<SetStateAction<number>>;
-  setSweepStep: Dispatch<SetStateAction<number>>;
-  setTargetLoras: Dispatch<SetStateAction<ComparisonLoraDraft[]>>;
-  setTargetModel: Dispatch<SetStateAction<string>>;
-  setTemplateId: Dispatch<SetStateAction<string>>;
-  setTriggerStrength: Dispatch<SetStateAction<number>>;
-  setTriggerWord: Dispatch<SetStateAction<string>>;
   t: Translate;
 }
 
 /** Reapplies a stored run's models, LoRAs, template, and render settings to the planner. */
 export function useApplyRunSettings({
+  planner,
   lastPromptTargetRef,
   lastSweepTargetRef,
   maxSuiteSeedBatches,
-  nextConfigurationKeyRef,
   onNotify,
   options,
   run,
-  setAdditionalConfigurations,
-  setBaseLoras,
-  setBaseModel,
-  setIncludeTargetConfiguration,
-  setKind,
-  setOverrideSampling,
-  setProtocol,
   setRunMenuOpen,
-  setSampler,
-  setSamplingProfile,
-  setScheduler,
-  setSensitiveOptIn,
   setSidebarOpen,
   setSidebarTab,
-  setSize,
-  setSteps,
-  setStrictAttribution,
-  setSuiteSeedBatches,
-  setSweepBatches,
-  setSweepEnd,
-  setSweepLoraId,
-  setSweepMode,
-  setSweepPrompt,
-  setSweepPromptMode,
-  setSweepScenarioId,
-  setSweepStart,
-  setSweepStep,
-  setTargetLoras,
-  setTargetModel,
-  setTemplateId,
-  setTriggerStrength,
-  setTriggerWord,
   t,
 }: UseApplyRunSettingsInputs) {
+  const {
+    nextConfigurationKeyRef,
+    setAdditionalConfigurations,
+    setBaseLoras,
+    setBaseModel,
+    setIncludeTargetConfiguration,
+    setKind,
+    setOverrideSampling,
+    setProtocol,
+    setSampler,
+    setSamplingProfile,
+    setScheduler,
+    setSensitiveOptIn,
+    setSize,
+    setSteps,
+    setStrictAttribution,
+    setSuiteSeedBatches,
+    setSweepBatches,
+    setSweepEnd,
+    setSweepLoraId,
+    setSweepMode,
+    setSweepPrompt,
+    setSweepPromptMode,
+    setSweepScenarioId,
+    setSweepStart,
+    setSweepStep,
+    setTargetLoras,
+    setTargetModel,
+    setTemplateId,
+    setTriggerStrength,
+    setTriggerWord,
+  } = planner;
   const useRunSettings = () => {
     if (!run || !options) return;
     const storedConfigurations =
