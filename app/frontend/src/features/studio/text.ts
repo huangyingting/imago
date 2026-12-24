@@ -309,16 +309,38 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Built-in anatomy filter": "内置人体负向词",
   "Built-in filter on": "已启用内置负向词",
   "Applies the model's tested anti-distortion negative terms automatically on CFG runs (zero extra render time).": "使用 CFG 时自动启用该模型的内置负向词，不增加生成时间。",
-  "Style look": "风格前置词",
+  "Model preset": "模型预设",
+  "Quickly apply a tested resolution, sampling, and finishing preset for the selected model without changing your aspect ratio or style look.":
+    "为当前模型一键套用实测推荐的分辨率、采样与放大组合，不改动当前画幅比例和风格外观。",
+  "{description} Optional preset LoRA is not installed on this worker and was skipped.":
+    "{description} 该预设可选 LoRA 未安装，已自动跳过。",
+  "Style look": "风格外观",
   "Off (use prompt as-is)": "关闭（按原提示词）",
   "Custom prefix": "自定义前置词",
-  "Prepends a tested HD photography, cinema, or art-style prefix before your prompt (works on every model, zero extra render time).": "在提示词前自动加入实测高清风格前置词，全模型通用且不增加生成时间。",
+  "Applies a tested cinema, photography, or art-style framing (prefix, suffix, and CFG negative terms) without extra render time.":
+    "自动套用实测电影、摄影或艺术风格框定（前置词、后置词及 CFG 负向词），全模型通用且不增加生成时间。",
   "Prepended before your prompt on every render and saved in recipes.": "每次生成时自动加在提示词最前，并随配方保存。",
   "e.g. Cinematic 35mm film still, dramatic lighting...": "例如：35mm 电影胶片感、明暗光影...",
+  "Director cinema": "导演电影流派",
   "Cinema": "电影风格",
   "Photography": "摄影风格",
   "Vintage & Art": "复古与艺术",
   "CG & Illustration": "3D 与插画",
+  "IMAX 65mm natural realism": "IMAX 65mm 自然写实",
+  "Wong Kar-wai 500T neon noir": "王家卫 500T 霓虹夜色",
+  "Villeneuve atmospheric monolith": "维伦纽瓦 巨构史诗",
+  "Deakins candlelit chiaroscuro": "迪金斯 烛光伦勃朗明暗",
+  "Malick golden-hour humanist": "马力克 黄金时刻人文光",
+  "ARRI Alexa 65 / 65mm prime optical clarity with full-bleed framing, fine organic skin micro-texture, and zero coarse grain (issue #250).":
+    "ARRI Alexa 65 / 65mm 定焦光学通透质感，满画幅无黑边、细腻自然肤质与极细微颗粒（实测 #250）。",
+  "Christopher Doyle / Kodak Vision3 500T tungsten-jade atmospheric night color, lush wet reflections, and lyrical optical halation (issue #250).":
+    "杜可风 / 柯达 500T 钨丝灯与翡翠绿暗部氛围，湿润反光与温柔光学晕光（实测 #250）。",
+  "Roger Deakins / Greig Fraser monumental architectural scale, luminous atmospheric haze, muted earth-slate palette, and crisp fine detail (issue #250).":
+    "罗杰·迪金斯 / 格雷格·弗雷泽风格宏大空间尺度、通透空气薄雾与克制冷暖灰棕影调（实测 #250）。",
+  "Single-source motivated practical lighting, sculptural shadow modeling, warm-amber vs cool-slate contrast, and finely resolved skin (issue #250).":
+    "单源实景光雕琢立体明暗层次，暖琥珀主光对照冷灰蓝阴影，皮肤纹理细腻通透（实测 #250）。",
+  "Emmanuel Lubezki natural magic-hour backlight, luminous sun-kissed skin and hair rim light, organic airy depth, and delicate warmth (issue #250).":
+    "卢贝兹基式自然魔法时刻逆光、柔和发丝轮廓光与清透温暖的人文空气感（实测 #250）。",
   "Period cinema 35mm": "古装电影胶片",
   "Cinematic 35mm film": "现代电影胶片",
   "Nocturnal 35mm film": "暗夜高感胶片",

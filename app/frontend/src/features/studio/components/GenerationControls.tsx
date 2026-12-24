@@ -11,7 +11,7 @@ import {
   type GenerationField,
   type GenerationFormValues,
 } from "../../../lib/generation";
-import type { ComposerOptions } from "../../../types/api";
+import type { ComposerOptions, ModelPresetOption } from "../../../types/api";
 import type { ComposerTranslate } from "../text";
 import { StudioDisclosure } from "./StudioDisclosure";
 import { StudioField as Field, studioControlDescription as description } from "./StudioField";
@@ -21,6 +21,8 @@ interface Props {
   options: ComposerOptions | null;
   allowedModels?: string[];
   styleReferenceEnabled: boolean;
+  matchedModelPreset?: ModelPresetOption | null;
+  onSelectModelPreset?: (presetId: string) => void;
   onFieldChange: <K extends keyof GenerationFormValues>(field: K, value: GenerationFormValues[K]) => void;
   onRandomizeSeed: () => void;
   onBlur: (field: GenerationField) => void;
@@ -30,9 +32,11 @@ interface Props {
 }
 
 const ADVANCED_FIELDS = ["sampler", "scheduler", "cfg", "decodeVae", "vaeDegrid"] as const;
+const CUSTOM_PRESET_ID = "__custom__";
 
 export function GenerationControls({
-  values, options, allowedModels, styleReferenceEnabled, onFieldChange,
+  values, options, allowedModels, styleReferenceEnabled,
+  matchedModelPreset, onSelectModelPreset, onFieldChange,
   onRandomizeSeed, onBlur, errorFor, framing, text: c,
 }: Props) {
   const backend = options?.model_backends[values.model];
@@ -106,7 +110,17 @@ export function GenerationControls({
   const selectedPromptStyle = promptStyles.find((item) => item.id === promptStyleValue);
   const promptStyleHint = selectedPromptStyle
     ? c(selectedPromptStyle.description)
-    : c("Prepends a tested HD photography, cinema, or art-style prefix before your prompt (works on every model, zero extra render time).");
+    : c("Applies a tested cinema, photography, or art-style framing (prefix, suffix, and CFG negative terms) without extra render time.");
+
+  const modelPresets = backend?.model_presets ?? [];
+  const modelPresetValue = matchedModelPreset?.id ?? CUSTOM_PRESET_ID;
+  const modelPresetHint = matchedModelPreset
+    ? matchedModelPreset.missing_loras?.length
+      ? c("{description} Optional preset LoRA is not installed on this worker and was skipped.", {
+        description: c(matchedModelPreset.description),
+      })
+      : c(matchedModelPreset.description)
+    : c("Quickly apply a tested resolution, sampling, and finishing preset for the selected model without changing your aspect ratio or style look.");
 
   return (
     <div className="generation-settings">
@@ -130,6 +144,34 @@ export function GenerationControls({
           />
         ) : <p className="field__hint">{c("Loading checkpoints…")}</p>}
       </Field>
+      {modelPresets.length > 0 && !values.editMode && onSelectModelPreset && (
+        <Field
+          id="model-preset"
+          label={c("Model preset")}
+          inline
+          hint={modelPresetHint}
+        >
+          <Select
+            id="model-preset"
+            compact
+            disabled={styleReferenceEnabled}
+            describedBy={description("model-preset", undefined, modelPresetHint)}
+            value={modelPresetValue}
+            onChange={(value) => {
+              if (value !== CUSTOM_PRESET_ID) {
+                onSelectModelPreset(value);
+              }
+            }}
+            options={[
+              ...modelPresets.map((preset) => ({
+                value: preset.id,
+                label: c(preset.label),
+              })),
+              ...(matchedModelPreset ? [] : [{ value: CUSTOM_PRESET_ID, label: c("Custom") }]),
+            ]}
+          />
+        </Field>
+      )}
       {framing}
       {promptStyles.length > 0 && !referenceMode(backend, values.editMode)?.default_prompt && (
         <>

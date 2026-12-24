@@ -5,6 +5,7 @@ Pure data only; the runtime lives in :mod:`imago.backends.qwen_image`.
 
 from __future__ import annotations
 
+from ..limits import BASE_ONLY_PRESET
 from .base import (
     MemoryProfile,
     GUIDANCE_CFG,
@@ -16,6 +17,7 @@ from .base import (
     ComposerPolicy,
     ImageRole,
     LicensePolicy,
+    ModelPreset,
     ReferenceMode,
     RefineDefaults,
     RefineTiling,
@@ -49,10 +51,54 @@ CAPABILITIES = (
 DEFAULT_STEPS = 25
 STEPS_HINT = f"Qwen Image 2.1: {DEFAULT_STEPS} steps, Euler, simple schedule, CFG 1 (raise CFG only when using negative prompt)."
 REMOVE_BACKGROUND_LABEL = "Remove background"
+MODEL_PRESETS = (
+    ModelPreset(
+        id="native-2k",
+        label="Native 2K · ~4 MP",
+        description="Official 25-step Euler/simple CFG-free 2K native preset (~4 MP, 32-aligned).",
+        steps=DEFAULT_STEPS,
+        cfg=1.0,
+        sampler="euler",
+        scheduler="simple",
+        megapixels=4.0,
+        size_multiple=32,
+        enhancement_preset=BASE_ONLY_PRESET,
+    ),
+    ModelPreset(
+        id="native-2k-hq",
+        label="Native 2K HQ · 35 steps",
+        description="Higher-step 35-step Euler/beta CFG-free 2K native render (~4 MP) for dense scenes and text.",
+        steps=35,
+        cfg=1.0,
+        sampler="euler",
+        scheduler="beta",
+        megapixels=4.0,
+        size_multiple=32,
+        enhancement_preset=BASE_ONLY_PRESET,
+    ),
+    ModelPreset(
+        id="balanced-1mp",
+        label="Balanced · 1 MP fast",
+        description="25-step Euler/simple 1 MP native canvas for rapid layout and prompt iteration.",
+        steps=DEFAULT_STEPS,
+        cfg=1.0,
+        sampler="euler",
+        scheduler="simple",
+        megapixels=1.0,
+        size_multiple=32,
+        enhancement_preset=BASE_ONLY_PRESET,
+    ),
+)
 TRANSLATIONS = {
     "zh-CN": {
         STEPS_HINT: f"Qwen Image 2.1：{DEFAULT_STEPS} 步，Euler，simple 调度，CFG 1（仅在使用负面提示词时调高 CFG）。",
         REMOVE_BACKGROUND_LABEL: "一键去背景",
+        MODEL_PRESETS[0].label: "原生 2K · 约 4 MP",
+        MODEL_PRESETS[0].description: "官方 25 步 Euler/simple 无 CFG 原生 2K 推荐配置（约 4 MP，32 对齐）。",
+        MODEL_PRESETS[1].label: "原生 2K 精修 · 35 步",
+        MODEL_PRESETS[1].description: "35 步 Euler/beta 无 CFG 原生 2K 高细节渲染（约 4 MP），适合复杂场景与文字。",
+        MODEL_PRESETS[2].label: "轻量 · 1 MP 快速",
+        MODEL_PRESETS[2].description: "25 步 Euler/simple 1 MP 轻量画布，适合快速构图与提示词试错。",
     },
 }
 
@@ -95,6 +141,7 @@ DESCRIPTOR = BackendDescriptor(
     default_scheduler="simple",
     default_steps=DEFAULT_STEPS,
     default_cfg=1,
+    model_presets=MODEL_PRESETS,
     translations=TRANSLATIONS,
     minimum_cfg=1,
     composer=ComposerPolicy(

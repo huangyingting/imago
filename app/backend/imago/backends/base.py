@@ -454,6 +454,92 @@ class VisualRelayMode:
 
 
 @dataclass(frozen=True)
+class ModelPresetLora:
+    """One LoRA adapter attached by a :class:`ModelPreset`."""
+
+    name: str
+    strength: float
+
+    def __post_init__(self) -> None:
+        if not self.name:
+            raise ValueError("ModelPresetLora requires a non-empty name")
+        if self.strength == 0:
+            raise ValueError("ModelPresetLora strength must be non-zero")
+
+    def as_json(self) -> dict[str, Any]:
+        return {"name": self.name, "strength": float(self.strength)}
+
+
+@dataclass(frozen=True)
+class ModelPreset:
+    """A curated, empirically validated technical preset for one model family.
+
+    Selecting a preset in the Studio patches only the non-``None`` fields while
+    preserving the user's prompt, aspect ratio, style look, seed, and DLSS 5
+    settings.
+    """
+
+    id: str
+    label: str
+    description: str = ""
+    workflow: str | None = None
+    steps: int | None = None
+    cfg: float | None = None
+    sampler: str | None = None
+    scheduler: str | None = None
+    #: Target pixel budget for resolved framing presets; mutually exclusive with ``long_side``.
+    megapixels: float | None = None
+    #: Target long side (px) for resolved framing presets; mutually exclusive with ``megapixels``.
+    long_side: int | None = None
+    #: Dimension rounding multiple for resolved framing presets; ``None`` uses
+    #: the backend's size preset multiple (or 32).
+    size_multiple: int | None = None
+    #: Negative prompt text for CFG-capable backends.
+    negative_prompt: str | None = None
+    #: ``None`` leaves the user's LoRA stack untouched; ``()`` clears it;
+    #: non-empty attaches the entries installed on the worker.
+    loras: tuple[ModelPresetLora, ...] | None = None
+    #: Enhancement preset ID (e.g. ``"base-only"`` or ``"seedvr2-blend"``).
+    enhancement_preset: str | None = None
+    #: Backend toggle overrides (e.g. ``{"magic_prompt": True}``).
+    toggles: Mapping[str, bool] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        if not self.id or not self.label:
+            raise ValueError("ModelPreset requires non-empty id and label")
+        if self.megapixels is not None and self.long_side is not None:
+            raise ValueError(f"ModelPreset {self.id!r} cannot set both megapixels and long_side")
+        if self.megapixels is not None and self.megapixels <= 0:
+            raise ValueError(f"ModelPreset {self.id!r} megapixels must be positive")
+        if self.long_side is not None and self.long_side <= 0:
+            raise ValueError(f"ModelPreset {self.id!r} long_side must be positive")
+        if self.size_multiple is not None and self.size_multiple <= 0:
+            raise ValueError(f"ModelPreset {self.id!r} size_multiple must be positive")
+        if self.steps is not None and self.steps < 1:
+            raise ValueError(f"ModelPreset {self.id!r} steps must be at least 1")
+        if self.cfg is not None and self.cfg < 1:
+            raise ValueError(f"ModelPreset {self.id!r} cfg must be at least 1")
+
+    def as_json(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "label": self.label,
+            "description": self.description,
+            "workflow": self.workflow,
+            "steps": self.steps,
+            "cfg": None if self.cfg is None else float(self.cfg),
+            "sampler": self.sampler,
+            "scheduler": self.scheduler,
+            "megapixels": None if self.megapixels is None else float(self.megapixels),
+            "long_side": self.long_side,
+            "negative_prompt": self.negative_prompt,
+            "loras": None if self.loras is None else [item.as_json() for item in self.loras],
+            "enhancement_preset": self.enhancement_preset,
+            "toggles": dict(self.toggles),
+        }
+
+
+@dataclass(frozen=True)
 class SamplingPreset:
     """A sampler, scheduler and size benchmarked on this model, offered as
     a comparison's tested combination."""
@@ -570,6 +656,8 @@ class BackendDescriptor:
     visual_relay_modes: Mapping[str, VisualRelayMode] = field(default_factory=dict, compare=False)
     #: Benchmarked sampling combinations a comparison may offer.
     sampling_presets: tuple[SamplingPreset, ...] = ()
+    #: Curated technical presets offered right below Model in the Studio.
+    model_presets: tuple[ModelPreset, ...] = ()
     #: ``(sampler, scheduler)`` pairs a robustness comparison rotates through.
     robustness_pairs: tuple[tuple[str, str], ...] = ()
     #: The shared auxiliary models (by kind, such as ``"depth"``) each of the
@@ -702,6 +790,49 @@ class BackendDescriptor:
                 )
             if adapter.targets != ("dit",):
                 raise ValueError(f"backend {self.backend_id!r} trains adapters that target more than the DiT")
+        if self.model_presets:
+            seen_presets: set[str] = set()
+            valid_workflows = set(self.workflow_ids())
+            for preset in self.model_presets:
+                if preset.id in seen_presets:
+                    raise ValueError(f"backend {self.backend_id!r} declares duplicate model_preset {preset.id!r}")
+                seen_presets.add(preset.id)
+                if preset.workflow is not None and preset.workflow not in valid_workflows:
+                    raise ValueError(
+                        f"backend {self.backend_id!r} model_preset {preset.id!r} "
+                        f"references unknown workflow {preset.workflow!r}"
+                    )
+                if preset.sampler is not None and preset.sampler not in self.samplers:
+                    raise ValueError(
+                        f"backend {self.backend_id!r} model_preset {preset.id!r} "
+                        f"references unsupported sampler {preset.sampler!r}"
+                    )
+                if preset.scheduler is not None and preset.scheduler not in self.schedulers:
+                    raise ValueError(
+                        f"backend {self.backend_id!r} model_preset {preset.id!r} "
+                        f"references unsupported scheduler {preset.scheduler!r}"
+                    )
+                if preset.cfg is not None and preset.cfg != 1.0 and "cfg" not in self.guidance_modes:
+                    raise ValueError(
+                        f"backend {self.backend_id!r} model_preset {preset.id!r} "
+                        f"sets cfg={preset.cfg} on a non-CFG backend"
+                    )
+                if preset.negative_prompt is not None and "cfg" not in self.guidance_modes:
+                    raise ValueError(
+                        f"backend {self.backend_id!r} model_preset {preset.id!r} "
+                        "sets negative_prompt on a non-CFG backend"
+                    )
+                if preset.loras and not self.implements("loras"):
+                    raise ValueError(
+                        f"backend {self.backend_id!r} model_preset {preset.id!r} "
+                        "declares loras on a backend that does not implement loras"
+                    )
+                unsupported_toggles = set(preset.toggles) - set(self.backend_params)
+                if unsupported_toggles:
+                    raise ValueError(
+                        f"backend {self.backend_id!r} model_preset {preset.id!r} "
+                        f"sets unsupported toggles: {sorted(unsupported_toggles)}"
+                    )
 
     def supports(self, task: str) -> bool:
         return task in self.tasks
@@ -812,6 +943,7 @@ class BackendDescriptor:
             "default_negative_prompt": self.default_negative_prompt,
             "weighted_negative_prompt": self.weighted_negative_prompt,
             "workflows": list(self.workflow_ids()),
+            "model_presets": [preset.as_json() for preset in self.model_presets],
             "translations": {locale: dict(text) for locale, text in self.translations.items()},
         }
 
@@ -857,9 +989,13 @@ class RenderInputs:
     @classmethod
     def from_config(cls, cfg: WorkflowConfig, conditioning: str) -> RenderInputs:
         """``cfg``'s settings, rendered with the plan's ``conditioning``."""
-        return cls(conditioning=conditioning, **{
-            name: getattr(cfg, name) for name in cls.__dataclass_fields__ if name != "conditioning"
-        })
+        values = {
+            name: getattr(cfg, name)
+            for name in cls.__dataclass_fields__
+            if name != "conditioning"
+        }
+        values["negative_prompt"] = cfg.resolve_effective_negative_prompt()
+        return cls(conditioning=conditioning, **values)
 
 
 @dataclass(frozen=True)
