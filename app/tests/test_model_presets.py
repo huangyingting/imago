@@ -27,10 +27,10 @@ from imago.prompt_styles import (
 )
 
 PHOTOREAL_STYLE_GROUPS = (
-    "Auteur Cinema",
-    "Dramatic Light & Time",
-    "Film Chemistry & Optics",
-    "Distinctive Photography",
+    "Modern & Emotional",
+    "Eastern & Epic",
+    "Action, Sci-Fi & Suspense",
+    "Auteur Directors",
 )
 from imago.sampling import SAMPLERS, SCHEDULERS
 from imago.workflow_config import WorkflowConfig
@@ -149,32 +149,35 @@ def test_sixteen_photorealistic_prompt_styles_compose_three_parts_idempotently()
 
     for preset in PROMPT_STYLE_PRESETS:
         assert preset.prefix and preset.suffix and preset.negative_append
-        # Every preset is strictly photorealistic and guards against non-photo drift.
+        # Every preset is strictly photorealistic, guards against non-photo drift,
+        # and stays compact enough to compose cleanly with MOSS anatomy negatives.
         for non_photo in ("illustration", "oil painting", "3D render", "anime"):
             assert non_photo in preset.negative_append
+        combined_neg = apply_prompt_negative_append(DEFAULT_MOSS_NEGATIVE_PROMPT, preset.style_id)
+        assert len(combined_neg) < 1000
 
     styled = apply_prompt_style(
         "A wet lantern-lit alleyway in Hong Kong",
-        style_id="director-hk-cinema",
+        style_id="director-wong-kar-wai",
     )
-    hk_cinema = PROMPT_STYLE_BY_ID["director-hk-cinema"]
+    hk_cinema = PROMPT_STYLE_BY_ID["director-wong-kar-wai"]
     assert styled.startswith(hk_cinema.prefix)
     assert styled.endswith(hk_cinema.suffix)
-    assert apply_prompt_style(styled, style_id="director-hk-cinema") == styled
+    assert apply_prompt_style(styled, style_id="director-wong-kar-wai") == styled
 
-    neg = apply_prompt_negative_append("deformed hands, blurry", style_id="director-hk-cinema")
+    neg = apply_prompt_negative_append("deformed hands, blurry", style_id="director-wong-kar-wai")
     assert neg.startswith("deformed hands, blurry, ")
     assert hk_cinema.negative_append in neg
-    assert apply_prompt_negative_append(neg, style_id="director-hk-cinema") == neg
+    assert apply_prompt_negative_append(neg, style_id="director-wong-kar-wai") == neg
 
 
 def test_effective_negative_prompt_is_cfg_gated():
-    hk_cinema = PROMPT_STYLE_BY_ID["director-hk-cinema"]
+    hk_cinema = PROMPT_STYLE_BY_ID["director-wong-kar-wai"]
 
     # MOSS SFT (CFG 2.8) combines user negative prompt with style negative_append.
     moss_cfg = WorkflowConfig(
         dit_model_name="moss_image_sft",
-        prompt_style="director-hk-cinema",
+        prompt_style="director-wong-kar-wai",
         negative_prompt="blurry",
         cfg=2.8,
         steps=30,
@@ -191,7 +194,7 @@ def test_effective_negative_prompt_is_cfg_gated():
     # MOSS DMD (CFG 1.0 / no CFG) skips style negative_append cleanly.
     dmd_cfg = WorkflowConfig(
         dit_model_name="moss_image_sft_dmd",
-        prompt_style="director-hk-cinema",
+        prompt_style="director-wong-kar-wai",
         negative_prompt="",
         cfg=1.0,
         steps=8,
@@ -207,7 +210,7 @@ def test_effective_negative_prompt_is_cfg_gated():
     # Krea2 ignores style negative_append when negative guidance is off, and applies it when on.
     krea_off = WorkflowConfig(
         dit_model_name="krea2/krea2-turbo__bf16.safetensors",
-        prompt_style="director-hk-cinema",
+        prompt_style="director-wong-kar-wai",
         negative_prompt="",
         cfg=1.0,
         negative_guidance_strength=0.0,
@@ -219,7 +222,7 @@ def test_effective_negative_prompt_is_cfg_gated():
 
     krea_on = WorkflowConfig(
         dit_model_name="krea2/krea2-turbo__bf16.safetensors",
-        prompt_style="director-hk-cinema",
+        prompt_style="director-wong-kar-wai",
         negative_prompt="watermark",
         cfg=1.0,
         negative_guidance_strength=0.8,

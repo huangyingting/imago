@@ -321,58 +321,58 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
     "自动套用 16 种实测纯写实电影、胶片或摄影风格（前置词、后置词及 CFG 负向词），全模型通用且不增加生成时间。",
   "Prepended before your prompt on every render and saved in recipes.": "每次生成时自动加在提示词最前，并随配方保存。",
   "e.g. Cinematic 35mm film still, dramatic lighting...": "例如：35mm 电影胶片感、明暗光影...",
-  "Auteur Cinema": "作者电影风格",
-  "Dramatic Light & Time": "戏剧光影与时刻",
-  "Film Chemistry & Optics": "胶片化学与光学",
-  "Distinctive Photography": "特色摄影与印相",
-  "IMAX 65mm Realism": "IMAX 65mm 写实参考",
-  "HK Neon-Emerald 35mm": "港风翡翠光晕 35mm",
-  "Anamorphic Teal & Orange": "好莱坞宽银幕青橙",
-  "Pastel Symmetry Cinema": "对称粉彩电影美学",
-  "Blue Hour Warm-vs-Cool": "蓝调时刻冷暖碰撞",
-  "Golden-Hour Sun Flare": "黄金逆光耀斑",
-  "Japanese High-Key Airy": "日系奶油空气感",
-  "Sculpted Shaft-of-Light": "戏剧光束丁达尔",
-  "Bleach-Bypass Steel": "银盐漂白冷峻金属",
-  "1970s Warm Amber Film": "70年代复古暖棕胶片",
-  "Pro-Mist Dream Halation": "黑柔 Pro-Mist 梦境光晕",
-  "Cross-Processed Vivid": "交叉冲洗浓郁胶片",
-  "90s Direct Flash Candid": "90年代直闪纪实",
-  "High-Fashion Glossy": "高反差时尚大片",
-  "Neon Rainy-Night Glow": "赛博霓虹雨夜",
-  "High-Contrast Silver B&W": "高反差银盐黑白",
-  "65mm large-format neutral daylight benchmark with razor-clean resolving power, true-to-life skin pores, and zero color tint.":
-    "65mm 大画幅纯中性日光写实参考，超高光学解析、真实皮肤毛孔与零色偏还原。",
-  "1990s Hong Kong auteur 35mm cinema — saturated emerald-jade green ambience, warm tungsten-amber practicals, and red-orange halation.":
-    "90年代王家卫式港风 35mm 电影，浓郁翡翠绿氛围搭配暖琥珀实景灯光与红橙胶片光晕。",
-  "Hollywood blockbuster anamorphic grading — saturated steel-teal shadows vs glowing copper-amber highlights, oval bokeh, cyan flare.":
-    "好莱坞商业大片变形宽银幕青橙调色，饱和钢青暗部碰撞炽热暖橙高光、椭圆焦外与青色拉丝耀斑。",
-  "Dead-center symmetrical live-action framing with storybook pastel production design in buttercream, coral-peach, and pale mint.":
-    "韦斯·安德森式中心严格对称实拍构图，奶油黄、珊瑚粉与浅薄荷童话级明快粉彩美术。",
-  "Post-sunset electric cobalt-indigo twilight outdoors clashing against glowing golden-amber interior lamps illuminating the face.":
-    "日落后深邃电光钴蓝暮色与室内暖金钨丝灯光强烈碰撞，人物面部温暖明亮。",
-  "Blazing low-angle golden sunset light pouring diagonally through warm atmospheric haze with glowing backlit hair rim halos.":
-    "炽热低角度黄金落日斜射与暖色空气光雾，迷人的逆光发丝轮廓耀斑与通透暖阳。",
-  "Bright luminous Japanese art-house high-key spring daylight with airy pale sky-cyan highlights, lifted pastel shadows, zero blacks.":
-    "明亮清透的日系文艺高调春日日光，天青奶油高光与轻盈无死黑阴影，面部细节清晰通透。",
-  "High-drama diagonal golden sunbeam cutting through floating dust motes to spotlight the face against deep moody interior shadows.":
-    "强戏剧性斜射金色丁达尔光束穿过空气微尘精准打亮面部，与深邃室内暗部形成舞台级明暗对比。",
-  "Silver-retention 35mm bleach-bypass process — punchy metallic high contrast, heavily desaturated steel-olive palette, crisp grit.":
-    "35mm 银盐漂白留银工艺，冷峻高反差金属质感、极低饱和钢灰橄榄影调与硬朗胶片颗粒。",
-  "Nostalgic 1970s Kodak 35mm print with warm honey-amber, faded ochre, and golden-tobacco patina, matte shadows, soft halation.":
-    "复古 70 年代柯达 35mm 胶片印相，怀旧蜂蜜琥珀、褪色暖赭与烟草棕复古影调、柔和哑光暗部。",
-  "Heavy 1/2 Black Pro-Mist optical diffusion on tungsten film with blooming crimson-orange halation halos and pearlescent glow.":
-    "重度 1/2 黑柔滤镜搭配灯光电影卷，高光与灯源四周绽放浓郁红橙 CineStill 光晕与珠光雾感。",
-  "Experimental E-6-in-C-41 cross-processed 35mm film — vibrant turquoise-emerald shadows, golden midtones, electric analog pop.":
-    "实验性 E-6 负冲 C-41 交叉冲洗胶片，高饱和松石翡翠暗部叠加浓烈金黄高光，复古胶片张力十足。",
-  "Raw 1990s 35mm point-and-shoot direct xenon flash candid with bright front speculars, crisp close drop shadow, rapid falloff.":
-    "原汁原味 90 年代胶片傻瓜机正面氙气直闪纪实，皮肤与物体直闪高光、贴身硬投影与自然背景衰减。",
-  "Luxury fashion magazine cover studio beauty-dish lighting with gleaming specular skin highlights, crisp contrast, couture gloss.":
-    "一线时尚杂志封面雷达罩高反差布光，立体通透肌理高光、利落明暗层次与高级定制画报光泽。",
-  "Vivid electric magenta-pink and cyan-blue neon signage light, shimmering wet bokeh reflections, bright dual-tone rim light.":
-    "鲜明赛博洋红与电光青霓虹雨夜实拍，湿润反光焦外与明亮红蓝双色面部轮廓光，绚丽不发黑。",
-  "Dramatic darkroom silver-gelatin monochrome print with gleaming silver-white face highlights, deep obsidian blacks, pure B&W.":
-    "高反差暗房银盐黑白收藏级印相，通透银白面部高光、深邃丝绒纯黑与纯粹无偏色灰度层次。",
+  "Modern & Emotional": "现代与情感电影",
+  "Eastern & Epic": "东方与史诗电影",
+  "Action, Sci-Fi & Suspense": "动作、科幻与悬疑",
+  "Auteur Directors": "风格化名导",
+  "Modern Urban Drama": "现代都市剧情",
+  "Romantic Love Story": "浪漫爱情",
+  "Youth Art-House": "青春文艺",
+  "Upscale Comedy & Life": "都市轻喜剧",
+  "Historical Period Epic": "古装历史史诗",
+  "Wuxia Martial Poetics": "武侠江湖",
+  "War & Historical Realism": "战争史诗",
+  "Live-Action High Fantasy": "写实奇幻史诗",
+  "Action Blockbuster": "动作大片",
+  "Hard Sci-Fi Cinema": "科幻未来",
+  "Mystery & Suspense Thriller": "悬疑惊悚",
+  "Modern Neo-Noir Crime": "现代黑色犯罪",
+  "Zhang Yimou · Sculptural Color": "张艺谋 · 东方浓烈美学",
+  "Wes Anderson · Pastel Symmetry": "韦斯·安德森 · 对称粉彩",
+  "Wong Kar-wai · 90s HK 35mm": "王家卫 · 港风迷离",
+  "Denis Villeneuve · Monumental": "维伦纽瓦 · 巨物史诗",
+  "65mm large-format contemporary prestige cinema — balanced natural daylight and warm practicals, lifelike skin pores, neutral fidelity.":
+    "65mm 大画幅顶级现代院线画质，平衡自然建筑日光与温暖实景光、真实毛孔肤质与克制中性色彩。",
+  "Luminous late-afternoon golden-rose daylight, flattering natural skin warmth, backlit hair rim glow, and silky shallow-focus bokeh.":
+    "通透午后暖金玫瑰落日与温柔逆光发丝轮廓，迷人自然肤色与丝滑大光圈散景，克制浪漫不过曝。",
+  "Fresh airy East Asian spring-daylight art-house cinema — sky-cyan and ivory transparency, lifted clean shadows, crisp facial clarity.":
+    "清透东亚青春文艺春日日光，天青象牙空气感高光、干净无死黑阴影与清晰眼神发丝。",
+  "Bright sunlit contemporary slice-of-life cinema with lively clean natural colors, open shadow detail, and crisp cheerful polish.":
+    "明亮阳光都市轻喜剧电影质感，鲜活干净的自然色彩、通透暗部与明快高级商业院线光泽。",
+  "Stately 65mm historical epic cinema — dignified architectural depth, warm lantern-gold and daylight harmony, museum-grade fabric.":
+    "端庄大气的 65mm 古装历史史诗电影，宫灯暖金与自然日光交融、博物馆级丝绸木雕肌理与克制色调。",
+  "Poetic Chinese wuxia cinema — drifting mountain mist and fine rain, refined ink-jade and warm bronze contrast, kinetic clarity.":
+    "诗意东方武侠江湖电影，山雾细雨氛围与墨青竹翠、古铜暖调对比，雨滴与飘动衣袂清晰锐利。",
+  "Disciplined silver-retention historical war realism — desaturated cool-olive and slate tones, weathered textures, clear face light.":
+    "克制留银漂白历史战争史诗，低饱和冷橄榄与钢灰色调、真实做旧布料金属质感与清晰可读面光。",
+  "Practical-set 65mm live-action fantasy epic — volumetric golden sunbeams through mist, jewel-emerald and antique-gold, zero CGI.":
+    "实景 65mm 真人奇幻史诗大片，穿透薄雾的金色体积光束与深邃宝石绿古金影调，零游戏 CG 塑料感。",
+  "Anamorphic theatrical action cinema — tasteful steel-teal shadows vs warm amber-copper key light, subtle oval bokeh and cyan flare.":
+    "好莱坞宽银幕动作大片，克制钢青暗部碰撞炽热琥珀铜面光、椭圆焦外与青色拉丝耀斑，锐利不糊。",
+  "Sleek 65mm prestige hard sci-fi — cool sapphire-titanium architectural precision, balanced warm face light, crisp reflections.":
+    "顶级 65mm 硬科幻院线质感，冷冽蓝宝钛金精密建筑空间搭配清晰暖色面光与洁净玻璃金属反光。",
+  "Controlled cool slate-teal psychological thriller lighting with crisp directional key light sculpting the face against taut depth.":
+    "克制冷青岩灰心理悬疑惊悚布光，精准侧逆窗光勾勒清晰面部神态，紧张深邃却不压黑发闷。",
+  "Rain-slicked blue-hour twilight crime cinema — wet street reflections, warm amber practical face key light vs cool twilight.":
+    "雨后蓝调暮色现代黑色犯罪电影，湿润街景倒影、温暖琥珀实景面光碰撞冷蓝夜色，凌厉通透。",
+  "Monumental Chinese art-cinema visual grandeur — disciplined lacquer-crimson and lantern-gold vs deep slate-jade architecture.":
+    "张艺谋式东方视觉史诗美学，克制凝练的朱漆红、宫灯金与青瓦岩灰强烈雕塑性色彩碰撞及宏大构图。",
+  "Dead-center planar symmetrical live-action framing with sunlit buttercream, coral-peach, pale mint, and powder-blue design.":
+    "韦斯·安德森式中心严格对称实拍构图，奶油黄、珊瑚粉、浅薄荷与天蓝明快童话级粉彩美术。",
+  "Refined 1990s Hong Kong auteur cinema — lush emerald-jade ambience, warm tungsten-amber face light, subtle red-orange glow.":
+    "王家卫式 90 年代港风迷离电影，雅致翡翠绿氛围搭配温暖琥珀面光与细腻红橙胶片光晕。",
+  "Colossal minimalist IMAX 65mm scale — hushed atmospheric mist, sculpted light, disciplined sand-ochre and misty-slate restraint.":
+    "维伦纽瓦式 IMAX 65mm 巨物极简史诗，静谧宏大建筑尺度、轻薄空气雾霭与克制沙赭岩灰影调。",
   "Generation recipes": "生成配方",
   Recipe: "配方",
   "Choose recipe": "选择配方",

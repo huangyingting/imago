@@ -145,7 +145,7 @@ describe("model presets domain", () => {
       }),
       model: MOSS_MODEL,
       prompt: "A lantern-lit alleyway in the rain",
-      promptStyle: "director-hk-cinema",
+      promptStyle: "director-zhang-yimou",
       seed: "42",
       width: "1920",
       height: "1088",
@@ -174,7 +174,7 @@ describe("model presets domain", () => {
     ]);
     // Unrelated user settings remain untouched.
     expect(applied.prompt).toBe(baseForm.prompt);
-    expect(applied.promptStyle).toBe("director-hk-cinema");
+    expect(applied.promptStyle).toBe("director-zhang-yimou");
     expect(applied.seed).toBe("42");
     expect(applied.dlss5Enabled).toBe(true);
     expect(applied.seedvr2Enabled).toBe(false);
@@ -263,7 +263,7 @@ describe("CreateView model preset control", () => {
     await pickOption(harness, "16:9");
 
     await openSelect(harness, "prompt-style");
-    await pickOption(harness, "HK Neon-Emerald 35mm");
+    await pickOption(harness, "Zhang Yimou · Sculptural Color");
 
     await openSelect(harness, "model-preset");
     await pickOption(harness, "Fine Cinema · 3 MP base");
@@ -296,7 +296,7 @@ describe("CreateView model preset control", () => {
       cfg: 2.8,
       sampler: "er_sde",
       scheduler: "beta",
-      prompt_style: "director-hk-cinema",
+      prompt_style: "director-zhang-yimou",
       loras: [{ name: ATMOSPHERIC_LORA, strength: 0.15 }],
     });
     expect(submit.mock.calls[0]?.[0]?.params?.negative_prompt).toContain(
@@ -332,9 +332,9 @@ describe("CreateView model preset control", () => {
     );
     // Off + 16 photorealistic presets + Custom prefix = 18 options.
     expect(styleLabels).toHaveLength(18);
-    expect(styleLabels.some((label) => label?.includes("港风翡翠光晕 35mm"))).toBe(true);
-    expect(styleLabels.some((label) => label?.includes("日系奶油空气感"))).toBe(true);
-    expect(styleLabels.some((label) => label?.includes("高反差银盐黑白"))).toBe(true);
+    expect(styleLabels.some((label) => label?.includes("古装历史史诗"))).toBe(true);
+    expect(styleLabels.some((label) => label?.includes("张艺谋 · 东方浓烈美学"))).toBe(true);
+    expect(styleLabels.some((label) => label?.includes("韦斯·安德森 · 对称粉彩"))).toBe(true);
     harness.unmount();
   });
 });
