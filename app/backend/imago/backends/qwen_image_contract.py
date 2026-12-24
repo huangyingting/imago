@@ -107,10 +107,6 @@ DESCRIPTOR = BackendDescriptor(
         denoise=0.35,
         sampler="euler",
         scheduler="simple",
-        upscale_by=1.5,
-        large_canvas_upscale_by=1.0,
-        large_canvas_threshold=1536,
-        color_match=True,
     ),
     # 32 px latent patches, linear ramp, tiles capped at the raw side.
     # Measured working memory beyond the weights (issue #220); an untiled VAE

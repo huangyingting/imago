@@ -484,7 +484,7 @@ class RefineDefaults:
     sampler: str
     scheduler: str
     cfg: float = 1.0
-    upscale_by: float = 2.0
+    upscale_by: float = 1.5
     large_canvas_upscale_by: float = 1.0
     large_canvas_threshold: int = 1536
     color_match: bool = True
