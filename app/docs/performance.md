@@ -271,6 +271,12 @@ This is a property of Inductor, not of any model's code.
   repeats matched exactly, as did a run whose capture overlapped heavy
   host-to-device copies on another thread (capture is thread-local, so a DiT
   loading meanwhile does not break it).
+- Where a Magic Prompt's time goes now (H100, 8B BF16 encoder): replay
+  `9.1 ms/token` without the LoRA, `11.7 ms` with its 252 hooks, plus
+  `0.6 ms` choosing each token on the host; per expansion, attaching the
+  LoRA costs `165 ms` and detaching `27 ms`. Keeping the 840 MB adapter
+  resident would save about 1.5% and is not done; merging it into the
+  weights cannot be undone exactly in BF16.
 - **Nothing may free cached memory or synchronize the device during a
   capture** (`cuda_capture`). Allocations and copies on other threads are
   safe, but `empty_cache` on another thread made the next capture an illegal
