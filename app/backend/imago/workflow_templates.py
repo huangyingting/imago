@@ -17,7 +17,7 @@ import uuid
 from dataclasses import dataclass
 import math
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Mapping, Sequence
+from typing import TYPE_CHECKING, Any, Callable, Mapping, Sequence
 
 from .backends.base import BACKEND_TOGGLES
 from .backends.registry import registered_descriptors
@@ -101,6 +101,61 @@ _text = functools.partial(text_field, error=InvalidWorkflowTemplateRequest)
 
 _bool = functools.partial(bool_field, error=InvalidWorkflowTemplateRequest)
 _positive_int = functools.partial(int_field, error=InvalidWorkflowTemplateRequest)
+
+#: Integer settings a template defaults and a run sets: (key, minimum, maximum).
+SETTING_BOUNDS = (
+    ("width", MIN_OUTPUT_SIDE, MAX_OUTPUT_SIDE),
+    ("height", MIN_OUTPUT_SIDE, MAX_OUTPUT_SIDE),
+    ("steps", 1, 100),
+    ("reference_resolution", 0, 4096),
+)
+
+
+def bounded_settings(get: Callable[[str], Any], prefix: str, error: type[ValueError]) -> dict[str, int]:
+    """The :data:`SETTING_BOUNDS` integers ``get`` returns (None when unset),
+    named ``<prefix>.<key>`` in errors."""
+    settings: dict[str, int] = {}
+    for key, minimum, maximum in SETTING_BOUNDS:
+        if (value := get(key)) is not None:
+            settings[key] = int_field(value, f"{prefix}.{key}", minimum=minimum, maximum=maximum, error=error)
+    return settings
+
+
+def output_format_setting(value: Any, label: str, error: type[ValueError]) -> str:
+    fmt = text_field(value, label, 16, error=error).lower()
+    if fmt not in OUTPUT_FORMATS:
+        raise error(f"{label} must be one of: {', '.join(OUTPUT_FORMATS)}")
+    return fmt
+
+
+def seed_strategy_setting(value: Any, label: str, error: type[ValueError]) -> str:
+    strategy = text_field(value, label, 24, error=error)
+    if strategy not in SEED_STRATEGIES:
+        raise error(f"{label} must be one of: {', '.join(sorted(SEED_STRATEGIES))}")
+    return strategy
+
+
+def finishing_settings(get: Callable[[str], Any], prefix: str, error: type[ValueError]) -> dict[str, Any]:
+    """Restoration, tonal balance and SeedVR2 as ``get`` returns them (None
+    when unset), named ``<prefix>.<key>`` in errors."""
+    settings: dict[str, Any] = {}
+    if (mode := get("restoration_mode")) is not None:
+        mode = text_field(mode, f"{prefix}.restoration_mode", 32, error=error)
+        try:
+            restoration.validate_mode(mode)
+        except ValueError as exc:
+            raise error(str(exc)) from exc
+        settings["restoration_mode"] = mode
+    if (strength := get("restoration_strength")) is not None:
+        try:
+            restoration.validate_strength(strength)
+        except ValueError as exc:
+            raise error(str(exc)) from exc
+        settings["restoration_strength"] = float(strength)
+    for key in ("tonal_balance", "seedvr2"):
+        if (value := get(key)) is not None:
+            settings[key] = bool_field(value, f"{prefix}.{key}", error=error)
+    return settings
 
 
 def _slug(value: str, fallback: str) -> str:
@@ -728,21 +783,12 @@ def _parse_defaults(raw: object) -> dict[str, Any]:
         raise InvalidWorkflowTemplateRequest(
             f"unknown template defaults field: {sorted(unknown)[0]}"
         )
-    normalized: dict[str, Any] = {}
+    error = InvalidWorkflowTemplateRequest
+    normalized: dict[str, Any] = bounded_settings(raw.get, "defaults", error)
     if raw.get("model") is not None and raw.get("model") != "":
         normalized["model"] = _text(raw["model"], "defaults.model", 256)
-    if raw.get("width") is not None:
-        normalized["width"] = _positive_int(raw["width"], "defaults.width", minimum=MIN_OUTPUT_SIDE, maximum=MAX_OUTPUT_SIDE)
-    if raw.get("height") is not None:
-        normalized["height"] = _positive_int(raw["height"], "defaults.height", minimum=MIN_OUTPUT_SIDE, maximum=MAX_OUTPUT_SIDE)
-    if raw.get("steps") is not None:
-        normalized["steps"] = _positive_int(raw["steps"], "defaults.steps", minimum=1, maximum=100)
     if raw.get("use_source_size") is not None:
         normalized["use_source_size"] = _bool(raw["use_source_size"], "defaults.use_source_size")
-    if raw.get("reference_resolution") is not None:
-        normalized["reference_resolution"] = _positive_int(
-            raw["reference_resolution"], "defaults.reference_resolution", minimum=0, maximum=4096
-        )
     if raw.get("reference_variant") is not None and raw.get("reference_variant") != "":
         normalized["reference_variant"] = _text(
             raw["reference_variant"], "defaults.reference_variant", 32
@@ -760,19 +806,9 @@ def _parse_defaults(raw: object) -> dict[str, Any]:
             )
         normalized["reference_strength"] = float(strength_raw)
     if raw.get("output_format") is not None:
-        fmt = _text(raw["output_format"], "defaults.output_format", 16).lower()
-        if fmt not in OUTPUT_FORMATS:
-            raise InvalidWorkflowTemplateRequest(
-                f"defaults.output_format must be one of: {', '.join(OUTPUT_FORMATS)}"
-            )
-        normalized["output_format"] = fmt
+        normalized["output_format"] = output_format_setting(raw["output_format"], "defaults.output_format", error)
     if raw.get("seed_strategy") is not None:
-        strategy = _text(raw["seed_strategy"], "defaults.seed_strategy", 24)
-        if strategy not in SEED_STRATEGIES:
-            raise InvalidWorkflowTemplateRequest(
-                f"defaults.seed_strategy must be one of: {', '.join(sorted(SEED_STRATEGIES))}"
-            )
-        normalized["seed_strategy"] = strategy
+        normalized["seed_strategy"] = seed_strategy_setting(raw["seed_strategy"], "defaults.seed_strategy", error)
     if raw.get("toggles") is not None:
         toggles = raw["toggles"]
         if not isinstance(toggles, Mapping):
@@ -786,24 +822,7 @@ def _parse_defaults(raw: object) -> dict[str, Any]:
             name: _bool(val, f"defaults.toggles.{name}")
             for name, val in toggles.items()
         }
-    if raw.get("restoration_mode") is not None:
-        mode = _text(raw["restoration_mode"], "defaults.restoration_mode", 32)
-        try:
-            restoration.validate_mode(mode)
-        except ValueError as exc:
-            raise InvalidWorkflowTemplateRequest(str(exc)) from exc
-        normalized["restoration_mode"] = mode
-    if raw.get("restoration_strength") is not None:
-        strength = raw["restoration_strength"]
-        try:
-            restoration.validate_strength(strength)
-        except ValueError as exc:
-            raise InvalidWorkflowTemplateRequest(str(exc)) from exc
-        normalized["restoration_strength"] = float(strength)
-    if raw.get("tonal_balance") is not None:
-        normalized["tonal_balance"] = _bool(raw["tonal_balance"], "defaults.tonal_balance")
-    if raw.get("seedvr2") is not None:
-        normalized["seedvr2"] = _bool(raw["seedvr2"], "defaults.seedvr2")
+    normalized.update(finishing_settings(raw.get, "defaults", error))
     return normalized
 
 
