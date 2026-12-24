@@ -768,14 +768,14 @@ class Krea2Pipeline(ComponentRuntime):
         negative,
         strength: float,
         guidance_steps: int,
+        sigmas: Tensor,
     ):
-        step = 0
+        """Push away from ``negative`` for the first ``guidance_steps`` steps."""
+        bounds = sampling.step_bounds(sigmas, 0, min(guidance_steps, len(sigmas) - 1))
 
         def denoise(x: Tensor, sigma: Tensor) -> Tensor:
-            nonlocal step
-            if step >= guidance_steps:
+            if not sampling.within_step_bounds(sigma, bounds):
                 return positive(x, sigma)
-            step += 1
             negative_output = negative(x, sigma)
             positive_output = positive(x, sigma)
             return positive_output + strength * (
@@ -852,30 +852,8 @@ class Krea2Pipeline(ComponentRuntime):
                     f"runtime adapter {window.adapter_id!r} has invalid "
                     f"step window {window.start_step}:{window.end_step}"
                 )
-            high = (
-                float(
-                    (
-                        full_sigmas[window.start_step - 1]
-                        + full_sigmas[window.start_step]
-                    )
-                    / 2
-                )
-                if window.start_step
-                else None
-            )
-            low = (
-                float(
-                    (
-                        full_sigmas[window.end_step - 1]
-                        + full_sigmas[window.end_step]
-                    )
-                    / 2
-                )
-                if window.end_step < steps
-                else None
-            )
             windows_by_adapter.setdefault(window.adapter_id, []).append(
-                (high, low)
+                sampling.step_bounds(full_sigmas, window.start_step, window.end_step)
             )
 
         noise = sampling.prepare_noise(latent, seed).to(self.device)
@@ -883,7 +861,7 @@ class Krea2Pipeline(ComponentRuntime):
         if not latent_is_empty:
             latent_image = krea2_vae.process_latent_in(latent_image)
 
-        denoise = make_denoiser(latent_image)
+        denoise = make_denoiser(latent_image, sigmas)
 
         def gated_denoise(x: Tensor, sigma: Tensor) -> Tensor:
             sigma_value = sigma.flatten()[0]
@@ -954,7 +932,7 @@ class Krea2Pipeline(ComponentRuntime):
         batch = latent.shape[0]
 
         def make_denoiser_for(item_cond: Tensor, item_negative: Tensor | None):
-            def make_denoiser(latent_image: Tensor):
+            def make_denoiser(latent_image: Tensor, sigmas: Tensor):
                 positive = self._make_denoiser(
                     item_cond,
                     latent_image,
@@ -975,6 +953,7 @@ class Krea2Pipeline(ComponentRuntime):
                         negative,
                         negative_guidance_strength,
                         negative_guidance_steps,
+                        sigmas,
                     )
                 return self._guided_denoiser(positive, negative, cfg)
 
@@ -1079,7 +1058,7 @@ class Krea2Pipeline(ComponentRuntime):
             negative_guidance_steps,
         )
 
-        def make_denoiser(latent_image: Tensor):
+        def make_denoiser(latent_image: Tensor, sigmas: Tensor):
             options = {
                 "subject_boost": subject_boost,
                 "scene_boost": scene_boost,
@@ -1118,6 +1097,7 @@ class Krea2Pipeline(ComponentRuntime):
                     negative,
                     negative_guidance_strength,
                     negative_guidance_steps,
+                    sigmas,
                 )
             return self._guided_denoiser(positive, negative, cfg)
 
@@ -1142,7 +1122,8 @@ class Krea2Pipeline(ComponentRuntime):
     ) -> Tensor:
         """Sample with the protocol expected by the Ostris style-reference LoRA."""
 
-        def make_denoiser(latent_image: Tensor):
+        def make_denoiser(latent_image: Tensor, sigmas: Tensor):
+            del sigmas
             projected_key = (
                 "style-reference",
                 source_cache_key,

@@ -413,7 +413,7 @@ class Ideogram46Runtime(ComponentRuntime):
         neg_embeds: Tensor | None = None
         neg_cos: Tensor | None = None
         neg_sin: Tensor | None = None
-        cutoff_sigma = float("inf")
+        guided_steps: tuple[float | None, float | None] = (None, None)
         if use_cfg:
             assert negative_features is not None
             neg_embeds, _ = dit.project_conditioning(
@@ -425,11 +425,8 @@ class Ideogram46Runtime(ComponentRuntime):
             )
             neg_cos, neg_sin = dit.rotary_emb(neg_pos_ids)
             n_steps = max(1, len(sigmas) - 1)
-            if float(cfg_cutoff) >= 1.0:
-                cutoff_sigma = -1.0
-            else:
-                active = min(n_steps, max(1, math.ceil(n_steps * float(cfg_cutoff))))
-                cutoff_sigma = float(sigmas[active].item())
+            active = min(n_steps, max(1, math.ceil(n_steps * float(cfg_cutoff))))
+            guided_steps = sampling.step_bounds(sigmas, 0, active)
 
         # ``t = 1 - sigma`` runs from noise to clean (an identity shift), and
         # the model's velocity points toward the clean image.
@@ -442,13 +439,13 @@ class Ideogram46Runtime(ComponentRuntime):
                 v_pos = -dit.forward_step(
                     x, llm_embeds, ref_embeds, t_tensor, cos, sin, segment_ids=None,
                 ).float()
-                if neg_item is None or float(sigma.item()) <= cutoff_sigma:
+                if neg_item is None or not sampling.within_step_bounds(sigma, guided_steps):
                     return v_pos
                 assert neg_cos is not None and neg_sin is not None
                 v_neg = -dit.forward_step(
                     x, neg_item, ref_embeds, t_tensor, neg_cos, neg_sin, segment_ids=None,
                 ).float()
-                return v_neg + cfg_val * (v_pos - v_neg)
+                return sampling.cfg_combine(v_pos, v_neg, cfg_val)
 
             return velocity
 
