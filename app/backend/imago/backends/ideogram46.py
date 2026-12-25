@@ -18,7 +18,7 @@ import torch
 from torch import Tensor
 
 from .. import image_ops, loaders, sampling, snapback
-from ..components import COMPONENTS, Component, ComponentCache, ComponentRuntime, model_part
+from ..components import COMPONENTS, ComponentCache, ComponentRuntime, model_part
 from ..prompt_styles import apply_prompt_style, resolve_structured_style
 from ..resolution import fit_dimensions, longest_side_dimensions
 from ..models.ideogram46 import (
@@ -45,7 +45,7 @@ from ..planning import ExecutionPlan
 from .component_backend import ComponentBackend, RuntimeSession
 from .base import RefineSettings, RenderRequest, StageTimer, progress_label
 from .refine_tiling import refine_by_sampling
-from .configuration import RuntimeEnvironment, bundle_assets, runtime_settings, settings_options
+from .configuration import RuntimeEnvironment, bundle_assets, dit_component, runtime_settings
 from .ideogram46_contract import DENOISE_PROGRAM_ID, DESCRIPTOR
 from .render_planning import AdapterPlan, CompiledRender, GuidancePlan, single_pass
 
@@ -207,10 +207,7 @@ class Ideogram46Runtime(ComponentRuntime):
         # Magic Prompt attaches its adapter with temporary forward hooks, so the
         # encoder's weights never change either.
         self.components = {
-            "dit": Component(
-                BACKEND_ID, "dit", (models.dit,), settings_options(models),
-                models.device, immutable=True,
-            ),
+            "dit": dit_component(BACKEND_ID, models),
             "text_encoder": qwen3vl_8b_component(BACKEND_ID, models),
             "vae": flux2_vae_component(BACKEND_ID, models.vae, models.device),
         }

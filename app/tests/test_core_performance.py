@@ -19,10 +19,11 @@ from imago.negative_prompt import TokenWeight
 from imago.backends import krea2_conditioning, krea2_loading, registry as backend_registry
 from imago.backends.krea2_contract import TEXT_DECODER_LAYERS
 from imago.backends.krea2 import Krea2Backend
-from imago.backends.krea2_pipeline import Krea2Models, Krea2Pipeline
+from imago.backends.krea2_pipeline import Krea2Pipeline
 from imago.quantization import LowRankAdapter
 from imago.components import Component, ComponentCache
 from imago.residency import HostTier, MemoryReservation, ResidencyManager, tensor_bytes
+from model_fixtures import krea2_models
 
 
 def isolated_cache(manager=None):
@@ -102,7 +103,7 @@ def test_component_cache_does_not_cache_a_failed_load():
 
 def test_krea_residency_measures_loaded_components_and_evicts_them():
     manager = ResidencyManager(budget_bytes=1_000_000)
-    pipe = Krea2Pipeline(Krea2Models(device="cpu", dtype=torch.float32), components=isolated_cache(manager))
+    pipe = Krea2Pipeline(krea2_models(), components=isolated_cache(manager))
     assert manager.resident_bytes() == 0
 
     dit = torch.nn.Linear(2, 2)
@@ -172,7 +173,7 @@ def test_changing_only_vae_keeps_prepared_text_but_not_source_projections(monkey
 
 
 def test_positive_cache_is_bounded(monkeypatch):
-    pipe = Krea2Pipeline(Krea2Models(device="cpu", dtype=torch.float32))
+    pipe = Krea2Pipeline(krea2_models())
     calls = []
     monkeypatch.setattr(
         krea2_conditioning, "encode",
@@ -200,7 +201,7 @@ def test_conditioning_cache_byte_bound_evicts_oldest_and_oversized_values():
 
 
 def test_prepared_context_cache_keeps_both_guidance_sources():
-    pipe = Krea2Pipeline(Krea2Models(device="cpu", dtype=torch.float32))
+    pipe = Krea2Pipeline(krea2_models())
     calls = []
 
     def prepare(cond, batch_size, *settings):
@@ -223,7 +224,7 @@ def test_prepared_context_cache_hits_per_item_conditioning_slices():
     conditioning: each slice is a new view, yet the same item hits."""
     from imago import sampling
 
-    pipe = Krea2Pipeline(Krea2Models(device="cpu", dtype=torch.float32))
+    pipe = Krea2Pipeline(krea2_models())
     calls = []
     pipe.install("dit", (SimpleNamespace(prepare_context=lambda cond, *_args: calls.append(1) or cond + 1), {}))
     batch = torch.arange(3.0).reshape(3, 1, 1).expand(3, 2, 4).contiguous()

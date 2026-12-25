@@ -31,11 +31,11 @@ from ..models.text_encoder import (
 )
 from ..degrid import suppress_vae_nyquist_grid
 from ..vae_decode import decode_items
-from ..components import COMPONENTS, Component, ComponentCache, ComponentRuntime, model_part
+from ..components import COMPONENTS, ComponentCache, ComponentRuntime, model_part
 from .component_backend import ComponentBackend, RuntimeSession
 from .base import RefineSettings, RenderRequest, StageTimer
 from .refine_tiling import refine_by_sampling
-from .configuration import RuntimeEnvironment, bundle_assets, runtime_settings, settings_options
+from .configuration import RuntimeEnvironment, bundle_assets, dit_component, runtime_settings, vae_component
 from .qwen_image_contract import DENOISE_PROGRAM_ID, DESCRIPTOR
 from .render_planning import CompiledRender, GuidancePlan, single_pass
 
@@ -281,11 +281,10 @@ class QwenImageRuntime(ComponentRuntime):
     def __init__(self, models: QwenImageModels, components: ComponentCache = COMPONENTS):
         super().__init__(components)
         self.models = models
-        dtype = str(models.dtype)
         self.components = {
-            "dit": Component(BACKEND_ID, "dit", (models.dit,), settings_options(models), models.device, immutable=True),
+            "dit": dit_component(BACKEND_ID, models),
             "text_encoder": qwen3vl_8b_component(BACKEND_ID, models),
-            "vae": Component(BACKEND_ID, "vae", (models.vae,), (dtype,), models.device, immutable=True),
+            "vae": vae_component(BACKEND_ID, models),
         }
 
     @model_part

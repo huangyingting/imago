@@ -576,7 +576,8 @@ def test_public_int8_convrot_qwen_encodes(model_root):
 
 
 def test_public_int8_convrot_pipeline_runs_end_to_end(model_root):
-    from imago.backends.krea2_pipeline import Krea2Models, Krea2Pipeline
+    from imago.backends.krea2_pipeline import Krea2Pipeline
+    from model_fixtures import krea2_models
 
     dit = (
         Path(model_root)
@@ -599,15 +600,10 @@ def test_public_int8_convrot_pipeline_runs_end_to_end(model_root):
             "public INT8 ConvRot checkpoints or test LoRA are not installed"
         )
 
-    pipeline = Krea2Pipeline(
-        Krea2Models(
-            model_root=model_root,
-            dit_model_name=dit.name,
-            text_encoder_model_name=qwen.name,
-            loras=[(lora.name, 0.6)],
-            int8_backend="auto",
-        )
-    )
+    pipeline = Krea2Pipeline(krea2_models(
+        model_root, dit=dit, text_encoder=qwen, loras=[(str(lora.relative_to(Path(model_root) / "loras")), 0.6)],
+        device="cuda", dtype=torch.bfloat16, int8_backend="auto",
+    ))
     try:
         conditioning = pipeline.encode_prompt(PROMPT)
         image = pipeline.decode_vae(pipeline.sample(

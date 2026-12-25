@@ -20,7 +20,7 @@ from ..components import COMPONENTS, Component, ComponentCache, ComponentRuntime
 from .component_backend import ComponentBackend, RuntimeSession
 from .base import RefineSettings, RenderRequest, StageTimer
 from .refine_tiling import refine_by_sampling
-from .configuration import RuntimeEnvironment, bundle_assets, runtime_settings, settings_options
+from .configuration import RuntimeEnvironment, bundle_assets, dit_component, runtime_settings, vae_component
 from .z_image_contract import DENOISE_PROGRAM_ID, DESCRIPTOR, SCHEDULER
 from .render_planning import CompiledRender, GuidancePlan, single_pass
 from ..int8 import device_supports_int8_attention, fuse_parallel_linears, quantize_turbo, scaled_dot_product_attention
@@ -192,11 +192,12 @@ class ZImageRuntime(ComponentRuntime):
     def __init__(self, models: ZImageModels, components: ComponentCache = COMPONENTS):
         super().__init__(components)
         self.models = models
-        dtype = str(models.dtype)
         self.components = {
-            "dit": Component(BACKEND_ID, "dit", (models.dit,), settings_options(models), models.device, immutable=True),
-            "text_encoder": Component(BACKEND_ID, "text_encoder", (models.text_encoder,), (dtype,), models.device, immutable=True),
-            "vae": Component(BACKEND_ID, "vae", (models.vae,), (dtype,), models.device, immutable=True),
+            "dit": dit_component(BACKEND_ID, models),
+            "text_encoder": Component(
+                BACKEND_ID, "text_encoder", (models.text_encoder,), (str(models.dtype),), models.device, immutable=True,
+            ),
+            "vae": vae_component(BACKEND_ID, models),
         }
         self._tokenizer = None
         # SHIFT as the shared sampler's exponential shift.

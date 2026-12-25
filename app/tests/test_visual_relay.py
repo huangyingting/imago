@@ -132,7 +132,7 @@ def test_workflow_routes_visual_relay_through_normal_finish(monkeypatch, dlss_up
     # Fast relay keeps no clean latent.
     assert observed["clean_reference_boost"] == 0.0
     # The isolated DiT declares its depth control; fast relay adds no identity adapter.
-    assert observed["models"].depth_control == ("/models/controlnet.safetensors", cfg.setting("visual_relay_depth_strength"))
+    assert observed["models"].depth_control == (Path("/models/controlnet.safetensors"), cfg.setting("visual_relay_depth_strength"))
     assert observed["models"].runtime_loras == ()
     assert output.rendered_prompt == "target prefix, one prompt"
     assert output.result.stages["relay_source"] is source
@@ -245,9 +245,9 @@ def test_workflow_uses_uploaded_image_directly_for_structure_control(
     # The upload's content key lets its grounding and clean latent be remembered.
     assert observed["source_key"] == "source-hash"
     assert observed["prompt"] == cfg.prompt
-    assert observed["models"].depth_control == ("/models/controlnet.safetensors", 0.8)
+    assert observed["models"].depth_control == (Path("/models/controlnet.safetensors"), 0.8)
     assert observed["models"].runtime_loras == (
-        (krea2_relay.IDENTITY_ADAPTER, bundled_asset("identity"), 1.0),
+        (krea2_relay.IDENTITY_ADAPTER, Path("/models/loras.safetensors"), 1.0),
     )
     assert observed["clean_reference_boost"] == 0.5
     assert observed["clean_reference_longest_side"] == 1024
@@ -312,16 +312,17 @@ def test_structure_variants_and_relay_modes_declare_their_clean_latent(variant, 
 def test_depth_controlled_dit_is_its_own_component(tmp_path):
     """The DiT the depth-controlled strategies install their control on is a
     different component per control setting, never the plain DiT."""
-    from imago.backends.krea2_pipeline import Krea2Models, _components
+    from imago.backends.krea2_pipeline import _components
+    from model_fixtures import krea2_models
 
     control = tmp_path / "controlnet" / "control.safetensors"
     control.parent.mkdir()
     control.write_bytes(b"control")
-    plain = _components(Krea2Models(model_root=str(tmp_path), compile_blocks=False, optimize_dit=False))["dit"]
+    plain = _components(krea2_models(tmp_path, compile_blocks=False, optimize_dit=False))["dit"]
     controlled = [
-        _components(Krea2Models(
-            model_root=str(tmp_path), compile_blocks=False, optimize_dit=False,
-            depth_control=(str(control), strength),
+        _components(krea2_models(
+            tmp_path, compile_blocks=False, optimize_dit=False,
+            depth_control=(control, strength),
         ))["dit"]
         for strength in (0.8, 1.0)
     ]

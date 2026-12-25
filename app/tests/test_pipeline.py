@@ -1,10 +1,13 @@
+from pathlib import Path
+
 import pytest
 import torch
 
 from imago import lora
 from imago.backends import krea2_conditioning, krea2_pipeline as pipeline_module
-from imago.backends.krea2_pipeline import Krea2Models, Krea2Pipeline
+from imago.backends.krea2_pipeline import Krea2Pipeline
 from imago.backends.render_planning import GuidancePlan, RuntimeAdapterWindow, guidance_plan
+from model_fixtures import krea2_models
 
 
 class RecordingVAE:
@@ -81,38 +84,24 @@ class PreparedDiT(torch.nn.Module):
 
 
 def test_model_config_is_immutable_hashable_cache_identity():
-    config = Krea2Models(
-        loras=[("portrait.safetensors", 0.5)],
-        fp8_backend="convert",
-    )
+    config = krea2_models(loras=[("portrait.safetensors", 0.5)], fp8_backend="convert")
 
-    assert config.loras == (("portrait.safetensors", 0.5),)
+    assert config.loras == ((Path("/models/loras/portrait.safetensors"), 0.5),)
     assert {config: "pipeline"}[config] == "pipeline"
-    assert config != Krea2Models(
-        loras=[("portrait.safetensors", 0.5)],
-        fp8_backend="marlin",
-    )
+    assert config != krea2_models(loras=[("portrait.safetensors", 0.5)], fp8_backend="marlin")
 
 
 def test_runtime_adapters_are_part_of_model_cache_identity():
-    configured = Krea2Models(
-        runtime_loras=[("diversity.sda", "sda.safetensors", 1.0)]
-    )
+    configured = krea2_models(runtime_loras=[("diversity.sda", "sda.safetensors", 1.0)])
 
     assert configured.runtime_loras == (
-        ("diversity.sda", "sda.safetensors", 1.0),
+        ("diversity.sda", Path("/models/loras/sda.safetensors"), 1.0),
     )
-    assert pipeline_module._components(configured)["dit"] != pipeline_module._components(Krea2Models())["dit"]
+    assert pipeline_module._components(configured)["dit"] != pipeline_module._components(krea2_models())["dit"]
 
 
 def test_runtimes_with_the_same_dit_share_it_and_its_adapter_gates():
-    models = Krea2Models(
-        runtime_loras=[
-            ("diversity.sda", "sda.safetensors", 1.0),
-        ],
-        device="cpu",
-        dtype=torch.float32,
-    )
+    models = krea2_models(runtime_loras=[("diversity.sda", "sda.safetensors", 1.0)])
     previous = Krea2Pipeline(models)
     current = Krea2Pipeline(models)
     dit = TinyDiT()
@@ -125,7 +114,7 @@ def test_runtimes_with_the_same_dit_share_it_and_its_adapter_gates():
 
 
 def test_runtime_adapter_window_tracks_one_shared_sigma_schedule(monkeypatch):
-    pipe = Krea2Pipeline(Krea2Models(device="cpu", dtype=torch.float32))
+    pipe = Krea2Pipeline(krea2_models())
     gate = torch.tensor(0.0)
     pipe.install("dit", (TinyDiT(), {"diversity.sda": gate}))
     observed = []
@@ -176,7 +165,7 @@ def lora_update(value):
 
 
 def test_qwen_vae_preserves_independent_image_batch():
-    pipeline = Krea2Pipeline(Krea2Models(device="cpu", dtype=torch.float32))
+    pipeline = Krea2Pipeline(krea2_models())
     vae = RecordingVAE()
     pipeline.install("vae", vae)
 
@@ -200,12 +189,7 @@ def test_qwen_vae_preserves_independent_image_batch():
 
 def test_decode_vae_can_differ_from_encoding_vae():
     pipeline = Krea2Pipeline(
-        Krea2Models(
-            vae_name="encoder.safetensors",
-            decode_vae_name="decoder.pth",
-            device="cpu",
-            dtype=torch.float32,
-        )
+        krea2_models(vae=Path("/models/vae/encoder.safetensors"), decode_vae=Path("/models/vae/decoder.pth"))
     )
     encoder = RecordingVAE()
     decoder = RecordingVAE()
@@ -223,7 +207,7 @@ def test_decode_vae_can_differ_from_encoding_vae():
 
 
 def test_matching_decode_vae_reuses_the_encoding_vae_without_loading_a_decoder():
-    pipeline = Krea2Pipeline(Krea2Models(device="cpu", dtype=torch.float32))
+    pipeline = Krea2Pipeline(krea2_models())
     encoder = RecordingVAE()
     pipeline.install("vae", encoder)
 
@@ -241,12 +225,7 @@ def test_text_encoder_receives_quantization_backends(monkeypatch):
         lambda *args: calls.append(args) or sentinel,
     )
     pipe = Krea2Pipeline(
-        Krea2Models(
-            device="cpu",
-            dtype=torch.float32,
-            fp8_backend="convert",
-            int8_backend="kernel",
-        )
+        krea2_models(fp8_backend="convert", int8_backend="kernel")
     )
 
     assert pipe.text_encoder is sentinel
@@ -265,7 +244,7 @@ def test_dit_publishes_only_after_all_loras_and_retries_cleanly(monkeypatch):
 
     def load_lora_file(path):
         nonlocal second_loads
-        if path == "second.safetensors":
+        if path.name == "second.safetensors":
             second_loads += 1
             if second_loads == 1:
                 raise RuntimeError("corrupt LoRA")
@@ -273,11 +252,6 @@ def test_dit_publishes_only_after_all_loras_and_retries_cleanly(monkeypatch):
         return lora_update(1.0)
 
     monkeypatch.setattr(pipeline_module.krea2_loading, "load_dit", load_dit)
-    monkeypatch.setattr(
-        pipeline_module.loaders,
-        "require_model",
-        lambda _kind, name, _root, _description: name,
-    )
     monkeypatch.setattr(lora, "load_lora_file", load_lora_file)
     monkeypatch.setattr(
         pipeline_module.accel,
@@ -285,14 +259,7 @@ def test_dit_publishes_only_after_all_loras_and_retries_cleanly(monkeypatch):
         lambda _blocks: compiled.append(True),
     )
     pipe = Krea2Pipeline(
-        Krea2Models(
-            loras=[
-                ("first.safetensors", 1.0),
-                ("second.safetensors", 1.0),
-            ],
-            device="cpu",
-            dtype=torch.float32,
-        )
+        krea2_models(loras=[("first.safetensors", 1.0), ("second.safetensors", 1.0)])
     )
 
     with pytest.raises(RuntimeError, match="corrupt LoRA"):
@@ -327,11 +294,6 @@ def test_runtime_adapter_gates_retry_after_partial_dit_load(monkeypatch):
             raise RuntimeError("finalization failed")
 
     monkeypatch.setattr(pipeline_module.krea2_loading, "load_dit", load_dit)
-    monkeypatch.setattr(
-        pipeline_module.loaders,
-        "require_model",
-        lambda _kind, name, _root, _description: name,
-    )
     monkeypatch.setattr(lora, "load_lora_file", lambda _path: lora.LoraFile({}))
     monkeypatch.setattr(lora, "apply_lora", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(
@@ -345,13 +307,7 @@ def test_runtime_adapter_gates_retry_after_partial_dit_load(monkeypatch):
         lambda _blocks: None,
     )
     pipe = Krea2Pipeline(
-        Krea2Models(
-            runtime_loras=[
-                ("diversity.sda", "sda.safetensors", 1.0),
-            ],
-            device="cpu",
-            dtype=torch.float32,
-        )
+        krea2_models(runtime_loras=[("diversity.sda", "sda.safetensors", 1.0)])
     )
 
     with pytest.raises(RuntimeError, match="finalization failed"):
@@ -377,11 +333,6 @@ def test_dit_rejects_zero_weight_lora_without_caching(monkeypatch):
 
     monkeypatch.setattr(pipeline_module.krea2_loading, "load_dit", load_dit)
     monkeypatch.setattr(
-        pipeline_module.loaders,
-        "require_model",
-        lambda _kind, name, _root, _description: name,
-    )
-    monkeypatch.setattr(
         lora,
         "load_lora_file",
         lambda _path: lora.LoraFile({
@@ -390,11 +341,7 @@ def test_dit_rejects_zero_weight_lora_without_caching(monkeypatch):
         }),
     )
     pipe = Krea2Pipeline(
-        Krea2Models(
-            loras=[("incompatible.safetensors", 1.0)],
-            device="cpu",
-            dtype=torch.float32,
-        )
+        krea2_models(loras=[("incompatible.safetensors", 1.0)])
     )
 
     for _ in range(2):
@@ -412,7 +359,7 @@ def test_dit_rejects_zero_weight_lora_without_caching(monkeypatch):
 
 
 def test_sampling_prepares_static_dit_inputs_once():
-    pipe = Krea2Pipeline(Krea2Models(device="cpu", dtype=torch.float32))
+    pipe = Krea2Pipeline(krea2_models())
     dit = PreparedDiT()
     pipe.install("dit", (dit, {}))
     cond = torch.zeros(1, 3, 8)
@@ -435,7 +382,7 @@ def test_sampling_prepares_static_dit_inputs_once():
 
 
 def test_sampling_cache_separates_prompt_adherence_settings():
-    pipe = Krea2Pipeline(Krea2Models(device="cpu", dtype=torch.float32))
+    pipe = Krea2Pipeline(krea2_models())
     dit = PreparedDiT()
     pipe.install("dit", (dit, {}))
     cond = torch.zeros(1, 3, 8)
@@ -457,7 +404,7 @@ def test_sampling_cache_separates_prompt_adherence_settings():
 
 
 def test_cfg_runs_positive_and_negative_denoisers(monkeypatch):
-    pipe = Krea2Pipeline(Krea2Models(device="cpu", dtype=torch.float32))
+    pipe = Krea2Pipeline(krea2_models())
     calls = []
 
     def make_denoiser(cond, *_args):
@@ -487,7 +434,7 @@ def test_cfg_runs_positive_and_negative_denoisers(monkeypatch):
 
 
 def test_zero_negative_guidance_does_not_build_negative_denoiser(monkeypatch):
-    pipe = Krea2Pipeline(Krea2Models(device="cpu", dtype=torch.float32))
+    pipe = Krea2Pipeline(krea2_models())
     built = []
 
     def make_denoiser(cond, *_args):
@@ -519,7 +466,7 @@ def test_zero_negative_guidance_does_not_build_negative_denoiser(monkeypatch):
 
 
 def test_prepare_edit_sources_encodes_pixel_fit_before_sampling(monkeypatch):
-    pipe = Krea2Pipeline(Krea2Models(device="cpu", dtype=torch.float32))
+    pipe = Krea2Pipeline(krea2_models())
     encoded_shapes = []
 
     def encode(image):
@@ -551,7 +498,7 @@ def _counting_conditioning(monkeypatch):
 
 
 def test_grounded_conditioning_cache_uses_reference_hashes(monkeypatch):
-    pipe = Krea2Pipeline(Krea2Models(device="cpu", dtype=torch.float32))
+    pipe = Krea2Pipeline(krea2_models())
     encoder = _counting_conditioning(monkeypatch)
     pipe.install("text_encoder", encoder)
     reference = torch.zeros(1, 16, 16, 3)
@@ -578,7 +525,7 @@ def test_grounded_conditioning_cache_uses_reference_hashes(monkeypatch):
 
 
 def test_style_reference_conditioning_cache_uses_reference_hashes(monkeypatch):
-    pipe = Krea2Pipeline(Krea2Models(device="cpu", dtype=torch.float32))
+    pipe = Krea2Pipeline(krea2_models())
     encoder = _counting_conditioning(monkeypatch)
     pipe.install("text_encoder", encoder)
     reference = torch.zeros(1, 16, 16, 3)
@@ -606,7 +553,7 @@ def test_style_reference_conditioning_cache_uses_reference_hashes(monkeypatch):
 
 def test_weighted_negative_conditioning_cache_uses_prompt_text(monkeypatch):
     pipe = Krea2Pipeline(
-        Krea2Models(device="cpu", dtype=torch.float32)
+        krea2_models()
     )
 
     class Encoder:
@@ -635,7 +582,7 @@ def test_weighted_negative_conditioning_cache_uses_prompt_text(monkeypatch):
 
 def test_grounded_weighted_cache_includes_negative_prompt(monkeypatch):
     pipe = Krea2Pipeline(
-        Krea2Models(device="cpu", dtype=torch.float32)
+        krea2_models()
     )
 
     class Encoder:
@@ -676,7 +623,7 @@ def test_grounded_weighted_cache_includes_negative_prompt(monkeypatch):
 
 
 def test_edit_source_cache_skips_repeated_vae_encoding(monkeypatch):
-    pipe = Krea2Pipeline(Krea2Models(device="cpu", dtype=torch.float32))
+    pipe = Krea2Pipeline(krea2_models())
     calls = 0
 
     def encode(image):
@@ -714,7 +661,7 @@ def test_edit_source_cache_skips_repeated_vae_encoding(monkeypatch):
 
 
 def test_style_reference_source_cache_skips_repeated_vae_encoding(monkeypatch):
-    pipe = Krea2Pipeline(Krea2Models(device="cpu", dtype=torch.float32))
+    pipe = Krea2Pipeline(krea2_models())
     calls = 0
 
     def encode(image):
@@ -739,7 +686,7 @@ def test_style_reference_source_cache_skips_repeated_vae_encoding(monkeypatch):
 
 
 def test_edit_cfg_reuses_projected_source_tokens(monkeypatch):
-    pipe = Krea2Pipeline(Krea2Models(device="cpu", dtype=torch.float32))
+    pipe = Krea2Pipeline(krea2_models())
     pipe.install("dit", (object(), {}))
     projected = object()
     prepared = []
@@ -779,7 +726,7 @@ def test_edit_cfg_reuses_projected_source_tokens(monkeypatch):
 
 
 def test_edit_sampling_cache_reuses_projected_sources(monkeypatch):
-    pipe = Krea2Pipeline(Krea2Models(device="cpu", dtype=torch.float32))
+    pipe = Krea2Pipeline(krea2_models())
     pipe.install("dit", (object(), {}))
     projection_calls = 0
 
@@ -817,7 +764,7 @@ def test_edit_sampling_cache_reuses_projected_sources(monkeypatch):
 
 
 def test_style_reference_sampling_cache_reuses_projected_sources(monkeypatch):
-    pipe = Krea2Pipeline(Krea2Models(device="cpu", dtype=torch.float32))
+    pipe = Krea2Pipeline(krea2_models())
     pipe.install("dit", (object(), {}))
     projection_calls = 0
 
@@ -935,7 +882,7 @@ def test_krea2_decode_vae_suppresses_2px_checkerboard():
             # +/-0.03 in [-1, 1] -> +/-0.015 in [0, 1]
             return torch.where(((xx + yy) % 2) == 0, 0.03, -0.03).expand(b, 3, t, hh, ww).clone()
 
-    pipe = Krea2Pipeline(Krea2Models(device="cpu", dtype=torch.float32))
+    pipe = Krea2Pipeline(krea2_models())
     pipe.install("vae", CheckerboardVAE())
     decoded = pipe.decode_vae(torch.zeros(1, 16, 4, 4))
 
@@ -1001,7 +948,7 @@ def test_tiled_decode_matches_untiled_and_bounds_tile_size():
 def test_krea_decode_goes_straight_to_tiled_when_free_memory_is_short(monkeypatch):
     from imago import vae_decode
 
-    pipeline = Krea2Pipeline(Krea2Models(device="cpu", dtype=torch.float32))
+    pipeline = Krea2Pipeline(krea2_models())
     vae = RecordingVAE()
     pipeline.install("vae", vae)
     calls = []
@@ -1036,7 +983,7 @@ def test_every_sampling_run_names_its_options():
 def test_edit_batches_sample_one_image_per_run_with_its_own_seed_and_conditioning(monkeypatch):
     """Like plain renders, each edit in a batch samples alone (a batch-1
     graph) from its item seed, so it equals the single edit of that seed."""
-    pipe = Krea2Pipeline(Krea2Models(device="cpu", dtype=torch.float32))
+    pipe = Krea2Pipeline(krea2_models())
     pipe.install("dit", (object(), {}))
     runs = []
     monkeypatch.setattr(pipeline_module.edit, "project_edit_sources", lambda *_args, **_kwargs: object())

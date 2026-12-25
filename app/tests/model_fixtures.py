@@ -75,6 +75,33 @@ def write_model_root(root, loras=()):
     return str(root)
 
 
+def krea2_models(root="/models", *, loras=(), runtime_loras=(), **settings):
+    """Krea 2's model configuration for tests: the bundle's files under
+    ``root``, on the CPU in float32 unless ``settings`` say otherwise.
+    ``loras`` are ``(file, strength)`` and ``runtime_loras`` ``(adapter ID,
+    file, strength)``, files named under ``root/loras``."""
+    import torch
+
+    from imago.backends.krea2_contract import bundled_asset
+    from imago.backends.krea2_pipeline import Krea2Models
+
+    root = Path(root)
+    vae = root / "vae" / bundled_asset("vae")
+    return Krea2Models(**{
+        "dit": root / "diffusion_models" / bundled_asset("dit"),
+        "text_encoder": root / "text_encoders" / bundled_asset("text_encoder"),
+        "vae": vae,
+        "decode_vae": vae,
+        "loras": tuple((root / "loras" / name, strength) for name, strength in loras),
+        "runtime_loras": tuple(
+            (adapter_id, root / "loras" / name, strength) for adapter_id, name, strength in runtime_loras
+        ),
+        "device": "cpu",
+        "dtype": torch.float32,
+        **settings,
+    })
+
+
 class FakeDit:
     """A MOSS DiT stand-in around ``forward(latent, timestep, conditioning,
     *, skip_layers)``; it prepares no conditioning."""

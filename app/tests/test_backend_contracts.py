@@ -26,7 +26,7 @@ from imago.components import ComponentRuntime
 from imago.limits import MAX_SAMPLING_STEPS
 from imago.sampling import SAMPLERS, SCHEDULERS
 from imago.models.text_encoder import Qwen3VLTextEncoder
-from model_fixtures import TEST_RENDER_COMPILER
+from model_fixtures import TEST_RENDER_COMPILER, krea2_models
 
 
 @pytest.mark.parametrize("backend_id", registered_backends())
@@ -325,9 +325,8 @@ def test_moss_backend_prepare_render_works_with_encode_prompt_only_runtime():
 
 def test_krea2_runtime_release_clears_all_caches():
     import torch
-    from imago.backends.krea2_pipeline import Krea2Models
 
-    rt = Krea2Pipeline(Krea2Models(device="cpu", dtype=torch.float32))
+    rt = Krea2Pipeline(krea2_models())
     rt.reference_cache().put(("e",), torch.zeros(1))
     rt.prompt_cache().put("p", (1, torch.zeros(1)))
     rt.release()

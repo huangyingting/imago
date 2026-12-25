@@ -11,7 +11,7 @@ from . import krea2_assets, krea2_loading, krea2_relay
 from .krea2_pipeline import Krea2Models, Krea2Pipeline
 from .base import MultipassRender, RenderRequest, StageTimer
 from .component_backend import ComponentBackend, RuntimeSession
-from .configuration import RuntimeEnvironment, runtime_settings
+from .configuration import RuntimeEnvironment, adapter_path, foundation_paths, runtime_settings
 from .krea2_contract import (
     DESCRIPTOR, IDENTITY, IDENTITY_EDIT_SYSTEM_PROMPT, STRUCTURE, STYLE, bundled_asset, uses_clean_latent,
 )
@@ -26,17 +26,13 @@ def model_config(environment: RuntimeEnvironment, plan: ExecutionPlan) -> Krea2M
     """Project a plan's foundation onto the Krea 2 model bundle key."""
     foundation = plan.render.foundation
     return Krea2Models(
-        model_root=environment.model_root,
-        dit_model_name=foundation.model,
-        text_encoder_model_name=foundation.text_encoder,
-        vae_name=foundation.vae,
-        decode_vae_name=foundation.decode_vae,
+        **foundation_paths(environment, plan),
         loras=tuple(
-            (adapter.model, adapter.strength)
+            (adapter_path(environment, adapter.model), adapter.strength)
             for adapter in foundation.static_adapters
         ),
         runtime_loras=tuple(
-            (adapter.adapter_id, adapter.model, adapter.strength)
+            (adapter.adapter_id, adapter_path(environment, adapter.model), adapter.strength)
             for adapter in foundation.runtime_adapters
         ),
         **runtime_settings(environment, plan),
@@ -201,11 +197,13 @@ class Krea2Backend(ComponentBackend):
         strength = cfg.setting("visual_relay_depth_strength") if relay else cfg.reference_strength
         runtime_loras = models.runtime_loras
         if uses_clean_latent(cfg):
-            loaders.require_model("loras", bundled_asset("identity"), cfg.model_root, f"{label} Identity Edit adapter")
-            runtime_loras = (*runtime_loras, (krea2_relay.IDENTITY_ADAPTER, bundled_asset("identity"), 1.0))
+            identity = loaders.require_model(
+                "loras", bundled_asset("identity"), cfg.model_root, f"{label} Identity Edit adapter",
+            )
+            runtime_loras = (*runtime_loras, (krea2_relay.IDENTITY_ADAPTER, Path(identity), 1.0))
         return self.new_runtime(replace(
             models, compile_blocks=False, optimize_dit=False, runtime_loras=runtime_loras,
-            depth_control=(str(control_path), float(strength)),
+            depth_control=(Path(control_path), float(strength)),
         ))
 
     # --- rendering ----------------------------------------------------------

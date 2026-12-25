@@ -10,7 +10,8 @@ import torch
 
 from imago import batch, http_api, image_catalog, jobs, performance, render_loops, runtime_status, workflow, workflow_config
 from imago.backends.krea2 import Krea2Backend
-from imago.backends.krea2_pipeline import Krea2Models, _components
+from imago.backends.krea2_pipeline import _components
+from model_fixtures import krea2_models
 from imago.components import ComponentCache
 from imago.residency import HostTier, ResidencyManager
 
@@ -97,12 +98,18 @@ def test_performance_recorder_bounds_history_and_reports_quantiles():
 
 
 def test_equivalent_model_paths_reuse_the_runtime():
+    from imago.backends.configuration import RuntimeEnvironment, adapter_path
+
     lora = "krea2/image-controls/loraholic-nsfw-helper-slider__v1.0.0.safetensors"
-    first = Krea2Models(model_root="/data/ComfyUI/models/../models", loras=[(lora, .5)])
-    second = Krea2Models(model_root="/data/ComfyUI/models", loras=[(lora, .5)])
-    assert first == second
-    assert _components(first)["dit"] == _components(second)["dit"]
-    assert first.loras == ((lora, .5),)
+    first = RuntimeEnvironment("/data/ComfyUI/models/../models", "cpu")
+    second = RuntimeEnvironment("/data/ComfyUI/models", "cpu")
+    assert adapter_path(first, lora) == adapter_path(second, lora)
+    models = [
+        krea2_models("/data/ComfyUI/models", loras=[(lora, .5)]),
+        krea2_models("/data/ComfyUI/models", loras=[(lora, .5)]),
+    ]
+    assert models[0] == models[1]
+    assert _components(models[0])["dit"] == _components(models[1])["dit"]
 
 
 def test_krea_model_switch_records_reuse_and_lora_changes(monkeypatch):

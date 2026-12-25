@@ -19,11 +19,12 @@ from ..degrid import suppress_vae_nyquist_grid
 from ..models.krea2_vae import WanVAE
 from ..models.qwen_chat import IMAGE_SLOT, chat_template
 from ..components import COMPONENTS, Component, ComponentCache, ComponentRuntime, model_part
+from ..models.text_encoder import qwen3vl_component
 from .base import RefineSettings
 from .refine_tiling import refine_by_sampling
-from .configuration import settings_options
+from .configuration import dit_component, vae_component
 from .render_planning import GuidancePlan, RuntimeAdapterWindow, adapter_windows
-from .krea2_contract import DESCRIPTOR, IDENTITY_EDIT_SYSTEM_PROMPT, PROMPT_SYSTEM, SHIFT, bundled_asset
+from .krea2_contract import DESCRIPTOR, IDENTITY_EDIT_SYSTEM_PROMPT, PROMPT_SYSTEM, SHIFT
 from ..lru import LruCache
 
 if TYPE_CHECKING:
@@ -106,75 +107,45 @@ def encode_style_references(
 
 @dataclass(frozen=True)
 class Krea2Models:
-    model_root: str = loaders.DEFAULT_MODEL_ROOT
-    # Krea 2's declared bundle supplies the defaults.
-    dit_model_name: str = field(default_factory=lambda: bundled_asset("dit"))
-    text_encoder_model_name: str = field(default_factory=lambda: bundled_asset("text_encoder"))
-    vae_name: str = field(default_factory=lambda: bundled_asset("vae"))
-    decode_vae_name: str = field(default_factory=lambda: bundled_asset("vae"))
-    loras: tuple[tuple[str, float], ...] = field(default_factory=tuple)
-    runtime_loras: tuple[tuple[str, str, float], ...] = field(
-        default_factory=tuple
-    )
-    device: str = "cuda"
-    dtype: torch.dtype = torch.bfloat16
+    dit: Path
+    text_encoder: Path
+    vae: Path
+    #: The VAE that decodes renders: ``vae`` unless the plan names another.
+    decode_vae: Path
+    #: Static LoRAs, merged for good: file and strength.
+    loras: tuple[tuple[Path, float], ...]
+    #: Runtime LoRAs behind gates: adapter ID, file and strength.
+    runtime_loras: tuple[tuple[str, Path, float], ...]
+    device: str
+    dtype: torch.dtype
+    acceleration_mode: str = "standard"
     fp8_backend: str = "auto"
     int8_backend: str = "auto"
     compile_blocks: bool = True
     optimize_dit: bool = True
-    acceleration_mode: str = "standard"
     #: The depth ControlNet-LoRA file and strength the DiT carries, gated
     #: like a runtime LoRA, for the depth-controlled strategies; part of its
     #: identity, like ``loras``.
-    depth_control: tuple[str, float] | None = None
-
-    def __post_init__(self) -> None:
-        object.__setattr__(self, "model_root", loaders.normalize_model_root(self.model_root))
-        object.__setattr__(self, "loras", tuple(
-            (name, strength) for name, strength in self.loras
-        ))
-        object.__setattr__(self, "runtime_loras", tuple(
-            (adapter, name, strength)
-            for adapter, name, strength in self.runtime_loras
-        ))
-
+    depth_control: tuple[Path, float] | None = None
 
 
 OWNER = "krea2"
 
 
 def _components(config: Krea2Models) -> dict[str, Component]:
-    def path(kind: str, name: str) -> Path:
-        return Path(loaders.resolve_model(kind, name, config.model_root))
-
-    dtype = str(config.dtype)
-    adapters = tuple(path("loras", name) for name, _strength in config.loras) + tuple(
-        path("loras", name) for _adapter, name, _strength in config.runtime_loras
+    adapters = tuple(path for path, _strength in config.loras) + tuple(
+        path for _adapter, path, _strength in config.runtime_loras
     )
-    components = {
+    return {
         # Runtime adapter gates are buffers, which a kept copy always refreshes.
-        "dit": Component(
-            OWNER, "dit",
-            (
-                path("diffusion_models", config.dit_model_name), *adapters,
-                *((Path(config.depth_control[0]),) if config.depth_control else ()),
-            ),
-            (*settings_options(config), config.loras, config.runtime_loras, config.compile_blocks,
-             config.optimize_dit, config.depth_control),
-            config.device, immutable=True,
+        "dit": dit_component(
+            OWNER, config, *adapters, *((config.depth_control[0],) if config.depth_control else ()),
+            options=(config.loras, config.runtime_loras, config.compile_blocks, config.optimize_dit,
+                     config.depth_control),
         ),
-        "text_encoder": Component(
-            OWNER, "text_encoder", (path("text_encoders", config.text_encoder_model_name),),
-            (dtype, config.fp8_backend, config.int8_backend), config.device, immutable=True,
-        ),
-        "vae": Component(OWNER, "vae", (path("vae", config.vae_name),), (dtype,), config.device, immutable=True),
+        "text_encoder": qwen3vl_component(OWNER, config),
+        "vae": vae_component(OWNER, config),
     }
-    if config.decode_vae_name != config.vae_name:
-        components["decode_vae"] = Component(
-            OWNER, "decode_vae", (path("vae", config.decode_vae_name),), (dtype,), config.device,
-            immutable=True,
-        )
-    return components
 
 
 #: Caches derived from model parts: the parts they depend on, how many
@@ -202,6 +173,7 @@ class Krea2Pipeline(ComponentRuntime):
         self.dtype = self.models.dtype
         self.model_sampling = sampling.FlowModelSampling(shift=SHIFT)
         self.components = _components(self.models)
+        self.declare_decode_vae(self.models.decode_vae)
 
     # --- components ------------------------------------------------------------
     @property
@@ -216,7 +188,7 @@ class Krea2Pipeline(ComponentRuntime):
 
     def _load_dit(self) -> tuple[SingleStreamDiT, dict[str, Tensor]]:
         dit = krea2_loading.load_dit(
-            self.components["dit"].assets[0],
+            self.models.dit,
             self.device,
             self.dtype,
             self.models.fp8_backend,
@@ -226,15 +198,14 @@ class Krea2Pipeline(ComponentRuntime):
         # Static adapters merge for good; runtime ones answer to a gate the
         # sampler opens for their step window.
         runtime_adapter_gates: dict[str, Tensor] = {}
-        adapters = [(None, name, strength) for name, strength in self.models.loras]
-        for adapter_id, lora_name, strength in (*adapters, *self.models.runtime_loras):
+        adapters = [(None, path, strength) for path, strength in self.models.loras]
+        for adapter_id, path, strength in (*adapters, *self.models.runtime_loras):
             gate = None
             if adapter_id is not None:
                 if adapter_id in runtime_adapter_gates:
                     raise ValueError(f"runtime adapter ID {adapter_id!r} is duplicated")
                 gate = runtime_adapter_gates[adapter_id] = torch.zeros((), device=self.device, dtype=self.dtype)
-            label = f"{'LoRA' if gate is None else 'runtime LoRA'} {lora_name!r}"
-            path = loaders.require_model("loras", lora_name, self.models.model_root, label)
+            lora_name = path.name
             with performance.PERFORMANCE.measure("model_load", "krea2:adapter", model=lora_name):
                 lora.apply_lora(
                     dit, lora.load_lora_file(path), strength, krea2_loading.lora_target,
@@ -248,31 +219,31 @@ class Krea2Pipeline(ComponentRuntime):
             gate = torch.zeros((), device=self.device, dtype=self.dtype)
             dit.register_buffer(
                 "depth_control_projection",
-                install_depth_control(dit, control_path, control_strength, gate),
+                install_depth_control(dit, str(control_path), control_strength, gate),
                 persistent=False,
             )
             runtime_adapter_gates[DEPTH_CONTROL_ADAPTER] = gate
         if self.models.optimize_dit:
             with performance.PERFORMANCE.measure(
-                "model_load", "krea2:optimize", model=self.models.dit_model_name
+                "model_load", "krea2:optimize", model=self.models.dit.name
             ):
                 dit.optimize_for_inference(int8_turbo=self.models.acceleration_mode == "turbo")
         if self.models.compile_blocks:
-            with performance.PERFORMANCE.measure("model_load", "krea2:compile", model=self.models.dit_model_name):
+            with performance.PERFORMANCE.measure("model_load", "krea2:compile", model=self.models.dit.name):
                 accel.compile_repeated_blocks(dit.blocks)
         return dit, runtime_adapter_gates
 
     @model_part
     def vae(self) -> WanVAE:
-        return krea2_loading.load_vae(self.components["vae"].assets[0], self.device, self.dtype)
+        return self.load_vae(self.models.vae)
 
-    def _load_decode_vae(self) -> WanVAE:
-        return krea2_loading.load_vae(self.components["decode_vae"].assets[0], self.device, self.dtype)
+    def load_vae(self, path: Path) -> WanVAE:
+        return krea2_loading.load_vae(path, self.device, self.dtype)
 
     @model_part
     def text_encoder(self):
         return krea2_loading.load_text_encoder(
-            self.components["text_encoder"].assets[0],
+            self.models.text_encoder,
             self.device,
             self.dtype,
             self.models.fp8_backend,

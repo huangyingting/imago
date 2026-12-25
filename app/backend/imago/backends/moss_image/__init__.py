@@ -23,7 +23,9 @@ from ...components import COMPONENTS, Component, ComponentCache, ComponentRuntim
 from ..component_backend import ComponentBackend, RuntimeSession
 from ..base import RefineSettings, RenderRequest, StageTimer
 from ..refine_tiling import refine_by_sampling
-from ..configuration import RuntimeEnvironment, bundle_assets, runtime_settings, settings_options
+from ..configuration import (
+    RuntimeEnvironment, adapter_path, bundle_assets, dit_component, foundation_paths, runtime_settings,
+)
 from .lora_checks import lora_target, require_moss_lora
 from .schedule import MossFlowSampling, moss_sigmas
 from ..moss_image_contract import (
@@ -84,18 +86,18 @@ def _uses_int8_text_encoder(model_root: str | Path, device: str) -> bool:
 def model_config(environment: RuntimeEnvironment, plan: ExecutionPlan) -> MossModels:
     foundation = plan.render.foundation
     bundle = resolve_bundle(environment, foundation.model, foundation.backend_id)
-    root = Path(normalize_model_root(environment.model_root))
-    int8_te = root / "text_encoders" / INT8_TEXT_ENCODER
-    use_int8_te = _uses_int8_text_encoder(environment.model_root, environment.device)
-    te_path = int8_te if use_int8_te else root / "text_encoders" / foundation.text_encoder
+    paths = foundation_paths(environment, plan)
     return MossModels(
         **bundle_assets(environment, plan, "dit", "tokenizer"),
-        text_encoder=te_path,
-        vae=root / "vae" / foundation.vae,
-        decode_vae=root / "vae" / foundation.decode_vae,
+        text_encoder=(
+            Path(normalize_model_root(environment.model_root)) / "text_encoders" / INT8_TEXT_ENCODER
+            if _uses_int8_text_encoder(environment.model_root, environment.device) else paths["text_encoder"]
+        ),
+        vae=paths["vae"],
+        decode_vae=paths["decode_vae"],
         adapters=tuple(
             (
-                root / "loras" / adapter.model, adapter.strength,
+                adapter_path(environment, adapter.model), adapter.strength,
                 any(c.asset == f"loras/{adapter.model}" and c.role == "adapter" for c in bundle.components),
             )
             for adapter in foundation.static_adapters
@@ -264,20 +266,14 @@ class MossRuntime(ComponentRuntime):
         self.components = {
             # MOSS and MOSS DMD load every part the same way; their DiTs differ
             # by the managed adapter, their encoder and VAE are one copy.
-            "dit": Component(
-                owner, "dit", (models.dit, *adapters), (*settings_options(models), models.adapters, models.dmd),
-                models.device, immutable=True, loader=LOADER,
-            ),
+            "dit": dit_component(owner, models, *adapters, options=(models.adapters, models.dmd), loader=LOADER),
             "text_encoder": Component(
                 owner, "text_encoder", (models.text_encoder, models.tokenizer), (dtype,), models.device,
                 immutable=True, loader=LOADER,
             ),
             "vae": flux2_vae_component(owner, models.vae, models.device),
         }
-        if models.decode_vae != models.vae:
-            self.components["decode_vae"] = flux2_vae_component(
-                owner, models.decode_vae, models.device, role="decode_vae",
-            )
+        self.declare_decode_vae(models.decode_vae)
 
     @model_part
     def dit(self):
@@ -443,10 +439,10 @@ class MossRuntime(ComponentRuntime):
 
     @model_part
     def vae(self) -> Any:
-        return load_flux2_vae(self.models.vae, self.models.device)
+        return self.load_vae(self.models.vae)
 
-    def _load_decode_vae(self) -> Any:
-        return load_flux2_vae(self.models.decode_vae, self.models.device)
+    def load_vae(self, path: Path) -> Any:
+        return load_flux2_vae(path, self.models.device)
 
     @torch.inference_mode()
     def encode_vae(self, image: Tensor) -> Tensor:

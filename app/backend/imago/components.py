@@ -25,7 +25,7 @@ import threading
 import time
 import weakref
 from collections.abc import Callable, Hashable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Generic, TypeVar
 
@@ -494,13 +494,22 @@ class ComponentRuntime:
     def evict(self, role: str) -> None:
         self.cache.evict(self.components[role])
 
+    def declare_decode_vae(self, path: Path) -> None:
+        """Declare the ``decode_vae`` part, a VAE at ``path`` declared like
+        ``vae``, when ``path`` is not the VAE's own file."""
+        vae = self.components["vae"]
+        if Path(path) != vae.assets[0]:
+            self.components["decode_vae"] = replace(vae, role="decode_vae", assets=(Path(path),))
+
     @property
     def decode_vae_model(self) -> Any:
         """The VAE that decodes renders: the ``decode_vae`` part when the
-        runtime declares one (loaded by ``_load_decode_vae``), else ``vae``."""
+        runtime declares one (:meth:`declare_decode_vae`), loaded by the
+        runtime's ``load_vae(path)`` like ``vae``; else ``vae``."""
         if "decode_vae" not in self.components:
             return self.vae  # type: ignore[attr-defined]
-        return self.component("decode_vae", self._load_decode_vae)  # type: ignore[attr-defined]
+        path = self.components["decode_vae"].assets[0]
+        return self.component("decode_vae", lambda: self.load_vae(path))  # type: ignore[attr-defined]
 
     @property
     def device(self) -> Any:

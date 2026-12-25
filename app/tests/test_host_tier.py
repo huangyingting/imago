@@ -10,7 +10,8 @@ from pathlib import Path
 from imago import residency
 from imago.backends.z_image import ZImageModels, ZImageRuntime
 from imago.components import ComponentCache
-from imago.backends.krea2_pipeline import Krea2Models, Krea2Pipeline
+from imago.backends.krea2_pipeline import Krea2Pipeline
+from model_fixtures import krea2_models
 from imago.residency import HostTier, ResidencyManager
 
 pytestmark = pytest.mark.skipif(not torch.cuda.is_available(), reason="needs CUDA")
@@ -124,7 +125,7 @@ def test_evicted_component_parks_and_restores_without_loading():
 def test_krea_dit_gates_and_vae_round_trip_through_host_memory():
     manager = ResidencyManager()
     cache = ComponentCache(manager, HostTier(budget_bytes=512 * MIB))
-    pipe = Krea2Pipeline(Krea2Models(), components=cache)
+    pipe = Krea2Pipeline(krea2_models(device="cuda", dtype=torch.bfloat16), components=cache)
     model, gates = gated_model()
     pipe.install("dit", (model, gates))
     vae = torch.nn.Linear(8, 8, device="cuda")

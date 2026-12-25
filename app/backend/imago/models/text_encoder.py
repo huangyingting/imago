@@ -152,15 +152,21 @@ QWEN3VL_8B_CONFIG = _with_overrides(QWEN3VL_4B_CONFIG, {
 QWEN3VL_8B_LOADER = "qwen3-vl-8b"
 
 
-def qwen3vl_8b_component(owner: str, models: Any) -> Component:
-    """The Qwen3-VL 8B encoder a runtime's settings name (``text_encoder``,
-    device, dtype and backends): every backend that declares it through
-    here shares one copy loaded by :func:`load_qwen3vl_8b_from`."""
+def qwen3vl_component(owner: str, models: Any, loader: str = "") -> Component:
+    """The Qwen3-VL encoder a runtime's settings name (``text_encoder``,
+    device, dtype and backends), loaded by ``loader`` (the owner's own
+    loading when empty)."""
     return Component(
         owner, "text_encoder", (models.text_encoder,), (str(models.dtype), models.fp8_backend, models.int8_backend),
         models.device,
-        immutable=True, loader=QWEN3VL_8B_LOADER,
+        immutable=True, loader=loader,
     )
+
+
+def qwen3vl_8b_component(owner: str, models: Any) -> Component:
+    """The Qwen3-VL 8B encoder: every backend that declares it through here
+    shares one copy loaded by :func:`load_qwen3vl_8b_from`."""
+    return qwen3vl_component(owner, models, QWEN3VL_8B_LOADER)
 
 
 def load_qwen3vl_8b_from(models: Any) -> Qwen3VLTextEncoder:
