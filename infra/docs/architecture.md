@@ -214,7 +214,7 @@ should not attempt to duplicate cloud recovery or monitor state.
 
 ## Contract tests
 
-`tests/test_raid_contract.py` is a cross-file static contract suite. It protects
+`tests/test_worker_contract.py` is a cross-file static contract suite. It protects
 infrastructure defaults, SSH/network policy, credential staging, RAID guards,
 task order, pinned tools, Git behavior, manifest entries, model publication,
 service hardening, and application handoff.

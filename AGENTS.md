@@ -30,7 +30,7 @@ Run these from the repo root:
 | Backend, CPU-safe | `cd app && .venv/bin/python -m pytest -q --ignore=tests/test_gpu.py` |
 | Fast checks (contracts, naming, fonts) | `cd app && .venv/bin/python -m pytest -q tests/test_backend_contracts.py tests/test_naming.py tests/test_frontend_fonts.py` |
 | Frontend tests and build | `cd app && npm test && npm run build` |
-| Infra manifest | `cd app && .venv/bin/python -m pytest -q ../infra/tests/test_raid_contract.py` |
+| Infra contracts (worker provisioning, models manifest, Caddy) | `cd app && .venv/bin/python -m pytest -q ../infra/tests` |
 
 `tests/test_naming.py` checks the backend, tests, docs, deploy, tools and README. It rejects `comfyui`, `usdu`, `negpip` and other legacy terms anywhere in text, comments included, and `comfy` in Python symbol names.
 

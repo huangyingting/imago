@@ -1,4 +1,6 @@
-"""Regression checks for the Azure worker RAID contract."""
+"""Regression checks for the Azure worker provisioning contract: infrastructure
+defaults, network policy, RAID, playbook order, pinned tools, the model and LoRA
+manifest, Caddy, and the imago handoff."""
 
 import json
 from pathlib import Path
@@ -63,7 +65,7 @@ IGNORE_RULES = (ROOT.parent / ".gitignore").read_text()
 GITATTRIBUTES = (ROOT.parent / ".gitattributes").read_text()
 
 
-class RaidContractTests(unittest.TestCase):
+class WorkerContractTests(unittest.TestCase):
     def test_worker_imports_raid_tasks_for_four_luns(self):
         self.assertIn("ansible.builtin.import_tasks: tasks/raid.yml", PLAYBOOK)
         self.assertIn("force_handlers: true", PLAYBOOK)

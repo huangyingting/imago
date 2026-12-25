@@ -79,7 +79,7 @@ The code, manifests, and tests remain authoritative. In particular:
   defines resumable verification and publication.
 - [`azure/deploy.ps1`](../azure/deploy.ps1) defines Windows/WSL credential
   staging and infrastructure-to-guest orchestration.
-- [`tests/test_raid_contract.py`](../tests/test_raid_contract.py) protects the
+- [`tests/test_worker_contract.py`](../tests/test_worker_contract.py) protects the
   cross-file deployment contract.
 
 When prose and executable behavior disagree, treat the implementation and

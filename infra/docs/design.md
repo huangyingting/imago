@@ -232,7 +232,7 @@ Worker provisioning does not:
 
 Changes to disk discovery, RAID decisions, task ordering, model publication,
 secret staging, network rules, or service ownership are contract-sensitive.
-They require updates to `tests/test_raid_contract.py` and the relevant
+They require updates to `tests/test_worker_contract.py` and the relevant
 engineering documents.
 
 Manifest changes require source-license review, immutable URLs where possible,
