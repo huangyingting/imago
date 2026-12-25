@@ -33,7 +33,9 @@ describe("shared theme styles", () => {
   });
 
   it("uses the workbench layout without overriding the shared visual tokens", () => {
-    expect(styles).toMatch(/\.composer\[data-workbench="true"\]\s*\{[^}]*grid-template-areas:\s*"canvas inspector"/s);
+    expect(styles).toMatch(
+      /\.composer\[data-workbench="true"\]\s*\{[^}]*grid-template-areas:\s*"topbar topbar"\s*"canvas feed"\s*"inspector feed"/s,
+    );
     expect(styles).not.toContain('"program"');
     expect(styles).not.toContain("--studio-light-paper:");
     expect(styles).not.toContain("--studio-dark-paper:");
