@@ -1223,16 +1223,20 @@ describe("studio shell", () => {
     });
     const harness = await mount();
 
-    // Empty creation feed offers starter prompts that populate the prompt dock.
+    // Empty workspace collapses the bottom recent strip and offers subtle inline starter chips inside the prompt dock.
+    const composer = harness.container.querySelector<HTMLElement>(".composer");
+    expect(composer?.dataset.feedEmpty).toBe("true");
     const starter = harness.container.querySelector<HTMLButtonElement>(
-      ".creation-feed__starter",
+      ".prompt-starter",
     );
     expect(starter).not.toBeNull();
     await harness.act(() => starter?.click());
     const prompt = harness.container.querySelector<HTMLTextAreaElement>("#prompt");
     expect(prompt?.value.trim().length).toBeGreaterThan(10);
+    // Starter chips disappear as soon as the prompt has content.
+    expect(harness.container.querySelector(".prompt-starters")).toBeNull();
 
-    // Active jobs emitted over SSE appear immediately as live cards in the feed.
+    // Active jobs emitted over SSE reveal the bottom recent strip with a live card.
     await harness.act(async () => {
       SilentEventSource.instances[0]?.emit("jobs", {
         event: "running",
@@ -1252,6 +1256,7 @@ describe("studio shell", () => {
       });
       await Promise.resolve();
     });
+    expect(composer?.dataset.feedEmpty).toBe("false");
     const liveCard = harness.container.querySelector(".creation-feed__live-card");
     expect(liveCard?.textContent).toContain("Neon rain alley");
     harness.unmount();
@@ -1713,10 +1718,36 @@ describe("queue drawer", () => {
       const workbench = () =>
         harness.container.querySelector<HTMLElement>(".composer");
 
-      // Empty feed narrows the right column cleanly via data-feed-empty,
-      // and the topbar toggle can collapse/restore the feed column.
+      // Empty recent strip stays completely hidden (including its topbar toggle).
       expect(workbench()?.dataset.feedEmpty).toBe("true");
       expect(workbench()?.dataset.feedOpen).toBe("true");
+      expect(
+        harness.container.querySelector<HTMLButtonElement>(
+          ".recipe-bar__feed-toggle",
+        ),
+      ).toBeNull();
+
+      // Once an active job arrives, the strip and its topbar toggle appear and collapse cleanly.
+      await harness.act(async () => {
+        SilentEventSource.instances[0]?.emit("jobs", {
+          event: "running",
+          job: {
+            id: "toggle-live-1",
+            state: "running",
+            attempts: 1,
+            created_at: "2026-01-01T00:00:00Z",
+            started_at: "2026-01-01T00:00:01Z",
+            finished_at: null,
+            request: { prompt: "Glass atrium" },
+            result: null,
+            error: null,
+            url: "/v1/jobs/toggle-live-1",
+          },
+          counts: { ...COUNTS, running: 1 },
+        });
+        await Promise.resolve();
+      });
+      expect(workbench()?.dataset.feedEmpty).toBe("false");
       const feedToggle = harness.container.querySelector<HTMLButtonElement>(
         ".recipe-bar__feed-toggle",
       );

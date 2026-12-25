@@ -1,4 +1,4 @@
-import { Check, Maximize2, Minimize2, X } from "lucide-react";
+import { Check, Maximize2, Minimize2, Sparkles, X } from "lucide-react";
 import {
   useRef,
   type ClipboardEvent,
@@ -8,7 +8,7 @@ import {
 } from "react";
 import { Select } from "../../../components/Select";
 import { Tooltip } from "../../../components/Tooltip";
-import type { Locale } from "../../../i18n";
+import type { Locale, MessageKey } from "../../../i18n";
 import { formatBytes } from "../../../lib/format";
 import type {
   GenerationField,
@@ -23,6 +23,12 @@ import {
   studioControlDescription as controlDescription,
 } from "./StudioField";
 
+const PROMPT_STARTERS: MessageKey[] = [
+  "Editorial portrait in soft window light, 85mm film grain",
+  "Minimalist concrete pavilion at dusk, warm interior glow",
+  "Macro glass perfume bottle on dark volcanic stone, studio rim light",
+];
+
 interface PromptFieldProps {
   c: (key: string, params?: ComposerTextParams) => string;
   /** The selected model's declaration of the active edit mode. */
@@ -30,6 +36,7 @@ interface PromptFieldProps {
   draftOnly: boolean;
   expanded?: boolean;
   onToggleExpanded?: () => void;
+  onPickStarter?: (prompt: string) => void;
   handlePromptPaste: (event: ClipboardEvent<HTMLTextAreaElement>) => void;
   locale: Locale;
   onQueueEachLineChange: ((enabled: boolean) => void) | undefined;
@@ -58,6 +65,7 @@ export function PromptField({
   draftOnly,
   expanded = false,
   onToggleExpanded,
+  onPickStarter,
   handlePromptPaste,
   locale,
   onQueueEachLineChange,
@@ -333,6 +341,29 @@ export function PromptField({
             {values.prompt.length.toLocaleString()}
           </span>
         </div>
+        {!optionalPrompt && !editReferenceMode && !values.prompt.trim() && onPickStarter && (
+          <div className="prompt-starters" aria-label={c("Try an idea")}>
+            <span className="prompt-starters__label" aria-hidden="true">
+              <Sparkles size={12} />
+              <span>{c("Try an idea")}</span>
+            </span>
+            <div className="prompt-starters__list">
+              {PROMPT_STARTERS.map((starter) => {
+                const text = c(starter);
+                return (
+                  <button
+                    key={starter}
+                    type="button"
+                    className="prompt-starter"
+                    onClick={() => onPickStarter(text)}
+                  >
+                    {text}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
         {!optionalPrompt && (
         <div className="prompt-queue-control">
           <div className="prompt-queue-control__toggles">

@@ -38,6 +38,8 @@ const SHORTCUT_COLUMNS: ShortcutGroup[][] = [
         { keys: ["+", "−"], label: "Zoom in / out" },
         { keys: ["0"], label: "Reset zoom to fit" },
         { keys: ["1", "Z"], label: "Actual size (1:1) / quick zoom" },
+        { keys: ["O"], label: "Load original" },
+        { keys: ["H"], label: "Toggle viewer controls" },
         { keys: ["I"], label: "Toggle details panel" },
         { keys: ["G"], label: "Toggle filmstrip" },
         { keys: ["F"], label: "Save / unsave image" },

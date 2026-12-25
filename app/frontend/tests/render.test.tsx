@@ -292,7 +292,7 @@ describe("ImageDetailDrawer", () => {
     ).not.toBeNull();
   });
 
-  it("offers floating stage browsing with a position readout", () => {
+  it("merges browsing navigation and position readout into the bottom dock", () => {
     const html = drawerHtml({
       onPrevious: () => {},
       onNext: null,
@@ -300,16 +300,20 @@ describe("ImageDetailDrawer", () => {
       total: 42,
     });
 
-    const stageStart = html.indexOf('class="image-detail__stage"');
-    const drawerStart = html.indexOf('class="image-detail__drawer"');
-    const stage = html.slice(stageStart, drawerStart);
-    expect(stage).toContain("image-detail__stage-counter");
-    expect(stage).toContain("7 / 42");
-    expect(stage).toContain('class="image-detail__stage-nav image-detail__stage-nav--prev"');
-    expect(stage).not.toContain('class="image-detail__stage-nav image-detail__stage-nav--next"');
-    expect(stage).not.toContain("image-detail__step");
-    const drawer = html.slice(drawerStart);
-    expect(drawer).not.toContain('class="image-detail__controls"');
-    expect(drawer).not.toContain('class="image-detail__navigation"');
+    const host = document.createElement("div");
+    host.innerHTML = html;
+    const zoomBar = host.querySelector(".lightbox-zoom-bar");
+    expect(zoomBar).not.toBeNull();
+    expect(zoomBar?.querySelector(".image-detail__stage-counter")?.textContent).toBe("7 / 42");
+    const prev = zoomBar?.querySelector<HTMLButtonElement>(".image-detail__stage-nav--prev");
+    const next = zoomBar?.querySelector<HTMLButtonElement>(".image-detail__stage-nav--next");
+    expect(prev?.disabled).toBe(false);
+    expect(next?.disabled).toBe(true);
+    expect(host.querySelector(".image-detail__stage-scrim")).toBeNull();
+    expect(host.querySelector(".image-detail__stage-meta")).toBeNull();
+    expect(host.querySelector(".image-detail__stage-rail")).not.toBeNull();
+    const drawer = host.querySelector(".image-detail__drawer");
+    expect(drawer?.querySelector(".image-detail__controls")).toBeNull();
+    expect(drawer?.querySelector(".image-detail__navigation")).toBeNull();
   });
 });

@@ -5,7 +5,6 @@ import {
   Layers,
   LoaderCircle,
   MessagesSquare,
-  Sparkles,
   Wand2,
 } from "lucide-react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -13,9 +12,9 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ImageDetailDrawer } from "../../../components/LazyImageDetailDrawer";
 import { Tooltip } from "../../../components/Tooltip";
 import type { NotificationInput } from "../../../hooks/useNotifications";
-import { type MessageKey, useI18n } from "../../../i18n";
+import { useI18n } from "../../../i18n";
 import { api, errorMessage } from "../../../lib/api";
-import { fileName, formatDuration, formatRelativeTime } from "../../../lib/format";
+import { fileName, formatDuration } from "../../../lib/format";
 import {
   generationRemixFromMetadata,
   type GenerationRemix,
@@ -30,13 +29,7 @@ import type { StudioStatus } from "../domain/studioStatus";
 import type { GalleryUpdate } from "../../../views/GalleryView";
 
 const FEED_LIMIT = 24;
-const FEED_SIZES = "(max-width: 560px) 48vw, (max-width: 1100px) 32vw, 240px";
-
-const PROMPT_STARTERS: MessageKey[] = [
-  "Editorial portrait in soft window light, 85mm film grain",
-  "Minimalist concrete pavilion at dusk, warm interior glow",
-  "Macro glass perfume bottle on dark volcanic stone, studio rim light",
-];
+const FEED_SIZES = "112px";
 
 function isOwnedBackgroundJob(job: Job): boolean {
   const subdir = job.request.output?.subdir ?? job.effective?.output.subdir ?? "";
@@ -53,7 +46,6 @@ interface CreationFeedProps {
   onOpenChatEdit?: (imageId: string) => void;
   onSendToWorkflow?: (imageIds: string[]) => void;
   onEmptyChange?: (empty: boolean) => void;
-  onPickStarter?: (prompt: string) => void;
   onNotify: (input: NotificationInput) => void;
 }
 
@@ -67,7 +59,6 @@ export const CreationFeed = memo(function CreationFeed({
   onOpenChatEdit,
   onSendToWorkflow,
   onEmptyChange,
-  onPickStarter,
   onNotify,
 }: CreationFeedProps) {
   const { locale, t } = useI18n();
@@ -224,11 +215,13 @@ export const CreationFeed = memo(function CreationFeed({
   }, []);
 
   const hasContent = activeJobs.length > 0 || images.length > 0;
-  const isHeroEmpty = !loading && !hasContent && !savedOnly;
+  // Hide the bottom filmstrip completely while empty (including initial fetch)
+  // so fresh workspaces stay 100% focused on the prompt + right inspector.
+  const isFeedEmpty = !hasContent && !savedOnly;
 
   useEffect(() => {
-    onEmptyChange?.(isHeroEmpty);
-  }, [isHeroEmpty, onEmptyChange]);
+    onEmptyChange?.(isFeedEmpty);
+  }, [isFeedEmpty, onEmptyChange]);
 
   return (
     <section className="creation-feed" aria-label={t("Recent creations")}>
@@ -248,7 +241,7 @@ export const CreationFeed = memo(function CreationFeed({
             aria-pressed={savedOnly}
             onClick={() => setSavedOnly(true)}
           >
-            <Heart size={13} aria-hidden="true" />
+            <Heart size={12} aria-hidden="true" />
             {t("Saved")}
           </button>
         </div>
@@ -260,7 +253,7 @@ export const CreationFeed = memo(function CreationFeed({
               className="creation-feed__active-chip"
               onClick={onOpenQueue}
             >
-              <LoaderCircle size={13} className="spin" aria-hidden="true" />
+              <LoaderCircle size={12} className="spin" aria-hidden="true" />
               <span>
                 {t("{count} active jobs", { count: activeJobs.length })}
               </span>
@@ -273,52 +266,29 @@ export const CreationFeed = memo(function CreationFeed({
               onClick={() => onOpenGallery()}
             >
               <span>{t("Open gallery")}</span>
-              <ArrowUpRight size={14} aria-hidden="true" />
+              <ArrowUpRight size={13} aria-hidden="true" />
             </button>
           )}
         </div>
       </div>
 
       {loading && !hasContent ? (
-        <div className="creation-feed__grid" aria-busy="true">
-          {Array.from({ length: 8 }, (_, index) => (
+        <div className="creation-feed__strip" aria-busy="true">
+          {Array.from({ length: 6 }, (_, index) => (
             <div key={index} className="creation-feed__skeleton" />
           ))}
         </div>
       ) : !hasContent ? (
-        <div className="creation-feed__empty">
-          <div className="creation-feed__empty-icon" aria-hidden="true">
-            <Sparkles size={22} />
+        savedOnly ? (
+          <div className="creation-feed__empty creation-feed__empty--saved">
+            <strong>{t("Nothing saved yet")}</strong>
+            <span>
+              {t("Use the heart on a tile to keep the frames worth returning to.")}
+            </span>
           </div>
-          <h2>{t(savedOnly ? "Nothing saved yet" : "Start creating")}</h2>
-          <p>
-            {t(
-              savedOnly
-                ? "Use the heart on a tile to keep the frames worth returning to."
-                : "Enter a prompt to generate your first image. New renders appear here live.",
-            )}
-          </p>
-          {!savedOnly && onPickStarter && (
-            <div className="creation-feed__starters" aria-label={t("Try an idea")}>
-              {PROMPT_STARTERS.map((starter) => {
-                const text = t(starter);
-                return (
-                  <button
-                    key={starter}
-                    type="button"
-                    className="creation-feed__starter"
-                    onClick={() => onPickStarter(text)}
-                  >
-                    <Sparkles size={13} aria-hidden="true" />
-                    <span>{text}</span>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </div>
+        ) : null
       ) : (
-        <div className="creation-feed__grid" role="list">
+        <div className="creation-feed__strip" role="list">
           {activeJobs.map((job) => {
             const running = job.state === "running";
             const stage = running && status?.state === "running" ? status.stage : null;
@@ -344,9 +314,9 @@ export const CreationFeed = memo(function CreationFeed({
                 >
                   <div className="creation-feed__live-badge">
                     {running ? (
-                      <LoaderCircle size={14} className="spin" aria-hidden="true" />
+                      <LoaderCircle size={12} className="spin" aria-hidden="true" />
                     ) : (
-                      <Clock3 size={14} aria-hidden="true" />
+                      <Clock3 size={12} aria-hidden="true" />
                     )}
                     <span>{running ? t("Generating") : t("Queued")}</span>
                   </div>
@@ -390,17 +360,14 @@ export const CreationFeed = memo(function CreationFeed({
                   aria-label={t("View details for {path}", { path: image.path })}
                 >
                   <img
-                    src={thumbnailUrl(image, GRID_THUMBNAIL_SIDES[1])}
+                    src={thumbnailUrl(image, GRID_THUMBNAIL_SIDES[0])}
                     srcSet={thumbnailSrcSet(image)}
                     sizes={FEED_SIZES}
                     alt={fileName(image.path)}
-                    loading={index < 8 ? "eager" : "lazy"}
+                    loading={index < 10 ? "eager" : "lazy"}
                     decoding="async"
                     draggable={false}
                   />
-                  <span className="creation-feed__dims">
-                    {image.width} × {image.height}
-                  </span>
                 </button>
 
                 <button
@@ -413,29 +380,25 @@ export const CreationFeed = memo(function CreationFeed({
                     path: image.path,
                   })}
                 >
-                  <Heart size={14} aria-hidden="true" />
+                  <Heart size={12} aria-hidden="true" />
                 </button>
 
                 <div className="creation-feed__overlay">
-                  <span className="creation-feed__time">
-                    {formatRelativeTime(image.modified_at, locale)}
-                  </span>
                   <div className="creation-feed__actions">
                     {onRemix && (
                       <Tooltip label={t("Remix")} placement="top">
                         <button
                           type="button"
-                          className="creation-feed__action"
+                          className="creation-feed__action creation-feed__action--icon"
                           onClick={() => void handleQuickRemix(image)}
                           disabled={remixBusy}
                           aria-label={t("Remix")}
                         >
                           {remixBusy ? (
-                            <LoaderCircle size={13} className="spin" aria-hidden="true" />
+                            <LoaderCircle size={12} className="spin" aria-hidden="true" />
                           ) : (
-                            <Wand2 size={13} aria-hidden="true" />
+                            <Wand2 size={12} aria-hidden="true" />
                           )}
-                          <span>{t("Remix")}</span>
                         </button>
                       </Tooltip>
                     )}
@@ -447,7 +410,7 @@ export const CreationFeed = memo(function CreationFeed({
                           onClick={() => onOpenChatEdit(image.id)}
                           aria-label={t("Chat edit")}
                         >
-                          <MessagesSquare size={13} aria-hidden="true" />
+                          <MessagesSquare size={12} aria-hidden="true" />
                         </button>
                       </Tooltip>
                     )}
@@ -459,7 +422,7 @@ export const CreationFeed = memo(function CreationFeed({
                           onClick={() => onSendToWorkflow([image.id])}
                           aria-label={t("Workflows")}
                         >
-                          <Layers size={13} aria-hidden="true" />
+                          <Layers size={12} aria-hidden="true" />
                         </button>
                       </Tooltip>
                     )}

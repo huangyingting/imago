@@ -1,4 +1,5 @@
 import {
+  Check,
   ChevronLeft,
   ChevronRight,
   CircleAlert,
@@ -16,7 +17,6 @@ import {
   Minimize,
   Minus,
   Plus,
-  RotateCcw,
   ScanFace,
   Scissors,
   Sparkles,
@@ -59,7 +59,8 @@ import { Tooltip } from "./Tooltip";
 const MIN_SCALE = DEFAULT_MIN_SCALE;
 const BASE_MAX_SCALE = DEFAULT_BASE_MAX_SCALE;
 const ZOOM_STEP = DEFAULT_ZOOM_STEP;
-const HUD_IDLE_MS = 2200;
+const HUD_IDLE_MS = 1800;
+const HUD_WAKE_MOVE_THRESHOLD = 6;
 const DOUBLE_TAP_MS = 300;
 const DOUBLE_TAP_DISTANCE = 28;
 /** A downward swipe closes the viewer only past this travel, in px. */
@@ -72,6 +73,7 @@ export interface LightboxStageHandle {
   toggleActualSize: () => void;
   toggleQuickZoom: () => void;
   wakeHud: () => void;
+  toggleHud: () => void;
 }
 
 interface LightboxStageProps {
@@ -149,6 +151,14 @@ function distanceBetween(a: Point, b: Point): number {
   return Math.hypot(a.x - b.x, a.y - b.y);
 }
 
+function isKeyboardFocused(element: Element): boolean {
+  try {
+    return element.matches(":focus-visible");
+  } catch {
+    return false;
+  }
+}
+
 export const LightboxStage = forwardRef<LightboxStageHandle, LightboxStageProps>(
   function LightboxStage(
     {
@@ -219,8 +229,10 @@ export const LightboxStage = forwardRef<LightboxStageHandle, LightboxStageProps>
         keyboardNavigation: true,
       });
 
-    const autoFullRequestedRef = useRef<string | null>(null);
     const idleTimerRef = useRef<number | null>(null);
+    const hudIdleRef = useRef(false);
+    const lastPointerRef = useRef<Point | null>(null);
+    const idlePointerRef = useRef<Point | null>(null);
     const pointersRef = useRef<Map<number, ZoomPoint>>(new Map());
     const singleOriginRef = useRef<PointerOrigin | null>(null);
     const pinchRef = useRef<{
@@ -231,21 +243,17 @@ export const LightboxStage = forwardRef<LightboxStageHandle, LightboxStageProps>
     } | null>(null);
     const lastTapRef = useRef<{ at: number; x: number; y: number } | null>(null);
 
-    const maybeAutoUpgradeFull = useCallback(
-      (nextScale: number) => {
-        if (
-          nextScale > 1.05 &&
-          offersFullResolution &&
-          !fullRequested &&
-          !fullLoaded &&
-          autoFullRequestedRef.current !== imageRevision
-        ) {
-          autoFullRequestedRef.current = imageRevision;
-          onRequestFull();
-        }
-      },
-      [fullLoaded, fullRequested, imageRevision, offersFullResolution, onRequestFull],
-    );
+    const setIdleState = useCallback((nextIdle: boolean) => {
+      hudIdleRef.current = nextIdle;
+      if (nextIdle) {
+        idlePointerRef.current = lastPointerRef.current
+          ? { ...lastPointerRef.current }
+          : null;
+      } else {
+        idlePointerRef.current = null;
+      }
+      setHudIdle(nextIdle);
+    }, []);
 
     const clearIdleTimer = useCallback(() => {
       if (idleTimerRef.current !== null) {
@@ -257,7 +265,7 @@ export const LightboxStage = forwardRef<LightboxStageHandle, LightboxStageProps>
     const scheduleIdle = useCallback(() => {
       clearIdleTimer();
       if (infoOpen || moreMenuOpen || interactionDisabled) {
-        setHudIdle(false);
+        setIdleState(false);
         return;
       }
       idleTimerRef.current = window.setTimeout(() => {
@@ -267,18 +275,31 @@ export const LightboxStage = forwardRef<LightboxStageHandle, LightboxStageProps>
           stage &&
           activeElement instanceof Element &&
           stage.contains(activeElement) &&
-          activeElement.closest('[data-lightbox-hud="true"]')
+          activeElement.closest('[data-lightbox-hud="true"]') &&
+          isKeyboardFocused(activeElement)
         ) {
           return;
         }
-        setHudIdle(true);
+        setIdleState(true);
       }, HUD_IDLE_MS);
-    }, [clearIdleTimer, infoOpen, interactionDisabled, moreMenuOpen]);
+    }, [clearIdleTimer, infoOpen, interactionDisabled, moreMenuOpen, setIdleState]);
 
     const wakeHud = useCallback(() => {
-      setHudIdle(false);
+      setIdleState(false);
       scheduleIdle();
-    }, [scheduleIdle]);
+    }, [scheduleIdle, setIdleState]);
+
+    const toggleHud = useCallback(() => {
+      if (infoOpen || moreMenuOpen || interactionDisabled) {
+        return;
+      }
+      if (hudIdleRef.current) {
+        wakeHud();
+      } else {
+        clearIdleTimer();
+        setIdleState(true);
+      }
+    }, [clearIdleTimer, infoOpen, interactionDisabled, moreMenuOpen, setIdleState, wakeHud]);
 
     const {
       scale,
@@ -307,7 +328,6 @@ export const LightboxStage = forwardRef<LightboxStageHandle, LightboxStageProps>
       resetKey: imageRevision,
       disabled: interactionDisabled,
       ignoreTarget: isHudTarget,
-      onScaleChange: maybeAutoUpgradeFull,
       onActivity: wakeHud,
       minScale: MIN_SCALE,
       baseMaxScale: BASE_MAX_SCALE,
@@ -323,16 +343,16 @@ export const LightboxStage = forwardRef<LightboxStageHandle, LightboxStageProps>
         toggleActualSize: () => toggleActualSize(),
         toggleQuickZoom: () => toggleQuickZoom(),
         wakeHud,
+        toggleHud,
       }),
-      [resetZoom, toggleActualSize, toggleQuickZoom, wakeHud, zoomIn, zoomOut],
+      [resetZoom, toggleActualSize, toggleHud, toggleQuickZoom, wakeHud, zoomIn, zoomOut],
     );
 
-    // Reset transient gesture refs and auto-full-res guard whenever active image changes.
+    // Reset transient gesture refs whenever active image changes.
     useEffect(() => {
       pointersRef.current.clear();
       singleOriginRef.current = null;
       pinchRef.current = null;
-      autoFullRequestedRef.current = null;
       setMoreMenuOpen(false);
     }, [imageRevision]);
 
@@ -340,12 +360,12 @@ export const LightboxStage = forwardRef<LightboxStageHandle, LightboxStageProps>
     useEffect(() => {
       if (infoOpen || moreMenuOpen) {
         clearIdleTimer();
-        setHudIdle(false);
+        setIdleState(false);
       } else {
         scheduleIdle();
       }
       return clearIdleTimer;
-    }, [clearIdleTimer, infoOpen, moreMenuOpen, scheduleIdle]);
+    }, [clearIdleTimer, infoOpen, moreMenuOpen, scheduleIdle, setIdleState]);
 
     const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
       if (interactionDisabled || isHudTarget(event.target)) {
@@ -398,9 +418,21 @@ export const LightboxStage = forwardRef<LightboxStageHandle, LightboxStageProps>
     };
 
     const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+      const nextPoint = { x: event.clientX, y: event.clientY };
+      lastPointerRef.current = nextPoint;
       if (event.pointerType === "mouse" && pointersRef.current.size === 0) {
         if (!infoOpen) {
-          wakeHud();
+          if (hudIdleRef.current) {
+            if (
+              !idlePointerRef.current ||
+              distanceBetween(idlePointerRef.current, nextPoint) >=
+                HUD_WAKE_MOVE_THRESHOLD
+            ) {
+              wakeHud();
+            }
+          } else {
+            scheduleIdle();
+          }
         }
         return;
       }
@@ -522,13 +554,7 @@ export const LightboxStage = forwardRef<LightboxStageHandle, LightboxStageProps>
             } else {
               lastTapRef.current = { at: now, x: event.clientX, y: event.clientY };
               if (!infoOpen) {
-                const nextIdle = !hudIdle;
-                setHudIdle(nextIdle);
-                if (nextIdle) {
-                  clearIdleTimer();
-                } else {
-                  scheduleIdle();
-                }
+                toggleHud();
               }
             }
           }
@@ -563,6 +589,9 @@ export const LightboxStage = forwardRef<LightboxStageHandle, LightboxStageProps>
     const hasFilmstripItems = Boolean(items && items.length > 1 && onSelectImage);
     const showFilmstrip = hasFilmstripItems && filmstripOpen;
     const canLoadFull = (offersFullResolution || previewFailed) && !fullLoaded;
+    const hasNavigation = Boolean(
+      onPrevious || onNext || (position !== undefined && total !== undefined && total > 1),
+    );
     const hasMoreItems = Boolean(
       (isMobile &&
         (onOpenChatEdit ||
@@ -574,11 +603,10 @@ export const LightboxStage = forwardRef<LightboxStageHandle, LightboxStageProps>
       onSendToWorkflow ||
       onDescribe,
     );
-    const resolutionLabel = fullLoaded
-      ? t("Full")
-      : fullRequested
-        ? t("Loading original")
-        : t("Preview");
+    const hasCreativeRailGroup = Boolean(
+      (!isMobile && (onOpenChatEdit || onRemix || onOpenRedraw)) || hasMoreItems,
+    );
+    const hudTooltipPlacement = isMobile ? "bottom" : "left";
 
     return (
       <div
@@ -675,452 +703,423 @@ export const LightboxStage = forwardRef<LightboxStageHandle, LightboxStageProps>
           </div>
         </div>
 
-        {/* Subtle top gradient scrim so floating glass controls stay legible over bright images */}
-        <div className="image-detail__stage-scrim" aria-hidden="true" />
-
-        {/* Top-left floating counter, resolution status / full-res trigger, and filename */}
-        <div
-          className="image-detail__stage-meta"
-          data-lightbox-hud="true"
-          onPointerEnter={clearIdleTimer}
-          onPointerLeave={scheduleIdle}
-        >
-          {position !== undefined && total !== undefined && total > 0 && (
-            <span className="image-detail__stage-pill image-detail__stage-counter">
-              {position} / {total}
-            </span>
-          )}
-          {canLoadFull ? (
-            <Tooltip
-              label={t("Load full resolution · {size}", {
-                size: formatBytes(image.size),
-              })}
-              placement="bottom"
-            >
-              <button
-                type="button"
-                className="image-detail__stage-pill image-detail__stage-quality image-detail__stage-quality--interactive"
-                onClick={onRequestFull}
-                disabled={fullRequested}
-                aria-busy={fullRequested}
-                aria-label={t("Load full resolution, {size}", {
-                  size: formatBytes(image.size),
-                })}
-              >
-                {fullRequested ? (
-                  <LoaderCircle size={12} className="spin" aria-hidden="true" />
-                ) : (
-                  <Maximize2 size={12} aria-hidden="true" />
-                )}
-                <span>{resolutionLabel}</span>
-              </button>
-            </Tooltip>
-          ) : (
-            <span
-              className={`image-detail__stage-pill image-detail__stage-quality ${
-                fullLoaded ? "is-full" : ""
-              }`.trim()}
-            >
-              <span>{resolutionLabel}</span>
-            </span>
-          )}
-          {!isMobile && (
-            <span
-              className="image-detail__stage-pill image-detail__stage-filename"
-              title={fileName(image.path)}
-            >
-              {fileName(image.path)}
-            </span>
-          )}
-        </div>
-
-        {/* Top-right single-row floating toolbar */}
+        {/* Right-edge slim vertical HUD on desktop (compact top-right bar on mobile) */}
         <div
           className="image-detail__stage-hud"
           data-lightbox-hud="true"
-          onPointerEnter={clearIdleTimer}
-          onPointerLeave={scheduleIdle}
         >
-          {!isMobile && onOpenChatEdit && (
-            <Tooltip label={t("Chat edit")} placement="bottom">
+          <div
+            className="image-detail__stage-close"
+            onPointerEnter={clearIdleTimer}
+            onPointerLeave={scheduleIdle}
+          >
+            <Tooltip label={t("Close")} placement={hudTooltipPlacement}>
               <button
+                ref={closeButtonRef}
                 type="button"
-                className="image-detail__stage-action image-detail__stage-action--accent"
-                onClick={onOpenChatEdit}
-                aria-label={t("Chat edit")}
+                className="image-detail__stage-btn image-detail__stage-btn--close"
+                onClick={onClose}
+                disabled={deleting}
+                aria-label={t("Close image detail")}
               >
-                <MessagesSquare size={14} aria-hidden="true" />
-                <span>{t("Chat edit")}</span>
+                <X size={16} aria-hidden="true" />
               </button>
             </Tooltip>
-          )}
+          </div>
 
-          {!isMobile && onRemix && (
-            <Tooltip label={t("Remix in Studio")} placement="bottom">
-              <button
-                type="button"
-                className="image-detail__stage-action"
-                onClick={onRemix}
-                aria-label={t("Remix in Studio")}
-              >
-                <Sparkles size={14} aria-hidden="true" />
-                <span>{t("Remix")}</span>
-              </button>
-            </Tooltip>
-          )}
-
-          {!isMobile && onOpenRedraw && (
-            <Tooltip label={t("Region redraw")} placement="bottom">
-              <button
-                type="button"
-                className="image-detail__stage-action"
-                onClick={onOpenRedraw}
-                aria-label={t("Region redraw")}
-              >
-                <ScanFace size={14} aria-hidden="true" />
-                <span>{t("Region redraw")}</span>
-              </button>
-            </Tooltip>
-          )}
-
-          {hasMoreItems && (
-            <div
-              ref={moreContainerRef}
-              className="image-detail__more"
-              onBlur={handleMoreBlur}
+          <div
+            className="image-detail__stage-rail"
+            role="toolbar"
+            aria-label={t("Image actions")}
+            onPointerEnter={clearIdleTimer}
+            onPointerLeave={scheduleIdle}
+          >
+            <Tooltip
+              label={infoOpen ? t("Hide details") : t("Show details")}
+              placement={hudTooltipPlacement}
             >
-              <Tooltip label={t("More actions")} placement="bottom">
+              <button
+                type="button"
+                className={`image-detail__rail-btn image-detail__info-toggle ${
+                  infoOpen ? "is-active" : ""
+                }`.trim()}
+                onClick={onToggleInfo}
+                aria-pressed={infoOpen}
+                aria-keyshortcuts="I"
+                aria-label={t("Details")}
+              >
+                <Info size={16} aria-hidden="true" />
+              </button>
+            </Tooltip>
+
+            {!isMobile && fullscreenSupported && (
+              <Tooltip
+                label={isFullscreen ? t("Exit fullscreen") : t("Enter fullscreen")}
+                placement={hudTooltipPlacement}
+              >
                 <button
-                  ref={moreTriggerRef}
                   type="button"
-                  className={`image-detail__stage-btn ${
-                    moreMenuOpen ? "is-active" : ""
+                  className={`image-detail__rail-btn ${
+                    isFullscreen ? "is-active" : ""
                   }`.trim()}
-                  onClick={() => setMoreMenuOpen((open) => !open)}
-                  onKeyDown={handleMoreTriggerKeyDown}
-                  aria-haspopup="menu"
-                  aria-expanded={moreMenuOpen}
-                  aria-label={t("More actions")}
+                  onClick={onToggleFullscreen}
+                  aria-pressed={isFullscreen}
+                  aria-label={
+                    isFullscreen ? t("Exit fullscreen") : t("Enter fullscreen")
+                  }
                 >
-                  <Ellipsis size={16} aria-hidden="true" />
+                  {isFullscreen ? (
+                    <Minimize size={16} aria-hidden="true" />
+                  ) : (
+                    <Maximize size={16} aria-hidden="true" />
+                  )}
                 </button>
               </Tooltip>
-              {moreMenuOpen && (
-                <div
-                  className="image-detail__more-menu"
-                  role="menu"
-                  aria-label={t("More actions")}
+            )}
+
+            <span className="image-detail__rail-sep" aria-hidden="true" />
+
+            {onToggleFavorite && (
+              <Tooltip
+                label={
+                  image.favorite ? t("Remove from saved") : t("Save this image")
+                }
+                placement={hudTooltipPlacement}
+              >
+                <button
+                  type="button"
+                  className={`image-detail__rail-btn ${
+                    image.favorite ? "is-favorite" : ""
+                  }`.trim()}
+                  onClick={() => onToggleFavorite(image)}
+                  disabled={favoritePending}
+                  aria-busy={favoritePending}
+                  aria-pressed={image.favorite === true}
+                  aria-keyshortcuts="F"
+                  aria-label={
+                    image.favorite
+                      ? t("Remove from saved")
+                      : t("Save this image")
+                  }
                 >
-                  {isMobile && onOpenChatEdit && (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className="image-detail__more-item"
-                      onClick={() => {
-                        setMoreMenuOpen(false);
-                        onOpenChatEdit();
-                      }}
-                    >
-                      <MessagesSquare size={15} aria-hidden="true" />
-                      <span>{t("Chat edit")}</span>
-                    </button>
-                  )}
-                  {isMobile && onRemix && (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className="image-detail__more-item"
-                      onClick={() => {
-                        setMoreMenuOpen(false);
-                        onRemix();
-                      }}
-                    >
-                      <Sparkles size={15} aria-hidden="true" />
-                      <span>{t("Remix in Studio")}</span>
-                    </button>
-                  )}
-                  {isMobile && onOpenRedraw && (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className="image-detail__more-item"
-                      onClick={() => {
-                        setMoreMenuOpen(false);
-                        onOpenRedraw();
-                      }}
-                    >
-                      <ScanFace size={15} aria-hidden="true" />
-                      <span>{t("Region redraw")}</span>
-                    </button>
-                  )}
-                  {onSelectEditWorkflow &&
-                    editWorkflows.map((workflow) => {
-                      const label = serviceLabel(workflow.label, locale, t);
-                      return (
-                        <button
-                          key={workflow.id}
-                          type="button"
-                          role="menuitem"
-                          className="image-detail__more-item"
-                          disabled={sendingEdit !== null}
-                          aria-busy={sendingEdit === workflow.id}
-                          onClick={() => {
-                            setMoreMenuOpen(false);
-                            onSelectEditWorkflow(workflow.id);
-                          }}
-                        >
-                          {sendingEdit === workflow.id ? (
-                            <LoaderCircle
-                              size={15}
-                              className="spin"
-                              aria-hidden="true"
-                            />
-                          ) : workflow.canvas === "single-source-cutout" ? (
-                            <Scissors size={15} aria-hidden="true" />
-                          ) : (
-                            <ImagePlus size={15} aria-hidden="true" />
-                          )}
-                          <span>{label}</span>
-                        </button>
-                      );
-                    })}
-                  {onSendToWorkflow && (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className="image-detail__more-item"
-                      onClick={() => {
-                        setMoreMenuOpen(false);
-                        onSendToWorkflow();
-                      }}
-                    >
-                      <Wand2 size={15} aria-hidden="true" />
-                      <span>{t("Run in Workflows")}</span>
-                    </button>
-                  )}
-                  {onDescribe && (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className="image-detail__more-item"
-                      disabled={describing}
-                      aria-busy={describing}
-                      onClick={() => {
-                        setMoreMenuOpen(false);
-                        onDescribe();
-                      }}
-                    >
-                      {describing ? (
-                        <LoaderCircle
-                          size={15}
-                          className="spin"
-                          aria-hidden="true"
-                        />
-                      ) : (
-                        <MessageSquareText size={15} aria-hidden="true" />
-                      )}
-                      <span>{t("Describe this image")}</span>
-                    </button>
-                  )}
-                  {isMobile && fullscreenSupported && (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className="image-detail__more-item"
-                      onClick={() => {
-                        setMoreMenuOpen(false);
-                        onToggleFullscreen();
-                      }}
-                    >
-                      {isFullscreen ? (
-                        <Minimize size={15} aria-hidden="true" />
-                      ) : (
-                        <Maximize size={15} aria-hidden="true" />
-                      )}
-                      <span>
-                        {isFullscreen
-                          ? t("Exit fullscreen")
-                          : t("Enter fullscreen")}
-                      </span>
-                    </button>
-                  )}
-                  {isMobile && onRequestDelete && (
-                    <>
-                      <span
-                        className="image-detail__more-sep"
-                        role="separator"
-                      />
+                  <Heart size={16} aria-hidden="true" />
+                </button>
+              </Tooltip>
+            )}
+
+            <Tooltip label={t("Download original")} placement={hudTooltipPlacement}>
+              <a
+                className="image-detail__rail-btn"
+                href={image.urls.image}
+                download={fileName(image.path)}
+                aria-label={t("Download original")}
+              >
+                <Download size={16} aria-hidden="true" />
+              </a>
+            </Tooltip>
+
+            {!isMobile && onRequestDelete && (
+              <Tooltip label={t("Delete image")} placement={hudTooltipPlacement}>
+                <button
+                  type="button"
+                  className="image-detail__rail-btn image-detail__rail-btn--danger"
+                  onClick={onRequestDelete}
+                  disabled={deleting}
+                  aria-label={t("Delete image")}
+                  aria-keyshortcuts="Delete"
+                >
+                  <Trash2 size={16} aria-hidden="true" />
+                </button>
+              </Tooltip>
+            )}
+
+            {hasCreativeRailGroup && (
+              <span className="image-detail__rail-sep" aria-hidden="true" />
+            )}
+
+            {!isMobile && onOpenChatEdit && (
+              <Tooltip label={t("Chat edit")} placement={hudTooltipPlacement}>
+                <button
+                  type="button"
+                  className="image-detail__rail-btn"
+                  onClick={onOpenChatEdit}
+                  aria-label={t("Chat edit")}
+                >
+                  <MessagesSquare size={16} aria-hidden="true" />
+                </button>
+              </Tooltip>
+            )}
+
+            {!isMobile && onRemix && (
+              <Tooltip label={t("Remix in Studio")} placement={hudTooltipPlacement}>
+                <button
+                  type="button"
+                  className="image-detail__rail-btn"
+                  onClick={onRemix}
+                  aria-label={t("Remix in Studio")}
+                >
+                  <Sparkles size={16} aria-hidden="true" />
+                </button>
+              </Tooltip>
+            )}
+
+            {!isMobile && onOpenRedraw && (
+              <Tooltip label={t("Region redraw")} placement={hudTooltipPlacement}>
+                <button
+                  type="button"
+                  className="image-detail__rail-btn"
+                  onClick={onOpenRedraw}
+                  aria-label={t("Region redraw")}
+                >
+                  <ScanFace size={16} aria-hidden="true" />
+                </button>
+              </Tooltip>
+            )}
+
+            {hasMoreItems && (
+              <div
+                ref={moreContainerRef}
+                className="image-detail__more"
+                onBlur={handleMoreBlur}
+              >
+                <Tooltip label={t("More actions")} placement={hudTooltipPlacement}>
+                  <button
+                    ref={moreTriggerRef}
+                    type="button"
+                    className={`image-detail__rail-btn ${
+                      moreMenuOpen ? "is-active" : ""
+                    }`.trim()}
+                    onClick={() => setMoreMenuOpen((open) => !open)}
+                    onKeyDown={handleMoreTriggerKeyDown}
+                    aria-haspopup="menu"
+                    aria-expanded={moreMenuOpen}
+                    aria-label={t("More actions")}
+                  >
+                    <Ellipsis size={16} aria-hidden="true" />
+                  </button>
+                </Tooltip>
+                {moreMenuOpen && (
+                  <div
+                    className="image-detail__more-menu"
+                    role="menu"
+                    aria-label={t("More actions")}
+                  >
+                    {isMobile && onOpenChatEdit && (
                       <button
                         type="button"
                         role="menuitem"
-                        className="image-detail__more-item image-detail__more-item--danger"
-                        disabled={deleting}
+                        className="image-detail__more-item"
                         onClick={() => {
                           setMoreMenuOpen(false);
-                          onRequestDelete();
+                          onOpenChatEdit();
                         }}
                       >
-                        <Trash2 size={15} aria-hidden="true" />
-                        <span>{t("Delete image")}</span>
+                        <MessagesSquare size={15} aria-hidden="true" />
+                        <span>{t("Chat edit")}</span>
                       </button>
-                    </>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
-
-          {(!isMobile && (onOpenChatEdit || onRemix || onOpenRedraw)) ||
-          hasMoreItems ? (
-            <span className="image-detail__stage-sep" aria-hidden="true" />
-          ) : null}
-
-          {onToggleFavorite && (
-            <Tooltip
-              label={
-                image.favorite ? t("Remove from saved") : t("Save this image")
-              }
-              placement="bottom"
-            >
-              <button
-                type="button"
-                className={`image-detail__stage-btn ${
-                  image.favorite ? "is-favorite" : ""
-                }`.trim()}
-                onClick={() => onToggleFavorite(image)}
-                disabled={favoritePending}
-                aria-busy={favoritePending}
-                aria-pressed={image.favorite === true}
-                aria-keyshortcuts="F"
-                aria-label={
-                  image.favorite
-                    ? t("Remove from saved")
-                    : t("Save this image")
-                }
-              >
-                <Heart size={16} aria-hidden="true" />
-              </button>
-            </Tooltip>
-          )}
-
-          <Tooltip label={t("Download original")} placement="bottom">
-            <a
-              className="image-detail__stage-btn"
-              href={image.urls.image}
-              download={fileName(image.path)}
-              aria-label={t("Download original")}
-            >
-              <Download size={16} aria-hidden="true" />
-            </a>
-          </Tooltip>
-
-          {!isMobile && onRequestDelete && (
-            <Tooltip label={t("Delete image")} placement="bottom">
-              <button
-                type="button"
-                className="image-detail__stage-btn image-detail__stage-btn--danger"
-                onClick={onRequestDelete}
-                disabled={deleting}
-                aria-label={t("Delete image")}
-                aria-keyshortcuts="Delete"
-              >
-                <Trash2 size={16} aria-hidden="true" />
-              </button>
-            </Tooltip>
-          )}
-
-          <Tooltip
-            label={infoOpen ? t("Hide details") : t("Show details")}
-            placement="bottom"
-          >
-            <button
-              type="button"
-              className={`image-detail__stage-btn image-detail__info-toggle ${
-                infoOpen ? "is-active" : ""
-              }`.trim()}
-              onClick={onToggleInfo}
-              aria-pressed={infoOpen}
-              aria-keyshortcuts="I"
-              aria-label={t("Details")}
-            >
-              <Info size={16} aria-hidden="true" />
-            </button>
-          </Tooltip>
-
-          {!isMobile && fullscreenSupported && (
-            <Tooltip
-              label={isFullscreen ? t("Exit fullscreen") : t("Enter fullscreen")}
-              placement="bottom"
-            >
-              <button
-                type="button"
-                className="image-detail__stage-btn"
-                onClick={onToggleFullscreen}
-                aria-pressed={isFullscreen}
-                aria-label={
-                  isFullscreen ? t("Exit fullscreen") : t("Enter fullscreen")
-                }
-              >
-                {isFullscreen ? (
-                  <Minimize size={16} aria-hidden="true" />
-                ) : (
-                  <Maximize size={16} aria-hidden="true" />
+                    )}
+                    {isMobile && onRemix && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="image-detail__more-item"
+                        onClick={() => {
+                          setMoreMenuOpen(false);
+                          onRemix();
+                        }}
+                      >
+                        <Sparkles size={15} aria-hidden="true" />
+                        <span>{t("Remix in Studio")}</span>
+                      </button>
+                    )}
+                    {isMobile && onOpenRedraw && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="image-detail__more-item"
+                        onClick={() => {
+                          setMoreMenuOpen(false);
+                          onOpenRedraw();
+                        }}
+                      >
+                        <ScanFace size={15} aria-hidden="true" />
+                        <span>{t("Region redraw")}</span>
+                      </button>
+                    )}
+                    {onSelectEditWorkflow &&
+                      editWorkflows.map((workflow) => {
+                        const label = serviceLabel(workflow.label, locale, t);
+                        return (
+                          <button
+                            key={workflow.id}
+                            type="button"
+                            role="menuitem"
+                            className="image-detail__more-item"
+                            disabled={sendingEdit !== null}
+                            aria-busy={sendingEdit === workflow.id}
+                            onClick={() => {
+                              setMoreMenuOpen(false);
+                              onSelectEditWorkflow(workflow.id);
+                            }}
+                          >
+                            {sendingEdit === workflow.id ? (
+                              <LoaderCircle
+                                size={15}
+                                className="spin"
+                                aria-hidden="true"
+                              />
+                            ) : workflow.canvas === "single-source-cutout" ? (
+                              <Scissors size={15} aria-hidden="true" />
+                            ) : (
+                              <ImagePlus size={15} aria-hidden="true" />
+                            )}
+                            <span>{label}</span>
+                          </button>
+                        );
+                      })}
+                    {onSendToWorkflow && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="image-detail__more-item"
+                        onClick={() => {
+                          setMoreMenuOpen(false);
+                          onSendToWorkflow();
+                        }}
+                      >
+                        <Wand2 size={15} aria-hidden="true" />
+                        <span>{t("Run in Workflows")}</span>
+                      </button>
+                    )}
+                    {onDescribe && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="image-detail__more-item"
+                        disabled={describing}
+                        aria-busy={describing}
+                        onClick={() => {
+                          setMoreMenuOpen(false);
+                          onDescribe();
+                        }}
+                      >
+                        {describing ? (
+                          <LoaderCircle
+                            size={15}
+                            className="spin"
+                            aria-hidden="true"
+                          />
+                        ) : (
+                          <MessageSquareText size={15} aria-hidden="true" />
+                        )}
+                        <span>{t("Describe this image")}</span>
+                      </button>
+                    )}
+                    {isMobile && fullscreenSupported && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="image-detail__more-item"
+                        onClick={() => {
+                          setMoreMenuOpen(false);
+                          onToggleFullscreen();
+                        }}
+                      >
+                        {isFullscreen ? (
+                          <Minimize size={15} aria-hidden="true" />
+                        ) : (
+                          <Maximize size={15} aria-hidden="true" />
+                        )}
+                        <span>
+                          {isFullscreen
+                            ? t("Exit fullscreen")
+                            : t("Enter fullscreen")}
+                        </span>
+                      </button>
+                    )}
+                    {isMobile && onRequestDelete && (
+                      <>
+                        <span
+                          className="image-detail__more-sep"
+                          role="separator"
+                        />
+                        <button
+                          type="button"
+                          role="menuitem"
+                          className="image-detail__more-item image-detail__more-item--danger"
+                          disabled={deleting}
+                          onClick={() => {
+                            setMoreMenuOpen(false);
+                            onRequestDelete();
+                          }}
+                        >
+                          <Trash2 size={15} aria-hidden="true" />
+                          <span>{t("Delete image")}</span>
+                        </button>
+                      </>
+                    )}
+                  </div>
                 )}
-              </button>
-            </Tooltip>
-          )}
-
-          <Tooltip label={t("Close")} placement="bottom">
-            <button
-              ref={closeButtonRef}
-              type="button"
-              className="image-detail__stage-btn"
-              onClick={onClose}
-              disabled={deleting}
-              aria-label={t("Close image detail")}
-            >
-              <X size={16} aria-hidden="true" />
-            </button>
-          </Tooltip>
+              </div>
+            )}
+          </div>
         </div>
 
-        {/* Floating left / right edge navigation arrows (available in both split and immersion modes) */}
-        {onPrevious && (
-          <button
-            type="button"
-            data-lightbox-hud="true"
-            className="image-detail__stage-nav image-detail__stage-nav--prev"
-            onClick={onPrevious}
-            onPointerEnter={clearIdleTimer}
-            onPointerLeave={scheduleIdle}
-            aria-label={t("Previous image")}
-          >
-            <ChevronLeft size={20} aria-hidden="true" />
-          </button>
-        )}
-        {onNext && (
-          <button
-            type="button"
-            data-lightbox-hud="true"
-            className="image-detail__stage-nav image-detail__stage-nav--next"
-            onClick={onNext}
-            onPointerEnter={clearIdleTimer}
-            onPointerLeave={scheduleIdle}
-            aria-label={t("Next image")}
-          >
-            <ChevronRight size={20} aria-hidden="true" />
-          </button>
-        )}
-
-        {/* Bottom floating draft promote bar + zoom pill + optional filmstrip */}
+        {/* Bottom unified floating dock: navigation + zoom + opt-in original + optional filmstrip */}
         <div
           className="image-detail__stage-bottom"
           data-lightbox-hud="true"
-          onPointerEnter={clearIdleTimer}
-          onPointerLeave={scheduleIdle}
         >
-          {draftPromote}
-          <div className="lightbox-zoom-bar" role="toolbar" aria-label={t("Zoom controls")}>
+          {draftPromote && (
+            <div
+              onPointerEnter={clearIdleTimer}
+              onPointerLeave={scheduleIdle}
+            >
+              {draftPromote}
+            </div>
+          )}
+          <div
+            className="lightbox-zoom-bar"
+            role="toolbar"
+            aria-label={t("Zoom controls")}
+            onPointerEnter={clearIdleTimer}
+            onPointerLeave={scheduleIdle}
+          >
+            {hasNavigation && (
+              <>
+                <Tooltip label={t("Previous image")} placement="top">
+                  <button
+                    type="button"
+                    className="lightbox-zoom-bar__btn image-detail__stage-nav image-detail__stage-nav--prev"
+                    onClick={onPrevious ?? undefined}
+                    disabled={!onPrevious}
+                    aria-label={t("Previous image")}
+                    aria-keyshortcuts="ArrowLeft"
+                  >
+                    <ChevronLeft size={15} aria-hidden="true" />
+                  </button>
+                </Tooltip>
+                {position !== undefined && total !== undefined && total > 0 && (
+                  <span className="lightbox-zoom-bar__counter image-detail__stage-counter">
+                    {position} / {total}
+                  </span>
+                )}
+                <Tooltip label={t("Next image")} placement="top">
+                  <button
+                    type="button"
+                    className="lightbox-zoom-bar__btn image-detail__stage-nav image-detail__stage-nav--next"
+                    onClick={onNext ?? undefined}
+                    disabled={!onNext}
+                    aria-label={t("Next image")}
+                    aria-keyshortcuts="ArrowRight"
+                  >
+                    <ChevronRight size={15} aria-hidden="true" />
+                  </button>
+                </Tooltip>
+                <span className="lightbox-zoom-bar__sep" aria-hidden="true" />
+              </>
+            )}
+
             <Tooltip label={t("Zoom out")} placement="top">
               <button
                 type="button"
@@ -1163,12 +1162,10 @@ export const LightboxStage = forwardRef<LightboxStageHandle, LightboxStageProps>
               </button>
             </Tooltip>
 
-            <span className="lightbox-zoom-bar__sep" aria-hidden="true" />
-
             <Tooltip label={t("Actual size (1:1)")} placement="top">
               <button
                 type="button"
-                className={`lightbox-zoom-bar__chip ${
+                className={`lightbox-zoom-bar__chip lightbox-zoom-bar__chip--actual ${
                   isActualSize ? "is-active" : ""
                 }`.trim()}
                 onClick={() => toggleActualSize()}
@@ -1180,17 +1177,58 @@ export const LightboxStage = forwardRef<LightboxStageHandle, LightboxStageProps>
               </button>
             </Tooltip>
 
-            {isZoomed && (
-              <Tooltip label={t("Reset zoom")} placement="top">
-                <button
-                  type="button"
-                  className="lightbox-zoom-bar__btn"
-                  onClick={resetZoom}
-                  aria-label={t("Reset zoom")}
-                >
-                  <RotateCcw size={13} aria-hidden="true" />
-                </button>
-              </Tooltip>
+            {(canLoadFull || fullLoaded) && (
+              <>
+                <span className="lightbox-zoom-bar__sep" aria-hidden="true" />
+                {canLoadFull ? (
+                  <Tooltip
+                    label={t("Load full resolution · {size}", {
+                      size: formatBytes(image.size),
+                    })}
+                    placement="top"
+                  >
+                    <button
+                      type="button"
+                      className={`lightbox-zoom-bar__chip lightbox-zoom-bar__original ${
+                        isZoomed && !fullRequested ? "is-hinted" : ""
+                      }`.trim()}
+                      onClick={onRequestFull}
+                      disabled={fullRequested}
+                      aria-busy={fullRequested}
+                      aria-keyshortcuts="O"
+                      aria-label={t("Load full resolution, {size}", {
+                        size: formatBytes(image.size),
+                      })}
+                    >
+                      {fullRequested ? (
+                        <LoaderCircle
+                          size={12}
+                          className="spin"
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        <Maximize2 size={12} aria-hidden="true" />
+                      )}
+                      <span>
+                        {fullRequested ? t("Loading original") : t("Full")}
+                      </span>
+                      {!fullRequested && image.size != null && image.size > 0 && (
+                        <span className="lightbox-zoom-bar__size">
+                          {formatBytes(image.size)}
+                        </span>
+                      )}
+                    </button>
+                  </Tooltip>
+                ) : (
+                  <span
+                    className="lightbox-zoom-bar__badge is-full"
+                    title={t("Showing the original file")}
+                  >
+                    <Check size={12} aria-hidden="true" />
+                    <span>{t("Full")}</span>
+                  </span>
+                )}
+              </>
             )}
 
             {hasFilmstripItems && (
@@ -1222,11 +1260,16 @@ export const LightboxStage = forwardRef<LightboxStageHandle, LightboxStageProps>
           </div>
 
           {showFilmstrip && items && onSelectImage && (
-            <LightboxFilmstrip
-              items={items}
-              activeId={image.id}
-              onSelect={onSelectImage}
-            />
+            <div
+              onPointerEnter={clearIdleTimer}
+              onPointerLeave={scheduleIdle}
+            >
+              <LightboxFilmstrip
+                items={items}
+                activeId={image.id}
+                onSelect={onSelectImage}
+              />
+            </div>
           )}
         </div>
       </div>

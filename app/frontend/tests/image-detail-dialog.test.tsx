@@ -796,7 +796,7 @@ describe("Image detail dialog", () => {
     harness.unmount();
   });
 
-  it("supports zoom controls, keyboard zoom shortcuts, and auto-loads original resolution on zoom", async () => {
+  it("supports zoom controls without auto-loading the original image, and loads it on demand or via O", async () => {
     const harness = render(drawer());
     await harness.act(async () => {
       await Promise.resolve();
@@ -806,11 +806,13 @@ describe("Image detail dialog", () => {
     const readout = () =>
       overlay().querySelector<HTMLButtonElement>(".lightbox-zoom-bar__readout");
 
+    expect(document.documentElement.classList.contains("modal-open")).toBe(true);
+    expect(document.body.classList.contains("modal-open")).toBe(true);
     expect(stage.dataset.zoomed).toBe("false");
     expect(readout()?.textContent).toBe("Fit");
     expect(overlay().querySelector(".viewer__layer--full")).toBeNull();
 
-    // Zoom in via '+' shortcut triggers zoomed state and auto-requests full resolution
+    // Zoom in via '+' shortcut stays on the preview to save bandwidth
     await harness.act(() => {
       document.dispatchEvent(
         new KeyboardEvent("keydown", { key: "+", bubbles: true }),
@@ -818,7 +820,16 @@ describe("Image detail dialog", () => {
     });
     expect(stage.dataset.zoomed).toBe("true");
     expect(readout()?.textContent).not.toBe("Fit");
-    expect(overlay().querySelector(".viewer__layer--full")).not.toBeNull();
+    expect(overlay().querySelector(".viewer__layer--full")).toBeNull();
+
+    // Clicking 1:1 button toggles actual-pixel zoom without auto-fetching full res
+    await harness.act(() => {
+      overlay()
+        .querySelector<HTMLButtonElement>('button[aria-label="Actual size (1:1)"]')
+        ?.click();
+    });
+    expect(stage.dataset.zoomed).toBe("true");
+    expect(overlay().querySelector(".viewer__layer--full")).toBeNull();
 
     // Pressing '0' resets back to Fit
     await harness.act(() => {
@@ -829,17 +840,75 @@ describe("Image detail dialog", () => {
     expect(stage.dataset.zoomed).toBe("false");
     expect(readout()?.textContent).toBe("Fit");
 
-    // Clicking 1:1 button toggles actual-pixel zoom
+    // Pressing 'o' explicitly loads the original full-resolution image
     await harness.act(() => {
-      overlay()
-        .querySelector<HTMLButtonElement>('button[aria-label="Actual size (1:1)"]')
-        ?.click();
+      document.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "o", bubbles: true }),
+      );
     });
-    expect(stage.dataset.zoomed).toBe("true");
+    expect(overlay().querySelector(".viewer__layer--full")).not.toBeNull();
+
     harness.unmount();
+    expect(document.documentElement.classList.contains("modal-open")).toBe(false);
+    expect(document.body.classList.contains("modal-open")).toBe(false);
   });
 
-  it("renders a toggleable filmstrip and selects sibling images while preloading neighbors", async () => {
+  it("auto-hides controls on idle, toggles them via H, and keeps arrow browsing quiet", async () => {
+    vi.useFakeTimers();
+    const next = vi.fn();
+    const harness = render(
+      <ImageDetailDrawer
+        image={record}
+        onClose={() => {}}
+        onDeleted={() => {}}
+        onNotify={() => {}}
+        onNext={next}
+        position={1}
+        total={3}
+      />,
+    );
+    await harness.act(async () => {
+      await Promise.resolve();
+    });
+
+    const stage = overlay().querySelector<HTMLElement>(".image-detail__stage")!;
+    expect(stage.dataset.hudIdle).toBe("false");
+
+    // Auto-hide works immediately on open because initial focus stays on the dialog, not a HUD button
+    await harness.act(() => {
+      vi.advanceTimersByTime(1900);
+    });
+    expect(stage.dataset.hudIdle).toBe("true");
+
+    // Arrow browsing keeps hidden HUD out of the way
+    await harness.act(() => {
+      document.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }),
+      );
+    });
+    expect(next).toHaveBeenCalledOnce();
+    expect(stage.dataset.hudIdle).toBe("true");
+
+    // Pressing 'h' reveals controls immediately, and pressing 'h' again hides them
+    await harness.act(() => {
+      document.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "h", bubbles: true }),
+      );
+    });
+    expect(stage.dataset.hudIdle).toBe("false");
+
+    await harness.act(() => {
+      document.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "h", bubbles: true }),
+      );
+    });
+    expect(stage.dataset.hudIdle).toBe("true");
+
+    harness.unmount();
+    vi.useRealTimers();
+  });
+
+  it("keeps the filmstrip collapsed by default and toggles it via G/T", async () => {
     const second: ImageRecord = {
       ...record,
       id: "def456",
@@ -867,6 +936,14 @@ describe("Image detail dialog", () => {
       await Promise.resolve();
     });
 
+    expect(overlay().querySelector(".lightbox-filmstrip")).toBeNull();
+
+    // Pressing 'g' opens the filmstrip
+    await harness.act(() => {
+      document.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "g", bubbles: true }),
+      );
+    });
     const options = overlay().querySelectorAll<HTMLButtonElement>(
       ".lightbox-filmstrip__item",
     );
@@ -883,20 +960,13 @@ describe("Image detail dialog", () => {
     });
     expect(selectImage).toHaveBeenCalledWith(second);
 
-    // Pressing 't' hides the filmstrip; pressing 'g' restores it
+    // Pressing 't' hides the filmstrip again
     await harness.act(() => {
       document.dispatchEvent(
         new KeyboardEvent("keydown", { key: "t", bubbles: true }),
       );
     });
     expect(overlay().querySelector(".lightbox-filmstrip")).toBeNull();
-
-    await harness.act(() => {
-      document.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "g", bubbles: true }),
-      );
-    });
-    expect(overlay().querySelector(".lightbox-filmstrip")).not.toBeNull();
     harness.unmount();
   });
 

@@ -1116,9 +1116,6 @@ const EN_US = {
   "Depth {depth}": "Depth {depth}",
   "Recent creations": "Recent creations",
   "Recent": "Recent",
-  "Start creating": "Start creating",
-  "Enter a prompt to generate your first image. New renders appear here live.":
-    "Enter a prompt to generate your first image. New renders appear here live.",
   "Try an idea": "Try an idea",
   "Editorial portrait in soft window light, 85mm film grain":
     "Editorial portrait in soft window light, 85mm film grain",
@@ -1148,6 +1145,7 @@ const EN_US = {
   "About Workflows": "About Workflows",
   "Switch language": "Switch language",
   "Zoom controls": "Zoom controls",
+  "Image actions": "Image actions",
   "Fit to screen": "Fit to screen",
   "Natural": "Natural",
   "Square": "Square",
@@ -1172,6 +1170,7 @@ const EN_US = {
   "Actual size (1:1) / quick zoom": "Actual size (1:1) / quick zoom",
   "Toggle details panel": "Toggle details panel",
   "Toggle filmstrip": "Toggle filmstrip",
+  "Toggle viewer controls": "Toggle viewer controls",
   "Save / unsave image": "Save / unsave image",
   "Delete focused image": "Delete focused image",
   "Move across cards": "Move across cards",
@@ -2259,9 +2258,6 @@ const ZH_CN: Record<MessageKey, string> = {
   "Depth {depth}": "第 {depth} 层",
   "Recent creations": "最近创作",
   "Recent": "最近",
-  "Start creating": "开始创作",
-  "Enter a prompt to generate your first image. New renders appear here live.":
-    "输入提示词生成你的第一张画面，新渲染结果将实时出现在这里。",
   "Try an idea": "试试灵感示例",
   "Editorial portrait in soft window light, 85mm film grain":
     "柔和窗光下的杂志感人像，85mm 胶片颗粒质感",
@@ -2291,6 +2287,7 @@ const ZH_CN: Record<MessageKey, string> = {
   "About Workflows": "工作流说明",
   "Switch language": "切换语言",
   "Zoom controls": "缩放控制",
+  "Image actions": "图像操作",
   "Fit to screen": "适配画面",
   "Natural": "原比例",
   "Square": "方形",
@@ -2315,6 +2312,7 @@ const ZH_CN: Record<MessageKey, string> = {
   "Actual size (1:1) / quick zoom": "原始像素 / 快速缩放",
   "Toggle details panel": "显示或隐藏详情栏",
   "Toggle filmstrip": "显示或隐藏缩略图条",
+  "Toggle viewer controls": "显示或隐藏控制栏",
   "Save / unsave image": "收藏或取消收藏",
   "Delete focused image": "删除当前图片",
   "Move across cards": "方向键切换卡片",

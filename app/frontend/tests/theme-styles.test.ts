@@ -34,7 +34,10 @@ describe("shared theme styles", () => {
 
   it("uses the workbench layout without overriding the shared visual tokens", () => {
     expect(styles).toMatch(
-      /\.composer\[data-workbench="true"\]\s*\{[^}]*grid-template-areas:\s*"topbar topbar"\s*"canvas feed"\s*"inspector feed"/s,
+      /\.composer\[data-workbench="true"\]\s*\{[^}]*grid-template-areas:\s*"topbar topbar"\s*"canvas inspector"\s*"feed inspector"/s,
+    );
+    expect(styles).toMatch(
+      /\.composer\[data-workbench="true"\]\[data-feed-empty="true"\],\s*\.composer\[data-workbench="true"\]\[data-feed-open="false"\]\s*\{[^}]*grid-template-areas:\s*"topbar topbar"\s*"canvas inspector"/s,
     );
     expect(styles).not.toContain('"program"');
     expect(styles).not.toContain("--studio-light-paper:");
@@ -349,7 +352,13 @@ describe("shared theme styles", () => {
 
   it("renders Gallery detail drawer as a floating glass overlay with scrollable sections", () => {
     expect(styles).toMatch(
-      /\.image-detail\s*\{[^}]*display:\s*block;[^}]*width:\s*100vw;[^}]*height:\s*100dvh/s,
+      /html\.modal-open,\s*body\.modal-open\s*\{[^}]*overflow:\s*hidden/s,
+    );
+    expect(styles).toMatch(
+      /\.lightbox\s*\{[^}]*width:\s*100%;[^}]*height:\s*100%;[^}]*overflow:\s*hidden/s,
+    );
+    expect(styles).toMatch(
+      /\.image-detail\s*\{[^}]*display:\s*block;[^}]*width:\s*100%;[^}]*height:\s*100%/s,
     );
     expect(styles).toMatch(
       /\.image-detail__drawer\s*\{[^}]*position:\s*absolute;[^}]*backdrop-filter:\s*blur\(/s,

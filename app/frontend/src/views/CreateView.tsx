@@ -1,7 +1,8 @@
 import {
   CircleAlert,
-  PanelRightClose,
-  PanelRightOpen,
+  PanelBottomClose,
+  PanelBottomOpen,
+  SlidersHorizontal,
   Sparkles,
   X,
 } from "lucide-react";
@@ -275,7 +276,7 @@ function CreateViewComponent({
     inspector;
   const [feedOpen, setFeedOpen] = useState<boolean>(true);
   const [promptExpanded, setPromptExpanded] = useState<boolean>(false);
-  const [feedEmpty, setFeedEmpty] = useState(false);
+  const [feedEmpty, setFeedEmpty] = useState<boolean>(true);
 
   const toggleInspector = useCallback(() => {
     setPromptExpanded(false);
@@ -1693,6 +1694,20 @@ function CreateViewComponent({
     ? activeParamTab
     : (visibleParamTabs[0]?.id ?? "sampling");
   const allParamsExpanded = allVisibleSettingsOpen && showAllParamTabs;
+  const activeModelLabel =
+    dockModelOptions.find((item) => item.value === dockEffectiveModel)?.label ??
+    dockEffectiveModel;
+  const activeSizeChoice = sizeChoices.find(
+    (choice) => choice.value === sizeKey(values.width, values.height),
+  );
+  const collapsedSummaryText = [
+    activeModelLabel,
+    matchedModelPreset ? c(matchedModelPreset.label) : null,
+    dockShowFraming ? activeSizeChoice?.label : null,
+    finalSize ? `${finalSize.width} × ${finalSize.height}` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
   const pickStarter = useCallback((starter: string) => {
     setField("prompt", starter);
@@ -1770,30 +1785,32 @@ function CreateViewComponent({
               onMenuButtonKeyDown: recipeMenu.onTriggerKeyDown,
             }}
             trailing={
-              <button
-                type="button"
-                className={`button button--secondary recipe-bar__feed-toggle ${feedOpen ? "is-active" : ""}`}
-                aria-expanded={feedOpen}
-                aria-controls="composer-feed"
-                aria-label={c(
-                  feedOpen
-                    ? "Hide recent creations"
-                    : "Show recent creations",
-                )}
-                title={c(
-                  feedOpen
-                    ? "Hide recent creations"
-                    : "Show recent creations",
-                )}
-                onClick={() => setFeedOpen((open) => !open)}
-              >
-                {feedOpen ? (
-                  <PanelRightClose size={15} aria-hidden="true" />
-                ) : (
-                  <PanelRightOpen size={15} aria-hidden="true" />
-                )}
-                <span>{c("Recent creations")}</span>
-              </button>
+              !feedEmpty ? (
+                <button
+                  type="button"
+                  className={`button button--secondary recipe-bar__feed-toggle ${feedOpen ? "is-active" : ""}`}
+                  aria-expanded={feedOpen}
+                  aria-controls="composer-feed"
+                  aria-label={c(
+                    feedOpen
+                      ? "Hide recent creations"
+                      : "Show recent creations",
+                  )}
+                  title={c(
+                    feedOpen
+                      ? "Hide recent creations"
+                      : "Show recent creations",
+                  )}
+                  onClick={() => setFeedOpen((open) => !open)}
+                >
+                  {feedOpen ? (
+                    <PanelBottomClose size={15} aria-hidden="true" />
+                  ) : (
+                    <PanelBottomOpen size={15} aria-hidden="true" />
+                  )}
+                  <span>{c("Recent creations")}</span>
+                </button>
+              ) : undefined
             }
             displayName={recipeDisplayName}
             text={c}
@@ -1915,6 +1932,7 @@ function CreateViewComponent({
             expanded={promptExpanded}
             handlePromptPaste={handlePromptPaste}
             locale={locale}
+            onPickStarter={pickStarter}
             onQueueEachLineChange={onQueueEachLineChange}
             onQuickSubmit={() => formRef.current?.requestSubmit()}
             onToggleExpanded={() => setPromptExpanded((open) => !open)}
@@ -1934,6 +1952,130 @@ function CreateViewComponent({
             triggerBuckets={triggerBuckets}
             values={values}
           />
+
+          {descriptionDialog.open && (
+            <ImageDescriptionPanel
+              session={descriptionDialog}
+              hasPrompt={Boolean(values.prompt.trim())}
+              maxPromptLength={limits?.max_prompt_length}
+              onClose={() => {
+                setDescriptionDialog((current) => ({
+                  ...current,
+                  open: false,
+                }));
+                window.requestAnimationFrame(() => {
+                  formRef.current
+                    ?.querySelector<HTMLButtonElement>(".button--describe")
+                    ?.focus();
+                });
+              }}
+              onFile={(file) => void describeFile(file)}
+              onDescriptionChange={(description) =>
+                setDescriptionDialog((current) => ({ ...current, description }))
+              }
+              onRetry={() => {
+                if (descriptionDialog.file) {
+                  void describeFile(descriptionDialog.file);
+                }
+              }}
+              onUse={useImageDescription}
+            />
+          )}
+
+          {serviceWarning && (
+            <p className="composer__service-note" role="status">
+              <CircleAlert size={15} aria-hidden="true" />
+              {serviceWarning}
+            </p>
+          )}
+
+          {configurationError ||
+          (attempted && !validation.payload) ||
+          submitError ? (
+            <div className="composer__error-summary" role="alert">
+              <CircleAlert size={17} aria-hidden="true" />
+              <span>
+                {configurationError ??
+                  submitError ??
+                  Object.values(validation.errors)[0] ??
+                  c("Review the highlighted fields before generating.")}
+              </span>
+            </div>
+          ) : null}
+
+          {!inspectorOpen && collapsedSummaryText && (
+            <button
+              type="button"
+              className="composer__summary-strip"
+              onClick={toggleInspector}
+              aria-controls="composer-inspector"
+            >
+              <SlidersHorizontal size={13} aria-hidden="true" />
+              <span className="composer__summary-strip__text">
+                {collapsedSummaryText}
+              </span>
+            </button>
+          )}
+
+          <ComposerFooter
+            activeWorkflow={activeWorkflow}
+            anyEditUploadBusy={anyEditUploadBusy}
+            c={c}
+            defaults={defaults}
+            descriptionDialog={descriptionDialog}
+            draftOnly={draftOnly}
+            inspectorOpen={inspectorOpen}
+            locale={locale}
+            onToggleInspector={toggleInspector}
+            promptQueue={promptQueue}
+            promptQueueOverLimit={promptQueueOverLimit}
+            queueEachLine={queueEachLine}
+            repeatCount={repeatCount}
+            setDescriptionDialog={setDescriptionDialog}
+            setRepeatCount={setRepeatCount}
+            structureUploadBusy={structureUploadBusy}
+            styleReferenceUploadBusy={styleReferenceUploadBusy}
+            submitting={submitting}
+          />
+          </div>
+        </section>
+
+        <aside
+          id="composer-inspector"
+          className="composer__rail"
+          aria-label={c("Generation settings")}
+          aria-hidden={!inspectorOpen || promptExpanded || undefined}
+        >
+          <div className="inspector-heading">
+            <h2>{c("Parameters")}</h2>
+            <div className="inspector-heading__actions">
+              <button
+                type="button"
+                className="advanced__toggle"
+                onClick={() => {
+                  if (allParamsExpanded) {
+                    setShowAllParamTabs(false);
+                    setOpenSettings(new Set());
+                  } else {
+                    setShowAllParamTabs(true);
+                    setOpenSettings(new Set(visibleSettingsGroups));
+                  }
+                }}
+                aria-expanded={allParamsExpanded}
+                aria-controls="advanced-controls"
+              >
+                {c(allParamsExpanded ? "Collapse all" : "Expand all")}
+              </button>
+              <button
+                type="button"
+                className="icon-button icon-button--quiet inspector-heading__close"
+                aria-label={c("Close")}
+                onClick={() => setInspectorOpen(false)}
+              >
+                <X size={16} aria-hidden="true" />
+              </button>
+            </div>
+          </div>
 
           <div className="composer__core-bar">
             <div className="composer__core-models">
@@ -2050,145 +2192,37 @@ function CreateViewComponent({
             </div>
           </div>
 
-          {descriptionDialog.open && (
-            <ImageDescriptionPanel
-              session={descriptionDialog}
-              hasPrompt={Boolean(values.prompt.trim())}
-              maxPromptLength={limits?.max_prompt_length}
-              onClose={() => {
-                setDescriptionDialog((current) => ({
-                  ...current,
-                  open: false,
-                }));
-                window.requestAnimationFrame(() => {
-                  formRef.current
-                    ?.querySelector<HTMLButtonElement>(".button--describe")
-                    ?.focus();
-                });
-              }}
-              onFile={(file) => void describeFile(file)}
-              onDescriptionChange={(description) =>
-                setDescriptionDialog((current) => ({ ...current, description }))
-              }
-              onRetry={() => {
-                if (descriptionDialog.file) {
-                  void describeFile(descriptionDialog.file);
-                }
-              }}
-              onUse={useImageDescription}
-            />
+          {visibleParamTabs.length > 1 && (
+            <div className="inspector-tabs-bar">
+              <div
+                className="inspector-tabs"
+                role="tablist"
+                aria-label={c("Parameter groups")}
+              >
+                {visibleParamTabs.map((tab) => {
+                  const selected = !showAllParamTabs && effectiveParamTab === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={selected}
+                      className={`inspector-tab ${selected ? "is-active" : ""}`}
+                      onClick={() => selectParamTab(tab.id)}
+                    >
+                      <span>{c(tab.label)}</span>
+                      {tab.count > 0 && (
+                        <span className="inspector-tab__count" aria-hidden="true">
+                          {tab.count}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           )}
 
-          {serviceWarning && (
-            <p className="composer__service-note" role="status">
-              <CircleAlert size={15} aria-hidden="true" />
-              {serviceWarning}
-            </p>
-          )}
-
-          {configurationError ||
-          (attempted && !validation.payload) ||
-          submitError ? (
-            <div className="composer__error-summary" role="alert">
-              <CircleAlert size={17} aria-hidden="true" />
-              <span>
-                {configurationError ??
-                  submitError ??
-                  Object.values(validation.errors)[0] ??
-                  c("Review the highlighted fields before generating.")}
-              </span>
-            </div>
-          ) : null}
-
-          <ComposerFooter
-            activeWorkflow={activeWorkflow}
-            anyEditUploadBusy={anyEditUploadBusy}
-            c={c}
-            defaults={defaults}
-            descriptionDialog={descriptionDialog}
-            draftOnly={draftOnly}
-            inspectorOpen={inspectorOpen}
-            locale={locale}
-            onToggleInspector={toggleInspector}
-            promptQueue={promptQueue}
-            promptQueueOverLimit={promptQueueOverLimit}
-            queueEachLine={queueEachLine}
-            repeatCount={repeatCount}
-            setDescriptionDialog={setDescriptionDialog}
-            setRepeatCount={setRepeatCount}
-            structureUploadBusy={structureUploadBusy}
-            styleReferenceUploadBusy={styleReferenceUploadBusy}
-            submitting={submitting}
-          />
-          </div>
-        </section>
-
-        <aside
-          id="composer-inspector"
-          className="composer__rail"
-          aria-label={c("Generation settings")}
-          aria-hidden={!inspectorOpen || promptExpanded || undefined}
-        >
-          <div className="inspector-heading">
-            <div className="inspector-heading__lead">
-              <h2>{c("Parameters")}</h2>
-              {visibleParamTabs.length > 1 && (
-                <div
-                  className="inspector-tabs"
-                  role="tablist"
-                  aria-label={c("Parameter groups")}
-                >
-                  {visibleParamTabs.map((tab) => {
-                    const selected = !showAllParamTabs && effectiveParamTab === tab.id;
-                    return (
-                      <button
-                        key={tab.id}
-                        type="button"
-                        role="tab"
-                        aria-selected={selected}
-                        className={`inspector-tab ${selected ? "is-active" : ""}`}
-                        onClick={() => selectParamTab(tab.id)}
-                      >
-                        <span>{c(tab.label)}</span>
-                        {tab.count > 0 && (
-                          <span className="inspector-tab__count" aria-hidden="true">
-                            {tab.count}
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-            <div className="inspector-heading__actions">
-              <button
-                type="button"
-                className="advanced__toggle"
-                onClick={() => {
-                  if (allParamsExpanded) {
-                    setShowAllParamTabs(false);
-                    setOpenSettings(new Set());
-                  } else {
-                    setShowAllParamTabs(true);
-                    setOpenSettings(new Set(visibleSettingsGroups));
-                  }
-                }}
-                aria-expanded={allParamsExpanded}
-                aria-controls="advanced-controls"
-              >
-                {c(allParamsExpanded ? "Collapse all" : "Expand all")}
-              </button>
-              <button
-                type="button"
-                className="icon-button icon-button--quiet inspector-heading__close"
-                aria-label={c("Close")}
-                onClick={() => setInspectorOpen(false)}
-              >
-                <X size={16} aria-hidden="true" />
-              </button>
-            </div>
-          </div>
           <div className="composer__rail-scroll">
             <div id="advanced-controls">
               <StudioSettingsOrder
@@ -2368,7 +2402,7 @@ function CreateViewComponent({
           id="composer-feed"
           className="composer__feed"
           aria-label={c("Recent creations")}
-          aria-hidden={!feedOpen || undefined}
+          aria-hidden={!feedOpen || feedEmpty || promptExpanded || undefined}
         >
           <CreationFeed
             acceptedJobs={acceptedJobs}
@@ -2380,7 +2414,6 @@ function CreateViewComponent({
             onOpenChatEdit={onOpenChatEdit}
             onSendToWorkflow={onSendToWorkflow}
             onEmptyChange={setFeedEmpty}
-            onPickStarter={pickStarter}
             onNotify={onNotify}
           />
         </aside>
