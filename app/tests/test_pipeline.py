@@ -159,7 +159,6 @@ def test_runtime_adapter_window_tracks_one_shared_sigma_schedule(monkeypatch):
         sampler_name="euler",
         scheduler="simple",
         denoise=1.0,
-        latent_is_empty=True,
         runtime_adapter_windows=(
             RuntimeAdapterWindow("diversity.sda", 0, 2),
         ),
@@ -182,8 +181,13 @@ def test_qwen_vae_preserves_independent_image_batch():
     pipeline.install("vae", vae)
 
     latent = pipeline.encode_vae(torch.rand(4, 16, 24, 3))
-    marked = latent.clone()
-    marked[:, 0, 0, 0] = torch.tensor([0.1, 0.2, 0.3, 0.4])
+    # Mark each item in the VAE's own space; decoding maps sampling-space
+    # latents back to it.
+    from imago.models.krea2_vae import process_latent_in
+
+    raw = torch.zeros_like(latent)
+    raw[:, 0, 0, 0] = torch.tensor([0.1, 0.2, 0.3, 0.4])
+    marked = process_latent_in(raw)
     decoded = pipeline.decode_vae(marked, degrid=False)
 
     assert vae.encoded_shape == (4, 3, 1, 16, 24)
@@ -421,7 +425,6 @@ def test_sampling_prepares_static_dit_inputs_once():
             seed=1,
             steps=3,
             sampler_name="euler",
-            latent_is_empty=True,
             guidance=guidance_plan(1.0),
             scheduler="sgm_uniform",
         )
@@ -446,7 +449,6 @@ def test_sampling_cache_separates_prompt_adherence_settings():
             steps=1,
             sampler_name="euler",
             prompt_adherence_strength=strength,
-            latent_is_empty=True,
             guidance=guidance_plan(1.0),
             scheduler="sgm_uniform",
         )
@@ -477,7 +479,6 @@ def test_cfg_runs_positive_and_negative_denoisers(monkeypatch):
         guidance=guidance_plan(2.0),
         sampler_name="euler",
         negative_cond=torch.tensor(1.0),
-        latent_is_empty=True,
         scheduler="sgm_uniform",
     )
 
@@ -508,7 +509,6 @@ def test_zero_negative_guidance_does_not_build_negative_denoiser(monkeypatch):
         seed=1,
         steps=1,
         negative_cond=torch.tensor(1.0),
-        latent_is_empty=True,
         guidance=guidance_plan(1.0),
         sampler_name="euler_ancestral",
         scheduler="sgm_uniform",

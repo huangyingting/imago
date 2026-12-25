@@ -14,7 +14,6 @@ from safetensors import safe_open
 from torch import Tensor, nn
 
 from ..depth_estimation import estimate_depth
-from ..models import krea2_vae
 from ..models.krea2_dit import SingleStreamDiT
 from ..quantization import attach_low_rank_adapter
 from . import krea2_edit as edit
@@ -283,9 +282,7 @@ def _run_controlled_target(
         target_latent.shape[-2],
         target_latent.shape[-1],
     )
-    control_latent = krea2_vae.process_latent_in(
-        pipe.encode_vae(fitted_depth).to(pipe.device)
-    ).to(pipe.dtype)
+    control_latent = pipe.encode_vae(fitted_depth).to(pipe.device, pipe.dtype)
     context = pipe._prepare_context(target_cond, 1, 0.0, 1.0)
 
     prepared_edit = None
@@ -335,7 +332,7 @@ def _run_controlled_target(
     )
     samples = pipe._run_sample(
         make_denoiser, target_latent, seed=seed, steps=steps, sampler_name=sampler,
-        scheduler=scheduler, denoise=1.0, latent_is_empty=True,
+        scheduler=scheduler, denoise=1.0,
         runtime_adapter_windows=windows,
     )
     return pipe.decode_vae(samples, degrid=degrid), depth
@@ -385,7 +382,7 @@ def run(
         GuidancePlan(),
         sampler,
         scheduler,
-        latent_is_empty=True,
+       
     )
     source = pipe.decode_vae(source_samples, degrid=degrid)
     image, depth = _run_controlled_target(
