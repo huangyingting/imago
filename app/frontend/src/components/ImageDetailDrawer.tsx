@@ -1,21 +1,14 @@
 import {
-  ChevronLeft,
   ChevronRight,
   CircleAlert,
   Copy,
   FileJson2,
-  Heart,
   ImageIcon,
-  ImagePlus,
+  Info,
   LoaderCircle,
-  Maximize2,
   MessageSquareText,
-  MessagesSquare,
-  ScanFace,
-  Scissors,
   Sparkles,
   Trash2,
-  Wand2,
   X,
 } from "lucide-react";
 import {
@@ -446,10 +439,11 @@ export function ImageDetailDrawer({
   const [description, setDescription] = useState<string | null>(null);
   const [descriptionError, setDescriptionError] = useState<string | null>(null);
   const [promptTab, setPromptTab] = useState<PromptTab>("recorded");
-  const [openSection, setOpenSection] =
-    useState<DetailSection | null>("information");
+  const [openSections, setOpenSections] = useState<Set<DetailSection>>(
+    () => new Set<DetailSection>(["information", "prompt"]),
+  );
   const [isMobile, setIsMobile] = useState<boolean>(() => matchesMobileLightbox());
-  const [infoOpen, setInfoOpen] = useState<boolean>(() => !matchesMobileLightbox());
+  const [infoOpen, setInfoOpen] = useState<boolean>(false);
   const [filmstripOverride, setFilmstripOverride] = useState<boolean | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const lightboxRef = useRef<HTMLDivElement>(null);
@@ -466,7 +460,7 @@ export function ImageDetailDrawer({
   const isTopLayerRef = useRef(dialogLayer.isTop);
   isTopLayerRef.current = dialogLayer.isTop;
   const filmstripOpen =
-    filmstripOverride !== null ? filmstripOverride : !isMobile && infoOpen;
+    filmstripOverride !== null ? filmstripOverride : !isMobile;
   const hasFilmstrip = Boolean(items && items.length > 1 && onSelectImage);
   const fullscreenSupported =
     typeof document !== "undefined" &&
@@ -480,10 +474,10 @@ export function ImageDetailDrawer({
 
   const toggleFilmstrip = useCallback(() => {
     setFilmstripOverride((current) => {
-      const effective = current !== null ? current : !isMobile && infoOpen;
+      const effective = current !== null ? current : !isMobile;
       return !effective;
     });
-  }, [infoOpen, isMobile]);
+  }, [isMobile]);
 
   const toggleFullscreen = useCallback(() => {
     if (!fullscreenSupported || typeof document === "undefined") {
@@ -610,7 +604,7 @@ export function ImageDetailDrawer({
     setDescription(null);
     setDescriptionError(null);
     setPromptTab("recorded");
-    setOpenSection("information");
+    setOpenSections(new Set<DetailSection>(["information", "prompt"]));
     return () => {
       descriptionRequestRef.current += 1;
       descriptionControllerRef.current?.abort();
@@ -651,9 +645,10 @@ export function ImageDetailDrawer({
     descriptionControllerRef.current = controller;
     setDescribing(true);
     setDescriptionError(null);
-    // Keep progress and the result visible when Describe is launched elsewhere.
+    // Open the floating glass details overlay so progress and results are immediately visible.
+    setInfoOpen(true);
     setPromptTab("described");
-    setOpenSection("prompt");
+    setOpenSections((current) => new Set<DetailSection>([...current, "prompt"]));
     try {
       const response = await api.describeCatalogImage(
         image.id,
@@ -742,8 +737,9 @@ export function ImageDetailDrawer({
           void document.exitFullscreen?.().catch(() => undefined);
           return;
         }
-        if (handlersRef.current.isMobile && handlersRef.current.infoOpen) {
+        if (handlersRef.current.infoOpen) {
           setInfoOpen(false);
+          closeRef.current?.focus({ preventScroll: true });
           return;
         }
         close();
@@ -803,7 +799,7 @@ export function ImageDetailDrawer({
           return;
         }
         if (
-          (event.key === "t" || event.key === "T") &&
+          (event.key === "t" || event.key === "T" || event.key === "g" || event.key === "G") &&
           handlersRef.current.hasFilmstrip
         ) {
           event.preventDefault();
@@ -909,11 +905,82 @@ export function ImageDetailDrawer({
   };
 
   const setSectionOpen = (section: DetailSection, open: boolean) => {
-    setOpenSection((current) => {
-      if (open) return section;
-      return current === section ? null : current;
+    setOpenSections((current) => {
+      const next = new Set(current);
+      if (open) {
+        next.add(section);
+      } else {
+        next.delete(section);
+      }
+      return next;
     });
   };
+
+  const draftPromoteControl =
+    metadata?.draft === true && typeof metadata.job_id === "string" ? (
+      <div className="image-detail__stage-promote">
+        <select
+          id="promote-pipeline"
+          aria-label={t("Refinish pipeline")}
+          value={promoteMode}
+          disabled={promoting}
+          onChange={(event) => setPromoteMode(event.target.value)}
+          className="image-detail__promote-select"
+        >
+          <option value="default">{t("Default 4K")}</option>
+          {finishPresets.map((preset) => (
+            <option key={preset.id} value={`preset:${preset.id}`}>
+              {serviceLabel(preset.label, locale, t)}
+            </option>
+          ))}
+          {refineModels.map((model) => (
+            <option key={model.id} value={`refine:${model.id}`}>
+              {t("Refine with {model} + 4K", { model: model.label })}
+            </option>
+          ))}
+        </select>
+        <button
+          type="button"
+          className="image-detail__stage-action image-detail__stage-action--accent"
+          disabled={promoting}
+          onClick={async () => {
+            setPromoting(true);
+            try {
+              const enhancement =
+                promoteMode === "default"
+                  ? undefined
+                  : promoteMode.startsWith("preset:")
+                    ? { preset: promoteMode.slice("preset:".length) }
+                    : {
+                        preset: "custom",
+                        model_upscale: { enabled: false },
+                        tiled_redraw: {
+                          enabled: true,
+                          model: promoteMode.slice("refine:".length),
+                          loras: [],
+                          upscale_by: 1,
+                          seed: "random",
+                        },
+                        seedvr2: { enabled: true },
+                        blend: { enabled: true },
+                      };
+              await api.promoteJob(metadata.job_id as string, enhancement);
+              onNotify({ tone: "success", title: t("Final queued") });
+            } catch (error) {
+              onNotify({
+                tone: "error",
+                title: t("Could not promote draft"),
+                description: errorMessage(error, locale),
+              });
+            } finally {
+              setPromoting(false);
+            }
+          }}
+        >
+          {t("Make final")}
+        </button>
+      </div>
+    ) : null;
 
   const handleSheetHandlePointerDown = (
     event: ReactPointerEvent<HTMLButtonElement>,
@@ -956,6 +1023,9 @@ export function ImageDetailDrawer({
         aria-labelledby="image-detail-title"
         ref={dialogRef}
       >
+        <h2 id="image-detail-title" className="sr-only">
+          {fileName(image.path)}
+        </h2>
         {confirmingDelete && (
           <Modal
             title={t("Delete this image permanently?")}
@@ -1058,6 +1128,40 @@ export function ImageDetailDrawer({
           onSelectImage={onSelectImage}
           filmstripOpen={filmstripOpen}
           onToggleFilmstrip={toggleFilmstrip}
+          closeButtonRef={closeRef}
+          onOpenChatEdit={
+            onOpenChatEdit
+              ? () => {
+                  onClose();
+                  onOpenChatEdit(image.id);
+                }
+              : undefined
+          }
+          onRemix={remix && onRemix ? () => onRemix(remix) : undefined}
+          onOpenRedraw={() => setRedrawOpen(true)}
+          editWorkflows={onRemix ? editWorkflows : []}
+          sendingEdit={sendingEdit}
+          onSelectEditWorkflow={
+            onRemix
+              ? (workflowId) => {
+                  void sendToEditWorkflow(workflowId);
+                }
+              : undefined
+          }
+          onSendToWorkflow={
+            onSendToWorkflow
+              ? () => {
+                  onClose();
+                  onSendToWorkflow([image.id]);
+                }
+              : undefined
+          }
+          onDescribe={() => {
+            void handleDescribe();
+          }}
+          describing={describing}
+          onRequestDelete={() => setConfirmingDelete(true)}
+          draftPromote={draftPromoteControl}
         />
 
         {isMobile && infoOpen && (
@@ -1090,282 +1194,41 @@ export function ImageDetailDrawer({
               </button>
             )}
             <header className="image-detail__head">
-            <div className="image-detail__tools">
-              {metadata?.draft === true && typeof metadata.job_id === "string" && (
-                <div className="image-detail__promote">
-                  <select
-                    id="promote-pipeline"
-                    aria-label={t("Refinish pipeline")}
-                    value={promoteMode}
-                    disabled={promoting}
-                    onChange={(event) => setPromoteMode(event.target.value)}
-                    className="image-detail__promote-select"
-                  >
-                    <option value="default">{t("Default 4K")}</option>
-                    {finishPresets.map((preset) => (
-                      <option key={preset.id} value={`preset:${preset.id}`}>
-                        {serviceLabel(preset.label, locale, t)}
-                      </option>
-                    ))}
-                    {refineModels.map((model) => (
-                      <option key={model.id} value={`refine:${model.id}`}>
-                        {t("Refine with {model} + 4K", { model: model.label })}
-                      </option>
-                    ))}
-                  </select>
-                  <button
-                    type="button"
-                    className="button button--secondary button--small"
-                    disabled={promoting}
-                    onClick={async () => {
-                      setPromoting(true);
-                      try {
-                        // A preset without a revision runs the service's current one.
-                        const enhancement =
-                          promoteMode === "default"
-                            ? undefined
-                            : promoteMode.startsWith("preset:")
-                              ? { preset: promoteMode.slice("preset:".length) }
-                              : {
-                                    preset: "custom",
-                                    model_upscale: { enabled: false },
-                                    tiled_redraw: {
-                                      enabled: true,
-                                      // The service fills steps, denoise, sampler,
-                                      // scheduler and CFG from the refine model's
-                                      // published preset.
-                                      model: promoteMode.slice("refine:".length),
-                                      // The default recipe's Refine LoRAs may belong
-                                      // to another family; refine without them.
-                                      loras: [],
-                                      upscale_by: 1,
-                                      seed: "random",
-                                    },
-
-                                    seedvr2: { enabled: true },
-                                    blend: { enabled: true },
-                                  };
-                        await api.promoteJob(metadata.job_id as string, enhancement);
-                        onNotify({ tone: "success", title: t("Final queued") });
-                      } catch (error) {
-                        onNotify({ tone: "error", title: t("Could not promote draft"), description: errorMessage(error, locale) });
-                      } finally {
-                        setPromoting(false);
-                      }
-                    }}
-                  >
-                    {t("Make final")}
-                  </button>
-                </div>
-              )}
-
-              <div className="image-detail__head-row image-detail__head-row--primary">
-                {remix && onRemix ? (
-                  <Tooltip label={t("Remix in Studio")} placement="bottom">
-                    <button
-                      type="button"
-                      className="button button--primary button--small image-detail__remix"
-                      onClick={() => onRemix(remix)}
-                      aria-label={t("Remix in Studio")}
-                    >
-                      <Sparkles size={14} aria-hidden="true" />
-                      <span>{t("Remix")}</span>
-                    </button>
-                  </Tooltip>
-                ) : (
-                  <span className="image-detail__head-title" title={fileName(image.path)}>
-                    {fileName(image.path)}
-                  </span>
-                )}
-
-                <div className="image-detail__head-utilities">
-                  {onToggleFavorite && (
-                    <Tooltip
-                      label={
-                        image.favorite ? t("Remove from saved") : t("Save this image")
-                      }
-                      placement="bottom"
-                    >
-                      <button
-                        type="button"
-                        className={`icon-button icon-button--quiet ${
-                          image.favorite ? "is-favorite" : ""
-                        }`.trim()}
-                        onClick={() => onToggleFavorite(image)}
-                        disabled={favoritePending}
-                        aria-busy={favoritePending}
-                        aria-pressed={image.favorite === true}
-                        aria-label={
-                          image.favorite
-                            ? t("Remove from saved")
-                            : t("Save this image")
-                        }
-                      >
-                        <Heart size={16} aria-hidden="true" />
-                      </button>
-                    </Tooltip>
-                  )}
-                  {(offersFullResolution || previewFailed) && !fullLoaded && (
-                    <Tooltip
-                      label={t("Load full resolution · {size}", {
-                        size: formatBytes(image.size),
-                      })}
-                      placement="bottom"
-                    >
-                      <button
-                        type="button"
-                        className="icon-button icon-button--quiet"
-                        onClick={() => setFullRequestedFor(imageRevision)}
-                        disabled={fullRequested}
-                        aria-busy={fullRequested}
-                        aria-label={t("Load full resolution, {size}", {
-                          size: formatBytes(image.size),
-                        })}
-                      >
-                        {fullRequested ? (
-                          <LoaderCircle
-                            size={16}
-                            className="spin"
-                            aria-hidden="true"
-                          />
-                        ) : (
-                          <Maximize2 size={16} aria-hidden="true" />
-                        )}
-                      </button>
-                    </Tooltip>
-                  )}
-                  <Tooltip label={t("Delete image")} placement="bottom">
-                    <button
-                      type="button"
-                      className="icon-button icon-button--quiet icon-button--danger"
-                      onClick={() => setConfirmingDelete(true)}
-                      disabled={deleting}
-                      aria-label={t("Delete image")}
-                      aria-keyshortcuts="Delete"
-                    >
-                      <Trash2 size={16} aria-hidden="true" />
-                    </button>
-                  </Tooltip>
-                </div>
+              <div className="image-detail__head-heading">
+                <Info size={15} aria-hidden="true" />
+                <span>{t("Details")}</span>
               </div>
-
-              <div className="image-detail__head-row image-detail__head-row--studio">
-                {onOpenChatEdit && (
-                  <button
-                    type="button"
-                    className="button button--primary button--small"
-                    aria-label={t("Chat edit")}
-                    onClick={() => {
-                      onClose();
-                      onOpenChatEdit(image.id);
-                    }}
-                  >
-                    <MessagesSquare size={14} aria-hidden="true" />
-                    <span>{t("Chat edit")}</span>
-                  </button>
-                )}
+              <Tooltip label={t("Hide details")} placement="bottom">
                 <button
                   type="button"
-                  className="button button--secondary button--small image-detail__redraw-btn"
-                  aria-label={t("Region redraw")}
-                  onClick={() => setRedrawOpen(true)}
+                  className="icon-button icon-button--quiet image-detail__drawer-close"
+                  onClick={() => {
+                    setInfoOpen(false);
+                    closeRef.current?.focus({ preventScroll: true });
+                  }}
+                  aria-label={t("Hide details")}
                 >
-                  <ScanFace size={14} aria-hidden="true" />
-                  <span>{t("Region redraw")}</span>
+                  <X size={16} aria-hidden="true" />
                 </button>
-
-                <div className="image-detail__studio-icons">
-                  {onRemix &&
-                    editWorkflows.map((workflow) => {
-                      const label = serviceLabel(workflow.label, locale, t);
-                      return (
-                        <Tooltip key={workflow.id} label={label} placement="bottom">
-                          <button
-                            type="button"
-                            className="icon-button icon-button--quiet"
-                            disabled={sendingEdit !== null}
-                            aria-busy={sendingEdit === workflow.id}
-                            aria-label={label}
-                            onClick={() => void sendToEditWorkflow(workflow.id)}
-                          >
-                            {sendingEdit === workflow.id ? (
-                              <LoaderCircle className="spin" size={15} aria-hidden="true" />
-                            ) : workflow.canvas === "single-source-cutout" ? (
-                              <Scissors size={15} aria-hidden="true" />
-                            ) : (
-                              <ImagePlus size={15} aria-hidden="true" />
-                            )}
-                          </button>
-                        </Tooltip>
-                      );
-                    })}
-                  {onSendToWorkflow && (
-                    <Tooltip label={t("Run in Workflows")} placement="bottom">
-                      <button
-                        type="button"
-                        className="icon-button icon-button--quiet"
-                        aria-label={t("Run in Workflows")}
-                        onClick={() => {
-                          onClose();
-                          onSendToWorkflow([image.id]);
-                        }}
-                      >
-                        <Wand2 size={15} aria-hidden="true" />
-                      </button>
-                    </Tooltip>
-                  )}
-                  <Tooltip label={t("Describe this image")} placement="bottom">
-                    <button
-                      type="button"
-                      className="icon-button icon-button--quiet"
-                      onClick={handleDescribe}
-                      disabled={describing}
-                      aria-busy={describing}
-                      aria-label={t("Describe this image")}
-                    >
-                      {describing ? (
-                        <LoaderCircle
-                          size={15}
-                          className="spin"
-                          aria-hidden="true"
-                        />
-                      ) : (
-                        <MessageSquareText size={15} aria-hidden="true" />
-                      )}
-                    </button>
-                  </Tooltip>
-                </div>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              className="icon-button icon-button--quiet image-detail__close"
-              onClick={onClose}
-              aria-label={t("Close image detail")}
-              ref={closeRef}
-              disabled={deleting}
-            >
-              <X size={16} aria-hidden="true" />
-            </button>
-          </header>
+              </Tooltip>
+            </header>
 
           <div className="image-detail__scroll">
             <section
               key={`information-${imageRevision}`}
               className={`image-detail__section image-information ${
-                openSection === "information" ? "is-open" : ""
+                openSections.has("information") ? "is-open" : ""
               }`.trim()}
             >
               <button
                 type="button"
                 className="image-detail__section-head"
-                aria-expanded={openSection === "information"}
+                aria-expanded={openSections.has("information")}
                 aria-controls="image-detail-information-content"
                 onClick={() =>
                   setSectionOpen(
                     "information",
-                    openSection !== "information",
+                    !openSections.has("information"),
                   )
                 }
               >
@@ -1380,11 +1243,11 @@ export function ImageDetailDrawer({
               <div
                 id="image-detail-information-content"
                 className="image-detail__section-content image-information__content"
-                hidden={openSection !== "information"}
+                hidden={!openSections.has("information")}
               >
                 <div className="image-information__identity">
                   <div className="image-detail__headline">
-                    <h2 id="image-detail-title">
+                    <h3>
                       <Tooltip
                         label={t("{path} · click to copy", { path: image.path })}
                         placement="left"
@@ -1397,7 +1260,7 @@ export function ImageDetailDrawer({
                           {fileName(image.path)}
                         </button>
                       </Tooltip>
-                    </h2>
+                    </h3>
                   </div>
                   <div className="image-information__badges">
                     <span
@@ -1498,7 +1361,7 @@ export function ImageDetailDrawer({
             <section
               key={`prompt-${imageRevision}`}
               className={`image-detail__section prompt-panel ${
-                openSection === "prompt" ? "is-open" : ""
+                openSections.has("prompt") ? "is-open" : ""
               }`.trim()}
               aria-label={t("Prompt")}
             >
@@ -1506,10 +1369,10 @@ export function ImageDetailDrawer({
                 <button
                   type="button"
                   className="prompt-panel__head"
-                  aria-expanded={openSection === "prompt"}
+                  aria-expanded={openSections.has("prompt")}
                   aria-controls="image-detail-prompt-content"
                   onClick={() =>
-                    setSectionOpen("prompt", openSection !== "prompt")
+                    setSectionOpen("prompt", !openSections.has("prompt"))
                   }
                 >
                   <MessageSquareText size={15} aria-hidden="true" />
@@ -1536,7 +1399,7 @@ export function ImageDetailDrawer({
               <div
                 id="image-detail-prompt-content"
                 className="image-detail__section-content prompt-panel__content"
-                hidden={openSection !== "prompt"}
+                hidden={!openSections.has("prompt")}
               >
                 {hasDescription && (
                   <div
@@ -1657,6 +1520,20 @@ export function ImageDetailDrawer({
                         </p>
                       </div>
                     )}
+                    {!hasDescription && (
+                      <div className="prompt-panel__actions">
+                        <button
+                          type="button"
+                          className="button button--secondary button--small"
+                          onClick={handleDescribe}
+                          disabled={describing}
+                          aria-busy={describing}
+                        >
+                          <MessageSquareText size={14} aria-hidden="true" />
+                          {t("Describe this image")}
+                        </button>
+                      </div>
+                    )}
                   </>
                 )}
               </div>
@@ -1665,15 +1542,15 @@ export function ImageDetailDrawer({
             <section
               key={`raw-metadata-${imageRevision}`}
               className={`image-detail__section raw-metadata ${
-                openSection === "raw" ? "is-open" : ""
+                openSections.has("raw") ? "is-open" : ""
               }`.trim()}
             >
               <button
                 type="button"
                 className="image-detail__section-head"
-                aria-expanded={openSection === "raw"}
+                aria-expanded={openSections.has("raw")}
                 aria-controls="image-detail-raw-content"
-                onClick={() => setSectionOpen("raw", openSection !== "raw")}
+                onClick={() => setSectionOpen("raw", !openSections.has("raw"))}
               >
                 <FileJson2 size={15} aria-hidden="true" />
                 <span>{t("Raw generation data")}</span>
@@ -1686,7 +1563,7 @@ export function ImageDetailDrawer({
               <div
                 id="image-detail-raw-content"
                 className="image-detail__section-content raw-metadata__content"
-                hidden={openSection !== "raw"}
+                hidden={!openSections.has("raw")}
               >
                 {metadataLoading ? (
                   <div className="skeleton skeleton--block" />
@@ -1700,39 +1577,6 @@ export function ImageDetailDrawer({
               </div>
             </section>
           </div>
-
-          <footer className="image-detail__controls">
-            <nav
-              className="image-detail__navigation"
-              aria-label={t("Image navigation")}
-            >
-              <button
-                type="button"
-                className="image-detail__nav-button"
-                onClick={() => onPrevious?.()}
-                disabled={!onPrevious || deleting}
-                aria-label={t("Previous image")}
-                aria-keyshortcuts="ArrowLeft PageUp"
-              >
-                <ChevronLeft size={18} aria-hidden="true" />
-              </button>
-              <span className="image-detail__count">
-                {position !== undefined && total !== undefined && total > 0
-                  ? `${position} / ${total}`
-                  : null}
-              </span>
-              <button
-                type="button"
-                className="image-detail__nav-button"
-                onClick={() => onNext?.()}
-                disabled={!onNext || deleting}
-                aria-label={t("Next image")}
-                aria-keyshortcuts="ArrowRight PageDown"
-              >
-                <ChevronRight size={18} aria-hidden="true" />
-              </button>
-            </nav>
-          </footer>
           </div>
         </aside>
       </section>

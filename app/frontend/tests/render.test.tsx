@@ -79,7 +79,7 @@ describe("App", () => {
     expect(html).toContain('class="composer__rail"');
     expect(html).not.toContain('class="program-panel"');
     expect(html).toContain(
-      'class="composer__canvas"><section class="recipe-bar"',
+      'class="composer__topbar"><section class="recipe-bar"',
     );
     expect(html).not.toContain('class="composer__canvas panel"');
     expect(html).not.toContain('class="composer__rail panel"');
@@ -224,38 +224,30 @@ describe("ImageDetailDrawer", () => {
     expect(html).toContain('href="/v1/images/abc123/file"');
   });
 
-  it("keeps Close with disabled browsing controls when no neighbours exist", () => {
+  it("opens full-bleed with a floating Close button and hides edge arrows when no neighbours exist", () => {
     const html = drawerHtml();
 
-    expect(html).toContain("image-detail__navigation");
-    expect(html).toContain("image-detail__nav-button");
+    expect(html).toContain('data-info-open="false"');
     expect(html).toContain('aria-label="Close image detail"');
+    expect(html).not.toContain("image-detail__navigation");
+    expect(html).not.toContain("image-detail__controls");
     expect(html).not.toContain("viewer-nav");
     expect(html).not.toContain("viewer__count");
 
     const host = document.createElement("div");
     host.innerHTML = html;
-    const navigation = host.querySelector(".image-detail__navigation");
+    expect(host.querySelector(".image-detail__stage-nav")).toBeNull();
     expect(
-      navigation?.querySelector<HTMLButtonElement>(
-        '[aria-label="Previous image"]',
-      )?.disabled,
-    ).toBe(true);
-    expect(
-      navigation?.querySelector<HTMLButtonElement>(
-        '[aria-label="Next image"]',
-      )?.disabled,
-    ).toBe(true);
-    expect(
-      navigation?.querySelector('[aria-label="Close image detail"]'),
-    ).toBeNull();
-    expect(
-      host.querySelector(".image-detail__head")
+      host.querySelector(".image-detail__stage-hud")
         ?.querySelector('[aria-label="Close image detail"]'),
     ).not.toBeNull();
+    expect(
+      host.querySelector(".image-detail__drawer")
+        ?.querySelector('[aria-label="Close image detail"]'),
+    ).toBeNull();
   });
 
-  it("keeps identity in the first of three compact panel sections", () => {
+  it("places actions on the floating stage bar and keeps the glass overlay drawer read-only", () => {
     const html = drawerHtml();
 
     expect(html).not.toContain('class="image-detail__bar"');
@@ -273,10 +265,14 @@ describe("ImageDetailDrawer", () => {
     );
     expect(stage).not.toContain("image-detail__stage-info");
     expect(stage).not.toContain("image-detail__path");
+    expect(stage).toContain('aria-label="Download original"');
+    expect(stage).toContain('aria-label="Delete image"');
+    expect(stage).toContain('aria-label="More actions"');
+    expect(stage).toContain('aria-label="Close image detail"');
     expect(drawer).toContain('class="image-detail__head"');
     expect(drawer).toContain('class="image-detail__scroll"');
-    expect(drawer).toContain('class="image-detail__controls"');
-    expect(drawer).toContain('class="image-detail__tools"');
+    expect(drawer).not.toContain('class="image-detail__controls"');
+    expect(drawer).not.toContain('class="image-detail__tools"');
     expect(drawer).toContain("image-information");
     expect(drawer).toContain("image-detail__path");
     const host = document.createElement("div");
@@ -288,19 +284,15 @@ describe("ImageDetailDrawer", () => {
     expect(sections).toHaveLength(3);
     expect(sections[0]?.classList).toContain("image-information");
     expect(sections[0]?.classList).toContain("is-open");
-    expect(sections[1]?.classList).not.toContain("is-open");
+    expect(sections[1]?.classList).toContain("is-open");
     expect(sections[2]?.classList).not.toContain("is-open");
     expect(head?.querySelector(".image-detail__path")).toBeNull();
-    expect(head?.contains(host.querySelector(".image-detail__tools"))).toBe(true);
     expect(
-      head?.contains(host.querySelector('[aria-label="Close image detail"]')),
-    ).toBe(true);
-    expect(drawer.indexOf('class="image-detail__scroll"')).toBeLessThan(
-      drawer.indexOf('class="image-detail__controls"'),
-    );
+      head?.querySelector('[aria-label="Hide details"]'),
+    ).not.toBeNull();
   });
 
-  it("offers previous and next browsing with a position readout", () => {
+  it("offers floating stage browsing with a position readout", () => {
     const html = drawerHtml({
       onPrevious: () => {},
       onNext: null,
@@ -308,42 +300,16 @@ describe("ImageDetailDrawer", () => {
       total: 42,
     });
 
-    expect(html).toContain('class="image-detail__count"');
-    expect(html).toContain("42");
-    const nextIndex = html.indexOf('aria-label="Next image"');
-    expect(html.slice(nextIndex - 200, nextIndex)).toContain("disabled");
-
     const stageStart = html.indexOf('class="image-detail__stage"');
     const drawerStart = html.indexOf('class="image-detail__drawer"');
     const stage = html.slice(stageStart, drawerStart);
+    expect(stage).toContain("image-detail__stage-counter");
+    expect(stage).toContain("7 / 42");
     expect(stage).toContain('class="image-detail__stage-nav image-detail__stage-nav--prev"');
     expect(stage).not.toContain('class="image-detail__stage-nav image-detail__stage-nav--next"');
     expect(stage).not.toContain("image-detail__step");
     const drawer = html.slice(drawerStart);
-    expect(drawer).toContain('class="image-detail__navigation"');
-    expect(drawer).toContain('aria-label="Previous image"');
-    expect(drawer).toContain('aria-label="Next image"');
-    const controls = drawer.slice(
-      drawer.indexOf('class="image-detail__controls"'),
-    );
-    expect(controls).toContain('aria-label="Previous image"');
-    expect(controls).toContain('aria-label="Next image"');
-    const host = document.createElement("div");
-    host.innerHTML = html;
-    const footer = host.querySelector(".image-detail__controls");
-    const navigation = footer?.querySelector(".image-detail__navigation");
-    expect(
-      footer?.querySelector('[aria-label="Close image detail"]'),
-    ).toBeNull();
-    expect(navigation?.children).toHaveLength(3);
-    expect(navigation?.firstElementChild?.getAttribute("aria-label")).toBe(
-      "Previous image",
-    );
-    expect(navigation?.lastElementChild?.getAttribute("aria-label")).toBe(
-      "Next image",
-    );
-    expect(footer?.lastElementChild).toBe(
-      navigation,
-    );
+    expect(drawer).not.toContain('class="image-detail__controls"');
+    expect(drawer).not.toContain('class="image-detail__navigation"');
   });
 });

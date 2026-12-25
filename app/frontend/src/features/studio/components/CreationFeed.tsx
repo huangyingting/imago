@@ -302,7 +302,7 @@ export const CreationFeed = memo(function CreationFeed({
             {t(
               savedOnly
                 ? "Use the heart on a tile to keep the frames worth returning to."
-                : "Type a prompt below to generate your first image. New renders appear here live.",
+                : "Enter a prompt to generate your first image. New renders appear here live.",
             )}
           </p>
           {!savedOnly && onPickStarter && (

@@ -30,6 +30,7 @@ interface Props {
   onBlur: (field: GenerationField) => void;
   errorFor: (field: GenerationField) => string | undefined;
   framing?: ReactNode;
+  showCoreFields?: boolean;
   text: ComposerTranslate;
 }
 
@@ -46,7 +47,7 @@ const CUSTOM_PRESET_ID = "__custom__";
 export function GenerationControls({
   values, options, allowedModels, styleReferenceEnabled, structureControlEnabled = false,
   matchedModelPreset, onSelectModelPreset, onFieldChange,
-  onRandomizeSeed, onBlur, errorFor, framing, text: c,
+  onRandomizeSeed, onBlur, errorFor, framing, showCoreFields = true, text: c,
 }: Props) {
   const backend = options?.model_backends[values.model];
   const cfgHint = options
@@ -142,56 +143,60 @@ export function GenerationControls({
 
   return (
     <div className="generation-settings">
-      <Field id="model" label={c("Model")} inline error={errorFor("model")} hint={modelHint}>
-        {options ? (
-          <Select
-            id="model" compact showHintInTrigger
-            invalid={Boolean(errorFor("model"))}
-            describedBy={description("model", errorFor("model"), modelHint)}
-            value={effectiveModel}
-            onChange={(value) => onFieldChange("model", value)}
-            options={modelChoices.map((name) => {
-              const meta = options.model_backends[name];
-              return {
-                value: name,
-                label: meta.model_label,
-                hint: meta.model_badge || undefined,
-                group: meta.family_label,
-              };
-            })}
-          />
-        ) : <p className="field__hint">{c("Loading checkpoints…")}</p>}
-      </Field>
-      {modelPresets.length > 0 && !values.editMode && onSelectModelPreset && (
-        <Field
-          id="model-preset"
-          label={c("Model preset")}
-          inline
-          hint={modelPresetHint}
-        >
-          <Select
-            id="model-preset"
-            compact
-            disabled={styleReferenceEnabled}
-            describedBy={description("model-preset", undefined, modelPresetHint)}
-            value={modelPresetValue}
-            onChange={(value) => {
-              if (value !== CUSTOM_PRESET_ID) {
-                onSelectModelPreset(value);
-              }
-            }}
-            options={[
-              ...modelPresets.map((preset) => ({
-                value: preset.id,
-                label: c(preset.label),
-                hint: preset.description ? c(preset.description) : undefined,
-              })),
-              ...(matchedModelPreset ? [] : [{ value: CUSTOM_PRESET_ID, label: c("Custom") }]),
-            ]}
-          />
-        </Field>
+      {showCoreFields && (
+        <>
+          <Field id="model" label={c("Model")} inline error={errorFor("model")} hint={modelHint}>
+            {options ? (
+              <Select
+                id="model" compact showHintInTrigger
+                invalid={Boolean(errorFor("model"))}
+                describedBy={description("model", errorFor("model"), modelHint)}
+                value={effectiveModel}
+                onChange={(value) => onFieldChange("model", value)}
+                options={modelChoices.map((name) => {
+                  const meta = options.model_backends[name];
+                  return {
+                    value: name,
+                    label: meta.model_label,
+                    hint: meta.model_badge || undefined,
+                    group: meta.family_label,
+                  };
+                })}
+              />
+            ) : <p className="field__hint">{c("Loading checkpoints…")}</p>}
+          </Field>
+          {modelPresets.length > 0 && !values.editMode && onSelectModelPreset && (
+            <Field
+              id="model-preset"
+              label={c("Model preset")}
+              inline
+              hint={modelPresetHint}
+            >
+              <Select
+                id="model-preset"
+                compact
+                disabled={styleReferenceEnabled}
+                describedBy={description("model-preset", undefined, modelPresetHint)}
+                value={modelPresetValue}
+                onChange={(value) => {
+                  if (value !== CUSTOM_PRESET_ID) {
+                    onSelectModelPreset(value);
+                  }
+                }}
+                options={[
+                  ...modelPresets.map((preset) => ({
+                    value: preset.id,
+                    label: c(preset.label),
+                    hint: preset.description ? c(preset.description) : undefined,
+                  })),
+                  ...(matchedModelPreset ? [] : [{ value: CUSTOM_PRESET_ID, label: c("Custom") }]),
+                ]}
+              />
+            </Field>
+          )}
+          {framing}
+        </>
       )}
-      {framing}
       {promptStyles.length > 0 && !referenceMode(backend, values.editMode)?.instructs && (
         <>
           <Field

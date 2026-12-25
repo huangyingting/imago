@@ -476,6 +476,7 @@ const EN_US = {
   "Full": "Full",
   "Preview": "Preview",
   "Remix in Studio": "Remix in Studio",
+  "Image edit": "Image edit",
   "Remove background": "Remove background",
   "Could not send image to Studio": "Could not send image to Studio",
   "No installed model supports this edit": "No installed model supports this edit",
@@ -497,7 +498,6 @@ const EN_US = {
   "Delete permanently": "Delete permanently",
   "Previous image": "Previous image",
   "Next image": "Next image",
-  "Image navigation": "Image navigation",
   "Image information": "Image information",
   "Dimensions": "Dimensions",
   "Format": "Format",
@@ -1121,8 +1121,8 @@ const EN_US = {
   "Recent creations": "Recent creations",
   "Recent": "Recent",
   "Start creating": "Start creating",
-  "Type a prompt below to generate your first image. New renders appear here live.":
-    "Type a prompt below to generate your first image. New renders appear here live.",
+  "Enter a prompt to generate your first image. New renders appear here live.":
+    "Enter a prompt to generate your first image. New renders appear here live.",
   "Try an idea": "Try an idea",
   "Editorial portrait in soft window light, 85mm film grain":
     "Editorial portrait in soft window light, 85mm film grain",
@@ -1132,6 +1132,8 @@ const EN_US = {
     "Macro glass perfume bottle on dark volcanic stone, studio rim light",
   "Hide details": "Hide details",
   "Show details": "Show details",
+  "Details": "Details",
+  "More actions": "More actions",
   "Zoom in": "Zoom in",
   "Zoom out": "Zoom out",
   "Reset zoom": "Reset zoom",
@@ -1634,6 +1636,7 @@ const ZH_CN: Record<MessageKey, string> = {
   "Full": "原图",
   "Preview": "预览",
   "Remix in Studio": "在创作中再创作",
+  "Image edit": "图像编辑",
   "Remove background": "一键去背景",
   "Could not send image to Studio": "无法在创作页打开图像",
   "No installed model supports this edit": "没有已安装的模型支持此编辑",
@@ -1653,7 +1656,6 @@ const ZH_CN: Record<MessageKey, string> = {
   "Delete permanently": "永久删除",
   "Previous image": "上一张图像",
   "Next image": "下一张图像",
-  "Image navigation": "图像浏览",
   "Image information": "图像信息",
   "Dimensions": "尺寸",
   "Format": "格式",
@@ -2259,8 +2261,8 @@ const ZH_CN: Record<MessageKey, string> = {
   "Recent creations": "最近创作",
   "Recent": "最近",
   "Start creating": "开始创作",
-  "Type a prompt below to generate your first image. New renders appear here live.":
-    "在下方输入提示词生成你的第一张画面，新渲染结果将实时出现在这里。",
+  "Enter a prompt to generate your first image. New renders appear here live.":
+    "输入提示词生成你的第一张画面，新渲染结果将实时出现在这里。",
   "Try an idea": "试试灵感示例",
   "Editorial portrait in soft window light, 85mm film grain":
     "柔和窗光下的杂志感人像，85mm 胶片颗粒质感",
@@ -2270,6 +2272,8 @@ const ZH_CN: Record<MessageKey, string> = {
     "深色火山石上的微距玻璃香水瓶，影棚轮廓光质感",
   "Hide details": "隐藏信息",
   "Show details": "显示信息",
+  "Details": "图片详情",
+  "More actions": "更多操作",
   "Zoom in": "放大",
   "Zoom out": "缩小",
   "Reset zoom": "适配画面",
