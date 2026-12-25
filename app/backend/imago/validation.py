@@ -3,11 +3,9 @@
 from __future__ import annotations
 
 import ipaddress
-import math
 import os
 import tempfile
 from dataclasses import replace
-from numbers import Integral, Real
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -28,7 +26,18 @@ from . import (
     visual_relay,
 )
 from .int8 import INT8_BACKENDS
-from .limits import MAX_PROMPT_LENGTH, MAX_SEED, MAX_SEEDVR2_SEED, NEGATIVE_GUIDANCE_CFG
+from .defaults import PIPELINE_DEFAULTS
+from .fields import identifier_field, int_field, number_field
+from .limits import (
+    MAX_BATCH_SIZE,
+    MAX_LORA_STRENGTH,
+    MAX_LORAS,
+    MAX_PROMPT_LENGTH,
+    MAX_SAMPLING_STEPS,
+    MAX_SEED,
+    MAX_SEEDVR2_SEED,
+    NEGATIVE_GUIDANCE_CFG,
+)
 from .model_layout import SEEDVR2_DIR
 from .marlin import WEIGHT_ONLY_FP8_BACKENDS
 from .negative_prompt import validate_negative_prompt
@@ -45,7 +54,8 @@ from .planning import ACCELERATION_MODES, reject_unread_negative_weights, resolv
 from .profiles import CONFIG_SCHEMA
 from .seedvr2.color_fix import COLOR_CORRECTIONS
 from .prompt_styles import validate_prompt_style
-from .backends.base import FEATURE_SETTINGS, PlanAssetBackend, features_off
+from .backends.base import BACKEND_TOGGLES, FEATURE_SETTINGS, PlanAssetBackend, features_off
+from .workflow_config import DTYPES
 
 if TYPE_CHECKING:
     from .backends.base import BackendDescriptor, ReferenceMode
@@ -84,13 +94,15 @@ def _positive(value: int | float, option: str) -> None:
 
 
 def _number(value: object, option: str) -> None:
-    if isinstance(value, bool) or not isinstance(value, Real) or not math.isfinite(value):
-        raise ValueError(f"{option} must be a finite number")
+    number_field(value, option)
 
 
 def _integer(value: object, option: str) -> None:
-    if isinstance(value, bool) or not isinstance(value, Integral):
-        raise ValueError(f"{option} must be an integer")
+    int_field(value, option, minimum=None, maximum=None)
+
+
+def _steps(value: object, option: str) -> None:
+    int_field(value, option, minimum=1, maximum=MAX_SAMPLING_STEPS)
 
 
 def _string(value: object, option: str, *, allow_empty: bool = False) -> None:
@@ -189,16 +201,7 @@ def _validate_names_and_text(cfg: WorkflowConfig) -> None:
                 "reference-resolution must be a multiple of "
                 f"{REFERENCE_RESOLUTION_MULTIPLE} between 0 and {MAX_REFERENCE_RESOLUTION}"
             )
-    if (
-        not isinstance(cfg.default_recipe_id, str)
-        or not cfg.default_recipe_id
-        or not cfg.default_recipe_id.isascii()
-        or not all(
-            character.isalnum() or character in "-_"
-            for character in cfg.default_recipe_id
-        )
-    ):
-        raise ValueError("default-recipe-id is invalid")
+    identifier_field(cfg.default_recipe_id, "default-recipe-id")
     if cfg.prompt is not None:
         _string(cfg.prompt, "prompt", allow_empty=True)
     _string(cfg.negative_prompt, "negative-prompt", allow_empty=True)
@@ -213,21 +216,30 @@ def _validate_names_and_text(cfg: WorkflowConfig) -> None:
         _integer(cfg.prompt_seed, "prompt seed")
         if cfg.prompt_index < 0:
             raise ValueError("prompt index must be non-negative")
-        if not 0 <= cfg.prompt_seed <= (1 << 64) - 1:
+        if not 0 <= cfg.prompt_seed <= MAX_SEED:
             raise ValueError("prompt seed must be an unsigned 64-bit integer")
     if "/" in cfg.time_format or "\\" in cfg.time_format:
         raise ValueError("time-format must not contain path separators")
 
 
-def _validate_lora_entries(cfg: WorkflowConfig) -> None:
-    """LoRA entries and their trigger buckets."""
-    if not isinstance(cfg.loras, list):
-        raise ValueError("loras must be a list of (name, strength) pairs")
-    for index, item in enumerate(cfg.loras, start=1):
+def _validate_lora_stack(stack: object, kind: type, label: str) -> None:
+    """A ``kind`` (list or tuple) of at most :data:`MAX_LORAS` (name,
+    strength) pairs, each strength within :data:`MAX_LORA_STRENGTH`."""
+    if not isinstance(stack, kind):
+        raise ValueError(f"{label}s must be a {kind.__name__} of (name, strength) pairs")
+    if len(stack) > MAX_LORAS:
+        raise ValueError(f"{label}s must hold at most {MAX_LORAS} adapters")
+    for index, item in enumerate(stack, start=1):
         if not isinstance(item, (list, tuple)) or len(item) != 2:
-            raise ValueError(f"LoRA {index} must be a (name, strength) pair")
-        _string(item[0], f"LoRA {index} name")
-        _number(item[1], f"LoRA {index} strength")
+            raise ValueError(f"{label} {index} must be a (name, strength) pair")
+        _string(item[0], f"{label} {index} name")
+        number_field(item[1], f"{label} {index} strength", (-MAX_LORA_STRENGTH, MAX_LORA_STRENGTH))
+
+
+def _validate_lora_entries(cfg: WorkflowConfig) -> None:
+    """LoRA entries, the refine pass's, and their trigger buckets."""
+    _validate_lora_stack(cfg.loras, list, "LoRA")
+    _validate_lora_stack(cfg.tiled_redraw_loras, tuple, "refine LoRA")
     if not isinstance(cfg.lora_trigger_buckets, tuple):
         raise ValueError("LoRA trigger buckets must be an immutable tuple")
     lora_names = {item[0] for item in cfg.loras}
@@ -283,6 +295,10 @@ def _validate_model_settings(cfg: WorkflowConfig) -> None:
         if isinstance(setting.default, str):
             _string(values[name], setting.option, allow_empty=True)
             continue
+        if isinstance(setting.default, bool):
+            if not isinstance(values[name], bool):
+                raise ValueError(f"{setting.option} must be true or false")
+            continue
         if isinstance(setting.default, int):
             _integer(values[name], setting.option)
         else:
@@ -337,7 +353,9 @@ def _validate_value_types(cfg: WorkflowConfig) -> None:
         ("save-intermediates", cfg.save_intermediates),
         ("service-mode", cfg.service_mode),
         ("mcp-enabled", cfg.mcp_enabled),
-        ("vae-degrid", cfg.vae_degrid),
+        ("reference-source-size", cfg.reference_source_size),
+        ("draft", cfg.draft),
+        *((name.replace("_", "-"), getattr(cfg, name)) for name in BACKEND_TOGGLES),
     ):
         if not isinstance(value, bool):
             raise ValueError(f"{option} must be true or false")
@@ -352,9 +370,9 @@ def _validate_backend_inputs(cfg: WorkflowConfig, descriptor: BackendDescriptor)
 def _validate_runtime_settings(cfg: WorkflowConfig) -> None:
     """Ranges, numeric backends, output format, and service addresses."""
     loaders.normalize_model_root(cfg.model_root)
-    _positive(cfg.batch_size, "batch-size")
-    _positive(cfg.steps, "steps")
-    _positive(cfg.negative_guidance_steps, "negative-guidance-steps")
+    int_field(cfg.batch_size, "batch-size", minimum=1, maximum=MAX_BATCH_SIZE)
+    _steps(cfg.steps, "steps")
+    _steps(cfg.negative_guidance_steps, "negative-guidance-steps")
     _positive(cfg.megapixels, "megapixels")
     _positive(cfg.multiple_of, "multiple-of")
     if cfg.multiple_of % 8:
@@ -380,7 +398,7 @@ def _validate_runtime_settings(cfg: WorkflowConfig) -> None:
             raise ValueError(
                 "negative-guidance-strength requires a negative prompt"
             )
-    if cfg.dtype not in {torch.bfloat16, torch.float16, torch.float32}:
+    if cfg.dtype not in DTYPES.values():
         raise ValueError(f"unsupported model dtype {cfg.dtype}")
     if cfg.fp8_backend not in WEIGHT_ONLY_FP8_BACKENDS:
         raise ValueError(f"unsupported weight-only FP8 backend {cfg.fp8_backend!r}")
@@ -443,16 +461,13 @@ def _validate_sampling_and_edit(cfg: WorkflowConfig) -> None:
         raise ValueError("seed-variance-percent must be greater than 0 and at most 100")
     if not 0 <= cfg.seed_variance_mask_percent < 100:
         raise ValueError("seed-variance-mask-percent must be at least 0 and below 100")
-    if cfg.seed_variance_distribution not in enhancers.SEED_VARIANCE_DISTRIBUTIONS:
-        raise ValueError(
-            "seed-variance-distribution must be uniform or gaussian"
-        )
-    if cfg.seed_variance_granularity not in enhancers.SEED_VARIANCE_GRANULARITIES:
-        raise ValueError("seed-variance-granularity must be values or tokens")
-    if cfg.seed_variance_mask_starts_at not in enhancers.SEED_VARIANCE_MASK_POSITIONS:
-        raise ValueError(
-            "seed-variance-mask-starts-at must be beginning or end"
-        )
+    for option, value, choices in (
+        ("seed-variance-distribution", cfg.seed_variance_distribution, enhancers.SEED_VARIANCE_DISTRIBUTIONS),
+        ("seed-variance-granularity", cfg.seed_variance_granularity, enhancers.SEED_VARIANCE_GRANULARITIES),
+        ("seed-variance-mask-starts-at", cfg.seed_variance_mask_starts_at, enhancers.SEED_VARIANCE_MASK_POSITIONS),
+    ):
+        if value not in choices:
+            raise ValueError(f"{option} must be one of: {', '.join(sorted(choices))}")
     _within(
         cfg.prompt_adherence_strength,
         PROMPT_ADHERENCE_STRENGTH_RANGE,
@@ -477,11 +492,8 @@ def _validate_canvas_and_loras(cfg: WorkflowConfig) -> None:
         raise ValueError("ColorMatch requires tiled redraw")
     if cfg.run_blend and not cfg.run_seedvr2:
         raise ValueError("blend requires SeedVR2")
-    if not 0 <= cfg.seed <= (1 << 64) - 1:
+    if not 0 <= cfg.seed <= MAX_SEED:
         raise ValueError("seed must be an unsigned 64-bit integer")
-    for index, (name, strength) in enumerate(cfg.resolve_loras(), start=1):
-        _string(name, f"LoRA {index} name")
-        _number(strength, f"LoRA {index} strength")
     if (cfg.width is None) != (cfg.height is None):
         raise ValueError("width and height must be configured together")
     if cfg.width is not None:
@@ -495,13 +507,12 @@ def _validate_canvas_and_loras(cfg: WorkflowConfig) -> None:
 
 def _validate_enhancements(cfg: WorkflowConfig) -> None:
     """Tiled redraw, upscalers, DLSS5, SeedVR2, and finishing stages."""
+    _steps(cfg.tiled_redraw_steps, "tiled-redraw-steps")
     if cfg.run_tiled_redraw:
-        _integer(cfg.tiled_redraw_steps, "tiled-redraw-steps")
         _integer(cfg.tiled_redraw_seed, "tiled-redraw-seed")
         _number(cfg.tiled_redraw_upscale_by, "tiled-redraw-upscale-by")
         _number(cfg.tiled_redraw_denoise, "tiled-redraw-denoise")
         _number(cfg.tiled_redraw_cfg, "tiled redraw cfg")
-        _positive(cfg.tiled_redraw_steps, "tiled-redraw-steps")
         _positive(cfg.tiled_redraw_upscale_by, "tiled-redraw-upscale-by")
         refine = descriptor_for(backend_for_model(
             cfg.model_root, cfg.tiled_redraw_model_name or cfg.dit_model_name,
@@ -518,9 +529,9 @@ def _validate_enhancements(cfg: WorkflowConfig) -> None:
                 f"{refine.display_name} refine does not support scheduler "
                 f"{cfg.tiled_redraw_scheduler!r}; choose one of: {', '.join(refine.schedulers)}"
             )
-        if cfg.tiled_redraw_cfg != 1.0 and "cfg" not in refine.guidance_modes:
-            raise ValueError(f"{refine.display_name} refine requires CFG 1")
-        if cfg.tiled_redraw_cfg != 1.0:
+        if cfg.tiled_redraw_cfg != MIN_TILED_REDRAW_CFG and "cfg" not in refine.guidance_modes:
+            raise ValueError(f"{refine.display_name} refine requires CFG {MIN_TILED_REDRAW_CFG:g}")
+        if cfg.tiled_redraw_cfg != MIN_TILED_REDRAW_CFG:
             # The redraw encodes the job's negative prompt with its own model.
             reject_unread_negative_weights(refine, cfg.negative_prompt)
         if cfg.tiled_redraw_cfg < MIN_TILED_REDRAW_CFG:
@@ -548,7 +559,7 @@ def _validate_enhancements(cfg: WorkflowConfig) -> None:
     dlss5.validate_controls(**cfg.dlss5_controls())
     dlss5.parse_seed(cfg.dlss5_seed)
     if cfg.dlss5_position not in dlss5.POSITIONS:
-        raise ValueError("dlss5-position must be 'before-upscale' or 'final'")
+        raise ValueError(f"dlss5-position must be one of: {', '.join(dlss5.POSITIONS)}")
     if cfg.run_dlss5 and torch.device(cfg.device).type not in {"cpu", "cuda"}:
         raise ValueError("DLSS 5 requires a CPU or CUDA device")
     if cfg.run_seedvr2:
@@ -571,7 +582,7 @@ def _validate_enhancements(cfg: WorkflowConfig) -> None:
             raise ValueError(
                 f"unsupported SeedVR2 color correction {cfg.seedvr2.color_correction!r}"
             )
-        if cfg.seedvr2.dtype not in {"bfloat16", "float16", "float32"}:
+        if cfg.seedvr2.dtype not in DTYPES:
             raise ValueError(f"unsupported SeedVR2 dtype {cfg.seedvr2.dtype!r}")
         if cfg.seedvr2.fp8_backend not in WEIGHT_ONLY_FP8_BACKENDS:
             raise ValueError(
@@ -636,8 +647,9 @@ def _validate_mode_combinations(cfg: WorkflowConfig) -> None:
             )
 
 
-def validate_settings(cfg: WorkflowConfig) -> None:
-    """Validate values without touching the filesystem or loading models."""
+def validate_settings(cfg: WorkflowConfig) -> ExecutionPlan:
+    """Validate values without touching the filesystem or loading models;
+    the execution plan they resolve to, for callers that go on to use it."""
     _validate_names_and_text(cfg)
     _validate_lora_entries(cfg)
     _validate_value_types(cfg)
@@ -649,7 +661,7 @@ def validate_settings(cfg: WorkflowConfig) -> None:
     _validate_canvas_and_loras(cfg)
     _validate_enhancements(cfg)
     _validate_mode_combinations(cfg)
-    resolve_execution_plan(cfg)
+    return resolve_execution_plan(cfg)
 
 
 def _required_model(cfg: WorkflowConfig, kind: str, name: str, label: str) -> Path:
@@ -804,7 +816,7 @@ def _capability_probe(base: WorkflowConfig, model: str, /, **feature: Any) -> Wo
     return replace(base.without_references(), **{
         **features_off(FEATURE_SETTINGS),
         "dit_model_name": model,
-        "workflow": "standard",
+        "workflow": PIPELINE_DEFAULTS["workflow"],
         "width": 1024,
         "height": 1024,
         "batch_size": 1,
@@ -813,7 +825,7 @@ def _capability_probe(base: WorkflowConfig, model: str, /, **feature: Any) -> Wo
         "sampler_name": preset["sampler"] or base.sampler_name,
         "scheduler": preset["scheduler"] or base.scheduler,
         "run_tiled_redraw": False,
-        "visual_relay_mode": "off",
+        "visual_relay_mode": PIPELINE_DEFAULTS["visual_relay_mode"],
         **feature,
     })
 

@@ -39,7 +39,7 @@ def test_default_plan_preserves_configured_generation_and_finish_order():
 
 def test_fast_plan_is_a_complete_four_step_kernel():
     plan = resolve_execution_plan(
-        WorkflowConfig(
+        WorkflowConfig(prompt_adherence_strength=0.0, 
             workflow="fast",
             loras=[],
             run_seedvr2=False,
@@ -60,7 +60,7 @@ def test_fast_plan_is_a_complete_four_step_kernel():
 
 def test_explore_plan_uses_one_schedule_and_a_two_step_runtime_adapter():
     plan = resolve_execution_plan(
-        WorkflowConfig(
+        WorkflowConfig(prompt_adherence_strength=0.0, 
             workflow="explore",
             loras=[],
             run_seedvr2=False,
@@ -215,12 +215,12 @@ def test_style_reference_plan_merges_explicitly_compatible_loras(
 )
 def test_incompatible_semantic_intents_fail_before_execution(updates, message):
     with pytest.raises(ValueError, match=message):
-        resolve_execution_plan(WorkflowConfig(**{"loras": list(default_bundle().loras), **updates}))
+        resolve_execution_plan(WorkflowConfig(prompt_adherence_strength=0.0, **{"loras": list(default_bundle().loras), **updates}))
 
 
 def test_fixed_workflows_take_text_conditioning_only():
     cfg = replace(
-        WorkflowConfig(width=1024, height=1024, loras=[]).with_references(
+        WorkflowConfig(prompt_adherence_strength=0.0, width=1024, height=1024, loras=[]).with_references(
             "identity", (("subject", "/tmp/subject.png", ""),),
         ),
         workflow="fast",
@@ -231,7 +231,7 @@ def test_fixed_workflows_take_text_conditioning_only():
 
 def test_visual_relay_is_an_explicit_multi_pass_render_strategy():
     plan = resolve_execution_plan(
-        WorkflowConfig(
+        WorkflowConfig(prompt_adherence_strength=0.0, 
             visual_relay_mode="fast",
             loras=[],
             run_seedvr2=False,

@@ -16,8 +16,7 @@ import pytest
 
 import imago.cli as cli
 import imago.render_loops as render_loops
-import imago.cli_options as cli_options
-from imago import config as config_module
+from imago import config as config_module, fields
 from imago.cli import main
 from imago.cli_options import config_from_args, parse_args
 from imago.planning import resolve_execution_plan
@@ -1027,7 +1026,7 @@ def test_toml_supports_random_seeds(tmp_path, monkeypatch):
         bits.append(count)
         return next(values)
 
-    monkeypatch.setattr(cli_options.secrets, "randbits", random_bits)
+    monkeypatch.setattr(fields.secrets, "randbits", random_bits)
 
     cfg = config_from_args(parse_args(["--config", str(file)]))
 
@@ -1040,7 +1039,7 @@ def test_toml_supports_random_seeds(tmp_path, monkeypatch):
 def test_seedvr2_rejects_a_seed_above_the_numpy_limit(tmp_path):
     file = tmp_path / "imago.toml"
     _write_config(file, f"seedvr2-seed = {1 << 32}\n")
-    with pytest.raises(SystemExit, match=r"seedvr2-seed: must be between 0 and 4294967295"):
+    with pytest.raises(SystemExit, match=r"seedvr2-seed must be an unsigned 32-bit integer or 'random'"):
         config_from_args(parse_args(["--config", str(file)]))
 
 
@@ -2159,8 +2158,9 @@ def test_toml_rejects_malformed_lora(tmp_path):
 
 def test_toml_rejects_unsupported_tiled_redraw_sampler(tmp_path):
     file = tmp_path / "imago.toml"
-    _write_config(file, 'tiled-redraw-sampler = "not-a-sampler"\n')
-    with pytest.raises(SystemExit, match="tiled-redraw-sampler: unsupported value"):
+    _write_config(file, 'run-tiled-redraw = true\ntiled-redraw-sampler = "not-a-sampler"\n')
+    # The refine model's own sampler list decides, as it does for a job.
+    with pytest.raises(SystemExit, match="refine does not support sampler 'not-a-sampler'"):
         config_from_args(parse_args(["--config", str(file)]))
 
 

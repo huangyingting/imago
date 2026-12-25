@@ -63,6 +63,14 @@ class FeatureSettings:
     used: Callable[[Any], bool] | None = field(default=None, compare=False)
     #: Whether a redraw pass keeps the job's value instead of turning it off.
     redraw_keeps: bool = field(default=False, compare=False)
+    #: A backend toggle's configuration default (its field has its name).
+    default: Any = None
+    #: What a backend toggle does, as its option and TOML key document it.
+    help: str = ""
+    #: Whether a backend honouring the toggle applies a structured prompt
+    #: style itself once the toggle has rewritten the prompt, so the shared
+    #: prompt assembly leaves the style out.
+    styles_prompt: bool = False
 
     def in_use(self, cfg: Any) -> bool:
         if self.used is not None:
@@ -90,10 +98,28 @@ FEATURE_SETTINGS: Mapping[str, FeatureSettings] = {
     # Models without the toggle decode as they always do, so it is never rejected.
     "vae_degrid": FeatureSettings(
         "VAE degridding", {"vae_degrid": True}, used=lambda _cfg: False, redraw_keeps=True,
+        default=True,
+        help=(
+            "MODELS WITH VAE DEGRIDDING ONLY: suppress the faint 2px Nyquist lattice their "
+            "VAE decoders produce before upscaling"
+        ),
     ),
-    "magic_prompt": FeatureSettings("Magic Prompt", {"magic_prompt": False}),
+    "magic_prompt": FeatureSettings(
+        "Magic Prompt", {"magic_prompt": False}, default=False, styles_prompt=True,
+        help=(
+            "MODELS WITH MAGIC PROMPT ONLY: expand the prompt into the model's own structured "
+            "caption with its Magic Prompt adapter before encoding"
+        ),
+    ),
     # Models without diff snapback never run it, so a default True is never rejected.
-    "snapback": FeatureSettings("Diff snapback", {"snapback": True}, used=lambda _cfg: False),
+    "snapback": FeatureSettings(
+        "Diff snapback", {"snapback": True}, used=lambda _cfg: False, default=True,
+        help=(
+            "MODELS WITH DIFF SNAPBACK ONLY: blend untouched source pixels back after "
+            "single-image same-size edits; disable for global restyling, colorization, "
+            "or scene replacement"
+        ),
+    ),
 }
 #: Request toggles a backend may honour through ``backend_params``, in
 #: declaration order. Each is a boolean job parameter and configuration field

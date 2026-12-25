@@ -108,7 +108,7 @@ def _base_config(
         include_krea_style=include_krea_style,
         include_krea_structure=include_krea_structure,
     )
-    return WorkflowConfig(
+    return WorkflowConfig(prompt_adherence_strength=0.0, 
         model_root=str(root),
         dit_model_name=QWEN_MODEL,
         output_dir=str(tmp_path / "source-output"),

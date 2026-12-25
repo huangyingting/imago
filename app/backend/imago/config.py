@@ -15,7 +15,7 @@ versioned profile, e.g.::
     [pipeline-overrides]
     run-tiled-redraw = true
 
-Schema 5 is mandatory. Applying a profile replaces versioned profile intent
+The schema (``profiles.CONFIG_SCHEMA``) is mandatory. Applying a profile replaces versioned profile intent
 while preserving operational values.
 ``imago --generate-config`` derives a complete template from the same
 argument parser, keeping the template and runtime defaults in sync.
@@ -42,6 +42,7 @@ from .profiles import (
     get_profile,
     grounded_edit_values,
     latest_revision,
+    model_values,
     resolve_profile,
 )
 from . import final_cleanup, restoration, tonal_balance
@@ -63,37 +64,6 @@ __all__ = [
 
 #: Seconds between full source reconciliations when none is configured.
 DEFAULT_SOURCE_RECONCILE_INTERVAL = 300.0
-
-_RECIPE_PARAMETER_KEYS = {
-    "seed": "seed",
-    "width": "width",
-    "height": "height",
-    "steps": "steps",
-    "workflow": "workflow",
-    "model": "dit-model",
-    "decode_vae": "decode-vae",
-    "vae_degrid": "vae-degrid",
-    "magic_prompt": "magic-prompt",
-    "snapback": "snapback",
-    "negative_prompt": "negative-prompt",
-    "negative_guidance_strength": "negative-guidance-strength",
-    "negative_guidance_steps": "negative-guidance-steps",
-    "prompt_adherence_strength": "prompt-adherence-strength",
-    "cfg": "cfg",
-    "sampler": "sampler",
-    "scheduler": "scheduler",
-    "visual_relay_mode": "visual-relay-mode",
-    "visual_relay_source_prefix": "visual-relay-source-prefix",
-    "visual_relay_target_prefix": "visual-relay-target-prefix",
-    "final_cleanup": "final-cleanup",
-    "final_cleanup_strength": "final-cleanup-strength",
-    "restoration_mode": "restoration-mode",
-    "restoration_strength": "restoration-strength",
-    "tonal_balance": "tonal-balance",
-    "prompt_style": "prompt-style",
-    "prompt_prefix": "prompt-prefix",
-    "loras": "loras",
-}
 
 _TEMPLATE_SKIP = {
     "help",
@@ -138,9 +108,6 @@ _HELP_OVERRIDES = {
     "acceleration_mode": "Compute acceleration mode; standard uses lossless compute precision and turbo enables dynamic ConvRot INT8 and INT8 attention on supported GPUs",
     "model_root": "Absolute model-library root containing diffusion_models, text_encoders, vae, loras, controlnet, depth_anything, upscale_models, restoration_models, SEEDVR2, and optional DLSS5NR",
     "decode_vae_name": "VAE used only for final image decoding; encoding continues to use vae",
-    "vae_degrid": "MODELS WITH VAE DEGRIDDING ONLY: suppress the faint 2px Nyquist lattice their VAE decoders produce before upscaling",
-    "magic_prompt": "MODELS WITH MAGIC PROMPT ONLY: expand the prompt into the model's own structured caption with its Magic Prompt adapter before encoding",
-    "snapback": "MODELS WITH DIFF SNAPBACK ONLY: blend untouched source pixels back after single-image same-size edits; disable for global restyling, colorization, or scene replacement",
     "loras": "LoRAs under model-root/loras, applied in listed order with independent strengths; use an empty array to disable all LoRAs",
     "reference_mode": "One of the model's reference modes applied to every service render; omitted renders from text alone",
     "references": "ROLE=PATH images for reference-mode, by the roles the mode declares",
@@ -411,21 +378,15 @@ def _read(path: Path) -> dict[str, Any]:
 
 
 def _model_preset(model: str, model_root: object) -> dict[str, Any]:
-    """Profile values that belong to the profile's model, for ``model``: its
-    own sampling preset and default LoRAs."""
+    """Profile values that belong to the profile's model, for ``model``
+    (``profiles.model_values``)."""
 
-    values: dict[str, Any] = {
-        "loras": [{"name": name, "strength": strength} for name, strength in default_loras(model)],
-    }
     try:
         backend_id = backend_for_model(str(model_root or DEFAULT_MODEL_ROOT), model)
     except (BundleError, FileNotFoundError, ValueError):
         # Preflight reports a model that does not resolve.
-        return values
-    descriptor = descriptor_for(backend_id)
-    values.update((key, value) for key, value in descriptor.sampling_preset().items() if value is not None)
-    values["prompt-adherence-strength"] = descriptor.default_prompt_adherence_strength
-    return values
+        return {"loras": [{"name": name, "strength": strength} for name, strength in default_loras(model)]}
+    return model_values(descriptor_for(backend_id), model)
 
 
 def _map_entries(
@@ -671,7 +632,7 @@ def render_effective_config(
         value = getattr(args, action.dest)
         if value is None:
             continue
-        if action.dest == "loras" and value is not None:
+        if action.dest == "loras":
             value = [
                 (
                     item

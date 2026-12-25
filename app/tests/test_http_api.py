@@ -34,6 +34,7 @@ from imago.limits import (
     MAX_MULTILINE_PROMPT_BYTES,
     MAX_SAMPLING_STEPS,
     MAX_SEED,
+    MAX_SEEDVR2_SEED,
     NEGATIVE_GUIDANCE_CFG,
 )
 from imago import limits as limits_module
@@ -2604,7 +2605,7 @@ def test_http_api_uploads_and_queues_ordered_style_references(
     monkeypatch.setattr(
         job_requests,
         "validate_reference_models",
-        lambda _cfg: None,
+        lambda *_args: None,
     )
 
     with (
@@ -3055,8 +3056,10 @@ def test_http_api_rejects_incomplete_and_duplicate_recipes(tmp_path):
         assert code == HTTPStatus.BAD_REQUEST
         assert "server-managed" in json.loads(body)["error"]["message"]
 
+        # The composer's per-model step range guides the Studio's slider; a
+        # recipe, like a job, takes any step count sampling accepts.
         invalid = _recipe_payload("Too many steps")
-        invalid["params"]["steps"] = 20
+        invalid["params"]["steps"] = 101
         code, _content_type, body = _request(
             base,
             "/v1/recipes",
@@ -3065,19 +3068,7 @@ def test_http_api_rejects_incomplete_and_duplicate_recipes(tmp_path):
             headers={"Content-Type": "application/json"},
         )
         assert code == HTTPStatus.BAD_REQUEST
-        assert "between 6 and 12" in json.loads(body)["error"]["message"]
-
-        invalid = _recipe_payload("Too few Standard steps")
-        invalid["params"]["steps"] = 4
-        code, _content_type, body = _request(
-            base,
-            "/v1/recipes",
-            method="POST",
-            data=json.dumps(invalid).encode(),
-            headers={"Content-Type": "application/json"},
-        )
-        assert code == HTTPStatus.BAD_REQUEST
-        assert "between 6 and 12" in json.loads(body)["error"]["message"]
+        assert "steps must be between 1 and 100" in json.loads(body)["error"]["message"]
 
         invalid = _recipe_payload("Wrong Fast steps")
         invalid["params"].update({
@@ -3728,8 +3719,8 @@ def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
         "max_prompt_length": MAX_PROMPT_LENGTH,
         "max_prompt_prefix_length": prompt_styles.MAX_PROMPT_PREFIX_LENGTH,
         "max_steps": MAX_SAMPLING_STEPS,
-        "max_loras": job_requests.MAX_JOB_LORAS,
-        "max_lora_strength": job_requests.MAX_JOB_LORA_STRENGTH,
+        "max_loras": limits_module.MAX_LORAS,
+        "max_lora_strength": limits_module.MAX_LORA_STRENGTH,
         "max_visual_relay_prefix_length": visual_relay.MAX_PREFIX_LENGTH,
         "max_output_subdir_length": job_requests.MAX_JOB_SUBDIR_CHARS,
         "max_seed": str(MAX_SEED),
@@ -3773,7 +3764,7 @@ def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
         "max": validation.MAX_REFERENCE_RESOLUTION,
         "multiple": validation.REFERENCE_RESOLUTION_MULTIPLE,
     }
-    assert limits["enhancement"]["dlss5"]["seed"] == {"min": 0, "max": dlss5.MAX_SEED}
+    assert limits["enhancement"]["dlss5"]["seed"] == {"min": 0, "max": MAX_SEEDVR2_SEED}
     assert limits["min_dlss5_input_side"] == dlss5.MIN_INPUT_SIDE
     # "Restore recommended" applies the preset the pipeline defaults use.
     from imago.defaults import DLSS5_BRIGHT_NATURAL, PIPELINE_DEFAULTS

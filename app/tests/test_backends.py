@@ -249,7 +249,7 @@ def test_workflow_runs_end_to_end_through_a_fake_backend(monkeypatch, fake_backe
         workflow.image_output, "save_image_batch", save_image_batch,
     )
     progress = []
-    cfg = workflow_config.WorkflowConfig(
+    cfg = workflow_config.WorkflowConfig(prompt_adherence_strength=0.0, 
         prompt="a lighthouse at dusk",
         dit_model_name="fake.safetensors",
         seed=7,
@@ -303,7 +303,7 @@ def test_fake_backend_keeps_main_pixel_finish_order(monkeypatch, fake_backend, p
     monkeypatch.setattr(workflow.final_cleanup, "finish", operation("cleanup", 0.03))
     monkeypatch.setattr(workflow.restoration, "apply", operation("restoration", 0.04))
     monkeypatch.setattr(workflow.tonal_balance, "finish", operation("tonal-balance", 0.05))
-    cfg = workflow_config.WorkflowConfig(
+    cfg = workflow_config.WorkflowConfig(prompt_adherence_strength=0.0, 
         dit_model_name="fake.safetensors", loras=[], width=32, height=32,
         device="cpu", dtype=torch.float32, save=False,
         run_model_upscale=True, run_seedvr2=False, run_blend=False,
@@ -324,7 +324,7 @@ def test_runtime_is_admitted_with_its_exact_components_before_anything_loads(mon
     """Runtimes load lazily, so the (thin) runtime is created first and its
     exact components are admitted before any of them loads."""
     calls = []
-    cfg = workflow_config.WorkflowConfig(
+    cfg = workflow_config.WorkflowConfig(prompt_adherence_strength=0.0, 
         dit_model_name="fake.safetensors", loras=[], device="cpu",
         run_seedvr2=False, run_blend=False,
     )
@@ -465,7 +465,7 @@ def test_z_image_bundle_and_plan_resolution():
     assert bundle.model == "z_image/z-image-turbo__bf16.safetensors"
     assert {c.role for c in bundle.components} == {"dit", "text_encoder", "tokenizer", "vae"}
 
-    cfg = workflow_config.WorkflowConfig(
+    cfg = workflow_config.WorkflowConfig(prompt_adherence_strength=0.0, 
         dit_model_name="z_image/z-image-turbo__bf16.safetensors",
         loras=(),
         width=1024,
@@ -483,7 +483,7 @@ def test_z_image_bundle_and_plan_resolution():
     assert plan.render.denoise.guidance.mode == "none"
 
     cfg_plan = planning.resolve_execution_plan(
-        workflow_config.WorkflowConfig(
+        workflow_config.WorkflowConfig(prompt_adherence_strength=0.0, 
             dit_model_name="z_image/z-image-turbo__bf16.safetensors",
             loras=(),
             width=1024,
@@ -501,7 +501,7 @@ def test_z_image_bundle_and_plan_resolution():
 
     with pytest.raises(ValueError, match="sampler"):
         planning.resolve_execution_plan(
-            workflow_config.WorkflowConfig(
+            workflow_config.WorkflowConfig(prompt_adherence_strength=0.0, 
                 dit_model_name="z_image/z-image-turbo__bf16.safetensors",
                 loras=(),
                 width=1024,
@@ -529,7 +529,7 @@ def test_cross_model_tiled_redraw_planning_and_job_roundtrip():
     assert redraw.backend_id == "z_image"
 
     # MOSS base -> Z-Image Turbo 2nd-stage refine is allowed when explicit refiner is set
-    moss_cfg = workflow_config.WorkflowConfig(
+    moss_cfg = workflow_config.WorkflowConfig(prompt_adherence_strength=0.0, 
         dit_model_name="moss_image_sft",
         loras=(),
         width=1024,
@@ -549,7 +549,7 @@ def test_cross_model_tiled_redraw_planning_and_job_roundtrip():
 
     # MOSS SFT now supports native self-refine; MOSS DMD still rejects tiled redraw
     native_moss_plan = planning.resolve_execution_plan(
-        workflow_config.WorkflowConfig(
+        workflow_config.WorkflowConfig(prompt_adherence_strength=0.0, 
             dit_model_name="moss_image_sft",
             loras=(),
             width=1024,
@@ -565,7 +565,7 @@ def test_cross_model_tiled_redraw_planning_and_job_roundtrip():
     assert any(s.stage_id == "tiled-redraw" for s in native_moss_plan.finish)
     with pytest.raises(ValueError, match="finish.tiled-redraw.*moss_image_dmd"):
         planning.resolve_execution_plan(
-            workflow_config.WorkflowConfig(
+            workflow_config.WorkflowConfig(prompt_adherence_strength=0.0, 
                 dit_model_name="moss_image_sft_dmd",
                 loras=(),
                 width=1024,
@@ -751,7 +751,7 @@ def test_z_image_recipe_update_strips_inherited_decode_vae(tmp_path):
     assert switched.tiled_redraw_loras == ()
 
     # Saving a recipe with tiled_redraw.seed == "random" preserves "random" and validates against recipe model
-    moss_base = workflow_config.WorkflowConfig(
+    moss_base = workflow_config.WorkflowConfig(prompt_adherence_strength=0.0, 
         dit_model_name="moss_image_sft",
         model_root=str(tmp_path / "models"),
         loras=[],

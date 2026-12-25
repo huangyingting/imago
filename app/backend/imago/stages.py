@@ -20,6 +20,8 @@ class StageSpec:
     inputs: tuple[StagePort, ...]
     outputs: tuple[StagePort, ...] = (StagePort("image", "image"),)
     description: str = ""
+    #: The name the Studio shows for the stage.
+    label: str = ""
 
 
 @dataclass(frozen=True)
@@ -127,8 +129,8 @@ class StageGraph:
         if any(not name or not kind for name, kind in self.inputs.items()):
             raise ValueError("stage graph input names and types are required")
 
-def _image(stage_id: str) -> StageSpec:
-    return StageSpec(stage_id, 1, (StagePort("image", "image"),))
+def _image(stage_id: str, label: str = "", description: str = "") -> StageSpec:
+    return StageSpec(stage_id, 1, (StagePort("image", "image"),), label=label, description=description)
 
 
 RENDER_SPECS = {
@@ -146,14 +148,25 @@ PRODUCT_SPECS = {
     spec.stage_id: spec for spec in (_image("delivery"),)
 }
 
+#: The finishing stages a plan may list, with the names the Studio shows
+#: and, for the model-independent ones, what they do.
 FINISH_SPECS = {
     spec.stage_id: spec for spec in (
-        _image("dlss5"),
-        StageSpec("tiled-redraw", 1, (StagePort("image", "image"), StagePort("conditioning", "conditioning"))),
-        StageSpec("color-match", 1, (StagePort("source", "image"), StagePort("redraw", "image"))),
-        _image("model-upscale"), _image("seedvr2"),
-        StageSpec("blend", 1, (StagePort("base", "image"), StagePort("seedvr2", "image"))),
-        _image("cleanup"), _image("restoration"), _image("tonal-balance"),
+        StageSpec(
+            "tiled-redraw", 1, (StagePort("image", "image"), StagePort("conditioning", "conditioning")),
+            label="Tiled redraw",
+        ),
+        StageSpec("color-match", 1, (StagePort("source", "image"), StagePort("redraw", "image")), label="ColorMatch"),
+        _image("model-upscale", "Model upscale", "Direct model upscale to the output size"),
+        _image("seedvr2", "SeedVR2", "SeedVR2 neural upscaling"),
+        StageSpec(
+            "blend", 1, (StagePort("base", "image"), StagePort("seedvr2", "image")),
+            label="Blend", description="Conventional detail blend",
+        ),
+        _image("cleanup", "Cleanup", "Edge-aware final cleanup"),
+        _image("restoration", "Restore", "Selectable same-resolution restoration"),
+        _image("tonal-balance", "Tonal balance", "Neutral final tonal balance"),
+        _image("dlss5", "DLSS 5", "DLSS5NR same-resolution enhancement"),
     )
 }
 
@@ -168,8 +181,6 @@ def render_graph(stage_ids: tuple[str, ...], roles: tuple[str, ...]) -> StageGra
             refs = {"text": StageRef("input", "text")}
             if roles:
                 refs["references"] = StageRef("input", "references")
-            if "mask" in roles:
-                refs["mask"] = StageRef("input", "mask")
         elif current is not None:
             refs = {"conditioning" if stage_id == "sampling" else "latent": current}
         else:
@@ -186,9 +197,9 @@ def program_graph(render: StageGraph, finish: StageGraph) -> StageGraph:
     """Join render and finish without hiding their external typed ports."""
     nodes = []
     inputs = dict(render.inputs)
-    render_output = render.outputs.get("image")
+    render_output = render.outputs["image"]
     conditioning = next((node for node in render.nodes if node.stage_id == "conditioning"), None)
-    base = StageRef(f"render:{render_output.node}", render_output.port) if render_output is not None else StageRef("input", "base")
+    base = StageRef(f"render:{render_output.node}", render_output.port)
 
     def ref_for(ref: StageRef, prefix: str) -> StageRef:
         if ref.node != "input":
@@ -206,14 +217,8 @@ def program_graph(render: StageGraph, finish: StageGraph) -> StageGraph:
             nodes.append(StageNode(f"{prefix}:{node.node_id}", node.stage_id, node.revision,
                                    {name: ref_for(ref, prefix) for name, ref in node.inputs.items()}))
     final = finish.outputs.get("final")
-    if final is None:
-        final = base
-    else:
-        final = ref_for(final, "finish")
-    if final is not None:
-        nodes.append(StageNode("delivery:save", "delivery", 1, {"image": final}))
-        final = StageRef("delivery:save", "image")
-    return StageGraph(tuple(nodes), inputs, {"image": final} if final else {})
+    nodes.append(StageNode("delivery:save", "delivery", 1, {"image": base if final is None else ref_for(final, "finish")}))
+    return StageGraph(tuple(nodes), inputs, {"image": StageRef("delivery:save", "image")})
 
 
 def finish_graph(stages: tuple) -> StageGraph:

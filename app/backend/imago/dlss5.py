@@ -11,6 +11,7 @@ import torch
 from torch import Tensor
 
 from . import loaders
+from .limits import MAX_SEEDVR2_SEED
 from .components import COMPONENTS, Component, ComponentCache
 
 if TYPE_CHECKING:
@@ -27,7 +28,6 @@ POSITIONS = tuple(POSITION_LABELS)
 INTENSITY_RANGE = (0.0, 2.0)
 STYLES = (0, 1, 2)
 CONTROL_RANGES = {"tone": (0.0, 2.0), "structure": (0.0, 2.0), "skin": (-1.0, 2.0)}
-MAX_SEED = 2**32 - 1
 # The network needs this many pixels on each side of its input.
 MIN_INPUT_SIDE = 33
 
@@ -61,7 +61,7 @@ def parse_seed(value: object) -> int | Literal["generation"]:
             return "generation"
         if value.isdecimal():
             value = int(value)
-    if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= MAX_SEED:
+    if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= MAX_SEEDVR2_SEED:
         raise ValueError("dlss5-seed must be an unsigned 32-bit integer or 'generation'")
     return value
 

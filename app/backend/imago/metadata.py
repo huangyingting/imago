@@ -12,11 +12,11 @@ from typing import TYPE_CHECKING, Any, Mapping, Sequence
 import torch
 from PIL import Image
 
-from . import __version__, enhancers, restoration, visual_relay
+from . import __version__, dlss5, enhancers, restoration, visual_relay
 from .bundles import bundle_id_for_model, declared_bundle, resolve_bundle
 from .backends.registry import descriptor_for, expansion_prompt, get_backend
 from .sampling import item_seed
-from .backends.base import MetadataBackend
+from .backends.base import BACKEND_TOGGLES, MetadataBackend
 
 if TYPE_CHECKING:
     from .planning import ExecutionPlan
@@ -189,6 +189,7 @@ def _base_metadata(
     """Base-render settings, including every conditioning layer. Sampling is
     the plan's denoise program, which a fixed workflow sets."""
     denoise = plan.render.denoise
+    honoured = descriptor_for(plan.render.foundation.backend_id).backend_params
     return {
         "aspect_ratio": cfg.aspect_ratio,
         "megapixels": cfg.megapixels,
@@ -201,9 +202,8 @@ def _base_metadata(
         "cfg": denoise.cfg,
         "sampler": denoise.sampler,
         "scheduler": denoise.scheduler,
-        "vae_degrid": cfg.vae_degrid,
-        "magic_prompt": cfg.magic_prompt,
-        "snapback": cfg.snapback,
+        # The backend toggles the rendering model honours.
+        **{name: getattr(cfg, name) for name in BACKEND_TOGGLES if name in honoured},
         "dtype": str(cfg.dtype).removeprefix("torch."),
         "fp8_backend": cfg.fp8_backend,
         "int8_backend": cfg.int8_backend,
@@ -314,7 +314,7 @@ def _stage_metadata(cfg: WorkflowConfig) -> dict[str, Any]:
             "enabled": cfg.run_dlss5,
             "position": cfg.dlss5_position,
             "intensity": cfg.dlss5_intensity,
-            "model": "dlss5nr.safetensors",
+            "model": dlss5.MODEL_NAME,
             "seed": cfg.resolve_dlss5_seed() & 0xFFFFFFFF,
             "configured_seed": cfg.dlss5_seed,
             "seed_policy": "(resolved_dlss5_seed + batch_index) mod 2^32",

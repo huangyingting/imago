@@ -54,7 +54,7 @@ def _base_config(tmp_path: Path) -> WorkflowConfig:
         path = model_root / rel
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(b"stub")
-    return WorkflowConfig(
+    return WorkflowConfig(prompt_adherence_strength=0.0, 
         model_root=str(model_root),
         dit_model_name=QWEN_MODEL,
         output_dir=str(tmp_path / "source_out"),

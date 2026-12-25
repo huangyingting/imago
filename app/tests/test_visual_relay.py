@@ -108,7 +108,7 @@ def test_workflow_routes_visual_relay_through_normal_finish(monkeypatch, dlss_up
         lambda category, *_args: f"/models/{category}.safetensors",
     )
 
-    cfg = WorkflowConfig(
+    cfg = WorkflowConfig(prompt_adherence_strength=0.0, 
         prompt="one prompt",
         width=64,
         height=64,
@@ -149,7 +149,7 @@ def test_workflow_routes_visual_relay_through_normal_finish(monkeypatch, dlss_up
 
 
 def test_manifest_records_both_relay_prompts_and_atomic_fidelity():
-    cfg = WorkflowConfig(
+    cfg = WorkflowConfig(prompt_adherence_strength=0.0, 
         prompt="one unchanged prompt",
         visual_relay_mode="fidelity",
         loras=[("character.safetensors", 0.75)],

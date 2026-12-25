@@ -405,7 +405,7 @@ def test_effective_negative_prompt_is_cfg_gated():
     hk_cinema = PROMPT_STYLE_BY_ID["director-wong-kar-wai"]
 
     # MOSS SFT (CFG 2.8) combines user negative prompt with style negative_append.
-    moss_cfg = WorkflowConfig(
+    moss_cfg = WorkflowConfig(prompt_adherence_strength=0.0, 
         dit_model_name="moss_image_sft",
         prompt_style="director-wong-kar-wai",
         negative_prompt="blurry",
@@ -422,7 +422,7 @@ def test_effective_negative_prompt_is_cfg_gated():
     assert hk_cinema.negative_append in moss_inputs.negative_prompt
 
     # MOSS DMD (CFG 1.0 / no CFG) skips style negative_append cleanly.
-    dmd_cfg = WorkflowConfig(
+    dmd_cfg = WorkflowConfig(prompt_adherence_strength=0.0, 
         dit_model_name="moss_image_sft_dmd",
         prompt_style="director-wong-kar-wai",
         negative_prompt="",
@@ -465,7 +465,7 @@ def test_effective_negative_prompt_is_cfg_gated():
     assert hk_cinema.negative_append in effective_krea
 
     # Ideogram 4.6 skips style negative_append at CFG 1.0 and appends it at CFG 1.35.
-    ideo_off = WorkflowConfig(
+    ideo_off = WorkflowConfig(prompt_adherence_strength=0.0, 
         dit_model_name="ideogram46/ideogram_4.6_bf16.safetensors",
         prompt_style="director-wong-kar-wai",
         negative_prompt="",
@@ -476,7 +476,7 @@ def test_effective_negative_prompt_is_cfg_gated():
     )
     assert ideo_off.resolve_effective_negative_prompt() == ""
 
-    ideo_on = WorkflowConfig(
+    ideo_on = WorkflowConfig(prompt_adherence_strength=0.0, 
         dit_model_name="ideogram46/ideogram_4.6_bf16.safetensors",
         prompt_style="director-wong-kar-wai",
         negative_prompt=DEFAULT_IDEOGRAM46_NEGATIVE_PROMPT,
@@ -490,7 +490,7 @@ def test_effective_negative_prompt_is_cfg_gated():
     assert hk_cinema.negative_append in ideo_neg
 
     # Z-Image Turbo skips style negative_append at CFG 1.0 and appends it at tapered CFG 1.35.
-    z_off = WorkflowConfig(
+    z_off = WorkflowConfig(prompt_adherence_strength=0.0, 
         dit_model_name="z_image/z-image-turbo__bf16.safetensors",
         prompt_style="director-wong-kar-wai",
         negative_prompt="",
@@ -501,7 +501,7 @@ def test_effective_negative_prompt_is_cfg_gated():
     )
     assert z_off.resolve_effective_negative_prompt() == ""
 
-    z_on = WorkflowConfig(
+    z_on = WorkflowConfig(prompt_adherence_strength=0.0, 
         dit_model_name="z_image/z-image-turbo__bf16.safetensors",
         prompt_style="director-wong-kar-wai",
         negative_prompt=DEFAULT_Z_IMAGE_NEGATIVE_PROMPT,

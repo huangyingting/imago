@@ -65,7 +65,7 @@ def shared_dmd_bundle(shared_bundle):
 def moss_config(**updates):
     return replace(
         workflow_config.WorkflowConfig(
-            dit_model_name=MODEL_NAME, loras=[], steps=50, cfg=3,
+            dit_model_name=MODEL_NAME, loras=[], steps=50, cfg=3, prompt_adherence_strength=0.0,
             sampler_name="euler", scheduler="moss", width=1024, height=1024,
             run_seedvr2=False, run_blend=False, device="cpu", dtype=torch.float32,
         ),

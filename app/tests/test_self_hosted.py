@@ -303,7 +303,8 @@ def test_updating_default_recipe_refreshes_live_modes_and_output_format(tmp_path
     created = server.recipes.create({
         "name": "Fast WebP",
         "description": "",
-        "params": {**original["params"], "workflow": "fast", "steps": 4},
+        # The Fast workflow takes no prompt adherence.
+        "params": {**original["params"], "workflow": "fast", "steps": 4, "prompt_adherence_strength": 0.0},
         "enhancement": original["enhancement"],
         "output": {"subdir": "", "format": "webp"},
     })

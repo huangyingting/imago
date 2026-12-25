@@ -4,16 +4,14 @@ it layers under the flags, and the WorkflowConfig both resolve to."""
 from __future__ import annotations
 
 import argparse
-import math
+import functools
 import os
-import secrets
 from collections.abc import Callable, Collection
 from dataclasses import fields
 from pathlib import Path
 
-import torch
-
 from . import blend, color_match, dlss5, enhancers, final_cleanup, loaders, restoration, tonal_balance, visual_relay
+from .backends.base import BACKEND_TOGGLES, FEATURE_SETTINGS
 from .backends.registry import known_samplers, known_schedulers, model_settings
 from .bundles import default_loras
 from .config import DEFAULT_SOURCE_RECONCILE_INTERVAL, config_options, load_config
@@ -26,52 +24,34 @@ from .seedvr2.color_fix import COLOR_CORRECTIONS
 from .resolution import ASPECT_RATIOS
 from .validation import BLEND_FACTOR_RANGE, COLOR_MATCH_STRENGTH_RANGE, MODEL_UPSCALE_RESOLUTION_RANGE, PROMPT_ADHERENCE_STRENGTH_RANGE, PROMPT_ADHERENCE_TEXT_SCALE_RANGE, TILED_REDRAW_DENOISE_RANGE, validate_settings
 from .defaults import DLSS5_BRIGHT_NATURAL
+from .fields import RANDOM_SEED, is_random_seed, seed_field, text_field
 from .image_output import OUTPUT_EXTENSIONS, QUALITY_RANGE
 from .limits import MAX_PROMPT_LENGTH, MAX_SEED, MAX_SEEDVR2_SEED
 from .model_layout import SEEDVR2_DIR
 from .tiled_redraw import TRAVERSALS
-from .workflow_config import LoraTriggerBucket, WorkflowConfig
-
-
-DTYPES = {"bfloat16": torch.bfloat16, "float16": torch.float16, "float32": torch.float32}
-
-
-def _seed_value(value: object) -> int | str:
-    if isinstance(value, str) and value.strip().lower() == "random":
-        return "random"
-    if isinstance(value, bool):
-        raise ValueError("must be an integer or 'random'")
-    try:
-        seed = int(value)
-    except (TypeError, ValueError) as exc:
-        raise ValueError("must be an integer or 'random'") from exc
-    if not 0 <= seed <= MAX_SEED:
-        raise ValueError(f"must be between 0 and {MAX_SEED}")
-    return seed
+from .workflow_config import DTYPES, LoraTriggerBucket, WorkflowConfig
 
 
 def _seed_argument(value: str) -> int | str:
-    try:
-        return _seed_value(value)
-    except ValueError as exc:
-        raise argparse.ArgumentTypeError(str(exc)) from exc
+    """A seed option's value; ``random`` stays a token until the seed is
+    drawn (once, at startup)."""
+    if is_random_seed(value):
+        return RANDOM_SEED
+    return seed_field(value, "seed", maximum=MAX_SEED, error=argparse.ArgumentTypeError)
 
 
 def resolve_seed(value: object, option: str, max_seed: int = MAX_SEED) -> int:
-    try:
-        parsed = _seed_value(value)
-    except ValueError as exc:
-        raise SystemExit(f"{option}: {exc}") from exc
-    if parsed == "random":
-        return secrets.randbits(max_seed.bit_length())
-    if parsed > max_seed:
-        raise SystemExit(f"{option}: must be between 0 and {max_seed}")
-    return parsed
+    return seed_field(value, option, maximum=max_seed, allow_random=True, error=SystemExit)
+
+
+_lora_text = functools.partial(text_field, error=SystemExit)
 
 
 def parse_lora_config(
     value: object,
 ) -> tuple[list[tuple[str, float]], tuple[LoraTriggerBucket, ...]] | None:
+    """The configured LoRA stack and its triggers; the configuration's
+    validation checks the count and the strengths."""
     if value is None:
         return None
     if not isinstance(value, list):
@@ -101,24 +81,12 @@ def parse_lora_config(
             numeric_strength = float(strength)
         except (TypeError, ValueError) as exc:
             raise SystemExit(f"loras[{index}].strength: expected a number") from exc
-        if not math.isfinite(numeric_strength):
-            raise SystemExit(f"loras[{index}].strength: expected a finite number")
         if not isinstance(raw_triggers, list):
             raise SystemExit(f"loras[{index}].triggers: expected an array")
         triggers: list[str] = []
         seen: set[str] = set()
         for trigger_index, raw_trigger in enumerate(raw_triggers, start=1):
-            if not isinstance(raw_trigger, str) or not raw_trigger.strip():
-                raise SystemExit(
-                    f"loras[{index}].triggers[{trigger_index}]: expected a "
-                    "non-empty string"
-                )
-            trigger = raw_trigger.strip()
-            if len(trigger) > MAX_PROMPT_LENGTH:
-                raise SystemExit(
-                    f"loras[{index}].triggers[{trigger_index}]: must be at "
-                    f"most {MAX_PROMPT_LENGTH} characters"
-                )
+            trigger = _lora_text(raw_trigger, f"loras[{index}].triggers[{trigger_index}]", MAX_PROMPT_LENGTH)
             if trigger in seen:
                 raise SystemExit(
                     f"loras[{index}].triggers: duplicate trigger {trigger!r}"
@@ -143,18 +111,6 @@ def require_choice(value: str, choices: Collection[str], option: str) -> str:
         allowed = ", ".join(sorted(choices))
         raise SystemExit(f"{option}: unsupported value {value!r}; choose one of: {allowed}")
     return value
-
-
-def _unit_float(value: object, option: str) -> float:
-    if isinstance(value, bool):
-        raise SystemExit(f"{option}: expected a number from 0 to 1")
-    try:
-        number = float(value)
-    except (TypeError, ValueError) as exc:
-        raise SystemExit(f"{option}: expected a number from 0 to 1") from exc
-    if not math.isfinite(number) or not 0 <= number <= 1:
-        raise SystemExit(f"{option}: expected a number from 0 to 1")
-    return number
 
 
 def _add_pipeline_profile_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> None:
@@ -340,6 +296,12 @@ def _add_visual_relay_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> 
 def _add_model_settings_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> None:
     """The settings models declare for their own runtimes (``ModelSetting``)."""
     for setting in model_settings().values():
+        if isinstance(setting.default, bool):
+            g.add_argument(
+                f"--{setting.option}", action=argparse.BooleanOptionalAction,
+                default=d.setting(setting.name), help=setting.help,
+            )
+            continue
         g.add_argument(
             f"--{setting.option}", type=type(setting.default), default=d.setting(setting.name), help=setting.help,
         )
@@ -369,24 +331,13 @@ def _add_models_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> None:
         default=d.decode_vae_name,
         help="VAE used for final image decoding under model-root/vae",
     )
-    g.add_argument(
-        "--vae-degrid",
-        action=argparse.BooleanOptionalAction,
-        default=d.vae_degrid,
-        help="suppress the faint 2px Nyquist grid some VAE decodes leave",
-    )
-    g.add_argument(
-        "--magic-prompt",
-        action=argparse.BooleanOptionalAction,
-        default=d.magic_prompt,
-        help="expand the prompt into the model's own structured caption with its Magic Prompt adapter (models that declare magic_prompt)",
-    )
-    g.add_argument(
-        "--snapback",
-        action=argparse.BooleanOptionalAction,
-        default=d.snapback,
-        help="blend untouched source pixels back after single-image same-size edits (models that declare snapback)",
-    )
+    for name in BACKEND_TOGGLES:
+        g.add_argument(
+            f"--{name.replace('_', '-')}",
+            action=argparse.BooleanOptionalAction,
+            default=getattr(d, name),
+            help=FEATURE_SETTINGS[name].help,
+        )
     g.add_argument("--fp8-backend", default=d.fp8_backend,
                    choices=WEIGHT_ONLY_FP8_BACKENDS,
                    help="weight-only FP8 execution: auto uses "
@@ -774,7 +725,7 @@ _REFERENCE_FIELDS = frozenset({"references", "reference_mode", "reference_streng
 
 
 def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
-    _resolve_media_dir(args)
+    """The configuration ``args`` (from :func:`parse_args`) describe."""
     defaults = WorkflowConfig()
     profile = get_profile(args.pipeline_profile, args.profile_revision)
     references = []
@@ -796,28 +747,7 @@ def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
         lora_trigger_buckets = defaults.lora_trigger_buckets
     else:
         loras, lora_trigger_buckets = parsed_loras
-    sampler_name = require_choice(args.sampler_name, known_samplers(), "sampler")
-    scheduler = require_choice(args.scheduler, known_schedulers(), "scheduler")
-    tiled_redraw_sampler = require_choice(
-        args.tiled_redraw_sampler_name, known_samplers(), "tiled-redraw-sampler"
-    )
-    tiled_redraw_scheduler = require_choice(
-        args.tiled_redraw_scheduler, known_schedulers(), "tiled-redraw-scheduler"
-    )
-    color_method = require_choice(
-        args.color_match_method, color_match.METHODS, "color-match-method"
-    )
-    color_strength = _unit_float(args.color_match_strength, "color-match-strength")
-    blend_mode = require_choice(args.blend_mode, blend.MODES, "blend-mode")
-    blend_factor = _unit_float(args.blend_factor, "blend-factor")
-    final_cleanup_strength = _unit_float(
-        args.final_cleanup_strength,
-        "final-cleanup-strength",
-    )
-    restoration_strength = _unit_float(
-        args.restoration_strength,
-        "restoration-strength",
-    )
+    # Validation checks every value; the dtype is mapped to its torch type.
     dtype_name = require_choice(args.dtype, DTYPES, "dtype")
     seedvr2 = SeedVR2Config(
         dit_model=args.seedvr2_model,
@@ -846,19 +776,9 @@ def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
         "lora_trigger_buckets": lora_trigger_buckets,
         "blend_refiner_model_name": args.blend_refiner_model_name or None,
         "seed": resolve_seed(args.seed, "seed"),
-        "sampler_name": sampler_name,
-        "scheduler": scheduler,
         "tiled_redraw_seed": resolve_seed(args.tiled_redraw_seed, "tiled-redraw-seed"),
-        "tiled_redraw_sampler_name": tiled_redraw_sampler,
-        "tiled_redraw_scheduler": tiled_redraw_scheduler,
-        "color_match_method": color_method,
-        "color_match_strength": color_strength,
         "seedvr2": seedvr2,
-        "blend_factor": blend_factor,
-        "blend_mode": blend_mode,
         "dlss5_seed": dlss5.parse_seed(args.dlss5_seed),
-        "final_cleanup_strength": final_cleanup_strength,
-        "restoration_strength": restoration_strength,
         "dtype": DTYPES[dtype_name],
         "model_settings": tuple((name, getattr(args, name)) for name in model_settings()),
     })

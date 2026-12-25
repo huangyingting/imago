@@ -4,80 +4,36 @@ and outputs a job may ask for, validated and applied to a configuration."""
 from __future__ import annotations
 
 import functools
-import math
 import os
-import secrets
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import asdict, dataclass, fields, replace
 from pathlib import Path
 from typing import Any, Literal
 
-import torch
 from safetensors import SafetensorError
 
-from . import dlss5, loaders, restoration, visual_relay
+from . import loaders, restoration, visual_relay
 from .backends.base import BACKEND_TOGGLES, BackendDescriptor, features_off
 from .identity_references import InvalidIdentityReference
 from .image_output import ALPHA_OUTPUT_FORMAT, OUTPUT_EXTENSIONS
 from .output_paths import COMPARISON_OUTPUT_DIRECTORY, IDLE_OUTPUT_DIRECTORY
 from .planning import ACCELERATION_MODES, ExecutionPlan, resolve_execution_plan
-from .profiles import enhancement_preset_names, get_enhancement_preset, resolve_enhancement_preset
-from .limits import MAX_DECODE_VAE_ID_PARTS, MAX_LORA_ID_PARTS, MAX_MODEL_ID_LENGTH, MAX_MODEL_ID_PARTS, MAX_PROMPT_LENGTH, MAX_SAMPLING_STEPS, MAX_SEED, MAX_SEEDVR2_SEED
+from .defaults import PIPELINE_DEFAULTS
+from .profiles import enhancement_preset_names, get_enhancement_preset, profile_field, resolve_enhancement_preset
+from .limits import MAX_DECODE_VAE_ID_PARTS, MAX_LORA_ID_PARTS, MAX_MODEL_ID_LENGTH, MAX_MODEL_ID_PARTS, MAX_PROMPT_LENGTH, MAX_SEED, MAX_SEEDVR2_SEED
 from .seedvr2 import SeedVR2Config
 from .validation import validate_enhancement_models, validate_reference_models, validate_settings
-from .workflow_config import LoraTriggerBucket, WorkflowConfig
-from .fields import int_field, number_field, text_field
+from .workflow_config import DTYPES, LoraTriggerBucket, WorkflowConfig
+from .fields import bool_field, identifier_field, int_field, number_field, seed_field, text_field
 from .backends.registry import descriptor_for, get_backend, validate_lora
 from .model_layout import vae_latent_arch
 from .bundles import BundleError, backend_for_model, descriptor_for_model
 from .prompt_styles import MAX_PROMPT_PREFIX_LENGTH, PROMPT_STYLE_CHOICES
 
 
-#: Images one job may render together from one prompt (seeds seed .. seed + n - 1).
-MAX_JOB_BATCH_SIZE = 8
 MAX_JOB_SUBDIR_CHARS = 1_024
-MAX_JOB_LORAS = 16
-MAX_JOB_LORA_STRENGTH = 10.0
-
-JOB_PARAMETER_NAMES = frozenset(
-    {
-        "seed",
-        "acceleration_mode",
-        "workflow",
-        "width",
-        "height",
-        "steps",
-        "batch_size",
-        "model",
-        "decode_vae",
-        "vae_degrid",
-        "magic_prompt",
-        "snapback",
-        "negative_prompt",
-        "negative_guidance_strength",
-        "negative_guidance_steps",
-        "prompt_adherence_strength",
-        "cfg",
-        "sampler",
-        "scheduler",
-        "visual_relay_mode",
-        "visual_relay_source_prefix",
-        "visual_relay_target_prefix",
-        "final_cleanup",
-        "final_cleanup_strength",
-        "restoration_mode",
-        "restoration_strength",
-        "tonal_balance",
-        "prompt_style",
-        "prompt_prefix",
-        "loras",
-    }
-)
-_DTYPES = {
-    "bfloat16": torch.bfloat16,
-    "float16": torch.float16,
-    "float32": torch.float32,
-}
+#: The longest model workflow ID a job may name.
+MAX_WORKFLOW_ID_LENGTH = 64
 
 
 class InvalidJobRequest(ValueError):
@@ -88,29 +44,12 @@ class SubmittedJobSchemaError(RuntimeError):
     """Raised when durable submitted-job state has an unsupported schema."""
 
 
-def _integer(value: object, name: str) -> int:
-    if isinstance(value, bool) or not isinstance(value, int):
-        raise InvalidJobRequest(f"params.{name} must be an integer")
-    return value
-
-
-def _number(value: object, name: str) -> float:
-    if (
-        isinstance(value, bool)
-        or not isinstance(value, (int, float))
-        or not math.isfinite(value)
-    ):
-        raise InvalidJobRequest(f"params.{name} must be a finite number")
-    return float(value)
-
-
-def _boolean(value: object, name: str) -> bool:
-    if not isinstance(value, bool):
-        raise InvalidJobRequest(f"{name} must be a boolean")
-    return value
-
-
+# Each reads one request value, named in full by its second argument; the
+# configuration's validation checks the ranges a render accepts.
 _text = functools.partial(text_field, error=InvalidJobRequest)
+_integer = functools.partial(int_field, minimum=None, maximum=None, error=InvalidJobRequest)
+_number = functools.partial(number_field, error=InvalidJobRequest)
+_boolean = functools.partial(bool_field, default=None, error=InvalidJobRequest)
 
 
 def _model_id(
@@ -131,23 +70,6 @@ def _model_id(
     ):
         raise InvalidJobRequest(f"{name} must be a model ID, not a path")
     return model
-
-
-#: The configuration field each request parameter sets when given.
-REQUEST_CONFIG_FIELDS: dict[str, str] = {
-    **{name: name for name in (
-        "seed", "acceleration_mode", "width", "height", "steps", "batch_size", "negative_prompt",
-        "negative_guidance_strength", "negative_guidance_steps", "prompt_adherence_strength", "cfg",
-        "scheduler", "visual_relay_mode",
-        "visual_relay_source_prefix", "visual_relay_target_prefix", "prompt_style", "prompt_prefix",
-        "final_cleanup_strength", "restoration_mode", "restoration_strength", *BACKEND_TOGGLES,
-    )},
-    "tonal_balance": "run_tonal_balance",
-    "final_cleanup": "run_final_cleanup",
-    "model": "dit_model_name",
-    "decode_vae": "decode_vae_name",
-    "sampler": "sampler_name",
-}
 
 
 @dataclass(frozen=True)
@@ -173,10 +95,6 @@ class JobLora:
 def _loras(value: object, name: str = "params.loras") -> tuple[JobLora, ...]:
     if not isinstance(value, list):
         raise InvalidJobRequest(f"{name} must be an array")
-    if len(value) > MAX_JOB_LORAS:
-        raise InvalidJobRequest(
-            f"{name} must hold at most {MAX_JOB_LORAS} adapters"
-        )
     stack: list[JobLora] = []
     seen: set[str] = set()
     for index, item in enumerate(value):
@@ -208,15 +126,7 @@ def _loras(value: object, name: str = "params.loras") -> tuple[JobLora, ...]:
                 f"{name}[{index}].name is listed more than once"
             )
         seen.add(lora_name)
-        strength = _number(
-            item["strength"],
-            f"{name.removeprefix('params.')}[{index}].strength",
-        )
-        if abs(strength) > MAX_JOB_LORA_STRENGTH:
-            raise InvalidJobRequest(
-                f"{name}[{index}].strength must be between "
-                f"-{MAX_JOB_LORA_STRENGTH} and {MAX_JOB_LORA_STRENGTH}"
-            )
+        strength = _number(item["strength"], f"{name}[{index}].strength")
         raw_triggers = item["triggers"]
         if not isinstance(raw_triggers, list):
             raise InvalidJobRequest(
@@ -228,12 +138,8 @@ def _loras(value: object, name: str = "params.loras") -> tuple[JobLora, ...]:
             trigger = _text(
                 raw_trigger,
                 f"{name}[{index}].triggers[{trigger_index}]",
+                MAX_PROMPT_LENGTH,
             )
-            if len(trigger) > MAX_PROMPT_LENGTH:
-                raise InvalidJobRequest(
-                    f"{name}[{index}].triggers[{trigger_index}] must be "
-                    f"at most {MAX_PROMPT_LENGTH} characters"
-                )
             if trigger in seen_triggers:
                 raise InvalidJobRequest(
                     f"{name}[{index}].triggers contains duplicate "
@@ -241,11 +147,7 @@ def _loras(value: object, name: str = "params.loras") -> tuple[JobLora, ...]:
                 )
             seen_triggers.add(trigger)
             triggers.append(trigger)
-        trigger_disabled = item.get("trigger_disabled", False)
-        if not isinstance(trigger_disabled, bool):
-            raise InvalidJobRequest(
-                f"{name}[{index}].trigger_disabled must be a boolean"
-            )
+        trigger_disabled = _boolean(item.get("trigger_disabled", False), f"{name}[{index}].trigger_disabled")
         if trigger_disabled and triggers:
             raise InvalidJobRequest(
                 f"{name}[{index}] cannot disable automatic triggers "
@@ -383,18 +285,6 @@ def _stage(
     return value
 
 
-def _seed(value: object, name: str, maximum: int) -> int:
-    if isinstance(value, str) and value.isdecimal():
-        value = int(value)
-    seed = _integer(value, name)
-    if not 0 <= seed <= maximum:
-        raise InvalidJobRequest(
-            f"{name} must be an unsigned "
-            f"{maximum.bit_length()}-bit integer"
-        )
-    return seed
-
-
 def _apply_enhancement_values(
     cfg: WorkflowConfig,
     values: dict[str, Any],
@@ -403,48 +293,19 @@ def _apply_enhancement_values(
     revision: int,
 ) -> WorkflowConfig:
     """Apply a flat packaged enhancement layer to a workflow snapshot."""
-    seedvr2 = replace(
-        cfg.seedvr2,
-        dit_model=values["seedvr2-model"],
-        resolution=values["seedvr2-resolution"],
-        max_resolution=values["seedvr2-max-resolution"],
-        fp8_backend=values["seedvr2-fp8-backend"],
-        color_correction=values["seedvr2-color-correction"],
-    )
+    changes: dict[str, Any] = {}
+    seedvr2: dict[str, Any] = {}
+    for key, value in values.items():
+        owner, _, name = profile_field(key).rpartition(".")
+        (seedvr2 if owner else changes)[name] = value
+    # An empty refiner model means none.
+    changes["blend_refiner_model_name"] = changes["blend_refiner_model_name"] or None
     return replace(
         cfg,
+        **changes,
+        seedvr2=replace(cfg.seedvr2, **seedvr2),
         enhancement_preset=preset,
         enhancement_revision=revision,
-        upscale_model_name=values["upscale-model"],
-        tiled_redraw_upscale_by=values["tiled-redraw-upscale-by"],
-        tiled_redraw_steps=values["tiled-redraw-steps"],
-        tiled_redraw_sampler_name=values["tiled-redraw-sampler"],
-        tiled_redraw_scheduler=values["tiled-redraw-scheduler"],
-        tiled_redraw_denoise=values["tiled-redraw-denoise"],
-        tiled_redraw_traversal=values["tiled-redraw-traversal"],
-        run_tiled_redraw=values["run-tiled-redraw"],
-        run_color_match=values["run-color-match"],
-        color_match_method=values["color-match-method"],
-        color_match_strength=values["color-match-strength"],
-        run_seedvr2=values["run-seedvr2"],
-        seedvr2=seedvr2,
-        run_blend=values["run-blend"],
-        blend_upscale_model_name=values["blend-upscale-model"],
-        blend_refiner_model_name=values["blend-refiner-model"] or None,
-        blend_factor=values["blend-factor"],
-        blend_mode=values["blend-mode"],
-        run_model_upscale=values["run-model-upscale"],
-        model_upscale_name=values["model-upscale-model"],
-        model_upscale_resolution=values["model-upscale-resolution"],
-        run_dlss5=values["run-dlss5"],
-        dlss5_position=values["dlss5-position"],
-        dlss5_intensity=values["dlss5-intensity"],
-        dlss5_style=values["dlss5-style"],
-        dlss5_tone=values["dlss5-tone"],
-        dlss5_structure=values["dlss5-structure"],
-        dlss5_skin=values["dlss5-skin"],
-        dlss5_auto_mask=values["dlss5-auto-mask"],
-        dlss5_seed=values["dlss5-seed"],
     )
 
 
@@ -501,9 +362,9 @@ class JobTiledRedraw:
     denoise: float
     traversal: str
     seed: int
-    model: str | None = None
-    loras: tuple[JobLora, ...] = ()
-    cfg: float = 1.0
+    model: str | None
+    loras: tuple[JobLora, ...]
+    cfg: float
 
     def as_json(self) -> dict[str, Any]:
         payload = asdict(self)
@@ -551,9 +412,9 @@ class JobBlend:
 
 @dataclass(frozen=True)
 class JobModelUpscale:
-    enabled: bool = False
-    model: str = "4x-UltraSharpV2_Lite.pth"
-    resolution: int = 4096
+    enabled: bool
+    model: str
+    resolution: int
 
     def as_json(self) -> dict[str, Any]:
         return asdict(self)
@@ -561,15 +422,15 @@ class JobModelUpscale:
 
 @dataclass(frozen=True)
 class JobDLSS5:
-    enabled: bool = False
-    position: str = "final"
-    intensity: float = 0.5
-    style: int = 0
-    tone: float = 1.5
-    structure: float = 1.0
-    skin: float = -1.0
-    auto_mask: bool = True
-    seed: int | Literal["generation"] = 0
+    enabled: bool
+    position: str
+    intensity: float
+    style: int
+    tone: float
+    structure: float
+    skin: float
+    auto_mask: bool
+    seed: int | Literal["generation"]
 
     def as_json(self) -> dict[str, Any]:
         return asdict(self)
@@ -579,16 +440,20 @@ def _optional_model_id(value: object, name: str) -> str | None:
     return None if value is None else _model_id(value, name)
 
 
-def _tiled_redraw_seed(value: object, name: str) -> int:
-    if isinstance(value, str) and value.strip().casefold() == "random":
-        return secrets.randbits(64)
-    return _seed(value, name, MAX_SEED)
+def _redraw_model(value: object, name: str) -> str | None:
+    # An empty refine model means the job's main model.
+    return None if value is None or value == "" else _model_id(value, name)
 
 
 def _dlss5_seed(value: object, name: str) -> int | str:
-    if value == "generation":
+    if isinstance(value, str) and value.strip().casefold() == "generation":
         return "generation"
-    return _seed(value, name, dlss5.MAX_SEED)
+    return seed_field(value, name, maximum=MAX_SEEDVR2_SEED, error=InvalidJobRequest)
+
+
+def _job_seed(maximum: int) -> Callable[[object, str], int]:
+    """A request seed from 0 to ``maximum``, or ``random`` for a drawn one."""
+    return lambda value, name: seed_field(value, name, maximum=maximum, allow_random=True, error=InvalidJobRequest)
 
 
 #: Each editable field of each enhancement stage, keyed by wire name (also
@@ -601,10 +466,7 @@ def _dlss5_seed(value: object, name: str) -> int | str:
 _ENHANCEMENT_STAGE_FIELDS: dict[str, dict[str, tuple[str, Callable[[object, str], Any]]]] = {
     "tiled_redraw": {
         "enabled": ("run_tiled_redraw", _boolean),
-        # An empty refine model means the job's main model.
-        "model": ("tiled_redraw_model_name", lambda value, name: (
-            None if value is None or value == "" else _model_id(value, name)
-        )),
+        "model": ("tiled_redraw_model_name", _redraw_model),
         "loras": ("tiled_redraw_loras", _loras),
         "upscale_model": ("upscale_model_name", _model_id),
         "upscale_by": ("tiled_redraw_upscale_by", _number),
@@ -614,7 +476,7 @@ _ENHANCEMENT_STAGE_FIELDS: dict[str, dict[str, tuple[str, Callable[[object, str]
         "denoise": ("tiled_redraw_denoise", _number),
         "cfg": ("tiled_redraw_cfg", _number),
         "traversal": ("tiled_redraw_traversal", _text),
-        "seed": ("tiled_redraw_seed", _tiled_redraw_seed),
+        "seed": ("tiled_redraw_seed", _job_seed(MAX_SEED)),
     },
     "color_match": {
         "enabled": ("run_color_match", _boolean),
@@ -627,7 +489,7 @@ _ENHANCEMENT_STAGE_FIELDS: dict[str, dict[str, tuple[str, Callable[[object, str]
         "resolution": ("seedvr2.resolution", _integer),
         "max_resolution": ("seedvr2.max_resolution", _integer),
         "color_correction": ("seedvr2.color_correction", _text),
-        "seed": ("seedvr2.seed", lambda value, name: _seed(value, name, MAX_SEEDVR2_SEED)),
+        "seed": ("seedvr2.seed", _job_seed(MAX_SEEDVR2_SEED)),
     },
     "blend": {
         "enabled": ("run_blend", _boolean),
@@ -705,8 +567,8 @@ class JobEnhancement:
     color_match: JobColorMatch
     seedvr2: JobSeedVR2
     blend: JobBlend
-    model_upscale: JobModelUpscale = JobModelUpscale()
-    dlss5: JobDLSS5 = JobDLSS5()
+    model_upscale: JobModelUpscale
+    dlss5: JobDLSS5
 
     @classmethod
     def _from_config(cls, cfg: WorkflowConfig) -> JobEnhancement:
@@ -795,20 +657,17 @@ class JobEnhancement:
         }
         tiled = sections["tiled_redraw"]
         current = cls.from_config(configured)
+        redraw_fallbacks: dict[str, Any] = {}
         if "model" in tiled:
-            # Validate before the name reaches filesystem lookups.
-            tiled = {
-                **tiled,
-                "model": (
-                    None if tiled["model"] in (None, "")
-                    else _model_id(tiled["model"], "enhancement.tiled_redraw.model")
-                ),
-            }
+            # Read before the name reaches filesystem lookups; it is then
+            # merged as read.
+            redraw_fallbacks["model"] = _redraw_model(tiled["model"], "enhancement.tiled_redraw.model")
+            tiled = {name: item for name, item in tiled.items() if name != "model"}
             sections["tiled_redraw"] = tiled
         # The configured refine settings were made for one refine backend:
         # the configured refine model's, or the configured main model's when
         # Refine reuses it. An empty refine model means the job's main model.
-        refine_model = tiled["model"] if "model" in tiled else current.tiled_redraw.model
+        refine_model = redraw_fallbacks.get("model", current.tiled_redraw.model)
         configured_backend = _refine_backend(
             base.model_root, current.tiled_redraw.model or source_model or base.dit_model_name,
         )
@@ -825,11 +684,10 @@ class JobEnhancement:
             )
             else None
         )
-        redraw_fallbacks: dict[str, Any] = {}
         color_match_fallbacks: dict[str, Any] = {}
         if refine_preset is not None:
             width, height = canvas or base.resolve_size()
-            redraw_fallbacks = {
+            redraw_fallbacks |= {
                 "steps": refine_preset.steps,
                 "sampler": refine_preset.sampler,
                 "scheduler": refine_preset.scheduler,
@@ -880,22 +738,16 @@ class JobEnhancement:
     def matching_type(
         self, preferred: str | None = None, revision: int | None = None,
     ) -> tuple[str, int] | None:
-        names = enhancement_preset_names()
-        if preferred is not None and preferred in names:
+        """The packaged preset (and its revision) with this processing type:
+        ``preferred`` when it has it, else the first that does."""
+        processing = self._processing_type()
+        if preferred is not None and preferred in _PRESET_TYPES:
             preset = get_enhancement_preset(preferred, revision or None)
-            if self._from_config(_apply_enhancement_values(
-                WorkflowConfig(), resolve_enhancement_preset(preferred, preset.revision),
-                preset=preferred, revision=preset.revision,
-            ))._processing_type() == self._processing_type():
+            if _PRESET_TYPES[preferred] == processing:
                 return preferred, preset.revision
-        for name in names:
-            preset = get_enhancement_preset(name)
-            defaults = _apply_enhancement_values(
-                WorkflowConfig(), resolve_enhancement_preset(name, preset.revision),
-                preset=name, revision=preset.revision,
-            )
-            if self._from_config(defaults)._processing_type() == self._processing_type():
-                return name, preset.revision
+        for name, preset_processing in _PRESET_TYPES.items():
+            if preset_processing == processing:
+                return name, get_enhancement_preset(name).revision
         return None
 
     def _stage_json(self) -> dict[str, Any]:
@@ -944,20 +796,13 @@ class JobEnhancement:
         return cfg
 
 
-def _job_seed(raw: object) -> int:
-    if isinstance(raw, str) and raw.strip().lower() == "random":
-        return secrets.randbits(64)
-    seed = _integer(raw, "seed")
-    if not 0 <= seed <= MAX_SEED:
-        raise InvalidJobRequest("params.seed must be an unsigned 64-bit integer or 'random'")
-    return seed
-
-
-def _workflow_id(raw: object) -> str:
-    workflow = _text(raw, "params.workflow")
-    if len(workflow) > 64 or not all(ch.isalnum() or ch in "-_" for ch in workflow):
-        raise InvalidJobRequest("params.workflow must be a model workflow ID")
-    return workflow
+#: The flags that identify an enhancement preset's processing type.
+_PROCESSING_KEYS = ("run-model-upscale", "run-tiled-redraw", "run-seedvr2", "run-blend")
+#: Each packaged enhancement preset's processing type, in preset order.
+_PRESET_TYPES: dict[str, tuple[bool, ...]] = {
+    name: tuple(resolve_enhancement_preset(name)[key] for key in _PROCESSING_KEYS)
+    for name in enhancement_preset_names()
+}
 
 
 def _choice(name: str, choices: Callable[[], Sequence[str]]) -> Callable[[object], str]:
@@ -979,52 +824,62 @@ def _restoration_mode(raw: object) -> str:
     return mode
 
 
-def _bounded_int(name: str, maximum: int) -> Callable[[object], int]:
-    return lambda raw: int_field(raw, f"params.{name}", minimum=1, maximum=maximum, error=InvalidJobRequest)
-
-
-def _unit_number(name: str) -> Callable[[object], float]:
-    return lambda raw: number_field(raw, f"params.{name}", (0, 1), error=InvalidJobRequest)
-
-
 def _bounded_text(name: str, maximum: int) -> Callable[[object], str]:
     return lambda raw: _text(raw, f"params.{name}", maximum, allow_empty=True)
 
 
-def _flag(name: str) -> Callable[[object], bool]:
-    return lambda raw: _boolean(raw, f"params.{name}")
+def _parameter(read: Callable[[object, str], Any], name: str) -> Callable[[object], Any]:
+    """``read`` for job parameter ``name``."""
+    return lambda raw: read(raw, f"params.{name}")
 
 
 #: How each job parameter is read, in the order its errors are reported.
+#: Ranges are the configuration's, checked when the parameters are applied.
 _PARAMETER_PARSERS: dict[str, Callable[[object], Any]] = {
-    "seed": _job_seed,
+    "seed": _parameter(_job_seed(MAX_SEED), "seed"),
     "acceleration_mode": _choice("acceleration_mode", lambda: sorted(ACCELERATION_MODES)),
-    "workflow": _workflow_id,
-    "width": lambda raw: _integer(raw, "width"),
-    "height": lambda raw: _integer(raw, "height"),
-    "steps": _bounded_int("steps", MAX_SAMPLING_STEPS),
-    "batch_size": _bounded_int("batch_size", MAX_JOB_BATCH_SIZE),
+    "workflow": lambda raw: identifier_field(
+        _text(raw, "params.workflow"), "params.workflow", MAX_WORKFLOW_ID_LENGTH, error=InvalidJobRequest,
+    ),
+    "width": _parameter(_integer, "width"),
+    "height": _parameter(_integer, "height"),
+    "steps": _parameter(_integer, "steps"),
+    "batch_size": _parameter(_integer, "batch_size"),
     "model": lambda raw: _model_id(raw, "params.model"),
     "decode_vae": lambda raw: _model_id(raw, "params.decode_vae", max_parts=MAX_DECODE_VAE_ID_PARTS),
     "negative_prompt": _bounded_text("negative_prompt", MAX_PROMPT_LENGTH),
-    "negative_guidance_strength": lambda raw: _number(raw, "negative_guidance_strength"),
-    "negative_guidance_steps": _bounded_int("negative_guidance_steps", MAX_SAMPLING_STEPS),
-    "prompt_adherence_strength": lambda raw: _number(raw, "prompt_adherence_strength"),
-    "cfg": lambda raw: _number(raw, "cfg"),
-    "sampler": lambda raw: _text(raw, "params.sampler"),
-    "scheduler": lambda raw: _text(raw, "params.scheduler"),
+    "negative_guidance_strength": _parameter(_number, "negative_guidance_strength"),
+    "negative_guidance_steps": _parameter(_integer, "negative_guidance_steps"),
+    "prompt_adherence_strength": _parameter(_number, "prompt_adherence_strength"),
+    "cfg": _parameter(_number, "cfg"),
+    "sampler": _parameter(_text, "sampler"),
+    "scheduler": _parameter(_text, "scheduler"),
     "visual_relay_mode": _choice("visual_relay_mode", visual_relay.modes),
     "visual_relay_source_prefix": _bounded_text("visual_relay_source_prefix", visual_relay.MAX_PREFIX_LENGTH),
     "visual_relay_target_prefix": _bounded_text("visual_relay_target_prefix", visual_relay.MAX_PREFIX_LENGTH),
-    "final_cleanup": _flag("final_cleanup"),
-    "final_cleanup_strength": _unit_number("final_cleanup_strength"),
+    "final_cleanup": _parameter(_boolean, "final_cleanup"),
+    "final_cleanup_strength": _parameter(_number, "final_cleanup_strength"),
     "restoration_mode": _restoration_mode,
-    "restoration_strength": _unit_number("restoration_strength"),
-    "tonal_balance": _flag("tonal_balance"),
-    **{name: _flag(name) for name in BACKEND_TOGGLES},
+    "restoration_strength": _parameter(_number, "restoration_strength"),
+    "tonal_balance": _parameter(_boolean, "tonal_balance"),
+    **{name: _parameter(_boolean, name) for name in BACKEND_TOGGLES},
     "prompt_style": _choice("prompt_style", lambda: sorted(PROMPT_STYLE_CHOICES)),
     "prompt_prefix": _bounded_text("prompt_prefix", MAX_PROMPT_PREFIX_LENGTH),
     "loras": _loras,
+}
+JOB_PARAMETER_NAMES = frozenset(_PARAMETER_PARSERS)
+#: The configuration field each request parameter sets when given (the
+#: workflow and LoRAs are applied with what they imply).
+REQUEST_CONFIG_FIELDS: dict[str, str] = {
+    name: {
+        "tonal_balance": "run_tonal_balance",
+        "final_cleanup": "run_final_cleanup",
+        "model": "dit_model_name",
+        "decode_vae": "decode_vae_name",
+        "sampler": "sampler_name",
+    }.get(name, name)
+    for name in _PARAMETER_PARSERS
+    if name not in {"workflow", "loras"}
 }
 
 
@@ -1197,7 +1052,7 @@ class JobParameters:
             if (value := getattr(self, name)) is not None
         )
         if self.loras is not None:
-            updates["loras"] = [[entry.name, entry.strength] for entry in self.loras]
+            updates["loras"] = [(entry.name, entry.strength) for entry in self.loras]
             updates["lora_trigger_buckets"] = tuple(
                 LoraTriggerBucket(entry.name, entry.triggers) for entry in self.loras
             )
@@ -1206,9 +1061,9 @@ class JobParameters:
             updates["lora_trigger_buckets"] = ()
         cfg = replace(base, **updates)
         try:
-            validate_settings(cfg)
+            plan = validate_settings(cfg)
             if validate_model:
-                self._require_installed(cfg, selected_backend)
+                self._require_installed(cfg, selected_backend, plan)
         except (OSError, ValueError) as exc:
             raise InvalidJobRequest(str(exc)) from exc
         return cfg
@@ -1225,11 +1080,11 @@ class JobParameters:
         updates: dict[str, Any] = {
             **descriptor.settings_it_lacks(),
             "prompt_adherence_strength": descriptor.default_prompt_adherence_strength,
-            "workflow": "standard",
+            "workflow": PIPELINE_DEFAULTS["workflow"],
             # LoRAs are trained for one family.
             "loras": [],
             "lora_trigger_buckets": (),
-            "visual_relay_mode": "off",
+            "visual_relay_mode": PIPELINE_DEFAULTS["visual_relay_mode"],
             "reference_mode": None,
             "references": (),
             "run_tiled_redraw": False,
@@ -1262,9 +1117,10 @@ class JobParameters:
             updates["height"] = max(multiple, round(base.height / multiple) * multiple)
         return updates
 
-    def _require_installed(self, cfg: WorkflowConfig, backend_id: str) -> None:
+    def _require_installed(self, cfg: WorkflowConfig, backend_id: str, plan: ExecutionPlan) -> None:
         """Check that the files the request names, and the adapters its
-        model's compiler adds, are installed and fit the model."""
+        model's compiler adds (``cfg``'s execution ``plan``), are installed
+        and fit the model."""
         model_path: str | None = None
         if self.model is not None:
             model_path = loaders.require_generation_model(self.model, cfg.model_root)
@@ -1277,12 +1133,12 @@ class JobParameters:
             loaders.require_model("vae", self.decode_vae, cfg.model_root, "decode VAE")
         # Protocol adapters (distillation, style reference, ...) are chosen
         # by the model's compiler; their files must be installed.
-        foundation = resolve_execution_plan(cfg).render.foundation
+        foundation = plan.render.foundation
         requested = {name for name, _strength in cfg.resolve_loras()}
         for adapter in (*foundation.static_adapters, *foundation.runtime_adapters):
             if adapter.model not in requested:
                 loaders.require_model("loras", adapter.model, cfg.model_root, f"{adapter.role} adapter")
-        validate_reference_models(cfg)
+        validate_reference_models(cfg, plan)
         if self.restoration_mode is not None and cfg.restoration_mode in restoration.NEURAL_MODES:
             validate_enhancement_models(cfg)
 
@@ -1403,22 +1259,14 @@ class JobReferences:
             images.append((_text(role, "references.images role"), parsed))
         strength = value.get("strength")
         if strength is not None:
-            if (
-                isinstance(strength, bool)
-                or not isinstance(strength, (int, float))
-                or not math.isfinite(strength)
-            ):
-                raise InvalidJobRequest("references.strength must be a finite number")
-            strength = float(strength)
+            strength = _number(strength, "references.strength")
         variant = value.get("variant")
         if variant is not None:
             variant = _text(variant, "references.variant")
         resolution = value.get("resolution")
-        if resolution is not None and (isinstance(resolution, bool) or not isinstance(resolution, int)):
-            raise InvalidJobRequest("references.resolution must be an integer")
-        use_source_size = value.get("use_source_size", False)
-        if not isinstance(use_source_size, bool):
-            raise InvalidJobRequest("references.use_source_size must be a boolean")
+        if resolution is not None:
+            _integer(resolution, "references.resolution")
+        use_source_size = _boolean(value.get("use_source_size", False), "references.use_source_size")
         raw_edit_mask = value.get("edit_mask")
         edit_mask = (
             _text(raw_edit_mask, "references.edit_mask")
@@ -1482,8 +1330,7 @@ class JobReferences:
             if mode.alpha_output:
                 updates["extension"] = ALPHA_OUTPUT_FORMAT
             cfg = replace(cfg, **updates)
-            validate_settings(cfg)
-            validate_reference_models(cfg)
+            validate_reference_models(cfg, validate_settings(cfg))
         except (
             InvalidIdentityReference,
             FileNotFoundError,
@@ -1540,7 +1387,7 @@ def restore_config(snapshot: object) -> WorkflowConfig:
             f"submitted-job config snapshot lacks {sorted(missing)[0]}"
         )
     dtype_name = values.pop("dtype")
-    dtype = _DTYPES.get(dtype_name)
+    dtype = DTYPES.get(dtype_name)
     if dtype is None:
         raise SubmittedJobSchemaError(
             f"unsupported submitted-job dtype: {dtype_name!r}"
@@ -1553,6 +1400,7 @@ def restore_config(snapshot: object) -> WorkflowConfig:
     try:
         seedvr2 = SeedVR2Config(**seedvr2_raw)
         values["loras"] = [tuple(item) for item in values["loras"]]
+        values["tiled_redraw_loras"] = tuple(tuple(item) for item in values["tiled_redraw_loras"])
         values["references"] = tuple(tuple(item) for item in values["references"])
         values["model_settings"] = tuple(tuple(item) for item in values["model_settings"])
         raw_buckets = values["lora_trigger_buckets"]
@@ -1579,13 +1427,7 @@ def restore_config(snapshot: object) -> WorkflowConfig:
                 )
             buckets.append(LoraTriggerBucket(name, tuple(triggers)))
         values["lora_trigger_buckets"] = tuple(buckets)
-        defaults = WorkflowConfig()
-        cfg = replace(
-            defaults,
-            **values,
-            dtype=dtype,
-            seedvr2=seedvr2,
-        )
+        cfg = WorkflowConfig(**values, dtype=dtype, seedvr2=seedvr2)
     except (TypeError, ValueError) as exc:
         raise SubmittedJobSchemaError(
             f"invalid submitted-job config snapshot: {exc}"

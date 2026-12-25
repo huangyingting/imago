@@ -166,7 +166,7 @@ def test_qwen_image_transformer_t2i_and_prefix_kv_cache_parity():
 
 def test_qwen_image_planning_and_validation(tmp_path: Path):
     src = _write_png(tmp_path / "src.png", (640, 480))
-    cfg = WorkflowConfig(
+    cfg = WorkflowConfig(prompt_adherence_strength=0.0, 
         dit_model_name="qwen_image/qwen-image-2.1__bf16.safetensors",
         prompt="Edit <image1>",
         width=1024,
@@ -183,7 +183,7 @@ def test_qwen_image_planning_and_validation(tmp_path: Path):
     assert plan.render.conditioning.protocol == "edit"
     assert plan.render.denoise.program_id == "qwen-image-2.1"
 
-    bad_size = WorkflowConfig(
+    bad_size = WorkflowConfig(prompt_adherence_strength=0.0, 
         dit_model_name="qwen_image/qwen-image-2.1__bf16.safetensors",
         prompt="hi",
         width=1000,
@@ -218,7 +218,7 @@ def test_qwen_image_job_queue_multi_ref_and_remove_background(tmp_path: Path):
         p.write_bytes(b"stub")
 
     queue = SubmittedJobQueue(tmp_path / "jobs.sqlite3")
-    base = WorkflowConfig(
+    base = WorkflowConfig(prompt_adherence_strength=0.0, 
         model_root=str(models_root),
         dit_model_name="qwen_image/qwen-image-2.1__bf16.safetensors",
         width=1024,

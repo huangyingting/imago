@@ -312,7 +312,7 @@ def test_submitted_job_snapshots_normalized_parameters_and_output(
         width=1024,
         height=1024,
     )
-    monkeypatch.setattr(job_requests.secrets, "randbits", lambda _bits: 4242)
+    monkeypatch.setattr("imago.fields.secrets.randbits", lambda _bits: 4242)
     state = tmp_path / "state"
     request = {
         "prompt": " portrait ",
@@ -499,7 +499,7 @@ def test_submitted_job_snapshots_durable_structure_control(
     monkeypatch.setattr(
         job_requests,
         "validate_reference_models",
-        lambda _cfg: None,
+        lambda *_args: None,
     )
     request = {
         "mode": "structure",
@@ -563,7 +563,7 @@ def test_submitted_job_snapshots_style_references(
     monkeypatch.setattr(
         job_requests,
         "validate_reference_models",
-        lambda _cfg: None,
+        lambda *_args: None,
     )
     request = {
         "mode": "style",
@@ -654,7 +654,7 @@ def test_style_reference_normalizes_inherited_tiled_redraw(
     monkeypatch.setattr(
         job_requests,
         "validate_reference_models",
-        lambda _cfg: None,
+        lambda *_args: None,
     )
     config = WorkflowConfig(
         run_tiled_redraw=True,
@@ -683,7 +683,7 @@ def test_a_reference_mode_fixes_the_finishing_it_declares(
     monkeypatch,
 ):
     monkeypatch.setattr(job_requests, "validate_enhancement_models", lambda _cfg: None)
-    monkeypatch.setattr(job_requests, "validate_reference_models", lambda _cfg: None)
+    monkeypatch.setattr(job_requests, "validate_reference_models", lambda *_args: None)
     with SubmittedJobQueue(tmp_path / "state") as queue:
         submitted = queue.submit(
             {
@@ -838,8 +838,9 @@ def test_job_can_request_a_batch_of_images_from_one_prompt():
 
 @pytest.mark.parametrize("value", [0, 9, True, "4"])
 def test_job_batch_size_is_bounded(value):
-    with pytest.raises(InvalidJobRequest, match="batch_size"):
-        JobParameters.from_json({"batch_size": value})
+    # The request is type-checked; the configuration's validation bounds it.
+    with pytest.raises(InvalidJobRequest, match="batch.size"):
+        JobParameters.from_json({"batch_size": value}).apply_recipe(WorkflowConfig(), "x")
 
 
 def test_job_batch_rejects_single_image_workflows():
@@ -978,13 +979,13 @@ def test_job_can_enable_final_cleanup_and_override_strength():
         ({"final_cleanup": 1}, "params.final_cleanup must be a boolean"),
         (
             {"final_cleanup_strength": 1.1},
-            "params.final_cleanup_strength must be between 0 and 1",
+            "final-cleanup-strength must be between 0 and 1",
         ),
     ],
 )
 def test_job_rejects_invalid_final_cleanup_setting(value, message):
     with pytest.raises(InvalidJobRequest, match=message):
-        JobParameters.from_json(value)
+        JobParameters.from_json(value).apply_recipe(WorkflowConfig(), "x")
 
 
 def test_job_can_select_restoration_mode_and_strength():
@@ -1017,13 +1018,13 @@ def test_job_can_select_restoration_mode_and_strength():
         ),
         (
             {"restoration_strength": 1.1},
-            "params.restoration_strength must be between 0 and 1",
+            "restoration-strength must be between 0 and 1",
         ),
     ],
 )
 def test_job_rejects_invalid_restoration_setting(value, message):
     with pytest.raises(InvalidJobRequest, match=message):
-        JobParameters.from_json(value)
+        JobParameters.from_json(value).apply_recipe(WorkflowConfig(), "x")
 
 
 def test_job_neural_restoration_override_requires_checkpoint(tmp_path):
@@ -2532,7 +2533,7 @@ def test_style_reference_snapshots_catalogued_character_and_control(
     monkeypatch.setattr(
         job_requests,
         "validate_reference_models",
-        lambda _cfg: None,
+        lambda *_args: None,
     )
 
     with SubmittedJobQueue(tmp_path / "state") as queue:
@@ -3034,8 +3035,10 @@ def test_lora_trigger_buckets_survive_reopen_and_retry(tmp_path):
     ],
 )
 def test_job_parameters_reject_an_invalid_lora_stack(stack, message):
+    # The request is type-checked; the configuration's validation bounds the
+    # count and the strengths for every path.
     with pytest.raises(InvalidJobRequest, match=message):
-        JobParameters.from_json({"loras": stack})
+        JobParameters.from_json({"loras": stack}).apply_recipe(WorkflowConfig(), "x")
 
 
 def test_job_parameters_accept_the_maximum_lora_stack():

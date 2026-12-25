@@ -31,7 +31,7 @@ IDEOGRAM_MODEL = "ideogram46/ideogram_4.6_bf16.safetensors"
 
 
 def _refine(model, *, source=KREA, request=None, canvas=(1024, 1024), configured=None):
-    base = WorkflowConfig(dit_model_name=model, **(configured or {}))
+    base = WorkflowConfig(prompt_adherence_strength=0.0, dit_model_name=model, **(configured or {}))
     return JobEnhancement.from_json(
         {"tiled_redraw": {"enabled": True}, **(request or {})},
         base, source_model=source, canvas=canvas,
@@ -119,7 +119,7 @@ def test_model_workflows_are_generic_job_parameters():
 
 
 def test_reference_mode_prompts_come_from_the_selected_models_descriptor():
-    base = WorkflowConfig(dit_model_name=QWEN_MODEL)
+    base = WorkflowConfig(prompt_adherence_strength=0.0, dit_model_name=QWEN_MODEL)
     assert reference_mode_prompt({}, "remove_background", base) == (
         registry.descriptor_for("qwen_image").reference_mode("remove_background").default_prompt
     )
@@ -174,7 +174,7 @@ def test_a_new_backend_publishes_itself_from_its_descriptor(new_family):
 
 
 def test_a_new_backend_needs_only_its_descriptor(new_family):
-    cfg = WorkflowConfig(
+    cfg = WorkflowConfig(prompt_adherence_strength=0.0, 
         dit_model_name="newmodel/model.safetensors", loras=[],
         sampler_name="euler", scheduler="simple", steps=4,
         run_seedvr2=True, run_blend=True, run_dlss5=True,
@@ -183,17 +183,17 @@ def test_a_new_backend_needs_only_its_descriptor(new_family):
     assert plan.render.foundation.backend_id == "newmodel"
     assert [stage.stage_id for stage in plan.finish] == ["seedvr2", "blend", "dlss5"]
     with pytest.raises(ValueError, match="New Model does not support LoRAs"):
-        planning.resolve_execution_plan(WorkflowConfig(
+        planning.resolve_execution_plan(WorkflowConfig(prompt_adherence_strength=0.0, 
             dit_model_name="newmodel/model.safetensors", loras=[("x.safetensors", 1.0)],
             sampler_name="euler", scheduler="simple",
         ))
     with pytest.raises(ValueError, match="New Model sampler must be one of: euler"):
-        planning.resolve_execution_plan(WorkflowConfig(
+        planning.resolve_execution_plan(WorkflowConfig(prompt_adherence_strength=0.0, 
             dit_model_name="newmodel/model.safetensors", loras=[],
             sampler_name="er_sde", scheduler="simple",
         ))
     # Refining with another backend's model works without any new-model code.
-    refined = planning.resolve_execution_plan(WorkflowConfig(
+    refined = planning.resolve_execution_plan(WorkflowConfig(prompt_adherence_strength=0.0, 
         dit_model_name="newmodel/model.safetensors", loras=[],
         sampler_name="euler", scheduler="simple",
         run_tiled_redraw=True, tiled_redraw_model_name=Z_MODEL,
@@ -203,12 +203,12 @@ def test_a_new_backend_needs_only_its_descriptor(new_family):
 
 def test_a_backends_own_scheduler_validates_only_for_that_backend():
     # MOSS's own scheduler is not one of the shared sampler's schedules.
-    validate_settings(WorkflowConfig(
+    validate_settings(WorkflowConfig(prompt_adherence_strength=0.0, 
         dit_model_name=MOSS_MODEL, loras=[], sampler_name="euler", scheduler="moss", cfg=MOSS.default_cfg,
         run_seedvr2=False, run_blend=False,
     ))
     with pytest.raises(ValueError, match="scheduler must be one of: simple"):
-        validate_settings(WorkflowConfig(
+        validate_settings(WorkflowConfig(prompt_adherence_strength=0.0, 
             dit_model_name=Z_MODEL, loras=[], sampler_name="euler", scheduler="moss",
             run_seedvr2=False, run_blend=False,
         ))
@@ -258,7 +258,7 @@ def test_a_redraw_on_another_model_drops_toggles_it_does_not_take(monkeypatch):
         raise LookupError("stop")
 
     monkeypatch.setattr(workflow, "_cached_pipeline", cached_pipeline)
-    cfg = WorkflowConfig(
+    cfg = WorkflowConfig(prompt_adherence_strength=0.0, 
         dit_model_name=IDEOGRAM_MODEL, loras=[], magic_prompt=True, tiled_redraw_model_name=KREA,
         run_seedvr2=False, run_blend=False,
     )

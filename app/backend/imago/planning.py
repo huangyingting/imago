@@ -8,6 +8,7 @@ or fallbacks at runtime.
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 from dataclasses import dataclass, field, replace
@@ -97,32 +98,16 @@ class SupportsPlanning(Protocol):
 
 
 #: The names the Studio shows for the finishing stages a plan lists.
-FINISH_STAGE_LABELS = {
-    "tiled-redraw": "Tiled redraw",
-    "color-match": "ColorMatch",
-    "model-upscale": "Model upscale",
-    "seedvr2": "SeedVR2",
-    "blend": "Blend",
-    "cleanup": "Cleanup",
-    "restoration": "Restore",
-    "tonal-balance": "Tonal balance",
-    "dlss5": "DLSS 5",
-}
+FINISH_STAGE_LABELS = {stage_id: spec.label for stage_id, spec in FINISH_SPECS.items()}
 
-#: Model-independent finishing stages every backend's plan may use.
+_REFINE_CAPABILITY_IDS = frozenset(contract.capability_id for contract in REFINE_CAPABILITIES)
+
+#: Model-independent finishing stages every backend's plan may use (the
+#: refine stages are the redrawing backend's).
 SHARED_FINISH_CAPABILITIES = {
-    item.capability_id: item for item in (
-        CapabilityContract(f"finish.{name}", 1, "finish", description)
-        for name, description in (
-            ("model-upscale", "Direct model upscale to the output size"),
-            ("seedvr2", "SeedVR2 neural upscaling"),
-            ("blend", "Conventional detail blend"),
-            ("cleanup", "Edge-aware final cleanup"),
-            ("restoration", "Selectable same-resolution restoration"),
-            ("tonal-balance", "Neutral final tonal balance"),
-            ("dlss5", "DLSS5NR same-resolution enhancement"),
-        )
-    )
+    capability_id: CapabilityContract(capability_id, spec.revision, "finish", spec.description)
+    for stage_id, spec in FINISH_SPECS.items()
+    if (capability_id := f"finish.{stage_id}") not in _REFINE_CAPABILITY_IDS
 }
 
 
@@ -290,15 +275,17 @@ class ExecutionPlan:
     schema: int = PLAN_SCHEMA
     fingerprint: str = field(init=False)
 
-    @property
+    # Built once per plan: the fingerprint, the JSON and validation all
+    # read them.
+    @functools.cached_property
     def program_graph(self) -> StageGraph:
         return program_graph(self.render_graph, self.finish_graph)
 
-    @property
+    @functools.cached_property
     def finish_graph(self) -> StageGraph:
         return finish_graph(self.finish)
 
-    @property
+    @functools.cached_property
     def render_graph(self) -> StageGraph:
         return render_graph(RENDER_STAGES, self.intent.reference_roles)
 
@@ -316,6 +303,10 @@ class ExecutionPlan:
         )
 
     def as_json(self, *, include_fingerprint: bool = True) -> dict[str, Any]:
+        try:
+            contracts = capabilities_for(self.render.foundation.backend_id)
+        except ValueError:
+            contracts = SHARED_FINISH_CAPABILITIES
         payload = {
             "schema": self.schema,
             "program_version": PROGRAM_SCHEMA,
@@ -331,9 +322,7 @@ class ExecutionPlan:
             "capabilities": [
                 {
                     "id": capability_id,
-                    "revision": _capability_revision(
-                        self.render.foundation.backend_id, capability_id,
-                    ),
+                    "revision": contract.revision if (contract := contracts.get(capability_id)) is not None else None,
                 }
                 for capability_id in self.capability_ids
             ],
@@ -349,14 +338,6 @@ class ExecutionPlan:
         return payload
 
 
-def _capability_revision(backend_id: str, capability_id: str) -> int | None:
-    try:
-        contract = capabilities_for(backend_id).get(capability_id)
-    except ValueError:
-        contract = SHARED_FINISH_CAPABILITIES.get(capability_id)
-    return contract.revision if contract is not None else None
-
-
 def guidance_capability_id(mode: str) -> str:
     return f"guidance.{mode.replace('_', '-')}"
 
@@ -365,7 +346,7 @@ def _foundation(cfg: SupportsPlanning, compiled: CompiledRender, backend_id: str
     model = cfg.dit_model_name
     text_encoder, vae = cfg.text_encoder_model_name, cfg.vae_name
     decode_vae = cfg.decode_vae_name or vae
-    bundle_id = getattr(cfg, "bundle_id", None) or bundle_id_for_model(model) or backend_id
+    bundle_id = bundle_id_for_model(model) or backend_id
     bundle = declared_bundle(bundle_id)
     if bundle is not None and bundle.backend != backend_id:
         raise ValueError(
@@ -427,9 +408,6 @@ def _finish(cfg: SupportsPlanning) -> tuple[FinishStagePlan, ...]:
         for stage_id, is_enabled in enabled
         if is_enabled
     )
-
-
-_REFINE_CAPABILITY_IDS = frozenset(contract.capability_id for contract in REFINE_CAPABILITIES)
 
 
 def validate_execution_plan(plan: ExecutionPlan) -> None:
@@ -673,9 +651,7 @@ def _validate_canvas(cfg: SupportsPlanning, descriptor: BackendDescriptor) -> No
 def resolve_execution_plan(cfg: SupportsPlanning) -> ExecutionPlan:
     """Compile a validated immutable plan from one workflow snapshot."""
 
-    backend_id = getattr(cfg, "backend_id", None) or backend_for_model(
-        cfg.model_root, cfg.dit_model_name,
-    )
+    backend_id = backend_for_model(cfg.model_root, cfg.dit_model_name)
     descriptor = descriptor_for(backend_id)
     if cfg.workflow not in descriptor.workflow_ids():
         choices = ", ".join(descriptor.workflow_ids())

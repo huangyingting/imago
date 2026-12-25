@@ -1,12 +1,16 @@
 """The fields requests and settings accept: text trimmed, bounded and valid
-Unicode; numbers finite and within their range; booleans; and the UTC
-timestamps stored records carry."""
+Unicode; numbers finite and within their range; booleans; seeds;
+identifiers; and the UTC timestamps stored records carry."""
 
 from __future__ import annotations
 
 import math
+import secrets
 from datetime import datetime, timezone
 from numbers import Real
+
+#: The token a seed field takes for a seed drawn when the value is read.
+RANDOM_SEED = "random"
 
 
 def text_field(
@@ -37,29 +41,27 @@ def text_field(
 def number_field(
     value: object,
     field: str,
-    bounds: tuple[float, float],
+    bounds: tuple[float, float] | None = None,
     *,
     error: type[Exception] = ValueError,
 ) -> float:
     """``value`` as a float; ``error`` names ``field`` when it is not a finite
-    number within ``bounds`` (inclusive)."""
-    low, high = bounds
-    if (
-        isinstance(value, bool)
-        or not isinstance(value, Real)
-        or not math.isfinite(value)
-        or not low <= value <= high
-    ):
-        raise error(f"{field} must be between {low:g} and {high:g}")
+    number, or not within ``bounds`` (inclusive) when given."""
+    finite = not isinstance(value, bool) and isinstance(value, Real) and math.isfinite(value)
+    if bounds is None:
+        if not finite:
+            raise error(f"{field} must be a finite number")
+    elif not finite or not bounds[0] <= value <= bounds[1]:
+        raise error(f"{field} must be between {bounds[0]:g} and {bounds[1]:g}")
     return float(value)
 
 
 def bool_field(
-    value: object, field: str, *, default: bool = False, error: type[Exception] = ValueError,
+    value: object, field: str, *, default: bool | None = False, error: type[Exception] = ValueError,
 ) -> bool:
     """``value`` as a boolean, ``default`` when absent; ``error`` names
-    ``field`` when it is anything else."""
-    if value is None:
+    ``field`` when it is anything else, or absent without a ``default``."""
+    if value is None and default is not None:
         return default
     if not isinstance(value, bool):
         raise error(f"{field} must be a boolean")
@@ -67,14 +69,70 @@ def bool_field(
 
 
 def int_field(
-    value: object, field: str, *, minimum: int = 1, maximum: int = 10_000, error: type[Exception] = ValueError,
+    value: object,
+    field: str,
+    *,
+    minimum: int | None = 1,
+    maximum: int | None = 10_000,
+    error: type[Exception] = ValueError,
 ) -> int:
-    """``value`` as an integer within ``minimum``..``maximum``; ``error``
-    names ``field`` otherwise."""
+    """``value`` as an integer within ``minimum``..``maximum`` (either may be
+    None for no bound); ``error`` names ``field`` otherwise."""
     if isinstance(value, bool) or not isinstance(value, int):
         raise error(f"{field} must be an integer")
-    if not minimum <= value <= maximum:
+    if minimum is not None and maximum is not None and not minimum <= value <= maximum:
         raise error(f"{field} must be between {minimum} and {maximum}")
+    if minimum is not None and value < minimum:
+        raise error(f"{field} must be at least {minimum}")
+    if maximum is not None and value > maximum:
+        raise error(f"{field} must be at most {maximum}")
+    return value
+
+
+def is_random_seed(value: object) -> bool:
+    """Whether ``value`` is the :data:`RANDOM_SEED` token (any case, trimmed)."""
+    return isinstance(value, str) and value.strip().casefold() == RANDOM_SEED
+
+
+def seed_field(
+    value: object,
+    field: str,
+    *,
+    maximum: int,
+    allow_random: bool = False,
+    error: type[Exception] = ValueError,
+) -> int:
+    """``value`` as a seed from 0 to ``maximum`` (an all-ones bit mask): an
+    integer or a string of decimal digits, or with ``allow_random`` the
+    :data:`RANDOM_SEED` token, which draws one. ``error`` names ``field``
+    otherwise."""
+    if allow_random and is_random_seed(value):
+        return secrets.randbits(maximum.bit_length())
+    if isinstance(value, str) and value.strip().isdecimal():
+        value = int(value.strip())
+    if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= maximum:
+        alternative = f" or {RANDOM_SEED!r}" if allow_random else ""
+        raise error(f"{field} must be an unsigned {maximum.bit_length()}-bit integer{alternative}")
+    return value
+
+
+def identifier_field(
+    value: object,
+    field: str,
+    maximum: int | None = None,
+    *,
+    error: type[Exception] = ValueError,
+) -> str:
+    """``value`` as an identifier: non-empty ASCII letters, digits, ``-`` and
+    ``_``, at most ``maximum`` characters; ``error`` names ``field`` otherwise."""
+    if (
+        not isinstance(value, str)
+        or not value
+        or not value.isascii()
+        or (maximum is not None and len(value) > maximum)
+        or not all(character.isalnum() or character in "-_" for character in value)
+    ):
+        raise error(f"{field} is invalid")
     return value
 
 

@@ -21,7 +21,7 @@ from imago.planning import resolve_execution_plan
 def config(**updates):
     return replace(
         workflow_config.WorkflowConfig(
-            dit_model_name="moss_image_sft", loras=[], steps=50, cfg=3,
+            dit_model_name="moss_image_sft", loras=[], steps=50, cfg=3, prompt_adherence_strength=0.0,
             sampler_name="euler", scheduler="moss", width=32, height=32,
             run_seedvr2=False, run_blend=False, device="cpu", dtype=torch.float32,
             prompt="A simple geometric poster", seed=42,

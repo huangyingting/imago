@@ -418,7 +418,7 @@ def test_generation_manifest_round_trips_in_every_output_format(tmp_path, extens
 
     private_model = tmp_path / "private" / "models" / "krea2.safetensors"
     write_krea2_checkpoint(private_model)
-    cfg = WorkflowConfig(
+    cfg = WorkflowConfig(prompt_adherence_strength=0.0, 
         config_schema=3,
         pipeline_profile="balanced",
         profile_revision=1,

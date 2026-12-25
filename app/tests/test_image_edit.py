@@ -67,7 +67,7 @@ def test_a_new_models_declared_mode_is_validated_durable_and_protected(tmp_path,
     source = store.put_edit(png(), "image/png", "source")
     mask = store.put_edit(png("L"), "image/png", "mask")
     queue = SubmittedJobQueue(tmp_path / "jobs.sqlite3")
-    cfg = WorkflowConfig(model_root=str(tmp_path), dit_model_name="fake.safetensors", scheduler="simple", loras=[],
+    cfg = WorkflowConfig(prompt_adherence_strength=0.0, model_root=str(tmp_path), dit_model_name="fake.safetensors", scheduler="simple", loras=[],
                          run_seedvr2=False, run_blend=False)
     images = {"source": [source.reference_id], "mask": [mask.reference_id]}
     request = {"prompt": "edit it", "references": {"mode": "inpaint", "images": images}}

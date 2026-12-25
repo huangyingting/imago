@@ -20,15 +20,18 @@ from .job_requests import (
     resolve_enhancement,
     validate_lora_trigger_policy,
 )
-from .backends.base import BACKEND_TOGGLES
+from .backends.base import BACKEND_TOGGLES, features_off
 from .backends.registry import descriptor_for
 from .bundles import BundleError, backend_for_model
+from .defaults import PIPELINE_DEFAULTS
 from .state import read_json_store, write_json_store
 from .workflow_config import LoraTriggerBucket, WorkflowConfig, assemble_effective_prompt
-from .fields import text_field, utc_now
+from .fields import identifier_field, is_random_seed, text_field, utc_now
 from .workflows import infer_recipe_workflow
 
 MAX_RECIPES = 100
+#: The name of the protected recipe made from the service configuration.
+ORIGINAL_RECIPE_NAME = "Original"
 MAX_RECIPE_NAME = 80
 MAX_RECIPE_DESCRIPTION = 280
 RECIPE_STORE_VERSION = 4
@@ -53,6 +56,9 @@ RECIPE_PINNED_PARAMS = (
     "tonal_balance", "prompt_style", "prompt_prefix", "final_cleanup", "final_cleanup_strength",
     "restoration_mode", "restoration_strength",
 )
+#: Enhancement stages whose ``random`` seed a recipe keeps, drawing a new
+#: seed for each job.
+RECIPE_RANDOM_SEED_STAGES = ("tiled_redraw", "seedvr2")
 
 
 class InvalidRecipeRequest(ValueError):
@@ -108,10 +114,7 @@ def normalize_settings(
         raise InvalidRecipeRequest(
             f"recipe params are missing {sorted(missing)[0]}"
         )
-    preserved_random = (
-        isinstance(raw_params.get("seed"), str)
-        and raw_params["seed"].strip().lower() == "random"
-    )
+    preserved_random = is_random_seed(raw_params.get("seed"))
     checked = dict(raw_params)
     if preserved_random:
         checked["seed"] = 0
@@ -123,18 +126,12 @@ def normalize_settings(
         raise InvalidRecipeRequest(str(exc)) from exc
     supports_decode_vae = backend.implements("decode_vae")
     if backend.workflow_ids() != ("standard",) and parsed.workflow is None:
-        parsed = replace(parsed, workflow="standard")
+        parsed = replace(parsed, workflow=PIPELINE_DEFAULTS["workflow"])
     if not allow_runtime_steps:
-        option = backend.workflow_option(parsed.workflow or "standard")
-        if option is not None and option.fixed_steps:
-            if parsed.steps != option.steps:
-                raise InvalidRecipeRequest(
-                    f"params.steps must be {option.steps} for the {option.id} workflow"
-                )
-        elif not backend.composer.steps_min <= parsed.steps <= backend.composer.steps_max:
+        option = backend.workflow_option(parsed.workflow or PIPELINE_DEFAULTS["workflow"])
+        if option is not None and option.fixed_steps and parsed.steps != option.steps:
             raise InvalidRecipeRequest(
-                f"params.steps must be between {backend.composer.steps_min} "
-                f"and {backend.composer.steps_max}"
+                f"params.steps must be {option.steps} for the {option.id} workflow"
             )
     if parsed.cfg is None or parsed.cfg <= 0:
         raise InvalidRecipeRequest("params.cfg must be greater than zero")
@@ -149,7 +146,7 @@ def normalize_settings(
         normalized["decode_vae"] = decode_vae
     inherited_values = {
         name: (
-            "off"
+            PIPELINE_DEFAULTS["visual_relay_mode"]
             if not backend.supports("visual_relay") and name == "visual_relay_mode"
             else getattr(inherited, name)
         )
@@ -177,7 +174,16 @@ def normalize_settings(
         if getattr(parsed, name) is None
     }
     if backend.implements("prompt_adherence") and parsed.prompt_adherence_strength is None:
-        pinned["prompt_adherence_strength"] = 0.0
+        # The model's own strength, unless the workflow or relay mode fixes it.
+        option = backend.workflow_option(parsed.workflow or PIPELINE_DEFAULTS["workflow"])
+        relay = backend.visual_relay_modes.get(parsed.visual_relay_mode)
+        fixed = {
+            **features_off(option.unsupported if option is not None else ()),
+            **(relay.settings if relay is not None else {}),
+        }
+        pinned["prompt_adherence_strength"] = fixed.get(
+            "prompt_adherence_strength", backend.default_prompt_adherence_strength,
+        )
     parsed = replace(parsed, **pinned)
     normalized.update(pinned)
     if preserved_random:
@@ -186,7 +192,7 @@ def normalize_settings(
     else:
         runtime = parsed
     enhancement = None
-    preserved_redraw_random_seed = False
+    random_seed_stages: list[str] = []
     try:
         resolved_recipe_cfg = runtime.apply_recipe(
             inherited.without_references(), ""
@@ -208,13 +214,11 @@ def normalize_settings(
                     **raw_enhancement,
                 }
             if isinstance(raw_enhancement, dict):
-                raw_tiled = raw_enhancement.get("tiled_redraw")
-                if (
-                    isinstance(raw_tiled, dict)
-                    and isinstance(raw_tiled.get("seed"), str)
-                    and raw_tiled["seed"].strip().casefold() == "random"
-                ):
-                    preserved_redraw_random_seed = True
+                random_seed_stages = [
+                    stage for stage in RECIPE_RANDOM_SEED_STAGES
+                    if isinstance(raw_stage := raw_enhancement.get(stage), dict)
+                    and is_random_seed(raw_stage.get("seed"))
+                ]
             enhancement = JobEnhancement.from_json(
                 raw_enhancement,
                 resolved_recipe_cfg,
@@ -240,8 +244,8 @@ def normalize_settings(
     }
     if enhancement is not None:
         enhancement_json = enhancement.as_json()
-        if preserved_redraw_random_seed and isinstance(enhancement_json.get("tiled_redraw"), dict):
-            enhancement_json["tiled_redraw"]["seed"] = "random"
+        for stage in random_seed_stages:
+            enhancement_json[stage]["seed"] = "random"
         settings["enhancement"] = enhancement_json
     return settings, runtime, enhancement
 
@@ -291,14 +295,7 @@ class RecipeStore:
 
     @staticmethod
     def _validate_id(value: object) -> str:
-        if (
-            not isinstance(value, str)
-            or not value
-            or not value.isascii()
-            or not all(char.isalnum() or char in "-_" for char in value)
-        ):
-            raise InvalidRecipeRequest("default recipe id is invalid")
-        return value
+        return identifier_field(value, "default recipe id", error=InvalidRecipeRequest)
 
     def initialize(
         self,
@@ -341,16 +338,13 @@ class RecipeStore:
                 "cannot bootstrap Original from an absolute dit-model"
             )
         params = JobParameters.effective_json(normal)
-        if (
-            isinstance(self._initial_seed, str)
-            and self._initial_seed.strip().lower() == "random"
-        ):
+        if is_random_seed(self._initial_seed):
             params["seed"] = "random"
         timestamp = utc_now()
         return self._normalize(
             {
                 "id": self.original_recipe_id,
-                "name": "Original",
+                "name": ORIGINAL_RECIPE_NAME,
                 "description": "",
                 "params": params,
                 "enhancement": JobEnhancement.from_config(normal).as_json(),
@@ -440,36 +434,15 @@ class RecipeStore:
                 f"invalid recipe store {self.path}: configured original "
                 f"recipe {self.original_recipe_id!r} is missing"
             )
-        if original.name not in {"Default", "Original"} or original.description:
+        if original.name != ORIGINAL_RECIPE_NAME or original.description:
             raise OSError(
                 f"invalid recipe store {self.path}: protected Original "
                 "recipe metadata is invalid"
-            )
-        if (
-            "enhancement" not in original.settings
-            or "format" not in original.settings["output"]
-        ):
-            raise OSError(
-                f"invalid recipe store {self.path}: protected Original "
-                "recipe is incomplete"
-            )
-        if any(
-            "enhancement" not in recipe.settings
-            or "format" not in recipe.settings["output"]
-            for recipe in loaded.values()
-        ):
-            raise OSError(
-                f"invalid recipe store {self.path}: recipe is incomplete"
             )
         if stored_default_id not in loaded:
             raise OSError(
                 f"invalid recipe store {self.path}: selected default recipe "
                 f"{stored_default_id!r} is missing"
-            )
-        if "format" not in loaded[stored_default_id].settings["output"]:
-            raise OSError(
-                f"invalid recipe store {self.path}: selected default recipe "
-                "is incomplete"
             )
         self.default_recipe_id = stored_default_id
         self._recipes = loaded
@@ -574,14 +547,7 @@ class RecipeStore:
         timestamp = utc_now()
         recipe_id = existing.recipe_id if existing else uuid.uuid4().hex
         if allow_server_fields and existing is None:
-            recipe_id = value.get("id", recipe_id)
-        if (
-            not isinstance(recipe_id, str)
-            or not recipe_id
-            or not recipe_id.isascii()
-            or not all(char.isalnum() or char in "-_" for char in recipe_id)
-        ):
-            raise InvalidRecipeRequest("id is invalid")
+            recipe_id = identifier_field(value.get("id", recipe_id), "id", error=InvalidRecipeRequest)
         created_at = existing.created_at if existing else timestamp
         updated_at = timestamp
         if allow_server_fields and existing is None:
@@ -678,10 +644,6 @@ class RecipeStore:
         recipe: Recipe,
         base_config: WorkflowConfig,
     ) -> None:
-        if "format" not in recipe.settings["output"]:
-            raise InvalidRecipeRequest(
-                "default recipe output.format is required"
-            )
         try:
             self._resolve_recipe(
                 recipe,

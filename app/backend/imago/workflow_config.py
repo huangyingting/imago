@@ -17,6 +17,7 @@ from .defaults import PIPELINE_DEFAULTS
 from .profiles import CONFIG_SCHEMA, DEFAULT_ENHANCEMENT_PRESET, DEFAULT_PROFILE, DEFAULT_PROFILE_REVISION
 from .seedvr2 import SeedVR2Config
 from .bundles import backend_for_model, default_bundle
+from .backends.base import BACKEND_TOGGLES, FEATURE_SETTINGS
 from .backends.registry import descriptor_for, expansion_prompt, model_settings as declared_model_settings
 from .prompt_styles import (
     apply_prompt_negative_append,
@@ -27,6 +28,9 @@ from .prompt_styles import (
 if TYPE_CHECKING:
     from .backends.base import BackendDescriptor, ReferenceMode
 
+
+#: The model compute precisions a configuration may name, by name.
+DTYPES: dict[str, torch.dtype] = {"bfloat16": torch.bfloat16, "float16": torch.float16, "float32": torch.float32}
 
 #: Prompt used when no direct prompt or batch source is given.
 DEFAULT_PROMPT = (
@@ -88,6 +92,12 @@ def _default_sampling(key: str) -> Any:
     return descriptor_for(bundle.backend).sampling_preset()[key]
 
 
+def _default_prompt_adherence() -> float:
+    """The default bundle's own prompt adherence strength."""
+
+    return descriptor_for(default_bundle().backend).default_prompt_adherence_strength
+
+
 def _default_refine(key: str) -> Any:
     """The default bundle's refine preset value for ``key``."""
 
@@ -128,9 +138,10 @@ class WorkflowConfig:
     text_encoder_model_name: str = field(default_factory=lambda: _default_component("text_encoder"))
     vae_name: str = field(default_factory=lambda: _default_component("vae"))
     decode_vae_name: str | None = None
-    vae_degrid: bool = True
-    magic_prompt: bool = False
-    snapback: bool = True
+    # Backend toggles (``BACKEND_TOGGLES``), defaulting as they declare.
+    vae_degrid: bool = FEATURE_SETTINGS["vae_degrid"].default
+    magic_prompt: bool = FEATURE_SETTINGS["magic_prompt"].default
+    snapback: bool = FEATURE_SETTINGS["snapback"].default
     # A model's default LoRAs are its bundle's (bundles.default_loras), applied
     # by the profile or config that selects it, never to another model.
     loras: list[tuple[str, float]] = field(default_factory=list)
@@ -195,7 +206,7 @@ class WorkflowConfig:
     seed_variance_granularity: str = PIPELINE_DEFAULTS["seed_variance_granularity"]
     seed_variance_mask_percent: float = PIPELINE_DEFAULTS["seed_variance_mask_percent"]
     seed_variance_mask_starts_at: str = PIPELINE_DEFAULTS["seed_variance_mask_starts_at"]
-    prompt_adherence_strength: float = 0.0
+    prompt_adherence_strength: float = field(default_factory=_default_prompt_adherence)
     prompt_adherence_text_scale: float = PIPELINE_DEFAULTS["prompt_adherence_text_scale"]
     negative_guidance_strength: float = PIPELINE_DEFAULTS["negative_guidance_strength"]
     negative_guidance_steps: int = PIPELINE_DEFAULTS["negative_guidance_steps"]
@@ -332,12 +343,14 @@ class WorkflowConfig:
         if mode is None or not mode.instructs:
             descriptor = self._backend_descriptor()
             if descriptor is not None and descriptor.prompt_style_formatter and mode is None:
-                # Defer structured style wrapping when Magic Prompt will expand
-                # raw text first; the backend merges style_description afterwards.
+                # A toggle that rewrites the raw prompt first leaves a
+                # structured style to the backend, which applies it afterwards.
                 if not (
-                    self.magic_prompt
-                    and descriptor.takes("magic_prompt")
-                    and resolve_structured_style(self.prompt_style) is not None
+                    resolve_structured_style(self.prompt_style) is not None
+                    and any(
+                        FEATURE_SETTINGS[name].styles_prompt and getattr(self, name) and descriptor.takes(name)
+                        for name in BACKEND_TOGGLES
+                    )
                 ):
                     effective = descriptor.format_prompt_style(
                         effective,

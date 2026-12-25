@@ -37,7 +37,7 @@ def test_profiles_set_every_generic_default_under_its_config_key():
         if field not in PIPELINE_DEFAULTS:
             continue
         # The profiles' key-to-field rule agrees with the CLI option table.
-        assert profiles._field(key) == field, key
+        assert profiles.profile_field(key) == field, key
         assert value == PIPELINE_DEFAULTS[field], key
         assert type(value) is type(PIPELINE_DEFAULTS[field]), key
         covered.add(field)

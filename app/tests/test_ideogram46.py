@@ -514,7 +514,7 @@ def test_bundle_discovery_for_sharded_dir_and_single_file(tmp_path: Path):
             str(single),
         )
 
-    cfg = workflow_config.WorkflowConfig(
+    cfg = workflow_config.WorkflowConfig(prompt_adherence_strength=0.0, 
         model_root=str(tmp_path),
         dit_model_name="ideogram46/ideogram_4.6_bf16.safetensors",
         loras=[],
@@ -568,7 +568,7 @@ def test_declared_int8_bundle_uses_its_own_text_encoder(tmp_path: Path):
         else:
             path.write_bytes(b"asset")
 
-    cfg = workflow_config.WorkflowConfig(
+    cfg = workflow_config.WorkflowConfig(prompt_adherence_strength=0.0, 
         model_root=str(tmp_path),
         dit_model_name="ideogram46/ideogram_4.6_int8_convrot.safetensors",
         loras=[],
@@ -589,7 +589,7 @@ def test_declared_int8_bundle_uses_its_own_text_encoder(tmp_path: Path):
     assert plan.render.foundation.backend_id == "ideogram46"
     assert plan.render.denoise.program_id == "ideogram-4.6"
 
-    edit_cfg = workflow_config.WorkflowConfig(
+    edit_cfg = workflow_config.WorkflowConfig(prompt_adherence_strength=0.0, 
         model_root=str(tmp_path),
         dit_model_name="ideogram46/ideogram_4.6_int8_convrot.safetensors",
         loras=[],
@@ -602,7 +602,7 @@ def test_declared_int8_bundle_uses_its_own_text_encoder(tmp_path: Path):
     assert edit_plan.render.conditioning.protocol == "edit"
     assert edit_plan.render.conditioning.reference_roles == ("source", "reference-1")
 
-    refine_cfg = workflow_config.WorkflowConfig(
+    refine_cfg = workflow_config.WorkflowConfig(prompt_adherence_strength=0.0, 
         model_root=str(tmp_path),
         dit_model_name="ideogram46/ideogram_4.6_int8_convrot.safetensors",
         loras=[],
@@ -621,7 +621,7 @@ def test_declared_int8_bundle_uses_its_own_text_encoder(tmp_path: Path):
 
 def test_validation_rejects_unsupported_settings():
     """Ideogram declares its limits; the generic checks enforce them."""
-    base = dict(
+    base = dict(prompt_adherence_strength=0.0,
         dit_model_name="ideogram46/ideogram-4.6-dev",
         loras=[],
         width=1024,
@@ -708,7 +708,7 @@ def test_backend_prepare_render_sample_and_redraw_with_mocks(tmp_path: Path):
 
     backend = Ideogram46Backend()
     _create_shared_pool(tmp_path)
-    wf_cfg = workflow_config.WorkflowConfig(
+    wf_cfg = workflow_config.WorkflowConfig(prompt_adherence_strength=0.0, 
         model_root=str(tmp_path),
         dit_model_name="ideogram46/ideogram-4.6-dev",
         width=64,
@@ -794,7 +794,7 @@ def test_logit_normal_detail_schedule_and_tapered_cfg_with_independent_mrope(tmp
     assert float(detail_sigmas[-1]) == 0.0
 
     # compile_render honors CFG=1.0 -> guidance.none and CFG>1.0 -> guidance.cfg.
-    stock_cfg = workflow_config.WorkflowConfig(
+    stock_cfg = workflow_config.WorkflowConfig(prompt_adherence_strength=0.0, 
         dit_model_name="ideogram46/ideogram_4.6_bf16.safetensors",
         loras=[],
         steps=12,
@@ -802,7 +802,7 @@ def test_logit_normal_detail_schedule_and_tapered_cfg_with_independent_mrope(tmp
         sampler_name="euler",
         scheduler="logit_normal",
     )
-    cinema_cfg = workflow_config.WorkflowConfig(
+    cinema_cfg = workflow_config.WorkflowConfig(prompt_adherence_strength=0.0, 
         dit_model_name="ideogram46/ideogram_4.6_bf16.safetensors",
         loras=[],
         steps=16,
@@ -907,7 +907,7 @@ def test_ideogram46_structured_json_prompt_styles_and_magic_prompt_merge(tmp_pat
 
     # 4. WorkflowConfig dispatches through descriptor.prompt_style_formatter for T2I,
     # defers when magic_prompt=True, and leaves edit instructions unstyled.
-    t2i_cfg = workflow_config.WorkflowConfig(
+    t2i_cfg = workflow_config.WorkflowConfig(prompt_adherence_strength=0.0, 
         dit_model_name="ideogram46/ideogram_4.6_bf16.safetensors",
         prompt="A lone traveler in misty bamboo",
         prompt_style="genre-wuxia-jianghu",
@@ -917,7 +917,7 @@ def test_ideogram46_structured_json_prompt_styles_and_magic_prompt_merge(tmp_pat
     assert t2i_effective["high_level_description"] == "A lone traveler in misty bamboo"
     assert "wuxia" in t2i_effective["style_description"]["aesthetics"].lower()
 
-    magic_cfg = workflow_config.WorkflowConfig(
+    magic_cfg = workflow_config.WorkflowConfig(prompt_adherence_strength=0.0, 
         dit_model_name="ideogram46/ideogram_4.6_bf16.safetensors",
         prompt="A lone traveler in misty bamboo",
         prompt_style="genre-wuxia-jianghu",
@@ -925,7 +925,7 @@ def test_ideogram46_structured_json_prompt_styles_and_magic_prompt_merge(tmp_pat
     )
     assert magic_cfg.resolve_effective_prompt() == "A lone traveler in misty bamboo"
 
-    edit_cfg = workflow_config.WorkflowConfig(
+    edit_cfg = workflow_config.WorkflowConfig(prompt_adherence_strength=0.0, 
         dit_model_name="ideogram46/ideogram_4.6_bf16.safetensors",
         prompt="Turn the coat crimson",
         prompt_style="director-zhang-yimou",
@@ -1333,7 +1333,7 @@ def test_magic_prompt_bundle_discovery_validation_and_prepare_render(tmp_path: P
     (tmp_path / "diffusion_models" / "ideogram46" / "ideogram_4.6_bf16.safetensors").write_bytes(b"dit")
 
     # Optional component does not make bundle incomplete when absent
-    base_cfg = workflow_config.WorkflowConfig(
+    base_cfg = workflow_config.WorkflowConfig(prompt_adherence_strength=0.0, 
         model_root=str(tmp_path),
         dit_model_name="ideogram46/ideogram_4.6_bf16.safetensors",
         loras=[],
@@ -1455,7 +1455,7 @@ def test_ideogram46_supported_samplers_and_const_duality(tmp_path: Path):
         "sa_solver_pece",
     )
 
-    base = dict(
+    base = dict(prompt_adherence_strength=0.0,
         dit_model_name="ideogram46/ideogram-4.6-dev",
         loras=[],
         width=1024,
@@ -1590,7 +1590,7 @@ def test_rubber_duck_fixes_prepare_render_redraw_validation_and_planning(tmp_pat
 
     # 2. Planning resolves Ideogram's real Qwen3-VL-8B & Flux2 VAE (not Krea defaults)
     #    and model_config propagates fp8_backend / int8_backend
-    wf_cfg = workflow_config.WorkflowConfig(
+    wf_cfg = workflow_config.WorkflowConfig(prompt_adherence_strength=0.0, 
         model_root=str(tmp_path),
         dit_model_name="ideogram46/ideogram-4.6-dev",
         loras=[],
@@ -1625,7 +1625,7 @@ def test_rubber_duck_fixes_prepare_render_redraw_validation_and_planning(tmp_pat
     assert [name for role, name in res_std.assets if role == "dit"] == [
         "model-00001-of-00002.safetensors", "model-00002-of-00002.safetensors",
     ]
-    turbo_cfg = workflow_config.WorkflowConfig(
+    turbo_cfg = workflow_config.WorkflowConfig(prompt_adherence_strength=0.0, 
         model_root=str(tmp_path),
         dit_model_name="ideogram46/ideogram-4.6-dev",
         loras=[],

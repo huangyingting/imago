@@ -21,7 +21,7 @@ from model_fixtures import TEST_RENDER_COMPILER, compile_text_render
 
 def _cfg(**kwargs):
     values = dict(
-        loras=[], run_seedvr2=False, run_blend=False, run_tiled_redraw=False,
+        loras=[], run_seedvr2=False, run_blend=False, run_tiled_redraw=False, prompt_adherence_strength=0.0,
     )
     values.update(kwargs)
     return WorkflowConfig(**values)
@@ -133,15 +133,15 @@ def test_capability_contracts_are_scoped_to_the_selected_backend(fake_backend):
         validate_execution_plan(_retarget(plan, "krea2", moss))
 
 
-def test_explicit_backend_uses_its_declared_compiler(fake_backend):
+def test_explicit_backend_uses_its_declared_compiler(fake_backend, monkeypatch):
     COMPILE_CALLS.clear()
     registry.register_backend(
         fake_backend, lambda: None, replace=True,
         descriptor=_fake_descriptor(render_compiler=f"{__name__}:compile_recorded"),
     )
+    monkeypatch.setattr(planning, "backend_for_model", lambda _root, _model: fake_backend)
+    monkeypatch.setattr(planning, "bundle_id_for_model", lambda _model: "fake-bundle")
     cfg = _cfg(dit_model_name="fake.safetensors")
-    cfg.backend_id = fake_backend
-    cfg.bundle_id = "fake-bundle"
     plan = resolve_execution_plan(cfg)
     assert COMPILE_CALLS == [cfg]
     assert plan.render.foundation.backend_id == fake_backend
@@ -151,11 +151,11 @@ def test_explicit_backend_uses_its_declared_compiler(fake_backend):
         resolve_execution_plan(cfg)
 
 
-def test_capability_contracts_come_only_from_registered_descriptors(fake_backend):
-    cfg = _cfg()
-    cfg.backend_id = "missing"
-    with pytest.raises(registry.UnknownBackend, match="unknown backend 'missing'"):
-        resolve_execution_plan(cfg)
+def test_capability_contracts_come_only_from_registered_descriptors(fake_backend, monkeypatch):
+    with monkeypatch.context() as patch:
+        patch.setattr(planning, "backend_for_model", lambda _root, _model: "missing")
+        with pytest.raises(registry.UnknownBackend, match="unknown backend 'missing'"):
+            resolve_execution_plan(_cfg())
     registry.register_backend(
         fake_backend, lambda: None, replace=True, descriptor=_fake_descriptor(capabilities=()),
     )

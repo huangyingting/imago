@@ -10,7 +10,7 @@ import time
 from collections.abc import Collection
 from copy import deepcopy
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Callable
+from typing import Any, Callable
 
 from . import (
     blend,
@@ -36,6 +36,8 @@ from .limits import (
     ID_PATTERN,
     MAX_DECODE_VAE_ID_PARTS,
     MAX_LORA_ID_PARTS,
+    MAX_LORA_STRENGTH,
+    MAX_LORAS,
     MAX_MODEL_ID_LENGTH,
     MAX_MODEL_ID_PARTS,
     MAX_MULTILINE_PROMPT_BYTES,
@@ -49,8 +51,6 @@ from .limits import (
     THUMBNAIL_SIDES,
 )
 from .job_requests import (
-    MAX_JOB_LORA_STRENGTH,
-    MAX_JOB_LORAS,
     MAX_JOB_SUBDIR_CHARS,
     JobEnhancement,
 )
@@ -75,9 +75,7 @@ from .backends.registry import descriptor_for, registered_descriptors
 from .planning import capabilities_for
 from .workflows import available_studio_workflows
 from .image_output import ALPHA_OUTPUT_FORMAT, OUTPUT_FORMATS
-
-if TYPE_CHECKING:
-    from .workflow_config import WorkflowConfig
+from .workflow_config import WorkflowConfig
 
 logger = logging.getLogger(__name__)
 
@@ -368,8 +366,8 @@ def composer_limits() -> dict[str, Any]:
         "max_prompt_length": MAX_PROMPT_LENGTH,
         "max_prompt_prefix_length": MAX_PROMPT_PREFIX_LENGTH,
         "max_steps": MAX_SAMPLING_STEPS,
-        "max_loras": MAX_JOB_LORAS,
-        "max_lora_strength": MAX_JOB_LORA_STRENGTH,
+        "max_loras": MAX_LORAS,
+        "max_lora_strength": MAX_LORA_STRENGTH,
         "max_visual_relay_prefix_length": visual_relay.MAX_PREFIX_LENGTH,
         "max_output_subdir_length": MAX_JOB_SUBDIR_CHARS,
         "max_model_id_length": MAX_MODEL_ID_LENGTH,
@@ -445,7 +443,7 @@ def composer_limits() -> dict[str, Any]:
                 "intensity": _range(dlss5.INTENSITY_RANGE),
                 "style": {"min": min(dlss5.STYLES), "max": max(dlss5.STYLES)},
                 **{name: _range(bounds) for name, bounds in dlss5.CONTROL_RANGES.items()},
-                "seed": {"min": 0, "max": dlss5.MAX_SEED},
+                "seed": {"min": 0, "max": MAX_SEEDVR2_SEED},
             },
         },
     }
@@ -743,7 +741,7 @@ def build_composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
                 for variant, (label, description) in structure_variants.items()
             ],
             "default_mode": next(iter(structure_variants), None),
-            "default_strength": 1.0,
+            "default_strength": WorkflowConfig.reference_strength,
             "min_strength": min((mode.strength[0] for mode in structure_modes), default=1.0),
             "max_strength": max((mode.strength[1] for mode in structure_modes), default=1.0),
             "max_upload_bytes": MAX_IMAGE_DESCRIPTION_BYTES,

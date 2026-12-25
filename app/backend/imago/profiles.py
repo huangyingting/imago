@@ -21,18 +21,33 @@ DEFAULT_PROFILE = "balanced"
 DEFAULT_PROFILE_REVISION = 1
 
 
-def _sampling(descriptor: BackendDescriptor, model: str) -> dict[str, Any]:
-    """Base-profile sampling values taken from ``model``'s own preset."""
+#: The profile keys of a model's refine preset, by ``RefineDefaults`` field.
+_REFINE_KEYS = {
+    "tiled-redraw-steps": "steps",
+    "tiled-redraw-sampler": "sampler",
+    "tiled-redraw-scheduler": "scheduler",
+    "tiled-redraw-denoise": "denoise",
+    "tiled-redraw-upscale-by": "upscale_by",
+}
+
+
+def model_values(descriptor: BackendDescriptor, model: str) -> dict[str, Any]:
+    """The profile values that belong to ``model`` (of ``descriptor``'s
+    backend): its own sampling preset, prompt adherence strength and default
+    LoRAs, and its refine preset when the backend publishes one."""
+    refine = descriptor.refine_defaults
     return {
         "dit-model": model,
-        **descriptor.sampling_preset(),
+        **{key: value for key, value in descriptor.sampling_preset().items() if value is not None},
         "prompt-adherence-strength": descriptor.default_prompt_adherence_strength,
+        "loras": [{"name": name, "strength": strength} for name, strength in default_loras(model)],
+        **({key: getattr(refine, name) for key, name in _REFINE_KEYS.items()} if refine is not None else {}),
     }
 
 
 _DEFAULT_BUNDLE = default_bundle()
-#: The default model's own refine preset.
-_DEFAULT_REFINE = descriptor_for(_DEFAULT_BUNDLE.backend).refine_defaults
+#: The default model's own profile values.
+_DEFAULT_MODEL_VALUES = model_values(descriptor_for(_DEFAULT_BUNDLE.backend), _DEFAULT_BUNDLE.model)
 #: The default model's first declared visual relay mode.
 _DEFAULT_VISUAL_RELAY_MODE = next(iter(descriptor_for(_DEFAULT_BUNDLE.backend).visual_relay_modes))
 #: SeedVR2's own defaults.
@@ -40,21 +55,35 @@ _SEEDVR2 = SeedVR2Config()
 #: Profile keys whose ``WorkflowConfig`` field is not the key spelled with
 #: underscores; tests check every key against the CLI option table.
 _FIELD_FOR_KEY = {
+    "dit-model": "dit_model_name",
+    "text-encoder-model": "text_encoder_model_name",
+    "vae": "vae_name",
+    "sampler": "sampler_name",
+    "tiled-redraw-sampler": "tiled_redraw_sampler_name",
     "upscale-model": "upscale_model_name",
     "blend-upscale-model": "blend_upscale_model_name",
     "blend-refiner-model": "blend_refiner_model_name",
     "model-upscale-model": "model_upscale_name",
 }
+#: The prefix of the profile keys that set ``WorkflowConfig.seedvr2``.
+_SEEDVR2_PREFIX = "seedvr2-"
+#: SeedVR2 profile keys whose ``SeedVR2Config`` field is not the rest of the
+#: key spelled with underscores.
+_SEEDVR2_FIELD_FOR_KEY = {"seedvr2-model": "dit_model"}
 
 
-def _field(key: str) -> str:
-    """The ``WorkflowConfig`` field a profile ``key`` sets."""
+def profile_field(key: str) -> str:
+    """The ``WorkflowConfig`` field a profile ``key`` sets, as
+    ``seedvr2.<field>`` for a SeedVR2 setting."""
+    if key.startswith(_SEEDVR2_PREFIX):
+        name = _SEEDVR2_FIELD_FOR_KEY.get(key, key.removeprefix(_SEEDVR2_PREFIX).replace("-", "_"))
+        return f"seedvr2.{name}"
     return _FIELD_FOR_KEY.get(key, key.replace("-", "_"))
 
 
 def _defaults(*keys: str) -> dict[str, Any]:
     """The generic pipeline defaults for the profile ``keys``."""
-    return {key: PIPELINE_DEFAULTS[_field(key)] for key in keys}
+    return {key: PIPELINE_DEFAULTS[profile_field(key)] for key in keys}
 
 
 @dataclass(frozen=True)
@@ -100,10 +129,10 @@ class ResolvedProfile:
     revision: int
     description: str
     values: dict[str, Any]
-    base_profile: str = DEFAULT_BASE_PROFILE
-    base_revision: int = 1
-    enhancement_preset: str = DEFAULT_ENHANCEMENT_PRESET
-    enhancement_revision: int = 1
+    base_profile: str
+    base_revision: int
+    enhancement_preset: str
+    enhancement_revision: int
 
 
 _BASE_VALUES = {
@@ -116,7 +145,7 @@ _BASE_VALUES = {
         "prompt-style",
         "prompt-prefix",
     ),
-    **_sampling(descriptor_for(_DEFAULT_BUNDLE.backend), _DEFAULT_BUNDLE.model),
+    **_DEFAULT_MODEL_VALUES,
     **_defaults(
         "seed-variance-strength",
         "seed-variance-percent",
@@ -131,7 +160,6 @@ _BASE_VALUES = {
     "text-encoder-model": _DEFAULT_BUNDLE.component("text_encoder").name,
     "vae": _DEFAULT_BUNDLE.component("vae").name,
     **_defaults("fp8-backend", "int8-backend"),
-    "loras": [{"name": name, "strength": strength} for name, strength in default_loras(_DEFAULT_BUNDLE.model)],
     **_defaults(
         "visual-relay-mode",
         "visual-relay-source-prefix",
@@ -141,13 +169,9 @@ _BASE_VALUES = {
 
 _ENHANCEMENT_VALUES = {
     **_defaults("upscale-model"),
-    # The default model's refine preset; a job refining with another model
-    # takes that model's preset instead.
-    "tiled-redraw-upscale-by": _DEFAULT_REFINE.upscale_by,
-    "tiled-redraw-steps": _DEFAULT_REFINE.steps,
-    "tiled-redraw-sampler": _DEFAULT_REFINE.sampler,
-    "tiled-redraw-scheduler": _DEFAULT_REFINE.scheduler,
-    "tiled-redraw-denoise": _DEFAULT_REFINE.denoise,
+    # The default model's refine preset; a profile's base model, and a job
+    # refining with another model, take that model's preset instead.
+    **{key: _DEFAULT_MODEL_VALUES[key] for key in _REFINE_KEYS},
     **_defaults(
         "tiled-redraw-traversal",
         "run-tiled-redraw",
@@ -182,9 +206,6 @@ _ENHANCEMENT_VALUES = {
         "dlss5-seed",
     ),
 }
-
-#: Every enhancement stage setting a preset may set.
-ENHANCEMENT_SETTING_KEYS = frozenset(_ENHANCEMENT_VALUES)
 
 #: Model settings and the edit prompt prefix, shared by every profile; a
 #: model's reference mode declares the sampling and adapters it needs.
@@ -365,9 +386,8 @@ def _bundle_profiles() -> None:
             description=f"{bundle.name} with its own sampling preset",
             values={
                 **_BASE_VALUES,
-                **_sampling(descriptor_for(bundle.backend), bundle.model),
+                **model_values(descriptor_for(bundle.backend), bundle.model),
                 "megapixels": 1.0,
-                "loras": [{"name": name, "strength": strength} for name, strength in default_loras(bundle.model)],
             },
         )
         _SERVICE_PROFILES[bundle.bundle_id] = ServiceProfile(
@@ -404,7 +424,8 @@ def enhancement_preset_names() -> tuple[str, ...]:
     return tuple(_ENHANCEMENT_PRESETS)
 
 
-def service_profile_names() -> tuple[str, ...]:
+def profile_names() -> tuple[str, ...]:
+    """The packaged service profile names, sorted."""
     return tuple(sorted(_SERVICE_PROFILES))
 
 
@@ -434,11 +455,6 @@ def get_service_profile(
     return _get_revision(_SERVICE_PROFILES, "pipeline profile", name, revision)
 
 
-def profile_names() -> tuple[str, ...]:
-    """Return stable service profile names."""
-    return service_profile_names()
-
-
 def latest_revision(name: str) -> int:
     """Return the newest packaged service profile revision for ``name``."""
     return get_service_profile(name).revision
@@ -452,11 +468,13 @@ def get_profile(name: str, revision: int | None = None) -> ResolvedProfile:
         service.enhancement_preset,
         service.enhancement_revision,
     )
+    # The base profile's model keeps its own refine preset.
+    model_refine = {key: base.values[key] for key in _REFINE_KEYS if key in base.values}
     return ResolvedProfile(
         name=service.name,
         revision=service.revision,
         description=service.description,
-        values={**base.values, **enhancement.values},
+        values={**base.values, **enhancement.values, **model_refine},
         base_profile=base.name,
         base_revision=base.revision,
         enhancement_preset=enhancement.name,

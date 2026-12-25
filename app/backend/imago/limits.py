@@ -9,7 +9,15 @@ BASE_ONLY_PRESET = "base-only"
 THUMBNAIL_SIDES = (256, 512, 1024)
 #: The longest side ``GET /v1/images/{id}/thumbnail`` renders.
 MAX_THUMBNAIL_SIDE = THUMBNAIL_SIDES[-1]
+#: Sampling steps of a base render, a refine pass or negative guidance.
 MAX_SAMPLING_STEPS = 100
+#: Images one render may produce together from one prompt (seeds seed ..
+#: seed + n - 1).
+MAX_BATCH_SIZE = 8
+#: LoRAs one render, or its refine pass, may apply, and the largest absolute
+#: strength of each.
+MAX_LORAS = 16
+MAX_LORA_STRENGTH = 10.0
 #: Generation and tiled-redraw seeds are unsigned 64-bit integers.
 MAX_SEED = (1 << 64) - 1
 #: The longest model ID (a path relative to its model directory) a request
@@ -21,7 +29,7 @@ MAX_MODEL_ID_LENGTH = 255
 MAX_MODEL_ID_PARTS = 2
 MAX_LORA_ID_PARTS = 3
 MAX_DECODE_VAE_ID_PARTS = 1
-#: SeedVR2 seeds are unsigned 32-bit integers.
+#: SeedVR2 and DLSS 5 seeds are unsigned 32-bit integers.
 MAX_SEEDVR2_SEED = (1 << 32) - 1
 #: Size reference images are prepared at when a request names none.
 DEFAULT_REFERENCE_RESOLUTION = 1024

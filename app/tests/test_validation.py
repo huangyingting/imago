@@ -35,7 +35,7 @@ def _minimal_model_root(tmp_path):
             write_krea2_checkpoint(path)
         else:
             path.touch()
-    return WorkflowConfig(
+    return WorkflowConfig(prompt_adherence_strength=0.0, 
         model_root=str(tmp_path),
         dit_model_name="dit.safetensors",
         text_encoder_model_name="text.safetensors",
@@ -227,7 +227,21 @@ def test_mcp_service_requires_single_image_batches():
 @pytest.mark.parametrize(
     ("changes", "message"),
     [
-        ({"batch_size": 0}, "batch-size must be greater than zero"),
+        ({"batch_size": 0}, "batch-size must be between 1 and 8"),
+        # Every path (CLI, TOML, recipes, restored snapshots) shares the
+        # bounds the HTTP API publishes.
+        ({"batch_size": 500}, "batch-size must be between 1 and 8"),
+        ({"steps": 10_000}, "steps must be between 1 and 100"),
+        ({"tiled_redraw_steps": 5000, "run_tiled_redraw": True}, "tiled-redraw-steps must be between 1 and 100"),
+        ({"negative_guidance_steps": 101}, "negative-guidance-steps must be between 1 and 100"),
+        ({"loras": [(f"lora-{index}.safetensors", 0.5) for index in range(17)]}, "at most 16 adapters"),
+        ({"loras": [("a.safetensors", 10.5)]}, "LoRA 1 strength must be between -10 and 10"),
+        ({"tiled_redraw_loras": (("a.safetensors", float("nan")),)}, "refine LoRA 1 strength must be between"),
+        ({"tiled_redraw_loras": [("a.safetensors", 1.0)]}, "refine LoRAs must be a tuple"),
+        ({"snapback": "no"}, "snapback must be true or false"),
+        ({"magic_prompt": 1}, "magic-prompt must be true or false"),
+        ({"reference_source_size": "x"}, "reference-source-size must be true or false"),
+        ({"draft": None}, "draft must be true or false"),
         ({"width": 1024, "height": None}, "width and height must be configured together"),
         ({"width": 1025, "height": 1024}, "dimensions must be multiples of 8"),
         ({"quality": 101}, "quality must be between 1 and 100"),
@@ -253,7 +267,7 @@ def test_mcp_service_requires_single_image_batches():
         ),
         (
             {"negative_guidance_steps": 0},
-            "negative-guidance-steps must be greater than zero",
+            "negative-guidance-steps must be between 1 and 100",
         ),
     ],
 )
@@ -297,12 +311,13 @@ def test_a_reference_mode_takes_only_the_roles_it_declares():
     ],
 )
 def test_visual_relay_rejects_unvalidated_combinations(updates, message):
-    cfg = WorkflowConfig(
-        visual_relay_mode="fast",
-        run_seedvr2=False,
-        run_blend=False,
+    cfg = WorkflowConfig(**{
+        "prompt_adherence_strength": 0.0,
+        "visual_relay_mode": "fast",
+        "run_seedvr2": False,
+        "run_blend": False,
         **updates,
-    )
+    })
 
     with pytest.raises(ValueError, match=message):
         validation.validate_settings(cfg)
@@ -314,7 +329,7 @@ def test_visual_relay_rejects_uploaded_references():
 
 
 def test_visual_relay_fidelity_is_an_atomic_identity_clean_reference_mode():
-    cfg = WorkflowConfig(
+    cfg = WorkflowConfig(prompt_adherence_strength=0.0, 
         visual_relay_mode="fidelity",
         run_seedvr2=False,
         run_blend=False,
@@ -325,7 +340,7 @@ def test_visual_relay_fidelity_is_an_atomic_identity_clean_reference_mode():
 
 
 def test_visual_relay_limits_direct_target_to_four_megapixels():
-    cfg = WorkflowConfig(
+    cfg = WorkflowConfig(prompt_adherence_strength=0.0, 
         visual_relay_mode="fast",
         width=4096,
         height=4096,
@@ -490,7 +505,7 @@ def test_style_reference_accepts_explicitly_compatible_loras(monkeypatch):
 
 
 def test_style_reference_policy_normalizes_inherited_generation_settings():
-    cfg = WorkflowConfig(
+    cfg = WorkflowConfig(prompt_adherence_strength=0.0, 
         loras=[("creative.safetensors", 0.8)],
         workflow="fast",
         dit_model_name="krea2/moodyKrea2Mix_v50BF16.safetensors",

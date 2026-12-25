@@ -294,7 +294,7 @@ def test_moss_backend_prepare_render_works_with_encode_prompt_only_runtime():
 
         encode_negative = encode_prompt
 
-    cfg = WorkflowConfig(
+    cfg = WorkflowConfig(prompt_adherence_strength=0.0, 
         dit_model_name="moss_image_sft",
         loras=(),
         width=1024,
@@ -367,7 +367,7 @@ def test_capability_revision_resolves_for_backend_fallback(monkeypatch):
         descriptor=FallbackBackend.descriptor,
     )
     try:
-        assert planning._capability_revision("fallback_test", "conditioning.text") == 7
+        assert planning.capabilities_for("fallback_test")["conditioning.text"].revision == 7
     finally:
         unregister_backend("fallback_test")
 
@@ -377,7 +377,7 @@ def test_validate_models_accepts_complete_moss_dmd_bundle(tmp_path, monkeypatch)
     from imago.bundles import resolve_bundle
     from imago.workflow_config import WorkflowConfig
 
-    cfg = WorkflowConfig(
+    cfg = WorkflowConfig(prompt_adherence_strength=0.0, 
         model_root=str(tmp_path),
         dit_model_name="moss_image_sft_dmd",
         loras=(),
@@ -954,7 +954,7 @@ def test_adapters_a_model_plans_itself_are_builtin_when_it_takes_no_loras(backen
     if descriptor.implements("loras") or bundle is None:
         pytest.skip("takes user LoRAs or has no declared bundle")
     base = replace(
-        WorkflowConfig(), dit_model_name=bundle.model, loras=[], width=1024, height=1024,
+        WorkflowConfig(), dit_model_name=bundle.model, loras=[], width=1024, height=1024, prompt_adherence_strength=0.0,
         steps=descriptor.default_steps or 8, cfg=descriptor.default_cfg or 1.0,
         sampler_name=descriptor.default_sampler or "euler",
         scheduler=descriptor.default_scheduler or "simple",
