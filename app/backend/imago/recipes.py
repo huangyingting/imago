@@ -97,7 +97,7 @@ def normalize_settings(
         raise InvalidRecipeRequest(
             f"unknown settings field: {sorted(unknown)[0]}"
         )
-    raw_params = value.get("params", {})
+    raw_params = value.get("params")
     if not isinstance(raw_params, dict):
         raise InvalidRecipeRequest("params must be a JSON object")
     if "batch_size" in raw_params:
@@ -559,15 +559,11 @@ class RecipeStore:
                     f"stored recipe is missing "
                     f"{sorted(missing_server_fields)[0]}"
                 )
-        if not allow_server_fields:
-            if value.get("enhancement") is None:
-                raise InvalidRecipeRequest("enhancement is required")
-            raw_output = value.get("output")
-            if (
-                not isinstance(raw_output, dict)
-                or raw_output.get("format") is None
-            ):
-                raise InvalidRecipeRequest("output.format is required")
+        if value.get("enhancement") is None:
+            raise InvalidRecipeRequest("enhancement is required")
+        raw_output = value.get("output")
+        if not isinstance(raw_output, dict) or raw_output.get("format") is None:
+            raise InvalidRecipeRequest("output.format is required")
         name = _text(value.get("name"), "name", MAX_RECIPE_NAME)
         description = _text(
             value.get("description", ""),
@@ -657,14 +653,12 @@ class RecipeStore:
             base.prompt if prompt is None else prompt,
             validate_model=validate_resources,
         )
-        enhancement = resolve_enhancement(recipe.settings.get("enhancement"), base, resolved)
+        enhancement = resolve_enhancement(recipe.settings["enhancement"], base, resolved)
         resolved = enhancement.apply(
             resolved,
             validate_resources=validate_resources,
         )
-        output_format = recipe.settings.get("output", {}).get("format")
-        if output_format is not None:
-            resolved = replace(resolved, extension=output_format)
+        resolved = replace(resolved, extension=recipe.settings["output"]["format"])
         validate_lora_trigger_policy(
             resolved,
             allow_missing_required={

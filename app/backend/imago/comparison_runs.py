@@ -51,9 +51,6 @@ def comparison_review_summary(
     review: dict[str, Any],
     case_count: int,
 ) -> dict[str, Any]:
-    cases = review.get("cases", {})
-    if not isinstance(cases, dict):
-        cases = {}
     reviewed = 0
     completed = 0
     decision_counts = {"a": 0, "b": 0, "same": 0}
@@ -61,26 +58,18 @@ def comparison_review_summary(
     defect_case_count = 0
     hard_failure_count = 0
     hard_failure_case_count = 0
-    for item in cases.values():
-        if not isinstance(item, dict):
-            continue
-        decision = item.get("decision")
-        preferred = item.get("preferred_variant_id")
-        raw_defects = item.get("defects", {})
-        defects = raw_defects if isinstance(raw_defects, dict) else {}
-        has_defects = False
+    # Stored case reviews are validated on write (_validated_case_review).
+    for item in review["cases"].values():
+        decision = item["decision"]
+        preferred = item["preferred_variant_id"]
+        tags = [tag for variant_tags in item["defects"].values() for tag in variant_tags]
+        has_defects = bool(tags)
         has_hard_failure = False
-        for tags in defects.values():
-            if not isinstance(tags, list):
-                continue
-            for tag in tags:
-                if not isinstance(tag, str):
-                    continue
-                has_defects = True
-                defect_counts[tag] = defect_counts.get(tag, 0) + 1
-                if tag in COMPARISON_HARD_FAILURE_DEFECT_TAGS:
-                    hard_failure_count += 1
-                    has_hard_failure = True
+        for tag in tags:
+            defect_counts[tag] = defect_counts.get(tag, 0) + 1
+            if tag in COMPARISON_HARD_FAILURE_DEFECT_TAGS:
+                hard_failure_count += 1
+                has_hard_failure = True
         if has_defects:
             defect_case_count += 1
         if has_hard_failure:
@@ -93,7 +82,7 @@ def comparison_review_summary(
             decision is not None
             or preferred is not None
             or has_defects
-            or bool(item.get("notes"))
+            or bool(item["notes"])
         ):
             reviewed += 1
     return {
@@ -111,9 +100,9 @@ def comparison_review_summary(
         "hard_failure_defect_tags": sorted(
             COMPARISON_HARD_FAILURE_DEFECT_TAGS
         ),
-        "overall": review.get("overall"),
-        "updated_at": review.get("updated_at"),
-        "revision": review.get("revision", 0),
+        "overall": review["overall"],
+        "updated_at": review["updated_at"],
+        "revision": review["revision"],
     }
 
 
@@ -212,7 +201,7 @@ def _validated_review(
         raise InvalidComparisonRequest("cases must be an object")
     run_cases = {
         case["id"]: case
-        for case in run.get("cases", [])
+        for case in run["cases"]
         if isinstance(case, dict) and isinstance(case.get("id"), str)
     }
     unknown_cases = set(raw_cases) - set(run_cases)
@@ -256,7 +245,7 @@ class ComparisonStore(RunStore):
     def job_ids(run: dict[str, Any]) -> set[str]:
         return {
             variant["job_id"]
-            for case in run.get("cases", [])
+            for case in run["cases"]
             if isinstance(case, dict)
             for variant in case.get("variants", [])
             if isinstance(variant, dict) and isinstance(variant.get("job_id"), str)
@@ -456,9 +445,9 @@ def comparison_export_json(
     review: dict[str, Any],
 ) -> dict[str, Any]:
     outcomes: dict[str, Any] = {}
-    for case in run.get("cases", []):
+    for case in run["cases"]:
         pair = case.get("review_pair")
-        case_review = review.get("cases", {}).get(case.get("id"), {})
+        case_review = review["cases"].get(case["id"], {})
         decision = case_review.get("decision")
         resolved_variant_id = None
         if isinstance(pair, dict) and decision in {"a", "b"}:
@@ -477,7 +466,7 @@ def comparison_export_json(
         "review": review,
         "review_summary": comparison_review_summary(
             review,
-            len(run.get("cases", [])),
+            len(run["cases"]),
         ),
         "outcomes": outcomes,
     }
@@ -496,7 +485,7 @@ def comparison_export_markdown(
 ) -> str:
     summary = comparison_review_summary(
         review,
-        len(run.get("cases", [])),
+        len(run["cases"]),
     )
     decisions = summary["decision_counts"]
     defect_counts = ", ".join(
@@ -513,10 +502,10 @@ def comparison_export_markdown(
         "case" if summary["hard_failure_case_count"] == 1 else "cases"
     )
     lines = [
-        f"# {_markdown_cell(run.get('name', 'Comparison'))}",
+        f"# {_markdown_cell(run['name'])}",
         "",
-        f"- Run: `{run.get('id', '')}`",
-        f"- Kind: {_markdown_cell(run.get('kind'))}",
+        f"- Run: `{run['id']}`",
+        f"- Kind: {_markdown_cell(run['kind'])}",
         f"- Created: {_markdown_cell(run.get('created_at'))}",
         f"- Fingerprint: `{run.get('fingerprint', '')}`",
         "",
@@ -565,7 +554,7 @@ def comparison_export_markdown(
         ]
     )
     review_cases = review.get("cases", {})
-    for case in run.get("cases", []):
+    for case in run["cases"]:
         case_id = case.get("id", "")
         item = review_cases.get(case_id, {})
         decision = item.get("decision")

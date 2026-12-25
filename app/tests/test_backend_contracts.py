@@ -330,11 +330,11 @@ def test_krea2_runtime_release_clears_all_caches():
     rt = Krea2Pipeline(Krea2Models(device="cpu", dtype=torch.float32))
     rt._cache("schedules").put(("k",), torch.zeros(1))
     rt._cache("edit_sources").put(("e",), (torch.zeros(1),))
-    rt._cache("prompts").put("p", (1, torch.zeros(1)))
+    rt.prompt_cache().put("p", (1, torch.zeros(1)))
     rt.release()
     assert not len(rt._cache("schedules"))
     assert not len(rt._cache("edit_sources"))
-    assert not len(rt._cache("prompts"))
+    assert not len(rt.prompt_cache())
 
 
 def test_capability_revision_resolves_for_backend_fallback(monkeypatch):

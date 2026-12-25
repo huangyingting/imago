@@ -377,7 +377,7 @@ class QwenImageRuntime(ComponentRuntime):
         *,
         reference_keys: tuple[str, ...] | None = None,
     ) -> tuple[Tensor, list[int]]:
-        prompts = self.role_cache("text_encoder", "prompts", max_entries=16, max_bytes=256 * 1024**2)
+        prompts = self.prompt_cache()
         # Reference images are remembered by content (``reference_keys``) and
         # the size they were encoded at; ad-hoc images are not remembered.
         if not vlm_images:

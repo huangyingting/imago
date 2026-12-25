@@ -334,7 +334,7 @@ class ZImageRuntime(ComponentRuntime):
             )
             return list(embeds)
 
-        return list(self.role_cache("text_encoder", "prompts", max_entries=16).get_or_compute(prompt, encode))
+        return list(self.prompt_cache().get_or_compute(prompt, encode))
 
     @torch.inference_mode()
     def sample_latent(

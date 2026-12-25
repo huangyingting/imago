@@ -268,7 +268,7 @@ class Ideogram46Runtime(ComponentRuntime):
         cache_key = (
             lora_path, prompt, None if references else width, None if references else height, ref_sig, int(seed),
         )
-        return self.role_cache("text_encoder", "magic_prompts", max_entries=16).get_or_compute(
+        return self.prompt_cache("magic_prompts").get_or_compute(
             cache_key,
             lambda: _expand_magic_prompt(
                 self.text_encoder,
@@ -289,14 +289,10 @@ class Ideogram46Runtime(ComponentRuntime):
     @torch.inference_mode()
     def encode_conditioning(self, prompt: str, *, has_references: bool = False) -> Tensor:
         add_gen = not has_references
-        # Kept on the CPU: a hit costs one copy, not resident encoder memory.
-        features = self.role_cache("text_encoder", "prompts", max_entries=16).get_or_compute(
+        return self.prompt_cache().get_or_compute(
             (prompt, add_gen),
-            lambda: encode_text(
-                self.text_encoder, prompt, add_generation_prompt=add_gen,
-            ).detach().cpu(),
+            lambda: encode_text(self.text_encoder, prompt, add_generation_prompt=add_gen).detach(),
         )
-        return features.to(device=self.models.device)
 
     @torch.inference_mode()
     def encode_reference_image(

@@ -195,6 +195,9 @@ def compile_repeated_blocks(blocks: torch.nn.ModuleList) -> None:
     """
     if _compile_disabled() or not torch.cuda.is_available():
         return
+    # A layer declaring ``compiles = False`` would split every block's graph.
+    if any(not getattr(module, "compiles", True) for block in blocks for module in block.modules()):
+        return
     for i, block in enumerate(blocks):
         blocks[i] = compile_module(block)
 
