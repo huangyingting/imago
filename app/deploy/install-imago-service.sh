@@ -13,6 +13,9 @@ CACHE_DIR="${RUNTIME_DIR}/cache"
 CONFIG_PATH="${APP_HOME}/imago.toml"
 MODEL_ROOT="/data/ComfyUI/models"
 DATA_MOUNT="/data"
+# Inductor's compile cache. Only a GPU architecture change clears it: a cold
+# cache recompiles every model and can change rendered pixels.
+INDUCTOR_CACHE_DIR="/var/cache/imago/inductor"
 SERVICE_NAME="imago"
 # The service account: IMAGO_SERVICE_USER, else the account that invoked sudo.
 # The rendered unit exports it so the installed service driver sees it too.
@@ -22,6 +25,7 @@ if [[ -z "${SERVICE_USER}" && "${SUDO_USER:-root}" != "root" ]]; then
 fi
 SERVICE_GROUP="${SERVICE_USER}"
 UNIT_PATH="/etc/systemd/system/${SERVICE_NAME}.service"
+UNIT_PATH_TEMP="${UNIT_PATH}.new"
 SERVICE_DRIVER="/usr/local/libexec/imago-service"
 DEPLOY_LOCK="/run/lock/imago-deploy.lock"
 DEPLOY_MARKER="/run/imago-deploying"
@@ -31,39 +35,48 @@ DEPLOY_BACKUP="${DEPLOY_STATE_DIR}/rollback"
 TRANSACTION_JOURNAL="${DEPLOY_STATE_DIR}/transaction"
 TRANSACTION_JOURNAL_TEMP="${TRANSACTION_JOURNAL}.new"
 CURRENT_LINK_NEXT="${RUNTIME_DIR}/.current.next"
-SUBMITTED_QUEUE_NAME=".imago-submitted-job-queue.sqlite3"
-IDLE_QUEUE_NAME=".imago-idle-job-queue.sqlite3"
-RECIPES_NAME="recipes.json"
-IDLE_STATE_NAME=".imago-idle-generation.json"
-QUEUE_NAMES=(
-    "${SUBMITTED_QUEUE_NAME}" "${IDLE_QUEUE_NAME}"
-    ".imago-source-queue.sqlite3"
-)
-STATE_FILE_NAMES=("${RECIPES_NAME}" "${IDLE_STATE_NAME}")
 RETRY_INTERVAL=30
 PROBE_TIMEOUT=30
 START_SERVICE=1
 PIPELINE_PROFILE=""
 ROLLBACK_RUNNING=0
 DEPLOY_ACTIVE=0
-QUEUE_BACKUP_READY=0
 SERVICE_STOPPED=0
 CURRENT_SWITCHED=0
 RECOVERING_INTERRUPTED=0
 STAGED_RELEASE=""
-PREVIOUS_RUNTIME=""
 UV_INSTALLER=""
 INSTALLER_PID="${BASHPID}"
-UV_VERSION="${UV_VERSION:-0.12.3}"
-UV_INSTALLER_SHA256="${UV_INSTALLER_SHA256:-a7e3924ea1cd06bf1518c577d635c624ae2e2db030e0fc8ff8cf426224384e17}"
+# The uv version is app/pyproject.toml's required-version; this checksum is
+# the reviewed Astral installer script for that version.
+UV_VERSION=""
+UV_INSTALLER_SHA256="a7e3924ea1cd06bf1518c577d635c624ae2e2db030e0fc8ff8cf426224384e17"
 
+# The environment of the service and of every Python probe the installer and
+# preflight run as the service account; the unit renders it as Environment=.
+SERVICE_ENV=(
+    "XDG_CACHE_HOME=${CACHE_DIR}"
+    "TRITON_CACHE_DIR=${CACHE_DIR}/triton"
+    "CUDA_CACHE_PATH=${CACHE_DIR}/nv"
+    "CUDA_CACHE_MAXSIZE=2147483648"
+    "PYTHONUNBUFFERED=1"
+    "PYTORCH_ALLOC_CONF=expandable_segments:True"
+    "TORCHINDUCTOR_CACHE_DIR=${INDUCTOR_CACHE_DIR}"
+    "TORCHINDUCTOR_FX_GRAPH_CACHE=1"
+    "IMAGO_DEPLOY_MARKER=${DEPLOY_MARKER}"
+    "IMAGO_DEPLOY_JOURNAL=${TRANSACTION_JOURNAL}"
+    "IMAGO_SERVICE_USER=${SERVICE_USER}"
+)
+
+# Effective runtime settings, read from the configuration by
+# load_effective_paths. The defaults only serve --print-unit.
 UNIT_MODEL_ROOT="${MODEL_ROOT}"
 UNIT_STATE_DIR="${APP_HOME}/state"
-UNIT_OUTPUT_DIR="${APP_HOME}/media/source"
-UNIT_JOB_OUTPUT_DIR="${APP_HOME}/media/jobs"
-UNIT_IDLE_OUTPUT_DIR="${APP_HOME}/media/idle"
-UNIT_PROBE_OUTPUT_DIR="${APP_HOME}/media/evaluations"
+UNIT_MEDIA_DIR="${APP_HOME}/media"
 UNIT_LOG_FILE=""
+HEALTH_URL=""
+MCP_URL=""
+GPU_SUMMARY=""
 
 usage() {
     cat <<'EOF'
@@ -71,9 +84,10 @@ Usage: sudo deploy/install-imago-service.sh [OPTIONS]
 
 Installs imago in an inactive release slot under /data/imago/runtime/releases and
 atomically switches /data/imago/runtime/current. Runtime configuration, generated
-output, caches, and uv remain outside releases. If uv is unavailable, the
-official Astral standalone installer installs it under /data/imago/bin without
-modifying shell profiles.
+output, caches, and uv remain outside releases. Unless uv at the version that
+app/pyproject.toml requires is available, the official Astral standalone
+installer installs it under /data/imago/runtime/bin without modifying shell
+profiles.
 
 Options:
   --pipeline PROFILE        Apply the latest packaged profile revision.
@@ -87,10 +101,7 @@ output, API, and logging remain independent of profile updates.
 Environment:
   IMAGO_SERVICE_USER
               Account that runs the service (default: the user that invoked sudo).
-  UV_BIN      Use a specific existing uv executable.
-  UV_VERSION  Bootstrap this uv version when installation is needed (default: 0.12.3).
-  UV_INSTALLER_SHA256
-              Expected SHA-256 for the versioned uv installer.
+  UV_BIN      Use a specific existing uv executable of the required version.
 EOF
 }
 
@@ -135,7 +146,7 @@ rollback_deployment() {
         if [[ -L "${CONFIG_PATH}" ]]; then
             rm -f -- "${CONFIG_PATH}" || rollback_failed=1
         fi
-        install -m 0640 -o "${SERVICE_USER}" -g "${SERVICE_GROUP}" \
+        install -m 0660 -o "${SERVICE_USER}" -g "${SERVICE_GROUP}" \
             "${DEPLOY_BACKUP}/imago.toml" "${CONFIG_PATH}" \
             || rollback_failed=1
     else
@@ -154,9 +165,7 @@ rollback_deployment() {
         rm -f -- "${UNIT_PATH}" || rollback_failed=1
     fi
 
-    if [[ "${QUEUE_BACKUP_READY}" -eq 1 \
-        || -f "${DEPLOY_BACKUP}/queue-ready" ]] \
-        && ! restore_queue_state; then
+    if ! restore_queue_state; then
         rm -f -- "${DEPLOY_MARKER}" "${DEPLOY_MARKER_TEMP}"
         printf 'Error: %s Queue rollback failed; service remains stopped.\n' \
             "${reason}" >&2
@@ -215,32 +224,29 @@ cleanup_deploy_backup() {
     fi
 }
 
-mark_transaction_state() {
-    local name="$1"
-    local mode=0600
-    local parent="${DEPLOY_BACKUP}"
-    local target="${DEPLOY_BACKUP}/${name}"
-    local temporary="${DEPLOY_BACKUP}/.${name}.new"
+# The journal outlives a reboot, so it names this installer by PID, boot ID
+# and process start time (field 22 of /proc/PID/stat): a recycled PID after a
+# reboot does not make an interrupted transaction look live to the service.
+transaction_record() {
+    local boot_id
+    local stat
+    local -a fields=()
 
-    case "${name}" in
-        transaction-active|queue-ready|service-stopped|current-switched)
-            ;;
-        *)
-            fail "Invalid deployment transaction state: ${name}"
-            ;;
-    esac
-    if [[ "${name}" == "transaction-active" ]]; then
-        mode=0644
-        parent="${DEPLOY_STATE_DIR}"
-        target="${TRANSACTION_JOURNAL}"
-        temporary="${TRANSACTION_JOURNAL_TEMP}"
-    fi
-    rm -f -- "${temporary}"
-    printf '%s %s\n' "${name}" "$$" >"${temporary}"
-    chmod "${mode}" "${temporary}"
-    sync -f "${temporary}"
-    mv -f -- "${temporary}" "${target}"
-    sync -f "${parent}"
+    boot_id="$(</proc/sys/kernel/random/boot_id)"
+    stat="$(</proc/$$/stat)"
+    # The command name may contain spaces; fields resume after its ")".
+    read -r -a fields <<<"${stat##*\)}"
+    [[ -n "${boot_id}" && "${#fields[@]}" -gt 19 ]] || return 1
+    printf 'transaction-active %s %s %s\n' "$$" "${boot_id}" "${fields[19]}"
+}
+
+publish_transaction_journal() {
+    rm -f -- "${TRANSACTION_JOURNAL_TEMP}"
+    transaction_record >"${TRANSACTION_JOURNAL_TEMP}"
+    chmod 0644 "${TRANSACTION_JOURNAL_TEMP}"
+    sync -f "${TRANSACTION_JOURNAL_TEMP}"
+    mv -f -- "${TRANSACTION_JOURNAL_TEMP}" "${TRANSACTION_JOURNAL}"
+    sync -f "${DEPLOY_STATE_DIR}"
 }
 
 clear_transaction_journal() {
@@ -273,7 +279,7 @@ deployment_exit_cleanup() {
     if [[ -n "${UV_INSTALLER}" ]]; then
         rm -f -- "${UV_INSTALLER}"
     fi
-    rm -f -- "${TRANSACTION_JOURNAL_TEMP}"
+    rm -f -- "${TRANSACTION_JOURNAL_TEMP}" "${UNIT_PATH_TEMP}"
     rm -f -- "${DEPLOY_MARKER}" "${DEPLOY_MARKER_TEMP}"
 }
 
@@ -338,28 +344,43 @@ require_approved_runtime_path() {
     esac
 }
 
-load_effective_paths() {
-    local runtime_home="$1"
-    local -a paths=()
+# Runs a release's Python as the service account with the service
+# environment, from APP_HOME with HOME=APP_HOME so relative and "~"
+# configuration paths resolve as the installer has always resolved them.
+# SECONDS of 0 disables the time limit.
+service_python() {
+    local seconds="$1"
+    local runtime_home="$2"
+    shift 2
 
-    [[ -x "${runtime_home}/.venv/bin/python" ]] || fail \
-        "Runtime Python is unavailable: ${runtime_home}/.venv/bin/python"
-    [[ -x "${runtime_home}/.venv/bin/imago" ]] || fail \
-        "Runtime executable is unavailable: ${runtime_home}/.venv/bin/imago"
-    [[ -f "${CONFIG_PATH}" ]] || fail \
-        "Configuration is unavailable: ${CONFIG_PATH}"
-
-    mapfile -t paths < <(
+    (
         cd "${APP_HOME}"
-        runuser -u "${SERVICE_USER}" -- env \
+        timeout "${seconds}" runuser -u "${SERVICE_USER}" -- env \
+            "${SERVICE_ENV[@]}" \
             HOME="${APP_HOME}" \
-            "${runtime_home}/.venv/bin/python" \
-            -c 'import sys
-from pathlib import Path
-from imago.cli import parse_args
+            "${runtime_home}/.venv/bin/python" "$@"
+    )
+}
 
-app_home = Path(sys.argv[2])
-args = parse_args(["--config", sys.argv[1]])
+# Reads the effective runtime settings of CONFIG_PATH as RUNTIME_HOME's
+# release resolves them, one Python start for installer and preflight alike.
+# MODE "cuda" also initialises CUDA (exit status 3 when that fails) and adds
+# the GPU acceleration summary.
+read_deploy_settings() {
+    local runtime_home="$1"
+    local mode="$2"
+    local seconds=0
+
+    if [[ "${mode}" == "cuda" ]]; then
+        seconds="$((PROBE_TIMEOUT * 2))"
+    fi
+    service_python "${seconds}" "${runtime_home}" -c 'import sys
+from pathlib import Path
+from imago.cli_options import parse_args
+from imago.mcp_server import loopback_http_url
+
+config, app_home, mode = sys.argv[1], Path(sys.argv[2]), sys.argv[3]
+args = parse_args(["--config", config])
 
 def configured_path(name, value, *, absolute_required=False):
     if not isinstance(value, str) or not value:
@@ -376,53 +397,79 @@ def configured_path(name, value, *, absolute_required=False):
         raise SystemExit(f"{name} must not be the filesystem root")
     return str(path)
 
-model_root = configured_path("model-root", args.model_root, absolute_required=True)
-state_dir = configured_path("state-dir", args.state_dir)
-output_dir = configured_path("output-dir", args.output_dir)
-job_output_dir = configured_path("job-output-dir", args.job_output_dir)
-idle_output_dir = configured_path("idle-output-dir", args.idle_output_dir)
-probe_output_dir = configured_path(
-    "probe-output-dir", args.probe_output_dir,
-)
 log_file = getattr(args, "log_file", None)
-if log_file is None:
-    log_file = "-"
-else:
-    log_file = configured_path("log-file", log_file)
+settings = [
+    configured_path("model-root", args.model_root, absolute_required=True),
+    configured_path("state-dir", args.state_dir),
+    configured_path("media-dir", args.media_dir),
+    "-" if log_file is None else configured_path("log-file", log_file),
+    f"{loopback_http_url(args.api_host, args.api_port)}/health",
+    f"{loopback_http_url(args.mcp_host, args.mcp_port)}/mcp"
+    if args.service_mode and args.mcp_enabled
+    else "-",
+]
+print("\n".join(settings), flush=True)
+if mode == "cuda":
+    import torch
 
-for value in (
-    model_root,
-    state_dir,
-    output_dir,
-    job_output_dir,
-    idle_output_dir,
-    probe_output_dir,
-    log_file,
-):
-    print(value)' \
-            "${CONFIG_PATH}" \
-            "${APP_HOME}"
-    )
-    [[ "${#paths[@]}" -eq 7 ]] || fail \
-        "Could not read effective runtime paths from ${CONFIG_PATH}."
+    try:
+        torch.cuda.init()
+    except Exception as exc:
+        print(f"PyTorch CUDA initialization failed: {exc}", file=sys.stderr)
+        raise SystemExit(3)
+    try:
+        from imago.accel import (
+            detect_gpu_acceleration_profile,
+            format_gpu_acceleration_summary,
+        )
 
-    UNIT_MODEL_ROOT="${paths[0]}"
-    UNIT_STATE_DIR="${paths[1]}"
-    UNIT_OUTPUT_DIR="${paths[2]}"
-    UNIT_JOB_OUTPUT_DIR="${paths[3]}"
-    UNIT_IDLE_OUTPUT_DIR="${paths[4]}"
-    UNIT_PROBE_OUTPUT_DIR="${paths[5]}"
-    if [[ "${paths[6]}" == "-" ]]; then
-        UNIT_LOG_FILE=""
-    else
-        UNIT_LOG_FILE="${paths[6]}"
+        print(format_gpu_acceleration_summary(detect_gpu_acceleration_profile()))
+    except Exception:
+        print("-")' \
+        "${CONFIG_PATH}" \
+        "${APP_HOME}" \
+        "${mode}"
+}
+
+load_effective_paths() {
+    local runtime_home="$1"
+    local mode="${2:-settings}"
+    local expected=6
+    local output=""
+    local status=0
+    local -a settings=()
+
+    [[ -x "${runtime_home}/.venv/bin/python" ]] || fail \
+        "Runtime Python is unavailable: ${runtime_home}/.venv/bin/python"
+    [[ -x "${runtime_home}/.venv/bin/imago" ]] || fail \
+        "Runtime executable is unavailable: ${runtime_home}/.venv/bin/imago"
+    [[ -f "${CONFIG_PATH}" ]] || fail \
+        "Configuration is unavailable: ${CONFIG_PATH}"
+
+    output="$(read_deploy_settings "${runtime_home}" "${mode}")" || status=$?
+    if [[ "${status}" -eq 3 ]]; then
+        fail "PyTorch CUDA initialization failed."
     fi
+    [[ "${status}" -eq 0 ]] || fail \
+        "Could not read effective runtime settings from ${CONFIG_PATH}."
+    if [[ "${mode}" == "cuda" ]]; then
+        expected=7
+    fi
+    mapfile -t settings <<<"${output}"
+    [[ "${#settings[@]}" -eq "${expected}" ]] || fail \
+        "Could not read effective runtime settings from ${CONFIG_PATH}."
+
+    UNIT_MODEL_ROOT="${settings[0]}"
+    UNIT_STATE_DIR="${settings[1]}"
+    UNIT_MEDIA_DIR="${settings[2]}"
+    UNIT_LOG_FILE="${settings[3]#-}"
+    HEALTH_URL="${settings[4]}"
+    MCP_URL="${settings[5]#-}"
+    GPU_SUMMARY="${settings[6]:-}"
+    GPU_SUMMARY="${GPU_SUMMARY#-}"
     require_approved_runtime_path "model-root" "${UNIT_MODEL_ROOT}"
     require_approved_runtime_path "state-dir" "${UNIT_STATE_DIR}"
-    require_approved_runtime_path "output-dir" "${UNIT_OUTPUT_DIR}"
-    require_approved_runtime_path "job-output-dir" "${UNIT_JOB_OUTPUT_DIR}"
-    require_approved_runtime_path "idle-output-dir" "${UNIT_IDLE_OUTPUT_DIR}"
-    require_approved_runtime_path "probe-output-dir" "${UNIT_PROBE_OUTPUT_DIR}"
+    require_approved_runtime_path "media-dir" "${UNIT_MEDIA_DIR}"
     if [[ -n "${UNIT_LOG_FILE}" ]]; then
         require_approved_runtime_path \
             "log-file parent" "$(dirname -- "${UNIT_LOG_FILE}")"
@@ -443,6 +490,13 @@ validate_release_config() {
     load_effective_paths "${runtime_home}"
 }
 
+require_model_root_access() {
+    [[ -d "${UNIT_MODEL_ROOT}" ]] || fail \
+        "Configured model root does not exist: ${UNIT_MODEL_ROOT}"
+    runuser -u "${SERVICE_USER}" -- test -x "${UNIT_MODEL_ROOT}" || fail \
+        "${SERVICE_USER} cannot access model root ${UNIT_MODEL_ROOT}."
+}
+
 systemd_quote() {
     local value="$1"
 
@@ -452,12 +506,8 @@ systemd_quote() {
 }
 
 render_unit() {
-    local log_parent=""
+    local entry
     local path
-
-    if [[ -n "${UNIT_LOG_FILE}" ]]; then
-        log_parent="$(dirname -- "${UNIT_LOG_FILE}")"
-    fi
 
     cat <<EOF
 [Unit]
@@ -466,28 +516,20 @@ After=cloud-init.service data.mount local-fs.target nvidia-persistenced.service
 Wants=data.mount nvidia-persistenced.service
 StartLimitIntervalSec=300
 StartLimitBurst=5
-OnFailure=
 
 [Service]
 Type=simple
 User=${SERVICE_USER}
 Group=${SERVICE_GROUP}
 Environment=HOME=${RUNTIME_DIR}
-Environment=XDG_CACHE_HOME=${CACHE_DIR}
-Environment=TRITON_CACHE_DIR=${CACHE_DIR}/triton
-Environment=CUDA_CACHE_PATH=${CACHE_DIR}/nv
-Environment=CUDA_CACHE_MAXSIZE=2147483648
-Environment=PYTHONUNBUFFERED=1
-Environment=PYTORCH_ALLOC_CONF=expandable_segments:True
-Environment=TORCHINDUCTOR_CACHE_DIR=/var/cache/imago/inductor
-Environment=TORCHINDUCTOR_FX_GRAPH_CACHE=1
-Environment=IMAGO_DEPLOY_MARKER=${DEPLOY_MARKER}
-Environment=IMAGO_DEPLOY_JOURNAL=${TRANSACTION_JOURNAL}
-Environment=IMAGO_SERVICE_USER=${SERVICE_USER}
+EOF
+    for entry in "${SERVICE_ENV[@]}"; do
+        printf 'Environment=%s\n' "${entry}"
+    done
+    cat <<EOF
 CacheDirectory=imago
 ExecStartPre=+${SERVICE_DRIVER} --service-preflight
 ExecStart=${SERVICE_DRIVER} --service-run
-ExecStopPost=/bin/sh -c 'if [ "\$SERVICE_RESULT" != "success" ]; then touch /var/cache/imago/.inductor-cache-dirty; fi'
 Restart=on-failure
 RestartSec=${RETRY_INTERVAL}
 TimeoutStartSec=240
@@ -504,15 +546,13 @@ ReadWritePaths=-$(systemd_quote "${APP_HOME}")
 EOF
     for path in \
         "${UNIT_STATE_DIR}" \
-        "${UNIT_OUTPUT_DIR}" \
-        "${UNIT_JOB_OUTPUT_DIR}" \
-        "${UNIT_IDLE_OUTPUT_DIR}" \
-        "${UNIT_PROBE_OUTPUT_DIR}" \
+        "${UNIT_MEDIA_DIR}" \
         "${APP_HOME}/prompts"; do
         printf 'ReadWritePaths=-%s\n' "$(systemd_quote "${path}")"
     done
-    if [[ -n "${log_parent}" ]]; then
-        printf 'ReadWritePaths=-%s\n' "$(systemd_quote "${log_parent}")"
+    if [[ -n "${UNIT_LOG_FILE}" ]]; then
+        printf 'ReadWritePaths=-%s\n' \
+            "$(systemd_quote "$(dirname -- "${UNIT_LOG_FILE}")")"
         printf 'ReadWritePaths=-%s\n' "$(systemd_quote "${UNIT_LOG_FILE}")"
     fi
     cat <<'EOF'
@@ -551,10 +591,11 @@ service_preflight() {
 
     [[ "${EUID}" -eq 0 ]] || fail "Service preflight must run as root."
 
+    # The preflight runs inside imago's own start job, so it repairs the mount
+    # without reloading systemd: udev metadata, then one more data.mount start.
     if ! mountpoint --quiet "${DATA_MOUNT}"; then
         service_log "${DATA_MOUNT} is not mounted; starting data.mount"
         refresh_data_mount_device
-        systemctl daemon-reload
         systemctl reset-failed data.mount
         timeout "${PROBE_TIMEOUT}" systemctl start data.mount \
             || fail "Could not start data.mount."
@@ -563,15 +604,6 @@ service_preflight() {
     fi
 
     runtime_home="$(resolve_runtime_home)"
-    [[ -x "${runtime_home}/.venv/bin/python" \
-        && -x "${runtime_home}/.venv/bin/imago" ]] \
-        || fail "Runtime executable is unavailable in ${runtime_home}."
-    load_effective_paths "${runtime_home}"
-    [[ -f "${CONFIG_PATH}" && -d "${UNIT_MODEL_ROOT}" ]] \
-        || fail "Configuration or configured model root is unavailable."
-    runuser -u "${SERVICE_USER}" -- test -x "${UNIT_MODEL_ROOT}" || fail \
-        "${SERVICE_USER} cannot access model root ${UNIT_MODEL_ROOT}."
-
     timeout "${PROBE_TIMEOUT}" nvidia-modprobe >/dev/null 2>&1 \
         || fail "NVIDIA kernel devices are unavailable."
     timeout "${PROBE_TIMEOUT}" nvidia-smi \
@@ -579,22 +611,14 @@ service_preflight() {
         || fail "NVIDIA GPU initialization failed."
     timeout "${PROBE_TIMEOUT}" nvidia-modprobe -u >/dev/null 2>&1 \
         || fail "NVIDIA UVM initialization failed."
-    timeout "${PROBE_TIMEOUT}" runuser -u "${SERVICE_USER}" -- env \
-        HOME="${RUNTIME_DIR}" \
-        XDG_CACHE_HOME="${CACHE_DIR}" \
-        TRITON_CACHE_DIR="${CACHE_DIR}/triton" \
-        CUDA_CACHE_PATH="${CACHE_DIR}/nv" \
-        "${runtime_home}/.venv/bin/python" \
-        -c 'import torch; torch.cuda.init()' >/dev/null 2>&1 \
-        || fail "PyTorch CUDA initialization failed."
     sync_gpu_cache_arch
-    if [[ -e /var/cache/imago/.inductor-cache-dirty ]]; then
-        if [[ -d /var/cache/imago/inductor ]]; then
-            find /var/cache/imago/inductor -mindepth 1 -delete
-        fi
-        rm -f /var/cache/imago/.inductor-cache-dirty
+    # One Python start resolves the configured paths, initialises CUDA
+    # through the installed PyTorch, and reports the acceleration profile.
+    load_effective_paths "${runtime_home}" cuda
+    require_model_root_access
+    if [[ -n "${GPU_SUMMARY}" ]]; then
+        service_log "GPU optimization profile: ${GPU_SUMMARY}"
     fi
-    log_gpu_acceleration_profile "${runtime_home}"
     service_log "data mount, runtime, configured model root, and CUDA are ready"
 }
 
@@ -609,6 +633,8 @@ service_run() {
         --config "${CONFIG_PATH}" "$@"
 }
 
+# Compiled kernels are specific to the GPU architecture, so a change of
+# architecture is the one event that clears the compile caches.
 sync_gpu_cache_arch() {
     local detected_arch
     local marker="${CACHE_DIR}/gpu-arch"
@@ -630,7 +656,7 @@ sync_gpu_cache_arch() {
     if [[ -n "${previous_arch}" && "${previous_arch}" != "${detected_arch}" ]]; then
         service_log "GPU compute capability changed (${previous_arch} -> ${detected_arch}); clearing compiled caches"
         for cache_path in \
-            "${INDUCTOR_CACHE_DIR:-/var/cache/imago/inductor}" \
+            "${INDUCTOR_CACHE_DIR}" \
             "${CACHE_DIR}/triton" \
             "${CACHE_DIR}/nv"; do
             if [[ -d "${cache_path}" ]]; then
@@ -642,57 +668,6 @@ sync_gpu_cache_arch() {
     runuser -u "${SERVICE_USER}" -- sh -c \
         'printf "%s\n" "$1" >"$2.tmp" && mv -f -- "$2.tmp" "$2"' \
         _ "${detected_arch}" "${marker}" || true
-}
-
-log_gpu_acceleration_profile() {
-    local runtime_home="$1"
-    local summary=""
-
-    summary="$(
-        timeout "${PROBE_TIMEOUT}" runuser -u "${SERVICE_USER}" -- env \
-            HOME="${RUNTIME_DIR}" \
-            XDG_CACHE_HOME="${CACHE_DIR}" \
-            TRITON_CACHE_DIR="${CACHE_DIR}/triton" \
-            CUDA_CACHE_PATH="${CACHE_DIR}/nv" \
-            CUDA_CACHE_MAXSIZE=2147483648 \
-            PYTORCH_ALLOC_CONF=expandable_segments:True \
-            TORCHINDUCTOR_FX_GRAPH_CACHE=1 \
-            "${runtime_home}/.venv/bin/python" \
-            -m imago.accel 2>/dev/null
-    )" || return 0
-    if [[ -n "${summary}" ]]; then
-        service_log "GPU optimization profile: ${summary}"
-    fi
-}
-
-resolve_snapshot_state_dir() {
-    (
-        cd "${APP_HOME}"
-        runuser -u "${SERVICE_USER}" -- env \
-            HOME="${APP_HOME}" \
-            python3 -c 'import sys
-import tomllib
-from pathlib import Path
-
-configured = tomllib.load(sys.stdin.buffer).get("state-dir", "state")
-if not isinstance(configured, str) or not configured:
-    raise SystemExit("state-dir must be a non-empty string")
-if "\n" in configured or "\r" in configured:
-    raise SystemExit("state-dir contains an unsafe newline")
-path = Path(configured).expanduser()
-if not path.is_absolute():
-    path = Path(sys.argv[1]) / path
-path = path.resolve()
-approved_root = Path(sys.argv[2]).resolve()
-if path == approved_root or not path.is_relative_to(approved_root):
-    raise SystemExit(
-        f"state-dir must be a strict descendant of {approved_root}"
-    )
-print(path)' \
-                "${APP_HOME}" \
-                "${DATA_MOUNT}" \
-                <"${DEPLOY_BACKUP}/imago.toml"
-    )
 }
 
 secure_shared_config() {
@@ -720,15 +695,26 @@ finally:
     fi
 }
 
+# Lists the state-directory stores the rollback snapshot covers, one
+# "database NAME" or "file NAME" per line. imago.backup owns the list, read
+# through the staged release.
+snapshot_state_entries() {
+    service_python 0 "${STAGED_RELEASE}" -c 'from imago.backup import DATABASES, STATE_FILES
+
+for name in sorted(DATABASES):
+    print("database", name)
+for name in sorted(STATE_FILES):
+    print("file", name)'
+}
+
 backup_queue_state() {
     local backup_dir="${DEPLOY_BACKUP}/queue-state"
     local pending_dir="${DEPLOY_BACKUP}/queue-state.pending"
-    local database
+    local kind
     local name
-    local state_dir
+    local state_dir="${UNIT_STATE_DIR}"
 
     [[ -f "${DEPLOY_BACKUP}/had-config" ]] || return 0
-    state_dir="$(resolve_snapshot_state_dir)"
     [[ -d "${state_dir}" ]] || return 0
     if [[ -d "${pending_dir}" ]]; then
         find "${pending_dir}" -mindepth 1 -delete
@@ -736,13 +722,17 @@ backup_queue_state() {
     elif [[ -e "${pending_dir}" || -L "${pending_dir}" ]]; then
         rm -f -- "${pending_dir}"
     fi
-    install -d "${pending_dir}"
+    install -d "${pending_dir}" "${pending_dir}/files"
     printf '%s\n' "${state_dir}" >"${pending_dir}/state-dir"
-    for name in "${QUEUE_NAMES[@]}"; do
-        database="${state_dir}/${name}"
-        [[ -f "${database}" ]] || continue
-        runuser -u "${SERVICE_USER}" -- python3 \
-            -c 'import sqlite3
+    snapshot_state_entries >"${pending_dir}/entries"
+    while read -r kind name; do
+        [[ "${name}" =~ ^\.?[A-Za-z0-9][A-Za-z0-9._-]*$ ]] \
+            || fail "Invalid state file name: ${name}"
+        [[ -f "${state_dir}/${name}" ]] || continue
+        case "${kind}" in
+            database)
+                runuser -u "${SERVICE_USER}" -- python3 \
+                    -c 'import sqlite3
 import sys
 
 database = sqlite3.connect(sys.argv[1], timeout=30)
@@ -754,58 +744,53 @@ try:
         raise SystemExit(f"queue is busy: {sys.argv[1]}")
 finally:
     database.close()' \
-            "${database}"
-        cp -a "${database}" "${pending_dir}/${name}"
-    done
-    for name in "${STATE_FILE_NAMES[@]}"; do
-        [[ -f "${state_dir}/${name}" ]] || continue
-        cp -a "${state_dir}/${name}" "${pending_dir}/${name}"
-    done
+                    "${state_dir}/${name}"
+                ;;
+            file)
+                ;;
+            *)
+                fail "Invalid state entry kind: ${kind}"
+                ;;
+        esac
+        cp -a "${state_dir}/${name}" "${pending_dir}/files/${name}"
+    done <"${pending_dir}/entries"
     mv "${pending_dir}" "${backup_dir}"
     sync -f "${backup_dir}"
-    QUEUE_BACKUP_READY=1
-    mark_transaction_state queue-ready
 }
 
 restore_queue_state() {
     local backup_dir="${DEPLOY_BACKUP}/queue-state"
-    local database
+    local kind
     local name
     local state_dir
-    local temporary
+    local target
 
-    [[ -f "${backup_dir}/state-dir" ]] || return 0
+    [[ -d "${backup_dir}" ]] || return 0
+    [[ -f "${backup_dir}/state-dir" && -f "${backup_dir}/entries" ]] \
+        || return 1
     state_dir="$(cat "${backup_dir}/state-dir")"
     require_approved_runtime_path "rollback state-dir" "${state_dir}" || return 1
     if [[ ! -d "${state_dir}" ]]; then
-        install -d -m 2770 -o "${SERVICE_USER}" -g "${SERVICE_GROUP}" \
+        install -d -m 2750 -o "${SERVICE_USER}" -g "${SERVICE_GROUP}" \
             "${state_dir}" || return 1
     fi
-    for name in "${QUEUE_NAMES[@]}"; do
-        [[ -f "${backup_dir}/${name}" ]] || continue
-        temporary="${state_dir}/.${name}.rollback.$$"
-        cp -a "${backup_dir}/${name}" "${temporary}" || return 1
-    done
-    for name in "${STATE_FILE_NAMES[@]}"; do
-        [[ -f "${backup_dir}/${name}" ]] || continue
-        temporary="${state_dir}/.${name}.rollback.$$"
-        cp -a "${backup_dir}/${name}" "${temporary}" || return 1
-    done
-    for name in "${QUEUE_NAMES[@]}"; do
-        database="${state_dir}/${name}"
-        rm -f "${database}" "${database}-wal" "${database}-shm" || return 1
-        if [[ -f "${backup_dir}/${name}" ]]; then
-            temporary="${state_dir}/.${name}.rollback.$$"
-            mv -f "${temporary}" "${database}" || return 1
+    # Stage every snapshot copy beside its store first, then replace the
+    # stores; a store the snapshot lacks did not exist and is removed.
+    while read -r kind name; do
+        [[ -f "${backup_dir}/files/${name}" ]] || continue
+        cp -a "${backup_dir}/files/${name}" \
+            "${state_dir}/.${name}.rollback.$$" || return 1
+    done <"${backup_dir}/entries"
+    while read -r kind name; do
+        target="${state_dir}/${name}"
+        if [[ "${kind}" == "database" ]]; then
+            rm -f "${target}-wal" "${target}-shm" || return 1
         fi
-    done
-    for name in "${STATE_FILE_NAMES[@]}"; do
-        rm -f "${state_dir}/${name}" || return 1
-        if [[ -f "${backup_dir}/${name}" ]]; then
-            temporary="${state_dir}/.${name}.rollback.$$"
-            mv -f "${temporary}" "${state_dir}/${name}" || return 1
+        rm -f "${target}" || return 1
+        if [[ -f "${backup_dir}/files/${name}" ]]; then
+            mv -f "${state_dir}/.${name}.rollback.$$" "${target}" || return 1
         fi
-    done
+    done <"${backup_dir}/entries"
 }
 
 snapshot_existing_installation() {
@@ -842,7 +827,7 @@ snapshot_existing_installation() {
     trap 'rollback_deployment "Deployment interrupted by SIGINT."' INT
     trap 'rollback_deployment "Deployment interrupted by SIGTERM."' TERM
     trap 'rollback_deployment "Deployment interrupted by SIGHUP."' HUP
-    mark_transaction_state transaction-active
+    publish_transaction_journal
 }
 
 recover_interrupted_deployment() {
@@ -852,14 +837,11 @@ recover_interrupted_deployment() {
         >&2
     RECOVERING_INTERRUPTED=1
     SERVICE_STOPPED=1
-    if [[ -f "${DEPLOY_BACKUP}/queue-ready" ]]; then
-        QUEUE_BACKUP_READY=1
-    fi
     # The journal names the interrupted installer, which is gone (for example
     # after a reboot). Take it over before restarting the restored service:
     # a service that sees a dead owner treats the transaction as abandoned
     # and exits, which left the rollback incomplete.
-    mark_transaction_state transaction-active
+    publish_transaction_journal
     rollback_deployment "Interrupted deployment detected."
 }
 
@@ -887,35 +869,15 @@ choose_inactive_release() {
     fi
 }
 
-preserve_existing_web_assets() {
-    local existing_assets="${PREVIOUS_RUNTIME}/backend/imago/web/assets"
-    local staged_assets="${STAGED_RELEASE}/backend/imago/web/assets"
-
-    [[ -d "${existing_assets}" ]] || return 0
-    install -d -m 0750 -o "${SERVICE_USER}" -g "${SERVICE_GROUP}" \
-        "${staged_assets}"
-    rsync -a --ignore-existing \
-        --chown="${SERVICE_USER}:${SERVICE_GROUP}" \
-        "${existing_assets}/" "${staged_assets}/"
-}
-
 configure_runtime_directories() {
-    local log_parent=""
-
     install -d -m 2750 -o "${SERVICE_USER}" -g "${SERVICE_GROUP}" \
-        "$(dirname -- "${UNIT_OUTPUT_DIR}")" \
         "${UNIT_STATE_DIR}" \
-        "${UNIT_OUTPUT_DIR}" \
-        "${UNIT_JOB_OUTPUT_DIR}" \
-        "${UNIT_IDLE_OUTPUT_DIR}" \
-        "${UNIT_PROBE_OUTPUT_DIR}"
+        "${UNIT_MEDIA_DIR}"
     if [[ -n "${UNIT_LOG_FILE}" ]]; then
-        log_parent="$(dirname -- "${UNIT_LOG_FILE}")"
         install -d -m 2750 -o "${SERVICE_USER}" -g "${SERVICE_GROUP}" \
-            "${log_parent}"
+            "$(dirname -- "${UNIT_LOG_FILE}")"
     fi
-    runuser -u "${SERVICE_USER}" -- test -x "${UNIT_MODEL_ROOT}" || fail \
-        "${SERVICE_USER} cannot access model root ${UNIT_MODEL_ROOT}."
+    require_model_root_access
 }
 
 require_service_user() {
@@ -1053,6 +1015,17 @@ fi
     "Missing locked dependencies: ${SOURCE_ROOT}/uv.lock"
 [[ -f "${SOURCE_ROOT}/THIRD_PARTY_NOTICES.md" ]] || fail \
     "Missing third-party notices: ${SOURCE_ROOT}/THIRD_PARTY_NOTICES.md"
+UV_VERSION="$(python3 -c 'import sys
+import tomllib
+
+with open(sys.argv[1], "rb") as pyproject:
+    required = tomllib.load(pyproject)["tool"]["uv"]["required-version"]
+if not required.startswith("=="):
+    raise SystemExit(f"required-version must pin one uv version: {required}")
+print(required[2:])' "${SOURCE_ROOT}/pyproject.toml")" || fail \
+    "Could not read the required uv version from ${SOURCE_ROOT}/pyproject.toml."
+[[ "${UV_VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail \
+    "The required uv version must be a stable semantic version: ${UV_VERSION}"
 
 for group in video render; do
     if getent group "${group}" >/dev/null; then
@@ -1072,19 +1045,27 @@ install -d -m 0750 -o "${SERVICE_USER}" -g "${SERVICE_GROUP}" \
 install -d -m 2770 -o "${SERVICE_USER}" -g "${SERVICE_GROUP}" \
     "${APP_HOME}/prompts"
 
+# Runs "COMMAND... --version" and succeeds only for the required uv version.
+uv_is_required_version() {
+    local reported
+
+    reported="$("$@" --version 2>/dev/null)" || return 1
+    [[ "${reported}" == "uv ${UV_VERSION}" \
+        || "${reported}" == "uv ${UV_VERSION} "* ]]
+}
+
+# Every install enforces the pin: an existing uv of another version is
+# replaced by a verified bootstrap of the required one.
 UV_SOURCE=""
 if [[ -n "${UV_BIN:-}" ]]; then
     [[ -x "${UV_BIN}" ]] || fail "UV_BIN is not executable: ${UV_BIN}"
+    uv_is_required_version "${UV_BIN}" || fail \
+        "UV_BIN is not uv ${UV_VERSION}: ${UV_BIN}"
     UV_SOURCE="${UV_BIN}"
-elif [[ -x "${BIN_DIR}/uv" ]]; then
+elif uv_is_required_version runuser -u "${SERVICE_USER}" -- "${BIN_DIR}/uv"; then
     UV_SOURCE="${BIN_DIR}/uv"
-elif command -v uv >/dev/null; then
+elif command -v uv >/dev/null && uv_is_required_version "$(command -v uv)"; then
     UV_SOURCE="$(command -v uv)"
-elif [[ -n "${SUDO_USER:-}" ]]; then
-    sudo_home="$(getent passwd "${SUDO_USER}" | cut -d: -f6)"
-    if [[ -x "${sudo_home}/.local/bin/uv" ]]; then
-        UV_SOURCE="${sudo_home}/.local/bin/uv"
-    fi
 fi
 
 if [[ -n "${UV_SOURCE}" ]]; then
@@ -1093,8 +1074,6 @@ if [[ -n "${UV_SOURCE}" ]]; then
             "${UV_SOURCE}" "${BIN_DIR}/uv"
     fi
 else
-    [[ "${UV_VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail \
-        "UV_VERSION must be a stable semantic version such as 0.12.3"
     UV_INSTALLER="${DEPLOY_STATE_DIR}/.uv-installer-${UV_VERSION}.sh"
     rm -f -- "${UV_INSTALLER}"
     UV_INSTALLER_URL="https://astral.sh/uv/${UV_VERSION}/install.sh"
@@ -1115,16 +1094,13 @@ else
         UV_UNMANAGED_INSTALL="${BIN_DIR}" \
         UV_NO_MODIFY_PATH=1 \
         sh "${UV_INSTALLER}"
-    [[ -x "${BIN_DIR}/uv" ]] || fail \
-        "Astral's uv installer did not create ${BIN_DIR}/uv"
+    uv_is_required_version runuser -u "${SERVICE_USER}" -- "${BIN_DIR}/uv" \
+        || fail "Astral's uv installer did not create uv ${UV_VERSION} in ${BIN_DIR}"
     rm -f -- "${UV_INSTALLER}"
     UV_INSTALLER=""
 fi
 runuser -u "${SERVICE_USER}" -- "${BIN_DIR}/uv" --version
 
-if [[ -e "${CURRENT_LINK}" || -L "${CURRENT_LINK}" ]]; then
-    PREVIOUS_RUNTIME="$(resolve_runtime_home)"
-fi
 choose_inactive_release
 clear_fixed_tree "${STAGED_RELEASE}"
 install -d -m 0750 -o "${SERVICE_USER}" -g "${SERVICE_GROUP}" \
@@ -1136,9 +1112,10 @@ install -m 0644 -o "${SERVICE_USER}" -g "${SERVICE_GROUP}" \
     "${SOURCE_ROOT}/pyproject.toml" \
     "${SOURCE_ROOT}/uv.lock" \
     "${STAGED_RELEASE}/"
+# The staged slot was cleared, so the release holds exactly this source
+# tree's backend, including only its own built Studio under imago/web.
 rsync -a --delete --chown="${SERVICE_USER}:${SERVICE_GROUP}" \
     "${SOURCE_ROOT}/backend/" "${STAGED_RELEASE}/backend/"
-preserve_existing_web_assets
 
 runuser -u "${SERVICE_USER}" -- env \
     HOME="${RUNTIME_DIR}" \
@@ -1149,7 +1126,7 @@ runuser -u "${SERVICE_USER}" -- env \
         --no-dev
 
 if [[ ! -e "${CONFIG_PATH}" ]]; then
-    install -m 0640 -o "${SERVICE_USER}" -g "${SERVICE_GROUP}" \
+    install -m 0660 -o "${SERVICE_USER}" -g "${SERVICE_GROUP}" \
         "${SOURCE_ROOT}/imago.toml" "${CONFIG_PATH}"
     printf '\nsources = ["/data/imago/prompts/**/*.txt"]\n' >>"${CONFIG_PATH}"
 fi
@@ -1170,7 +1147,6 @@ if systemctl is-active --quiet "${SERVICE_NAME}.service"; then
     systemctl stop "${SERVICE_NAME}.service"
     SERVICE_STOPPED=1
 fi
-mark_transaction_state service-stopped
 
 backup_queue_state
 if [[ "${#PROFILE_COMMAND[@]}" -gt 3 ]]; then
@@ -1182,13 +1158,15 @@ if [[ "${#PROFILE_COMMAND[@]}" -gt 3 ]]; then
     )
 fi
 validate_release_config "${STAGED_RELEASE}"
-[[ -d "${UNIT_MODEL_ROOT}" ]] || fail \
-    "Configured model root does not exist: ${UNIT_MODEL_ROOT}"
 configure_runtime_directories
 
 install -d -m 0755 /usr/local/libexec
 install -m 0755 "${BASH_SOURCE[0]}" "${SERVICE_DRIVER}"
-install -m 0644 <(render_unit) "${UNIT_PATH}"
+# Rendered to a file first, so a rendering failure stops the deployment.
+rm -f -- "${UNIT_PATH_TEMP}"
+render_unit >"${UNIT_PATH_TEMP}"
+chmod 0644 "${UNIT_PATH_TEMP}"
+mv -f -- "${UNIT_PATH_TEMP}" "${UNIT_PATH}"
 systemctl daemon-reload
 
 sync -f "${STAGED_RELEASE}"
@@ -1198,7 +1176,6 @@ ln -s "${STAGED_RELEASE}" "${CURRENT_LINK_NEXT}"
 mv -Tf -- "${CURRENT_LINK_NEXT}" "${CURRENT_LINK}"
 sync -f "${RUNTIME_DIR}"
 CURRENT_SWITCHED=1
-mark_transaction_state current-switched
 
 if systemctl is-failed --quiet "${SERVICE_NAME}.service"; then
     systemctl reset-failed "${SERVICE_NAME}.service"
@@ -1211,31 +1188,7 @@ if [[ "${START_SERVICE}" -eq 1 ]]; then
         systemctl --no-pager --full status "${SERVICE_NAME}.service" || true
         rollback_deployment "${SERVICE_NAME}.service did not become active."
     fi
-    mapfile -t SERVICE_URLS < <(
-        cd "${APP_HOME}"
-        runuser -u "${SERVICE_USER}" -- env \
-            HOME="${APP_HOME}" \
-            "${STAGED_RELEASE}/.venv/bin/python" \
-            -c 'import sys
-from imago.cli import parse_args
-from imago.mcp_server import loopback_http_url
-args = parse_args(["--config", sys.argv[1]])
-print(f"{loopback_http_url(args.api_host, args.api_port)}/health")
-print(
-    f"{loopback_http_url(args.mcp_host, args.mcp_port)}/mcp"
-    if args.service_mode and args.mcp_enabled
-    else ""
-)' \
-            "${CONFIG_PATH}"
-    )
-    [[ "${#SERVICE_URLS[@]}" -eq 2 ]] || \
-        rollback_deployment "Could not derive service health-check URLs."
-    HEALTH_URL="${SERVICE_URLS[0]}"
-    MCP_URL="${SERVICE_URLS[1]}"
-    if ! timeout 60 runuser -u "${SERVICE_USER}" -- env \
-        HOME="${APP_HOME}" \
-        "${STAGED_RELEASE}/.venv/bin/python" \
-        -c 'import sys
+    if ! service_python 60 "${STAGED_RELEASE}" -c 'import sys
 import time
 import urllib.error
 import urllib.request
@@ -1255,10 +1208,7 @@ while True:
         systemctl --no-pager --full status "${SERVICE_NAME}.service" || true
         rollback_deployment "${SERVICE_NAME}.service health check failed."
     fi
-    if [[ -n "${MCP_URL}" ]] && ! timeout 20 runuser -u "${SERVICE_USER}" -- env \
-        HOME="${APP_HOME}" \
-        "${STAGED_RELEASE}/.venv/bin/python" \
-        -c 'import sys
+    if [[ -n "${MCP_URL}" ]] && ! service_python 20 "${STAGED_RELEASE}" -c 'import sys
 from imago.deployment import probe_mcp_endpoint
 probe_mcp_endpoint(sys.argv[1])' \
         "${MCP_URL}"; then
@@ -1282,21 +1232,9 @@ printf 'Active release: %s\n' "${STAGED_RELEASE}"
 printf 'Configuration: %s\n' "${CONFIG_PATH}"
 printf 'State directory: %s\n' "${UNIT_STATE_DIR}"
 printf 'Prompt directory: %s\n' "${APP_HOME}/prompts"
-printf 'Output directory: %s\n' "${UNIT_OUTPUT_DIR}"
-printf 'Job output directory: %s\n' "${UNIT_JOB_OUTPUT_DIR}"
-printf 'Idle output directory: %s\n' "${UNIT_IDLE_OUTPUT_DIR}"
-printf 'Probe output directory: %s\n' "${UNIT_PROBE_OUTPUT_DIR}"
+printf 'Media directory: %s\n' "${UNIT_MEDIA_DIR}"
 if gpu_summary="$(
-    timeout "${PROBE_TIMEOUT}" runuser -u "${SERVICE_USER}" -- env \
-        HOME="${RUNTIME_DIR}" \
-        XDG_CACHE_HOME="${CACHE_DIR}" \
-        TRITON_CACHE_DIR="${CACHE_DIR}/triton" \
-        CUDA_CACHE_PATH="${CACHE_DIR}/nv" \
-        CUDA_CACHE_MAXSIZE=2147483648 \
-        PYTORCH_ALLOC_CONF=expandable_segments:True \
-        TORCHINDUCTOR_FX_GRAPH_CACHE=1 \
-        "${STAGED_RELEASE}/.venv/bin/python" \
-        -m imago.accel 2>/dev/null
+    service_python "${PROBE_TIMEOUT}" "${STAGED_RELEASE}" -m imago.accel 2>/dev/null
 )" && [[ -n "${gpu_summary}" ]]; then
     printf 'GPU acceleration: %s\n' "${gpu_summary}"
 fi

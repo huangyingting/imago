@@ -616,12 +616,15 @@ The installer preserves shared config, state, cache, prompts, and outputs. It
 builds the inactive release at its final path from `uv.lock`, validates the
 effective config, drains the running worker, atomically changes `current`, starts
 the service, and waits for HTTP health. A failed deployment selects the
-previous release and restores its configuration, submitted-job and idle-job
-queues, driver, and unit. The lock therefore upgrades PyTorch and every other dependency as
+previous release and restores its configuration, the state-directory stores
+that `imago.backup` lists (queues, recipes, favorites, workflow templates,
+idle and theme progress), driver, and unit. The lock therefore upgrades PyTorch and every other dependency as
 one reviewed release rather than mutating the active environment in place. A
 fsynced transaction journal preserves rollback intent across an interrupted
-installer or host; the next invocation restores the recorded snapshot before
-staging another release.
+installer or host; it names the installer by PID, boot ID and process start
+time, so a PID reused after a reboot does not keep it live. The next invocation
+restores the recorded snapshot before staging another release. Only a GPU
+architecture change clears `/var/cache/imago/inductor`.
 
 ## External dependencies
 

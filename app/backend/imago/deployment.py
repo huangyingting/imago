@@ -83,9 +83,33 @@ def deployment_transaction_abandoned(journal: Path | None) -> bool:
         return False
     except (OSError, UnicodeError):
         return True
-    if len(parts) != 2 or parts[0] != "transaction-active":
+    if len(parts) != 4 or parts[0] != "transaction-active":
         return True
-    return _pid_state(parts[1]) != "live"
+    _, raw_pid, boot_id, start_time = parts
+    if _pid_state(raw_pid) != "live":
+        return True
+    # The journal survives reboots, so a live PID alone may belong to an
+    # unrelated process: the installer must also be from this boot and have
+    # the recorded start time.
+    try:
+        current_boot = BOOT_ID_PATH.read_text(encoding="ascii").strip()
+    except (OSError, UnicodeError):
+        return True
+    return boot_id != current_boot or _process_start_time(int(raw_pid)) != start_time
+
+
+BOOT_ID_PATH = Path("/proc/sys/kernel/random/boot_id")
+
+
+def _process_start_time(pid: int) -> str | None:
+    """Field 22 of ``/proc/<pid>/stat``: the start time in clock ticks."""
+    try:
+        stat = Path(f"/proc/{pid}/stat").read_text(encoding="ascii")
+    except (OSError, UnicodeError):
+        return None
+    # The command name (field 2) may contain spaces; fields resume after its ")".
+    fields = stat[stat.rfind(")") + 1 :].split()
+    return fields[19] if len(fields) > 19 else None
 
 
 def probe_mcp_endpoint(

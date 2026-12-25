@@ -28,9 +28,6 @@
     xcaddy_version: v0.4.5
     caddy_security_module: github.com/greenpau/caddy-security
     caddy_security_version: v1.1.64
-    imago_uv_version: '0.12.3'
-    imago_uv_installer_sha256: >-
-      a7e3924ea1cd06bf1518c577d635c624ae2e2db030e0fc8ff8cf426224384e17
     imago_repository: https://github.com/huangyingting/imago.git
     imago_source_path: /data/imago/runtime/source
     model_download_authentications: >-

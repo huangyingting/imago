@@ -11,8 +11,9 @@ dependencies = [
     "accelerate>=1.16.0",
     "safetensors>=0.7.0",
     "einops>=0.8.1",
-    # numpy 2.4+ regresses color-matcher's `hm-mkl-hm` transfer by ~1.7x
-    # (measured: 5.9 s vs 3.5 s on a 2496x2496 image), so cap it.
+    # numpy 2.4 was measured to slow color-matcher's `hm-mkl-hm` transfer by
+    # ~1.7x (5.9 s vs 3.5 s on a 2496x2496 image). A dependency update lifted
+    # the former <2.4 cap; re-measure that transfer before moving past 2.5.
     "numpy>=2.5.5,<2.6",
     "pillow>=13.0.0",
     "scipy>=1.18.1",
@@ -53,6 +54,11 @@ sources = ["backend"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.uv]
+# The one uv pin: uv refuses other versions, the installer bootstraps this
+# version, and CI's setup-uv reads it.
+required-version = "==0.12.3"
 
 [[tool.uv.index]]
 name = "pytorch-cu130"

@@ -1179,12 +1179,21 @@ def test_worker_waits_for_the_starting_deployment_phase(tmp_path, monkeypatch):
     assert waits == 2
 
 
+def _live_journal_record() -> str:
+    """A deployment journal record that names this test process."""
+    from imago import deployment
+
+    boot_id = deployment.BOOT_ID_PATH.read_text().strip()
+    start_time = deployment._process_start_time(os.getpid())
+    return f"transaction-active {os.getpid()} {boot_id} {start_time}"
+
+
 def test_worker_waits_for_deployment_transaction_resolution(
     tmp_path,
     monkeypatch,
 ):
     journal = tmp_path / "transaction"
-    journal.write_text(f"transaction-active {os.getpid()}")
+    journal.write_text(_live_journal_record())
     monkeypatch.setenv(cli.DEPLOYMENT_JOURNAL_ENV, str(journal))
     waits = 0
 
@@ -1205,7 +1214,7 @@ def test_worker_rejects_an_abandoned_deployment_transaction(
     monkeypatch,
 ):
     journal = tmp_path / "transaction"
-    journal.write_text("transaction-active 999999999")
+    journal.write_text("transaction-active 999999999 other-boot 1")
     monkeypatch.setenv(cli.DEPLOYMENT_JOURNAL_ENV, str(journal))
 
     with pytest.raises(OSError, match="requires recovery"):
@@ -1385,10 +1394,10 @@ def test_worker_drains_only_an_abandoned_deployment_transaction(
     journal = tmp_path / "transaction"
     monkeypatch.setenv(cli.DEPLOYMENT_JOURNAL_ENV, str(journal))
 
-    journal.write_text(f"transaction-active {os.getpid()}")
+    journal.write_text(_live_journal_record())
     assert not render_loops._shutdown_requested(None)
 
-    journal.write_text("transaction-active 999999999")
+    journal.write_text("transaction-active 999999999 other-boot 1")
     assert render_loops._shutdown_requested(None)
 
 

@@ -19,7 +19,13 @@ from .state import atomic_write_text
 from .favorites import FavoriteStore
 
 GIB = 1024 ** 3
-STATE_FILES = {"recipes.json", "favorites.json", "labels.json", ".imago-idle-generation.json", ".imago-theme-progress.json"}
+#: The durable state-directory stores. Backups copy them, and the service
+#: installer snapshots them for its rollback, reading these two sets through
+#: the release it installs.
+STATE_FILES = {
+    "recipes.json", "favorites.json", "workflow-templates.json",
+    ".imago-idle-generation.json", ".imago-theme-progress.json",
+}
 DATABASES = {".imago-source-queue.sqlite3", ".imago-submitted-job-queue.sqlite3", ".imago-idle-job-queue.sqlite3"}
 
 

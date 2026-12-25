@@ -82,8 +82,6 @@
         {{ imago_source_path }}/app/deploy/install-imago-service.sh
   environment:
     IMAGO_SERVICE_USER: "{{ worker_admin_user }}"
-    UV_VERSION: "{{ imago_uv_version }}"
-    UV_INSTALLER_SHA256: "{{ imago_uv_installer_sha256 }}"
   changed_when: true
 
 - name: Create application-versioned LoRA evaluation directories

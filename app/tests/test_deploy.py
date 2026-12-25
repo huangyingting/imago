@@ -6,6 +6,7 @@ import json
 import os
 import sqlite3
 import subprocess
+import sys
 import urllib.error
 from pathlib import Path
 
@@ -103,9 +104,9 @@ def test_service_installer_preserves_existing_deploy_behaviors():
     assert "DEBIAN_FRONTEND=noninteractive apt-get install" in script
     assert "--no-install-recommends" in script
     assert "python3-dev" in script
-    assert 'UV_VERSION="${UV_VERSION:-0.12.3}"' in script
-    assert 'elif [[ -x "${BIN_DIR}/uv" ]]' in script
-    assert '"${sudo_home}/.local/bin/uv"' in script
+    assert '["tool"]["uv"]["required-version"]' in script
+    assert 'uv_is_required_version runuser -u "${SERVICE_USER}" -- "${BIN_DIR}/uv"' in script
+    assert ".local/bin/uv" not in script
     assert "https://astral.sh/uv/${UV_VERSION}/install.sh" in script
     assert "curl --proto '=https' --proto-redir '=https' --tlsv1.2 -LsSf" in script
     assert 'wget -qO "${UV_INSTALLER}"' in script
@@ -119,21 +120,18 @@ def test_service_installer_preserves_existing_deploy_behaviors():
     assert '"${SOURCE_ROOT}/THIRD_PARTY_NOTICES.md"' in script
     assert "backup_queue_state" in script
     assert "restore_queue_state" in script
-    assert 'RECIPES_NAME="recipes.json"' in script
-    assert 'IDLE_STATE_NAME=".imago-idle-generation.json"' in script
-    assert '".imago-source-queue.sqlite3"' in script
+    assert "from imago.backup import DATABASES, STATE_FILES" in script
+    assert ".sqlite3" not in script
     assert '"PRAGMA wal_checkpoint(TRUNCATE)"' in script
     assert 'IMAGO_DEPLOY_MARKER=${DEPLOY_MARKER}' in script
     assert "publish_deploy_marker drain" in script
     assert "publish_deploy_marker starting" in script
     assert "install -d -m 2770" in script
     assert '"${UNIT_STATE_DIR}"' in script
-    assert '"${UNIT_JOB_OUTPUT_DIR}"' in script
-    assert '"${UNIT_IDLE_OUTPUT_DIR}"' in script
-    assert '"${UNIT_PROBE_OUTPUT_DIR}"' in script
-    assert '".imago-idle-job-queue.sqlite3"' in script
-    assert "Idle output directory:" in script
-    assert "Probe output directory:" in script
+    assert '"${UNIT_MEDIA_DIR}"' in script
+    for stale in ("output-dir", "OUTPUT_DIR"):
+        assert stale not in script
+    assert "Media directory:" in script
     assert "require_approved_runtime_path" in script
     assert "secure_shared_config" in script
     assert "os.O_NOFOLLOW" in script
@@ -161,7 +159,8 @@ def test_service_installer_preserves_existing_deploy_behaviors():
     assert '"${SOURCE_ROOT}/src/" "${APP_HOME}/src/"' not in script
     assert 'SERVICE_DRIVER="/usr/local/libexec/imago-service"' in script
     assert 'install -m 0755 "${BASH_SOURCE[0]}" "${SERVICE_DRIVER}"' in script
-    assert 'install -m 0644 <(render_unit) "${UNIT_PATH}"' in script
+    assert 'render_unit >"${UNIT_PATH_TEMP}"' in script
+    assert "<(render_unit)" not in script
     assert 'sources = ["/data/imago/prompts/**/*.txt"]' in script
     assert "systemctl enable --now" in script
 
@@ -245,7 +244,9 @@ def test_upgrade_stages_before_stop_and_switches_current_atomically():
     install_flow = script[script.rindex("\nchoose_inactive_release\n") :]
 
     stage = install_flow.index('clear_fixed_tree "${STAGED_RELEASE}"')
-    preserve_assets = install_flow.index("preserve_existing_web_assets")
+    source_copy = install_flow.index(
+        '"${SOURCE_ROOT}/backend/" "${STAGED_RELEASE}/backend/"'
+    )
     sync = install_flow.index('"${BIN_DIR}/uv" sync')
     validate = install_flow.index('validate_release_config "${STAGED_RELEASE}"')
     marker = install_flow.index("publish_deploy_marker drain")
@@ -266,20 +267,15 @@ def test_upgrade_stages_before_stop_and_switches_current_atomically():
         'mv -Tf -- "${CURRENT_LINK_NEXT}" "${CURRENT_LINK}"'
     )
     app_home_flush = install_flow.index('sync -f "${RUNTIME_DIR}"', atomic_move)
-    switched_journal = install_flow.index(
-        "mark_transaction_state current-switched",
-        app_home_flush,
-    )
     unit_install = install_flow.index(
-        'install -m 0644 <(render_unit) "${UNIT_PATH}"'
+        'mv -f -- "${UNIT_PATH_TEMP}" "${UNIT_PATH}"'
     )
     daemon_reload = install_flow.index("systemctl daemon-reload", unit_install)
 
-    assert stage < preserve_assets < sync < validate < marker
+    assert stage < source_copy < sync < validate < marker
     assert marker < stop < queue_backup < unit_install < daemon_reload
     assert daemon_reload < release_flush < snapshot_flush
     assert snapshot_flush < link < atomic_move < app_home_flush
-    assert app_home_flush < switched_journal
     assert 'STAGED_RELEASE="${RELEASE_B}"' in script
     assert 'STAGED_RELEASE="${RELEASE_A}"' in script
     assert 'clear_fixed_tree "${STAGED_RELEASE}"' in script
@@ -369,58 +365,21 @@ printf '\n'
     assert int(drain_pid) > 0
 
 
-def test_upgrade_preserves_old_hashed_web_assets_without_replacing_new_ones(
-    tmp_path,
-):
+def test_release_holds_exactly_the_source_studio_build():
+    """Earlier releases' hashed web assets are not carried forward."""
     script = INSTALLER.read_text()
-    preserve = script[
-        script.index("preserve_existing_web_assets()") :
-        script.index("configure_runtime_directories()")
-    ]
+    install_flow = script[script.rindex("\nchoose_inactive_release\n") :]
 
-    assert (
-        'existing_assets="${PREVIOUS_RUNTIME}/backend/imago/web/assets"'
-        in preserve
+    clear = install_flow.index('clear_fixed_tree "${STAGED_RELEASE}"')
+    copy = install_flow.index(
+        'rsync -a --delete --chown="${SERVICE_USER}:${SERVICE_GROUP}" \\\n'
+        '    "${SOURCE_ROOT}/backend/" "${STAGED_RELEASE}/backend/"'
     )
-    assert (
-        'staged_assets="${STAGED_RELEASE}/backend/imago/web/assets"'
-        in preserve
-    )
-    assert "rsync -a --ignore-existing \\" in preserve
-    assert '"${existing_assets}/" "${staged_assets}/"' in preserve
-    assert "index.html" not in preserve
-
-    previous = tmp_path / "previous"
-    staged = tmp_path / "staged"
-    previous_assets = previous / "backend/imago/web/assets"
-    staged_assets = staged / "backend/imago/web/assets"
-    previous_assets.mkdir(parents=True)
-    staged_assets.mkdir(parents=True)
-    (previous_assets / "index-oldhash.js").write_text("old immutable asset")
-    (previous_assets / "index-shared.js").write_text("old shared asset")
-    (staged_assets / "index-shared.js").write_text("new shared asset")
-    staged_index = staged / "backend/imago/web/index.html"
-    staged_index.write_text("new index")
-
-    harness = (
-        "set -Eeuo pipefail\n"
-        'PREVIOUS_RUNTIME="$1"\n'
-        'STAGED_RELEASE="$2"\n'
-        'SERVICE_USER="$(id -un)"\n'
-        'SERVICE_GROUP="$(id -gn)"\n'
-        + preserve
-        + "\npreserve_existing_web_assets\n"
-    )
-    subprocess.run(
-        ["bash", "-c", harness, "asset-contract", str(previous), str(staged)],
-        check=True,
-    )
-
-    assert (
-        staged_assets / "index-oldhash.js"
-    ).read_text() == "old immutable asset"
-    assert (staged_assets / "index-shared.js").read_text() == "new shared asset"
-    assert staged_index.read_text() == "new index"
+    sync = install_flow.index('"${BIN_DIR}/uv" sync')
+    assert clear < copy < sync
+    assert "web/assets" not in script
+    assert "--ignore-existing" not in script
+    assert "PREVIOUS_RUNTIME" not in script
 
 
 def test_upgrade_uses_a_root_owned_deploy_lock():
@@ -445,26 +404,28 @@ def test_transaction_journal_is_durable_and_recovers_before_replacement(
 ):
     script = INSTALLER.read_text()
     journal = script[
-        script.index("mark_transaction_state()") :
-        script.index("deployment_exit_cleanup()")
+        script.index("publish_transaction_journal()") :
+        script.index("clear_transaction_journal()")
     ]
-    write = journal.index(
-        'printf \'%s %s\\n\' "${name}" "$$" >"${temporary}"'
-    )
-    sync_file = journal.index('sync -f "${temporary}"')
+    write = journal.index('transaction_record >"${TRANSACTION_JOURNAL_TEMP}"')
+    sync_file = journal.index('sync -f "${TRANSACTION_JOURNAL_TEMP}"')
     publish = journal.index(
-        'mv -f -- "${temporary}" "${target}"'
+        'mv -f -- "${TRANSACTION_JOURNAL_TEMP}" "${TRANSACTION_JOURNAL}"'
     )
-    sync_dir = journal.index('sync -f "${parent}"', publish)
+    sync_dir = journal.index('sync -f "${DEPLOY_STATE_DIR}"', publish)
     assert write < sync_file < publish < sync_dir
-    assert 'mode=0644' in journal
-    assert 'target="${TRANSACTION_JOURNAL}"' in journal
+    assert "chmod 0644" in journal
+    # Only the journal records transaction progress; no other state file is
+    # written or read.
+    assert "mark_transaction_state" not in script
+    for stale in ("service-stopped", "current-switched", "queue-ready"):
+        assert stale not in script
 
     snapshot = script[
         script.index("snapshot_existing_installation()") :
         script.index("choose_inactive_release()")
     ]
-    assert 'mark_transaction_state transaction-active' in snapshot
+    assert "publish_transaction_journal" in snapshot
     assert 'trap \'rollback_deployment "Deployment interrupted by SIGINT."\' INT' in snapshot
     assert 'trap \'rollback_deployment "Deployment interrupted by SIGTERM."\' TERM' in snapshot
     assert 'trap \'rollback_deployment "Deployment interrupted by SIGHUP."\' HUP' in snapshot
@@ -492,7 +453,7 @@ def test_transaction_journal_is_durable_and_recovers_before_replacement(
     ]
     # Recovery owns the journal before the rollback restarts the service, so
     # the service does not see the interrupted installer's dead PID.
-    assert recovery.index("mark_transaction_state transaction-active") < recovery.index(
+    assert recovery.index("publish_transaction_journal") < recovery.index(
         'rollback_deployment "Interrupted deployment detected."'
     )
 
@@ -501,52 +462,88 @@ def test_transaction_journal_is_durable_and_recovers_before_replacement(
     replace_snapshot = main_flow.index("snapshot_existing_installation", recover)
     assert recover < replace_snapshot
 
-    recover_function = script[
-        script.index("recover_interrupted_deployment()") :
-        script.index("choose_inactive_release()")
-    ]
-    backup = tmp_path / "backup"
     transaction_journal = tmp_path / "transaction"
-    backup.mkdir()
-    transaction_journal.write_text("transaction-active 123\n")
-    (backup / "queue-ready").write_text("queue-ready 123\n")
+    transaction_journal.write_text("transaction-active 123 boot 456\n")
     harness = (
         "set -Eeuo pipefail\n"
-        'DEPLOY_BACKUP="$1"\n'
-        'TRANSACTION_JOURNAL="$2"\n'
+        'TRANSACTION_JOURNAL="$1"\n'
         "RECOVERING_INTERRUPTED=0\n"
         "SERVICE_STOPPED=0\n"
-        "QUEUE_BACKUP_READY=0\n"
-        + recover_function
+        + recovery
         + r'''
-mark_transaction_state() {
-    printf 'journal owned: %s\n' "$1" >&2
+publish_transaction_journal() {
+    printf 'journal owned\n' >&2
 }
 rollback_deployment() {
-    printf '%s %s %s\n' \
-        "${RECOVERING_INTERRUPTED}" \
-        "${SERVICE_STOPPED}" \
-        "${QUEUE_BACKUP_READY}"
+    printf '%s %s\n' "${RECOVERING_INTERRUPTED}" "${SERVICE_STOPPED}"
 }
 recover_interrupted_deployment
 '''
     )
     recovered = subprocess.run(
-        [
-            "bash",
-            "-c",
-            harness,
-            "recovery-contract",
-            str(backup),
-            str(transaction_journal),
-        ],
+        ["bash", "-c", harness, "recovery-contract", str(transaction_journal)],
         check=True,
         capture_output=True,
         text=True,
     )
-    assert recovered.stdout.strip() == "1 1 1"
+    assert recovered.stdout.strip() == "1 1"
     assert "interrupted Imago deployment detected" in recovered.stderr
-    assert "journal owned: transaction-active" in recovered.stderr
+    assert "journal owned" in recovered.stderr
+
+
+def test_journal_names_the_installer_by_boot_and_start_time(tmp_path):
+    """A recycled PID after a reboot does not keep a transaction live."""
+    script = INSTALLER.read_text()
+    publish = script[
+        script.index("transaction_record()") :
+        script.index("clear_transaction_journal()")
+    ]
+    journal = tmp_path / "transaction"
+    harness = (
+        "set -Eeuo pipefail\n"
+        'TRANSACTION_JOURNAL="$1"\n'
+        'TRANSACTION_JOURNAL_TEMP="$1.new"\n'
+        'DEPLOY_STATE_DIR="$2"\n'
+        + publish
+        + '''
+publish_transaction_journal
+[[ ! -e "${TRANSACTION_JOURNAL_TEMP}" ]]
+# The installer is still running while the service checks the journal.
+"$3" -c 'import sys
+from pathlib import Path
+from imago import deployment
+print(deployment.deployment_transaction_abandoned(Path(sys.argv[1])))' "$1"
+'''
+    )
+    result = subprocess.run(
+        [
+            "bash", "-c", harness, "journal-contract",
+            str(journal), str(tmp_path), sys.executable,
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+        env={**os.environ, "PYTHONPATH": str(ROOT / "backend")},
+    )
+    assert result.stdout.strip() == "False"
+    kind, _pid, boot_id, _start_time = journal.read_text().split()
+    assert kind == "transaction-active"
+    assert boot_id == deployment.BOOT_ID_PATH.read_text().strip()
+    # Once the installer has exited, the same record is abandoned.
+    assert deployment.deployment_transaction_abandoned(journal)
+
+    # A live process with the recorded PID is not the installer when it
+    # started at another time or the host has rebooted since.
+    own = deployment._process_start_time(os.getpid())
+    current_boot = deployment.BOOT_ID_PATH.read_text().strip()
+    for record, abandoned in (
+        (f"transaction-active {os.getpid()} {current_boot} {own}", False),
+        (f"transaction-active {os.getpid()} {current_boot} {int(own) + 1}", True),
+        (f"transaction-active {os.getpid()} other-boot {own}", True),
+        (f"transaction-active {os.getpid()}", True),
+    ):
+        journal.write_text(record + "\n")
+        assert deployment.deployment_transaction_abandoned(journal) is abandoned
 
 
 def test_rollback_restores_the_previous_release_without_uv():
@@ -578,29 +575,31 @@ def test_rollback_restores_the_previous_release_without_uv():
     assert 'if [[ -f "${UNIT_PATH}" ]]' in snapshot
 
 
-def test_queue_state_rollback_restores_recipe_store_and_database(tmp_path):
+def test_queue_state_rollback_restores_every_listed_store(tmp_path):
     script = INSTALLER.read_text()
     state_functions = script[
-        script.index("resolve_snapshot_state_dir()") :
+        script.index("backup_queue_state()") :
         script.index("snapshot_existing_installation()")
     ]
     harness = (
-        'set -Eeuo pipefail\nQUEUE_BACKUP_READY=0\n'
+        "set -Eeuo pipefail\n"
         + state_functions
         + r'''
-STATE_DIR="$1"
+UNIT_STATE_DIR="$1"
 DEPLOY_BACKUP="$2"
-QUEUE_NAMES=("queue.sqlite3")
-RECIPES_NAME="recipes.json"
-IDLE_STATE_NAME=".imago-idle-generation.json"
-STATE_FILE_NAMES=("${RECIPES_NAME}" "${IDLE_STATE_NAME}")
 SERVICE_USER="$(id -un)"
 SERVICE_GROUP="$(id -gn)"
 mkdir -p "${DEPLOY_BACKUP}"
 touch "${DEPLOY_BACKUP}/had-config"
 
-resolve_snapshot_state_dir() {
-    printf '%s\n' "${STATE_DIR}"
+fail() { printf '%s\n' "$*" >&2; exit 1; }
+
+snapshot_state_entries() {
+    printf '%s\n' \
+        "database queue.sqlite3" \
+        "file recipes.json" \
+        "file workflow-templates.json" \
+        "file .imago-idle-generation.json"
 }
 
 runuser() {
@@ -611,18 +610,17 @@ runuser() {
     "$@"
 }
 
-mark_transaction_state() {
-    :
-}
-
 require_approved_runtime_path() {
     :
 }
 
 backup_queue_state
-printf 'mutated queue' >"${STATE_DIR}/queue.sqlite3"
-printf 'new recipes' >"${STATE_DIR}/${RECIPES_NAME}"
-printf 'new idle state' >"${STATE_DIR}/${IDLE_STATE_NAME}"
+printf 'mutated queue' >"${UNIT_STATE_DIR}/queue.sqlite3"
+printf 'stale' >"${UNIT_STATE_DIR}/queue.sqlite3-wal"
+printf 'new recipes' >"${UNIT_STATE_DIR}/recipes.json"
+printf 'new templates' >"${UNIT_STATE_DIR}/workflow-templates.json"
+printf 'new idle state' >"${UNIT_STATE_DIR}/.imago-idle-generation.json"
+printf 'unlisted' >"${UNIT_STATE_DIR}/unlisted.json"
 restore_queue_state
 '''
     )
@@ -637,6 +635,7 @@ restore_queue_state
             database.execute("CREATE TABLE marker (value TEXT)")
             database.execute("INSERT INTO marker VALUES ('before')")
         recipe_path = state_dir / "recipes.json"
+        (state_dir / "workflow-templates.json").write_text("previous templates")
         idle_state_path = state_dir / ".imago-idle-generation.json"
         idle_state_path.write_text("previous idle state")
         if had_recipe:
@@ -658,11 +657,42 @@ restore_queue_state
             assert database.execute("SELECT value FROM marker").fetchone() == (
                 "before",
             )
+        assert not (state_dir / "queue.sqlite3-wal").exists()
         if had_recipe:
             assert recipe_path.read_text() == "previous recipes"
         else:
             assert not recipe_path.exists()
+        assert (state_dir / "workflow-templates.json").read_text() == "previous templates"
         assert idle_state_path.read_text() == "previous idle state"
+        assert (state_dir / "unlisted.json").read_text() == "unlisted"
+        assert not list(state_dir.glob(".*.rollback.*"))
+
+
+def test_rollback_snapshot_reads_the_state_list_from_backup():
+    """The installer snapshots exactly the stores imago.backup names."""
+    from imago import backup, batch, favorites, jobs, recipes, render_loops, workflow_templates
+
+    script = INSTALLER.read_text()
+    entries = script[
+        script.index("snapshot_state_entries()") :
+        script.index("backup_queue_state()")
+    ]
+    assert 'service_python 0 "${STAGED_RELEASE}"' in entries
+    assert "from imago.backup import DATABASES, STATE_FILES" in entries
+
+    assert backup.DATABASES == {
+        batch.SOURCE_QUEUE_DATABASE_NAME,
+        jobs.SUBMITTED_JOB_QUEUE_DATABASE_NAME,
+        jobs.IDLE_JOB_QUEUE_DATABASE_NAME,
+    }
+    state = Path("/nonexistent-state")
+    assert backup.STATE_FILES == {
+        recipes.RecipeStore(state).path.name,
+        favorites.FavoriteStore(state).path.name,
+        workflow_templates.WorkflowTemplateStore(state).path.name,
+        render_loops.IDLE_STATE_FILE,
+        batch.THEME_PROGRESS_NAME,
+    }
 
 
 def test_generated_systemd_unit_has_one_restart_path_and_stable_defaults():
@@ -683,7 +713,8 @@ def test_generated_systemd_unit_has_one_restart_path_and_stable_defaults():
     assert 'ReadOnlyPaths=-"/data/imago"' not in unit
     assert 'ReadWritePaths=-"/data/imago"' in unit
     assert 'ReadWritePaths=-"/data/imago/state"' in unit
-    assert 'ReadWritePaths=-"/data/imago/media/jobs"' in unit
+    assert 'ReadWritePaths=-"/data/imago/media"' in unit
+    assert unit.count("ReadWritePaths=") == 4
     assert (
         "Environment=IMAGO_DEPLOY_MARKER="
         "/run/imago-deploying"
@@ -695,6 +726,8 @@ def test_generated_systemd_unit_has_one_restart_path_and_stable_defaults():
     assert "Environment=PYTORCH_ALLOC_CONF=expandable_segments:True" in unit
     assert "Environment=TORCHINDUCTOR_FX_GRAPH_CACHE=1" in unit
     assert "Environment=CUDA_CACHE_MAXSIZE=2147483648" in unit
+    assert "Environment=TORCHINDUCTOR_CACHE_DIR=/var/cache/imago/inductor" in unit
+    assert "Environment=HOME=/data/imago/runtime" in unit
     assert "RuntimeDirectory=" not in unit
     assert "StartLimitIntervalSec=300" in unit
     assert "StartLimitBurst=5" in unit
@@ -704,7 +737,10 @@ def test_generated_systemd_unit_has_one_restart_path_and_stable_defaults():
     assert "TimeoutStopSec=45min" in unit
     assert "TimeoutStopSec=30" not in unit
     assert "TimeoutStartSec=infinity" not in unit
-    assert "OnFailure=" in unit
+    assert "OnFailure=" not in unit
+    # A failed stop does not mark the compile cache for deletion.
+    assert "ExecStopPost=" not in unit
+    assert "inductor-cache-dirty" not in INSTALLER.read_text()
     assert "RequiresMountsFor=" not in unit
     assert "NoNewPrivileges=true" in unit
 
@@ -726,14 +762,12 @@ def test_rendered_unit_uses_effective_configured_sandbox_paths():
         'DEPLOY_MARKER="/run/imago-deploying"\n'
         'TRANSACTION_JOURNAL="/var/lib/imago-deploy/transaction"\n'
         "RETRY_INTERVAL=30\n"
+        'SERVICE_ENV=("PYTHONUNBUFFERED=1" "IMAGO_SERVICE_USER=admin")\n'
         + unit_functions
         + r'''
 UNIT_MODEL_ROOT="/data/models configured"
 UNIT_STATE_DIR="/data/srv/krea state"
-UNIT_OUTPUT_DIR="/data/srv/krea output"
-UNIT_JOB_OUTPUT_DIR="/data/srv/krea jobs"
-UNIT_IDLE_OUTPUT_DIR="/data/srv/krea idle"
-UNIT_PROBE_OUTPUT_DIR="/data/srv/krea probes"
+UNIT_MEDIA_DIR="/data/srv/krea media"
 UNIT_LOG_FILE="/data/log/krea custom/service.log"
 render_unit
 '''
@@ -748,19 +782,15 @@ render_unit
     assert 'ReadOnlyPaths=-"/data/models configured"' in unit
     assert 'ReadWritePaths=-"/data/imago"' in unit
     assert 'ReadWritePaths=-"/data/srv/krea state"' in unit
-    assert 'ReadWritePaths=-"/data/srv/krea output"' in unit
-    assert 'ReadWritePaths=-"/data/srv/krea jobs"' in unit
-    assert 'ReadWritePaths=-"/data/srv/krea idle"' in unit
-    assert 'ReadWritePaths=-"/data/srv/krea probes"' in unit
+    assert 'ReadWritePaths=-"/data/srv/krea media"' in unit
+    assert "Environment=PYTHONUNBUFFERED=1\nEnvironment=IMAGO_SERVICE_USER=admin\n" in unit
     assert 'ReadWritePaths=-"/data/log/krea custom"' in unit
     assert 'ReadWritePaths=-"/data/log/krea custom/service.log"' in unit
     assert '"\\n" in value or "\\r" in value' in script
     assert 'getattr(args, "log_file", None)' in script
     assert 'configured_path("model-root", args.model_root' in script
     assert 'configured_path("state-dir", args.state_dir)' in script
-    assert 'configured_path("output-dir", args.output_dir)' in script
-    assert 'configured_path("job-output-dir", args.job_output_dir)' in script
-    assert 'configured_path("idle-output-dir", args.idle_output_dir)' in script
+    assert 'configured_path("media-dir", args.media_dir)' in script
 
 
 def test_installer_runtime_paths_must_be_strict_data_descendants():
@@ -830,60 +860,6 @@ def test_installer_rejects_symlinked_shared_config_before_snapshot(tmp_path):
     assert target.read_text() == "unchanged"
 
 
-def test_snapshot_state_dir_uses_service_home_and_app_working_directory(
-    tmp_path,
-):
-    script = INSTALLER.read_text()
-    resolver = script[
-        script.index("resolve_snapshot_state_dir()") :
-        script.index("backup_queue_state()")
-    ]
-    app_home = tmp_path / "app"
-    backup = app_home / "backup"
-    elsewhere = tmp_path / "elsewhere"
-    backup.mkdir(parents=True)
-    elsewhere.mkdir()
-    (backup / "imago.toml").write_text('state-dir = "~/state"\n')
-    harness = (
-        "set -Eeuo pipefail\n"
-        'APP_HOME="$1"\n'
-        'DEPLOY_BACKUP="$2"\n'
-        'DATA_MOUNT="$3"\n'
-        'SERVICE_USER="$(id -un)"\n'
-        + resolver
-        + r'''
-runuser() {
-    while [[ "$#" -gt 0 && "$1" != "--" ]]; do
-        shift
-    done
-    shift
-    "$@"
-}
-resolve_snapshot_state_dir
-'''
-    )
-    result = subprocess.run(
-        [
-            "bash",
-            "-c",
-            harness,
-            "state-dir-contract",
-            str(app_home),
-            str(backup),
-            str(tmp_path),
-        ],
-        cwd=elsewhere,
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-
-    assert result.stdout.strip() == str(app_home / "state")
-    assert 'cd "${APP_HOME}"' in resolver
-    assert 'runuser -u "${SERVICE_USER}" -- env' in resolver
-    assert 'HOME="${APP_HOME}"' in resolver
-
-
 def test_runtime_home_requires_an_installed_release(tmp_path):
     script = INSTALLER.read_text()
     resolver = script[
@@ -934,17 +910,26 @@ def test_preflight_consolidates_mount_cuda_and_runtime_readiness():
     assert 'timeout "${PROBE_TIMEOUT}" udevadm settle' in script
     assert 'mountpoint --quiet "${DATA_MOUNT}"' in preflight
     assert "refresh_data_mount_device" in preflight
-    assert "systemctl daemon-reload" in preflight
+    # The preflight runs inside imago's start job and never reloads systemd.
+    assert "daemon-reload" not in preflight
     assert "systemctl reset-failed data.mount" in preflight
     assert "systemctl start data.mount" in preflight
     assert 'runtime_home="$(resolve_runtime_home)"' in preflight
-    assert 'load_effective_paths "${runtime_home}"' in preflight
-    assert '[[ -f "${CONFIG_PATH}" && -d "${UNIT_MODEL_ROOT}" ]]' in preflight
     assert 'timeout "${PROBE_TIMEOUT}" nvidia-modprobe' in preflight
     assert 'timeout "${PROBE_TIMEOUT}" nvidia-smi' in preflight
     assert 'timeout "${PROBE_TIMEOUT}" nvidia-modprobe -u' in preflight
-    assert "-c 'import torch; torch.cuda.init()'" in preflight
     assert preflight.index("nvidia-smi") < preflight.index("nvidia-modprobe -u")
+    # One Python start resolves paths, initialises CUDA and reports the
+    # acceleration profile, after the devices exist.
+    cuda = preflight.index('load_effective_paths "${runtime_home}" cuda')
+    assert preflight.index("nvidia-modprobe -u") < preflight.index("sync_gpu_cache_arch") < cuda
+    assert cuda < preflight.index("require_model_root_access")
+    assert preflight.count(".venv/bin/python") == 0
+    assert "imago.accel" not in preflight
+    assert "torch.cuda.init()" in script
+    assert "format_gpu_acceleration_summary" in script
+    # Only a GPU architecture change clears the compile cache.
+    assert "find" not in preflight
     assert "while true" not in preflight
     assert 'sleep "${RETRY_INTERVAL}"' not in preflight
     assert '|| fail "NVIDIA GPU initialization failed."' in preflight
@@ -954,9 +939,9 @@ def test_installer_verifies_the_uv_bootstrap_script():
     script = INSTALLER.read_text()
 
     assert (
-        'UV_INSTALLER_SHA256="${UV_INSTALLER_SHA256:-'
+        'UV_INSTALLER_SHA256="'
         "a7e3924ea1cd06bf1518c577d635c624ae2e2db030e0fc8ff8cf426224384e17"
-        '}"'
+        '"'
     ) in script
     assert "sha256sum --check --status" in script
     assert script.index("sha256sum --check --status") < script.index(
@@ -978,7 +963,7 @@ def test_sync_gpu_cache_arch_clears_compiled_caches_only_on_arch_change(tmp_path
     script = INSTALLER.read_text()
     sync_fn = script[
         script.index("sync_gpu_cache_arch()") :
-        script.index("log_gpu_acceleration_profile()")
+        script.index("secure_shared_config()")
     ]
     cache_dir = tmp_path / "cache"
     inductor_dir = tmp_path / "inductor"
@@ -1036,3 +1021,97 @@ def test_sync_gpu_cache_arch_clears_compiled_caches_only_on_arch_change(tmp_path
     assert not (cache_dir / "triton" / "artifact.bin").exists()
     assert not (cache_dir / "nv" / "artifact.bin").exists()
 
+
+
+def _settings_harness(script: str) -> str:
+    functions = script[
+        script.index("service_python()") : script.index("validate_release_config()")
+    ]
+    return (
+        "set -Eeuo pipefail\n"
+        'APP_HOME="$1"\n'
+        'CONFIG_PATH="$2"\n'
+        "PROBE_TIMEOUT=30\n"
+        'SERVICE_USER="$(id -un)"\n'
+        'SERVICE_ENV=("PYTHONPATH=$3")\n'
+        "fail() { printf '%s\\n' \"$*\" >&2; exit 1; }\n"
+        "require_approved_runtime_path() { :; }\n"
+        "timeout() { shift; \"$@\"; }\n"
+        "runuser() { while [[ \"$#\" -gt 0 && \"$1\" != \"--\" ]]; do shift; done; shift; \"$@\"; }\n"
+        + functions
+        + r'''
+load_effective_paths "$4"
+printf '%s\n' "${UNIT_MODEL_ROOT}" "${UNIT_STATE_DIR}" "${UNIT_MEDIA_DIR}" \
+    "${UNIT_LOG_FILE}" "${HEALTH_URL}" "${MCP_URL}"
+'''
+    )
+
+
+def test_effective_settings_come_from_one_python_start(tmp_path):
+    """The installer and preflight read paths and probe URLs together."""
+    app_home = tmp_path / "app"
+    runtime = tmp_path / "release"
+    (runtime / ".venv" / "bin").mkdir(parents=True)
+    app_home.mkdir()
+    python = runtime / ".venv" / "bin" / "python"
+    python.write_text(f'#!/bin/sh\nexec "{sys.executable}" "$@"\n')
+    python.chmod(0o755)
+    imago = runtime / ".venv" / "bin" / "imago"
+    imago.write_text("#!/bin/sh\nexit 1\n")
+    imago.chmod(0o755)
+    config = app_home / "imago.toml"
+    config.write_text(
+        (ROOT / "imago.toml").read_text()
+        + '\nlog-file = "logs/imago.log"\n'
+    )
+
+    result = subprocess.run(
+        [
+            "bash", "-c", _settings_harness(INSTALLER.read_text()), "settings",
+            str(app_home), str(config), str(ROOT / "backend"), str(runtime),
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+    assert result.stdout.splitlines() == [
+        "/data/ComfyUI/models",
+        str(app_home / "state"),
+        str(app_home / "media"),
+        str(app_home / "logs" / "imago.log"),
+        "http://127.0.0.1:8787/health",
+        "http://127.0.0.1:8790/mcp",
+    ]
+
+
+def test_uv_pin_lives_in_pyproject_and_is_enforced_on_every_install(tmp_path):
+    import tomllib
+
+    pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text())
+    assert pyproject["tool"]["uv"]["required-version"] == "==0.12.3"
+    script = INSTALLER.read_text()
+    assert "0.12.3" not in script
+    assert "UV_VERSION:-" not in script
+
+    checker = script[
+        script.index("uv_is_required_version() {") :
+        script.index("# Every install enforces the pin")
+    ]
+    for reported, accepted in (
+        ("uv 0.12.3", True),
+        ("uv 0.12.3 (x86_64-unknown-linux-gnu)", True),
+        ("uv 0.12.30", False),
+        ("uv 0.11.0 (abc 2026-01-01)", False),
+    ):
+        fake = tmp_path / "uv"
+        fake.write_text(f"#!/bin/sh\nprintf '%s\\n' '{reported}'\n")
+        fake.chmod(0o755)
+        result = subprocess.run(
+            [
+                "bash", "-c",
+                'UV_VERSION="0.12.3"\n' + checker + 'uv_is_required_version "$1"\n',
+                "uv-contract", str(fake),
+            ],
+        )
+        assert (result.returncode == 0) is accepted, reported

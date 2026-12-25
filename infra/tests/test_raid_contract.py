@@ -1178,17 +1178,9 @@ class RaidContractTests(unittest.TestCase):
         self.assertNotRegex(IMAGO_TASKS, r"(?m)^\s+version:")
         self.assertIn("install-imago-service.sh", IMAGO_TASKS)
         self.assertNotIn(b"\r", IMAGO_INSTALLER_PATH.read_bytes())
-        self.assertIn(
-            'UV_VERSION: "{{ imago_uv_version }}"', IMAGO_TASKS
-        )
-        self.assertIn(
-            'UV_INSTALLER_SHA256: "{{ imago_uv_installer_sha256 }}"',
-            IMAGO_TASKS,
-        )
-        self.assertIn(
-            "a7e3924ea1cd06bf1518c577d635c624ae2e2db030e0fc8ff8cf426224384e17",
-            PLAYBOOK,
-        )
+        # The installer reads the uv pin from app/pyproject.toml itself.
+        self.assertNotIn("UV_VERSION", IMAGO_TASKS)
+        self.assertNotIn("uv_version", PLAYBOOK)
         self.assertIn("imago.service", IMAGO_TASKS)
         self.assertIn('SERVICE_NAME="imago"', IMAGO_INSTALLER)
         self.assertIn(

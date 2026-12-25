@@ -776,7 +776,8 @@ is absent from the committed subset.
 ## Self-hosted backup and drafts
 
 Run `imago --config FILE --backup DIR` to snapshot configuration, recipes,
-favorites, queue databases, managed reference images and favorited originals.
+favorites, workflow templates, idle and theme progress, queue databases,
+managed reference images and favorited originals.
 SQLite uses its backup API, so the service can stay running. The destination
 must be empty and separate from state/configuration; it and its contents are
 private to the backup owner. Copy it to independent storage; deployment rollback
@@ -1249,7 +1250,6 @@ The public CLI has generation, inspection, and profile-management forms:
 | `imago --config FILE --show-effective-config` | Print the fully resolved TOML |
 | `imago --config FILE --check-source-drained` | Print `{"empty": bool, "instance_id": str}` for the running source service: empty when it has no pending, queued, running, or unindexed work; exits non-zero when it cannot tell. Installed nodes run it as `/usr/local/libexec/imago-service --check-source-drained` |
 | `imago --config FILE --apply-profile NAME` | Apply or switch to the latest named profile |
-| `imago --config FILE --upgrade-profile` | Upgrade the pinned profile revision |
 
 Generation always requires `--config FILE`; only recipe generation does not.
 All model, sampling, resolution, stage, output, batch, queue, and logging
@@ -1427,9 +1427,9 @@ idle-prompt-seed = "random"
 media-dir = "/data/imago/media"
 ```
 
-Idle generation uses the 12 positive templates from
-`huangyingting/t2i/prompts/support/wildcards/seductive/prompt.md` and their
-20 wildcard catalogs, bundled in `backend/imago/idle_prompt_data/seductive/`.
+Idle generation uses the 12 positive templates and 20 wildcard catalogs of
+the upstream set that `backend/imago/idle_prompt_data/seductive/SOURCE.json`
+records, bundled in that directory.
 Explicit entries are excluded from the imported catalogs. Each template is
 equally likely; `{a|b}` choices and `__seductive/name__` wildcards are expanded
 locally. The upstream directory has no `camera.txt`, so its camera clauses are
@@ -1507,7 +1507,6 @@ profiles after installing the new code:
 ```bash
 sudo deploy/install-imago-service.sh --pipeline balanced
 sudo deploy/install-imago-service.sh --pipeline maximum-detail
-sudo deploy/install-imago-service.sh --upgrade-profile
 ```
 
 The installer does not configure reference modes; set `reference-mode` and
@@ -1534,9 +1533,9 @@ enabled, an MCP initialize request before deployment is accepted. A startup
 or health failure atomically restores the previous
 release, service assets, configuration, and queue checkpoints. The service
 uses only the release selected by `current`.
-The previous web assets are retained in the staged release long enough for an
-already-open Studio tab to load its hashed bundle; the process instance change
-then makes the tab reload.
+The release holds exactly the source tree's Studio build; earlier releases'
+hashed web assets are not carried forward. The process instance change makes
+an already-open Studio tab reload.
 The rollback snapshot and transaction phase are flushed before cutover; if the
 installer or host is interrupted, its next invocation restores that snapshot
 before attempting another deployment.
@@ -1548,8 +1547,8 @@ service restart storm. A soft `Wants=`/`After=` dependency lets systemd finish
 the initial `data.mount` attempt before preflight runs, without preventing
 recovery when the disk appears late. Preflight waits for cloud-init to finish
 editing `fstab`; after a mount failure it re-probes the configured block device
-to restore missing udev filesystem links, reloads generated mount units, and
-retries `data.mount`. It initializes headless GPUs with `nvidia-smi`, loads
+to restore missing udev filesystem links and retries `data.mount`; it never
+reloads systemd from inside the service's own start job. It initializes headless GPUs with `nvidia-smi`, loads
 NVIDIA Unified Virtual Memory, and verifies CUDA through the installed PyTorch.
 The renderer then starts as the service account with `NoNewPrivileges=true`; systemd's
 single native restart policy handles later process failures.
@@ -1565,22 +1564,21 @@ systemctl status data.mount imago
 journalctl -b -u data.mount -u imago
 ```
 
-The installer does not require uv to be installed beforehand. It first reuses,
-in order, an explicit `UV_BIN`, `/data/imago/runtime/bin/uv`, uv from root's `PATH`, or
-the invoking sudo user's `~/.local/bin/uv`. If none exists, it downloads and
-SHA-256 verifies Astral's versioned standalone installer, then runs it as
-the service account with `UV_UNMANAGED_INSTALL=/data/imago/runtime/bin` and
-`UV_NO_MODIFY_PATH=1`. This avoids root-owned uv state and does not alter shell
-profiles. Clean bootstrap requires `curl` or `wget`; later redeployments reuse
-the application-local binary and can run without downloading uv again. The
-bootstrap defaults to uv 0.12.3. A version override must include the reviewed
-installer checksum:
+The uv version is pinned once, by `required-version` in `pyproject.toml`; uv
+refuses to sync the project with any other version, and CI reads the same pin.
+The installer does not require uv to be installed beforehand. On every install
+it reuses, in order, an explicit `UV_BIN`, `/data/imago/runtime/bin/uv`, or uv
+from root's `PATH`, but only when `uv --version` reports the required version.
+Otherwise it downloads and SHA-256 verifies Astral's standalone installer for
+that version, then runs it as the service account with
+`UV_UNMANAGED_INSTALL=/data/imago/runtime/bin` and `UV_NO_MODIFY_PATH=1`. This
+avoids root-owned uv state and does not alter shell profiles. Clean bootstrap
+requires `curl` or `wget`; later redeployments reuse the application-local
+binary and can run without downloading uv again. Changing the pin means
+updating `required-version` together with the installer's reviewed checksum.
 
 ```bash
-sudo UV_VERSION=0.12.3 \
-  UV_INSTALLER_SHA256=a7e3924ea1cd06bf1518c577d635c624ae2e2db030e0fc8ff8cf426224384e17 \
-  deploy/install-imago-service.sh
-# Or force a trusted existing executable:
+# Force a trusted existing executable of the required version:
 sudo UV_BIN=/path/to/uv deploy/install-imago-service.sh
 ```
 
@@ -2654,10 +2652,8 @@ profile-revision = 1
 ```
 
 Profiles are pinned: installing newer code does not silently change an
-existing file. `--upgrade-profile` prints the packaged-setting diff, explicitly
-moves the pin to the newest revision, and retains `[pipeline-overrides]`;
-applying a named profile uses its latest revision and clears old overrides unless
-`--keep-pipeline-overrides` is supplied. Effective precedence is packaged
+existing file. Applying a named profile moves the pin to its latest revision
+and clears old overrides unless `--keep-pipeline-overrides` is supplied. Effective precedence is packaged
 service bundle, then `[pipeline-overrides]`, then operational settings; a
 configured `reference-mode` then fixes the settings and LoRAs that mode
 declares. Inspect before generation
