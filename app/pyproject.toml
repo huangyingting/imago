@@ -42,7 +42,6 @@ dev = [
 
 [project.scripts]
 imago = "imago.cli:main"
-imago-analyze = "imago.image_analysis:main"
 
 [build-system]
 requires = ["hatchling"]

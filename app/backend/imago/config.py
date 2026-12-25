@@ -180,7 +180,7 @@ _GROUP_INTROS = {
     ),
     "HTTP service": (
         "The API provides health, runtime status, durable job submission/status, image listing/download, thumbnails, embedded generation data, and deletion.",
-        "The companion MCP endpoint exposes only generation submission and job/image retrieval through the same validated API and durable queues.",
+        "The companion MCP endpoint exposes generation, job and image retrieval, reference uploads, workflow templates and runs, and edit sessions through the same validated API and durable queues.",
         "Submitted jobs run FIFO before the next source/theme item and may override the documented generation parameters without interrupting an active render.",
         "Both listeners deliberately accept only numeric loopback IP addresses; put MCP behind authenticated HTTPS before remote use.",
         "Source service mode requires a positive reconcile-interval so file watching remains active; a finite theme remains available for image management after reaching prompt-count.",
