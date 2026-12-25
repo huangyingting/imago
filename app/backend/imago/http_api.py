@@ -803,6 +803,12 @@ class HandlerCore(BaseHTTPRequestHandler):
             requires=_JOB_SERVICES, store_error=("workflow_run_store_error", "workflow run could not be deleted"),
         ),
         Route(
+            lambda target, parts: len(parts) == 5 and parts[:2] == ["v1", "edit-sessions"] and parts[3] == "turns" and not target.query,
+            lambda h, r: h._delete_edit_session_turn(parts=r.parts),
+            requires=("submitted_jobs",),
+            store_error=("edit_session_store_error", "edit turn could not be deleted"),
+        ),
+        Route(
             lambda target, parts: len(parts) == 3 and parts[:2] == ["v1", "edit-sessions"] and not target.query,
             lambda h, r: h._delete_edit_session(parts=r.parts),
             requires=("submitted_jobs",),

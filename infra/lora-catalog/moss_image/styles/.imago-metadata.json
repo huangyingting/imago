@@ -188,5 +188,11 @@
         }
       }
     }
-  ]
+  ],
+  "translations": {
+    "zh-CN": {
+      "label": "MOSS 风格",
+      "description": "面向 MOSS-Image-SFT 模型的视觉风格 LoRA。"
+    }
+  }
 }

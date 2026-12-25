@@ -1,6 +1,7 @@
 import { Fragment } from "react";
 
 import { Select } from "../../../components/Select";
+import { useI18n } from "../../../i18n";
 import {
   expectedOutputSize,
   loraCollectionsFor,
@@ -32,6 +33,7 @@ interface Props {
 }
 
 export function PipelineControls({ values, options, onChange, onFields, onStage, onBlur, errorFor, text: c }: Props) {
+  const { locale } = useI18n();
   const enhancement = options?.enhancement;
   const bounds = options?.limits.enhancement;
   const backend = options?.model_backends[values.model];
@@ -63,12 +65,14 @@ export function PipelineControls({ values, options, onChange, onFields, onStage,
   const refineSupportsLoras = Boolean(refineBackend && supportsLoras(refineBackend));
   const refineLoraCandidates = refineSupportsLoras
     ? loraCollectionsFor(options?.lora_collections ?? [], refineBackend).flatMap((collection) => {
+        const collectionLabel =
+          collection.translations?.[locale]?.label ?? c(collection.label);
         return collection.items
           .map((item) => ({
             value: item.path,
-            label: item.label,
-            hint: collection.label,
-            group: collection.label,
+            label: item.translations?.[locale]?.label ?? item.label,
+            hint: collectionLabel,
+            group: collectionLabel,
             defaultStrength: item.default_strength,
           }));
       })

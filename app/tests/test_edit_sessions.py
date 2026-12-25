@@ -8,11 +8,12 @@ from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
+import pytest
 from PIL import Image, PngImagePlugin
 
 from imago.http_api import HttpApiServer
 from imago.image_catalog import ImageCatalog
-from imago.jobs import SubmittedJobQueue
+from imago.jobs import JobNotFoundError, SubmittedJobQueue
 from imago.metadata import PNG_KEY, SCHEMA, SCHEMA_VERSION
 from imago.runtime_status import RuntimeStatus
 from imago.workflow_config import WorkflowConfig
@@ -633,3 +634,119 @@ def test_edit_session_masked_turn_attaches_edit_mask_and_preserves_on_retry(tmp_
         assert t1["mask_reference_id"] == mask_ref
         retried_job = queue.get(t1["job_id"])
         assert retried_job.as_json()["request"]["references"]["edit_mask"] == mask_ref
+
+
+def test_delete_edit_turn_cancels_queued_job_reparents_children_and_keeps_indices_unique(
+    tmp_path: Path,
+):
+    cfg = _base_config(tmp_path)
+    source_out = Path(cfg.output_dir)
+    job_out = Path(cfg.job_output_dir)
+    state_dir = tmp_path / "state"
+    source_out.mkdir(parents=True)
+    job_out.mkdir(parents=True)
+    state_dir.mkdir(parents=True)
+
+    catalog = ImageCatalog(source_out, state_dir, job_out)
+    status = RuntimeStatus("serve")
+    queue = SubmittedJobQueue(state_dir / "submitted-jobs.sqlite3")
+
+    with HttpApiServer(
+        "127.0.0.1",
+        0,
+        catalog,
+        status,
+        submitted_jobs=queue,
+        job_config=cfg,
+        backfill_thumbnails=False,
+    ) as api:
+        host, port = api.address
+        base = f"http://{host}:{port}"
+
+        code, up_src = _http_json(
+            f"{base}/v1/edit-references?kind=source",
+            method="POST",
+            raw_bytes=_png_bytes((512, 512), (90, 110, 130)),
+            content_type="image/png",
+        )
+        assert code == 201
+        src_ref = up_src["reference"]["id"]
+
+        code, created = _http_json(
+            f"{base}/v1/edit-sessions",
+            method="POST",
+            payload={"source_reference_id": src_ref, "model": QWEN_MODEL},
+        )
+        assert code == 201
+        sess_id = created["session"]["id"]
+
+        code, t0_body = _http_json(
+            f"{base}/v1/edit-sessions/{sess_id}/turns",
+            method="POST",
+            payload={"instruction": "First edit", "seed": 11},
+        )
+        assert code == 202
+        t0 = t0_body["turn"]
+
+        # Complete turn 0 so turn 1 can branch from it.
+        t0_out = job_out / f"edits/{sess_id}/t0.png"
+        t0_out.parent.mkdir(parents=True, exist_ok=True)
+        t0_out.write_bytes(_png_bytes((512, 512), (120, 80, 70)))
+        claimed = queue.claim_next()
+        assert claimed is not None and claimed.job_id == t0["job_id"]
+        queue.complete(claimed.job_id, [str(t0_out)])
+
+        code, t1_body = _http_json(
+            f"{base}/v1/edit-sessions/{sess_id}/turns",
+            method="POST",
+            payload={"instruction": "Second edit", "parent_turn_id": t0["id"], "seed": 12},
+        )
+        assert code == 202
+        t1 = t1_body["turn"]
+        assert t1["parent_turn_id"] == t0["id"]
+
+        # Deleting queued turn 1 cancels and removes its queued job cleanly.
+        code, after_del_t1 = _http_json(
+            f"{base}/v1/edit-sessions/{sess_id}/turns/{t1['id']}",
+            method="DELETE",
+        )
+        assert code == 200, after_del_t1
+        assert [t["id"] for t in after_del_t1["session"]["turns"]] == [t0["id"]]
+        with pytest.raises(JobNotFoundError):
+            queue.get(t1["job_id"])
+
+        # Submit another child turn from t0, then delete t0 and confirm child re-parents to None.
+        code, t2_body = _http_json(
+            f"{base}/v1/edit-sessions/{sess_id}/turns",
+            method="POST",
+            payload={"instruction": "Third edit", "parent_turn_id": t0["id"], "seed": 13},
+        )
+        assert code == 202
+        t2 = t2_body["turn"]
+        assert t2["index"] == 1
+
+        code, after_del_t0 = _http_json(
+            f"{base}/v1/edit-sessions/{sess_id}/turns/{t0['id']}",
+            method="DELETE",
+        )
+        assert code == 200, after_del_t0
+        remaining = after_del_t0["session"]["turns"]
+        assert [t["id"] for t in remaining] == [t2["id"]]
+        assert remaining[0]["parent_turn_id"] is None
+
+        # Subsequent turns keep strictly higher indices instead of colliding with t2.index.
+        code, t3_body = _http_json(
+            f"{base}/v1/edit-sessions/{sess_id}/turns",
+            method="POST",
+            payload={"instruction": "Fourth edit", "seed": 14},
+        )
+        assert code == 202
+        assert t3_body["turn"]["index"] == 2
+
+        # Deleting a non-existent turn returns 404.
+        code, missing = _http_json(
+            f"{base}/v1/edit-sessions/{sess_id}/turns/nonexistent",
+            method="DELETE",
+        )
+        assert code == 404, missing
+

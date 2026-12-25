@@ -20,6 +20,7 @@ const TOP_GROUPS: ShortcutGroup[] = [
       { keys: ["?"], label: "Open shortcuts help" },
       { keys: ["Esc"], label: "Close dialog or cancel" },
       { keys: ["Ctrl / ⌘", "Enter"], label: "Generate image", combo: true },
+      { keys: ["Enter"], label: "Send chat edit" },
     ],
   },
   {
@@ -63,7 +64,9 @@ function ShortcutList({ items }: { items: ShortcutItem[] }) {
                     +
                   </span>
                 )}
-                <kbd className="shortcuts-kbd">{key}</kbd>
+                <kbd className="shortcuts-kbd">
+                  {key === "Click" ? t("Click") : key}
+                </kbd>
               </span>
             ))}
           </dd>

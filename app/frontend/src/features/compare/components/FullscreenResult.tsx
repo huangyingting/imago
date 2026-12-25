@@ -29,6 +29,7 @@ import type { ComparisonReview, ComparisonRun } from "../../../types/api";
 import {
   type ComparisonViewerMode,
   type SelectedComparisonResult,
+  checkLabel,
   hasBlindOrder,
   localizedPurpose,
   orderedVariants,
@@ -714,7 +715,7 @@ export function FullscreenResult({
                 <div className="comparison-image-viewer__checks">
                   <strong>{t("Checks")}</strong>
                   {(item.checks ?? item.prompt.checks).map((check) => (
-                    <span key={check}>{check}</span>
+                    <span key={check}>{checkLabel(check, locale)}</span>
                   ))}
                 </div>
               )}

@@ -1060,7 +1060,7 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
                     { value: "", label: t("Custom dimensions") },
                     ...sizes.map((preset, index) => ({
                       value: String(index),
-                      label: `${preset.label} (${preset.width}×${preset.height})`,
+                      label: `${serviceLabel(preset.label, locale, t)} (${preset.width}×${preset.height})`,
                     })),
                   ]}
                   onChange={(next) => {

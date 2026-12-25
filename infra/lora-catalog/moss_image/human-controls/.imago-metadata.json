@@ -142,5 +142,12 @@
         }
       }
     }
-  ]
+  ],
+  "translations": {
+    "zh-CN": {
+      "label": "MOSS 人物细节控制",
+      "category": "人物控制",
+      "description": "面向 MOSS-Image-SFT 模型的身材比例、年龄与成人解剖滑块；设为 0 时自动从渲染栈移除。"
+    }
+  }
 }

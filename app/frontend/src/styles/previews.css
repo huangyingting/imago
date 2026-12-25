@@ -279,6 +279,14 @@
   color: var(--hot);
 }
 
+.quality-badge--icon {
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  flex: none;
+}
+
 .quality-badge__tooltip {
   display: flex;
   flex-direction: column;

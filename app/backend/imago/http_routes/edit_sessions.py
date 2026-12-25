@@ -7,6 +7,7 @@ from typing import Any
 
 from ..edit_sessions import (
     create_edit_session,
+    delete_edit_turn,
     promote_edit_turn,
     retry_edit_turn,
     submit_edit_turn,
@@ -155,4 +156,16 @@ class EditSessionRoutes:
             HTTPStatus.NO_CONTENT,
             "application/json",
             0,
+        )
+
+    def _delete_edit_session_turn(self, parts: list[str]) -> None:
+        session = delete_edit_turn(
+            parts[2],
+            parts[4],
+            sessions=self.edit_sessions,
+            submitted_jobs=self.submitted_jobs,
+        )
+        self._json(
+            HTTPStatus.OK,
+            {"session": self.api._edit_session_payload(session, include_turns=True)},
         )

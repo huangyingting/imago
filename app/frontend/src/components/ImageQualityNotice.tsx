@@ -106,11 +106,13 @@ export function ImageQualityNotice({
   quality,
   compact = false,
   badge = false,
+  iconOnly = false,
   label,
 }: {
   quality?: ImageQualityReport | null;
   compact?: boolean;
   badge?: boolean;
+  iconOnly?: boolean;
   label?: string;
 }) {
   const { t } = useI18n();
@@ -148,19 +150,22 @@ export function ImageQualityNotice({
     const accessibleDetail = entries
       .map((entry) => (entry.tip ? `${entry.title} — ${entry.tip}` : entry.title))
       .join(" ");
+    const ariaLabel = `${label ? `${label}: ` : ""}${summaryTitle} — ${accessibleDetail}`;
     return (
       <Tooltip label={tooltipContent} placement="bottom" openOnClick>
         <button
           type="button"
-          className={`quality-badge quality-badge--${tone}`}
-          aria-label={`${label ? `${label}: ` : ""}${accessibleDetail}`}
+          className={`quality-badge quality-badge--${tone} ${iconOnly ? "quality-badge--icon" : ""}`}
+          aria-label={ariaLabel}
         >
           {tone === "info" ? (
-            <Info size={13} aria-hidden="true" />
+            <Info size={iconOnly ? 14 : 13} aria-hidden="true" />
           ) : (
-            <AlertTriangle size={13} aria-hidden="true" />
+            <AlertTriangle size={iconOnly ? 14 : 13} aria-hidden="true" />
           )}
-          <span>{label ? `${label} · ${summaryTitle}` : summaryTitle}</span>
+          {!iconOnly && (
+            <span>{label ? `${label} · ${summaryTitle}` : summaryTitle}</span>
+          )}
         </button>
       </Tooltip>
     );

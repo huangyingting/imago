@@ -1375,7 +1375,7 @@ export function ImageDetailDrawer({
                         className="spin"
                         aria-hidden="true"
                       />
-                      {t("Reading this image. It takes about a minute.")}
+                      {t("Reading this image… Runs after any active render.")}
                     </p>
                   ) : descriptionError ? (
                     <>

@@ -1,7 +1,7 @@
 import type { Locale, Translate } from "../../../i18n";
 import { CircleAlert, LoaderCircle } from "lucide-react";
 import type { ComparisonLoraTarget, ComparisonOptions, ComparisonPlan } from "../../../types/api";
-import { type ComparisonLoraDraft, comparisonWarningMessage, configurationBadge, coverageAxisLabel, differenceVariableLabel, formatStrength, localizedPurpose, promptLabel, protocolLabel, targetLabel, visibleComparisonWarnings } from "../domain";
+import { type ComparisonLoraDraft, checkLabel, comparisonWarningMessage, configurationBadge, coverageAxisLabel, differenceVariableLabel, formatStrength, localizedPurpose, promptLabel, protocolLabel, targetLabel, visibleComparisonWarnings } from "../domain";
 import type { ComparisonPlanner } from "../hooks/useComparisonPlanner";
 
 interface ComparisonPreviewPanelProps {
@@ -240,7 +240,9 @@ export function ComparisonPreviewPanel({
                         {(item.checks ?? item.prompt.checks).length > 0 && (
                           <p>
                             <b>{t("Checks")}:</b>{" "}
-                            {(item.checks ?? item.prompt.checks).join(" · ")}
+                            {(item.checks ?? item.prompt.checks)
+                              .map((check) => checkLabel(check, locale))
+                              .join(" · ")}
                           </p>
                         )}
                         <p>

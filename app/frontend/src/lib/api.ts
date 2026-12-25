@@ -987,6 +987,17 @@ export const api = {
     );
   },
 
+  deleteEditTurn(
+    sessionId: string,
+    turnId: string,
+    signal?: AbortSignal,
+  ): Promise<EditSessionResponse> {
+    return requestJson(
+      `/v1/edit-sessions/${encodeURIComponent(sessionId)}/turns/${encodeURIComponent(turnId)}`,
+      { method: "DELETE", signal },
+    );
+  },
+
   regionCapabilities(
     signal?: AbortSignal,
   ): Promise<RegionCapabilitiesResponse> {

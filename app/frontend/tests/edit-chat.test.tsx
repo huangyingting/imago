@@ -265,9 +265,10 @@ describe("EditView conversational editing", () => {
     });
 
     expect(promoteSpy).toHaveBeenCalledWith("sess-1", "turn-2", {});
-    expect(harness.container.textContent).toContain("4K Ready");
+    const readyButton = findButton(harness.container, "4K Ready");
+    expect(readyButton).toBeDefined();
     await harness.act(() => {
-      findButton(harness.container, "4K Ready").click();
+      readyButton.click();
     });
     expect(harness.container.textContent).toContain("4K final image is ready.");
 
@@ -723,6 +724,104 @@ describe("EditView conversational editing", () => {
     });
     expect(submitSpy).toHaveBeenCalledTimes(1);
     expect(submitSpy.mock.calls[0][1].reference_resolution).toBe(2048);
+
+    harness.unmount();
+  });
+
+  it("sends on Enter, preserves Shift+Enter and IME composition, and confirms per-turn deletion", async () => {
+    const turn1 = makeTurn();
+    const initial = makeSession({ turns: [turn1] });
+    const afterDelete = makeSession({ turns: [] });
+    vi.spyOn(api, "defaults").mockResolvedValue(makeDefaults());
+    vi.spyOn(api, "workflowTemplates").mockRejectedValue(new Error("optional"));
+    vi.spyOn(api, "editSessions").mockResolvedValue({ sessions: [initial] });
+    vi.spyOn(api, "editSession").mockResolvedValue({ session: initial });
+    const submitSpy = vi.spyOn(api, "submitEditTurn").mockResolvedValue({
+      session: initial,
+      turn: turn1,
+    });
+    const deleteTurnSpy = vi
+      .spyOn(api, "deleteEditTurn")
+      .mockResolvedValue({ session: afterDelete });
+
+    const harness = render(
+      <EditView
+        jobsVersion={0}
+        launch={null}
+        onLaunchHandled={() => {}}
+        onOpenGallery={() => {}}
+        onNotify={() => {}}
+      />,
+    );
+    await harness.act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const textarea = harness.container.querySelector(
+      ".edit-composer__input",
+    ) as HTMLTextAreaElement;
+    await harness.act(() => {
+      setTextareaValue(textarea, "Softer shadows");
+    });
+
+    // Shift+Enter inserts newline without submitting
+    await harness.act(() => {
+      textarea.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Enter",
+          shiftKey: true,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    expect(submitSpy).not.toHaveBeenCalled();
+
+    // IME composition Enter does not submit
+    await harness.act(() => {
+      const imeEvent = new KeyboardEvent("keydown", {
+        key: "Enter",
+        bubbles: true,
+        cancelable: true,
+      });
+      Object.defineProperty(imeEvent, "isComposing", { value: true });
+      textarea.dispatchEvent(imeEvent);
+    });
+    expect(submitSpy).not.toHaveBeenCalled();
+
+    // Plain Enter submits the edit
+    await harness.act(async () => {
+      textarea.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Enter",
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+      await Promise.resolve();
+    });
+    expect(submitSpy).toHaveBeenCalledTimes(1);
+    expect(submitSpy.mock.calls[0][1].instruction).toBe("Softer shadows");
+
+    // Per-turn 2-click delete confirmation
+    const stageDeleteBtn = harness.container.querySelector<HTMLButtonElement>(
+      ".edit-stage__delete-btn",
+    );
+    expect(stageDeleteBtn).not.toBeNull();
+    await harness.act(() => {
+      stageDeleteBtn!.click();
+    });
+    expect(deleteTurnSpy).not.toHaveBeenCalled();
+    const confirmDeleteBtn = harness.container.querySelector<HTMLButtonElement>(
+      ".edit-stage__delete-confirm",
+    );
+    expect(confirmDeleteBtn).not.toBeNull();
+    await harness.act(async () => {
+      confirmDeleteBtn!.click();
+      await Promise.resolve();
+    });
+    expect(deleteTurnSpy).toHaveBeenCalledWith("sess-1", "turn-1");
 
     harness.unmount();
   });

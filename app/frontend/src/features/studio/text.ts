@@ -46,7 +46,7 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Portrait filmic skin + 1x clarity": "人像电影肤质 + 1× 清晰精修",
   "Soft filmic portrait skin with clean 1x clarity refinement (~26s).": "柔和电影感人像肤质，叠加干净的 1× 清晰精修（约 26 秒）。",
   "SuperScale 1x · Clean clarity refiner": "SuperScale 1× · 纯净清晰精修",
-  "Clean 1x micro-clarity refiner (~1.7s at 4K) without skin spots or grid artifacts.": "干净的 1× 清晰度精修模型（4K 约 0.6 秒），不起斑无网格。",
+  "Clean 1x micro-clarity refiner (~0.6s at 4K) without skin spots or grid artifacts.": "干净的 1× 清晰度精修模型（4K 约 0.6 秒），不起斑无网格。",
   "Portrait crisp detail": "人像高清细节",
   "Dedicated portrait model for crisp lashes, hair, and fine pores (~25s).": "专用人像模型，睫毛、发丝与毛孔清晰无条纹（约 25 秒）。",
   "Clean HQ photography": "纯净高清摄影",
@@ -436,6 +436,9 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Removes the faint 2px Nyquist lattice some VAE decoders leave before upscaling, without softening real detail.":
     "在放大前消除部分 VAE 解码留下的 2px 细微网格，不软化真实细节。",
   "Automatic tonal correction": "自动明暗与白平衡",
+  "Expands a short prompt into the model's own structured caption, or an edit instruction when references are attached, before encoding.":
+    "在编码前将简短提示词扩展为模型专属的结构化描述；附带参考图时则改写为编辑指令。",
+  Remove: "移除",
   "Collapse all": "全部收起",
   "Expand all": "全部展开",
   Image: "图像",

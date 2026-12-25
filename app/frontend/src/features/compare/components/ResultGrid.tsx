@@ -10,6 +10,7 @@ import type {
   ComparisonVariant,
 } from "../../../types/api";
 import {
+  checkLabel,
   hasBlindOrder,
   localizedPurpose,
   orderedVariants,
@@ -134,7 +135,7 @@ export const ResultGrid = memo(function ResultGrid({
                         {(item.checks ?? item.prompt.checks).length > 0 && (
                           <div className="comparison-grid__checks">
                             {(item.checks ?? item.prompt.checks).map((check) => (
-                              <span key={check}>{check}</span>
+                              <span key={check}>{checkLabel(check, locale)}</span>
                             ))}
                           </div>
                         )}

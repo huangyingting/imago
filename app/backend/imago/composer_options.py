@@ -125,7 +125,7 @@ _UPSCALE_MODEL_PRESENTATION = {
     "1x-SuperScale_RPLKSR_S.safetensors": {
         "label": "SuperScale 1x · Clean clarity refiner",
         "description": (
-            "Clean 1x micro-clarity refiner (~1.7s at 4K) without skin spots "
+            "Clean 1x micro-clarity refiner (~0.6s at 4K) without skin spots "
             "or grid artifacts."
         ),
     },

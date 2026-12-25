@@ -10,20 +10,25 @@ if TYPE_CHECKING:
     from .backends.base import ResolutionPolicy
 
 
+_ASPECT_RATIO_SPECS: tuple[tuple[str, str, int, int], ...] = (
+    ("1:1", "Square", 1, 1),
+    ("2:3", "Portrait Photo", 2, 3),
+    ("3:2", "Photo", 3, 2),
+    ("3:4", "Portrait Standard", 3, 4),
+    ("4:3", "Standard", 4, 3),
+    ("4:5", "Portrait Social", 4, 5),
+    ("5:4", "Social", 5, 4),
+    ("3:5", "Tall Portrait", 3, 5),
+    ("5:3", "Wide Photo", 5, 3),
+    ("9:16", "Portrait Widescreen", 9, 16),
+    ("16:9", "Widescreen", 16, 9),
+    ("9:21", "Portrait Ultrawide", 9, 21),
+    ("21:9", "Ultrawide", 21, 9),
+)
+
 ASPECT_RATIOS = {
-    "1:1 (Square)": (1, 1),
-    "2:3 (Portrait Photo)": (2, 3),
-    "3:2 (Photo)": (3, 2),
-    "3:4 (Portrait Standard)": (3, 4),
-    "4:3 (Standard)": (4, 3),
-    "4:5 (Portrait Social)": (4, 5),
-    "5:4 (Social)": (5, 4),
-    "3:5 (Tall Portrait)": (3, 5),
-    "5:3 (Wide Photo)": (5, 3),
-    "9:16 (Portrait Widescreen)": (9, 16),
-    "16:9 (Widescreen)": (16, 9),
-    "9:21 (Portrait Ultrawide)": (9, 21),
-    "21:9 (Ultrawide)": (21, 9),
+    f"{ratio} ({name})": (width_ratio, height_ratio)
+    for ratio, name, width_ratio, height_ratio in _ASPECT_RATIO_SPECS
 }
 
 #: The composer offers a fixed long side rather than a pixel budget, so every
@@ -240,13 +245,12 @@ def _snap(value: float, multiple: int) -> int:
 def _framings(dimensions: Callable[[str], tuple[int, int]]) -> list[dict[str, object]]:
     """Every offered framing in catalogue order, sized by ``dimensions``."""
     presets: list[dict[str, object]] = []
-    for label, (width_ratio, height_ratio) in ASPECT_RATIOS.items():
-        ratio, _, name = label.partition(" ")
+    for ratio, name, width_ratio, height_ratio in _ASPECT_RATIO_SPECS:
         width, height = dimensions(ratio)
         presets.append(
             {
                 "ratio": ratio,
-                "label": name.strip("()") or ratio,
+                "label": name or ratio,
                 "width": width,
                 "height": height,
                 "orientation": (

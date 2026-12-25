@@ -175,6 +175,8 @@ export function EditView({
   const [uploadingExtra, setUploadingExtra] = useState(false);
   const [sendingTurn, setSendingTurn] = useState(false);
   const [promotingTurnId, setPromotingTurnId] = useState<string | null>(null);
+  const [deletingTurnId, setDeletingTurnId] = useState<string | null>(null);
+  const [confirmDeleteTurnId, setConfirmDeleteTurnId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [composerError, setComposerError] = useState<string | null>(null);
 
@@ -497,6 +499,37 @@ export function EditView({
       });
     } finally {
       setPromotingTurnId(null);
+    }
+  };
+
+  const handleDeleteTurn = async (turn: EditSessionTurn) => {
+    if (!activeSession || deletingTurnId) return;
+    setDeletingTurnId(turn.id);
+    try {
+      const remainingBefore = turns.filter((item) => item.id !== turn.id);
+      const deletedIdx = turns.findIndex((item) => item.id === turn.id);
+      const response = await api.deleteEditTurn(activeSession.id, turn.id);
+      setConfirmDeleteTurnId(null);
+      upsertSession(response.session);
+      if (selectedTurnId === turn.id) {
+        const fallback =
+          remainingBefore[Math.max(0, deletedIdx - 1)] ??
+          remainingBefore[0] ??
+          null;
+        setSelectedTurnId(fallback ? fallback.id : null);
+      }
+      if (replyParentTurnId === turn.id) {
+        setReplyParentTurnId(undefined);
+      }
+      onNotify({ tone: "info", title: t("Turn deleted") });
+    } catch (error) {
+      onNotify({
+        tone: "error",
+        title: t("Could not delete turn"),
+        description: errorMessage(error, locale),
+      });
+    } finally {
+      setDeletingTurnId(null);
     }
   };
 
@@ -839,6 +872,8 @@ export function EditView({
             onPromotePresetChange={setPromotePreset}
             promoting={promotingTurnId === selectedTurnId}
             onPromoteTurn={(turn) => void handlePromoteTurn(turn)}
+            deletingTurn={deletingTurnId === selectedTurnId}
+            onDeleteTurn={(turn) => void handleDeleteTurn(turn)}
             onOpenRedraw={(image, initialPrompt) =>
               setRedrawState({ image, prompt: initialPrompt })
             }
@@ -1073,6 +1108,29 @@ export function EditView({
                                 </button>
                               </Tooltip>
                             )}
+                          {confirmDeleteTurnId === turn.id ? (
+                            <button
+                              type="button"
+                              className="button button--danger button--small edit-turn__delete-confirm"
+                              disabled={deletingTurnId === turn.id}
+                              onBlur={() => setConfirmDeleteTurnId(null)}
+                              onClick={() => void handleDeleteTurn(turn)}
+                            >
+                              {t("Delete")}
+                            </button>
+                          ) : (
+                            <Tooltip label={t("Delete turn")} placement="top">
+                              <button
+                                type="button"
+                                className="edit-turn__icon-btn edit-turn__icon-btn--danger"
+                                aria-label={t("Delete turn")}
+                                disabled={deletingTurnId === turn.id}
+                                onClick={() => setConfirmDeleteTurnId(turn.id)}
+                              >
+                                <Trash2 size={13} aria-hidden="true" />
+                              </button>
+                            </Tooltip>
+                          )}
                         </div>
                       </div>
 
@@ -1251,9 +1309,12 @@ export function EditView({
                 value={instruction}
                 onChange={(event) => setInstruction(event.target.value)}
                 onKeyDown={(event) => {
+                  if (event.nativeEvent.isComposing || event.keyCode === 229) {
+                    return;
+                  }
                   if (
                     event.key === "Enter" &&
-                    (event.metaKey || event.ctrlKey)
+                    (!event.shiftKey || event.metaKey || event.ctrlKey)
                   ) {
                     event.preventDefault();
                     void submitInstruction(instruction);
@@ -1325,18 +1386,23 @@ export function EditView({
                   </Tooltip>
                 </div>
 
-                <button
-                  type="submit"
-                  className="button button--primary button--small"
-                  disabled={sendingTurn || !instruction.trim()}
+                <Tooltip
+                  label={t("Enter to send · Shift+Enter for newline")}
+                  placement="top"
                 >
-                  {sendingTurn ? (
-                    <LoaderCircle size={14} className="spin" aria-hidden="true" />
-                  ) : (
-                    <Send size={14} aria-hidden="true" />
-                  )}
-                  <span>{sendingTurn ? t("Sending…") : t("Send edit")}</span>
-                </button>
+                  <button
+                    type="submit"
+                    className="button button--primary button--small"
+                    disabled={sendingTurn || !instruction.trim()}
+                  >
+                    {sendingTurn ? (
+                      <LoaderCircle size={14} className="spin" aria-hidden="true" />
+                    ) : (
+                      <Send size={14} aria-hidden="true" />
+                    )}
+                    <span>{sendingTurn ? t("Sending…") : t("Send edit")}</span>
+                  </button>
+                </Tooltip>
               </div>
             </form>
           </section>

@@ -109,9 +109,17 @@ export function createLocalizedLoraCatalog(
     const translation = collection.translations?.[locale];
     const localizedCollection = {
       ...collection,
-      label: translation?.label ?? collection.label,
-      category: translation?.category ?? collection.category,
-      description: translation?.description ?? collection.description,
+      label: translation?.label ?? composerText(locale, collection.label),
+      category:
+        translation?.category ??
+        (collection.category
+          ? composerText(locale, collection.category)
+          : undefined),
+      description:
+        translation?.description ??
+        (collection.description
+          ? composerText(locale, collection.description)
+          : undefined),
     };
     return collection.items.map((item) => {
       const localized = localizedLoraItem(item, locale, translation?.guidance);

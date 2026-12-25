@@ -1,5 +1,4 @@
 import {
-  ChevronDown,
   Columns2,
   Download,
   ExternalLink,
@@ -12,6 +11,7 @@ import {
   RotateCcw,
   ScanFace,
   Sparkles,
+  Trash2,
   Wand2,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -52,6 +52,8 @@ interface EditCompareStageProps {
   onPromotePresetChange: (preset: string) => void;
   promoting: boolean;
   onPromoteTurn: (turn: EditSessionTurn) => void;
+  deletingTurn?: boolean;
+  onDeleteTurn?: (turn: EditSessionTurn) => void;
   onOpenRedraw: (image: ImageRecord, initialPrompt?: string) => void;
   onOpenGallery: (outputPath: string) => void;
   onSendToWorkflow?: (imageId: string) => void;
@@ -70,6 +72,8 @@ export function EditCompareStage({
   onPromotePresetChange,
   promoting,
   onPromoteTurn,
+  deletingTurn = false,
+  onDeleteTurn,
   onOpenRedraw,
   onOpenGallery,
   onSendToWorkflow,
@@ -79,6 +83,7 @@ export function EditCompareStage({
   const [compareTarget, setCompareTarget] = useState<CompareTarget>("original");
   const [splitPercent, setSplitPercent] = useState(50);
   const [promoteOpen, setPromoteOpen] = useState(false);
+  const [confirmDeleteTurn, setConfirmDeleteTurn] = useState(false);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const promoteRef = useRef<HTMLDivElement | null>(null);
   const draggingSplitRef = useRef(false);
@@ -138,6 +143,7 @@ export function EditCompareStage({
 
   useEffect(() => {
     setPromoteOpen(false);
+    setConfirmDeleteTurn(false);
   }, [selectedTurnId, session.id]);
 
   useEffect(() => {
@@ -329,6 +335,32 @@ export function EditCompareStage({
     toggleQuickZoom({ x: event.clientX, y: event.clientY });
   };
 
+  const showPromoteAction = Boolean(
+    selectedTurn && (canPromote || promotedOutput || latestPromoted),
+  );
+  const promoteBusy =
+    promoting ||
+    latestPromoted?.state === "queued" ||
+    latestPromoted?.state === "running";
+  const promoteFailed = latestPromoted?.state === "failed" && !promotedOutput;
+  const promoteAriaLabel = promotedOutput
+    ? t("4K Ready")
+    : promoting
+      ? t("Queueing 4K…")
+      : latestPromoted?.state === "running"
+        ? t("4K Upscaling…")
+        : latestPromoted?.state === "queued"
+          ? t("4K Queued")
+          : promoteFailed
+            ? t("4K Failed")
+            : t("Finish 4K");
+  const promoteTooltipLabel = promotedOutput
+    ? t("4K final image is ready.")
+    : promoteBusy
+      ? promoteAriaLabel
+      : t("Happy with this edit? Finish this turn in 4K.");
+  const hasPrimaryRightControls = showPromoteAction || canCompare;
+
   return (
     <div className="edit-stage">
       <div className="edit-stage__toolbar">
@@ -336,14 +368,14 @@ export function EditCompareStage({
           <Tooltip label={t("Toggle sessions")} placement="bottom">
             <button
               type="button"
-              className={`edit-stage__sessions-btn ${sidebarOpen ? "is-active" : ""}`}
+              className={`icon-button edit-stage__sessions-btn ${sidebarOpen ? "is-active" : ""}`}
               aria-expanded={sidebarOpen}
               aria-label={t("Toggle sessions")}
               onClick={onToggleSidebar}
             >
               <PanelLeft size={15} aria-hidden="true" />
               {sessionCount > 0 && (
-                <span className="edit-stage__sessions-count">{sessionCount}</span>
+                <span className="edit-stage__corner-badge">{sessionCount}</span>
               )}
             </button>
           </Tooltip>
@@ -362,83 +394,47 @@ export function EditCompareStage({
               {session.source_width}×{session.source_height}
             </span>
           )}
-          {selectedTurn && selectedTurn.draft && !promotedOutput && (
-            <span className="workflow-status-pill workflow-status-pill--draft">
-              {t("Base draft")}
-            </span>
-          )}
-          {latestPromoted && (
-            <span
-              className={`workflow-status-pill workflow-status-pill--${
-                latestPromoted.state === "succeeded"
-                  ? "ok"
-                  : latestPromoted.state === "failed"
-                    ? "err"
-                    : "live"
-              }`}
-            >
-              {latestPromoted.state === "succeeded"
-                ? t("4K Ready")
-                : latestPromoted.state === "running"
-                  ? t("4K Upscaling…")
-                  : latestPromoted.state === "queued"
-                    ? t("4K Queued")
-                    : t("4K Failed")}
-            </span>
-          )}
           {baseInfoNote && (
             <Tooltip label={baseInfoNote.detail} placement="bottom" openOnClick>
               <button
                 type="button"
-                className="edit-stage__info-pill"
-                aria-label={baseInfoNote.detail}
+                className="edit-stage__status-icon edit-stage__status-icon--info"
+                aria-label={`${baseInfoNote.shortLabel}: ${baseInfoNote.detail}`}
               >
-                <Info size={13} aria-hidden="true" />
-                <span>{baseInfoNote.shortLabel}</span>
+                <Info size={14} aria-hidden="true" />
               </button>
             </Tooltip>
           )}
           {session.source_quality && (
-            <ImageQualityNotice badge quality={session.source_quality} />
+            <ImageQualityNotice badge iconOnly quality={session.source_quality} />
           )}
         </div>
 
         <div className="edit-stage__toolbar-right">
-          {selectedTurn && (canPromote || promotedOutput) && (
+          {showPromoteAction && selectedTurn && (
             <div className="edit-stage__promote-wrap" ref={promoteRef}>
-              <Tooltip
-                label={
-                  promotedOutput
-                    ? t("4K final image is ready.")
-                    : t("Happy with this edit? Finish this turn in 4K.")
-                }
-                placement="bottom"
-              >
+              <Tooltip label={promoteTooltipLabel} placement="bottom">
                 <button
                   type="button"
-                  className={`button button--small ${
+                  className={`icon-button edit-stage__promote-btn ${
                     promotedOutput
-                      ? "button--secondary edit-stage__promote-ready-btn"
-                      : "button--primary"
+                      ? "is-ready"
+                      : promoteFailed
+                        ? "is-error"
+                        : "is-accent"
                   } ${promoteOpen ? "is-active" : ""}`}
+                  aria-label={promoteAriaLabel}
                   aria-expanded={promoteOpen}
                   aria-haspopup="dialog"
                   disabled={promoting}
                   onClick={() => setPromoteOpen((prev) => !prev)}
                 >
-                  {promoting ? (
-                    <LoaderCircle size={13} className="spin" aria-hidden="true" />
+                  {promoteBusy ? (
+                    <LoaderCircle size={15} className="spin" aria-hidden="true" />
                   ) : (
-                    <Sparkles size={13} aria-hidden="true" />
+                    <Sparkles size={15} aria-hidden="true" />
                   )}
-                  <span>
-                    {promotedOutput
-                      ? t("4K Ready")
-                      : promoting
-                        ? t("Queueing 4K…")
-                        : t("Finish 4K")}
-                  </span>
-                  <ChevronDown size={12} aria-hidden="true" />
+                  <span className="edit-stage__corner-badge">4K</span>
                 </button>
               </Tooltip>
 
@@ -509,13 +505,13 @@ export function EditCompareStage({
                       <button
                         type="button"
                         className="button button--primary button--small edit-stage__promote-submit"
-                        disabled={promoting}
+                        disabled={promoting || !canPromote}
                         onClick={() => {
                           setPromoteOpen(false);
                           onPromoteTurn(selectedTurn);
                         }}
                       >
-                        {promoting ? (
+                        {promoteBusy ? (
                           <LoaderCircle
                             size={14}
                             className="spin"
@@ -525,7 +521,7 @@ export function EditCompareStage({
                           <Sparkles size={14} aria-hidden="true" />
                         )}
                         <span>
-                          {promoting ? t("Queueing 4K…") : t("Finish in 4K")}
+                          {promoteBusy ? promoteAriaLabel : t("Finish in 4K")}
                         </span>
                       </button>
                     </>
@@ -540,12 +536,12 @@ export function EditCompareStage({
               <Tooltip label={t("Compare")} placement="bottom">
                 <button
                   type="button"
-                  className={`button button--small ${compareMode ? "button--primary" : "button--secondary"}`}
+                  className={`icon-button ${compareMode ? "is-active" : ""}`}
+                  aria-label={t("Compare")}
                   aria-pressed={compareMode}
                   onClick={() => setCompareMode((prev) => !prev)}
                 >
-                  <Columns2 size={14} aria-hidden="true" />
-                  <span>{t("Compare")}</span>
+                  <Columns2 size={15} aria-hidden="true" />
                 </button>
               </Tooltip>
               {compareMode && parentTurn && (
@@ -559,6 +555,10 @@ export function EditCompareStage({
                 />
               )}
             </div>
+          )}
+
+          {hasPrimaryRightControls && (
+            <span className="edit-stage__toolbar-sep" aria-hidden="true" />
           )}
 
           {activeImageRecord && onSendToWorkflow && (
@@ -614,6 +614,35 @@ export function EditCompareStage({
               <Download size={15} aria-hidden="true" />
             </a>
           </Tooltip>
+
+          {selectedTurn && onDeleteTurn && (
+            confirmDeleteTurn ? (
+              <button
+                type="button"
+                className="button button--danger button--small edit-stage__delete-confirm"
+                disabled={deletingTurn}
+                onBlur={() => setConfirmDeleteTurn(false)}
+                onClick={() => {
+                  setConfirmDeleteTurn(false);
+                  onDeleteTurn(selectedTurn);
+                }}
+              >
+                {t("Delete")}
+              </button>
+            ) : (
+              <Tooltip label={t("Delete turn")} placement="bottom">
+                <button
+                  type="button"
+                  className="icon-button edit-stage__delete-btn"
+                  aria-label={t("Delete turn")}
+                  disabled={deletingTurn}
+                  onClick={() => setConfirmDeleteTurn(true)}
+                >
+                  <Trash2 size={15} aria-hidden="true" />
+                </button>
+              </Tooltip>
+            )
+          )}
         </div>
       </div>
 

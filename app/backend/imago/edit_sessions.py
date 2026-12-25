@@ -28,7 +28,13 @@ from .prompt_tokens import render_prompt_tokens
 from .fields import bool_field, int_field, reference_id_field, text_field, utc_now
 from .image_output import ALPHA_OUTPUT_FORMAT
 from .image_quality import analyze_image_quality
-from .jobs import JobNotFoundError, SubmittedJob, SubmittedJobQueue, promotion_request
+from .jobs import (
+    JobNotCancellableError,
+    JobNotFoundError,
+    SubmittedJob,
+    SubmittedJobQueue,
+    promotion_request,
+)
 from .limits import (
     DEFAULT_EDIT_RESOLUTION,
     MAX_EDIT_RESOLUTION,
@@ -691,7 +697,7 @@ def submit_edit_turn(
             for turn in turns:
                 if turn.get("id") == parent_turn_id:
                     turn["result_reference_id"] = parent_result_reference_id
-        turn_record["index"] = len(turns)
+        turn_record["index"] = max((int(t.get("index", -1)) for t in turns), default=-1) + 1
         turn_record["job_id"] = staged[0].job_id
         return {
             **current,
@@ -820,6 +826,68 @@ def retry_edit_turn(
         base_config=base_config,
         installed_models=installed_models,
     )
+
+
+def delete_edit_turn(
+    session_id: str,
+    turn_id: str,
+    *,
+    sessions: EditSessionStore,
+    submitted_jobs: SubmittedJobQueue,
+) -> dict[str, Any]:
+    """Remove a single edit turn from ``session_id``, cancelling any queued
+    jobs it owns and re-parenting direct child turns to its parent."""
+    session = sessions.get(session_id)
+    initial_target = next((t for t in session["turns"] if t.get("id") == turn_id), None)
+    if initial_target is None:
+        raise EditSessionNotFoundError(f"edit turn not found: {turn_id}")
+
+    def _turn_job_ids(turn: Mapping[str, Any]) -> list[str]:
+        ids: list[str] = []
+        job_id = turn.get("job_id")
+        if isinstance(job_id, str) and job_id:
+            ids.append(job_id)
+        for pid in turn.get("promote_job_ids") or ():
+            if isinstance(pid, str) and pid:
+                ids.append(pid)
+        return ids
+
+    def _cancel_queued(job_ids: Iterable[str]) -> None:
+        for jid in job_ids:
+            try:
+                submitted_jobs.cancel(jid)
+            except (JobNotFoundError, JobNotCancellableError):
+                pass
+
+    _cancel_queued(_turn_job_ids(initial_target))
+    extra_job_ids: list[str] = []
+
+    def _remove(current: dict[str, Any]) -> dict[str, Any]:
+        turns = list(current["turns"])
+        target = next((t for t in turns if t.get("id") == turn_id), None)
+        if target is None:
+            raise EditSessionNotFoundError(f"edit turn not found: {turn_id}")
+        extra_job_ids.extend(_turn_job_ids(target))
+        fallback_parent = target.get("parent_turn_id")
+        remaining: list[dict[str, Any]] = []
+        for turn in turns:
+            if turn.get("id") == turn_id:
+                continue
+            updated = dict(turn)
+            if updated.get("parent_turn_id") == turn_id:
+                updated["parent_turn_id"] = fallback_parent
+            if updated.get("retried_from_turn_id") == turn_id:
+                updated["retried_from_turn_id"] = None
+            remaining.append(updated)
+        return {
+            **current,
+            "updated_at": utc_now(),
+            "turns": remaining,
+        }
+
+    updated_session = sessions.modify(session_id, _remove)
+    _cancel_queued(extra_job_ids)
+    return updated_session
 
 
 def _turn_chain_depths(raw_turns: Sequence[Mapping[str, Any]]) -> dict[str, int]:
