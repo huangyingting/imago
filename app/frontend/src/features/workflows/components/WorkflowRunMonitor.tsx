@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
-import { ImageDetailDrawer } from "../../../components/ImageDetailDrawer";
+import { ImageDetailDrawer } from "../../../components/LazyImageDetailDrawer";
 import { serviceLabel, useI18n } from "../../../i18n";
 import { api, errorMessage } from "../../../lib/api";
 import { formatDate } from "../../../lib/format";

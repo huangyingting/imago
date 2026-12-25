@@ -10,7 +10,7 @@ import {
 } from "lucide-react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { ImageDetailDrawer } from "../../../components/ImageDetailDrawer";
+import { ImageDetailDrawer } from "../../../components/LazyImageDetailDrawer";
 import { Tooltip } from "../../../components/Tooltip";
 import type { NotificationInput } from "../../../hooks/useNotifications";
 import { type MessageKey, useI18n } from "../../../i18n";
@@ -25,7 +25,8 @@ import {
   thumbnailSrcSet,
   thumbnailUrl,
 } from "../../../lib/images";
-import type { ImageRecord, Job, ServiceStatus } from "../../../types/api";
+import type { ImageRecord, Job } from "../../../types/api";
+import type { StudioStatus } from "../domain/studioStatus";
 import type { GalleryUpdate } from "../../../views/GalleryView";
 
 const FEED_LIMIT = 24;
@@ -43,9 +44,8 @@ function isOwnedBackgroundJob(job: Job): boolean {
 }
 
 interface CreationFeedProps {
-  enabled: boolean;
   acceptedJobs: Job[];
-  status: ServiceStatus | null;
+  status: StudioStatus | null;
   galleryUpdate?: GalleryUpdate;
   onOpenQueue?: () => void;
   onOpenGallery?: (outputPath?: string) => void;
@@ -58,7 +58,6 @@ interface CreationFeedProps {
 }
 
 export const CreationFeed = memo(function CreationFeed({
-  enabled,
   acceptedJobs,
   status,
   galleryUpdate,
@@ -93,7 +92,6 @@ export const CreationFeed = memo(function CreationFeed({
 
   const loadFeed = useCallback(
     async (silent = false) => {
-      if (!enabled) return;
       controllerRef.current?.abort();
       const controller = new AbortController();
       controllerRef.current = controller;
@@ -115,25 +113,24 @@ export const CreationFeed = memo(function CreationFeed({
         }
       }
     },
-    [enabled, savedOnly],
+    [savedOnly],
   );
 
   useEffect(() => {
-    if (!enabled) return;
     void loadFeed(false);
-  }, [enabled, loadFeed]);
+  }, [loadFeed]);
 
   // Refresh silently whenever the live stream reports new or deleted images.
   const updateToken = galleryUpdate?.token ?? 0;
   useEffect(() => {
-    if (!enabled || updateToken === 0) return;
+    if (updateToken === 0) return;
     if (galleryUpdate?.deletedIds.length) {
       const deleted = new Set(galleryUpdate.deletedIds);
       setImages((current) => current.filter((img) => !deleted.has(img.id)));
       setSelectedId((current) => (current && deleted.has(current) ? null : current));
     }
     void loadFeed(true);
-  }, [enabled, updateToken, galleryUpdate?.deletedIds, loadFeed]);
+  }, [updateToken, galleryUpdate?.deletedIds, loadFeed]);
 
   const activeJobs = useMemo(
     () =>
@@ -227,15 +224,11 @@ export const CreationFeed = memo(function CreationFeed({
   }, []);
 
   const hasContent = activeJobs.length > 0 || images.length > 0;
-  const isHeroEmpty = enabled && !loading && !hasContent && !savedOnly;
+  const isHeroEmpty = !loading && !hasContent && !savedOnly;
 
   useEffect(() => {
     onEmptyChange?.(isHeroEmpty);
   }, [isHeroEmpty, onEmptyChange]);
-
-  if (!enabled) {
-    return null;
-  }
 
   return (
     <section className="creation-feed" aria-label={t("Recent creations")}>
@@ -332,9 +325,9 @@ export const CreationFeed = memo(function CreationFeed({
             const eta =
               running &&
               status?.state === "running" &&
-              status.current?.source === "submitted" &&
-              status.eta_seconds != null
-                ? formatDuration(status.eta_seconds, locale)
+              status.source === "submitted" &&
+              status.etaSeconds !== null
+                ? formatDuration(status.etaSeconds, locale)
                 : null;
             const width = job.effective?.params.width ?? job.request.params?.width;
             const height = job.effective?.params.height ?? job.request.params?.height;

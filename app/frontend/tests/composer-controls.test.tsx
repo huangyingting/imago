@@ -384,7 +384,6 @@ async function mount(
   const view = (
     <CreateView
       status={null}
-      statusError={null}
       onAccepted={() => {}}
       onNotify={() => {}}
       {...draftProps}
@@ -2979,6 +2978,7 @@ describe("Composer layout", () => {
       "composer__topbar",
       "composer__canvas",
       "composer__rail",
+      "composer__feed",
     ]);
     expect(composer?.getAttribute("data-inspector-open")).toBe("false");
     expect(recipe?.parentElement).toBe(topbar);

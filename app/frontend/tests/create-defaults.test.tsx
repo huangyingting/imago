@@ -144,7 +144,6 @@ function view(
   return (
     <CreateView
       status={null}
-      statusError={null}
       remix={remix}
       onRemixHandled={onRemixHandled}
       onAccepted={() => {}}
@@ -240,7 +239,7 @@ describe("CreateView defaults", () => {
       const { draft, saveDraft, flushDraft } = useStudioDraft(notify);
       navigate = (next) => { flushDraft(); setShow(next); };
       return show ? <CreateView draft={draft} onDraftChange={saveDraft} onDraftFlush={flushDraft}
-        status={null} statusError={null} onAccepted={accepted} onNotify={notify} /> : null;
+        status={null} onAccepted={accepted} onNotify={notify} /> : null;
     }
     const harness = render(<Studio />);
     await harness.act(async () => { await Promise.resolve(); });

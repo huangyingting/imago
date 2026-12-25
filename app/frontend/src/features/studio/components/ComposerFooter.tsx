@@ -3,7 +3,6 @@ import type { Dispatch, SetStateAction } from "react";
 import type { ImageDescriptionSession } from "../../../components/ImageDescriptionPanel";
 import { SegmentedControl } from "../../../components/SegmentedControl";
 import type { Locale } from "../../../i18n";
-import type { GenerationDraft } from "../../../lib/generation";
 import type { GenerationDefaults, StudioWorkflowDefinition } from "../../../types/api";
 import type { PromptQueuePlan } from "../domain/promptQueue";
 import type { ComposerTextParams } from "../text";
@@ -15,7 +14,6 @@ interface ComposerFooterProps {
   c: (key: string, params?: ComposerTextParams) => string;
   defaults: GenerationDefaults | null;
   descriptionDialog: ImageDescriptionSession & { open: boolean; };
-  draft: GenerationDraft | null;
   draftOnly: boolean;
   inspectorOpen: boolean;
   locale: Locale;

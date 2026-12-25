@@ -24,7 +24,7 @@ import {
 } from "react";
 
 import { GalleryCard } from "../components/GalleryCard";
-import { ImageDetailDrawer } from "../components/ImageDetailDrawer";
+import { ImageDetailDrawer } from "../components/LazyImageDetailDrawer";
 import { SegmentedControl } from "../components/SegmentedControl";
 import { Select } from "../components/Select";
 import { Tooltip } from "../components/Tooltip";

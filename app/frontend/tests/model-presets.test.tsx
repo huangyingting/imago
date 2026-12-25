@@ -91,7 +91,6 @@ async function mountView(options: ComposerOptions, locale: Locale = "en-US") {
   const harness = render(
     <CreateView
       status={null}
-      statusError={null}
       onAccepted={() => {}}
       onNotify={() => {}}
     />,

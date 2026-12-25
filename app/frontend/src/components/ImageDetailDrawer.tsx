@@ -62,7 +62,7 @@ import type {
   ImageRecord,
   StudioWorkflowDefinition,
 } from "../types/api";
-import { RedrawEditorModal } from "../features/redraw/RedrawEditorModal";
+import { RedrawEditorModal } from "../features/redraw/LazyRedrawEditorModal";
 import { LightboxStage, type LightboxStageHandle } from "./LightboxStage";
 import { Modal } from "./Modal";
 import { Tooltip } from "./Tooltip";
@@ -98,7 +98,7 @@ function matchesMobileLightbox(): boolean {
   return window.matchMedia(MOBILE_LIGHTBOX_QUERY).matches;
 }
 
-interface ImageDetailDrawerProps {
+export interface ImageDetailDrawerProps {
   image: ImageRecord;
   items?: readonly ImageRecord[];
   onSelectImage?: (image: ImageRecord) => void;

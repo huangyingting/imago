@@ -11,11 +11,10 @@ import { Tooltip } from "../../../components/Tooltip";
 import type { Locale } from "../../../i18n";
 import { formatBytes } from "../../../lib/format";
 import type {
-  GenerationDraft,
   GenerationField,
   GenerationFormValues,
 } from "../../../lib/generation";
-import type { ComposerOptions, LoraSelection, ReferenceMode, ServiceStatus } from "../../../types/api";
+import type { ComposerOptions, LoraSelection, ReferenceMode } from "../../../types/api";
 import type { LocalizedLoraItem } from "../conditioning/catalog";
 import type { PromptQueuePlan } from "../domain/promptQueue";
 import type { ComposerTextParams } from "../text";
@@ -28,7 +27,6 @@ interface PromptFieldProps {
   c: (key: string, params?: ComposerTextParams) => string;
   /** The selected model's declaration of the active edit mode. */
   editReferenceMode?: ReferenceMode;
-  draft: GenerationDraft | null;
   draftOnly: boolean;
   expanded?: boolean;
   onToggleExpanded?: () => void;
@@ -47,7 +45,6 @@ interface PromptFieldProps {
   setLocalQueueEachLine: Dispatch<SetStateAction<boolean>>;
   setLoraTriggers: (path: string, triggers: string[], triggerDisabled?: boolean) => void;
   setSubmitError: Dispatch<SetStateAction<string | null>>;
-  status: ServiceStatus | null;
   submitting: boolean;
   touch: (field: GenerationField) => void;
   triggerBuckets: { entry: LoraSelection; item: LocalizedLoraItem; }[];
@@ -58,7 +55,6 @@ interface PromptFieldProps {
 export function PromptField({
   c,
   editReferenceMode,
-  draft,
   draftOnly,
   expanded = false,
   onToggleExpanded,
@@ -77,7 +73,6 @@ export function PromptField({
   setLocalQueueEachLine,
   setLoraTriggers,
   setSubmitError,
-  status,
   submitting,
   touch,
   triggerBuckets,

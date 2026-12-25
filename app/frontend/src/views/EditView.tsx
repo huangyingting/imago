@@ -36,7 +36,7 @@ import type {
   ReferenceMode,
 } from "../types/api";
 import { EditCompareStage } from "../features/edit/EditCompareStage";
-import { RedrawEditorModal } from "../features/redraw/RedrawEditorModal";
+import { RedrawEditorModal } from "../features/redraw/LazyRedrawEditorModal";
 import { GalleryPickerModal } from "../features/workflows/components/GalleryPickerModal";
 import { MaskPainterModal } from "../features/workflows/components/MaskPainterModal";
 import {

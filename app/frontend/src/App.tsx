@@ -8,6 +8,8 @@ import {
 } from "react";
 
 import { AppShell } from "./components/AppShell";
+import { preloadImageDetailDrawer } from "./components/LazyImageDetailDrawer";
+import { preloadRedrawEditorModal } from "./features/redraw/LazyRedrawEditorModal";
 import { NotificationCenter } from "./components/NotificationCenter";
 import { QueuePanel } from "./components/QueuePanel";
 import { SideDrawer } from "./components/SideDrawer";
@@ -17,14 +19,13 @@ import { useEventStream } from "./hooks/useEventStream";
 import { useNotifications } from "./hooks/useNotifications";
 import { usePolling } from "./hooks/usePolling";
 import { useStudioDraft } from "./hooks/useStudioDraft";
+import { useOneShot } from "./hooks/useOneShot";
 import { useViewNavigation } from "./hooks/useViewNavigation";
+import { useStudioStatus } from "./features/studio/domain/studioStatus";
 import { useI18n } from "./i18n";
 import { api } from "./lib/api";
 import { reconcileRecentJobs, rememberJob } from "./lib/jobs";
-import type {
-  GenerationRemix,
-  PendingGenerationRemix,
-} from "./lib/generation";
+import type { GenerationRemix } from "./lib/generation";
 import type {
   ImagesEvent,
   Job,
@@ -68,6 +69,9 @@ function prefetchViewsWhenIdle(): () => void {
     void loadWorkflowsView();
     void loadGalleryView();
     void loadCompareView();
+    // A failed chunk load retries when the component is first opened.
+    preloadImageDetailDrawer().catch(() => undefined);
+    preloadRedrawEditorModal().catch(() => undefined);
   };
   if (typeof window.requestIdleCallback === "function") {
     const handle = window.requestIdleCallback(prefetch, { timeout: 5_000 });
@@ -130,34 +134,36 @@ export default function App() {
     preserveTail: true,
     deletedIds: [],
   });
-  const [galleryFocus, setGalleryFocus] = useState<GalleryFocus | null>(null);
-  const galleryFocusSequence = useRef(0);
-  const [comparisonFocus, setComparisonFocus] =
-    useState<ComparisonFocus | null>(null);
-  const comparisonFocusSequence = useRef(0);
-  const [workflowFocus, setWorkflowFocus] =
-    useState<WorkflowFocus | null>(null);
-  const workflowFocusSequence = useRef(0);
-  const [workflowStagedImages, setWorkflowStagedImages] =
-    useState<WorkflowStagedImages | null>(null);
-  const workflowStagedSequence = useRef(0);
-  const [studioRemix, setStudioRemix] =
-    useState<PendingGenerationRemix | null>(null);
-  const studioRemixSequence = useRef(0);
-  const [editLaunch, setEditLaunch] = useState<EditLaunch | null>(null);
-  const editLaunchSequence = useRef(0);
+  const galleryFocus = useOneShot<Omit<GalleryFocus, "token">>();
+  const comparisonFocus = useOneShot<Omit<ComparisonFocus, "token">>();
+  const workflowFocus = useOneShot<Omit<WorkflowFocus, "token">>();
+  const workflowStaged = useOneShot<Omit<WorkflowStagedImages, "token">>();
+  const studioRemix = useOneShot<GenerationRemix>();
+  const editLaunch = useOneShot<Omit<EditLaunch, "token">>();
+  const {
+    issue: issueGalleryFocus,
+    handled: handleGalleryFocusHandled,
+    clear: clearGalleryFocus,
+  } = galleryFocus;
+  const { issue: issueComparisonFocus, handled: handleComparisonFocusHandled } =
+    comparisonFocus;
+  const { issue: issueWorkflowFocus, handled: handleWorkflowFocusHandled } = workflowFocus;
+  const { issue: issueWorkflowStaged, handled: handleWorkflowStagedHandled } =
+    workflowStaged;
+  const { issue: issueStudioRemix, handled: handleRemixHandled } = studioRemix;
+  const { issue: issueEditLaunch, handled: handleEditLaunchHandled } = editLaunch;
+
+  const openQueue = useCallback(() => setQueueOpen(true), []);
+  const closeQueue = useCallback(() => setQueueOpen(false), []);
+  const toggleQueue = useCallback(() => setQueueOpen((open) => !open), []);
 
   const handleOpenChatEdit = useCallback(
     (target: { imageId?: string; sessionId?: string }) => {
-      editLaunchSequence.current += 1;
-      setEditLaunch({
-        ...target,
-        token: editLaunchSequence.current,
-      });
+      issueEditLaunch(target);
       setQueueOpen(false);
       setView("edit");
     },
-    [setView],
+    [issueEditLaunch, setView],
   );
 
   const handleOpenImageChatEdit = useCallback(
@@ -167,81 +173,43 @@ export default function App() {
     [handleOpenChatEdit],
   );
 
-  const handleEditLaunchHandled = useCallback((token: number) => {
-    setEditLaunch((current) => (current?.token === token ? null : current));
-  }, []);
-
   const handleOpenGallery = useCallback(
     (outputPath?: string) => {
       setQueueOpen(false);
       setView("gallery");
       if (outputPath) {
-        galleryFocusSequence.current += 1;
-        setGalleryFocus({
-          path: outputPath,
-          token: galleryFocusSequence.current,
-        });
+        issueGalleryFocus({ path: outputPath });
       } else {
-        setGalleryFocus(null);
+        clearGalleryFocus();
       }
     },
-    [setView],
+    [clearGalleryFocus, issueGalleryFocus, setView],
   );
 
   const handleOpenComparison = useCallback((runId: string) => {
-    comparisonFocusSequence.current += 1;
-    setComparisonFocus({
-      runId,
-      token: comparisonFocusSequence.current,
-    });
+    issueComparisonFocus({ runId });
     setQueueOpen(false);
     setView("compare");
-  }, [setView]);
-
-  const handleComparisonFocusHandled = useCallback((token: number) => {
-    setComparisonFocus((current) =>
-      current?.token === token ? null : current,
-    );
-  }, []);
+  }, [issueComparisonFocus, setView]);
 
   const handleOpenWorkflow = useCallback(
     (runId: string) => {
-      workflowFocusSequence.current += 1;
-      setWorkflowFocus({
-        runId,
-        token: workflowFocusSequence.current,
-      });
+      issueWorkflowFocus({ runId });
       setQueueOpen(false);
       setView("workflows");
     },
-    [setView],
+    [issueWorkflowFocus, setView],
   );
-
-  const handleWorkflowFocusHandled = useCallback((token: number) => {
-    setWorkflowFocus((current) =>
-      current?.token === token ? null : current,
-    );
-  }, []);
 
   const handleSendToWorkflow = useCallback(
     (imageIds: string[]) => {
       if (imageIds.length === 0) return;
-      workflowStagedSequence.current += 1;
-      setWorkflowStagedImages({
-        imageIds,
-        token: workflowStagedSequence.current,
-      });
+      issueWorkflowStaged({ imageIds });
       setQueueOpen(false);
       setView("workflows");
     },
-    [setView],
+    [issueWorkflowStaged, setView],
   );
-
-  const handleWorkflowStagedHandled = useCallback((token: number) => {
-    setWorkflowStagedImages((current) =>
-      current?.token === token ? null : current,
-    );
-  }, []);
 
   const acceptStatus = useCallback((next: ServiceStatus): boolean => {
     if (serviceInstanceChanged(statusRef.current, next)) {
@@ -284,12 +252,6 @@ export default function App() {
     [acceptStatus],
   );
 
-  const handleGalleryFocusHandled = useCallback((token: number) => {
-    setGalleryFocus((current) =>
-      current?.token === token ? null : current,
-    );
-  }, []);
-
   const handleGalleryUpdateHandled = useCallback((token: number) => {
     setGalleryUpdate((current) =>
       current.token === token
@@ -305,8 +267,7 @@ export default function App() {
 
   const handleRemix = useCallback(
     (remix: GenerationRemix) => {
-      studioRemixSequence.current += 1;
-      setStudioRemix({
+      issueStudioRemix({
         source: remix.source,
         values: remix.values,
         ...(remix.structureControl
@@ -315,18 +276,11 @@ export default function App() {
         ...(remix.styleReference
           ? { styleReference: remix.styleReference }
           : {}),
-        token: studioRemixSequence.current,
       });
       setView("studio");
     },
-    [setView],
+    [issueStudioRemix, setView],
   );
-
-  const handleRemixHandled = useCallback((token: number) => {
-    setStudioRemix((current) =>
-      current?.token === token ? null : current,
-    );
-  }, []);
 
   const handleQueueRemix = useCallback(
     (remix: GenerationRemix) => {
@@ -610,11 +564,7 @@ export default function App() {
     if (view === "edit" && routeParams.session) {
       if (deepLinkEditRef.current !== routeParams.session) {
         deepLinkEditRef.current = routeParams.session;
-        editLaunchSequence.current += 1;
-        setEditLaunch({
-          sessionId: routeParams.session,
-          token: editLaunchSequence.current,
-        });
+        issueEditLaunch({ sessionId: routeParams.session });
       }
     } else if (view !== "edit") {
       deepLinkEditRef.current = null;
@@ -623,11 +573,7 @@ export default function App() {
     if (view === "workflows" && routeParams.run) {
       if (deepLinkWorkflowRef.current !== routeParams.run) {
         deepLinkWorkflowRef.current = routeParams.run;
-        workflowFocusSequence.current += 1;
-        setWorkflowFocus({
-          runId: routeParams.run,
-          token: workflowFocusSequence.current,
-        });
+        issueWorkflowFocus({ runId: routeParams.run });
       }
     } else if (view !== "workflows") {
       deepLinkWorkflowRef.current = null;
@@ -636,16 +582,19 @@ export default function App() {
     if (view === "compare" && routeParams.run) {
       if (deepLinkCompareRef.current !== routeParams.run) {
         deepLinkCompareRef.current = routeParams.run;
-        comparisonFocusSequence.current += 1;
-        setComparisonFocus({
-          runId: routeParams.run,
-          token: comparisonFocusSequence.current,
-        });
+        issueComparisonFocus({ runId: routeParams.run });
       }
     } else if (view !== "compare") {
       deepLinkCompareRef.current = null;
     }
-  }, [routeParams.run, routeParams.session, view]);
+  }, [
+    issueComparisonFocus,
+    issueEditLaunch,
+    issueWorkflowFocus,
+    routeParams.run,
+    routeParams.session,
+    view,
+  ]);
 
   const handleEditSessionSync = useCallback(
     (sessionId: string | null) => {
@@ -676,9 +625,9 @@ export default function App() {
 
   useEffect(() => {
     if (view !== "gallery") {
-      setGalleryFocus(null);
+      clearGalleryFocus();
     }
-  }, [view]);
+  }, [clearGalleryFocus, view]);
 
   // Submitting already raises a notification, so the drawer stays under the
   // reader's control instead of covering the composer they just used.
@@ -691,6 +640,7 @@ export default function App() {
   }, []);
 
   const statusError = streamLive ? null : fallback.error;
+  const studioStatus = useStudioStatus(status);
 
   return (
     <AppShell
@@ -703,7 +653,7 @@ export default function App() {
           streamState={stream.state}
           counts={counts}
           queueOpen={queueOpen}
-          onToggleQueue={() => setQueueOpen((open) => !open)}
+          onToggleQueue={toggleQueue}
         />
       }
       overlay={
@@ -712,7 +662,7 @@ export default function App() {
             open={queueOpen}
             eyebrow={t("Live")}
             title={t("Queue")}
-            onClose={() => setQueueOpen(false)}
+            onClose={closeQueue}
           >
             <QueuePanel
               acceptedJobs={acceptedJobs}
@@ -738,23 +688,22 @@ export default function App() {
     >
       {view === "studio" && (
         <CreateView
-          key={studioRemixSequence.current}
+          key={studioRemix.sequence}
           draft={studioDraft}
           onDraftChange={saveStudioDraft}
           onDraftFlush={flushStudioDraft}
-          status={status}
-          statusError={statusError}
+          status={studioStatus}
+          serviceUnreachable={statusError !== null}
           acceptedJobs={acceptedJobs}
           galleryUpdate={galleryUpdate}
-          feedEnabled
           queueOpen={queueOpen}
-          onOpenQueue={() => setQueueOpen(true)}
-          onCloseQueue={() => setQueueOpen(false)}
+          onOpenQueue={openQueue}
+          onCloseQueue={closeQueue}
           onOpenGallery={handleOpenGallery}
           onRemix={handleRemix}
-          onOpenChatEdit={(imageId) => handleOpenChatEdit({ imageId })}
+          onOpenChatEdit={handleOpenImageChatEdit}
           onSendToWorkflow={handleSendToWorkflow}
-          remix={studioRemix}
+          remix={studioRemix.request}
           onRemixHandled={handleRemixHandled}
           onAccepted={handleAccepted}
           onNotify={notify}
@@ -767,7 +716,7 @@ export default function App() {
           {view === "edit" && (
             <EditView
               jobsVersion={editSessionsVersion}
-              launch={editLaunch}
+              launch={editLaunch.request}
               onLaunchHandled={handleEditLaunchHandled}
               onOpenGallery={handleOpenGallery}
               onSendToWorkflow={handleSendToWorkflow}
@@ -778,12 +727,12 @@ export default function App() {
           {view === "workflows" && (
             <WorkflowsView
               jobsVersion={workflowsVersion}
-              focus={workflowFocus}
+              focus={workflowFocus.request}
               onFocusHandled={handleWorkflowFocusHandled}
-              stagedImages={workflowStagedImages}
+              stagedImages={workflowStaged.request}
               onStagedImagesHandled={handleWorkflowStagedHandled}
               onOpenGallery={handleOpenGallery}
-              onOpenChatEdit={(imageId) => handleOpenChatEdit({ imageId })}
+              onOpenChatEdit={handleOpenImageChatEdit}
               onSelectedRunChange={handleWorkflowRunSync}
               onNotify={notify}
             />
@@ -791,11 +740,11 @@ export default function App() {
           {view === "compare" && (
             <CompareView
               onNotify={notify}
-              focus={comparisonFocus}
+              focus={comparisonFocus.request}
               onFocusHandled={handleComparisonFocusHandled}
               onSelectedRunChange={handleComparisonRunSync}
               queueOpen={queueOpen}
-              onCloseQueue={() => setQueueOpen(false)}
+              onCloseQueue={closeQueue}
             />
           )}
         </Suspense>
@@ -810,7 +759,7 @@ export default function App() {
                 onUpdateRouteParams={updateParams}
                 update={galleryUpdate}
                 onUpdateHandled={handleGalleryUpdateHandled}
-                focus={galleryFocus}
+                focus={galleryFocus.request}
                 onFocusHandled={handleGalleryFocusHandled}
                 onRemix={handleRemix}
                 onSendToWorkflow={handleSendToWorkflow}

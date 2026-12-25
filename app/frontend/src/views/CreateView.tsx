@@ -111,8 +111,8 @@ import type {
   Job,
   LoraSelection,
   VisualRelayMode,
-  ServiceStatus,
 } from "../types/api";
+import type { StudioStatus } from "../features/studio/domain/studioStatus";
 import { UpscaleSettings } from "../features/studio/components/UpscaleSettings";
 import { StyleLoraSettings } from "../features/studio/components/StyleLoraSettings";
 import { PromptField } from "../features/studio/components/PromptField";
@@ -133,12 +133,14 @@ import { useStyleReferences } from "../features/studio/hooks/useStyleReferences"
 import type { StudioForm } from "../features/studio/hooks/studioForm";
 import { useGuidanceWorkflows } from "../features/studio/hooks/useGuidanceWorkflows";
 
+const EMPTY_JOBS: Job[] = [];
+
 interface CreateViewProps {
-  status: ServiceStatus | null;
-  statusError: unknown;
+  status: StudioStatus | null;
+  /** The status poll failed while the event stream is down. */
+  serviceUnreachable?: boolean;
   acceptedJobs?: Job[];
   galleryUpdate?: GalleryUpdate;
-  feedEnabled?: boolean;
   queueOpen?: boolean;
   onOpenQueue?: () => void;
   onCloseQueue?: () => void;
@@ -159,10 +161,9 @@ interface CreateViewProps {
 
 function CreateViewComponent({
   status,
-  statusError,
-  acceptedJobs = [],
+  serviceUnreachable = false,
+  acceptedJobs = EMPTY_JOBS,
   galleryUpdate,
-  feedEnabled = false,
   queueOpen = false,
   onOpenQueue,
   onCloseQueue,
@@ -1550,7 +1551,7 @@ function CreateViewComponent({
           error: basePromptError,
         })
       : basePromptError;
-  const serviceWarning = statusError
+  const serviceWarning = serviceUnreachable
     ? c("The local service is unreachable. Prompts cannot be queued right now.")
     : status && !status.ready && status.state !== "running"
       ? c("The service is not ready yet. Prompts will queue until it recovers.")
@@ -1718,7 +1719,15 @@ function CreateViewComponent({
     ? activeParamTab
     : (visibleParamTabs[0]?.id ?? "sampling");
   const allParamsExpanded = allVisibleSettingsOpen && showAllParamTabs;
-  const effectiveFeedOpen = feedEnabled && feedOpen;
+
+  const pickStarter = useCallback((starter: string) => {
+    setField("prompt", starter);
+    window.requestAnimationFrame(() => {
+      formRef.current
+        ?.querySelector<HTMLTextAreaElement>("#prompt")
+        ?.focus();
+    });
+  }, [setField]);
 
   return (
     <div className="view create-view">
@@ -1727,7 +1736,7 @@ function CreateViewComponent({
         formRef={formRef}
         onSubmit={handleSubmit}
         inspectorOpen={inspectorOpen}
-        feedOpen={effectiveFeedOpen}
+        feedOpen={feedOpen}
         feedEmpty={feedEmpty}
         promptExpanded={promptExpanded}
       >
@@ -1787,32 +1796,30 @@ function CreateViewComponent({
               onMenuButtonKeyDown: recipeMenu.onTriggerKeyDown,
             }}
             trailing={
-              feedEnabled ? (
-                <button
-                  type="button"
-                  className={`button button--secondary recipe-bar__feed-toggle ${feedOpen ? "is-active" : ""}`}
-                  aria-expanded={feedOpen}
-                  aria-controls="composer-feed"
-                  aria-label={c(
-                    feedOpen
-                      ? "Hide recent creations"
-                      : "Show recent creations",
-                  )}
-                  title={c(
-                    feedOpen
-                      ? "Hide recent creations"
-                      : "Show recent creations",
-                  )}
-                  onClick={() => setFeedOpen((open) => !open)}
-                >
-                  {feedOpen ? (
-                    <PanelRightClose size={15} aria-hidden="true" />
-                  ) : (
-                    <PanelRightOpen size={15} aria-hidden="true" />
-                  )}
-                  <span>{c("Recent creations")}</span>
-                </button>
-              ) : undefined
+              <button
+                type="button"
+                className={`button button--secondary recipe-bar__feed-toggle ${feedOpen ? "is-active" : ""}`}
+                aria-expanded={feedOpen}
+                aria-controls="composer-feed"
+                aria-label={c(
+                  feedOpen
+                    ? "Hide recent creations"
+                    : "Show recent creations",
+                )}
+                title={c(
+                  feedOpen
+                    ? "Hide recent creations"
+                    : "Show recent creations",
+                )}
+                onClick={() => setFeedOpen((open) => !open)}
+              >
+                {feedOpen ? (
+                  <PanelRightClose size={15} aria-hidden="true" />
+                ) : (
+                  <PanelRightOpen size={15} aria-hidden="true" />
+                )}
+                <span>{c("Recent creations")}</span>
+              </button>
             }
             displayName={recipeDisplayName}
             text={c}
@@ -1930,7 +1937,6 @@ function CreateViewComponent({
           <PromptField
             c={c}
             editReferenceMode={editReferenceMode}
-            draft={draft}
             draftOnly={draftOnly}
             expanded={promptExpanded}
             handlePromptPaste={handlePromptPaste}
@@ -1949,7 +1955,6 @@ function CreateViewComponent({
             setLocalQueueEachLine={setLocalQueueEachLine}
             setLoraTriggers={setLoraTriggers}
             setSubmitError={setSubmitError}
-            status={status}
             submitting={submitting}
             touch={touch}
             triggerBuckets={triggerBuckets}
@@ -2127,7 +2132,6 @@ function CreateViewComponent({
             c={c}
             defaults={defaults}
             descriptionDialog={descriptionDialog}
-            draft={draft}
             draftOnly={draftOnly}
             inspectorOpen={inspectorOpen}
             locale={locale}
@@ -2386,36 +2390,26 @@ function CreateViewComponent({
           </div>
         </aside>
 
-        {feedEnabled && (
-          <aside
-            id="composer-feed"
-            className="composer__feed"
-            aria-label={c("Recent creations")}
-            aria-hidden={!feedOpen || undefined}
-          >
-            <CreationFeed
-              enabled={feedEnabled}
-              acceptedJobs={acceptedJobs}
-              status={status}
-              galleryUpdate={galleryUpdate}
-              onOpenQueue={onOpenQueue}
-              onOpenGallery={onOpenGallery}
-              onRemix={onRemix}
-              onOpenChatEdit={onOpenChatEdit}
-              onSendToWorkflow={onSendToWorkflow}
-              onEmptyChange={setFeedEmpty}
-              onPickStarter={(starter) => {
-                setField("prompt", starter);
-                window.requestAnimationFrame(() => {
-                  formRef.current
-                    ?.querySelector<HTMLTextAreaElement>("#prompt")
-                    ?.focus();
-                });
-              }}
-              onNotify={onNotify}
-            />
-          </aside>
-        )}
+        <aside
+          id="composer-feed"
+          className="composer__feed"
+          aria-label={c("Recent creations")}
+          aria-hidden={!feedOpen || undefined}
+        >
+          <CreationFeed
+            acceptedJobs={acceptedJobs}
+            status={status}
+            galleryUpdate={galleryUpdate}
+            onOpenQueue={onOpenQueue}
+            onOpenGallery={onOpenGallery}
+            onRemix={onRemix}
+            onOpenChatEdit={onOpenChatEdit}
+            onSendToWorkflow={onSendToWorkflow}
+            onEmptyChange={setFeedEmpty}
+            onPickStarter={pickStarter}
+            onNotify={onNotify}
+          />
+        </aside>
       </StudioWorkbench>
       {inspectorOpen && (
         <div
@@ -2473,35 +2467,6 @@ function CreateViewComponent({
   );
 }
 
-function serviceWarningVisible(status: ServiceStatus | null): boolean {
-  return Boolean(status && !status.ready && status.state !== "running");
-}
-
-export const CreateView = memo(
-  CreateViewComponent,
-  (previous, next) =>
-    serviceWarningVisible(previous.status) ===
-      serviceWarningVisible(next.status) &&
-    previous.status?.stage === next.status?.stage &&
-    previous.status?.eta_seconds === next.status?.eta_seconds &&
-    previous.status?.state === next.status?.state &&
-    Boolean(previous.statusError) === Boolean(next.statusError) &&
-    previous.acceptedJobs === next.acceptedJobs &&
-    previous.galleryUpdate?.token === next.galleryUpdate?.token &&
-    previous.feedEnabled === next.feedEnabled &&
-    previous.queueOpen === next.queueOpen &&
-    previous.onCloseQueue === next.onCloseQueue &&
-    previous.remix?.token === next.remix?.token &&
-    previous.onRemixHandled === next.onRemixHandled &&
-    previous.onDraftChange === next.onDraftChange &&
-    previous.onDraftFlush === next.onDraftFlush &&
-    previous.queueEachLine === next.queueEachLine &&
-    previous.onQueueEachLineChange === next.onQueueEachLineChange &&
-    previous.onOpenQueue === next.onOpenQueue &&
-    previous.onOpenGallery === next.onOpenGallery &&
-    previous.onRemix === next.onRemix &&
-    previous.onOpenChatEdit === next.onOpenChatEdit &&
-    previous.onSendToWorkflow === next.onSendToWorkflow &&
-    previous.onAccepted === next.onAccepted &&
-    previous.onNotify === next.onNotify,
-);
+// Callers pass stable callbacks and a memoized status slice, so the default
+// shallow comparison skips the renders App makes for unrelated events.
+export const CreateView = memo(CreateViewComponent);

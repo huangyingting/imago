@@ -60,6 +60,18 @@ class FakeEventSource {
   }
 }
 
+/** Force a fatal drop and return the cursor the reconnect resumes from. */
+function resumeCursor(): string | null {
+  const source = FakeEventSource.instances.at(-1);
+  if (!source) throw new Error("No event source");
+  act(() => {
+    source.fail();
+    vi.advanceTimersByTime(30_000);
+  });
+  const url = FakeEventSource.instances.at(-1)?.url ?? "";
+  return new URL(url, "http://studio").searchParams.get("last_event_id");
+}
+
 describe("useEventStream", () => {
   beforeEach(() => {
     vi.useFakeTimers();
@@ -131,7 +143,7 @@ describe("useEventStream", () => {
       outputs: ["/tmp/a.png"],
       count: 1,
     });
-    expect(harness.current.lastEventId).toBe(7);
+    expect(resumeCursor()).toBe("7");
     harness.unmount();
   });
 
@@ -173,7 +185,7 @@ describe("useEventStream", () => {
     if (!retry) throw new Error("No retry submission generated");
     expect(serializeExactJson(retry)).toContain(`"seed":${seed}`);
     expect(generationRemixFromJob(received)?.values.seed).toBe(seed);
-    expect(harness.current.lastEventId).toBe(8);
+    expect(resumeCursor()).toBe("8");
     harness.unmount();
   });
 
@@ -185,7 +197,28 @@ describe("useEventStream", () => {
       FakeEventSource.instances[0].emit("jobs", { event: "cleared" }, "2");
     });
     expect(onJob).toHaveBeenCalledExactlyOnceWith({ event: "cleared" });
-    expect(harness.current.lastEventId).toBe(2);
+    expect(resumeCursor()).toBe("2");
+    harness.unmount();
+  });
+
+  it("tracks the resume cursor without re-rendering on each event", () => {
+    let renders = 0;
+    const harness = renderHook(() => {
+      renders += 1;
+      return useEventStream({});
+    });
+    const source = FakeEventSource.instances[0];
+    act(() => {
+      source.open();
+    });
+    const settled = renders;
+    act(() => {
+      source.emit("status", { state: "idle" }, "30");
+      source.emit("jobs", { event: "cleared" }, "31");
+      source.emit("images", { outputs: [], count: 0 }, "32");
+    });
+    expect(renders).toBe(settled);
+    expect(resumeCursor()).toBe("32");
     harness.unmount();
   });
 
@@ -251,7 +284,7 @@ describe("useEventStream", () => {
       );
     });
 
-    expect(harness.current.lastEventId).toBe(12);
+    expect(resumeCursor()).toBe("12");
     harness.unmount();
   });
 
@@ -279,7 +312,7 @@ describe("useEventStream", () => {
       );
     });
 
-    expect(harness.current.lastEventId).toBe(20);
+    expect(resumeCursor()).toBe("20");
     expect(onHello).toHaveBeenCalledWith(
       { mode: "service", ready: true },
       true,

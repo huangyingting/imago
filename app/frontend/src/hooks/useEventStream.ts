@@ -27,7 +27,6 @@ export interface EventStreamHandlers {
 
 export interface EventStreamResult {
   state: StreamState;
-  lastEventId: number | null;
 }
 
 function parse<T>(raw: string): T | null {
@@ -56,8 +55,9 @@ export function useEventStream(
   const [state, setState] = useState<StreamState>(
     enabled ? "connecting" : "offline",
   );
+  // The resume cursor lives in a ref: it is read only when reconnecting,
+  // so tracking it must not re-render the subscriber on every event.
   const lastEventIdRef = useRef<number | null>(null);
-  const [lastEventId, setLastEventId] = useState<number | null>(null);
 
   useEffect(() => {
     if (!enabled || typeof EventSource === "undefined") {
@@ -113,7 +113,6 @@ export function useEventStream(
         const id = Number.parseInt(event.lastEventId, 10);
         if (Number.isFinite(id) && id > 0) {
           lastEventIdRef.current = id;
-          setLastEventId(id);
         }
       };
 
@@ -178,5 +177,5 @@ export function useEventStream(
     };
   }, [enabled]);
 
-  return { state, lastEventId };
+  return { state };
 }

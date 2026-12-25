@@ -12,7 +12,6 @@ function view(remix: PendingGenerationRemix | null = null) {
   return (
     <CreateView
       status={null}
-      statusError={null}
       remix={remix}
       onAccepted={() => {}}
       onNotify={() => {}}

@@ -233,7 +233,6 @@ async function mount(
   const harness = render(
     <CreateView
       status={null}
-      statusError={null}
       draft={draft}
       onAccepted={() => {}}
       onNotify={onNotify}
@@ -377,7 +376,6 @@ describe("Studio recipes", () => {
     const harness = render(
       <CreateView
         status={null}
-        statusError={null}
         onAccepted={() => {}}
         onNotify={onNotify}
       />,
@@ -415,7 +413,6 @@ describe("Studio recipes", () => {
     const harness = render(
       <CreateView
         status={null}
-        statusError={null}
         onAccepted={() => {}}
         onNotify={() => {}}
       />,
@@ -1527,7 +1524,9 @@ describe("Studio recipes", () => {
     });
 
     expect(remove).toHaveBeenCalledWith(RECIPE.id);
-    expect(harness.container.textContent).not.toContain(RECIPE.name);
+    expect(
+      harness.container.querySelector(".composer__topbar")?.textContent,
+    ).not.toContain(RECIPE.name);
     expect(
       harness.container.querySelector("#generation-recipe")?.textContent,
     ).toContain("Choose recipe");
