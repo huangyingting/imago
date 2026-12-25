@@ -1,21 +1,34 @@
 /* ---------------------------------------------------------------- notices */
 
 .notice {
+  --notice-accent: var(--muted);
+  position: relative;
   display: flex;
   align-items: center;
   gap: 11px;
-  padding: 12px 15px;
+  padding: 12px 15px 12px 18px;
   background: var(--surface);
   border: 1px solid var(--line);
-  border-left: 3px solid var(--muted);
   border-radius: var(--radius-sm);
   font-size: var(--step-2);
 }
 
+.notice::before {
+  content: "";
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  left: 5px;
+  width: 3px;
+  border-radius: 999px;
+  background: var(--notice-accent);
+  pointer-events: none;
+}
+
 .notice--warning {
+  --notice-accent: var(--amber);
   background: var(--amber-soft);
   border-color: color-mix(in srgb, var(--amber) 35%, transparent);
-  border-left-color: var(--amber);
   color: var(--ink);
 }
 
@@ -116,20 +129,33 @@
 }
 
 .lane {
+  --lane-accent: var(--line-strong);
+  position: relative;
   display: grid;
   gap: 6px;
   width: 100%;
   min-width: 0;
   max-width: 100%;
-  padding: 9px 11px;
+  padding: 9px 11px 9px 15px;
   background: var(--surface);
   border: 1px solid var(--line);
-  border-left: 3px solid var(--line-strong);
   border-radius: var(--radius-sm);
 }
 
+.lane::before {
+  content: "";
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  left: 4px;
+  width: 3px;
+  border-radius: 999px;
+  background: var(--lane-accent);
+  pointer-events: none;
+}
+
 .lane.is-live {
-  border-left-color: var(--accent);
+  --lane-accent: var(--accent);
 }
 
 .lane__head {
@@ -296,20 +322,31 @@
 
 .job-row {
   --row: var(--line-strong);
+  position: relative;
   width: 100%;
   min-width: 0;
   max-width: 100%;
   background: var(--surface);
   border: 1px solid var(--line);
-  border-left: 3px solid var(--row);
   border-radius: var(--radius-sm);
   overflow: hidden;
   transition: border-color 0.18s var(--ease);
 }
 
+.job-row::before {
+  content: "";
+  position: absolute;
+  top: 7px;
+  bottom: 7px;
+  left: 4px;
+  width: 3px;
+  border-radius: 999px;
+  background: var(--row);
+  pointer-events: none;
+}
+
 .job-row:hover {
   border-color: var(--line-strong);
-  border-left-color: var(--row);
 }
 
 .job-row--running {
@@ -332,7 +369,7 @@
   width: 100%;
   min-width: 0;
   min-height: 46px;
-  padding: 7px 9px;
+  padding: 7px 9px 7px 14px;
   background: none;
   border: 0;
   color: inherit;
@@ -421,7 +458,8 @@
   display: grid;
   gap: 9px;
   min-width: 0;
-  padding: 2px 10px 10px;
+  margin: 0 10px 0 14px;
+  padding: 2px 0 10px;
   border-top: 1px solid var(--line);
   animation: detail-in 0.2s var(--ease) backwards;
 }
@@ -606,7 +644,12 @@
 }
 
 .job-row--skeleton {
-  padding: 13px 12px;}
+  padding: 13px 12px;
+}
+
+.job-row--skeleton::before {
+  display: none;
+}
 
 .attempts {
   display: inline-flex;

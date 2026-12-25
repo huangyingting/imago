@@ -343,6 +343,18 @@ describe("shared theme styles", () => {
     expect(styles).toMatch(
       /\.job-row\s*\{[^}]*width:\s*100%;[^}]*min-width:\s*0;[^}]*max-width:\s*100%/s,
     );
+    expect(styles.match(/\.job-row\s*\{([^}]+)\}/)?.[1]).not.toContain(
+      "border-left:",
+    );
+    expect(styles.match(/\.lane\s*\{([^}]+)\}/)?.[1]).not.toContain(
+      "border-left:",
+    );
+    expect(styles).toMatch(
+      /\.job-row::before\s*\{[^}]*position:\s*absolute;[^}]*width:\s*3px;[^}]*background:\s*var\(--row\)/s,
+    );
+    expect(styles).toMatch(
+      /\.lane::before\s*\{[^}]*position:\s*absolute;[^}]*width:\s*3px;[^}]*background:\s*var\(--lane-accent\)/s,
+    );
     expect(styles).toMatch(
       /\.job-row__summary\s*\{[^}]*grid-template-columns:\s*auto minmax\(0,\s*1fr\) auto/s,
     );
