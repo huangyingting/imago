@@ -432,7 +432,23 @@ This is a property of Inductor, not of any model's code.
 | Krea 2 4K speed tier (`Fast · 4K`, `SeedVR2 + Blend`) | `1664px → 4096px`, 8 steps `er_sde/beta` | `~12.0 s` (`16:9` `1664×928 → 3840×2144`) | `~34%` faster base render (`4.0 s` vs `6.0 s` base) with near-identical 4K output quality (#263) |
 | MOSS-Image FP8/INT8 universal | `1184 × 1760` (2 MP), 25 steps | `~11–13 s` | Compiled blocks + INT8 Qwen3.5-9B + prompt cache |
 | MOSS-Image Fast 12-step DMD | `1184 × 1760` (2 MP), 12 steps | `~4.5 s` | Internal DMD LoRA @ `0.50` + user LoRAs |
-| Qwen-Image-2.1 BF16 | `1024 × 1024`, 15 steps | `~4.8 s` | Compiled blocks + `PrefixKVCache` (1.18× vs eager) |
+| Qwen-Image-2.1 BF16 (`standard`) | `1024 × 1024`, 15 steps | `4.57 s` CUDA (`5.36 s` wall) | Compiled blocks + `PrefixKVCache`, `67.7 GiB` VRAM (#266) |
+| Qwen-Image-2.1 ConvRot INT8 (`turbo`) | `1024 × 1024`, 15 steps | `3.92 s` CUDA (`4.80 s` wall) | **1.17×** CUDA vs BF16, `63.3 GiB` VRAM (`−4.4 GiB`), `PSNR 33.15 dB / SSIM 0.9847` (#266) |
+| Qwen-Image-2.1 Instruction Edit (`standard` → `turbo`) | `1024 × 1024`, 15 steps | `5.76 s → 4.93 s` CUDA (`6.85 → 6.00 s` wall) | **1.17×** steady-state CUDA (`PSNR 46.62 dB / SSIM 0.9991`); pass 1 adds one-time edit-shape compile (`9.30 s` / `12.18 s`) (#266) |
+| Qwen-Image-2.1 T2I (`standard` → `turbo`) | `1536 × 1024`, 25 steps | `12.26 s → 10.30 s` CUDA (`13.21 → 11.33 s` wall) | **1.19–1.20×** CUDA, `PSNR 36.50 dB / SSIM 0.9928` (#266) |
+| Ideogram 4.6 T2I (`standard` → `turbo`) | `1024 × 1024`, 16 steps | `5.81 s → 4.73 s` CUDA (`6.66 → 5.61 s` wall) | **1.23×** CUDA, `75.2 → 56.5 GiB` VRAM (`−18.7 GiB`), `PSNR 34.32 dB / SSIM 0.9819` (#266) |
+| Ideogram 4.6 Instruction Edit (`standard` → `turbo`) | `1024 × 1024`, 16 steps | `7.74 s → 6.13 s` CUDA (`8.87 → 7.12 s` wall) | **1.26×** CUDA, `−18.7 GiB` VRAM, `PSNR 44.05 dB / SSIM 0.9954` (#266) |
+| Ideogram 4.6 2K T2I (`standard` → `turbo`) | `2048 × 1152`, 16 steps | `15.14 s → 12.55 s` CUDA (`17.19 → 13.65 s` wall) | **1.21×** CUDA (`1.20–1.26×` wall), `SSIM 0.9596` (minor plaque layout shift only; see #266) |
+
+- **When to choose `turbo` (ConvRot INT8) vs `standard` (BF16) on H100 (#266):**
+  First `turbo` warmup pays a one-time dynamic quantization + compile cost
+  (`~21.0 s` on Qwen-Image-2.1, `~15.9 s` on Ideogram 4.6), and new sequence
+  shapes (such as the first instruction-edit pass) trigger a one-time graph
+  compile. Keep `standard` BF16 for single-shot renders needing strict
+  cross-run seed reproducibility; prefer `turbo` for multi-turn Chat Edit
+  sessions, multi-shot workflow batches, and crowded multi-model VRAM residency
+  where steady-state **1.17×–1.26×** CUDA speedups and **4.4–18.7 GiB** VRAM
+  savings compound across runs.
 
 ### Reference (NVIDIA A100 80 GB PCIe, SM80)
 
