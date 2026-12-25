@@ -24,8 +24,8 @@ Before enabling actions, confirm:
 - no two entries identify the same subscription/resource-group/VM target;
 - `vm_name`, resource group, and subscription identify the intended resource;
 - the configured credential belongs to the correct tenant;
-- the service name matches the installed systemd unit (`imago` in this
-  repository's normal deployment, although the code default is `imago`);
+- each `services` entry matches an installed systemd unit (`imago` in this
+  repository's normal deployment; there is no default unit);
 - `job_check` represents real pending work;
 - `work_check` represents useful progress, not merely process existence;
 - initial start retry, maximum start retry, and recovery timeout are positive;
@@ -74,7 +74,7 @@ A production code update should also satisfy:
 The normal deployment scripts are the source of truth because they update
 infrastructure, settings, RBAC scopes, deployment-storage identity binding, and
 code together. They fail the deployment if trigger discovery does not return
-the timer and all eight management routes (nine functions total):
+the timer and all ten management functions (eleven functions total):
 
 - PowerShell: [`infra/deploy.ps1`](../infra/deploy.ps1)
 - Bash: [`infra/deploy.sh`](../infra/deploy.sh)
@@ -83,15 +83,21 @@ For a code-only publication to an already-correct Flex app, the package must
 still include:
 
 - `azure_client.py`;
+- `blob_command_store.py`;
 - `blob_state_store.py`;
+- `command_store.py`;
 - `control_store.py`;
+- `durability.py`;
+- `file_control_store.py`;
 - `function_app.py`;
+- `guest_actions.py`;
 - `host.json`;
 - `management.py`;
 - `management_auth.py`;
 - `monitor.py`;
 - `notifications.py`;
 - `requirements.txt`;
+- `service_config.py`;
 - `state_store.py`; and
 - `hooks/__init__.py`.
 
@@ -105,7 +111,7 @@ Do not stop at a successful upload. Verify all of the following:
 
 1. Function App state is `Running`.
 2. Runtime is Python 3.12.
-3. `monitor_timer` and the eight HTTP management functions are registered (nine
+3. `monitor_timer` and the ten HTTP management functions are registered (eleven
   functions total) and not disabled.
 4. The app setting still contains the intended VM count and inventory.
 5. The timer schedule is the intended six-field NCRONTAB expression.
@@ -142,7 +148,8 @@ delivery test. It sends no VM incident and does not create a deduplication
 marker.
 ## Runtime management API
 
-The API is protected by Azure Functions `FUNCTION` authorization. Retrieve a
+The API is protected by Azure Functions `FUNCTION` authorization unless the
+deployment requires Entra authentication. Retrieve a
 host key through Azure RBAC and keep it out of command history, URLs, tickets,
 and logs. Send it in the `x-functions-key` header.
 
@@ -150,7 +157,7 @@ PowerShell example:
 
 ```powershell
 $key = az functionapp keys list `
-  --resource-group rg-imago-monitor `
+  --resource-group <resource-group> `
   --name <function-app> `
   --query 'functionKeys.default' `
   --output tsv
@@ -212,8 +219,10 @@ current state. A reason is required for `suspended` and optional for `observe`
 or `managed`. Invalid fields or combinations return 400. Storage/control
 unavailability returns 503 and also prevents the timer from performing VM
 actions. Function keys provide shared-secret authorization; for individual
-identity attribution and revocation, put the routes behind Microsoft Entra App
-Service Authentication in a separately reviewed hardening change.
+identity attribution and revocation, deploy with
+`--management-require-entra --management-client-id UUID`, which turns on App
+Service Authentication and Entra app-role permissions (see
+[Unified management](unified-management.md#permissions)).
 
 A Flex publication can occasionally finish before a changed runtime has fully
 propagated, resulting in an empty function list. Treat zero registered

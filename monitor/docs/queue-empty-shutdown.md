@@ -1,6 +1,6 @@
 # Automatic queue-empty shutdown
 
-The AgentOS `imago-queue-stop.timer` checks the VMs currently managed by the
+The `imago-queue-stop.timer` on the local monitor host checks the VMs currently managed by the
 local `imago-monitor` or the Azure Function monitor every five minutes. It does
 not add VMs that an operator has already removed or suspended. A VM configured
 in both monitors is skipped until that overlap is resolved. Function VMs in
@@ -63,6 +63,7 @@ reads `/etc/imago-monitor/config.yaml` and its access settings from
 | `IMAGO_QUEUE_STOP_SSH_PORT` | Guest SSH port (default 22) |
 | `IMAGO_QUEUE_STOP_SSH_USER` | Guest login (default: the operator account) |
 | `IMAGO_QUEUE_STOP_SSH_KEY`, `IMAGO_QUEUE_STOP_KNOWN_HOSTS` | Default to `~<operator>/.ssh/imago-queue-stop` and `~<operator>/.ssh/imago-queue-stop-known-hosts` |
+| `IMAGO_QUEUE_STOP_ENTRA_SCOPE` | Optional Entra scope; when set, the watcher calls the Function with an Azure CLI access token for that scope instead of the Function key |
 | `IMAGO_MONITOR_CONFIG` | Monitor configuration path |
 
 The watcher refuses to start without the required values. The probe key is

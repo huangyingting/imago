@@ -33,9 +33,9 @@ interactive authentication is covered by
 - **Monitor** means either the long-running `monitor.py` process or one
   timer-triggered Azure Function invocation. Both call the same `run_once`
   state machine.
-- **Guest service** means the configured Linux systemd unit. The code default
-  is `imago`; this repository normally configures the deployed unit as
-  `imago`.
+- **Guest service** means a Linux systemd unit listed under a VM's
+  `services`. The configuration has no default unit; this repository
+  configures the deployed unit as `imago`.
 - **Cloud recovery** means the one incident-level `reset-failed` and
   non-blocking service restart issued through Azure RunCommand after bounded
   guest retries have reached terminal `failed`.

@@ -1,9 +1,9 @@
 # imago-monitor
 
 Monitors Azure VMs spread across **multiple Azure AD tenants and
-subscriptions** and a configured Linux systemd service running on each of
-them. The code default is `imago`; this repository's production deployment
-uses `imago`.
+subscriptions** and the Linux systemd services configured for each of them.
+Every VM lists its units under `services`; this repository's deployment
+watches `imago`.
 
 ## Engineering documentation
 
@@ -44,7 +44,7 @@ multi-account interactive authentication.
 2. **Two-layer service recovery** — on every running VM, the monitor uses
    Azure **RunCommand** (no SSH needed) to run `systemctl is-active` for the
    configured service.
-    - Guest systemd owns fast local recovery. The `imago` installer retries a
+   - Guest systemd owns fast local recovery. The `imago` installer retries a
      failed service up to five starts in five minutes, with 30 seconds between
      starts.
    - When Azure later observes terminal **failed**, it durably reserves the
@@ -130,7 +130,7 @@ and deallocates the VM. Operator recovery resets clear all service incidents.
 
 ## Automatic queue-empty shutdown
 
-The optional AgentOS queue watcher can stop monitoring and deallocate VMs
+The optional queue watcher on the local monitor host can stop monitoring and deallocate VMs
 after their pending prompt queues are confirmed empty. It coordinates with
 the scheduled prompt distributor and both monitor control planes. See
 [queue-empty shutdown](docs/queue-empty-shutdown.md) for conditions,
@@ -362,10 +362,9 @@ sudo systemctl enable --now imago-monitor
 sudo journalctl -u imago-monitor -f
 ```
 
-If an existing installation stored state under `/var/lib/monitor`, stop the
-service and move that state and command directory to `/var/lib/imago-monitor`,
-or explicitly retain the existing paths in `config.yaml`, before restarting.
-The operator CLI must point at the same state and command directories.
+The operator CLI reads `global.state_file` and `global.command_store_dir` from
+`--config` (default `/etc/imago-monitor/config.yaml`), so it uses the same
+state and command directories as the service.
 
 ## Operator CLI
 
@@ -388,7 +387,7 @@ sudo -u imagomonitor -H /opt/imago-monitor/venv/bin/python \
 
 # Queue a reviewed guest action; it runs instead of the VM's next service probe
 sudo -u imagomonitor -H /opt/imago-monitor/venv/bin/python \
-  /opt/imago-monitor/admin_cli.py command submit vm1 inspect-imago \
+  /opt/imago-monitor/admin_cli.py command submit vm1 application-health \
   --reason "diagnose unhealthy service"
 
 # Service actions on a multi-service VM require an explicit target

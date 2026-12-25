@@ -2,10 +2,12 @@
 
 ## One monitor cycle
 
-The daemon calls `run_once(config, credential_cache, state)`. The Azure
-Function also supplies the validated `control.json` snapshot as the optional
-fourth argument. The cycle selects a bounded thread count and processes each VM
-independently through `process_vm`.
+The daemon and the Azure Function both call `run_once(config,
+credential_cache, state, controls, command_store=...)`. The Function supplies
+its validated `control.json` snapshot; the daemon supplies a snapshot of
+`global.control_file` when one is configured and no controls otherwise. The
+cycle selects a bounded thread count and processes each VM independently
+through `process_vm`.
 
 ```mermaid
 flowchart TD
@@ -41,6 +43,8 @@ are logged and do not prevent unrelated VMs from being processed.
 The Function loads `control.json` before it starts the VM worker pool. A missing
 Blob is the initial empty override set. Any other load, JSON, schema, or storage
 failure aborts the invocation before `run_once` and therefore before VM actions.
+The daemon loads its local `global.control_file` before every cycle; a missing,
+malformed, or unreadable file stops the daemon before VM actions.
 
 For each VM:
 

@@ -151,7 +151,9 @@ custom role that permits instance view, start, stop/deallocate, and RunCommand.
 - a delegated Function integration subnet;
 - a separate private-endpoint subnet;
 - Blob, Queue, and Table private endpoints and private DNS zones;
-- identity-based Storage data roles; and
+- identity-based Storage data roles;
+- an Azure Communication Services email service with an Azure-managed sender
+  domain for containment alerts, owned by the Function identity; and
 - VM Contributor assignments for unique configured resource-group scopes.
 
 ```mermaid
