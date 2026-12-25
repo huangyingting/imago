@@ -37,13 +37,19 @@ def _overlap(tiling: RefineTiling, tile: int) -> int:
     return min(high, max(low, (tile // 4 // tiling.multiple) * tiling.multiple))
 
 
-def _positions(full: int, size: int, step: int) -> list[int]:
-    if full <= size:
-        return [0]
-    coords = list(range(0, full - size, step))
-    if not coords or coords[-1] != full - size:
-        coords.append(full - size)
-    return coords
+def _axis_layout(tiling: RefineTiling, full: int) -> tuple[int, int, list[int]]:
+    """``(tile, overlap, starts)`` along one side: the fewest tiles that
+    cover it with at least the declared overlap, shrunk to the smallest
+    ``multiple`` that does and spread evenly, so no tile redraws mostly
+    what its neighbour already did."""
+    tile = _tile_size(tiling, full)
+    overlap = _overlap(tiling, tile)
+    if full <= tile:
+        return tile, overlap, [0]
+    count = math.ceil((full - tile) / max(tiling.min_step, tile - overlap)) + 1
+    m = tiling.multiple
+    tile = min(tile, -(-(full + (count - 1) * overlap) // (count * m)) * m)
+    return tile, overlap, [round(index * (full - tile) / (count - 1)) for index in range(count)]
 
 
 def _axis_weights(
@@ -103,10 +109,8 @@ def refine_tiled(
     if full_h * full_w <= tiling.whole_frame_max_pixels:
         return refine(image, seed).cpu()
 
-    tile_h, tile_w = _tile_size(tiling, full_h), _tile_size(tiling, full_w)
-    overlap_y, overlap_x = _overlap(tiling, tile_h), _overlap(tiling, tile_w)
-    ys = _positions(full_h, tile_h, max(tiling.min_step, tile_h - overlap_y))
-    xs = _positions(full_w, tile_w, max(tiling.min_step, tile_w - overlap_x))
+    tile_h, overlap_y, ys = _axis_layout(tiling, full_h)
+    tile_w, overlap_x, xs = _axis_layout(tiling, full_w)
     tiles = [(yi, xi) for yi in range(len(ys)) for xi in range(len(xs))]
     if tiling.honors_traversal and traversal == "checkerboard":
         tiles = (

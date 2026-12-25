@@ -412,6 +412,18 @@ stack). Eager renders were identical; Inductor's tuning was not the cause.
   cuts SeedVR2 4K DiT time `4.50 s → 4.36 s` (**−3.1%**) while preserving
   `53.34 dB` end-to-end output parity.
 
+### 5.4 Redraw tiles share each side evenly (`backends/refine_tiling._axis_layout`, 2026-12-25)
+- A redraw used to step tiles at `tile − overlap` and then add one tile flush
+  with the far edge. At `4096²` Krea 2's `2048` px tiles (192 px overlap) sat at
+  `0, 1856, 2048`: the last tile redrew 1856 px its neighbour had already done,
+  nine full `2048²` passes in all.
+- Each side now keeps the fewest tiles that cover it with at least the declared
+  overlap, shrinks them to the smallest multiple that still does, and spaces
+  them evenly: Krea 2 at `4096²` uses nine `1504²` tiles (54% of the pixels).
+  The Krea 2 `2048² → 4096²` redraw (2 steps, denoise 0.1) drops from `32.5 s`
+  to `15.6 s` warm (**2.1×**), peak memory `53.1 → 50.9 GiB`, with no visible
+  seams. Every backend's 3072 px redraw shrinks from `1536` to about `1200` px tiles.
+
 ---
 
 ## 6. Empirically rejected anti-patterns (do not re-introduce)
