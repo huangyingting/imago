@@ -1369,6 +1369,7 @@ class JobReferences:
     variant: str | None = None
     resolution: int | None = None
     use_source_size: bool = False
+    edit_mask: str | None = None
 
     @classmethod
     def from_json(cls, value: object) -> JobReferences | None:
@@ -1376,7 +1377,15 @@ class JobReferences:
             return None
         if not isinstance(value, dict):
             raise InvalidJobRequest("references must be a JSON object")
-        unknown = set(value) - {"mode", "images", "strength", "variant", "resolution", "use_source_size"}
+        unknown = set(value) - {
+            "mode",
+            "images",
+            "strength",
+            "variant",
+            "resolution",
+            "use_source_size",
+            "edit_mask",
+        }
         if unknown:
             raise InvalidJobRequest(f"unknown references field: {sorted(unknown)[0]}")
         mode = _text(value.get("mode"), "references.mode")
@@ -1409,7 +1418,13 @@ class JobReferences:
         use_source_size = value.get("use_source_size", False)
         if not isinstance(use_source_size, bool):
             raise InvalidJobRequest("references.use_source_size must be a boolean")
-        return cls(mode, tuple(images), strength, variant, resolution, use_source_size)
+        raw_edit_mask = value.get("edit_mask")
+        edit_mask = (
+            _text(raw_edit_mask, "references.edit_mask")
+            if raw_edit_mask is not None
+            else None
+        )
+        return cls(mode, tuple(images), strength, variant, resolution, use_source_size, edit_mask)
 
     def as_json(self) -> dict[str, Any]:
         return {
@@ -1419,10 +1434,14 @@ class JobReferences:
             **({"variant": self.variant} if self.variant is not None else {}),
             **({"resolution": self.resolution} if self.resolution is not None else {}),
             **({"use_source_size": True} if self.use_source_size else {}),
+            **({"edit_mask": self.edit_mask} if self.edit_mask is not None else {}),
         }
 
     def ids(self) -> tuple[str, ...]:
-        return tuple(reference_id for _role, ids in self.images for reference_id in ids)
+        ref_ids = [reference_id for _role, ids in self.images for reference_id in ids]
+        if self.edit_mask is not None:
+            ref_ids.append(self.edit_mask)
+        return tuple(ref_ids)
 
     def apply(
         self,
@@ -1438,10 +1457,16 @@ class JobReferences:
                 for role, ids in self.images
                 for reference_id in ids
             )
+            edit_mask_path = (
+                os.fspath(resolve(self.edit_mask))
+                if self.edit_mask is not None
+                else None
+            )
             cfg = cfg.with_references(
                 self.mode, references,
                 strength=self.strength, variant=self.variant,
                 resolution=self.resolution, source_size=self.use_source_size,
+                edit_mask_path=edit_mask_path,
             )
             mode = cfg.reference_spec()
             updates: dict[str, Any] = {}

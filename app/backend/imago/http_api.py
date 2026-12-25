@@ -731,6 +731,10 @@ class HandlerCore(BaseHTTPRequestHandler):
             lambda h, r: h._delete_edit_session(parts=r.parts),
         ),
         Route(
+            lambda target, parts: len(parts) == 4 and parts[:2] == ["v1", "workflow-templates"] and parts[3] == "preview" and not target.query,
+            lambda h, r: h._delete_workflow_template_preview(parts=r.parts),
+        ),
+        Route(
             lambda target, parts: len(parts) == 3 and parts[:2] == ["v1", "workflow-templates"] and not target.query,
             lambda h, r: h._delete_workflow_template(parts=r.parts),
         ),
@@ -807,6 +811,10 @@ class HandlerCore(BaseHTTPRequestHandler):
             lambda h, r: h._post_comparison_preview(payload=r.body), requires=_JOB_SERVICES,
         ),
         Route(lambda target, _: target.path == "/v1/workflow-templates", lambda h, r: h._post_workflow_templates(payload=r.body)),
+        Route(
+            lambda _, parts: len(parts) == 4 and parts[:2] == ["v1", "workflow-templates"] and parts[3] == "preview",
+            lambda h, r: h._post_workflow_template_preview(parts=r.parts, payload=r.body),
+        ),
         Route(
             lambda target, _: target.path == "/v1/workflow-runs/preview",
             lambda h, r: h._post_workflow_run_preview(payload=r.body), requires=_JOB_SERVICES,

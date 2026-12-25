@@ -37,6 +37,7 @@ from . import (
     performance,
     restoration,
     sampling,
+    snapback,
     tiled_redraw,
     tonal_balance,
     upscale,
@@ -1346,6 +1347,8 @@ def _run_workflow(config: WorkflowConfig | None = None,
     say(progress_label(2, f"sampling {plan.render.denoise.steps} steps @ {width}x{height} (seed {seed})"))
     with _stage(timings, "base_sample", cfg, width, height):
         base = _sample_base(seed)
+    if cfg.edit_mask_path and refs.tensors:
+        base = snapback.masked_composite(refs.tensors[0], base, cfg.edit_mask_path)
     stages["base"] = base
     finishing_input = _run_dlss5(
         cfg, base, stages, timings, say, width, height, position="before-upscale",

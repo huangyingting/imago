@@ -12,12 +12,15 @@ import functools
 import json
 import os
 import re
+import shutil
 import threading
 import uuid
 from dataclasses import dataclass
 import math
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Mapping, Sequence
+
+from PIL import Image, ImageOps, UnidentifiedImageError
 
 from .backends.base import BACKEND_TOGGLES
 from .backends.registry import descriptor_for, registered_descriptors
@@ -83,6 +86,8 @@ _PREVIEW_CONTENT_TYPES = {
     ".jpeg": "image/jpeg",
 }
 MAX_PREVIEW_FRAMES = 8
+MAX_CUSTOM_PREVIEW_SIDE = 480
+_CUSTOM_PREVIEW_WEBP_QUALITY = 84
 _WORKFLOW_CATALOG_DIR = Path(__file__).resolve().parent / "workflow_catalog"
 _WORKFLOW_PREVIEW_DIR = _WORKFLOW_CATALOG_DIR / "previews"
 _SLUG_RE = re.compile(r"[^a-z0-9]+")
@@ -543,20 +548,82 @@ def resolve_template_preview_path(
     filename: str,
     *,
     preview_root: Path = _WORKFLOW_PREVIEW_DIR,
+    custom_preview_root: Path | None = None,
 ) -> tuple[Path, str]:
-    """Validate and resolve a packaged built-in template preview asset."""
+    """Validate and resolve a packaged built-in or user custom template preview asset."""
     if not _TEMPLATE_ID_PATTERN.fullmatch(template_id):
         raise WorkflowTemplateNotFoundError(f"unknown template preview: {template_id}")
     if not _PREVIEW_FILENAME_PATTERN.fullmatch(filename):
         raise WorkflowTemplateNotFoundError(f"invalid preview filename: {filename}")
-    root = preview_root.resolve()
-    candidate = (root / template_id / filename).resolve()
-    if not candidate.is_relative_to(root) or not candidate.is_file():
-        raise WorkflowTemplateNotFoundError(
-            f"template preview not found: {template_id}/{filename}"
-        )
-    content_type = _PREVIEW_CONTENT_TYPES.get(candidate.suffix.lower(), "application/octet-stream")
-    return candidate, content_type
+    roots: list[Path] = []
+    if custom_preview_root is not None:
+        roots.append(custom_preview_root.resolve())
+    roots.append(preview_root.resolve())
+    for root in roots:
+        candidate = (root / template_id / filename).resolve()
+        if candidate.is_relative_to(root) and candidate.is_file():
+            content_type = _PREVIEW_CONTENT_TYPES.get(
+                candidate.suffix.lower(), "application/octet-stream"
+            )
+            return candidate, content_type
+    raise WorkflowTemplateNotFoundError(
+        f"template preview not found: {template_id}/{filename}"
+    )
+
+
+def _infer_preview_aspect_ratio(width: int, height: int) -> str:
+    if width <= 0 or height <= 0:
+        return "4:5"
+    ratio = width / height
+    presets = (
+        ("16:9", 16 / 9),
+        ("4:3", 4 / 3),
+        ("1:1", 1.0),
+        ("4:5", 4 / 5),
+        ("3:4", 3 / 4),
+        ("9:16", 9 / 16),
+    )
+    return min(presets, key=lambda item: abs(item[1] - ratio))[0]
+
+
+def _encode_preview_webp(source_path: Path, dest_path: Path) -> tuple[int, int, bool]:
+    """Resize ``source_path`` to <= ``MAX_CUSTOM_PREVIEW_SIDE`` and write WebP."""
+    try:
+        with Image.open(source_path) as opened:
+            img = ImageOps.exif_transpose(opened)
+            has_alpha = img.mode in {"RGBA", "LA"} or (
+                img.mode == "P" and "transparency" in img.info
+            )
+            converted = img.convert("RGBA" if has_alpha else "RGB")
+            transparent = False
+            if has_alpha:
+                alpha_extrema = converted.getchannel("A").getextrema()
+                transparent = bool(alpha_extrema and alpha_extrema[0] < 250)
+                if not transparent:
+                    converted = converted.convert("RGB")
+            width, height = converted.size
+            longest = max(width, height)
+            if longest > MAX_CUSTOM_PREVIEW_SIDE:
+                scale = MAX_CUSTOM_PREVIEW_SIDE / float(longest)
+                new_size = (
+                    max(1, int(round(width * scale))),
+                    max(1, int(round(height * scale))),
+                )
+                converted = converted.resize(new_size, Image.Resampling.LANCZOS)
+            dest_path.parent.mkdir(parents=True, exist_ok=True)
+            tmp_path = dest_path.with_suffix(".webp.tmp")
+            converted.save(
+                tmp_path,
+                format="WEBP",
+                quality=_CUSTOM_PREVIEW_WEBP_QUALITY,
+                method=6,
+            )
+            tmp_path.replace(dest_path)
+            return converted.size[0], converted.size[1], transparent
+    except (OSError, UnidentifiedImageError) as exc:
+        raise InvalidWorkflowTemplateRequest(
+            f"preview source image could not be encoded: {exc}"
+        ) from exc
 
 
 def _parse_i18n(
@@ -1195,9 +1262,9 @@ class WorkflowTemplateStore:
     """Thread-safe JSON persistence for user-defined workflow templates."""
 
     def __init__(self, state_dir: str | os.PathLike):
-        self.path = (
-            Path(state_dir).expanduser().resolve() / "workflow-templates.json"
-        )
+        resolved_state = Path(state_dir).expanduser().resolve()
+        self.path = resolved_state / "workflow-templates.json"
+        self.preview_root = resolved_state / "workflow-template-previews"
         self._lock = threading.Lock()
         self._custom: dict[str, WorkflowTemplate] = {}
         self._load()
@@ -1285,8 +1352,160 @@ class WorkflowTemplateStore:
                 template_id=template_id,
                 created_at=existing.created_at,
             )
+            if (
+                isinstance(payload, Mapping)
+                and "preview" not in payload
+                and existing.preview is not None
+            ):
+                updated = WorkflowTemplate(
+                    **{**updated.__dict__, "preview": existing.preview}
+                )
             self._custom[template_id] = updated
             self._save_locked()
+        return updated
+
+    def set_preview(
+        self,
+        template_id: str,
+        *,
+        kind: str,
+        before_path: Path | None = None,
+        after_path: Path | None = None,
+        input_path: Path | None = None,
+        frame_sources: Sequence[tuple[Path, str]] = (),
+        aspect_ratio: str | None = None,
+    ) -> WorkflowTemplate:
+        """Encode WebP thumbnails and attach a visual preview to a custom template."""
+        if template_id in BUILTIN_TEMPLATES_BY_ID:
+            raise ProtectedWorkflowTemplateError(
+                "built-in workflow template previews cannot be overwritten"
+            )
+        if kind not in _PREVIEW_KINDS:
+            raise InvalidWorkflowTemplateRequest(
+                f"preview kind must be one of: {', '.join(sorted(_PREVIEW_KINDS))}"
+            )
+        if aspect_ratio is not None and not _ASPECT_RATIO_PATTERN.fullmatch(aspect_ratio):
+            raise InvalidWorkflowTemplateRequest(
+                "aspect_ratio must have the form W:H (for example 4:5 or 1:1)"
+            )
+
+        with self._lock:
+            existing = self._custom.get(template_id)
+            if existing is None:
+                raise WorkflowTemplateNotFoundError(f"workflow template not found: {template_id}")
+
+        target_dir = self.preview_root / template_id
+        token = uuid.uuid4().hex[:8]
+        written_files: set[str] = set()
+        primary_dims: tuple[int, int] | None = None
+        any_transparent = False
+
+        def _write(src: Path, suffix: str) -> str:
+            nonlocal primary_dims, any_transparent
+            filename = f"p-{token}-{suffix}.webp"
+            w, h, trans = _encode_preview_webp(src, target_dir / filename)
+            written_files.add(filename)
+            if primary_dims is None:
+                primary_dims = (w, h)
+            any_transparent = any_transparent or trans
+            return filename
+
+        try:
+            before_frame: TemplatePreviewFrame | None = None
+            after_frame: TemplatePreviewFrame | None = None
+            input_frame: TemplatePreviewFrame | None = None
+            frames: list[TemplatePreviewFrame] = []
+
+            if kind == "before_after":
+                if before_path is None or after_path is None:
+                    raise InvalidWorkflowTemplateRequest(
+                        "before_after preview requires both before and after images"
+                    )
+                after_file = _write(after_path, "after")
+                before_file = _write(before_path, "before")
+                before_frame = TemplatePreviewFrame(file=before_file)
+                after_frame = TemplatePreviewFrame(file=after_file)
+            elif kind == "multi_shot":
+                if len(frame_sources) < 2 or len(frame_sources) > MAX_PREVIEW_FRAMES:
+                    raise InvalidWorkflowTemplateRequest(
+                        f"multi_shot preview requires between 2 and {MAX_PREVIEW_FRAMES} images"
+                    )
+                for idx, (src, label) in enumerate(frame_sources, start=1):
+                    fname = _write(src, f"shot-{idx}")
+                    frames.append(
+                        TemplatePreviewFrame(
+                            file=fname,
+                            label=label[:MAX_SLOT_LABEL].strip(),
+                        )
+                    )
+                if input_path is not None:
+                    input_frame = TemplatePreviewFrame(file=_write(input_path, "input"))
+            else:
+                src = after_path or (frame_sources[0][0] if frame_sources else None)
+                if src is None:
+                    raise InvalidWorkflowTemplateRequest(
+                        "single preview requires an output image"
+                    )
+                after_frame = TemplatePreviewFrame(file=_write(src, "after"))
+
+            resolved_aspect = aspect_ratio or (
+                _infer_preview_aspect_ratio(*primary_dims) if primary_dims else "4:5"
+            )
+            preview = TemplatePreview(
+                kind=kind,
+                aspect_ratio=resolved_aspect,
+                before=before_frame,
+                after=after_frame,
+                input=input_frame,
+                frames=tuple(frames),
+                transparent=any_transparent,
+            )
+
+            with self._lock:
+                latest = self._custom.get(template_id)
+                if latest is None:
+                    raise WorkflowTemplateNotFoundError(
+                        f"workflow template not found: {template_id}"
+                    )
+                updated = WorkflowTemplate(
+                    **{**latest.__dict__, "preview": preview, "updated_at": utc_now()}
+                )
+                self._custom[template_id] = updated
+                self._save_locked()
+        except Exception:
+            for fname in written_files:
+                try:
+                    (target_dir / fname).unlink(missing_ok=True)
+                except OSError:
+                    pass
+            raise
+
+        # Remove superseded preview files for this custom template.
+        if target_dir.is_dir():
+            for stale in target_dir.iterdir():
+                if stale.is_file() and stale.name not in written_files:
+                    try:
+                        stale.unlink(missing_ok=True)
+                    except OSError:
+                        pass
+        return updated
+
+    def clear_preview(self, template_id: str) -> WorkflowTemplate:
+        """Remove a custom template's saved visual preview."""
+        if template_id in BUILTIN_TEMPLATES_BY_ID:
+            raise ProtectedWorkflowTemplateError(
+                "built-in workflow template previews cannot be deleted"
+            )
+        with self._lock:
+            existing = self._custom.get(template_id)
+            if existing is None:
+                raise WorkflowTemplateNotFoundError(f"workflow template not found: {template_id}")
+            updated = WorkflowTemplate(
+                **{**existing.__dict__, "preview": None, "updated_at": utc_now()}
+            )
+            self._custom[template_id] = updated
+            self._save_locked()
+        shutil.rmtree(self.preview_root / template_id, ignore_errors=True)
         return updated
 
     def delete(self, template_id: str) -> None:
@@ -1299,5 +1518,6 @@ class WorkflowTemplateStore:
                 raise WorkflowTemplateNotFoundError(f"workflow template not found: {template_id}")
             del self._custom[template_id]
             self._save_locked()
+        shutil.rmtree(self.preview_root / template_id, ignore_errors=True)
 
 

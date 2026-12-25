@@ -28,6 +28,7 @@ import { referenceFullUrl } from "../domain";
 interface MaskPainterModalProps {
   open: boolean;
   sourceRefId: string | null;
+  sourceUrl?: string | null;
   onClose: () => void;
   onSaved: (reference: IdentityReference) => void;
 }
@@ -40,6 +41,7 @@ const MASK_TINT_ALPHA = 133;
 export function MaskPainterModal({
   open,
   sourceRefId,
+  sourceUrl,
   onClose,
   onSaved,
 }: MaskPainterModalProps) {
@@ -116,13 +118,14 @@ export function MaskPainterModal({
     setError(null);
     setImageLoaded(false);
     imageRef.current = null;
-    if (!sourceRefId) {
+    const resolvedSourceUrl = sourceUrl ?? (sourceRefId ? referenceFullUrl(sourceRefId) : null);
+    if (!resolvedSourceUrl) {
       initCanvases(1024, 1024);
       setImageLoaded(true);
       return;
     }
     let cancelled = false;
-    loadImage(referenceFullUrl(sourceRefId)).then(
+    loadImage(resolvedSourceUrl).then(
       (img) => {
         if (cancelled) return;
         imageRef.current = img;
@@ -139,7 +142,7 @@ export function MaskPainterModal({
     return () => {
       cancelled = true;
     };
-  }, [open, sourceRefId, initCanvases, t]);
+  }, [open, sourceRefId, sourceUrl, initCanvases, t]);
 
   if (!open) return null;
 

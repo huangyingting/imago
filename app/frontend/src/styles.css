@@ -9076,6 +9076,15 @@ textarea:focus-visible {
   flex-wrap: wrap;
 }
 
+.workflow-card__favorite {
+  margin-left: auto;
+  color: var(--ink-soft);
+}
+
+.workflow-card__favorite.is-active {
+  color: var(--amber);
+}
+
 .workflow-badge {
   padding: 2px 8px;
   border-radius: 999px;
@@ -12169,6 +12178,12 @@ textarea:focus-visible {
   background: var(--control-surface);
   font-family: var(--font-mono);
   font-size: 11px;
+}
+
+.edit-composer__ref-pill--mask {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
 }
 
 .edit-composer__ref-pill img {

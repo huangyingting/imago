@@ -1542,6 +1542,151 @@ describe("WorkflowsView end-to-end UI flow", () => {
 
     harness.unmount();
   });
+
+  it("pins favorite templates persistently and saves custom template previews from completed runs", async () => {
+    const CUSTOM_TEMPLATE: WorkflowTemplate = {
+      ...FANOUT_TEMPLATE,
+      id: "my-custom-look",
+      name: "My Custom Look",
+      builtin: false,
+      preview: undefined,
+    };
+    const CUSTOM_RUN: WorkflowRun = {
+      ...SAMPLE_RUN,
+      id: "55555555555555555555555555555555",
+      template_id: CUSTOM_TEMPLATE.id,
+      template_name: CUSTOM_TEMPLATE.name,
+      status: "completed",
+      slots: { source: ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"] },
+      counts: {
+        total: 1,
+        queued: 0,
+        running: 0,
+        succeeded: 1,
+        failed: 0,
+        cancelled: 0,
+        missing: 0,
+      },
+      items: [
+        {
+          ...SAMPLE_RUN.items![0],
+          index: 0,
+          shot_id: "chapel",
+          label: "Chapel portrait",
+          state: "succeeded",
+          outputs: [
+            {
+              path: "/tmp/custom-out.png",
+              image: {
+                id: "img-custom-0",
+                path: "custom-out.png",
+                origin: "job",
+                format: "png",
+                size: 1024,
+                modified_at: "2026-05-01T10:01:00Z",
+                revision: "rev-c0",
+                width: 1024,
+                height: 1536,
+                urls: {
+                  image: "/v1/images/img-custom-0/file",
+                  thumbnail: "/v1/images/img-custom-0/thumbnail",
+                  generation_data: "/v1/images/img-custom-0/generation-data",
+                },
+              },
+            },
+          ],
+        },
+      ],
+    };
+
+    vi.spyOn(api, "workflowTemplates").mockResolvedValue({
+      ...WORKFLOW_CATALOG,
+      version: 3,
+      templates: [FANOUT_TEMPLATE, CUSTOM_TEMPLATE],
+      installed_models: [IDEOGRAM_MODEL],
+      model_backends: {
+        [IDEOGRAM_MODEL]: MODEL_BACKENDS[IDEOGRAM_MODEL],
+      },
+      sizes: [],
+      enhancement_presets: [],
+    });
+    vi.spyOn(api, "identityReferences").mockResolvedValue({ references: [] });
+    vi.spyOn(api, "workflowRuns").mockResolvedValue({ runs: [CUSTOM_RUN] });
+    vi.spyOn(api, "workflowRun").mockResolvedValue({ run: CUSTOM_RUN });
+    const savePreviewSpy = vi
+      .spyOn(api, "saveWorkflowTemplatePreview")
+      .mockResolvedValue({
+        template: {
+          ...CUSTOM_TEMPLATE,
+          preview: {
+            kind: "before_after",
+            aspect_ratio: "2:3",
+            before: {
+              file: "p-1-before.webp",
+              url: "/v1/workflow-templates/my-custom-look/preview/p-1-before.webp",
+            },
+            after: {
+              file: "p-1-after.webp",
+              url: "/v1/workflow-templates/my-custom-look/preview/p-1-after.webp",
+            },
+          },
+        },
+      });
+
+    const harness = render(
+      <WorkflowsView
+        jobsVersion={0}
+        focus={null}
+        onFocusHandled={() => {}}
+        onOpenGallery={() => {}}
+        onNotify={() => {}}
+      />,
+    );
+
+    await harness.act(async () => {
+      await Promise.resolve();
+    });
+
+    // Pin the second template ("My Custom Look") and verify it floats to first and enables Favorites pill
+    const pinButtons = [
+      ...harness.container.querySelectorAll(".workflow-card__favorite"),
+    ] as HTMLButtonElement[];
+    expect(pinButtons.length).toBe(2);
+    await harness.act(() => {
+      pinButtons[1].click();
+    });
+
+    const titlesAfterPin = [
+      ...harness.container.querySelectorAll(".workflow-card__title"),
+    ].map((el) => el.textContent);
+    expect(titlesAfterPin[0]).toBe("My Custom Look");
+    expect(harness.container.textContent).toContain("Favorites (1)");
+
+    // Filter to Favorites -> only pinned card remains
+    await harness.act(() => {
+      findButton(harness.container, "Favorites (1)").click();
+    });
+    expect(
+      harness.container.querySelectorAll(".workflow-card__title").length,
+    ).toBe(1);
+
+    // Switch to Batch runs and click "Save as preview" on the custom template's completed run
+    await harness.act(async () => {
+      findButton(harness.container, "Batch runs").click();
+      await Promise.resolve();
+    });
+    await harness.act(async () => {
+      findButton(harness.container, "Save as preview").click();
+      await Promise.resolve();
+    });
+    expect(savePreviewSpy).toHaveBeenCalledWith(CUSTOM_TEMPLATE.id, {
+      kind: "before_after",
+      before_reference_id: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      after_image_id: "img-custom-0",
+    });
+
+    harness.unmount();
+  });
 });
 
 

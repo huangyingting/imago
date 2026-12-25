@@ -291,6 +291,77 @@ export function WorkflowsView({
     }
   };
 
+  const handleSaveTemplatePreview = async (
+    run: WorkflowRun,
+    itemIndices?: number[],
+  ) => {
+    const template = templates.find((item) => item.id === run.template_id);
+    if (!template || template.builtin) return;
+    const pickedSet =
+      itemIndices && itemIndices.length > 0 ? new Set(itemIndices) : null;
+    const candidates = (run.items ?? []).filter(
+      (item) =>
+        item.state === "succeeded" &&
+        item.outputs.length > 0 &&
+        (!pickedSet || pickedSet.has(item.index)),
+    );
+    const chosen: Array<{ imageId: string; label: string }> = [];
+    for (const item of candidates) {
+      const promoted =
+        item.promoted_jobs && item.promoted_jobs.length > 0
+          ? item.promoted_jobs[item.promoted_jobs.length - 1]
+          : null;
+      const output =
+        promoted?.state === "succeeded" && promoted.outputs[0]
+          ? promoted.outputs[0]
+          : item.outputs[0];
+      if (output?.image?.id) {
+        chosen.push({ imageId: output.image.id, label: item.label || `#${item.index + 1}` });
+      }
+      if (chosen.length >= 8) break;
+    }
+    if (chosen.length === 0) return;
+    const primarySlot =
+      template.slots.find((slot) => !slot.mask && (run.slots[slot.key]?.length ?? 0) > 0) ??
+      template.slots.find((slot) => (run.slots[slot.key]?.length ?? 0) > 0);
+    const primaryRefId =
+      (primarySlot ? run.slots[primarySlot.key]?.[0] : undefined) ??
+      Object.values(run.slots).find((ids) => ids.length > 0)?.[0];
+    try {
+      const payload =
+        chosen.length >= 2
+          ? {
+              kind: "multi_shot" as const,
+              image_ids: chosen.map((item) => item.imageId),
+              labels: chosen.map((item) => item.label),
+              ...(primaryRefId ? { input_reference_id: primaryRefId } : {}),
+            }
+          : primaryRefId
+            ? {
+                kind: "before_after" as const,
+                before_reference_id: primaryRefId,
+                after_image_id: chosen[0].imageId,
+              }
+            : {
+                kind: "single" as const,
+                after_image_id: chosen[0].imageId,
+              };
+      const response = await api.saveWorkflowTemplatePreview(template.id, payload);
+      setTemplates((prev) =>
+        prev.map((item) =>
+          item.id === response.template.id ? response.template : item,
+        ),
+      );
+      notifyToast("success", t("Template preview saved"), template.name);
+    } catch (error) {
+      notifyToast(
+        "error",
+        t("Could not save template preview"),
+        errorMessage(error, locale),
+      );
+    }
+  };
+
   const handleReuseRun = (run: WorkflowRun) => {
     setReusePayload({
       templateId: run.template_id,
@@ -519,6 +590,7 @@ export function WorkflowsView({
           onDeleteRun={handleDeleteRun}
           onReuseRun={handleReuseRun}
           onChainRun={handleChainRun}
+          onSaveTemplatePreview={handleSaveTemplatePreview}
           onOpenGallery={onOpenGallery}
           onOpenChatEdit={onOpenChatEdit}
           onNotify={notifyToast}

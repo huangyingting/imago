@@ -500,3 +500,136 @@ def test_edit_session_4k_downscale_fallback_multihop_retry_and_missing_image(
         )
         assert code == 404, missing
         assert missing["error"]["code"] == "image_not_found"
+
+
+def test_snapback_masked_composite_and_region_description(tmp_path: Path):
+    import numpy as np
+    import torch
+    from imago.snapback import describe_mask_region, masked_composite
+
+    # Build a 64x64 mask with a white box painted in the upper-left quadrant
+    mask_arr = np.zeros((64, 64), dtype=np.uint8)
+    mask_arr[4:28, 6:30] = 255
+    mask_path = tmp_path / "mask.png"
+    Image.fromarray(mask_arr, mode="L").save(mask_path)
+
+    cue = describe_mask_region(mask_path)
+    assert cue is not None
+    assert "upper-left" in cue
+
+    # Full-white and all-black masks produce no spatial cue
+    full_path = tmp_path / "full.png"
+    Image.fromarray(np.full((32, 32), 255, dtype=np.uint8), mode="L").save(full_path)
+    empty_path = tmp_path / "empty.png"
+    Image.fromarray(np.zeros((32, 32), dtype=np.uint8), mode="L").save(empty_path)
+    assert describe_mask_region(full_path) is None
+    assert describe_mask_region(empty_path) is None
+
+    # Source is solid blue (0, 0, 1); edited is solid red (1, 0, 0).
+    # Outside the painted mask (far from boundary) MUST stay 100% source blue;
+    # inside the painted mask center MUST become edited red.
+    source = torch.zeros((1, 64, 64, 3), dtype=torch.float32)
+    source[..., 2] = 1.0
+    edited = torch.zeros((1, 64, 64, 3), dtype=torch.float32)
+    edited[..., 0] = 1.0
+
+    blended = masked_composite(source, edited, mask_path, feather=4, shade_match=False)
+    assert blended.shape == source.shape
+    # Far outside painted mask (bottom-right) is untouched source
+    assert torch.allclose(blended[0, 50, 50], source[0, 50, 50], atol=1e-5)
+    # Deep inside painted mask is edited red
+    assert torch.allclose(blended[0, 16, 18], edited[0, 16, 18], atol=1e-3)
+
+    # Empty or full mask leaves edited untouched (no-op safeguard)
+    assert torch.allclose(masked_composite(source, edited, empty_path), edited)
+    assert torch.allclose(masked_composite(source, edited, full_path), edited)
+
+
+def test_edit_session_masked_turn_attaches_edit_mask_and_preserves_on_retry(tmp_path: Path):
+    import numpy as np
+
+    cfg = _base_config(tmp_path)
+    source_out = Path(cfg.output_dir)
+    job_out = Path(cfg.job_output_dir)
+    state_dir = tmp_path / "state"
+    source_out.mkdir(parents=True)
+    job_out.mkdir(parents=True)
+    state_dir.mkdir(parents=True)
+
+    catalog = ImageCatalog(source_out, state_dir, job_out)
+    status = RuntimeStatus("serve")
+    queue = SubmittedJobQueue(state_dir / "submitted-jobs.sqlite3")
+
+    with HttpApiServer(
+        "127.0.0.1",
+        0,
+        catalog,
+        status,
+        submitted_jobs=queue,
+        job_config=cfg,
+        backfill_thumbnails=False,
+    ) as api:
+        host, port = api.address
+        base = f"http://{host}:{port}"
+
+        code, up_src = _http_json(
+            f"{base}/v1/edit-references?kind=source",
+            method="POST",
+            raw_bytes=_png_bytes((512, 512), (90, 110, 130)),
+            content_type="image/png",
+        )
+        assert code == 201
+        src_ref = up_src["reference"]["id"]
+
+        # Upload painted mask with white box in lower-right
+        mask_arr = np.zeros((512, 512), dtype=np.uint8)
+        mask_arr[300:480, 300:480] = 255
+        buf = io.BytesIO()
+        Image.fromarray(mask_arr, mode="L").save(buf, format="PNG")
+        code, up_mask = _http_json(
+            f"{base}/v1/edit-references?kind=mask",
+            method="POST",
+            raw_bytes=buf.getvalue(),
+            content_type="image/png",
+        )
+        assert code == 201
+        mask_ref = up_mask["reference"]["id"]
+
+        code, created = _http_json(
+            f"{base}/v1/edit-sessions",
+            method="POST",
+            payload={"source_reference_id": src_ref, "model": QWEN_MODEL},
+        )
+        assert code == 201
+        sess_id = created["session"]["id"]
+
+        code, t0_body = _http_json(
+            f"{base}/v1/edit-sessions/{sess_id}/turns",
+            method="POST",
+            payload={
+                "instruction": "Add a red ceramic vase",
+                "mask_reference_id": mask_ref,
+                "seed": 501,
+            },
+        )
+        assert code == 202, t0_body
+        t0 = t0_body["turn"]
+        assert t0["mask_reference_id"] == mask_ref
+        assert "lower-right" in t0["compiled_prompt"]
+
+        # Job request recorded edit_mask and protects the mask reference from pruning
+        job = queue.get(t0["job_id"])
+        assert job.as_json()["request"]["references"]["edit_mask"] == mask_ref
+        assert mask_ref in api.edit_sessions.protected_reference_ids()
+
+        # Retry preserves mask_reference_id automatically
+        code, retry_body = _http_json(
+            f"{base}/v1/edit-sessions/{sess_id}/turns/{t0['id']}/retry",
+            method="POST",
+            payload={"seed": 502},
+        )
+        assert code == 202, retry_body
+        t1 = retry_body["turn"]
+        assert t1["mask_reference_id"] == mask_ref
+        retried_job = queue.get(t1["job_id"])
+        assert retried_job.as_json()["request"]["references"]["edit_mask"] == mask_ref

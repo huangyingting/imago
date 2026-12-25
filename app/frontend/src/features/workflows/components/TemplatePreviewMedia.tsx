@@ -38,9 +38,9 @@ export function TemplatePreviewMedia({
 
   if (!preview) return null;
 
-  if (preview.kind === "before_after") {
+  if (preview.kind === "before_after" || preview.kind === "single") {
     const afterUrl = preview.after?.url;
-    const beforeUrl = preview.before?.url;
+    const beforeUrl = preview.kind === "before_after" ? preview.before?.url : undefined;
     if (!afterUrl) return null;
 
     const beforeText = frameLabel(preview.before, locale) || t("Before");
@@ -123,21 +123,23 @@ export function TemplatePreviewMedia({
           />
         )}
 
-        <div className="workflow-preview__hud">
-          {hovering && beforeUrl ? (
-            <>
-              <span className="workflow-preview__pill">{beforeText}</span>
-              <span className="workflow-preview__pill workflow-preview__pill--right">
-                {afterText}
+        {beforeUrl && (
+          <div className="workflow-preview__hud">
+            {hovering ? (
+              <>
+                <span className="workflow-preview__pill">{beforeText}</span>
+                <span className="workflow-preview__pill workflow-preview__pill--right">
+                  {afterText}
+                </span>
+              </>
+            ) : (
+              <span className="workflow-preview__pill">
+                <Columns2 size={11} aria-hidden="true" />
+                <span>{t("Hover to compare")}</span>
               </span>
-            </>
-          ) : (
-            <span className="workflow-preview__pill">
-              <Columns2 size={11} aria-hidden="true" />
-              <span>{t("Hover to compare")}</span>
-            </span>
-          )}
-        </div>
+            )}
+          </div>
+        )}
       </div>
     );
   }

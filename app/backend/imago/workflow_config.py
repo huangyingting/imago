@@ -167,6 +167,8 @@ class WorkflowConfig:
     reference_resolution: int | None = None
     #: Render at the source image's size (source-canvas modes).
     reference_source_size: bool = False
+    #: Optional grayscale brush mask composited over the base edit output.
+    edit_mask_path: str | None = None
 
     # --- resolution ---
     aspect_ratio: str = PIPELINE_DEFAULTS["aspect_ratio"]
@@ -478,6 +480,7 @@ class WorkflowConfig:
         variant: str | None = None,
         resolution: int | None = None,
         source_size: bool = False,
+        edit_mask_path: str | os.PathLike | None = None,
     ) -> WorkflowConfig:
         """Apply one of the model's reference modes to a render snapshot:
         the images by role and the settings and LoRAs the mode fixes."""
@@ -502,6 +505,7 @@ class WorkflowConfig:
             reference_variant=variant or (mode.variants[0] if mode.variants else ""),
             reference_resolution=resolution,
             reference_source_size=source_size,
+            edit_mask_path=os.fspath(edit_mask_path) if edit_mask_path is not None else None,
         )
 
     def without_references(self) -> WorkflowConfig:
@@ -514,6 +518,7 @@ class WorkflowConfig:
             reference_variant="",
             reference_resolution=None,
             reference_source_size=False,
+            edit_mask_path=None,
         )
 
     def resolve_seedvr2(self) -> SeedVR2Config:

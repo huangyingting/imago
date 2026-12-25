@@ -250,6 +250,16 @@ async def test_mcp_lists_tools_and_delegates_generation(monkeypatch):
         "imago_generate",
         "imago_get_generation",
         "imago_get_generation_image",
+        "imago_get_image",
+        "imago_list_workflow_templates",
+        "imago_upload_reference",
+        "imago_run_workflow_template",
+        "imago_get_workflow_run",
+        "imago_create_edit_session",
+        "imago_get_edit_session",
+        "imago_submit_edit_turn",
+        "imago_retry_edit_turn",
+        "imago_promote_edit_turn",
     }
     schemas = {tool.name: tool.input_schema for tool in tools.tools}
     assert set(schemas["imago_generate"]["properties"]) == {
@@ -509,3 +519,270 @@ def test_streamable_http_startup_failure_is_fatal():
                 pass
 
     assert not callback.is_set()
+
+
+@pytest.mark.anyio
+async def test_mcp_workflow_templates_and_runs_delegation(monkeypatch):
+    client = ImagoApiClient("http://127.0.0.1:8787")
+    captured: list[tuple[str, object]] = []
+
+    monkeypatch.setattr(
+        client,
+        "list_workflow_templates",
+        lambda *, locale=None: {
+            "categories": [{"id": "portrait-set", "label": "Portrait sets"}],
+            "templates": [
+                {
+                    "id": "wedding-portrait-set",
+                    "name": "Wedding Portrait Set",
+                    "description": "6-shot wedding suite",
+                    "category": "portrait-set",
+                    "builtin": True,
+                    "available": True,
+                    "execution_mode": "fanout",
+                    "required_reference_mode": "instruction",
+                    "slots": [{"key": "subject", "label": "Subject", "required": True}],
+                    "variables": [],
+                    "shots": [{"id": "s1"}, {"id": "s2"}],
+                    "eligible_models": ["m1"],
+                    "recommended_model": "m1",
+                },
+                {
+                    "id": "batch-remove-background",
+                    "name": "Cutout",
+                    "description": "Remove background",
+                    "category": "cutout",
+                    "builtin": True,
+                    "available": True,
+                    "execution_mode": "per_image",
+                    "required_reference_mode": "remove_background",
+                    "slots": [],
+                    "variables": [],
+                    "shots": [],
+                    "eligible_models": ["m1"],
+                    "recommended_model": "m1",
+                },
+            ],
+        },
+    )
+
+    def import_ref(image_id: str, *, kind: str) -> dict:
+        captured.append(("import_ref", (image_id, kind)))
+        return {"references": [{"id": "ref-abc", "width": 1024, "height": 1024}]}
+
+    def upload_bytes(raw: bytes, *, mime_type: str, kind: str) -> dict:
+        captured.append(("upload_bytes", (raw, mime_type, kind)))
+        return {"reference": {"id": "ref-mask", "width": 512, "height": 512}}
+
+    def create_run(payload: dict) -> dict:
+        captured.append(("create_run", payload))
+        return {
+            "run": {
+                "id": "run-1",
+                "template_id": payload["template_id"],
+                "template_name": "Wedding Portrait Set",
+                "state": "queued",
+                "model": "m1",
+                "counts": {"queued": 2, "succeeded": 0},
+                "items": [
+                    {"index": 0, "label": "Shot 1", "job_id": "j1", "state": "queued", "image_ids": []},
+                ],
+            }
+        }
+
+    def get_run(run_id: str) -> dict:
+        captured.append(("get_run", run_id))
+        return {
+            "run": {
+                "id": run_id,
+                "template_id": "wedding-portrait-set",
+                "state": "succeeded",
+                "counts": {"queued": 0, "succeeded": 1},
+                "items": [
+                    {"index": 0, "label": "Shot 1", "job_id": "j1", "state": "succeeded", "image_ids": ["img-99"]},
+                ],
+            }
+        }
+
+    monkeypatch.setattr(client, "import_reference_from_image", import_ref)
+    monkeypatch.setattr(client, "upload_reference_bytes", upload_bytes)
+    monkeypatch.setattr(client, "create_workflow_run", create_run)
+    monkeypatch.setattr(client, "get_workflow_run", get_run)
+    monkeypatch.setattr(
+        client,
+        "image_content",
+        lambda image_id, *, variant, max_side: ImagoImageContent(b"webp-data", "image/webp"),
+    )
+
+    server = build_mcp_server(client)
+    async with Client(server, raise_exceptions=True) as mcp:
+        listed = await mcp.call_tool(
+            "imago_list_workflow_templates",
+            {"category": "portrait-set"},
+        )
+        ref1 = await mcp.call_tool(
+            "imago_upload_reference",
+            {"kind": "source", "image_id": "img-src"},
+        )
+        ref2 = await mcp.call_tool(
+            "imago_upload_reference",
+            {
+                "kind": "mask",
+                "image_base64": base64.b64encode(b"fake-png").decode("ascii"),
+                "mime_type": "image/png",
+            },
+        )
+        bad_ref = await mcp.call_tool(
+            "imago_upload_reference",
+            {"kind": "source"},
+        )
+        run = await mcp.call_tool(
+            "imago_run_workflow_template",
+            {
+                "template_id": "wedding-portrait-set",
+                "slots": {"subject": ["ref-abc"]},
+                "variables": {"style": "editorial"},
+                "seed": 42,
+                "draft": True,
+            },
+        )
+        polled = await mcp.call_tool("imago_get_workflow_run", {"run_id": "run-1"})
+        img = await mcp.call_tool("imago_get_image", {"image_id": "img-99", "max_side": 512})
+
+    assert listed.is_error is False
+    assert [t["id"] for t in listed.structured_content["templates"]] == ["wedding-portrait-set"]
+    assert listed.structured_content["templates"][0]["shot_count"] == 2
+    assert ref1.structured_content == {"reference": {"id": "ref-abc", "width": 1024, "height": 1024}}
+    assert ref2.structured_content == {"reference": {"id": "ref-mask", "width": 512, "height": 512}}
+    assert bad_ref.is_error is True
+    assert "exactly one" in bad_ref.content[0].text
+    assert run.structured_content["run_id"] == "run-1"
+    assert polled.structured_content["items"][0]["image_ids"] == ["img-99"]
+    assert img.is_error is False
+    assert img.content[0].type == "image"
+    assert img.structured_content == {
+        "image": {
+            "image_id": "img-99",
+            "variant": "preview",
+            "mime_type": "image/webp",
+            "bytes": 9,
+            "max_side": 512,
+        }
+    }
+    assert captured[0] == ("import_ref", ("img-src", "source"))
+    assert captured[1] == ("upload_bytes", (b"fake-png", "image/png", "mask"))
+    assert captured[2][0] == "create_run"
+    assert captured[2][1]["settings"] == {"seed": 42, "draft": True}
+
+
+@pytest.mark.anyio
+async def test_mcp_chat_edit_session_turns_mask_retry_and_promote(monkeypatch):
+    client = ImagoApiClient("http://127.0.0.1:8787")
+    calls: list[tuple[str, object]] = []
+
+    def _session_payload(turn_state: str = "queued", *, mask_id: str | None = None) -> dict:
+        turn = {
+            "id": "turn-1",
+            "job_id": "job-e1",
+            "state": turn_state,
+            "instruction": "Replace the jacket with denim",
+            "parent_turn_id": None,
+            "mask_reference_id": mask_id,
+            "model": "m1",
+            "mode": "instruction",
+            "draft": True,
+            "result_image_id": "img-e1" if turn_state == "succeeded" else None,
+            "result_width": 1024 if turn_state == "succeeded" else None,
+            "result_height": 1024 if turn_state == "succeeded" else None,
+        }
+        return {
+            "session": {
+                "id": "sess-1",
+                "title": "Jacket Edit",
+                "model": "m1",
+                "mode": "instruction",
+                "reference_resolution": 1536,
+                "source_reference_id": "ref-src",
+                "source_width": 1024,
+                "source_height": 1024,
+                "turns": [turn],
+            },
+            "turn": turn,
+        }
+
+    def create_sess(payload: dict) -> dict:
+        calls.append(("create", payload))
+        return {"session": {**_session_payload()["session"], "turns": []}}
+
+    def get_sess(session_id: str) -> dict:
+        calls.append(("get", session_id))
+        return {"session": _session_payload("succeeded", mask_id="ref-mask")["session"]}
+
+    def submit_turn(session_id: str, payload: dict) -> dict:
+        calls.append(("turn", (session_id, payload)))
+        return _session_payload("queued", mask_id=payload.get("mask_reference_id"))
+
+    def retry_turn(session_id: str, turn_id: str, payload: dict) -> dict:
+        calls.append(("retry", (session_id, turn_id, payload)))
+        return _session_payload("queued", mask_id="ref-mask")
+
+    def promote_turn(session_id: str, turn_id: str, payload: dict) -> dict:
+        calls.append(("promote", (session_id, turn_id, payload)))
+        return {
+            "session": _session_payload("succeeded", mask_id="ref-mask")["session"],
+            "job": {"id": "job-4k", "state": "queued"},
+        }
+
+    monkeypatch.setattr(client, "create_edit_session", create_sess)
+    monkeypatch.setattr(client, "get_edit_session", get_sess)
+    monkeypatch.setattr(client, "submit_edit_turn", submit_turn)
+    monkeypatch.setattr(client, "retry_edit_turn", retry_turn)
+    monkeypatch.setattr(client, "promote_edit_turn", promote_turn)
+
+    server = build_mcp_server(client)
+    async with Client(server, raise_exceptions=True) as mcp:
+        created = await mcp.call_tool(
+            "imago_create_edit_session",
+            {"source_image_id": "img-orig", "title": "Jacket Edit", "reference_resolution": 1536},
+        )
+        bad = await mcp.call_tool("imago_create_edit_session", {})
+        turned = await mcp.call_tool(
+            "imago_submit_edit_turn",
+            {
+                "session_id": "sess-1",
+                "instruction": "Replace the jacket with denim",
+                "mask_reference_id": "ref-mask",
+                "seed": 77,
+            },
+        )
+        polled = await mcp.call_tool("imago_get_edit_session", {"session_id": "sess-1"})
+        retried = await mcp.call_tool(
+            "imago_retry_edit_turn",
+            {"session_id": "sess-1", "turn_id": "turn-1", "seed": 88},
+        )
+        promoted = await mcp.call_tool(
+            "imago_promote_edit_turn",
+            {"session_id": "sess-1", "turn_id": "turn-1", "enhancement_preset": "balanced"},
+        )
+
+    assert created.is_error is False
+    assert created.structured_content["session_id"] == "sess-1"
+    assert bad.is_error is True
+    assert turned.structured_content["turn"]["mask_reference_id"] == "ref-mask"
+    assert polled.structured_content["turns"][0]["result_image_id"] == "img-e1"
+    assert retried.is_error is False
+    assert promoted.structured_content["promote_job_id"] == "job-4k"
+    assert calls[0] == ("create", {"source_image_id": "img-orig", "title": "Jacket Edit", "reference_resolution": 1536})
+    assert calls[1] == (
+        "turn",
+        (
+            "sess-1",
+            {
+                "instruction": "Replace the jacket with denim",
+                "draft": True,
+                "mask_reference_id": "ref-mask",
+                "seed": 77,
+            },
+        ),
+    )
+    assert calls[4] == ("promote", ("sess-1", "turn-1", {"enhancement": {"preset": "balanced"}}))

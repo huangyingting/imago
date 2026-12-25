@@ -646,6 +646,7 @@ export default function App() {
               launch={editLaunch}
               onLaunchHandled={handleEditLaunchHandled}
               onOpenGallery={handleOpenGallery}
+              onSendToWorkflow={handleSendToWorkflow}
               onNotify={notify}
             />
           )}
