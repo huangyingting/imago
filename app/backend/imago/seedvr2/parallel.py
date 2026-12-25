@@ -14,7 +14,7 @@ exists (see ``common/distributed/ops.py``), so they are simply identities here.
 """
 
 from itertools import chain
-from typing import Any, List, Optional
+from typing import Any, Optional
 
 import torch
 from torch import Tensor, nn
@@ -22,27 +22,19 @@ from torch import Tensor, nn
 __all__ = [
     "get_device",
     "get_global_rank",
-    "get_world_size",
     "get_sequence_parallel_group",
     "get_sequence_parallel_rank",
     "get_sequence_parallel_world_size",
     "get_next_sequence_parallel_rank",
     "get_prev_sequence_parallel_rank",
     "Gather",
-    "get_data_parallel_rank",
-    "get_data_parallel_world_size",
     "slice_inputs",
     "gather_outputs",
     "gather_heads_scatter_seq",
-    "gather_seq_scatter_heads",
     "gather_seq_scatter_heads_qkv",
     "scatter_heads",
     "gather_heads",
-    "remove_seqeunce_parallel_padding",
-    "sync_data",
     "meta_non_persistent_buffer_init_fn",
-    "partition_by_groups",
-    "partition_by_size",
 ]
 
 
@@ -67,10 +59,6 @@ def ensure_model_device(module: nn.Module, device: str | torch.device) -> nn.Mod
 
 def get_global_rank() -> int:
     return 0
-
-
-def get_world_size() -> int:
-    return 1
 
 
 def get_sequence_parallel_group() -> None:
@@ -105,10 +93,6 @@ class Gather(torch.autograd.Function):
         return None, grad_output, None, None
 
 
-get_data_parallel_rank = get_global_rank
-get_data_parallel_world_size = get_world_size
-
-
 def slice_inputs(x: Tensor, dim: int, padding: bool = True) -> Tensor:
     return x
 
@@ -118,10 +102,6 @@ def gather_outputs(x: Tensor, **kwargs: Any) -> Tensor:
 
 
 def gather_heads_scatter_seq(x: Tensor, head_dim: int, seq_dim: int) -> Tensor:
-    return x
-
-
-def gather_seq_scatter_heads(x: Tensor, seq_dim: int, head_dim: int) -> Tensor:
     return x
 
 
@@ -135,14 +115,6 @@ def scatter_heads(x: Tensor, dim: int) -> Tensor:
 
 def gather_heads(x: Tensor, dim: int, grad_scale: Optional[bool] = False) -> Tensor:
     return x
-
-
-def remove_seqeunce_parallel_padding(x: Tensor, dim: int, unpad_dim_size: int) -> Tensor:
-    return x
-
-
-def sync_data(data: Any, sp_idx: int = 0, name: str = "tmp") -> Any:
-    return data
 
 
 def meta_non_persistent_buffer_init_fn(module: nn.Module) -> nn.Module:
@@ -164,13 +136,3 @@ def meta_non_persistent_buffer_init_fn(module: nn.Module) -> nn.Module:
                     setattr(submodule, buffer_name, torch.zeros_like(buffer, device="cpu"))
     assert not any(b.is_meta for _, b in module.named_buffers())
     return module
-
-
-def partition_by_groups(data: List[Any], groups: int) -> List[List[Any]]:
-    assert groups > 0
-    return [data[i::groups] for i in range(groups)]
-
-
-def partition_by_size(data: List[Any], size: int) -> List[List[Any]]:
-    assert size > 0
-    return [data[i:i + size] for i in range(0, len(data), size)]

@@ -12,15 +12,11 @@
 # // See the License for the specific language governing permissions and
 # // limitations under the License.
 
-from typing import Optional, Union
+from typing import Union
 import torch
 import diffusers  # noqa: F401 -- initialize the lazy package before any concurrent submodule import.
 from diffusers.models.embeddings import get_timestep_embedding
 from torch import nn
-
-
-def emb_add(emb1: torch.Tensor, emb2: Optional[torch.Tensor]):
-    return emb1 if emb2 is None else emb1 + emb2
 
 
 class TimeEmbedding(nn.Module):

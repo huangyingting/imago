@@ -525,7 +525,7 @@ def test_independent_image_generation_accepts_lazy_negative_embeddings():
         vae=nn.Identity(),
         timestep_transform=lambda t, shape: t,
         schedule=SimpleNamespace(forward=lambda x, noise, t: x),
-        get_condition=lambda noise, **kwargs: torch.zeros_like(noise),
+        get_condition=lambda noise, latent_blur: torch.zeros_like(noise),
         inference_latents=inference_latents,
         vae_decode=lambda values: [torch.zeros(3, 1, 4, 4) for _ in values],
     )

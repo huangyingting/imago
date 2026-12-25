@@ -213,9 +213,7 @@ class SeedVR2Upscaler:
 
     def unload(self) -> None:
         with self._request_lock:
-            from .dit.rope import RotaryEmbeddingBase
-
-            RotaryEmbeddingBase.get_axial_freqs.cache_clear()
+            _forget_rope_frequencies()
             self.runner = None
             self._runtime_settings = None
             self._embedding_cache.clear()
@@ -254,15 +252,6 @@ class SeedVR2Upscaler:
             if require_negative else [],
         }
 
-    @staticmethod
-    def _cut_videos(video: Tensor) -> Tensor:
-        """Pad the temporal axis to ``4n + 1`` frames (from the official script)."""
-        t = video.size(1)
-        if t == 1 or (t - 1) % 4 == 0:
-            return video
-        padding = video[:, -1:].repeat(1, 4 - ((t - 1) % 4), 1, 1)
-        return torch.cat([video, padding], dim=1)
-
     def _generation_step(self, cond_latents: list[Tensor],
                          text_embeds: dict[str, list[Tensor]]) -> list[Tensor]:
         runner = self.runner
@@ -283,8 +272,7 @@ class SeedVR2Upscaler:
             return runner.schedule.forward(x, aug_noise, t)
 
         conditions = [
-            runner.get_condition(noise, task="sr",
-                                 latent_blur=_add_noise(latent_blur, aug_noise))
+            runner.get_condition(noise, _add_noise(latent_blur, aug_noise))
             for noise, aug_noise, latent_blur in zip(noises, aug_noises, cond_latents)
         ]
         text_embeds = {
@@ -331,11 +319,7 @@ class SeedVR2Upscaler:
     @torch.no_grad()
     def _upscale_videos(self, images: list[Tensor]) -> list[Tensor]:
         with self._request_lock:
-            runner = self.load()
-            try:
-                return self._upscale_videos_unlocked(images, runner)
-            finally:
-                runner.clear_vae_temporal_caches()
+            return self._upscale_videos_unlocked(images, self.load())
 
     def _upscale_videos_unlocked(
         self,
@@ -356,20 +340,17 @@ class SeedVR2Upscaler:
         ])
 
         cond_latents = []
-        input_videos = []
-        ori_lengths = []
         for image in images:
             video = image[..., :3].permute(0, 3, 1, 2).to(device).float()
             cond = video_transform(video)
-            ori_lengths.append(cond.size(1))
-            input_videos.append(cond)
-            cond_latents.append(self._cut_videos(cond))
+            cond_latents.append(cond)
             logger.info("SeedVR2 input %s -> %s", tuple(video.shape[-2:]),
                         tuple(cond.shape[-2:]))
 
         if not cfg.keep_dit_resident:
             ensure_model_device(runner.dit, "cpu")
         ensure_model_device(runner.vae, device)
+        input_videos = cond_latents
         cond_latents = runner.vae_encode(cond_latents)
         if not cfg.keep_dit_resident:
             ensure_model_device(runner.vae, "cpu")
@@ -378,12 +359,8 @@ class SeedVR2Upscaler:
         del cond_latents
 
         outputs = []
-        for sample, ori_length, input_video in zip(samples, ori_lengths, input_videos):
-            if ori_length < sample.shape[0]:
-                sample = sample[:ori_length]
-            reference = (
-                input_video[:, None] if input_video.ndim == 3 else input_video
-            ).permute(1, 0, 2, 3)[: sample.shape[0]]
+        for sample, input_video in zip(samples, input_videos):
+            reference = input_video.permute(1, 0, 2, 3)
             sample = apply_color_correction(
                 cfg.color_correction, sample.float(),
                 reference.float().to(sample.device),

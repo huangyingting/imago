@@ -112,20 +112,3 @@ class Schedule(ABC):
             raise NotImplementedError
 
         return pred_x_0, pred_x_T
-
-    def convert_to_pred(
-        self, x_0: torch.Tensor, x_T: torch.Tensor, t: torch.Tensor, pred_type: PredictionType
-    ) -> torch.FloatTensor:
-        """
-        Convert to prediction target given x_0 and x_T.
-        """
-        if pred_type == PredictionType.x_T:
-            return x_T
-        if pred_type == PredictionType.x_0:
-            return x_0
-        if pred_type == PredictionType.v_cos:
-            t = expand_dims(t, x_0.ndim)
-            return self.A(t) * x_T - self.B(t) * x_0
-        if pred_type == PredictionType.v_lerp:
-            return x_T - x_0
-        raise NotImplementedError

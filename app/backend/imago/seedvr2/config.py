@@ -21,7 +21,7 @@ import importlib
 import operator
 import os
 from functools import partial
-from typing import Any, Callable, List, Union
+from typing import Any, Callable, Union
 from omegaconf import DictConfig, ListConfig, OmegaConf
 
 _EVAL_OPERATORS = {
@@ -60,18 +60,14 @@ def _evaluate_expression(expression: str) -> Any:
     return visit(ast.parse(str(expression), mode="eval"))
 
 
-_register_resolver = getattr(OmegaConf, "register_resolver", None) or OmegaConf.register_new_resolver
-_register_resolver("eval", _evaluate_expression, replace=True)
+OmegaConf.register_resolver("eval", _evaluate_expression, replace=True)
 
 
-def load_config(path: str, argv: List[str] = None) -> Union[DictConfig, ListConfig]:
+def load_config(path: str) -> Union[DictConfig, ListConfig]:
     """
     Load a configuration. Will resolve inheritance.
     """
     config = OmegaConf.load(path)
-    if argv is not None:
-        config_argv = OmegaConf.from_dotlist(argv)
-        config = OmegaConf.merge(config, config_argv)
     # ``__inherit__`` paths are resolved relative to the including file so the
     # configs can live inside the package.
     base_dir = os.path.dirname(os.path.abspath(path))

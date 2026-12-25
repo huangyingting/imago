@@ -80,50 +80,6 @@ def unflatten(
     return hid
 
 
-def concat(
-    vid: torch.FloatTensor,  # (VL ... c)
-    txt: torch.FloatTensor,  # (TL ... c)
-    vid_len: torch.LongTensor,  # (b)
-    txt_len: torch.LongTensor,  # (b)
-) -> torch.FloatTensor:  # (L ... c)
-    vid = torch.split(vid, vid_len.tolist())
-    txt = torch.split(txt, txt_len.tolist())
-    return torch.cat(list(chain(*zip(vid, txt))))
-
-
-def concat_idx(
-    vid_len: torch.LongTensor,  # (b)
-    txt_len: torch.LongTensor,  # (b)
-) -> Tuple[
-    Callable,
-    Callable,
-]:
-    device = vid_len.device
-    vid_idx = torch.arange(vid_len.sum(), device=device)
-    txt_idx = torch.arange(len(vid_idx), len(vid_idx) + txt_len.sum(), device=device)
-    tgt_idx = concat(vid_idx, txt_idx, vid_len, txt_len)
-    src_idx = torch.argsort(tgt_idx)
-    return (
-        lambda vid, txt: torch.index_select(torch.cat([vid, txt]), 0, tgt_idx),
-        lambda all: torch.index_select(all, 0, src_idx).split([len(vid_idx), len(txt_idx)]),
-    )
-
-
-def unconcat(
-    all: torch.FloatTensor,  # (L ... c)
-    vid_len: torch.LongTensor,  # (b)
-    txt_len: torch.LongTensor,  # (b)
-) -> Tuple[
-    torch.FloatTensor,  # (VL ... c)
-    torch.FloatTensor,  # (TL ... c)
-]:
-    interleave_len = list(chain(*zip(vid_len.tolist(), txt_len.tolist())))
-    all = all.split(interleave_len)
-    vid = torch.cat(all[0::2])
-    txt = torch.cat(all[1::2])
-    return vid, txt
-
-
 def repeat_concat(
     vid: torch.FloatTensor,  # (VL ... c)
     txt: torch.FloatTensor,  # (TL ... c)
@@ -192,22 +148,6 @@ def rearrange(
     return flatten([einops.rearrange(h, pattern, **kwargs) for h in unflatten(hid, hid_shape)])
 
 
-def rearrange_idx(
-    hid_shape: torch.LongTensor,  # (b n)
-    pattern: str,
-    **kwargs: Dict[str, int],
-) -> Tuple[Callable, Callable, torch.LongTensor]:
-    hid_idx = torch.arange(int_prod(hid_shape, -1).sum(), device=hid_shape.device).unsqueeze(-1)
-    tgt_idx, tgt_shape = rearrange(hid_idx, hid_shape, pattern, **kwargs)
-    tgt_idx = tgt_idx.squeeze(-1)
-    src_idx = torch.argsort(tgt_idx)
-    return (
-        lambda hid: torch.index_select(hid, 0, tgt_idx),
-        lambda hid: torch.index_select(hid, 0, src_idx),
-        tgt_shape,
-    )
-
-
 def repeat(
     hid: torch.FloatTensor,  # (L c)
     hid_shape: torch.LongTensor,  # (b n)
@@ -220,37 +160,6 @@ def repeat(
     hid = unflatten(hid, hid_shape)
     kwargs = [{k: v[i].item() for k, v in kwargs.items()} for i in range(len(hid))]
     return flatten([einops.repeat(h, pattern, **a) for h, a in zip(hid, kwargs)])
-
-
-def pack(
-    samples: List[torch.Tensor],  # List of (h w c).
-) -> Tuple[
-    List[torch.Tensor],  # groups [(b1 h1 w1 c1), (b2 h2 w2 c2)]
-    List[List[int]],  # reversal indices.
-]:
-    batches = {}
-    indices = {}
-    for i, sample in enumerate(samples):
-        shape = sample.shape
-        batches[shape] = batches.get(shape, [])
-        indices[shape] = indices.get(shape, [])
-        batches[shape].append(sample)
-        indices[shape].append(i)
-
-    batches = list(map(torch.stack, batches.values()))
-    indices = list(indices.values())
-    return batches, indices
-
-
-def unpack(
-    batches: List[torch.Tensor],
-    indices: List[List[int]],
-) -> List[torch.Tensor]:
-    samples = [None] * (max(chain(*indices)) + 1)
-    for batch, index in zip(batches, indices):
-        for sample, i in zip(batch.unbind(), index):
-            samples[i] = sample
-    return samples
 
 
 def window(

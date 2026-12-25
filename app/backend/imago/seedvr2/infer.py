@@ -12,7 +12,7 @@
 # // See the License for the specific language governing permissions and
 # // limitations under the License.
 
-from typing import List, Optional, Tuple, Union
+from typing import List, Optional, Tuple
 import torch
 from .. import cuda_capture
 from omegaconf import DictConfig, ListConfig
@@ -30,13 +30,8 @@ from imago.seedvr2.diffusion import (
 from imago.seedvr2.parallel import (
     ensure_model_device,
     get_device,
-    get_global_rank,
-)
-
-from imago.seedvr2.parallel import (
     meta_non_persistent_buffer_init_fn,
 )
-# from common.fs import download
 
 from imago.seedvr2.dit import na
 from imago.marlin import WEIGHT_ONLY_FP8_BACKENDS
@@ -184,64 +179,39 @@ class VideoDiffusionInfer():
                 if batch <= 1:
                     raise
                 tiling = {**tiling, "tile_batch_size": batch // 2}
-                self.clear_vae_temporal_caches()
                 cuda_capture.empty_cache()
                 get_logger(__name__).warning(
                     "SeedVR2 VAE ran out of memory; retrying with %d tiles per batch",
                     tiling["tile_batch_size"],
                 )
 
-    def get_condition(self, latent: Tensor, latent_blur: Tensor, task: str) -> Tensor:
-        t, h, w, c = latent.shape
-        cond = torch.zeros([t, h, w, c + 1], device=latent.device, dtype=latent.dtype)
-        if task == "t2v" or t == 1:
-            # t2i or t2v generation.
-            if task == "sr":
-                cond[:, ..., :-1] = latent_blur[:]
-                cond[:, ..., -1:] = 1.0
-            return cond
-        if task == "i2v":
-            # i2v generation.
-            cond[:1, ..., :-1] = latent[:1]
-            cond[:1, ..., -1:] = 1.0
-            return cond
-        if task == "v2v":
-            # v2v frame extension.
-            cond[:2, ..., :-1] = latent[:2]
-            cond[:2, ..., -1:] = 1.0
-            return cond
-        if task == "sr":
-            # sr generation.
-            cond[:, ..., :-1] = latent_blur[:]
-            cond[:, ..., -1:] = 1.0
-            return cond
-        raise NotImplementedError
+    @staticmethod
+    def get_condition(noise: Tensor, latent_blur: Tensor) -> Tensor:
+        """The super-resolution condition: the encoded input and a ones mask,
+        in ``noise``'s dtype."""
+        t, h, w, c = noise.shape
+        cond = torch.zeros([t, h, w, c + 1], device=noise.device, dtype=noise.dtype)
+        cond[..., :-1] = latent_blur
+        cond[..., -1:] = 1.0
+        return cond
 
     @log_on_entry
     @log_runtime
     def configure_dit_model(
         self,
-        device=None,
         checkpoint=None,
         fp8_backend="auto",
         acceleration_mode="standard",
     ):
-        if device is not None:
-            self.device = get_device(device)
         dtype = getattr(torch, self.config.dit.get("dtype", "bfloat16"))
         if fp8_backend not in WEIGHT_ONLY_FP8_BACKENDS:
             raise ValueError(f"unsupported SeedVR2 FP8 backend {fp8_backend!r}")
         if fp8_backend == "native":
             resolve_float8_backend("native", self.device, dtype, 0)
 
-        # Load dit checkpoint.
-        # For fast init & resume,
-        #   when training from scratch, rank0 init DiT on cpu, then sync to other ranks with FSDP.
-        #   otherwise, all ranks init DiT on meta device, then load_state_dict with assign=True.
-        if self.config.dit.get("init_with_meta_device", True):
-            init_device = "cpu" if get_global_rank() == 0 and checkpoint is None else "meta"
-        else:
-            init_device = "cpu"
+        # Without a checkpoint the DiT is built on the CPU with its initial
+        # weights; otherwise on the meta device, and loading assigns the tensors.
+        init_device = "cpu" if checkpoint is None else "meta"
 
         # Create dit model.
         with torch.device(init_device):
@@ -435,18 +405,6 @@ class VideoDiffusionInfer():
         if hasattr(self.vae, "set_causal_slicing") and hasattr(self.config.vae, "slicing"):
             self.vae.set_causal_slicing(**self.config.vae.slicing)
 
-    def clear_vae_temporal_caches(self) -> None:
-        from imago.seedvr2.vae.causal_inflation_lib import (
-            InflatedCausalConv3d as SlicedCausalConv3d,
-        )
-        from imago.seedvr2.vae.inflated_layers import (
-            InflatedCausalConv3d as CausalConv3d,
-        )
-
-        for module in self.vae.modules():
-            if isinstance(module, (SlicedCausalConv3d, CausalConv3d)):
-                module.memory = None
-
     # ------------------------------ Diffusion ------------------------------ #
 
     def configure_diffusion(self):
@@ -469,7 +427,6 @@ class VideoDiffusionInfer():
 
     @torch.no_grad()
     def vae_encode(self, samples: List[Tensor]) -> List[Tensor]:
-        use_sample = self.config.vae.get("use_sample", True)
         latents = []
         if len(samples) > 0:
             device = self.device
@@ -482,11 +439,7 @@ class VideoDiffusionInfer():
             if isinstance(shift, ListConfig):
                 shift = torch.tensor(shift, device=device, dtype=dtype)
 
-            # Group samples of the same shape to batches if enabled.
-            if self.config.vae.grouping:
-                batches, indices = na.pack(samples)
-            else:
-                batches = [sample.unsqueeze(0) for sample in samples]
+            batches = [sample.unsqueeze(0) for sample in samples]
 
             tiling = self._tiling_kwargs()
 
@@ -499,24 +452,15 @@ class VideoDiffusionInfer():
                 vae_dtype = next(self.vae.parameters()).dtype
                 with torch.autocast(device.type, vae_dtype,
                                     enabled=vae_dtype != sample.dtype):
-                    encoded = self._run_tiled(
+                    latent = self._run_tiled(
                         lambda **kwargs: self.vae.encode(sample, **kwargs), tiling,
-                    )
-                    if use_sample:
-                        latent = encoded.latent
-                    else:
-                        # Deterministic vae encode, only used for i2v inference
-                        latent = encoded.posterior.mode().squeeze(2)
+                    ).latent
                 latent = latent.unsqueeze(2) if latent.ndim == 4 else latent
                 latent = latent.movedim(1, -1)
                 latent = (latent - shift) * scale
                 latents.append(latent)
 
-            # Ungroup back to individual latent with the original order.
-            if self.config.vae.grouping:
-                latents = na.unpack(latents, indices)
-            else:
-                latents = [latent.squeeze(0) for latent in latents]
+            latents = [latent.squeeze(0) for latent in latents]
 
         return latents
 
@@ -534,11 +478,7 @@ class VideoDiffusionInfer():
             if isinstance(shift, ListConfig):
                 shift = torch.tensor(shift, device=device, dtype=dtype)
 
-            # Group latents of the same shape to batches if enabled.
-            if self.config.vae.grouping:
-                latents, indices = na.pack(latents)
-            else:
-                latents = [latent.unsqueeze(0) for latent in latents]
+            latents = [latent.unsqueeze(0) for latent in latents]
 
             tiling = self._tiling_kwargs()
 
@@ -555,11 +495,7 @@ class VideoDiffusionInfer():
                     sample = self.vae.postprocess(sample)
                 samples.append(sample)
 
-            # Ungroup back to individual sample with the original order.
-            if self.config.vae.grouping:
-                samples = na.unpack(samples, indices)
-            else:
-                samples = [sample.squeeze(0) for sample in samples]
+            samples = [sample.squeeze(0) for sample in samples]
 
         return samples
 
@@ -569,9 +505,7 @@ class VideoDiffusionInfer():
             return timesteps
 
         # Compute resolution.
-        vt = self.config.vae.model.get("temporal_downsample_factor", 4)
         vs = self.config.vae.model.get("spatial_downsample_factor", 8)
-        frames = (latents_shapes[:, 0] - 1) * vt + 1
         heights = latents_shapes[:, 1] * vs
         widths = latents_shapes[:, 2] * vs
 
@@ -581,13 +515,9 @@ class VideoDiffusionInfer():
             b = y1 - m * x1
             return lambda x: m * x + b
 
+        # Imago renders single frames, so only the image shift applies.
         img_shift_fn = get_lin_function(x1=256 * 256, y1=1.0, x2=1024 * 1024, y2=3.2)
-        vid_shift_fn = get_lin_function(x1=256 * 256 * 37, y1=1.0, x2=1280 * 720 * 145, y2=5.0)
-        shift = torch.where(
-            frames > 1,
-            vid_shift_fn(heights * widths * frames),
-            img_shift_fn(heights * widths),
-        )
+        shift = img_shift_fn(heights * widths)
 
         # Shift timesteps.
         timesteps = timesteps / self.schedule.T
@@ -600,9 +530,8 @@ class VideoDiffusionInfer():
         self,
         noises: List[Tensor],
         conditions: List[Tensor],
-        texts_pos: Union[List[str], List[Tensor], List[Tuple[Tensor]]],
-        texts_neg: Optional[Union[List[str], List[Tensor], List[Tuple[Tensor]]]] = None,
-        cfg_scale: Optional[float] = None,
+        texts_pos: List[Tensor],
+        texts_neg: Optional[List[Tensor]] = None,
         dit_offload: bool = False,
     ) -> List[Tensor]:
         assert len(noises) == len(conditions) == len(texts_pos)
@@ -614,9 +543,7 @@ class VideoDiffusionInfer():
         if batch_size == 0:
             return []
 
-        # Set cfg scale
-        if cfg_scale is None:
-            cfg_scale = self.config.diffusion.cfg.scale
+        cfg_scale = self.config.diffusion.cfg.scale
         uses_negative = (
             cfg_scale != 1.0
             and 1 / len(self.sampler.timesteps)
@@ -626,37 +553,15 @@ class VideoDiffusionInfer():
             raise ValueError("negative text embeddings are required when CFG is active")
 
         # Text embeddings.
+        text_pos_embeds, text_pos_shapes = na.flatten(texts_pos)
         if uses_negative:
-            assert type(texts_pos[0]) is type(texts_neg[0])
-        if isinstance(texts_pos[0], str):
-            text_pos_embeds, text_pos_shapes = self.text_encode(texts_pos)
-            if uses_negative:
-                text_neg_embeds, text_neg_shapes = self.text_encode(texts_neg)
-        elif isinstance(texts_pos[0], tuple):
-            text_pos_embeds, text_pos_shapes = [], []
-            text_neg_embeds, text_neg_shapes = [], []
-            for pos in zip(*texts_pos):
-                emb, shape = na.flatten(pos)
-                text_pos_embeds.append(emb)
-                text_pos_shapes.append(shape)
-            if uses_negative:
-                for neg in zip(*texts_neg):
-                    emb, shape = na.flatten(neg)
-                    text_neg_embeds.append(emb)
-                    text_neg_shapes.append(shape)
-        else:
-            text_pos_embeds, text_pos_shapes = na.flatten(texts_pos)
-            if uses_negative:
-                text_neg_embeds, text_neg_shapes = na.flatten(texts_neg)
+            text_neg_embeds, text_neg_shapes = na.flatten(texts_neg)
 
         # Flatten.
         latents, latents_shapes = na.flatten(noises)
         latents_cond, _ = na.flatten(conditions)
 
-        # Enter eval mode.
         ensure_model_device(self.dit, self.device)
-        was_training = self.dit.training
-        self.dit.eval()
 
         # Sampling.
         try:
@@ -687,7 +592,6 @@ class VideoDiffusionInfer():
                 ),
             )
         finally:
-            self.dit.train(was_training)
             if dit_offload:
                 ensure_model_device(self.dit, "cpu")
 
@@ -701,14 +605,12 @@ class VideoDiffusionInfer():
         self,
         noises: List[Tensor],
         conditions: List[Tensor],
-        texts_pos: Union[List[str], List[Tensor], List[Tuple[Tensor]]],
-        texts_neg: Optional[Union[List[str], List[Tensor], List[Tuple[Tensor]]]] = None,
-        cfg_scale: Optional[float] = None,
+        texts_pos: List[Tensor],
+        texts_neg: Optional[List[Tensor]] = None,
         dit_offload: bool = False,
     ) -> List[Tensor]:
         latents = self.inference_latents(
-            noises, conditions, texts_pos, texts_neg,
-            cfg_scale=cfg_scale, dit_offload=dit_offload,
+            noises, conditions, texts_pos, texts_neg, dit_offload=dit_offload,
         )
         ensure_model_device(self.vae, self.device)
         return self.vae_decode(latents)

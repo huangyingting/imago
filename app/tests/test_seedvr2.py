@@ -252,21 +252,6 @@ def test_seedvr2_config_defaults_match_the_workflow():
     assert cfg.config_path().exists()
 
 
-def test_seedvr2_config_path_for_3b():
-    assert SeedVR2Config(variant="3b").config_path().name == "main_3b.yaml"
-
-
-def test_seedvr2_3b_config_instantiates_on_meta():
-    from imago.seedvr2.config import create_object, load_config
-
-    cfg = load_config(str(SeedVR2Config(variant="3b").config_path()))
-    with torch.device("meta"):
-        model = create_object(cfg.dit.model)
-
-    assert cfg.dit.model.qk_rope is True
-    assert len(model.blocks) == 32
-
-
 def test_workflow_device_and_dtype_override_seedvr2_defaults():
     from imago.workflow_config import WorkflowConfig
 
@@ -695,39 +680,6 @@ def test_dit_offload_does_not_reload_until_the_next_sampling_request():
     assert runner.dit.moves == ["cuda:3", "cpu"]
 
 
-@pytest.mark.parametrize("fails", [False, True])
-def test_upscale_request_always_clears_vae_temporal_caches(monkeypatch, fails):
-    import imago.seedvr2.runner as runner
-
-    class FakeRunner:
-        def __init__(self):
-            self.clears = 0
-
-        def clear_vae_temporal_caches(self):
-            self.clears += 1
-
-    fake = FakeRunner()
-    upscaler = runner.SeedVR2Upscaler(
-        SeedVR2Config(device="cpu", dtype="float32")
-    )
-    monkeypatch.setattr(upscaler, "load", lambda: fake)
-
-    if fails:
-        def run(*args):
-            raise RuntimeError("failed request")
-    else:
-        def run(*args):
-            return ["done"]
-
-    monkeypatch.setattr(upscaler, "_upscale_videos_unlocked", run)
-    if fails:
-        with pytest.raises(RuntimeError, match="failed request"):
-            upscaler._upscale_videos([])
-    else:
-        assert upscaler._upscale_videos([]) == ["done"]
-    assert fake.clears == 1
-
-
 def test_cached_upscaler_serializes_shared_requests(monkeypatch):
     import imago.seedvr2.runner as runner
 
@@ -799,21 +751,6 @@ def test_cached_upscaler_distinguishes_fp8_backends(monkeypatch):
     runner.release_upscaler()
 
     assert created == ["convert", "marlin"]
-
-
-def test_clear_vae_temporal_caches_drops_retained_tensors():
-    from imago.seedvr2.infer import VideoDiffusionInfer
-    from imago.seedvr2.vae.causal_inflation_lib import InflatedCausalConv3d
-
-    conv = InflatedCausalConv3d(
-        1, 1, kernel_size=1, inflation_mode="none"
-    )
-    conv.memory = torch.ones(1)
-    runner = VideoDiffusionInfer(OmegaConf.create({}), device="cpu")
-    runner.vae = nn.Sequential(conv)
-
-    runner.clear_vae_temporal_caches()
-    assert conv.memory is None
 
 
 # --- spatial VAE tiling -----------------------------------------------------------------

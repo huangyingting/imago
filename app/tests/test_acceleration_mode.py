@@ -233,26 +233,17 @@ def test_wanvae_causal_conv_on_a_still_frame_matches_the_3d_checkpoint_layer(ker
 
 def test_seedvr2_inflated_causal_conv3d_still_frame_fast_path_matches_3d():
     from imago.seedvr2.vae.causal_inflation_lib import (
-        InflatedCausalConv3d as LibInflatedCausalConv3d,
+        InflatedCausalConv3d,
         MemoryState,
-    )
-    from imago.seedvr2.vae.inflated_layers import (
-        InflatedCausalConv3d as LayerInflatedCausalConv3d,
     )
 
     torch.manual_seed(13)
     x = torch.randn(2, 4, 1, 12, 12)
-    for cls in (LibInflatedCausalConv3d, LayerInflatedCausalConv3d):
+    for cls in (InflatedCausalConv3d,):
         conv = cls(4, 6, kernel_size=3, padding=1, inflation_mode="tail").eval()
         with torch.no_grad():
             fast = conv(x, memory_state=MemoryState.DISABLED)
-            if hasattr(conv, "basic_forward"):
-                ref = conv.basic_forward(x, memory_state=MemoryState.DISABLED)
-            else:
-                padded = torch.cat([x[:, :, :1], x[:, :, :1], x], dim=2)
-                ref = torch.nn.functional.conv3d(
-                    padded, conv.weight, conv.bias, conv.stride, conv.padding, conv.dilation, conv.groups
-                )
+            ref = conv.basic_forward(x, memory_state=MemoryState.DISABLED)
         assert torch.allclose(fast, ref, atol=1e-5, rtol=1e-5)
 
         # In-place weight update invalidates cached temporal sum
@@ -360,7 +351,6 @@ def test_seedvr2_tiled_vae_halves_batch_after_oom(monkeypatch):
     from imago.seedvr2.infer import VideoDiffusionInfer
 
     runner = VideoDiffusionInfer.__new__(VideoDiffusionInfer)
-    monkeypatch.setattr(runner, "clear_vae_temporal_caches", lambda: None, raising=False)
     monkeypatch.setattr(torch.cuda, "empty_cache", lambda: None)
     seen = []
 

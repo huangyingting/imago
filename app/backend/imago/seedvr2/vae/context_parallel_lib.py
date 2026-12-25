@@ -87,12 +87,6 @@ def causal_conv_gather_outputs(x):
     return torch.cat(x_pad_lists, dim=2)
 
 
-def get_output_len(conv_module, input_len, pad_len, dim=0):
-    dilated_kernerl_size = conv_module.dilation[dim] * (conv_module.kernel_size[dim] - 1) + 1
-    output_len = (input_len + pad_len - dilated_kernerl_size) // conv_module.stride[dim] + 1
-    return output_len
-
-
 def get_cache_size(conv_module, input_len, pad_len, dim=0):
     dilated_kernerl_size = conv_module.dilation[dim] * (conv_module.kernel_size[dim] - 1) + 1
     output_len = (input_len + pad_len - dilated_kernerl_size) // conv_module.stride[dim] + 1

@@ -53,7 +53,6 @@ vae:
   checkpoint: null
   scaling_factor: 0.9152
   compile: False
-  grouping: False
   dtype: bfloat16
 
 diffusion:

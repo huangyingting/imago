@@ -10,8 +10,7 @@
 # This modified file is released under the same license.
 
 
-from contextlib import nullcontext
-from typing import Literal, Optional, Tuple, Union
+from typing import Optional, Tuple, Union
 import diffusers
 import torch
 import torch.nn as nn
@@ -27,7 +26,6 @@ from diffusers.models.upsampling import Upsample2D
 from diffusers.utils.accelerate_utils import apply_forward_hook
 from einops import rearrange
 
-from imago.seedvr2.parallel import get_sequence_parallel_world_size
 from imago.seedvr2.logger import get_logger
 from imago.seedvr2.vae.causal_inflation_lib import (
     InflatedCausalConv3d,
@@ -42,7 +40,6 @@ from imago.seedvr2.vae.context_parallel_lib import (
 from imago.seedvr2.vae.global_config import set_norm_limit
 from imago.seedvr2.vae.tiling import tiled_decode, tiled_encode
 from imago.seedvr2.vae.types import (
-    CausalAutoencoderOutput,
     CausalDecoderOutput,
     CausalEncoderOutput,
     MemoryState,
@@ -1008,20 +1005,6 @@ class Decoder3D(nn.Module):
         return sample
 
 
-class AutoencoderKL(diffusers.AutoencoderKL):
-    """
-    We simply inherit the model code from diffusers
-    """
-
-    def __init__(self, attention: bool = True, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-
-        # A hacky way to remove attention.
-        if not attention:
-            self.encoder.mid_block.attentions = torch.nn.ModuleList([None])
-            self.decoder.mid_block.attentions = torch.nn.ModuleList([None])
-
-
 class VideoAutoencoderKL(diffusers.AutoencoderKL):
     """
     We simply inherit the model code from diffusers
@@ -1203,62 +1186,13 @@ class VideoAutoencoderKL(diffusers.AutoencoderKL):
         output = causal_conv_gather_outputs(output)
         return output.to(z.device)
 
+    # Imago encodes single frames, so the temporal slicing of the official
+    # code (``T - 1`` frames beyond the slicing size) never applies.
     def slicing_encode(self, x: torch.Tensor) -> torch.Tensor:
-        sp_size = get_sequence_parallel_world_size()
-        if self.use_slicing and (x.shape[2] - 1) > self.slicing_sample_min_size * sp_size:
-            x_slices = x[:, :, 1:].split(split_size=self.slicing_sample_min_size * sp_size, dim=2)
-            encoded_slices = [
-                self._encode(
-                    torch.cat((x[:, :, :1], x_slices[0]), dim=2),
-                    memory_state=MemoryState.INITIALIZING,
-                )
-            ]
-            for x_idx in range(1, len(x_slices)):
-                encoded_slices.append(
-                    self._encode(x_slices[x_idx], memory_state=MemoryState.ACTIVE)
-                )
-            return torch.cat(encoded_slices, dim=2)
-        else:
-            return self._encode(x)
+        return self._encode(x)
 
     def slicing_decode(self, z: torch.Tensor) -> torch.Tensor:
-        sp_size = get_sequence_parallel_world_size()
-        if self.use_slicing and (z.shape[2] - 1) > self.slicing_latent_min_size * sp_size:
-            z_slices = z[:, :, 1:].split(split_size=self.slicing_latent_min_size * sp_size, dim=2)
-            decoded_slices = [
-                self._decode(
-                    torch.cat((z[:, :, :1], z_slices[0]), dim=2),
-                    memory_state=MemoryState.INITIALIZING,
-                )
-            ]
-            for z_idx in range(1, len(z_slices)):
-                decoded_slices.append(
-                    self._decode(z_slices[z_idx], memory_state=MemoryState.ACTIVE)
-                )
-            return torch.cat(decoded_slices, dim=2)
-        else:
-            return self._decode(z)
-
-    def tiled_encode(self, x: torch.Tensor, **kwargs) -> torch.Tensor:
-        raise NotImplementedError
-
-    def tiled_decode(self, z: torch.Tensor, **kwargs) -> torch.Tensor:
-        raise NotImplementedError
-
-    def forward(
-        self, x: torch.FloatTensor, mode: Literal["encode", "decode", "all"] = "all", **kwargs
-    ):
-        # x: [b c t h w]
-        if mode == "encode":
-            h = self.encode(x)
-            return h.latent_dist
-        elif mode == "decode":
-            h = self.decode(x)
-            return h.sample
-        else:
-            h = self.encode(x)
-            h = self.decode(h.latent_dist.mode())
-            return h.sample
+        return self._decode(z)
 
 
 class VideoAutoencoderKLWrapper(VideoAutoencoderKL):
@@ -1275,12 +1209,6 @@ class VideoAutoencoderKLWrapper(VideoAutoencoderKL):
         self.freeze_encoder = freeze_encoder
         super().__init__(*args, **kwargs)
 
-    def forward(self, x: torch.FloatTensor) -> CausalAutoencoderOutput:
-        with torch.no_grad() if self.freeze_encoder else nullcontext():
-            z, p = self.encode(x)
-        x = self.decode(z).sample
-        return CausalAutoencoderOutput(x, z, p)
-
     def encode(self, x: torch.FloatTensor, tiled: bool = False,
                tile_size: Tuple[int, int] = (512, 512),
                tile_overlap: Tuple[int, int] = (64, 64),
@@ -1293,7 +1221,7 @@ class VideoAutoencoderKLWrapper(VideoAutoencoderKL):
         # Sampling independently per tile would inject uncorrelated noise into the
         # blended overlaps, so tiled encoding always uses the distribution mode.
         z = (p.mode() if tiled else p.sample()).squeeze(2)
-        return CausalEncoderOutput(z, p)
+        return CausalEncoderOutput(z)
 
     def decode(self, z: torch.FloatTensor, tiled: bool = False,
                tile_size: Tuple[int, int] = (512, 512),

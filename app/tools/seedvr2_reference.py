@@ -65,13 +65,9 @@ def run_local(image: torch.Tensor, args) -> dict:
     ])
     video = transform(image[..., :3].permute(0, 3, 1, 2).to(args.device).float())
 
-    torch.manual_seed(args.seed)
-    torch.cuda.manual_seed_all(args.seed)
+    # Tiled encoding (always on in Imago) takes the posterior mode.
     latent = runner.vae_encode([video])[0]
-
-    runner.config.vae.use_sample = False
-    latent_mode = runner.vae_encode([video])[0].float().cpu()
-    runner.config.vae.use_sample = True
+    latent_mode = latent.float().cpu()
 
     generator = torch.Generator(device="cpu").manual_seed(args.seed)
     noise = torch.randn(latent.shape, generator=generator).to(latent.device, latent.dtype)
@@ -84,7 +80,7 @@ def run_local(image: torch.Tensor, args) -> dict:
         return original_decode(latents)
 
     runner.vae_decode = capturing_decode
-    conditions = [runner.get_condition(noise, task="sr", latent_blur=latent)]
+    conditions = [runner.get_condition(noise, latent)]
     with torch.no_grad(), torch.autocast("cuda", torch.bfloat16, enabled=True):
         runner.inference(noises=[noise], conditions=conditions, **upscaler._text_embeds())
 
