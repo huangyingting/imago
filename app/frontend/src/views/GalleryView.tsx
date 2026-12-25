@@ -1323,6 +1323,8 @@ function GalleryViewComponent({
       {selected && (
         <ImageDetailDrawer
           image={selected}
+          items={images}
+          onSelectImage={(item) => selectImage(item.id)}
           onClose={() => {
             setKeyboardDeleteId(null);
             selectImage(null);

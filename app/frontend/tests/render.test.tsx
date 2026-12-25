@@ -220,7 +220,8 @@ describe("ImageDetailDrawer", () => {
     expect(html).toContain('class="image-detail__layer">Preview');
     expect(html).toContain("2048");
     expect(html).not.toContain('class="viewer__layer viewer__layer--full');
-    expect(html).not.toContain("/v1/images/abc123/file");
+    expect(html).not.toContain('src="/v1/images/abc123/file"');
+    expect(html).toContain('href="/v1/images/abc123/file"');
   });
 
   it("keeps Close with disabled browsing controls when no neighbours exist", () => {
@@ -259,7 +260,7 @@ describe("ImageDetailDrawer", () => {
 
     expect(html).not.toContain('class="image-detail__bar"');
     expect(html).toContain('class="image-detail__head"');
-    expect(html).not.toContain('aria-label="Download original"');
+    expect(html).toContain('aria-label="Download original"');
     expect(html).toContain('aria-label="Delete image"');
     expect(html).toContain('aria-label="Close image detail"');
     expect(html).not.toContain("viewer__bar");
@@ -315,8 +316,8 @@ describe("ImageDetailDrawer", () => {
     const stageStart = html.indexOf('class="image-detail__stage"');
     const drawerStart = html.indexOf('class="image-detail__drawer"');
     const stage = html.slice(stageStart, drawerStart);
-    expect(stage).not.toContain('aria-label="Previous image"');
-    expect(stage).not.toContain('aria-label="Next image"');
+    expect(stage).toContain('class="image-detail__stage-nav image-detail__stage-nav--prev"');
+    expect(stage).not.toContain('class="image-detail__stage-nav image-detail__stage-nav--next"');
     expect(stage).not.toContain("image-detail__step");
     const drawer = html.slice(drawerStart);
     expect(drawer).toContain('class="image-detail__navigation"');
