@@ -297,6 +297,7 @@ def test_seedvr2_device_resolver_preserves_cuda_index():
 
 
 def test_dit_assign_loading_finishes_on_the_configured_device_and_dtype(monkeypatch):
+    import imago.loaders as loaders
     import imago.seedvr2.infer as infer
 
     class TinyDit(nn.Linear):
@@ -314,159 +315,26 @@ def test_dit_assign_loading_finishes_on_the_configured_device_and_dtype(monkeypa
 
     monkeypatch.setattr(infer, "create_object", lambda config: TinyDit(2, 2))
 
-    def load_state(path, dtype=None, device="cpu", preserve_float8=False):
-        requested.append((dtype, device, preserve_float8))
+    def load_state(path, prefix=None, *, device="cpu"):
+        requested.append((path, device))
         return {
             "weight": torch.ones(2, 2, dtype=torch.float64),
             "bias": torch.ones(2, dtype=torch.float64),
         }
 
-    monkeypatch.setattr(infer, "load_checkpoint_state", load_state)
-    monkeypatch.setattr(infer, "device_supports_float8", lambda _device, _dtype=None: False)
+    monkeypatch.setattr(loaders, "load_state_dict", load_state)
     runner = infer.VideoDiffusionInfer(config, device="cpu")
     runner.configure_dit_model(checkpoint="dit.safetensors")
 
-    assert requested == [(torch.float32, "cpu", False)]
+    assert requested == [("dit.safetensors", "cpu")]
     assert next(runner.dit.parameters()).device.type == "cpu"
     assert next(runner.dit.parameters()).dtype == torch.float32
     assert runner.dit.training is False
     assert not next(runner.dit.parameters()).requires_grad
 
 
-@pytest.mark.skipif(
-    not hasattr(torch, "float8_e4m3fn"),
-    reason="PyTorch build has no float8 dtype",
-)
-def test_seedvr2_auto_conversion_expands_preserved_fp8_state(monkeypatch):
-    import imago.seedvr2.infer as infer
-    import imago.marlin as marlin
-
-    class TinyDit(nn.Linear):
-        def set_gradient_checkpointing(self, enabled):
-            self.gradient_checkpointing = enabled
-
-    config = OmegaConf.create({
-        "dit": {
-            "dtype": "bfloat16",
-            "gradient_checkpoint": False,
-            "model": {"unused": True},
-        },
-    })
-    state = {
-        "weight": torch.ones(2, 2).to(torch.float8_e4m3fn),
-        "bias": torch.ones(2).to(torch.float8_e4m3fn),
-    }
-    monkeypatch.setattr(infer, "create_object", lambda _config: TinyDit(2, 2))
-    monkeypatch.setattr(
-        infer,
-        "load_checkpoint_state",
-        lambda *_args, **_kwargs: state,
-    )
-    monkeypatch.setattr(infer, "device_supports_float8", lambda _device, _dtype=None: False)
-    monkeypatch.setattr(
-        marlin,
-        "device_supports_marlin",
-        lambda _device, _dtype=None: True,
-    )
-
-    runner = infer.VideoDiffusionInfer(config, device="cpu")
-    runner.configure_dit_model(checkpoint="dit.safetensors")
-
-    assert runner.dit.weight.dtype == torch.bfloat16
-    assert runner.dit.bias.dtype == torch.bfloat16
-
-
-@pytest.mark.skipif(
-    not hasattr(torch, "float8_e4m3fn"),
-    reason="PyTorch build has no float8 dtype",
-)
-def test_checkpoint_conversion_preserves_mixed_float8_only_when_requested(
-    monkeypatch,
-):
-    import imago.seedvr2.infer as infer
-
-    state = {
-        "fp8": torch.ones(2, dtype=torch.float8_e4m3fn),
-        "fp16": torch.ones(2, dtype=torch.float16),
-    }
-    monkeypatch.setattr(
-        torch,
-        "load",
-        lambda *args, **kwargs: {key: value.clone() for key, value in state.items()},
-    )
-
-    native = infer.load_checkpoint_state(
-        "dit.pth",
-        dtype=torch.bfloat16,
-        preserve_float8=True,
-    )
-    converted = infer.load_checkpoint_state(
-        "dit.pth",
-        dtype=torch.bfloat16,
-        preserve_float8=False,
-    )
-
-    assert native["fp8"].dtype == torch.float8_e4m3fn
-    assert native["fp16"].dtype == torch.float16
-    assert {tensor.dtype for tensor in converted.values()} == {torch.bfloat16}
-
-
-def test_float8_capability_requires_cuda_89_or_newer(monkeypatch):
-    import imago.seedvr2.infer as infer
-
-    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
-    monkeypatch.setattr(torch.cuda, "get_device_capability", lambda _device: (8, 9))
-    assert infer.device_supports_float8("cuda")
-
-    monkeypatch.setattr(torch.cuda, "get_device_capability", lambda _device: (8, 0))
-    assert not infer.device_supports_float8("cuda")
-    assert not infer.device_supports_float8("cpu")
-
-
-def test_float8_backend_auto_prefers_native_then_fastest_backend_that_fits(monkeypatch):
-    import imago.seedvr2.infer as infer
-    import imago.marlin as marlin
-
-    monkeypatch.setattr(infer, "device_supports_float8", lambda _device, _dtype=None: True)
-    monkeypatch.setattr(
-        marlin,
-        "device_supports_marlin",
-        lambda _device, _dtype=None: True,
-    )
-    assert infer.resolve_float8_backend(
-        "auto",
-        "cuda",
-        torch.bfloat16,
-        16 * 1024**3,
-        available_bytes=40 * 1024**3,
-    ) == "native"
-
-    monkeypatch.setattr(infer, "device_supports_float8", lambda _device, _dtype=None: False)
-    assert infer.resolve_float8_backend(
-        "auto",
-        "cuda",
-        torch.bfloat16,
-        16 * 1024**3,
-        available_bytes=40 * 1024**3,
-    ) == "convert"
-    assert infer.resolve_float8_backend(
-        "auto",
-        "cuda",
-        torch.bfloat16,
-        16 * 1024**3,
-        available_bytes=20 * 1024**3,
-    ) == "marlin"
-    assert infer.resolve_float8_backend(
-        "auto",
-        "cuda",
-        torch.float32,
-        16 * 1024**3,
-        available_bytes=20 * 1024**3,
-    ) == "convert"
-
-
 def test_forced_float8_backends_reject_unsupported_devices(monkeypatch):
-    import imago.seedvr2.infer as infer
+    import imago.loaders as loaders
     import imago.marlin as marlin
 
     import imago.native_fp8 as native_fp8
@@ -478,11 +346,11 @@ def test_forced_float8_backends_reject_unsupported_devices(monkeypatch):
         lambda _device, _dtype=None: False,
     )
     with pytest.raises(RuntimeError, match="native FP8 is not supported"):
-        infer.resolve_float8_backend("native", "cuda", torch.bfloat16, 0)
+        loaders.resolve_fp8_backend("native", "cuda", torch.bfloat16)
     with pytest.raises(RuntimeError, match="Marlin FP8 is not supported"):
-        infer.resolve_float8_backend("marlin", "cuda", torch.bfloat16, 0)
+        loaders.resolve_fp8_backend("marlin", "cuda", torch.bfloat16)
     with pytest.raises(RuntimeError, match="requires float16 or bfloat16"):
-        infer.resolve_float8_backend("marlin", "cuda", torch.float32, 0)
+        loaders.resolve_fp8_backend("marlin", "cuda", torch.float32)
 
 
 def test_marlin_fp8_scale_bias_adjustment():
@@ -493,26 +361,6 @@ def test_marlin_fp8_scale_bias_adjustment():
 
     assert float(bf16) == 2.0 ** 120
     assert float(fp16) == 2.0 ** 8
-
-
-@pytest.mark.skipif(
-    not hasattr(torch, "float8_e4m3fn"),
-    reason="PyTorch build has no float8 dtype",
-)
-def test_float8_buffers_convert_without_expanding_parameters():
-    import imago.seedvr2.infer as infer
-
-    module = nn.Linear(2, 2)
-    module.weight.data = module.weight.data.to(torch.float8_e4m3fn)
-    module.register_buffer(
-        "freqs",
-        torch.ones(2, dtype=torch.float8_e4m3fn),
-    )
-
-    infer.convert_float8_buffers(module, torch.bfloat16)
-
-    assert module.weight.dtype == torch.float8_e4m3fn
-    assert module.freqs.dtype == torch.bfloat16
 
 
 @pytest.mark.skipif(

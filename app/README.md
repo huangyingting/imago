@@ -386,8 +386,10 @@ tokens reach the final projection. Plain generation retains its established
 output-head layout and explicit Qwen attention mask.
 
 SeedVR2
-keeps a separate mixed-FP8 policy while reusing the shared Marlin linear
-implementation. Kernel capability checks also
+loads through the same shared quantized loader with two declared options:
+mixed storage (its norms and modulation keep FP8 parameters and cast them at
+use) and the Marlin fallback for an `auto` conversion that does not fit.
+Kernel capability checks also
 verify that the installed binary can load, so automatic selection falls
 back safely instead of failing after model allocation.
 

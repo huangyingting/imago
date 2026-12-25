@@ -12,6 +12,7 @@ import torch
 from omegaconf import OmegaConf
 from torch import nn
 
+from imago import loaders
 from imago.seedvr2 import color_fix, infer, runner
 from imago.seedvr2.cache import Cache
 from imago.seedvr2.dit import attention
@@ -586,13 +587,13 @@ def test_fp8_auto_native_hardware_precedes_conversion_reservation(monkeypatch, n
     monkeypatch.setattr(
         native_fp8,
         "convert_native_fp8_linears",
-        lambda model, dtype: (
+        lambda model, dtype, scales=None: (
             converted.append((model, dtype)) or SimpleNamespace(converted=1, skipped=())
         ),
     )
-    monkeypatch.setattr(infer, "device_supports_float8", lambda device, dtype=None: native)
+    monkeypatch.setattr(native_fp8, "device_supports_native_fp8", lambda device, dtype=None: native)
     monkeypatch.setattr(infer, "create_object", lambda config: TinyDiT(2, 2))
-    monkeypatch.setattr(infer, "load_checkpoint_state", lambda *args, **kwargs: {
+    monkeypatch.setattr(loaders, "load_state_dict", lambda *args, **kwargs: {
         "weight": torch.ones(2, 2).to(torch.float8_e4m3fn),
         "bias": torch.ones(2).to(torch.float8_e4m3fn),
     })
@@ -604,50 +605,6 @@ def test_fp8_auto_native_hardware_precedes_conversion_reservation(monkeypatch, n
     assert len(converted) == int(native)
     if native:
         assert converted == [(worker.dit, torch.bfloat16)]
-
-
-def test_native_fp8_respects_compute_dtype_and_explicit_backend(monkeypatch):
-    monkeypatch.setattr(
-        infer,
-        "device_supports_float8",
-        lambda device, dtype=None: dtype in {None, torch.float16, torch.bfloat16},
-    )
-    with pytest.raises(RuntimeError, match="native FP8 is not supported.*torch.float32"):
-        infer.resolve_float8_backend("native", "cpu", torch.float32, 16)
-    assert infer.resolve_float8_backend(
-        "auto", "cpu", torch.float32, 16, available_bytes=1 << 40
-    ) == "convert"
-    assert infer.resolve_float8_backend("convert", "cpu", torch.bfloat16, 16) == "convert"
-
-
-@pytest.mark.parametrize("capability,dtype,native", [
-    ((8, 9), torch.bfloat16, True),
-    ((8, 9), torch.float16, False),
-    ((9, 0), torch.bfloat16, True),
-    ((9, 0), torch.float16, True),
-])
-@pytest.mark.parametrize("conversion_fits", [False, True])
-def test_fp8_backend_selection_uses_shared_dtype_aware_capability(
-    monkeypatch, capability, dtype, native, conversion_fits
-):
-    import imago.marlin as marlin
-    import imago.quantization as quantization
-
-    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
-    monkeypatch.setattr(torch.cuda, "get_device_capability", lambda device: capability)
-    monkeypatch.setattr(
-        quantization, "conversion_fits_device", lambda *args, **kwargs: conversion_fits
-    )
-    monkeypatch.setattr(marlin, "device_supports_marlin", lambda *args: True)
-
-    assert infer.device_supports_float8("cuda:0", dtype) is native
-    expected = "native" if native else "convert" if conversion_fits else "marlin"
-    assert infer.resolve_float8_backend("auto", "cuda:0", dtype, 16) == expected
-    if native:
-        assert infer.resolve_float8_backend("native", "cuda:0", dtype, 16) == "native"
-    else:
-        with pytest.raises(RuntimeError, match=r"native FP8 is not supported.*torch.float16"):
-            infer.resolve_float8_backend("native", "cuda:0", dtype, 16)
 
 
 @pytest.mark.parametrize("capability,dtype,native", [
@@ -683,7 +640,7 @@ def test_native_auto_reservation_gate_passes_compute_dtype(
     monkeypatch.setattr(native_fp8, "device_supports_native_fp8", capability_for_cpu_stub)
     monkeypatch.setattr(
         native_fp8, "convert_native_fp8_linears",
-        lambda model, input_dtype: (
+        lambda model, input_dtype, scales=None: (
             conversions.append(input_dtype) or SimpleNamespace(converted=1, skipped=())
         ),
     )
@@ -691,7 +648,7 @@ def test_native_auto_reservation_gate_passes_compute_dtype(
     monkeypatch.setattr(quantization, "cuda_free_memory", lambda device: 1 << 40)
     monkeypatch.setattr(quantization, "try_reserve_conversion", reserve)
     monkeypatch.setattr(infer, "create_object", lambda config: TinyDit(2, 2))
-    monkeypatch.setattr(infer, "load_checkpoint_state", lambda *args, **kwargs: {
+    monkeypatch.setattr(loaders, "load_state_dict", lambda *args, **kwargs: {
         "weight": torch.ones(2, 2).to(torch.float8_e4m3fn),
         "bias": torch.ones(2).to(torch.float8_e4m3fn),
     })
@@ -715,7 +672,7 @@ def test_explicit_native_fp16_on_ada_rejects_before_model_or_checkpoint_loading(
         pytest.fail("unsupported explicit native requests must fail before loading")
 
     monkeypatch.setattr(infer, "create_object", unexpected_load)
-    monkeypatch.setattr(infer, "load_checkpoint_state", unexpected_load)
+    monkeypatch.setattr(loaders, "load_state_dict", unexpected_load)
     config = OmegaConf.create({
         "dit": {"dtype": "float16", "gradient_checkpoint": False, "model": {}},
     })

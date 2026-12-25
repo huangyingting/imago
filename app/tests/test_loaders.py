@@ -1510,3 +1510,87 @@ def test_spandrel_dat_bf16_and_scunet_eager_fp16_policies():
     assert "ATD" not in loaders._BF16_UPSCALE_ARCHITECTURES
     assert "SCUNet" in loaders._EAGER_RESTORATION_ARCHITECTURES
 
+
+@pytest.mark.skipif(not hasattr(torch, "float8_e5m2"), reason="PyTorch build has no float8 dtype")
+@pytest.mark.parametrize("fallback,weight_dtype,expected", [
+    (False, "float8_e4m3fn", None),
+    (True, "float8_e4m3fn", "marlin"),
+    (True, "float8_e5m2", None),
+])
+def test_auto_fp8_marlin_fallback_is_opt_in_and_needs_e4m3fn(monkeypatch, fallback, weight_dtype, expected):
+    from imago import marlin, native_fp8, quantization
+
+    monkeypatch.setattr(native_fp8, "device_supports_native_fp8", lambda device, dtype=None: False)
+    monkeypatch.setattr(marlin, "device_supports_marlin", lambda device, dtype=None: True)
+    monkeypatch.setattr(quantization, "try_reserve_conversion", lambda *args, **kwargs: None)
+    checkpoint = quantization.parse_quantized_checkpoint({
+        "weight": torch.ones(2, 2).to(getattr(torch, weight_dtype)),
+        "bias": torch.ones(2),
+    })
+    with torch.device("meta"):
+        model = torch.nn.Linear(2, 2)
+    loaders.load_quantized_into(
+        model, checkpoint, device="cpu", dtype=torch.bfloat16,
+        fp8_backend="auto", int8_backend="auto", marlin_fallback=fallback,
+    )
+    plan = getattr(model, "_fp8_load_plan", None)
+    assert (plan.backend if plan is not None else None) == expected
+    assert model.weight.dtype == (torch.float8_e4m3fn if expected else torch.bfloat16)
+
+
+@pytest.mark.skipif(not hasattr(torch, "float8_e5m2"), reason="PyTorch build has no float8 dtype")
+def test_explicit_marlin_rejects_fp8_formats_it_cannot_run(monkeypatch):
+    from imago import marlin, quantization
+
+    monkeypatch.setattr(marlin, "device_supports_marlin", lambda device, dtype=None: True)
+    checkpoint = quantization.parse_quantized_checkpoint({"weight": torch.ones(2, 2).to(torch.float8_e5m2)})
+    with torch.device("meta"):
+        model = torch.nn.Linear(2, 2, bias=False)
+    with pytest.raises(RuntimeError, match="only supports float8_e4m3fn"):
+        loaders.load_quantized_into(
+            model, checkpoint, device="cpu", dtype=torch.bfloat16, fp8_backend="marlin", int8_backend="auto",
+        )
+
+
+@pytest.mark.skipif(not hasattr(torch, "float8_e4m3fn"), reason="PyTorch build has no float8 dtype")
+def test_mixed_storage_keeps_checkpoint_dtypes_on_a_kernel_backend(monkeypatch):
+    from imago import native_fp8, quantization
+
+    monkeypatch.setattr(native_fp8, "device_supports_native_fp8", lambda device, dtype=None: True)
+    monkeypatch.setattr(
+        native_fp8, "convert_native_fp8_linears",
+        lambda model, dtype, scales=None: native_fp8.NativeFP8Conversion(1, ()),
+    )
+
+    class Normed(torch.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.linear = torch.nn.Linear(2, 2)
+            self.norm = torch.nn.LayerNorm(2)
+            self.register_buffer("freqs", torch.ones(2))
+
+    state = {
+        "linear.weight": torch.ones(2, 2).to(torch.float8_e4m3fn),
+        "linear.bias": torch.ones(2, dtype=torch.float16),
+        "norm.weight": torch.ones(2).to(torch.float8_e4m3fn),
+        "norm.bias": torch.ones(2, dtype=torch.float32),
+        "freqs": torch.ones(2).to(torch.float8_e4m3fn),
+    }
+    for mixed in (False, True):
+        with torch.device("meta"):
+            model = Normed()
+        loaders.load_quantized_into(
+            model, quantization.parse_quantized_checkpoint(dict(state)), device="cpu", dtype=torch.bfloat16,
+            fp8_backend="auto", int8_backend="auto", mixed_storage=mixed,
+        )
+        if not mixed:
+            assert model.linear.bias.dtype == model.norm.bias.dtype == torch.bfloat16
+            with pytest.raises(RuntimeError, match="FP8 parameters were not converted"):
+                loaders.finalize_dit_quantization(model, label="test")
+            continue
+        loaders.finalize_dit_quantization(model, label="test")
+        assert model.linear.bias.dtype == torch.float16
+        assert model.norm.weight.dtype == torch.float8_e4m3fn
+        assert model.norm.bias.dtype == torch.float32
+        assert model.freqs.dtype == torch.bfloat16
+

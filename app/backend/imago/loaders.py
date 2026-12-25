@@ -45,6 +45,8 @@ class FP8LoadPlan:
     dtype: torch.dtype
     scales: dict[str, torch.Tensor]
     scaled_checkpoint: bool
+    #: The model keeps mixed storage (:func:`load_quantized_into`).
+    mixed_storage: bool = False
 
 
 @dataclass(frozen=True)
@@ -811,11 +813,19 @@ def attach_checkpoint_metadata(
     return CheckpointState(state, metadata) if metadata else state
 
 
-def load_state_dict(path: str, prefix: str | None = None) -> dict[str, torch.Tensor]:
+def load_state_dict(
+    path: str,
+    prefix: str | None = None,
+    *,
+    device: str | torch.device = "cpu",
+) -> dict[str, torch.Tensor]:
+    """The tensors of the checkpoint at ``path`` on ``device`` (loading a
+    large DiT straight onto its GPU saves staging it through host memory),
+    below ``prefix`` when given."""
     if not os.path.isfile(path):
         raise FileNotFoundError(f"checkpoint not found: {path}")
     if Path(path).suffix.lower() == ".pth":
-        loaded = torch.load(path, map_location="cpu", weights_only=True)
+        loaded = torch.load(path, map_location=device, weights_only=True)
         if not isinstance(loaded, dict) or not all(
             isinstance(key, str) and isinstance(value, torch.Tensor)
             for key, value in loaded.items()
@@ -823,7 +833,7 @@ def load_state_dict(path: str, prefix: str | None = None) -> dict[str, torch.Ten
             raise ValueError(f"checkpoint is not a tensor state dict: {path}")
         sd = loaded
     else:
-        sd = load_file(path, device="cpu")
+        sd = load_file(path, device=str(device))
         sd = attach_checkpoint_metadata(path, sd)
     if prefix:
         prefixed = {
@@ -848,6 +858,7 @@ def _load_into(
     *,
     preserve_float8: bool = False,
     preserve_int8: bool = False,
+    preserve_storage: bool = False,
 ) -> torch.nn.Module:
     converted = {}
     model_sd = model.state_dict()
@@ -857,6 +868,8 @@ def _load_into(
         target = model_sd[k]
         target_dtype = (
             v.dtype
+            if preserve_storage
+            else v.dtype
             if preserve_float8 and v.dtype in FLOAT8_DTYPES
             else v.dtype
             if preserve_int8 and v.dtype == torch.int8
@@ -888,6 +901,17 @@ def dequantized_tensor(
     return None
 
 
+def _marlin_storage(state: dict[str, torch.Tensor]) -> bool:
+    """Whether every FP8 tensor of ``state`` is E4M3FN, the only FP8 format
+    Marlin runs."""
+    marlin_dtype = getattr(torch, "float8_e4m3fn", None)
+    return all(
+        tensor.dtype == marlin_dtype
+        for tensor in state.values()
+        if tensor.dtype in FLOAT8_DTYPES
+    )
+
+
 def load_quantized_into(
     model: torch.nn.Module,
     checkpoint: Any,
@@ -896,13 +920,26 @@ def load_quantized_into(
     dtype: torch.dtype,
     fp8_backend: str,
     int8_backend: str,
+    marlin_fallback: bool = False,
+    mixed_storage: bool = False,
+    available_bytes: int | None = None,
 ) -> torch.nn.Module:
     """Assign a parsed (``parse_quantized_checkpoint``) checkpoint to a
     meta-device model with the INT8 or FP8 backend it selects: ``convert``
     dequantizes to ``dtype``; a kernel backend keeps the quantized weights and
-    leaves a load plan for :func:`finalize_dit_quantization`. An ``auto``
-    conversion reserves its dequantized size against concurrent loads; an
-    FP8 one that cannot keeps the weights on a kernel backend."""
+    leaves a load plan for :func:`finalize_dit_quantization`.
+
+    An ``auto`` FP8 load runs native FP8 where the device has it; otherwise
+    it converts, reserving the dequantized size against concurrent loads
+    (measured from ``available_bytes`` when the caller took it before placing
+    the checkpoint on the device). With ``marlin_fallback`` a conversion that
+    does not fit runs Marlin instead where the device and the checkpoint's
+    FP8 format allow it.
+
+    ``mixed_storage`` declares a model whose modules cast their parameters
+    at use: on a kernel backend every tensor keeps its checkpoint dtype, and
+    FP8 parameters outside the linears (norms, modulation) stay FP8 under
+    native FP8 and are cast to ``dtype`` under Marlin."""
 
     state = checkpoint.state
     if checkpoint.kind == "int8":
@@ -932,25 +969,43 @@ def load_quantized_into(
     reservation = None
     if uses_float8 and fp8_backend == "auto":
         native_auto = resolve_fp8_backend(fp8_backend, device, dtype) == "native"
-        reservation = None if native_auto else quantization.try_reserve_conversion(device, converted_bytes)
-    try:
-        backend = (
-            "convert" if reservation is not None
-            else resolve_fp8_backend(fp8_backend, device, dtype)
-            if uses_float8 else "convert"
+        reservation = None if native_auto else quantization.try_reserve_conversion(
+            device, converted_bytes, available_bytes=available_bytes,
         )
+    try:
+        if not uses_float8 or reservation is not None:
+            backend = "convert"
+        else:
+            backend = resolve_fp8_backend(fp8_backend, device, dtype)
+            if (
+                backend == "convert"
+                and fp8_backend == "auto"
+                and marlin_fallback
+                and marlin.device_supports_marlin(device, dtype)
+            ):
+                backend = "marlin"
+            if backend == "marlin" and not _marlin_storage(state):
+                if fp8_backend == "marlin":
+                    raise RuntimeError("Marlin FP8 only supports float8_e4m3fn checkpoints")
+                backend = "convert"
         if backend == "convert":
             state = {
                 key: value if (dequantized := dequantized_tensor(checkpoint, key, value, dtype, device)) is None
                 else dequantized
                 for key, value in state.items()
             }
-        _load_into(model, state, dtype, device, preserve_float8=backend in FP8_KERNEL_BACKENDS)
+        kernel = backend in FP8_KERNEL_BACKENDS
+        _load_into(
+            model, state, dtype, device,
+            preserve_float8=kernel, preserve_storage=kernel and mixed_storage,
+        )
     finally:
         if reservation is not None:
             reservation.release()
     if backend in FP8_KERNEL_BACKENDS:
-        model._fp8_load_plan = FP8LoadPlan(backend, dtype, checkpoint.fp8_scales, checkpoint.scaled_fp8)
+        model._fp8_load_plan = FP8LoadPlan(
+            backend, dtype, checkpoint.fp8_scales, checkpoint.scaled_fp8, mixed_storage,
+        )
     return model
 
 
@@ -976,7 +1031,11 @@ def finalize_dit_quantization(model: torch.nn.Module, *, label: str) -> None:
         return
 
     if plan.backend == "native":
-
+        if plan.mixed_storage:
+            for module in model.modules():
+                for name, buffer in module._buffers.items():
+                    if buffer is not None and buffer.dtype in FLOAT8_DTYPES:
+                        module._buffers[name] = buffer.to(plan.dtype)
         conversion = native_fp8.convert_native_fp8_linears(model, plan.dtype, plan.scales)
         backend_name = "native"
         skipped = conversion.skipped
@@ -990,7 +1049,7 @@ def finalize_dit_quantization(model: torch.nn.Module, *, label: str) -> None:
             f"{backend_name} FP8 selected but no compatible {label} linear layers "
             "were found"
         )
-    remaining = [
+    remaining = [] if plan.mixed_storage else [
         name
         for name, parameter in model.named_parameters()
         if parameter.dtype in FLOAT8_DTYPES

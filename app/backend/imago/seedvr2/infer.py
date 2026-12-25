@@ -34,72 +34,17 @@ from imago.seedvr2.parallel import (
 
 from imago.seedvr2.dit import na
 from imago.marlin import WEIGHT_ONLY_FP8_BACKENDS
-from imago.quantization import FLOAT8_DTYPES, state_uses_float8
 
 
+def load_checkpoint_state(path: str, dtype: torch.dtype, device="cpu") -> dict[str, Tensor]:
+    """A ``.pth`` or ``.safetensors`` checkpoint on ``device`` with its
+    floating-point tensors in ``dtype``."""
+    from imago.loaders import load_state_dict
 
-def device_supports_float8(
-    device: str | torch.device,
-    dtype: torch.dtype | None = None,
-) -> bool:
-    """Use the shared native FP8 hardware and activation-dtype capability policy."""
-    from imago.native_fp8 import device_supports_native_fp8
-
-    return device_supports_native_fp8(device, dtype)
-
-
-def resolve_float8_backend(
-    requested: str,
-    device: str | torch.device,
-    dtype: torch.dtype,
-    converted_bytes: int,
-    *,
-    available_bytes: int | None = None,
-) -> str:
-    """``requested`` as :func:`imago.loaders.resolve_fp8_backend` resolves it,
-    except that ``auto`` without native FP8 converts only when the converted
-    weights fit and otherwise runs Marlin where the device has it."""
-    from imago.loaders import resolve_fp8_backend
-    from imago.marlin import device_supports_marlin
-    from imago.quantization import conversion_fits_device
-
-    if requested != "auto":
-        return resolve_fp8_backend(requested, device, dtype)
-    if device_supports_float8(device, dtype):
-        return "native"
-    if conversion_fits_device(device, converted_bytes, available_bytes=available_bytes):
-        return "convert"
-    if dtype in {torch.float16, torch.bfloat16} and device_supports_marlin(device, dtype):
-        return "marlin"
-    return "convert"
-
-
-def convert_float8_buffers(module: torch.nn.Module, dtype: torch.dtype) -> None:
-    """Keep FP8 parameters compact while making arithmetic buffers usable."""
-    for submodule in module.modules():
-        for name, buffer in submodule._buffers.items():
-            if buffer is not None and buffer.dtype in FLOAT8_DTYPES:
-                submodule._buffers[name] = buffer.to(dtype)
-
-
-def load_checkpoint_state(path: str, dtype=None, device="cpu", preserve_float8=False):
-    """Load a ``.pth`` or ``.safetensors`` checkpoint.
-
-    FP8 checkpoints can retain their mixed storage for native FP8 or Marlin.
-    Other devices and ordinary checkpoints use the configured compute dtype.
-    """
-    if str(path).endswith(".safetensors"):
-        from safetensors.torch import load_file
-
-        state = load_file(str(path), device=device)
-    else:
-        state = torch.load(path, map_location=device, mmap=True, weights_only=True)
-    native_float8 = preserve_float8 and state_uses_float8(state)
-    if dtype is not None and not native_float8:
-        state = {
-            k: (v.to(dtype) if v.is_floating_point() else v) for k, v in state.items()
-        }
-    return state
+    return {
+        key: (value.to(dtype) if value.is_floating_point() else value)
+        for key, value in load_state_dict(str(path), device=device).items()
+    }
 
 
 #: Measured SeedVR2 VAE working set per 1088x1088 tile on H100 (41.8 GiB peak
@@ -199,11 +144,14 @@ class VideoDiffusionInfer():
         fp8_backend="auto",
         acceleration_mode="standard",
     ):
+        from imago import loaders
+        from imago.quantization import cuda_free_memory, parse_quantized_checkpoint
+
         dtype = getattr(torch, self.config.dit.get("dtype", "bfloat16"))
         if fp8_backend not in WEIGHT_ONLY_FP8_BACKENDS:
             raise ValueError(f"unsupported SeedVR2 FP8 backend {fp8_backend!r}")
         if fp8_backend == "native":
-            resolve_float8_backend("native", self.device, dtype, 0)
+            loaders.resolve_fp8_backend("native", self.device, dtype)
 
         # Without a checkpoint the DiT is built on the CPU with its initial
         # weights; otherwise on the meta device, and loading assigns the tensors.
@@ -215,128 +163,37 @@ class VideoDiffusionInfer():
         self.dit.set_gradient_checkpointing(self.config.dit.gradient_checkpoint)
         num_params = sum(p.numel() for p in self.dit.parameters())
 
+        selected_backend = None
         if checkpoint:
-            # Load straight onto the target device when possible: the weights are
-            # ~16 GB, so staging them through host memory costs seconds.
-            from imago.quantization import (
-                converted_state_nbytes,
-                cuda_free_memory,
-                try_reserve_conversion,
-            )
-            from imago.marlin import device_supports_marlin
-
+            # Free memory is measured before the weights reach the device,
+            # which they load straight onto: they are ~16 GB, so staging them
+            # through host memory costs seconds. The norms and modulation
+            # cast their parameters at use, so the DiT keeps mixed storage.
             available_bytes = cuda_free_memory(self.device)
-            preserve_float8 = (
-                fp8_backend in {"native", "marlin"}
-                or device_supports_float8(self.device, dtype)
-                or (
-                    fp8_backend == "auto"
-                    and dtype in {torch.float16, torch.bfloat16}
-                    and device_supports_marlin(self.device, dtype)
-                )
-            )
-            state = load_checkpoint_state(
-                checkpoint,
+            loaders.load_quantized_into(
+                self.dit,
+                parse_quantized_checkpoint(
+                    loaders.load_state_dict(str(checkpoint), device=str(self.device)),
+                    label="SeedVR2",
+                ),
+                device=self.device,
                 dtype=dtype,
-                device=str(self.device),
-                preserve_float8=preserve_float8,
+                fp8_backend=fp8_backend,
+                int8_backend="convert",
+                marlin_fallback=True,
+                mixed_storage=True,
+                available_bytes=available_bytes,
             )
-            has_float8 = state_uses_float8(state)
-            converted_bytes = converted_state_nbytes(state, dtype)
-            native_auto = (
-                has_float8 and fp8_backend == "auto"
-                and device_supports_float8(self.device, dtype)
-            )
-            reservation = (
-                try_reserve_conversion(
-                    self.device,
-                    converted_bytes,
-                    available_bytes=available_bytes,
-                )
-                if has_float8 and fp8_backend == "auto" and not native_auto
-                else None
-            )
-            selected_backend = (
-                "convert"
-                if reservation is not None
-                else resolve_float8_backend(
-                    fp8_backend,
-                    self.device,
-                    dtype,
-                    converted_bytes,
-                    available_bytes=0 if fp8_backend == "auto" else None,
-                )
-                if has_float8
-                else None
-            )
-            if reservation is not None and selected_backend != "convert":
-                reservation.release()
-                reservation = None
-            marlin_dtype = getattr(torch, "float8_e4m3fn", None)
-            unsupported_marlin_fp8 = selected_backend == "marlin" and any(
-                tensor.dtype in FLOAT8_DTYPES
-                and tensor.dtype != marlin_dtype
-                for tensor in state.values()
-            )
-            if unsupported_marlin_fp8:
-                if fp8_backend == "marlin":
-                    raise RuntimeError(
-                        "Marlin FP8 only supports float8_e4m3fn checkpoints"
-                    )
-                selected_backend = "convert"
-            if selected_backend == "convert" and has_float8:
-                state = {
-                    key: (
-                        tensor.to(dtype)
-                        if tensor.is_floating_point()
-                        else tensor
-                    )
-                    for key, tensor in state.items()
-                }
-            loading_info = self.dit.load_state_dict(state, strict=True, assign=True)
+            plan = getattr(self.dit, "_fp8_load_plan", None)
+            selected_backend = plan.backend if plan is not None else None
             get_logger(__name__).info(
-                "loaded SeedVR2 DiT weights from %s (%s, storage=%s, compute=%s)",
+                "loaded SeedVR2 DiT weights from %s (storage=%s, compute=%s)",
                 checkpoint,
-                loading_info,
                 f"{selected_backend} FP8/mixed" if selected_backend else str(dtype),
                 dtype,
             )
             self.dit = meta_non_persistent_buffer_init_fn(self.dit)
-            del state
-            if reservation is not None:
-                reservation.release()
-            if selected_backend == "native":
-                from imago.native_fp8 import convert_native_fp8_linears
-
-                convert_float8_buffers(self.dit, dtype)
-                conversion = convert_native_fp8_linears(self.dit, dtype)
-                get_logger(__name__).info(
-                    "converted %d SeedVR2 linears to native FP8; %d unsupported "
-                    "FP8 linear%s will use %s",
-                    conversion.converted,
-                    len(conversion.skipped),
-                    "" if len(conversion.skipped) == 1 else "s",
-                    dtype,
-                )
-            elif selected_backend == "marlin":
-                from imago.marlin import convert_fp8_linears
-
-                conversion = convert_fp8_linears(self.dit, dtype)
-                if not conversion.converted:
-                    raise RuntimeError(
-                        "Marlin FP8 selected but no compatible FP8 linear "
-                        "layers were found"
-                    )
-                get_logger(__name__).info(
-                    "converted %d SeedVR2 linears to Marlin; %d unaligned "
-                    "FP8 linear%s will use %s",
-                    conversion.converted,
-                    len(conversion.skipped_unaligned),
-                    "" if len(conversion.skipped_unaligned) == 1 else "s",
-                    dtype,
-                )
-        else:
-            selected_backend = None
+            loaders.finalize_dit_quantization(self.dit, label="SeedVR2")
 
         if selected_backend == "native":
             self.dit.to(device=self.device)
@@ -372,9 +229,7 @@ class VideoDiffusionInfer():
         self.vae.requires_grad_(False).eval()
 
         # Load vae checkpoint.
-        state = load_checkpoint_state(
-            self.config.vae.checkpoint, dtype=dtype, device=str(self.device)
-        )
+        state = load_checkpoint_state(self.config.vae.checkpoint, dtype, device=str(self.device))
         expected_keys = set(self.vae.state_dict())
         checkpoint_keys = set(state)
         missing = sorted(expected_keys - checkpoint_keys)

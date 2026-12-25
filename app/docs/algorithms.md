@@ -677,7 +677,14 @@ Marlin W8A16 requires:
   by 64.
 
 Unaligned linears are dequantized to compute dtype. Explicit `marlin` fails on
-unsupported devices; `auto` can select conversion instead.
+unsupported devices and on FP8 formats other than E4M3FN; `auto` can select
+conversion instead. A model that declares the Marlin fallback (SeedVR2) runs
+Marlin when an `auto` conversion cannot reserve its memory.
+
+A model that declares mixed storage (SeedVR2, whose norms and modulation cast
+their parameters at use) keeps every checkpoint tensor's dtype on a kernel
+backend. Native FP8 then leaves FP8 parameters outside the linears in FP8 and
+casts FP8 buffers to the compute dtype; Marlin casts them to the compute dtype.
 
 ## INT8 ConvRot
 
