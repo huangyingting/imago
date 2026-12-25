@@ -436,7 +436,7 @@ describe("RedrawEditorModal", () => {
     harness.unmount();
   });
 
-  it("organizes ImageDetailDrawer actions into primary and studio header tiers", async () => {
+  it("organizes ImageDetailDrawer actions on the floating stage top bar with an overflow menu", async () => {
     const harness = render(
       <ImageDetailDrawer
         image={sampleImage}
@@ -455,13 +455,24 @@ describe("RedrawEditorModal", () => {
       await Promise.resolve();
     });
 
-    const primaryRow = overlay().querySelector(".image-detail__head-row--primary");
-    const studioRow = overlay().querySelector(".image-detail__head-row--studio");
-    expect(primaryRow).toBeTruthy();
-    expect(studioRow).toBeTruthy();
-    expect(primaryRow!.querySelector('[aria-label="Delete image"]')).toBeTruthy();
-    expect(studioRow!.querySelector('[aria-label="Region redraw"]')).toBeTruthy();
-    expect(studioRow!.querySelector('[aria-label="Describe this image"]')).toBeTruthy();
+    const stageHud = overlay().querySelector(".image-detail__stage-hud");
+    expect(stageHud).toBeTruthy();
+    expect(stageHud!.querySelector('[aria-label="Region redraw"]')).toBeTruthy();
+    expect(stageHud!.querySelector('[aria-label="Delete image"]')).toBeTruthy();
+    expect(stageHud!.querySelector('[aria-label="Details"]')).toBeTruthy();
+    expect(stageHud!.querySelector('[aria-label="Close image detail"]')).toBeTruthy();
+
+    // Secondary actions live in the More actions popover instead of cluttering the top bar
+    const moreBtn = stageHud!.querySelector<HTMLButtonElement>('[aria-label="More actions"]');
+    expect(moreBtn).toBeTruthy();
+    await harness.act(async () => {
+      moreBtn!.click();
+      await Promise.resolve();
+    });
+    const menu = overlay().querySelector(".image-detail__more-menu");
+    expect(menu).toBeTruthy();
+    expect(menu!.textContent).toContain("Run in Workflows");
+    expect(menu!.textContent).toContain("Describe this image");
     harness.unmount();
   });
 });

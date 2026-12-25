@@ -36,10 +36,30 @@ function drawer(onRemix?: (remix: GenerationRemix) => void) {
   );
 }
 
-function describeButton(harness: RenderHarness) {
-  return overlay().querySelector<HTMLButtonElement>(
-    '[aria-label="Describe this image"]',
+function openMoreMenu() {
+  const trigger = overlay().querySelector<HTMLButtonElement>(
+    '[aria-label="More actions"]',
   );
+  if (trigger?.getAttribute("aria-expanded") !== "true") {
+    trigger?.click();
+  }
+}
+
+function describeMenuItem() {
+  return [...overlay().querySelectorAll<HTMLButtonElement>(".image-detail__more-item")].find(
+    (button) => button.textContent?.includes("Describe this image"),
+  );
+}
+
+async function triggerDescribe(harness: RenderHarness) {
+  await harness.act(async () => {
+    openMoreMenu();
+    await Promise.resolve();
+  });
+  await harness.act(async () => {
+    describeMenuItem()?.click();
+    await Promise.resolve();
+  });
 }
 
 beforeEach(() => {
@@ -74,17 +94,21 @@ describe("Describing a catalog image", () => {
       await Promise.resolve();
     });
 
-    await harness.act(async () => {
-      describeButton(harness)?.click();
-      await Promise.resolve();
-    });
+    await triggerDescribe(harness);
 
     expect(describeCall).toHaveBeenCalledWith(
       "abc123",
       expect.any(AbortSignal),
     );
+    expect(
+      overlay().querySelector<HTMLElement>(".image-detail")?.dataset.infoOpen,
+    ).toBe("true");
     expect(overlay().textContent).toContain("Reading this image");
-    expect(describeButton(harness)?.disabled).toBe(true);
+    await harness.act(async () => {
+      openMoreMenu();
+      await Promise.resolve();
+    });
+    expect(describeMenuItem()?.disabled).toBe(true);
 
     await harness.act(async () => {
       resolve?.({ description: "A calm harbour at dawn." });
@@ -128,10 +152,7 @@ describe("Describing a catalog image", () => {
       await Promise.resolve();
     });
 
-    await harness.act(async () => {
-      describeButton(harness)?.click();
-      await Promise.resolve();
-    });
+    await triggerDescribe(harness);
 
     expect(overlay().textContent).toContain("The describer is busy.");
 
@@ -186,9 +207,8 @@ describe("Describing a catalog image", () => {
     const harness = render(<SwitchingDrawer />);
     await harness.act(async () => {
       await Promise.resolve();
-      describeButton(harness)?.click();
-      await Promise.resolve();
     });
+    await triggerDescribe(harness);
     const signal = describeCall.mock.calls[0]?.[1];
 
     await harness.act(async () => {
@@ -205,7 +225,11 @@ describe("Describing a catalog image", () => {
     expect(overlay().textContent).not.toContain(
       "Description for the previous image.",
     );
-    expect(describeButton(harness)?.disabled).toBe(false);
+    await harness.act(async () => {
+      openMoreMenu();
+      await Promise.resolve();
+    });
+    expect(describeMenuItem()?.disabled).toBe(false);
     harness.unmount();
   });
 });

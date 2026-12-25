@@ -65,7 +65,6 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Invalid: 1x required": "无效：必须使用 1× 模型",
   "Image editing": "图像编辑",
   "Text to image": "文生图",
-  "Image edit": "图像编辑",
   "Apply edit": "开始编辑",
   "Generate guided": "引导生成",
   "Optional instruction": "可选指令",
