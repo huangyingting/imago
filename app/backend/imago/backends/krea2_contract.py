@@ -282,6 +282,7 @@ TRANSLATIONS = {
             f"探索使用 {EXPLORE.steps} 步且不加载 LoRA，以获得更大的变化。"
         ),
         STEPS_HINT: f"{STANDARD.steps} 步是调优后的默认值；更少步数更快，更多步数细节更锐利。",
+        STRUCTURE.variant_text["fast"][0]: "快速",
         STRUCTURE.variant_text["fast"][1]: "通过视觉定位和 Depth 保留构图与姿势。",
         STRUCTURE.variant_text["fidelity"][0]: "高保真",
         STRUCTURE.variant_text["fidelity"][1]: "同时使用身份引导和原图 clean latent，更准确地保留主体。",
