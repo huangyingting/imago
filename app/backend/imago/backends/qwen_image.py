@@ -31,9 +31,9 @@ from ..models.text_encoder import (
 )
 from ..degrid import suppress_vae_nyquist_grid
 from ..vae_decode import decode_items
-from ..components import COMPONENTS, ComponentCache, ComponentRuntime, model_part
-from .component_backend import ComponentBackend, RuntimeSession, SourceCanvasSizing
-from .base import RefineSettings, RenderRequest, StageTimer
+from ..components import COMPONENTS, ComponentCache, model_part
+from .component_backend import BackendRuntime, ComponentBackend, RuntimeSession, SourceCanvasSizing
+from .base import BackendDescriptor, RefineSettings, RenderRequest, StageTimer
 from .refine_tiling import refine_by_sampling
 from .configuration import RuntimeEnvironment, bundle_assets, dit_component, runtime_settings, vae_component
 from .qwen_image_contract import DENOISE_PROGRAM_ID, DESCRIPTOR
@@ -44,7 +44,6 @@ if TYPE_CHECKING:
     from ..planning import ExecutionPlan
     from ..workflow_config import WorkflowConfig
 
-BACKEND_ID = "qwen_image"
 # Upstream Qwen-Image-2.1 FlowMatchEulerDiscreteScheduler dynamic exponential shift parameters.
 QWEN_IMAGE21_BASE_SEQ_LEN = 256
 QWEN_IMAGE21_MAX_SEQ_LEN = 8192
@@ -257,16 +256,18 @@ def _detect_dit_config(state_dict: dict[str, Tensor]) -> dict[str, Any]:
     }
 
 
-class QwenImageRuntime(ComponentRuntime):
+class QwenImageRuntime(BackendRuntime):
     """Lazy, residency-managed runtime for Qwen-Image-2.1."""
 
-    def __init__(self, models: QwenImageModels, components: ComponentCache = COMPONENTS):
-        super().__init__(components)
-        self.models = models
+    def __init__(
+        self, models: QwenImageModels, components: ComponentCache = COMPONENTS,
+        descriptor: BackendDescriptor = DESCRIPTOR,
+    ):
+        super().__init__(models, components, descriptor)
         self.components = {
-            "dit": dit_component(BACKEND_ID, models),
-            "text_encoder": qwen3vl_8b_component(BACKEND_ID, models),
-            "vae": vae_component(BACKEND_ID, models),
+            "dit": dit_component(self.owner, models),
+            "text_encoder": qwen3vl_8b_component(self.owner, models),
+            "vae": vae_component(self.owner, models),
         }
 
     @model_part

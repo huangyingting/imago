@@ -16,9 +16,9 @@ from torch import Tensor
 from .. import accel, loaders, sampling
 from ..quantization import parse_quantized_checkpoint
 from ..vae_decode import decode_items, diffusers_tiling_suspended
-from ..components import COMPONENTS, Component, ComponentCache, ComponentRuntime, model_part
-from .component_backend import ComponentBackend, RuntimeSession
-from .base import RefineSettings, RenderRequest, StageTimer
+from ..components import COMPONENTS, Component, ComponentCache, model_part
+from .component_backend import BackendRuntime, ComponentBackend, RuntimeSession
+from .base import BackendDescriptor, RefineSettings, RenderRequest, StageTimer
 from .refine_tiling import refine_by_sampling
 from .configuration import RuntimeEnvironment, bundle_assets, dit_component, runtime_settings, vae_component
 from .z_image_contract import DENOISE_PROGRAM_ID, DESCRIPTOR, SCHEDULER
@@ -30,7 +30,6 @@ if TYPE_CHECKING:
     from ..planning import ExecutionPlan
     from ..workflow_config import WorkflowConfig
 
-BACKEND_ID = "z_image"
 #: Turbo's flow-matching shift.
 SHIFT = 3.0
 
@@ -184,16 +183,17 @@ def _optimize_z_image_transformer(model: torch.nn.Module, *, use_int8_attention:
     return fused_count
 
 
-class ZImageRuntime(ComponentRuntime):
-    def __init__(self, models: ZImageModels, components: ComponentCache = COMPONENTS):
-        super().__init__(components)
-        self.models = models
+class ZImageRuntime(BackendRuntime):
+    def __init__(
+        self, models: ZImageModels, components: ComponentCache = COMPONENTS, descriptor: BackendDescriptor = DESCRIPTOR,
+    ):
+        super().__init__(models, components, descriptor)
         self.components = {
-            "dit": dit_component(BACKEND_ID, models),
+            "dit": dit_component(self.owner, models),
             "text_encoder": Component(
-                BACKEND_ID, "text_encoder", (models.text_encoder,), (str(models.dtype),), models.device, immutable=True,
+                self.owner, "text_encoder", (models.text_encoder,), (str(models.dtype),), models.device, immutable=True,
             ),
-            "vae": vae_component(BACKEND_ID, models),
+            "vae": vae_component(self.owner, models),
         }
         self._tokenizer = None
         # SHIFT as the shared sampler's exponential shift.

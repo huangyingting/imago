@@ -182,6 +182,7 @@ def test_backends_loading_the_same_files_the_same_way_share_one_copy(tmp_path):
 
 def test_moss_and_its_distilled_variant_share_everything_but_the_dit(tmp_path):
     from imago.backends.moss_image import MossModels, MossRuntime
+    from imago.backends.registry import descriptor_for
 
     def models(dmd: bool) -> MossModels:
         return MossModels(
@@ -191,8 +192,8 @@ def test_moss_and_its_distilled_variant_share_everything_but_the_dit(tmp_path):
             device="cpu", dtype=torch.float32, dmd=dmd,
         )
 
-    base = MossRuntime(models(False), cache(), "moss_image")
-    dmd = MossRuntime(models(True), cache(), "moss_image_dmd")
+    base = MossRuntime(models(False), cache(), descriptor_for("moss_image"))
+    dmd = MossRuntime(models(True), cache(), descriptor_for("moss_image_dmd"))
     assert base.components["text_encoder"] == dmd.components["text_encoder"]
     assert base.components["vae"] == dmd.components["vae"]
     assert base.components["dit"] != dmd.components["dit"]
@@ -207,7 +208,7 @@ def test_moss_decode_vae_decodes_and_never_encodes(tmp_path):
         dit=tmp_path / "dit", text_encoder=tmp_path / "te", tokenizer=tmp_path / "tok",
         vae=tmp_path / "vae", decode_vae=tmp_path / "decode-vae", adapters=(),
         device="cpu", dtype=torch.float32, dmd=False,
-    ), cache(), "moss_image")
+    ), cache())
     used = []
 
     def vae(name):

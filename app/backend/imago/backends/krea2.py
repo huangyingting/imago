@@ -20,7 +20,6 @@ from ..metadata import _model_id
 if TYPE_CHECKING:
     from ..planning import ExecutionPlan
 
-BACKEND_ID = "krea2"
 
 def model_config(environment: RuntimeEnvironment, plan: ExecutionPlan) -> Krea2Models:
     """Project a plan's foundation onto the Krea 2 model bundle key."""

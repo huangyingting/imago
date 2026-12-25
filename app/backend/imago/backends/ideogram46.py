@@ -18,7 +18,7 @@ import torch
 from torch import Tensor
 
 from .. import image_ops, loaders, sampling, snapback
-from ..components import COMPONENTS, ComponentCache, ComponentRuntime, model_part
+from ..components import COMPONENTS, ComponentCache, model_part
 from ..prompt_styles import apply_prompt_style, resolve_structured_style
 from ..resolution import fit_dimensions, longest_side_dimensions
 from ..models.ideogram46 import (
@@ -42,8 +42,8 @@ from ..models.flux2_vae import decode_flux2, encode_flux2, flux2_vae_component, 
 from ..models.qwen_chat import chat_conversation
 from ..models.text_encoder import Qwen3VLTextEncoder, load_qwen3vl_8b_from, qwen3vl_8b_component
 from ..planning import ExecutionPlan
-from .component_backend import ComponentBackend, RuntimeSession, SourceCanvasSizing
-from .base import RefineSettings, RenderRequest, StageTimer, progress_label
+from .component_backend import BackendRuntime, ComponentBackend, RuntimeSession, SourceCanvasSizing
+from .base import BackendDescriptor, RefineSettings, RenderRequest, StageTimer, progress_label
 from .refine_tiling import refine_by_sampling
 from .configuration import RuntimeEnvironment, bundle_assets, dit_component, runtime_settings
 from .ideogram46_contract import DENOISE_PROGRAM_ID, DESCRIPTOR
@@ -52,7 +52,6 @@ from .render_planning import AdapterPlan, CompiledRender, GuidancePlan, single_p
 from ..bundles import required_template_bundle
 
 
-BACKEND_ID = "ideogram46"
 #: References encode at sides of whole 2x2 patches of the 16-pixel latent grid.
 _REFERENCE_MULTIPLE = 32
 def format_prompt_style(
@@ -151,7 +150,7 @@ def _magic_prompt_adapter() -> AdapterPlan:
     rewrites the prompt; the DiT is untouched."""
 
     return AdapterPlan(
-        "prompt.magic", required_template_bundle(BACKEND_ID).component("magic_prompt_lora").name, 1.0, "prompt", "text-encoder-hook",
+        "prompt.magic", required_template_bundle(DESCRIPTOR.backend_id).component("magic_prompt_lora").name, 1.0, "prompt", "text-encoder-hook",
     )
 
 
@@ -184,19 +183,21 @@ def model_config(
     )
 
 
-class Ideogram46Runtime(ComponentRuntime):
+class Ideogram46Runtime(BackendRuntime):
     """Ideogram 4.6 DiT, Qwen3-VL-8B text encoder and Flux2 VAE, loaded on
     first use through the shared component cache."""
 
-    def __init__(self, models: Ideogram46Models, components: ComponentCache = COMPONENTS) -> None:
-        super().__init__(components)
-        self.models = models
+    def __init__(
+        self, models: Ideogram46Models, components: ComponentCache = COMPONENTS,
+        descriptor: BackendDescriptor = DESCRIPTOR,
+    ) -> None:
+        super().__init__(models, components, descriptor)
         # Magic Prompt attaches its adapter with temporary forward hooks, so the
         # encoder's weights never change either.
         self.components = {
-            "dit": dit_component(BACKEND_ID, models),
-            "text_encoder": qwen3vl_8b_component(BACKEND_ID, models),
-            "vae": flux2_vae_component(BACKEND_ID, models.vae, models.device),
+            "dit": dit_component(self.owner, models),
+            "text_encoder": qwen3vl_8b_component(self.owner, models),
+            "vae": flux2_vae_component(self.owner, models.vae, models.device),
         }
 
     @model_part

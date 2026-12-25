@@ -58,16 +58,32 @@ class SourceCanvasSizing:
         return source_canvas_dimensions(self.descriptor.resolution, width, height, resolution)
 
 
+class BackendRuntime(ComponentRuntime):
+    """A model family's runtime for the backend whose ``descriptor`` it is
+    built with (:meth:`ComponentBackend.new_runtime`): that backend's ID owns
+    its components, and its ``models`` are the backend's model configuration."""
+
+    def __init__(self, models: Any, components: ComponentCache, descriptor: BackendDescriptor):
+        super().__init__(components)
+        self.models = models
+        self.descriptor = descriptor
+
+    @property
+    def owner(self) -> str:
+        """The backend that owns the runtime's components."""
+        return self.descriptor.backend_id
+
+
 class ComponentBackend:
-    """A backend whose runtime is a :class:`ComponentRuntime` of the model
+    """A backend whose runtime is a :class:`BackendRuntime` of the model
     configuration its ``model_config(environment, plan)`` projects from a
     plan. Caching the current runtime, isolated runtimes, model-switch
     records and release are shared; a backend declares its descriptor,
-    ``model_config`` and ``runtime_class(models, components)``."""
+    ``model_config`` and ``runtime_class(models, components, descriptor)``."""
 
     descriptor: ClassVar[BackendDescriptor]
     model_config: ClassVar[Callable[[RuntimeEnvironment, ExecutionPlan], Hashable]]
-    runtime_class: ClassVar[Callable[..., ComponentRuntime]]
+    runtime_class: ClassVar[Callable[..., BackendRuntime]]
 
     def __init__(self, components: ComponentCache = COMPONENTS):
         self.components = components
@@ -118,7 +134,7 @@ class ComponentBackend:
             yield
 
     def new_runtime(self, models: Hashable) -> Any:
-        return self.runtime_class(models, self.components)
+        return self.runtime_class(models, self.components, self.descriptor)
 
     def models_for(self, cfg: Any, plan: ExecutionPlan | None = None) -> Hashable:
         return self.model_config(RuntimeEnvironment.from_config(cfg), plan or resolve_execution_plan(cfg))

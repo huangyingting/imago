@@ -18,9 +18,10 @@ from ..models.krea2_dit import SingleStreamDiT
 from ..degrid import suppress_vae_nyquist_grid
 from ..models.krea2_vae import WanVAE
 from ..models.qwen_chat import IMAGE_SLOT, chat_template
-from ..components import COMPONENTS, Component, ComponentCache, ComponentRuntime, model_part
+from ..components import COMPONENTS, Component, ComponentCache, model_part
 from ..models.text_encoder import qwen3vl_component
-from .base import RefineSettings
+from .base import BackendDescriptor, RefineSettings
+from .component_backend import BackendRuntime
 from .refine_tiling import refine_by_sampling
 from .configuration import dit_component, vae_component
 from .render_planning import GuidancePlan, RuntimeAdapterWindow, adapter_windows
@@ -129,22 +130,19 @@ class Krea2Models:
     depth_control: tuple[Path, float] | None = None
 
 
-OWNER = "krea2"
-
-
-def _components(config: Krea2Models) -> dict[str, Component]:
+def _components(owner: str, config: Krea2Models) -> dict[str, Component]:
     adapters = tuple(path for path, _strength in config.loras) + tuple(
         path for _adapter, path, _strength in config.runtime_loras
     )
     return {
         # Runtime adapter gates are buffers, which a kept copy always refreshes.
         "dit": dit_component(
-            OWNER, config, *adapters, *((config.depth_control[0],) if config.depth_control else ()),
+            owner, config, *adapters, *((config.depth_control[0],) if config.depth_control else ()),
             options=(config.loras, config.runtime_loras, config.compile_blocks, config.optimize_dit,
                      config.depth_control),
         ),
-        "text_encoder": qwen3vl_component(OWNER, config),
-        "vae": vae_component(OWNER, config),
+        "text_encoder": qwen3vl_component(owner, config),
+        "vae": vae_component(owner, config),
     }
 
 
@@ -160,19 +158,19 @@ _DERIVED_CACHES: dict[str, tuple[tuple[str, ...], int, int]] = {
 }
 
 
-class Krea2Pipeline(ComponentRuntime):
+class Krea2Pipeline(BackendRuntime):
     """Own the lazily loaded models and expose generation operations."""
 
     def __init__(
         self,
         config: Krea2Models,
         components: ComponentCache = COMPONENTS,
+        descriptor: BackendDescriptor = DESCRIPTOR,
     ):
-        super().__init__(components)
-        self.models = config
+        super().__init__(config, components, descriptor)
         self.dtype = self.models.dtype
         self.model_sampling = sampling.FlowModelSampling(shift=SHIFT)
-        self.components = _components(self.models)
+        self.components = _components(self.owner, self.models)
         self.declare_decode_vae(self.models.decode_vae)
 
     # --- components ------------------------------------------------------------

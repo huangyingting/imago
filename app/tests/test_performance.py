@@ -122,7 +122,7 @@ def test_equivalent_model_paths_reuse_the_runtime():
         krea2_models("/data/ComfyUI/models", loras=[(lora, .5)]),
     ]
     assert models[0] == models[1]
-    assert _components(models[0])["dit"] == _components(models[1])["dit"]
+    assert _components("krea2", models[0])["dit"] == _components("krea2", models[1])["dit"]
 
 
 def test_krea_model_switch_records_reuse_and_lora_changes(monkeypatch):

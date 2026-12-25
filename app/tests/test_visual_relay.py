@@ -318,9 +318,9 @@ def test_depth_controlled_dit_is_its_own_component(tmp_path):
     control = tmp_path / "controlnet" / "control.safetensors"
     control.parent.mkdir()
     control.write_bytes(b"control")
-    plain = _components(krea2_models(tmp_path, compile_blocks=False, optimize_dit=False))["dit"]
+    plain = _components("krea2", krea2_models(tmp_path, compile_blocks=False, optimize_dit=False))["dit"]
     controlled = [
-        _components(krea2_models(
+        _components("krea2", krea2_models(
             tmp_path, compile_blocks=False, optimize_dit=False,
             depth_control=(control, strength),
         ))["dit"]

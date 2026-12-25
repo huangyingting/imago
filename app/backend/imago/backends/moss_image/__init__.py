@@ -18,10 +18,10 @@ from ...loaders import normalize_model_root
 from ...lora import AdapterPair, LoraFile, load_lora_file, lora_pairs, lora_scale
 from ...models.flux2_vae import decode_flux2, encode_flux2, flux2_vae_component, load_flux2_vae
 from ...quantization import attach_low_rank_adapter, parse_quantized_checkpoint
-from ...components import COMPONENTS, Component, ComponentCache, ComponentRuntime, model_part
+from ...components import COMPONENTS, Component, ComponentCache, model_part
 
-from ..component_backend import ComponentBackend, RuntimeSession
-from ..base import RefineSettings, RenderRequest, StageTimer
+from ..component_backend import BackendRuntime, ComponentBackend, RuntimeSession
+from ..base import BackendDescriptor, RefineSettings, RenderRequest, StageTimer
 from ..refine_tiling import refine_by_sampling
 from ..configuration import (
     RuntimeEnvironment, adapter_path, bundle_assets, dit_component, foundation_paths, runtime_settings,
@@ -263,13 +263,13 @@ def _load_int8_qwen35_text_encoder(
     return model.to(device).eval().requires_grad_(False)
 
 
-class MossRuntime(ComponentRuntime):
+class MossRuntime(BackendRuntime):
     def __init__(
         self, models: MossModels, components: ComponentCache = COMPONENTS,
-        owner: str = DESCRIPTOR.backend_id,
+        descriptor: BackendDescriptor = DESCRIPTOR,
     ):
-        super().__init__(components)
-        self.models = models
+        super().__init__(models, components, descriptor)
+        owner = self.owner
         dtype = str(models.dtype)
         adapters = tuple(path for path, _strength, _managed in models.adapters)
         self.components = {
@@ -489,10 +489,6 @@ class MossBackend(ComponentBackend):
     # Accelerate's meta-initialization hooks patch module construction
     # process-wide, so the DiT never loads beside another part.
     loads_dit_while_preparing = False
-
-    def new_runtime(self, models: MossModels) -> MossRuntime:
-        # MOSS and MOSS DMD share one runtime class under their own owners.
-        return self.runtime_class(models, self.components, self.descriptor.backend_id)
 
     @staticmethod
     def validate_assets(model_root, bundle):
