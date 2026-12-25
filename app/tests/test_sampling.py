@@ -266,7 +266,7 @@ def test_step_noise_is_drawn_from_the_images_seed(brownian):
             sampler = sampling._BrownianTreeNoiseSampler(
                 latent, torch.tensor(0.1), torch.tensor(1.0), seed
             )
-            return torch.stack([sampler(torch.tensor(1.0), torch.tensor(0.5)) for _ in range(2)])
+            return torch.stack([sampler(torch.tensor(1.0), torch.tensor(0.5), 1.0, 0.5) for _ in range(2)])
         sampler = sampling.default_noise_sampler(latent, seed=seed)
         return torch.stack([sampler(None, None) for _ in range(2)])
 

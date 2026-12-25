@@ -225,3 +225,26 @@ def test_static_decode_cache_starts_writing_after_the_prompt():
     cache = _StaticKeyValues(SimpleNamespace(layers=[SimpleNamespace(keys=prompt, values=prompt)]), 2)
     cache.update(torch.zeros(1, 1, 1, 2), torch.zeros(1, 1, 1, 2), 0)
     assert cache.keys[0][0, 0, :, 0].tolist() == [1.0, 1.0, 1.0, 0.0, 0.0]
+
+
+def test_repetition_penalty_scales_exactly_the_generated_tokens():
+    """The device mask penalizes each generated token's logit as indexing
+    the generated ids did, and leaves every other logit untouched."""
+    from imago.models.text_encoder import _RepetitionPenalty
+
+    generator = torch.Generator().manual_seed(3)
+    penalty = _RepetitionPenalty(1.3)
+    generated: list[int] = []
+    for token_id in (None, 5, 2, 5, 9):
+        if token_id is not None:
+            generated.append(token_id)
+            penalty.add(torch.tensor([[token_id]]))
+        logits = torch.randn(1, 12, generator=generator)
+        expected = logits.clone()
+        if generated:
+            previous = torch.tensor(sorted(set(generated)))
+            scores = expected[:, previous]
+            expected[:, previous] = torch.where(scores < 0, scores * 1.3, scores / 1.3)
+        assert torch.equal(penalty.apply(logits), expected)
+    unpenalized = torch.randn(1, 12)
+    assert _RepetitionPenalty(1.0).apply(unpenalized) is unpenalized

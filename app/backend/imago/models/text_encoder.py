@@ -426,6 +426,30 @@ class _StaticKeyValues:
         return self.keys[layer_idx], self.values[layer_idx]
 
 
+class _RepetitionPenalty:
+    """A decode's repetition penalty: the logits of every token it has
+    generated are divided by ``penalty`` (multiplied where negative). The
+    generated tokens are a mask on the logits' device, so selecting a token
+    never sends their ids from the host."""
+
+    def __init__(self, penalty: float) -> None:
+        self.penalty = penalty
+        self.seen: torch.Tensor | None = None
+
+    def apply(self, logits: torch.Tensor) -> torch.Tensor:
+        if self.penalty == 1.0:
+            return logits
+        if self.seen is None:
+            self.seen = torch.zeros(logits.shape[-1], dtype=torch.bool, device=logits.device)
+        penalized = torch.where(logits < 0, logits * self.penalty, logits / self.penalty)
+        return torch.where(self.seen, penalized, logits)
+
+    def add(self, token: torch.Tensor) -> None:
+        """Mark the selected ``token`` (a device tensor) as generated."""
+        if self.seen is not None:
+            self.seen.index_fill_(0, token.reshape(-1).to(self.seen.device), True)
+
+
 class Qwen3VLTextEncoder(torch.nn.Module):
     """A Qwen3-VL encoder. Families read it through :meth:`layer_outputs`
     with the decoder layers and conversation format they own."""
@@ -1079,31 +1103,18 @@ class Qwen3VLTextEncoder(torch.nn.Module):
     def _select_token(
         self,
         hidden: torch.Tensor,
-        generated: list[int],
+        penalty: _RepetitionPenalty,
         generator: torch.Generator | None,
         temperature: float,
         top_k: int,
         top_p: float,
-        repetition_penalty: float,
     ) -> torch.Tensor:
         lm_head = self._ensure_lm_head()
-        logits = (
+        logits = penalty.apply((
             lm_head(hidden)
             if lm_head is not None
             else F.linear(hidden, self.model.embed_tokens.weight)
-        ).float()
-        if generated and repetition_penalty != 1.0:
-            previous = torch.tensor(
-                sorted(set(generated)),
-                device=self.device,
-                dtype=torch.long,
-            )
-            scores = logits[:, previous]
-            logits[:, previous] = torch.where(
-                scores < 0,
-                scores * repetition_penalty,
-                scores / repetition_penalty,
-            )
+        ).float())
         if temperature == 0:
             return logits.argmax(dim=-1, keepdim=True)
         logits /= temperature
@@ -1153,18 +1164,21 @@ class Qwen3VLTextEncoder(torch.nn.Module):
         token at rotary position ``rope_start + k``; ``sampling`` is
         ``_select_token``'s temperature, top-k, top-p and repetition penalty."""
         stop = set(stop_ids)
+        temperature, top_k, top_p, repetition_penalty = sampling
+        penalty = _RepetitionPenalty(repetition_penalty)
         generated: list[int] = []
-        token = self._select_token(prompt.last_hidden_state[:, -1], generated, generator, *sampling)
+        token = self._select_token(prompt.last_hidden_state[:, -1], penalty, generator, temperature, top_k, top_p)
         token_id = int(token.item())
         if token_id in stop:
             return generated
         step = self._decode_step(prompt.past_key_values, max_new_tokens)
         while True:
             generated.append(token_id)
+            penalty.add(token)
             if len(generated) == max_new_tokens:
                 return generated
             hidden = step(token, rope_start + len(generated) - 1)
-            token = self._select_token(hidden, generated, generator, *sampling)
+            token = self._select_token(hidden, penalty, generator, temperature, top_k, top_p)
             token_id = int(token.item())
             if token_id in stop:
                 return generated

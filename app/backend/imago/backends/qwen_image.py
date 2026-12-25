@@ -399,7 +399,6 @@ class QwenImageRuntime(BackendRuntime):
         model_sampling, sigmas = build_qwen_schedule(
             scheduler, width, height, steps, denoise=denoise,
         )
-        sigmas = sigmas.to(device)
         scale = DESCRIPTOR.latent_downsample
         refs = tuple(ref.to(device=device, dtype=dtype) for ref in ref_latents)
         item_shape = (

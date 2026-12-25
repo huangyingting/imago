@@ -355,7 +355,7 @@ class ZImageRuntime(BackendRuntime):
         device = self.models.device
         scale = DESCRIPTOR.latent_downsample * 2
         item_shape = (1, dit.in_channels, 2 * (height // scale), 2 * (width // scale))
-        sigmas = build_z_image_sigmas(self._model_sampling, scheduler, steps, denoise=denoise).to(device)
+        sigmas = build_z_image_sigmas(self._model_sampling, scheduler, steps, denoise=denoise)
 
         def predict(x: Tensor, sigma: Tensor, cond: list[Tensor]) -> Tensor:
             timestep = (1000 - sigma * 1000) / 1000

@@ -388,14 +388,19 @@ class _BrownianTreeNoiseSampler:
         # Seeded like the image's initial noise.
         self._tree = torchsde.BrownianTree(start, torch.zeros_like(x), end, entropy=seed)
 
-    def __call__(self, sigma: Tensor, sigma_next: Tensor) -> Tensor:
+    def __call__(self, sigma: Tensor, sigma_next: Tensor, host_sigma: float, host_sigma_next: float) -> Tensor:
+        """The normalized increment from ``sigma`` to ``sigma_next``, whose
+        float32 values the caller also passes as host floats: the tree reads
+        its times on the host, and taking them from there keeps the step from
+        waiting on the device."""
         start = sigma.to(dtype=torch.float32)
         end = sigma_next.to(dtype=torch.float32)
         sign = 1.0
-        if float(start.detach()) > float(end.detach()):
+        if host_sigma > host_sigma_next:
             start, end = end, start
+            host_sigma, host_sigma_next = host_sigma_next, host_sigma
             sign = -1.0
-        increment = self._tree(start, end)
+        increment = self._tree(host_sigma, host_sigma_next)
         return increment * sign / (end - start).abs().sqrt()
 
 
@@ -775,6 +780,8 @@ def sample_dpmpp_sde_gpu(
         x, positive.min(), positive.max(), seed
     )
     sigmas = _offset_first_flow_sigma(sigmas, model_sampling)
+    # The Brownian tree reads its times on the host: read the schedule once.
+    host_sigmas = sigmas.to(torch.float32).tolist()
     s_in = x.new_ones([x.shape[0]])
     r = 0.5
     fac = 1 / (2 * r)
@@ -811,7 +818,7 @@ def sample_dpmpp_sde_gpu(
             predicted = (
                 predicted
                 + alpha_mid
-                * noise_sampler(sigma, sigma_mid)
+                * noise_sampler(sigma, sigma_mid, host_sigmas[i], float(sigma_mid.to(torch.float32)))
                 * s_noise
                 * sigma_up
             )
@@ -832,7 +839,7 @@ def sample_dpmpp_sde_gpu(
             x = (
                 x
                 + alpha_next
-                * noise_sampler(sigma, sigma_next)
+                * noise_sampler(sigma, sigma_next, host_sigmas[i], host_sigmas[i + 1])
                 * s_noise
                 * sigma_up
             )
@@ -864,9 +871,10 @@ def _sa_coefficients(
     signs = torch.where(depths.remainder(2) == 0, 1.0, -1.0)
     integrals = (coefficients.exp() * signs).tril() @ products
     vandermonde = torch.vander(lambdas, order, increasing=True).T
-    return sigma_next * lambda_end.exp() * torch.linalg.solve(
-        vandermonde, integrals
-    )
+    # solve_ex without its error check: the check waits on the device.
+    return sigma_next * lambda_end.exp() * torch.linalg.solve_ex(
+        vandermonde, integrals, check_errors=False,
+    )[0]
 
 
 @torch.no_grad()

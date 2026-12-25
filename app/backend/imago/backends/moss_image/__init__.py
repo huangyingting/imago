@@ -427,7 +427,6 @@ class MossRuntime(BackendRuntime):
             sigmas = sampling.calculate_sigmas(model_sampling, scheduler, steps, denoise)
         else:
             raise ValueError(f"unsupported MOSS single-pass scheduler {scheduler!r}")
-        sigmas = sigmas.to(self.models.device)
         # Full ER-SDE steps without solver-space linear extrapolation: its
         # 2nd/3rd finite differences overshoot on extrapolated denoised
         # estimates and distort fine anatomy. One image per DiT call: the

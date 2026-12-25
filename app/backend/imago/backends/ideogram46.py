@@ -345,7 +345,7 @@ class Ideogram46Runtime(BackendRuntime):
             ),
             steps,
             denoise,
-        ).to(device)
+        )
 
         neg_embeds: Tensor | None = None
         neg_cos: Tensor | None = None
