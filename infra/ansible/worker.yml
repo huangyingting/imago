@@ -48,6 +48,9 @@
       https://github.com/zsh-users/zsh-syntax-highlighting.git
     zsh_syntax_highlighting_version: c4d95591843d49838b7ad30081e7aba3135a6703
     imago_model_root: /data/ComfyUI/models
+    # Root-owned records of verified model files: "<sha256> <size> <mtime>".
+    # A file whose size and mtime still match its record is not hashed again.
+    model_verification_root: /var/lib/imago-provisioning/verified-models
 
   pre_tasks:
     - name: Wait for SSH after Azure provisioning

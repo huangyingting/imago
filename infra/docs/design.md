@@ -82,9 +82,10 @@ permission to write workload data to the OS disk.
 Model files are never trusted solely because a download command succeeded.
 Each manifest entry has an exact byte count and SHA-256. Downloads use a
 resumable `.part` path, and the final name appears only after both values match.
-Existing final files are revalidated on every provisioning run; corrupt files
-remain in place until a fully downloaded and verified replacement can be
-atomically published.
+Existing final files are revalidated on every provisioning run: a file whose
+size and mtime still match the record written when it was last verified is
+trusted, and any other file is hashed again. Corrupt files remain in place
+until a fully downloaded and verified replacement can be atomically published.
 
 Pinned tool archives and Caddy builds are similarly verified before replacing
 installed paths. This creates a consistent rule: consumers should see either

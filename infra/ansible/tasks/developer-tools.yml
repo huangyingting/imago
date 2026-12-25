@@ -113,7 +113,7 @@
     path: "{{ worker_admin_home }}/.bashrc"
     state: touch
     owner: "{{ worker_admin_user }}"
-    group: "{{ worker_admin_user }}"
+    group: "{{ worker_admin_group }}"
     mode: '0644'
     modification_time: preserve
     access_time: preserve
@@ -130,7 +130,7 @@
     dest: "/tmp/nvm-install-{{ nvm_version }}.sh"
     checksum: "sha256:{{ nvm_installer_sha256 }}"
     owner: "{{ worker_admin_user }}"
-    group: "{{ worker_admin_user }}"
+    group: "{{ worker_admin_group }}"
     mode: '0700'
   when: not nvm_installation.stat.exists
 

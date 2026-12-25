@@ -1054,6 +1054,24 @@ class RaidContractTests(unittest.TestCase):
         )
         self.assertIn("no_log: true", MODEL_DOWNLOAD_TASKS)
 
+    def test_verified_models_are_hashed_only_when_their_record_is_stale(self):
+        self.assertIn("model_verification_root: /var/lib/", PLAYBOOK)
+        inspect = MODEL_DOWNLOAD_TASKS.index('"Inspect installed model |')
+        hashed = MODEL_DOWNLOAD_TASKS.index('"Hash an unrecorded installed model |')
+        self.assertIn(
+            "get_checksum: false",
+            MODEL_DOWNLOAD_TASKS[inspect:hashed],
+        )
+        self.assertNotIn("checksum_algorithm", MODEL_DOWNLOAD_TASKS[inspect:hashed])
+        self.assertIn(
+            "- not installed_model_asset_recorded | bool",
+            MODEL_DOWNLOAD_TASKS[hashed:],
+        )
+        # The download script verifies size and SHA-256 itself; the result is
+        # not hashed a second time.
+        self.assertEqual(MODEL_DOWNLOAD_TASKS.count("checksum_algorithm: sha256"), 1)
+        self.assertIn('"Record the verified model |', MODEL_DOWNLOAD_TASKS)
+
     def test_deployment_stages_civitai_token_outside_inventory(self):
         self.assertIn("[System.Security.SecureString]$CivitaiToken", DEPLOY)
         self.assertIn("civitai_token_file = $civitaiTokenWsl", DEPLOY)

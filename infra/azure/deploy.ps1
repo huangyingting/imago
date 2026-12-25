@@ -365,7 +365,8 @@ if (-not $SkipGuestConfiguration) {
         if ($LASTEXITCODE -ne 0 -or -not $script:AnsibleExecutable) {
             throw 'Neither ansible-playbook nor uvx is installed in WSL. Install Ansible/uv or use -SkipGuestConfiguration.'
         }
-        $script:AnsiblePrefix = @('--from', 'ansible-core', 'ansible-playbook')
+        # The same ansible-core release CI validates the playbook with.
+        $script:AnsiblePrefix = @('--from', 'ansible-core==2.21.7', 'ansible-playbook')
     }
 }
 

@@ -4,17 +4,49 @@
     - name: "Inspect installed model | {{ model_asset.name }}"
       ansible.builtin.stat:
         path: "{{ imago_model_root }}/{{ model_asset.destination }}"
-        checksum_algorithm: sha256
+        get_checksum: false
       register: installed_model_asset
+
+    - name: "Read the model verification record | {{ model_asset.name }}"
+      ansible.builtin.slurp:
+        src: >-
+          {{ model_verification_root }}/{{ model_asset.destination }}.sha256
+      register: model_verification_record
+      failed_when: false
+      when: installed_model_asset.stat.exists
+
+    - name: "Match installed model against its record | {{ model_asset.name }}"
+      ansible.builtin.set_fact:
+        installed_model_asset_recorded: >-
+          {{
+            installed_model_asset.stat.exists
+            and installed_model_asset.stat.isreg
+            and installed_model_asset.stat.size | int == model_asset.size_bytes | int
+            and (model_verification_record.content | default('') | b64decode | trim)
+              == (
+                model_asset.sha256 ~ ' ' ~ model_asset.size_bytes ~ ' '
+                ~ installed_model_asset.stat.mtime
+              )
+          }}
+
+    - name: "Hash an unrecorded installed model | {{ model_asset.name }}"
+      ansible.builtin.stat:
+        path: "{{ imago_model_root }}/{{ model_asset.destination }}"
+        checksum_algorithm: sha256
+      register: hashed_model_asset
+      when:
+        - not installed_model_asset_recorded | bool
+        - installed_model_asset.stat.exists
+        - installed_model_asset.stat.isreg
+        - installed_model_asset.stat.size | int == model_asset.size_bytes | int
 
     - name: "Record installed model validity | {{ model_asset.name }}"
       ansible.builtin.set_fact:
         installed_model_asset_valid: >-
           {{
-            installed_model_asset.stat.exists
-            and installed_model_asset.stat.isreg
-            and installed_model_asset.stat.size | int == model_asset.size_bytes | int
-            and installed_model_asset.stat.checksum | default('') == model_asset.sha256
+            installed_model_asset_recorded | bool
+            or (hashed_model_asset.stat | default({})).checksum | default('')
+              == model_asset.sha256
           }}
 
     - name: "Create model destination directory | {{ model_asset.name }}"
@@ -23,7 +55,7 @@
           {{ imago_model_root }}/{{ model_asset.destination | dirname }}
         state: directory
         owner: "{{ worker_admin_user }}"
-        group: "{{ worker_admin_user }}"
+        group: "{{ worker_admin_group }}"
         mode: '0755'
 
     - name: "Inspect partial model download | {{ model_asset.name }}"
@@ -97,7 +129,7 @@
           ) | trim }}
         dest: "{{ model_header_file.path }}"
         owner: "{{ worker_admin_user }}"
-        group: "{{ worker_admin_user }}"
+        group: "{{ worker_admin_group }}"
         mode: '0600'
       no_log: true
       when:
@@ -168,28 +200,6 @@
       changed_when: true
       when: not installed_model_asset_valid | bool
 
-    - name: "Verify downloaded model | {{ model_asset.name }}"
-      ansible.builtin.stat:
-        path: "{{ imago_model_root }}/{{ model_asset.destination }}.part"
-        checksum_algorithm: sha256
-      register: downloaded_model_asset
-      when: not installed_model_asset_valid | bool
-
-    - name: "Require the expected model checksum | {{ model_asset.name }}"
-      ansible.builtin.assert:
-        that:
-          - downloaded_model_asset.stat.exists
-          - downloaded_model_asset.stat.isreg
-          - downloaded_model_asset.stat.size | int == model_asset.size_bytes | int
-          - downloaded_model_asset.stat.checksum == model_asset.sha256
-        fail_msg: >-
-          Downloaded data for {{ model_asset.name }} did not match the pinned
-          size and SHA-256. The partial file remains available for a safe
-          resume; a full-size checksum mismatch is discarded automatically on
-          the next download attempt.
-        quiet: true
-      when: not installed_model_asset_valid | bool
-
     - name: "Publish verified model atomically | {{ model_asset.name }}"
       become: true
       become_user: "{{ worker_admin_user }}"
@@ -207,8 +217,37 @@
         path: "{{ imago_model_root }}/{{ model_asset.destination }}"
         state: file
         owner: "{{ worker_admin_user }}"
-        group: "{{ worker_admin_user }}"
+        group: "{{ worker_admin_group }}"
         mode: '0644'
+
+    - name: "Inspect the verified model | {{ model_asset.name }}"
+      ansible.builtin.stat:
+        path: "{{ imago_model_root }}/{{ model_asset.destination }}"
+        get_checksum: false
+      register: verified_model_asset
+      when: not installed_model_asset_recorded | bool
+
+    - name: "Create the model verification record directory | {{ model_asset.name }}"
+      ansible.builtin.file:
+        path: >-
+          {{ model_verification_root }}/{{ model_asset.destination | dirname }}
+        state: directory
+        owner: root
+        group: root
+        mode: '0755'
+      when: not installed_model_asset_recorded | bool
+
+    - name: "Record the verified model | {{ model_asset.name }}"
+      ansible.builtin.copy:
+        content: >-
+          {{ model_asset.sha256 }} {{ model_asset.size_bytes }}
+          {{ verified_model_asset.stat.mtime }}
+        dest: >-
+          {{ model_verification_root }}/{{ model_asset.destination }}.sha256
+        owner: root
+        group: root
+        mode: '0644'
+      when: not installed_model_asset_recorded | bool
 
   always:
     - name: "Remove temporary model authorization header | {{ model_asset.name }}"

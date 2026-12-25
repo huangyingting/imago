@@ -220,8 +220,11 @@ The playbook also installs:
 Model downloads run directly on the worker with redirect handling, retries,
 and `.part` resume support. A file is atomically published to its final name
 only after its exact byte size and SHA-256 match `models.yml`.
-Existing final files are revalidated and retained until a verified replacement
-is ready, and secrets are suppressed from Ansible output. Sixty-three assets
+A root-owned record under `/var/lib/imago-provisioning/verified-models` notes
+each verified file's SHA-256, size and mtime; later runs hash an existing file
+again only when its size or mtime no longer matches that record. Existing
+final files are retained until a verified replacement is ready, and secrets
+are suppressed from Ansible output. Sixty-three assets
 require Civitai authentication, 15 require Hugging Face authentication, and
 the remaining 152 are public downloads pinned to exact upstream releases.
 
