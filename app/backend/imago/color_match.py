@@ -12,26 +12,31 @@ METHODS = ("default", "hm", "reinhard", "mvgd", "mkl", "hm-mvgd-hm", "hm-mkl-hm"
 
 def color_match(image_ref: Tensor, image_target: Tensor, method: str = "mkl",
                 strength: float = 1.0) -> Tensor:
-    """Transfer reference colors to a BHWC image batch."""
+    """Transfer reference colors to a BHWC image batch.
+
+    ``image_ref`` holds one reference for the whole batch or one per image.
+    The result is float32 on ``image_target``'s device."""
     if method not in METHODS:
         choices = ", ".join(METHODS)
         raise ValueError(f"unsupported color-match method {method!r}; choose one of: {choices}")
+    batch_size = image_target.size(0)
+    if image_ref.size(0) not in (1, batch_size):
+        raise ValueError(
+            f"color match needs one reference or one per image, got {image_ref.size(0)} "
+            f"for {batch_size} images"
+        )
     if strength == 0:
         return image_target
     from color_matcher import ColorMatcher
 
-    image_ref = image_ref.cpu()
-    image_target = image_target.cpu()
-    batch_size = image_target.size(0)
-    images_target = image_target.squeeze()
-    images_ref = image_ref.squeeze()
-    image_ref_np = images_ref.numpy()
-    images_target_np = images_target.numpy()
+    device = image_target.device
+    images_ref = image_ref.cpu()
+    images_target = image_target.cpu()
 
     def match_one(i: int) -> Tensor:
         cm = ColorMatcher()
-        target_np = images_target_np if batch_size == 1 else images_target[i].numpy()
-        ref_np = image_ref_np if image_ref.size(0) == 1 else images_ref[i].numpy()
+        target_np = images_target[i].numpy()
+        ref_np = images_ref[0 if images_ref.size(0) == 1 else i].numpy()
         result = cm.transfer(src=target_np, ref=ref_np, method=method)
         if strength != 1:
             result = target_np + strength * (result - target_np)
@@ -47,4 +52,4 @@ def color_match(image_ref: Tensor, image_target: Tensor, method: str = "mkl",
     result = torch.stack(out, dim=0)
     if result.is_complex():
         result = result.real
-    return result.to(torch.float32).clamp_(0, 1)
+    return result.to(device=device, dtype=torch.float32).clamp_(0, 1)

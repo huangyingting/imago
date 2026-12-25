@@ -165,6 +165,33 @@ def test_color_match_batch_matches_independent_images():
     assert torch.equal(batched, independent)
 
 
+def test_color_match_shares_one_reference_and_keeps_thin_images():
+    from color_matcher import ColorMatcher
+
+    torch.manual_seed(3)
+    target = torch.rand(3, 1, 40, 3) * 0.3  # a one-row image must not be squeezed
+    reference = torch.rand(1, 1, 40, 3) * 0.3 + 0.6
+    out = color_match.color_match(reference, target, "mkl", 1.0)
+    assert out.shape == target.shape
+    for i in range(3):
+        expected = torch.from_numpy(
+            ColorMatcher().transfer(src=target[i].numpy(), ref=reference[0].numpy(), method="mkl")
+        )
+        expected = expected.real if expected.is_complex() else expected
+        assert torch.equal(out[i], expected.to(torch.float32).clamp_(0, 1))
+
+
+def test_color_match_rejects_a_reference_batch_of_another_size():
+    with pytest.raises(ValueError, match="one reference or one per image"):
+        color_match.color_match(torch.rand(2, 8, 8, 3), torch.rand(3, 8, 8, 3), "mkl")
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="needs CUDA")
+def test_color_match_returns_on_the_input_device():
+    target = torch.rand(1, 8, 8, 3, device="cuda")
+    assert color_match.color_match(torch.rand(1, 8, 8, 3), target, "mkl").device == target.device
+
+
 def test_color_match_does_not_hide_transfer_failures(monkeypatch):
     from color_matcher import ColorMatcher
 
