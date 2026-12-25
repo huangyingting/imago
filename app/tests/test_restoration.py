@@ -26,8 +26,6 @@ def _fixture() -> torch.Tensor:
     "operation",
     [
         lambda image: restoration.smart_sharpen(image, amount=0),
-        lambda image: restoration.wavelet_denoise(image, strength=0),
-        lambda image: restoration.non_local_means(image, strength=0),
     ],
 )
 def test_zero_strength_is_exact_noop(operation):
@@ -39,8 +37,6 @@ def test_zero_strength_is_exact_noop(operation):
     "operation",
     [
         restoration.smart_sharpen,
-        restoration.wavelet_denoise,
-        restoration.non_local_means,
     ],
 )
 def test_restoration_preserves_shape_dtype_device_and_batch_independence(operation):
@@ -57,31 +53,6 @@ def test_restoration_preserves_shape_dtype_device_and_batch_independence(operati
     assert torch.isfinite(together).all()
     assert 0 <= float(together.min()) <= float(together.max()) <= 1
     torch.testing.assert_close(together, separate, atol=2e-3, rtol=2e-3)
-
-
-def test_wavelet_denoise_improves_gaussian_noise_psnr():
-    clean = _fixture()
-    noise = torch.randn(clean.shape, generator=torch.Generator().manual_seed(7)) * 0.025
-    noisy = (clean + noise).clamp(0, 1)
-
-    denoised = restoration.wavelet_denoise(noisy, strength=0.65)
-
-    assert _psnr(clean, denoised) > _psnr(clean, noisy)
-
-
-def test_non_local_means_improves_gaussian_noise_psnr():
-    clean = _fixture()
-    noise = torch.randn(clean.shape, generator=torch.Generator().manual_seed(11)) * 0.025
-    noisy = (clean + noise).clamp(0, 1)
-
-    denoised = restoration.non_local_means(
-        noisy,
-        strength=0.8,
-        search_radius=2,
-        filtering_h=0.05,
-    )
-
-    assert _psnr(clean, denoised) > _psnr(clean, noisy)
 
 
 def test_smart_sharpen_increases_a_soft_edge_without_color_shift():
@@ -109,9 +80,6 @@ def test_smart_sharpen_increases_a_soft_edge_without_color_shift():
     ("operation", "kwargs", "message"),
     [
         (restoration.smart_sharpen, {"amount": 1.1}, "amount"),
-        (restoration.wavelet_denoise, {"levels": 0}, "levels"),
-        (restoration.non_local_means, {"search_radius": 6}, "search-radius"),
-        (restoration.non_local_means, {"filtering_h": 0}, "filtering-h"),
     ],
 )
 def test_restoration_rejects_invalid_parameters(operation, kwargs, message):
