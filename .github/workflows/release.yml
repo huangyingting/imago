@@ -42,11 +42,12 @@ jobs:
             echo "sha=${GITHUB_SHA}" >> "${GITHUB_OUTPUT}"
           fi
 
+      # Tags and the tip of main are read with ls-remote, so the checkout
+      # needs no history.
       - name: Checkout main at target commit
         uses: actions/checkout@v7
         with:
           ref: ${{ steps.target.outputs.sha }}
-          fetch-depth: 0
 
       - name: Create CalVer tag and GitHub Release
         env:
@@ -55,15 +56,23 @@ jobs:
         run: |
           set -euo pipefail
 
-          # Skip if this exact commit already has a release tag.
-          existing="$(git tag --points-at "${TARGET_SHA}" 'v*' | head -n 1 || true)"
+          remote_tags="$(git ls-remote --tags origin)"
+
+          # Skip if this exact commit already has a release tag. An annotated
+          # tag is also listed peeled ("^{}"); that line names its commit.
+          existing="$(
+            awk -v sha="${TARGET_SHA}" '$1 == sha && $2 ~ /^refs\/tags\/v/ { print $2 }' \
+              <<<"${remote_tags}" \
+              | sed -e 's#^refs/tags/##' -e 's#\^{}$##' \
+              | head -n 1
+          )"
           if [[ -n "${existing}" ]]; then
             echo "Commit ${TARGET_SHA} already tagged as ${existing}; skipping release."
             exit 0
           fi
 
           # Ensure target commit is still the tip of origin/main to avoid releasing stale runs.
-          main_sha="$(git rev-parse origin/main)"
+          main_sha="$(git ls-remote origin refs/heads/main | cut -f1)"
           if [[ "${TARGET_SHA}" != "${main_sha}" ]]; then
             echo "Commit ${TARGET_SHA} is superseded by origin/main (${main_sha}); skipping release."
             exit 0
@@ -72,7 +81,8 @@ jobs:
           base_tag="v$(date -u +%Y.%m.%d)"
           tag="${base_tag}"
           suffix=2
-          while git rev-parse --verify --quiet "refs/tags/${tag}" >/dev/null; do
+          while awk -v ref="refs/tags/${tag}" '$2 == ref { found = 1 } END { exit !found }' \
+            <<<"${remote_tags}"; do
             tag="${base_tag}.${suffix}"
             suffix=$((suffix + 1))
           done

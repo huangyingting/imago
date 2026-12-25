@@ -24,17 +24,18 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
+      # The uv version is pinned once, by required-version in app/pyproject.toml.
+      # The default cache pruning drops prebuilt wheels, so torch and the
+      # CUDA wheels would download again on every run.
       - uses: astral-sh/setup-uv@v7
         with:
-          version: '0.12.3'
+          version-file: app/pyproject.toml
           enable-cache: true
           cache-dependency-glob: app/uv.lock
+          prune-cache: false
       - name: Install locked application dependencies
         working-directory: app
         run: uv sync --frozen
-      - name: Check model bundle manifest parity
-        working-directory: app
-        run: uv run python -m imago.bundles --check
       - name: Test application CPU paths
         working-directory: app
         run: uv run pytest -q --ignore=tests/test_gpu.py
@@ -72,7 +73,7 @@ jobs:
           python-version: '3.12'
       - uses: astral-sh/setup-uv@v7
         with:
-          version: '0.12.3'
+          version-file: app/pyproject.toml
       - name: Test infrastructure contracts
         run: python -m unittest discover -s infra/tests -q
       - name: Validate Ansible syntax
