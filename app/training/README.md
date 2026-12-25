@@ -77,10 +77,11 @@ review decision because it requires licensing, trigger, sensitivity, and
 catalog metadata.
 
 For a dedicated training host, set
-`[training].manage_inference_service = true`. Installing or resuming the
-training unit then disables and stops `imago.service`, preventing both
-services from racing after a reboot. A verified training completion, explicit
-pause, or uninstall re-enables Imago; failed training retries keep the GPU
+`[training].manage_inference_service = true`. The training unit then conflicts
+with `imago.service`, and installing it with `--start` or resuming it disables
+and stops `imago.service`, preventing both services from racing after a
+reboot. A verified training completion, a OneTrainer pause, or uninstall
+re-enables Imago; a Fizgig pause and failed training retries keep the GPU
 reserved for recovery.
 
 ## What is automated
@@ -310,6 +311,11 @@ python3 app/training/pipeline.py plan \
   --config /data/imago/training/my-character/training.toml
 ```
 
+`pipeline.py doctor` validates the tools, models, dataset, captions, and free
+GPU, prints the report as JSON, and exits non-zero when a check fails.
+`setup`, `fetch-models`, `prepare`, `caption`, `run`, `service`, and `all`
+accept `--dry-run` to print their commands without running them.
+
 Run the entire caption/cache/train/verify pipeline:
 
 ```bash
@@ -380,8 +386,8 @@ images and same-basename captions directly in `images/`, and use `run` as
 before. Do not mix manual image files with an enabled raw workflow: the
 orchestrator rejects mixed datasets rather than train silently on an
 unreviewed union. Disabling preparation never deletes manual files.
-Configurations created before the `[preparation]` table existed remain manual
-by default. When preparation is enabled, an empty or unavailable `raw/`
+A `training.toml` without a `[preparation]` table is manual. When preparation
+is enabled, an empty or unavailable `raw/`
 directory is always an error; the pipeline never falls back to stale prepared
 files.
 
@@ -501,7 +507,8 @@ sudo python3 app/training/service.py install \
 ```
 
 This creates and enables
-`imago-training-my-character.service`. The workspace, model directory,
+`imago-training-my-character.service`; `service.py render` with the same
+options prints the unit without installing it. The workspace, model directory,
 trainer checkout, configuration, caches, and output must be on storage that
 survives replacement or reboot of the GPU machine. The generated unit waits
 for those mounts and networking, retries a failed process after five minutes,
