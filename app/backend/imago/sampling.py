@@ -362,6 +362,9 @@ def shared_denoiser(velocity_for: Callable[[int], Denoiser]) -> Callable[[int, T
 def default_noise_sampler(x: Tensor, seed: int):
     """Step noise like ``x`` (one image), drawn from ``seed`` on its device."""
     if x.device == torch.device("cpu"):
+        # The image's initial noise is drawn on the CPU from ``seed``
+        # (:func:`seeded_noise`): the same generator would draw it again as
+        # the first step's noise. A device generator's stream differs.
         seed += 1
     generator = torch.Generator(device=x.device).manual_seed(seed % (1 << 64))
     return lambda sigma, sigma_next: torch.randn(
