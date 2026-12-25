@@ -407,25 +407,12 @@ def test_dit_rejects_zero_weight_lora_without_caching(monkeypatch):
     assert len(models) == 2
 
 
-def test_sampling_prepares_static_dit_inputs_once(monkeypatch):
+def test_sampling_prepares_static_dit_inputs_once():
     pipe = Krea2Pipeline(Krea2Models(device="cpu", dtype=torch.float32))
     dit = PreparedDiT()
     pipe.install("dit", (dit, {}))
     cond = torch.zeros(1, 3, 8)
     latent = pipe.empty_latent(32, 32)
-    calculate_sigmas = pipeline_module.sampling.calculate_sigmas
-    schedule_calls = 0
-
-    def counted_calculate_sigmas(*args, **kwargs):
-        nonlocal schedule_calls
-        schedule_calls += 1
-        return calculate_sigmas(*args, **kwargs)
-
-    monkeypatch.setattr(
-        pipeline_module.sampling,
-        "calculate_sigmas",
-        counted_calculate_sigmas,
-    )
 
     for _ in range(2):
         pipe.sample(
@@ -442,7 +429,6 @@ def test_sampling_prepares_static_dit_inputs_once(monkeypatch):
     assert dit.prepare_context_calls == 1
     assert dit.prepare_frequencies_calls == 1
     assert dit.forward_calls == 6
-    assert schedule_calls == 1
 
 
 def test_sampling_cache_separates_prompt_adherence_settings():

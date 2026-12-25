@@ -298,6 +298,14 @@ def seeded_noise(shape: Sequence[int], seed: int) -> Tensor:
     ])
 
 
+def start_latent(init_latent: Tensor | None, index: int, noise: Tensor) -> Tensor:
+    """Batch item ``index``'s starting latent as float32 beside ``noise``:
+    its init latent for a partial denoise, else zeros."""
+    if init_latent is None:
+        return torch.zeros_like(noise)
+    return init_latent[index : index + 1].to(device=noise.device, dtype=torch.float32)
+
+
 def prepare_noise(latent_image: Tensor, seed: int) -> Tensor:
     """Create deterministic CPU float32 noise from a manual seed (per batch item)."""
     return seeded_noise(latent_image.shape, seed).to(dtype=latent_image.dtype)

@@ -376,10 +376,7 @@ class ZImageRuntime(ComponentRuntime):
 
         def render(index: int, item_seed: int) -> Tensor:
             noise = sampling.seeded_noise(item_shape, item_seed).to(device)
-            latent_image = (
-                init_latent[index : index + 1].to(device=device, dtype=torch.float32) if init_latent is not None
-                else torch.zeros_like(noise)
-            )
+            latent_image = sampling.start_latent(init_latent, index, noise)
             velocity = sampling.guided(
                 partial(predict, cond=item(prompt_embeds, index)),
                 partial(predict, cond=item(negative, index)) if negative is not None else None,
