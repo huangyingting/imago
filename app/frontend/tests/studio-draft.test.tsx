@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { STUDIO_DRAFT_DELAY_MS, STUDIO_DRAFT_KEY, useStudioDraft } from "../src/hooks/useStudioDraft";
-import { renderHook } from "./harness";
+import { STUDIO_DRAFT_DELAY_MS, useStudioDraft } from "../src/hooks/useStudioDraft";
+import { STORAGE_KEYS } from "../src/lib/storageKeys";
+import { render, renderHook } from "./harness";
 import { act } from "react";
 
 beforeEach(() => {
@@ -64,7 +65,7 @@ describe("Studio draft storage", () => {
         lastRelayMode: "fidelity" as const,
       },
     };
-    window.sessionStorage.setItem(STUDIO_DRAFT_KEY, JSON.stringify(draft));
+    window.sessionStorage.setItem(STORAGE_KEYS.studioDraft, JSON.stringify(draft));
 
     const harness = renderHook(() => useStudioDraft(vi.fn()));
 
@@ -86,11 +87,26 @@ describe("Studio draft storage", () => {
       },
     }),
   ])("reports an unreadable saved draft rather than crashing: %s", (stored) => {
-    window.sessionStorage.setItem(STUDIO_DRAFT_KEY, stored);
+    window.sessionStorage.setItem(STORAGE_KEYS.studioDraft, stored);
     const notify = vi.fn();
     const harness = renderHook(() => useStudioDraft(notify));
     expect(harness.current.draft).toBeNull();
     expect(notify).toHaveBeenCalledWith(expect.objectContaining({ tone: "error" }));
+    harness.unmount();
+  });
+
+  it("words the storage warning in the reader's language", () => {
+    window.sessionStorage.setItem(STORAGE_KEYS.studioDraft, "{");
+    const notify = vi.fn();
+    function Probe() {
+      useStudioDraft(notify);
+      return null;
+    }
+    const harness = render(<Probe />, { locale: "zh-CN" });
+    expect(notify).toHaveBeenCalledWith(expect.objectContaining({
+      title: "无法保存草稿",
+      description: "浏览器无法恢复创作草稿。",
+    }));
     harness.unmount();
   });
 
@@ -152,7 +168,7 @@ describe("Studio draft storage", () => {
       else harness.current.flushDraft();
     });
     expect(write).toHaveBeenCalledTimes(1);
-    expect(JSON.parse(window.sessionStorage.getItem(STUDIO_DRAFT_KEY)!)).toEqual(draft);
+    expect(JSON.parse(window.sessionStorage.getItem(STORAGE_KEYS.studioDraft)!)).toEqual(draft);
     act(() => vi.advanceTimersByTime(STUDIO_DRAFT_DELAY_MS * 2));
     expect(vi.getTimerCount()).toBe(0);
     expect(write).toHaveBeenCalledTimes(1);

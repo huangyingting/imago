@@ -2,7 +2,7 @@ import { renderToString } from "react-dom/server";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import App from "../src/App";
-import { STUDIO_DRAFT_KEY } from "../src/hooks/useStudioDraft";
+import { STORAGE_KEYS } from "../src/lib/storageKeys";
 import { api } from "../src/lib/api";
 import type {
   GenerationDefaults,
@@ -194,7 +194,7 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-  window.sessionStorage.removeItem(STUDIO_DRAFT_KEY);
+  window.sessionStorage.removeItem(STORAGE_KEYS.studioDraft);
   SilentEventSource.instances = [];
   Element.prototype.scrollTo ??= () => {};
   vi.stubGlobal("EventSource", SilentEventSource);
@@ -209,7 +209,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  window.sessionStorage.removeItem(STUDIO_DRAFT_KEY);
+  window.sessionStorage.removeItem(STORAGE_KEYS.studioDraft);
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   window.history.replaceState(null, "", "#studio");
@@ -486,7 +486,7 @@ describe("studio shell", () => {
       await selectWorkflow(harness, "Text to image");
       expect(harness.container.querySelector(".guidance-canvas")).toBeNull();
       harness.unmount();
-      window.sessionStorage.removeItem(STUDIO_DRAFT_KEY);
+      window.sessionStorage.removeItem(STORAGE_KEYS.studioDraft);
     }
     vi.mocked(api.defaults).mockResolvedValue({
       ...DEFAULTS,
@@ -622,7 +622,7 @@ describe("studio shell", () => {
 
   it("restores uploaded visual guidance after Style Reference is disabled", async () => {
     const referenceId = "d".repeat(32);
-    window.sessionStorage.setItem(STUDIO_DRAFT_KEY, JSON.stringify({
+    window.sessionStorage.setItem(STORAGE_KEYS.studioDraft, JSON.stringify({
       recipeId: "default",
       values: {
         model: "base.safetensors",
@@ -693,7 +693,7 @@ describe("studio shell", () => {
 
   it("restores an automatically parked reference from the Studio draft", async () => {
     const id = "c".repeat(32);
-    window.sessionStorage.setItem(STUDIO_DRAFT_KEY, JSON.stringify({
+    window.sessionStorage.setItem(STORAGE_KEYS.studioDraft, JSON.stringify({
       recipeId: "default",
       values: {
         visualRelayMode: "off",

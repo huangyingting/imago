@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { type MessageKey, useI18n } from "../i18n";
 import {
   INITIAL_GENERATION_FORM,
   type GenerationDraft,
 } from "../lib/generation";
+import { readStoredJson, writeStoredJson } from "../lib/storage";
+import { STORAGE_KEYS } from "../lib/storageKeys";
 import type { NotificationInput } from "./useNotifications";
 
-export const STUDIO_DRAFT_KEY = "imago-studio-draft-v16";
 export const STUDIO_DRAFT_DELAY_MS = 400;
 
 function isIdentityReference(value: unknown): boolean {
@@ -133,35 +135,39 @@ function isDraft(value: unknown): value is GenerationDraft {
 
 function readDraft(
   storageKey: string,
-): { draft: GenerationDraft | null; error: string | null } {
-  if (typeof window === "undefined") return { draft: null, error: null };
-  try {
-    const stored = window.sessionStorage.getItem(storageKey);
-    if (stored === null) return { draft: null, error: null };
-    const parsed: unknown = JSON.parse(stored);
-    return isDraft(parsed)
-      ? { draft: parsed, error: null }
-      : { draft: null, error: "The saved Studio draft could not be restored." };
-  } catch (error) {
-    if (!(error instanceof DOMException || error instanceof SyntaxError)) throw error;
+): { draft: GenerationDraft | null; error: MessageKey | null } {
+  const stored = readStoredJson(storageKey, "session");
+  if (stored.status === "missing") return { draft: null, error: null };
+  if (stored.status === "unreadable") {
     return { draft: null, error: "The browser could not restore the Studio draft." };
   }
+  return isDraft(stored.value)
+    ? { draft: stored.value, error: null }
+    : { draft: null, error: "The saved Studio draft could not be restored." };
 }
 
 export function useStudioDraft(
   onNotify: (input: NotificationInput) => void,
-  storageKey = STUDIO_DRAFT_KEY,
+  storageKey: string = STORAGE_KEYS.studioDraft,
 ) {
+  const { t } = useI18n();
+  const tRef = useRef(t);
+  tRef.current = t;
   const [initial] = useState(() => readDraft(storageKey));
   const draftRef = useRef(initial.draft);
   const dirtyRef = useRef(false);
   const timerRef = useRef<number | undefined>(undefined);
   const unavailableRef = useRef(false);
   const warned = useRef(false);
-  const report = useCallback((description: string) => {
+  const report = useCallback((description: MessageKey) => {
     if (warned.current) return;
     warned.current = true;
-    onNotify({ key: `${storageKey}:draft`, tone: "error", title: "Draft storage unavailable", description });
+    onNotify({
+      key: `${storageKey}:draft`,
+      tone: "error",
+      title: tRef.current("Draft storage unavailable"),
+      description: tRef.current(description),
+    });
   }, [onNotify, storageKey]);
 
   useEffect(() => {
@@ -173,10 +179,7 @@ export function useStudioDraft(
     timerRef.current = undefined;
     if (!dirtyRef.current || unavailableRef.current) return;
     dirtyRef.current = false;
-    try {
-      window.sessionStorage.setItem(storageKey, JSON.stringify(draftRef.current));
-    } catch (error) {
-      if (!(error instanceof DOMException)) throw error;
+    if (!writeStoredJson(storageKey, draftRef.current, "session")) {
       unavailableRef.current = true;
       report("Edits are kept while this page is open, but cannot survive a reload.");
     }

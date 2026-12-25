@@ -10,6 +10,8 @@ export const STORAGE_KEYS = {
   selectedComparison: "imago-studio:selected-comparison",
   workflowRun: "imago-studio:workflow-run",
   favoriteTemplates: "imago-studio:favorite-templates",
+  /** Session storage: the Studio composer's unsent form. */
+  studioDraft: "imago-studio-draft-v16",
 } as const;
 
 export function studioPreferenceKey(id: string): string {

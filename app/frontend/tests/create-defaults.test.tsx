@@ -2,7 +2,8 @@ import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { api } from "../src/lib/api";
-import { STUDIO_DRAFT_KEY, useStudioDraft } from "../src/hooks/useStudioDraft";
+import { useStudioDraft } from "../src/hooks/useStudioDraft";
+import { STORAGE_KEYS } from "../src/lib/storageKeys";
 import { INITIAL_GENERATION_FORM, type PendingGenerationRemix } from "../src/lib/generation";
 import type { ComposerOptions, GenerationDefaults, Recipe } from "../src/types/api";
 import { formFromDefaults, formFromRecipe } from "../src/features/studio/domain/hydration";
@@ -215,7 +216,7 @@ describe("CreateView defaults", () => {
 
   it("keeps rapid edits local and flushes the pending draft/recipe before navigation", async () => {
     vi.useFakeTimers();
-    window.sessionStorage.setItem(STUDIO_DRAFT_KEY, JSON.stringify({
+    window.sessionStorage.setItem(STORAGE_KEYS.studioDraft, JSON.stringify({
       recipeId: "saved-recipe", values: { negativePrompt: "", cfg: "" },
     }));
     let resolveDefaults!: (value: GenerationDefaults) => void;
@@ -258,7 +259,7 @@ describe("CreateView defaults", () => {
     expect(field<HTMLTextAreaElement>(harness.container, "prompt").value).toBe("edit 19");
     await harness.act(async () => navigate(false));
     expect(write).toHaveBeenCalledTimes(1);
-    expect(JSON.parse(window.sessionStorage.getItem(STUDIO_DRAFT_KEY)!)).toEqual({
+    expect(JSON.parse(window.sessionStorage.getItem(STORAGE_KEYS.studioDraft)!)).toEqual({
       recipeId: "saved-recipe",
       values: { negativePrompt: "", cfg: "", prompt: "edit 19" },
       structureControl: { reference: null },
@@ -272,7 +273,7 @@ describe("CreateView defaults", () => {
     await harness.act(async () => navigate(true));
     expect(field<HTMLTextAreaElement>(harness.container, "prompt").value).toBe("edit 19");
     harness.unmount();
-    window.sessionStorage.removeItem(STUDIO_DRAFT_KEY);
+    window.sessionStorage.removeItem(STORAGE_KEYS.studioDraft);
     defaults.mockRestore();
     recipes.mockRestore();
     write.mockRestore();

@@ -1181,6 +1181,13 @@ const EN_US = {
   "Move across cards": "Move across cards",
   "Range multi-select": "Range multi-select",
   "Jump to first / last": "Jump to first / last",
+  "Draft storage unavailable": "Draft storage unavailable",
+  "The saved Studio draft could not be restored.":
+    "The saved Studio draft could not be restored.",
+  "The browser could not restore the Studio draft.":
+    "The browser could not restore the Studio draft.",
+  "Edits are kept while this page is open, but cannot survive a reload.":
+    "Edits are kept while this page is open, but cannot survive a reload.",
 } as const;
 
 export type MessageKey = keyof typeof EN_US;
@@ -2321,6 +2328,11 @@ const ZH_CN: Record<MessageKey, string> = {
   "Move across cards": "方向键切换卡片",
   "Range multi-select": "连续范围多选",
   "Jump to first / last": "跳至首张 / 末张",
+  "Draft storage unavailable": "无法保存草稿",
+  "The saved Studio draft could not be restored.": "无法恢复已保存的创作草稿。",
+  "The browser could not restore the Studio draft.": "浏览器无法恢复创作草稿。",
+  "Edits are kept while this page is open, but cannot survive a reload.":
+    "页面打开期间会保留修改，但刷新后将无法恢复。",
 };
 
 const MESSAGES: Record<Locale, Record<MessageKey, string>> = {

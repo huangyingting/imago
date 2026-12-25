@@ -1,28 +1,22 @@
 import { useCallback, useRef, useState } from "react";
+import { readStoredJson, writeStoredJson } from "../../../lib/storage";
 import { studioPreferenceKey } from "../../../lib/storageKeys";
 
 type Update = (current: Set<string>) => Set<string>;
 
 function read(key: string): Set<string> {
-  if (typeof window === "undefined") return new Set();
-  try {
-    const raw = window.localStorage.getItem(key);
-    if (raw === null) return new Set();
-    const values: unknown = JSON.parse(raw);
-    return new Set(Array.isArray(values) && values.every((value) => typeof value === "string") ? values : []);
-  } catch (error) {
-    if (!(error instanceof DOMException || error instanceof SyntaxError)) throw error;
-    return new Set();
-  }
+  const stored = readStoredJson(key);
+  const values = stored.status === "found" ? stored.value : null;
+  return new Set(
+    Array.isArray(values) && values.every((value) => typeof value === "string")
+      ? values
+      : [],
+  );
 }
 
 function write(key: string, values: Set<string>): void {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(key, JSON.stringify([...values]));
-  } catch (error) {
-    if (!(error instanceof DOMException)) throw error;
-  }
+  // Preferences are best effort; the in-page state still applies.
+  writeStoredJson(key, [...values]);
 }
 
 export function useStudioPreferences(id: string): [Set<string>, (update: Update) => void] {
