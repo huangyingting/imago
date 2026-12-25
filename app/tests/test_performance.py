@@ -135,7 +135,7 @@ def test_source_queue_records_dispatch_age_for_new_rows(tmp_path, monkeypatch):
     source.write_text("first\n")
     recorder = performance.PerformanceRecorder()
     monkeypatch.setattr(performance, "PERFORMANCE", recorder)
-    monkeypatch.setattr(render_loops, "render", lambda cfg: SimpleNamespace(paths=["output.png"], timings={}))
+    monkeypatch.setattr(render_loops, "render", lambda cfg, _runtime=None: SimpleNamespace(paths=["output.png"], timings={}, output_future=None))
     with batch.SourceQueue(source, tmp_path / "state") as queue:
         queue.reconcile()
         assert queue.next_pending().queued_at is not None
@@ -150,7 +150,7 @@ def test_source_queue_records_dispatch_age_for_new_rows(tmp_path, monkeypatch):
 def test_submitted_queue_records_time_between_creation_and_claim(tmp_path, monkeypatch):
     recorder = performance.PerformanceRecorder()
     monkeypatch.setattr(performance, "PERFORMANCE", recorder)
-    monkeypatch.setattr(render_loops, "render", lambda cfg, runtime: SimpleNamespace(paths=["output.png"], timings={}))
+    monkeypatch.setattr(render_loops, "render", lambda cfg, runtime: SimpleNamespace(paths=["output.png"], timings={}, output_future=None))
     with jobs.SubmittedJobQueue(tmp_path) as queue:
         monkeypatch.setattr(queue, "_now", lambda: 1000)
         queue.submit("first")
@@ -193,7 +193,7 @@ def test_a_submitted_job_tells_residency_what_the_queued_next_job_needs(tmp_path
     planned = []
     monkeypatch.setattr(render_loops.RESIDENCY, "plan_next_job", planned.append)
     monkeypatch.setattr(render_loops, "job_owners", lambda cfg: frozenset({f"owner-of:{cfg.prompt}"}))
-    monkeypatch.setattr(render_loops, "render", lambda cfg: SimpleNamespace(paths=["output.png"], timings={}))
+    monkeypatch.setattr(render_loops, "render", lambda cfg, _runtime=None: SimpleNamespace(paths=["output.png"], timings={}, output_future=None))
     with jobs.SubmittedJobQueue(tmp_path) as queue:
         queue.submit("first")
         queue.submit("second")

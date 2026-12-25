@@ -2082,9 +2082,9 @@ def test_comparison_reviews_are_revisioned_validated_and_deleted(tmp_path):
     )
 
     assert review["revision"] == 1
-    assert store.get_review_for_run(store.get(plan["id"])) == review
+    assert store.reviews([plan["id"]])[plan["id"]] == review
     reopened = ComparisonStore(tmp_path / "state")
-    assert reopened.get_review_for_run(reopened.get(plan["id"])) == review
+    assert reopened.reviews([plan["id"]])[plan["id"]] == review
     with pytest.raises(ComparisonReviewConflictError):
         store.save_review(
             plan["id"],
@@ -2189,7 +2189,7 @@ def test_review_lookup_accepts_a_retained_run_snapshot_after_deletion(tmp_path):
 
     store.delete(plan["id"])
 
-    review = store.get_review_for_run(snapshot)
+    review = store.reviews([snapshot["id"]])[snapshot["id"]]
     assert review["run_id"] == plan["id"]
     assert review["revision"] == 0
     assert review["cases"] == {}

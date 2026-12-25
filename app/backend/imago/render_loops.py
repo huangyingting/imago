@@ -8,7 +8,7 @@ import math
 import os
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from contextlib import nullcontext
 from dataclasses import replace
 from functools import cache
@@ -31,7 +31,7 @@ from .profiles import get_profile
 from .residency import RESIDENCY, MemoryAdmissionError
 from .state import read_json_store, write_json_store
 from .validation import DeviceConfigurationError, preflight, prepare_writable_directory
-from .limits import MAX_SEED, MAX_SEEDVR2_SEED
+from .limits import ID_RE, MAX_SEED, MAX_SEEDVR2_SEED
 from .workflow import (
     GPU_MEMORY_ERRORS,
     RENDER_OOM_ERRORS,
@@ -173,14 +173,14 @@ class IdleJobScheduler:
                 last_job_id is not None
                 and (
                     not isinstance(last_job_id, str)
-                    or jobs.JOB_ID_PATTERN.fullmatch(last_job_id) is None
+                    or ID_RE.fullmatch(last_job_id) is None
                 )
             )
             or (
                 terminal_job_id is not None
                 and (
                     not isinstance(terminal_job_id, str)
-                    or jobs.JOB_ID_PATTERN.fullmatch(terminal_job_id) is None
+                    or ID_RE.fullmatch(terminal_job_id) is None
                 )
             )
             or (last_job_id is None) != (last_job_sequence is None)
@@ -349,7 +349,7 @@ def render(
         if runtime is not None:
             runtime.progress(message)
 
-    writer = getattr(runtime, "output_writer", None)
+    writer = runtime.output_writer if runtime is not None else None
     current = runtime.snapshot().get("current") if runtime is not None else None
     job_id = current.get("job_id") if isinstance(current, dict) else None
     cancel_requested = (
@@ -362,27 +362,23 @@ def render(
         if runtime is not None and job_id
         else None
     )
-    if runtime is not None and writer is not None:
+    if writer is not None:
         width, height = cfg.resolve_size()
         model = resolve_execution_plan(cfg).render.foundation.model
         runtime.set_eta(performance.PERFORMANCE.estimate(model, width, height, cfg.batch_size, draft=cfg.draft, finishing_only=bool(cfg.promote_image)))
-        result = run_workflow(cfg, progress=report, output_writer=writer,
-                              cancel_requested=cancel_requested,
-                              begin_finalizing=begin_finalizing)
-    elif cancel_requested is not None:
-        result = run_workflow(cfg, progress=report, cancel_requested=cancel_requested,
-                              begin_finalizing=begin_finalizing)
-    else:
-        result = run_workflow(cfg, progress=report)
+    result = run_workflow(
+        cfg, progress=report, output_writer=writer,
+        cancel_requested=cancel_requested, begin_finalizing=begin_finalizing,
+    )
     for path in result.paths:
         print(path)
-    if not result.paths and getattr(result, "output_future", None) is None:
+    if not result.paths and result.output_future is None:
         print(f"{result.width}x{result.height} image produced (saving disabled)")
     return result
 
 
 def _after_render(result, on_saved, on_error) -> None:
-    future = getattr(result, "output_future", None)
+    future = result.output_future
     if future is None:
         on_saved()
         return
@@ -390,7 +386,7 @@ def _after_render(result, on_saved, on_error) -> None:
     def finished(completed):
         try:
             completed.result()
-            for path in getattr(result, "paths", []):
+            for path in result.paths:
                 print(path, flush=True)
             on_saved()
         except BaseException as exc:
@@ -403,7 +399,7 @@ def _after_render(result, on_saved, on_error) -> None:
 
 
 def _render_token(runtime) -> int | None:
-    if runtime is not None and getattr(runtime, "output_writer", None) is not None:
+    if runtime is not None and runtime.output_writer is not None:
         return runtime.current_token()
     return None
 
@@ -443,7 +439,7 @@ def _pending_source_ids(writer) -> frozenset[bytes]:
 
 
 def _next_source_prompt(queue, runtime):
-    writer = getattr(runtime, "output_writer", None)
+    writer = runtime.output_writer if runtime is not None else None
     pending = _pending_source_ids(writer)
     if not pending:
         return queue.next_pending()
@@ -547,18 +543,19 @@ def _render_next_submitted(
         )
         render_cfg = job.render_config(render_base)
         RESIDENCY.plan_next_job(_next_job_owners(submitted_jobs, render_base))
-        result = (
-            render(render_cfg, runtime)
-            if runtime is not None
-            else render(render_cfg)
-        )
+        result = render(render_cfg, runtime)
 
         def saved():
             if not result.paths:
                 raise RuntimeError(f"no output was saved for {source} job {job.job_id}")
-            submitted_jobs.complete(job.job_id, result.paths, getattr(result, "timings", None))
-            _finish_runtime(runtime, result.paths, token)
+            submitted_jobs.complete(job.job_id, result.paths, result.timings)
             logger.info("%s job %s succeeded", source, job.job_id)
+            # The job is finished: a status failure past this point must not
+            # try to fail it as well.
+            try:
+                _finish_runtime(runtime, result.paths, token)
+            except Exception:
+                logger.exception("%s job %s succeeded but its status was not updated", source, job.job_id)
 
         _after_render(result, saved, failed)
     except Exception as exc:
@@ -609,7 +606,8 @@ def _idle_step(cfg, idle_queue, idle_scheduler, submitted_jobs, runtime, stop_ev
 
 
 @cache
-def _profile_config_destinations() -> dict[str, str]:
+def config_destinations() -> dict[str, str]:
+    """Each configuration option's destination field, built once."""
     return config_options(build_config_parser())
 
 
@@ -621,7 +619,7 @@ def _apply_source_profile(
     if prompt.profile_name is None:
         return cfg
     profile = get_profile(prompt.profile_name, prompt.profile_revision)
-    destinations = _profile_config_destinations()
+    destinations = config_destinations()
     seedvr_destinations = {
         "seedvr2_model": "dit_model",
         "seedvr2_fp8_backend": "fp8_backend",
@@ -691,7 +689,7 @@ def _render_pending(
     ):
         if _shutdown_requested(stop_event):
             break
-        queued_at = getattr(prompt, "queued_at", None)
+        queued_at = prompt.queued_at
         if queued_at is not None:
             performance.PERFORMANCE.record("queue_wait", "source", max(0, time.time() - queued_at))
         queue_status = (
@@ -747,14 +745,10 @@ def _render_pending(
                 current["profile"] = prompt.profile_reference
             runtime.begin(current)
         token = _render_token(runtime)
-        writer = getattr(runtime, "output_writer", None)
+        writer = runtime.output_writer if runtime is not None else None
         try:
-            result = (
-                render(render_cfg, runtime)
-                if runtime is not None
-                else render(render_cfg)
-            )
-            if writer is not None and getattr(result, "output_future", None) is not None:
+            result = render(render_cfg, runtime)
+            if writer is not None and result.output_future is not None:
                 writer.reserve_source(prompt.identifier)
 
             def saved(prompt=prompt, result=result, token=token, writer=writer):
@@ -849,97 +843,10 @@ def run_source_queue(
                 if submitted_jobs is not None:
                     submitted_jobs.set_wake_callback(watcher.wake)
                 try:
-                    _reconcile_source_with_priority(
-                        cfg,
-                        queue,
-                        submitted_jobs,
-                        runtime,
-                        stop_event,
+                    _serve_source(
+                        cfg, queue, reconcile_interval, runtime, submitted_jobs,
+                        stop_event, idle_scheduler, idle_queue, watcher.wait,
                     )
-                    last_reconcile = time.monotonic()
-                    announce = True
-                    while not _shutdown_requested(stop_event):
-                        if (
-                            submitted_jobs is not None
-                            and _render_next_submitted(
-                                cfg,
-                                submitted_jobs,
-                                runtime,
-                                stop_event,
-                            )
-                        ):
-                            announce = False
-                            continue
-                        if isinstance(runtime, RuntimeStatus) and runtime.source_paused:
-                            watcher.wait(0.5)
-                            continue
-                        options = {"announce_empty": announce, "max_prompts": 1}
-                        if runtime is not None:
-                            options["runtime"] = runtime
-                        if stop_event is not None:
-                            options["stop_event"] = stop_event
-                        rendered = _render_pending(cfg, queue, **options)
-                        if _shutdown_requested(stop_event):
-                            break
-                        announce = False
-                        if (
-                            not rendered
-                            and submitted_jobs is not None
-                            and idle_scheduler is not None
-                            and idle_queue is not None
-                            and queue.next_retry_delay() is None
-                        ):
-                            changed_paths = watcher.wait(0)
-                            if changed_paths:
-                                queue.update_paths(changed_paths)
-                                update_source_status(queue, runtime)
-                                continue
-                            if submitted_jobs.has_queued():
-                                continue
-                            if (
-                                time.monotonic() - last_reconcile
-                                >= reconcile_interval
-                            ):
-                                _reconcile_source_with_priority(
-                                    cfg,
-                                    queue,
-                                    submitted_jobs,
-                                    runtime,
-                                    stop_event,
-                                )
-                                update_source_status(queue, runtime)
-                                last_reconcile = time.monotonic()
-                                continue
-                            if _idle_step(cfg, idle_queue, idle_scheduler, submitted_jobs, runtime, stop_event):
-                                continue
-                        remaining = max(
-                            0.1,
-                            reconcile_interval
-                            - (time.monotonic() - last_reconcile),
-                        )
-                        retry_delay = queue.next_retry_delay()
-                        wait_seconds = min(remaining, retry_delay) if retry_delay is not None else remaining
-                        if stop_event is not None:
-                            wait_seconds = min(wait_seconds, 1.0)
-                        changed_paths = watcher.wait(
-                            0 if rendered else wait_seconds
-                        )
-                        if changed_paths:
-                            queue.update_paths(changed_paths)
-                            update_source_status(queue, runtime)
-                        if (
-                            time.monotonic() - last_reconcile
-                            >= reconcile_interval
-                        ):
-                            _reconcile_source_with_priority(
-                                cfg,
-                                queue,
-                                submitted_jobs,
-                                runtime,
-                                stop_event,
-                            )
-                            update_source_status(queue, runtime)
-                            last_reconcile = time.monotonic()
                 finally:
                     if submitted_jobs is not None:
                         submitted_jobs.set_wake_callback(None)
@@ -961,6 +868,84 @@ def run_source_queue(
             )
 
 
+def _serve_source(
+    cfg: WorkflowConfig,
+    queue: batch.SourceQueue,
+    reconcile_interval: float,
+    runtime: RuntimeStatus | None,
+    submitted_jobs: jobs.SubmittedJobQueue | None,
+    stop_event: threading.Event | None,
+    idle_scheduler: IdleJobScheduler | None,
+    idle_queue: jobs.IdleJobQueue | None,
+    wait: Callable[[float], Iterable[str] | None],
+) -> None:
+    """Render submitted jobs first, then source prompts one at a time, then
+    idle work, reconciling the source every ``reconcile_interval`` seconds.
+    ``wait(seconds)`` blocks until something may have changed (a new job, a
+    source file) and returns the source files it saw change."""
+    _reconcile_source_with_priority(cfg, queue, submitted_jobs, runtime, stop_event)
+    last_reconcile = time.monotonic()
+    announce = True
+
+    def reconcile() -> None:
+        nonlocal last_reconcile
+        _reconcile_source_with_priority(cfg, queue, submitted_jobs, runtime, stop_event)
+        update_source_status(queue, runtime)
+        last_reconcile = time.monotonic()
+
+    def update(changed_paths: Iterable[str] | None) -> bool:
+        if not changed_paths:
+            return False
+        queue.update_paths(changed_paths)
+        update_source_status(queue, runtime)
+        return True
+
+    while not _shutdown_requested(stop_event):
+        if submitted_jobs is not None and _render_next_submitted(cfg, submitted_jobs, runtime, stop_event):
+            announce = False
+            continue
+        if isinstance(runtime, RuntimeStatus) and runtime.source_paused:
+            wait(0.5)
+            continue
+        options = {"announce_empty": announce, "max_prompts": 1}
+        if runtime is not None:
+            options["runtime"] = runtime
+        if stop_event is not None:
+            options["stop_event"] = stop_event
+        rendered = _render_pending(cfg, queue, **options)
+        if _shutdown_requested(stop_event):
+            break
+        announce = False
+        if (
+            not rendered
+            and submitted_jobs is not None
+            and idle_scheduler is not None
+            and idle_queue is not None
+            and queue.next_retry_delay() is None
+        ):
+            if update(wait(0)) or submitted_jobs.has_queued():
+                continue
+            if time.monotonic() - last_reconcile >= reconcile_interval:
+                reconcile()
+                continue
+            if _idle_step(cfg, idle_queue, idle_scheduler, submitted_jobs, runtime, stop_event):
+                continue
+        if rendered:
+            update(wait(0))
+        else:
+            wait_seconds = max(0.1, reconcile_interval - (time.monotonic() - last_reconcile))
+            retry_delay = queue.next_retry_delay()
+            if retry_delay is not None:
+                wait_seconds = min(wait_seconds, retry_delay)
+            if stop_event is not None:
+                wait_seconds = min(wait_seconds, 1.0)
+            update(wait(wait_seconds))
+        if _shutdown_requested(stop_event):
+            break
+        if time.monotonic() - last_reconcile >= reconcile_interval:
+            reconcile()
+
+
 def update_source_status(
     queue: batch.SourceQueue,
     runtime: RuntimeStatus | None,
@@ -973,8 +958,7 @@ def update_source_status(
         "completed": completed,
         "pending": pending,
     }
-    failure_count = getattr(queue, "failure_count", None)
-    failed = failure_count() if failure_count is not None else 0
+    failed = queue.failure_count()
     if failed:
         queue_status["failed"] = failed
     runtime.set_queue(**queue_status)
@@ -1020,86 +1004,21 @@ def _run_reconciliation_fallback(
     idle_scheduler: IdleJobScheduler | None = None,
     idle_queue: jobs.IdleJobQueue | None = None,
 ) -> None:
-    """Keep reconciliation periodic when filesystem events are unavailable."""
-    _reconcile_source_with_priority(
-        cfg,
-        queue,
-        submitted_jobs,
-        runtime,
-        stop_event,
+    """Keep reconciliation periodic when filesystem events are unavailable:
+    the source loop waits on the job queue (or the clock) instead."""
+
+    def wait(seconds: float) -> None:
+        if submitted_jobs is not None:
+            submitted_jobs.wait(seconds)
+        elif stop_event is not None:
+            stop_event.wait(seconds)
+        else:
+            time.sleep(seconds)
+
+    _serve_source(
+        cfg, queue, reconcile_interval, runtime, submitted_jobs,
+        stop_event, idle_scheduler, idle_queue, wait,
     )
-    last_reconcile = time.monotonic()
-    announce = True
-    while not _shutdown_requested(stop_event):
-        if submitted_jobs is not None and _render_next_submitted(
-            cfg,
-            submitted_jobs,
-            runtime,
-            stop_event,
-        ):
-            announce = False
-            continue
-        if isinstance(runtime, RuntimeStatus) and runtime.source_paused:
-            if submitted_jobs is not None:
-                submitted_jobs.wait(0.5)
-            else:
-                time.sleep(0.5)
-            continue
-        options = {"announce_empty": announce, "max_prompts": 1}
-        if runtime is not None:
-            options["runtime"] = runtime
-        if stop_event is not None:
-            options["stop_event"] = stop_event
-        rendered = _render_pending(cfg, queue, **options)
-        if _shutdown_requested(stop_event):
-            break
-        announce = False
-        now = time.monotonic()
-        if now - last_reconcile >= reconcile_interval:
-            _reconcile_source_with_priority(
-                cfg,
-                queue,
-                submitted_jobs,
-                runtime,
-                stop_event,
-            )
-            update_source_status(queue, runtime)
-            last_reconcile = time.monotonic()
-        elif not rendered:
-            if (
-                submitted_jobs is not None
-                and idle_scheduler is not None
-                and idle_queue is not None
-                and not submitted_jobs.has_queued()
-                and queue.next_retry_delay() is None
-            ):
-                if _idle_step(cfg, idle_queue, idle_scheduler, submitted_jobs, runtime, stop_event):
-                    continue
-            delay = reconcile_interval - (now - last_reconcile)
-            retry_delay = queue.next_retry_delay()
-            if retry_delay is not None:
-                delay = min(delay, retry_delay)
-            wait_seconds = min(delay, 1.0) if stop_event is not None else delay
-            if submitted_jobs is not None and submitted_jobs.wait(wait_seconds):
-                continue
-            if submitted_jobs is None:
-                if stop_event is None:
-                    time.sleep(wait_seconds)
-                else:
-                    stop_event.wait(wait_seconds)
-            if _shutdown_requested(stop_event):
-                break
-            if wait_seconds < delay:
-                continue
-            _reconcile_source_with_priority(
-                cfg,
-                queue,
-                submitted_jobs,
-                runtime,
-                stop_event,
-            )
-            update_source_status(queue, runtime)
-            last_reconcile = time.monotonic()
 
 
 def _offset_seeds(cfg: WorkflowConfig, offset: int) -> WorkflowConfig:
@@ -1201,12 +1120,8 @@ def render_theme(
             prompt_seed=prompt_seed,
         )
         try:
-            result = (
-                render(render_cfg, runtime)
-                if runtime is not None
-                else render(render_cfg)
-            )
-            if getattr(result, "output_future", None) is not None:
+            result = render(render_cfg, runtime)
+            if result.output_future is not None:
                 result.output_future.result()
             if not result.paths:
                 raise RuntimeError(f"no output was saved for theme prompt {index}")

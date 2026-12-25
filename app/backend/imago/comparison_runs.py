@@ -264,10 +264,6 @@ class ComparisonStore(RunStore):
         )
 
     @staticmethod
-    def _copy(run: dict[str, Any]) -> dict[str, Any]:
-        return json.loads(json.dumps(run))
-
-    @staticmethod
     def _decode_review(payload: str) -> dict[str, Any]:
         try:
             review = json.loads(payload)
@@ -282,37 +278,20 @@ class ComparisonStore(RunStore):
             raise OSError("invalid comparison review")
         return review
 
-    def create(
-        self,
-        plan: dict[str, Any],
-        *,
-        connection: sqlite3.Connection | None = None,
-    ) -> dict[str, Any]:
-        run = self._copy(plan) if isinstance(plan, dict) else plan
-        self._insert(run, connection)
-        return self._copy(run)
-
-    def get_review_for_run(
-        self,
-        run: dict[str, Any],
-    ) -> dict[str, Any]:
-        """Read the review associated with an already-loaded run snapshot."""
-
-        run_id = run.get("id")
-        if not isinstance(run_id, str):
-            raise OSError("invalid comparison run")
-        with self._connect() as connection:
-            row = connection.execute(
-                """
-                SELECT review_json
-                FROM comparison_reviews
-                WHERE run_id = ?
-                """,
-                (run_id,),
-            ).fetchone()
-        if row is None:
-            return empty_comparison_review(run_id)
-        return self._decode_review(row[0])
+    def reviews(self, run_ids: list[str]) -> dict[str, dict[str, Any]]:
+        """The review of each of ``run_ids``, an empty one for a run nobody
+        reviewed yet, read in one query."""
+        wanted = list(dict.fromkeys(run_ids))
+        rows: list[sqlite3.Row] = []
+        with self._lock:
+            for start in range(0, len(wanted), 500):
+                chunk = wanted[start : start + 500]
+                rows.extend(self._db.execute(
+                    f"SELECT run_id, review_json FROM comparison_reviews WHERE run_id IN ({','.join('?' * len(chunk))})",
+                    chunk,
+                ).fetchall())
+        stored = {row["run_id"]: self._decode_review(row["review_json"]) for row in rows}
+        return {run_id: stored.get(run_id) or empty_comparison_review(run_id) for run_id in wanted}
 
     def save_review(
         self,
@@ -330,9 +309,9 @@ class ComparisonStore(RunStore):
             raise InvalidComparisonRequest(
                 "expected_revision must be a non-negative integer"
             )
-        with self._connect() as connection:
-            run = self._read_for_update(connection, run_id)
-            review_row = connection.execute(
+        with self._lock, self._db:
+            run = self._read_for_update(run_id)
+            review_row = self._db.execute(
                 """
                 SELECT revision
                 FROM comparison_reviews
@@ -355,7 +334,7 @@ class ComparisonStore(RunStore):
                 ensure_ascii=False,
                 separators=(",", ":"),
             )
-            connection.execute(
+            self._db.execute(
                 """
                 INSERT INTO comparison_reviews(
                     run_id, revision, updated_at, review_json
@@ -373,17 +352,13 @@ class ComparisonStore(RunStore):
                     encoded,
                 ),
             )
-        return self._copy(review)
+        return review
 
     def rename(self, run_id: str, name: object) -> dict[str, Any]:
         """Change only the mutable display name of an immutable run."""
 
         normalized_name = _text(name, "name", MAX_COMPARISON_NAME)
-        with self._lock, self._connect() as connection:
-            run = self._read_for_update(connection, run_id)
-            run["name"] = normalized_name
-            self._write(connection, run)
-        return run
+        return self.modify(run_id, lambda run: {**run, "name": normalized_name})
 
     def _delete_related(self, connection: sqlite3.Connection, run_id: str) -> None:
         connection.execute("DELETE FROM comparison_reviews WHERE run_id = ?", (run_id,))
@@ -597,19 +572,21 @@ def summarize_comparison_run(
     jobs_by_id: Mapping[str, SubmittedJob],
     *,
     image_lookup: Callable[[str], dict[str, Any] | None],
-    review: dict[str, Any] | None,
-    include_cases: bool,
+    review: dict[str, Any],
+    jobs_json: Mapping[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Reconcile a stored comparison run against its jobs' live states: each
-    variant's job and catalog image, and the run's progress. A job that is
-    gone, or succeeded without a catalog image, is ``missing``."""
-    payload = deepcopy(run)
+    """Reconcile a stored comparison run against its jobs' live states: the
+    run's progress and review summary, and with ``jobs_json`` (the jobs'
+    JSON by ID) its cases, each variant with its job, catalog image and
+    state. A job that is gone, or succeeded without a catalog image, is
+    ``missing``."""
+    include_cases = jobs_json is not None
+    cases = deepcopy(run["cases"]) if include_cases else run["cases"]
     states: list[str] = []
-    for case in payload["cases"]:
+    for case in cases:
         for variant in case["variants"]:
             job = jobs_by_id.get(variant["job_id"])
-            variant["job"] = job.as_json() if job is not None else None
-            variant["image"] = None
+            image = None
             if job is None:
                 state = "missing"
             elif job.state != "succeeded":
@@ -618,11 +595,14 @@ def summarize_comparison_run(
                 logger.warning("comparison job %s succeeded without an output", job.job_id)
                 state = "missing"
             else:
-                variant["image"] = image_lookup(job.result_paths[0])
-                if variant["image"] is None:
+                image = image_lookup(job.result_paths[0])
+                if image is None:
                     logger.warning("comparison output is not in the image catalog: %s", job.result_paths[0])
-                state = "succeeded" if variant["image"] is not None else "missing"
-            variant["state"] = state
+                state = "succeeded" if image is not None else "missing"
+            if include_cases:
+                variant["job"] = jobs_json.get(variant["job_id"])
+                variant["image"] = image
+                variant["state"] = state
             states.append(state)
     if any(state in {"queued", "running"} for state in states):
         state = "running" if "running" in states else "queued"
@@ -637,7 +617,7 @@ def summarize_comparison_run(
         "succeeded": states.count("succeeded"),
         "failed": states.count("failed") + states.count("cancelled") + states.count("missing"),
     }
-    review_summary = comparison_review_summary(review, len(payload["cases"]))
+    review_summary = comparison_review_summary(review, len(cases))
     if include_cases:
-        return {**payload, "progress": progress, "review": review, "review_summary": review_summary}
-    return {**comparison_summary(payload), "progress": progress, "review_summary": review_summary}
+        return {**run, "cases": cases, "progress": progress, "review": review, "review_summary": review_summary}
+    return {**comparison_summary(run), "progress": progress, "review_summary": review_summary}

@@ -119,7 +119,7 @@ def test_submitted_job_queue_rolls_back_when_batch_plan_fails(tmp_path):
         }
 
         def reject(_jobs, connection):
-            store.create(plan, connection=connection)
+            store._insert(plan, connection)
             raise OSError("comparison store is unavailable")
 
         with pytest.raises(OSError, match="comparison store"):
@@ -1326,7 +1326,7 @@ def test_submitted_job_worker_applies_persisted_render_config(
             render_loops, "render",
             lambda cfg, _runtime=None: (
                 observed.append(cfg)
-                or SimpleNamespace(paths=["job.png"])
+                or SimpleNamespace(output_future=None, timings={}, paths=["job.png"])
             ),
         )
 
@@ -1360,7 +1360,7 @@ def test_submitted_worker_finishes_active_job_before_shutdown(tmp_path, monkeypa
         def render(cfg, _runtime=None):
             rendered.append(cfg.prompt)
             stop_event.set()
-            return SimpleNamespace(paths=["completed.png"])
+            return SimpleNamespace(output_future=None, timings={}, paths=["completed.png"])
 
         monkeypatch.setattr(render_loops, "render", render)
 
@@ -1425,7 +1425,7 @@ def test_idle_scheduler_queues_one_reproducible_job_at_a_time(
             rendered.append(render_cfg)
             assert runtime.snapshot()["idle_queue"]["queued"] == 0
             assert runtime.snapshot()["idle_queue"]["running"] == 1
-            return SimpleNamespace(paths=["idle.png"])
+            return SimpleNamespace(output_future=None, timings={}, paths=["idle.png"])
 
         monkeypatch.setattr(
             render_loops, "render",
@@ -1702,7 +1702,7 @@ def test_submitted_jobs_run_before_queued_idle_jobs(tmp_path, monkeypatch):
             rendered.append(render_cfg.prompt)
             if len(rendered) == 2:
                 stop_event.set()
-            return SimpleNamespace(paths=[f"{len(rendered)}.png"])
+            return SimpleNamespace(output_future=None, timings={}, paths=[f"{len(rendered)}.png"])
 
         monkeypatch.setattr(render_loops, "render", render)
         render_loops.run_submitted_idle(
@@ -1741,7 +1741,7 @@ def test_submitted_job_waits_for_active_idle_render_then_runs_next(
                 submitted.submit("new foreground prompt")
             else:
                 stop_event.set()
-            return SimpleNamespace(paths=[f"{len(rendered)}.png"])
+            return SimpleNamespace(output_future=None, timings={}, paths=[f"{len(rendered)}.png"])
 
         monkeypatch.setattr(render_loops, "render", render)
         render_loops.run_submitted_idle(
@@ -1790,7 +1790,7 @@ def test_foreground_submission_wins_the_idle_claim_race(
             rendered.append(render_cfg.prompt)
             if len(rendered) == 2:
                 stop_event.set()
-            return SimpleNamespace(paths=[f"{len(rendered)}.png"])
+            return SimpleNamespace(output_future=None, timings={}, paths=[f"{len(rendered)}.png"])
 
         monkeypatch.setattr(render_loops, "render", render)
         render_loops.run_submitted_idle(
@@ -1918,7 +1918,7 @@ def test_submitted_job_runs_after_current_source_before_remaining_work(
 
         def render(render_cfg, _runtime=None):
             events.append(render_cfg.prompt)
-            return SimpleNamespace(paths=["submitted.png"])
+            return SimpleNamespace(output_future=None, timings={}, paths=["submitted.png"])
 
         monkeypatch.setattr(render_loops, "_render_pending", render_pending)
         monkeypatch.setattr(render_loops, "render", render)
@@ -2085,7 +2085,7 @@ def test_source_reconciliation_yields_to_submitted_job(
             render_loops, "render",
             lambda render_cfg, _runtime=None: (
                 events.append(render_cfg.prompt)
-                or SimpleNamespace(paths=["submitted.png"])
+                or SimpleNamespace(output_future=None, timings={}, paths=["submitted.png"])
             ),
         )
 
@@ -2119,7 +2119,7 @@ def test_submitted_job_runs_after_current_theme_before_next_theme(
             events.append(render_cfg.prompt)
             if render_cfg.prompt == "theme 100":
                 submitted.submit("urgent prompt")
-            return SimpleNamespace(paths=[f"{render_cfg.prompt}.png"])
+            return SimpleNamespace(output_future=None, timings={}, paths=[f"{render_cfg.prompt}.png"])
 
         monkeypatch.setattr(render_loops, "render", render)
 
@@ -2145,7 +2145,7 @@ def test_submitted_theme_job_uses_service_seeds_not_resumed_theme_seeds(
     )
     monkeypatch.setattr(
         render_loops, "render",
-        lambda _cfg, _runtime=None: SimpleNamespace(paths=["theme.png"]),
+        lambda _cfg, _runtime=None: SimpleNamespace(output_future=None, timings={}, paths=["theme.png"]),
     )
     assert render_loops.render_theme(initial, "portraits", 1) == 1
 
@@ -2157,7 +2157,7 @@ def test_submitted_theme_job_uses_service_seeds_not_resumed_theme_seeds(
             render_loops, "render",
             lambda render_cfg, _runtime=None: (
                 observed.append((render_cfg.prompt, render_cfg.seed))
-                or SimpleNamespace(paths=["image.png"])
+                or SimpleNamespace(output_future=None, timings={}, paths=["image.png"])
             ),
         )
 
@@ -2207,7 +2207,7 @@ def test_theme_switches_to_a_new_live_recipe_seed_sequence(
                 cfg.tiled_redraw_seed = 600
                 cfg.seedvr2 = replace(cfg.seedvr2, seed=700)
                 cfg._generation_recipe_revision = "recipe-b\0revision-1"
-            return SimpleNamespace(paths=["image.png"])
+            return SimpleNamespace(output_future=None, timings={}, paths=["image.png"])
 
         monkeypatch.setattr(render_loops, "render", render)
 
@@ -2249,7 +2249,7 @@ def test_theme_does_not_render_past_a_switched_recipes_finite_target(
             cfg.tiled_redraw_seed = 600
             cfg.seedvr2 = replace(cfg.seedvr2, seed=700)
             cfg._generation_recipe_revision = "recipe-b\0revision-1"
-            return SimpleNamespace(paths=["image.png"])
+            return SimpleNamespace(output_future=None, timings={}, paths=["image.png"])
 
         monkeypatch.setattr(render_loops, "render", render)
 
@@ -2280,7 +2280,7 @@ def test_theme_observes_a_recipe_change_after_the_previous_final_item(
         if render_cfg.seed == 100:
             cfg.seed = 500
             cfg._generation_recipe_revision = "recipe-b\0revision-1"
-        return SimpleNamespace(paths=["image.png"])
+        return SimpleNamespace(output_future=None, timings={}, paths=["image.png"])
 
     monkeypatch.setattr(render_loops, "render", render)
 

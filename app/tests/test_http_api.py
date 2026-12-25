@@ -4417,8 +4417,9 @@ def test_http_api_rejects_mutation_and_non_loopback_binding(tmp_path):
             "/v1/jobs",
             method="POST",
         )
-        assert code == HTTPStatus.METHOD_NOT_ALLOWED
-        assert json.loads(body)["error"]["code"] == "method_not_allowed"
+        # Without a job queue no method serves /v1/jobs: it does not exist.
+        assert code == HTTPStatus.NOT_FOUND
+        assert json.loads(body)["error"]["code"] == "not_found"
 
     try:
         with HttpApiServer("0.0.0.0", 0, catalog, runtime):
@@ -4884,14 +4885,6 @@ def test_http_api_compresses_and_revalidates_configuration_json(tmp_path):
         })
         assert unchanged.status == HTTPStatus.NOT_MODIFIED
         assert unchanged_body == b""
-
-
-def test_get_route_tables_resolve_to_handler_methods():
-    handler = http_api.ApiRequestHandler
-    names = [route.call.handler_name for route in handler._GET_ROUTES]
-    assert names
-    for name in names:
-        assert callable(getattr(handler, name, None)), name
 
 
 def test_http_api_answers_404_for_unknown_paths_and_405_for_another_methods_path(tmp_path):

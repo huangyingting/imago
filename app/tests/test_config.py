@@ -1053,7 +1053,7 @@ def test_batch_prompt_offsets_keep_seedvr2_seed_in_32_bit_range(tmp_path, monkey
     rendered = []
     monkeypatch.setattr(
         render_loops, "render",
-        lambda cfg: rendered.append(cfg) or SimpleNamespace(paths=["image.jpg"]),
+        lambda cfg, _runtime=None: rendered.append(cfg) or SimpleNamespace(output_future=None, timings={}, paths=["image.jpg"]),
     )
     cfg = WorkflowConfig(
         output_dir=str(tmp_path / "output"),
@@ -1088,8 +1088,8 @@ def test_source_worker_rejects_oversized_prompt_and_continues(
     rendered = []
     monkeypatch.setattr(
         render_loops, "render",
-        lambda cfg: rendered.append(cfg.prompt)
-        or SimpleNamespace(paths=["image.jpg"]),
+        lambda cfg, _runtime=None: rendered.append(cfg.prompt)
+        or SimpleNamespace(output_future=None, timings={}, paths=["image.jpg"]),
     )
     cfg = WorkflowConfig(output_dir=str(tmp_path / "output"))
 
@@ -1118,10 +1118,10 @@ def test_source_worker_finishes_current_prompt_before_shutdown(
     stop_event = threading.Event()
     rendered: list[str] = []
 
-    def render(cfg):
+    def render(cfg, _runtime=None):
         rendered.append(cfg.prompt)
         stop_event.set()
-        return SimpleNamespace(paths=["image.jpg"])
+        return SimpleNamespace(output_future=None, timings={}, paths=["image.jpg"])
 
     monkeypatch.setattr(render_loops, "render", render)
     cfg = WorkflowConfig(output_dir=str(tmp_path / "output"))
@@ -1250,6 +1250,9 @@ def test_service_reconciles_source_before_reporting_ready(
 
         def counts(self):
             return 0, 0, 0
+
+        def failure_count(self):
+            return 0
 
     class SubmittedQueue:
         def __init__(self, *_args):
@@ -1421,7 +1424,7 @@ def test_source_prompt_replaces_default_recipe_prompt_and_keeps_operations(
     rendered = []
     monkeypatch.setattr(
         render_loops, "render",
-        lambda cfg: rendered.append(cfg) or SimpleNamespace(paths=["image.png"]),
+        lambda cfg, _runtime=None: rendered.append(cfg) or SimpleNamespace(output_future=None, timings={}, paths=["image.png"]),
     )
 
     with batch.SourceQueue(source, resolved.state_dir) as queue:
@@ -1456,7 +1459,7 @@ def test_source_file_profile_replaces_recipe_pipeline_and_keeps_operations(
     rendered = []
     monkeypatch.setattr(
         render_loops, "render",
-        lambda cfg: rendered.append(cfg) or SimpleNamespace(paths=["image.png"]),
+        lambda cfg, _runtime=None: rendered.append(cfg) or SimpleNamespace(output_future=None, timings={}, paths=["image.png"]),
     )
     cfg = WorkflowConfig(
         pipeline_profile="balanced",
@@ -1527,7 +1530,7 @@ def test_source_files_route_to_independent_service_profiles(tmp_path, monkeypatc
     rendered = []
     monkeypatch.setattr(
         render_loops, "render",
-        lambda cfg: rendered.append(cfg) or SimpleNamespace(paths=["image.png"]),
+        lambda cfg, _runtime=None: rendered.append(cfg) or SimpleNamespace(output_future=None, timings={}, paths=["image.png"]),
     )
     cfg = WorkflowConfig(
         state_dir=str(tmp_path / "state"),
@@ -1567,7 +1570,7 @@ def test_source_render_updates_http_runtime_status(tmp_path, monkeypatch):
     def render(_cfg, status):
         active.append(status.snapshot())
         status.progress("[2/6] sampling")
-        return SimpleNamespace(paths=[str(image)])
+        return SimpleNamespace(output_future=None, timings={}, paths=[str(image)])
 
     monkeypatch.setattr(render_loops, "render", render)
     cfg = WorkflowConfig(
@@ -1607,7 +1610,7 @@ def test_theme_mode_resumes_with_saved_seeds(tmp_path, monkeypatch):
     )
     monkeypatch.setattr(
         render_loops, "render",
-        lambda cfg: rendered.append(cfg) or SimpleNamespace(paths=["image.jpg"]),
+        lambda cfg, _runtime=None: rendered.append(cfg) or SimpleNamespace(output_future=None, timings={}, paths=["image.jpg"]),
     )
     cfg = WorkflowConfig(
         state_dir=str(tmp_path / "state"),
@@ -1677,7 +1680,7 @@ def test_theme_prompt_replaces_default_recipe_prompt(tmp_path, monkeypatch):
     )
     monkeypatch.setattr(
         render_loops, "render",
-        lambda cfg: rendered.append(cfg) or SimpleNamespace(paths=["image.png"]),
+        lambda cfg, _runtime=None: rendered.append(cfg) or SimpleNamespace(output_future=None, timings={}, paths=["image.png"]),
     )
 
     assert render_loops.render_theme(resolved, "quiet forest", 1) == 1
@@ -1725,7 +1728,7 @@ def test_one_shot_prompt_ignores_configured_source(tmp_path, monkeypatch):
     rendered = []
     monkeypatch.setattr(
         render_loops, "render",
-        lambda cfg: rendered.append(cfg) or SimpleNamespace(paths=["image.jpg"]),
+        lambda cfg, _runtime=None: rendered.append(cfg) or SimpleNamespace(output_future=None, timings={}, paths=["image.jpg"]),
     )
     monkeypatch.setattr(
         render_loops, "_render_pending",
@@ -1751,7 +1754,7 @@ def test_direct_generation_reuses_bootstrapped_default_recipe(tmp_path, monkeypa
     rendered = []
     monkeypatch.setattr(
         render_loops, "render",
-        lambda cfg: rendered.append(cfg) or SimpleNamespace(paths=["image.jpg"]),
+        lambda cfg, _runtime=None: rendered.append(cfg) or SimpleNamespace(output_future=None, timings={}, paths=["image.jpg"]),
     )
 
     written = file.read_text()
@@ -1789,7 +1792,7 @@ def test_default_recipe_bootstrap_preserves_random_seed_token(tmp_path, monkeypa
     rendered = []
     monkeypatch.setattr(
         render_loops, "render",
-        lambda cfg: rendered.append(cfg) or SimpleNamespace(paths=["image.jpg"]),
+        lambda cfg, _runtime=None: rendered.append(cfg) or SimpleNamespace(output_future=None, timings={}, paths=["image.jpg"]),
     )
 
     assert main(["--config", str(file), "--prompt", "random prompt"]) == 0
@@ -1848,7 +1851,7 @@ def test_one_shot_prompt_ignores_queue_only_settings(tmp_path, monkeypatch):
     )
     monkeypatch.setattr(
         render_loops, "render",
-        lambda _cfg: SimpleNamespace(paths=["image.jpg"]),
+        lambda _cfg, _runtime=None: SimpleNamespace(output_future=None, timings={}, paths=["image.jpg"]),
     )
 
     assert main(["--config", str(file), "--prompt", "a fox"]) == 0
@@ -2273,7 +2276,7 @@ def test_source_waits_out_a_busy_gpu_without_spending_its_prompt(tmp_path, monke
         attempts.append(cfg.prompt)
         if len(attempts) == 1:
             raise MemoryAdmissionError("GPU memory admission rejected")
-        return SimpleNamespace(paths=["image.jpg"])
+        return SimpleNamespace(output_future=None, timings={}, paths=["image.jpg"])
 
     monkeypatch.setattr(render_loops, "render", render)
     monkeypatch.setattr(render_loops, "GPU_BUSY_RETRY_SECONDS", 0.0)

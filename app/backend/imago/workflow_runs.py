@@ -8,9 +8,7 @@ import hashlib
 import json
 import math
 import os
-import re
 import secrets
-import sqlite3
 import uuid
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Callable, Iterable, Mapping, Sequence
@@ -20,13 +18,13 @@ from .backends.base import BackendDescriptor, ReferenceMode
 from .bundles import descriptor_for_model
 from .prompt_tokens import render_prompt_tokens
 from .image_output import ALPHA_OUTPUT_FORMAT
-from .jobs import JobNotCancellableError, JobNotFoundError, SubmittedJob, SubmittedJobQueue
+from .jobs import SubmittedJob, SubmittedJobQueue, promotion_request
 from .job_requests import InvalidJobRequest
-from .limits import ID_PATTERN, MAX_PROMPT_LENGTH, MAX_SEED as MAX_JOB_SEED
+from .limits import MAX_PROMPT_LENGTH, MAX_SEED as MAX_JOB_SEED
 from .loaders import available_generation_models
 from .output_paths import WORKFLOW_OUTPUT_DIRECTORY
-from .fields import bool_field, int_field, text_field, utc_now
-from .run_store import RunStore
+from .fields import bool_field, int_field, reference_id_field, text_field, utc_now
+from .run_store import EntryRunStore, entry_view
 from .workflow_templates import (
     InvalidWorkflowRunRequest,
     InvalidWorkflowTemplateRequest,
@@ -60,9 +58,6 @@ MAX_WORKFLOW_RUNS = 200
 
 MAX_RUN_NAME = 80
 
-_REFERENCE_ID_PATTERN = re.compile(ID_PATTERN)
-
-
 def _format_reference_token(
     mode: ReferenceMode | None,
     index: int,
@@ -71,11 +66,7 @@ def _format_reference_token(
     return mode.cite(index, fallback_text) if mode is not None else fallback_text
 
 
-def _validate_reference_id(value: object, field: str) -> str:
-    ref_id = _text(value, field, 64)
-    if not _REFERENCE_ID_PATTERN.fullmatch(ref_id):
-        raise InvalidWorkflowRunRequest(f"{field} is not a valid reference ID")
-    return ref_id
+_reference_id = functools.partial(reference_id_field, error=InvalidWorkflowRunRequest)
 
 
 def _resolve_model_and_descriptor(
@@ -148,10 +139,10 @@ def _parse_slot_bindings(
         if raw_value is None:
             ids = []
         elif isinstance(raw_value, str):
-            ids = [_validate_reference_id(raw_value, f"slots.{slot.key}")]
+            ids = [_reference_id(raw_value, f"slots.{slot.key}")]
         elif isinstance(raw_value, list):
             ids = [
-                _validate_reference_id(item, f"slots.{slot.key}[{idx}]")
+                _reference_id(item, f"slots.{slot.key}[{idx}]")
                 for idx, item in enumerate(raw_value)
             ]
         else:
@@ -846,61 +837,12 @@ def summarize_workflow_run(
     hydrated_items: list[dict[str, Any]] = []
     for item in run["items"]:
         counts["total"] += 1
-        job_id = item.get("job_id")
-        job = jobs_by_id.get(job_id) if isinstance(job_id, str) else None
-        if job is None:
-            state = "cancelled" if item.get("cancelled") else "missing"
-            counts[state] += 1
-            result_paths: list[str] = []
-            error = None
-            created_at = None
-            finished_at = None
-        else:
-            state = job.state
-            counts[state] = counts.get(state, 0) + 1
-            result_paths = list(job.result_paths)
-            error = job.error
-            created_at = job.created_at
-            finished_at = job.finished_at
+        view = entry_view(
+            item, jobs_by_id, image_lookup,
+            draft=bool((item.get("request") or {}).get("draft", False)),
+        )
+        counts[view["state"]] = counts.get(view["state"], 0) + 1
         if include_items:
-            outputs = []
-            for path in result_paths:
-                record = image_lookup(path) if image_lookup is not None else None
-                outputs.append(
-                    {
-                        "path": path,
-                        **({"image": record} if record is not None else {}),
-                    }
-                )
-            promoted_jobs = []
-            for p_id in item.get("promote_job_ids") or ():
-                pjob = jobs_by_id.get(p_id) if isinstance(p_id, str) else None
-                if pjob is None:
-                    continue
-                p_outputs = []
-                for p_path in pjob.result_paths:
-                    p_record = image_lookup(p_path) if image_lookup is not None else None
-                    p_outputs.append(
-                        {
-                            "path": p_path,
-                            **({"image": p_record} if p_record is not None else {}),
-                        }
-                    )
-                promoted_jobs.append(
-                    {
-                        "job_id": pjob.job_id,
-                        "state": pjob.state,
-                        "error": pjob.error,
-                        "created_at": pjob.created_at,
-                        "finished_at": pjob.finished_at,
-                        "outputs": p_outputs,
-                    }
-                )
-            item_is_draft = (
-                bool(job.config_snapshot.get("draft"))
-                if job is not None and isinstance(job.config_snapshot, Mapping)
-                else bool((item.get("request") or {}).get("draft", False))
-            )
             hydrated_items.append(
                 {
                     "index": item["index"],
@@ -915,15 +857,15 @@ def summarize_workflow_run(
                         else {}
                     ),
                     "references": item["references"],
-                    "job_id": job_id,
+                    "job_id": item.get("job_id"),
                     "attempts": len(item["job_history"]),
-                    "state": state,
-                    "draft": item_is_draft,
-                    "error": error,
-                    "created_at": created_at,
-                    "finished_at": finished_at,
-                    "outputs": outputs,
-                    "promoted_jobs": promoted_jobs,
+                    "state": view["state"],
+                    "draft": view["draft"],
+                    "error": view["error"],
+                    "created_at": view["created_at"],
+                    "finished_at": view["finished_at"],
+                    "outputs": view["outputs"],
+                    "promoted_jobs": view["promoted_jobs"],
                 }
             )
 
@@ -966,7 +908,7 @@ def summarize_workflow_run(
     return payload
 
 
-class WorkflowRunStore(RunStore):
+class WorkflowRunStore(EntryRunStore):
     """Workflow runs stored transactionally alongside submitted jobs."""
 
     table = "workflow_runs"
@@ -984,6 +926,13 @@ class WorkflowRunStore(RunStore):
         return run["reference_ids"]
 
 
+def _requeued(item: dict[str, Any], job_id: str) -> dict[str, Any]:
+    """``item`` queued again as ``job_id``, no longer cancelled."""
+    requeued = {**item, "job_id": job_id, "job_history": [*item["job_history"], job_id]}
+    requeued.pop("cancelled", None)
+    return requeued
+
+
 def retry_workflow_run_item(
     run_id: str,
     item_index: int,
@@ -996,7 +945,7 @@ def retry_workflow_run_item(
 ) -> dict[str, Any]:
     """Enqueue a new job for one item in an existing run, reusing its pinned references."""
     run = runs.get(run_id)
-    items = list(run["items"])
+    items = run["items"]
     if isinstance(item_index, bool) or not isinstance(item_index, int) or not 0 <= item_index < len(items):
         raise WorkflowRunNotFoundError(f"workflow run item {item_index} not found")
 
@@ -1005,15 +954,15 @@ def retry_workflow_run_item(
     if not isinstance(override, Mapping):
         raise InvalidWorkflowRunRequest("retry payload must be a JSON object")
 
-    item = dict(items[item_index])
-    req = json.loads(json.dumps(item["request"]))
+    changes: dict[str, Any] = {}
+    req = json.loads(json.dumps(items[item_index]["request"]))
 
     if "prompt" in override and override["prompt"] is not None:
         new_prompt = _text(
             override["prompt"], "prompt", MAX_PROMPT_LENGTH
         )
         req["prompt"] = new_prompt
-        item["prompt"] = new_prompt
+        changes["prompt"] = new_prompt
 
     if "seed" in override and override["seed"] is not None:
         raw_seed = override["seed"]
@@ -1026,68 +975,19 @@ def retry_workflow_run_item(
         new_seed = secrets.randbelow(MAX_JOB_SEED + 1)
 
     req.setdefault("params", {})["seed"] = new_seed
-    item["seed"] = new_seed
-    item["request"] = req
+    changes["seed"] = new_seed
+    changes["request"] = req
 
-    updated_run: dict[str, Any] | None = None
+    def retried(current: dict[str, Any] | None, staged: Sequence[SubmittedJob]) -> dict[str, Any]:
+        updated = list(current["items"])
+        updated[item_index] = _requeued({**updated[item_index], **changes}, staged[0].job_id)
+        return {**current, "items": updated}
 
-    def persist_retry(
-        staged: Sequence[SubmittedJob],
-        transaction: sqlite3.Connection,
-    ) -> None:
-        nonlocal updated_run
-        new_job_id = staged[0].job_id
-        item["job_id"] = new_job_id
-        item["job_history"] = [*item["job_history"], new_job_id]
-        item.pop("cancelled", None)
-        items[item_index] = item
-        updated_run = runs.update(
-            {**run, "items": items},
-            connection=transaction,
-        )
-
-    submitted_jobs.submit_many(
-        [req],
-        base_config,
-        identity_resolver=identity_resolver,
-        before_commit=persist_retry,
+    updated_run, _jobs = runs.submit(
+        submitted_jobs, [req], base_config,
+        run_id=run_id, mutate=retried, identity_resolver=identity_resolver,
     )
-    if updated_run is None:
-        raise RuntimeError("workflow run retry was not persisted")
     return updated_run
-
-
-def cancel_workflow_run_queued_jobs(
-    run_id: str,
-    *,
-    runs: WorkflowRunStore,
-    submitted_jobs: SubmittedJobQueue,
-) -> tuple[dict[str, Any], list[str]]:
-    """Cancel every queued (not yet running) job belonging to ``run_id``."""
-    run = runs.get(run_id)
-    cancelled: list[str] = []
-    items = [dict(item) for item in run["items"]]
-    changed = False
-    for item in items:
-        job_id = item.get("job_id")
-        if not isinstance(job_id, str):
-            continue
-        try:
-            job = submitted_jobs.get(job_id)
-        except JobNotFoundError:
-            continue
-        if job.state != "queued":
-            continue
-        try:
-            submitted_jobs.cancel(job_id)
-            cancelled.append(job_id)
-            item["cancelled"] = True
-            changed = True
-        except (JobNotFoundError, JobNotCancellableError, InvalidJobRequest):
-            continue
-    if changed:
-        run = runs.update({**run, "items": items})
-    return run, cancelled
 
 
 def promote_workflow_run_items(
@@ -1110,7 +1010,7 @@ def promote_workflow_run_items(
         )
 
     run = runs.get(run_id)
-    items = [dict(item) for item in run["items"]]
+    items = run["items"]
     raw_indices = payload.get("item_indices")
     if raw_indices is None:
         target_indices = list(range(len(items)))
@@ -1128,33 +1028,20 @@ def promote_workflow_run_items(
                 seen.add(value)
                 target_indices.append(value)
 
-    enhancement_override = payload.get("enhancement")
+    jobs = submitted_jobs.get_many(items[idx].get("job_id") for idx in target_indices)
     requests: list[dict[str, Any]] = []
     selected_indices: list[int] = []
     for idx in target_indices:
-        item = items[idx]
-        job_id = item.get("job_id")
-        if not isinstance(job_id, str):
+        job = jobs.get(items[idx].get("job_id"))
+        if job is None:
             continue
         try:
-            job = submitted_jobs.get(job_id)
-        except JobNotFoundError:
+            request = promotion_request(
+                job, subdir=str(run["output_subdir"]), enhancement=payload.get("enhancement"),
+            )
+        except InvalidJobRequest:
             continue
-        if (
-            job.state != "succeeded"
-            or not job.config_snapshot
-            or not job.config_snapshot.get("draft")
-        ):
-            continue
-        req: dict[str, Any] = {
-            "prompt": job.prompt,
-            "promote": job.job_id,
-            "params": {"seed": job.config_snapshot["seed"]},
-            "output": {"subdir": str(run["output_subdir"])},
-        }
-        if enhancement_override is not None:
-            req["enhancement"] = enhancement_override
-        requests.append(req)
+        requests.append(request)
         selected_indices.append(idx)
 
     if not requests:
@@ -1162,35 +1049,17 @@ def promote_workflow_run_items(
             "no succeeded draft items are available to promote"
         )
 
-    updated_run: dict[str, Any] | None = None
-    promoted_job_ids: list[str] = []
+    def promoted(current: dict[str, Any] | None, staged: Sequence[SubmittedJob]) -> dict[str, Any]:
+        updated = list(current["items"])
+        for idx, job in zip(selected_indices, staged, strict=True):
+            item = updated[idx]
+            updated[idx] = {**item, "promote_job_ids": [*(item.get("promote_job_ids") or ()), job.job_id]}
+        return {**current, "items": updated}
 
-    def persist_promotions(
-        staged: Sequence[SubmittedJob],
-        transaction: sqlite3.Connection,
-    ) -> None:
-        nonlocal updated_run, promoted_job_ids
-        promoted_job_ids = [job.job_id for job in staged]
-        for idx, pjob in zip(selected_indices, staged, strict=True):
-            item = dict(items[idx])
-            item["promote_job_ids"] = [
-                *(item.get("promote_job_ids") or ()),
-                pjob.job_id,
-            ]
-            items[idx] = item
-        updated_run = runs.update(
-            {**run, "items": items},
-            connection=transaction,
-        )
-
-    submitted_jobs.submit_many(
-        requests,
-        base_config,
-        before_commit=persist_promotions,
+    updated_run, staged = runs.submit(
+        submitted_jobs, requests, base_config, run_id=run_id, mutate=promoted,
     )
-    if updated_run is None:
-        raise RuntimeError("workflow run promotion was not persisted")
-    return updated_run, promoted_job_ids
+    return updated_run, [job.job_id for job in staged]
 
 
 def retry_failed_workflow_run_items(
@@ -1203,60 +1072,36 @@ def retry_failed_workflow_run_items(
 ) -> tuple[dict[str, Any], list[int]]:
     """Re-enqueue every failed or cancelled item in ``run_id`` with a fresh seed."""
     run = runs.get(run_id)
-    items = [dict(item) for item in run["items"]]
+    items = run["items"]
+    states = submitted_jobs.states(item.get("job_id") for item in items)
     retried_indices: list[int] = []
     requests: list[dict[str, Any]] = []
-    prepared_items: dict[int, dict[str, Any]] = {}
+    changes: dict[int, dict[str, Any]] = {}
 
-    for idx, raw_item in enumerate(items):
-        job_id = raw_item.get("job_id")
-        state = "cancelled" if raw_item.get("cancelled") else "missing"
-        if isinstance(job_id, str):
-            try:
-                state = submitted_jobs.get(job_id).state
-            except JobNotFoundError:
-                pass
+    for idx, item in enumerate(items):
+        state = states.get(item.get("job_id")) or ("cancelled" if item.get("cancelled") else "missing")
         if state not in {"failed", "cancelled"}:
             continue
-        item = dict(raw_item)
         req = json.loads(json.dumps(item["request"]))
         new_seed = secrets.randbelow(MAX_JOB_SEED + 1)
         req.setdefault("params", {})["seed"] = new_seed
-        item["seed"] = new_seed
-        item["request"] = req
         retried_indices.append(idx)
         requests.append(req)
-        prepared_items[idx] = item
+        changes[idx] = {"seed": new_seed, "request": req}
 
     if not requests:
         raise InvalidWorkflowRunRequest(
             "no failed or cancelled items are available to retry"
         )
 
-    updated_run: dict[str, Any] | None = None
-
-    def persist_retries(
-        staged: Sequence[SubmittedJob],
-        transaction: sqlite3.Connection,
-    ) -> None:
-        nonlocal updated_run
+    def retried(current: dict[str, Any] | None, staged: Sequence[SubmittedJob]) -> dict[str, Any]:
+        updated = list(current["items"])
         for idx, job in zip(retried_indices, staged, strict=True):
-            item = prepared_items[idx]
-            item["job_id"] = job.job_id
-            item["job_history"] = [*item["job_history"], job.job_id]
-            item.pop("cancelled", None)
-            items[idx] = item
-        updated_run = runs.update(
-            {**run, "items": items},
-            connection=transaction,
-        )
+            updated[idx] = _requeued({**updated[idx], **changes[idx]}, job.job_id)
+        return {**current, "items": updated}
 
-    submitted_jobs.submit_many(
-        requests,
-        base_config,
-        identity_resolver=identity_resolver,
-        before_commit=persist_retries,
+    updated_run, _jobs = runs.submit(
+        submitted_jobs, requests, base_config,
+        run_id=run_id, mutate=retried, identity_resolver=identity_resolver,
     )
-    if updated_run is None:
-        raise RuntimeError("workflow run bulk retry was not persisted")
     return updated_run, retried_indices

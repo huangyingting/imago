@@ -8,13 +8,11 @@ from urllib.parse import parse_qs
 
 from ..image_catalog import InvalidImageRequest
 from ..identity_references import InvalidIdentityReference
-from . import requires
 
 
 class ReferenceRoutes:
     """Uploaded identity and edit reference images."""
 
-    @requires("identity_references")
     def _get_identity_references(self, target: Any, parts: list[str]) -> None:
         if target.query:
             raise InvalidImageRequest(
@@ -32,7 +30,6 @@ class ReferenceRoutes:
         )
         return
 
-    @requires("identity_references")
     def _get_identity_reference_thumbnail(self, target: Any, parts: list[str]) -> None:
         if target.query:
             self._error(
@@ -60,7 +57,6 @@ class ReferenceRoutes:
         )
         return
 
-    @requires("identity_references")
     def _get_identity_reference(self, target: Any, parts: list[str]) -> None:
         if target.query:
             self._error(

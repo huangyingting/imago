@@ -9,6 +9,8 @@ import secrets
 from datetime import datetime, timezone
 from numbers import Real
 
+from .limits import ID_RE
+
 #: The token a seed field takes for a seed drawn when the value is read.
 RANDOM_SEED = "random"
 
@@ -139,3 +141,12 @@ def identifier_field(
 def utc_now() -> str:
     """The current time as an ISO 8601 UTC timestamp, as stored records keep it."""
     return datetime.now(tz=timezone.utc).isoformat()
+
+
+def reference_id_field(value: object, field: str, *, error: type[Exception]) -> str:
+    """``value`` as an uploaded reference's ID (32 lowercase hex digits);
+    ``error`` names ``field`` otherwise."""
+    reference_id = text_field(value, field, 64, error=error)
+    if not ID_RE.fullmatch(reference_id):
+        raise error(f"{field} must be a valid reference ID")
+    return reference_id

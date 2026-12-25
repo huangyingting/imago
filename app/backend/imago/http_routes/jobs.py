@@ -2,23 +2,19 @@
 
 from __future__ import annotations
 
-import sqlite3
-from contextlib import nullcontext
 from http import HTTPStatus
 from typing import Any
 
 from ..image_catalog import DEFAULT_PAGE_SIZE, InvalidImageRequest
-from ..jobs import JobNotFoundError
-from ..job_requests import InvalidJobRequest, SubmittedJobSchemaError
+from ..jobs import promotion_request
+from ..job_requests import InvalidJobRequest
 from ..output_paths import comparison_run_id_from_subdir
 from ..planning import resolve_execution_plan
-from . import requires
 
 
 class JobRoutes:
     """Submitted jobs: listing, submission, promotion, previews, and cancellation."""
 
-    @requires("submitted_jobs")
     def _get_jobs(self, target: Any, parts: list[str]) -> None:
         query = self._query(
             target.query,
@@ -43,8 +39,8 @@ class JobRoutes:
         return
 
     def _get_job_program(self, target: Any, parts: list[str]) -> None:
-        if target.query or self.submitted_jobs is None or self.job_config is None:
-            self._error(HTTPStatus.BAD_REQUEST if target.query else HTTPStatus.NOT_FOUND, "invalid_request" if target.query else "not_found", "job program unavailable")
+        if target.query:
+            self._error(HTTPStatus.BAD_REQUEST, "invalid_request", "job program unavailable")
             return
         job = self.submitted_jobs.get(parts[2])
         if job.config_snapshot is None:
@@ -53,7 +49,6 @@ class JobRoutes:
         self._json(HTTPStatus.OK, {"program": resolve_execution_plan(job.render_config(self.job_config)).as_json()})
         return
 
-    @requires("submitted_jobs")
     def _get_job(self, target: Any, parts: list[str]) -> None:
         if target.query:
             raise InvalidImageRequest(
@@ -66,86 +61,52 @@ class JobRoutes:
         return
 
     def _post_jobs(self, payload: Any) -> None:
-        try:
-            if not isinstance(payload, dict):
-                raise InvalidJobRequest(
-                    "request body must be a JSON object"
-                )
-            # Default selection/updates and submitted-job snapshots
-            # share one lock, so a job sees one complete recipe.
-            identity_guard = (
-                self.identity_references.submission_guard()
-                if (
-                    self.identity_references is not None
-                    and payload.get("references") is not None
-                )
-                else nullcontext()
+        if not isinstance(payload, dict):
+            raise InvalidJobRequest(
+                "request body must be a JSON object"
             )
-            with self.api._defaults_lock, identity_guard:
-                default_output = (
-                    self.recipes.default_output()
-                    if self.job_config is not None
+        guard, resolver = self._submission_context(payload.get("references") is not None)
+        # Default selection/updates and submitted-job snapshots
+        # share one lock, so a job sees one complete recipe.
+        with self.api._defaults_lock, guard:
+            default_output = (
+                self.recipes.default_output()
+                if self.job_config is not None
+                else None
+            )
+            job = self.submitted_jobs.submit(
+                payload,
+                self.job_config,
+                resolver,
+                (
+                    (
+                        default_output["subdir"],
+                        default_output.get("format"),
+                    )
+                    if default_output is not None
                     else None
-                )
-                job = self.submitted_jobs.submit(
-                    payload,
-                    self.job_config,
-                    (
-                        self.identity_references.resolve
-                        if self.identity_references is not None
-                        else None
-                    ),
-                    (
-                        (
-                            default_output["subdir"],
-                            default_output.get("format"),
-                        )
-                        if default_output is not None
-                        else None
-                    ),
-                )
-        except (
-            OSError,
-            sqlite3.DatabaseError,
-            SubmittedJobSchemaError,
-        ):
-            self._server_error(
-                "job_store_error",
-                "submitted-job state is unavailable",
-                "submitted-job creation failed",
+                ),
             )
-            return
         self._json(
             HTTPStatus.ACCEPTED,
             {"job": job.as_json()},
         )
 
     def _post_promote(self, parts: Any, payload: Any) -> None:
-        try:
-            if not isinstance(payload, dict) or set(payload) - {"enhancement"}:
-                raise InvalidJobRequest("promotion accepts only enhancement")
-            original = self.submitted_jobs.get(parts[2])
-            if not original.config_snapshot or not original.config_snapshot.get("draft") or original.state != "succeeded":
-                raise InvalidJobRequest("promotion requires a succeeded draft job")
-            request = {"prompt": original.prompt, "promote": original.job_id,
-                       "params": {"seed": original.config_snapshot["seed"]}}
-            if "enhancement" in payload:
-                request["enhancement"] = payload["enhancement"]
-            with self.api._defaults_lock:
-                output = self.recipes.default_output()
-                job = self.submitted_jobs.submit(
-                    request,
-                    self.job_config,
-                    default_output=(
-                        output["subdir"],
-                        output.get("format"),
-                    ),
-                )
-        except JobNotFoundError:
-            self._error(HTTPStatus.NOT_FOUND, "job_not_found", "submitted job not found")
-            return
+        if not isinstance(payload, dict) or set(payload) - {"enhancement"}:
+            raise InvalidJobRequest("promotion accepts only enhancement")
+        request = promotion_request(self.submitted_jobs.get(parts[2]), enhancement=payload.get("enhancement"))
+        with self.api._defaults_lock:
+            output = self.recipes.default_output()
+            job = self.submitted_jobs.submit(
+                request,
+                self.job_config,
+                default_output=(
+                    output["subdir"],
+                    output.get("format"),
+                ),
+            )
         self._json(HTTPStatus.ACCEPTED, {"job": job.as_json()})
-        return
 
     def _post_generation_preview(self, is_program_preview: Any, payload: Any) -> None:
         if not isinstance(payload, dict):
@@ -162,7 +123,6 @@ class JobRoutes:
         self._json(HTTPStatus.OK, preview)
         return
 
-    @requires("submitted_jobs")
     def _cancel_job(self, job_id: str, raw_query: str) -> None:
         if raw_query:
             self._error(
@@ -185,7 +145,6 @@ class JobRoutes:
         self.submitted_jobs.cancel(job_id)
         self._headers(HTTPStatus.NO_CONTENT, "application/json", 0)
 
-    @requires("submitted_jobs")
     def _clear_queued_jobs(self, raw_query: str) -> None:
         query = self._query(raw_query, {"state"})
         # Clearing the backlog is destructive, so the caller has to

@@ -94,8 +94,7 @@ class RegionRoutes:
     def _region_config_snapshot(self):
         if self.job_config is None:
             raise InvalidRedrawRequest("region endpoints require a configured generation service")
-        with self.api._defaults_lock:
-            return self.job_config.snapshot()
+        return self.api.config_snapshot()
 
     def _installed_models_for_regions(self, snapshot: Any) -> list[str]:
         options = self.api._composer_options_for(snapshot)

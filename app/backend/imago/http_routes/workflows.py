@@ -2,15 +2,12 @@
 
 from __future__ import annotations
 
-from contextlib import nullcontext
 from http import HTTPStatus
-import sqlite3
 from typing import Any
 
 from ..image_catalog import ImageNotFoundError, InvalidImageRequest
 from ..identity_references import InvalidIdentityReference
 from ..jobs import JobNotFoundError
-from ..job_requests import InvalidJobRequest, SubmittedJobSchemaError
 from ..workflow_templates import (
     TEMPLATE_CATEGORIES,
     InvalidWorkflowRunRequest,
@@ -25,7 +22,6 @@ from ..workflow_templates import (
 )
 from ..workflow_runs import (
     attach_workflow_job_ids,
-    cancel_workflow_run_queued_jobs,
     compile_workflow_run,
     parse_reference_export,
     preview_workflow_run,
@@ -33,9 +29,6 @@ from ..workflow_runs import (
     retry_failed_workflow_run_items,
     retry_workflow_run_item,
 )
-from . import requires
-
-
 
 
 def catalog_vocabulary() -> dict[str, Any]:
@@ -48,6 +41,7 @@ def catalog_vocabulary() -> dict[str, Any]:
         "output_side": {"min": MIN_OUTPUT_SIDE, "max": MAX_OUTPUT_SIDE},
         "categories": [{"id": category, "label": label} for category, label in TEMPLATE_CATEGORIES],
     }
+
 
 class WorkflowRoutes:
     """Guided workflow templates and batch workflow runs."""
@@ -120,30 +114,21 @@ class WorkflowRoutes:
             raise InvalidImageRequest(
                 "workflow-templates does not accept query parameters"
             )
-        try:
-            templates = self.workflow_templates.list_all()
-            snapshot = None
-            installed_models: list[str] = []
-            model_backends: dict[str, Any] = {}
-            sizes: list[dict[str, Any]] = []
-            enhancement_presets: list[dict[str, Any]] = []
-            if self.job_config is not None:
-                with self.api._defaults_lock:
-                    snapshot = self.job_config.snapshot()
-                options = self.api._composer_options_for(snapshot)
-                installed_models = list(options.get("models") or ())
-                model_backends = dict(options.get("model_backends") or {})
-                sizes = list(options.get("sizes") or ())
-                enhancement_presets = list(
-                    (options.get("enhancement") or {}).get("presets") or ()
-                )
-        except OSError:
-            self._server_error(
-                "workflow_template_store_error",
-                "workflow templates are unavailable",
-                "workflow template listing failed",
+        templates = self.workflow_templates.list_all()
+        snapshot = None
+        installed_models: list[str] = []
+        model_backends: dict[str, Any] = {}
+        sizes: list[dict[str, Any]] = []
+        enhancement_presets: list[dict[str, Any]] = []
+        if self.job_config is not None:
+            snapshot = self.api.config_snapshot()
+            options = self.api._composer_options_for(snapshot)
+            installed_models = list(options.get("models") or ())
+            model_backends = dict(options.get("model_backends") or {})
+            sizes = list(options.get("sizes") or ())
+            enhancement_presets = list(
+                (options.get("enhancement") or {}).get("presets") or ()
             )
-            return
         self._json(
             HTTPStatus.OK,
             {
@@ -166,15 +151,7 @@ class WorkflowRoutes:
         )
 
     def _post_workflow_templates(self, payload: Any) -> None:
-        try:
-            template = self.workflow_templates.create(payload)
-        except OSError:
-            self._server_error(
-                "workflow_template_store_error",
-                "workflow templates are unavailable",
-                "workflow template creation failed",
-            )
-            return
+        template = self.workflow_templates.create(payload)
         self._json(
             HTTPStatus.CREATED,
             {"template": template.as_json()},
@@ -190,13 +167,6 @@ class WorkflowRoutes:
                 "workflow template not found",
             )
             return
-        except OSError:
-            self._server_error(
-                "workflow_template_store_error",
-                "workflow templates are unavailable",
-                "workflow template update failed",
-            )
-            return
         self._json(
             HTTPStatus.OK,
             {"template": template.as_json()},
@@ -210,13 +180,6 @@ class WorkflowRoutes:
                 HTTPStatus.NOT_FOUND,
                 "workflow_template_not_found",
                 "workflow template not found",
-            )
-            return
-        except OSError:
-            self._server_error(
-                "workflow_template_store_error",
-                "workflow templates are unavailable",
-                "workflow template deletion failed",
             )
             return
         self._headers(
@@ -324,13 +287,6 @@ class WorkflowRoutes:
                 "workflow template not found",
             )
             return
-        except OSError:
-            self._server_error(
-                "workflow_template_store_error",
-                "workflow templates are unavailable",
-                "workflow template preview save failed",
-            )
-            return
         self._json(HTTPStatus.OK, {"template": template.as_json()})
 
     def _delete_workflow_template_preview(self, parts: list[str]) -> None:
@@ -343,29 +299,11 @@ class WorkflowRoutes:
                 "workflow template not found",
             )
             return
-        except OSError:
-            self._server_error(
-                "workflow_template_store_error",
-                "workflow templates are unavailable",
-                "workflow template preview deletion failed",
-            )
-            return
         self._json(HTTPStatus.OK, {"template": template.as_json()})
 
-    @requires("submitted_jobs", "job_config")
     def _get_workflow_runs(self, target: Any, parts: list[str]) -> None:
         limit = self._limit(self._query(target.query, {"limit"}), 20)
-        try:
-            runs = self.workflow_runs.list_recent(limit)
-        except InvalidWorkflowRunRequest as exc:
-            raise InvalidImageRequest(str(exc)) from exc
-        except (OSError, sqlite3.DatabaseError):
-            self._server_error(
-                "workflow_run_store_error",
-                "workflow runs are unavailable",
-                "workflow run listing failed",
-            )
-            return
+        runs = self.workflow_runs.list_recent(limit)
         self._json(
             HTTPStatus.OK,
             {
@@ -376,97 +314,40 @@ class WorkflowRoutes:
             },
         )
 
-    @requires("submitted_jobs", "job_config")
     def _get_workflow_run(self, target: Any, parts: list[str]) -> None:
         if target.query:
             raise InvalidImageRequest(
                 "workflow run detail does not accept query parameters"
             )
-        try:
-            run = self.workflow_runs.get(parts[2])
-        except (OSError, sqlite3.DatabaseError):
-            self._server_error(
-                "workflow_run_store_error",
-                "workflow runs are unavailable",
-                "workflow run lookup failed",
-            )
-            return
+        run = self.workflow_runs.get(parts[2])
         self._json(
             HTTPStatus.OK,
             {"run": self.api._workflow_run_payload(run, include_items=True)},
         )
 
     def _post_workflow_run_preview(self, payload: Any) -> None:
-        try:
-            with self.api._defaults_lock:
-                preview = preview_workflow_run(
-                    payload,
-                    self.workflow_templates,
-                    self.job_config,
-                )
-        except (InvalidWorkflowRunRequest, InvalidJobRequest) as exc:
-            self._error(
-                HTTPStatus.BAD_REQUEST,
-                "invalid_workflow_run",
-                str(exc),
-            )
-            return
+        preview = preview_workflow_run(
+            payload,
+            self.workflow_templates,
+            self.api.config_snapshot(),
+        )
         self._json(HTTPStatus.OK, {"preview": preview})
 
     def _post_workflow_runs(self, payload: Any) -> None:
-        run: dict[str, Any] | None = None
-        identity_guard = (
-            self.identity_references.submission_guard()
-            if self.identity_references is not None
-            else nullcontext()
-        )
-        try:
-            with self.api._defaults_lock, identity_guard:
-                plan, requests = compile_workflow_run(
-                    payload,
-                    self.workflow_templates,
-                    self.job_config,
-                )
-
-                def persist_plan(
-                    staged: Any,
-                    transaction: sqlite3.Connection,
-                ) -> None:
-                    nonlocal run
-                    run = self.workflow_runs.create(
-                        attach_workflow_job_ids(
-                            plan,
-                            [job.job_id for job in staged],
-                        ),
-                        connection=transaction,
-                    )
-
-                self.submitted_jobs.submit_many(
-                    requests,
-                    self.job_config,
-                    identity_resolver=(
-                        self.identity_references.resolve
-                        if self.identity_references is not None
-                        else None
-                    ),
-                    before_commit=persist_plan,
-                )
-        except (InvalidWorkflowRunRequest, InvalidJobRequest) as exc:
-            self._error(
-                HTTPStatus.BAD_REQUEST,
-                "invalid_workflow_run",
-                str(exc),
+        guard, resolver = self._submission_context()
+        base_config = self.api.config_snapshot()
+        with guard:
+            plan, requests = compile_workflow_run(
+                payload,
+                self.workflow_templates,
+                base_config,
             )
-            return
-        except (OSError, sqlite3.DatabaseError, SubmittedJobSchemaError):
-            self._server_error(
-                "workflow_run_store_error",
-                "workflow run could not be created",
-                "workflow run creation failed",
+            run, _jobs = self.workflow_runs.submit(
+                self.submitted_jobs, requests, base_config,
+                run_id=None,
+                mutate=lambda _run, staged: attach_workflow_job_ids(plan, [job.job_id for job in staged]),
+                identity_resolver=resolver,
             )
-            return
-        if run is None:
-            raise RuntimeError("workflow run was not persisted")
         self.api._prune_workflow_runs()
         self._json(
             HTTPStatus.ACCEPTED,
@@ -481,68 +362,25 @@ class WorkflowRoutes:
         try:
             item_index = int(parts[4])
         except ValueError:
-            self._error(
-                HTTPStatus.BAD_REQUEST,
-                "invalid_workflow_run",
-                "item index must be an integer",
+            raise InvalidWorkflowRunRequest("item index must be an integer") from None
+        guard, resolver = self._submission_context()
+        with guard:
+            updated = retry_workflow_run_item(
+                parts[2],
+                item_index,
+                payload,
+                runs=self.workflow_runs,
+                submitted_jobs=self.submitted_jobs,
+                base_config=self.api.config_snapshot(),
+                identity_resolver=resolver,
             )
-            return
-        identity_guard = (
-            self.identity_references.submission_guard()
-            if self.identity_references is not None
-            else nullcontext()
-        )
-        try:
-            with self.api._defaults_lock, identity_guard:
-                updated = retry_workflow_run_item(
-                    parts[2],
-                    item_index,
-                    payload,
-                    runs=self.workflow_runs,
-                    submitted_jobs=self.submitted_jobs,
-                    base_config=self.job_config,
-                    identity_resolver=(
-                        self.identity_references.resolve
-                        if self.identity_references is not None
-                        else None
-                    ),
-                )
-        except (InvalidWorkflowRunRequest, InvalidJobRequest) as exc:
-            self._error(
-                HTTPStatus.BAD_REQUEST,
-                "invalid_workflow_run",
-                str(exc),
-            )
-            return
-        except (OSError, sqlite3.DatabaseError, SubmittedJobSchemaError):
-            self._server_error(
-                "workflow_run_store_error",
-                "workflow item retry could not be enqueued",
-                "workflow run item retry failed",
-            )
-            return
         self._json(
             HTTPStatus.ACCEPTED,
             {"run": self.api._workflow_run_payload(updated, include_items=True)},
         )
 
     def _post_workflow_run_cancel(self, parts: list[str]) -> None:
-        try:
-            # Under the lock a retry holds, so cancelling never writes back a
-            # run snapshot older than a retry's.
-            with self.api._defaults_lock:
-                updated, cancelled = cancel_workflow_run_queued_jobs(
-                    parts[2],
-                    runs=self.workflow_runs,
-                    submitted_jobs=self.submitted_jobs,
-                )
-        except (OSError, sqlite3.DatabaseError):
-            self._server_error(
-                "workflow_run_store_error",
-                "workflow run could not be cancelled",
-                "workflow run cancellation failed",
-            )
-            return
+        updated, cancelled = self.workflow_runs.cancel_queued(parts[2], self.submitted_jobs)
         self._json(
             HTTPStatus.OK,
             {
@@ -556,29 +394,13 @@ class WorkflowRoutes:
         parts: list[str],
         payload: Any,
     ) -> None:
-        try:
-            with self.api._defaults_lock:
-                updated, promoted_job_ids = promote_workflow_run_items(
-                    parts[2],
-                    payload,
-                    runs=self.workflow_runs,
-                    submitted_jobs=self.submitted_jobs,
-                    base_config=self.job_config,
-                )
-        except (InvalidWorkflowRunRequest, InvalidJobRequest) as exc:
-            self._error(
-                HTTPStatus.BAD_REQUEST,
-                "invalid_workflow_run",
-                str(exc),
-            )
-            return
-        except (OSError, sqlite3.DatabaseError, SubmittedJobSchemaError):
-            self._server_error(
-                "workflow_run_store_error",
-                "workflow run promotion could not be enqueued",
-                "workflow run promotion failed",
-            )
-            return
+        updated, promoted_job_ids = promote_workflow_run_items(
+            parts[2],
+            payload,
+            runs=self.workflow_runs,
+            submitted_jobs=self.submitted_jobs,
+            base_config=self.api.config_snapshot(),
+        )
         self._json(
             HTTPStatus.ACCEPTED,
             {
@@ -588,38 +410,15 @@ class WorkflowRoutes:
         )
 
     def _post_workflow_run_retry_failed(self, parts: list[str]) -> None:
-        identity_guard = (
-            self.identity_references.submission_guard()
-            if self.identity_references is not None
-            else nullcontext()
-        )
-        try:
-            with self.api._defaults_lock, identity_guard:
-                updated, retried_indices = retry_failed_workflow_run_items(
-                    parts[2],
-                    runs=self.workflow_runs,
-                    submitted_jobs=self.submitted_jobs,
-                    base_config=self.job_config,
-                    identity_resolver=(
-                        self.identity_references.resolve
-                        if self.identity_references is not None
-                        else None
-                    ),
-                )
-        except (InvalidWorkflowRunRequest, InvalidJobRequest) as exc:
-            self._error(
-                HTTPStatus.BAD_REQUEST,
-                "invalid_workflow_run",
-                str(exc),
+        guard, resolver = self._submission_context()
+        with guard:
+            updated, retried_indices = retry_failed_workflow_run_items(
+                parts[2],
+                runs=self.workflow_runs,
+                submitted_jobs=self.submitted_jobs,
+                base_config=self.api.config_snapshot(),
+                identity_resolver=resolver,
             )
-            return
-        except (OSError, sqlite3.DatabaseError, SubmittedJobSchemaError):
-            self._server_error(
-                "workflow_run_store_error",
-                "workflow run failed items could not be retried",
-                "workflow run retry-failed failed",
-            )
-            return
         self._json(
             HTTPStatus.ACCEPTED,
             {
@@ -646,26 +445,13 @@ class WorkflowRoutes:
         except (ImageNotFoundError, InvalidImageRequest, InvalidIdentityReference, OSError):
             return None
 
-    @requires("identity_references")
     def _post_workflow_run_export_references(
         self,
         parts: list[str],
         payload: Any,
     ) -> None:
-        try:
-            kind, selected_indices = parse_reference_export(payload)
-        except InvalidWorkflowRunRequest as exc:
-            self._error(HTTPStatus.BAD_REQUEST, "invalid_workflow_run", str(exc))
-            return
-        try:
-            run = self.workflow_runs.get(parts[2])
-        except (OSError, sqlite3.DatabaseError):
-            self._server_error(
-                "workflow_run_store_error",
-                "workflow run could not be loaded",
-                "workflow run lookup failed during reference export",
-            )
-            return
+        kind, selected_indices = parse_reference_export(payload)
+        run = self.workflow_runs.get(parts[2])
 
         items = list(run["items"])
         if selected_indices is not None:
@@ -714,7 +500,6 @@ class WorkflowRoutes:
             },
         )
 
-    @requires("identity_references")
     def _post_workflow_references_from_images(self, payload: Any) -> None:
         if not isinstance(payload, dict):
             self._error(
@@ -800,7 +585,6 @@ class WorkflowRoutes:
             },
         )
 
-    @requires("submitted_jobs", "job_config")
     def _delete_workflow_run(self, parts: list[str], target: Any) -> None:
         if target.query:
             self._error(
@@ -809,21 +593,7 @@ class WorkflowRoutes:
                 "workflow run deletion does not accept query parameters",
             )
             return
-        try:
-            with self.api._defaults_lock:
-                cancel_workflow_run_queued_jobs(
-                    parts[2],
-                    runs=self.workflow_runs,
-                    submitted_jobs=self.submitted_jobs,
-                )
-                self.workflow_runs.delete(parts[2])
-        except (OSError, sqlite3.DatabaseError):
-            self._server_error(
-                "workflow_run_store_error",
-                "workflow run could not be deleted",
-                "workflow run deletion failed",
-            )
-            return
+        self.api._delete_run(self.workflow_runs, parts[2], cancel_queued=True)
         self._headers(
             HTTPStatus.NO_CONTENT,
             "application/json",

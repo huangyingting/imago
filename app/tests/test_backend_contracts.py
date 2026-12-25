@@ -543,8 +543,11 @@ def test_finished_job_json_is_cached_per_row(tmp_path, monkeypatch):
         second, _ = queue.list_recent_json(limit=10)
         assert second[0]["state"] == "succeeded"
         assert second[0]["result"]["paths"] == ["out.png"]
-        assert calls == [claimed.job_id]
+        # Completing the job loaded its finished row once; neither listing
+        # loads it again.
+        assert calls == []
         assert second == [job.as_json() for job in queue.list_recent(limit=10)[0]]
+        assert calls == []
 
 
 @pytest.mark.parametrize("backend_id", registered_backends())

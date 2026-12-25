@@ -14,6 +14,7 @@ import sys
 import threading
 import time
 from collections.abc import Iterable
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
 from hashlib import blake2b
 from http import HTTPStatus
@@ -23,9 +24,15 @@ from typing import TYPE_CHECKING, Any, Callable, NamedTuple
 from urllib.parse import parse_qs, urlsplit
 
 
-from .comparisons import comparison_options, ComparisonNotFoundError, ComparisonReviewConflictError
+from .comparisons import (
+    comparison_options,
+    ComparisonNotFoundError,
+    ComparisonReviewConflictError,
+    InvalidComparisonRequest,
+)
 from .comparison_runs import ComparisonStore, summarize_comparison_run
 from .workflow_templates import (
+    InvalidWorkflowRunRequest,
     InvalidWorkflowTemplateRequest,
     ProtectedWorkflowTemplateError,
     WorkflowRunNotFoundError,
@@ -58,6 +65,7 @@ from .image_description import (
 )
 from .identity_references import (
     IdentityReferenceStore,
+    InvalidIdentityReference,
 )
 from .jobs import JobNotCancellableError, JobNotFoundError, SubmittedJob, SubmittedJobQueue
 from .job_requests import InvalidJobRequest, SubmittedJobSchemaError
@@ -184,9 +192,13 @@ class Request(NamedTuple):
 @dataclass(frozen=True)
 class Route:
     """One endpoint: the requests it serves (``matches(target, parts)``), the
-    call it makes and the services it needs; for a POST or PUT also its body
-    kind (``json`` or an ``image`` upload), size limit and accepted query
-    keys."""
+    call it makes and the services it needs (without them the endpoint does
+    not exist); for a POST or PUT also its body kind (``json`` or an
+    ``image`` upload), size limit and accepted query keys.
+
+    ``invalid`` is the error code an invalid request (one of
+    :data:`INVALID_REQUEST_ERRORS`) answers with, instead of its own;
+    ``store_error`` the code and message a store failure answers with."""
 
     matches: Callable[[Any, list[str]], bool]
     call: Callable[[Any, Request], None]
@@ -194,6 +206,8 @@ class Route:
     body: str = "json"
     max_bytes: int = MAX_JOB_REQUEST_BYTES
     query: frozenset[str] = frozenset()
+    invalid: str | None = None
+    store_error: tuple[str, str] | None = None
 
 
 def _handler(name: str) -> Callable[[Any, Request], None]:
@@ -202,12 +216,20 @@ def _handler(name: str) -> Callable[[Any, Request], None]:
     def call(handler: Any, request: Request) -> None:
         getattr(handler, name)(request.target, request.parts)
 
-    call.handler_name = name  # type: ignore[attr-defined]
     return call
 
 
 #: The services every job-producing endpoint needs.
 _JOB_SERVICES = ("submitted_jobs", "job_config")
+#: The services the reference endpoints need.
+_REFERENCE_SERVICES = ("identity_references",)
+
+#: The code and message a store failure answers with, by store, for the
+#: reads; each write names what could not be done.
+_TEMPLATE_STORE_ERROR = ("workflow_template_store_error", "workflow templates are unavailable")
+_WORKFLOW_RUNS_UNAVAILABLE = ("workflow_run_store_error", "workflow runs are unavailable")
+_COMPARISONS_UNAVAILABLE = ("comparison_store_error", "comparison history is unavailable")
+_EDIT_SESSIONS_UNAVAILABLE = ("edit_session_store_error", "edit sessions are unavailable")
 
 
 class HandlerCore(BaseHTTPRequestHandler):
@@ -705,30 +727,67 @@ class HandlerCore(BaseHTTPRequestHandler):
         Route(lambda target, _: target.path == "/v1/status", _handler("_get_status")),
         Route(lambda target, _: target.path == "/v1/performance", _handler("_get_performance")),
         Route(lambda target, _: target.path == "/v1/memory", _handler("_get_memory")),
-        Route(lambda target, _: target.path == "/v1/defaults", _handler("_get_defaults")),
-        Route(lambda target, _: target.path == "/v1/models", _handler("_get_models")),
-        Route(lambda target, _: target.path == "/v1/capabilities", _handler("_get_capabilities")),
+        Route(lambda target, _: target.path == "/v1/defaults", _handler("_get_defaults"), requires=("job_config",)),
+        Route(lambda target, _: target.path == "/v1/models", _handler("_get_models"), requires=("job_config",)),
+        Route(lambda target, _: target.path == "/v1/capabilities", _handler("_get_capabilities"), requires=("job_config",)),
         Route(lambda target, _: target.path == "/v1/recipes", _handler("_get_recipes")),
-        Route(lambda target, _: target.path == "/v1/comparisons", _handler("_get_comparisons")),
-        Route(lambda target, _: target.path == "/v1/workflow-templates", _handler("_get_workflow_templates")),
-        Route(lambda target, _: target.path == "/v1/workflow-runs", _handler("_get_workflow_runs")),
-        Route(lambda target, _: target.path == "/v1/edit-sessions", _handler("_get_edit_sessions")),
+        Route(
+            lambda target, _: target.path == "/v1/comparisons", _handler("_get_comparisons"),
+            requires=_JOB_SERVICES, invalid="invalid_request", store_error=_COMPARISONS_UNAVAILABLE,
+        ),
+        Route(
+            lambda target, _: target.path == "/v1/workflow-templates", _handler("_get_workflow_templates"),
+            store_error=_TEMPLATE_STORE_ERROR,
+        ),
+        Route(
+            lambda target, _: target.path == "/v1/workflow-runs", _handler("_get_workflow_runs"),
+            requires=_JOB_SERVICES, invalid="invalid_request", store_error=_WORKFLOW_RUNS_UNAVAILABLE,
+        ),
+        Route(
+            lambda target, _: target.path == "/v1/edit-sessions", _handler("_get_edit_sessions"),
+            requires=_JOB_SERVICES, invalid="invalid_request", store_error=_EDIT_SESSIONS_UNAVAILABLE,
+        ),
         Route(lambda target, _: target.path == "/v1/regions/capabilities", _handler("_get_regions_capabilities")),
-        Route(lambda target, _: target.path == "/v1/identity-references", _handler("_get_identity_references")),
+        Route(
+            lambda target, _: target.path == "/v1/identity-references", _handler("_get_identity_references"),
+            requires=_REFERENCE_SERVICES,
+        ),
         Route(lambda target, _: target.path == "/v1/events", _handler("_get_events")),
-        Route(lambda target, _: target.path == "/v1/jobs", _handler("_get_jobs")),
+        Route(lambda target, _: target.path == "/v1/jobs", _handler("_get_jobs"), requires=("submitted_jobs",)),
         Route(lambda target, _: target.path == "/v1/images", _handler("_get_images")),
         Route(lambda target, _: target.path == "/v1/images/resolve", _handler("_get_image_resolve")),
-        Route(lambda _, parts: len(parts) == 4 and parts[:2] == ["v1", "comparisons"] and (parts[3] == "export"), _handler("_get_comparison_export")),
-        Route(lambda _, parts: len(parts) == 3 and parts[:2] == ["v1", "comparisons"], _handler("_get_comparison")),
+        Route(
+            lambda _, parts: len(parts) == 4 and parts[:2] == ["v1", "comparisons"] and (parts[3] == "export"),
+            _handler("_get_comparison_export"),
+            requires=_JOB_SERVICES, store_error=("comparison_store_error", "comparison export is unavailable"),
+        ),
+        Route(
+            lambda _, parts: len(parts) == 3 and parts[:2] == ["v1", "comparisons"], _handler("_get_comparison"),
+            requires=_JOB_SERVICES, store_error=_COMPARISONS_UNAVAILABLE,
+        ),
         Route(lambda _, parts: len(parts) == 5 and parts[:2] == ["v1", "workflow-templates"] and parts[3] == "previews", _handler("_get_workflow_template_preview")),
-        Route(lambda _, parts: len(parts) == 3 and parts[:2] == ["v1", "workflow-runs"], _handler("_get_workflow_run")),
-        Route(lambda _, parts: len(parts) == 3 and parts[:2] == ["v1", "edit-sessions"], _handler("_get_edit_session")),
+        Route(
+            lambda _, parts: len(parts) == 3 and parts[:2] == ["v1", "workflow-runs"], _handler("_get_workflow_run"),
+            requires=_JOB_SERVICES, store_error=_WORKFLOW_RUNS_UNAVAILABLE,
+        ),
+        Route(
+            lambda _, parts: len(parts) == 3 and parts[:2] == ["v1", "edit-sessions"], _handler("_get_edit_session"),
+            requires=_JOB_SERVICES, store_error=_EDIT_SESSIONS_UNAVAILABLE,
+        ),
         Route(lambda _, parts: len(parts) == 4 and parts[:3] == ["v1", "regions", "previews"], _handler("_get_region_preview")),
-        Route(lambda _, parts: len(parts) == 4 and parts[:2] == ["v1", "identity-references"] and (parts[3] == "thumbnail"), _handler("_get_identity_reference_thumbnail")),
-        Route(lambda _, parts: len(parts) == 3 and parts[:2] == ["v1", "identity-references"], _handler("_get_identity_reference")),
-        Route(lambda _, parts: len(parts) == 4 and parts[:2] == ["v1", "jobs"] and (parts[3] == "program"), _handler("_get_job_program")),
-        Route(lambda _, parts: len(parts) == 3 and parts[:2] == ["v1", "jobs"], _handler("_get_job")),
+        Route(
+            lambda _, parts: len(parts) == 4 and parts[:2] == ["v1", "identity-references"] and (parts[3] == "thumbnail"),
+            _handler("_get_identity_reference_thumbnail"), requires=_REFERENCE_SERVICES,
+        ),
+        Route(
+            lambda _, parts: len(parts) == 3 and parts[:2] == ["v1", "identity-references"],
+            _handler("_get_identity_reference"), requires=_REFERENCE_SERVICES,
+        ),
+        Route(
+            lambda _, parts: len(parts) == 4 and parts[:2] == ["v1", "jobs"] and (parts[3] == "program"),
+            _handler("_get_job_program"), requires=_JOB_SERVICES,
+        ),
+        Route(lambda _, parts: len(parts) == 3 and parts[:2] == ["v1", "jobs"], _handler("_get_job"), requires=("submitted_jobs",)),
         Route(lambda _, parts: len(parts) >= 3 and parts[:2] == ["v1", "images"], _handler("_get_image")),
     )
     #: DELETE endpoints in match order.
@@ -736,22 +795,28 @@ class HandlerCore(BaseHTTPRequestHandler):
         Route(
             lambda _, parts: len(parts) == 3 and parts[:2] == ["v1", "comparisons"],
             lambda h, r: h._delete_comparison(parts=r.parts, target=r.target),
+            requires=_JOB_SERVICES, store_error=("comparison_store_error", "comparison could not be deleted"),
         ),
         Route(
             lambda _, parts: len(parts) == 3 and parts[:2] == ["v1", "workflow-runs"],
             lambda h, r: h._delete_workflow_run(parts=r.parts, target=r.target),
+            requires=_JOB_SERVICES, store_error=("workflow_run_store_error", "workflow run could not be deleted"),
         ),
         Route(
             lambda target, parts: len(parts) == 3 and parts[:2] == ["v1", "edit-sessions"] and not target.query,
             lambda h, r: h._delete_edit_session(parts=r.parts),
+            requires=("submitted_jobs",),
+            store_error=("edit_session_store_error", "edit session could not be deleted"),
         ),
         Route(
             lambda target, parts: len(parts) == 4 and parts[:2] == ["v1", "workflow-templates"] and parts[3] == "preview" and not target.query,
             lambda h, r: h._delete_workflow_template_preview(parts=r.parts),
+            store_error=_TEMPLATE_STORE_ERROR,
         ),
         Route(
             lambda target, parts: len(parts) == 3 and parts[:2] == ["v1", "workflow-templates"] and not target.query,
             lambda h, r: h._delete_workflow_template(parts=r.parts),
+            store_error=_TEMPLATE_STORE_ERROR,
         ),
         Route(
             lambda target, parts: len(parts) == 3 and parts[:2] == ["v1", "recipes"] and not target.query,
@@ -759,11 +824,11 @@ class HandlerCore(BaseHTTPRequestHandler):
         ),
         Route(
             lambda target, _: target.path == "/v1/jobs",
-            lambda h, r: h._clear_queued_jobs(r.target.query),
+            lambda h, r: h._clear_queued_jobs(r.target.query), requires=("submitted_jobs",),
         ),
         Route(
             lambda _, parts: len(parts) == 3 and parts[:2] == ["v1", "jobs"],
-            lambda h, r: h._cancel_job(r.parts[2], r.target.query),
+            lambda h, r: h._cancel_job(r.parts[2], r.target.query), requires=("submitted_jobs",),
         ),
         Route(
             lambda target, parts: len(parts) == 4 and parts[:2] == ["v1", "images"] and parts[3] == "favorite" and not target.query,
@@ -779,6 +844,7 @@ class HandlerCore(BaseHTTPRequestHandler):
         Route(
             lambda target, _: target.path == "/v1/defaults",
             lambda h, r: h._put_recipe_or_defaults(is_defaults=True, parts=r.parts, payload=r.body),
+            requires=("job_config",),
         ),
         Route(
             lambda _, parts: len(parts) == 3 and parts[:2] == ["v1", "recipes"],
@@ -787,15 +853,19 @@ class HandlerCore(BaseHTTPRequestHandler):
         Route(
             lambda _, parts: len(parts) == 3 and parts[:2] == ["v1", "workflow-templates"],
             lambda h, r: h._put_workflow_template(parts=r.parts, payload=r.body),
+            store_error=_TEMPLATE_STORE_ERROR,
         ),
         Route(
             lambda _, parts: len(parts) == 3 and parts[:2] == ["v1", "comparisons"],
             lambda h, r: h._put_comparison(parts=r.parts, payload=r.body), requires=_JOB_SERVICES,
+            invalid="invalid_comparison", store_error=_COMPARISONS_UNAVAILABLE,
         ),
         Route(
             lambda _, parts: len(parts) == 4 and parts[:2] == ["v1", "comparisons"] and parts[3] == "review",
             lambda h, r: h._put_comparison_review(parts=r.parts, payload=r.body),
             requires=_JOB_SERVICES, max_bytes=MAX_COMPARISON_REVIEW_REQUEST_BYTES,
+            invalid="invalid_comparison_review",
+            store_error=("comparison_store_error", "comparison review could not be saved"),
         ),
     )
     #: POST endpoints in match order: a route serves only when every
@@ -808,7 +878,10 @@ class HandlerCore(BaseHTTPRequestHandler):
             ),
             requires=_JOB_SERVICES,
         ),
-        Route(lambda target, _: target.path == "/v1/jobs", lambda h, r: h._post_jobs(payload=r.body), requires=("submitted_jobs",)),
+        Route(
+            lambda target, _: target.path == "/v1/jobs", lambda h, r: h._post_jobs(payload=r.body),
+            requires=("submitted_jobs",), store_error=("job_store_error", "submitted-job state is unavailable"),
+        ),
         Route(
             lambda _, parts: len(parts) == 4 and parts[:2] == ["v1", "jobs"] and parts[3] == "promote",
             lambda h, r: h._post_promote(parts=r.parts, payload=r.body),
@@ -820,71 +893,90 @@ class HandlerCore(BaseHTTPRequestHandler):
         Route(
             lambda target, _: target.path == "/v1/comparisons",
             lambda h, r: h._post_comparisons(payload=r.body), requires=_JOB_SERVICES,
+            invalid="invalid_comparison",
+            store_error=("comparison_store_error", "comparison run could not be created"),
         ),
         Route(
             lambda target, _: target.path == "/v1/comparisons/preview",
             lambda h, r: h._post_comparison_preview(payload=r.body), requires=_JOB_SERVICES,
+            invalid="invalid_comparison",
         ),
-        Route(lambda target, _: target.path == "/v1/workflow-templates", lambda h, r: h._post_workflow_templates(payload=r.body)),
+        Route(
+            lambda target, _: target.path == "/v1/workflow-templates",
+            lambda h, r: h._post_workflow_templates(payload=r.body), store_error=_TEMPLATE_STORE_ERROR,
+        ),
         Route(
             lambda _, parts: len(parts) == 4 and parts[:2] == ["v1", "workflow-templates"] and parts[3] == "preview",
             lambda h, r: h._post_workflow_template_preview(parts=r.parts, payload=r.body),
+            store_error=_TEMPLATE_STORE_ERROR,
         ),
         Route(
             lambda target, _: target.path == "/v1/workflow-runs/preview",
             lambda h, r: h._post_workflow_run_preview(payload=r.body), requires=_JOB_SERVICES,
+            invalid="invalid_workflow_run",
         ),
         Route(
             lambda target, _: target.path == "/v1/workflow-runs",
             lambda h, r: h._post_workflow_runs(payload=r.body), requires=_JOB_SERVICES,
+            invalid="invalid_workflow_run",
+            store_error=("workflow_run_store_error", "workflow run could not be created"),
         ),
         Route(
             lambda _, parts: len(parts) == 6 and parts[:2] == ["v1", "workflow-runs"] and parts[3] == "items" and parts[5] == "retry",
             lambda h, r: h._post_workflow_run_item_retry(parts=r.parts, payload=r.body),
-            requires=_JOB_SERVICES,
+            requires=_JOB_SERVICES, invalid="invalid_workflow_run",
+            store_error=("workflow_run_store_error", "workflow item retry could not be enqueued"),
         ),
         Route(
             lambda _, parts: len(parts) == 4 and parts[:2] == ["v1", "workflow-runs"] and parts[3] == "cancel",
             lambda h, r: h._post_workflow_run_cancel(parts=r.parts), requires=_JOB_SERVICES,
+            store_error=("workflow_run_store_error", "workflow run could not be cancelled"),
         ),
         Route(
             lambda _, parts: len(parts) == 4 and parts[:2] == ["v1", "workflow-runs"] and parts[3] == "promote",
             lambda h, r: h._post_workflow_run_promote(parts=r.parts, payload=r.body),
-            requires=_JOB_SERVICES,
+            requires=_JOB_SERVICES, invalid="invalid_workflow_run",
+            store_error=("workflow_run_store_error", "workflow run promotion could not be enqueued"),
         ),
         Route(
             lambda _, parts: len(parts) == 4 and parts[:2] == ["v1", "workflow-runs"] and parts[3] == "retry-failed",
             lambda h, r: h._post_workflow_run_retry_failed(parts=r.parts),
-            requires=_JOB_SERVICES,
+            requires=_JOB_SERVICES, invalid="invalid_workflow_run",
+            store_error=("workflow_run_store_error", "workflow run failed items could not be retried"),
         ),
         Route(
             lambda target, _: target.path == "/v1/edit-sessions",
             lambda h, r: h._post_edit_sessions(payload=r.body),
-            requires=_JOB_SERVICES,
+            requires=_JOB_SERVICES, invalid="invalid_edit_session",
+            store_error=("edit_session_store_error", "edit session could not be created"),
         ),
         Route(
             lambda _, parts: len(parts) == 4 and parts[:2] == ["v1", "edit-sessions"] and parts[3] == "turns",
             lambda h, r: h._post_edit_session_turn(parts=r.parts, payload=r.body),
-            requires=_JOB_SERVICES,
+            requires=_JOB_SERVICES, invalid="invalid_edit_turn",
+            store_error=("edit_session_store_error", "edit turn could not be enqueued"),
         ),
         Route(
             lambda _, parts: len(parts) == 6 and parts[:2] == ["v1", "edit-sessions"] and parts[3] == "turns" and parts[5] == "promote",
             lambda h, r: h._post_edit_session_turn_promote(parts=r.parts, payload=r.body),
-            requires=_JOB_SERVICES,
+            requires=_JOB_SERVICES, invalid="invalid_edit_promote",
+            store_error=("edit_session_store_error", "edit turn promotion could not be enqueued"),
         ),
         Route(
             lambda _, parts: len(parts) == 6 and parts[:2] == ["v1", "edit-sessions"] and parts[3] == "turns" and parts[5] == "retry",
             lambda h, r: h._post_edit_session_turn_retry(parts=r.parts, payload=r.body),
-            requires=_JOB_SERVICES,
+            requires=_JOB_SERVICES, invalid="invalid_edit_turn",
+            store_error=("edit_session_store_error", "edit turn retry could not be enqueued"),
         ),
         Route(
             lambda _, parts: len(parts) == 4 and parts[:2] == ["v1", "workflow-runs"] and parts[3] == "export-references",
             lambda h, r: h._post_workflow_run_export_references(parts=r.parts, payload=r.body),
-            requires=(*_JOB_SERVICES, "identity_references"),
+            requires=(*_JOB_SERVICES, *_REFERENCE_SERVICES), invalid="invalid_workflow_run",
+            store_error=("workflow_run_store_error", "workflow run could not be loaded"),
         ),
         Route(
             lambda target, _: target.path == "/v1/workflow-references/from-images",
-            lambda h, r: h._post_workflow_references_from_images(payload=r.body), requires=("identity_references",),
+            lambda h, r: h._post_workflow_references_from_images(payload=r.body), requires=_REFERENCE_SERVICES,
         ),
         *(
             Route(
@@ -905,7 +997,7 @@ class HandlerCore(BaseHTTPRequestHandler):
                 lambda h, r, edit=edit: h._post_reference_upload(
                     content_type=r.content_type, is_edit_reference=edit, raw=r.body, target=r.target,
                 ),
-                requires=("identity_references",), body="image", max_bytes=MAX_IMAGE_DESCRIPTION_BYTES,
+                requires=_REFERENCE_SERVICES, body="image", max_bytes=MAX_IMAGE_DESCRIPTION_BYTES,
                 query=frozenset({"kind"}) if edit else frozenset(),
             )
             for endpoint, edit in (("/v1/edit-references", True), ("/v1/identity-references", False))
@@ -916,42 +1008,49 @@ class HandlerCore(BaseHTTPRequestHandler):
         target = urlsplit(self.path)
         parts = [part for part in target.path.split("/") if part]
 
+        route = self._route(self._GET_ROUTES, target, parts)
+
         def serve() -> None:
             if self._ui(target.path):
                 return
-            route = next((route for route in self._GET_ROUTES if route.matches(target, parts)), None)
             if route is None:
                 self._no_route(target, parts)
                 return
             route.call(self, Request(target, parts, None, ""))
 
-        self._dispatch(serve, missing_file="image no longer exists")
+        self._dispatch(serve, route, missing_file="image no longer exists")
 
-    def _dispatch(self, serve: Callable[[], None], *, missing_file: str | None = None) -> None:
+    def _dispatch(
+        self, serve: Callable[[], None], route: Route | None, *, missing_file: str | None = None,
+    ) -> None:
         """Run a request, turning domain and store failures into JSON errors
-        the same way for every method; with ``missing_file``, a file that
-        vanished answers 404 with that message. Any other failure answers
-        500 rather than dropping the connection."""
+        the same way for every method, as ``route`` names them; with
+        ``missing_file``, a file that vanished outside a store answers 404
+        with that message. Any other failure answers 500 rather than
+        dropping the connection."""
         self._responded = False
+        store_error = route.store_error if route is not None else None
         try:
             serve()
         except DOMAIN_ERROR_TYPES as exc:
-            self._domain_error(exc)
-        except FileNotFoundError as exc:
-            if missing_file is None:
-                self._server_error("io_error", str(exc), "API request failed")
+            if route is not None and route.invalid is not None and isinstance(exc, INVALID_REQUEST_ERRORS):
+                self._error(HTTPStatus.BAD_REQUEST, route.invalid, str(exc))
             else:
+                self._domain_error(exc)
+        except FileNotFoundError as exc:
+            if store_error is None and missing_file is not None:
                 self._error(HTTPStatus.NOT_FOUND, "image_not_found", missing_file)
+            else:
+                self._server_error(*(store_error or ("io_error", str(exc))), "API request failed")
         except (ConnectionError, TimeoutError):
             # A stalled client: the base handler logs it and closes the
             # connection; writing an error after a partial body would not help.
             raise
         except OSError as exc:
-            self._server_error("io_error", str(exc), "API request failed")
+            self._server_error(*(store_error or ("io_error", str(exc))), "API request failed")
         except (sqlite3.DatabaseError, SubmittedJobSchemaError):
             self._server_error(
-                "job_store_error",
-                "submitted-job state is unavailable",
+                *(store_error or ("job_store_error", "submitted-job state is unavailable")),
                 "submitted-job request failed",
             )
         except Exception:
@@ -960,9 +1059,11 @@ class HandlerCore(BaseHTTPRequestHandler):
             self._server_error("internal_error", "the request failed", "API request failed")
 
     def _no_route(self, target: Any, parts: list[str]) -> None:
-        """404 for a path no method serves, 405 for one another method serves."""
+        """404 for a path no method serves, 405 for one another method
+        serves. An endpoint whose services are not configured does not
+        exist."""
         served = any(
-            route.matches(target, parts)
+            self._configured(route) and route.matches(target, parts)
             for routes in (self._GET_ROUTES, self._POST_ROUTES, self._PUT_ROUTES, self._DELETE_ROUTES)
             for route in routes
         )
@@ -1058,25 +1159,36 @@ class HandlerCore(BaseHTTPRequestHandler):
             return False
         return True
 
+    def _submission_context(
+        self, references_used: bool = True,
+    ) -> tuple[AbstractContextManager[Any], Callable[[str], os.PathLike] | None]:
+        """The guard that keeps a submission's uploaded references from being
+        pruned until its jobs are queued (only when it uses references), and
+        the resolver of reference IDs; neither without a reference store."""
+        if self.identity_references is None:
+            return nullcontext(), None
+        guard = self.identity_references.submission_guard() if references_used else nullcontext()
+        return guard, self.identity_references.resolve
+
     def do_DELETE(self) -> None:
         if not self._accepts_mutation():
             return
         target = urlsplit(self.path)
         parts = [part for part in target.path.split("/") if part]
-        route = next((route for route in self._DELETE_ROUTES if route.matches(target, parts)), None)
+        route = self._route(self._DELETE_ROUTES, target, parts)
         if route is None:
             self._no_route(target, parts)
             return
-        self._dispatch(lambda: route.call(self, Request(target, parts, None, "")))
+        self._dispatch(lambda: route.call(self, Request(target, parts, None, "")), route)
+
+    def _configured(self, route: Route) -> bool:
+        """Whether every service ``route`` needs is configured."""
+        return all(getattr(self, service) is not None for service in route.requires)
 
     def _route(self, routes: tuple[Route, ...], target: Any, parts: list[str]) -> Route | None:
         """The first of ``routes`` serving ``target`` whose services are configured."""
         return next(
-            (
-                route for route in routes
-                if route.matches(target, parts)
-                and all(getattr(self, service) is not None for service in route.requires)
-            ),
+            (route for route in routes if route.matches(target, parts) and self._configured(route)),
             None,
         )
 
@@ -1191,7 +1303,7 @@ class HandlerCore(BaseHTTPRequestHandler):
                 return
             # A stored image carries no request body, so this route
             # skips the upload machinery below entirely.
-            self._dispatch(lambda: self._describe_catalog_image(parts[2], target.query))
+            self._dispatch(lambda: self._describe_catalog_image(parts[2], target.query), None)
             return
         route = self._route(self._POST_ROUTES, target, parts)
         if route is None:
@@ -1200,7 +1312,7 @@ class HandlerCore(BaseHTTPRequestHandler):
         request = self._read_route_body(route, target, parts)
         if request is None:
             return
-        self._dispatch(lambda: route.call(self, request))
+        self._dispatch(lambda: route.call(self, request), route)
 
     def do_PUT(self) -> None:
         if not self._accepts_mutation():
@@ -1213,7 +1325,7 @@ class HandlerCore(BaseHTTPRequestHandler):
             and parts[3] == "favorite"
             and not target.query
         ):
-            self._dispatch(lambda: self._set_favorite(parts[2], True))
+            self._dispatch(lambda: self._set_favorite(parts[2], True), None)
             return
         route = self._route(self._PUT_ROUTES, target, parts)
         if route is None:
@@ -1222,7 +1334,7 @@ class HandlerCore(BaseHTTPRequestHandler):
         request = self._read_route_body(route, target, parts)
         if request is None:
             return
-        self._dispatch(lambda: route.call(self, request))
+        self._dispatch(lambda: route.call(self, request), route)
 
     def _method_not_allowed(self) -> None:
         self._error(
@@ -1278,34 +1390,8 @@ class HttpApiServer:
         self.workflow_templates = workflow_templates or WorkflowTemplateStore(
             catalog.thumbnail_root.parent
         )
-        if (
-            workflow_run_store is not None
-            and submitted_jobs is not None
-            and workflow_run_store.path != submitted_jobs.path.resolve()
-        ):
-            raise ValueError(
-                "workflow run store and submitted jobs must share a database"
-            )
-        self.workflow_runs = workflow_run_store or WorkflowRunStore(
-            catalog.thumbnail_root.parent,
-            database_path=(
-                submitted_jobs.path if submitted_jobs is not None else None
-            ),
-        )
-        if (
-            edit_session_store is not None
-            and submitted_jobs is not None
-            and edit_session_store.path != submitted_jobs.path.resolve()
-        ):
-            raise ValueError(
-                "edit session store and submitted jobs must share a database"
-            )
-        self.edit_sessions = edit_session_store or EditSessionStore(
-            catalog.thumbnail_root.parent,
-            database_path=(
-                submitted_jobs.path if submitted_jobs is not None else None
-            ),
-        )
+        self.workflow_runs = self._run_store(workflow_run_store, WorkflowRunStore, "workflow run")
+        self.edit_sessions = self._run_store(edit_session_store, EditSessionStore, "edit session")
         self.identity_references = (
             identity_references
             if identity_references is not None
@@ -1331,20 +1417,7 @@ class HttpApiServer:
             ),
             initial_config=job_config,
         )
-        if (
-            comparison_store is not None
-            and submitted_jobs is not None
-            and comparison_store.path != submitted_jobs.path.resolve()
-        ):
-            raise ValueError(
-                "comparison store and submitted jobs must share a database"
-            )
-        self.comparisons = comparison_store or ComparisonStore(
-            catalog.thumbnail_root.parent,
-            database_path=(
-                submitted_jobs.path if submitted_jobs is not None else None
-            ),
-        )
+        self.comparisons = self._run_store(comparison_store, ComparisonStore, "comparison")
         self.config_path = (
             Path(config_path).expanduser()
             if config_path is not None
@@ -1358,7 +1431,8 @@ class HttpApiServer:
         self._comparison_options_cache = _ModelLibraryCache(
             lambda cfg: comparison_options(cfg),
         )
-        self._comparison_delete_lock = threading.Lock()
+        # Serializes deleting a run with deleting its output folder.
+        self._run_delete_lock = threading.Lock()
         if self.job_config is not None:
             self.job_config._generation_defaults_lock = self._defaults_lock
             self.recipes.initialize(
@@ -1399,6 +1473,18 @@ class HttpApiServer:
             max_subscribers=max_event_streams,
             initial_sequence=time.time_ns() // 1_000,
         )
+
+    def _run_store(self, store: RunStore | None, kind: type[RunStore], label: str) -> RunStore:
+        """``store``, which must share the submitted jobs' database so a run
+        and its jobs commit together, or a new ``kind`` store there."""
+        if store is None:
+            return kind(
+                self.catalog.thumbnail_root.parent,
+                database_path=self.submitted_jobs.path if self.submitted_jobs is not None else None,
+            )
+        if self.submitted_jobs is not None and store.path != self.submitted_jobs.path.resolve():
+            raise ValueError(f"{label} store and submitted jobs must share a database")
+        return store
 
     @property
     def address(self) -> tuple[str, int]:
@@ -1455,19 +1541,7 @@ class HttpApiServer:
                         daemon=True,
                     ).start()
         except BaseException:
-            self.status.set_observer(None)
-            if self.submitted_jobs is not None:
-                self.submitted_jobs.set_change_callback(None)
-            self.events.close()
-            if self._server is not None:
-                if self._thread is not None and self._thread.is_alive():
-                    self._server.shutdown()
-                self._server.server_close()
-            if self._thread is not None and self._thread.is_alive():
-                self._thread.join(timeout=5)
-            self._server = None
-            self._thread = None
-            sys.setswitchinterval(self._switch_interval)
+            self._shutdown()
             raise
         host, port = self.address
         display_host = f"[{host}]" if ":" in host else host
@@ -1509,8 +1583,6 @@ class HttpApiServer:
                 if store is not None and store.mark_cancelled(job.job_id, job.output_subdir):
                     break
         self.events.publish("jobs", payload)
-        if event in {"succeeded", "failed", "cancelled"}:
-            self._prune_comparison_runs()
 
     def _select_default_recipe(
         self,
@@ -1650,12 +1722,16 @@ class HttpApiServer:
     def _comparison_options_for(self, cfg: WorkflowConfig) -> dict[str, Any]:
         return self._comparison_options_cache.get(cfg)
 
+    def config_snapshot(self) -> WorkflowConfig:
+        """A copy of the live generation configuration; the copy is taken
+        under the defaults lock, so a recipe update never tears it."""
+        return self.job_config.snapshot()
+
     def _warm_composer_options(self) -> None:
         """Build the Studio's and the comparison view's options before the
         first request asks for them."""
         try:
-            with self._defaults_lock:
-                snapshot = self.job_config.snapshot()
+            snapshot = self.config_snapshot()
             self._composer_options_for(snapshot)
             if self.submitted_jobs is not None:
                 self._comparison_options_for(snapshot)
@@ -1694,13 +1770,17 @@ class HttpApiServer:
         run: dict[str, Any],
         *,
         include_cases: bool,
+        review: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
+        """``run`` summarized; with ``include_cases``, its variants with
+        their jobs. A listing passes each run's ``review``, read at once."""
+        job_ids = self.comparisons.job_ids(run)
         return summarize_comparison_run(
             run,
-            self._jobs_by_id(variant["job_id"] for case in run["cases"] for variant in case["variants"]),
+            self._jobs_by_id(job_ids),
             image_lookup=self._catalog_image,
-            review=self.comparisons.get_review_for_run(run),
-            include_cases=include_cases,
+            review=review if review is not None else self.comparisons.reviews([run["id"]])[run["id"]],
+            jobs_json=self.submitted_jobs.get_many_json(job_ids) if include_cases else None,
         )
 
     def _workflow_run_payload(
@@ -1709,13 +1789,9 @@ class HttpApiServer:
         *,
         include_items: bool,
     ) -> dict[str, Any]:
-        job_ids: list[str | None] = []
-        for item in run["items"]:
-            job_ids.append(item.get("job_id"))
-            job_ids.extend(item.get("promote_job_ids") or ())
         return summarize_workflow_run(
             run,
-            self._jobs_by_id(job_ids),
+            self._jobs_by_id(self.workflow_runs.job_ids(run)),
             include_items=include_items,
             image_lookup=self._catalog_image if include_items else None,
         )
@@ -1726,13 +1802,9 @@ class HttpApiServer:
         *,
         include_turns: bool,
     ) -> dict[str, Any]:
-        job_ids: list[str | None] = []
-        for turn in session.get("turns") or ():
-            job_ids.append(turn.get("job_id"))
-            job_ids.extend(turn.get("promote_job_ids") or ())
         return summarize_edit_session(
             session,
-            self._jobs_by_id(job_ids),
+            self._jobs_by_id(self.edit_sessions.job_ids(session)),
             include_turns=include_turns,
             image_lookup=self._catalog_image,
         )
@@ -1769,52 +1841,69 @@ class HttpApiServer:
         shutil.rmtree(run_directory)
         return True
 
-    def _prune_runs(self, store: RunStore) -> None:
+    def _delete_run(
+        self,
+        store: RunStore,
+        run_id: str,
+        *,
+        cancel_queued: bool,
+        after_delete: Callable[[str], bool] | None = None,
+    ) -> bool:
+        """Delete ``run_id`` from ``store``, then ``after_delete`` its output
+        (True when that changed the catalog). With ``cancel_queued`` its
+        queued jobs are cancelled first, so none renders into a run that is
+        gone; otherwise a run with queued or running jobs stays, and this
+        returns False."""
+        with self._run_delete_lock:
+            if cancel_queued:
+                store.cancel_queued(run_id, self.submitted_jobs)
+                store.delete(run_id)
+            else:
+                store.get(run_id)
+                if store.delete_idle(run_id) is None:
+                    return False
+            if after_delete is not None and after_delete(run_id):
+                self.catalog.invalidate()
+        return True
+
+    def _prune_runs(self, store: RunStore, after_delete: Callable[[str], bool] | None = None) -> None:
         """Drop the oldest runs of ``store`` beyond its retained count once
-        their jobs have left the queue; their images stay in the gallery."""
+        their jobs have left the queue, then ``after_delete`` each one's
+        output (True when that changed the catalog)."""
         if self.submitted_jobs is None:
             return
         try:
-            for run_id in store.retention_candidates(self.submitted_jobs.active_job_ids()):
-                store.delete_idle(run_id)
+            candidates = store.retention_candidates(self.submitted_jobs.active_job_ids())
         except (OSError, sqlite3.DatabaseError):
-            logger.exception("%s retention cleanup failed", store.label)
+            logger.exception("%s retention scan failed", store.label)
+            return
+        catalog_changed = False
+        for run_id in candidates:
+            try:
+                with self._run_delete_lock:
+                    if store.delete_idle(run_id) is None:
+                        continue
+                    if after_delete is not None:
+                        catalog_changed = after_delete(run_id) or catalog_changed
+            except (OSError, sqlite3.DatabaseError):
+                logger.exception("%s retention cleanup failed for %s", store.label, run_id)
+        if catalog_changed:
+            self.catalog.invalidate()
 
     def _prune_workflow_runs(self) -> None:
+        """Workflow runs beyond the retained count go; their images stay in
+        the gallery."""
         self._prune_runs(self.workflow_runs)
 
     def _prune_edit_sessions(self) -> None:
         self._prune_runs(self.edit_sessions)
 
     def _prune_comparison_runs(self) -> None:
-        if self.submitted_jobs is None or self.job_config is None:
-            return
-        try:
-            candidates = self.comparisons.retention_candidates(
-                self.submitted_jobs.active_job_ids()
-            )
-        except (OSError, sqlite3.DatabaseError):
-            logger.exception("comparison retention scan failed")
-            return
-        catalog_changed = False
-        for run_id in candidates:
-            try:
-                with self._comparison_delete_lock:
-                    if self.comparisons.delete_idle(run_id) is None:
-                        continue
-                    catalog_changed = (
-                        self._delete_comparison_output(run_id)
-                        or catalog_changed
-                    )
-            except ComparisonNotFoundError:
-                continue
-            except (OSError, sqlite3.DatabaseError):
-                logger.exception(
-                    "comparison retention cleanup failed for %s",
-                    run_id,
-                )
-        if catalog_changed:
-            self.catalog.invalidate()
+        """Comparison runs beyond the retained count go with their images.
+        Pruned when a comparison is created, the queue is cleared and at
+        startup."""
+        if self.job_config is not None:
+            self._prune_runs(self.comparisons, self._delete_comparison_output)
 
     def _backfill_thumbnails(self) -> None:
         try:
@@ -1825,14 +1914,19 @@ class HttpApiServer:
     def __exit__(self, *_exc: object) -> None:
         self.catalog.close()
         self.status.stopping()
+        self._shutdown()
+
+    def _shutdown(self) -> None:
+        """Stop serving and publishing, whether or not serving started."""
         self.status.set_observer(None)
         if self.submitted_jobs is not None:
             self.submitted_jobs.set_change_callback(None)
         self.events.close()
         if self._server is not None:
-            self._server.shutdown()
+            if self._thread is not None and self._thread.is_alive():
+                self._server.shutdown()
             self._server.server_close()
-        if self._thread is not None:
+        if self._thread is not None and self._thread.is_alive():
             self._thread.join(timeout=5)
         self._server = None
         self._thread = None
@@ -1869,14 +1963,25 @@ DOMAIN_ERRORS: tuple[tuple[type[Exception], HTTPStatus, str, Callable[[Exception
     (ProtectedWorkflowTemplateError, HTTPStatus.CONFLICT, "protected_workflow_template", str),
     (InvalidWorkflowTemplateRequest, HTTPStatus.BAD_REQUEST, "invalid_workflow_template", str),
     (WorkflowRunNotFoundError, HTTPStatus.NOT_FOUND, "workflow_run_not_found", _lookup_key),
+    (InvalidWorkflowRunRequest, HTTPStatus.BAD_REQUEST, "invalid_workflow_run", str),
     (EditSessionNotFoundError, HTTPStatus.NOT_FOUND, "edit_session_not_found", _lookup_key),
     (InvalidEditSessionRequest, HTTPStatus.BAD_REQUEST, "invalid_edit_session", str),
     (ComparisonNotFoundError, HTTPStatus.NOT_FOUND, "comparison_not_found", _lookup_key),
     (ComparisonReviewConflictError, HTTPStatus.CONFLICT, "comparison_review_conflict", str),
+    (InvalidComparisonRequest, HTTPStatus.BAD_REQUEST, "invalid_comparison", str),
+    (InvalidIdentityReference, HTTPStatus.BAD_REQUEST, "invalid_identity_reference", str),
     (MemoryAdmissionError, HTTPStatus.SERVICE_UNAVAILABLE, "insufficient_vram", str),
     (SubscriberLimitError, HTTPStatus.SERVICE_UNAVAILABLE, "too_many_streams", str),
 )
 DOMAIN_ERROR_TYPES = tuple(entry[0] for entry in DOMAIN_ERRORS)
+#: The invalid requests a route with its own ``invalid`` code answers with it.
+INVALID_REQUEST_ERRORS = (
+    InvalidJobRequest,
+    InvalidIdentityReference,
+    InvalidWorkflowRunRequest,
+    InvalidEditSessionRequest,
+    InvalidComparisonRequest,
+)
 
 
 class ApiRequestHandler(

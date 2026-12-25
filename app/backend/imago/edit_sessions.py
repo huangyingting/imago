@@ -14,9 +14,7 @@ exclusively from registered :class:`BackendDescriptor` declarations.
 from __future__ import annotations
 
 import functools
-import re
 import secrets
-import sqlite3
 import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Iterable, Mapping, Sequence
@@ -27,13 +25,12 @@ from .backends.base import BackendDescriptor, ReferenceMode
 
 from .bundles import descriptor_for_model
 from .prompt_tokens import render_prompt_tokens
-from .fields import bool_field, int_field, text_field, utc_now
+from .fields import bool_field, int_field, reference_id_field, text_field, utc_now
 from .image_output import ALPHA_OUTPUT_FORMAT
 from .image_quality import analyze_image_quality
-from .jobs import JobNotFoundError, SubmittedJob, SubmittedJobQueue
+from .jobs import JobNotFoundError, SubmittedJob, SubmittedJobQueue, promotion_request
 from .limits import (
     DEFAULT_EDIT_RESOLUTION,
-    ID_PATTERN,
     MAX_EDIT_RESOLUTION,
     MAX_PROMPT_LENGTH,
     MAX_SEED as MAX_JOB_SEED,
@@ -41,7 +38,7 @@ from .limits import (
 )
 from .metadata import read_generation_manifest
 from .output_paths import EDIT_OUTPUT_DIRECTORY
-from .run_store import RunStore
+from .run_store import EntryRunStore, entry_view
 from .snapback import describe_mask_region
 from .validation import REFERENCE_RESOLUTION_MULTIPLE, reference_mode_available
 
@@ -63,8 +60,6 @@ MAX_EDIT_BASE_SIDE = 2048
 #: Maximum lineage hops walked when searching for a pre-upscale draft PNG.
 _MAX_RECOVERY_HOPS = 4
 
-_REF_ID_PATTERN = re.compile(ID_PATTERN)
-
 
 class InvalidEditSessionRequest(ValueError):
     """Raised when an edit-session create, turn, or promote request is invalid."""
@@ -79,11 +74,7 @@ _bool = functools.partial(bool_field, error=InvalidEditSessionRequest)
 _int = functools.partial(int_field, error=InvalidEditSessionRequest)
 
 
-def _validate_ref_id(value: object, field: str) -> str:
-    ref_id = _text(value, field, 64)
-    if not _REF_ID_PATTERN.fullmatch(ref_id):
-        raise InvalidEditSessionRequest(f"{field} must be a valid reference ID")
-    return ref_id
+_reference_id = functools.partial(reference_id_field, error=InvalidEditSessionRequest)
 
 
 def _image_dimensions(path: Path) -> tuple[int, int]:
@@ -385,7 +376,7 @@ def create_edit_session(
             )
             source_quality = dict(stored.quality) if stored.quality is not None else None
     else:
-        source_ref_id = _validate_ref_id(raw_ref_id, "source_reference_id")
+        source_ref_id = _reference_id(raw_ref_id, "source_reference_id")
         ref_path = identity_references.resolve(source_ref_id)
         original_width, original_height = _image_dimensions(ref_path)
         if max(original_width, original_height) > MAX_EDIT_BASE_SIDE:
@@ -515,6 +506,8 @@ def submit_edit_turn(
 
     # Resolve input canvas: original session source OR parent turn's base output.
     parent_idx: int | None = None
+    # The parent's base output, newly stored as a reference for later turns.
+    parent_result_reference_id: str | None = None
     if parent_turn_id is None:
         input_ref_id = str(session["source_reference_id"])
         try:
@@ -558,15 +551,14 @@ def submit_edit_turn(
                 raise InvalidEditSessionRequest("parent turn image is no longer on disk")
             stored = identity_references.put_file(output_path, "source", max_side=MAX_EDIT_BASE_SIDE)
             input_ref_id = stored.reference_id
-            parent["result_reference_id"] = input_ref_id
-            turns[parent_idx] = parent
+            parent_result_reference_id = input_ref_id
 
     raw_extra = payload.get("extra_reference_ids") or []
     if not isinstance(raw_extra, list):
         raise InvalidEditSessionRequest("extra_reference_ids must be a list")
     extra_ref_ids: list[str] = []
     for idx, item in enumerate(raw_extra):
-        ref_id = _validate_ref_id(item, f"extra_reference_ids[{idx}]")
+        ref_id = _reference_id(item, f"extra_reference_ids[{idx}]")
         if ref_id == input_ref_id or ref_id in extra_ref_ids:
             continue
         identity_references.resolve(ref_id)
@@ -580,7 +572,7 @@ def submit_edit_turn(
     composite_mask_id: str | None = None
     raw_mask = payload.get("mask_reference_id")
     if raw_mask is not None and str(raw_mask).strip():
-        mask_reference_id = _validate_ref_id(raw_mask, "mask_reference_id")
+        mask_reference_id = _reference_id(raw_mask, "mask_reference_id")
         mask_path = identity_references.resolve(mask_reference_id)
         native_mask_role = next((r for r in ref_mode.roles if r.mask), None)
         if native_mask_role is not None:
@@ -689,36 +681,32 @@ def submit_edit_turn(
         "created_at": utc_now(),
     }
 
-    updated_session: dict[str, Any] | None = None
-
-    def persist_turn(
-        staged: Sequence[SubmittedJob],
-        transaction: sqlite3.Connection,
-    ) -> None:
-        nonlocal updated_session
+    def appended(current: dict[str, Any] | None, staged: Sequence[SubmittedJob]) -> dict[str, Any]:
+        turns = [dict(t) for t in current["turns"]]
+        if len(turns) >= MAX_TURNS_PER_SESSION:
+            raise InvalidEditSessionRequest(
+                f"edit session reached the limit of {MAX_TURNS_PER_SESSION} turns"
+            )
+        if parent_result_reference_id is not None:
+            for turn in turns:
+                if turn.get("id") == parent_turn_id:
+                    turn["result_reference_id"] = parent_result_reference_id
+        turn_record["index"] = len(turns)
         turn_record["job_id"] = staged[0].job_id
-        turns.append(turn_record)
-        updated_session = sessions.update(
-            {
-                **session,
-                "updated_at": utc_now(),
-                "model": model,
-                "mode": ref_mode.id,
-                "reference_resolution": reference_resolution,
-                "toggles": toggles,
-                "turns": turns,
-            },
-            connection=transaction,
-        )
+        return {
+            **current,
+            "updated_at": utc_now(),
+            "model": model,
+            "mode": ref_mode.id,
+            "reference_resolution": reference_resolution,
+            "toggles": toggles,
+            "turns": [*turns, turn_record],
+        }
 
-    submitted_jobs.submit_many(
-        [job_request],
-        base_config,
-        identity_resolver=identity_references.resolve,
-        before_commit=persist_turn,
+    updated_session, _jobs = sessions.submit(
+        submitted_jobs, [job_request], base_config,
+        run_id=session_id, mutate=appended, identity_resolver=identity_references.resolve,
     )
-    if updated_session is None:
-        raise RuntimeError("edit turn was not persisted")
     return updated_session, turn_record
 
 
@@ -743,11 +731,9 @@ def promote_edit_turn(
         )
 
     session = sessions.get(session_id)
-    turns = [dict(t) for t in session["turns"]]
-    turn_idx = next((i for i, t in enumerate(turns) if t.get("id") == turn_id), None)
-    if turn_idx is None:
+    turn = next((t for t in session["turns"] if t.get("id") == turn_id), None)
+    if turn is None:
         raise EditSessionNotFoundError(f"edit turn not found: {turn_id}")
-    turn = turns[turn_idx]
 
     job_id = turn.get("job_id")
     if not isinstance(job_id, str):
@@ -756,51 +742,21 @@ def promote_edit_turn(
         original = submitted_jobs.get(job_id)
     except JobNotFoundError:
         raise InvalidEditSessionRequest("turn job is no longer available") from None
-    if (
-        original.state != "succeeded"
-        or not original.config_snapshot
-        or not original.config_snapshot.get("draft")
-    ):
-        raise InvalidEditSessionRequest(
-            "promotion requires a succeeded draft turn"
-        )
-
-    req: dict[str, Any] = {
-        "prompt": original.prompt,
-        "promote": original.job_id,
-        "params": {"seed": original.config_snapshot["seed"]},
-        "output": {"subdir": str(session["output_subdir"])},
-    }
-    if "enhancement" in payload and payload["enhancement"] is not None:
-        req["enhancement"] = payload["enhancement"]
-
-    updated_session: dict[str, Any] | None = None
-    promoted_job: SubmittedJob | None = None
-
-    def persist_promotion(
-        staged: Sequence[SubmittedJob],
-        transaction: sqlite3.Connection,
-    ) -> None:
-        nonlocal updated_session, promoted_job
-        promoted_job = staged[0]
-        turn["promote_job_ids"] = [
-            *turn["promote_job_ids"],
-            promoted_job.job_id,
-        ]
-        turns[turn_idx] = turn
-        updated_session = sessions.update(
-            {**session, "updated_at": utc_now(), "turns": turns},
-            connection=transaction,
-        )
-
-    submitted_jobs.submit_many(
-        [req],
-        base_config,
-        before_commit=persist_promotion,
+    req = promotion_request(
+        original, subdir=str(session["output_subdir"]), enhancement=payload.get("enhancement"),
     )
-    if updated_session is None or promoted_job is None:
-        raise RuntimeError("edit turn promotion was not persisted")
-    return updated_session, promoted_job
+
+    def promoted(current: dict[str, Any] | None, staged: Sequence[SubmittedJob]) -> dict[str, Any]:
+        turns = [
+            {**t, "promote_job_ids": [*t["promote_job_ids"], staged[0].job_id]} if t.get("id") == turn_id else t
+            for t in current["turns"]
+        ]
+        return {**current, "updated_at": utc_now(), "turns": turns}
+
+    updated_session, staged = sessions.submit(
+        submitted_jobs, [req], base_config, run_id=session_id, mutate=promoted,
+    )
+    return updated_session, staged[0]
 
 
 def retry_edit_turn(
@@ -901,62 +857,16 @@ def summarize_edit_session(
     latest_image: dict[str, Any] | None = None
 
     for turn in raw_turns:
-        job_id = turn.get("job_id")
-        job = jobs_by_id.get(job_id) if isinstance(job_id, str) else None
-        if job is None:
-            state = "cancelled" if turn.get("cancelled") else "missing"
-            result_paths: list[str] = []
-            error = None
-            finished_at = None
-        else:
-            state = job.state
-            result_paths = list(job.result_paths)
-            error = job.error
-            finished_at = job.finished_at
-
+        view = entry_view(turn, jobs_by_id, image_lookup, draft=turn["draft"])
+        state = view["state"]
         if state in {"queued", "running"}:
             active_count += 1
         elif state == "succeeded":
             succeeded_count += 1
-
-        outputs = []
-        for path in result_paths:
-            record = image_lookup(path) if image_lookup is not None else None
-            outputs.append(
-                {
-                    "path": path,
-                    **({"image": record} if record is not None else {}),
-                }
-            )
-            if record is not None:
-                latest_image = record
-
-        promoted_jobs = []
-        for p_id in turn["promote_job_ids"]:
-            pjob = jobs_by_id.get(p_id) if isinstance(p_id, str) else None
-            if pjob is None:
-                continue
-            if pjob.state in {"queued", "running"}:
-                active_count += 1
-            p_outputs = []
-            for p_path in pjob.result_paths:
-                p_record = image_lookup(p_path) if image_lookup is not None else None
-                p_outputs.append(
-                    {
-                        "path": p_path,
-                        **({"image": p_record} if p_record is not None else {}),
-                    }
-                )
-            promoted_jobs.append(
-                {
-                    "job_id": pjob.job_id,
-                    "state": pjob.state,
-                    "error": pjob.error,
-                    "created_at": pjob.created_at,
-                    "finished_at": pjob.finished_at,
-                    "outputs": p_outputs,
-                }
-            )
+        active_count += sum(job["state"] in {"queued", "running"} for job in view["promoted_jobs"])
+        for output in view["outputs"]:
+            if "image" in output:
+                latest_image = output["image"]
 
         if include_turns:
             hydrated_turns.append(
@@ -974,22 +884,18 @@ def summarize_edit_session(
                     "steps": turn["steps"],
                     "seed": turn["seed"],
                     "toggles": turn["toggles"],
-                    "draft": (
-                        bool(job.config_snapshot.get("draft"))
-                        if job is not None and isinstance(job.config_snapshot, Mapping)
-                        else turn["draft"]
-                    ),
+                    "draft": view["draft"],
                     "input_reference_id": turn["input_reference_id"],
                     "extra_reference_ids": list(turn["extra_reference_ids"]),
                     "mask_reference_id": turn.get("mask_reference_id"),
                     "result_reference_id": turn["result_reference_id"],
-                    "job_id": job_id,
+                    "job_id": turn.get("job_id"),
                     "state": state,
-                    "error": error,
+                    "error": view["error"],
                     "created_at": turn["created_at"],
-                    "finished_at": finished_at,
-                    "outputs": outputs,
-                    "promoted_jobs": promoted_jobs,
+                    "finished_at": view["finished_at"],
+                    "outputs": view["outputs"],
+                    "promoted_jobs": view["promoted_jobs"],
                 }
             )
 
@@ -1027,7 +933,7 @@ def summarize_edit_session(
     return payload
 
 
-class EditSessionStore(RunStore):
+class EditSessionStore(EntryRunStore):
     """Conversational edit sessions stored transactionally alongside jobs."""
 
     table = "edit_sessions"

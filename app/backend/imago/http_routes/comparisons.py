@@ -3,13 +3,10 @@
 from __future__ import annotations
 
 import json
-import sqlite3
 from http import HTTPStatus
 from typing import Any
 
 from ..comparisons import (
-    ComparisonNotFoundError,
-    ComparisonReviewConflictError,
     InvalidComparisonRequest,
     attach_job_ids,
     plan_comparison,
@@ -21,31 +18,16 @@ from ..comparison_runs import (
     comparison_review_summary,
 )
 from ..image_catalog import InvalidImageRequest
-from ..jobs import JobNotFoundError
-from ..job_requests import InvalidJobRequest, SubmittedJobSchemaError
-from . import requires
 
 
 class ComparisonRoutes:
     """Model and LoRA comparison runs."""
 
-    @requires("submitted_jobs", "job_config")
     def _get_comparisons(self, target: Any, parts: list[str]) -> None:
         limit = self._limit(self._query(target.query, {"limit"}), 20)
-        try:
-            runs = self.comparisons.list_recent(limit)
-            with self.api._defaults_lock:
-                snapshot = self.job_config.snapshot()
-            options = self.api._comparison_options_for(snapshot)
-        except InvalidComparisonRequest as exc:
-            raise InvalidImageRequest(str(exc)) from exc
-        except (OSError, sqlite3.DatabaseError):
-            self._server_error(
-                "comparison_store_error",
-                "comparison history is unavailable",
-                "comparison listing failed",
-            )
-            return
+        runs = self.comparisons.list_recent(limit)
+        options = self.api._comparison_options_for(self.api.config_snapshot())
+        reviews = self.comparisons.reviews([run["id"] for run in runs])
         self._json(
             HTTPStatus.OK,
             {
@@ -54,14 +36,13 @@ class ComparisonRoutes:
                     self.api._comparison_run_payload(
                         run,
                         include_cases=False,
+                        review=reviews[run["id"]],
                     )
                     for run in runs
                 ],
             },
         )
-        return
 
-    @requires("submitted_jobs", "job_config")
     def _get_comparison_export(self, target: Any, parts: list[str]) -> None:
         query = self._query(target.query, {"format"})
         export_format = query.get("format")
@@ -70,19 +51,11 @@ class ComparisonRoutes:
                 "comparison export format must be json or "
                 "markdown"
             )
-        try:
-            run = self.comparisons.get(parts[2])
-            payload = self.api._comparison_run_payload(
-                run,
-                include_cases=True,
-            )
-        except (OSError, sqlite3.DatabaseError):
-            self._server_error(
-                "comparison_store_error",
-                "comparison export is unavailable",
-                "comparison export failed",
-            )
-            return
+        run = self.comparisons.get(parts[2])
+        payload = self.api._comparison_run_payload(
+            run,
+            include_cases=True,
+        )
         review = payload.pop("review")
         payload.pop("review_summary", None)
         if export_format == "json":
@@ -111,23 +84,13 @@ class ComparisonRoutes:
             ),
         )
         self.wfile.write(raw)
-        return
 
-    @requires("submitted_jobs", "job_config")
     def _get_comparison(self, target: Any, parts: list[str]) -> None:
         if target.query:
             raise InvalidImageRequest(
                 "comparison detail does not accept query parameters"
             )
-        try:
-            run = self.comparisons.get(parts[2])
-        except (OSError, sqlite3.DatabaseError):
-            self._server_error(
-                "comparison_store_error",
-                "comparison history is unavailable",
-                "comparison lookup failed",
-            )
-            return
+        run = self.comparisons.get(parts[2])
         self._json(
             HTTPStatus.OK,
             {
@@ -137,59 +100,17 @@ class ComparisonRoutes:
                 )
             },
         )
-        return
 
     def _post_comparisons(self, payload: Any) -> None:
-        run: dict[str, Any] | None = None
-        try:
-            with self.api._defaults_lock:
-                plan, requests = plan_comparison(
-                    payload,
-                    self.job_config,
-                )
-
-                def persist_plan(
-                    staged: Any,
-                    transaction: sqlite3.Connection,
-                ) -> None:
-                    nonlocal run
-                    run = self.comparisons.create(
-                        attach_job_ids(
-                            plan,
-                            [job.job_id for job in staged],
-                        ),
-                        connection=transaction,
-                    )
-
-                self.submitted_jobs.submit_many(
-                    requests,
-                    self.job_config,
-                    before_commit=persist_plan,
-                    allow_reserved_output=True,
-                    allow_comparison_trigger_omissions=True,
-                )
-        except (InvalidComparisonRequest, InvalidJobRequest) as exc:
-            self._error(
-                HTTPStatus.BAD_REQUEST,
-                "invalid_comparison",
-                str(exc),
-            )
-            return
-        except (
-            OSError,
-            sqlite3.DatabaseError,
-            SubmittedJobSchemaError,
-        ):
-            self._server_error(
-                "comparison_store_error",
-                "comparison run could not be created",
-                "comparison creation failed",
-            )
-            return
-        if run is None:
-            raise RuntimeError(
-                "comparison plan was not persisted"
-            )
+        base_config = self.api.config_snapshot()
+        plan, requests = plan_comparison(payload, base_config)
+        run, _jobs = self.comparisons.submit(
+            self.submitted_jobs, requests, base_config,
+            run_id=None,
+            mutate=lambda _run, staged: attach_job_ids(plan, [job.job_id for job in staged]),
+            allow_reserved_output=True,
+            allow_comparison_trigger_omissions=True,
+        )
         self.api._prune_comparison_runs()
         self._json(
             HTTPStatus.ACCEPTED,
@@ -200,110 +121,50 @@ class ComparisonRoutes:
                 )
             },
         )
-        return
 
     def _post_comparison_preview(self, payload: Any) -> None:
-        try:
-            with self.api._defaults_lock:
-                preview = preview_comparison(payload, self.job_config)
-        except (InvalidComparisonRequest, InvalidJobRequest) as exc:
-            self._error(
-                HTTPStatus.BAD_REQUEST,
-                "invalid_comparison",
-                str(exc),
-            )
-            return
+        preview = preview_comparison(payload, self.api.config_snapshot())
         self._json(
             HTTPStatus.OK,
             {"preview": preview},
         )
-        return
 
     def _put_comparison_review(self, parts: Any, payload: Any) -> None:
-        try:
-            run = self.comparisons.get(parts[2])
-            review = self.comparisons.save_review(parts[2], payload)
-        except ComparisonNotFoundError as exc:
-            self._error(
-                HTTPStatus.NOT_FOUND,
-                "comparison_not_found",
-                str(exc.args[0]),
-            )
-        except ComparisonReviewConflictError as exc:
-            self._error(
-                HTTPStatus.CONFLICT,
-                "comparison_review_conflict",
-                str(exc),
-            )
-        except InvalidComparisonRequest as exc:
-            self._error(
-                HTTPStatus.BAD_REQUEST,
-                "invalid_comparison_review",
-                str(exc),
-            )
-        except (OSError, sqlite3.DatabaseError):
-            self._server_error(
-                "comparison_store_error",
-                "comparison review could not be saved",
-                "comparison review update failed",
-            )
-        else:
-            self._json(
-                HTTPStatus.OK,
-                {
-                    "review": review,
-                    "review_summary": comparison_review_summary(
-                        review,
-                        len(run["cases"]),
-                    ),
-                },
-            )
-        return
+        run = self.comparisons.get(parts[2])
+        review = self.comparisons.save_review(parts[2], payload)
+        self._json(
+            HTTPStatus.OK,
+            {
+                "review": review,
+                "review_summary": comparison_review_summary(
+                    review,
+                    len(run["cases"]),
+                ),
+            },
+        )
 
     def _put_comparison(self, parts: Any, payload: Any) -> None:
-        try:
-            if (
-                not isinstance(payload, dict)
-                or set(payload) != {"name"}
-            ):
-                raise InvalidComparisonRequest(
-                    "comparison update requires only a name"
+        if (
+            not isinstance(payload, dict)
+            or set(payload) != {"name"}
+        ):
+            raise InvalidComparisonRequest(
+                "comparison update requires only a name"
+            )
+        run = self.comparisons.rename(
+            parts[2],
+            payload["name"],
+        )
+        self._json(
+            HTTPStatus.OK,
+            {
+                "run": self.api._comparison_run_payload(
+                    run,
+                    include_cases=True,
                 )
-            run = self.comparisons.rename(
-                parts[2],
-                payload["name"],
-            )
-        except ComparisonNotFoundError as exc:
-            self._error(
-                HTTPStatus.NOT_FOUND,
-                "comparison_not_found",
-                str(exc.args[0]),
-            )
-        except InvalidComparisonRequest as exc:
-            self._error(
-                HTTPStatus.BAD_REQUEST,
-                "invalid_comparison",
-                str(exc),
-            )
-        except (OSError, sqlite3.DatabaseError):
-            self._server_error(
-                "comparison_store_error",
-                "comparison history is unavailable",
-                "comparison update failed",
-            )
-        else:
-            self._json(
-                HTTPStatus.OK,
-                {
-                    "run": self.api._comparison_run_payload(
-                        run,
-                        include_cases=True,
-                    )
-                },
-            )
-        return
+            },
+        )
 
-    @requires("submitted_jobs", "job_config")
     def _delete_comparison(self, parts: Any, target: Any) -> None:
         if target.query:
             self._error(
@@ -312,41 +173,18 @@ class ComparisonRoutes:
                 "comparison deletion does not accept query parameters",
             )
             return
-        with self.api._comparison_delete_lock:
-            run = self.comparisons.get(parts[2])
-            try:
-                active = []
-                for case in run["cases"]:
-                    for variant in case["variants"]:
-                        job_id = variant.get("job_id")
-                        if not isinstance(job_id, str):
-                            continue
-                        try:
-                            job = self.submitted_jobs.get(job_id)
-                        except JobNotFoundError:
-                            continue
-                        if job.state in {"queued", "running"}:
-                            active.append(job_id)
-                if active:
-                    self._error(
-                        HTTPStatus.CONFLICT,
-                        "comparison_active",
-                        "an active comparison cannot be deleted",
-                    )
-                    return
-                self.api._delete_comparison_output(parts[2])
-                self.comparisons.delete(parts[2])
-                self.catalog.invalidate()
-            except (OSError, sqlite3.DatabaseError):
-                self._server_error(
-                    "comparison_store_error",
-                    "comparison could not be deleted",
-                    "comparison deletion failed",
-                )
-                return
+        if not self.api._delete_run(
+            self.comparisons, parts[2], cancel_queued=False,
+            after_delete=self.api._delete_comparison_output,
+        ):
+            self._error(
+                HTTPStatus.CONFLICT,
+                "comparison_active",
+                "an active comparison cannot be deleted",
+            )
+            return
         self._headers(
             HTTPStatus.NO_CONTENT,
             "application/json",
             0,
         )
-        return

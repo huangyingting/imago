@@ -33,7 +33,6 @@ from .cli_options import (
 from .config import (
     DEFAULT_SOURCE_RECONCILE_INTERVAL,
     apply_pipeline_profile,
-    config_options,
     render_effective_config,
     write_config_template,
 )
@@ -323,7 +322,7 @@ def _run_profile_update(args: argparse.Namespace) -> int:
     revision = latest_revision(profile_name)
     result = apply_pipeline_profile(
         args.config,
-        config_options(build_config_parser()),
+        render_loops.config_destinations(),
         profile_name=profile_name,
         revision=revision,
         keep_overrides=args.keep_pipeline_overrides,
@@ -459,7 +458,7 @@ def _start_service_endpoints(
             ),
             recipes=recipes,
             config_path=args.config,
-            config_valid=config_options(build_config_parser()),
+            config_valid=render_loops.config_destinations(),
         )
     )
     if cfg.mcp_enabled:

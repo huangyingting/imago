@@ -7,7 +7,6 @@ import json
 import logging
 import math
 import os
-import re
 import sqlite3
 import threading
 import time
@@ -27,7 +26,7 @@ from .planning import (
 )
 from .limits import (
     BASE_ONLY_PRESET,
-    ID_PATTERN,
+    ID_RE,
     MAX_PROMPT_LENGTH,
 )
 from .state import open_sqlite
@@ -57,10 +56,12 @@ SUBMITTED_JOB_QUEUE_DATABASE_NAME = (
 )
 IDLE_JOB_QUEUE_DATABASE_NAME = ".imago-idle-job-queue.sqlite3"
 JOB_DISPATCH_LOCK = threading.RLock()
-JOB_ID_PATTERN = re.compile(ID_PATTERN)
 MAX_ERROR_CHARS = 4_000
 FINISHED_JOB_STATES = frozenset({"succeeded", "failed", "cancelled"})
 FINISHED_JOB_JSON_CACHE_SIZE = 512
+#: Jobs whose planned program and effective settings stay cached; both
+#: derive only from a job's immutable configuration snapshot.
+DERIVED_JOB_JSON_CACHE_SIZE = 1_024
 MAX_JOB_ATTEMPTS = 3
 JOB_REQUEST_SCHEMA_VERSION = 24
 JOB_REQUEST_FIELDS = frozenset(
@@ -74,6 +75,12 @@ JOB_REQUEST_FIELDS = frozenset(
         "promote",
     }
 )
+
+
+#: A job's ``program`` and ``effective`` JSON by its ID, output folder and
+#: configuration snapshot: restoring, validating and planning the snapshot
+#: costs far more than serializing the rest of a job.
+_DERIVED_JSON: LruCache[tuple[str, str, str], dict[str, Any]] = LruCache(DERIVED_JOB_JSON_CACHE_SIZE)
 
 
 class JobNotFoundError(LookupError):
@@ -151,16 +158,31 @@ class SubmittedJob:
                 request["draft"] = True
             if self.config_snapshot.get("promote_job_id"):
                 request["promote"] = self.config_snapshot["promote_job_id"]
-            cfg = restore_config(self.config_snapshot)
-            output_width, output_height = expected_output_size(cfg)
-            plan = resolve_execution_plan(cfg)
-            response["program"] = {
+            response.update(self._derived_json())
+        return response
+
+    def _derived_json(self) -> dict[str, Any]:
+        """The ``program`` and ``effective`` sections, planned once per
+        configuration snapshot."""
+        key = (
+            self.job_id,
+            self.output_subdir,
+            json.dumps(self.config_snapshot, sort_keys=True, separators=(",", ":")),
+        )
+        cached = _DERIVED_JSON.get(key)
+        if cached is not None:
+            return copy.deepcopy(cached)
+        cfg = restore_config(self.config_snapshot)
+        output_width, output_height = expected_output_size(cfg)
+        plan = resolve_execution_plan(cfg)
+        mode = cfg.reference_spec()
+        derived = {
+            "program": {
                 "version": PROGRAM_SCHEMA, "fingerprint": plan.fingerprint,
                 "backend": plan.render.foundation.backend_id, "bundle": plan.render.foundation.bundle_id,
                 "stages": [node.stage_id for node in plan.program_graph.ordered()],
-            }
-            mode = cfg.reference_spec()
-            response["effective"] = {
+            },
+            "effective": {
                 "params": JobParameters.effective_json(cfg, plan),
                 # The reference mode as the model declares it: its task and roles.
                 **({"references": mode.as_json()} if mode is not None else {}),
@@ -171,8 +193,10 @@ class SubmittedJob:
                     "width": output_width,
                     "height": output_height,
                 },
-            }
-        return response
+            },
+        }
+        _DERIVED_JSON.put(key, copy.deepcopy(derived))
+        return derived
 
     def render_config(self, base: WorkflowConfig) -> WorkflowConfig:
         """Return the immutable submitted render config; a job submitted to an
@@ -212,6 +236,30 @@ class SubmittedJob:
         )
 
 
+def _check_promotable(job: SubmittedJob) -> None:
+    if job.state != "succeeded" or not job.config_snapshot or not job.config_snapshot.get("draft"):
+        raise InvalidJobRequest("promotion requires a succeeded draft job")
+
+
+def promotion_request(
+    job: SubmittedJob, *, subdir: str | None = None, enhancement: object = None,
+) -> dict[str, Any]:
+    """The job request that promotes draft ``job``: its prompt and seed, into
+    output ``subdir`` and finished with ``enhancement`` when given. Raises
+    :class:`InvalidJobRequest` unless ``job`` is a succeeded draft."""
+    _check_promotable(job)
+    request: dict[str, Any] = {
+        "prompt": job.prompt,
+        "promote": job.job_id,
+        "params": {"seed": job.config_snapshot["seed"]},
+    }
+    if subdir is not None:
+        request["output"] = {"subdir": subdir}
+    if enhancement is not None:
+        request["enhancement"] = enhancement
+    return request
+
+
 @dataclass(frozen=True)
 class _PreparedSubmission:
     prompt: str
@@ -240,9 +288,11 @@ class SubmittedJobQueue:
         state.mkdir(parents=True, exist_ok=True)
         self.path = state / self._DATABASE_NAME
         self._lock = threading.RLock()
-        # Finished rows never change, but serializing one restores, validates
-        # and re-plans its config snapshot; keep the JSON keyed by the row.
+        # Finished rows never change, but loading one restores and validates
+        # its config snapshot, and serializing it also re-plans it; keep the
+        # job and its JSON keyed by the row.
         self._finished_json: LruCache[tuple[Any, ...], dict[str, Any]] = LruCache(FINISHED_JOB_JSON_CACHE_SIZE)
+        self._finished_jobs: LruCache[tuple[Any, ...], SubmittedJob] = LruCache(FINISHED_JOB_JSON_CACHE_SIZE)
         self._available = threading.Event()
         self._wake_callback: Callable[[], None] | None = None
         self._change_callback: Callable[[str, "SubmittedJob"], None] | None = None
@@ -458,26 +508,27 @@ class SubmittedJobQueue:
         *,
         allow_reserved_output: bool = False,
     ) -> SubmittedJob | None:
-        """Submit one job only if no queued or running job already exists."""
+        """Submit one job only if no queued or running job already exists.
 
+        The job is prepared before the dispatch lock is taken, so preparing
+        it never delays the foreground queue's claims."""
+
+        if self._has_active():
+            return None
+        prepared = self._prepare_many(
+            [request], base_config, identity_resolver, default_output,
+            allow_reserved_output, False,
+        )
         with JOB_DISPATCH_LOCK, self._lock:
-            active = self._db.execute(
-                """
-                SELECT 1
-                FROM submitted_jobs
-                WHERE state IN ('queued', 'running')
-                LIMIT 1
-                """
-            ).fetchone()
-            if active is not None:
+            if self._has_active():
                 return None
-            return self.submit_many(
-                [request],
-                base_config,
-                identity_resolver,
-                default_output,
-                allow_reserved_output=allow_reserved_output,
-            )[0]
+            return self._insert_prepared(prepared, None)[0]
+
+    def _has_active(self) -> bool:
+        with self._lock:
+            return self._db.execute(
+                "SELECT 1 FROM submitted_jobs WHERE state IN ('queued', 'running') LIMIT 1"
+            ).fetchone() is not None
 
     def _promotion(
         self,
@@ -491,8 +542,7 @@ class SubmittedJobQueue:
         """The configuration and enhancement that finish draft ``promote``'s
         base image: the draft's own settings, its prompt and seed unchanged."""
         original = self.get(promote)
-        if original.state != "succeeded" or not original.config_snapshot or not original.config_snapshot.get("draft"):
-            raise InvalidJobRequest("promotion requires a succeeded draft job")
+        _check_promotable(original)
         if original.prompt != prompt or len(original.result_paths) != 1:
             raise InvalidJobRequest("promotion requires the original draft prompt and one base image")
         if set(parameters.as_json()) - {"seed"} or (parameters.seed is not None and parameters.seed != original.config_snapshot.get("seed")):
@@ -565,7 +615,7 @@ class SubmittedJobQueue:
         if not isinstance(draft, bool):
             raise InvalidJobRequest("draft must be true or false")
         promote = payload.get("promote")
-        if promote is not None and (not isinstance(promote, str) or not JOB_ID_PATTERN.fullmatch(promote)):
+        if promote is not None and (not isinstance(promote, str) or not ID_RE.fullmatch(promote)):
             raise InvalidJobRequest("promote must be a job ID")
         if draft and promote is not None:
             raise InvalidJobRequest("draft and promote are mutually exclusive")
@@ -709,10 +759,25 @@ class SubmittedJobQueue:
         connection. If it fails, the whole transaction rolls back.
         """
 
+        prepared = self._prepare_many(
+            requests, base_config, identity_resolver, default_output,
+            allow_reserved_output, allow_comparison_trigger_omissions,
+        )
+        return self._insert_prepared(prepared, before_commit)
+
+    def _prepare_many(
+        self,
+        requests: Iterable[object],
+        base_config: WorkflowConfig | None,
+        identity_resolver: Callable[[str], os.PathLike] | None,
+        default_output: tuple[str, str | None] | None,
+        allow_reserved_output: bool,
+        allow_comparison_trigger_omissions: bool,
+    ) -> list[_PreparedSubmission]:
         candidates = list(requests)
         if not candidates:
             raise InvalidJobRequest("at least one job request is required")
-        prepared = [
+        return [
             self._prepare_submission(
                 request,
                 base_config,
@@ -723,6 +788,14 @@ class SubmittedJobQueue:
             )
             for request in candidates
         ]
+
+    def _insert_prepared(
+        self,
+        prepared: Sequence[_PreparedSubmission],
+        before_commit: Callable[[Sequence[SubmittedJob], sqlite3.Connection], None] | None,
+    ) -> list[SubmittedJob]:
+        """Enqueue prepared jobs in one transaction, which ``before_commit``
+        may extend; if it raises, the whole transaction rolls back."""
         created_at = self._now()
         jobs: list[SubmittedJob] = []
         with JOB_DISPATCH_LOCK, self._lock, self._db:
@@ -766,7 +839,7 @@ class SubmittedJobQueue:
         return jobs
 
     def get(self, job_id: str) -> SubmittedJob:
-        if not isinstance(job_id, str) or not JOB_ID_PATTERN.fullmatch(job_id):
+        if not isinstance(job_id, str) or not ID_RE.fullmatch(job_id):
             raise JobNotFoundError("submitted job not found")
         with self._lock:
             row = self._db.execute(
@@ -775,22 +848,44 @@ class SubmittedJobQueue:
             ).fetchone()
         if row is None:
             raise JobNotFoundError("submitted job not found")
-        return self._record(row)
+        return self._load(row)
 
     def get_many(self, job_ids: Iterable[str]) -> dict[str, SubmittedJob]:
         """The jobs among ``job_ids`` that still exist, by ID, read in one
         query per few hundred IDs."""
+        return {row["job_id"]: self._load(row) for row in self._rows(job_ids, "*")}
+
+    def get_many_json(self, job_ids: Iterable[str]) -> dict[str, dict[str, Any]]:
+        """Like :meth:`get_many`, serialized, reusing finished-job JSON."""
+        return {row["job_id"]: self._row_json(row) for row in self._rows(job_ids, "*")}
+
+    def states(self, job_ids: Iterable[str]) -> dict[str, str]:
+        """The state of each of ``job_ids`` that still exists, by ID, without
+        loading the jobs."""
+        return {row["job_id"]: row["state"] for row in self._rows(job_ids, "job_id, state")}
+
+    def _rows(self, job_ids: Iterable[str], columns: str) -> list[sqlite3.Row]:
         wanted = list(dict.fromkeys(
-            job_id for job_id in job_ids if isinstance(job_id, str) and JOB_ID_PATTERN.fullmatch(job_id)
+            job_id for job_id in job_ids if isinstance(job_id, str) and ID_RE.fullmatch(job_id)
         ))
         rows: list[sqlite3.Row] = []
         with self._lock:
             for start in range(0, len(wanted), 500):
                 chunk = wanted[start : start + 500]
                 rows.extend(self._db.execute(
-                    f"SELECT * FROM submitted_jobs WHERE job_id IN ({','.join('?' * len(chunk))})", chunk,
+                    f"SELECT {columns} FROM submitted_jobs WHERE job_id IN ({','.join('?' * len(chunk))})", chunk,
                 ).fetchall())
-        return {row["job_id"]: self._record(row) for row in rows}
+        return rows
+
+    def _load(self, row: sqlite3.Row) -> SubmittedJob:
+        """``row``'s job; a finished row, which never changes, loads once."""
+        if row["state"] not in FINISHED_JOB_STATES:
+            return self._record(row)
+        key = tuple(row)
+        job = self._finished_jobs.get(key)
+        if job is None:
+            job = self._finished_jobs.put(key, self._record(row))
+        return job
 
     def _recent_rows(
         self,
@@ -803,7 +898,7 @@ class SubmittedJobQueue:
         cursor_sequence: int | None = None
         with self._lock:
             if cursor is not None:
-                if not JOB_ID_PATTERN.fullmatch(cursor):
+                if not ID_RE.fullmatch(cursor):
                     raise InvalidJobRequest("cursor is invalid")
                 cursor_row = self._db.execute(
                     "SELECT sequence FROM submitted_jobs WHERE job_id = ?",
@@ -844,7 +939,7 @@ class SubmittedJobQueue:
     ) -> tuple[list[SubmittedJob], str | None]:
         """Return newest jobs first with a stable opaque cursor."""
         rows, next_cursor = self._recent_rows(limit=limit, cursor=cursor)
-        return [self._record(row) for row in rows], next_cursor
+        return [self._load(row) for row in rows], next_cursor
 
     def list_recent_json(
         self,
@@ -863,7 +958,7 @@ class SubmittedJobQueue:
         cached = self._finished_json.get(key)
         if cached is not None:
             return copy.deepcopy(cached)
-        payload = self._record(row).as_json()
+        payload = self._load(row).as_json()
         self._finished_json.put(key, copy.deepcopy(payload))
         return payload
 

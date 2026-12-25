@@ -15,7 +15,6 @@ from ..stages import FINISH_SPECS, PRODUCT_SPECS, RENDER_SPECS
 from ..residency import RESIDENCY
 from ..components import COMPONENTS
 from ..backup import storage_status
-from . import requires
 
 
 logger = logging.getLogger(__name__)
@@ -75,7 +74,6 @@ class ServiceRoutes:
         self._json(HTTPStatus.OK, {"residency": RESIDENCY.status(), "components": COMPONENTS.status()})
         return
 
-    @requires("job_config")
     def _get_defaults(self, target: Any, parts: list[str]) -> None:
         if target.query:
             raise InvalidImageRequest(
@@ -89,33 +87,31 @@ class ServiceRoutes:
         return
 
     def _get_models(self, target: Any, parts: list[str]) -> None:
-        if target.query or self.job_config is None:
-            self._error(HTTPStatus.BAD_REQUEST if target.query else HTTPStatus.NOT_FOUND, "invalid_request" if target.query else "not_found", "model catalog unavailable")
+        if target.query:
+            self._error(HTTPStatus.BAD_REQUEST, "invalid_request", "model catalog unavailable")
             return
+        # A snapshot, as a recipe update may replace the live settings meanwhile.
+        cfg = self.api.config_snapshot()
         # The composer options' list, cached per model library.
-        installed = set(self.api._composer_options_for(self.job_config)["models"])
+        installed = set(self.api._composer_options_for(cfg)["models"])
         bundles = {bundle.model: bundle for bundle in declared_bundles()}
         for model in installed - bundles.keys():
-            backend = backend_for_model(self.job_config.model_root, model)
-            bundles[model] = resolve_bundle(self.job_config, model, backend)
+            backend = backend_for_model(cfg.model_root, model)
+            bundles[model] = resolve_bundle(cfg, model, backend)
         models = []
         for model, bundle in sorted(bundles.items()):
             descriptor = descriptor_for(bundle.backend)
-            models.append({**bundle.as_json(self.job_config.model_root), "selectable": model in installed,
+            models.append({**bundle.as_json(cfg.model_root), "selectable": model in installed,
                            "tasks": sorted(descriptor.tasks), "reference_modes": [mode.id for mode in descriptor.reference_modes]})
-        self._json(HTTPStatus.OK, {"root": self.job_config.model_root, "models": models}, revalidate=True)
-        return
+        self._json(HTTPStatus.OK, {"root": cfg.model_root, "models": models}, revalidate=True)
 
     def _get_capabilities(self, target: Any, parts: list[str]) -> None:
-        if target.query or self.job_config is None:
-            self._error(HTTPStatus.BAD_REQUEST if target.query else HTTPStatus.NOT_FOUND,
-                        "invalid_request" if target.query else "not_found", "capabilities unavailable")
+        if target.query:
+            self._error(HTTPStatus.BAD_REQUEST, "invalid_request", "capabilities unavailable")
             return
-        # Snapshot under the lock and build outside it, as /v1/defaults does:
-        # a rebuild after a model-library change must not hold up jobs.
-        with self.api._defaults_lock:
-            snapshot = self.job_config.snapshot()
-        options = self.api._composer_options_for(snapshot)
+        # Build from a snapshot, as /v1/defaults does: a rebuild after a
+        # model-library change must not hold up jobs.
+        options = self.api._composer_options_for(self.api.config_snapshot())
         self._json(HTTPStatus.OK, {"schema": 1, "models": options["model_backends"],
             "stages": {key: {"id": spec.stage_id, "revision": spec.revision,
                 "inputs": [{"name": p.name, "kind": p.kind, "required": p.required} for p in spec.inputs],

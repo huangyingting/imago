@@ -1,5 +1,8 @@
 """Request bounds shared by job validation, model descriptors and the MCP
-proxy. This module imports nothing so the proxy can use it without torch."""
+proxy. This module imports only the standard library so the proxy can use it
+without torch."""
+
+import re
 
 MAX_PROMPT_LENGTH = 32_768
 #: The enhancement preset that returns the base render unchanged.
@@ -46,3 +49,4 @@ NEGATIVE_GUIDANCE_CFG = 1.0
 MAX_MULTILINE_PROMPT_BYTES = 2 * 1024 * 1024
 #: Job, image and reference IDs: 32 lowercase hex digits.
 ID_PATTERN = r"^[0-9a-f]{32}$"
+ID_RE = re.compile(ID_PATTERN)

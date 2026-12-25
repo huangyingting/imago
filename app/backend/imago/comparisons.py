@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import functools
 import hashlib
-import json
 import math
 import uuid
 from dataclasses import dataclass
@@ -2098,19 +2097,22 @@ def attach_job_ids(
     plan: dict[str, Any],
     job_ids: list[str],
 ) -> dict[str, Any]:
-    """Return the plan with queue IDs attached in case/variant order."""
+    """Return the plan with queue IDs attached in case/variant order, as
+    :func:`imago.workflow_runs.attach_workflow_job_ids` does for workflow
+    items."""
 
     expected = sum(len(case["variants"]) for case in plan["cases"])
     if len(job_ids) != expected:
         raise ValueError(
             f"comparison plan expected {expected} jobs, received {len(job_ids)}"
         )
-    attached = json.loads(json.dumps(plan))
-    cursor = 0
-    for case in attached["cases"]:
-        for variant in case["variants"]:
-            variant["job_id"] = job_ids[cursor]
-            cursor += 1
-    return attached
+    remaining = iter(job_ids)
+    return {
+        **plan,
+        "cases": [
+            {**case, "variants": [{**variant, "job_id": next(remaining)} for variant in case["variants"]]}
+            for case in plan["cases"]
+        ],
+    }
 
 
