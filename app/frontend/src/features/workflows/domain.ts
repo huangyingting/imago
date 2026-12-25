@@ -114,7 +114,7 @@ export function shotAspectPresetId(
 }
 
 /** Resolve a localized catalog field with exact-locale and prefix fallback. */
-export function localizedField(
+function localizedField(
   i18n: WorkflowTemplateI18n | undefined,
   locale: string,
   field: string,

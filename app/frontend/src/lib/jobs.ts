@@ -10,7 +10,7 @@ export function isActiveState(state: string): boolean {
 const STATE_ORDER = { queued: 0, running: 1, succeeded: 2, failed: 2, cancelled: 3 };
 
 /** A response started before an SSE event must not roll a job backwards. */
-export function latestJob(previous: Job, next: Job): Job {
+function latestJob(previous: Job, next: Job): Job {
   if (previous.attempts !== next.attempts) {
     return previous.attempts > next.attempts ? previous : next;
   }

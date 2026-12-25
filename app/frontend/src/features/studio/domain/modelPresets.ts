@@ -45,7 +45,7 @@ function installedLoraMap(
 }
 
 /** Preset LoRAs available on this worker (omitting any missing optional LoRA). */
-export function availablePresetLoras(
+function availablePresetLoras(
   preset: ModelPresetOption,
   options: ComposerOptions | null,
 ): ModelPresetLoraOption[] | null {
@@ -81,7 +81,7 @@ function targetSizesForPreset(
 }
 
 /** Whether ``values`` currently matches every setting declared by ``preset``. */
-export function presetMatchesValues(
+function presetMatchesValues(
   preset: ModelPresetOption,
   backend: ModelBackend,
   values: GenerationFormValues,

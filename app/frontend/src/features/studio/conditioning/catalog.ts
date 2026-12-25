@@ -58,7 +58,7 @@ export interface LocalizedLoraCatalog {
   imageControlGroups: LoraItemGroup[];
 }
 
-export function localizedLoraItem(
+function localizedLoraItem(
   item: LoraCollectionItem,
   locale: Locale,
   inheritedGuidance?: string,
@@ -75,7 +75,7 @@ export function localizedLoraItem(
   };
 }
 
-export function groupLoraItems(
+function groupLoraItems(
   items: LocalizedLoraItem[],
   locale: Locale,
 ): LoraItemGroup[] {

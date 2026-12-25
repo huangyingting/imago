@@ -294,10 +294,6 @@
 }
 
 @media (max-width: 720px) {
-  .image-detail__facts {
-    letter-spacing: 0.04em;
-  }
-
   .prompt-panel__content {
     padding: 9px;
   }
@@ -587,12 +583,6 @@
 }
 
 @media (max-width: 720px) {
-  .section-heading {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 14px;
-  }
-
   .gallery-grid {
     --tile: 150px;
   }

@@ -49,10 +49,10 @@ export interface HistoryStep {
 }
 
 /** The editor's canvas side when the service publishes no thumbnail limit. */
-export const FALLBACK_CANVAS_SIDE = 1024;
+const FALLBACK_CANVAS_SIDE = 1024;
 export const MAX_UNDO_STEPS = 16;
 
-export const PRESET_PROMPTS: Record<QuickPresetId, string> = {
+const PRESET_PROMPTS: Record<QuickPresetId, string> = {
   "face-detail":
     "natural detailed face, crisp realistic eyes, refined skin texture, natural lighting, matching photo style",
   "fix-hand":
@@ -68,12 +68,12 @@ export const REGION_COLORS: Record<RegionLabel, string> = {
   person: "#a78bfa",
 };
 
-export function shortModelName(modelId: string): string {
+function shortModelName(modelId: string): string {
   const leaf = modelId.split("/").pop() ?? modelId;
   return leaf.replace(/\.[^.]+$/, "");
 }
 
-export function fitCanvasSize(width: number, height: number, maxSide: number): { width: number; height: number } {
+function fitCanvasSize(width: number, height: number, maxSide: number): { width: number; height: number } {
   const safeW = Math.max(64, width || 1024);
   const safeH = Math.max(64, height || 1024);
   const longest = Math.max(safeW, safeH);
@@ -88,7 +88,7 @@ export function fitCanvasSize(width: number, height: number, maxSide: number): {
 }
 
 export const MASK_TINT: readonly [number, number, number] = [244, 63, 94];
-export const REGION_TINTS: Record<RegionLabel, readonly [number, number, number]> = {
+const REGION_TINTS: Record<RegionLabel, readonly [number, number, number]> = {
   face: [56, 189, 248],
   hand: [245, 158, 11],
   person: [167, 139, 250],

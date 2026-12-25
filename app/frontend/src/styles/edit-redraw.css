@@ -1176,22 +1176,6 @@
   line-height: 1.6;
 }
 
-.edit-creator__pill-row {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 8px;
-}
-
-.edit-creator__pill {
-  padding: 5px 10px;
-  border-radius: 999px;
-  border: 1px solid var(--line);
-  background: var(--surface);
-  color: var(--muted);
-  font-size: var(--step-1);
-}
-
 .edit-creator__actions {
   display: flex;
   flex-wrap: wrap;

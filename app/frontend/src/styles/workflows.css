@@ -21,19 +21,6 @@
   margin-left: auto;
 }
 
-.workflows-view__title {
-  margin: 0;
-  font-size: var(--step-6);
-  font-weight: var(--weight-semibold);
-  color: var(--ink);
-}
-
-.workflows-view__sub {
-  margin: 4px 0 0;
-  font-size: var(--step-2);
-  color: var(--muted);
-}
-
 .workflows-view__tabs {
   display: inline-flex;
   gap: 4px;
@@ -1393,23 +1380,6 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.workflow-shot-preview-chip {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 7px;
-  border-radius: var(--radius-xs);
-  border: 1px solid var(--line);
-  background: var(--surface-2);
-  color: var(--ink-soft);
-  font-size: var(--step-0);
-  line-height: 1.3;
-}
-
-.workflow-shot-preview-chip--more {
-  color: var(--muted);
-  background: transparent;
 }
 
 .workflow-unavailable-group {
