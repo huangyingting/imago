@@ -13,6 +13,7 @@ from torch import Tensor
 from . import loaders
 from .limits import MAX_SEEDVR2_SEED
 from .components import COMPONENTS, Component, ComponentCache
+from .fields import number_field
 
 if TYPE_CHECKING:
     from .dlss5nr import DLSS5NR
@@ -44,14 +45,7 @@ def require_models(model_root: str) -> tuple[str, str]:
 
 
 def validate_intensity(intensity: float) -> None:
-    if (
-        isinstance(intensity, bool)
-        or not isinstance(intensity, (int, float))
-        or not math.isfinite(intensity)
-        or not INTENSITY_RANGE[0] <= intensity <= INTENSITY_RANGE[1]
-    ):
-        low, high = INTENSITY_RANGE
-        raise ValueError(f"dlss5-intensity must be between {low:g} and {high:g}")
+    number_field(intensity, "dlss5-intensity", INTENSITY_RANGE)
 
 
 def parse_seed(value: object) -> int | Literal["generation"]:
@@ -76,14 +70,7 @@ def validate_controls(
             f"dlss5-style must be {', '.join(map(str, STYLES[:-1]))}, or {STYLES[-1]}"
         )
     for name, value in (("tone", tone), ("structure", structure), ("skin", skin)):
-        low, high = CONTROL_RANGES[name]
-        if (
-            isinstance(value, bool)
-            or not isinstance(value, (int, float))
-            or not math.isfinite(value)
-            or not low <= value <= high
-        ):
-            raise ValueError(f"dlss5-{name} must be between {low:g} and {high:g}")
+        number_field(value, f"dlss5-{name}", CONTROL_RANGES[name])
     if not isinstance(auto_mask, bool):
         raise ValueError("dlss5-auto-mask must be true or false")
 
@@ -148,9 +135,13 @@ def enhance(
         or image.shape[-1] not in (3, 4)
     ):
         raise ValueError("DLSS 5 input must be a non-empty BHWC RGB/RGBA batch")
-    if not image.is_floating_point() or not torch.isfinite(image).all():
+    if not image.is_floating_point():
         raise ValueError("DLSS 5 input must contain finite floating-point pixels")
-    if image.min() < 0 or image.max() > 1:
+    # One pass and one sync: NaN propagates through aminmax.
+    low, high = torch.stack(torch.aminmax(image)).tolist()
+    if not (math.isfinite(low) and math.isfinite(high)):
+        raise ValueError("DLSS 5 input must contain finite floating-point pixels")
+    if low < 0 or high > 1:
         raise ValueError("DLSS 5 input pixels must be between 0 and 1")
     if isinstance(seed, bool) or not isinstance(seed, int) or not 0 <= seed < 2**64:
         raise ValueError("DLSS 5 seed must be an unsigned 64-bit integer")

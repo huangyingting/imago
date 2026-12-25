@@ -3,6 +3,7 @@ from __future__ import annotations
 from functools import lru_cache
 from pathlib import Path
 
+import numpy as np
 import torch
 import torch.nn.functional as F
 from safetensors import safe_open
@@ -96,6 +97,11 @@ def mp_global_exp_weight(values: torch.Tensor) -> torch.Tensor:
     bits = affine.view(torch.uint16).to(torch.int32)
     result = (((bits << 4) + 0x4000) & 0xFFFF).to(torch.uint16).view(torch.float16)
     return result.to(values.dtype)
+
+
+#: ``mp_global_exp_weight(0)``, the weight of a padding token. It is a
+#: constant, so global attention pads with it without a device sync.
+_GLOBAL_EXP_WEIGHT_ZERO = float(mp_global_exp_weight(torch.zeros((), dtype=torch.float16)))
 
 
 def _window_softmax_core(
@@ -363,7 +369,7 @@ class DLSS5NR(torch.nn.Module):
             exponentials = F.pad(
                 exponentials,
                 (0, padded_tokens - tokens),
-                value=float(mp_global_exp_weight(logits.new_zeros(())).item()),
+                value=_GLOBAL_EXP_WEIGHT_ZERO,
             )
             v = F.pad(v, (0, 0, 0, padded_tokens - tokens))
         total = exponentials.new_zeros(exponentials.shape[:-1], dtype=torch.float16)
@@ -372,9 +378,8 @@ class DLSS5NR(torch.nn.Module):
             total = (total + block_sum).to(torch.float16)
         padding = padded_tokens - tokens
         if padding:
-            correction = (
-                mp_global_exp_weight(logits.new_zeros(())).float() * padding
-            ).to(torch.float16)
+            # The padding's share of the sum, rounded to FP16 like the sum.
+            correction = float(np.float16(_GLOBAL_EXP_WEIGHT_ZERO * padding))
             total = (total - correction).to(torch.float16)
         reciprocal = (1.0 / total.float()).to(torch.float16)
         weights = exponentials.to(logits.dtype)
