@@ -29,6 +29,7 @@ body {
   text-rendering: optimizeLegibility;
 }
 
+html.modal-open,
 body.modal-open {
   overflow: hidden;
 }

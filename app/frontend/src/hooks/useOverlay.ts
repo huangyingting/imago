@@ -49,12 +49,14 @@ export function useDialogLayer(active: boolean) {
 
 export function lockScroll() {
   locks += 1;
+  document.documentElement.classList.add("modal-open");
   document.body.classList.add("modal-open");
 }
 
 export function unlockScroll() {
   locks = Math.max(0, locks - 1);
   if (locks === 0) {
+    document.documentElement.classList.remove("modal-open");
     document.body.classList.remove("modal-open");
   }
 }

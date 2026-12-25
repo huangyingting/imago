@@ -444,7 +444,7 @@ export function ImageDetailDrawer({
   );
   const [isMobile, setIsMobile] = useState<boolean>(() => matchesMobileLightbox());
   const [infoOpen, setInfoOpen] = useState<boolean>(false);
-  const [filmstripOverride, setFilmstripOverride] = useState<boolean | null>(null);
+  const [filmstripOpen, setFilmstripOpen] = useState<boolean>(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const lightboxRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<LightboxStageHandle>(null);
@@ -459,8 +459,6 @@ export function ImageDetailDrawer({
   const dialogLayer = useDialogLayer(true);
   const isTopLayerRef = useRef(dialogLayer.isTop);
   isTopLayerRef.current = dialogLayer.isTop;
-  const filmstripOpen =
-    filmstripOverride !== null ? filmstripOverride : !isMobile;
   const hasFilmstrip = Boolean(items && items.length > 1 && onSelectImage);
   const fullscreenSupported =
     typeof document !== "undefined" &&
@@ -473,11 +471,8 @@ export function ImageDetailDrawer({
   }, []);
 
   const toggleFilmstrip = useCallback(() => {
-    setFilmstripOverride((current) => {
-      const effective = current !== null ? current : !isMobile;
-      return !effective;
-    });
-  }, [isMobile]);
+    setFilmstripOpen((open) => !open);
+  }, []);
 
   const toggleFullscreen = useCallback(() => {
     if (!fullscreenSupported || typeof document === "undefined") {
@@ -506,6 +501,8 @@ export function ImageDetailDrawer({
     toggleFilmstrip,
     isMobile,
     infoOpen,
+    canRequestFull: false,
+    requestFull: () => {},
   });
   handlersRef.current = {
     onClose,
@@ -519,6 +516,8 @@ export function ImageDetailDrawer({
     toggleFilmstrip,
     isMobile,
     infoOpen,
+    canRequestFull: false,
+    requestFull: () => {},
   };
   confirmingDeleteRef.current = confirmingDelete;
 
@@ -582,6 +581,9 @@ export function ImageDetailDrawer({
   const previewFailed = previewFailedFor === imageRevision;
   const fullRequested = fullRequestedFor === imageRevision;
   const fullLoaded = fullLoadedFor === imageRevision;
+  handlersRef.current.canRequestFull =
+    (offersFullResolution || previewFailed) && !fullRequested && !fullLoaded;
+  handlersRef.current.requestFull = () => setFullRequestedFor(imageRevision);
   const hasDescription =
     describing || description !== null || descriptionError !== null;
   const activePromptTab: PromptTab = hasDescription ? promptTab : "recorded";
@@ -712,7 +714,7 @@ export function ImageDetailDrawer({
         ? document.activeElement
         : null;
     lockScroll();
-    closeRef.current?.focus({ preventScroll: true });
+    dialogRef.current?.focus({ preventScroll: true });
     const handleKeyDown = (event: KeyboardEvent) => {
       const { onClose: close, onPrevious: previous, onNext: next } =
         handlersRef.current;
@@ -739,7 +741,7 @@ export function ImageDetailDrawer({
         }
         if (handlersRef.current.infoOpen) {
           setInfoOpen(false);
-          closeRef.current?.focus({ preventScroll: true });
+          dialogRef.current?.focus({ preventScroll: true });
           return;
         }
         close();
@@ -764,7 +766,6 @@ export function ImageDetailDrawer({
         && previous
       ) {
         event.preventDefault();
-        stageRef.current?.wakeHud();
         previous();
         return;
       }
@@ -773,7 +774,6 @@ export function ImageDetailDrawer({
         && next
       ) {
         event.preventDefault();
-        stageRef.current?.wakeHud();
         next();
         return;
       }
@@ -783,6 +783,20 @@ export function ImageDetailDrawer({
         return;
       }
       if (!editable && unmodified) {
+        if (event.key === "h" || event.key === "H") {
+          event.preventDefault();
+          stageRef.current?.toggleHud();
+          return;
+        }
+        if (
+          (event.key === "o" || event.key === "O") &&
+          handlersRef.current.canRequestFull
+        ) {
+          event.preventDefault();
+          stageRef.current?.wakeHud();
+          handlersRef.current.requestFull();
+          return;
+        }
         if (event.key === "i" || event.key === "I") {
           event.preventDefault();
           setInfoOpen((open) => !open);
@@ -1021,6 +1035,7 @@ export function ImageDetailDrawer({
         role="dialog"
         aria-modal="true"
         aria-labelledby="image-detail-title"
+        tabIndex={-1}
         ref={dialogRef}
       >
         <h2 id="image-detail-title" className="sr-only">
@@ -1204,7 +1219,7 @@ export function ImageDetailDrawer({
                   className="icon-button icon-button--quiet image-detail__drawer-close"
                   onClick={() => {
                     setInfoOpen(false);
-                    closeRef.current?.focus({ preventScroll: true });
+                    dialogRef.current?.focus({ preventScroll: true });
                   }}
                   aria-label={t("Hide details")}
                 >

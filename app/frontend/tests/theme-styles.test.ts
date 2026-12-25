@@ -349,7 +349,13 @@ describe("shared theme styles", () => {
 
   it("renders Gallery detail drawer as a floating glass overlay with scrollable sections", () => {
     expect(styles).toMatch(
-      /\.image-detail\s*\{[^}]*display:\s*block;[^}]*width:\s*100vw;[^}]*height:\s*100dvh/s,
+      /html\.modal-open,\s*body\.modal-open\s*\{[^}]*overflow:\s*hidden/s,
+    );
+    expect(styles).toMatch(
+      /\.lightbox\s*\{[^}]*width:\s*100%;[^}]*height:\s*100%;[^}]*overflow:\s*hidden/s,
+    );
+    expect(styles).toMatch(
+      /\.image-detail\s*\{[^}]*display:\s*block;[^}]*width:\s*100%;[^}]*height:\s*100%/s,
     );
     expect(styles).toMatch(
       /\.image-detail__drawer\s*\{[^}]*position:\s*absolute;[^}]*backdrop-filter:\s*blur\(/s,
