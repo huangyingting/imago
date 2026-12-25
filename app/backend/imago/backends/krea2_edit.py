@@ -14,6 +14,7 @@ import torch
 import torch.nn.functional as F
 from torch import Tensor
 
+from .base import model_grad_mode
 from ..models.krea2_dit import ReferenceAttentionBias, SingleStreamDiT, image_position_ids
 
 @dataclass(frozen=True)
@@ -242,7 +243,7 @@ class PreparedEdit:
     attention_bias: ReferenceAttentionBias | None
 
 
-@torch.no_grad()
+@model_grad_mode()
 def project_edit_sources(
     model: SingleStreamDiT,
     source_latents: Sequence[Tensor],
@@ -283,7 +284,7 @@ def project_edit_sources(
     )
 
 
-@torch.no_grad()
+@model_grad_mode()
 def prepare_edit(
     model: SingleStreamDiT,
     source_latents: Sequence[Tensor],

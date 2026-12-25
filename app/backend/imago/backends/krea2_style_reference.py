@@ -12,6 +12,7 @@ from typing import Sequence
 import torch
 from torch import Tensor
 
+from .base import model_grad_mode
 from .krea2_edit import PreparedSources, prepared_target, project_edit_sources
 from ..models.krea2_dit import SingleStreamDiT, image_position_ids
 
@@ -53,7 +54,7 @@ class PreparedStyleReference:
     frequencies: Tensor
 
 
-@torch.no_grad()
+@model_grad_mode()
 def prepare_style_reference(
     model: SingleStreamDiT,
     source_latents: Sequence[Tensor],

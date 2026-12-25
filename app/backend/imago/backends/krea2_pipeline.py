@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 from pathlib import Path
 
@@ -20,7 +20,7 @@ from ..models.krea2_vae import WanVAE
 from ..models.qwen_chat import IMAGE_SLOT, chat_template
 from ..components import COMPONENTS, Component, ComponentCache, model_part
 from ..models.text_encoder import qwen3vl_component
-from .base import BackendDescriptor
+from .base import BackendDescriptor, model_grad_mode
 from .component_backend import BackendRuntime
 from .configuration import dit_component, vae_component
 from .render_planning import GuidancePlan, RuntimeAdapterWindow, adapter_windows
@@ -387,7 +387,7 @@ class Krea2Pipeline(BackendRuntime):
             [batch_size, DESCRIPTOR.latent_channels, height // scale, width // scale], dtype=torch.float32,
         )
 
-    @torch.no_grad()
+    @model_grad_mode()
     def encode_vae(self, image: Tensor) -> Tensor:
         """Encode BHWC pixels in ``[0, 1]`` to ``(B, 16, h, w)`` latents in
         the normalized space sampling runs in."""
@@ -404,7 +404,7 @@ class Krea2Pipeline(BackendRuntime):
         latent = self.vae.encode(x)
         return krea2_vae.process_latent_in(latent.squeeze(2).float())
 
-    @torch.no_grad()
+    @model_grad_mode()
     def decode_vae(self, latent: Tensor, *, degrid: bool = True) -> Tensor:
         """Decode ``(B, 16, h, w)`` sampling-space latents to BHWC pixels in ``[0, 1]``.
 
@@ -422,8 +422,7 @@ class Krea2Pipeline(BackendRuntime):
             return (suppress_vae_nyquist_grid(pixels) if degrid else pixels).movedim(1, -1)
 
         return vae_decode.decode_items(
-            z, vae.decode, scale=DESCRIPTOR.latent_downsample, bytes_per_pixel=DESCRIPTOR.memory.decode_per_pixel,
-            device=self.device, label="Krea 2", finish=finish,
+            z, vae.decode, scale=self.descriptor.latent_downsample, finish=finish, **self.decode_budget,
         )
 
     @property
@@ -589,7 +588,7 @@ class Krea2Pipeline(BackendRuntime):
             sampler_name=sampler_name, model_sampling=self.model_sampling, denoiser=denoiser, init_latent=latent,
         )
 
-    @torch.no_grad()
+    @model_grad_mode()
     def sample(
         self,
         cond: Tensor,
@@ -623,7 +622,7 @@ class Krea2Pipeline(BackendRuntime):
             scheduler=scheduler, denoise=denoise, runtime_adapter_windows=runtime_adapter_windows,
         )
 
-    @torch.no_grad()
+    @model_grad_mode()
     def prepare_edit_sources(
         self,
         references: list[Tensor],
@@ -653,7 +652,7 @@ class Krea2Pipeline(BackendRuntime):
         scale = DESCRIPTOR.latent_downsample
         return edit.fit_reference_mask(mask, reference, height // scale, width // scale)
 
-    @torch.no_grad()
+    @model_grad_mode()
     def prepare_style_reference_sources(
         self,
         references: list[Tensor],
@@ -671,7 +670,7 @@ class Krea2Pipeline(BackendRuntime):
             tag="style-reference",
         )
 
-    @torch.no_grad()
+    @model_grad_mode()
     def sample_edit(
         self,
         cond: Tensor,
@@ -714,7 +713,7 @@ class Krea2Pipeline(BackendRuntime):
             scheduler=scheduler, denoise=1.0,
         )
 
-    @torch.no_grad()
+    @model_grad_mode()
     def sample_style_reference(
         self,
         cond: Tensor,

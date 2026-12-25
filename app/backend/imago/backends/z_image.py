@@ -18,7 +18,7 @@ from ..quantization import parse_quantized_checkpoint
 from ..vae_decode import decode_items, diffusers_tiling_suspended
 from ..components import COMPONENTS, Component, ComponentCache, model_part
 from .component_backend import BackendRuntime, ComponentBackend, RuntimeSession
-from .base import BackendDescriptor, RenderRequest, StageTimer
+from .base import BackendDescriptor, RenderRequest, StageTimer, model_grad_mode
 from .configuration import RuntimeEnvironment, bundle_assets, dit_component, runtime_settings, vae_component
 from .z_image_contract import DENOISE_PROGRAM_ID, DESCRIPTOR, SCHEDULER
 from .render_planning import CompiledRender, GuidancePlan, single_pass
@@ -312,7 +312,7 @@ class ZImageRuntime(BackendRuntime):
             vae = accel.channels_last(vae)
         return vae
 
-    @torch.inference_mode()
+    @model_grad_mode()
     def encode_prompt(self, prompt: str) -> list[Tensor]:
         def encode() -> list[Tensor]:
             from diffusers import ZImagePipeline
@@ -331,7 +331,7 @@ class ZImageRuntime(BackendRuntime):
 
         return list(self.prompt_cache().get_or_compute(prompt, encode))
 
-    @torch.inference_mode()
+    @model_grad_mode()
     def sample_latent(
         self,
         prompt_embeds: list[Tensor],
@@ -382,7 +382,7 @@ class ZImageRuntime(BackendRuntime):
             init_latent=init_latent,
         )
 
-    @torch.inference_mode()
+    @model_grad_mode()
     def decode_vae(self, latents: Tensor) -> Tensor:
         """Decode pipeline latents to BHWC [0, 1], one image at a time, in one
         pass when it fits and otherwise in 1024 px tiles."""
@@ -394,11 +394,11 @@ class ZImageRuntime(BackendRuntime):
 
         with diffusers_tiling_suspended(vae):
             return decode_items(
-                latents, decode, scale=DESCRIPTOR.latent_downsample, bytes_per_pixel=DESCRIPTOR.memory.decode_per_pixel,
-                device=self.models.device, label="Z-Image", finish=lambda pixels: pixels.movedim(1, -1),
+                latents, decode, scale=self.descriptor.latent_downsample, finish=lambda pixels: pixels.movedim(1, -1),
+                **self.decode_budget,
             )
 
-    @torch.inference_mode()
+    @model_grad_mode()
     def encode_vae(self, frame: Tensor) -> Tensor:
         """BHWC ``[0, 1]`` pixels to the sampling latent space: the VAE
         posterior mean, as every backend encodes a redraw's frame."""

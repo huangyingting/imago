@@ -33,7 +33,7 @@ from ..degrid import suppress_vae_nyquist_grid
 from ..vae_decode import decode_items
 from ..components import COMPONENTS, ComponentCache, model_part
 from .component_backend import BackendRuntime, ComponentBackend, RuntimeSession, SourceCanvasSizing
-from .base import BackendDescriptor, RenderRequest, StageTimer
+from .base import BackendDescriptor, RenderRequest, StageTimer, model_grad_mode
 from .configuration import RuntimeEnvironment, bundle_assets, dit_component, runtime_settings, vae_component
 from .qwen_image_contract import DENOISE_PROGRAM_ID, DESCRIPTOR
 from .render_planning import CompiledRender, GuidancePlan, single_pass
@@ -307,7 +307,7 @@ class QwenImageRuntime(BackendRuntime):
             vae.decoder = accel.compile_module(vae.decoder)
         return vae
 
-    @torch.no_grad()
+    @model_grad_mode()
     def encode_vae(self, image_rgba_bhwc: Tensor) -> Tensor:
         """Encode BHWC [0, 1] RGBA (or RGB) tensor -> normalized 64-ch latent ``(B, 64, H//16, W//16)``."""
         img = image_rgba_bhwc.to(self.models.device, dtype=self.models.dtype)
@@ -317,7 +317,7 @@ class QwenImageRuntime(BackendRuntime):
         latent = self.vae.encode(x).latent_dist.mode().squeeze(2)  # (B, 64, H//16, W//16)
         return process_latent_in(latent)
 
-    @torch.no_grad()
+    @model_grad_mode()
     def decode_vae(
         self,
         latent: Tensor,
@@ -335,19 +335,19 @@ class QwenImageRuntime(BackendRuntime):
 
         # 1024 px tiles (latent / 16) blending over 256 px.
         rgba = decode_items(
-            z, lambda part: self.vae.decode(part).sample, scale=DESCRIPTOR.latent_downsample, tile=64, overlap=16,
-            bytes_per_pixel=DESCRIPTOR.memory.decode_per_pixel, device=self.models.device, label="Qwen Image", finish=finish,
+            z, lambda part: self.vae.decode(part).sample, scale=self.descriptor.latent_downsample, tile=64, overlap=16,
+            finish=finish, **self.decode_budget,
         )
         if preserve_alpha or float(rgba[:, 3].min()) < _OPAQUE_ALPHA_THRESHOLD:
             return rgba.movedim(1, -1).contiguous()
         return rgba[:, :3].movedim(1, -1).contiguous()
 
-    @torch.no_grad()
+    @model_grad_mode()
     def encode_prompt(self, prompt: str) -> Tensor:
         cond, _ = self.encode_conditioning(prompt)
         return cond
 
-    @torch.no_grad()
+    @model_grad_mode()
     def encode_conditioning(
         self,
         prompt: str,
@@ -372,7 +372,7 @@ class QwenImageRuntime(BackendRuntime):
 
         return self.prompt_cache().get_or_compute(key, encode)
 
-    @torch.no_grad()
+    @model_grad_mode()
     def sample_latent(
         self,
         positive: Tensor,

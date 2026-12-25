@@ -43,7 +43,7 @@ from ..models.qwen_chat import chat_conversation
 from ..models.text_encoder import Qwen3VLTextEncoder, load_qwen3vl_8b_from, qwen3vl_8b_component
 from ..planning import ExecutionPlan
 from .component_backend import BackendRuntime, ComponentBackend, RuntimeSession, SourceCanvasSizing
-from .base import BackendDescriptor, RefineSettings, RenderRequest, StageTimer, progress_label
+from .base import BackendDescriptor, RefineSettings, RenderRequest, StageTimer, model_grad_mode, progress_label
 from .configuration import RuntimeEnvironment, bundle_assets, dit_component, runtime_settings
 from .ideogram46_contract import DENOISE_PROGRAM_ID, DESCRIPTOR
 from .render_planning import AdapterPlan, CompiledRender, GuidancePlan, single_pass
@@ -218,7 +218,7 @@ class Ideogram46Runtime(BackendRuntime):
     def vae(self) -> Any:
         return load_flux2_vae(self.models.vae, self.models.device)
 
-    @torch.inference_mode()
+    @model_grad_mode()
     def expand_magic_prompt(
         self,
         prompt: str,
@@ -258,12 +258,12 @@ class Ideogram46Runtime(BackendRuntime):
             ),
         )
 
-    @torch.inference_mode()
+    @model_grad_mode()
     def encode_prompt(self, prompt: str) -> Tensor:
         """Encode a literal text prompt for T2I (ModelRuntime protocol)."""
         return self.encode_conditioning(prompt, has_references=False)
 
-    @torch.inference_mode()
+    @model_grad_mode()
     def encode_conditioning(self, prompt: str, *, has_references: bool = False) -> Tensor:
         add_gen = not has_references
         return self.prompt_cache().get_or_compute(
@@ -271,16 +271,16 @@ class Ideogram46Runtime(BackendRuntime):
             lambda: encode_text(self.text_encoder, prompt, add_generation_prompt=add_gen),
         )
 
-    @torch.inference_mode()
+    @model_grad_mode()
     def encode_reference_image(self, prepared: Tensor) -> tuple[Tensor, tuple[int, int]]:
         """The reference tokens and grid of one :func:`prepare_reference_image` result."""
         return normalize_and_pack_reference_latent(encode_flux2(self.vae, prepared, device=self.models.device))
 
-    @torch.inference_mode()
+    @model_grad_mode()
     def encode_vae(self, image_bhwc: Tensor) -> Tensor:
         return patch_and_normalize_latent(encode_flux2(self.vae, image_bhwc, device=self.models.device))
 
-    @torch.inference_mode()
+    @model_grad_mode()
     def decode_vae(
         self,
         z_tokens: Tensor,
@@ -294,12 +294,9 @@ class Ideogram46Runtime(BackendRuntime):
             device=self.models.device, dtype=vae_dtype,
         )
 
-        return decode_flux2(
-            vae, z_lat, device=self.models.device, label="Ideogram 4.6",
-            bytes_per_pixel=DESCRIPTOR.memory.decode_per_pixel,
-        )
+        return decode_flux2(vae, z_lat, **self.decode_budget)
 
-    @torch.inference_mode()
+    @model_grad_mode()
     def sample_latent(
         self,
         llm_features: Tensor,

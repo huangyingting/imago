@@ -21,7 +21,7 @@ from ...quantization import attach_low_rank_adapter, parse_quantized_checkpoint
 from ...components import COMPONENTS, Component, ComponentCache, model_part
 
 from ..component_backend import BackendRuntime, ComponentBackend, RuntimeSession
-from ..base import BackendDescriptor, RenderRequest, StageTimer
+from ..base import BackendDescriptor, RenderRequest, StageTimer, model_grad_mode
 from ..configuration import (
     RuntimeEnvironment, adapter_path, bundle_assets, dit_component, foundation_paths, runtime_settings,
 )
@@ -324,7 +324,7 @@ class MossRuntime(BackendRuntime):
             accel.compile_repeated_blocks(model.layers)
         return model
 
-    @torch.inference_mode()
+    @model_grad_mode()
     def encode_prompt(self, prompt: str) -> Tensor:
         return self.prompt_cache().get_or_compute(
             prompt, lambda: self._encode(prompt),
@@ -373,7 +373,7 @@ class MossRuntime(BackendRuntime):
             ).eval().requires_grad_(False).to(self.models.device)
         return text_encoder, tokenizer
 
-    @torch.inference_mode()
+    @model_grad_mode()
     def sample_latent(
         self, positive: Tensor, *, negative: Tensor | None, width: int, height: int,
         steps: int, guidance: GuidancePlan, seed: int, batch_size: int, sampler_name: str, scheduler: str,
@@ -447,7 +447,7 @@ class MossRuntime(BackendRuntime):
     def load_vae(self, path: Path) -> Any:
         return load_flux2_vae(path, self.models.device)
 
-    @torch.inference_mode()
+    @model_grad_mode()
     def encode_vae(self, image: Tensor) -> Tensor:
         """Encode BHWC [0, 1] RGB tensor to patchified normalized 128-ch MOSS latent."""
         vae = self.vae
@@ -458,17 +458,14 @@ class MossRuntime(BackendRuntime):
         bn, eps = vae.bn, vae.config.batch_norm_eps
         return (z - bn.running_mean.view(1, -1, 1, 1)) / (bn.running_var + eps).sqrt().view(1, -1, 1, 1)
 
-    @torch.inference_mode()
+    @model_grad_mode()
     def decode_vae(self, noise: Tensor) -> Tensor:
         vae = self.decode_vae_model
         bn, eps = vae.bn, vae.config.batch_norm_eps
         z = noise * (bn.running_var + eps).sqrt().view(1, -1, 1, 1) + bn.running_mean.view(1, -1, 1, 1)
         b, c, h, w = z.shape
         z = z.reshape(b, c // 4, 2, 2, h, w).permute(0, 1, 4, 2, 5, 3).reshape(b, c // 4, 2 * h, 2 * w)
-        return decode_flux2(
-            vae, z, device=self.models.device, label="MOSS",
-            bytes_per_pixel=DESCRIPTOR.memory.decode_per_pixel,
-        )
+        return decode_flux2(vae, z, **self.decode_budget)
 
 
 class MossBackend(ComponentBackend):

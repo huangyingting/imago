@@ -13,6 +13,7 @@ import torch.nn.functional as F
 from safetensors import safe_open
 from torch import Tensor, nn
 
+from .base import model_grad_mode
 from ..depth_estimation import estimate_depth
 from ..models.krea2_dit import SingleStreamDiT
 from ..quantization import attach_low_rank_adapter
@@ -240,7 +241,7 @@ def _control_forward(
     return model.unpatchify(output, grid_height, grid_width, original_height, original_width)
 
 
-@torch.no_grad()
+@model_grad_mode()
 def _run_controlled_target(
     pipe: Krea2Pipeline,
     *,
@@ -344,7 +345,7 @@ def _run_controlled_target(
     return pipe.decode_vae(samples, degrid=degrid), depth
 
 
-@torch.no_grad()
+@model_grad_mode()
 def run(
     pipe: Krea2Pipeline,
     *,
@@ -420,7 +421,7 @@ def run(
     )
 
 
-@torch.no_grad()
+@model_grad_mode()
 def run_from_image(
     pipe: Krea2Pipeline,
     *,

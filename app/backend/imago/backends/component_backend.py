@@ -76,6 +76,18 @@ class BackendRuntime(ComponentRuntime):
         """The backend that owns the runtime's components."""
         return self.descriptor.backend_id
 
+    @property
+    def decode_budget(self) -> dict[str, Any]:
+        """The ``label``, ``bytes_per_pixel`` and ``device`` a decode
+        (:func:`imago.vae_decode.decode_items`) reports and plans its memory
+        by: the model's name, its declared decode working memory per pixel,
+        and the runtime's device."""
+        return {
+            "label": self.descriptor.display_name,
+            "bytes_per_pixel": self.descriptor.memory.decode_per_pixel,
+            "device": self.device,
+        }
+
     def degrid_args(self, degrid: bool) -> dict[str, bool]:
         """The decode's ``degrid`` keyword, for a model whose descriptor
         takes VAE degridding (``vae_degrid``); none for any other."""

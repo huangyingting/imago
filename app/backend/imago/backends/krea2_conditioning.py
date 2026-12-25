@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 import torch
 from torch import Tensor
 
+from .base import model_grad_mode
 from ..models.qwen_chat import IM_START, IMAGE_PAD
 from ..negative_prompt import TokenWeight, map_token_weights, parse_weighted_negative_prompt
 from .krea2_contract import PROMPT_TEMPLATE, TEXT_DECODER_LAYERS
@@ -85,7 +86,7 @@ def _stack(outputs: Sequence[Tensor]) -> Tensor:
     return torch.stack(tuple(outputs), dim=2)
 
 
-@torch.no_grad()
+@model_grad_mode()
 def encode(
     encoder: Qwen3VLTextEncoder,
     prompt: str,

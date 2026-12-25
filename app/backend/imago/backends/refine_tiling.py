@@ -16,7 +16,7 @@ from typing import Any
 import torch
 from torch import Tensor
 
-from .base import RedrawRequest, RefineRuntime, RefineSettings, RefineTiling
+from .base import RedrawRequest, RefineRuntime, RefineSettings, RefineTiling, model_grad_mode
 from ..gpu_memory import stitch_device
 from ..resolution import redraw_dimensions
 from .. import image_ops, upscale
@@ -201,9 +201,8 @@ def redraw(tiling: RefineTiling, runtime: RefineRuntime, request: RedrawRequest)
     settings = RefineSettings.from_request(request)
     if settings.denoise <= 0.0:
         return image.detach().float().cpu()
-    # The grad mode renders use: compiled graphs guard on it, so a redraw
-    # under inference mode would compile every graph a second time.
-    with torch.no_grad():
+    # The grad mode renders use (compiled graphs guard on it).
+    with model_grad_mode():
         return refine_tiled(
             image,
             lambda frame, seed: runtime.refine_frame(frame, request.conditioning, request.negative, seed, settings),

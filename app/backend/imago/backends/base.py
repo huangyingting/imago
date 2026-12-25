@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Iterable, Mapping, Protocol, Sequence, runtime_checkable
 
+import torch
 from torch import Tensor
 
 from ..limits import MAX_SAMPLING_STEPS
@@ -23,6 +24,12 @@ if TYPE_CHECKING:
 
 #: ``stage(name)`` returns a context manager that records one timed stage.
 StageTimer = Callable[[str], AbstractContextManager[None]]
+#: The grad mode every model runs its renders, encodes and redraws in
+#: (``@model_grad_mode()`` or ``with model_grad_mode():``). Compiled graphs
+#: guard on the grad mode, so one mode for every family and stage compiles
+#: one set of graphs per model, and no stage leaves inference tensors in a
+#: cache another stage reads.
+model_grad_mode = torch.no_grad
 #: Steps of a render's progress: conditioning, sampling, redraw, color
 #: match, SeedVR2, upscale and blend, final cleanup, tonal balance.
 PROGRESS_STEPS = 8
