@@ -256,6 +256,26 @@ def test_histogram_scatter_exactly_preserves_sort_order_and_reference_dtype(
     assert torch.equal(actual, expected)
 
 
+@pytest.mark.parametrize("reference_dtype", [torch.float32, torch.float64])
+def test_fast_histogram_reads_its_range_in_one_sync_with_the_same_result(reference_dtype):
+    torch.manual_seed(4)
+    source = torch.randn(300, 300) * 30
+    reference = (torch.rand(256, 300) * 90 - 40).to(reference_dtype)
+    # The previous implementation read each extreme with its own .item().
+    s_min, s_max = source.min().item(), source.max().item()
+    r_min, r_max = reference.min().item(), reference.max().item()
+    bins = 1024
+    src_cdf = torch.histc(source.flatten(), bins=bins, min=s_min, max=s_max).cumsum(0)
+    src_cdf = src_cdf / src_cdf[-1].clamp_min(1.0)
+    ref_cdf = torch.histc(reference.flatten(), bins=bins, min=r_min, max=r_max).cumsum(0)
+    ref_cdf = ref_cdf / ref_cdf[-1].clamp_min(1.0)
+    mapped = torch.searchsorted(ref_cdf, src_cdf).clamp_(0, bins - 1)
+    lut = torch.linspace(r_min, r_max, steps=bins, dtype=source.dtype)[mapped]
+    idx = ((source.flatten() - s_min) * ((bins - 1) / (s_max - s_min))).long().clamp_(0, bins - 1)
+    expected = lut[idx].reshape(source.shape)
+    assert torch.equal(color_fix.match_histogram(source, reference, fast=True), expected)
+
+
 @pytest.mark.parametrize("dtype", [torch.float32, torch.float64, torch.bfloat16])
 def test_wavelet_reference_lowpass_is_exact(dtype, monkeypatch, device="cpu"):
     content = torch.randn(2, 3, 24, 20, dtype=dtype, device=device)

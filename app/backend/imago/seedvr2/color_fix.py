@@ -91,10 +91,10 @@ def match_histogram(
     src = source.flatten()
     ref = reference.flatten()
     if fast and src.numel() >= 65536 and bins >= 16:
-        s_min = src.min().item()
-        s_max = src.max().item()
-        r_min = ref.min().item()
-        r_max = ref.max().item()
+        # One host sync for the four extremes (float64 holds each exactly).
+        s_min, s_max, r_min, r_max = torch.stack(
+            [value.double() for value in (*torch.aminmax(src), *torch.aminmax(ref))]
+        ).tolist()
         if s_max > s_min and r_max > r_min:
             src_hist = torch.histc(src, bins=bins, min=s_min, max=s_max)
             ref_hist = torch.histc(ref, bins=bins, min=r_min, max=r_max)
