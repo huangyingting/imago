@@ -476,15 +476,12 @@ class QwenImageBackend(SourceCanvasSizing, ComponentBackend):
 
         vlm_images: list[Tensor] = []
         ref_latents: list[Tensor] = []
-        width, height = request.width, request.height
         if raw_refs:
             with self.encoding_references(stage, say, len(raw_refs)):
                 prepared = [
                     prepare_reference_image(ref, resolution=inputs.reference_resolution) for ref in raw_refs
                 ]
                 vlm_images = [vlm_rgb for vlm_rgb, _ in prepared]
-                if inputs.reference_source_size:
-                    height, width = int(prepared[0][1].shape[1]), int(prepared[0][1].shape[2])
                 # A Chat Edit conversation encodes the same source every turn.
                 ref_latents = runtime.encode_references(
                     [vae_rgba for _, vae_rgba in prepared], request.reference_keys, runtime.encode_vae,
@@ -510,8 +507,8 @@ class QwenImageBackend(SourceCanvasSizing, ComponentBackend):
                 "ref_latents": tuple(ref_latents),
                 "image_slots": pos_slots,
                 "negative_image_slots": neg_slots,
-                "width": width,
-                "height": height,
+                "width": request.width,
+                "height": request.height,
                 "steps": denoise.steps,
                 "guidance": denoise.guidance,
                 "sampler_name": denoise.sampler,

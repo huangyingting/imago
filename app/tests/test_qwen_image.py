@@ -89,6 +89,17 @@ def test_qwen_image_canvas_and_reference_sizing():
     assert float(prepared_rgb[..., 3].min()) == pytest.approx(1.0)
 
 
+@pytest.mark.parametrize("resolution", [None, 0, 512, 1024, 1328, 2048])
+def test_qwen_source_canvas_is_the_prepared_reference_size(resolution):
+    """The request builders size a source-canvas render with
+    ``edit_canvas_dimensions``; Qwen once took the canvas from its prepared
+    reference instead, so both must agree for every source and resolution."""
+    edit_canvas_dimensions = get_backend("qwen_image").edit_canvas_dimensions
+    for width, height in ((64, 64), (200, 136), (640, 480), (1000, 500), (1080, 1920), (3000, 1999), (5000, 900)):
+        _, prepared = prepare_reference_image(torch.zeros(1, height, width, 3), resolution=resolution)
+        assert edit_canvas_dimensions(width, height, resolution) == (prepared.shape[2], prepared.shape[1])
+
+
 def test_prompt_requests_alpha_detection():
     assert prompt_requests_alpha("Remove the background, and output a PNG image")
     assert prompt_requests_alpha("导出透明背景贴纸")

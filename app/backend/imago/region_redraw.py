@@ -29,7 +29,7 @@ from torch import Tensor
 
 from . import color_match as color_match_mod, image_ops
 from .backends.base import RefineSettings, RenderInputs, RenderRequest
-from .backends.registry import descriptor_for, resolve_backend
+from .backends.registry import descriptor_for, get_backend, resolve_backend
 from .backends.render_planning import guidance_plan
 from .bundles import descriptor_for_model
 from .limits import MAX_PROMPT_LENGTH, MAX_SEED
@@ -663,6 +663,14 @@ def _run_crop_edit(
         ref_tensors += (spec.reference_image,)
         ref_keys += (spec.reference_key or image_ops.content_key(spec.reference_image),)
 
+    # A mode that keeps the source canvas renders the crop at the canvas
+    # its backend sizes for a source of the crop's size.
+    width, height = (
+        get_backend(descriptor.backend_id).edit_canvas_dimensions(target_w, target_h, None)
+        if ref_mode.source_canvas
+        else (target_w, target_h)
+    )
+
     sampling = _edit_sampling(descriptor, spec)
     workflow = sampling["workflow"]
     steps = sampling["steps"]
@@ -678,8 +686,8 @@ def _run_crop_edit(
         "references": cfg_refs,
         "reference_source_size": ref_mode.source_canvas,
         "reference_resolution": None,
-        "width": target_w,
-        "height": target_h,
+        "width": width,
+        "height": height,
         "batch_size": 1,
         "steps": steps,
         "cfg": cfg_scale,
@@ -701,8 +709,8 @@ def _run_crop_edit(
         RenderRequest(
             plan=plan,
             prompt=effective_prompt,
-            width=target_w,
-            height=target_h,
+            width=width,
+            height=height,
             references=ref_tensors,
             reference_keys=ref_keys,
             inputs=RenderInputs.from_config(edit_cfg, plan.render.conditioning.protocol),

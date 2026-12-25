@@ -445,16 +445,10 @@ class Ideogram46Backend(SourceCanvasSizing, ComponentBackend):
                         f"limit of {MAX_REFERENCE_TOKENS} (~4096px² total). "
                         "Reduce the reference resolution or the number of reference images."
                     )
-                use_source_size = inputs.reference_source_size
-                if use_source_size:
-                    width, height = self.edit_canvas_dimensions(
-                        int(raw_refs[0].shape[2]),
-                        int(raw_refs[0].shape[1]),
-                        resolution,
-                    )
                 if inputs.snapback and len(raw_refs) == 1:
                     snapback_source = snapback.snapback_source(
-                        raw_refs[0], prepared_refs[0], width, height, source_size=use_source_size,
+                        raw_refs[0], prepared_refs[0], width, height,
+                        source_size=inputs.reference_source_size,
                     )
                 for tokens, grid in runtime.encode_references(
                     prepared_refs, request.reference_keys, runtime.encode_reference_image,

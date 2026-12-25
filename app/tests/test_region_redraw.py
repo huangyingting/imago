@@ -647,14 +647,17 @@ def test_region_edits_key_references_by_their_pixels_and_fill_the_modes_declared
     from types import SimpleNamespace
 
     from imago import region_redraw
+    from imago.backends.qwen_image import prepare_reference_image
     from imago.backends.registry import descriptor_for
     from imago.workflow_config import WorkflowConfig
 
     seen = []
+    canvases = []
 
     class Backend:
         def prepare_render(self, _runtime, request, **_kwargs):
             seen.append(request.reference_keys)
+            canvases.append((request.width, request.height))
             return SimpleNamespace(sample_latent=lambda _seed: None, decode=lambda _latent: "decoded")
 
     configs = []
@@ -674,6 +677,11 @@ def test_region_edits_key_references_by_their_pixels_and_fill_the_modes_declared
         assert region_redraw._run_crop_edit(base, descriptor, "m", crop, "make it red", spec, 7) == "decoded"
 
     assert seen[0] != seen[1]
+    # The instruction mode keeps the source canvas: the crop renders at the
+    # canvas Qwen sizes for a source of its size, as its prepared reference is.
+    _, prepared = prepare_reference_image(torch.zeros(1, 64, 64, 3))
+    assert canvases == [(prepared.shape[2], prepared.shape[1])] * 2 == [(1024, 1024)] * 2
+    assert (configs[0].width, configs[0].height) == canvases[0]
     assert configs[0].reference_mode == "instruction"
     assert [role for role, _, _ in configs[0].references] == [descriptor.reference_mode("instruction").roles[0].role]
 
