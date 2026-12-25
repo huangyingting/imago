@@ -185,9 +185,13 @@ class ComponentCache:
             if entry is not None:
                 self._counters["resident_hits"] += 1
                 entry.size = None
-                self.residency.touch(component.key)
-                return entry.payload
-            gate = self._loading.setdefault(component, threading.Lock())
+            else:
+                gate = self._loading.setdefault(component, threading.Lock())
+        if entry is not None:
+            # Residency measures entries under its own lock (``activate``),
+            # so it is never entered while holding the cache lock.
+            self.residency.touch(component.key)
+            return entry.payload
         with gate:
             with self._lock:
                 entry = self._entries.get(component)
