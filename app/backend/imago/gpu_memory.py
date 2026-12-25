@@ -2,9 +2,16 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
+from typing import TypeVar
 
 import torch
+
+from . import cuda_capture
+
+S = TypeVar("S")
+T = TypeVar("T")
 
 
 @dataclass(frozen=True)
@@ -72,3 +79,22 @@ def stitch_device(device: str | torch.device, required_bytes: int) -> torch.devi
     if available is not None and available >= 2 * required_bytes + 512 * 1024**2:
         return torch.device(device)
     return torch.device("cpu")
+
+
+def retry_on_oom(attempt: Callable[[S], T], state: S, step_down: Callable[[S], S | None]) -> T:
+    """``attempt(state)``, retried after each CUDA out-of-memory error with
+    ``step_down(state)`` until that returns ``None``, which re-raises.
+
+    The release and retry happen after the handler has exited: inside it the
+    traceback still holds the failed attempt's tensors, so the allocator could
+    not give their memory back.
+    """
+    while True:
+        try:
+            return attempt(state)
+        except torch.cuda.OutOfMemoryError:
+            smaller = step_down(state)
+            if smaller is None:
+                raise
+        cuda_capture.empty_cache()
+        state = smaller

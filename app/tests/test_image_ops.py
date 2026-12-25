@@ -269,6 +269,26 @@ def test_upscale_model_defaults_to_aligned_tile_and_retries_halved_on_oom(monkey
     assert torch.equal(output, image)
 
 
+def test_oom_retry_releases_memory_outside_the_handler(monkeypatch):
+    import sys
+
+    from imago.gpu_memory import retry_on_oom
+
+    released = []
+    monkeypatch.setattr(torch.cuda, "empty_cache", lambda: released.append(sys.exc_info()[0]))
+
+    def attempt(size):
+        if size > 1:
+            raise torch.cuda.OutOfMemoryError
+        return size
+
+    assert retry_on_oom(attempt, 8, lambda size: size // 2) == 1
+    # Released three times, each with no exception (and its traceback) alive.
+    assert released == [None, None, None]
+    with pytest.raises(torch.cuda.OutOfMemoryError):
+        retry_on_oom(attempt, 8, lambda size: None if size <= 4 else size // 2)
+
+
 def test_upscale_stitching_respects_available_gpu_memory(monkeypatch):
     from imago.gpu_memory import stitch_device
 

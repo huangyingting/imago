@@ -5,12 +5,11 @@ import json
 from pathlib import Path
 
 import torch
-from .. import cuda_capture
 import torch.nn.functional as F
 from safetensors import safe_open
 
 from .. import accel
-from ..gpu_memory import CudaMemorySnapshot, cuda_memory_snapshot
+from ..gpu_memory import CudaMemorySnapshot, cuda_memory_snapshot, retry_on_oom
 from .geometry import Geometry, WindowPhases
 from .layout import inverse_tiled_token
 
@@ -456,20 +455,13 @@ class DLSS5NR(torch.nn.Module):
                 phase,
                 ffn_skip,
             )
-        try:
-            return self._full_block(x, block, width, height, phase, ffn_skip)
-        except torch.cuda.OutOfMemoryError:
-            if not can_stream:
-                raise
-        # Leave the handler first so failed-frame tensors are no longer live.
-        cuda_capture.empty_cache()
-        return self._streamed_window_block(
-            x,
-            block,
-            width,
-            height,
-            phase,
-            ffn_skip,
+        # Fall back to streaming windows when the full block runs out of memory.
+        return retry_on_oom(
+            lambda streamed: (self._streamed_window_block if streamed else self._full_block)(
+                x, block, width, height, phase, ffn_skip,
+            ),
+            False,
+            lambda streamed: None if streamed or not can_stream else True,
         )
 
     def _full_block(

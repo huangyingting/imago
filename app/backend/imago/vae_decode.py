@@ -8,10 +8,9 @@ from contextlib import contextmanager
 from typing import Any, Callable, Iterator
 
 import torch
-from . import cuda_capture
 from torch import Tensor
 
-from .gpu_memory import available_cuda_bytes
+from .gpu_memory import available_cuda_bytes, retry_on_oom
 
 logger = logging.getLogger(__name__)
 
@@ -105,23 +104,23 @@ def decode_within_memory(
     too small still falls back to tiles.
     """
     free = available_cuda_bytes(device)
-    if free is None or bytes_needed <= free:
-        try:
-            return untiled(z)
-        except torch.cuda.OutOfMemoryError:
-            pass
-        # Retried outside the handler so the failed attempt's tensors are freed.
-        cuda_capture.empty_cache()
-        logger.warning(
-            "%s VAE decode ran out of memory at %dx%d latent; retrying tiled",
-            label, z.shape[-1], z.shape[-2],
-        )
-    else:
+    if free is not None and bytes_needed > free:
         logger.info(
             "%s VAE decode at %dx%d latent exceeds free memory; decoding tiled",
             label, z.shape[-1], z.shape[-2],
         )
-    return tiled(z)
+        return tiled(z)
+
+    def step_down(is_tiled: bool) -> bool | None:
+        if is_tiled:
+            return None
+        logger.warning(
+            "%s VAE decode ran out of memory at %dx%d latent; retrying tiled",
+            label, z.shape[-1], z.shape[-2],
+        )
+        return True
+
+    return retry_on_oom(lambda is_tiled: (tiled if is_tiled else untiled)(z), False, step_down)
 
 
 def decode_items(

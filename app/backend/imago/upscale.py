@@ -5,11 +5,10 @@ from __future__ import annotations
 import logging
 
 import torch
-from . import cuda_capture
 from torch import Tensor
 from tqdm.auto import tqdm
 
-from .gpu_memory import available_cuda_bytes, stitch_device
+from .gpu_memory import available_cuda_bytes, retry_on_oom, stitch_device
 from .image_ops import count_upscale_tiles, resize_lanczos_bchw, tiled_upscale
 from .resolution import longest_side_dimensions
 
@@ -98,7 +97,8 @@ def apply_tiled_model(
     def run(tile_input: Tensor) -> Tensor:
         return model(tile_input.to(dtype=input_dtype).contiguous(memory_format=torch.channels_last)).float()
 
-    while True:
+    def attempt(settings: tuple[int, int, torch.device, int]) -> Tensor:
+        tile, overlap, output_device, tile_batch = settings
         bar = tqdm(
             total=samples.shape[0] * count_upscale_tiles(
                 samples.shape[3], samples.shape[2], tile, tile, overlap, uniform_tiles=uniform_tiles,
@@ -112,24 +112,27 @@ def apply_tiled_model(
                 pbar=bar.update if bar is not None else None,
                 uniform_tiles=uniform_tiles, tile_batch=tile_batch,
             )
-        except torch.cuda.OutOfMemoryError:
-            if tile_batch == 1 and output_device.type == "cpu" and tile // 2 < 128:
-                raise
         finally:
             if bar is not None:
                 bar.close()
-        # Stepped down outside the handler so the failed attempt's tensors are freed.
+
+    def step_down(settings: tuple[int, int, torch.device, int]) -> tuple[int, int, torch.device, int] | None:
+        tile, overlap, output_device, tile_batch = settings
         if tile_batch > 1:
             tile_batch = max(1, tile_batch // 2)
             logger.warning("%s ran out of memory; retrying with %d tiles per batch", label, tile_batch)
         elif output_device.type != "cpu":
             output_device = torch.device("cpu")
             logger.warning("%s stitching ran out of GPU memory; retrying on the CPU", label)
-        else:
+        elif tile // 2 >= 128:
             tile //= 2
             overlap = min(overlap, tile - 1)
             logger.warning("%s ran out of memory; retrying with %d px tiles", label, tile)
-        cuda_capture.empty_cache()
+        else:
+            return None
+        return tile, overlap, output_device, tile_batch
+
+    return retry_on_oom(attempt, (tile, overlap, output_device, tile_batch), step_down)
 
 
 @torch.inference_mode()

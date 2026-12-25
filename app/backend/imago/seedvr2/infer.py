@@ -14,11 +14,10 @@
 
 from typing import List, Optional, Tuple
 import torch
-from .. import cuda_capture
 from omegaconf import DictConfig, ListConfig
 from torch import Tensor
 
-from imago.gpu_memory import available_cuda_bytes
+from imago.gpu_memory import available_cuda_bytes, retry_on_oom
 from imago.seedvr2.config import create_object
 from imago.seedvr2.logger import get_logger, log_on_entry, log_runtime
 from imago.seedvr2.diffusion import (
@@ -171,19 +170,16 @@ class VideoDiffusionInfer():
         share VRAM with other resident models, so a concurrent allocation can
         still exhaust it; a smaller batch gives identical results.
         """
-        while True:
-            try:
-                return call(**tiling)
-            except torch.cuda.OutOfMemoryError:
-                batch = int(tiling.get("tile_batch_size") or 1)
-                if batch <= 1:
-                    raise
-                tiling = {**tiling, "tile_batch_size": batch // 2}
-                cuda_capture.empty_cache()
-                get_logger(__name__).warning(
-                    "SeedVR2 VAE ran out of memory; retrying with %d tiles per batch",
-                    tiling["tile_batch_size"],
-                )
+        def step_down(tiling: dict) -> dict | None:
+            batch = int(tiling.get("tile_batch_size") or 1)
+            if batch <= 1:
+                return None
+            get_logger(__name__).warning(
+                "SeedVR2 VAE ran out of memory; retrying with %d tiles per batch", batch // 2,
+            )
+            return {**tiling, "tile_batch_size": batch // 2}
+
+        return retry_on_oom(lambda tiling: call(**tiling), tiling, step_down)
 
     @staticmethod
     def get_condition(noise: Tensor, latent_blur: Tensor) -> Tensor:
