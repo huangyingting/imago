@@ -1269,10 +1269,15 @@ def _preview_files(preview: TemplatePreview | None) -> set[str]:
 class WorkflowTemplateStore:
     """Thread-safe JSON persistence for user-defined workflow templates."""
 
+    #: The store's file in the state directory.
+    FILENAME = "workflow-templates.json"
+    #: The templates' preview images: ``<template id>/<file>``.
+    PREVIEW_DIRECTORY = "workflow-template-previews"
+
     def __init__(self, state_dir: str | os.PathLike):
         resolved_state = Path(state_dir).expanduser().resolve()
-        self.path = resolved_state / "workflow-templates.json"
-        self.preview_root = resolved_state / "workflow-template-previews"
+        self.path = resolved_state / self.FILENAME
+        self.preview_root = resolved_state / self.PREVIEW_DIRECTORY
         self._lock = threading.Lock()
         self._custom: dict[str, WorkflowTemplate] = {}
         # The file tokens of previews being encoded, by template, which a

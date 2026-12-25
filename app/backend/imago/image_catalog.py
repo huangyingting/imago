@@ -25,7 +25,6 @@ from urllib.parse import quote
 from PIL import Image, ImageOps
 
 from .lru import LruCache
-from .deployment import deployment_marker_phase as _deployment_marker_phase, deployment_transaction_active
 from .image_description import open_image
 from .output_paths import comparison_run_id_from_subdir
 from .image_catalog_index import GalleryIndex
@@ -139,16 +138,6 @@ class _ThumbnailBudget:
             with self._condition:
                 self._active -= 1
                 self._condition.notify_all()
-
-
-def _deployment_active(
-    marker: Path | None,
-    journal: Path | None = None,
-) -> bool:
-    return (
-        _deployment_marker_phase(marker) is not None
-        or deployment_transaction_active(journal)
-    )
 
 
 @dataclass(frozen=True)

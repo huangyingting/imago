@@ -591,3 +591,17 @@ def test_a_promoted_draft_keeps_the_prompt_its_model_rendered(monkeypatch, tmp_p
     monkeypatch.setattr(workflow, "_finished_output", finished)
     workflow.run_workflow(replace(cfg, prompt="same", promote_job_id="old", promote_image=str(path)))
     assert (recorded["prompt"], recorded["rendered_prompt"]) == ("same", "an expanded caption")
+
+
+def test_backup_lists_the_files_the_stores_write(tmp_path):
+    from imago.favorites import FavoriteStore
+    from imago.workflow_templates import WorkflowTemplateStore
+
+    templates = WorkflowTemplateStore(tmp_path)
+    written = {
+        recipes.RecipeStore(tmp_path).path.name,
+        FavoriteStore(tmp_path).path.name,
+        templates.path.name,
+    }
+    assert written <= backup.STATE_FILES
+    assert templates.preview_root == tmp_path.resolve() / WorkflowTemplateStore.PREVIEW_DIRECTORY

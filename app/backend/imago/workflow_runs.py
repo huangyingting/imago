@@ -15,13 +15,12 @@ from typing import TYPE_CHECKING, Any, Callable, Iterable, Mapping, Sequence
 
 from .backends.base import BackendDescriptor, ReferenceMode
 
-from .bundles import descriptor_for_model
+from .backends.registry import descriptor_for
 from .prompt_tokens import render_prompt_tokens
 from .image_output import ALPHA_OUTPUT_FORMAT
 from .jobs import SubmittedJob, SubmittedJobQueue, promotion_request
 from .job_requests import InvalidJobRequest
 from .limits import MAX_PROMPT_LENGTH, MAX_SEED as MAX_JOB_SEED
-from .loaders import available_generation_models
 from .output_paths import WORKFLOW_OUTPUT_DIRECTORY
 from .fields import bool_field, int_field, reference_id_field, text_field, utc_now
 from .run_store import EntryRunStore, entry_view
@@ -73,23 +72,16 @@ def _resolve_model_and_descriptor(
     template: WorkflowTemplate,
     requested_model: object,
     base_config: WorkflowConfig,
+    model_backends: Mapping[str, Mapping[str, Any]],
 ) -> tuple[str, BackendDescriptor, ReferenceMode | None]:
-    installed = available_generation_models(base_config.model_root)
+    installed = list(model_backends)
     if not installed:
         raise InvalidWorkflowRunRequest("no generation models are installed")
 
-    descriptors: dict[str, BackendDescriptor] = {}
-    for model_name in installed:
-        if (descriptor := descriptor_for_model(base_config.model_root, model_name)) is not None:
-            descriptors[model_name] = descriptor
-
-    model_backends_json = {
-        name: desc.as_json() for name, desc in descriptors.items()
-    }
     eligible = eligible_models_for_template(
         template,
         installed,
-        model_backends_json,
+        model_backends,
         base_config=base_config,
     )
     if not eligible:
@@ -108,11 +100,11 @@ def _resolve_model_and_descriptor(
         chosen = recommend_model_for_template(
             template,
             eligible,
-            model_backends_json,
+            model_backends,
             default_model=base_config.dit_model_name,
         ) or eligible[0]
 
-    descriptor = descriptors[chosen]
+    descriptor = descriptor_for(model_backends[chosen]["id"])
     ref_mode = (
         descriptor.reference_mode(template.required_reference_mode)
         if template.required_reference_mode is not None
@@ -663,10 +655,15 @@ def compile_workflow_run(
     payload: object,
     templates: WorkflowTemplateStore,
     base_config: WorkflowConfig,
+    model_backends: Mapping[str, Mapping[str, Any]],
     *,
     run_id: str | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    """Compile a run request into a persisted run plan and concrete job requests."""
+    """Compile a run request into a persisted run plan and concrete job requests.
+
+    ``model_backends`` is the composer options' payload of every installed
+    generation model, in library order; the service caches it, so a run does
+    not rescan the model library."""
     if not isinstance(payload, Mapping):
         raise InvalidWorkflowRunRequest("workflow run request must be a JSON object")
 
@@ -681,7 +678,7 @@ def compile_workflow_run(
     )
 
     model, descriptor, ref_mode = _resolve_model_and_descriptor(
-        template, payload.get("model"), base_config
+        template, payload.get("model"), base_config, model_backends
     )
     settings = _normalize_run_settings(template, payload.get("settings"), descriptor, ref_mode)
     slot_bindings = _parse_slot_bindings(template, payload.get("slots"))
@@ -779,8 +776,9 @@ def preview_workflow_run(
     payload: object,
     templates: WorkflowTemplateStore,
     base_config: WorkflowConfig,
+    model_backends: Mapping[str, Mapping[str, Any]],
 ) -> dict[str, Any]:
-    plan, _requests = compile_workflow_run(payload, templates, base_config)
+    plan, _requests = compile_workflow_run(payload, templates, base_config, model_backends)
     preview_items: list[dict[str, Any]] = []
     for item in plan["items"]:
         req_params = (item.get("request") or {}).get("params") or {}

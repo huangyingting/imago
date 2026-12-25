@@ -102,6 +102,12 @@ def deployment_transaction_abandoned(journal: Path | None) -> bool:
 BOOT_ID_PATH = Path("/proc/sys/kernel/random/boot_id")
 
 
+def deployment_active(marker: Path | None, journal: Path | None = None) -> bool:
+    """Whether a deployment is under way: a live marker, a malformed one, or a
+    transaction journal that still needs resolution."""
+    return deployment_marker_phase(marker) is not None or deployment_transaction_active(journal)
+
+
 def _process_start_time(pid: int) -> str | None:
     """Field 22 of ``/proc/<pid>/stat``: the start time in clock ticks."""
     try:

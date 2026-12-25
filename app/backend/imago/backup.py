@@ -20,25 +20,25 @@ from .identity_references import REFERENCE_DIRECTORY, REFERENCE_ID_PATTERN, refe
 from .jobs import IDLE_JOB_QUEUE_DATABASE_NAME, SUBMITTED_JOB_QUEUE_DATABASE_NAME
 from .state import atomic_write_text, fsync_directory, open_sqlite
 from .favorites import FavoriteStore
+from .recipes import RecipeStore
+from .render_loops import IDLE_STATE_FILE
+from .workflow_templates import WorkflowTemplateStore
 
 logger = logging.getLogger(__name__)
 
 GIB = 1024 ** 3
 #: Every JSON state file a store keeps in the state directory, and the
 #: databases. Backups copy them, and the service installer snapshots them for
-#: its rollback, reading these two sets through the release it installs. The
-#: stores that export their file name are named here by it; the recipe, idle
-#: and workflow-template stores do not yet export theirs.
+#: its rollback, reading these two sets through the release it installs. Each
+#: is named by the store that owns it.
 STATE_FILES = {
-    "recipes.json",
+    RecipeStore.FILENAME,
     FavoriteStore.FILENAME,
-    ".imago-idle-generation.json",
+    IDLE_STATE_FILE,
     THEME_PROGRESS_NAME,
-    "workflow-templates.json",
+    WorkflowTemplateStore.FILENAME,
 }
 DATABASES = {SOURCE_QUEUE_DATABASE_NAME, SUBMITTED_JOB_QUEUE_DATABASE_NAME, IDLE_JOB_QUEUE_DATABASE_NAME}
-#: The workflow-template store's preview images: ``<template id>/<file>``.
-TEMPLATE_PREVIEW_DIRECTORY = "workflow-template-previews"
 _TEMPLATE_ID_PATTERN = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 _TEMPLATE_PREVIEW_PATTERN = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}\.(?:webp|png|jpe?g)$")
 
@@ -82,7 +82,7 @@ def _reference_files(state: Path) -> list[Path]:
 
 def _template_previews(state: Path) -> list[str]:
     """Every workflow-template preview file, as ``<template id>/<file>``."""
-    directory = state / TEMPLATE_PREVIEW_DIRECTORY
+    directory = state / WorkflowTemplateStore.PREVIEW_DIRECTORY
     if directory.is_symlink() or (directory.exists() and not directory.is_dir()):
         raise ValueError(f"template preview directory must be a real directory: {directory}")
     if not directory.exists():
@@ -264,8 +264,8 @@ def create_backup(config: str | Path, state: str | Path, roots: dict[str, str | 
     previews = _template_previews(state)
     for preview in previews:
         _copy_private(
-            state / TEMPLATE_PREVIEW_DIRECTORY / preview,
-            state_backup / TEMPLATE_PREVIEW_DIRECTORY / preview,
+            state / WorkflowTemplateStore.PREVIEW_DIRECTORY / preview,
+            state_backup / WorkflowTemplateStore.PREVIEW_DIRECTORY / preview,
             destination,
         )
     images, missing = _favorite_images(state, roots)
@@ -363,11 +363,11 @@ def restore_backup(source: str | Path, config: str | Path, state: str | Path, ro
                 raise ValueError(f"refusing to replace different existing reference: {target}")
             continue
         operations.append((original, target))
-    preview_root = state / TEMPLATE_PREVIEW_DIRECTORY
+    preview_root = state / WorkflowTemplateStore.PREVIEW_DIRECTORY
     if previews and preview_root.is_symlink():
         raise ValueError(f"restore template preview directory must not be a symlink: {preview_root}")
     for preview in previews:
-        original = source / "state" / TEMPLATE_PREVIEW_DIRECTORY / preview
+        original = source / "state" / WorkflowTemplateStore.PREVIEW_DIRECTORY / preview
         _regular_file(original)
         target = preview_root / preview
         if target.parent.is_symlink() or target.is_symlink():

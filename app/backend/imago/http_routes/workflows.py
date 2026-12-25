@@ -326,10 +326,12 @@ class WorkflowRoutes:
         )
 
     def _post_workflow_run_preview(self, payload: Any) -> None:
+        base_config = self.api.config_snapshot()
         preview = preview_workflow_run(
             payload,
             self.workflow_templates,
-            self.api.config_snapshot(),
+            base_config,
+            self.api._composer_options_for(base_config)["model_backends"],
         )
         self._json(HTTPStatus.OK, {"preview": preview})
 
@@ -341,6 +343,7 @@ class WorkflowRoutes:
                 payload,
                 self.workflow_templates,
                 base_config,
+                self.api._composer_options_for(base_config)["model_backends"],
             )
             run, _jobs = self.workflow_runs.submit(
                 self.submitted_jobs, requests, base_config,

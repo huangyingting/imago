@@ -3,10 +3,22 @@
 from __future__ import annotations
 
 import json
+from types import SimpleNamespace
 
 import pytest
 
+from imago import bundles
 from imago.bundles import BUNDLES_PATH, PROVISIONING_MANIFEST, generate, render
+
+
+@pytest.fixture
+def custom_backend(monkeypatch):
+    """A ``custom`` backend whose bundles need only a DiT, next to the real ones."""
+    real = bundles.descriptor_for
+    monkeypatch.setattr(
+        bundles, "descriptor_for",
+        lambda backend: SimpleNamespace(required_roles=("dit",)) if backend == "custom" else real(backend),
+    )
 
 
 def test_shipped_bundle_catalog_matches_the_provisioning_manifest():
@@ -18,7 +30,7 @@ def test_shipped_bundle_catalog_matches_the_provisioning_manifest():
     )
 
 
-def test_bundle_generator_rejects_unknown_assets_and_missing_roles():
+def test_bundle_generator_rejects_unknown_assets_and_missing_roles(custom_backend):
     with pytest.raises(ValueError, match="unknown asset"):
         generate("""
 model_bundles:
@@ -27,10 +39,10 @@ model_bundles:
     model: missing
     backend: custom
     family: custom
-    required_roles: [dit]
     components:
       - {role: dit, asset: diffusion_models/arbitrary}
 """)
+    # The roles a bundle must name are its backend's.
     with pytest.raises(ValueError, match="lacks text_encoder"):
         generate("""
 model_assets:
@@ -41,15 +53,14 @@ model_bundles:
   - id: incomplete
     name: Incomplete
     model: incomplete
-    backend: custom
-    family: custom
-    required_roles: [dit, text_encoder]
+    backend: krea2
+    family: krea2
     components:
       - {role: dit, asset: diffusion_models/dit.safetensors}
 """)
 
 
-def test_catalog_model_ids_are_required_unique_and_independent_of_checkpoint_paths():
+def test_catalog_model_ids_are_required_unique_and_independent_of_checkpoint_paths(custom_backend):
     manifest = {
         "model_assets": [{
             "destination": "diffusion_models/shared.safetensors",
@@ -57,7 +68,7 @@ def test_catalog_model_ids_are_required_unique_and_independent_of_checkpoint_pat
         }],
         "model_bundles": [{
             "id": f"variant-{index}", "name": model, "model": model,
-            "backend": "custom", "family": "custom", "required_roles": ["dit"],
+            "backend": "custom", "family": "custom",
             "components": [{"role": "dit", "asset": "diffusion_models/shared.safetensors"}],
         } for index, model in enumerate(("base", "adapted"))],
     }
@@ -75,7 +86,7 @@ def test_catalog_model_ids_are_required_unique_and_independent_of_checkpoint_pat
         generate(json.dumps(manifest))
 
 
-def test_bundle_default_loras_name_declared_lora_assets():
+def test_bundle_default_loras_name_declared_lora_assets(custom_backend):
     manifest = {
         "model_assets": [{
             "destination": "diffusion_models/base.safetensors", "size_bytes": 1, "sha256": "pinned",
@@ -85,7 +96,7 @@ def test_bundle_default_loras_name_declared_lora_assets():
         }],
         "model_bundles": [{
             "id": "styled", "name": "Styled", "model": "styled", "backend": "custom",
-            "family": "custom", "required_roles": ["dit"],
+            "family": "custom",
             "components": [{"role": "dit", "asset": "diffusion_models/base.safetensors"}],
             "loras": [{"name": "custom/style.safetensors", "strength": 0.5}],
         }],

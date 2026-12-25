@@ -275,11 +275,14 @@ class Recipe:
 class RecipeStore:
     """Thread-safe, atomically written recipe registry."""
 
+    #: The store's file in the state directory.
+    FILENAME = "recipes.json"
+
     def __init__(
         self,
         state_dir: str | os.PathLike,
         *,
-        filename: str = "recipes.json",
+        filename: str = FILENAME,
         default_recipe_id: str = "default",
         initial_config: WorkflowConfig | None = None,
     ):

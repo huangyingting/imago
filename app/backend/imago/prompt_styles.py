@@ -850,10 +850,6 @@ def apply_prompt_style(prompt: str, style_id: str, custom_prefix: str = "") -> s
     return result
 
 
-def apply_prompt_prefix(prompt: str, style_id: str, custom_prefix: str = "") -> str:
-    return apply_prompt_style(prompt, style_id, custom_prefix)
-
-
 def apply_prompt_negative_append(negative_prompt: str, style_id: str) -> str:
     addition = resolve_prompt_negative_append(style_id)
     if not addition:

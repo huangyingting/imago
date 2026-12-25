@@ -1115,3 +1115,55 @@ def test_uv_pin_lives_in_pyproject_and_is_enforced_on_every_install(tmp_path):
             ],
         )
         assert (result.returncode == 0) is accepted, reported
+
+
+@pytest.mark.parametrize("phase", ["drain", "starting"])
+def test_a_live_phased_deployment_marker_is_an_active_deployment(tmp_path, phase):
+    marker = tmp_path / "deploying"
+    marker.write_text(f"{phase} {os.getpid()}")
+
+    assert deployment.deployment_active(marker)
+
+
+@pytest.mark.parametrize("phase", ["drain", "starting"])
+def test_a_dead_phased_deployment_marker_is_ignored(tmp_path, phase):
+    marker = tmp_path / "deploying"
+    marker.write_text(f"{phase} 999999999")
+
+    assert not deployment.deployment_active(marker)
+
+
+def test_an_out_of_range_deployment_pid_fails_closed(tmp_path):
+    marker = tmp_path / "deploying"
+    marker.write_text(f"starting {2**63}")
+
+    assert deployment.deployment_active(marker)
+
+
+@pytest.mark.parametrize(
+    "contents",
+    ["", "drain", "starting", "unknown 123", "drain nope", "-1"],
+)
+def test_a_malformed_deployment_marker_fails_closed(tmp_path, contents):
+    marker = tmp_path / "deploying"
+    marker.write_text(contents)
+
+    assert deployment.deployment_active(marker)
+
+
+def test_any_uncommitted_deployment_transaction_is_an_active_deployment(tmp_path):
+    marker, journal = tmp_path / "deploying", tmp_path / "transaction"
+    assert not deployment.deployment_active(None)
+    assert not deployment.deployment_active(marker, journal)
+    journal.write_text(f"transaction-active {os.getpid()}")
+
+    assert deployment.deployment_active(None, journal)
+    assert deployment.deployment_active(marker, journal)
+
+
+def test_the_gallery_and_the_api_share_one_deployment_check():
+    from imago import http_api
+    from imago.http_routes import images
+
+    assert http_api.deployment_active is deployment.deployment_active
+    assert images.deployment_active is deployment.deployment_active

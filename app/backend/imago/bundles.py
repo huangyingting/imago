@@ -581,7 +581,7 @@ def generate(manifest_text: str) -> dict[str, Any]:
         roles = [component["role"] for component in components]
         if roles.count("dit") != 1:
             raise ValueError(f"bundle {entry['id']!r} needs exactly one dit")
-        required = entry.get("required_roles") or descriptor_for(entry["backend"]).required_roles
+        required = descriptor_for(entry["backend"]).required_roles
         for role in required:
             if role not in roles:
                 raise ValueError(f"bundle {entry['id']!r} lacks {role}")

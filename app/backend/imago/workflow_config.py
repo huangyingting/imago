@@ -21,7 +21,7 @@ from .backends.base import BACKEND_TOGGLES, FEATURE_SETTINGS
 from .backends.registry import descriptor_for, expansion_prompt, model_settings as declared_model_settings
 from .prompt_styles import (
     apply_prompt_negative_append,
-    apply_prompt_prefix,
+    apply_prompt_style,
     resolve_structured_style,
 )
 
@@ -358,7 +358,7 @@ class WorkflowConfig:
                         self.prompt_prefix,
                     )
             else:
-                effective = apply_prompt_prefix(
+                effective = apply_prompt_style(
                     effective,
                     self.prompt_style,
                     self.prompt_prefix,

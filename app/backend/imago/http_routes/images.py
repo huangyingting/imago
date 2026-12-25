@@ -8,7 +8,8 @@ from http import HTTPStatus
 from typing import Any
 from urllib.parse import quote
 
-from ..image_catalog import DEFAULT_PAGE_SIZE, IMAGE_ID_PATTERN, ImageNotFoundError, InvalidImageRequest, _build_image_archive, _deployment_active
+from ..image_catalog import DEFAULT_PAGE_SIZE, IMAGE_ID_PATTERN, ImageNotFoundError, InvalidImageRequest, _build_image_archive
+from ..deployment import deployment_active
 from ..image_description import (
     CONTENT_TYPES_BY_FORMAT,
     InvalidImageDescription,
@@ -264,7 +265,7 @@ class ImageRoutes:
                 "this endpoint does not accept query parameters",
             )
             return
-        if _deployment_active(
+        if deployment_active(
             self.deployment_marker,
             self.deployment_journal,
         ):

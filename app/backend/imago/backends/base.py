@@ -1045,8 +1045,8 @@ class BackendDescriptor:
     ) -> str:
         """Apply a prompt style using the backend's native formatter if declared."""
         if not self.prompt_style_formatter:
-            from ..prompt_styles import apply_prompt_prefix
-            return apply_prompt_prefix(prompt, style_id, custom_prefix)
+            from ..prompt_styles import apply_prompt_style
+            return apply_prompt_style(prompt, style_id, custom_prefix)
         module, _, name = self.prompt_style_formatter.partition(":")
         formatter = getattr(importlib.import_module(module), name)
         return str(formatter(prompt, style_id, custom_prefix))

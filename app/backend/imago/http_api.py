@@ -50,6 +50,7 @@ from .edit_sessions import (
 from .deployment import (
     DEPLOYMENT_JOURNAL_ENV,
     DEPLOYMENT_MARKER_ENV,
+    deployment_active,
 )
 from .output_paths import (
     COMPARISON_OUTPUT_DIRECTORY,
@@ -88,7 +89,6 @@ from .image_catalog import (
     ImageRecord,
     InvalidGenerationDataError,
     InvalidImageRequest,
-    _deployment_active,
 )
 from . import composer_options
 from .backends.base import FEATURE_SETTINGS
@@ -1150,7 +1150,7 @@ class HandlerCore(BaseHTTPRequestHandler):
         deployment under way. Otherwise the refusal is already sent."""
         if self._reject_cross_origin_mutation():
             return False
-        if _deployment_active(self.deployment_marker, self.deployment_journal):
+        if deployment_active(self.deployment_marker, self.deployment_journal):
             self._error(
                 HTTPStatus.SERVICE_UNAVAILABLE,
                 "service_unavailable",

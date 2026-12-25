@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import json
 from pathlib import Path
+from typing import Any
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
@@ -14,6 +15,7 @@ import pytest
 from model_fixtures import write_krea2_checkpoint, write_weight_shapes
 
 from imago.backends.krea2_contract import bundled_asset
+from imago.composer_options import build_composer_options
 from imago.http_api import HttpApiServer
 from imago.image_catalog import ImageCatalog
 from imago.runtime_status import RuntimeStatus
@@ -94,6 +96,11 @@ def _write_multi_family_models(
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(b"stub")
     return root
+
+
+def _model_backends(cfg: WorkflowConfig) -> dict[str, Any]:
+    """The installed models' payloads, as the service's composer options cache them."""
+    return build_composer_options(cfg)["model_backends"]
 
 
 def _base_config(
@@ -247,6 +254,7 @@ def test_compile_adapts_reference_tokens_and_toggles_per_backend(tmp_path: Path)
         },
         store,
         cfg,
+        _model_backends(cfg),
     )
     assert plan_qwen["model"] == QWEN_MODEL
     assert len(reqs_qwen) == 8
@@ -275,6 +283,7 @@ def test_compile_adapts_reference_tokens_and_toggles_per_backend(tmp_path: Path)
         },
         store,
         cfg,
+        _model_backends(cfg),
     )
     first_ideo = reqs_ideo[0]
     assert "image 1" in first_ideo["prompt"]
@@ -292,6 +301,7 @@ def test_compile_adapts_reference_tokens_and_toggles_per_backend(tmp_path: Path)
         },
         store,
         cfg,
+        _model_backends(cfg),
     )
     assert len(reqs_cleanup) == 2
     assert reqs_cleanup[0]["params"]["snapback"] is True
@@ -307,6 +317,7 @@ def test_compile_adapts_reference_tokens_and_toggles_per_backend(tmp_path: Path)
         },
         store,
         cfg,
+        _model_backends(cfg),
     )
     assert len(reqs_bg) == 2
     assert reqs_bg[0]["references"]["mode"] == "remove_background"
@@ -322,6 +333,7 @@ def test_compile_adapts_reference_tokens_and_toggles_per_backend(tmp_path: Path)
         },
         store,
         cfg,
+        _model_backends(cfg),
     )
     assert len(reqs_pf) == 2
     assert reqs_pf[0]["prompt"] == "Combine <image1> with <image2>."
@@ -342,6 +354,7 @@ def test_compile_adapts_reference_tokens_and_toggles_per_backend(tmp_path: Path)
             },
             store,
             cfg,
+            _model_backends(cfg),
         )
 
 
@@ -654,6 +667,7 @@ def test_builtin_catalog_completeness_and_capability_model_recommendation(tmp_pa
         },
         store,
         cfg,
+        _model_backends(cfg),
     )
     assert len(style_reqs) == 2
     assert style_reqs[0]["references"]["mode"] == "style"
@@ -672,6 +686,7 @@ def test_builtin_catalog_completeness_and_capability_model_recommendation(tmp_pa
         },
         store,
         cfg,
+        _model_backends(cfg),
     )
     assert len(struct_reqs) == 6
     assert struct_reqs[0]["references"]["mode"] == "structure"
@@ -689,6 +704,7 @@ def test_builtin_catalog_completeness_and_capability_model_recommendation(tmp_pa
             },
             store,
             cfg,
+            _model_backends(cfg),
         )
     with pytest.raises(InvalidWorkflowRunRequest, match="reference_variant"):
         compile_workflow_run(
@@ -700,6 +716,7 @@ def test_builtin_catalog_completeness_and_capability_model_recommendation(tmp_pa
             },
             store,
             cfg,
+            _model_backends(cfg),
         )
 
 
@@ -720,6 +737,7 @@ def test_template_variables_substitution_validation_and_persistence(tmp_path: Pa
         },
         store,
         cfg,
+        _model_backends(cfg),
     )
     assert plan["variables"]["id_backdrop"] == "standard studio royal blue"
     assert "standard studio royal blue" in reqs[0]["prompt"]
@@ -736,6 +754,7 @@ def test_template_variables_substitution_validation_and_persistence(tmp_path: Pa
             },
             store,
             cfg,
+            _model_backends(cfg),
         )
 
     # 2. Required text variable on per_image template (batch-text-localize)
@@ -749,6 +768,7 @@ def test_template_variables_substitution_validation_and_persistence(tmp_path: Pa
             },
             store,
             cfg,
+            _model_backends(cfg),
         )
     _, loc_reqs = compile_workflow_run(
         {
@@ -759,6 +779,7 @@ def test_template_variables_substitution_validation_and_persistence(tmp_path: Pa
         },
         store,
         cfg,
+        _model_backends(cfg),
     )
     assert "Japanese" in loc_reqs[0]["prompt"]
     assert "<image1>" in loc_reqs[0]["prompt"]
@@ -839,6 +860,7 @@ def test_template_variables_substitution_validation_and_persistence(tmp_path: Pa
         },
         reloaded,
         cfg,
+        _model_backends(cfg),
     )
     assert reqs_empty[0]["prompt"] == "Portrait of image 1, Warm film."
 
@@ -854,6 +876,7 @@ def test_template_variables_substitution_validation_and_persistence(tmp_path: Pa
         },
         reloaded,
         cfg,
+        _model_backends(cfg),
     )
     assert (
         reqs_nested[0]["prompt"]
@@ -1023,6 +1046,7 @@ def test_builtin_catalog_has_complete_i18n_tags_and_preview_dimensions(tmp_path:
         },
         store,
         cfg,
+        _model_backends(cfg),
     )
     assert preview["items"][0]["width"] == 1024
     assert preview["items"][0]["height"] == 1024
