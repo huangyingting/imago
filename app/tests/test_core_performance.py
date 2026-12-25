@@ -44,6 +44,11 @@ def cpu_config(**kwargs):
     )
 
 
+def _planned(cfg):
+    """``cfg`` and its execution plan, as the workflow asks for a runtime."""
+    return cfg, workflow.resolve_execution_plan(cfg)
+
+
 def test_model_switch_shares_components_and_conditioning(monkeypatch):
     backend = fresh_krea2_backend(monkeypatch)
     loads = []
@@ -66,12 +71,12 @@ def test_model_switch_shares_components_and_conditioning(monkeypatch):
         krea2_loading, "load_vae", lambda *args: loads.append("vae") or vae,
     )
     cfg = cpu_config(save=False)
-    first = workflow._cached_pipeline(cfg)
+    first = workflow._cached_pipeline(*_planned(cfg))
     first.install("dit", (torch.nn.Linear(1, 1), {}))
     conditioning = first.encode_prompt("same prompt")
     assert first.vae is vae
     first._cache("prepared_contexts").put((1,), (conditioning, conditioning))
-    second = workflow._cached_pipeline(replace(cfg, loras=[("new.safetensors", 0.5)]))
+    second = workflow._cached_pipeline(*_planned(replace(cfg, loras=[("new.safetensors", 0.5)])))
     # The old DiT stays cached until memory pressure evicts it; the new
     # adapter set is a different DiT.
     assert first.loaded("dit") is not None and second.loaded("dit") is None
@@ -130,7 +135,7 @@ def test_krea_residency_measures_loaded_components_and_evicts_them():
 def test_descriptions_use_the_active_vision_language_runtime_without_replacing_its_dit(monkeypatch):
     backend = fresh_krea2_backend(monkeypatch)
     cfg = cpu_config(save=False, fp8_backend="convert", int8_backend="convert")
-    pipe = workflow._cached_pipeline(cfg)
+    pipe = workflow._cached_pipeline(*_planned(cfg))
     pipe.install("dit", (torch.nn.Linear(1, 1), {}))
     conditioning = workflow._conditioning_pipeline(cfg)
     assert conditioning is pipe
@@ -145,11 +150,11 @@ def test_descriptions_use_the_active_vision_language_runtime_without_replacing_i
 def test_changing_only_text_encoder_preserves_one_dit(monkeypatch):
     backend = fresh_krea2_backend(monkeypatch)
     cfg = cpu_config(save=False)
-    first = workflow._cached_pipeline(cfg)
+    first = workflow._cached_pipeline(*_planned(cfg))
     model = torch.nn.Linear(1, 1)
     first.install("dit", (model, {}))
     first.prompt_cache().put("old", (0, torch.zeros(1)))
-    second = workflow._cached_pipeline(replace(cfg, text_encoder_model_name="other.safetensors"))
+    second = workflow._cached_pipeline(*_planned(replace(cfg, text_encoder_model_name="other.safetensors")))
     assert second.dit is model
     assert first.loaded("dit")[0] is model
     assert not len(second.prompt_cache())
@@ -159,14 +164,14 @@ def test_changing_only_text_encoder_preserves_one_dit(monkeypatch):
 def test_changing_only_vae_keeps_prepared_text_but_not_source_projections(monkeypatch):
     backend = fresh_krea2_backend(monkeypatch)
     cfg = cpu_config(save=False)
-    first = workflow._cached_pipeline(cfg)
+    first = workflow._cached_pipeline(*_planned(cfg))
     first.install("dit", (torch.nn.Linear(1, 1), {}))
     cond = torch.zeros(1, 3, 8)
     first._cache("prepared_contexts").put((id(cond), 1, 0.0, 1.0), (cond, cond + 1))
     first.reference_cache().put(("ref",), cond)
     first._cache("projected_sources").put(("ref",), object())
     prepared = list(first._cache("prepared_contexts"))
-    second = workflow._cached_pipeline(replace(cfg, vae_name="other.safetensors"))
+    second = workflow._cached_pipeline(*_planned(replace(cfg, vae_name="other.safetensors")))
     assert list(second._cache("prepared_contexts")) == prepared
     assert not len(second.reference_cache())
     assert not len(second._cache("projected_sources"))

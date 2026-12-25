@@ -26,7 +26,7 @@ def test_draft_promotion_reuses_base_without_sampling(monkeypatch, tmp_path):
     Image.new("RGB", (32, 32), (73, 73, 73)).save(path)
     monkeypatch.setattr(workflow, "preflight", lambda cfg: None)
     monkeypatch.setattr(workflow.accel, "tune_backends", lambda: None)
-    monkeypatch.setattr(workflow, "_cached_pipeline", lambda *_: pytest.fail("diffusion runtime loaded"))
+    monkeypatch.setattr(workflow, "_cached_pipeline", lambda *_, **__: pytest.fail("diffusion runtime loaded"))
     seen = []
     def finish(cfg, plan, image, stages, timings, say, width, height):
         seen.append((image, stages))

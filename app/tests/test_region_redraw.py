@@ -575,7 +575,7 @@ def test_region_edits_key_references_by_their_pixels_and_fill_the_modes_declared
         render=SimpleNamespace(conditioning=SimpleNamespace(protocol="edit")),
     ))
     monkeypatch.setattr(region_redraw, "resolve_backend", lambda _plan: Backend())
-    monkeypatch.setattr(region_redraw, "_cached_pipeline", lambda _cfg, _plan: object())
+    monkeypatch.setattr(region_redraw, "_cached_pipeline", lambda _cfg, _plan, **_kwargs: object())
     monkeypatch.setattr(region_redraw.RenderInputs, "from_config", staticmethod(lambda _cfg, _protocol: None))
     monkeypatch.setattr(region_redraw, "redraw_settings", lambda _descriptor, _model: {})
 

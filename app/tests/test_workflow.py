@@ -91,7 +91,7 @@ def test_workflow_encodes_and_reports_the_effective_prompt(monkeypatch):
     monkeypatch.setattr(
         workflow,
         "_cached_pipeline",
-        lambda _cfg, _plan=None: Pipeline(),
+        lambda _cfg, _plan, **_kwargs: Pipeline(),
     )
     cfg = workflow_config.WorkflowConfig(
         prompt="  a shared phrase in the user prompt  ",
@@ -198,7 +198,7 @@ def test_workflow_routes_style_references_through_the_ostris_protocol(
     monkeypatch.setattr(
         workflow,
         "_cached_pipeline",
-        lambda _cfg, _plan=None: Pipeline(),
+        lambda _cfg, _plan, **_kwargs: Pipeline(),
     )
     cfg = workflow_config.WorkflowConfig(
         prompt="editorial color and texture",
@@ -360,7 +360,7 @@ def test_workflow_runs_cleanup_then_restoration_then_tonal_balance(monkeypatch):
     monkeypatch.setattr(
         workflow,
         "_cached_pipeline",
-        lambda _cfg, _plan=None: Pipeline(),
+        lambda _cfg, _plan, **_kwargs: Pipeline(),
     )
     monkeypatch.setattr(workflow.final_cleanup, "finish", cleanup)
     monkeypatch.setattr(workflow.restoration, "apply", restore)
@@ -469,7 +469,7 @@ def test_workflow_does_not_sample_after_prefetch_failure(monkeypatch):
     monkeypatch.setattr(
         workflow,
         "_cached_pipeline",
-        lambda _cfg, _plan=None: pipe,
+        lambda _cfg, _plan, **_kwargs: pipe,
     )
     cfg = workflow_config.WorkflowConfig(
         width=32,
@@ -553,7 +553,7 @@ def test_workflow_routes_grounded_references_through_edit_sampler(
     monkeypatch.setattr(
         workflow,
         "_cached_pipeline",
-        lambda _cfg, _plan=None: EditPipeline(),
+        lambda _cfg, _plan, **_kwargs: EditPipeline(),
     )
     cfg = workflow_config.WorkflowConfig(
         prompt="Change her coat to red.",
@@ -652,7 +652,7 @@ def test_workflow_metadata_uses_exact_loaded_edit_input_bytes(
     monkeypatch.setattr(
         workflow,
         "_cached_pipeline",
-        lambda _cfg, _plan=None: EditPipeline(),
+        lambda _cfg, _plan, **_kwargs: EditPipeline(),
     )
     monkeypatch.setattr(
         workflow.image_output,

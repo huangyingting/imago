@@ -427,7 +427,7 @@ def test_dlss_placement_runs_once_at_actual_resolution(
         return run
 
     monkeypatch.setattr(workflow.accel, "tune_backends", lambda: None)
-    monkeypatch.setattr(workflow, "_cached_pipeline", lambda *_args: Pipeline())
+    monkeypatch.setattr(workflow, "_cached_pipeline", lambda *_args, **_kwargs: Pipeline())
     monkeypatch.setattr(workflow, "_cached_upscale_model", lambda *_args: object())
     monkeypatch.setattr(upscale, "upscale_to_resolution", lambda _model, image, *_args, **_kw: resize(image))
     monkeypatch.setattr(seedvr2, "seedvr2_upscale", lambda image, _cfg: resize(image))

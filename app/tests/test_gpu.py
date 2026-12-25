@@ -31,10 +31,12 @@ REPO = Path(__file__).resolve().parent.parent
 @pytest.fixture(scope="module")
 def pipeline(model_root):
     """The same process-wide pipeline ``run_workflow`` uses, so only one copy is resident."""
+    from imago.planning import resolve_execution_plan
     from imago.workflow import _cached_pipeline
     from imago.workflow_config import WorkflowConfig
 
-    return _cached_pipeline(WorkflowConfig())
+    cfg = WorkflowConfig()
+    return _cached_pipeline(cfg, resolve_execution_plan(cfg))
 
 
 # --- individual stages ------------------------------------------------------------

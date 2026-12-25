@@ -69,6 +69,7 @@ from .planning import (
     resolve_execution_plan,
 )
 from .components import COMPONENTS, Component
+from .seedvr2 import OWNER as SEEDVR2_OWNER
 from .residency import HOST_TIER, RESIDENCY, MemoryAdmissionError, device_budget
 from .validation import preflight
 from .workflow_config import (
@@ -177,25 +178,14 @@ class _Timer:
         return False
 
 
+#: What an out-of-memory error advises unless its stage advises otherwise.
+_OOM_ADVICE = "reduce batch-size or the base resolution/megapixels"
+
+
 def _oom_message(stage: str, cfg: WorkflowConfig, width: int, height: int) -> str:
     current = f"batch-size={cfg.batch_size}, base-resolution={width}x{height}"
-    if stage == "seedvr2":
-        advice = (
-            "reduce batch-size, seedvr2-resolution, or seedvr2-max-resolution; "
-            "a smaller SeedVR2 VAE tile can also reduce peak memory"
-        )
-    elif stage == "dlss5":
-        advice = (
-            "reduce the DLSS input resolution or disable DLSS 5; "
-            "DLSS5NR processes each image as one full field"
-        )
-    elif stage in {"tiled_redraw", "blend", "model_upscale"}:
-        advice = (
-            "reduce batch-size, the base resolution/megapixels, or the upscale factor; "
-            f"you can also disable the {stage} stage"
-        )
-    else:
-        advice = "reduce batch-size or the base resolution/megapixels"
+    finisher = next((finisher for finisher in _FINISHERS.values() if finisher.name == stage), None)
+    advice = finisher.oom_advice if finisher is not None else _OOM_ADVICE
     return f"CUDA out of memory during {stage} ({current}); {advice}"
 
 
@@ -331,41 +321,53 @@ _INFERENCE_COORDINATOR = _InferenceCoordinator()
 
 def _cached_pipeline(
     cfg: WorkflowConfig,
-    plan: ExecutionPlan | None = None,
+    plan: ExecutionPlan,
+    *,
+    reference_sizes: Sequence[tuple[int, int]] = (),
 ):
-    """Return the resident runtime of the backend that executes ``plan``."""
-    plan = plan or resolve_execution_plan(cfg)
+    """Return the resident runtime of the backend that executes ``plan``,
+    admitted with its references at ``reference_sizes`` (see
+    :func:`_admit_runtime`)."""
     backend = resolve_backend(plan)
     runtime = backend.runtime(cfg, plan)
-    _admit_runtime(backend, cfg, plan, runtime)
+    _admit_runtime(backend, cfg, plan, runtime, reference_sizes)
     return runtime
 
 
-def _isolated_pipeline(cfg: WorkflowConfig, plan: ExecutionPlan):
+def _isolated_pipeline(cfg: WorkflowConfig, plan: ExecutionPlan, reference_sizes: Sequence[tuple[int, int]]):
     backend = resolve_backend(plan)
     runtime = backend.isolated_runtime(cfg, plan)
-    _admit_runtime(backend, cfg, plan, runtime)
+    _admit_runtime(backend, cfg, plan, runtime, reference_sizes)
     return runtime
 
 
 def _admit_runtime(
     backend: ModelBackend, cfg: WorkflowConfig, plan: ExecutionPlan, runtime: Any,
+    reference_sizes: Sequence[tuple[int, int]],
 ) -> None:
     """Admit ``runtime``'s exact components before any of them loads (runtimes
-    load lazily, so creating one first costs nothing)."""
+    load lazily, so creating one first costs nothing). ``reference_sizes``
+    are the decoded ``(width, height)`` of the request's reference images,
+    masks excepted, which size their encodings."""
     environment = RuntimeEnvironment.from_config(cfg)
     previous = RESIDENCY.status()["active_backend"]
     started = time.perf_counter()
     components = tuple(runtime.components.values())
+
+    def admit() -> None:
+        admit_render(
+            RESIDENCY, backend, environment, cfg, plan, components=components, reference_sizes=reference_sizes,
+        )
+
     try:
-        admit_render(RESIDENCY, backend, environment, cfg, plan, components=components)
+        admit()
     except MemoryAdmissionError as exc:
         logger.warning(
             "GPU admission requires releasing completed enhancement caches: %s", exc,
         )
         _release_finished_enhancement_models()
         dlss5.release_model()
-        admit_render(RESIDENCY, backend, environment, cfg, plan, components=components)
+        admit()
     if previous is not None and previous != backend.descriptor.backend_id:
         performance.PERFORMANCE.record(
             "model_switch", "backend", time.perf_counter() - started,
@@ -440,22 +442,16 @@ AUXILIARY_OWNERS = {"depth": depth_estimation.DEPTH_OWNER}
 
 def _job_stages(plan: ExecutionPlan) -> list[tuple[str, frozenset[str]]]:
     """``(stage, owners)`` in execution order, the render first."""
-    from .seedvr2 import OWNER as SEEDVR2_OWNER
-
     foundation = plan.render.foundation.backend_id
     auxiliary = descriptor_for(foundation).strategy_auxiliary_models.get(plan.render.strategy, ())
     render = {foundation, *(AUXILIARY_OWNERS[kind] for kind in auxiliary)}
-    finishing = {
-        "model-upscale": {UPSCALER_OWNER}, "seedvr2": {SEEDVR2_OWNER}, "blend": {UPSCALER_OWNER},
-        "restoration": {RESTORATION_OWNER}, "dlss5": {dlss5.OWNER},
-    }
     stages = [("render", frozenset(render))]
     for stage in plan.finish:
-        owners = (
-            {stage.backend_id or foundation, UPSCALER_OWNER} if stage.stage_id == "tiled-redraw"
-            else finishing.get(stage.stage_id, set())
-        )
-        stages.append((stage.stage_id, frozenset(owners)))
+        finisher = _FINISHERS.get(stage.stage_id)
+        owners = finisher.owners if finisher is not None else frozenset()
+        if finisher is not None and finisher.diffusion:
+            owners |= {stage.backend_id or foundation}
+        stages.append((stage.stage_id, owners))
     return stages
 
 
@@ -522,9 +518,7 @@ def _advance_job(stage_id: str) -> None:
 
 def _release_cached_models() -> None:
     """Every model leaves the GPU (parked in host memory when it fits)."""
-    RESIDENCY.release_all()
-    for backend in instantiated_backends():
-        backend.release()
+    _release_diffusion_runtimes()
     _INPUT_CACHE.clear()
     from .seedvr2 import release_upscaler
 
@@ -704,27 +698,12 @@ def _run_dlss5(
         )
 
     # A redraw may still need the render's own runtime after an early DLSS.
-    protected = (
-        (RESIDENCY.status()["active_backend"],)
-        if position == "before-upscale" and RESIDENCY.status()["active_backend"]
-        else ()
+    active = RESIDENCY.status()["active_backend"] if position == "before-upscale" else None
+    # Out of memory beside the enhancement models, DLSS retries once without them.
+    image = _finish_stage(
+        timings, "dlss5", cfg, width, height, image, enhance,
+        protected_owners=(active,) if active else (), on_retry=_release_finished_enhancement_models,
     )
-    retry_dlss = False
-    try:
-        with _stage(timings, "dlss5", cfg, width, height):
-            _admit_finishing(cfg, "dlss5", image, stage_id="dlss5", protected_owners=protected)
-            image = enhance()
-    except (PipelineOutOfMemoryError, MemoryAdmissionError):
-        retry_dlss = True
-        logger.warning(
-            "DLSS 5 exhausted CUDA memory with enhancement models "
-            "resident; releasing completed enhancement caches and retrying"
-        )
-    if retry_dlss:
-        # Release the failed traceback before reclaiming memory and retrying.
-        _release_finished_enhancement_models()
-        with _stage(timings, "dlss5", cfg, width, height):
-            image = enhance()
     stages["dlss5"] = image
     return image
 
@@ -740,113 +719,61 @@ def _release_diffusion_runtimes() -> None:
 
 def _admit_finishing(
     cfg: WorkflowConfig,
-    stage: str,
+    stage_id: str,
     image: Tensor,
     *,
-    stage_id: str,
     protected_owners: tuple[str, ...] = (),
 ) -> None:
-    """Make room for ``stage`` (the plan's ``stage_id``) on ``image`` before
-    it runs: its weights unless resident, plus its measured working set (see
+    """Make room for the plan's stage ``stage_id`` on ``image`` before it
+    runs: its weights unless resident, plus its measured working set (see
     ``memory_admission``). Resident components are evicted, least recently
     used first, only as far as the estimate requires."""
     _advance_job(stage_id)
     environment = RuntimeEnvironment.from_config(cfg)
     if not memory_admission.uses_cuda(environment):
         return
-    pixels = int(image.shape[1]) * int(image.shape[2])
-    if stage == "seedvr2":
-        from .seedvr2 import OWNER as SEEDVR2_OWNER
-        from .seedvr2 import upscaler_component, weight_paths
-
-        seedvr2 = cfg.resolve_seedvr2()
-        dit, vae = weight_paths(seedvr2)
-        owner, assets = SEEDVR2_OWNER, (("dit", dit), ("vae", vae))
-        components = (upscaler_component(seedvr2),)
-        # An untiled VAE decodes the whole output: the shorter side at the
-        # resolution, the longer one capped at the maximum.
-        height, width = int(image.shape[1]), int(image.shape[2])
-        scale = seedvr2.resolution / min(height, width)
-        if seedvr2.max_resolution:
-            scale = min(scale, seedvr2.max_resolution / max(height, width))
-        tile_pixels = seedvr2.vae_tile ** 2 if seedvr2.vae_tile else int(height * width * scale * scale)
-        activation = int(memory_admission.SEEDVR2_WORKING_BYTES * max(
-            1.0, tile_pixels / memory_admission.SEEDVR2_REFERENCE_TILE_PIXELS,
-        ))
-        signature = (seedvr2.dit_model, seedvr2.vae_model, seedvr2.vae_tile)
-    elif stage == "dlss5":
-        weights, _config = dlss5.require_models(cfg.model_root)
-        owner, assets = dlss5.OWNER, (("model", Path(weights)),)
-        components = (dlss5.model_component(cfg.model_root, cfg.device),)
-        activation = pixels * memory_admission.DLSS5_BYTES_PER_PIXEL
-        signature = (int(image.shape[1]), int(image.shape[2]))
-    elif stage in {"model_upscale", "blend"}:
-        names = (
-            (cfg.model_upscale_name,) if stage == "model_upscale"
-            else tuple(name for name in (cfg.blend_upscale_model_name, cfg.blend_refiner_model_name) if name)
-        )
-        owner = UPSCALER_OWNER
-        assets = tuple(
-            ("upscaler", Path(loaders.resolve_model("upscale_models", name, cfg.model_root)))
-            for name in names
-        )
-        components = tuple(_upscaler_component(name, cfg.device, cfg.model_root) for name in names)
-        activation = memory_admission.UPSCALER_WORKING_BYTES
-        signature = names
-    elif stage == "restoration":
-        name = restoration.required_model_name(cfg.restoration_mode)
-        owner = RESTORATION_OWNER
-        assets = (
-            (("restorer", Path(loaders.resolve_model("restoration_models", name, cfg.model_root))),)
-            if name else ()
-        )
-        components = (_restorer_component(name, cfg.device, cfg.model_root),) if name else ()
-        activation = memory_admission.RESTORATION_WORKING_BYTES
-        signature = (cfg.restoration_mode,)
-    elif stage in memory_admission.FILTER_BYTES_PER_PIXEL:
-        owner, assets, components = FILTER_OWNER, (), ()
-        activation = int(image.shape[0]) * pixels * memory_admission.FILTER_BYTES_PER_PIXEL[stage]
-        signature = (int(image.shape[0]), int(image.shape[1]), int(image.shape[2]))
-    else:
+    finisher = _FINISHERS[stage_id]
+    if finisher.admission is None:
         return
+    need = finisher.admission(cfg, image)
     memory_admission.admit_finishing(RESIDENCY, memory_admission.finishing_reservation(
-        stage, environment, owner=owner, assets=assets,
-        components=tuple(component.key for component in components), activation_bytes=activation,
-        signature=signature, protected_owners=protected_owners,
+        finisher.name, environment, owner=need.owner, assets=need.assets,
+        components=tuple(component.key for component in need.components), activation_bytes=need.activation,
+        signature=need.signature, protected_owners=protected_owners,
     ))
 
 
 def _finish_stage(
     timings: dict[str, float],
-    name: str,
+    stage_id: str,
     cfg: WorkflowConfig,
     width: int,
     height: int,
     image: Tensor,
     run: Callable[[], Tensor],
     *,
-    stage_id: str,
+    protected_owners: tuple[str, ...] = (),
+    on_retry: Callable[[], None] | None = None,
 ) -> Tensor:
-    """Run one post-diffusion stage (the plan's ``stage_id``) after admitting
-    its estimated memory.
+    """Run the plan's post-diffusion stage ``stage_id`` after admitting its
+    estimated memory (``protected_owners`` keep their models meanwhile).
 
     Sampling is over by now, so any resident diffusion runtime may make room.
-    An estimate that still proves short releases them all and retries once;
-    the observed peak then corrects that stage's next estimate.
+    An estimate that still proves short makes room with ``on_retry`` (by
+    default, releasing every diffusion runtime) and retries once; the
+    observed peak then corrects that stage's next estimate.
     """
+    name = _FINISHERS[stage_id].name
     environment = RuntimeEnvironment.from_config(cfg)
     try:
         with _stage(timings, name, cfg, width, height):
-            _admit_finishing(cfg, name, image, stage_id=stage_id)
+            _admit_finishing(cfg, stage_id, image, protected_owners=protected_owners)
             with memory_admission.observe_memory(RESIDENCY, environment):
                 return run()
     except (PipelineOutOfMemoryError, MemoryAdmissionError):
-        logger.warning(
-            "%s did not fit beside the resident diffusion models; "
-            "releasing them and retrying", name,
-        )
+        logger.warning("%s did not fit beside the resident models; making room and retrying", name)
     # Retried outside the handler so the failed attempt's tensors are freed.
-    _release_diffusion_runtimes()
+    (on_retry or _release_diffusion_runtimes)()
     with _stage(timings, name, cfg, width, height):
         return run()
 
@@ -879,15 +806,15 @@ def _run_nondiffusion_enhancements(
             return values[(ref.node, ref.port)]
 
         finisher = _FINISHERS.get(node.stage_id)
-        if finisher is not None:
+        if node.node_id == "finish:dlss5-final":
+            image = _run_dlss5(cfg, value(), stages, timings, say, width, height, position="final")
+        elif finisher is not None and finisher.run is not None:
             say(finisher.describe(cfg, value))
             image = _finish_stage(
-                timings, finisher.name, cfg, width, height, value(finisher.sized_by),
-                lambda: finisher.run(cfg, value), stage_id=node.stage_id,
+                timings, node.stage_id, cfg, width, height, value(finisher.sized_by),
+                lambda: finisher.run(cfg, value),
             )
             stages[finisher.name] = image
-        elif node.node_id == "finish:dlss5-final":
-            image = _run_dlss5(cfg, value(), stages, timings, say, width, height, position="final")
         values[(node.node_id, "image")] = image
     return image
 
@@ -897,16 +824,106 @@ _Inputs = Callable[..., Tensor]
 
 
 @dataclass(frozen=True)
+class _Admission:
+    """What a finishing stage needs on the GPU before it runs: ``owner``'s
+    model files (``assets``) and ``components``, plus a working set of
+    ``activation`` bytes; ``signature`` names the estimate."""
+
+    owner: str
+    assets: tuple[tuple[str, Path], ...]
+    components: tuple[Component, ...]
+    activation: int
+    signature: tuple[Any, ...]
+
+
+@dataclass(frozen=True)
 class _Finisher:
-    """One post-diffusion stage: ``name`` keys its timing, its stage output
-    and its memory admission; the input on ``sized_by`` sizes that admission;
-    ``skipped`` is announced when the plan leaves the stage out."""
+    """One post-diffusion stage of the plan. ``name`` keys its timing, its
+    stage output and its memory admission. ``owners`` are the residency
+    owners of the models it uses (``diffusion``: plus the backend that runs
+    it); ``admission`` sizes what it needs on the input on ``sized_by``;
+    ``oom_advice`` is what its out-of-memory error suggests; ``skipped`` is
+    announced when the plan leaves it out. Stages that run elsewhere (DLSS,
+    the tiled redraw) have no ``describe`` or ``run``."""
 
     name: str
-    describe: Callable[[WorkflowConfig, _Inputs], str]
-    run: Callable[[WorkflowConfig, _Inputs], Tensor]
+    describe: Callable[[WorkflowConfig, _Inputs], str] | None = None
+    run: Callable[[WorkflowConfig, _Inputs], Tensor] | None = None
+    owners: frozenset[str] = frozenset()
+    diffusion: bool = False
+    admission: Callable[[WorkflowConfig, Tensor], _Admission] | None = None
+    oom_advice: str = _OOM_ADVICE
     sized_by: str = "image"
     skipped: str | None = None
+
+
+def _seedvr2_admission(cfg: WorkflowConfig, image: Tensor) -> _Admission:
+    from .seedvr2 import upscaler_component, weight_paths
+
+    seedvr2 = cfg.resolve_seedvr2()
+    dit, vae = weight_paths(seedvr2)
+    # An untiled VAE decodes the whole output: the shorter side at the
+    # resolution, the longer one capped at the maximum.
+    height, width = int(image.shape[1]), int(image.shape[2])
+    scale = seedvr2.resolution / min(height, width)
+    if seedvr2.max_resolution:
+        scale = min(scale, seedvr2.max_resolution / max(height, width))
+    tile_pixels = seedvr2.vae_tile ** 2 if seedvr2.vae_tile else int(height * width * scale * scale)
+    activation = int(memory_admission.SEEDVR2_WORKING_BYTES * max(
+        1.0, tile_pixels / memory_admission.SEEDVR2_REFERENCE_TILE_PIXELS,
+    ))
+    return _Admission(
+        SEEDVR2_OWNER, (("dit", dit), ("vae", vae)), (upscaler_component(seedvr2),), activation,
+        (seedvr2.dit_model, seedvr2.vae_model, seedvr2.vae_tile),
+    )
+
+
+def _dlss5_admission(cfg: WorkflowConfig, image: Tensor) -> _Admission:
+    weights, _config = dlss5.require_models(cfg.model_root)
+    return _Admission(
+        dlss5.OWNER, (("model", Path(weights)),), (dlss5.model_component(cfg.model_root, cfg.device),),
+        int(image.shape[1]) * int(image.shape[2]) * memory_admission.DLSS5_BYTES_PER_PIXEL,
+        (int(image.shape[1]), int(image.shape[2])),
+    )
+
+
+def _upscalers_admission(cfg: WorkflowConfig, names: tuple[str, ...]) -> _Admission:
+    return _Admission(
+        UPSCALER_OWNER,
+        tuple(("upscaler", Path(loaders.resolve_model("upscale_models", name, cfg.model_root))) for name in names),
+        tuple(_upscaler_component(name, cfg.device, cfg.model_root) for name in names),
+        memory_admission.UPSCALER_WORKING_BYTES, names,
+    )
+
+
+def _restoration_admission(cfg: WorkflowConfig, _image: Tensor) -> _Admission:
+    name = restoration.required_model_name(cfg.restoration_mode)
+    return _Admission(
+        RESTORATION_OWNER,
+        (("restorer", Path(loaders.resolve_model("restoration_models", name, cfg.model_root))),) if name else (),
+        (_restorer_component(name, cfg.device, cfg.model_root),) if name else (),
+        memory_admission.RESTORATION_WORKING_BYTES, (cfg.restoration_mode,),
+    )
+
+
+def _filter_admission(name: str) -> Callable[[WorkflowConfig, Tensor], _Admission]:
+    """A model-free filter's working set, which scales with its pixels."""
+
+    def admission(_cfg: WorkflowConfig, image: Tensor) -> _Admission:
+        batch, height, width = int(image.shape[0]), int(image.shape[1]), int(image.shape[2])
+        return _Admission(
+            FILTER_OWNER, (), (), batch * height * width * memory_admission.FILTER_BYTES_PER_PIXEL[name],
+            (batch, height, width),
+        )
+
+    return admission
+
+
+def _upscaling_oom_advice(name: str) -> str:
+    return (
+        "reduce batch-size, the base resolution/megapixels, or the upscale factor; "
+        f"you can also disable the {name} stage"
+    )
 
 
 def _seedvr2(cfg: WorkflowConfig, value: _Inputs) -> Tensor:
@@ -932,7 +949,20 @@ def _restore(cfg: WorkflowConfig, value: _Inputs) -> Tensor:
     )
 
 
+#: The plan's post-diffusion stages by stage ID: everything the workflow,
+#: residency and memory admission know about each.
 _FINISHERS: dict[str, _Finisher] = {
+    "tiled-redraw": _Finisher(
+        "tiled_redraw", owners=frozenset({UPSCALER_OWNER}), diffusion=True,
+        oom_advice=_upscaling_oom_advice("tiled_redraw"),
+    ),
+    "dlss5": _Finisher(
+        "dlss5", owners=frozenset({dlss5.OWNER}), admission=_dlss5_admission,
+        oom_advice=(
+            "reduce the DLSS input resolution or disable DLSS 5; "
+            "DLSS5NR processes each image as one full field"
+        ),
+    ),
     "model-upscale": _Finisher(
         "model_upscale",
         lambda cfg, _value: f"Model upscale -> {cfg.model_upscale_resolution}px longest side",
@@ -940,11 +970,19 @@ _FINISHERS: dict[str, _Finisher] = {
             _cached_upscale_model(cfg.model_upscale_name, cfg.device, cfg.model_root),
             value(), cfg.model_upscale_resolution, device=cfg.device,
         ),
+        owners=frozenset({UPSCALER_OWNER}),
+        admission=lambda cfg, _image: _upscalers_admission(cfg, (cfg.model_upscale_name,)),
+        oom_advice=_upscaling_oom_advice("model_upscale"),
     ),
     "seedvr2": _Finisher(
         "seedvr2",
         lambda cfg, _value: progress_label(5, f"SeedVR2 -> {cfg.seedvr2.resolution}px"),
-        _seedvr2, skipped=progress_label(5, "SeedVR2 skipped"),
+        _seedvr2, owners=frozenset({SEEDVR2_OWNER}), admission=_seedvr2_admission,
+        oom_advice=(
+            "reduce batch-size, seedvr2-resolution, or seedvr2-max-resolution; "
+            "a smaller SeedVR2 VAE tile can also reduce peak memory"
+        ),
+        skipped=progress_label(5, "SeedVR2 skipped"),
     ),
     "blend": _Finisher(
         "blend", _describe_blend,
@@ -955,18 +993,24 @@ _FINISHERS: dict[str, _Finisher] = {
             if cfg.blend_refiner_model_name else None,
             device=cfg.device,
         ),
+        owners=frozenset({UPSCALER_OWNER}),
+        admission=lambda cfg, _image: _upscalers_admission(cfg, tuple(
+            name for name in (cfg.blend_upscale_model_name, cfg.blend_refiner_model_name) if name
+        )),
+        oom_advice=_upscaling_oom_advice("blend"),
         sized_by="seedvr2", skipped=progress_label(6, "blend skipped"),
     ),
     "cleanup": _Finisher(
         "final_cleanup",
         lambda cfg, _value: progress_label(7, f"edge-aware final cleanup @ {cfg.final_cleanup_strength:g}"),
         lambda cfg, value: final_cleanup.finish(value().to(cfg.device), cfg.final_cleanup_strength),
+        admission=_filter_admission("final_cleanup"),
         skipped=progress_label(7, "edge-aware final cleanup skipped"),
     ),
     "restoration": _Finisher(
         "restoration",
         lambda cfg, _value: f"Restoration {cfg.restoration_mode} @ {cfg.restoration_strength:g}",
-        _restore,
+        _restore, owners=frozenset({RESTORATION_OWNER}), admission=_restoration_admission,
     ),
     "tonal-balance": _Finisher(
         "tonal_balance",
@@ -978,6 +1022,7 @@ _FINISHERS: dict[str, _Finisher] = {
             value().to(cfg.device), cfg.tonal_balance_black_percentile,
             cfg.tonal_balance_white_percentile, cfg.tonal_balance_neutral_strength,
         ),
+        admission=_filter_admission("tonal_balance"),
         skipped=progress_label(8, "neutral tonal balance skipped"),
     ),
 }
@@ -995,9 +1040,9 @@ def _run_multipass(
     """Run the backend's multi-pass render strategy on an isolated runtime,
     then the normal non-diffusion finish."""
     backend = resolve_backend(plan)
-    runtime = _isolated_pipeline(cfg, plan)
-    cuda_capture.empty_cache()
     refs = _resolve_render_references(cfg, inputs)
+    runtime = _isolated_pipeline(cfg, plan, refs.sizes)
+    cuda_capture.empty_cache()
     prompt = cfg.resolve_effective_prompt()
     try:
         with _stage(timings, plan.render.strategy.replace("-", "_"), cfg, width, height):
@@ -1325,12 +1370,11 @@ def _run_promotion(
     )
 
 
-def _run_workflow(config: WorkflowConfig | None = None,
+def _run_workflow(cfg: WorkflowConfig,
                   progress: Callable[[str], None] | None = None, *,
                   inputs: _WorkflowInputs,
                   ) -> _WorkflowOutput:
     """Execute the pipeline and return the final image plus intermediates."""
-    cfg = config or WorkflowConfig()
     plan = resolve_execution_plan(cfg)
     _begin_job(cfg, plan)
     denoise = plan.render.denoise
@@ -1356,8 +1400,8 @@ def _run_workflow(config: WorkflowConfig | None = None,
         return _run_multipass(cfg, plan, say, timings, width, height, inputs)
 
     backend = resolve_backend(plan)
-    pipe = _cached_pipeline(cfg, plan)
     refs = _resolve_render_references(cfg, inputs)
+    pipe = _cached_pipeline(cfg, plan, reference_sizes=refs.sizes)
 
     prompt = cfg.resolve_effective_prompt()
     say(f"prompt: {prompt[:80]}{'...' if len(prompt) > 80 else ''}")
@@ -1425,12 +1469,10 @@ def _run_workflow(config: WorkflowConfig | None = None,
     gc.collect()
     cuda_capture.empty_cache()
 
-    matched_rgb = matched
-    if base_alpha is None:
-        matched_rgb, base_alpha = _split_alpha(matched)
-
+    # The redraw and ColorMatch keep the channels they are given, so an
+    # image without alpha has none here either.
     return _finished_output(
-        cfg, plan, matched_rgb, base_alpha, stages, timings, say, width, height,
+        cfg, plan, matched, base_alpha, stages, timings, say, width, height,
         prompt=prompt, rendered_prompt=rendered_prompt, reference_ids=refs.ids,
     )
 
@@ -1444,6 +1486,11 @@ class _RenderReferences:
     cache_keys: tuple[str, ...]
     masks: dict[str, Tensor]
     ids: dict[str, dict[str, str]]
+
+    @property
+    def sizes(self) -> tuple[tuple[int, int], ...]:
+        """Each reference image's ``(width, height)``, for memory admission."""
+        return tuple((int(tensor.shape[2]), int(tensor.shape[1])) for tensor in self.tensors)
 
 
 def _resolve_render_references(

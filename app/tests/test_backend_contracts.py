@@ -204,7 +204,7 @@ def test_every_model_reserves_its_runtime_components(tmp_path, monkeypatch):
         runtime = backend.isolated_runtime(cfg, plan)
         components = tuple(runtime.components.values())
         env = RuntimeEnvironment.from_config(cfg)
-        res = memory_admission.render_reservation(env, cfg, plan, components)
+        res = memory_admission.render_reservation(env, cfg, plan, components, reference_sizes=())
         assert res is not None and res.keep_foreign, bundle.bundle_id
         assert res.components == frozenset(component.key for component in components)
         assert {role for role, _name in res.assets} >= {"dit", "text_encoder", "vae"}, bundle.bundle_id
@@ -230,7 +230,9 @@ def test_turbo_discounts_only_declared_dit_weights(tmp_path, monkeypatch):
     for mode in ("standard", "turbo"):
         cfg = WorkflowConfig_for("qwen-image-21", mode)
         plan = planning.resolve_execution_plan(cfg)
-        weights[mode] = memory_admission.render_reservation(env, cfg, plan, components).weights_bytes
+        weights[mode] = memory_admission.render_reservation(
+            env, cfg, plan, components, reference_sizes=(),
+        ).weights_bytes
     full = 1024 * 1024 * 2
     assert weights["standard"] == math.ceil(2 * full * 1.12)
     assert weights["turbo"] == math.ceil((full * 0.52 + full) * 1.12)
@@ -257,7 +259,10 @@ def test_reservations_hold_every_reference_image_at_its_encoded_size(tmp_path, m
     cfg = WorkflowConfig_for("qwen-image-21", "standard").with_references("instruction", images, resolution=0)
     plan = planning.resolve_execution_plan(cfg)
 
-    reservation = memory_admission.render_reservation(env, cfg, plan, components)
+    # The workflow admits with the sizes it decoded the references at.
+    reservation = memory_admission.render_reservation(
+        env, cfg, plan, components, reference_sizes=((3000, 2000),) * 4,
+    )
 
     # One reference role holds three images, and native resolution keeps their size.
     width, height = get_backend("qwen_image").edit_canvas_dimensions(3000, 2000, 0)

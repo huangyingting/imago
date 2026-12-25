@@ -298,7 +298,7 @@ def test_finishing_stage_frees_diffusion_runtimes_and_retries_after_oom(monkeypa
 
     cfg = WorkflowConfig(device="cpu")
     image = torch.zeros(1, 8, 8, 3)
-    assert workflow._finish_stage(performance.StageTimings(), "seedvr2", cfg, 8, 8, image, run, stage_id="seedvr2") == "finished"
+    assert workflow._finish_stage(performance.StageTimings(), "seedvr2", cfg, 8, 8, image, run) == "finished"
     assert released == [True]
     assert len(calls) == 2
 
@@ -323,3 +323,24 @@ def test_finishing_admission_evicts_only_what_its_estimate_needs():
     ))
     assert released == ["refine"]
     assert manager.status()["active_backend"] == "render"
+
+
+def test_one_stage_table_names_each_finishing_stages_models_and_advice():
+    """Residency owners, memory admission and out-of-memory advice of every
+    finishing stage come from the workflow's one stage table."""
+    from imago import workflow
+
+    cfg = WorkflowConfig(
+        device="cpu", run_tiled_redraw=True, run_model_upscale=True, run_seedvr2=True, run_blend=True,
+        run_final_cleanup=True, run_dlss5=True, dlss5_position="final",
+    )
+    stages = dict(workflow._job_stages(planning.resolve_execution_plan(cfg)))
+    foundation = planning.resolve_execution_plan(cfg).render.foundation.backend_id
+    assert stages["tiled-redraw"] == {foundation, workflow.UPSCALER_OWNER}
+    assert stages["seedvr2"] == {workflow.SEEDVR2_OWNER}
+    assert stages["blend"] == stages["model-upscale"] == {workflow.UPSCALER_OWNER}
+    assert stages["dlss5"] == {workflow.dlss5.OWNER}
+    assert stages["cleanup"] == frozenset()
+    assert "seedvr2-resolution" in workflow._oom_message("seedvr2", cfg, 8, 8)
+    assert workflow._oom_message("blend", cfg, 8, 8).endswith("you can also disable the blend stage")
+    assert workflow._oom_message("sampling", cfg, 8, 8).endswith(workflow._OOM_ADVICE)

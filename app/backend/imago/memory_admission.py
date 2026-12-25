@@ -7,12 +7,11 @@ import math
 from contextlib import contextmanager
 from dataclasses import replace
 from functools import lru_cache
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 import torch
-from PIL import Image
 from safetensors import safe_open
 
 from .backends.base import SourceCanvasBackend
@@ -91,27 +90,26 @@ def weights_reservation(
     )
 
 
-def _reference_pixels(request: WorkflowConfig, backend_id: str, canvas_pixels: int) -> tuple[int, ...]:
-    """The pixels each reference image is encoded at: a mode that keeps the
-    source canvas sizes every image as its backend sizes that canvas (at the
-    request's reference resolution); any other mode fits them to the canvas.
-    Masks are not encoded."""
+def _reference_pixels(
+    request: WorkflowConfig, backend_id: str, canvas_pixels: int, reference_sizes: Sequence[tuple[int, int]],
+) -> tuple[int, ...]:
+    """The pixels each reference image (``reference_sizes``: the decoded
+    ``(width, height)`` of each, masks excepted) is encoded at: a mode that
+    keeps the source canvas sizes every image as its backend sizes that
+    canvas (at the request's reference resolution); any other mode fits
+    them to the canvas."""
     mode = request.reference_spec()
     if mode is None:
         return ()
     backend = get_backend(backend_id) if mode.source_canvas else None
-    pixels = []
-    for role, path, _reference_id in request.references:
-        declared = mode.role(role)
-        if declared is not None and declared.mask:
-            continue
-        if isinstance(backend, SourceCanvasBackend):
-            with Image.open(path) as image:
-                width, height = backend.edit_canvas_dimensions(*image.size, request.reference_resolution)
-            pixels.append(width * height)
-        else:
-            pixels.append(canvas_pixels)
-    return tuple(pixels)
+    if not isinstance(backend, SourceCanvasBackend):
+        return (canvas_pixels,) * len(reference_sizes)
+    return tuple(
+        width * height
+        for width, height in (
+            backend.edit_canvas_dimensions(*size, request.reference_resolution) for size in reference_sizes
+        )
+    )
 
 
 def render_reservation(
@@ -119,9 +117,12 @@ def render_reservation(
     request: WorkflowConfig,
     plan: ExecutionPlan,
     components: Iterable[Component],
+    *,
+    reference_sizes: Sequence[tuple[int, int]],
 ) -> MemoryReservation | None:
     """A render's reservation: the exact files of the runtime's ``components``
-    at the planned dtype, plus the model's declared working memory."""
+    at the planned dtype, plus the model's declared working memory with its
+    references at ``reference_sizes`` (see :func:`_reference_pixels`)."""
     if not uses_cuda(environment):
         return None
 
@@ -130,7 +131,7 @@ def render_reservation(
     descriptor = descriptor_for(foundation.backend_id)
     memory = descriptor.memory
     width, height = request.resolve_size()
-    reference_pixels = _reference_pixels(request, foundation.backend_id, width * height)
+    reference_pixels = _reference_pixels(request, foundation.backend_id, width * height, reference_sizes)
     # The model's declared working set: denoiser and VAE activations,
     # encoded references and temporary buffers.
     activations = memory.activation_bytes(width, height, request.batch_size, reference_pixels)
@@ -158,11 +159,13 @@ def admit_render(
     request: WorkflowConfig,
     plan: ExecutionPlan,
     components: Iterable[Component],
+    reference_sizes: Sequence[tuple[int, int]],
 ) -> None:
     """Make room for a render on ``components`` (the runtime's exact model
     parts) plus its estimated working set."""
     manager.activate(
-        backend.descriptor.backend_id, render_reservation(environment, request, plan, components),
+        backend.descriptor.backend_id,
+        render_reservation(environment, request, plan, components, reference_sizes=reference_sizes),
     )
 
 

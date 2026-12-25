@@ -1372,7 +1372,7 @@ def test_magic_prompt_bundle_discovery_validation_and_prepare_render(tmp_path: P
     assert models.fp8_backend == "auto"
     assert models.int8_backend == "auto"
     cpu_env = RuntimeEnvironment(model_root=env.model_root, device="cpu")
-    assert memory_admission.render_reservation(cpu_env, resolved_cfg, plan, ()) is None
+    assert memory_admission.render_reservation(cpu_env, resolved_cfg, plan, (), reference_sizes=()) is None
 
     # prepare_render runs Magic Prompt expansion and records rendered_prompt on session
     cfg = _tiny_config()
@@ -1617,6 +1617,7 @@ def test_rubber_duck_fixes_prepare_render_redraw_validation_and_planning(tmp_pat
     backend = Ideogram46Backend()
     res_std = memory_admission.render_reservation(
         cuda_env, wf_cfg, plan, backend.isolated_runtime(wf_cfg, plan).components.values(),
+        reference_sizes=(),
     )
     assert res_std is not None
     assert [name for role, name in res_std.assets if role == "dit"] == [
@@ -1637,6 +1638,7 @@ def test_rubber_duck_fixes_prepare_render_redraw_validation_and_planning(tmp_pat
     turbo_plan = resolve_execution_plan(turbo_cfg)
     res_turbo = memory_admission.render_reservation(
         cuda_env, turbo_cfg, turbo_plan, backend.isolated_runtime(turbo_cfg, turbo_plan).components.values(),
+        reference_sizes=(),
     )
     assert res_turbo is not None
     assert res_turbo.weights_bytes == res_std.weights_bytes

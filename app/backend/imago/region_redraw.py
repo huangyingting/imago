@@ -635,7 +635,9 @@ def _run_crop_edit(
     effective_prompt = edit_cfg.apply_edit_prompt_prefix(prompt)
     plan = resolve_execution_plan(edit_cfg)
     backend = resolve_backend(plan)
-    pipe = _cached_pipeline(edit_cfg, plan)
+    pipe = _cached_pipeline(
+        edit_cfg, plan, reference_sizes=tuple((int(t.shape[2]), int(t.shape[1])) for t in ref_tensors),
+    )
     session = backend.prepare_render(
         pipe,
         RenderRequest(

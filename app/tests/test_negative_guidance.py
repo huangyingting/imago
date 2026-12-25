@@ -46,7 +46,7 @@ def prepare_workflow(monkeypatch, pipeline):
     monkeypatch.setattr(
         workflow,
         "_cached_pipeline",
-        lambda _cfg, _plan=None: pipeline,
+        lambda _cfg, _plan, **_kwargs: pipeline,
     )
 
 
