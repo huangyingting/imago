@@ -9,6 +9,7 @@
   - `tests/`, `deploy/`, `tools/`
   - `training/` — LoKR training automation for model families whose descriptor declares a training profile
   - `docs/performance.md` — verified H100 tuning, plus anti-patterns that were tested and rejected
+  - `docs/engineering-lessons.md` — how to verify that a change keeps the pixels, find where renders diverge, and the defect patterns and practices from past review passes; read it before a large review or refactor
   - `infra/` (repo root) — provisioning and the asset manifest `infra/models.yml`
   - `monitor/` (repo root) — the Azure Function monitor and VM recovery
 - Per-model defaults (steps, sampler, scheduler) are server presets. The UI reads them from `/v1/defaults` and never hardcodes them.

@@ -13,6 +13,7 @@ from intent to implementation without reconstructing the system from code.
 | [Algorithms](algorithms.md) | How are the numerical stages implemented? | Model and performance engineers |
 | [Model native resolutions](model-resolutions.md) | What native resolutions and aspect ratios does each model family recommend upstream, and how do Imago presets compare? | Operators, prompt authors, and model engineers |
 | [Performance engineering](performance.md) | Which GPU optimizations, quantization paths, and compilation rules actually speed up inference without hurting image quality? | Model, runtime, and performance engineers |
+| [Engineering lessons](engineering-lessons.md) | How do we prove a change keeps the pixels, find where renders diverge, and which defect patterns and working practices did past review passes teach? | Anyone reviewing, refactoring, or tuning the system |
 | [Eric Image Processing Nodes evaluation](evaluations/eric-image-processing-nodes.md) | Which restoration ideas and checkpoints are safe and useful to adopt? | Maintainers and model evaluators |
 | [LoRA metadata](lora-metadata.md) | How are trigger words, guidance, and source identity represented? | Maintainers and model-library operators |
 | [Loraholic controls](loraholic-controls.md) | Which logically grouped control files are installed, and what ranges did their authors document? | Operators and prompt authors |

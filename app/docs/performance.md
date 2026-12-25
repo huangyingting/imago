@@ -444,7 +444,7 @@ changes), so the difference shows across nodes and after a recompile.
   reserve), not total VRAM, so a crowded GPU falls back to fewer tiles. A CUDA
   OOM halves the batch and retries, which gives identical results.
   `vae_tile_batch_size` still pins a fixed value.
-- **Still-frame `InflatedCausalConv3d` 2D fast path (`causal_inflation_lib.py`):**
+- **Still-frame `InflatedCausalConv3d` 2D fast path (`seedvr2/vae/causal_inflation_lib.py`):**
   For `T=1` images with `MemoryState.DISABLED`, checking the single-frame padded
   footprint against `self.memory_limit` (`_fits_still_frame_memory_limit`)
   enables the temporal-summed `F.conv2d` fast path even when `memory_limit` is
