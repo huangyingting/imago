@@ -331,7 +331,7 @@ class Krea2Pipeline(BackendRuntime):
         cfg = request.inputs
         denoise = request.plan.render.denoise
         width, height = request.width, request.height
-        latent = self.empty_latent(width, height, cfg.batch_size)
+        latent = self.empty_latent(width, height, request.plan.intent.batch_size)
         if cfg.conditioning == "style-reference":
             return self.sample_style_reference(
                 conditioning,

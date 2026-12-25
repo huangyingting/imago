@@ -393,7 +393,6 @@ class QwenImageRuntime(BackendRuntime):
         image_slots: Sequence[int] = (),
         negative_image_slots: Sequence[int] = (),
     ) -> Tensor:
-        batch = init_latent.shape[0] if init_latent is not None else batch_size
         dit = self.dit
         device = self.models.device
         dtype = self.models.dtype
@@ -411,9 +410,9 @@ class QwenImageRuntime(BackendRuntime):
 
         @contextmanager
         def denoiser(index: int, _latent: Tensor) -> Iterator[sampling.Denoiser]:
-            pos_cond = sampling.batch_item(positive, index, batch).to(device=device, dtype=dtype)
+            pos_cond = sampling.batch_item(positive, index, batch_size).to(device=device, dtype=dtype)
             neg_cond = (
-                sampling.batch_item(negative, index, batch).to(device=device, dtype=dtype)
+                sampling.batch_item(negative, index, batch_size).to(device=device, dtype=dtype)
                 if negative is not None and guidance.uses_negative else None
             )
             # The prompt's attention prefix is cached across steps, so it is
@@ -441,7 +440,7 @@ class QwenImageRuntime(BackendRuntime):
         # graph as a single render (turbo's batched INT8 rounded
         # differently), and batching gained at most ~5% on an H100.
         return sampling.sample_items(
-            batch, seed, item_shape, device=device, sigmas=sigmas, sampler_name=sampler_name,
+            batch_size, seed, item_shape, device=device, sigmas=sigmas, sampler_name=sampler_name,
             model_sampling=model_sampling, denoiser=denoiser, init_latent=init_latent,
         )
 
@@ -460,7 +459,6 @@ class QwenImageBackend(SourceCanvasSizing, ComponentBackend):
         say,
     ) -> RuntimeSession:
         inputs = request.inputs
-        denoise = request.plan.render.denoise
         mode = self.descriptor.reference_mode(inputs.reference_mode)
         raw_refs = list(request.references)
         prompt = request.prompt
@@ -481,12 +479,9 @@ class QwenImageBackend(SourceCanvasSizing, ComponentBackend):
         reference_keys = request.reference_keys if vlm_images else ()
         with self.encoding_prompt(stage, say):
             pos, pos_slots = runtime.encode_conditioning(prompt, vlm_images, reference_keys=reference_keys)
-            neg: Tensor | None = None
-            neg_slots: tuple[int, ...] = ()
-            if request.uses_negative:
-                neg, neg_slots = runtime.encode_conditioning(
-                    inputs.negative_prompt or "", vlm_images, reference_keys=reference_keys,
-                )
+            neg, neg_slots = self.encode_negative(
+                request, lambda text: runtime.encode_conditioning(text, vlm_images, reference_keys=reference_keys),
+            ) or (None, ())
 
         preserve_alpha = bool((mode is not None and mode.alpha_output) or prompt_requests_alpha(prompt))
         return RuntimeSession(
@@ -494,17 +489,10 @@ class QwenImageBackend(SourceCanvasSizing, ComponentBackend):
             pos,
             prompt,
             sample_args={
-                "negative": neg,
+                **self.denoise_args(request, neg),
                 "ref_latents": tuple(ref_latents),
                 "image_slots": pos_slots,
                 "negative_image_slots": neg_slots,
-                "width": request.width,
-                "height": request.height,
-                "steps": denoise.steps,
-                "guidance": denoise.guidance,
-                "sampler_name": denoise.sampler,
-                "scheduler": denoise.scheduler,
-                "batch_size": request.plan.intent.batch_size,
             },
             decode_args={"preserve_alpha": preserve_alpha},
         )

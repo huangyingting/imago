@@ -416,7 +416,6 @@ class Ideogram46Backend(SourceCanvasSizing, ComponentBackend):
         say,
     ) -> RuntimeSession:
         inputs = request.inputs
-        denoise = request.plan.render.denoise
         raw_refs = list(request.references)
         width, height = request.width, request.height
 
@@ -472,13 +471,8 @@ class Ideogram46Backend(SourceCanvasSizing, ComponentBackend):
                 effective_prompt,
                 has_references=bool(raw_refs),
             )
-            negative = (
-                runtime.encode_conditioning(
-                    inputs.negative_prompt,
-                    has_references=bool(raw_refs),
-                )
-                if request.uses_negative
-                else None
+            negative = self.encode_negative(
+                request, lambda text: runtime.encode_conditioning(text, has_references=bool(raw_refs)),
             )
 
         return RuntimeSession(
@@ -486,14 +480,7 @@ class Ideogram46Backend(SourceCanvasSizing, ComponentBackend):
             conditioning,
             effective_prompt,
             sample_args={
-                "width": width,
-                "height": height,
-                "steps": denoise.steps,
-                "batch_size": request.plan.intent.batch_size,
-                "sampler_name": denoise.sampler,
-                "scheduler": denoise.scheduler,
-                "negative": negative,
-                "guidance": denoise.guidance,
+                **self.denoise_args(request, negative),
                 "ref_tokens": ref_tokens,
                 "ref_grids": tuple(ref_grids),
             },

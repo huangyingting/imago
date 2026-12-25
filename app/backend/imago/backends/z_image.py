@@ -421,26 +421,9 @@ class ZImageBackend(ComponentBackend):
         stage: StageTimer,
         say,
     ) -> RuntimeSession:
-        denoise = request.plan.render.denoise
         with self.encoding_prompt(stage, say):
             prompt_embeds = runtime.encode_prompt(request.prompt)
-            negative_embeds = (
-                runtime.encode_negative(request.inputs.negative_prompt or "")
-                if request.uses_negative
-                else None
-            )
+            negative_embeds = self.encode_negative(request, runtime.encode_negative)
         return RuntimeSession(
-            runtime,
-            prompt_embeds,
-            request.prompt,
-            sample_args={
-                "width": request.width,
-                "height": request.height,
-                "steps": denoise.steps,
-                "batch_size": request.plan.intent.batch_size,
-                "negative": negative_embeds,
-                "guidance": denoise.guidance,
-                "sampler_name": denoise.sampler,
-                "scheduler": denoise.scheduler,
-            },
+            runtime, prompt_embeds, request.prompt, sample_args=self.denoise_args(request, negative_embeds),
         )

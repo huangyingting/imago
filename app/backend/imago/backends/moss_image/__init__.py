@@ -401,8 +401,8 @@ class MossRuntime(BackendRuntime):
             return uncond_skip_layers if sigma_end <= value <= sigma_start else ()
 
         def velocity_for(index: int) -> sampling.Denoiser:
-            item_positive = sampling.batch_item(positive, index, batch)
-            item_negative = sampling.batch_item(negative, index, batch)
+            item_positive = sampling.batch_item(positive, index, batch_size)
+            item_negative = sampling.batch_item(negative, index, batch_size)
             prepared: dict[bool, tuple[Tensor, Tensor]] = {}
             dit = self.dit
 
@@ -428,7 +428,6 @@ class MossRuntime(BackendRuntime):
         else:
             raise ValueError(f"unsupported MOSS single-pass scheduler {scheduler!r}")
         sigmas = sigmas.to(self.models.device)
-        batch = init_latent.shape[0] if init_latent is not None else batch_size
         # Full ER-SDE steps without solver-space linear extrapolation: its
         # 2nd/3rd finite differences overshoot on extrapolated denoised
         # estimates and distort fine anatomy. One image per DiT call: the
@@ -436,7 +435,7 @@ class MossRuntime(BackendRuntime):
         # differently, which made images drift from their single renders
         # (batching gained only ~3%).
         return sampling.sample_items(
-            batch, seed, (1, DESCRIPTOR.latent_channels, height // scale, width // scale),
+            batch_size, seed, (1, DESCRIPTOR.latent_channels, height // scale, width // scale),
             device=self.models.device, sigmas=sigmas, sampler_name=sampler_name,
             model_sampling=model_sampling, denoiser=sampling.shared_denoiser(velocity_for),
             init_latent=init_latent,
@@ -545,24 +544,16 @@ class MossBackend(ComponentBackend):
         }
 
     def prepare_session(self, runtime, request: RenderRequest, *, stage: StageTimer, say) -> RuntimeSession:
-        denoise = request.plan.render.denoise
         workflow = PROTOCOLS[request.inputs.workflow]
         with self.encoding_prompt(stage, say):
             positive = runtime.encode_prompt(request.prompt)
-            negative = runtime.encode_negative(request.inputs.negative_prompt) if request.uses_negative else None
+            negative = self.encode_negative(request, runtime.encode_negative)
         return RuntimeSession(
             runtime,
             positive,
             request.prompt,
             sample_args={
-                "negative": negative,
-                "width": request.width,
-                "height": request.height,
-                "steps": denoise.steps,
-                "guidance": denoise.guidance,
-                "batch_size": request.plan.intent.batch_size,
-                "sampler_name": denoise.sampler,
-                "scheduler": denoise.scheduler,
+                **self.denoise_args(request, negative),
                 "uncond_skip_layers": workflow.uncond_skip_layers,
                 "uncond_skip_percent": workflow.uncond_skip_percent,
             },

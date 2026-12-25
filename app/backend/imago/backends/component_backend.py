@@ -6,7 +6,7 @@ import time
 from collections.abc import Callable, Hashable, Iterator, Mapping
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar, TypeVar
 
 from torch import Tensor
 
@@ -21,6 +21,8 @@ from ..resolution import source_canvas_dimensions
 if TYPE_CHECKING:
     from ..planning import ExecutionPlan
     from .base import BackendDescriptor, RenderRequest
+
+T = TypeVar("T")
 
 
 @dataclass
@@ -151,6 +153,29 @@ class ComponentBackend:
     ) -> RuntimeSession:
         """Encode ``request``'s conditioning and references for sampling."""
         raise NotImplementedError
+
+    @staticmethod
+    def encode_negative(request: RenderRequest, encode: Callable[[str], T]) -> T | None:
+        """``encode`` of the request's negative prompt when its guidance
+        reads the negative; None otherwise."""
+        return encode(request.inputs.negative_prompt) if request.uses_negative else None
+
+    @staticmethod
+    def denoise_args(request: RenderRequest, negative: Any) -> dict[str, Any]:
+        """The ``sample_latent`` keywords every model samples a request
+        with: its canvas and batch, and its plan's steps, sampler, scheduler
+        and guidance, with ``negative`` conditioning."""
+        denoise = request.plan.render.denoise
+        return {
+            "width": request.width,
+            "height": request.height,
+            "batch_size": request.plan.intent.batch_size,
+            "steps": denoise.steps,
+            "sampler_name": denoise.sampler,
+            "scheduler": denoise.scheduler,
+            "guidance": denoise.guidance,
+            "negative": negative,
+        }
 
     @contextmanager
     def encoding_prompt(self, stage: StageTimer, say: Callable[[str], None]) -> Iterator[None]:
