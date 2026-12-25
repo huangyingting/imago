@@ -11,6 +11,8 @@ from typing import Any
 
 import torch
 
+from .lru import LruCache
+
 
 #: The stages a job's timing summary shows, with the names the Studio gives
 #: them; the sampling and decode inside a stage and the CUDA and exclusive
@@ -109,7 +111,9 @@ class PerformanceRecorder:
         self.max_samples = max_samples
         self.max_recent = max_recent
         self._lock = threading.Lock()
-        self._groups: dict[tuple, tuple[dict[str, Any], deque[float]]] = {}
+        # Bounded by use: the group recorded longest ago goes, never the
+        # busiest one.
+        self._groups: LruCache[tuple, tuple[dict[str, Any], deque[float]]] = LruCache(128)
         self._recent: deque[dict[str, Any]] = deque(maxlen=max_recent)
 
     def record(self, kind: str, name: str, duration: float, **fields: Any) -> None:
@@ -120,10 +124,7 @@ class PerformanceRecorder:
         with self._lock:
             group = self._groups.get(key)
             if group is None:
-                group = (tags, deque(maxlen=self.max_samples))
-                if len(self._groups) >= 128:
-                    self._groups.pop(next(iter(self._groups)))
-                self._groups[key] = group
+                group = self._groups.put(key, (tags, deque(maxlen=self.max_samples)))
             group[1].append(duration)
             self._recent.append({"kind": kind, "name": name, "seconds": duration, **tags})
 
@@ -143,6 +144,10 @@ class PerformanceRecorder:
         with self._lock:
             samples = {}
             for (kind, name, *_), (tags, values) in self._groups.items():
+                # A failed or cancelled stage says nothing about how long a
+                # finished one takes.
+                if tags.get("outcome", "succeeded") != "succeeded":
+                    continue
                 if kind == "stage" and tags.get("clock") == "wall" and tags.get("model") == model and tags.get("width") == width and tags.get("height") == height and tags.get("batch") == batch and values:
                     ordered = sorted(values)
                     samples[name] = ordered[(len(ordered)-1)//2]

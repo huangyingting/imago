@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import dataclasses
+import sys
 import threading
 from collections import OrderedDict
 from collections.abc import Callable, Hashable, Iterator
-from typing import Generic, TypeVar
+from typing import TYPE_CHECKING, Generic, TypeVar
 
-from torch import Tensor
+if TYPE_CHECKING:
+    from torch import Tensor
 
 K = TypeVar("K", bound=Hashable)
 V = TypeVar("V")
@@ -27,7 +29,10 @@ def tensor_version(tensor: Tensor) -> int | None:
 
 def _nbytes(value: object) -> int:
     """The tensor bytes ``value`` holds, in containers and dataclasses too."""
-    if isinstance(value, Tensor):
+    # A cache of non-tensor values (the gallery's) must not import torch;
+    # if torch was never imported, no value can be a tensor.
+    torch = sys.modules.get("torch")
+    if torch is not None and isinstance(value, torch.Tensor):
         return value.nbytes
     if isinstance(value, (tuple, list)):
         return sum(_nbytes(item) for item in value)
@@ -108,10 +113,13 @@ class LruCache(Generic[K, V]):
 
     def update_from(self, other: LruCache[K, V]) -> None:
         """Take ``other``'s entries, oldest first, within this cache's bounds."""
-        with other._lock:
-            items = list(other._items.items())
-        for key, value in items:
+        for key, value in other.items():
             self.put(key, value)
+
+    def items(self) -> list[tuple[K, V]]:
+        """Every entry, oldest first, without marking any as used."""
+        with self._lock:
+            return list(self._items.items())
 
     def __contains__(self, key: object) -> bool:
         with self._lock:

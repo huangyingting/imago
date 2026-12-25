@@ -51,14 +51,14 @@ def test_gallery_index_rehydrates_records_and_search_without_opening_images(tmp_
     assert len(cold._records) == 1
     monkeypatch.setattr(Image, "open", lambda *_args, **_kwargs: pytest.fail("unchanged image reopened"))
     assert cold.search(query="observatory")[2] == 1
-    assert cold.list()[0][0].relative_path == "first.png"
+    assert cold.search()[0][0].relative_path == "first.png"
 
 
 def test_gallery_index_prunes_deleted_and_replaced_records(tmp_path, monkeypatch):
     cat = catalog(tmp_path, monkeypatch)
     path = cat.output_root / "first.png"
     image(path, "old")
-    record = cat.list()[0][0]
+    record = cat.search()[0][0]
     replacement = path.with_name("replacement.png")
     image(replacement, "new observatory")
     replacement.replace(path)
@@ -74,7 +74,7 @@ def test_scan_does_not_block_hot_reads_and_merges_api_writes(tmp_path, monkeypat
     cat = catalog(tmp_path, monkeypatch)
     old = cat.output_root / "old.png"
     image(old)
-    record = cat.list()[0][0]
+    record = cat.search()[0][0]
     scanned = threading.Event()
     release = threading.Event()
     original = cat._record
@@ -99,7 +99,7 @@ def test_scan_does_not_block_hot_reads_and_merges_api_writes(tmp_path, monkeypat
         finally:
             release.set()
         scan.result(5)
-    assert [r.relative_path for r in cat.list()[0]] == ["fresh.png"]
+    assert [r.relative_path for r in cat.search()[0]] == ["fresh.png"]
     assert cat.search(query="observatory")[2] == 1
     assert record.image_id not in cat._search_documents
 
@@ -130,7 +130,7 @@ def test_scan_does_not_resurrect_registered_then_deleted_new_record(tmp_path, mo
         finally:
             release.set()
         scan.result(5)
-    assert cat.list()[0] == []
+    assert cat.search()[0] == []
     assert not cat._search_documents
 
 
@@ -153,7 +153,7 @@ def test_scan_preserves_registered_replacement_and_its_metadata(tmp_path, monkey
     cat = catalog(tmp_path, monkeypatch)
     path = cat.output_root / "image.png"
     image(path, "old lighthouse")
-    record = cat.list()[0][0]
+    record = cat.search()[0][0]
     started = threading.Event()
     release = threading.Event()
     original = cat._record
@@ -217,7 +217,7 @@ def test_catalog_keeps_accessible_images_when_child_directory_is_denied(
         return original(path)
 
     monkeypatch.setattr(http_api.os, "scandir", scandir)
-    records, _cursor = cat.list()
+    records, _cursor, _total = cat.search()
     assert {record.relative_path for record in records} == {
         "accessible.png", "readable/other.png",
     }
@@ -255,7 +255,7 @@ def test_catalog_keeps_accessible_images_when_entry_metadata_is_denied(
             )
 
     monkeypatch.setattr(http_api.os, "scandir", scandir)
-    records, _cursor = cat.list()
+    records, _cursor, _total = cat.search()
     assert [record.relative_path for record in records] == ["accessible.png"]
     assert "catalog skipped inaccessible entry" in caplog.text
     assert "denied.png" in caplog.text
@@ -273,7 +273,7 @@ def test_unfiltered_cursor_uses_cached_position(tmp_path, monkeypatch):
             raise AssertionError("cursor lookup must not walk the ordered catalog")
 
     cat._ordered_records = NoIteration(ordered)
-    page, _cursor = cat.list(limit=1, cursor=ordered[2].image_id)
+    page, _cursor, _total = cat.search(limit=1, cursor=ordered[2].image_id)
     assert page == [ordered[3]]
 
 
@@ -282,7 +282,7 @@ def test_bulk_stale_ids_scan_once_and_thumbnail_cleanup_scans_once(tmp_path, mon
     for name in ("a.png", "b.png", "keep.png"):
         image(cat.output_root / name)
     cat.reconcile()
-    by_name = {r.relative_path: r for r in cat.snapshot()}
+    by_name = {r.relative_path: r for r in cat.search(limit=200)[0]}
     cat.thumbnail_root.mkdir(parents=True)
     for record in by_name.values():
         cat._thumbnail_path(record, 512).write_bytes(b"cached tile")
@@ -307,7 +307,8 @@ def test_bulk_stale_ids_scan_once_and_thumbnail_cleanup_scans_once(tmp_path, mon
         by_name["a.png"].image_id, *stale, by_name["b.png"].image_id,
     ])
     assert len(deleted) == 2 and missing == stale and failed == []
-    assert len(walks) == len(cache_scans) == 1
+    # Tile names are exact, so deleting never scans the thumbnail cache.
+    assert len(walks) == 1 and cache_scans == []
     assert list(cat.thumbnail_root.iterdir()) == [
         cat._thumbnail_path(by_name["keep.png"], 512),
     ]
@@ -361,7 +362,7 @@ def test_thumbnail_encoding_has_shared_concurrency_bound(tmp_path, monkeypatch):
     cat = ImageCatalog(tmp_path / "output", tmp_path / "state")
     for index in range(12):
         image(cat.output_root / f"{index}.png")
-    records = cat.list()[0]
+    records = cat.search()[0]
     lock = threading.Lock()
     saturated = threading.Event()
     release = threading.Event()
@@ -399,7 +400,7 @@ def test_thumbnail_replacement_during_encode_never_keeps_stale_tile(tmp_path, mo
     cat = catalog(tmp_path, monkeypatch)
     path = cat.output_root / "image.png"
     image(path)
-    record = cat.list()[0][0]
+    record = cat.search()[0][0]
     original = cat._encode_thumbnail
 
     def replaced(source, target, side):
@@ -454,7 +455,7 @@ def test_generation_metadata_cache_is_bounded_and_returns_copies(tmp_path, monke
     cat.reconcile()
     assert len(cat._manifest_cache) == 2
     assert len(cat._search_documents) == 4
-    record = cat.list()[0][0]
+    record = cat.search()[0][0]
     first = cat.generation_data(record.image_id)
     first["prompt"]["positive"] = "mutated by caller"
     assert cat.generation_data(record.image_id)["prompt"]["positive"] == "amber forest"
@@ -465,7 +466,7 @@ def test_metadata_changed_during_uncached_read_is_not_cached_under_old_revision(
     cat = catalog(tmp_path, monkeypatch)
     path = cat.output_root / "image.png"
     image(path, "old")
-    record = cat.list()[0][0]
+    record = cat.search()[0][0]
     cat._manifest_cache.clear()
     original = metadata.read_generation_manifest
 
@@ -515,7 +516,7 @@ def test_truncated_exif_does_not_remove_a_decodable_image_from_catalog(
     with pytest.raises(ValueError, match="invalid imago EXIF metadata"):
         metadata.read_generation_manifest(path)
 
-    records, _cursor = cat.list()
+    records, _cursor, _total = cat.search()
     assert [record.relative_path for record in records] == ["truncated.jpg"]
     assert cat.search(query="truncated")[2] == 1
     with pytest.raises(
@@ -530,7 +531,7 @@ def test_generation_data_etag_revalidates_and_changes_with_revision(tmp_path, mo
     cat = catalog(tmp_path, monkeypatch)
     path = cat.output_root / "image.png"
     image(path)
-    record = cat.list()[0][0]
+    record = cat.search()[0][0]
     with HttpApiServer(
         "127.0.0.1", 0, cat, RuntimeStatus("source"), backfill_thumbnails=False,
     ) as server:

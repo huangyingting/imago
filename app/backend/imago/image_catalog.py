@@ -22,15 +22,16 @@ from pathlib import Path
 from typing import Any, Iterable
 from urllib.parse import quote
 
-from PIL import Image, ImageOps, UnidentifiedImageError
+from PIL import Image, ImageOps
 
 from .lru import LruCache
 from .deployment import deployment_marker_phase as _deployment_marker_phase, deployment_transaction_active
+from .image_description import open_image
 from .output_paths import comparison_run_id_from_subdir
 from .image_catalog_index import GalleryIndex
 from .limits import ID_PATTERN, MAX_THUMBNAIL_SIDE, THUMBNAIL_SIDES
 from .metadata import manifest_from_image, read_generation_manifest
-from .state import atomic_file
+from .state import StatIdentity, atomic_file, stat_identity
 
 logger = logging.getLogger(__name__)
 
@@ -59,10 +60,12 @@ THUMBNAIL_TEMP_PATTERN = re.compile(
     r"\.[0-9a-f]{32}-[0-9a-f]{24}-(?P<side>[1-9][0-9]{0,3})\.webp\.[a-z0-9_]{8}\.tmp\.webp"
 )
 THUMBNAIL_TEMP_MAX_AGE = 3600
-# A full walk stats every file under both roots, so repeat reads inside this
-# window reuse the previous scan. Writes through the API bypass it, and a miss
-# always forces a fresh walk, so a newly rendered image is never hidden.
-RECONCILE_INTERVAL_SECONDS = 1.0
+# A full walk stats every file under every root, so repeat reads inside this
+# window reuse the previous scan. The service publishes what it writes and
+# deletes directly, and a miss always forces a fresh walk, so a newly
+# rendered image is never hidden; the walk only finds changes made outside
+# the service.
+RECONCILE_INTERVAL_SECONDS = 15.0
 MAX_IMAGE_SEARCH_LENGTH = 256
 MAX_CACHED_MANIFESTS = 128
 
@@ -163,6 +166,15 @@ class ImageRecord:
     mtime_ns: int
     ctime_ns: int
 
+    @property
+    def identity(self) -> StatIdentity:
+        """The file version this record describes (``state.stat_identity``)."""
+        return (self.device, self.inode, self.size, self.mtime_ns, self.ctime_ns)
+
+    def matches(self, stat: os.stat_result) -> bool:
+        """Whether ``stat`` is still the file version this record describes."""
+        return self.identity == stat_identity(stat)
+
     @cached_property
     def revision(self) -> str:
         """Short token that changes whenever the file on disk changes."""
@@ -260,7 +272,8 @@ class ImageCatalog:
         # New/replaced records extract metadata from the header already opened
         # for dimensions. Searches then operate on revision-keyed documents.
         self._search_documents: dict[str, tuple[str, str]] = {}
-        self._search_index_lock = threading.Lock()
+        # Files Pillow refused, by the version refused, so each is logged once.
+        self._unreadable: LruCache[Path, StatIdentity] = LruCache(1024)
         try:
             self._index: GalleryIndex | None = GalleryIndex(state_dir)
             for row in self._index.load():
@@ -382,10 +395,15 @@ class ImageCatalog:
                 logger.exception("thumbnail cache cleanup failed")
         records = self._gallery_snapshot()
         largest = max(WARM_THUMBNAIL_SIDES)
+        try:
+            with os.scandir(self.thumbnail_root) as entries:
+                cached = {entry.name for entry in entries}
+        except FileNotFoundError:
+            cached = set()
         pending = [
             record.image_id
             for record in records
-            if not self._thumbnail_path(record, largest).is_file()
+            if self._thumbnail_path(record, largest).name not in cached
         ]
         if pending:
             logger.info("warming %d missing thumbnail sets", len(pending))
@@ -464,7 +482,7 @@ class ImageCatalog:
             scanned_stat is not None
             and previous is not None
             and previous.path == file
-            and self._same_stat(previous, scanned_stat)
+            and previous.matches(scanned_stat)
         ):
             return previous
         safe = self._safe_file(file, root)
@@ -485,11 +503,11 @@ class ImageCatalog:
             previous is not None
             and previous.origin == origin
             and previous.relative_path == relative_path
-            and self._same_stat(previous, stat)
+            and previous.matches(stat)
         ):
             return previous
         try:
-            with Image.open(safe) as image:
+            with open_image(safe) as image:
                 width, height = image.size
                 image_format = image.format
                 try:
@@ -502,7 +520,10 @@ class ImageCatalog:
                         "could not index image metadata for %s: %s",
                         safe, exc,
                     )
-        except (OSError, UnidentifiedImageError):
+        except OSError as exc:
+            # One file Pillow refuses (too many pixels, a huge text chunk,
+            # corrupt bytes) is left out of the gallery, once per version.
+            self._skip_unreadable(safe, stat, exc)
             return None
         if (
             image_format not in {"PNG", "JPEG", "WEBP"}
@@ -525,7 +546,7 @@ class ImageCatalog:
             ctime_ns=stat.st_ctime_ns,
         )
         try:
-            if not self._same_stat(record, safe.stat()):
+            if not record.matches(safe.stat()):
                 return None
         except OSError:
             return None
@@ -535,15 +556,13 @@ class ImageCatalog:
                 self._cache_manifest(record, manifest, metadata_error)
         return record
 
-    @staticmethod
-    def _same_stat(record: ImageRecord, stat: os.stat_result) -> bool:
-        return (
-            record.device == stat.st_dev
-            and record.inode == stat.st_ino
-            and record.size == stat.st_size
-            and record.mtime_ns == stat.st_mtime_ns
-            and record.ctime_ns == stat.st_ctime_ns
-        )
+    def _skip_unreadable(self, path: Path, stat: os.stat_result, error: OSError) -> None:
+        identity = stat_identity(stat)
+        with self._lock:
+            if self._unreadable.get(path) == identity:
+                return
+            self._unreadable.put(path, identity)
+        logger.warning("gallery skips unreadable image %s: %s", path, error)
 
     def _image_files(self, root: Path):
         pending = [root]
@@ -593,6 +612,46 @@ class ImageCatalog:
         self._gallery_records = None
         self._gallery_positions = {}
 
+    @staticmethod
+    def _order_key(record: ImageRecord) -> tuple[int, str, str]:
+        return (record.mtime_ns, record.origin, record.relative_path)
+
+    @classmethod
+    def _insert_ordered(cls, ordered: list[ImageRecord], record: ImageRecord) -> None:
+        """Insert ``record`` into newest-first ``ordered`` by binary search."""
+        key = cls._order_key(record)
+        low, high = 0, len(ordered)
+        while low < high:
+            middle = (low + high) // 2
+            if cls._order_key(ordered[middle]) > key:
+                low = middle + 1
+            else:
+                high = middle
+        ordered.insert(low, record)
+
+    def _publish_ordered_locked(self, records: list[ImageRecord]) -> None:
+        """Record service writes of ``records``. A new output is almost
+        always the newest, so it is inserted into the cached order instead
+        of re-sorting the whole library on the next read."""
+        ordered = self._ordered_records
+        gallery = self._gallery_records
+        self._changed_locked()
+        for record in records:
+            self._mutations[record.image_id] = self._generation
+        if ordered is None or gallery is None:
+            return
+        replaced = {record.image_id for record in records}
+        merged = [item for item in ordered if item.image_id not in replaced]
+        visible = [item for item in gallery if item.image_id not in replaced]
+        for record in records:
+            self._insert_ordered(merged, record)
+            if self._visible_in_gallery(record):
+                self._insert_ordered(visible, record)
+        self._ordered_records = tuple(merged)
+        self._ordered_positions = {record.image_id: index for index, record in enumerate(merged)}
+        self._gallery_records = tuple(visible)
+        self._gallery_positions = {record.image_id: index for index, record in enumerate(visible)}
+
     def _ordered_snapshot(self) -> tuple[ImageRecord, ...]:
         with self._lock:
             if self._ordered_records is not None:
@@ -601,7 +660,7 @@ class ImageCatalog:
             records = tuple(self._records.values())
         ordered = tuple(sorted(
             records,
-            key=lambda item: (item.mtime_ns, item.origin, item.relative_path),
+            key=self._order_key,
             reverse=True,
         ))
         positions = {record.image_id: index for index, record in enumerate(ordered)}
@@ -662,15 +721,21 @@ class ImageCatalog:
                 invalidations = self._invalidations
             discovered: dict[str, ImageRecord] = {}
             self._scan_incomplete = False
+            # Known files are matched by path, so only a new file pays for
+            # hashing its image ID.
+            before_by_path = {record.path: record for record in before.values()}
             for origin, root in self.output_roots.items():
                 for file, stat in self._image_files(root):
-                    relative_hint = file.relative_to(root).as_posix()
-                    image_id = self._image_id(relative_hint, origin)
+                    previous = before_by_path.get(file)
+                    if previous is None or previous.origin != origin:
+                        previous = before.get(
+                            self._image_id(file.relative_to(root).as_posix(), origin)
+                        )
                     record = self._record(
                         origin,
                         root,
                         file,
-                        before.get(image_id),
+                        previous,
                         stat,
                     )
                     if record is None:
@@ -716,6 +781,13 @@ class ImageCatalog:
                     for image_id, record in self._records.items()
                     if record is not discovered.get(image_id)
                 } | tombstones
+                # The tiles of every replaced or removed version go.
+                stale_tiles = [
+                    record
+                    for image_id, record in self._records.items()
+                    if image_id in obsolete
+                    and (image_id not in discovered or discovered[image_id].revision != record.revision)
+                ]
                 if self._records != discovered:
                     self._records = discovered
                     self._changed_locked()
@@ -736,7 +808,7 @@ class ImageCatalog:
                         ):
                             cache.pop(image_id, None)
             self._sync_index(changed, removed_ids)
-            self._remove_thumbnails_many(obsolete)
+            self._remove_tiles(stale_tiles)
 
     def invalidate(self) -> None:
         """Force the next listing to walk the filesystem again."""
@@ -756,7 +828,7 @@ class ImageCatalog:
         """
         published: list[str] = []
         indexed: list[ImageRecord] = []
-        obsolete: set[str] = set()
+        stale_tiles: list[ImageRecord] = []
         with self._lock:
             had_snapshot = self._reconciled_at > 0.0
             roots = tuple(self.output_roots.items())
@@ -787,15 +859,18 @@ class ImageCatalog:
             else:
                 built.append((previous[image_id], record))
         with self._lock:
+            changed: list[ImageRecord] = []
             for earlier, record in built:
                 if earlier is not None and earlier.revision != record.revision:
-                    obsolete.add(record.image_id)
+                    stale_tiles.append(earlier)
                 if earlier is not record:
-                    self._changed_locked(record.image_id)
+                    changed.append(record)
                 self._records[record.image_id] = record
                 indexed.append(record)
                 if self._visible_in_gallery(record):
                     published.append(record.image_id)
+            if changed:
+                self._publish_ordered_locked(changed)
             if complete and had_snapshot:
                 self._direct_update_at = time.monotonic()
             elif not complete:
@@ -805,22 +880,10 @@ class ImageCatalog:
                 self._direct_update_at = 0.0
         # Encoding must never hold the catalog lock.
         self._sync_index(indexed)
-        self._remove_thumbnails_many(obsolete)
+        self._remove_tiles(stale_tiles)
         if published:
             self.warm_thumbnails(published)
         return complete
-
-    def list(
-        self,
-        *,
-        limit: int = DEFAULT_PAGE_SIZE,
-        cursor: str | None = None,
-    ) -> tuple[list[ImageRecord], str | None]:
-        page, next_cursor, _total = self.search(
-            limit=limit,
-            cursor=cursor,
-        )
-        return page, next_cursor
 
     @staticmethod
     def _metadata_search_fields(manifest: dict[str, Any]) -> list[str]:
@@ -833,20 +896,9 @@ class ImageCatalog:
                     fields.append(value)
         models = manifest.get("models")
         if isinstance(models, dict):
-            for key in (
-                "diffusion",
-                "text_encoder",
-                "vae",
-                "decode_vae",
-                "tiled_redraw_upscaler",
-                "blend_upscaler",
-                "blend_refiner",
-                "seedvr2_dit",
-                "seedvr2_vae",
-            ):
-                value = models.get(key)
-                if isinstance(value, str):
-                    fields.append(value)
+            # Every model the manifest names, whichever stage or backend
+            # recorded it.
+            fields.extend(value for value in models.values() if isinstance(value, str))
             loras = models.get("loras")
             if isinstance(loras, list):
                 for lora in loras:
@@ -893,18 +945,16 @@ class ImageCatalog:
             cached = self._search_documents.get(record.image_id)
             if cached is not None and cached[0] == record.revision:
                 return cached[1]
-        with self._search_index_lock:
-            with self._lock:
-                cached = self._search_documents.get(record.image_id)
-                if cached is not None and cached[0] == record.revision:
-                    return cached[1]
-            try:
-                manifest = self._manifest_for_record(record)
-            except (OSError, ValueError):
-                manifest = None
-            document = self._document_for_record(record, manifest)
-            indexed.append(record)
-            return document
+        # Reading the file holds no shared lock: concurrent searches index
+        # different images in parallel, and building a document twice is
+        # harmless.
+        try:
+            manifest = self._manifest_for_record(record)
+        except (OSError, ValueError):
+            manifest = None
+        document = self._document_for_record(record, manifest)
+        indexed.append(record)
+        return document
 
     def search(
         self,
@@ -985,10 +1035,14 @@ class ImageCatalog:
         )
         return page, next_cursor, len(records)
 
-    def snapshot(self) -> list[ImageRecord]:
-        """Every Gallery-visible record, newest first."""
-        self.reconcile(max_age=RECONCILE_INTERVAL_SECONDS)
-        return list(self._gallery_snapshot())
+    def count_visible(self, image_ids: frozenset[str]) -> int:
+        """How many of ``image_ids`` the gallery currently shows."""
+        records = self._gallery_snapshot()
+        with self._lock:
+            positions = self._gallery_positions if records is self._gallery_records else None
+        if positions is None:
+            positions = {record.image_id: index for index, record in enumerate(records)}
+        return sum(1 for image_id in image_ids if image_id in positions)
 
     def get(
         self, image_id: str, *, revision: str | None = None, _reconcile: bool = True,
@@ -1023,13 +1077,7 @@ class ImageCatalog:
                 except OSError:
                     pass
                 else:
-                    if (
-                        stat.st_dev == record.device
-                        and stat.st_ino == record.inode
-                        and stat.st_size == record.size
-                        and stat.st_mtime_ns == record.mtime_ns
-                        and stat.st_ctime_ns == record.ctime_ns
-                    ):
+                    if record.matches(stat):
                         return record
             if reconciled or not _reconcile:
                 raise ImageNotFoundError(image_id)
@@ -1049,7 +1097,9 @@ class ImageCatalog:
             except ImageNotFoundError:
                 missing.append(image_id)
         if missing:
-            self.reconcile()
+            # Bulk requests name IDs; unknown ones must not force a full walk
+            # per request.
+            self.reconcile(max_age=RECONCILE_INTERVAL_SECONDS)
             found.clear()
             missing.clear()
             for image_id in ids:
@@ -1115,7 +1165,7 @@ class ImageCatalog:
         except ValueError as exc:
             manifest = None
             error = str(exc)
-        if not self._same_stat(record, record.path.stat()):
+        if not record.matches(record.path.stat()):
             raise ImageNotFoundError("image revision changed while reading metadata")
         with self._lock:
             if self._records.get(record.image_id) is record:
@@ -1136,6 +1186,9 @@ class ImageCatalog:
             raise InvalidImageRequest(
                 f"max_side must be between 1 and {MAX_THUMBNAIL_SIDE}"
             )
+        # Tiles exist only at the fixed sides, so a client cannot fill the
+        # cache with one file per distinct size.
+        max_side = next(side for side in THUMBNAIL_SIDES if side >= max_side)
         record = self.get(image_id, revision=expected_revision, _reconcile=_priority == 0)
         target = self._thumbnail_path(record, max_side)
         if target.is_file() and not target.is_symlink():
@@ -1221,17 +1274,22 @@ class ImageCatalog:
         target: Path,
         max_side: int,
     ) -> None:
-        with Image.open(source) as opened:
-            # JPEG can be decoded straight to a smaller size by libjpeg, which
-            # is far cheaper than decoding the full frame and resampling it.
-            opened.draft("RGB", (max_side, max_side))
-            image = ImageOps.exif_transpose(opened)
+        with open_image(source) as opened:
+            try:
+                # JPEG can be decoded straight to a smaller size by libjpeg,
+                # far cheaper than decoding the full frame and resampling it.
+                opened.draft("RGB", (max_side, max_side))
+                image = ImageOps.exif_transpose(opened)
+            except ValueError as exc:
+                raise OSError(f"image cannot be decoded: {exc}") from exc
             image.thumbnail(
                 (max_side, max_side),
                 resample=Image.Resampling.LANCZOS,
             )
             if image.mode not in {"RGB", "RGBA"}:
-                image = image.convert("RGB")
+                # Palette and grey images with transparency keep it.
+                transparent = "A" in image.getbands() or "transparency" in image.info
+                image = image.convert("RGBA" if transparent else "RGB")
             # Thumbnails rebuild from their image, so the rename need not be durable.
             with atomic_file(Path(target), sync_directory=False) as temporary:
                 image.save(
@@ -1245,25 +1303,27 @@ class ImageCatalog:
         self, image_id: str, *, _reconcile: bool = True, _cleanup: bool = True,
         _index_sync: bool = True,
     ) -> ImageRecord:
-        while True:
-            record = self.get(image_id, _reconcile=_reconcile)
-            with self._lock:
-                if self._records.get(image_id) is not record:
-                    continue
-                try:
-                    record.path.unlink()
-                except FileNotFoundError as exc:
-                    raise ImageNotFoundError(image_id) from exc
+        record = self.get(image_id, _reconcile=_reconcile)
+        # Unlinking must not hold the lock every gallery read takes; the
+        # record is only dropped if it still is the version removed.
+        try:
+            stat = record.path.stat()
+            if not record.matches(stat):
+                raise FileNotFoundError(record.path)
+            record.path.unlink()
+        except FileNotFoundError as exc:
+            raise ImageNotFoundError(image_id) from exc
+        with self._lock:
+            if self._records.get(image_id) is record:
                 self._records.pop(image_id, None)
                 self._search_documents.pop(image_id, None)
                 self._manifest_cache.pop(image_id, None)
-                self._changed_locked(image_id)
-                self._direct_update_at = time.monotonic()
-                break
+            self._changed_locked(image_id)
+            self._direct_update_at = time.monotonic()
         if _index_sync:
             self._sync_index((), (image_id,))
         if _cleanup:
-            self._remove_thumbnails(image_id)
+            self._remove_tiles((record,))
         return record
 
     def delete_many(
@@ -1275,7 +1335,7 @@ class ImageCatalog:
         One unreadable file must not abandon the rest of the selection, so
         every ID is reported back as deleted, already missing, or failed.
         """
-        deleted: list[str] = []
+        deleted: list[ImageRecord] = []
         records, missing = self.get_many(image_ids)
         failed: list[str] = []
         for record in records:
@@ -1290,10 +1350,11 @@ class ImageCatalog:
                 logger.exception("bulk image deletion failed for %s", image_id)
                 failed.append(image_id)
             else:
-                deleted.append(record.image_id)
-        self._sync_index((), deleted)
-        self._remove_thumbnails_many(deleted)
-        return deleted, missing, failed
+                deleted.append(record)
+        deleted_ids = [record.image_id for record in deleted]
+        self._sync_index((), deleted_ids)
+        self._remove_tiles(deleted)
+        return deleted_ids, missing, failed
 
     def prune_thumbnails(self) -> int:
         """Remove only owned, obsolete tiles after a complete catalog scan."""
@@ -1341,7 +1402,11 @@ class ImageCatalog:
                             continue
                     with self._lock:
                         current = self._records.get(image_id)
-                        if current is not None and current.revision == revision:
+                        if (
+                            current is not None
+                            and current.revision == revision
+                            and int(match["side"]) in THUMBNAIL_SIDES
+                        ):
                             continue
                         if current is None and image_id in revisions:
                             continue
@@ -1353,33 +1418,14 @@ class ImageCatalog:
                         pass
             return removed
 
-    def _remove_thumbnails(self, image_id: str) -> None:
-        self._remove_thumbnails_many((image_id,))
-
-    def _remove_thumbnails_many(self, image_ids: Iterable[str]) -> None:
-        wanted = set(image_ids)
-        if not wanted:
-            return
-        try:
-            entries = os.scandir(self.thumbnail_root)
-        except FileNotFoundError:
-            return
-        with entries:
-            for entry in entries:
-                image_id, separator, revision = entry.name.partition("-")
-                if (
-                    not separator or image_id not in wanted
-                    or not entry.name.endswith(".webp")
-                ):
-                    continue
-                with self._lock:
-                    current = self._records.get(image_id)
-                    if current is not None and revision.startswith(
-                        current.revision + "-"
-                    ):
-                        continue
+    def _remove_tiles(self, records: Iterable[ImageRecord]) -> None:
+        """Delete the tiles of these record versions. Tile names are exact,
+        so no directory scan is needed; tiles an older release left at other
+        sides go at the next startup prune."""
+        for record in records:
+            for side in THUMBNAIL_SIDES:
                 try:
-                    Path(entry.path).unlink()
+                    self._thumbnail_path(record, side).unlink()
                 except FileNotFoundError:
                     pass
 

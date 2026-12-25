@@ -58,7 +58,8 @@ class ImageRoutes:
                 ],
                 "next_cursor": next_cursor,
                 "total": total,
-                "favorites": len(favorite_ids),
+                # Favourites of images removed outside the API are not counted.
+                "favorites": self.catalog.count_visible(favorite_ids),
                 "max_bulk_ids": MAX_BULK_IMAGE_IDS,
             },
         )

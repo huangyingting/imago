@@ -118,6 +118,17 @@ def test_a_manifest_records_only_the_toggles_the_model_honours():
     assert "magic_prompt" not in manifest["base"]
 
 
+def test_a_manifest_records_the_seedvr2_dtype_that_runs():
+    import torch
+
+    cfg = replace(WorkflowConfig(prompt="x"), dtype=torch.float16)
+    cfg = replace(cfg, seedvr2=replace(cfg.seedvr2, dtype="bfloat16"))
+    manifest = metadata.build_generation_manifest(cfg, "x", 64, 64, execution_plan=resolve_execution_plan(cfg))
+    # SeedVR2 runs at the run's dtype (WorkflowConfig.resolve_seedvr2).
+    assert cfg.resolve_seedvr2().dtype == "float16"
+    assert manifest["stages"]["seedvr2"]["dtype"] == "float16"
+
+
 def _recipe_params(**changes):
     return {
         "seed": 1, "width": 1024, "height": 1024, "steps": 8,

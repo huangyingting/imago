@@ -522,7 +522,7 @@ def test_catalog_reconcile_keeps_replaced_image_in_sqlite_index(tmp_path):
 
     catalog = image_catalog.ImageCatalog(output, state)
     catalog.reconcile(max_age=0.0)
-    first_page, _ = catalog.list(limit=10)
+    first_page, _, _total = catalog.search(limit=10)
     assert len(first_page) == 1
     image_id = first_page[0].image_id
 

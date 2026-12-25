@@ -14,6 +14,7 @@ from PIL import Image
 
 from . import __version__, dlss5, enhancers, restoration, visual_relay
 from .bundles import bundle_id_for_model, declared_bundle, resolve_bundle
+from .image_description import open_image
 from .backends.registry import descriptor_for, expansion_prompt, get_backend
 from .sampling import item_seed
 from .backends.base import BACKEND_TOGGLES, MetadataBackend
@@ -151,7 +152,7 @@ def _prompt_metadata(
 def _model_metadata(cfg: WorkflowConfig, plan: ExecutionPlan) -> dict[str, Any]:
     """The models that render the image: the planned foundation (the
     selected model's own text encoder and VAEs) and the finish models."""
-    seedvr2 = cfg.seedvr2
+    seedvr2 = cfg.resolve_seedvr2()
     foundation = plan.render.foundation
     return {
         "diffusion": _model_id(foundation.model),
@@ -302,8 +303,9 @@ def _visual_relay_metadata(cfg: WorkflowConfig, plan: ExecutionPlan, prompt: str
 
 
 def _stage_metadata(cfg: WorkflowConfig) -> dict[str, Any]:
-    """Post-base stages in pipeline order."""
-    seedvr2 = cfg.seedvr2
+    """Post-base stages in pipeline order. SeedVR2 records the settings it
+    runs with (``resolve_seedvr2``), whose dtype is the run's."""
+    seedvr2 = cfg.resolve_seedvr2()
     return {
         "model_upscale": {
             "enabled": cfg.run_model_upscale,
@@ -525,6 +527,7 @@ def region_redraw_manifest(
 
 
 def read_generation_manifest(path: str | os.PathLike) -> dict[str, Any] | None:
-    """Read a imago manifest from PNG, JPEG, or WebP."""
-    with Image.open(path) as image:
+    """Read a imago manifest from PNG, JPEG, or WebP. An image Pillow refuses
+    to open raises OSError; invalid metadata raises ValueError."""
+    with open_image(path) as image:
         return manifest_from_image(image)

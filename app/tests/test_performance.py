@@ -97,6 +97,19 @@ def test_performance_recorder_bounds_history_and_reports_quantiles():
         recorder.record("stage", "sampling", float("nan"))
 
 
+def test_eta_ignores_failed_stages_and_keeps_busy_groups():
+    recorder = performance.PerformanceRecorder()
+    tags = {"clock": "wall", "model": "m", "width": 64, "height": 64, "batch": 1}
+    recorder.record("stage", "base_sample", 10.0, **tags)
+    recorder.record("stage", "base_sample", 0.1, outcome="failed", **tags)
+    assert recorder.estimate("m", 64, 64) == 10.0
+    # Groups are bounded by use: one recorded again survives a flood of new ones.
+    for index in range(200):
+        recorder.record("other", f"group-{index}", 1.0)
+        recorder.record("stage", "base_sample", 10.0, **tags)
+    assert recorder.estimate("m", 64, 64) == 10.0
+
+
 def test_equivalent_model_paths_reuse_the_runtime():
     from imago.backends.configuration import RuntimeEnvironment, adapter_path
 

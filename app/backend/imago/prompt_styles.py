@@ -805,33 +805,32 @@ def validate_prompt_style(style_id: str, custom_prefix: str = "") -> None:
         )
 
 
+def _preset(style_id: str) -> PromptStylePreset | None:
+    """The preset ``style_id`` names; None for off, custom and unknown ids."""
+    if not style_id or style_id in {"off", "custom"}:
+        return None
+    return PROMPT_STYLE_BY_ID.get(style_id)
+
+
 def resolve_prompt_prefix(style_id: str, custom_prefix: str = "") -> str:
-    if not style_id or style_id == "off":
-        return ""
     if style_id == "custom":
         return custom_prefix.strip()
-    preset = PROMPT_STYLE_BY_ID.get(style_id)
+    preset = _preset(style_id)
     return preset.prefix.strip() if preset is not None else ""
 
 
 def resolve_prompt_suffix(style_id: str) -> str:
-    if not style_id or style_id in {"off", "custom"}:
-        return ""
-    preset = PROMPT_STYLE_BY_ID.get(style_id)
+    preset = _preset(style_id)
     return preset.suffix.strip() if preset is not None else ""
 
 
 def resolve_prompt_negative_append(style_id: str) -> str:
-    if not style_id or style_id in {"off", "custom"}:
-        return ""
-    preset = PROMPT_STYLE_BY_ID.get(style_id)
+    preset = _preset(style_id)
     return preset.negative_append.strip() if preset is not None else ""
 
 
 def resolve_structured_style(style_id: str) -> StructuredStyleDescription | None:
-    if not style_id or style_id in {"off", "custom"}:
-        return None
-    preset = PROMPT_STYLE_BY_ID.get(style_id)
+    preset = _preset(style_id)
     return preset.structured_style if preset is not None else None
 
 

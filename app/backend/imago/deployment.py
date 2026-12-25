@@ -65,10 +65,11 @@ def deployment_transaction_active(journal: Path | None) -> bool:
     if journal is None:
         return False
     try:
-        journal.read_bytes()
+        os.stat(journal)
     except FileNotFoundError:
         return False
     except OSError:
+        # A journal that cannot be inspected may still be a live transaction.
         return True
     return True
 

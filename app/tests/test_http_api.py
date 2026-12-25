@@ -193,7 +193,7 @@ def test_image_catalog_lists_only_safe_supported_images(tmp_path):
     (output / "escape.png").symlink_to(outside)
 
     catalog = ImageCatalog(output, state)
-    records, cursor = catalog.list()
+    records, cursor, _total = catalog.search()
 
     assert cursor is None
     assert {record.relative_path for record in records} == {
@@ -242,7 +242,7 @@ def test_image_catalog_separates_source_job_and_idle_output_roots(tmp_path):
         job_output,
         idle_output,
     )
-    records, cursor = catalog.list()
+    records, cursor, _total = catalog.search()
 
     assert cursor is None
     assert {(item.origin, item.relative_path) for item in records} == {
@@ -270,7 +270,7 @@ def test_image_catalog_separates_source_job_and_idle_output_roots(tmp_path):
     resolved_comparison = catalog.resolve_output_path(str(comparison))
     assert resolved_comparison.relative_path.startswith("comparisons/")
     assert catalog.get(resolved_comparison.image_id) == resolved_comparison
-    assert resolved_comparison not in catalog.snapshot()
+    assert resolved_comparison not in catalog.search(limit=200)[0]
     assert resolved_comparison not in catalog.search(query="comparison")[0]
 
 
@@ -282,7 +282,7 @@ def test_image_catalog_resolves_a_new_job_result_path(tmp_path):
         tmp_path / "state",
         job_output,
     )
-    assert catalog.list()[0] == []
+    assert catalog.search()[0] == []
     result = job_output / "client-a" / "result.png"
     _image(result)
 
@@ -331,8 +331,8 @@ def test_image_catalog_paginates_with_stable_opaque_cursors(tmp_path):
         path.touch()
 
     catalog = ImageCatalog(output, tmp_path / "state")
-    first, cursor = catalog.list(limit=2)
-    second, final_cursor = catalog.list(limit=2, cursor=cursor)
+    first, cursor, _total = catalog.search(limit=2)
+    second, final_cursor, _total = catalog.search(limit=2, cursor=cursor)
 
     assert len(first) == 2
     assert cursor == first[-1].image_id
@@ -340,7 +340,7 @@ def test_image_catalog_paginates_with_stable_opaque_cursors(tmp_path):
     assert final_cursor is None
     assert not ({item.image_id for item in first} & {item.image_id for item in second})
     try:
-        catalog.list(cursor="not-an-id")
+        catalog.search(cursor="not-an-id")
     except InvalidImageRequest as exc:
         assert "cursor is invalid" in str(exc)
     else:
@@ -471,7 +471,7 @@ def test_image_catalog_builds_bounded_cached_thumbnails(tmp_path):
     output = tmp_path / "output"
     _image(output / "wide.png", (2400, 1200))
     catalog = ImageCatalog(output, tmp_path / "state")
-    record = catalog.list()[0][0]
+    record = catalog.search()[0][0]
 
     thumbnail = catalog.thumbnail(record.image_id, 512)
     repeated = catalog.thumbnail(record.image_id, 512)
@@ -504,7 +504,7 @@ def test_thumbnail_pruning_survives_restart_and_preserves_current_tiles(tmp_path
     _image(removed)
     _image(current)
     catalog = ImageCatalog(output, state)
-    items = {record.path.name: record for record in catalog.list()[0]}
+    items = {record.path.name: record for record in catalog.search()[0]}
     orphan = catalog.thumbnail(items["removed.png"].image_id, 256)
     active = catalog.thumbnail(items["current.png"].image_id, 256)
     removed.unlink()
@@ -536,7 +536,7 @@ def test_thumbnail_pruning_skips_inflight_and_incomplete_scans(tmp_path, monkeyp
     state = tmp_path / "state"
     _image(output / "current.png")
     catalog = ImageCatalog(output, state)
-    record = catalog.list()[0][0]
+    record = catalog.search()[0][0]
     orphan = catalog.thumbnail_root / f"{'a' * 32}-{'b' * 24}-256.webp"
     orphan.parent.mkdir(parents=True, exist_ok=True)
     orphan.write_bytes(b"tile")
@@ -568,7 +568,7 @@ def test_image_revision_changes_after_same_timestamp_inode_replacement(
     path = output / "generated.png"
     _image(path, (400, 400))
     catalog = ImageCatalog(output, tmp_path / "state")
-    original = catalog.list()[0][0]
+    original = catalog.search()[0][0]
     replacement = output / ".replacement.png"
     replacement.write_bytes(path.read_bytes())
     os.utime(
@@ -590,10 +590,10 @@ def test_thumbnail_cache_is_never_cataloged_inside_output(tmp_path):
     output = tmp_path / "output"
     _image(output / "generated.png", (1000, 500))
     catalog = ImageCatalog(output, output)
-    record = catalog.list()[0][0]
+    record = catalog.search()[0][0]
 
     catalog.thumbnail(record.image_id, 128)
-    records, _cursor = catalog.list()
+    records, _cursor, _total = catalog.search()
 
     assert [item.relative_path for item in records] == ["generated.png"]
 
@@ -602,7 +602,7 @@ def test_image_catalog_extracts_generation_data_and_deletes_image(tmp_path):
     output = tmp_path / "output"
     expected = _image(output / "generated.png")
     catalog = ImageCatalog(output, tmp_path / "state")
-    record = catalog.list()[0][0]
+    record = catalog.search()[0][0]
     thumbnail = catalog.thumbnail(record.image_id, 128)
 
     assert catalog.generation_data(record.image_id) == expected
@@ -805,7 +805,7 @@ def test_cached_image_get_avoids_a_full_catalog_rescan(tmp_path, monkeypatch):
     output = tmp_path / "output"
     _image(output / "generated.png")
     catalog = ImageCatalog(output, tmp_path / "state")
-    record = catalog.list()[0][0]
+    record = catalog.search()[0][0]
     monkeypatch.setattr(
         catalog,
         "reconcile",
@@ -821,7 +821,7 @@ def test_thumbnail_encoding_runs_outside_the_catalog_lock(tmp_path):
     for index in range(4):
         _image(output / f"image-{index}.png", (900, 900))
     catalog = ImageCatalog(output, tmp_path / "state")
-    records = catalog.list()[0]
+    records = catalog.search()[0]
     barrier = threading.Barrier(len(records), timeout=10)
     original = catalog._encode_thumbnail
 
@@ -849,7 +849,7 @@ def test_repeated_thumbnail_requests_encode_once(tmp_path):
     output = tmp_path / "output"
     _image(output / "shared.png", (800, 800))
     catalog = ImageCatalog(output, tmp_path / "state")
-    record = catalog.list()[0][0]
+    record = catalog.search()[0][0]
     calls: list[int] = []
     original = catalog._encode_thumbnail
 
@@ -873,7 +873,7 @@ def test_small_thumbnail_downscales_a_cached_larger_tile(tmp_path):
     output = tmp_path / "output"
     _image(output / "big.png", (2000, 2000))
     catalog = ImageCatalog(output, tmp_path / "state")
-    record = catalog.list()[0][0]
+    record = catalog.search()[0][0]
     catalog.thumbnail(record.image_id, 512)
     sources: list[Path] = []
     original = catalog._encode_thumbnail
@@ -894,7 +894,7 @@ def test_thumbnail_falls_back_to_the_original_without_a_larger_tile(tmp_path):
     output = tmp_path / "output"
     _image(output / "only.png", (2000, 2000))
     catalog = ImageCatalog(output, tmp_path / "state")
-    record = catalog.list()[0][0]
+    record = catalog.search()[0][0]
     # A cached tile smaller than the request must never be upscaled.
     catalog.thumbnail(record.image_id, 128)
     sources: list[Path] = []
@@ -914,7 +914,7 @@ def test_publishing_an_output_warms_its_gallery_tiles(tmp_path):
     output = tmp_path / "output"
     _image(output / "seed.png", (400, 400))
     catalog = ImageCatalog(output, tmp_path / "state")
-    catalog.list()
+    catalog.search()
     published = output / "fresh.png"
     _image(published, (1200, 1200))
 
@@ -977,7 +977,7 @@ def test_thumbnail_warm_survives_an_image_removed_before_it_runs(tmp_path):
     output = tmp_path / "output"
     _image(output / "seed.png", (400, 400))
     catalog = ImageCatalog(output, tmp_path / "state")
-    catalog.list()
+    catalog.search()
 
     catalog.warm_thumbnails(["0" * 32])
     catalog.wait_for_thumbnail_warm(timeout=30)
@@ -996,7 +996,7 @@ def test_backfill_warms_tiles_for_images_already_in_the_catalog(tmp_path):
     assert catalog.warm_missing_thumbnails() == 3
     catalog.wait_for_thumbnail_warm(timeout=60)
 
-    for record in catalog.list()[0]:
+    for record in catalog.search()[0]:
         for side in image_catalog.WARM_THUMBNAIL_SIDES:
             assert catalog._thumbnail_path(record, side).is_file()
     # A second pass has nothing left to do.
@@ -1031,14 +1031,14 @@ def test_listing_reuses_a_recent_scan_until_invalidated(tmp_path):
     _image(output / "first.png", (400, 400))
     catalog = ImageCatalog(output, tmp_path / "state")
 
-    assert len(catalog.list()[0]) == 1
+    assert len(catalog.search()[0]) == 1
 
     _image(output / "second.png", (400, 400))
     # The debounce window is still open, so the walk is skipped.
-    assert len(catalog.list()[0]) == 1
+    assert len(catalog.search()[0]) == 1
 
     catalog.invalidate()
-    assert len(catalog.list()[0]) == 2
+    assert len(catalog.search()[0]) == 2
 
 
 def test_completed_outputs_skip_the_immediate_full_catalog_walk(
@@ -1048,7 +1048,7 @@ def test_completed_outputs_skip_the_immediate_full_catalog_walk(
     output = tmp_path / "output"
     _image(output / "first.png", (400, 400))
     catalog = ImageCatalog(output, tmp_path / "state")
-    assert len(catalog.list()[0]) == 1
+    assert len(catalog.search()[0]) == 1
     # Make the last full walk old enough that only direct registration can
     # keep the event-driven first-page request on the fast path.
     catalog._reconciled_at = 1.0
@@ -1064,7 +1064,7 @@ def test_completed_outputs_skip_the_immediate_full_catalog_walk(
         ),
     )
 
-    records, _cursor = catalog.list()
+    records, _cursor, _total = catalog.search()
     assert {record.relative_path for record in records} == {
         "first.png",
         "second.png",
@@ -1072,14 +1072,14 @@ def test_completed_outputs_skip_the_immediate_full_catalog_walk(
 
     catalog._direct_update_at = 1.0
     with pytest.raises(AssertionError, match="unexpected full catalog walk"):
-        catalog.list()
+        catalog.search()
 
 
 def test_completed_status_registers_outputs_before_publishing(tmp_path, monkeypatch):
     output = tmp_path / "output"
     _image(output / "first.png", (400, 400))
     catalog = ImageCatalog(output, tmp_path / "state")
-    assert len(catalog.list()[0]) == 1
+    assert len(catalog.search()[0]) == 1
     catalog._reconciled_at = 1.0
     second = output / "second.png"
     _image(second, (400, 400))
@@ -1095,7 +1095,7 @@ def test_completed_status_registers_outputs_before_publishing(tmp_path, monkeypa
             AssertionError("unexpected full catalog walk")
         ),
     )
-    records, _cursor = catalog.list()
+    records, _cursor, _total = catalog.search()
 
     assert {record.relative_path for record in records} == {
         "first.png",
@@ -4570,7 +4570,7 @@ def test_http_api_deletes_a_selection_in_one_request(tmp_path):
     ) as server:
         host, port = server.address
         base = f"http://{host}:{port}"
-        records, _cursor = catalog.list()
+        records, _cursor, _total = catalog.search()
         ids = [record.image_id for record in records]
         assert len(ids) == 3
 
@@ -4587,7 +4587,7 @@ def test_http_api_deletes_a_selection_in_one_request(tmp_path):
         assert payload["missing"] == ["0" * 32]
         assert payload["failed"] == []
 
-        remaining, _cursor = catalog.list()
+        remaining, _cursor, _total = catalog.search()
         assert [record.image_id for record in remaining] == ids[2:]
 
         for invalid in ({}, {"ids": []}, {"ids": ["nope"]}, {"other": 1}):
@@ -4616,7 +4616,7 @@ def test_http_api_archives_a_selection_as_a_zip(tmp_path):
     ) as server:
         host, port = server.address
         base = f"http://{host}:{port}"
-        records, _cursor = catalog.list()
+        records, _cursor, _total = catalog.search()
         ids = [record.image_id for record in records]
 
         request = Request(
@@ -4663,7 +4663,7 @@ def test_http_api_refuses_an_archive_over_the_size_ceiling(tmp_path, monkeypatch
     ) as server:
         host, port = server.address
         base = f"http://{host}:{port}"
-        records, _cursor = catalog.list()
+        records, _cursor, _total = catalog.search()
         code, _content_type, body = _request(
             base,
             "/v1/images/archive",
@@ -4691,7 +4691,7 @@ def test_http_api_marks_filters_and_prunes_favorites(tmp_path):
     ) as server:
         host, port = server.address
         base = f"http://{host}:{port}"
-        records, _cursor = catalog.list()
+        records, _cursor, _total = catalog.search()
         ids = [record.image_id for record in records]
 
         code, _content_type, body = _request(base, "/v1/images")
@@ -4898,3 +4898,92 @@ def test_http_api_answers_404_for_unknown_paths_and_405_for_another_methods_path
         get_only = _request(base, "/v1/status", method="POST", data=b"{}", headers=json_headers)
     assert unknown[0] == unknown_put[0] == HTTPStatus.NOT_FOUND
     assert get_only[0] == HTTPStatus.METHOD_NOT_ALLOWED
+
+
+def test_an_image_pillow_refuses_is_skipped_without_breaking_the_gallery(tmp_path, monkeypatch, caplog):
+    """A decompression bomb or a PNG whose text chunk inflates past Pillow's
+    limit is left out of the gallery; every other image keeps working."""
+    from PIL import PngImagePlugin
+
+    output = tmp_path / "output"
+    good = _image(output / "good.png", (32, 32))
+    _image(output / "bomb.png", (64, 64))
+    huge_text = output / "huge-text.png"
+    info = PngInfo()
+    info.add_itxt("comment", "x" * 4096, zip=True)
+    Image.new("RGB", (8, 8)).save(huge_text, pnginfo=info)
+    # 64 x 64 is more than twice this many pixels: Pillow raises
+    # DecompressionBombError, which is not an OSError.
+    monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 1024)
+    monkeypatch.setattr(PngImagePlugin, "MAX_TEXT_CHUNK", 1024)
+    catalog = ImageCatalog(output, tmp_path / "state")
+
+    with caplog.at_level("WARNING", logger="imago.image_catalog"):
+        records, _cursor, total = catalog.search()
+        catalog.invalidate()
+        catalog.search()
+    assert [record.relative_path for record in records] == ["good.png"]
+    assert total == 1
+    skipped = [message for message in caplog.messages if "skips unreadable image" in message]
+    # Each refused file is logged once, not on every walk.
+    assert len(skipped) == 2
+    assert catalog.generation_data(records[0].image_id)["prompt"] == good["prompt"]
+    assert catalog.thumbnail(records[0].image_id, 256).is_file()
+    catalog.warm_missing_thumbnails()
+    assert catalog.wait_for_thumbnail_warm()
+
+
+def test_thumbnails_snap_to_the_fixed_sides_and_keep_transparency(tmp_path):
+    output = tmp_path / "output"
+    output.mkdir()
+    Image.new("LA", (600, 300), (0, 0)).save(output / "transparent.png")
+    catalog = ImageCatalog(output, tmp_path / "state")
+    record = catalog.search()[0][0]
+
+    tile = catalog.thumbnail(record.image_id, 100)
+    assert tile.name.endswith("-256.webp")
+    assert catalog.thumbnail(record.image_id, 300).name.endswith("-512.webp")
+    with Image.open(tile) as opened:
+        assert opened.mode == "RGBA"
+        assert opened.getpixel((0, 0))[3] == 0
+
+
+def test_search_indexes_every_model_the_manifest_names(tmp_path):
+    output = tmp_path / "output"
+    _image(output / "image.png", (32, 32), manifest_data={
+        "schema": metadata.SCHEMA,
+        "schema_version": metadata.SCHEMA_VERSION,
+        "prompt": {"positive": "plain"},
+        "models": {"diffusion": "base.safetensors", "backend_specific_adapter": "unusual-adapter.safetensors"},
+    })
+    catalog = ImageCatalog(output, tmp_path / "state")
+    assert catalog.search(query="unusual-adapter")[2] == 1
+
+
+def test_favourite_count_ignores_images_removed_outside_the_api(tmp_path):
+    output = tmp_path / "output"
+    _image(output / "kept.png", (32, 32))
+    _image(output / "removed.png", (32, 32))
+    catalog = ImageCatalog(output, tmp_path / "state")
+    ids = frozenset(record.image_id for record in catalog.search()[0])
+    (output / "removed.png").unlink()
+    catalog.invalidate()
+    catalog.search()
+    assert catalog.count_visible(ids) == 1
+
+
+def test_publishing_inserts_into_the_cached_order(tmp_path):
+    output = tmp_path / "output"
+    for name in ("a.png", "b.png", "c.png"):
+        _image(output / name, (16, 16))
+    catalog = ImageCatalog(output, tmp_path / "state")
+    catalog.search()
+    newest = output / "newest.png"
+    _image(newest, (16, 16))
+    os.utime(newest, ns=(2**62, 2**62))
+    assert catalog.register_output_paths([str(newest)])
+    cached = catalog._gallery_records
+    assert cached is not None and cached[0].relative_path == "newest.png"
+    by_sort = sorted(cached, key=catalog._order_key, reverse=True)
+    assert list(cached) == by_sort
+    assert catalog.search(limit=1)[0][0].relative_path == "newest.png"
