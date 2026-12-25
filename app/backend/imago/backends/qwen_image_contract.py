@@ -292,6 +292,9 @@ DESCRIPTOR = BackendDescriptor(
     # Measured working memory beyond the weights (issue #220); an untiled VAE
     # decode takes 6,718 B/px on an H100 (~26 GiB at 2048x2048). Turbo
     # quantizes the DiT linears to ConvRot INT8 before they reach the GPU.
+    # References add no peak: with one to three 1 MP references and CFG the
+    # base-sample peak stayed at 57.7 GiB (text-to-image: 65.1 GiB), set by
+    # the decode rather than the prefix K/V the sampling keeps.
     memory=MemoryProfile(
         decode_per_pixel=6912, base_bytes=1 << 30, extra_per_pixel=128, min_bytes=4 << 30,
         reference_bytes=0, turbo_dit_weight_fraction=0.52,
