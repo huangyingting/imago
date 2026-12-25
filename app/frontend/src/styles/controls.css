@@ -508,6 +508,10 @@
   white-space: nowrap;
 }
 
+.select__trigger:has(.select__trigger-hint) .select__current {
+  flex: 1 0.01 auto;
+}
+
 .select__trigger svg {
   flex: none;
   color: var(--muted);
@@ -747,9 +751,8 @@
 }
 
 .select__trigger-hint {
-  flex: 0 1 auto;
+  flex: 0 10 auto;
   min-width: 0;
-  max-width: 55%;
   overflow: hidden;
   text-overflow: ellipsis;
   color: var(--muted);

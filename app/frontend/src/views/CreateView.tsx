@@ -2242,7 +2242,7 @@ function CreateViewComponent({
                         className={`inspector-tab ${selected ? "is-active" : ""}`}
                         onClick={() => selectParamTab(tab.id)}
                       >
-                        <Icon size={15} aria-hidden={true} />
+                        <Icon size={18} aria-hidden={true} />
                         {tab.count > 0 && (
                           <span className="inspector-tab__count" aria-hidden="true">
                             {tab.count}

@@ -39,6 +39,15 @@ describe("shared theme styles", () => {
     expect(styles).toMatch(
       /\.composer\[data-workbench="true"\]\[data-feed-empty="true"\],\s*\.composer\[data-workbench="true"\]\[data-feed-open="false"\]\s*\{[^}]*grid-template-areas:\s*"topbar inspector"\s*"canvas inspector"/s,
     );
+    expect(styles).toMatch(
+      /\.composer\[data-workbench="true"\]\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s*clamp\(328px,\s*24\.5vw,\s*368px\)/s,
+    );
+    expect(styles).toMatch(
+      /\.inspector-tab\s*\{[^}]*height:\s*38px/s,
+    );
+    expect(styles).toMatch(
+      /\.inspector-tab__count\s*\{[^}]*position:\s*absolute;[^}]*top:\s*2px;[^}]*right:\s*2px/s,
+    );
     expect(styles).toContain("--rail-w: 52px");
     expect(styles).not.toContain('"program"');
     expect(styles).not.toContain("--studio-light-paper:");

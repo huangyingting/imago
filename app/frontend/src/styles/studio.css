@@ -213,7 +213,7 @@
 }
 
 .composer[data-workbench="true"] {
-  grid-template-columns: minmax(0, 1fr) clamp(376px, 30vw, 440px);
+  grid-template-columns: minmax(0, 1fr) clamp(328px, 24.5vw, 368px);
   grid-template-rows: auto minmax(0, 1fr) auto;
   grid-template-areas:
     "topbar inspector"
@@ -1047,7 +1047,7 @@
 }
 
 .composer__rail .composer__core-models > .field--inline {
-  grid-template-columns: 92px minmax(0, 1fr);
+  grid-template-columns: 88px minmax(0, 1fr);
   column-gap: 8px;
 }
 
@@ -1338,7 +1338,7 @@
 }
 
 .composer__rail .field--inline {
-  grid-template-columns: minmax(88px, 0.7fr) minmax(0, 1fr);
+  grid-template-columns: minmax(82px, 0.56fr) minmax(0, 1fr);
   column-gap: 8px;
 }
 
@@ -1387,7 +1387,7 @@
 
 .inspector-tabs-bar {
   flex: none;
-  padding: 7px 12px;
+  padding: 8px 10px;
   border-bottom: 1px solid var(--line);
   background: var(--panel-surface);
 }
@@ -1411,9 +1411,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  height: 30px;
-  padding: 0 6px;
+  height: 38px;
+  padding: 0;
   border: 0;
   border-radius: calc(var(--radius-sm) - 2px);
   background: transparent;
@@ -1443,24 +1442,30 @@
 }
 
 .inspector-tab__count {
+  position: absolute;
+  top: 2px;
+  right: 2px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   min-width: 15px;
   height: 15px;
-  padding: 0 4px;
+  padding: 0 3.5px;
+  border: 1px solid var(--line-strong);
   border-radius: 999px;
   background: var(--surface-2);
-  color: var(--muted);
+  color: var(--ink-soft);
   font-family: var(--font-mono);
-  font-size: var(--font-size-mono-ui);
+  font-size: 10px;
   font-weight: var(--weight-semibold);
   line-height: 1;
+  pointer-events: none;
 }
 
 .inspector-tab.is-active .inspector-tab__count {
-  background: color-mix(in srgb, var(--accent) 18%, var(--surface));
-  color: var(--accent-ink);
+  border-color: transparent;
+  background: var(--accent-fill);
+  color: var(--accent-contrast);
 }
 
 .param-tab-panel {
@@ -2395,24 +2400,6 @@
   .studio-disclosure__content > .generation-settings__mode-note,
   .studio-disclosure__content > .field--wide,
   .studio-disclosure__content > .pipeline-flow {
-    grid-column: 1 / -1;
-  }
-
-  .param-tab-panel[data-active-tab="style"] {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px;
-    align-items: start;
-  }
-}
-
-@container composer-rail (min-width: 820px) {
-  .param-tab-panel[data-active-tab="enhance"] {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px;
-    align-items: start;
-  }
-
-  .param-tab-panel[data-active-tab="enhance"] .param-tab-panel__item[data-section="settings-upscale"] {
     grid-column: 1 / -1;
   }
 }
