@@ -37,6 +37,9 @@ TRANSACTION_JOURNAL_TEMP="${TRANSACTION_JOURNAL}.new"
 CURRENT_LINK_NEXT="${RUNTIME_DIR}/.current.next"
 RETRY_INTERVAL=30
 PROBE_TIMEOUT=30
+# Seconds a rollback lets the service drain before killing it: the rollback
+# is already failing, so it does not wait out the unit's 45-minute drain.
+ROLLBACK_STOP_TIMEOUT=30
 START_SERVICE=1
 PIPELINE_PROFILE=""
 ROLLBACK_RUNNING=0
@@ -105,6 +108,26 @@ Environment:
 EOF
 }
 
+# Stops the service within ROLLBACK_STOP_TIMEOUT seconds: the stop job's
+# SIGINT starts the drain, and whatever still runs at the deadline is killed,
+# which ends the stop job. Nothing the drain would finish survives a
+# rollback, which restores the queue state of its snapshot.
+stop_service_for_rollback() {
+    local waited=0
+
+    systemctl stop --no-block "${SERVICE_NAME}.service" || return 1
+    while [[ "$(systemctl show --property=ActiveState --value "${SERVICE_NAME}.service")" \
+        =~ ^(active|activating|deactivating|reloading)$ ]]; do
+        if [[ "${waited}" -ge "${ROLLBACK_STOP_TIMEOUT}" ]]; then
+            systemctl kill --signal=SIGKILL "${SERVICE_NAME}.service" || return 1
+            break
+        fi
+        sleep 1
+        waited=$((waited + 1))
+    done
+    systemctl stop "${SERVICE_NAME}.service"
+}
+
 rollback_deployment() {
     local reason="$1"
     local rollback_failed=0
@@ -126,7 +149,7 @@ rollback_deployment() {
     fi
 
     if [[ "${SERVICE_STOPPED}" -eq 1 || "${CURRENT_SWITCHED}" -eq 1 ]]; then
-        systemctl stop "${SERVICE_NAME}.service" || rollback_failed=1
+        stop_service_for_rollback || rollback_failed=1
     fi
 
     if [[ -f "${DEPLOY_BACKUP}/had-current-link" ]]; then

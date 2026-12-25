@@ -297,6 +297,63 @@ def test_the_staged_release_checks_the_stores_as_the_service_account():
     assert "fail " in check
 
 
+def _rollback_stop(tmp_path: Path, states: list[str]) -> list[str]:
+    """The systemctl calls stop_service_for_rollback makes while the service
+    reports ``states`` one poll at a time (the last one from then on)."""
+    script = INSTALLER.read_text()
+    function = script[
+        script.index("stop_service_for_rollback() {") :
+        script.index("rollback_deployment() {")
+    ]
+    calls = tmp_path / "calls"
+    state_file = tmp_path / "states"
+    tmp_path.mkdir(parents=True)
+    state_file.write_text("\n".join(states) + "\n")
+    harness = (
+        "set -Eeuo pipefail\n"
+        'SERVICE_NAME="imago"\nROLLBACK_STOP_TIMEOUT=3\n'
+        + function
+        + r'''
+sleep() { :; }
+systemctl() {
+    printf '%s\n' "$*" >>"${CALLS}"
+    if [[ "$1" == "show" ]]; then
+        local state
+        state="$(head -n 1 "${STATES}")"
+        if [[ "$(wc -l <"${STATES}")" -gt 1 ]]; then
+            sed -i 1d "${STATES}"
+        fi
+        printf '%s\n' "${state}"
+    fi
+}
+stop_service_for_rollback
+'''
+    )
+    subprocess.run(
+        ["bash", "-c", harness],
+        check=True,
+        env={**os.environ, "CALLS": str(calls), "STATES": str(state_file)},
+    )
+    return calls.read_text().splitlines()
+
+
+def test_rollback_stop_does_not_wait_out_the_drain(tmp_path):
+    stopped = _rollback_stop(tmp_path / "drained", ["active", "deactivating", "inactive"])
+    assert stopped[0] == "stop --no-block imago.service"
+    assert not any(call.startswith("kill") for call in stopped)
+    assert stopped[-1] == "stop imago.service"
+
+    killed = _rollback_stop(tmp_path / "draining", ["deactivating"])
+    assert killed[0] == "stop --no-block imago.service"
+    assert killed.count("show --property=ActiveState --value imago.service") == 4
+    assert killed[-2:] == ["kill --signal=SIGKILL imago.service", "stop imago.service"]
+
+    script = INSTALLER.read_text()
+    rollback = script[script.index("rollback_deployment() {") : script.index("fail() {")]
+    assert "stop_service_for_rollback || rollback_failed=1" in rollback
+    assert 'systemctl stop "${SERVICE_NAME}.service"' not in rollback
+
+
 def test_marker_transitions_are_atomic_phase_pid_records_and_clear_safely(
     tmp_path,
 ):
