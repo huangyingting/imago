@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useState } from "react";
 
-import { ApiError, api } from "../src/lib/api";
+import { ApiError, api, invalidateStudioConfiguration } from "../src/lib/api";
 import type {
   ComparisonEvaluationProfile,
   ComparisonLoraTarget,
@@ -576,10 +576,12 @@ async function openControls(harness: RenderHarness, text = "New") {
 
 beforeEach(() => {
   window.localStorage.removeItem("imago-studio:selected-comparison");
+  vi.spyOn(api, "currentComparisonOptions").mockResolvedValue({ options });
 });
 
 afterEach(() => {
   window.localStorage.removeItem("imago-studio:selected-comparison");
+  invalidateStudioConfiguration();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -603,7 +605,6 @@ describe("CompareView", () => {
     const index = vi.spyOn(api, "comparisons")
       .mockRejectedValueOnce(new Error("temporary network failure"))
       .mockResolvedValue({
-        options,
         runs: [{ ...completedRun, case_count: 1, job_count: 2 }],
       });
     vi.spyOn(api, "comparison").mockResolvedValue({ run: completedRun });
@@ -636,7 +637,6 @@ describe("CompareView", () => {
       },
     };
     vi.spyOn(api, "comparisons").mockResolvedValue({
-      options,
       runs: [{ ...completedRun, case_count: 1, job_count: 2 }],
     });
     const detail = vi.spyOn(api, "comparison")
@@ -664,7 +664,6 @@ describe("CompareView", () => {
 
   it("starts in a compact template workflow with independent panes", async () => {
     vi.spyOn(api, "comparisons").mockResolvedValue({
-      options,
       runs: [],
     });
     const previewComparison = vi.spyOn(api, "previewComparison")
@@ -774,7 +773,6 @@ describe("CompareView", () => {
 
   it("builds one-to-N configuration matrices", async () => {
     vi.spyOn(api, "comparisons").mockResolvedValue({
-      options,
       runs: [],
     });
     const previewComparison = vi.spyOn(api, "previewComparison")
@@ -888,7 +886,6 @@ describe("CompareView", () => {
 
   it("applies tested sampling presets to preview sampling and size", async () => {
     vi.spyOn(api, "comparisons").mockResolvedValue({
-      options,
       runs: [],
     });
     const previewComparison = vi.spyOn(api, "previewComparison")
@@ -953,7 +950,6 @@ describe("CompareView", () => {
 
   it("requests strict single-variable attribution and explains rejection", async () => {
     vi.spyOn(api, "comparisons").mockResolvedValue({
-      options,
       runs: [],
     });
     const previewComparison = vi.spyOn(api, "previewComparison")
@@ -998,7 +994,6 @@ describe("CompareView", () => {
 
   it("queues a template matrix with matched render settings", async () => {
     vi.spyOn(api, "comparisons").mockResolvedValue({
-      options,
       runs: [],
     });
     vi.spyOn(api, "previewComparison").mockResolvedValue({ preview });
@@ -1048,7 +1043,6 @@ describe("CompareView", () => {
 
   it("queues model-only configurations without LoRA targets", async () => {
     vi.spyOn(api, "comparisons").mockResolvedValue({
-      options,
       runs: [],
     });
     const previewComparison = vi.spyOn(api, "previewComparison")
@@ -1113,14 +1107,14 @@ describe("CompareView", () => {
       scenario_count: 32,
       budgets: { quick: 8, standard: 16, deep: 32 },
     };
-    vi.spyOn(api, "comparisons").mockResolvedValue({
+    vi.spyOn(api, "currentComparisonOptions").mockResolvedValue({
       options: {
         ...options,
         profiles: [...options.profiles, poseTemplateProfile],
         templates: [...options.templates, poseTemplate],
       },
-      runs: [],
     });
+    vi.spyOn(api, "comparisons").mockResolvedValue({ runs: [] });
     const previewComparison = vi.spyOn(api, "previewComparison")
       .mockResolvedValue({
         preview: {
@@ -1230,14 +1224,14 @@ describe("CompareView", () => {
       scenario_count: 32,
       budgets: { quick: 8, standard: 16, deep: 32 },
     };
-    vi.spyOn(api, "comparisons").mockResolvedValue({
+    vi.spyOn(api, "currentComparisonOptions").mockResolvedValue({
       options: {
         ...options,
         profiles: [...options.profiles, poseTemplateProfile],
         templates: [...options.templates, poseTemplate],
       },
-      runs: [],
     });
+    vi.spyOn(api, "comparisons").mockResolvedValue({ runs: [] });
     const harness = await mount("zh-CN");
 
     await harness.act(async () => {
@@ -1263,14 +1257,14 @@ describe("CompareView", () => {
       scenario_count: 32,
       budgets: { quick: 8, standard: 16, deep: 32 },
     };
-    vi.spyOn(api, "comparisons").mockResolvedValue({
+    vi.spyOn(api, "currentComparisonOptions").mockResolvedValue({
       options: {
         ...options,
         profiles: [...options.profiles, expressionTemplateProfile],
         templates: [...options.templates, expressionTemplate],
       },
-      runs: [],
     });
+    vi.spyOn(api, "comparisons").mockResolvedValue({ runs: [] });
     const harness = await mount("zh-CN");
 
     await harness.act(async () => {
@@ -1297,14 +1291,14 @@ describe("CompareView", () => {
       scenario_count: 32,
       budgets: { quick: 8, standard: 16, deep: 32 },
     };
-    vi.spyOn(api, "comparisons").mockResolvedValue({
+    vi.spyOn(api, "currentComparisonOptions").mockResolvedValue({
       options: {
         ...options,
         profiles: [...options.profiles, intimateExpressionTemplateProfile],
         templates: [...options.templates, intimateExpressionTemplate],
       },
-      runs: [],
     });
+    vi.spyOn(api, "comparisons").mockResolvedValue({ runs: [] });
     const harness = await mount("zh-CN");
 
     await harness.act(async () => {
@@ -1342,13 +1336,13 @@ describe("CompareView", () => {
       scenario_count: 12,
       budgets: { quick: 4, standard: 8, deep: 12 },
     };
-    vi.spyOn(api, "comparisons").mockResolvedValue({
+    vi.spyOn(api, "currentComparisonOptions").mockResolvedValue({
       options: {
         ...options,
         templates: [...options.templates, peopleTemplate],
       },
-      runs: [],
     });
+    vi.spyOn(api, "comparisons").mockResolvedValue({ runs: [] });
     const harness = await mount("zh-CN");
 
     await harness.act(async () => {
@@ -1369,13 +1363,13 @@ describe("CompareView", () => {
   });
 
   it("queues an ordered LoRA stack with per-member strengths", async () => {
-    vi.spyOn(api, "comparisons").mockResolvedValue({
+    vi.spyOn(api, "currentComparisonOptions").mockResolvedValue({
       options: {
         ...options,
         loras: [target, detailTarget],
       },
-      runs: [],
     });
+    vi.spyOn(api, "comparisons").mockResolvedValue({ runs: [] });
     vi.spyOn(api, "previewComparison").mockResolvedValue({ preview });
     const create = vi.spyOn(api, "createComparison").mockResolvedValue({ run });
     vi.spyOn(api, "comparison").mockResolvedValue({ run });
@@ -1449,7 +1443,6 @@ describe("CompareView", () => {
 
   it("queues a matched-seed LoRA strength sweep", async () => {
     vi.spyOn(api, "comparisons").mockResolvedValue({
-      options,
       runs: [],
     });
     vi.spyOn(api, "previewComparison").mockResolvedValue({
@@ -1526,13 +1519,13 @@ describe("CompareView", () => {
   });
 
   it("recommends compatible prompts and queues trigger isolation", async () => {
-    vi.spyOn(api, "comparisons").mockResolvedValue({
+    vi.spyOn(api, "currentComparisonOptions").mockResolvedValue({
       options: {
         ...options,
         loras: [target, detailTarget],
       },
-      runs: [],
     });
+    vi.spyOn(api, "comparisons").mockResolvedValue({ runs: [] });
     vi.spyOn(api, "previewComparison").mockResolvedValue({
       preview: {
         ...preview,
@@ -1624,13 +1617,13 @@ describe("CompareView", () => {
   });
 
   it("only allows published trigger words and disables trigger isolation without them", async () => {
-    vi.spyOn(api, "comparisons").mockResolvedValue({
+    vi.spyOn(api, "currentComparisonOptions").mockResolvedValue({
       options: {
         ...options,
         loras: [target, noTriggerTarget],
       },
-      runs: [],
     });
+    vi.spyOn(api, "comparisons").mockResolvedValue({ runs: [] });
     vi.spyOn(api, "previewComparison").mockResolvedValue({ preview });
     const harness = await mount();
 
@@ -1681,7 +1674,7 @@ describe("CompareView", () => {
   });
 
   it("adds suite seed batches and blocks plans over the render budget", async () => {
-    vi.spyOn(api, "comparisons").mockResolvedValue({
+    vi.spyOn(api, "currentComparisonOptions").mockResolvedValue({
       options: {
         ...options,
         limits: {
@@ -1690,8 +1683,8 @@ describe("CompareView", () => {
           max_suite_seed_batches: 2,
         },
       },
-      runs: [],
     });
+    vi.spyOn(api, "comparisons").mockResolvedValue({ runs: [] });
     vi.spyOn(api, "previewComparison").mockResolvedValue({ preview });
     const create = vi.spyOn(api, "createComparison").mockResolvedValue({ run });
     const harness = await mount();
@@ -1725,7 +1718,7 @@ describe("CompareView", () => {
   });
 
   it("shows attribution warnings and the actual planned case checklist", async () => {
-    vi.spyOn(api, "comparisons").mockResolvedValue({ options, runs: [] });
+    vi.spyOn(api, "comparisons").mockResolvedValue({ runs: [] });
     vi.spyOn(api, "previewComparison").mockResolvedValue({
       preview: {
         ...preview,
@@ -1810,7 +1803,6 @@ describe("CompareView", () => {
       },
     };
     vi.spyOn(api, "comparisons").mockResolvedValue({
-      options,
       runs: [{ ...warningRun, case_count: 1, job_count: 2 }],
     });
     vi.spyOn(api, "comparison").mockResolvedValue({ run: warningRun });
@@ -1842,13 +1834,13 @@ describe("CompareView", () => {
   });
 
   it("requires explicit adult consent for a sensitive LoRA", async () => {
-    vi.spyOn(api, "comparisons").mockResolvedValue({
+    vi.spyOn(api, "currentComparisonOptions").mockResolvedValue({
       options: {
         ...options,
         loras: [target, sensitiveTarget],
       },
-      runs: [],
     });
+    vi.spyOn(api, "comparisons").mockResolvedValue({ runs: [] });
     const previewComparison = vi.spyOn(api, "previewComparison")
       .mockResolvedValue({ preview });
     const harness = await mount();
@@ -1910,7 +1902,6 @@ describe("CompareView", () => {
 
   it("cannot submit a changed draft with an earlier preview", async () => {
     vi.spyOn(api, "comparisons").mockResolvedValue({
-      options,
       runs: [],
     });
     vi.spyOn(api, "previewComparison").mockImplementation(
@@ -1957,7 +1948,6 @@ describe("CompareView", () => {
 
   it("clears preview loading when the draft becomes invalid", async () => {
     vi.spyOn(api, "comparisons").mockResolvedValue({
-      options,
       runs: [],
     });
     let previewSignal: AbortSignal | undefined;
@@ -1988,7 +1978,6 @@ describe("CompareView", () => {
 
   it("localizes the primary workflow in Chinese", async () => {
     vi.spyOn(api, "comparisons").mockResolvedValue({
-      options,
       runs: [],
     });
     vi.spyOn(api, "previewComparison").mockResolvedValue({ preview });
@@ -2012,7 +2001,6 @@ describe("CompareView", () => {
       name: "Next comparison",
     };
     vi.spyOn(api, "comparisons").mockResolvedValue({
-      options,
       runs: [run, nextRun].map((item) => ({
         ...item,
         case_count: item.cases.length,
@@ -2082,7 +2070,6 @@ describe("CompareView", () => {
       name: "Focused comparison",
     };
     vi.spyOn(api, "comparisons").mockResolvedValue({
-      options,
       runs: [
         { ...newerRun, case_count: 1, job_count: 2 },
         { ...focusedRun, case_count: 1, job_count: 2 },
@@ -2149,7 +2136,6 @@ describe("CompareView", () => {
       name: "Next comparison",
     };
     vi.spyOn(api, "comparisons").mockResolvedValue({
-      options,
       runs: [{ ...imageRun, case_count: 1, job_count: 2 }],
     });
     vi.spyOn(api, "previewComparison").mockResolvedValue({ preview });
@@ -2254,7 +2240,6 @@ describe("CompareView", () => {
       ],
     };
     vi.spyOn(api, "comparisons").mockResolvedValue({
-      options,
       runs: [
         {
           ...completedRun,
@@ -2701,7 +2686,6 @@ describe("CompareView", () => {
       },
     };
     vi.spyOn(api, "comparisons").mockResolvedValue({
-      options,
       runs: [{ ...mappedRun, case_count: 1, job_count: 2 }],
     });
     vi.spyOn(api, "comparison").mockResolvedValue({ run: mappedRun });
@@ -2832,7 +2816,6 @@ describe("CompareView", () => {
       },
     };
     vi.spyOn(api, "comparisons").mockResolvedValue({
-      options,
       runs: [{ ...matrixRun, case_count: 1, job_count: 3 }],
     });
     vi.spyOn(api, "comparison").mockResolvedValue({ run: matrixRun });
@@ -2916,7 +2899,6 @@ describe("CompareView", () => {
       },
     };
     vi.spyOn(api, "comparisons").mockResolvedValue({
-      options,
       runs: [{ ...reviewRun, case_count: 1, job_count: 2 }],
     });
     vi.spyOn(api, "comparison").mockResolvedValue({ run: reviewRun });
@@ -3002,7 +2984,6 @@ describe("CompareView", () => {
       }],
     };
     vi.spyOn(api, "comparisons").mockResolvedValue({
-      options,
       runs: [{ ...reviewedRun, case_count: 1, job_count: 2 }],
     });
     vi.spyOn(api, "comparison").mockResolvedValue({ run: reviewedRun });
@@ -3210,7 +3191,6 @@ describe("CompareView", () => {
       },
     };
     vi.spyOn(api, "comparisons").mockResolvedValue({
-      options,
       runs: [firstRun, secondRun].map((item) => ({
         ...item,
         case_count: item.cases.length,
@@ -3303,7 +3283,6 @@ describe("CompareView", () => {
       },
     };
     vi.spyOn(api, "comparisons").mockResolvedValue({
-      options,
       runs: [firstRun, secondRun].map((item) => ({
         ...item,
         case_count: item.cases.length,
@@ -3426,7 +3405,6 @@ describe("CompareView", () => {
         }],
       };
       vi.spyOn(api, "comparisons").mockResolvedValue({
-        options,
         runs: [{
           ...activeRun,
           case_count: 1,
@@ -3522,7 +3500,6 @@ describe("CompareView", () => {
 
   it("reloads the selected run on its job events", async () => {
     vi.spyOn(api, "comparisons").mockResolvedValue({
-      options,
       runs: [{ ...run, case_count: 1, job_count: 2 }],
     });
     vi.spyOn(api, "previewComparison").mockResolvedValue({ preview });
@@ -3600,7 +3577,6 @@ describe("CompareView", () => {
       ],
     };
     vi.spyOn(api, "comparisons").mockResolvedValue({
-      options,
       runs: [{
         ...blindRun,
         case_count: blindRun.cases.length,
@@ -3703,7 +3679,6 @@ describe("CompareView", () => {
       },
     };
     vi.spyOn(api, "comparisons").mockResolvedValue({
-      options,
       runs: [{ ...triggerRun, case_count: 1, job_count: 3 }],
     });
     vi.spyOn(api, "comparison").mockResolvedValue({ run: triggerRun });
@@ -3840,7 +3815,7 @@ describe("CompareView", () => {
         failed: 0,
       },
     };
-    vi.spyOn(api, "comparisons").mockResolvedValue({
+    vi.spyOn(api, "currentComparisonOptions").mockResolvedValue({
       options: {
         ...options,
         limits: {
@@ -3848,6 +3823,8 @@ describe("CompareView", () => {
           max_suite_seed_batches: 2,
         },
       },
+    });
+    vi.spyOn(api, "comparisons").mockResolvedValue({
       runs: [{ ...completedRun, case_count: 1, job_count: 2 }],
     });
     vi.spyOn(api, "comparison").mockResolvedValue({ run: completedRun });
@@ -3964,7 +3941,6 @@ describe("CompareView", () => {
       target_loras: [],
     };
     vi.spyOn(api, "comparisons").mockResolvedValue({
-      options,
       runs: [{ ...matrixRun, case_count: 1, job_count: 3 }],
     });
     vi.spyOn(api, "comparison").mockResolvedValue({ run: matrixRun });
@@ -4045,7 +4021,6 @@ describe("CompareView", () => {
       },
     };
     vi.spyOn(api, "comparisons").mockResolvedValue({
-      options,
       runs: [{ ...sweepRun, case_count: 3, job_count: 12 }],
     });
     vi.spyOn(api, "comparison").mockResolvedValue({ run: sweepRun });
@@ -4097,7 +4072,6 @@ describe("CompareView", () => {
       },
     };
     vi.spyOn(api, "comparisons").mockResolvedValue({
-      options,
       runs: [{ ...completedRun, case_count: 1, job_count: 2 }],
     });
     vi.spyOn(api, "comparison").mockResolvedValue({ run: completedRun });
@@ -4151,8 +4125,10 @@ describe("CompareView", () => {
         0,
       ),
     }));
-    vi.spyOn(api, "comparisons").mockResolvedValue({
+    vi.spyOn(api, "currentComparisonOptions").mockResolvedValue({
       options: { ...options, loras: [target, detailTarget] },
+    });
+    vi.spyOn(api, "comparisons").mockResolvedValue({
       runs: summaries,
     });
     const loadRun = vi.spyOn(api, "comparison")

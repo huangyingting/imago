@@ -44,4 +44,51 @@ describe("useSelectedRecords", () => {
     expect(harness.current.loading).toBe(false);
     harness.unmount();
   });
+
+  it("refreshes selected detail only when targetId matches or is omitted", async () => {
+    const detailCalls: string[] = [];
+    const harness = renderHook(() =>
+      useSelectedRecords<Row>({
+        list: async () => [{ id: "a" }, { id: "b" }],
+        detail: async (id) => {
+          detailCalls.push(id);
+          return { id };
+        },
+        storageKey: "test:selected-records-scoped",
+        autoSelect: true,
+      }),
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(harness.current.selectedId).toBe("a");
+    expect(detailCalls).toEqual(["a"]);
+
+    // Unrelated targetId refreshes list only, skipping detail fetch.
+    await act(async () => {
+      harness.current.refresh("b");
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(detailCalls).toEqual(["a"]);
+
+    // Matching targetId refreshes detail.
+    await act(async () => {
+      harness.current.refresh("a");
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(detailCalls).toEqual(["a", "a"]);
+
+    // Omitted targetId refreshes detail.
+    await act(async () => {
+      harness.current.refresh();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(detailCalls).toEqual(["a", "a", "a"]);
+    harness.unmount();
+  });
 });

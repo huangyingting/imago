@@ -49,6 +49,8 @@ export interface WorkflowStagedImages {
 
 interface WorkflowsViewProps {
   jobsVersion: number;
+  changedRunId?: string | null;
+  streamLive?: boolean;
   focus: WorkflowFocus | null;
   onFocusHandled: (token: number) => void;
   stagedImages?: WorkflowStagedImages | null;
@@ -63,6 +65,8 @@ type WorkflowsTab = "wizard" | "runs";
 
 export function WorkflowsView({
   jobsVersion,
+  changedRunId = null,
+  streamLive = false,
   focus,
   onFocusHandled,
   stagedImages = null,
@@ -75,11 +79,15 @@ export function WorkflowsView({
   const { locale, t } = useI18n();
   const [tab, setTab] = useState<WorkflowsTab>("wizard");
   const [templates, setTemplates] = useState<WorkflowTemplate[]>([]);
-  const [modelBackends, setModelBackends] = useState<Record<string, ModelBackend>>({});
-  const [sizes, setSizes] = useState<SizePresetOption[]>([]);
+  const [modelBackends, setModelBackends] = useState<Record<string, ModelBackend>>(
+    () => api.cachedDefaults()?.options.model_backends ?? {},
+  );
+  const [sizes, setSizes] = useState<SizePresetOption[]>(
+    () => api.cachedDefaults()?.options.sizes ?? [],
+  );
   const [enhancementPresets, setEnhancementPresets] = useState<
     ComposerOptions["enhancement"]["presets"]
-  >([]);
+  >(() => api.cachedDefaults()?.options.enhancement.presets ?? []);
   const [maxSlotItems, setMaxSlotItems] = useState(1);
   const [outputSide, setOutputSide] = useState<Required<NumericRange> | null>(null);
   const [categories, setCategories] = useState<WorkflowTemplatesResponse["categories"]>([]);
@@ -127,13 +135,15 @@ export function WorkflowsView({
       ]);
       if (signal?.aborted) return;
       setTemplates(catalog.templates);
-      setModelBackends(catalog.model_backends);
-      setSizes(catalog.sizes);
-      setEnhancementPresets(catalog.enhancement_presets);
       setMaxSlotItems(catalog.max_slot_items);
       setOutputSide(catalog.output_side);
       setCategories(catalog.categories);
-      if (defaults) setLimits(defaults.options.limits);
+      if (defaults) {
+        setModelBackends(defaults.options.model_backends);
+        setSizes(defaults.options.sizes);
+        setEnhancementPresets(defaults.options.enhancement.presets);
+        setLimits(defaults.options.limits);
+      }
       setRecentReferences(refs.references);
     } catch (error) {
       if (signal?.aborted) return;
@@ -168,7 +178,10 @@ export function WorkflowsView({
     runs.some((run) => isActiveRunStatus(run.status)) ||
     (activeRun ? isActiveRunStatus(activeRun.status) : false);
 
-  useJobRefresh(refreshRuns, { jobsVersion, active: hasActiveRun, intervalMs: 4_000 });
+  useJobRefresh(
+    (source) => refreshRuns(source === "event" ? changedRunId : null),
+    { jobsVersion, active: hasActiveRun, intervalMs: 4_000, live: streamLive },
+  );
 
   const notifyToast = useCallback(
     (

@@ -108,6 +108,7 @@
     "image/png",
     "image/webp"
   ],
+  "max_batch_jobs": 100,
   "max_decode_vae_id_parts": 1,
   "max_image_upload_bytes": 20971520,
   "max_lora_id_parts": 3,

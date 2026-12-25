@@ -125,9 +125,9 @@ export default function App() {
   const statusRef = useRef<ServiceStatus | null>(null);
   const [counts, setCounts] = useState<JobCounts | null>(null);
   const [jobsVersion, setJobsVersion] = useState(0);
-  const [workflowsVersion, setWorkflowsVersion] = useState(0);
-  const [editSessionsVersion, setEditSessionsVersion] = useState(0);
-  const [comparisonsVersion, setComparisonsVersion] = useState(0);
+  const [workflowsChange, setWorkflowsChange] = useState<{ version: number; id: string | null }>({ version: 0, id: null });
+  const [editSessionsChange, setEditSessionsChange] = useState<{ version: number; id: string | null }>({ version: 0, id: null });
+  const [comparisonsChange, setComparisonsChange] = useState<{ version: number; id: string | null }>({ version: 0, id: null });
   const [queueOpen, setQueueOpen] = useState(false);
   const queueButtonRef = useRef<HTMLButtonElement>(null);
   const queuePopoverId = useId();
@@ -220,8 +220,12 @@ export default function App() {
       window.location.reload();
       return false;
     }
-    statusRef.current = next;
-    setStatus(next);
+    const merged: ServiceStatus = {
+      ...next,
+      storage: next.storage ?? statusRef.current?.storage,
+    };
+    statusRef.current = merged;
+    setStatus(merged);
     return true;
   }, []);
 
@@ -372,13 +376,34 @@ export default function App() {
         setCounts(event.counts);
       }
       const job = event.job;
+      const resolveScope = () => {
+        if (event.scope) return event.scope;
+        if (!job) return null;
+        const comparisonId = ownerId(job, "comparisons");
+        if (comparisonId) return { kind: "comparison" as const, id: comparisonId };
+        const workflowId = ownerId(job, "workflows");
+        if (workflowId) return { kind: "workflow" as const, id: workflowId };
+        const editId = ownerId(job, "edits");
+        if (editId) return { kind: "edit" as const, id: editId };
+        return null;
+      };
       if (event.event === "cleared") {
         setAcceptedJobs((current) => current.filter((item) => item.state !== "queued"));
         setJobsVersion((version) => version + 1);
-        setWorkflowsVersion((version) => version + 1);
-        setEditSessionsVersion((version) => version + 1);
+        if (!event.workflow_run_ids || event.workflow_run_ids.length > 0) {
+          const onlyId = event.workflow_run_ids?.length === 1 ? event.workflow_run_ids[0] : null;
+          setWorkflowsChange((prev) => ({ version: prev.version + 1, id: onlyId }));
+          for (const wfRunId of event.workflow_run_ids ?? []) {
+            refreshWorkflowNotification(wfRunId);
+          }
+        }
+        if (!event.edit_session_ids || event.edit_session_ids.length > 0) {
+          const onlyId = event.edit_session_ids?.length === 1 ? event.edit_session_ids[0] : null;
+          setEditSessionsChange((prev) => ({ version: prev.version + 1, id: onlyId }));
+        }
         if (event.comparison_ids?.length) {
-          setComparisonsVersion((version) => version + 1);
+          const onlyId = event.comparison_ids.length === 1 ? event.comparison_ids[0] : null;
+          setComparisonsChange((prev) => ({ version: prev.version + 1, id: onlyId }));
         }
         for (const runId of event.comparison_ids ?? []) {
           refreshComparisonNotification(runId);
@@ -388,40 +413,35 @@ export default function App() {
       if (!job || event.event === "cancelled") {
         if (job) {
           setAcceptedJobs((current) => current.filter((item) => item.id !== job.id));
-          const runId = ownerId(job, "comparisons");
-          if (runId) {
-            setComparisonsVersion((version) => version + 1);
-            refreshComparisonNotification(runId);
-          }
-          const wfRunId = ownerId(job, "workflows");
-          if (wfRunId) {
-            setWorkflowsVersion((version) => version + 1);
-            refreshWorkflowNotification(wfRunId);
-          }
-          const sessionId = ownerId(job, "edits");
-          if (sessionId) {
-            setEditSessionsVersion((version) => version + 1);
+          const scope = resolveScope();
+          if (scope?.kind === "comparison") {
+            setComparisonsChange((prev) => ({ version: prev.version + 1, id: scope.id }));
+            refreshComparisonNotification(scope.id);
+          } else if (scope?.kind === "workflow") {
+            setWorkflowsChange((prev) => ({ version: prev.version + 1, id: scope.id }));
+            refreshWorkflowNotification(scope.id);
+          } else if (scope?.kind === "edit") {
+            setEditSessionsChange((prev) => ({ version: prev.version + 1, id: scope.id }));
           }
         }
         setJobsVersion((version) => version + 1);
         return;
       }
       setAcceptedJobs((current) => rememberJob(current, job));
-      const runId = ownerId(job, "comparisons");
-      if (runId) {
-        setComparisonsVersion((version) => version + 1);
-        refreshComparisonNotification(runId);
+      const scope = resolveScope();
+      if (scope?.kind === "comparison") {
+        setComparisonsChange((prev) => ({ version: prev.version + 1, id: scope.id }));
+        refreshComparisonNotification(scope.id);
         return;
       }
-      const wfRunId = ownerId(job, "workflows");
-      if (wfRunId) {
-        setWorkflowsVersion((version) => version + 1);
-        refreshWorkflowNotification(wfRunId);
+      if (scope?.kind === "workflow") {
+        setWorkflowsChange((prev) => ({ version: prev.version + 1, id: scope.id }));
+        refreshWorkflowNotification(scope.id);
         return;
       }
-      const sessionId = ownerId(job, "edits");
-      if (sessionId) {
-        setEditSessionsVersion((version) => version + 1);
+      if (scope?.kind === "edit") {
+        const sessionId = scope.id;
+        setEditSessionsChange((prev) => ({ version: prev.version + 1, id: sessionId }));
         const notificationKey = `edit:${job.id}`;
         if (event.event === "succeeded") {
           notify({
@@ -540,18 +560,8 @@ export default function App() {
     }
   }, [acceptStatus, fallback.data]);
 
-  // Only the polled status reports disk usage; live status events do not.
-  // While the stream is down the fallback poll already carries it.
-  const storage = usePolling({
-    load: loadStatus,
-    intervalMs: 60_000,
-    enabled: streamLive,
-  });
-  const polledStatus = streamLive
-    ? (storage.data ?? fallback.data)
-    : fallback.data;
   const diskWarning =
-    polledStatus?.storage?.some((entry) => entry.level !== "ok") ?? false;
+    status?.storage?.some((entry) => entry.level !== "ok") ?? false;
 
   useEffect(() => prefetchViewsWhenIdle(), []);
 
@@ -736,7 +746,9 @@ export default function App() {
         <Suspense fallback={<div className="view-loading" aria-busy="true" />}>
           {view === "edit" && (
             <EditView
-              jobsVersion={editSessionsVersion}
+              jobsVersion={editSessionsChange.version}
+              changedSessionId={editSessionsChange.id}
+              streamLive={streamLive}
               launch={editLaunch.request}
               onLaunchHandled={handleEditLaunchHandled}
               onOpenGallery={handleOpenGallery}
@@ -747,7 +759,9 @@ export default function App() {
           )}
           {view === "workflows" && (
             <WorkflowsView
-              jobsVersion={workflowsVersion}
+              jobsVersion={workflowsChange.version}
+              changedRunId={workflowsChange.id}
+              streamLive={streamLive}
               focus={workflowFocus.request}
               onFocusHandled={handleWorkflowFocusHandled}
               stagedImages={workflowStaged.request}
@@ -760,7 +774,9 @@ export default function App() {
           )}
           {view === "compare" && (
             <CompareView
-              jobsVersion={comparisonsVersion}
+              jobsVersion={comparisonsChange.version}
+              changedRunId={comparisonsChange.id}
+              streamLive={streamLive}
               onNotify={notify}
               focus={comparisonFocus.request}
               onFocusHandled={handleComparisonFocusHandled}

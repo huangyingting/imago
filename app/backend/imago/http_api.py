@@ -52,9 +52,11 @@ from .deployment import (
     DEPLOYMENT_MARKER_ENV,
     deployment_active,
 )
+from .backup import storage_status
 from .output_paths import (
     COMPARISON_OUTPUT_DIRECTORY,
     comparison_run_id_from_subdir,
+    job_scope_from_subdir,
 )
 from .events import DEFAULT_MAX_SUBSCRIBERS, EventHub, SubscriberLimitError
 from .favorites import FavoriteStore
@@ -119,12 +121,15 @@ JSON_GZIP_MIN_BYTES = 1_024
 # the client a full SYN-retransmission timeout.
 LISTEN_BACKLOG = 128
 MAX_JOB_REQUEST_BYTES = 64 * 1024
+MAX_BATCH_JOB_REQUEST_BYTES = 2 * 1024 * 1024
 #: Region detection, segmentation and redraw requests carry images inline.
 MAX_REGION_REQUEST_BYTES = 40 * 1024 * 1024
 # A 32-case review can contain 68,000 Unicode characters of valid notes.
 MAX_COMPARISON_REVIEW_REQUEST_BYTES = 512 * 1024
 MAX_EVENT_STREAMS = DEFAULT_MAX_SUBSCRIBERS
 HTTP_SOCKET_TIMEOUT_SECONDS = 120.0
+STORAGE_STATUS_CACHE_SECONDS = 30.0
+_ORIGINAL_BUILD_COMPOSER_OPTIONS = composer_options.build_composer_options
 
 
 UI_ROOT = Path(__file__).with_name("web").resolve()
@@ -728,9 +733,14 @@ class HandlerCore(BaseHTTPRequestHandler):
         Route(lambda target, _: target.path == "/v1/performance", _handler("_get_performance")),
         Route(lambda target, _: target.path == "/v1/memory", _handler("_get_memory")),
         Route(lambda target, _: target.path == "/v1/defaults", _handler("_get_defaults"), requires=("job_config",)),
+        Route(lambda target, _: target.path == "/v1/loras", _handler("_get_loras"), requires=("job_config",)),
         Route(lambda target, _: target.path == "/v1/models", _handler("_get_models"), requires=("job_config",)),
         Route(lambda target, _: target.path == "/v1/capabilities", _handler("_get_capabilities"), requires=("job_config",)),
         Route(lambda target, _: target.path == "/v1/recipes", _handler("_get_recipes")),
+        Route(
+            lambda target, _: target.path == "/v1/comparisons/options", _handler("_get_comparisons_options"),
+            requires=_JOB_SERVICES, invalid="invalid_request", store_error=_COMPARISONS_UNAVAILABLE,
+        ),
         Route(
             lambda target, _: target.path == "/v1/comparisons", _handler("_get_comparisons"),
             requires=_JOB_SERVICES, invalid="invalid_request", store_error=_COMPARISONS_UNAVAILABLE,
@@ -874,6 +884,16 @@ class HandlerCore(BaseHTTPRequestHandler):
             store_error=("comparison_store_error", "comparison review could not be saved"),
         ),
     )
+    #: PATCH endpoints in match order.
+    _PATCH_ROUTES: tuple[Route, ...] = (
+        Route(
+            lambda _, parts: len(parts) == 3 and parts[:2] == ["v1", "edit-sessions"],
+            lambda h, r: h._patch_edit_session(parts=r.parts, payload=r.body),
+            requires=_JOB_SERVICES,
+            invalid="invalid_edit_session",
+            store_error=("edit_session_store_error", "edit session could not be updated"),
+        ),
+    )
     #: POST endpoints in match order: a route serves only when every
     #: service it ``requires`` is configured; otherwise the next matches.
     _POST_ROUTES: tuple[Route, ...] = (
@@ -883,6 +903,11 @@ class HandlerCore(BaseHTTPRequestHandler):
                 is_program_preview=r.target.path == "/v1/program/preview", payload=r.body,
             ),
             requires=_JOB_SERVICES,
+        ),
+        Route(
+            lambda target, _: target.path == "/v1/jobs/batch", lambda h, r: h._post_jobs_batch(payload=r.body),
+            requires=("submitted_jobs",), max_bytes=MAX_BATCH_JOB_REQUEST_BYTES,
+            store_error=("job_store_error", "submitted-job state is unavailable"),
         ),
         Route(
             lambda target, _: target.path == "/v1/jobs", lambda h, r: h._post_jobs(payload=r.body),
@@ -1070,7 +1095,13 @@ class HandlerCore(BaseHTTPRequestHandler):
         exist."""
         served = any(
             self._configured(route) and route.matches(target, parts)
-            for routes in (self._GET_ROUTES, self._POST_ROUTES, self._PUT_ROUTES, self._DELETE_ROUTES)
+            for routes in (
+                self._GET_ROUTES,
+                self._POST_ROUTES,
+                self._PUT_ROUTES,
+                self._PATCH_ROUTES,
+                self._DELETE_ROUTES,
+            )
             for route in routes
         )
         if served:
@@ -1350,7 +1381,18 @@ class HandlerCore(BaseHTTPRequestHandler):
         )
 
     def do_PATCH(self) -> None:
-        self._method_not_allowed()
+        if not self._accepts_mutation():
+            return
+        target = urlsplit(self.path)
+        parts = [part for part in target.path.split("/") if part]
+        route = self._route(self._PATCH_ROUTES, target, parts)
+        if route is None:
+            self._no_route(target, parts)
+            return
+        request = self._read_route_body(route, target, parts)
+        if request is None:
+            return
+        self._dispatch(lambda: route.call(self, request), route)
 
 
 class HttpApiServer:
@@ -1431,8 +1473,13 @@ class HttpApiServer:
         )
         self.config_valid = dict(config_valid or {})
         self._defaults_lock = threading.RLock()
+        self._storage_lock = threading.Lock()
+        self._storage_cache: tuple[float, list[dict[str, Any]]] | None = None
         # Late-bound lambdas keep the module-level builders patchable.
-        self._composer_cache = _ModelLibraryCache(lambda cfg: composer_options.build_composer_options(cfg))
+        self._loras_cache = _ModelLibraryCache(
+            lambda cfg: composer_options.build_lora_collections(cfg),
+        )
+        self._composer_cache = _ModelLibraryCache(self._build_composer_options)
         # Comparison targets validate every checkpoint and LoRA header.
         self._comparison_options_cache = _ModelLibraryCache(
             lambda cfg: comparison_options(cfg),
@@ -1554,6 +1601,27 @@ class HttpApiServer:
         logger.info("HTTP API listening on http://%s:%d", display_host, port)
         return self
 
+    def _storage_status_cached(
+        self,
+        *,
+        max_age: float = STORAGE_STATUS_CACHE_SECONDS,
+        force: bool = False,
+    ) -> list[dict[str, Any]]:
+        now = time.monotonic()
+        with self._storage_lock:
+            if (
+                not force
+                and self._storage_cache is not None
+                and now - self._storage_cache[0] < max_age
+            ):
+                return self._storage_cache[1]
+        fresh = storage_status(
+            [str(root) for root in self.catalog.output_roots.values()]
+        )
+        with self._storage_lock:
+            self._storage_cache = (time.monotonic(), fresh)
+        return fresh
+
     def _publish_status(self, reason: str, payload: dict[str, Any]) -> None:
         snapshot = dict(payload)
         outputs = snapshot.pop("outputs", None)
@@ -1569,6 +1637,9 @@ class HttpApiServer:
                     logger.warning(
                         "completed outputs could not be registered directly"
                     )
+        snapshot["storage"] = self._storage_status_cached(
+            force=reason in {"completed", "outputs"}
+        )
         self.events.publish("status", snapshot)
         if reason in {"completed", "outputs"} and outputs:
             self.events.publish(
@@ -1578,6 +1649,9 @@ class HttpApiServer:
 
     def _publish_job(self, event: str, job: Any) -> None:
         payload: dict[str, Any] = {"event": event, "job": job.as_json()}
+        scope = job_scope_from_subdir(job.output_subdir)
+        if scope is not None:
+            payload["scope"] = scope
         if self.submitted_jobs is not None:
             try:
                 payload["counts"] = self.submitted_jobs.counts()
@@ -1733,11 +1807,24 @@ class HttpApiServer:
         under the defaults lock, so a recipe update never tears it."""
         return self.job_config.snapshot()
 
+    def _build_composer_options(self, cfg: WorkflowConfig) -> dict[str, Any]:
+        builder = composer_options.build_composer_options
+        if builder is _ORIGINAL_BUILD_COMPOSER_OPTIONS:
+            return builder(
+                cfg,
+                lora_collections=self._loras_for(cfg)["lora_collections"],
+            )
+        return builder(cfg)
+
+    def _loras_for(self, cfg: WorkflowConfig) -> dict[str, Any]:
+        return self._loras_cache.get(cfg)
+
     def _warm_composer_options(self) -> None:
         """Build the Studio's and the comparison view's options before the
         first request asks for them."""
         try:
             snapshot = self.config_snapshot()
+            self._loras_for(snapshot)
             self._composer_options_for(snapshot)
             if self.submitted_jobs is not None:
                 self._comparison_options_for(snapshot)

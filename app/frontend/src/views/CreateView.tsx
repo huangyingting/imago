@@ -115,6 +115,7 @@ import type {
   ComposerOptions,
   GenerationDefaults,
   IdentityReference,
+  LoraCollection,
   Recipe,
   RecipesResponse,
   Job,
@@ -227,7 +228,20 @@ function CreateViewComponent({
     promptAdherenceStrength: values.promptAdherenceStrength,
   });
   const [defaults, setDefaults] = useState<GenerationDefaults | null>(null);
-  const [options, setOptions] = useState<ComposerOptions | null>(null);
+  const [baseOptions, setBaseOptions] = useState<ComposerOptions | null>(null);
+  const [loraCollections, setLoraCollections] = useState<LoraCollection[] | null>(
+    () => api.cachedLoras()?.lora_collections ?? null,
+  );
+  const options = useMemo<ComposerOptions | null>(
+    () =>
+      baseOptions
+        ? {
+            ...baseOptions,
+            lora_collections: loraCollections ?? baseOptions.lora_collections,
+          }
+        : null,
+    [baseOptions, loraCollections],
+  );
   const [recipes, setRecipes] = useState<Recipe[]>([]);
   const [recipesLoaded, setRecipesLoaded] = useState(false);
   const [defaultRecipeId, setDefaultRecipeId] = useState("");
@@ -712,7 +726,7 @@ function CreateViewComponent({
     };
     setConfigurationError(null);
     setDefaults(response);
-    setOptions(response.options);
+    setBaseOptions(response.options);
     setDefaultRecipeId(response.default_recipe_id);
     setOriginalRecipeId(response.original_recipe_id);
     if (!recipeSelectionEstablishedRef.current) {
@@ -750,6 +764,10 @@ function CreateViewComponent({
     if (cachedRecipes) {
       applyRecipes(cachedRecipes);
     }
+    const cachedLoras = api.cachedLoras();
+    if (cachedLoras) {
+      setLoraCollections(cachedLoras.lora_collections);
+    }
   }, []);
 
   useEffect(() => {
@@ -761,6 +779,21 @@ function CreateViewComponent({
         if (!controller.signal.aborted) {
           reportConfigurationLoadError(error);
         }
+      });
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    api
+      .loras(controller.signal)
+      .then((response) => {
+        if (!controller.signal.aborted) {
+          setLoraCollections(response.lora_collections);
+        }
+      })
+      .catch(() => {
+        // Non-fatal: the Studio stays usable without the LoRA catalog.
       });
     return () => controller.abort();
   }, []);
@@ -1414,7 +1447,7 @@ function CreateViewComponent({
     setAttempted,
     setDefaultRecipeId,
     setDefaults,
-    setOptions,
+    setOptions: setBaseOptions,
     setOriginalRecipeId,
     setRecipes,
     setSelectedRecipeId,

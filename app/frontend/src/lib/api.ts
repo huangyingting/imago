@@ -2,6 +2,7 @@ import type {
   AppliedGenerationDefaults,
   BulkDeleteResponse,
   ClearedJobsResponse,
+  ComparisonOptionsResponse,
   ComparisonRunResponse,
   ComparisonPreviewResponse,
   ComparisonExportFormat,
@@ -27,9 +28,14 @@ import type {
   ImageResponse,
   IdentityReferenceResponse,
   IdentityReferencesResponse,
+  JobBatchRequest,
+  JobBatchResponse,
   JobResponse,
   JobsResponse,
   JobSubmission,
+  LorasResponse,
+  ModelBackend,
+  ModelBackendRef,
   RegionCapabilitiesResponse,
   RegionDetectRequest,
   RegionDetectResponse,
@@ -277,6 +283,49 @@ interface CachedResponse<T> {
 // configuration lets it render immediately while a refetch revalidates.
 let cachedDefaults: CachedResponse<GenerationDefaults> | null = null;
 let cachedRecipes: CachedResponse<RecipesResponse> | null = null;
+let cachedLoras: CachedResponse<LorasResponse> | null = null;
+let cachedComparisonOptions: CachedResponse<ComparisonOptionsResponse> | null = null;
+
+function expandModelBackends(
+  rawBackends: Record<string, ModelBackend | ModelBackendRef>,
+  families?: Record<string, ModelBackend>,
+): Record<string, ModelBackend> {
+  if (!families) {
+    return rawBackends as Record<string, ModelBackend>;
+  }
+  const expanded: Record<string, ModelBackend> = {};
+  for (const [modelId, entry] of Object.entries(rawBackends)) {
+    if ("backend_id" in entry && typeof entry.backend_id === "string") {
+      const family = families[entry.backend_id];
+      if (family) {
+        expanded[modelId] = {
+          ...family,
+          ...(entry.model_label !== undefined ? { model_label: entry.model_label } : {}),
+          ...(entry.model_badge !== undefined ? { model_badge: entry.model_badge } : {}),
+        };
+        continue;
+      }
+    }
+    expanded[modelId] = entry as ModelBackend;
+  }
+  return expanded;
+}
+
+export function hydrateGenerationDefaults(raw: GenerationDefaults): GenerationDefaults {
+  const options = raw.options;
+  const expandedBackends = expandModelBackends(
+    options.model_backends as Record<string, ModelBackend | ModelBackendRef>,
+    options.backend_families,
+  );
+  return {
+    ...raw,
+    options: {
+      ...options,
+      model_backends: expandedBackends,
+      lora_collections: options.lora_collections ?? [],
+    },
+  };
+}
 
 function remember<T>(
   previous: CachedResponse<T> | null,
@@ -294,6 +343,8 @@ export function invalidateStudioConfiguration(): void {
   configurationGeneration += 1;
   cachedDefaults = null;
   cachedRecipes = null;
+  cachedLoras = null;
+  cachedComparisonOptions = null;
 }
 
 function mutateStudioConfiguration<T>(request: () => Promise<T>): Promise<T> {
@@ -337,6 +388,25 @@ export const api = {
 
   comparisons(signal?: AbortSignal): Promise<ComparisonsResponse> {
     return requestJson("/v1/comparisons?limit=100", { signal });
+  },
+
+  async comparisonOptions(signal?: AbortSignal): Promise<ComparisonOptionsResponse> {
+    const response = await requestJson<ComparisonOptionsResponse>(
+      "/v1/comparisons/options",
+      { signal },
+    );
+    cachedComparisonOptions = remember(cachedComparisonOptions, response);
+    return cachedComparisonOptions.value;
+  },
+
+  cachedComparisonOptions(): ComparisonOptionsResponse | null {
+    return cachedComparisonOptions?.value ?? null;
+  },
+
+  async currentComparisonOptions(
+    signal?: AbortSignal,
+  ): Promise<ComparisonOptionsResponse> {
+    return api.cachedComparisonOptions() ?? api.comparisonOptions(signal);
   },
 
   comparison(
@@ -433,7 +503,8 @@ export const api = {
 
   /** Unchanged responses keep the previously returned object identity. */
   async defaults(signal?: AbortSignal): Promise<GenerationDefaults> {
-    const response = await readStudioConfiguration<GenerationDefaults>("/v1/defaults", signal);
+    const raw = await readStudioConfiguration<GenerationDefaults>("/v1/defaults", signal);
+    const response = hydrateGenerationDefaults(raw);
     for (const backend of Object.values(response.options.model_backends)) {
       registerServiceTranslations(backend.translations);
     }
@@ -448,6 +519,20 @@ export const api = {
   /** The defaults already loaded, or loaded now. */
   async currentDefaults(signal?: AbortSignal): Promise<GenerationDefaults> {
     return api.cachedDefaults() ?? api.defaults(signal);
+  },
+
+  async loras(signal?: AbortSignal): Promise<LorasResponse> {
+    const response = await readStudioConfiguration<LorasResponse>("/v1/loras", signal);
+    cachedLoras = remember(cachedLoras, response);
+    return cachedLoras.value;
+  },
+
+  cachedLoras(): LorasResponse | null {
+    return cachedLoras?.value ?? null;
+  },
+
+  async currentLoras(signal?: AbortSignal): Promise<LorasResponse> {
+    return api.cachedLoras() ?? api.loras(signal);
   },
 
   setDefaultRecipe(
@@ -509,6 +594,18 @@ export const api = {
     signal?: AbortSignal,
   ): Promise<JobResponse> {
     return requestJson("/v1/jobs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: serializeExactJson(payload),
+      signal,
+    });
+  },
+
+  submitJobsBatch(
+    payload: JobBatchRequest,
+    signal?: AbortSignal,
+  ): Promise<JobBatchResponse> {
+    return requestJson("/v1/jobs/batch", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: serializeExactJson(payload),
@@ -975,6 +1072,19 @@ export const api = {
         signal,
       },
     );
+  },
+
+  renameEditSession(
+    sessionId: string,
+    title: string,
+    signal?: AbortSignal,
+  ): Promise<EditSessionResponse> {
+    return requestJson(`/v1/edit-sessions/${encodeURIComponent(sessionId)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title }),
+      signal,
+    });
   },
 
   async deleteEditSession(

@@ -272,6 +272,38 @@ def test_edit_session_multi_turn_branching_extra_refs_and_promotion(tmp_path: Pa
         assert listed["sessions"][0]["turn_count"] == 3
         assert "turns" not in listed["sessions"][0]
 
+        # 7b. PATCH renames the session and validates input cleanly
+        code, renamed = _http_json(
+            f"{base}/v1/edit-sessions/{session_id}",
+            method="PATCH",
+            payload={"title": "Rainy portrait study"},
+        )
+        assert code == 200
+        assert renamed["session"]["title"] == "Rainy portrait study"
+        code, fetched = _http_json(f"{base}/v1/edit-sessions/{session_id}")
+        assert code == 200
+        assert fetched["session"]["title"] == "Rainy portrait study"
+
+        for bad_payload in ({"title": "   "}, {"title": "ok", "extra": 1}, {}):
+            code, _ = _http_json(
+                f"{base}/v1/edit-sessions/{session_id}",
+                method="PATCH",
+                payload=bad_payload,
+            )
+            assert code == 400
+        code, _ = _http_json(
+            f"{base}/v1/edit-sessions/nonexistent-id",
+            method="PATCH",
+            payload={"title": "Nope"},
+        )
+        assert code == 404
+        code, _ = _http_json(
+            f"{base}/v1/status",
+            method="PATCH",
+            payload={"title": "Wrong route"},
+        )
+        assert code == 405
+
         # 8. Delete session removes it cleanly
         code, _ = _http_json(f"{base}/v1/edit-sessions/{session_id}", method="DELETE")
         assert code == 204

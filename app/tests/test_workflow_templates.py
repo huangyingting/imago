@@ -15,7 +15,7 @@ import pytest
 from model_fixtures import write_krea2_checkpoint, write_weight_shapes
 
 from imago.backends.krea2_contract import bundled_asset
-from imago.composer_options import build_composer_options
+from imago.composer_options import build_composer_options, expand_model_backends
 from imago.http_api import HttpApiServer
 from imago.image_catalog import ImageCatalog
 from imago.runtime_status import RuntimeStatus
@@ -100,7 +100,7 @@ def _write_multi_family_models(
 
 def _model_backends(cfg: WorkflowConfig) -> dict[str, Any]:
     """The installed models' payloads, as the service's composer options cache them."""
-    return build_composer_options(cfg)["model_backends"]
+    return expand_model_backends(build_composer_options(cfg))
 
 
 def _base_config(

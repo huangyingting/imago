@@ -219,7 +219,8 @@ def test_http_options_offer_redraw_sampling_the_redraw_models_take(tmp_path: Pat
     model_root = tmp_path / "models"
     write_model_root(model_root)
     opts = composer_options.build_composer_options(WorkflowConfig(model_root=str(model_root), loras=[]))
-    enhancement, backends = opts["enhancement"], opts["model_backends"]
+    enhancement = opts["enhancement"]
+    backends = composer_options.expand_model_backends(opts)
     assert enhancement["refinement_models"]
     for key in ("samplers", "schedulers"):
         # Each redraw model's own list is published with the model.

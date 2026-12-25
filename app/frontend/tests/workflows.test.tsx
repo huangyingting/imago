@@ -14,12 +14,15 @@ import {
   variableOptionLabel,
   primaryPhotoSlot,
 } from "../src/features/workflows/domain";
-import { api } from "../src/lib/api";
+import { api, invalidateStudioConfiguration } from "../src/lib/api";
 import {
   resolveBackendCapabilities,
   validateGenerationForm,
 } from "../src/lib/generation";
 import type {
+  ComposerOptions,
+  ModelBackend,
+  SizePresetOption,
   WorkflowRun,
   WorkflowRunPreview,
   WorkflowTemplate,
@@ -27,7 +30,9 @@ import type {
 import { WorkflowsView } from "../src/views/WorkflowsView";
 import {
   backendFor,
+  composerOptions,
   DEFAULT_FORM,
+  GENERATION_DEFAULTS,
   IDEOGRAM_MODEL,
   KREA2_MODEL,
   MODEL_BACKENDS,
@@ -422,8 +427,28 @@ describe("workflows domain & snapback capability", () => {
   });
 });
 
+function mockWorkflowDefaults(overrides: {
+  model_backends: Record<string, ModelBackend>;
+  sizes?: SizePresetOption[];
+  enhancement_presets?: ComposerOptions["enhancement"]["presets"];
+}) {
+  const base = composerOptions();
+  vi.spyOn(api, "currentDefaults").mockResolvedValue({
+    ...GENERATION_DEFAULTS,
+    options: composerOptions({
+      model_backends: overrides.model_backends,
+      sizes: overrides.sizes ?? [],
+      enhancement: {
+        ...base.enhancement,
+        presets: overrides.enhancement_presets ?? [],
+      },
+    }),
+  });
+}
+
 describe("WorkflowsView end-to-end UI flow", () => {
   afterEach(() => {
+    invalidateStudioConfiguration();
     vi.restoreAllMocks();
     window.localStorage.clear();
   });
@@ -463,6 +488,8 @@ describe("WorkflowsView end-to-end UI flow", () => {
       version: 1,
       templates: [FANOUT_TEMPLATE, PROMPT_FILE_TEMPLATE],
       installed_models: [IDEOGRAM_MODEL, QWEN_MODEL],
+    });
+    mockWorkflowDefaults({
       model_backends: {
         [IDEOGRAM_MODEL]: MODEL_BACKENDS[IDEOGRAM_MODEL],
         [QWEN_MODEL]: MODEL_BACKENDS[QWEN_MODEL],
@@ -476,7 +503,6 @@ describe("WorkflowsView end-to-end UI flow", () => {
           orientation: "portrait",
         },
       ],
-      enhancement_presets: [],
     });
     vi.spyOn(api, "identityReferences").mockResolvedValue({ references: [] });
     vi.spyOn(api, "workflowRuns").mockResolvedValue({ runs: [] });
@@ -598,11 +624,11 @@ describe("WorkflowsView end-to-end UI flow", () => {
       version: 1,
       templates: [PROMPT_FILE_TEMPLATE],
       installed_models: [IDEOGRAM_MODEL],
+    });
+    mockWorkflowDefaults({
       model_backends: {
         [IDEOGRAM_MODEL]: MODEL_BACKENDS[IDEOGRAM_MODEL],
       },
-      sizes: [],
-      enhancement_presets: [],
     });
     vi.spyOn(api, "identityReferences").mockResolvedValue({
       references: [
@@ -777,12 +803,12 @@ describe("WorkflowsView end-to-end UI flow", () => {
       version: 2,
       templates: [STRUCTURE_TEMPLATE, FANOUT_TEMPLATE],
       installed_models: [KREA2_MODEL, IDEOGRAM_MODEL],
+    });
+    mockWorkflowDefaults({
       model_backends: {
         [KREA2_MODEL]: MODEL_BACKENDS[KREA2_MODEL],
         [IDEOGRAM_MODEL]: MODEL_BACKENDS[IDEOGRAM_MODEL],
       },
-      sizes: [],
-      enhancement_presets: [],
     });
     vi.spyOn(api, "identityReferences").mockResolvedValue({
       references: [
@@ -1032,11 +1058,11 @@ describe("WorkflowsView end-to-end UI flow", () => {
       version: 3,
       templates: [FANOUT_TEMPLATE, UNAVAILABLE_TPL],
       installed_models: [IDEOGRAM_MODEL],
+    });
+    mockWorkflowDefaults({
       model_backends: {
         [IDEOGRAM_MODEL]: MODEL_BACKENDS[IDEOGRAM_MODEL],
       },
-      sizes: [],
-      enhancement_presets: [],
     });
     vi.spyOn(api, "identityReferences").mockResolvedValue({ references: [] });
     vi.spyOn(api, "workflowRuns").mockResolvedValue({ runs: [MULTI_OUTPUT_RUN] });
@@ -1209,9 +1235,9 @@ describe("WorkflowsView end-to-end UI flow", () => {
       version: 3,
       templates: [INPAINT_TEMPLATE],
       installed_models: [IDEOGRAM_MODEL],
+    });
+    mockWorkflowDefaults({
       model_backends: { [IDEOGRAM_MODEL]: MODEL_BACKENDS[IDEOGRAM_MODEL] },
-      sizes: [],
-      enhancement_presets: [],
     });
     vi.spyOn(api, "identityReferences").mockResolvedValue({ references: [] });
     vi.spyOn(api, "workflowRuns").mockResolvedValue({ runs: [] });
@@ -1461,10 +1487,11 @@ describe("WorkflowsView end-to-end UI flow", () => {
       version: 2,
       templates: [FANOUT_TEMPLATE],
       installed_models: [IDEOGRAM_MODEL],
+    });
+    mockWorkflowDefaults({
       model_backends: {
         [IDEOGRAM_MODEL]: MODEL_BACKENDS[IDEOGRAM_MODEL],
       },
-      sizes: [],
       enhancement_presets: [
         {
           id: "seedvr2-blend",
@@ -1626,11 +1653,11 @@ describe("WorkflowsView end-to-end UI flow", () => {
       version: 3,
       templates: [FANOUT_TEMPLATE, CUSTOM_TEMPLATE],
       installed_models: [IDEOGRAM_MODEL],
+    });
+    mockWorkflowDefaults({
       model_backends: {
         [IDEOGRAM_MODEL]: MODEL_BACKENDS[IDEOGRAM_MODEL],
       },
-      sizes: [],
-      enhancement_presets: [],
     });
     vi.spyOn(api, "identityReferences").mockResolvedValue({ references: [] });
     vi.spyOn(api, "workflowRuns").mockResolvedValue({ runs: [CUSTOM_RUN] });
@@ -1754,9 +1781,9 @@ describe("WorkflowsView end-to-end UI flow", () => {
       version: 3,
       templates: [FANOUT_TEMPLATE],
       installed_models: [IDEOGRAM_MODEL],
+    });
+    mockWorkflowDefaults({
       model_backends: { [IDEOGRAM_MODEL]: MODEL_BACKENDS[IDEOGRAM_MODEL] },
-      sizes: [],
-      enhancement_presets: [],
     });
     vi.spyOn(api, "identityReferences").mockResolvedValue({ references: [] });
     vi.spyOn(api, "workflowRuns").mockResolvedValue({ runs: [RUN_WITH_IMAGE] });

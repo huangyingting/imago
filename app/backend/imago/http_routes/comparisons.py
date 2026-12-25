@@ -23,15 +23,21 @@ from ..image_catalog import InvalidImageRequest
 class ComparisonRoutes:
     """Model and LoRA comparison runs."""
 
+    def _get_comparisons_options(self, target: Any, parts: list[str]) -> None:
+        if target.query:
+            raise InvalidImageRequest(
+                "comparison options does not accept query parameters"
+            )
+        options = self.api._comparison_options_for(self.api.config_snapshot())
+        self._json(HTTPStatus.OK, {"options": options}, revalidate=True)
+
     def _get_comparisons(self, target: Any, parts: list[str]) -> None:
         limit = self._limit(self._query(target.query, {"limit"}), 20)
         runs = self.comparisons.list_recent(limit)
-        options = self.api._comparison_options_for(self.api.config_snapshot())
         reviews = self.comparisons.reviews([run["id"] for run in runs])
         self._json(
             HTTPStatus.OK,
             {
-                "options": options,
                 "runs": [
                     self.api._comparison_run_payload(
                         run,

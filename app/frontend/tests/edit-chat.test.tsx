@@ -825,4 +825,90 @@ describe("EditView conversational editing", () => {
 
     harness.unmount();
   });
+
+  it("renames the active session inline via PATCH and supports Escape cancel", async () => {
+    const initial = makeSession({ title: "Original Title", turns: [] });
+    const renamed = makeSession({ title: "Golden Portrait", turns: [] });
+    vi.spyOn(api, "defaults").mockResolvedValue(makeDefaults());
+    vi.spyOn(api, "workflowTemplates").mockRejectedValue(new Error("optional"));
+    vi.spyOn(api, "editSessions").mockResolvedValue({ sessions: [initial] });
+    vi.spyOn(api, "editSession").mockResolvedValue({ session: initial });
+    const renameSpy = vi
+      .spyOn(api, "renameEditSession")
+      .mockResolvedValue({ session: renamed });
+
+    const harness = render(
+      <EditView
+        jobsVersion={0}
+        launch={null}
+        onLaunchHandled={() => {}}
+        onOpenGallery={() => {}}
+        onNotify={() => {}}
+      />,
+    );
+    await harness.act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(
+      harness.container.querySelector(".edit-chat__title")?.textContent,
+    ).toBe("Original Title");
+
+    // Open rename, then cancel with Escape.
+    const openBtn = harness.container.querySelector<HTMLButtonElement>(
+      ".edit-chat__rename-btn",
+    );
+    expect(openBtn).not.toBeNull();
+    await harness.act(() => {
+      openBtn!.click();
+    });
+    const input = harness.container.querySelector<HTMLInputElement>(
+      ".edit-chat__rename-input",
+    );
+    expect(input).not.toBeNull();
+    await harness.act(() => {
+      input!.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      );
+    });
+    expect(renameSpy).not.toHaveBeenCalled();
+    expect(
+      harness.container.querySelector(".edit-chat__rename-input"),
+    ).toBeNull();
+
+    // Open rename again, enter new title, and submit.
+    await harness.act(() => {
+      harness.container
+        .querySelector<HTMLButtonElement>(".edit-chat__rename-btn")!
+        .click();
+    });
+    const renameInput = harness.container.querySelector<HTMLInputElement>(
+      ".edit-chat__rename-input",
+    )!;
+    const setter = Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    )?.set;
+    await harness.act(() => {
+      setter?.call(renameInput, "Golden Portrait");
+      renameInput.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const form = harness.container.querySelector<HTMLFormElement>(
+      ".edit-chat__rename-form",
+    )!;
+    await harness.act(async () => {
+      form.dispatchEvent(
+        new Event("submit", { bubbles: true, cancelable: true }),
+      );
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(renameSpy).toHaveBeenCalledWith("sess-1", "Golden Portrait");
+    expect(
+      harness.container.querySelector(".edit-chat__title")?.textContent,
+    ).toBe("Golden Portrait");
+    harness.unmount();
+  });
 });

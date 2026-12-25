@@ -182,7 +182,10 @@ def test_base_dimensions_rejects_scale_above_two():
 def test_api_client_reads_the_default_models_canvas_multiple():
     defaults = {
         "params": {"model": "qwen_image/model.safetensors"},
-        "options": {"model_backends": {"qwen_image/model.safetensors": {"resolution": {"multiple": 32}}}},
+        "options": {
+            "backend_families": {"qwen_image": {"resolution": {"multiple": 32}}},
+            "model_backends": {"qwen_image/model.safetensors": {"backend_id": "qwen_image"}},
+        },
     }
     with StubApi(payload=defaults, path="/v1/defaults") as api:
         assert ImagoApiClient(api.base_url).canvas_multiple() == 32

@@ -828,6 +828,26 @@ def retry_edit_turn(
     )
 
 
+def rename_edit_session(
+    session_id: str,
+    payload: object,
+    *,
+    sessions: EditSessionStore,
+) -> dict[str, Any]:
+    """Update the display title of an existing edit session."""
+    if not isinstance(payload, Mapping) or set(payload) != {"title"}:
+        raise InvalidEditSessionRequest("edit session update requires only a title")
+    title = _text(payload["title"], "title", MAX_SESSION_TITLE)
+    return sessions.modify(
+        session_id,
+        lambda current: {
+            **current,
+            "title": title,
+            "updated_at": utc_now(),
+        },
+    )
+
+
 def delete_edit_turn(
     session_id: str,
     turn_id: str,

@@ -7,6 +7,7 @@ from http import HTTPStatus
 from typing import Any
 
 from .. import performance
+from ..composer_options import expand_model_backends
 from ..events import Event, encode as encode_event
 from ..image_catalog import InvalidImageRequest
 from ..bundles import backend_for_model, declared_bundles, resolve_bundle
@@ -14,7 +15,6 @@ from ..backends.registry import descriptor_for
 from ..stages import FINISH_SPECS, PRODUCT_SPECS, RENDER_SPECS
 from ..residency import RESIDENCY
 from ..components import COMPONENTS
-from ..backup import storage_status
 
 
 logger = logging.getLogger(__name__)
@@ -57,7 +57,7 @@ class ServiceRoutes:
                 "status does not accept query parameters"
             )
         snapshot = self.runtime.snapshot()
-        snapshot["storage"] = storage_status([str(root) for root in self.catalog.output_roots.values()])
+        snapshot["storage"] = self.api._storage_status_cached(force=True)
         self._json(HTTPStatus.OK, snapshot)
         return
 
@@ -86,6 +86,15 @@ class ServiceRoutes:
         self._json(HTTPStatus.OK, payload, revalidate=True)
         return
 
+    def _get_loras(self, target: Any, parts: list[str]) -> None:
+        if target.query:
+            raise InvalidImageRequest(
+                "loras does not accept query parameters"
+            )
+        snapshot = self.api.config_snapshot()
+        self._json(HTTPStatus.OK, self.api._loras_for(snapshot), revalidate=True)
+        return
+
     def _get_models(self, target: Any, parts: list[str]) -> None:
         if target.query:
             self._error(HTTPStatus.BAD_REQUEST, "invalid_request", "model catalog unavailable")
@@ -112,7 +121,7 @@ class ServiceRoutes:
         # Build from a snapshot, as /v1/defaults does: a rebuild after a
         # model-library change must not hold up jobs.
         options = self.api._composer_options_for(self.api.config_snapshot())
-        self._json(HTTPStatus.OK, {"schema": 1, "models": options["model_backends"],
+        self._json(HTTPStatus.OK, {"schema": 1, "models": expand_model_backends(options),
             "stages": {key: {"id": spec.stage_id, "revision": spec.revision,
                 "inputs": [{"name": p.name, "kind": p.kind, "required": p.required} for p in spec.inputs],
                 "outputs": [{"name": p.name, "kind": p.kind} for p in spec.outputs]}
@@ -155,8 +164,10 @@ class ServiceRoutes:
             self.send_header("Connection", "close")
             self.end_headers()
 
+            status_snapshot = self.runtime.snapshot()
+            status_snapshot["storage"] = self.api._storage_status_cached()
             hello: dict[str, Any] = {
-                "status": self.runtime.snapshot(),
+                "status": status_snapshot,
                 "last_event_id": subscription.cursor,
                 "heartbeat_seconds": EVENT_HEARTBEAT_SECONDS,
                 "resumed": last_event_id is not None,

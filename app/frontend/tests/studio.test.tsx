@@ -962,10 +962,14 @@ describe("studio shell", () => {
       next_cursor: null,
       total: 0, favorites: 0, max_bulk_ids: 500,
     });
-    const submit = vi.spyOn(api, "submitJob")
-      .mockImplementation(async () => ({
-        job: { id: `job-${submit.mock.calls.length}` },
-      }) as never);
+    const submitBatch = vi.spyOn(api, "submitJobsBatch")
+      .mockImplementation(async (request) => {
+        const items = "items" in request ? request.items : [request.job];
+        return {
+          jobs: items.map((_, index) => ({ id: `job-${index + 1}` })) as never,
+          errors: [],
+        };
+      });
     const harness = await mount();
     const prompt = harness.container.querySelector<HTMLTextAreaElement>(
       "#prompt",
@@ -997,7 +1001,12 @@ describe("studio shell", () => {
       await Promise.resolve();
       await Promise.resolve();
     });
-    expect(submit).toHaveBeenCalledTimes(2);
+    expect(submitBatch).toHaveBeenCalledTimes(1);
+    const batchArg = submitBatch.mock.calls[0]?.[0];
+    expect(batchArg && "items" in batchArg ? batchArg.items.map((item) => item.prompt) : []).toEqual([
+      "first scene",
+      "second scene",
+    ]);
     harness.unmount();
   });
 

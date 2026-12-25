@@ -9,6 +9,7 @@ from ..edit_sessions import (
     create_edit_session,
     delete_edit_turn,
     promote_edit_turn,
+    rename_edit_session,
     retry_edit_turn,
     submit_edit_turn,
 )
@@ -54,6 +55,17 @@ class EditSessionRoutes:
                 "edit session detail does not accept query parameters"
             )
         session = self.edit_sessions.get(parts[2])
+        self._json(
+            HTTPStatus.OK,
+            {"session": self.api._edit_session_payload(session, include_turns=True)},
+        )
+
+    def _patch_edit_session(self, parts: list[str], payload: Any) -> None:
+        session = rename_edit_session(
+            parts[2],
+            payload,
+            sessions=self.edit_sessions,
+        )
         self._json(
             HTTPStatus.OK,
             {"session": self.api._edit_session_payload(session, include_turns=True)},

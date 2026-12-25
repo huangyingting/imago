@@ -1956,13 +1956,20 @@ def test_http_api_creates_persists_and_resolves_comparison_runs(tmp_path):
         )
         listing = json.loads(body)
         assert code == HTTPStatus.OK
-        assert listing["options"]["models"] == [
+        assert "options" not in listing
+        opt_code, _opt_ct, opt_body = _request(
+            base,
+            "/v1/comparisons/options",
+        )
+        assert opt_code == HTTPStatus.OK
+        comp_options = json.loads(opt_body)["options"]
+        assert comp_options["models"] == [
             "krea2/base.safetensors",
             "krea2/target.safetensors",
         ]
         assert {
             template["id"]
-            for template in listing["options"]["templates"]
+            for template in comp_options["templates"]
         } >= {
             "template.visual-content@1",
             "template.people-consistency@1",
@@ -1971,7 +1978,7 @@ def test_http_api_creates_persists_and_resolves_comparison_runs(tmp_path):
             "template.adult-capability@1",
             "template.chinese-woman-poses@1",
         }
-        assert listing["options"]["limits"]["max_renders"] == 64
+        assert comp_options["limits"]["max_renders"] == 64
         assert listing["runs"][0]["id"] == run["id"]
         assert listing["runs"][0]["strict_attribution"] is True
         assert listing["runs"][0]["progress"]["succeeded"] == 1
@@ -2488,7 +2495,8 @@ def test_http_api_uploads_and_queues_depth_structure_control(tmp_path):
         defaults = json.loads(_request(base, "/v1/defaults")[2])
         # The MCP server sizes its generations for the default model.
         from imago.mcp_server import ImagoApiClient
-        default_backend = defaults["options"]["model_backends"][defaults["params"]["model"]]
+        default_ref = defaults["options"]["model_backends"][defaults["params"]["model"]]
+        default_backend = defaults["options"]["backend_families"][default_ref["backend_id"]]
         assert ImagoApiClient(base).canvas_multiple() == default_backend["resolution"]["multiple"]
         capability = defaults["options"]["structure_control"]
         assert capability["available"] is True
@@ -3642,12 +3650,14 @@ def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
         ) as server,
     ):
         host, port = server.address
-        code, _content_type, body = _request(
-            f"http://{host}:{port}", "/v1/defaults"
-        )
+        base = f"http://{host}:{port}"
+        code, _content_type, body = _request(base, "/v1/defaults")
+        loras_code, _loras_ct, loras_body = _request(base, "/v1/loras")
 
     assert code == HTTPStatus.OK
+    assert loras_code == HTTPStatus.OK
     options = json.loads(body)["options"]
+    loras_payload = json.loads(loras_body)
     # Only real weight files are offered, in a stable order.
     assert options["models"] == ["krea2/alpha.safetensors", "krea2/beta.safetensors"]
     assert options["decode_vaes"] == [
@@ -3658,7 +3668,8 @@ def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
     assert defaults["params"]["decode_vae"] == (
         "qwen-image-16ch__bf16.safetensors"
     )
-    assert options["lora_collections"] == [
+    assert "lora_collections" not in options
+    assert loras_payload["lora_collections"] == [
         {
             "schema": 1,
             "id": "girlslike",
@@ -3694,7 +3705,7 @@ def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
     ]
     assert bundled_asset("identity") not in {
         item["path"]
-        for collection in options["lora_collections"]
+        for collection in loras_payload["lora_collections"]
         for item in collection["items"]
     }
     assert options["style_reference"] == {
@@ -3731,6 +3742,7 @@ def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
         "max_decode_vae_id_parts": limits_module.MAX_DECODE_VAE_ID_PARTS,
         "max_image_upload_bytes": image_description.MAX_UPLOAD_BYTES,
         "max_thumbnail_side": limits_module.MAX_THUMBNAIL_SIDE,
+        "max_batch_jobs": limits_module.MAX_BATCH_JOBS,
     }
     # Uploaded images are the types the reference and description stores take.
     assert limits["image_upload_types"] == list(image_description.SUPPORTED_CONTENT_TYPES)
@@ -4940,3 +4952,150 @@ def test_publishing_inserts_into_the_cached_order(tmp_path):
     by_sort = sorted(cached, key=catalog._order_key, reverse=True)
     assert list(cached) == by_sort
     assert catalog.search(limit=1)[0][0].relative_path == "newest.png"
+
+
+def test_http_api_split_catalog_endpoints_and_etag_revalidation(tmp_path):
+    """Split endpoints (/v1/loras, /v1/comparisons/options) and deduplicated
+    /v1/workflow-templates publish ETag headers and answer 304 on revalidation."""
+    model_root = tmp_path / "models"
+    write_model_root(model_root)
+    config = WorkflowConfig(model_root=str(model_root), loras=[])
+    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    runtime = RuntimeStatus("service")
+    with (
+        SubmittedJobQueue(tmp_path / "state") as jobs,
+        HttpApiServer("127.0.0.1", 0, catalog, runtime, jobs, config) as server,
+    ):
+        host, port = server.address
+        connection = HTTPConnection(host, port, timeout=10)
+        try:
+            # /v1/defaults normalizes model_backends via backend_families and omits lora_collections.
+            connection.request("GET", "/v1/defaults")
+            res = connection.getresponse()
+            defaults = json.loads(res.read())
+            assert res.status == HTTPStatus.OK
+            opts = defaults["options"]
+            assert "lora_collections" not in opts
+            assert opts["backend_families"]
+            for model_id, ref in opts["model_backends"].items():
+                assert set(ref) <= {"backend_id", "model_label", "model_badge"}
+                assert ref["backend_id"] in opts["backend_families"]
+
+            # Split & deduplicated endpoints support ETag / 304 Not Modified.
+            for path in ("/v1/loras", "/v1/comparisons/options", "/v1/workflow-templates"):
+                connection.request("GET", path)
+                first = connection.getresponse()
+                payload = json.loads(first.read())
+                etag = first.getheader("ETag")
+                assert first.status == HTTPStatus.OK, path
+                assert etag, f"{path} missing ETag"
+                assert first.getheader("Cache-Control") == "private, no-cache"
+
+                connection.request("GET", path, headers={"If-None-Match": etag})
+                second = connection.getresponse()
+                assert second.status == HTTPStatus.NOT_MODIFIED, path
+                assert second.read() == b""
+
+                if path == "/v1/loras":
+                    assert isinstance(payload["lora_collections"], list)
+                elif path == "/v1/comparisons/options":
+                    assert "models" in payload["options"]
+                    assert "templates" in payload["options"]
+                elif path == "/v1/workflow-templates":
+                    assert "templates" in payload
+                    assert "categories" in payload
+                    assert "model_backends" not in payload
+                    assert "sizes" not in payload
+                    assert "enhancement_presets" not in payload
+        finally:
+            connection.close()
+
+
+def test_http_api_jobs_batch_repeat_items_and_validation(tmp_path):
+    model_root = tmp_path / "models"
+    write_model_root(model_root)
+    config = WorkflowConfig(model_root=str(model_root), loras=[])
+    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    runtime = RuntimeStatus("service")
+    json_headers = {"Content-Type": "application/json"}
+    with (
+        SubmittedJobQueue(tmp_path / "state") as jobs,
+        HttpApiServer("127.0.0.1", 0, catalog, runtime, jobs, config) as server,
+    ):
+        host, port = server.address
+        base = f"http://{host}:{port}"
+
+        # 1. {job, repeat} submits N copies atomically and randomizes seed when repeat > 1.
+        code, _ct, body = _request(
+            base,
+            "/v1/jobs/batch",
+            method="POST",
+            data=json.dumps({
+                "job": {"prompt": "misty cedar forest", "params": {"seed": 42}},
+                "repeat": 3,
+            }).encode("utf-8"),
+            headers=json_headers,
+        )
+        assert code == HTTPStatus.ACCEPTED
+        res = json.loads(body)
+        assert len(res["jobs"]) == 3
+        assert res["errors"] == []
+        assert all(job["state"] == "queued" for job in res["jobs"])
+        seeds = {job["request"]["params"]["seed"] for job in res["jobs"]}
+        assert 42 not in seeds
+        assert len(seeds) >= 2
+
+        # 2. {items} supports partial success, reporting failed indices alongside queued jobs.
+        code, _ct, body = _request(
+            base,
+            "/v1/jobs/batch",
+            method="POST",
+            data=json.dumps({
+                "items": [
+                    {"prompt": "first valid prompt"},
+                    {"prompt": "   "},
+                    {"prompt": "third valid prompt"},
+                ],
+            }).encode("utf-8"),
+            headers=json_headers,
+        )
+        assert code == HTTPStatus.ACCEPTED
+        partial = json.loads(body)
+        assert len(partial["jobs"]) == 2
+        assert [j["request"]["prompt"] for j in partial["jobs"]] == [
+            "first valid prompt",
+            "third valid prompt",
+        ]
+        assert len(partial["errors"]) == 1
+        assert partial["errors"][0]["index"] == 1
+        assert partial["errors"][0]["code"] == "invalid_job"
+
+        # 3. {items} where every item fails returns 400 with per-item errors.
+        code, _ct, body = _request(
+            base,
+            "/v1/jobs/batch",
+            method="POST",
+            data=json.dumps({"items": [{"prompt": ""}, {"prompt": "   "}]}).encode("utf-8"),
+            headers=json_headers,
+        )
+        assert code == HTTPStatus.BAD_REQUEST
+        all_bad = json.loads(body)
+        assert all_bad["jobs"] == []
+        assert [err["index"] for err in all_bad["errors"]] == [0, 1]
+
+        # 4. Rejects out-of-bounds repeat and ambiguous {job, items} shapes.
+        for bad_payload in (
+            {"job": {"prompt": "ok"}, "repeat": 0},
+            {"job": {"prompt": "ok"}, "repeat": limits_module.MAX_BATCH_JOBS + 1},
+            {"job": {"prompt": "ok"}, "items": [{"prompt": "ok"}]},
+            {},
+        ):
+            code, _ct, _body = _request(
+                base,
+                "/v1/jobs/batch",
+                method="POST",
+                data=json.dumps(bad_payload).encode("utf-8"),
+                headers=json_headers,
+            )
+            assert code == HTTPStatus.BAD_REQUEST
+

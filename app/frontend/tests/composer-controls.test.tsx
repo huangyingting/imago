@@ -2046,10 +2046,14 @@ describe("Composer multiline prompt queue", () => {
   });
 
   it("queues each non-empty trimmed line with the same settings", async () => {
-    const submit = vi.spyOn(api, "submitJob")
-      .mockImplementation(async () => ({
-        job: { id: `job-${submit.mock.calls.length}` },
-      }) as never);
+    const submitBatch = vi.spyOn(api, "submitJobsBatch")
+      .mockImplementation(async (request) => {
+        const items = "items" in request ? request.items : [request.job];
+        return {
+          jobs: items.map((_, index) => ({ id: `job-${index + 1}` })) as never,
+          errors: [],
+        };
+      });
     const harness = await mount();
     const prompt = harness.container.querySelector<HTMLTextAreaElement>(
       "textarea#prompt",
@@ -2080,23 +2084,29 @@ describe("Composer multiline prompt queue", () => {
       await Promise.resolve();
     });
 
-    expect(submit).toHaveBeenCalledTimes(3);
-    expect(submit.mock.calls.map(([payload]) => payload.prompt)).toEqual([
+    expect(submitBatch).toHaveBeenCalledTimes(1);
+    const batchArg = submitBatch.mock.calls[0]?.[0];
+    expect(batchArg && "items" in batchArg).toBe(true);
+    const items = batchArg && "items" in batchArg ? batchArg.items : [];
+    expect(items.map((payload) => payload.prompt)).toEqual([
       "first scene",
       "second scene",
       "third scene",
     ]);
-    const settings = submit.mock.calls.map(([payload]) => payload.params);
+    const settings = items.map((payload) => payload.params);
     expect(settings[1]).toEqual(settings[0]);
     expect(settings[2]).toEqual(settings[0]);
     harness.unmount();
   });
 
   it("reports partial queue failures after attempting every line", async () => {
-    const submit = vi.spyOn(api, "submitJob")
-      .mockResolvedValueOnce({ job: { id: "first" } } as never)
-      .mockRejectedValueOnce(new Error("queue unavailable"))
-      .mockResolvedValueOnce({ job: { id: "third" } } as never);
+    const submitBatch = vi.spyOn(api, "submitJobsBatch")
+      .mockResolvedValueOnce({
+        jobs: [{ id: "first" }, { id: "third" }] as never,
+        errors: [
+          { index: 1, code: "invalid_job", message: "queue unavailable" },
+        ],
+      });
     const harness = await mount();
     const prompt = harness.container.querySelector<HTMLTextAreaElement>(
       "textarea#prompt",
@@ -2117,7 +2127,7 @@ describe("Composer multiline prompt queue", () => {
       await Promise.resolve();
     });
 
-    expect(submit).toHaveBeenCalledTimes(3);
+    expect(submitBatch).toHaveBeenCalledTimes(1);
     expect(
       harness.container.querySelector(".composer__error-summary")?.textContent,
     ).toContain("Queued 2 of 3 prompts");
@@ -2931,15 +2941,24 @@ describe("Configuration sections", () => {
     expect(flowText).toContain("SeedVR2");
     expect(flowText).toContain("Blend");
 
-    // Batch repeat ×4 submits 4 independent jobs with random seeds
+    // Batch repeat ×4 submits a single repeat batch with random seed
+    const submitBatch = vi.spyOn(api, "submitJobsBatch")
+      .mockResolvedValue({
+        jobs: [{ id: "r1" }, { id: "r2" }, { id: "r3" }, { id: "r4" }] as never,
+        errors: [],
+      });
     submit.mockClear();
     const repeat4 = [...harness.container.querySelectorAll<HTMLButtonElement>("#generation-repeat button")]
       .find((btn) => btn.textContent === "×4");
     await harness.act(() => repeat4?.click());
     await promptAndSubmit(harness);
-    expect(submit).toHaveBeenCalledTimes(4);
-    for (const [payload] of submit.mock.calls) {
-      expect(payload.params?.seed).toBe("random");
+    expect(submit).not.toHaveBeenCalled();
+    expect(submitBatch).toHaveBeenCalledTimes(1);
+    const repeatBatch = submitBatch.mock.calls[0]?.[0];
+    expect(repeatBatch && "repeat" in repeatBatch).toBe(true);
+    if (repeatBatch && "repeat" in repeatBatch) {
+      expect(repeatBatch.repeat).toBe(4);
+      expect(repeatBatch.job.params?.seed).toBe("random");
     }
     harness.unmount();
   });

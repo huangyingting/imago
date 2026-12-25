@@ -2453,20 +2453,22 @@ library, thumbnail cache, or release environments.
 | `POST /v1/jobs/{id}/promote` | Enhance a succeeded lossless draft without rerunning diffusion; accepts optional `enhancement` |
 | `POST /v1/source/pause` / `POST /v1/source/resume` | Pause or resume source dispatch without interrupting the active render or foreground jobs |
 | `DELETE /v1/jobs/{id}` | Cancel queued work immediately (HTTP 204) or request running foreground cancellation at the next safe stage (HTTP 202); HTTP 409 once it is finished |
-| `GET /v1/events` | Server-sent event stream of `hello`, `status`, `jobs`, and `images` frames; resume with `Last-Event-ID` and inspect `hello.replay_complete` |
-| `GET /v1/defaults` | Return the active default recipe plus the active `default_recipe_id`, immutable `original_recipe_id`, deployment-specific framings, Identity, Style Reference, and structure-control availability, versioned enhancement presets, diffusion checkpoints, LoRAs, conventional upscalers, and SeedVR2 checkpoints |
+| `GET /v1/events` | Server-sent event stream of `hello`, `status`, `jobs`, and `images` frames; resume with `Last-Event-ID` and inspect `hello.replay_complete`. `hello.status` and `status` frames include cached disk `storage`, and `jobs` frames carry a resource `scope` (`kind`, `id`) for targeted UI refreshes |
+| `GET /v1/defaults` | Return the active default recipe plus `default_recipe_id`, `original_recipe_id`, composer `limits`, deployment-specific framings, Identity, Style Reference, and structure-control availability, versioned enhancement presets, normalized `backend_families` + `model_backends` references, conventional upscalers, and SeedVR2 checkpoints |
+| `GET /v1/loras` | Return installed public LoRA collections and items with strong `ETag` / `If-None-Match` (`304 Not Modified`) caching |
 | `PUT /v1/defaults` | Select a saved `recipe_id` as the default and apply it to subsequent submitted and source/theme renders without mutating either recipe |
 | `GET /v1/recipes` | List prompt-free recipes plus the active `default_recipe_id` and immutable `original_recipe_id` under the state directory |
 | `POST /v1/recipes` | Save a named recipe containing a complete validated generation setup; the positive prompt is intentionally excluded |
 | `PUT /v1/recipes/{id}` | Replace a saved recipe while retaining its stable id and creation timestamp; Original is immutable |
 | `DELETE /v1/recipes/{id}` | Delete a named recipe that is neither Original nor the active default |
-| `GET /v1/comparisons?limit=20` | Return installed model/LoRA targets with evaluation status, the versioned scenario/profile/protocol catalog, and newest persistent run summaries; `limit` accepts 1–100 |
+| `GET /v1/comparisons/options` | Return installed model/LoRA targets with evaluation status and the versioned scenario/profile/protocol catalog with `ETag` / `If-None-Match` (`304 Not Modified`) caching |
+| `GET /v1/comparisons?limit=20` | Return newest persistent comparison run summaries (`limit` accepts 1–100) |
 | `POST /v1/comparisons/preview` | Resolve coverage, exact prompts, sampling and strength schedules, render/pixel budgets, and a stable plan fingerprint without creating jobs |
 | `POST /v1/comparisons` | Atomically queue a built-in template matrix for one to eight unique model-plus-LoRA configurations, or one matched-seed LoRA strength sweep; an optional preview fingerprint rejects stale plans, output is forced to base-only WebP, and sensitive templates, prompts, or LoRAs require explicit opt-in |
 | `GET /v1/comparisons/{id}` | Reconcile a stored comparison plan with its durable jobs and resolve completed outputs into normal catalog image records |
 | `PUT /v1/comparisons/{id}` | Rename only the retained run's mutable display name |
 | `DELETE /v1/comparisons/{id}` | Delete one terminal run and its exact comparison output tree; active runs return HTTP 409 |
-| `GET /v1/workflow-templates` | List built-in (loaded declaratively from `backend/imago/workflow_catalog/*.json` with full `i18n` and `produces`/`accepts` chaining tags) and user-created guided workflow templates along with dynamically resolved `eligible_models`, capability-ranked `recommended_model`, size presets, and backend descriptors |
+| `GET /v1/workflow-templates` | List built-in (loaded declaratively from `backend/imago/workflow_catalog/*.json` with full `i18n` and `produces`/`accepts` chaining tags) and user-created guided workflow templates along with dynamically resolved `eligible_models` and capability-ranked `recommended_model`, with `ETag` / `If-None-Match` (`304 Not Modified`) caching |
 | `POST /v1/workflow-templates` | Save a custom guided workflow template (`fanout`, `per_image`, or `prompt_file`) with optional `variables` (`text`/`select` using `{value, label, i18n?}` options), per-shot canvas dimensions, `produces`/`accepts` tags, and default `reference_variant` / `reference_strength` |
 | `PUT /v1/workflow-templates/{id}` | Update a user-created workflow template; built-in templates are immutable |
 | `DELETE /v1/workflow-templates/{id}` | Delete a user-created workflow template; built-in templates return HTTP 409 |
@@ -2485,13 +2487,14 @@ library, thumbnail cache, or release environments.
 | `GET /v1/models` | The model catalog: declared bundles and installed local finetunes with `selectable`, `tasks`, and `reference_modes` |
 | `GET /v1/jobs/{id}/program` | The job's resolved execution plan |
 | `POST /v1/program/preview` | Like `/v1/generation/validate`, with an optional prompt |
-| `GET\|POST /v1/edit-sessions`, `GET\|DELETE /v1/edit-sessions/{id}` | List, create, read, or delete conversational edit sessions on an uploaded or Gallery source |
+| `GET\|POST /v1/edit-sessions`, `GET\|PATCH\|DELETE /v1/edit-sessions/{id}` | List, create, read, rename (`PATCH` with `{title}`), or delete conversational edit sessions on an uploaded or Gallery source |
 | `POST /v1/edit-sessions/{id}/turns`, `POST /v1/edit-sessions/{id}/turns/{turn}/retry\|promote` | Queue an edit turn, retry it as a sibling attempt, or promote it to final 4K output |
 | `GET /v1/regions/capabilities`, `POST /v1/regions/detect\|segment\|redraw\|save`, `GET /v1/regions/previews/{id}` | Face, hand and object detection, SAM 2.1 segmentation, and masked region redraw; saved results go to `media-dir/jobs/redraw/` with a `region_redraw` manifest whose `rounds` list each redraw round |
 | `GET /v1/capabilities` | Model-specific composer policies and shared typed finish ports. |
 | `POST /v1/generation/validate` | Preview the same plan as submission without enqueueing or loading models. |
 | `POST /v1/edit-references?kind=source\|mask` | Upload a lossless source or mask for generic editing; existing `/v1/identity-references/{id}` URLs can read either. |
 | `POST /v1/jobs` | Queue a prompt with optional `params`, complete normalized `enhancement`, optional `references` selecting one of the model's declared reference modes (`mode`, uploaded ids by role in `images`, optional `edit_mask`, and optional `strength`, `variant`, `resolution` and `use_source_size`), and `output` (`subdir`, optional `format`); return HTTP 202 with requested and effective settings. `effective.params.width/height` are the base render canvas, while `effective.output.width/height` are the final pipeline output dimensions. |
+| `POST /v1/jobs/batch` | Queue up to 100 jobs in one round trip via `{items: [...]}` or `{job, repeat: N}`; returns HTTP 202 with `{jobs, errors}` for partial or full success, or HTTP 400 when every item fails validation |
 | `GET /v1/jobs?limit=50&cursor=ID` | Newest-first submitted jobs plus state counts; `limit` accepts 1–200 |
 | `GET /v1/jobs/{id}` | Return submitted job state, timestamps, attempts, output paths, or error |
 | `DELETE /v1/jobs?state=queued` | Drop the whole backlog and return `cleared` plus fresh counts; running work is left to finish |

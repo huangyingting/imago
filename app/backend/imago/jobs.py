@@ -765,6 +765,53 @@ class SubmittedJobQueue:
         )
         return self._insert_prepared(prepared, before_commit)
 
+    def submit_batch(
+        self,
+        requests: Sequence[object],
+        base_config: WorkflowConfig | None = None,
+        identity_resolver: Callable[[str], os.PathLike] | None = None,
+        default_output: tuple[str, str | None] | None = None,
+        *,
+        allow_partial: bool = False,
+    ) -> tuple[list[SubmittedJob], list[dict[str, Any]]]:
+        """Validate and enqueue a batch of Studio job requests in one SQLite
+        transaction. When ``allow_partial`` is true, invalid items are
+        collected with their 0-based index while valid items still enqueue."""
+        if not requests:
+            raise InvalidJobRequest("at least one job request is required")
+        if not allow_partial:
+            jobs = self.submit_many(
+                requests,
+                base_config=base_config,
+                identity_resolver=identity_resolver,
+                default_output=default_output,
+            )
+            return jobs, []
+        prepared: list[_PreparedSubmission] = []
+        errors: list[dict[str, Any]] = []
+        for index, item in enumerate(requests):
+            try:
+                prepared.append(
+                    self._prepare_submission(
+                        item,
+                        base_config,
+                        identity_resolver,
+                        default_output,
+                        allow_reserved_output=False,
+                        allow_comparison_trigger_omissions=False,
+                    )
+                )
+            except InvalidJobRequest as exc:
+                errors.append(
+                    {
+                        "index": index,
+                        "code": "invalid_job",
+                        "message": str(exc),
+                    }
+                )
+        jobs = self._insert_prepared(prepared, None) if prepared else []
+        return jobs, errors
+
     def _prepare_many(
         self,
         requests: Iterable[object],

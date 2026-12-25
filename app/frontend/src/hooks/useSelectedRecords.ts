@@ -23,8 +23,8 @@ export interface SelectedRecords<T extends { id: string }> {
   detailLoading: boolean;
   /** Show ``record`` as the selected one's detail without reloading it. */
   show: (record: T | null) => void;
-  /** Reload the list and the selected record. */
-  refresh: () => void;
+  /** Reload the list and (when ``targetId`` is absent or matches selection) the selected record. */
+  refresh: (targetId?: string | null) => void;
   /** Put a created or changed record in the list (first, when ``first``). */
   upsert: (record: T, options?: { first?: boolean }) => void;
   remove: (id: string) => void;
@@ -124,10 +124,12 @@ export function useSelectedRecords<T extends { id: string }>({
     return () => controller.abort();
   }, [selectedId, loadDetail, show]);
 
-  const refresh = useCallback(() => {
+  const refresh = useCallback((targetId?: string | null) => {
     void loadList();
     const selected = current.current.selectedId;
-    if (selected) void loadDetail(selected);
+    if (selected && (!targetId || targetId === selected)) {
+      void loadDetail(selected);
+    }
   }, [loadList, loadDetail]);
 
   const upsert = useCallback((record: T, options?: { first?: boolean }) => {

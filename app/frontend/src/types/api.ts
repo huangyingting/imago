@@ -587,6 +587,8 @@ export interface ComposerLimits {
   image_upload_types: string[];
   /** The longest side ``GET /v1/images/{id}/thumbnail`` renders. */
   max_thumbnail_side: number;
+  /** Maximum jobs accepted in a single ``POST /v1/jobs/batch`` call. */
+  max_batch_jobs: number;
   /** Regular expression an uploaded reference's ID matches. */
   reference_id_pattern: string;
   /** The CFG negative guidance runs at. */
@@ -620,10 +622,36 @@ export interface ComposerLimits {
   };
 }
 
+export interface ModelBackendRef {
+  backend_id: string;
+  model_label?: string;
+  model_badge?: string;
+}
+
+export interface LorasResponse {
+  lora_collections: LoraCollection[];
+}
+
+export interface JobBatchItemError {
+  index: number;
+  code: string;
+  message: string;
+}
+
+export type JobBatchRequest =
+  | { job: JobSubmission; repeat: number }
+  | { items: JobSubmission[] };
+
+export interface JobBatchResponse {
+  jobs: Job[];
+  errors: JobBatchItemError[];
+}
+
 export interface ComposerOptions {
   limits: ComposerLimits;
   sizes: SizePresetOption[];
   models: string[];
+  backend_families?: Record<string, ModelBackend>;
   model_backends: Record<string, ModelBackend>;
   workflows: StudioWorkflowDefinition[];
   prompt_styles: PromptStyleOption[];
@@ -878,11 +906,19 @@ export type GenerationData = Record<string, unknown>;
 
 export type StreamState = "connecting" | "live" | "reconnecting" | "offline";
 
+export interface JobEventScope {
+  kind: "comparison" | "workflow" | "edit";
+  id: string;
+}
+
 export interface JobEvent {
   event: JobState | "cancelled" | "cleared";
   job?: Job;
+  scope?: JobEventScope | null;
   cleared?: number;
   comparison_ids?: string[];
+  workflow_run_ids?: string[];
+  edit_session_ids?: string[];
   counts?: JobCounts;
 }
 
@@ -1214,8 +1250,11 @@ export interface ComparisonOptions {
 }
 
 export interface ComparisonsResponse {
-  options: ComparisonOptions;
   runs: ComparisonRunSummary[];
+}
+
+export interface ComparisonOptionsResponse {
+  options: ComparisonOptions;
 }
 
 export interface ComparisonRunResponse {
@@ -1522,9 +1561,6 @@ export interface WorkflowTemplatesResponse {
   version: number;
   templates: WorkflowTemplate[];
   installed_models: string[];
-  model_backends: Record<string, ModelBackend>;
-  sizes: SizePresetOption[];
-  enhancement_presets: ComposerOptions["enhancement"]["presets"];
   /** The most images one template slot may take. */
   max_slot_items: number;
   /** Bounds of a requested output width or height. */

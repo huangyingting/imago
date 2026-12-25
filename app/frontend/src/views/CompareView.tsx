@@ -83,6 +83,8 @@ interface CompareViewProps {
   onNotify: (input: NotificationInput) => void;
   /** Bumps on every job event of a comparison run. */
   jobsVersion?: number;
+  changedRunId?: string | null;
+  streamLive?: boolean;
   focus?: ComparisonFocus | null;
   onFocusHandled?: (token: number) => void;
   onSelectedRunChange?: (runId: string | null) => void;
@@ -92,6 +94,8 @@ interface CompareViewProps {
 function CompareViewComponent({
   onNotify,
   jobsVersion = 0,
+  changedRunId = null,
+  streamLive = false,
   focus,
   onFocusHandled,
   onSelectedRunChange,
@@ -99,7 +103,9 @@ function CompareViewComponent({
   onCloseQueue,
 }: CompareViewProps) {
   const { locale, t } = useI18n();
-  const [options, setOptions] = useState<ComparisonOptions | null>(null);
+  const [options, setOptions] = useState<ComparisonOptions | null>(
+    () => api.cachedComparisonOptions()?.options ?? null,
+  );
   const [runs, setRuns] = useState<ComparisonRunSummary[]>([]);
   const [historyQuery, setHistoryQuery] = useState("");
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
@@ -206,6 +212,8 @@ function CompareViewComponent({
     planner,
     closeSidebar,
     comparisonsVersion: jobsVersion,
+    changedRunId,
+    streamLive,
     detailRefreshVersion,
     focus,
     locale,

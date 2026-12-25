@@ -7,7 +7,7 @@ import logging
 import os
 import threading
 import time
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from copy import deepcopy
 from pathlib import Path
 from typing import Any, Callable
@@ -34,6 +34,7 @@ from .limits import (
     MAX_EDIT_RESOLUTION,
     MIN_EDIT_RESOLUTION,
     ID_PATTERN,
+    MAX_BATCH_JOBS,
     MAX_DECODE_VAE_ID_PARTS,
     MAX_LORA_ID_PARTS,
     MAX_LORA_STRENGTH,
@@ -366,6 +367,7 @@ def composer_limits() -> dict[str, Any]:
         "max_prompt_length": MAX_PROMPT_LENGTH,
         "max_prompt_prefix_length": MAX_PROMPT_PREFIX_LENGTH,
         "max_steps": MAX_SAMPLING_STEPS,
+        "max_batch_jobs": MAX_BATCH_JOBS,
         "max_loras": MAX_LORAS,
         "max_lora_strength": MAX_LORA_STRENGTH,
         "max_visual_relay_prefix_length": visual_relay.MAX_PREFIX_LENGTH,
@@ -522,6 +524,45 @@ def _resolve_model_presets(
     return resolved
 
 
+def backend_family_payload(
+    backend_id: str,
+    *,
+    decode_vaes: list[str] = (),
+    installed_loras: Collection[str] | None = None,
+) -> dict[str, Any]:
+    """The shared descriptor and deployment-resolved capabilities for one
+    backend family, published once per backend ID and referenced by every
+    checkpoint of that family."""
+
+    descriptor = descriptor_for(backend_id)
+    contracts = capabilities_for(backend_id)
+    exact_steps = {
+        contract.exact_steps for contract in contracts.values()
+        if contract.slot == "denoise"
+    }
+    compatible_vaes = (
+        filter_decode_vaes(list(decode_vaes), descriptor.latent_arch)
+        if descriptor.implements("decode_vae") and descriptor.latent_arch
+        else []
+    )
+    payload = {
+        **descriptor.as_json(),
+        "model_presets": _resolve_model_presets(descriptor, installed_loras),
+        "decode_vaes": compatible_vaes,
+        "decode_vae_labels": {
+            name: " · ".join(part for part in parse_checkpoint_display(name) if part)
+            for name in compatible_vaes
+        },
+        "capabilities": list(contracts),
+        "fixed_steps": next(iter(exact_steps)) if len(exact_steps) == 1 else None,
+    }
+    if descriptor.size_presets is not None:
+        payload["sizes"] = megapixel_aspect_ratio_presets(
+            descriptor.size_presets.megapixels, descriptor.size_presets.multiple,
+        )
+    return payload
+
+
 def model_backend_payload(
     model: str,
     backend_id: str,
@@ -535,38 +576,46 @@ def model_backend_payload(
     sizes). The UI never restates these."""
 
     descriptor = descriptor_for(backend_id)
-    contracts = capabilities_for(backend_id)
-    exact_steps = {
-        contract.exact_steps for contract in contracts.values()
-        if contract.slot == "denoise"
-    }
     model_label, model_badge = parse_checkpoint_display(
         model,
         family=descriptor.family,
         declared_name=declared_name,
     )
-    payload = {
-        **descriptor.as_json(),
-        "model_presets": _resolve_model_presets(descriptor, installed_loras),
+    return {
+        **backend_family_payload(
+            backend_id,
+            decode_vaes=decode_vaes,
+            installed_loras=installed_loras,
+        ),
         "model_label": model_label,
         "model_badge": model_badge,
-        "decode_vaes": (
-            compatible_vaes := filter_decode_vaes(list(decode_vaes), descriptor.latent_arch)
-            if descriptor.implements("decode_vae") and descriptor.latent_arch
-            else []
-        ),
-        "decode_vae_labels": {
-            name: " · ".join(part for part in parse_checkpoint_display(name) if part)
-            for name in compatible_vaes
-        },
-        "capabilities": list(contracts),
-        "fixed_steps": next(iter(exact_steps)) if len(exact_steps) == 1 else None,
     }
-    if descriptor.size_presets is not None:
-        payload["sizes"] = megapixel_aspect_ratio_presets(
-            descriptor.size_presets.megapixels, descriptor.size_presets.multiple,
-        )
-    return payload
+
+
+def expand_model_backends(options: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
+    """Expand normalized ``backend_families`` + per-checkpoint
+    ``model_backends`` entries into full per-checkpoint descriptor dicts."""
+    families = options.get("backend_families") or {}
+    entries = options.get("model_backends") or {}
+    expanded: dict[str, dict[str, Any]] = {}
+    for model, entry in entries.items():
+        backend_id = entry.get("backend_id")
+        if isinstance(backend_id, str) and backend_id in families:
+            expanded[model] = {
+                **families[backend_id],
+                "model_label": entry["model_label"],
+                "model_badge": entry["model_badge"],
+            }
+        else:
+            expanded[model] = dict(entry)
+    return expanded
+
+
+def build_lora_collections(cfg: WorkflowConfig) -> dict[str, Any]:
+    """Return the supported public LoRA collections installed for ``cfg``."""
+    return {
+        "lora_collections": available_supported_lora_collections(cfg.model_root),
+    }
 
 
 def _enhancement_presets(cfg: WorkflowConfig) -> list[dict[str, Any]]:
@@ -625,20 +674,28 @@ def _declared_modes() -> tuple[dict[str, list], dict[str, tuple[str, str]], dict
     return modes_by_task, structure_variants, relay_modes
 
 
-def build_composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
+def build_composer_options(
+    cfg: WorkflowConfig,
+    *,
+    lora_collections: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
     """Describe what this deployment can actually offer a composer.
 
     Framings, checkpoints, and adapters are all deployment-specific, so the
     interface reads them from the service rather than hard-coding a list that
-    silently drifts from the installed model library. The identity-edit
-    adapter is withheld: ``resolve_loras`` attaches it on its own whenever edit
-    mode is active and drops any manual copy, so offering it as a style
-    adapter would only invite a selection the pipeline overrides.
+    silently drifts from the installed model library. Per-family backend
+    descriptors are emitted once under ``backend_families`` and referenced by
+    thin per-checkpoint entries in ``model_backends``; public LoRA catalogs
+    are served separately by ``GET /v1/loras``.
     """
-    lora_collections = available_supported_lora_collections(cfg.model_root)
+    resolved_loras = (
+        lora_collections
+        if lora_collections is not None
+        else available_supported_lora_collections(cfg.model_root)
+    )
     installed_loras = frozenset(
         item["path"]
-        for collection in lora_collections
+        for collection in resolved_loras
         for item in collection.get("items", ())
         if isinstance(item.get("path"), str)
     )
@@ -652,24 +709,43 @@ def build_composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
     declared_names = {bundle.model: bundle.name for bundle in declared_bundles()}
     decode_vaes = available_models("vae", cfg.model_root)
     backend_ids = {model: backend_for_model(cfg.model_root, model) for model in diffusion_models}
-    model_backends = {
-        model: model_backend_payload(
-            model,
-            backend_ids[model],
+    backend_families = {
+        backend_id: backend_family_payload(
+            backend_id,
             decode_vaes=decode_vaes,
-            declared_name=declared_names.get(model),
             installed_loras=installed_loras,
         )
-        for model in diffusion_models
+        for backend_id in dict.fromkeys(backend_ids.values())
     }
+    model_entries: dict[str, dict[str, str]] = {}
+    expanded_backends: dict[str, dict[str, Any]] = {}
+    for model in diffusion_models:
+        backend_id = backend_ids[model]
+        family = backend_families[backend_id]
+        model_label, model_badge = parse_checkpoint_display(
+            model,
+            family=family["family"],
+            declared_name=declared_names.get(model),
+        )
+        model_entries[model] = {
+            "backend_id": backend_id,
+            "model_label": model_label,
+            "model_badge": model_badge,
+        }
+        expanded_backends[model] = {
+            **family,
+            "model_label": model_label,
+            "model_badge": model_badge,
+        }
     diffusion_models = sorted(
         diffusion_models,
         key=lambda m: (
-            family_order.get(model_backends[m]["family"], len(family_order)),
-            model_backends[m]["model_label"].casefold(),
+            family_order.get(expanded_backends[m]["family"], len(family_order)),
+            expanded_backends[m]["model_label"].casefold(),
             m.casefold(),
         ),
     )
+    model_entries = {model: model_entries[model] for model in diffusion_models}
     def reference_models(task: str, variant: str = "") -> list[str]:
         """Models whose declared ``task`` reference mode (and variant) this
         deployment can render."""
@@ -709,18 +785,18 @@ def build_composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
     )
     studio_workflows = available_studio_workflows(
         diffusion_models,
-        model_backends,
+        expanded_backends,
         guidance_available=guidance_available,
     )
     return {
         "limits": composer_limits(),
         "sizes": aspect_ratio_presets(),
         "models": diffusion_models,
-        "model_backends": model_backends,
+        "backend_families": backend_families,
+        "model_backends": model_entries,
         "workflows": studio_workflows,
         "prompt_styles": prompt_style_options(),
         "decode_vaes": decode_vaes,
-        "lora_collections": lora_collections,
         "style_reference": {
             "available": style_ref_available,
             "min_images": min((role.min for role in style_roles), default=1),
@@ -779,7 +855,7 @@ def build_composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
             "refinement_models": (refinement_models := [
                 model
                 for model in diffusion_models
-                if "refine" in model_backends[model]["tasks"]
+                if "refine" in expanded_backends[model]["tasks"]
             ]),
             "upscale_models": upscale_models,
             "upscale_model_options": _upscale_model_options(upscale_models),
@@ -788,8 +864,8 @@ def build_composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
             "seedvr2_models": _seedvr2_models(cfg),
             # What some redraw model takes; each model's own lists are in
             # model_backends, and validation holds a redraw to its model's.
-            "samplers": sorted({name for model in refinement_models for name in model_backends[model]["samplers"]}),
-            "schedulers": sorted({name for model in refinement_models for name in model_backends[model]["schedulers"]}),
+            "samplers": sorted({name for model in refinement_models for name in expanded_backends[model]["samplers"]}),
+            "schedulers": sorted({name for model in refinement_models for name in expanded_backends[model]["schedulers"]}),
             "color_match_methods": list(color_match.METHODS),
             "color_corrections": list(COLOR_CORRECTIONS),
             "blend_modes": list(blend.MODES),

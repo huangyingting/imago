@@ -273,3 +273,73 @@ def test_events_endpoint_refuses_more_streams_than_the_ceiling(tmp_path):
         assert body["error"]["code"] == "too_many_streams"
         first.close()
         second.close()
+
+
+def test_events_include_storage_and_job_resource_scope(tmp_path):
+    from imago.workflow_config import WorkflowConfig
+
+    runtime = RuntimeStatus("service")
+    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    config = WorkflowConfig(model_root=str(tmp_path / "models"), loras=[])
+
+    with SubmittedJobQueue(tmp_path / "state") as queue:
+        with HttpApiServer(
+            "127.0.0.1",
+            0,
+            catalog,
+            runtime,
+            submitted_jobs=queue,
+            job_config=config,
+        ) as server:
+            host, port = server.address
+            connection = HTTPConnection(host, port, timeout=10)
+            connection.request("GET", "/v1/events")
+            response = connection.getresponse()
+
+            hello = _read_event(response)
+            greeting = json.loads(hello["data"])
+            assert isinstance(greeting["status"]["storage"], list)
+            assert greeting["status"]["storage"]
+
+            # Plain Studio job omits scope; workspace-scoped subdirs carry kind+id.
+            plain = queue.submit({"prompt": "plain"}, config)
+            ev_plain = json.loads(_read_event(response)["data"])
+            assert ev_plain["job"]["id"] == plain.job_id
+            assert "scope" not in ev_plain
+
+            comp_id = "a" * 32
+            wf_id = "b" * 32
+            edit_id = "c" * 32
+
+            comp = queue.submit_many(
+                [{"prompt": "cmp", "output": {"subdir": f"comparisons/{comp_id}"}}],
+                config,
+                allow_reserved_output=True,
+            )[0]
+            ev_comp = json.loads(_read_event(response)["data"])
+            assert ev_comp["job"]["id"] == comp.job_id
+            assert ev_comp["scope"] == {"kind": "comparison", "id": comp_id}
+
+            wf = queue.submit(
+                {"prompt": "wf", "output": {"subdir": f"workflows/{wf_id}"}},
+                config,
+            )
+            ev_wf = json.loads(_read_event(response)["data"])
+            assert ev_wf["job"]["id"] == wf.job_id
+            assert ev_wf["scope"] == {"kind": "workflow", "id": wf_id}
+
+            edit = queue.submit(
+                {"prompt": "ed", "output": {"subdir": f"edits/{edit_id}"}},
+                config,
+            )
+            ev_edit = json.loads(_read_event(response)["data"])
+            assert ev_edit["job"]["id"] == edit.job_id
+            assert ev_edit["scope"] == {"kind": "edit", "id": edit_id}
+
+            runtime.ready()
+            status_ev = json.loads(_read_event(response)["data"])
+            assert isinstance(status_ev["storage"], list)
+            assert status_ev["storage"]
+
+            connection.close()
+

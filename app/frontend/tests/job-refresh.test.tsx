@@ -57,4 +57,36 @@ describe("job refresh", () => {
     expect(refresh).toHaveBeenCalledTimes(3);
     harness.unmount();
   });
+
+  it("suppresses interval polling while SSE is live and passes refresh source", () => {
+    const sources: Array<"event" | "poll"> = [];
+    const state = { version: 0, live: true };
+    const harness = renderHook(() =>
+      useJobRefresh((source) => sources.push(source), {
+        jobsVersion: state.version,
+        active: true,
+        live: state.live,
+        intervalMs: 1_000,
+      }),
+    );
+
+    act(() => vi.advanceTimersByTime(5_000));
+    expect(sources).toEqual([]);
+
+    state.version = 1;
+    harness.rerender();
+    expect(sources).toEqual(["event"]);
+
+    hidden = true;
+    act(() => document.dispatchEvent(new Event("visibilitychange")));
+    hidden = false;
+    act(() => document.dispatchEvent(new Event("visibilitychange")));
+    expect(sources).toEqual(["event", "poll"]);
+
+    state.live = false;
+    harness.rerender();
+    act(() => vi.advanceTimersByTime(2_000));
+    expect(sources).toEqual(["event", "poll", "poll", "poll"]);
+    harness.unmount();
+  });
 });

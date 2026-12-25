@@ -340,7 +340,10 @@ class ImagoApiClient:
         defaults = self.request_json("GET", "/v1/defaults")
         try:
             model = defaults["params"]["model"]
-            multiple = defaults["options"]["model_backends"][model]["resolution"]["multiple"]
+            options = defaults["options"]
+            entry = options["model_backends"][model]
+            backend = options["backend_families"][entry["backend_id"]]
+            multiple = backend["resolution"]["multiple"]
         except (KeyError, TypeError) as exc:
             raise ImagoApiUnavailable("Imago API returned malformed generation defaults") from exc
         if isinstance(multiple, bool) or not isinstance(multiple, int) or multiple <= 0:

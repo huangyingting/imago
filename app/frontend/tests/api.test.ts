@@ -448,6 +448,78 @@ describe("studio configuration cache", () => {
     expect(serviceText("zh-CN", english)).toBe(chinese);
   });
 
+  it("hydrates normalized backend_families refs in defaults and defaults lora_collections", async () => {
+    invalidateStudioConfiguration();
+    const [model, backend] = Object.entries(MODEL_BACKENDS)[0];
+    const family = structuredClone(backend);
+    delete (family as Partial<typeof family>).model_label;
+    delete (family as Partial<typeof family>).model_badge;
+    stubJson([
+      {
+        options: {
+          backend_families: { [backend.id]: family },
+          model_backends: {
+            [model]: {
+              backend_id: backend.id,
+              model_label: "Custom Finetune",
+              model_badge: "FT",
+            },
+          },
+        },
+      },
+    ]);
+
+    const defaults = await api.defaults();
+    expect(defaults.options.model_backends[model]).toMatchObject({
+      ...backend,
+      model_label: "Custom Finetune",
+      model_badge: "FT",
+    });
+    expect(defaults.options.lora_collections).toEqual([]);
+  });
+
+  it("caches loras and comparison options and sends batch/rename requests", async () => {
+    invalidateStudioConfiguration();
+    const lorasPayload = { lora_collections: [{ id: "styles", label: "Styles", items: [] }] };
+    const optionsPayload = { options: { models: ["m1"], loras: [], scenarios: [] } };
+    const batchPayload = { jobs: [{ id: "job-1" }], errors: [] };
+    const renamedPayload = { session: { id: "sess/1", title: "Sunset" } };
+    const request = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify(lorasPayload), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify(optionsPayload), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify(batchPayload), { status: 202 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify(renamedPayload), { status: 200 }));
+    vi.stubGlobal("fetch", request);
+
+    const loras = await api.currentLoras();
+    expect(loras).toEqual(lorasPayload);
+    expect(api.cachedLoras()).toBe(loras);
+    expect(await api.currentLoras()).toBe(loras);
+
+    const compOpts = await api.currentComparisonOptions();
+    expect(compOpts).toEqual(optionsPayload);
+    expect(api.cachedComparisonOptions()).toBe(compOpts);
+    expect(await api.currentComparisonOptions()).toBe(compOpts);
+
+    const batch = await api.submitJobsBatch({
+      job: { prompt: "hello", seed: 18446744073709551615n } as Parameters<typeof api.submitJob>[0],
+      repeat: 2,
+    });
+    expect(batch.jobs).toHaveLength(1);
+    expect(request.mock.calls[2]?.[0]).toBe("/v1/jobs/batch");
+    expect(request.mock.calls[2]?.[1]).toMatchObject({ method: "POST" });
+    expect(String(request.mock.calls[2]?.[1]?.body)).toContain('"seed":18446744073709551615');
+    expect(String(request.mock.calls[2]?.[1]?.body)).toContain('"repeat":2');
+
+    const renamed = await api.renameEditSession("sess/1", "Sunset");
+    expect(renamed).toEqual(renamedPayload);
+    expect(request.mock.calls[3]?.[0]).toBe("/v1/edit-sessions/sess%2F1");
+    expect(request.mock.calls[3]?.[1]).toMatchObject({
+      method: "PATCH",
+      body: JSON.stringify({ title: "Sunset" }),
+    });
+  });
+
   it("drops cached configuration before recipe mutations", async () => {
     invalidateStudioConfiguration();
     stubJson([

@@ -1,6 +1,7 @@
 import {
   AlertTriangle,
   Brush,
+  Check,
   GitBranch,
   ImagePlus,
   Images,
@@ -8,6 +9,7 @@ import {
   LoaderCircle,
   MessagesSquare,
   PanelLeft,
+  Pencil,
   Plus,
   RotateCcw,
   Send,
@@ -58,6 +60,8 @@ export interface EditLaunch {
 
 interface EditViewProps {
   jobsVersion: number;
+  changedSessionId?: string | null;
+  streamLive?: boolean;
   launch: EditLaunch | null;
   onLaunchHandled: (token: number) => void;
   onOpenGallery: (outputPath: string) => void;
@@ -125,6 +129,8 @@ const QUICK_EDIT_PROMPTS = [
 
 export function EditView({
   jobsVersion,
+  changedSessionId = null,
+  streamLive = false,
   launch,
   onLaunchHandled,
   onOpenGallery,
@@ -178,6 +184,9 @@ export function EditView({
   const [deletingTurnId, setDeletingTurnId] = useState<string | null>(null);
   const [confirmDeleteTurnId, setConfirmDeleteTurnId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [renamingSession, setRenamingSession] = useState(false);
+  const [renameDraft, setRenameDraft] = useState("");
+  const [renamingBusy, setRenamingBusy] = useState(false);
   const [composerError, setComposerError] = useState<string | null>(null);
 
   const [galleryPickerMode, setGalleryPickerMode] = useState<
@@ -189,6 +198,7 @@ export function EditView({
   } | null>(null);
 
   const composerInputRef = useRef<HTMLTextAreaElement | null>(null);
+  const renameInputRef = useRef<HTMLInputElement | null>(null);
   const settingsWrapRef = useRef<HTMLDivElement | null>(null);
   const prevTurnCountRef = useRef<number>(0);
 
@@ -238,6 +248,7 @@ export function EditView({
     setExtraRefs([]);
     setMaskRef(null);
     setMaskPainterOpen(false);
+    setRenamingSession(false);
     setComposerError(null);
     const turns = activeSession.turns ?? [];
     prevTurnCountRef.current = turns.length;
@@ -272,7 +283,10 @@ export function EditView({
     );
   }, [sessions, activeSession]);
 
-  useJobRefresh(refreshSessions, { jobsVersion, active: hasActiveWork, intervalMs: 3_000 });
+  useJobRefresh(
+    (source) => refreshSessions(source === "event" ? changedSessionId : null),
+    { jobsVersion, active: hasActiveWork, intervalMs: 3_000, live: streamLive },
+  );
 
   const startSessionFromPayload = useCallback(
     async (
@@ -530,6 +544,40 @@ export function EditView({
       });
     } finally {
       setDeletingTurnId(null);
+    }
+  };
+
+  const startRenameSession = () => {
+    if (!activeSession) return;
+    setRenameDraft(activeSession.title);
+    setRenamingSession(true);
+    window.requestAnimationFrame(() => {
+      renameInputRef.current?.focus();
+      renameInputRef.current?.select();
+    });
+  };
+
+  const commitRenameSession = async () => {
+    if (!activeSession || renamingBusy) return;
+    const trimmed = renameDraft.trim();
+    if (!trimmed || trimmed === activeSession.title) {
+      setRenamingSession(false);
+      return;
+    }
+    setRenamingBusy(true);
+    try {
+      const response = await api.renameEditSession(activeSession.id, trimmed);
+      upsertSession(response.session);
+      setRenamingSession(false);
+      onNotify({ tone: "success", title: t("Edit session renamed") });
+    } catch (error) {
+      onNotify({
+        tone: "error",
+        title: t("Could not rename edit session"),
+        description: errorMessage(error, locale),
+      });
+    } finally {
+      setRenamingBusy(false);
     }
   };
 
@@ -888,7 +936,67 @@ export function EditView({
               <header className="edit-chat__head">
                 <div className="edit-chat__head-left">
                   <div className="edit-chat__head-meta">
-                    <h2 className="edit-chat__title">{activeSession.title}</h2>
+                    {renamingSession ? (
+                      <form
+                        className="edit-chat__rename-form"
+                        onSubmit={(event) => {
+                          event.preventDefault();
+                          void commitRenameSession();
+                        }}
+                      >
+                        <input
+                          ref={renameInputRef}
+                          type="text"
+                          className="edit-chat__rename-input"
+                          aria-label={t("Session title")}
+                          value={renameDraft}
+                          maxLength={80}
+                          disabled={renamingBusy}
+                          onChange={(event) => setRenameDraft(event.target.value)}
+                          onKeyDown={(event) => {
+                            if (event.key === "Escape") {
+                              event.preventDefault();
+                              setRenamingSession(false);
+                            }
+                          }}
+                        />
+                        <Tooltip label={t("Save")} placement="bottom">
+                          <button
+                            type="submit"
+                            className="icon-button icon-button--quiet edit-chat__rename-btn"
+                            aria-label={t("Save")}
+                            disabled={renamingBusy || !renameDraft.trim()}
+                          >
+                            <Check size={14} aria-hidden="true" />
+                          </button>
+                        </Tooltip>
+                        <Tooltip label={t("Cancel")} placement="bottom">
+                          <button
+                            type="button"
+                            className="icon-button icon-button--quiet edit-chat__rename-btn"
+                            aria-label={t("Cancel")}
+                            disabled={renamingBusy}
+                            onClick={() => setRenamingSession(false)}
+                          >
+                            <X size={14} aria-hidden="true" />
+                          </button>
+                        </Tooltip>
+                      </form>
+                    ) : (
+                      <div className="edit-chat__title-row">
+                        <h2 className="edit-chat__title">{activeSession.title}</h2>
+                        <Tooltip label={t("Rename session")} placement="bottom">
+                          <button
+                            type="button"
+                            className="icon-button icon-button--quiet edit-chat__rename-btn"
+                            aria-label={t("Rename session")}
+                            onClick={startRenameSession}
+                          >
+                            <Pencil size={13} aria-hidden="true" />
+                          </button>
+                        </Tooltip>
+                      </div>
+                    )}
                     <span className="edit-chat__subtitle">
                       {modelDisplayName(
                         selectedModel || activeSession.model,

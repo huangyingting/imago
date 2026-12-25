@@ -1,9 +1,9 @@
 import type {  Dispatch, FormEvent, RefObject, SetStateAction } from "react";
 import type { NotificationInput } from "../../../hooks/useNotifications";
 import type { Locale } from "../../../i18n";
-import { api, errorMessage } from "../../../lib/api";
+import { ApiError, api, errorMessage } from "../../../lib/api";
 import { referenceMode, type GenerationErrors, type VisualGuidanceSource } from "../../../lib/generation";
-import type { ComposerLimits, IdentityReference, Job, ModelBackend, PromptStyleOption } from "../../../types/api";
+import type { ComposerLimits, IdentityReference, Job, JobBatchItemError, ModelBackend, PromptStyleOption } from "../../../types/api";
 import { planPromptQueue } from "../domain/promptQueue";
 import type { StudioSettingsGroup } from "../domain/sections";
 import type { StudioForm } from "./studioForm";
@@ -244,22 +244,45 @@ export function useStudioSubmission({
       return;
     }
     setSubmitting(true);
+    const preparePayload = (payload: (typeof nextPlan.payloads)[number]) =>
+      asDraft ? { ...payload, draft: true, enhancement: undefined } : payload;
+
+    const extractBatchErrors = (error: unknown): JobBatchItemError[] | null => {
+      if (!(error instanceof ApiError) || !error.payload || typeof error.payload !== "object") {
+        return null;
+      }
+      const raw = (error.payload as { errors?: unknown }).errors;
+      if (!Array.isArray(raw)) return null;
+      return raw.filter(
+        (item): item is JobBatchItemError =>
+          Boolean(item) &&
+          typeof item === "object" &&
+          typeof (item as JobBatchItemError).index === "number" &&
+          typeof (item as JobBatchItemError).message === "string",
+      );
+    };
+
     if (!splitLines) {
       let queuedCount = 0;
       try {
-        const basePayload = nextPlan.payloads[0];
+        const basePayload = preparePayload(nextPlan.payloads[0]);
         const count = removingBackground ? 1 : repeatCount;
         let lastJob: Job | null = null;
-        for (let index = 0; index < count; index += 1) {
-          const itemPayload = count > 1 && basePayload.params
-            ? { ...basePayload, params: { ...basePayload.params, seed: "random" as const } }
-            : basePayload;
-          const response = await api.submitJob(
-            asDraft ? { ...itemPayload, draft: true, enhancement: undefined } : itemPayload,
-          );
+        if (count === 1) {
+          const response = await api.submitJob(basePayload);
           queuedCount += 1;
           lastJob = response.job;
           onAccepted(response.job);
+        } else {
+          const batchJob = basePayload.params
+            ? { ...basePayload, params: { ...basePayload.params, seed: "random" as const } }
+            : basePayload;
+          const response = await api.submitJobsBatch({ job: batchJob, repeat: count });
+          for (const job of response.jobs) {
+            queuedCount += 1;
+            lastJob = job;
+            onAccepted(job);
+          }
         }
         onNotify({
           key: count === 1 && lastJob ? `job:${lastJob.id}` : undefined,
@@ -289,16 +312,63 @@ export function useStudioSubmission({
 
     const failures: Array<{ line: number; error: unknown }> = [];
     let queued = 0;
-    for (const [index, payload] of nextPlan.payloads.entries()) {
+    const preparedPayloads = nextPlan.payloads.map(preparePayload);
+    if (preparedPayloads.length === 1) {
       try {
-        const response = await api.submitJob(asDraft ? {...payload, draft:true, enhancement:undefined} : payload);
+        const response = await api.submitJob(preparedPayloads[0]);
         queued += 1;
         onAccepted(response.job);
       } catch (error) {
         failures.push({
-          line: nextPlan.sourceLines[index] ?? index + 1,
+          line: nextPlan.sourceLines[0] ?? 1,
           error,
         });
+      }
+    } else {
+      const maxBatch = Math.max(1, limits?.max_batch_jobs ?? 100);
+      for (let offset = 0; offset < preparedPayloads.length; offset += maxBatch) {
+        const chunk = preparedPayloads.slice(offset, offset + maxBatch);
+        try {
+          const response = await api.submitJobsBatch({ items: chunk });
+          for (const job of response.jobs) {
+            queued += 1;
+            onAccepted(job);
+          }
+          for (const itemError of response.errors ?? []) {
+            const globalIndex = offset + itemError.index;
+            failures.push({
+              line: nextPlan.sourceLines[globalIndex] ?? globalIndex + 1,
+              error: new ApiError(itemError.message, {
+                status: 400,
+                code: itemError.code,
+                payload: itemError,
+              }),
+            });
+          }
+        } catch (error) {
+          const batchErrors = extractBatchErrors(error);
+          if (batchErrors && batchErrors.length > 0) {
+            for (const itemError of batchErrors) {
+              const globalIndex = offset + itemError.index;
+              failures.push({
+                line: nextPlan.sourceLines[globalIndex] ?? globalIndex + 1,
+                error: new ApiError(itemError.message, {
+                  status: 400,
+                  code: itemError.code,
+                  payload: itemError,
+                }),
+              });
+            }
+          } else {
+            for (let index = 0; index < chunk.length; index += 1) {
+              const globalIndex = offset + index;
+              failures.push({
+                line: nextPlan.sourceLines[globalIndex] ?? globalIndex + 1,
+                error,
+              });
+            }
+          }
+        }
       }
     }
     if (failures.length === 0) {

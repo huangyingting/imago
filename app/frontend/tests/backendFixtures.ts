@@ -63,7 +63,8 @@ export function checkpointBackends(backends: Record<string, ModelBackend>): Reco
  * ``overrides`` for what a test installs. */
 export function composerOptions(overrides: Partial<ComposerOptions> = {}): ComposerOptions {
   return {
-    ...(structuredClone(options) as unknown as Omit<ComposerOptions, "limits">),
+    ...(structuredClone(options) as unknown as Omit<ComposerOptions, "limits" | "lora_collections">),
+    lora_collections: [],
     limits: COMPOSER_LIMITS,
     ...overrides,
   };

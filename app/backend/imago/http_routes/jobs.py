@@ -8,7 +8,12 @@ from typing import Any
 from ..image_catalog import DEFAULT_PAGE_SIZE, InvalidImageRequest
 from ..jobs import promotion_request
 from ..job_requests import InvalidJobRequest
-from ..output_paths import comparison_run_id_from_subdir
+from ..limits import MAX_BATCH_JOBS
+from ..output_paths import (
+    comparison_run_id_from_subdir,
+    edit_session_id_from_subdir,
+    workflow_run_id_from_subdir,
+)
 from ..planning import resolve_execution_plan
 
 
@@ -92,6 +97,111 @@ class JobRoutes:
             {"job": job.as_json()},
         )
 
+    def _post_jobs_batch(self, payload: Any) -> None:
+        if not isinstance(payload, dict):
+            raise InvalidJobRequest("request body must be a JSON object")
+        has_job = "job" in payload or "repeat" in payload
+        has_items = "items" in payload
+        if has_job and has_items:
+            raise InvalidJobRequest(
+                "batch request must supply either job/repeat or items, not both"
+            )
+        if has_job:
+            unknown = set(payload) - {"job", "repeat"}
+            if unknown:
+                raise InvalidJobRequest(
+                    f"unknown batch field: {sorted(unknown)[0]}"
+                )
+            job_payload = payload.get("job")
+            if not isinstance(job_payload, dict):
+                raise InvalidJobRequest("job must be a JSON object")
+            repeat = payload.get("repeat", 1)
+            if (
+                isinstance(repeat, bool)
+                or not isinstance(repeat, int)
+                or repeat < 1
+                or repeat > MAX_BATCH_JOBS
+            ):
+                raise InvalidJobRequest(
+                    f"repeat must be an integer between 1 and {MAX_BATCH_JOBS}"
+                )
+            if repeat > 1 and isinstance(job_payload.get("params"), dict):
+                job_payload = {
+                    **job_payload,
+                    "params": {**job_payload["params"], "seed": "random"},
+                }
+            elif repeat > 1 and "params" not in job_payload:
+                job_payload = {**job_payload, "params": {"seed": "random"}}
+            requests: list[object] = [job_payload for _ in range(repeat)]
+            allow_partial = False
+        elif has_items:
+            unknown = set(payload) - {"items"}
+            if unknown:
+                raise InvalidJobRequest(
+                    f"unknown batch field: {sorted(unknown)[0]}"
+                )
+            items = payload.get("items")
+            if not isinstance(items, list) or not items:
+                raise InvalidJobRequest("items must be a non-empty list")
+            if len(items) > MAX_BATCH_JOBS:
+                raise InvalidJobRequest(
+                    f"at most {MAX_BATCH_JOBS} items may be submitted in one batch"
+                )
+            requests = items
+            allow_partial = True
+        else:
+            raise InvalidJobRequest("batch request must supply job or items")
+
+        references_used = any(
+            isinstance(item, dict) and item.get("references") is not None
+            for item in requests
+        )
+        guard, resolver = self._submission_context(references_used)
+        with self.api._defaults_lock, guard:
+            default_output = (
+                self.recipes.default_output()
+                if self.job_config is not None
+                else None
+            )
+            jobs, errors = self.submitted_jobs.submit_batch(
+                requests,
+                self.job_config,
+                resolver,
+                (
+                    (
+                        default_output["subdir"],
+                        default_output.get("format"),
+                    )
+                    if default_output is not None
+                    else None
+                ),
+                allow_partial=allow_partial,
+            )
+        if not jobs:
+            self._json(
+                HTTPStatus.BAD_REQUEST,
+                {
+                    "error": {
+                        "code": "invalid_job",
+                        "message": (
+                            errors[0]["message"]
+                            if errors
+                            else "no valid jobs in batch"
+                        ),
+                    },
+                    "jobs": [],
+                    "errors": errors,
+                },
+            )
+            return
+        self._json(
+            HTTPStatus.ACCEPTED,
+            {
+                "jobs": [job.as_json() for job in jobs],
+                "errors": errors,
+            },
+        )
+
     def _post_promote(self, parts: Any, payload: Any) -> None:
         if not isinstance(payload, dict) or set(payload) - {"enhancement"}:
             raise InvalidJobRequest("promotion accepts only enhancement")
@@ -173,6 +283,30 @@ class JobRoutes:
                     is not None
                 }
             )
+            workflow_run_ids = sorted(
+                {
+                    run_id
+                    for job in cancelled
+                    if (
+                        run_id := workflow_run_id_from_subdir(
+                            job.output_subdir
+                        )
+                    )
+                    is not None
+                }
+            )
+            edit_session_ids = sorted(
+                {
+                    session_id
+                    for job in cancelled
+                    if (
+                        session_id := edit_session_id_from_subdir(
+                            job.output_subdir
+                        )
+                    )
+                    is not None
+                }
+            )
             self.events.publish(
                 "jobs",
                 {
@@ -180,6 +314,8 @@ class JobRoutes:
                     "cleared": cleared,
                     "counts": counts,
                     "comparison_ids": comparison_ids,
+                    "workflow_run_ids": workflow_run_ids,
+                    "edit_session_ids": edit_session_ids,
                 },
             )
             self.api._prune_comparison_runs()

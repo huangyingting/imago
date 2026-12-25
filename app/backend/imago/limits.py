@@ -17,6 +17,8 @@ MAX_SAMPLING_STEPS = 100
 #: Images one render may produce together from one prompt (seeds seed ..
 #: seed + n - 1).
 MAX_BATCH_SIZE = 8
+#: Jobs one ``POST /v1/jobs/batch`` request may enqueue at once.
+MAX_BATCH_JOBS = 100
 #: LoRAs one render, or its refine pass, may apply, and the largest absolute
 #: strength of each.
 MAX_LORAS = 16

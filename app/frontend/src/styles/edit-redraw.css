@@ -1712,6 +1712,13 @@
   border-bottom: 1px solid var(--line);
 }
 
+.edit-chat__title-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
 .edit-chat__title {
   margin: 0;
   font-size: var(--step-1);
@@ -1719,6 +1726,42 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.edit-chat__rename-btn {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  color: var(--muted);
+}
+
+.edit-chat__rename-btn:hover {
+  color: var(--ink);
+}
+
+.edit-chat__rename-form {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.edit-chat__rename-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 26px;
+  padding: 2px 8px;
+  border: 1px solid var(--accent-line);
+  border-radius: var(--radius-sm);
+  background: var(--control-surface);
+  color: var(--ink);
+  font-size: var(--step-1);
+  font-weight: var(--weight-semibold);
+}
+
+.edit-chat__rename-input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 .edit-chat__subtitle {

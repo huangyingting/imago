@@ -5,6 +5,7 @@ from __future__ import annotations
 from http import HTTPStatus
 from typing import Any
 
+from ..composer_options import expand_model_backends
 from ..image_catalog import ImageNotFoundError, InvalidImageRequest
 from ..identity_references import InvalidIdentityReference
 from ..jobs import JobNotFoundError
@@ -118,17 +119,11 @@ class WorkflowRoutes:
         snapshot = None
         installed_models: list[str] = []
         model_backends: dict[str, Any] = {}
-        sizes: list[dict[str, Any]] = []
-        enhancement_presets: list[dict[str, Any]] = []
         if self.job_config is not None:
             snapshot = self.api.config_snapshot()
             options = self.api._composer_options_for(snapshot)
             installed_models = list(options.get("models") or ())
-            model_backends = dict(options.get("model_backends") or {})
-            sizes = list(options.get("sizes") or ())
-            enhancement_presets = list(
-                (options.get("enhancement") or {}).get("presets") or ()
-            )
+            model_backends = expand_model_backends(options)
         self._json(
             HTTPStatus.OK,
             {
@@ -143,11 +138,9 @@ class WorkflowRoutes:
                     for template in templates
                 ],
                 "installed_models": installed_models,
-                "model_backends": model_backends,
-                "sizes": sizes,
-                "enhancement_presets": enhancement_presets,
                 **catalog_vocabulary(),
             },
+            revalidate=True,
         )
 
     def _post_workflow_templates(self, payload: Any) -> None:
@@ -331,7 +324,7 @@ class WorkflowRoutes:
             payload,
             self.workflow_templates,
             base_config,
-            self.api._composer_options_for(base_config)["model_backends"],
+            expand_model_backends(self.api._composer_options_for(base_config)),
         )
         self._json(HTTPStatus.OK, {"preview": preview})
 
@@ -343,7 +336,7 @@ class WorkflowRoutes:
                 payload,
                 self.workflow_templates,
                 base_config,
-                self.api._composer_options_for(base_config)["model_backends"],
+                expand_model_backends(self.api._composer_options_for(base_config)),
             )
             run, _jobs = self.workflow_runs.submit(
                 self.submitted_jobs, requests, base_config,

@@ -34,6 +34,8 @@ export interface UseComparisonNavigationInputs {
   closeSidebar: (restoreFocus?: boolean) => void;
   /** Bumps on every job event of a comparison run (from the event stream). */
   comparisonsVersion: number;
+  changedRunId?: string | null;
+  streamLive?: boolean;
   detailRefreshVersion: number;
   focus: ComparisonFocus | null | undefined;
   locale: Locale;
@@ -70,6 +72,8 @@ export function useComparisonNavigation({
   planner,
   closeSidebar,
   comparisonsVersion,
+  changedRunId = null,
+  streamLive = false,
   detailRefreshVersion,
   focus,
   locale,
@@ -196,10 +200,20 @@ export function useComparisonNavigation({
     onFocusHandled?.(focus.token);
   }, [closeSidebar, focus, onFocusHandled, selectRun]);
 
+  const optionsLoadedRef = useRef(options !== null);
+  optionsLoadedRef.current = options !== null;
+
   const loadIndex = useCallback(
     async (signal?: AbortSignal) => {
-      const response = await api.comparisons(signal);
-      setOptions(response.options);
+      const [response, optionsResponse] = await Promise.all([
+        api.comparisons(signal),
+        optionsLoadedRef.current
+          ? Promise.resolve(null)
+          : api.currentComparisonOptions(signal),
+      ]);
+      if (optionsResponse) {
+        setOptions(optionsResponse.options);
+      }
       setRuns(response.runs);
       const current = selectedRunIdRef.current;
       selectRun(
@@ -369,11 +383,20 @@ export function useComparisonNavigation({
   }, [detailRefreshVersion, loadRun, selectedRunId]);
 
   useJobRefresh(
-    () => {
+    (source) => {
       const request = runRequestRef.current;
-      if (request) loadRun(request.runId);
+      if (!request) return;
+      if (source === "event" && changedRunId && changedRunId !== request.runId) {
+        return;
+      }
+      loadRun(request.runId);
     },
-    { jobsVersion: comparisonsVersion, active: runActive, intervalMs: ACTIVE_POLL_MS },
+    {
+      jobsVersion: comparisonsVersion,
+      active: runActive,
+      intervalMs: ACTIVE_POLL_MS,
+      live: streamLive,
+    },
   );
 
   return {

@@ -1,4 +1,5 @@
 {
+  "backend_families": {},
   "decode_vaes": [],
   "enhancement": {
     "blend_modes": [
@@ -590,7 +591,6 @@
     "upscale_model_options": [],
     "upscale_models": []
   },
-  "lora_collections": [],
   "model_backends": {},
   "models": [],
   "prompt_styles": [
