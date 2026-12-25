@@ -14,6 +14,8 @@ import {
 import { useEffect, useMemo, useState } from "react";
 
 import { ImageDetailDrawer } from "../../../components/LazyImageDetailDrawer";
+import { Select } from "../../../components/Select";
+import { Tooltip } from "../../../components/Tooltip";
 import { serviceLabel, useI18n } from "../../../i18n";
 import { api, errorMessage } from "../../../lib/api";
 import { formatDate } from "../../../lib/format";
@@ -409,16 +411,17 @@ export function WorkflowRunMonitor({
             placeholder={t("Filter runs…")}
             aria-label={t("Filter runs…")}
           />
-          <button
-            type="button"
-            className="icon-button"
-            title={t("Refresh runs")}
-            aria-label={t("Refresh runs")}
-            onClick={onRefresh}
-            disabled={loadingRuns}
-          >
-            <RefreshCw size={15} aria-hidden="true" />
-          </button>
+          <Tooltip label={t("Refresh runs")} placement="bottom">
+            <button
+              type="button"
+              className="icon-button"
+              aria-label={t("Refresh runs")}
+              onClick={onRefresh}
+              disabled={loadingRuns}
+            >
+              <RefreshCw size={15} aria-hidden="true" />
+            </button>
+          </Tooltip>
         </div>
 
         {filteredRuns.length === 0 ? (
@@ -596,15 +599,16 @@ export function WorkflowRunMonitor({
                     {t("Confirm delete")}
                   </button>
                 ) : (
-                  <button
-                    type="button"
-                    className="icon-button"
-                    title={t("Delete run")}
-                    aria-label={t("Delete run")}
-                    onClick={() => setConfirmDeleteId(activeRun.id)}
-                  >
-                    <Trash2 size={15} aria-hidden="true" />
-                  </button>
+                  <Tooltip label={t("Delete run")} placement="bottom">
+                    <button
+                      type="button"
+                      className="icon-button"
+                      aria-label={t("Delete run")}
+                      onClick={() => setConfirmDeleteId(activeRun.id)}
+                    >
+                      <Trash2 size={15} aria-hidden="true" />
+                    </button>
+                  </Tooltip>
                 )}
               </div>
             </header>
@@ -662,19 +666,20 @@ export function WorkflowRunMonitor({
                   </span>
                 </div>
                 <div className="workflow-promote-bar__controls">
-                  <select
-                    aria-label={t("Refinish pipeline")}
+                  <Select
+                    compact
+                    ariaLabel={t("Refinish pipeline")}
                     value={promotePreset}
                     disabled={busyKey === "promote"}
-                    onChange={(event) => setPromotePreset(event.target.value)}
-                  >
-                    <option value="default">{t("Default 4K")}</option>
-                    {enhancementPresets.map((preset) => (
-                      <option key={preset.id} value={preset.id}>
-                        {serviceLabel(preset.label, locale, t)}
-                      </option>
-                    ))}
-                  </select>
+                    options={[
+                      { value: "default", label: t("Default 4K") },
+                      ...enhancementPresets.map((preset) => ({
+                        value: preset.id,
+                        label: serviceLabel(preset.label, locale, t),
+                      })),
+                    ]}
+                    onChange={setPromotePreset}
+                  />
                   <button
                     type="button"
                     className="button button--primary button--small"
@@ -740,18 +745,17 @@ export function WorkflowRunMonitor({
                 </div>
                 {chainTargets.length > 0 && (
                   <div className="workflow-chain-bar__controls">
-                    <select
-                      aria-label={t("Next workflow template")}
+                    <Select
+                      compact
+                      ariaLabel={t("Next workflow template")}
                       value={chainTargetId}
-                      onChange={(event) => setChainTargetId(event.target.value)}
                       disabled={busyKey === "chain"}
-                    >
-                      {chainTargets.map((tpl) => (
-                        <option key={tpl.id} value={tpl.id}>
-                          {templateTitle(tpl, locale)}
-                        </option>
-                      ))}
-                    </select>
+                      options={chainTargets.map((tpl) => ({
+                        value: tpl.id,
+                        label: templateTitle(tpl, locale),
+                      }))}
+                      onChange={setChainTargetId}
+                    />
                     <button
                       type="button"
                       className="button button--primary button--small"
@@ -845,12 +849,13 @@ export function WorkflowRunMonitor({
                         </div>
                       )}
                       {item.source_reference_id && (
-                        <img
-                          className="workflow-output-card__source-pip"
-                          src={referenceThumbnailUrl(item.source_reference_id)}
-                          alt={t("Source photo")}
-                          title={t("Source photo")}
-                        />
+                        <Tooltip label={t("Source photo")} placement="top">
+                          <img
+                            className="workflow-output-card__source-pip"
+                            src={referenceThumbnailUrl(item.source_reference_id)}
+                            alt={t("Source photo")}
+                          />
+                        </Tooltip>
                       )}
                     </div>
 
@@ -966,17 +971,18 @@ export function WorkflowRunMonitor({
                           </button>
                         )}
                         {onOpenChatEdit && primaryOutput?.image?.id && (
-                          <button
-                            type="button"
-                            className="icon-button"
-                            title={t("Chat edit")}
-                            aria-label={t("Chat edit")}
-                            onClick={() =>
-                              onOpenChatEdit(primaryOutput.image!.id)
-                            }
-                          >
-                            <MessagesSquare size={13} aria-hidden="true" />
-                          </button>
+                          <Tooltip label={t("Chat edit")} placement="top">
+                            <button
+                              type="button"
+                              className="icon-button"
+                              aria-label={t("Chat edit")}
+                              onClick={() =>
+                                onOpenChatEdit(primaryOutput.image!.id)
+                              }
+                            >
+                              <MessagesSquare size={13} aria-hidden="true" />
+                            </button>
+                          </Tooltip>
                         )}
                         <button
                           type="button"
@@ -987,29 +993,31 @@ export function WorkflowRunMonitor({
                           <RotateCcw size={13} aria-hidden="true" />
                           <span>{retrying ? t("Retrying…") : t("Retry")}</span>
                         </button>
-                        <button
-                          type="button"
-                          className="icon-button"
-                          title={t("Edit prompt & retry")}
-                          aria-label={t("Edit prompt & retry")}
-                          disabled={retrying || item.state === "running"}
-                          onClick={() => {
-                            setEditingIndex(item.index);
-                            setEditingPrompt(item.prompt);
-                          }}
-                        >
-                          <Pencil size={13} aria-hidden="true" />
-                        </button>
-                        {primaryOutput && (
+                        <Tooltip label={t("Edit prompt & retry")} placement="top">
                           <button
                             type="button"
                             className="icon-button"
-                            title={t("Open in Gallery")}
-                            aria-label={t("Open in Gallery")}
-                            onClick={() => onOpenGallery(primaryOutput.path)}
+                            aria-label={t("Edit prompt & retry")}
+                            disabled={retrying || item.state === "running"}
+                            onClick={() => {
+                              setEditingIndex(item.index);
+                              setEditingPrompt(item.prompt);
+                            }}
                           >
-                            <ExternalLink size={13} aria-hidden="true" />
+                            <Pencil size={13} aria-hidden="true" />
                           </button>
+                        </Tooltip>
+                        {primaryOutput && (
+                          <Tooltip label={t("Open in Gallery")} placement="top">
+                            <button
+                              type="button"
+                              className="icon-button"
+                              aria-label={t("Open in Gallery")}
+                              onClick={() => onOpenGallery(primaryOutput.path)}
+                            >
+                              <ExternalLink size={13} aria-hidden="true" />
+                            </button>
+                          </Tooltip>
                         )}
                         {fullUrl && (
                           <a

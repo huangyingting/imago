@@ -185,4 +185,20 @@ describe("Tooltip", () => {
     bounds.mockRestore();
     viewport.mockRestore();
   });
+
+  it("never renders an empty tooltip bubble when label is blank", async () => {
+    const view = render(
+      <Tooltip label="   " delay={0}>
+        <button type="button">Silent</button>
+      </Tooltip>,
+    );
+    const button = view.container.querySelector("button")!;
+
+    await view.act(() => {
+      button.dispatchEvent(new Event("pointerover", { bubbles: true }));
+      button.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+    });
+    expect(bubbles()).toHaveLength(0);
+    view.unmount();
+  });
 });

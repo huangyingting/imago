@@ -2,6 +2,7 @@ import { AlertTriangle, Info } from "lucide-react";
 
 import { useI18n, type Translate } from "../i18n";
 import type { ImageQualityReport, ImageQualityWarning } from "../types/api";
+import { Tooltip } from "./Tooltip";
 
 function localizedWarning(
   warning: ImageQualityWarning,
@@ -104,10 +105,12 @@ function localizedWarning(
 export function ImageQualityNotice({
   quality,
   compact = false,
+  badge = false,
   label,
 }: {
   quality?: ImageQualityReport | null;
   compact?: boolean;
+  badge?: boolean;
   label?: string;
 }) {
   const { t } = useI18n();
@@ -123,6 +126,46 @@ export function ImageQualityNotice({
         ? "caution"
         : "info";
 
+  const summaryTitle =
+    tone === "poor"
+      ? t("Image quality needs attention")
+      : tone === "caution"
+        ? t("Image quality tip")
+        : t("Input note");
+
+  if (badge) {
+    const entries = quality.warnings.map((warning) => localizedWarning(warning, t));
+    const tooltipContent = (
+      <span className="quality-badge__tooltip">
+        {entries.map((entry, idx) => (
+          <span key={idx} className="quality-badge__tooltip-item">
+            <strong>{entry.title}</strong>
+            {entry.tip ? ` — ${entry.tip}` : ""}
+          </span>
+        ))}
+      </span>
+    );
+    const accessibleDetail = entries
+      .map((entry) => (entry.tip ? `${entry.title} — ${entry.tip}` : entry.title))
+      .join(" ");
+    return (
+      <Tooltip label={tooltipContent} placement="bottom" openOnClick>
+        <button
+          type="button"
+          className={`quality-badge quality-badge--${tone}`}
+          aria-label={`${label ? `${label}: ` : ""}${accessibleDetail}`}
+        >
+          {tone === "info" ? (
+            <Info size={13} aria-hidden="true" />
+          ) : (
+            <AlertTriangle size={13} aria-hidden="true" />
+          )}
+          <span>{label ? `${label} · ${summaryTitle}` : summaryTitle}</span>
+        </button>
+      </Tooltip>
+    );
+  }
+
   return (
     <div
       className={`quality-notice quality-notice--${tone} ${compact ? "quality-notice--compact" : ""}`}
@@ -137,11 +180,7 @@ export function ImageQualityNotice({
         )}
         <span className="quality-notice__summary">
           {label ? `${label} · ` : ""}
-          {tone === "poor"
-            ? t("Image quality needs attention")
-            : tone === "caution"
-              ? t("Image quality tip")
-              : t("Input note")}
+          {summaryTitle}
         </span>
         {quality.metrics && (
           <span className="quality-notice__dims">

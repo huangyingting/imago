@@ -2,6 +2,7 @@ import { Plus, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
 import { Modal } from "../../../components/Modal";
+import { Select } from "../../../components/Select";
 import { serviceLabel, useI18n } from "../../../i18n";
 import type {
   ModelBackend,
@@ -599,21 +600,19 @@ export function TemplateEditorModal({
               />
             </label>
 
-            <label className="workflow-field">
+            <div className="workflow-field">
               <span>{t("Category")}</span>
-              <select
+              <Select
+                compact
+                ariaLabel={t("Category")}
                 value={category}
-                onChange={(event) =>
-                  setCategory(event.target.value as WorkflowTemplateCategory)
-                }
-              >
-                {categories.map((cat) => (
-                  <option key={cat.id} value={cat.id}>
-                    {serviceLabel(cat.label, locale, t)}
-                  </option>
-                ))}
-              </select>
-            </label>
+                options={categories.map((cat) => ({
+                  value: cat.id,
+                  label: serviceLabel(cat.label, locale, t),
+                }))}
+                onChange={(next) => setCategory(next as WorkflowTemplateCategory)}
+              />
+            </div>
           </div>
 
           <label className="workflow-field">
@@ -627,37 +626,49 @@ export function TemplateEditorModal({
           </label>
 
           <div className="workflow-editor__grid">
-            <label className="workflow-field">
+            <div className="workflow-field">
               <span>{t("Execution mode")}</span>
-              <select
+              <Select
+                compact
+                ariaLabel={t("Execution mode")}
                 value={executionMode}
-                onChange={(event) =>
-                  handleModeChange(event.target.value as WorkflowExecutionMode)
+                options={[
+                  {
+                    value: "fanout",
+                    label: t("Shot list (1 input set → N shots)"),
+                  },
+                  {
+                    value: "per_image",
+                    label: t("Per photo (N photos → N jobs)"),
+                  },
+                  {
+                    value: "prompt_file",
+                    label: t("Prompt file + shared references"),
+                  },
+                ]}
+                onChange={(next) =>
+                  handleModeChange(next as WorkflowExecutionMode)
                 }
-              >
-                <option value="fanout">{t("Shot list (1 input set → N shots)")}</option>
-                <option value="per_image">{t("Per photo (N photos → N jobs)")}</option>
-                <option value="prompt_file">{t("Prompt file + shared references")}</option>
-              </select>
-            </label>
+              />
+            </div>
 
-            <label className="workflow-field">
+            <div className="workflow-field">
               <span>{t("Reference mode")}</span>
-              <select
+              <Select
+                compact
+                ariaLabel={t("Reference mode")}
                 value={referenceMode}
-                onChange={(event) => setReferenceMode(event.target.value)}
-              >
-                {discoveredModes.length > 0 ? (
-                  discoveredModes.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.label} ({item.id})
-                    </option>
-                  ))
-                ) : (
-                  <option value={referenceMode}>{referenceMode}</option>
-                )}
-              </select>
-            </label>
+                options={
+                  discoveredModes.length > 0
+                    ? discoveredModes.map((item) => ({
+                        value: item.id,
+                        label: `${item.label} (${item.id})`,
+                      }))
+                    : [{ value: referenceMode, label: referenceMode }]
+                }
+                onChange={setReferenceMode}
+              />
+            </div>
           </div>
 
           <section className="workflow-editor__section">
@@ -721,25 +732,25 @@ export function TemplateEditorModal({
                         }
                       />
                     </label>
-                    <label className="workflow-field">
+                    <div className="workflow-field">
                       <span>{t("Role")}</span>
-                      <select
+                      <Select
+                        compact
+                        ariaLabel={t("Role")}
                         value={slot.role}
-                        onChange={(event) =>
+                        options={roleChoices.map((role) => ({
+                          value: role,
+                          label: role,
+                        }))}
+                        onChange={(next) =>
                           setSlots((prev) =>
                             prev.map((item, i) =>
-                              i === index ? { ...item, role: event.target.value } : item,
+                              i === index ? { ...item, role: next } : item,
                             ),
                           )
                         }
-                      >
-                        {roleChoices.map((role) => (
-                          <option key={role} value={role}>
-                            {role}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
+                      />
+                    </div>
                   </div>
                   <div className="workflow-editor__slot-flags">
                     <label className="workflow-check">
@@ -887,28 +898,30 @@ export function TemplateEditorModal({
                           }
                         />
                       </label>
-                      <label className="workflow-field">
+                      <div className="workflow-field">
                         <span>{t("Input type")}</span>
-                        <select
+                        <Select
+                          compact
+                          ariaLabel={t("Input type")}
                           value={variable.kind}
-                          onChange={(event) =>
+                          options={[
+                            { value: "text", label: t("Text") },
+                            { value: "select", label: t("Choice list") },
+                          ]}
+                          onChange={(next) =>
                             setVariables((prev) =>
                               prev.map((item, i) =>
                                 i === index
                                   ? {
                                       ...item,
-                                      kind: event.target
-                                        .value as WorkflowVariableKind,
+                                      kind: next as WorkflowVariableKind,
                                     }
                                   : item,
                               ),
                             )
                           }
-                        >
-                          <option value="text">{t("Text")}</option>
-                          <option value="select">{t("Choice list")}</option>
-                        </select>
-                      </label>
+                        />
+                      </div>
                     </div>
                     <div className="workflow-editor__grid">
                       <label className="workflow-field">
@@ -1140,23 +1153,24 @@ export function TemplateEditorModal({
               activeModeSpec.strength != null) && (
               <div className="workflow-editor__grid">
                 {(activeModeSpec.variants?.length ?? 0) > 0 && (
-                  <label className="workflow-field">
+                  <div className="workflow-field">
                     <span>{t("Default reference variant")}</span>
-                    <select
+                    <Select
+                      compact
+                      ariaLabel={t("Default reference variant")}
                       value={referenceVariant}
-                      onChange={(event) =>
-                        setReferenceVariant(event.target.value)
-                      }
-                    >
-                      <option value="">{t("Model default")}</option>
-                      {activeModeSpec.variants.map((variant) => (
-                        <option key={variant} value={variant}>
-                          {activeModeSpec.variant_text?.[variant]?.label ??
-                            variant}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                      options={[
+                        { value: "", label: t("Model default") },
+                        ...activeModeSpec.variants.map((variant) => ({
+                          value: variant,
+                          label:
+                            activeModeSpec.variant_text?.[variant]?.label ??
+                            variant,
+                        })),
+                      ]}
+                      onChange={setReferenceVariant}
+                    />
+                  </div>
                 )}
                 {activeModeSpec.strength != null && (
                   <label className="workflow-field">
@@ -1198,19 +1212,20 @@ export function TemplateEditorModal({
             </label>
           </div>
 
-          <label className="workflow-field">
+          <div className="workflow-field">
             <span>{t("Default seed strategy")}</span>
-            <select
+            <Select
+              compact
+              ariaLabel={t("Default seed strategy")}
               value={seedStrategy}
-              onChange={(event) =>
-                setSeedStrategy(event.target.value as WorkflowSeedStrategy)
-              }
-            >
-              <option value="incremental">{t("Incremental (base + index)")}</option>
-              <option value="random">{t("Random per shot")}</option>
-              <option value="fixed">{t("Fixed seed across shots")}</option>
-            </select>
-          </label>
+              options={[
+                { value: "incremental", label: t("Incremental (base + index)") },
+                { value: "random", label: t("Random per shot") },
+                { value: "fixed", label: t("Fixed seed across shots") },
+              ]}
+              onChange={(next) => setSeedStrategy(next as WorkflowSeedStrategy)}
+            />
+          </div>
 
           <footer className="workflow-editor-modal__foot">
             <button

@@ -1396,10 +1396,21 @@ describe("CompareView", () => {
     });
 
     expect(document.querySelectorAll(".comparison-stack__member")).toHaveLength(2);
-    expect(
-      document.querySelector(".comparison-stack__member strong")
-        ?.getAttribute("title"),
-    ).toBe("IU");
+    const firstMemberLabel = document.querySelector<HTMLElement>(
+      ".comparison-stack__member strong",
+    );
+    expect(firstMemberLabel?.textContent).toBe("IU");
+    expect(firstMemberLabel?.getAttribute("title")).toBeNull();
+    await harness.act(async () => {
+      firstMemberLabel?.dispatchEvent(
+        new Event("pointerover", { bubbles: true }),
+      );
+      await new Promise((resolve) => window.setTimeout(resolve, 180));
+    });
+    expect(document.querySelector(".tooltip")?.textContent).toBe("IU");
+    await harness.act(() => {
+      document.body.dispatchEvent(new Event("pointermove", { bubbles: true }));
+    });
     expect(
       document.querySelector<HTMLInputElement>(
         'input[aria-label="Strength for Detail"]',
@@ -2849,11 +2860,23 @@ describe("CompareView", () => {
         ".comparison-review__case summary",
       )?.click();
     });
+    const preferredTrigger = reviewPanel.querySelector<HTMLButtonElement>(
+      ".comparison-review__preferred .select__trigger",
+    );
+    expect(preferredTrigger).not.toBeNull();
+    await harness.act(() => {
+      preferredTrigger!.click();
+    });
     expect(
-      [...reviewPanel.querySelectorAll<HTMLOptionElement>(
-        ".comparison-review__preferred option",
-      )].map((item) => item.textContent),
+      [...document.querySelectorAll<HTMLElement>(
+        ".select__menu .select__option",
+      )].map((item) => item.textContent?.trim()),
     ).toEqual(["No clear winner", "A", "B", "C"]);
+    await harness.act(() => {
+      window.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      );
+    });
 
     await harness.act(async () => {
       harness.container.querySelector<HTMLButtonElement>(

@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { Columns2, Layers } from "lucide-react";
 
+import { Tooltip } from "../../../components/Tooltip";
 import { useI18n } from "../../../i18n";
 import type { TemplatePreview, TemplatePreviewFrame } from "../../../types/api";
 
@@ -232,18 +233,20 @@ export function TemplatePreviewMedia({
       </div>
 
       {inputUrl && (
-        <div
-          className="workflow-preview__input-pip"
-          title={frameLabel(preview.input, locale) || t("Input reference")}
+        <Tooltip
+          label={frameLabel(preview.input, locale) || t("Input reference")}
+          placement="top"
         >
-          <img
-            src={inputUrl}
-            alt={frameLabel(preview.input, locale) || t("Input reference")}
-            loading="lazy"
-            decoding="async"
-          />
-          <span>{t("Input")}</span>
-        </div>
+          <div className="workflow-preview__input-pip">
+            <img
+              src={inputUrl}
+              alt={frameLabel(preview.input, locale) || t("Input reference")}
+              loading="lazy"
+              decoding="async"
+            />
+            <span>{t("Input")}</span>
+          </div>
+        </Tooltip>
       )}
 
       {frames.length > 1 && (

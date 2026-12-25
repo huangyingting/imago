@@ -22,6 +22,7 @@ import type { PointerEvent as ReactPointerEvent } from "react";
 
 import { createPortal } from "react-dom";
 
+import { Select, type SelectOption } from "./Select";
 import type { NotificationInput } from "../hooks/useNotifications";
 import { useDialogFocus, useScrollLock } from "../hooks/useOverlay";
 import { zoomKeyAction } from "../hooks/useZoomPan";
@@ -856,29 +857,31 @@ export function ImageDetailDrawer({
     });
   };
 
+  const promoteOptions: SelectOption[] = [
+    { value: "default", label: t("Default 4K") },
+    ...finishPresets.map((preset) => ({
+      value: `preset:${preset.id}`,
+      label: serviceLabel(preset.label, locale, t),
+    })),
+    ...refineModels.map((model) => ({
+      value: `refine:${model.id}`,
+      label: t("Refine with {model} + 4K", { model: model.label }),
+    })),
+  ];
+
   const draftPromoteControl =
     metadata?.draft === true && typeof metadata.job_id === "string" ? (
       <div className="image-detail__stage-promote">
-        <select
+        <Select
           id="promote-pipeline"
-          aria-label={t("Refinish pipeline")}
+          compact
+          ariaLabel={t("Refinish pipeline")}
           value={promoteMode}
           disabled={promoting}
-          onChange={(event) => setPromoteMode(event.target.value)}
+          options={promoteOptions}
+          onChange={setPromoteMode}
           className="image-detail__promote-select"
-        >
-          <option value="default">{t("Default 4K")}</option>
-          {finishPresets.map((preset) => (
-            <option key={preset.id} value={`preset:${preset.id}`}>
-              {serviceLabel(preset.label, locale, t)}
-            </option>
-          ))}
-          {refineModels.map((model) => (
-            <option key={model.id} value={`refine:${model.id}`}>
-              {t("Refine with {model} + 4K", { model: model.label })}
-            </option>
-          ))}
-        </select>
+        />
         <button
           type="button"
           className="image-detail__stage-action image-detail__stage-action--accent"

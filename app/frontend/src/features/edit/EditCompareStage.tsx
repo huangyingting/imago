@@ -1,4 +1,5 @@
 import {
+  ChevronDown,
   Columns2,
   Download,
   ExternalLink,
@@ -6,19 +7,21 @@ import {
   Info,
   LoaderCircle,
   Minus,
+  PanelLeft,
   Plus,
   RotateCcw,
   ScanFace,
   Sparkles,
   Wand2,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type {
   MouseEvent as ReactMouseEvent,
   PointerEvent as ReactPointerEvent,
 } from "react";
 
 import { ImageQualityNotice } from "../../components/ImageQualityNotice";
+import { Select, type SelectOption } from "../../components/Select";
 import { Tooltip } from "../../components/Tooltip";
 import { useZoomPan, type ZoomPoint } from "../../hooks/useZoomPan";
 import { serviceLabel, useI18n } from "../../i18n";
@@ -41,6 +44,9 @@ interface EditCompareStageProps {
   turns: EditSessionTurn[];
   selectedTurnId: string | null;
   onSelectTurn: (turnId: string | null) => void;
+  sessionCount: number;
+  sidebarOpen: boolean;
+  onToggleSidebar: () => void;
   finishPresets: ComposerOptions["enhancement"]["presets"];
   promotePreset: string;
   onPromotePresetChange: (preset: string) => void;
@@ -56,6 +62,9 @@ export function EditCompareStage({
   turns,
   selectedTurnId,
   onSelectTurn,
+  sessionCount,
+  sidebarOpen,
+  onToggleSidebar,
   finishPresets,
   promotePreset,
   onPromotePresetChange,
@@ -69,7 +78,9 @@ export function EditCompareStage({
   const [compareMode, setCompareMode] = useState(false);
   const [compareTarget, setCompareTarget] = useState<CompareTarget>("original");
   const [splitPercent, setSplitPercent] = useState(50);
+  const [promoteOpen, setPromoteOpen] = useState(false);
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const promoteRef = useRef<HTMLDivElement | null>(null);
   const draggingSplitRef = useRef(false);
   const panDragRef = useRef<{
     pointerId: number;
@@ -124,6 +135,86 @@ export function EditCompareStage({
       setCompareTarget("original");
     }
   }, [parentTurn, compareTarget]);
+
+  useEffect(() => {
+    setPromoteOpen(false);
+  }, [selectedTurnId, session.id]);
+
+  useEffect(() => {
+    if (!promoteOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (!target) return;
+      if (promoteRef.current?.contains(target)) return;
+      if (target instanceof Element && target.closest(".select__menu")) return;
+      setPromoteOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setPromoteOpen(false);
+      }
+    };
+    window.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [promoteOpen]);
+
+  const compareTargetOptions = useMemo<SelectOption[]>(
+    () => [
+      { value: "original", label: t("vs Original") },
+      ...(parentTurn
+        ? [
+            {
+              value: "parent",
+              label: t("vs Turn #{index}", { index: parentTurn.index }),
+            },
+          ]
+        : []),
+    ],
+    [parentTurn, t],
+  );
+
+  const promotePresetOptions = useMemo<SelectOption[]>(
+    () => [
+      { value: "default", label: t("Default 4K") },
+      ...finishPresets.map((preset) => ({
+        value: preset.id,
+        label: serviceLabel(preset.label, locale, t),
+      })),
+    ],
+    [finishPresets, locale, t],
+  );
+
+  const baseInfoNote = session.base_recovered
+    ? {
+        shortLabel: t("Base canvas"),
+        detail: t(
+          "Recovered the pre-upscale base canvas ({baseW}×{baseH}) from your 4K output ({origW}×{origH}) so edits stay fast and sharp.",
+          {
+            baseW: session.source_width ?? "?",
+            baseH: session.source_height ?? "?",
+            origW: session.original_width ?? "?",
+            origH: session.original_height ?? "?",
+          },
+        ),
+      }
+    : session.source_downscaled
+      ? {
+          shortLabel: t("Scaled input"),
+          detail: t(
+            "Scaled 4K input ({origW}×{origH}) down to a fast {baseW}×{baseH} working canvas. Finish in 4K once your edits look right.",
+            {
+              baseW: session.source_width ?? "?",
+              baseH: session.source_height ?? "?",
+              origW: session.original_width ?? "?",
+              origH: session.original_height ?? "?",
+            },
+          ),
+        }
+      : null;
 
   const updateSplitFromClientX = (clientX: number) => {
     const rect = stageRef.current?.getBoundingClientRect();
@@ -240,46 +331,22 @@ export function EditCompareStage({
 
   return (
     <div className="edit-stage">
-      {session.base_recovered && (
-        <div className="edit-stage__banner" role="status">
-          <Info size={15} aria-hidden="true" />
-          <span>
-            {t(
-              "Recovered the pre-upscale base canvas ({baseW}×{baseH}) from your 4K output ({origW}×{origH}) so edits stay fast and sharp.",
-              {
-                baseW: session.source_width ?? "?",
-                baseH: session.source_height ?? "?",
-                origW: session.original_width ?? "?",
-                origH: session.original_height ?? "?",
-              },
-            )}
-          </span>
-        </div>
-      )}
-
-      {!session.base_recovered && session.source_downscaled && (
-        <div className="edit-stage__banner" role="status">
-          <Info size={15} aria-hidden="true" />
-          <span>
-            {t(
-              "Scaled 4K input ({origW}×{origH}) down to a fast {baseW}×{baseH} working canvas. Finish in 4K once your edits look right.",
-              {
-                baseW: session.source_width ?? "?",
-                baseH: session.source_height ?? "?",
-                origW: session.original_width ?? "?",
-                origH: session.original_height ?? "?",
-              },
-            )}
-          </span>
-        </div>
-      )}
-
-      {session.source_quality && (
-        <ImageQualityNotice compact quality={session.source_quality} />
-      )}
-
       <div className="edit-stage__toolbar">
         <div className="edit-stage__toolbar-left">
+          <Tooltip label={t("Toggle sessions")} placement="bottom">
+            <button
+              type="button"
+              className={`edit-stage__sessions-btn ${sidebarOpen ? "is-active" : ""}`}
+              aria-expanded={sidebarOpen}
+              aria-label={t("Toggle sessions")}
+              onClick={onToggleSidebar}
+            >
+              <PanelLeft size={15} aria-hidden="true" />
+              {sessionCount > 0 && (
+                <span className="edit-stage__sessions-count">{sessionCount}</span>
+              )}
+            </button>
+          </Tooltip>
           <span className="edit-stage__caption">
             {selectedTurn
               ? t("Turn #{index}", { index: selectedTurn.index })
@@ -319,85 +386,234 @@ export function EditCompareStage({
                     : t("4K Failed")}
             </span>
           )}
+          {baseInfoNote && (
+            <Tooltip label={baseInfoNote.detail} placement="bottom" openOnClick>
+              <button
+                type="button"
+                className="edit-stage__info-pill"
+                aria-label={baseInfoNote.detail}
+              >
+                <Info size={13} aria-hidden="true" />
+                <span>{baseInfoNote.shortLabel}</span>
+              </button>
+            </Tooltip>
+          )}
+          {session.source_quality && (
+            <ImageQualityNotice badge quality={session.source_quality} />
+          )}
         </div>
 
         <div className="edit-stage__toolbar-right">
+          {selectedTurn && (canPromote || promotedOutput) && (
+            <div className="edit-stage__promote-wrap" ref={promoteRef}>
+              <Tooltip
+                label={
+                  promotedOutput
+                    ? t("4K final image is ready.")
+                    : t("Happy with this edit? Finish this turn in 4K.")
+                }
+                placement="bottom"
+              >
+                <button
+                  type="button"
+                  className={`button button--small ${
+                    promotedOutput
+                      ? "button--secondary edit-stage__promote-ready-btn"
+                      : "button--primary"
+                  } ${promoteOpen ? "is-active" : ""}`}
+                  aria-expanded={promoteOpen}
+                  aria-haspopup="dialog"
+                  disabled={promoting}
+                  onClick={() => setPromoteOpen((prev) => !prev)}
+                >
+                  {promoting ? (
+                    <LoaderCircle size={13} className="spin" aria-hidden="true" />
+                  ) : (
+                    <Sparkles size={13} aria-hidden="true" />
+                  )}
+                  <span>
+                    {promotedOutput
+                      ? t("4K Ready")
+                      : promoting
+                        ? t("Queueing 4K…")
+                        : t("Finish 4K")}
+                  </span>
+                  <ChevronDown size={12} aria-hidden="true" />
+                </button>
+              </Tooltip>
+
+              {promoteOpen && (
+                <div
+                  className="edit-stage__promote-popover"
+                  role="dialog"
+                  aria-label={t("Finish in 4K")}
+                >
+                  {promotedOutput ? (
+                    <>
+                      <p className="edit-stage__promote-note">
+                        <Sparkles size={14} aria-hidden="true" />
+                        <span>{t("4K final image is ready.")}</span>
+                      </p>
+                      <div className="edit-stage__promote-popover-row">
+                        <button
+                          type="button"
+                          className="button button--primary button--small"
+                          onClick={() => {
+                            setPromoteOpen(false);
+                            onOpenGallery(promotedOutput.path);
+                          }}
+                        >
+                          {t("Open 4K in Gallery")}
+                        </button>
+                      </div>
+                      {canPromote && (
+                        <div className="edit-stage__promote-popover-divider">
+                          <Select
+                            compact
+                            ariaLabel={t("Refinish pipeline")}
+                            value={promotePreset}
+                            disabled={promoting}
+                            options={promotePresetOptions}
+                            onChange={onPromotePresetChange}
+                          />
+                          <button
+                            type="button"
+                            className="button button--secondary button--small"
+                            disabled={promoting}
+                            onClick={() => {
+                              setPromoteOpen(false);
+                              onPromoteTurn(selectedTurn);
+                            }}
+                          >
+                            {t("Re-upscale")}
+                          </button>
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <p className="edit-stage__promote-note">
+                        <Sparkles size={14} aria-hidden="true" />
+                        <span>
+                          {t("Happy with this edit? Finish this turn in 4K.")}
+                        </span>
+                      </p>
+                      <Select
+                        compact
+                        ariaLabel={t("Refinish pipeline")}
+                        value={promotePreset}
+                        disabled={promoting}
+                        options={promotePresetOptions}
+                        onChange={onPromotePresetChange}
+                      />
+                      <button
+                        type="button"
+                        className="button button--primary button--small edit-stage__promote-submit"
+                        disabled={promoting}
+                        onClick={() => {
+                          setPromoteOpen(false);
+                          onPromoteTurn(selectedTurn);
+                        }}
+                      >
+                        {promoting ? (
+                          <LoaderCircle
+                            size={14}
+                            className="spin"
+                            aria-hidden="true"
+                          />
+                        ) : (
+                          <Sparkles size={14} aria-hidden="true" />
+                        )}
+                        <span>
+                          {promoting ? t("Queueing 4K…") : t("Finish in 4K")}
+                        </span>
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
           {canCompare && (
             <div className="edit-stage__compare-controls">
-              <button
-                type="button"
-                className={`button button--small ${compareMode ? "button--primary" : "button--secondary"}`}
-                aria-pressed={compareMode}
-                onClick={() => setCompareMode((prev) => !prev)}
-              >
-                <Columns2 size={14} aria-hidden="true" />
-                <span>{t("Compare")}</span>
-              </button>
-              {compareMode && parentTurn && (
-                <select
-                  aria-label={t("Compare against")}
-                  value={compareTarget}
-                  onChange={(event) =>
-                    setCompareTarget(event.target.value as CompareTarget)
-                  }
-                  className="edit-stage__select"
+              <Tooltip label={t("Compare")} placement="bottom">
+                <button
+                  type="button"
+                  className={`button button--small ${compareMode ? "button--primary" : "button--secondary"}`}
+                  aria-pressed={compareMode}
+                  onClick={() => setCompareMode((prev) => !prev)}
                 >
-                  <option value="original">{t("vs Original")}</option>
-                  <option value="parent">
-                    {t("vs Turn #{index}", { index: parentTurn.index })}
-                  </option>
-                </select>
+                  <Columns2 size={14} aria-hidden="true" />
+                  <span>{t("Compare")}</span>
+                </button>
+              </Tooltip>
+              {compareMode && parentTurn && (
+                <Select
+                  compact
+                  className="edit-stage__select"
+                  ariaLabel={t("Compare against")}
+                  value={compareTarget}
+                  options={compareTargetOptions}
+                  onChange={(next) => setCompareTarget(next as CompareTarget)}
+                />
               )}
             </div>
           )}
 
           {activeImageRecord && onSendToWorkflow && (
-            <button
-              type="button"
-              className="button button--secondary button--small"
-              onClick={() => onSendToWorkflow(activeImageRecord.id)}
-            >
-              <Wand2 size={14} aria-hidden="true" />
-              <span>{t("Use in Template")}</span>
-            </button>
+            <Tooltip label={t("Use in Template")} placement="bottom">
+              <button
+                type="button"
+                className="icon-button"
+                aria-label={t("Use in Template")}
+                onClick={() => onSendToWorkflow(activeImageRecord.id)}
+              >
+                <Wand2 size={15} aria-hidden="true" />
+              </button>
+            </Tooltip>
           )}
 
           {activeImageRecord && (
-            <button
-              type="button"
-              className="button button--secondary button--small"
-              onClick={() =>
-                onOpenRedraw(activeImageRecord, selectedTurn?.instruction)
-              }
-            >
-              <ScanFace size={14} aria-hidden="true" />
-              <span>{t("Region redraw")}</span>
-            </button>
+            <Tooltip label={t("Region redraw")} placement="bottom">
+              <button
+                type="button"
+                className="icon-button"
+                aria-label={t("Region redraw")}
+                onClick={() =>
+                  onOpenRedraw(activeImageRecord, selectedTurn?.instruction)
+                }
+              >
+                <ScanFace size={15} aria-hidden="true" />
+              </button>
+            </Tooltip>
           )}
 
           {(promotedOutput ?? activeOutput) && (
-            <button
-              type="button"
-              className="icon-button"
-              title={t("Open in Gallery")}
-              aria-label={t("Open in Gallery")}
-              onClick={() =>
-                onOpenGallery((promotedOutput ?? activeOutput)!.path)
-              }
-            >
-              <ExternalLink size={15} aria-hidden="true" />
-            </button>
+            <Tooltip label={t("Open in Gallery")} placement="bottom">
+              <button
+                type="button"
+                className="icon-button"
+                aria-label={t("Open in Gallery")}
+                onClick={() =>
+                  onOpenGallery((promotedOutput ?? activeOutput)!.path)
+                }
+              >
+                <ExternalLink size={15} aria-hidden="true" />
+              </button>
+            </Tooltip>
           )}
 
-          <a
-            className="icon-button"
-            href={afterUrl}
-            download
-            title={t("Download image")}
-            aria-label={t("Download image")}
-          >
-            <Download size={15} aria-hidden="true" />
-          </a>
+          <Tooltip label={t("Download image")} placement="bottom">
+            <a
+              className="icon-button"
+              href={afterUrl}
+              download
+              aria-label={t("Download image")}
+            >
+              <Download size={15} aria-hidden="true" />
+            </a>
+          </Tooltip>
         </div>
       </div>
 
@@ -561,87 +777,21 @@ export function EditCompareStage({
         )}
       </div>
 
-      {selectedTurn && (canPromote || promotedOutput) && (
-        <div className="edit-stage__promote-bar">
-          {promotedOutput ? (
-            <div className="edit-stage__promote-ready">
-              <Sparkles size={15} aria-hidden="true" />
-              <span>{t("4K final image is ready.")}</span>
-              <button
-                type="button"
-                className="button button--secondary button--small"
-                onClick={() => onOpenGallery(promotedOutput.path)}
-              >
-                {t("Open 4K in Gallery")}
-              </button>
-              {canPromote && (
-                <button
-                  type="button"
-                  className="text-button"
-                  disabled={promoting}
-                  onClick={() => onPromoteTurn(selectedTurn)}
-                >
-                  {t("Re-upscale")}
-                </button>
-              )}
-            </div>
-          ) : (
-            <>
-              <div className="edit-stage__promote-copy">
-                <Sparkles size={15} aria-hidden="true" />
-                <span>
-                  {t("Happy with this edit? Finish this turn in 4K.")}
-                </span>
-              </div>
-              <div className="edit-stage__promote-actions">
-                <select
-                  aria-label={t("Refinish pipeline")}
-                  value={promotePreset}
-                  disabled={promoting}
-                  onChange={(event) => onPromotePresetChange(event.target.value)}
-                  className="edit-stage__select"
-                >
-                  <option value="default">{t("Default 4K")}</option>
-                  {finishPresets.map((preset) => (
-                    <option key={preset.id} value={preset.id}>
-                      {serviceLabel(preset.label, locale, t)}
-                    </option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  className="button button--primary button--small"
-                  disabled={promoting}
-                  onClick={() => onPromoteTurn(selectedTurn)}
-                >
-                  {promoting ? (
-                    <LoaderCircle size={14} className="spin" aria-hidden="true" />
-                  ) : (
-                    <Sparkles size={14} aria-hidden="true" />
-                  )}
-                  <span>
-                    {promoting ? t("Queueing 4K…") : t("Finish in 4K")}
-                  </span>
-                </button>
-              </div>
-            </>
-          )}
-        </div>
-      )}
-
       <div className="edit-filmstrip" role="list" aria-label={t("Edit history")}>
-        <button
-          type="button"
-          role="listitem"
-          className={`edit-filmstrip__item ${selectedTurnId === null ? "is-selected" : ""}`}
-          onClick={() => onSelectTurn(null)}
-        >
-          <img
-            src={referenceThumbnailUrl(session.source_reference_id)}
-            alt={t("Original photo")}
-          />
-          <span className="edit-filmstrip__label">{t("Original image")}</span>
-        </button>
+        <Tooltip label={t("Original photo")} placement="top">
+          <button
+            type="button"
+            role="listitem"
+            className={`edit-filmstrip__item ${selectedTurnId === null ? "is-selected" : ""}`}
+            onClick={() => onSelectTurn(null)}
+          >
+            <img
+              src={referenceThumbnailUrl(session.source_reference_id)}
+              alt={t("Original photo")}
+            />
+            <span className="edit-filmstrip__label">{t("Original image")}</span>
+          </button>
+        </Tooltip>
 
         {turns.map((turn) => {
           const thumbUrl =
@@ -652,30 +802,30 @@ export function EditCompareStage({
           const has4k = turn.promoted_jobs.some((job) => job.state === "succeeded");
           const active = selectedTurnId === turn.id;
           return (
-            <button
-              key={turn.id}
-              type="button"
-              role="listitem"
-              className={`edit-filmstrip__item ${active ? "is-selected" : ""} is-${turn.state}`}
-              onClick={() => onSelectTurn(turn.id)}
-              title={turn.instruction}
-            >
-              {thumbUrl ? (
-                <img src={thumbUrl} alt={turn.instruction} />
-              ) : (
-                <div className="edit-filmstrip__placeholder">
-                  {turn.state === "running" || turn.state === "queued" ? (
-                    <LoaderCircle size={16} className="spin" aria-hidden="true" />
-                  ) : (
-                    <ImageIcon size={16} aria-hidden="true" />
-                  )}
-                </div>
-              )}
-              <span className="edit-filmstrip__label">
-                #{turn.index}
-                {has4k ? " · 4K" : ""}
-              </span>
-            </button>
+            <Tooltip key={turn.id} label={turn.instruction} placement="top">
+              <button
+                type="button"
+                role="listitem"
+                className={`edit-filmstrip__item ${active ? "is-selected" : ""} is-${turn.state}`}
+                onClick={() => onSelectTurn(turn.id)}
+              >
+                {thumbUrl ? (
+                  <img src={thumbUrl} alt={turn.instruction} />
+                ) : (
+                  <div className="edit-filmstrip__placeholder">
+                    {turn.state === "running" || turn.state === "queued" ? (
+                      <LoaderCircle size={16} className="spin" aria-hidden="true" />
+                    ) : (
+                      <ImageIcon size={16} aria-hidden="true" />
+                    )}
+                  </div>
+                )}
+                <span className="edit-filmstrip__label">
+                  #{turn.index}
+                  {has4k ? " · 4K" : ""}
+                </span>
+              </button>
+            </Tooltip>
           );
         })}
       </div>

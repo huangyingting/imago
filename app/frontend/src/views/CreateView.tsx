@@ -1819,30 +1819,34 @@ function CreateViewComponent({
             }}
             trailing={
               !feedEmpty ? (
-                <button
-                  type="button"
-                  className={`button button--secondary recipe-bar__feed-toggle ${feedOpen ? "is-active" : ""}`}
-                  aria-expanded={feedOpen}
-                  aria-controls="composer-feed"
-                  aria-label={c(
+                <Tooltip
+                  label={c(
                     feedOpen
                       ? "Hide recent creations"
                       : "Show recent creations",
                   )}
-                  title={c(
-                    feedOpen
-                      ? "Hide recent creations"
-                      : "Show recent creations",
-                  )}
-                  onClick={() => setFeedOpen((open) => !open)}
+                  placement="bottom"
                 >
-                  {feedOpen ? (
-                    <PanelBottomClose size={15} aria-hidden="true" />
-                  ) : (
-                    <PanelBottomOpen size={15} aria-hidden="true" />
-                  )}
-                  <span>{c("Recent creations")}</span>
-                </button>
+                  <button
+                    type="button"
+                    className={`button button--secondary recipe-bar__feed-toggle ${feedOpen ? "is-active" : ""}`}
+                    aria-expanded={feedOpen}
+                    aria-controls="composer-feed"
+                    aria-label={c(
+                      feedOpen
+                        ? "Hide recent creations"
+                        : "Show recent creations",
+                    )}
+                    onClick={() => setFeedOpen((open) => !open)}
+                  >
+                    {feedOpen ? (
+                      <PanelBottomClose size={15} aria-hidden="true" />
+                    ) : (
+                      <PanelBottomOpen size={15} aria-hidden="true" />
+                    )}
+                    <span>{c("Recent creations")}</span>
+                  </button>
+                </Tooltip>
               ) : undefined
             }
             displayName={recipeDisplayName}

@@ -1,16 +1,15 @@
-import { useI18n } from "../i18n";
+import type { Translate } from "../i18n";
 import type { ComposerLimits } from "../types/api";
+import type { SelectOption } from "./Select";
 
 /** The edit canvas sizes the server offers, its default marked recommended. */
-export function EditResolutionOptions({ policy }: { policy: ComposerLimits["edit_resolution"] }) {
-  const { t } = useI18n();
-  return (
-    <>
-      {policy.choices.map((side) => (
-        <option key={side} value={String(side)}>
-          {side === policy.default ? `${side}px · ${t("Recommended")}` : `${side}px`}
-        </option>
-      ))}
-    </>
-  );
+export function editResolutionSelectOptions(
+  policy: ComposerLimits["edit_resolution"],
+  t: Translate,
+): SelectOption[] {
+  return policy.choices.map((side) => ({
+    value: String(side),
+    label: `${side}px`,
+    ...(side === policy.default ? { hint: t("Recommended") } : {}),
+  }));
 }

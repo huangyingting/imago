@@ -89,25 +89,31 @@ export function TemplateCard({
           </span>
         )}
         {onToggleFavorite && (
-          <button
-            type="button"
-            className={`icon-button workflow-card__favorite ${isFavorite ? "is-active" : ""}`}
-            aria-pressed={isFavorite}
-            aria-label={isFavorite ? t("Unpin template") : t("Pin template")}
-            title={isFavorite ? t("Unpin template") : t("Pin template")}
-            onClick={onToggleFavorite}
+          <Tooltip
+            label={isFavorite ? t("Unpin template") : t("Pin template")}
+            placement="top"
           >
-            <Star
-              size={14}
-              fill={isFavorite ? "currentColor" : "none"}
-              aria-hidden="true"
-            />
-          </button>
+            <button
+              type="button"
+              className={`icon-button workflow-card__favorite ${isFavorite ? "is-active" : ""}`}
+              aria-pressed={isFavorite}
+              aria-label={isFavorite ? t("Unpin template") : t("Pin template")}
+              onClick={onToggleFavorite}
+            >
+              <Star
+                size={14}
+                fill={isFavorite ? "currentColor" : "none"}
+                aria-hidden="true"
+              />
+            </button>
+          </Tooltip>
         )}
       </div>
 
       <h3 className="workflow-card__title">{title}</h3>
-      <p className="workflow-card__desc" title={description}>{description}</p>
+      <Tooltip label={description} placement="top">
+        <p className="workflow-card__desc">{description}</p>
+      </Tooltip>
       {shotsSummary && (
         <Tooltip label={shotsSummary} placement="top">
           <p
@@ -164,35 +170,38 @@ export function TemplateCard({
         </button>
 
         <div className="workflow-card__icon-actions">
-          <button
-            type="button"
-            className="icon-button"
-            title={t("Export template JSON")}
-            aria-label={t("Export template JSON")}
-            onClick={onExport}
-          >
-            <Download size={14} aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            className="icon-button"
-            title={t("Duplicate as custom")}
-            aria-label={t("Duplicate as custom")}
-            onClick={onDuplicate}
-          >
-            <Copy size={14} aria-hidden="true" />
-          </button>
+          <Tooltip label={t("Export template JSON")} placement="top">
+            <button
+              type="button"
+              className="icon-button"
+              aria-label={t("Export template JSON")}
+              onClick={onExport}
+            >
+              <Download size={14} aria-hidden="true" />
+            </button>
+          </Tooltip>
+          <Tooltip label={t("Duplicate as custom")} placement="top">
+            <button
+              type="button"
+              className="icon-button"
+              aria-label={t("Duplicate as custom")}
+              onClick={onDuplicate}
+            >
+              <Copy size={14} aria-hidden="true" />
+            </button>
+          </Tooltip>
           {!template.builtin && (
             <>
-              <button
-                type="button"
-                className="icon-button"
-                title={t("Edit template")}
-                aria-label={t("Edit template")}
-                onClick={onEdit}
-              >
-                <Pencil size={14} aria-hidden="true" />
-              </button>
+              <Tooltip label={t("Edit template")} placement="top">
+                <button
+                  type="button"
+                  className="icon-button"
+                  aria-label={t("Edit template")}
+                  onClick={onEdit}
+                >
+                  <Pencil size={14} aria-hidden="true" />
+                </button>
+              </Tooltip>
               {confirmingDelete ? (
                 <button
                   type="button"
@@ -202,15 +211,16 @@ export function TemplateCard({
                   {t("Confirm delete")}
                 </button>
               ) : (
-                <button
-                  type="button"
-                  className="icon-button"
-                  title={t("Delete template")}
-                  aria-label={t("Delete template")}
-                  onClick={onAskDelete}
-                >
-                  <Trash2 size={14} aria-hidden="true" />
-                </button>
+                <Tooltip label={t("Delete template")} placement="top">
+                  <button
+                    type="button"
+                    className="icon-button"
+                    aria-label={t("Delete template")}
+                    onClick={onAskDelete}
+                  >
+                    <Trash2 size={14} aria-hidden="true" />
+                  </button>
+                </Tooltip>
               )}
             </>
           )}

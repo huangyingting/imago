@@ -1,4 +1,5 @@
 import { EyeOff, LoaderCircle, Save } from "lucide-react";
+import { Select } from "../../../components/Select";
 import { useI18n } from "../../../i18n";
 import type {
   ComparisonCase,
@@ -191,26 +192,28 @@ export function ReviewPanel({
                       ))}
                     </div>
                   ) : (
-                    <label className="comparison-review__preferred">
+                    <div className="comparison-review__preferred">
                       <span>{t("Preferred result")}</span>
-                      <select
+                      <Select
+                        compact
+                        ariaLabel={t("Preferred result")}
                         value={caseReview.preferred_variant_id ?? ""}
                         disabled={saving}
-                        onChange={(event) =>
+                        options={[
+                          { value: "", label: t("No preference") },
+                          ...orderedVariants(item, review.blind).map((variant) => ({
+                            value: variant.id,
+                            label: reviewVariantLabel(item, variant, locale, review.blind),
+                          })),
+                        ]}
+                        onChange={(next) =>
                           updateCase(item.id, (current) => ({
                             ...current,
-                            preferred_variant_id: event.target.value || null,
+                            preferred_variant_id: next || null,
                           }))
                         }
-                      >
-                        <option value="">{t("No preference")}</option>
-                        {orderedVariants(item, review.blind).map((variant) => (
-                          <option value={variant.id} key={variant.id}>
-                            {reviewVariantLabel(item, variant, locale, review.blind)}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
+                      />
+                    </div>
                   )}
                   <div className="comparison-review__variants">
                     {orderedVariants(item, review.blind).map((variant) => (

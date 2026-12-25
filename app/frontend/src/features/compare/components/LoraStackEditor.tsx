@@ -93,9 +93,9 @@ export function LoraStackEditor({
               <span>
                 <b>{index + 1}</b>
                 <span>
-                  <strong title={targetLabel(target, locale)}>
-                    {targetLabel(target, locale)}
-                  </strong>
+                  <Tooltip label={targetLabel(target, locale)} placement="top">
+                    <strong>{targetLabel(target, locale)}</strong>
+                  </Tooltip>
                   <small>{categoryLabel(target.category, t)}</small>
                 </span>
               </span>

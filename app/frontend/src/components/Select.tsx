@@ -29,7 +29,7 @@ export interface SelectOption {
 }
 
 interface SelectProps {
-  id: string;
+  id?: string;
   value: string;
   options: readonly SelectOption[];
   onChange: (value: string) => void;
@@ -40,6 +40,7 @@ interface SelectProps {
   disabled?: boolean;
   ariaLabel?: string;
   showHintInTrigger?: boolean;
+  className?: string;
 }
 
 /**
@@ -58,6 +59,7 @@ export function Select({
   disabled = false,
   ariaLabel,
   showHintInTrigger = false,
+  className,
 }: SelectProps) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
@@ -66,7 +68,9 @@ export function Select({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const typeaheadRef = useRef({ value: "", at: 0 });
-  const listId = `${useId()}-listbox`;
+  const fallbackId = useId();
+  const triggerId = id ?? `${fallbackId}-select`;
+  const listId = `${fallbackId}-listbox`;
 
   useEffect(() => {
     if (disabled) setOpen(false);
@@ -298,14 +302,14 @@ export function Select({
 
   return (
     <div
-      className={`select ${open ? "is-open" : ""}`}
+      className={`select ${open ? "is-open" : ""} ${className ?? ""}`.trim()}
       data-compact={compact || undefined}
       ref={rootRef}
     >
       <button
         type="button"
         disabled={disabled}
-        id={id}
+        id={triggerId}
         ref={triggerRef}
         className={`select__trigger ${invalid ? "is-invalid" : ""}`}
         role="combobox"
@@ -338,7 +342,7 @@ export function Select({
             data-compact={compact || undefined}
             id={listId}
             role="listbox"
-            aria-labelledby={id}
+            aria-labelledby={triggerId}
             ref={listRef}
             onKeyDown={handleKeyDown}
           >

@@ -876,13 +876,20 @@ describe("WorkflowsView end-to-end UI flow", () => {
     const varTextInput = harness.container.querySelector(
       '.workflow-variables-panel input[type="text"]',
     ) as HTMLInputElement;
-    const varSelect = harness.container.querySelector(
-      ".workflow-variables-panel select",
-    ) as HTMLSelectElement;
+    const varSelectTrigger = harness.container.querySelector(
+      ".workflow-variables-panel .select__trigger",
+    ) as HTMLButtonElement;
+    expect(varSelectTrigger).not.toBeNull();
     await harness.act(() => {
       setInputValue(varTextInput, "a glass pavilion");
-      varSelect.value = "Blue hour";
-      varSelect.dispatchEvent(new Event("change", { bubbles: true }));
+      varSelectTrigger.click();
+    });
+    const blueHourOption = [
+      ...document.querySelectorAll<HTMLButtonElement>(".select__menu .select__option"),
+    ].find((opt) => opt.textContent?.includes("Blue hour"));
+    expect(blueHourOption).toBeDefined();
+    await harness.act(() => {
+      blueHourOption!.click();
     });
     expect(reviewBtn.disabled).toBe(false);
 
@@ -893,16 +900,19 @@ describe("WorkflowsView end-to-end UI flow", () => {
     expect(harness.container.textContent).toContain("Reference variant");
     expect(harness.container.textContent).toContain("Reference strength");
 
-    const settingsSelects = [
-      ...harness.container.querySelectorAll(".workflow-review__rail select"),
-    ] as HTMLSelectElement[];
-    const variantSelect = settingsSelects.find((sel) =>
-      [...sel.options].some((o) => o.value === "fidelity"),
+    const variantTrigger = harness.container.querySelector<HTMLButtonElement>(
+      '.workflow-review__rail .select__trigger[aria-label="Reference variant"]',
     );
-    expect(variantSelect).toBeDefined();
+    expect(variantTrigger).not.toBeNull();
     await harness.act(() => {
-      variantSelect!.value = "fidelity";
-      variantSelect!.dispatchEvent(new Event("change", { bubbles: true }));
+      variantTrigger!.click();
+    });
+    const fidelityOption = [
+      ...document.querySelectorAll<HTMLButtonElement>(".select__menu .select__option"),
+    ].find((opt) => /fidelity/i.test(opt.textContent ?? ""));
+    expect(fidelityOption).toBeDefined();
+    await harness.act(() => {
+      fidelityOption!.click();
     });
     await harness.act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 250));
@@ -1340,16 +1350,22 @@ describe("WorkflowsView end-to-end UI flow", () => {
     });
 
     // Change per-shot aspect ratio to 1:1 (1024x1024) and edit prompt then reset it
-    const aspectSelect = harness.container.querySelector(
-      ".workflow-shot-aspect",
-    ) as HTMLSelectElement;
-    expect(aspectSelect).not.toBeNull();
+    const aspectTrigger = harness.container.querySelector<HTMLButtonElement>(
+      ".workflow-shot-aspect .select__trigger",
+    );
+    expect(aspectTrigger).not.toBeNull();
     const shotTextarea = harness.container.querySelector(
       ".workflow-shot-row textarea",
     ) as HTMLTextAreaElement;
     await harness.act(() => {
-      aspectSelect.value = "1024x1024";
-      aspectSelect.dispatchEvent(new Event("change", { bubbles: true }));
+      aspectTrigger!.click();
+    });
+    const squareOption = [
+      ...document.querySelectorAll<HTMLButtonElement>(".select__menu .select__option"),
+    ].find((opt) => opt.textContent?.includes("1:1"));
+    expect(squareOption).toBeDefined();
+    await harness.act(() => {
+      squareOption!.click();
       setInputValue(shotTextarea, "Modified prompt text");
     });
     expect(shotTextarea.value).toBe("Modified prompt text");
@@ -1507,13 +1523,19 @@ describe("WorkflowsView end-to-end UI flow", () => {
     );
 
     // Choose SeedVR2 + Blend refinish pipeline and promote all drafts to 4K
-    const presetSelect = harness.container.querySelector(
-      '.workflow-promote-bar select',
-    ) as HTMLSelectElement;
-    expect(presetSelect).not.toBeNull();
+    const presetTrigger = harness.container.querySelector<HTMLButtonElement>(
+      ".workflow-promote-bar .select__trigger",
+    );
+    expect(presetTrigger).not.toBeNull();
     await harness.act(() => {
-      presetSelect.value = "seedvr2-blend";
-      presetSelect.dispatchEvent(new Event("change", { bubbles: true }));
+      presetTrigger!.click();
+    });
+    const blendOption = [
+      ...document.querySelectorAll<HTMLButtonElement>(".select__menu .select__option"),
+    ].find((opt) => /SeedVR2.*Blend/i.test(opt.textContent ?? ""));
+    expect(blendOption).toBeDefined();
+    await harness.act(() => {
+      blendOption!.click();
     });
     await harness.act(async () => {
       findButton(harness.container, "Promote all to 4K").click();

@@ -154,15 +154,16 @@ function MobileLanguageButton() {
   const nextLocale = locale === "zh-CN" ? "en-US" : "zh-CN";
 
   return (
-    <button
-      type="button"
-      className="topbar__lang"
-      onClick={() => setLocale(nextLocale)}
-      aria-label={t("Switch language")}
-      title={t("Switch language")}
-    >
-      {locale === "zh-CN" ? "EN" : "中文"}
-    </button>
+    <Tooltip label={t("Switch language")} placement="bottom">
+      <button
+        type="button"
+        className="topbar__lang"
+        onClick={() => setLocale(nextLocale)}
+        aria-label={t("Switch language")}
+      >
+        {locale === "zh-CN" ? "EN" : "中文"}
+      </button>
+    </Tooltip>
   );
 }
 

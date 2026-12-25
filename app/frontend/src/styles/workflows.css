@@ -1085,15 +1085,9 @@
   flex-wrap: wrap;
 }
 
-.workflow-chain-bar__controls select {
+.workflow-chain-bar__controls .select {
   min-width: 210px;
   max-width: 320px;
-  padding: 6px 10px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--line);
-  background: var(--surface);
-  color: var(--ink);
-  font-size: var(--step-1);
 }
 
 .workflow-output-grid {
@@ -1443,12 +1437,7 @@
 }
 
 .workflow-shot-aspect {
-  padding: 4px 8px;
-  border-radius: var(--radius-xs);
-  border: 1px solid var(--line);
-  background: var(--surface-2);
-  color: var(--ink);
-  font-size: var(--step-0);
+  min-width: 108px;
 }
 
 /* RunMonitor selection & ZIP controls */

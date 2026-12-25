@@ -1,3 +1,4 @@
+import { Select } from "../../../components/Select";
 import { isMessageKey, useI18n } from "../../../i18n";
 import type { WorkflowTemplateShot } from "../../../types/api";
 import { SHOT_ASPECT_PRESETS, shotAspectPresetId, withShotAspect } from "../domain";
@@ -16,19 +17,21 @@ export function ShotAspectSelect<T extends WorkflowTemplateShot>({
   allowSourceSize?: boolean;
 }) {
   const { t } = useI18n();
+  const options = SHOT_ASPECT_PRESETS.filter(
+    (preset) => preset.id !== "source" || allowSourceSize,
+  ).map((preset) => ({
+    value: preset.id,
+    label: isMessageKey(preset.label) ? t(preset.label) : preset.label,
+  }));
   return (
-    <select
+    <Select
+      compact
       className="workflow-shot-aspect"
-      aria-label={t("Shot aspect ratio")}
+      ariaLabel={t("Shot aspect ratio")}
       disabled={disabled}
       value={shotAspectPresetId(shot)}
-      onChange={(event) => onChange(withShotAspect(shot, event.target.value))}
-    >
-      {SHOT_ASPECT_PRESETS.filter((preset) => preset.id !== "source" || allowSourceSize).map((preset) => (
-        <option key={preset.id} value={preset.id}>
-          {isMessageKey(preset.label) ? t(preset.label) : preset.label}
-        </option>
-      ))}
-    </select>
+      options={options}
+      onChange={(next) => onChange(withShotAspect(shot, next))}
+    />
   );
 }

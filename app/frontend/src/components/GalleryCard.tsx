@@ -2,6 +2,7 @@ import { Check, Download, Heart, MessagesSquare } from "lucide-react";
 import { memo } from "react";
 
 import { useI18n } from "../i18n";
+import { Tooltip } from "./Tooltip";
 import { fileName, formatRelativeTime } from "../lib/format";
 import { GRID_THUMBNAIL_SIDES, thumbnailSrcSet, thumbnailUrl } from "../lib/images";
 import type { ImageRecord } from "../types/api";
@@ -118,29 +119,31 @@ export const GalleryCard = memo(function GalleryCard({
       {!selectable && (
         <div className="gallery-card__quick">
           {onQuickEdit && (
-            <button
-              type="button"
-              className="gallery-card__action-btn"
-              onClick={(event) => {
-                event.stopPropagation();
-                onQuickEdit(image.id);
-              }}
-              aria-label={t("Quick edit {path}", { path: image.path })}
-              title={t("Chat edit")}
-            >
-              <MessagesSquare size={14} aria-hidden="true" />
-            </button>
+            <Tooltip label={t("Chat edit")} placement="top">
+              <button
+                type="button"
+                className="gallery-card__action-btn"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onQuickEdit(image.id);
+                }}
+                aria-label={t("Quick edit {path}", { path: image.path })}
+              >
+                <MessagesSquare size={14} aria-hidden="true" />
+              </button>
+            </Tooltip>
           )}
-          <a
-            className="gallery-card__action-btn"
-            href={image.urls.image}
-            download
-            onClick={(event) => event.stopPropagation()}
-            aria-label={t("Download {path}", { path: image.path })}
-            title={t("Download image")}
-          >
-            <Download size={14} aria-hidden="true" />
-          </a>
+          <Tooltip label={t("Download image")} placement="top">
+            <a
+              className="gallery-card__action-btn"
+              href={image.urls.image}
+              download
+              onClick={(event) => event.stopPropagation()}
+              aria-label={t("Download {path}", { path: image.path })}
+            >
+              <Download size={14} aria-hidden="true" />
+            </a>
+          </Tooltip>
         </div>
       )}
       <button

@@ -14,6 +14,8 @@ import {
 } from "lucide-react";
 
 import { ImageQualityNotice } from "../../../components/ImageQualityNotice";
+import { Select } from "../../../components/Select";
+import { Tooltip } from "../../../components/Tooltip";
 import { serviceLabel } from "../../../i18n";
 import type { WorkflowSeedStrategy, WorkflowTemplate } from "../../../types/api";
 import {
@@ -32,7 +34,7 @@ import {
 import { ShotAspectSelect } from "./ShotAspectSelect";
 
 import type { WorkflowWizardState } from "./useWorkflowWizard";
-import { EditResolutionOptions } from "../../../components/EditResolutionOptions";
+import { editResolutionSelectOptions } from "../../../components/EditResolutionOptions";
 import { stepPolicy } from "../../../lib/generation/capabilities";
 
 /** Step 1: choose a template from the catalog. */
@@ -394,18 +396,18 @@ export function InputsStep({ wizard, template: selectedTemplate }: { wizard: Wor
               {pickerSlot === slot.key && recentReferences.length > 0 && (
                 <div className="workflow-recent-picker">
                   {recentReferences.slice(0, 12).map((ref) => (
-                    <button
-                      key={ref.id}
-                      type="button"
-                      className="workflow-recent-picker__item"
-                      onClick={() => handleAttachExisting(slot, ref.id)}
-                      title={ref.id}
-                    >
-                      <img
-                        src={ref.thumbnail_url || referenceThumbnailUrl(ref.id)}
-                        alt={ref.id}
-                      />
-                    </button>
+                    <Tooltip key={ref.id} label={ref.id} placement="top">
+                      <button
+                        type="button"
+                        className="workflow-recent-picker__item"
+                        onClick={() => handleAttachExisting(slot, ref.id)}
+                      >
+                        <img
+                          src={ref.thumbnail_url || referenceThumbnailUrl(ref.id)}
+                          alt={ref.id}
+                        />
+                      </button>
+                    </Tooltip>
                   ))}
                 </div>
               )}
@@ -433,8 +435,11 @@ export function InputsStep({ wizard, template: selectedTemplate }: { wizard: Wor
               const varLabel = variableLabel(variable, locale);
               const varDesc = variableDescription(variable, locale);
               const varPlaceholder = variablePlaceholder(variable, locale);
+              const isChoice =
+                variable.kind === "select" &&
+                (variable.options?.length ?? 0) > 0;
               return (
-                <label
+                <div
                   key={variable.key}
                   className="workflow-field workflow-variable-field"
                 >
@@ -446,26 +451,26 @@ export function InputsStep({ wizard, template: selectedTemplate }: { wizard: Wor
                       {variable.required ? t("Required") : t("Optional")}
                     </span>
                   </span>
-                  {variable.kind === "select" &&
-                  (variable.options?.length ?? 0) > 0 ? (
-                    <select
+                  {isChoice ? (
+                    <Select
+                      compact
+                      ariaLabel={varLabel}
                       value={currentValue}
-                      onChange={(event) =>
+                      options={(variable.options ?? []).map((opt) => ({
+                        value: opt.value,
+                        label: variableOptionLabel(opt, locale),
+                      }))}
+                      onChange={(next) =>
                         setVariableValues((prev) => ({
                           ...prev,
-                          [variable.key]: event.target.value,
+                          [variable.key]: next,
                         }))
                       }
-                    >
-                      {(variable.options ?? []).map((opt) => (
-                        <option key={opt.value} value={opt.value}>
-                          {variableOptionLabel(opt, locale)}
-                        </option>
-                      ))}
-                    </select>
+                    />
                   ) : (
                     <input
                       type="text"
+                      aria-label={varLabel}
                       value={currentValue}
                       placeholder={varPlaceholder || ""}
                       onChange={(event) =>
@@ -481,7 +486,7 @@ export function InputsStep({ wizard, template: selectedTemplate }: { wizard: Wor
                       {varDesc}
                     </small>
                   )}
-                </label>
+                </div>
               );
             })}
           </div>
@@ -799,23 +804,24 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
                         }
                       />
                       {promptModified && originalShot && (
-                        <button
-                          type="button"
-                          className="icon-button"
-                          title={t("Reset prompt to default")}
-                          aria-label={t("Reset prompt to default")}
-                          onClick={() =>
-                            setShots((prev) =>
-                              prev.map((item, i) =>
-                                i === idx
-                                  ? { ...item, prompt: originalShot.prompt }
-                                  : item,
-                              ),
-                            )
-                          }
-                        >
-                          <RotateCcw size={13} aria-hidden="true" />
-                        </button>
+                        <Tooltip label={t("Reset prompt to default")} placement="top">
+                          <button
+                            type="button"
+                            className="icon-button"
+                            aria-label={t("Reset prompt to default")}
+                            onClick={() =>
+                              setShots((prev) =>
+                                prev.map((item, i) =>
+                                  i === idx
+                                    ? { ...item, prompt: originalShot.prompt }
+                                    : item,
+                                ),
+                              )
+                            }
+                          >
+                            <RotateCcw size={13} aria-hidden="true" />
+                          </button>
+                        </Tooltip>
                       )}
                       {dimsText && (
                         <span className="workflow-shot-row__seed">
@@ -911,45 +917,42 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
           />
         </label>
 
-        <label className="workflow-field">
+        <div className="workflow-field">
           <span>{t("Model")}</span>
-          <select
+          <Select
+            compact
+            ariaLabel={t("Model")}
             value={selectedModel}
-            onChange={(event) => setSelectedModel(event.target.value)}
-          >
-            {selectedTemplate.eligible_models.map((modelId) => (
-              <option key={modelId} value={modelId}>
-                {modelDisplayName(modelId, modelBackends)}
-              </option>
-            ))}
-          </select>
-        </label>
+            options={selectedTemplate.eligible_models.map((modelId) => ({
+              value: modelId,
+              label: modelDisplayName(modelId, modelBackends),
+            }))}
+            onChange={setSelectedModel}
+          />
+        </div>
 
         {activeRefMode &&
           ((activeRefMode.variants?.length ?? 0) > 0 ||
             activeRefMode.strength != null) && (
             <div className="workflow-editor__grid">
               {(activeRefMode.variants?.length ?? 0) > 0 && (
-                <label className="workflow-field">
+                <div className="workflow-field">
                   <span>{t("Reference variant")}</span>
-                  <select
+                  <Select
+                    compact
+                    ariaLabel={t("Reference variant")}
                     value={
                       activeRefMode.variants.includes(run.referenceVariant)
                         ? run.referenceVariant
                         : activeRefMode.variants[0]
                     }
-                    onChange={(event) =>
-                      updateRun("referenceVariant", event.target.value)
-                    }
-                  >
-                    {activeRefMode.variants.map((variant) => (
-                      <option key={variant} value={variant}>
-                        {activeRefMode.variant_text?.[variant]?.label ??
-                          variant}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                    options={activeRefMode.variants.map((variant) => ({
+                      value: variant,
+                      label: activeRefMode.variant_text?.[variant]?.label ?? variant,
+                    }))}
+                    onChange={(next) => updateRun("referenceVariant", next)}
+                  />
+                </div>
               )}
               {activeRefMode.strength != null && (
                 <label className="workflow-field">
@@ -970,60 +973,67 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
           )}
 
         {!activeRefMode?.alpha_output && (
-          <label className="workflow-field">
+          <div className="workflow-field">
             <span>{t("Output quality mode")}</span>
-            <select
+            <Select
+              compact
+              ariaLabel={t("Output quality mode")}
               value={run.draft ? "draft" : "final"}
-              onChange={(event) => {
-                const isDraft = event.target.value === "draft";
+              options={[
+                {
+                  value: "draft",
+                  label: t("Fast base drafts (promote winners to 4K)"),
+                },
+                { value: "final", label: t("Full 4K final images") },
+              ]}
+              onChange={(next) => {
+                const isDraft = next === "draft";
                 updateRun("draft", isDraft);
                 if (!isDraft && !run.seedvr2) {
                   updateRun("seedvr2", true);
                 }
               }}
-            >
-              <option value="draft">
-                {t("Fast base drafts (promote winners to 4K)")}
-              </option>
-              <option value="final">{t("Full 4K final images")}</option>
-            </select>
-          </label>
+            />
+          </div>
         )}
 
         {!activeRefMode?.alpha_output &&
           !run.draft &&
           enhancementPresets.length > 0 && (
-            <label className="workflow-field">
+            <div className="workflow-field">
               <span>{t("Refinish pipeline")}</span>
-              <select
+              <Select
+                compact
+                ariaLabel={t("Refinish pipeline")}
                 value={run.enhancementPreset}
-                onChange={(event) =>
-                  updateRun("enhancementPreset", event.target.value)
-                }
-              >
-                <option value="default">{t("Default 4K")}</option>
-                {enhancementPresets.map((preset) => (
-                  <option key={preset.id} value={preset.id}>
-                    {serviceLabel(preset.label, locale, t)}
-                  </option>
-                ))}
-              </select>
-            </label>
+                options={[
+                  { value: "default", label: t("Default 4K") },
+                  ...enhancementPresets.map((preset) => ({
+                    value: preset.id,
+                    label: serviceLabel(preset.label, locale, t),
+                  })),
+                ]}
+                onChange={(next) => updateRun("enhancementPreset", next)}
+              />
+            </div>
           )}
 
         {activeRefMode?.source_canvas && (
-          <label className="workflow-field">
+          <div className="workflow-field">
             <span>{t("Edit working resolution")}</span>
-            <select
+            <Select
+              compact
+              ariaLabel={t("Edit working resolution")}
               value={run.referenceResolution}
-              onChange={(event) =>
-                updateRun("referenceResolution", event.target.value)
-              }
-            >
-              <option value="">{t("Auto")}</option>
-              {editResolution && <EditResolutionOptions policy={editResolution} />}
-            </select>
-          </label>
+              options={[
+                { value: "", label: t("Auto") },
+                ...(editResolution
+                  ? editResolutionSelectOptions(editResolution, t)
+                  : []),
+              ]}
+              onChange={(next) => updateRun("referenceResolution", next)}
+            />
+          </div>
         )}
 
         {activeRefMode?.source_canvas && (
@@ -1040,29 +1050,28 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
         {(!activeRefMode?.source_canvas || !run.useSourceSize) && (
           <div className="workflow-size-group">
             {sizes.length > 0 && (
-              <label className="workflow-field">
+              <div className="workflow-field">
                 <span>{t("Canvas preset")}</span>
-                <select
+                <Select
+                  compact
+                  ariaLabel={t("Canvas preset")}
                   value=""
-                  onChange={(event) => {
-                    const preset = sizes[Number(event.target.value)];
+                  options={[
+                    { value: "", label: t("Custom dimensions") },
+                    ...sizes.map((preset, index) => ({
+                      value: String(index),
+                      label: `${preset.label} (${preset.width}×${preset.height})`,
+                    })),
+                  ]}
+                  onChange={(next) => {
+                    const preset = sizes[Number(next)];
                     if (preset) {
                       updateRun("width", String(preset.width));
                       updateRun("height", String(preset.height));
                     }
                   }}
-                >
-                  <option value="">{t("Custom dimensions")}</option>
-                  {sizes.map((preset, index) => (
-                    <option
-                      key={`${preset.ratio}-${preset.width}x${preset.height}`}
-                      value={String(index)}
-                    >
-                      {preset.label} ({preset.width}×{preset.height})
-                    </option>
-                  ))}
-                </select>
-              </label>
+                />
+              </div>
             )}
             <div className="workflow-editor__grid">
               <label className="workflow-field">
@@ -1092,19 +1101,22 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
         )}
 
         <div className="workflow-editor__grid">
-          <label className="workflow-field">
+          <div className="workflow-field">
             <span>{t("Seed strategy")}</span>
-            <select
+            <Select
+              compact
+              ariaLabel={t("Seed strategy")}
               value={run.seedStrategy}
-              onChange={(event) =>
-                updateRun("seedStrategy", event.target.value as WorkflowSeedStrategy)
+              options={[
+                { value: "incremental", label: t("Incremental") },
+                { value: "random", label: t("Random") },
+                { value: "fixed", label: t("Fixed") },
+              ]}
+              onChange={(next) =>
+                updateRun("seedStrategy", next as WorkflowSeedStrategy)
               }
-            >
-              <option value="incremental">{t("Incremental")}</option>
-              <option value="random">{t("Random")}</option>
-              <option value="fixed">{t("Fixed")}</option>
-            </select>
-          </label>
+            />
+          </div>
           <label className="workflow-field">
             <span>{t("Base seed")}</span>
             <input

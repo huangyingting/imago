@@ -1012,6 +1012,8 @@ const EN_US = {
   "Edit session started": "Edit session started",
   "Base canvas recovered for chat editing":
     "Base canvas recovered for chat editing",
+  "Base canvas": "Base canvas",
+  "Scaled input": "Scaled input",
   "Could not start edit session": "Could not start edit session",
   "Could not upload source photo": "Could not upload source photo",
   "Could not submit edit": "Could not submit edit",
@@ -2154,6 +2156,8 @@ const ZH_CN: Record<MessageKey, string> = {
   "Sending…": "正在发送…",
   "Edit session started": "已创建修图会话",
   "Base canvas recovered for chat editing": "已自动回溯放大前底图用于修图",
+  "Base canvas": "已回溯底图",
+  "Scaled input": "已缩放底图",
   "Could not start edit session": "创建修图会话失败",
   "Could not upload source photo": "上传原图失败",
   "Could not submit edit": "提交修图指令失败",

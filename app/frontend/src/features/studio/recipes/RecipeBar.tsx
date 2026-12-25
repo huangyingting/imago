@@ -17,6 +17,7 @@ import type {
 } from "react";
 
 import { SegmentedControl } from "../../../components/SegmentedControl";
+import { Tooltip } from "../../../components/Tooltip";
 import type { Recipe, StudioWorkflowDefinition } from "../../../types/api";
 import { recipeWorkflowId } from "../domain/presentation";
 import type { ComposerTranslate } from "../text";
@@ -140,20 +141,20 @@ export function RecipeBar({
           ref={focus.menuRef}
           onBlur={focus.onMenuBlur}
         >
-          <button
-            type="button"
-            id="generation-recipe"
-            className={`recipe-picker__trigger ${menuOpen ? "is-open" : ""} ${recipeDirty ? "is-dirty" : ""}`}
-            ref={focus.menuButtonRef}
-            onClick={actions.toggleMenu}
-            onKeyDown={focus.onMenuButtonKeyDown}
-            disabled={busy || !ready}
-            aria-label={`${text("Recipe")}: ${triggerTitle}`}
-            title={triggerTitle}
-            aria-expanded={menuOpen}
-            aria-haspopup="menu"
-            aria-controls="recipe-picker-popover"
-          >
+          <Tooltip label={menuOpen ? "" : triggerTitle} placement="bottom">
+            <button
+              type="button"
+              id="generation-recipe"
+              className={`recipe-picker__trigger ${menuOpen ? "is-open" : ""} ${recipeDirty ? "is-dirty" : ""}`}
+              ref={focus.menuButtonRef}
+              onClick={actions.toggleMenu}
+              onKeyDown={focus.onMenuButtonKeyDown}
+              disabled={busy || !ready}
+              aria-label={`${text("Recipe")}: ${triggerTitle}`}
+              aria-expanded={menuOpen}
+              aria-haspopup="menu"
+              aria-controls="recipe-picker-popover"
+            >
             <Bookmark
               size={14}
               className="recipe-picker__icon"
@@ -178,7 +179,8 @@ export function RecipeBar({
               className="recipe-picker__caret"
               aria-hidden="true"
             />
-          </button>
+            </button>
+          </Tooltip>
 
           {menuOpen && (
             <div
@@ -282,50 +284,56 @@ export function RecipeBar({
                           </button>
 
                           <div className="recipe-picker__row-actions">
-                            <button
-                              type="button"
-                              className={`recipe-picker__row-btn ${isDefault ? "is-starred" : ""}`}
-                              onClick={() => {
-                                if (!isDefault) actions.setAsDefault(recipe.id);
-                              }}
-                              disabled={!ready}
-                              aria-pressed={isDefault}
-                              aria-label={
-                                isDefault
-                                  ? text("{name} is default", { name })
-                                  : text("Set {name} as default", { name })
-                              }
-                              title={
+                            <Tooltip
+                              label={
                                 isDefault
                                   ? text("Default")
                                   : text("Set as default")
                               }
+                              placement="top"
                             >
-                              <Star size={13} aria-hidden="true" />
-                            </button>
-                            <button
-                              type="button"
-                              className="recipe-picker__row-btn"
-                              onClick={() => actions.openRenameEditor(recipe)}
-                              disabled={busy || !ready}
-                              aria-label={text("Rename {name}", { name })}
-                              title={text("Rename")}
-                            >
-                              <Pencil size={13} aria-hidden="true" />
-                            </button>
-                            {!isDefault && (
                               <button
                                 type="button"
-                                className="recipe-picker__row-btn is-danger"
-                                onClick={() =>
-                                  actions.openDeleteConfirm(recipe)
+                                className={`recipe-picker__row-btn ${isDefault ? "is-starred" : ""}`}
+                                onClick={() => {
+                                  if (!isDefault) actions.setAsDefault(recipe.id);
+                                }}
+                                disabled={!ready}
+                                aria-pressed={isDefault}
+                                aria-label={
+                                  isDefault
+                                    ? text("{name} is default", { name })
+                                    : text("Set {name} as default", { name })
                                 }
-                                disabled={busy || !ready}
-                                aria-label={text("Delete {name}", { name })}
-                                title={text("Delete")}
                               >
-                                <Trash2 size={13} aria-hidden="true" />
+                                <Star size={13} aria-hidden="true" />
                               </button>
+                            </Tooltip>
+                            <Tooltip label={text("Rename")} placement="top">
+                              <button
+                                type="button"
+                                className="recipe-picker__row-btn"
+                                onClick={() => actions.openRenameEditor(recipe)}
+                                disabled={busy || !ready}
+                                aria-label={text("Rename {name}", { name })}
+                              >
+                                <Pencil size={13} aria-hidden="true" />
+                              </button>
+                            </Tooltip>
+                            {!isDefault && (
+                              <Tooltip label={text("Delete")} placement="top">
+                                <button
+                                  type="button"
+                                  className="recipe-picker__row-btn is-danger"
+                                  onClick={() =>
+                                    actions.openDeleteConfirm(recipe)
+                                  }
+                                  disabled={busy || !ready}
+                                  aria-label={text("Delete {name}", { name })}
+                                >
+                                  <Trash2 size={13} aria-hidden="true" />
+                                </button>
+                              </Tooltip>
                             )}
                           </div>
                         </div>
@@ -371,33 +379,37 @@ export function RecipeBar({
                         </span>
                       )}
                     </button>
-                    <button
-                      type="button"
-                      className={`recipe-picker__row-btn ${modeOriginalRecipe.id === defaultRecipeId ? "is-starred" : ""}`}
-                      onClick={() => {
-                        if (modeOriginalRecipe.id !== defaultRecipeId) {
-                          actions.setAsDefault(modeOriginalRecipe.id);
-                        }
-                      }}
-                      disabled={!ready}
-                      aria-pressed={modeOriginalRecipe.id === defaultRecipeId}
-                      aria-label={
-                        modeOriginalRecipe.id === defaultRecipeId
-                          ? text("{name} is default", {
-                              name: displayName(modeOriginalRecipe),
-                            })
-                          : text("Set {name} as default", {
-                              name: displayName(modeOriginalRecipe),
-                            })
-                      }
-                      title={
+                    <Tooltip
+                      label={
                         modeOriginalRecipe.id === defaultRecipeId
                           ? text("Default")
                           : text("Set as default")
                       }
+                      placement="top"
                     >
-                      <Star size={13} aria-hidden="true" />
-                    </button>
+                      <button
+                        type="button"
+                        className={`recipe-picker__row-btn ${modeOriginalRecipe.id === defaultRecipeId ? "is-starred" : ""}`}
+                        onClick={() => {
+                          if (modeOriginalRecipe.id !== defaultRecipeId) {
+                            actions.setAsDefault(modeOriginalRecipe.id);
+                          }
+                        }}
+                        disabled={!ready}
+                        aria-pressed={modeOriginalRecipe.id === defaultRecipeId}
+                        aria-label={
+                          modeOriginalRecipe.id === defaultRecipeId
+                            ? text("{name} is default", {
+                                name: displayName(modeOriginalRecipe),
+                              })
+                            : text("Set {name} as default", {
+                                name: displayName(modeOriginalRecipe),
+                              })
+                        }
+                      >
+                        <Star size={13} aria-hidden="true" />
+                      </button>
+                    </Tooltip>
                   </div>
                 )}
               </div>
@@ -405,27 +417,28 @@ export function RecipeBar({
           )}
         </div>
 
-        <button
-          type="button"
-          className={`icon-button recipe-bar__save-btn ${canQuickUpdate ? "is-dirty" : ""}`}
-          ref={focus.saveButtonRef}
-          onClick={() => {
-            if (canQuickUpdate) {
-              void actions.saveSelectedChanges();
-            } else {
-              actions.openCopyEditor("save");
-            }
-          }}
-          disabled={busy || !ready}
-          aria-label={saveButtonLabel}
-          title={saveButtonLabel}
-        >
-          {canQuickUpdate ? (
-            <Save size={15} aria-hidden="true" />
-          ) : (
-            <BookmarkPlus size={15} aria-hidden="true" />
-          )}
-        </button>
+        <Tooltip label={saveButtonLabel} placement="bottom">
+          <button
+            type="button"
+            className={`icon-button recipe-bar__save-btn ${canQuickUpdate ? "is-dirty" : ""}`}
+            ref={focus.saveButtonRef}
+            onClick={() => {
+              if (canQuickUpdate) {
+                void actions.saveSelectedChanges();
+              } else {
+                actions.openCopyEditor("save");
+              }
+            }}
+            disabled={busy || !ready}
+            aria-label={saveButtonLabel}
+          >
+            {canQuickUpdate ? (
+              <Save size={15} aria-hidden="true" />
+            ) : (
+              <BookmarkPlus size={15} aria-hidden="true" />
+            )}
+          </button>
+        </Tooltip>
 
         {trailing}
       </div>

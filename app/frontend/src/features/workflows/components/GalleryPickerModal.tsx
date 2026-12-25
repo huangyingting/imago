@@ -2,6 +2,7 @@ import { Check, LoaderCircle, Search } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Modal } from "../../../components/Modal";
+import { Tooltip } from "../../../components/Tooltip";
 import { useI18n } from "../../../i18n";
 import { api, errorMessage } from "../../../lib/api";
 import { fileName } from "../../../lib/format";
@@ -191,25 +192,25 @@ export function GalleryPickerModal({
                   const selectedIdx = selectedIds.indexOf(image.id);
                   const isSelected = selectedIdx !== -1;
                   return (
-                    <button
-                      key={image.id}
-                      type="button"
-                      className={`workflow-gallery-picker__card ${isSelected ? "is-selected" : ""}`}
-                      onClick={() => toggleSelect(image.id)}
-                      aria-pressed={isSelected}
-                      title={fileName(image.path)}
-                    >
-                      <img
-                        src={thumbnailUrl(image, 256)}
-                        alt={fileName(image.path)}
-                        loading="lazy"
-                      />
-                      {isSelected && (
-                        <span className="workflow-gallery-picker__badge">
-                          {multiple ? selectedIdx + 1 : <Check size={12} />}
-                        </span>
-                      )}
-                    </button>
+                    <Tooltip key={image.id} label={fileName(image.path)} placement="top">
+                      <button
+                        type="button"
+                        className={`workflow-gallery-picker__card ${isSelected ? "is-selected" : ""}`}
+                        onClick={() => toggleSelect(image.id)}
+                        aria-pressed={isSelected}
+                      >
+                        <img
+                          src={thumbnailUrl(image, 256)}
+                          alt={fileName(image.path)}
+                          loading="lazy"
+                        />
+                        {isSelected && (
+                          <span className="workflow-gallery-picker__badge">
+                            {multiple ? selectedIdx + 1 : <Check size={12} />}
+                          </span>
+                        )}
+                      </button>
+                    </Tooltip>
                   );
                 })}
               </div>

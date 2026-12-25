@@ -20,6 +20,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { ImageQualityNotice } from "../components/ImageQualityNotice";
+import { Select, type SelectOption } from "../components/Select";
 import { Tooltip } from "../components/Tooltip";
 import { useJobRefresh } from "../hooks/useJobRefresh";
 import type { NotificationInput } from "../hooks/useNotifications";
@@ -45,9 +46,8 @@ import {
   referenceThumbnailUrl,
 } from "../features/workflows/domain";
 import { useSelectedRecords } from "../hooks/useSelectedRecords";
-import { useSidePanel } from "../hooks/useSidePanel";
 import { isActiveState } from "../lib/jobs";
-import { EditResolutionOptions } from "../components/EditResolutionOptions";
+import { editResolutionSelectOptions } from "../components/EditResolutionOptions";
 import { asImageBlob } from "../lib/images";
 
 export interface EditLaunch {
@@ -168,7 +168,7 @@ export function EditView({
   const referenceResolution = chosenResolution ?? editResolution?.default ?? null;
   const [toggles, setToggles] = useState<Record<string, boolean>>({});
   const [showSettings, setShowSettings] = useState(false);
-  const [sidebarTouched, setSidebarTouched] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const [promotePreset, setPromotePreset] = useState("default");
 
   const [uploadingSource, setUploadingSource] = useState(false);
@@ -187,6 +187,7 @@ export function EditView({
   } | null>(null);
 
   const composerInputRef = useRef<HTMLTextAreaElement | null>(null);
+  const settingsWrapRef = useRef<HTMLDivElement | null>(null);
   const prevTurnCountRef = useRef<number>(0);
 
   const editCapableModels = useMemo(
@@ -532,20 +533,69 @@ export function EditView({
   };
 
   const showingEmptyCreator = creatingNew || !activeSession;
-  // Docked beside the page when wide, an overlay closed by Escape when
-  // narrow; until the reader toggles it, it stays hidden with no sessions.
-  const sidebar = useSidePanel({
-    closeOnEscape: true,
-    available: sidebarTouched || sessions.length > 0,
-  });
-  const { open: sidebarOpen, setOpen: setSidebarOpen } = sidebar;
-  const effectiveSidebarOpen = sidebarTouched
-    ? sidebarOpen
-    : sessions.length > 0 && sidebarOpen;
-  const toggleSidebar = () => {
-    setSidebarTouched(true);
-    setSidebarOpen(!effectiveSidebarOpen);
-  };
+  const toggleSidebar = () => setSidebarOpen((prev) => !prev);
+
+  useEffect(() => {
+    if (!sidebarOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setSidebarOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [sidebarOpen]);
+
+  useEffect(() => {
+    if (!showSettings) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (!target) return;
+      if (settingsWrapRef.current?.contains(target)) return;
+      if (target instanceof Element && target.closest(".select__menu")) return;
+      setShowSettings(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setShowSettings(false);
+      }
+    };
+    window.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [showSettings]);
+
+  const modelOptions = useMemo<SelectOption[]>(
+    () =>
+      editCapableModels.map((modelId) => ({
+        value: modelId,
+        label: modelDisplayName(modelId, modelBackends),
+      })),
+    [editCapableModels, modelBackends],
+  );
+
+  const modeOptions = useMemo<SelectOption[]>(
+    () =>
+      availableModes.map((mode) => ({
+        value: mode.id,
+        label: serviceLabel(mode.label, locale, t),
+      })),
+    [availableModes, locale, t],
+  );
+
+  const resolutionOptions = useMemo<SelectOption[]>(() => {
+    const base = editResolution
+      ? editResolutionSelectOptions(editResolution, t)
+      : [];
+    if (referenceResolution === 0) {
+      return [...base, { value: "0", label: t("Source size") }];
+    }
+    return base;
+  }, [editResolution, referenceResolution, t]);
+
   const editTipsSummary = [
     editResolution
       ? t("Fast base-resolution turns ({low}–{high}px)", {
@@ -557,26 +607,31 @@ export function EditView({
     t("On-demand 4K finish & local region redraw"),
   ].join(" · ");
 
+  const depthWarningMessage =
+    (effectiveParentTurn?.chain_depth ?? 0) >= DRIFT_WARNING_DEPTH
+      ? t(
+          "Turn depth {depth} — after several chained edits, small details can drift. Branch from Original or an earlier turn to stay sharp.",
+          { depth: effectiveParentTurn?.chain_depth ?? 0 },
+        )
+      : null;
+
   return (
     <div
       className="edit-view"
-      data-sidebar-open={effectiveSidebarOpen ? "true" : "false"}
+      data-sidebar-open={sidebarOpen ? "true" : "false"}
     >
       <h1 className="sr-only">{t("Chat edit")}</h1>
-      {effectiveSidebarOpen && (
+      {sidebarOpen && (
         <div
           className="edit-sidebar__backdrop"
           aria-hidden="true"
-          onClick={() => {
-            setSidebarTouched(true);
-            setSidebarOpen(false);
-          }}
+          onClick={() => setSidebarOpen(false)}
         />
       )}
       <aside
         className="edit-sidebar"
         aria-label={t("Edit sessions")}
-        hidden={!effectiveSidebarOpen}
+        hidden={!sidebarOpen}
       >
         <div className="edit-sidebar__head">
           <div className="edit-sidebar__title-wrap">
@@ -590,20 +645,22 @@ export function EditView({
               onClick={() => {
                 setCreatingNew(true);
                 setComposerError(null);
+                setSidebarOpen(false);
               }}
             >
               <Plus size={14} aria-hidden="true" />
               <span>{t("New session")}</span>
             </button>
-            <button
-              type="button"
-              className="icon-button icon-button--quiet"
-              aria-label={t("Toggle sessions")}
-              title={t("Toggle sessions")}
-              onClick={toggleSidebar}
-            >
-              <X size={15} aria-hidden="true" />
-            </button>
+            <Tooltip label={t("Toggle sessions")} placement="bottom">
+              <button
+                type="button"
+                className="icon-button icon-button--quiet"
+                aria-label={t("Toggle sessions")}
+                onClick={toggleSidebar}
+              >
+                <X size={15} aria-hidden="true" />
+              </button>
+            </Tooltip>
           </div>
         </div>
 
@@ -628,6 +685,7 @@ export function EditView({
                     onClick={() => {
                       setCreatingNew(false);
                       selectSession(item.id);
+                      setSidebarOpen(false);
                     }}
                   >
                     <img
@@ -659,15 +717,16 @@ export function EditView({
                       {t("Delete")}
                     </button>
                   ) : (
-                    <button
-                      type="button"
-                      className="icon-button edit-session-card__delete"
-                      title={t("Delete session")}
-                      aria-label={t("Delete session")}
-                      onClick={() => setConfirmDeleteId(item.id)}
-                    >
-                      <Trash2 size={14} aria-hidden="true" />
-                    </button>
+                    <Tooltip label={t("Delete session")} placement="left">
+                      <button
+                        type="button"
+                        className="icon-button edit-session-card__delete"
+                        aria-label={t("Delete session")}
+                        onClick={() => setConfirmDeleteId(item.id)}
+                      >
+                        <Trash2 size={14} aria-hidden="true" />
+                      </button>
+                    </Tooltip>
                   )}
                 </li>
               );
@@ -678,13 +737,13 @@ export function EditView({
 
       {showingEmptyCreator ? (
         <section className="edit-creator">
-          {sessions.length > 0 && !effectiveSidebarOpen && (
+          {sessions.length > 0 && !sidebarOpen && (
             <div className="edit-creator__toolbar">
               <button
                 type="button"
                 className="button button--secondary button--small"
                 onClick={toggleSidebar}
-                aria-expanded={effectiveSidebarOpen}
+                aria-expanded={sidebarOpen}
               >
                 <PanelLeft size={14} aria-hidden="true" />
                 <span>{t("Sessions")} ({sessions.length})</span>
@@ -772,6 +831,9 @@ export function EditView({
             turns={turns}
             selectedTurnId={selectedTurnId}
             onSelectTurn={setSelectedTurnId}
+            sessionCount={sessions.length}
+            sidebarOpen={sidebarOpen}
+            onToggleSidebar={toggleSidebar}
             finishPresets={finishPresets}
             promotePreset={promotePreset}
             onPromotePresetChange={setPromotePreset}
@@ -787,115 +849,102 @@ export function EditView({
           />
 
           <section className="edit-chat" aria-label={t("Edit conversation")}>
-            <header className="edit-chat__head">
-              <div className="edit-chat__head-left">
-                <Tooltip label={t("Toggle sessions")} placement="bottom">
+            <div className="edit-chat__head-wrap" ref={settingsWrapRef}>
+              <header className="edit-chat__head">
+                <div className="edit-chat__head-left">
+                  <div className="edit-chat__head-meta">
+                    <h2 className="edit-chat__title">{activeSession.title}</h2>
+                    <span className="edit-chat__subtitle">
+                      {modelDisplayName(
+                        selectedModel || activeSession.model,
+                        modelBackends,
+                      )}{" "}
+                      · {referenceResolution === 0 ? t("Source size") : `${referenceResolution}px`}
+                    </span>
+                  </div>
+                </div>
+                <Tooltip label={t("Settings")} placement="bottom">
                   <button
                     type="button"
-                    className={`icon-button icon-button--quiet ${effectiveSidebarOpen ? "is-active" : ""}`}
-                    aria-expanded={effectiveSidebarOpen}
-                    aria-label={t("Toggle sessions")}
-                    onClick={toggleSidebar}
+                    className={`icon-button ${showSettings ? "is-active" : ""}`}
+                    aria-expanded={showSettings}
+                    aria-label={t("Settings")}
+                    onClick={() => setShowSettings((prev) => !prev)}
                   >
-                    <PanelLeft size={16} aria-hidden="true" />
+                    <SlidersHorizontal size={15} aria-hidden="true" />
                   </button>
                 </Tooltip>
-                <div className="edit-chat__head-meta">
-                  <h2 className="edit-chat__title">{activeSession.title}</h2>
-                  <span className="edit-chat__subtitle">
-                    {modelDisplayName(
-                      selectedModel || activeSession.model,
-                      modelBackends,
-                    )}{" "}
-                    · {referenceResolution === 0 ? t("Source size") : `${referenceResolution}px`}
-                  </span>
-                </div>
-              </div>
-              <button
-                type="button"
-                className={`button button--secondary button--small ${showSettings ? "is-active" : ""}`}
-                aria-expanded={showSettings}
-                onClick={() => setShowSettings((prev) => !prev)}
-              >
-                <SlidersHorizontal size={14} aria-hidden="true" />
-                <span>{t("Settings")}</span>
-              </button>
-            </header>
+              </header>
 
-            {showSettings && (
-              <div className="edit-chat__settings">
-                {editCapableModels.length > 0 && (
-                  <label className="workflow-field">
-                    <span>{t("Edit model")}</span>
-                    <select
-                      value={selectedModel}
-                      onChange={(event) => setSelectedModel(event.target.value)}
-                    >
-                      {editCapableModels.map((modelId) => (
-                        <option key={modelId} value={modelId}>
-                          {modelDisplayName(modelId, modelBackends)}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                )}
+              {showSettings && (
+                <div className="edit-chat__settings" role="dialog" aria-label={t("Settings")}>
+                  {editCapableModels.length > 0 && (
+                    <div className="workflow-field">
+                      <label htmlFor="edit-settings-model">{t("Edit model")}</label>
+                      <Select
+                        id="edit-settings-model"
+                        compact
+                        value={selectedModel}
+                        options={modelOptions}
+                        onChange={setSelectedModel}
+                      />
+                    </div>
+                  )}
 
-                {availableModes.length > 1 && (
-                  <label className="workflow-field">
-                    <span>{t("Edit mode")}</span>
-                    <select
-                      value={selectedMode}
-                      onChange={(event) => setSelectedMode(event.target.value)}
-                    >
-                      {availableModes.map((mode) => (
-                        <option key={mode.id} value={mode.id}>
-                          {serviceLabel(mode.label, locale, t)}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                )}
+                  {availableModes.length > 1 && (
+                    <div className="workflow-field">
+                      <label htmlFor="edit-settings-mode">{t("Edit mode")}</label>
+                      <Select
+                        id="edit-settings-mode"
+                        compact
+                        value={selectedMode}
+                        options={modeOptions}
+                        onChange={setSelectedMode}
+                      />
+                    </div>
+                  )}
 
-                <label className="workflow-field">
-                  <span>{t("Edit working resolution")}</span>
-                  <select
-                    value={String(referenceResolution ?? "")}
-                    onChange={(event) =>
-                      setReferenceResolution(Number(event.target.value))
-                    }
-                  >
-                    {editResolution && <EditResolutionOptions policy={editResolution} />}
-                    {referenceResolution === 0 && <option value="0">{t("Source size")}</option>}
-                  </select>
-                </label>
-
-                {(activeBackend?.backend_params ?? []).length > 0 && (
-                  <div className="workflow-toggles">
-                    {(activeBackend?.backend_params ?? []).map((paramId) => (
-                      <label key={paramId} className="workflow-check">
-                        <input
-                          type="checkbox"
-                          checked={Boolean(toggles[paramId])}
-                          onChange={(event) =>
-                            setToggles((prev) => ({
-                              ...prev,
-                              [paramId]: event.target.checked,
-                            }))
-                          }
-                        />
-                        <span>
-                          {serviceLabel(
-                            toggleLabels[paramId] ?? paramId,
-                            locale,
-                            t,
-                          )}
-                        </span>
-                      </label>
-                    ))}
+                  <div className="workflow-field">
+                    <label htmlFor="edit-settings-resolution">
+                      {t("Edit working resolution")}
+                    </label>
+                    <Select
+                      id="edit-settings-resolution"
+                      compact
+                      value={String(referenceResolution ?? "")}
+                      options={resolutionOptions}
+                      onChange={(next) => setReferenceResolution(Number(next))}
+                    />
                   </div>
-                )}
-              </div>
-            )}
+
+                  {(activeBackend?.backend_params ?? []).length > 0 && (
+                    <div className="workflow-toggles">
+                      {(activeBackend?.backend_params ?? []).map((paramId) => (
+                        <label key={paramId} className="workflow-check">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(toggles[paramId])}
+                            onChange={(event) =>
+                              setToggles((prev) => ({
+                                ...prev,
+                                [paramId]: event.target.checked,
+                              }))
+                            }
+                          />
+                          <span>
+                            {serviceLabel(
+                              toggleLabels[paramId] ?? paramId,
+                              locale,
+                              t,
+                            )}
+                          </span>
+                        </label>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
 
             <div className="edit-thread">
               {turns.length === 0 ? (
@@ -940,41 +989,91 @@ export function EditView({
                       onClick={() => setSelectedTurnId(turn.id)}
                     >
                       <div className="edit-turn__head">
-                        <span className="edit-turn__badge">
-                          {t("Turn #{index}", { index: turn.index })}
-                        </span>
-                        <span className="edit-turn__origin">
-                          {parentTurn
-                            ? t("from #{index}", { index: parentTurn.index })
-                            : t("from Original")}
-                        </span>
-                        {retriedFromTurn && (
+                        <div className="edit-turn__meta-group">
+                          <span className="edit-turn__badge">
+                            {t("Turn #{index}", { index: turn.index })}
+                          </span>
+                          <span className="edit-turn__origin">
+                            {parentTurn
+                              ? t("from #{index}", { index: parentTurn.index })
+                              : t("from Original")}
+                          </span>
+                          {retriedFromTurn && (
+                            <span className="edit-turn__meta">
+                              {t("Retried from #{index}", {
+                                index: retriedFromTurn.index,
+                              })}
+                            </span>
+                          )}
                           <span className="edit-turn__meta">
-                            {t("Retried from #{index}", {
-                              index: retriedFromTurn.index,
-                            })}
+                            {turn.reference_resolution}px
                           </span>
-                        )}
-                        <span className="edit-turn__meta">
-                          {turn.reference_resolution}px
-                        </span>
-                        {turn.chain_depth >= DRIFT_WARNING_DEPTH && (
-                          <span className="edit-turn__meta">
-                            {t("Depth {depth}", {
-                              depth: turn.chain_depth,
-                            })}
-                          </span>
-                        )}
-                        {turn.mask_reference_id && (
-                          <span className="edit-turn__meta">
-                            {t("Masked")}
-                          </span>
-                        )}
-                        {promotedOk && (
-                          <span className="workflow-status-pill workflow-status-pill--ok">
-                            4K
-                          </span>
-                        )}
+                          {turn.chain_depth >= DRIFT_WARNING_DEPTH && (
+                            <span className="edit-turn__meta">
+                              {t("Depth {depth}", {
+                                depth: turn.chain_depth,
+                              })}
+                            </span>
+                          )}
+                          {turn.mask_reference_id && (
+                            <span className="edit-turn__meta">
+                              {t("Masked")}
+                            </span>
+                          )}
+                          {promotedOk && (
+                            <span className="workflow-status-pill workflow-status-pill--ok">
+                              4K
+                            </span>
+                          )}
+                        </div>
+
+                        <div
+                          className="edit-turn__actions"
+                          onClick={(event) => event.stopPropagation()}
+                        >
+                          {turn.state === "succeeded" && (
+                            <Tooltip label={t("Continue from here")} placement="top">
+                              <button
+                                type="button"
+                                className="edit-turn__icon-btn"
+                                aria-label={t("Continue from here")}
+                                onClick={() => {
+                                  setReplyParentTurnId(turn.id);
+                                  setSelectedTurnId(turn.id);
+                                  composerInputRef.current?.focus();
+                                }}
+                              >
+                                <GitBranch size={13} aria-hidden="true" />
+                              </button>
+                            </Tooltip>
+                          )}
+                          <Tooltip label={t("Retry with new seed")} placement="top">
+                            <button
+                              type="button"
+                              className="edit-turn__icon-btn"
+                              aria-label={t("Retry with new seed")}
+                              disabled={sendingTurn}
+                              onClick={() => void handleRetryTurn(turn)}
+                            >
+                              <RotateCcw size={13} aria-hidden="true" />
+                            </button>
+                          </Tooltip>
+                          {turn.state === "succeeded" &&
+                            turn.draft &&
+                            !promotedOk && (
+                              <Tooltip label={t("Finish 4K")} placement="top">
+                                <button
+                                  type="button"
+                                  className="edit-turn__icon-btn"
+                                  aria-label={t("Finish 4K")}
+                                  disabled={promotingTurnId === turn.id}
+                                  onClick={() => void handlePromoteTurn(turn)}
+                                >
+                                  <Sparkles size={13} aria-hidden="true" />
+                                </button>
+                              </Tooltip>
+                            )}
+                        </div>
                       </div>
 
                       <p className="edit-turn__instruction">
@@ -1013,48 +1112,6 @@ export function EditView({
                           {turn.error}
                         </p>
                       ) : null}
-
-                      <div
-                        className="edit-turn__actions"
-                        onClick={(event) => event.stopPropagation()}
-                      >
-                        {turn.state === "succeeded" && (
-                          <button
-                            type="button"
-                            className="text-button"
-                            onClick={() => {
-                              setReplyParentTurnId(turn.id);
-                              setSelectedTurnId(turn.id);
-                              composerInputRef.current?.focus();
-                            }}
-                          >
-                            <GitBranch size={12} aria-hidden="true" />
-                            <span>{t("Continue from here")}</span>
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          className="text-button"
-                          disabled={sendingTurn}
-                          onClick={() => void handleRetryTurn(turn)}
-                        >
-                          <RotateCcw size={12} aria-hidden="true" />
-                          <span>{t("Retry with new seed")}</span>
-                        </button>
-                        {turn.state === "succeeded" &&
-                          turn.draft &&
-                          !promotedOk && (
-                            <button
-                              type="button"
-                              className="text-button"
-                              disabled={promotingTurnId === turn.id}
-                              onClick={() => void handlePromoteTurn(turn)}
-                            >
-                              <Sparkles size={12} aria-hidden="true" />
-                              <span>{t("Finish 4K")}</span>
-                            </button>
-                          )}
-                      </div>
                     </article>
                   );
                 })
@@ -1069,16 +1126,34 @@ export function EditView({
               }}
             >
               <div className="edit-composer__context">
-                <span className="edit-composer__target">
-                  <GitBranch size={13} aria-hidden="true" />
-                  <span>
-                    {effectiveParentTurn
-                      ? t("Editing Turn #{index}", {
-                          index: effectiveParentTurn.index,
-                        })
-                      : t("Editing Original photo")}
+                <div className="edit-composer__target-group">
+                  <span className="edit-composer__target">
+                    <GitBranch size={13} aria-hidden="true" />
+                    <span>
+                      {effectiveParentTurn
+                        ? t("Editing Turn #{index}", {
+                            index: effectiveParentTurn.index,
+                          })
+                        : t("Editing Original photo")}
+                    </span>
                   </span>
-                </span>
+                  {depthWarningMessage && (
+                    <Tooltip label={depthWarningMessage} placement="top" openOnClick>
+                      <button
+                        type="button"
+                        className="edit-composer__depth-badge"
+                        aria-label={depthWarningMessage}
+                      >
+                        <AlertTriangle size={12} aria-hidden="true" />
+                        <span>
+                          {t("Depth {depth}", {
+                            depth: effectiveParentTurn?.chain_depth ?? 0,
+                          })}
+                        </span>
+                      </button>
+                    </Tooltip>
+                  )}
+                </div>
                 {effectiveParentTurn && (
                   <button
                     type="button"
@@ -1089,18 +1164,6 @@ export function EditView({
                   </button>
                 )}
               </div>
-
-              {(effectiveParentTurn?.chain_depth ?? 0) >= DRIFT_WARNING_DEPTH && (
-                <div className="edit-composer__depth-warn" role="status">
-                  <AlertTriangle size={14} aria-hidden="true" />
-                  <span>
-                    {t(
-                      "Turn depth {depth} — after several chained edits, small details can drift. Branch from Original or an earlier turn to stay sharp.",
-                      { depth: effectiveParentTurn?.chain_depth ?? 0 },
-                    )}
-                  </span>
-                </div>
-              )}
 
               {(extraRefs.length > 0 || maskRef) && (
                 <div className="edit-composer__refs">
@@ -1135,14 +1198,18 @@ export function EditView({
                           src={ref.thumbnail_url || referenceThumbnailUrl(ref.id)}
                           alt={token}
                         />
-                        <button
-                          type="button"
-                          className="text-button"
-                          title={t("Insert {token} into instruction", { token })}
-                          onClick={() => insertToken(token)}
+                        <Tooltip
+                          label={t("Insert {token} into instruction", { token })}
+                          placement="top"
                         >
-                          {token}
-                        </button>
+                          <button
+                            type="button"
+                            className="text-button"
+                            onClick={() => insertToken(token)}
+                          >
+                            {token}
+                          </button>
+                        </Tooltip>
                         <button
                           type="button"
                           className="edit-composer__ref-remove"
@@ -1158,18 +1225,17 @@ export function EditView({
                       </span>
                     );
                   })}
+                  {extraRefs.map((ref, idx) =>
+                    ref.quality && ref.quality.warnings.length > 0 ? (
+                      <ImageQualityNotice
+                        key={`extra-quality-${ref.id}`}
+                        quality={ref.quality}
+                        badge
+                        label={`{{ref${idx + 2}}}`}
+                      />
+                    ) : null,
+                  )}
                 </div>
-              )}
-
-              {extraRefs.map((ref, idx) =>
-                ref.quality && ref.quality.warnings.length > 0 ? (
-                  <ImageQualityNotice
-                    key={`extra-quality-${ref.id}`}
-                    quality={ref.quality}
-                    compact
-                    label={`{{ref${idx + 2}}}`}
-                  />
-                ) : null,
               )}
 
               {composerError && (
@@ -1181,7 +1247,7 @@ export function EditView({
               <textarea
                 ref={composerInputRef}
                 className="edit-composer__input"
-                rows={3}
+                rows={2}
                 value={instruction}
                 onChange={(event) => setInstruction(event.target.value)}
                 onKeyDown={(event) => {
@@ -1201,47 +1267,62 @@ export function EditView({
 
               <div className="edit-composer__foot">
                 <div className="edit-composer__attach">
-                  <label className="button button--secondary button--small edit-file-trigger">
-                    {uploadingExtra ? (
-                      <LoaderCircle
-                        size={13}
-                        className="spin"
-                        aria-hidden="true"
+                  <Tooltip label={t("Add ref")} placement="top">
+                    <label
+                      className={`icon-button edit-file-trigger ${
+                        uploadingExtra || extraRefs.length >= extraBudget
+                          ? "is-disabled"
+                          : ""
+                      }`}
+                      aria-label={t("Add ref")}
+                    >
+                      {uploadingExtra ? (
+                        <LoaderCircle
+                          size={15}
+                          className="spin"
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        <ImagePlus size={15} aria-hidden="true" />
+                      )}
+                      <input
+                        type="file"
+                        accept="image/*"
+                        disabled={uploadingExtra || extraRefs.length >= extraBudget}
+                        onChange={(event) => {
+                          const file = event.target.files?.[0];
+                          if (file) {
+                            void handleUploadExtraRef(file);
+                            event.target.value = "";
+                          }
+                        }}
                       />
-                    ) : (
-                      <ImagePlus size={13} aria-hidden="true" />
-                    )}
-                    <span>{t("Add ref")}</span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      disabled={uploadingExtra || extraRefs.length >= extraBudget}
-                      onChange={(event) => {
-                        const file = event.target.files?.[0];
-                        if (file) {
-                          void handleUploadExtraRef(file);
-                          event.target.value = "";
-                        }
-                      }}
-                    />
-                  </label>
-                  <button
-                    type="button"
-                    className={`button button--small ${maskRef ? "button--primary" : "button--secondary"}`}
-                    onClick={() => setMaskPainterOpen(true)}
+                    </label>
+                  </Tooltip>
+                  <Tooltip
+                    label={maskRef ? t("Edit mask") : t("Paint mask")}
+                    placement="top"
                   >
-                    <Brush size={13} aria-hidden="true" />
-                    <span>{maskRef ? t("Edit mask") : t("Paint mask")}</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="button button--secondary button--small"
-                    disabled={extraRefs.length >= extraBudget}
-                    onClick={() => setGalleryPickerMode("extra-ref")}
-                  >
-                    <Images size={13} aria-hidden="true" />
-                    <span>{t("From Gallery")}</span>
-                  </button>
+                    <button
+                      type="button"
+                      className={`icon-button ${maskRef ? "is-active" : ""}`}
+                      aria-label={maskRef ? t("Edit mask") : t("Paint mask")}
+                      onClick={() => setMaskPainterOpen(true)}
+                    >
+                      <Brush size={15} aria-hidden="true" />
+                    </button>
+                  </Tooltip>
+                  <Tooltip label={t("From Gallery")} placement="top">
+                    <button
+                      type="button"
+                      className="icon-button"
+                      aria-label={t("From Gallery")}
+                      disabled={extraRefs.length >= extraBudget}
+                      onClick={() => setGalleryPickerMode("extra-ref")}
+                    >
+                      <Images size={15} aria-hidden="true" />
+                    </button>
+                  </Tooltip>
                 </div>
 
                 <button

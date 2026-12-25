@@ -28,6 +28,8 @@ interface TooltipProps {
 const GAP = 9;
 const EDGE = 8;
 
+let dismissActiveTooltip: (() => void) | null = null;
+
 interface Position {
   x: number;
   y: number;
@@ -132,22 +134,41 @@ export function Tooltip({
 
   const hide = useCallback(() => {
     cancel();
+    if (dismissActiveTooltip === hide) {
+      dismissActiveTooltip = null;
+    }
     setOpen(false);
   }, [cancel]);
+
+  const openNow = useCallback(() => {
+    if (dismissActiveTooltip && dismissActiveTooltip !== hide) {
+      dismissActiveTooltip();
+    }
+    dismissActiveTooltip = hide;
+    setOpen(true);
+  }, [hide]);
 
   const show = useCallback(
     (immediate: boolean) => {
       cancel();
       if (immediate || delay <= 0) {
-        setOpen(true);
+        openNow();
         return;
       }
-      timerRef.current = window.setTimeout(() => setOpen(true), delay);
+      timerRef.current = window.setTimeout(openNow, delay);
     },
-    [cancel, delay],
+    [cancel, delay, openNow],
   );
 
-  useEffect(() => cancel, [cancel]);
+  useEffect(
+    () => () => {
+      cancel();
+      if (dismissActiveTooltip === hide) {
+        dismissActiveTooltip = null;
+      }
+    },
+    [cancel, hide],
+  );
 
   useEffect(() => {
     if (!open) {
@@ -204,7 +225,13 @@ export function Tooltip({
     };
   }, [hide, open, placement]);
 
-  if (!isValidElement(children)) {
+  const emptyLabel =
+    label === null ||
+    label === undefined ||
+    label === false ||
+    (typeof label === "string" && label.trim() === "");
+
+  if (!isValidElement(children) || emptyLabel) {
     return children;
   }
 

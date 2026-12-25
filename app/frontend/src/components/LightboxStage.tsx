@@ -1220,13 +1220,12 @@ export const LightboxStage = forwardRef<LightboxStageHandle, LightboxStageProps>
                     </button>
                   </Tooltip>
                 ) : (
-                  <span
-                    className="lightbox-zoom-bar__badge is-full"
-                    title={t("Showing the original file")}
-                  >
-                    <Check size={12} aria-hidden="true" />
-                    <span>{t("Full")}</span>
-                  </span>
+                  <Tooltip label={t("Showing the original file")} placement="top">
+                    <span className="lightbox-zoom-bar__badge is-full">
+                      <Check size={12} aria-hidden="true" />
+                      <span>{t("Full")}</span>
+                    </span>
+                  </Tooltip>
                 )}
               </>
             )}

@@ -20,13 +20,21 @@ import { render } from "./harness";
 
 function findButton(root: HTMLElement, text: string): HTMLButtonElement {
   const buttons = Array.from(root.querySelectorAll("button"));
-  const exact = buttons.find((button) => button.textContent?.trim() === text);
+  const exact = buttons.find(
+    (button) =>
+      button.textContent?.trim() === text ||
+      button.getAttribute("aria-label") === text,
+  );
   if (exact) return exact;
-  const partial = buttons.find((button) => button.textContent?.includes(text));
+  const partial = buttons.find(
+    (button) =>
+      button.textContent?.includes(text) ||
+      button.getAttribute("aria-label")?.includes(text),
+  );
   if (!partial) {
     throw new Error(
       `Button "${text}" not found. Available: ${buttons
-        .map((b) => b.textContent?.trim())
+        .map((b) => b.textContent?.trim() || `[${b.getAttribute("aria-label") ?? ""}]`)
         .join(" | ")}`,
     );
   }
@@ -213,7 +221,14 @@ describe("EditView conversational editing", () => {
       await Promise.resolve();
     });
 
-    expect(harness.container.textContent).toContain(
+    const baseBadge = findButton(harness.container, "Base canvas");
+    expect(baseBadge.getAttribute("aria-label")).toContain(
+      "Recovered the pre-upscale base canvas (1024×1536) from your 4K output (4096×6144)",
+    );
+    await harness.act(() => {
+      baseBadge.click();
+    });
+    expect(document.querySelector(".tooltip")?.textContent).toContain(
       "Recovered the pre-upscale base canvas (1024×1536) from your 4K output (4096×6144)",
     );
     expect(harness.container.textContent).toContain("Make the jacket velvet navy");
@@ -241,12 +256,19 @@ describe("EditView conversational editing", () => {
     });
     expect(harness.container.textContent).toContain("Warm golden hour rim light");
 
+    await harness.act(() => {
+      findButton(harness.container, "Finish 4K").click();
+    });
     await harness.act(async () => {
       findButton(harness.container, "Finish in 4K").click();
       await Promise.resolve();
     });
 
     expect(promoteSpy).toHaveBeenCalledWith("sess-1", "turn-2", {});
+    expect(harness.container.textContent).toContain("4K Ready");
+    await harness.act(() => {
+      findButton(harness.container, "4K Ready").click();
+    });
     expect(harness.container.textContent).toContain("4K final image is ready.");
 
     harness.unmount();
@@ -330,7 +352,8 @@ describe("EditView conversational editing", () => {
       expect.objectContaining({ source_image_id: "img-4k" }),
     );
     expect(onLaunchHandled).toHaveBeenCalledWith(1);
-    expect(harness.container.textContent).toContain(
+    const launchedBadge = findButton(harness.container, "Base canvas");
+    expect(launchedBadge.getAttribute("aria-label")).toContain(
       "Recovered the pre-upscale base canvas (1024×1536) from your 4K output (4096×6144)",
     );
 
@@ -436,13 +459,32 @@ describe("EditView conversational editing", () => {
       await Promise.resolve();
     });
 
-    expect(harness.container.textContent).toContain(
+    const downscaleBadge = findButton(harness.container, "Scaled input");
+    await harness.act(() => {
+      downscaleBadge.click();
+    });
+    expect(document.querySelector(".tooltip")?.textContent).toContain(
       "Scaled 4K input (4096×6144) down to a fast 1368×2048 working canvas.",
     );
-    expect(harness.container.textContent).toContain(
+
+    const qualityBadge = findButton(harness.container, "Image quality tip");
+    await harness.act(() => {
+      qualityBadge.click();
+    });
+    expect(document.querySelector(".tooltip")?.textContent).toContain(
       "Photo appears soft or out of focus",
     );
-    expect(harness.container.textContent).toContain("Turn depth 4");
+
+    const depthBadge = harness.container.querySelector<HTMLButtonElement>(
+      ".edit-composer__depth-badge",
+    );
+    expect(depthBadge).not.toBeNull();
+    await harness.act(() => {
+      depthBadge!.click();
+    });
+    expect(document.querySelector(".tooltip")?.textContent).toContain(
+      "Turn depth 4",
+    );
 
     await harness.act(async () => {
       findButton(harness.container, "Retry with new seed").click();
@@ -560,25 +602,65 @@ describe("EditView conversational editing", () => {
     }
   });
 
-  it.each([
-    [1180, "false"],
-    [1181, "true"],
-  ])("docks the sessions sidebar only wider than the overlay breakpoint (%ipx)", async (
-    viewportWidth, expected,
-  ) => {
+  it.each([1180, 1440])(
+    "keeps the sessions drawer collapsed by default at %ipx and closes on backdrop click",
+    async (viewportWidth) => {
+      const initial = makeSession();
+      vi.spyOn(api, "defaults").mockResolvedValue(makeDefaults());
+      vi.spyOn(api, "workflowTemplates").mockRejectedValue(new Error("optional"));
+      vi.spyOn(api, "editSessions").mockResolvedValue({ sessions: [initial] });
+      vi.spyOn(api, "editSession").mockResolvedValue({ session: initial });
+      vi.stubGlobal("innerWidth", viewportWidth);
+      const harness = render(
+        <EditView
+          jobsVersion={0}
+          launch={null}
+          onLaunchHandled={() => {}}
+          onOpenGallery={() => {}}
+          onNotify={() => {}}
+        />,
+      );
+      await harness.act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      const root = harness.container.querySelector<HTMLElement>(".edit-view");
+      expect(root?.dataset.sidebarOpen).toBe("false");
+
+      const stageToggle = harness.container.querySelector<HTMLButtonElement>(
+        ".edit-stage__sessions-btn",
+      );
+      expect(stageToggle).not.toBeNull();
+      await harness.act(() => {
+        stageToggle!.click();
+      });
+      expect(root?.dataset.sidebarOpen).toBe("true");
+
+      const backdrop = harness.container.querySelector<HTMLElement>(
+        ".edit-sidebar__backdrop",
+      );
+      expect(backdrop).not.toBeNull();
+      await harness.act(() => {
+        backdrop!.click();
+      });
+      expect(root?.dataset.sidebarOpen).toBe("false");
+
+      harness.unmount();
+      vi.unstubAllGlobals();
+    },
+  );
+
+  it("opens the floating model settings popover, updates selections via custom Select, and closes on Escape", async () => {
     const initial = makeSession();
     vi.spyOn(api, "defaults").mockResolvedValue(makeDefaults());
     vi.spyOn(api, "workflowTemplates").mockRejectedValue(new Error("optional"));
     vi.spyOn(api, "editSessions").mockResolvedValue({ sessions: [initial] });
     vi.spyOn(api, "editSession").mockResolvedValue({ session: initial });
-    // The CSS overlays the sidebar at (max-width: 1180px), 1180 included.
-    vi.stubGlobal("innerWidth", viewportWidth);
-    vi.stubGlobal("matchMedia", (query: string) => ({
-      matches: query === "(max-width: 1180px)" && viewportWidth <= 1180,
-      media: query,
-      addEventListener: () => {},
-      removeEventListener: () => {},
-    }));
+    const submitSpy = vi.spyOn(api, "submitEditTurn").mockResolvedValue({
+      session: initial,
+      turn: initial.turns![0],
+    });
+
     const harness = render(
       <EditView
         jobsVersion={0}
@@ -592,10 +674,56 @@ describe("EditView conversational editing", () => {
       await Promise.resolve();
       await Promise.resolve();
     });
-    expect(
-      harness.container.querySelector<HTMLElement>(".edit-view")?.dataset.sidebarOpen,
-    ).toBe(expected);
+
+    expect(harness.container.querySelector(".edit-chat__settings")).toBeNull();
+    await harness.act(() => {
+      findButton(harness.container, "Settings").click();
+    });
+    const settingsPopover = harness.container.querySelector<HTMLElement>(
+      ".edit-chat__settings",
+    );
+    expect(settingsPopover).not.toBeNull();
+
+    // Open Resolution custom Select inside the popover and pick 2048px;
+    // interacting with the portalled .select__menu must not dismiss the popover.
+    const resTrigger = settingsPopover!.querySelector<HTMLButtonElement>(
+      "#edit-settings-resolution",
+    );
+    expect(resTrigger).not.toBeNull();
+    await harness.act(() => {
+      resTrigger!.click();
+    });
+    const opt2048 = [
+      ...document.querySelectorAll<HTMLButtonElement>(
+        ".select__menu .select__option",
+      ),
+    ].find((opt) => opt.textContent?.includes("2048"));
+    expect(opt2048).toBeDefined();
+    await harness.act(() => {
+      opt2048!.click();
+    });
+    expect(harness.container.querySelector(".edit-chat__settings")).not.toBeNull();
+
+    await harness.act(() => {
+      window.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      );
+    });
+    expect(harness.container.querySelector(".edit-chat__settings")).toBeNull();
+
+    const textarea = harness.container.querySelector(
+      ".edit-composer__input",
+    ) as HTMLTextAreaElement;
+    await harness.act(() => {
+      setTextareaValue(textarea, "Crisper fabric texture");
+    });
+    await harness.act(async () => {
+      findButton(harness.container, "Send edit").click();
+      await Promise.resolve();
+    });
+    expect(submitSpy).toHaveBeenCalledTimes(1);
+    expect(submitSpy.mock.calls[0][1].reference_resolution).toBe(2048);
+
     harness.unmount();
-    vi.unstubAllGlobals();
   });
 });

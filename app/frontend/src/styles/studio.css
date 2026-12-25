@@ -2427,13 +2427,7 @@
 .generation-repeat { padding: 2px; }
 .generation-repeat .segmented__option { min-width: 30px; padding: 4px 7px; font-family: var(--font-mono); font-size: var(--font-size-mono-ui); }
 .image-detail__promote-select {
-  height: 28px;
-  padding: 0 8px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: var(--control-surface);
-  color: var(--ink);
-  font-size: var(--step-0);
+  min-width: 140px;
 }
 .job-row__timings { font-family: var(--font-mono); font-size: var(--font-size-mono-ui); }
 
