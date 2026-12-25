@@ -692,7 +692,7 @@ class Krea2Pipeline(BackendRuntime):
         source_cache_key: tuple | None = None,
     ) -> Tensor:
         """Sample a Krea2 in-context edit from clean source references, one
-        image per run like every render (``sampling.per_item``)."""
+        image per run like every render (``sampling.sample_items``)."""
 
         batch = latent.shape[0]
 

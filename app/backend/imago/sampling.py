@@ -11,7 +11,6 @@ from typing import TYPE_CHECKING, Any, Callable, Protocol, Sequence
 import torch
 import torchsde
 from torch import Tensor
-from tqdm.auto import trange
 
 from . import accel
 
@@ -165,13 +164,6 @@ def item_seed(seed: int, index: int) -> int:
     return seed if index == 0 else (seed + index) % (1 << 64)
 
 
-def per_item(batch: int, seed: int, render: Callable[[int, int], Tensor]) -> Tensor:
-    """Render a batch one image per run: ``render(index, seed)`` gets each
-    item's index and :func:`item_seed`, so every image equals the single
-    render of its own seed (a batch-1 graph rounds like a single render)."""
-    return torch.cat([render(index, item_seed(seed, index)) for index in range(batch)])
-
-
 def cfg_combine(positive: Tensor, negative: Tensor, scale: float) -> Tensor:
     """Classifier-free guidance: the negative prediction moved ``scale``
     times the way to the positive one."""
@@ -290,15 +282,8 @@ def batch_item(value: Tensor | None, index: int, batch: int) -> Tensor | None:
 
 
 def seeded_noise(shape: Sequence[int], seed: int) -> Tensor:
-    """Deterministic CPU float32 noise; batch item ``i`` is drawn from ``seed + i``."""
-    item_shape = (1, *shape[1:])
-    return torch.cat([
-        torch.randn(
-            item_shape, dtype=torch.float32,
-            generator=torch.Generator("cpu").manual_seed(item_seed(seed, index)),
-        )
-        for index in range(shape[0])
-    ])
+    """Deterministic CPU float32 noise of one image's ``shape`` from ``seed``."""
+    return torch.randn(tuple(shape), dtype=torch.float32, generator=torch.Generator("cpu").manual_seed(seed))
 
 
 class StepState(Protocol):
@@ -347,14 +332,17 @@ def sample_items(
     init_latent: Tensor | None = None,
     start: Callable[[Tensor | None, int, Tensor], Tensor] = start_latent,
 ) -> Tensor:
-    """Sample ``batch`` images one run each (:func:`per_item`), as every
-    model renders: item ``i`` draws ``item_shape`` noise from its own seed,
-    starts from ``start(init_latent, i, noise)`` and samples with the
-    denoiser ``denoiser(i, start_latent)`` enters. The denoiser's context
-    stays open for the whole run, so a model registers its step state there
-    (:func:`step_state`) or opens adapter gates (:func:`gated_adapters`)."""
+    """Sample ``batch`` images one run each, as every model renders: a
+    batch-1 graph rounds like a single render, so each image equals the
+    single render of its own seed. Item ``i`` draws ``item_shape`` noise
+    from its :func:`item_seed`, starts from ``start(init_latent, i, noise)``
+    and samples with the denoiser ``denoiser(i, start_latent)`` enters. The
+    denoiser's context stays open for the whole run, so a model registers
+    its step state there (:func:`step_state`) or opens adapter gates
+    (:func:`gated_adapters`)."""
 
-    def render(index: int, seed_of_item: int) -> Tensor:
+    def render(index: int) -> Tensor:
+        seed_of_item = item_seed(seed, index)
         noise = seeded_noise(item_shape, seed_of_item).to(device)
         latent_image = start(init_latent, index, noise)
         with denoiser(index, latent_image) as velocity:
@@ -362,7 +350,7 @@ def sample_items(
                 velocity, noise, latent_image, sigmas, sampler_name, model_sampling, seed=seed_of_item,
             )
 
-    return per_item(batch, seed, render)
+    return torch.cat([render(index) for index in range(batch)])
 
 
 def shared_denoiser(velocity_for: Callable[[int], Denoiser]) -> Callable[[int, Tensor], AbstractContextManager[Denoiser]]:
@@ -371,35 +359,25 @@ def shared_denoiser(velocity_for: Callable[[int], Denoiser]) -> Callable[[int, T
     return lambda index, _latent: nullcontext(velocity_for(index))
 
 
-def default_noise_sampler(x: Tensor, seed: int | None = None):
-    if seed is None:
-        return lambda sigma, sigma_next: torch.randn(
-            x.size(), dtype=x.dtype, layout=x.layout, device=x.device
-        )
+def default_noise_sampler(x: Tensor, seed: int):
+    """Step noise like ``x`` (one image), drawn from ``seed`` on its device."""
     if x.device == torch.device("cpu"):
         seed += 1
-    generators = [
-        torch.Generator(device=x.device).manual_seed(item_seed(seed, index) % (1 << 64))
-        for index in range(x.shape[0])
-    ]
-    item_shape = (1, *x.shape[1:])
-    return lambda sigma, sigma_next: torch.cat([
-        torch.randn(
-            item_shape, dtype=x.dtype, layout=x.layout, device=x.device, generator=generator
-        )
-        for generator in generators
-    ])
+    generator = torch.Generator(device=x.device).manual_seed(seed % (1 << 64))
+    return lambda sigma, sigma_next: torch.randn(
+        x.size(), dtype=x.dtype, layout=x.layout, device=x.device, generator=generator
+    )
 
 
 class _BrownianTreeNoiseSampler:
-    """Seeded Brownian increments kept on the latent device."""
+    """Seeded Brownian increments of one image, kept on its device."""
 
     def __init__(
         self,
         x: Tensor,
         sigma_min: Tensor,
         sigma_max: Tensor,
-        seed: int | None,
+        seed: int,
     ):
         start = sigma_min.detach().to(
             device=x.device, dtype=torch.float32
@@ -407,18 +385,8 @@ class _BrownianTreeNoiseSampler:
         end = sigma_max.detach().to(
             device=x.device, dtype=torch.float32
         )
-        if seed is None:
-            seed = int(torch.randint(0, 2**63 - 1, ()).item())
-        # One tree per batch item, seeded like the item's initial noise.
-        self._trees = [
-            torchsde.BrownianTree(
-                start,
-                torch.zeros_like(x[index : index + 1]),
-                end,
-                entropy=item_seed(seed, index),
-            )
-            for index in range(x.shape[0])
-        ]
+        # Seeded like the image's initial noise.
+        self._tree = torchsde.BrownianTree(start, torch.zeros_like(x), end, entropy=seed)
 
     def __call__(self, sigma: Tensor, sigma_next: Tensor) -> Tensor:
         start = sigma.to(dtype=torch.float32)
@@ -427,20 +395,11 @@ class _BrownianTreeNoiseSampler:
         if float(start.detach()) > float(end.detach()):
             start, end = end, start
             sign = -1.0
-        increment = torch.cat([tree(start, end) for tree in self._trees])
+        increment = self._tree(start, end)
         return increment * sign / (end - start).abs().sqrt()
 
 
 # --- samplers -----------------------------------------------------------------------
-
-
-def _zero_step_flags(
-    sigmas: Tensor,
-    zero_steps: tuple[bool, ...] | None,
-) -> tuple[bool, ...]:
-    if zero_steps is not None:
-        return zero_steps
-    return tuple(value == 0.0 for value in sigmas[1:].detach().cpu().tolist())
 
 
 def _offset_first_flow_sigma(
@@ -505,49 +464,34 @@ def _phi_2_times_h(value: Tensor) -> Tensor:
     return torch.where(value.abs() < 1e-4, series, regular)
 
 
-def _denoise_step(model: Denoiser, x: Tensor, sigma: Tensor, s_in: Tensor, i: int, callback) -> Tensor:
-    """Step ``i``'s denoised estimate of ``x`` at ``sigma``, reported to ``callback``."""
-    denoised = model(x, sigma * s_in)
-    if callback is not None:
-        callback(i, sigma, denoised)
-    return denoised
-
-
 @torch.no_grad()
-def sample_euler_ancestral_rf(model: Denoiser, x: Tensor, sigmas: Tensor, seed: int | None = None,
-                              eta: float = 1.0, s_noise: float = 1.0, disable: bool = False,
-                              callback=None, zero_steps: tuple[bool, ...] | None = None,
-                              **kwargs) -> Tensor:
+def sample_euler_ancestral_rf(
+    model: Denoiser, x: Tensor, sigmas: Tensor, *, seed: int, zero_steps: tuple[bool, ...],
+    eta: float = 1.0, s_noise: float = 1.0, **kwargs,
+) -> Tensor:
     """Euler ancestral sampler for rectified-flow models."""
     noise_sampler = default_noise_sampler(x, seed=seed)
     s_in = x.new_ones([x.shape[0]])
-    if zero_steps is None:
-        zero_steps = tuple(value == 0.0 for value in sigmas[1:].detach().cpu().tolist())
-    for i in trange(len(sigmas) - 1, disable=disable):
-        denoised = _denoise_step(model, x, sigmas[i], s_in, i, callback)
+    for i in range(len(sigmas) - 1):
+        denoised = model(x, sigmas[i] * s_in)
         if zero_steps[i]:
             x = denoised
         else:
-            downstep_ratio = 1 + (sigmas[i + 1] / sigmas[i] - 1) * eta
-            sigma_down = sigmas[i + 1] * downstep_ratio
-            alpha_ip1 = 1 - sigmas[i + 1]
-            alpha_down = 1 - sigma_down
-            renoise_coeff = (sigmas[i + 1] ** 2 - sigma_down ** 2 * alpha_ip1 ** 2 / alpha_down ** 2) ** 0.5
+            sigma_down, alpha_ratio, noise_scale = _flow_ancestral_step(sigmas[i], sigmas[i + 1], eta)
             sigma_down_i_ratio = sigma_down / sigmas[i]
             x = sigma_down_i_ratio * x + (1 - sigma_down_i_ratio) * denoised
             if eta > 0:
-                x = (alpha_ip1 / alpha_down) * x + noise_sampler(sigmas[i], sigmas[i + 1]) * s_noise * renoise_coeff
+                x = alpha_ratio * x + noise_sampler(sigmas[i], sigmas[i + 1]) * s_noise * noise_scale
     return x
 
 
 @torch.no_grad()
-def sample_euler(model: Denoiser, x: Tensor, sigmas: Tensor, seed: int | None = None,
-                 disable: bool = False, callback=None, **kwargs) -> Tensor:
+def sample_euler(model: Denoiser, x: Tensor, sigmas: Tensor, **kwargs) -> Tensor:
     """Deterministic Euler sampler."""
     s_in = x.new_ones([x.shape[0]])
-    for i in trange(len(sigmas) - 1, disable=disable):
+    for i in range(len(sigmas) - 1):
         sigma_hat = sigmas[i]
-        denoised = _denoise_step(model, x, sigma_hat, s_in, i, callback)
+        denoised = model(x, sigma_hat * s_in)
         d = (x - denoised) / sigma_hat.view(*([1] * x.ndim))
         dt = sigmas[i + 1] - sigma_hat
         x = x + d * dt
@@ -559,19 +503,16 @@ def sample_heun(
     model: Denoiser,
     x: Tensor,
     sigmas: Tensor,
-    seed: int | None = None,
-    disable: bool = False,
-    callback=None,
-    zero_steps: tuple[bool, ...] | None = None,
+    *,
+    zero_steps: tuple[bool, ...],
     **kwargs,
 ) -> Tensor:
     """Second-order Heun solver with an Euler final step."""
-    del seed, kwargs
+    del kwargs
     s_in = x.new_ones([x.shape[0]])
-    zero_steps = _zero_step_flags(sigmas, zero_steps)
-    for i in trange(len(sigmas) - 1, disable=disable):
+    for i in range(len(sigmas) - 1):
         sigma = sigmas[i]
-        denoised = _denoise_step(model, x, sigma, s_in, i, callback)
+        denoised = model(x, sigma * s_in)
         derivative = (x - denoised) / sigma
         dt = sigmas[i + 1] - sigma
         if zero_steps[i]:
@@ -589,20 +530,17 @@ def sample_heunpp2(
     model: Denoiser,
     x: Tensor,
     sigmas: Tensor,
-    seed: int | None = None,
-    disable: bool = False,
-    callback=None,
     **kwargs,
 ) -> Tensor:
     """Deterministic Heun++ 2 three-evaluation solver."""
-    del seed, kwargs
+    del kwargs
     s_in = x.new_ones([x.shape[0]])
     step_count = len(sigmas) - 1
     sigma_start = sigmas[0]
 
-    for i in trange(step_count, disable=disable):
+    for i in range(step_count):
         sigma = sigmas[i]
-        denoised = _denoise_step(model, x, sigma, s_in, i, callback)
+        denoised = model(x, sigma * s_in)
         derivative = (x - denoised) / sigma
         dt = sigmas[i + 1] - sigma
 
@@ -641,23 +579,20 @@ def sample_exp_heun_2_x0(
     model: Denoiser,
     x: Tensor,
     sigmas: Tensor,
-    seed: int | None = None,
-    disable: bool = False,
-    callback=None,
-    zero_steps: tuple[bool, ...] | None = None,
+    *,
+    zero_steps: tuple[bool, ...],
     model_sampling: FlowModelSampling | None = None,
     **kwargs,
 ) -> Tensor:
     """Exponential Heun method in data prediction and log-SNR time."""
-    del seed, kwargs
+    del kwargs
     if model_sampling is None:
         raise ValueError("exp_heun_2_x0 requires model_sampling")
-    zero_steps = _zero_step_flags(sigmas, zero_steps)
     sigmas = _offset_first_flow_sigma(sigmas, model_sampling)
     s_in = x.new_ones([x.shape[0]])
-    for i in trange(len(sigmas) - 1, disable=disable):
+    for i in range(len(sigmas) - 1):
         sigma = sigmas[i]
-        denoised = _denoise_step(model, x, sigma, s_in, i, callback)
+        denoised = model(x, sigma * s_in)
         if zero_steps[i]:
             x = denoised
             continue
@@ -686,22 +621,20 @@ def sample_dpm_2_ancestral(
     model: Denoiser,
     x: Tensor,
     sigmas: Tensor,
-    seed: int | None = None,
+    *,
+    seed: int,
+    zero_steps: tuple[bool, ...],
     eta: float = 1.0,
     s_noise: float = 1.0,
-    disable: bool = False,
-    callback=None,
-    zero_steps: tuple[bool, ...] | None = None,
     **kwargs,
 ) -> Tensor:
     """Second-order ancestral DPM solver specialized for flow sigmas."""
     del kwargs
     noise_sampler = default_noise_sampler(x, seed=seed)
-    zero_steps = _zero_step_flags(sigmas, zero_steps)
     s_in = x.new_ones([x.shape[0]])
-    for i in trange(len(sigmas) - 1, disable=disable):
+    for i in range(len(sigmas) - 1):
         sigma = sigmas[i]
-        denoised = _denoise_step(model, x, sigma, s_in, i, callback)
+        denoised = model(x, sigma * s_in)
         if zero_steps[i]:
             x = denoised
             continue
@@ -730,24 +663,22 @@ def sample_dpmpp_2s_ancestral(
     model: Denoiser,
     x: Tensor,
     sigmas: Tensor,
-    seed: int | None = None,
+    *,
+    seed: int,
+    zero_steps: tuple[bool, ...],
     eta: float = 1.0,
     s_noise: float = 1.0,
-    disable: bool = False,
-    callback=None,
-    zero_steps: tuple[bool, ...] | None = None,
     **kwargs,
 ) -> Tensor:
     """Two-stage ancestral DPM-Solver++ specialized for flow sigmas."""
     del kwargs
     noise_sampler = default_noise_sampler(x, seed=seed)
-    zero_steps = _zero_step_flags(sigmas, zero_steps)
     # Read once, so no step waits on the device for a sigma.
     host_sigmas = sigmas.tolist()
     s_in = x.new_ones([x.shape[0]])
-    for i in trange(len(sigmas) - 1, disable=disable):
+    for i in range(len(sigmas) - 1):
         sigma = sigmas[i]
-        denoised = _denoise_step(model, x, sigma, s_in, i, callback)
+        denoised = model(x, sigma * s_in)
         if zero_steps[i]:
             x = denoised
             continue
@@ -783,21 +714,18 @@ def sample_res_multistep(
     model: Denoiser,
     x: Tensor,
     sigmas: Tensor,
-    seed: int | None = None,
-    disable: bool = False,
-    callback=None,
-    zero_steps: tuple[bool, ...] | None = None,
+    *,
+    zero_steps: tuple[bool, ...],
     **kwargs,
 ) -> Tensor:
     """Deterministic second-order residual multistep solver."""
-    del seed, kwargs
-    zero_steps = _zero_step_flags(sigmas, zero_steps)
+    del kwargs
     s_in = x.new_ones([x.shape[0]])
     previous_sigma = None
     previous_denoised = None
-    for i in trange(len(sigmas) - 1, disable=disable):
+    for i in range(len(sigmas) - 1):
         sigma = sigmas[i]
-        denoised = _denoise_step(model, x, sigma, s_in, i, callback)
+        denoised = model(x, sigma * s_in)
         sigma_next = sigmas[i + 1]
         if zero_steps[i]:
             x = denoised
@@ -828,12 +756,11 @@ def sample_dpmpp_sde_gpu(
     model: Denoiser,
     x: Tensor,
     sigmas: Tensor,
-    seed: int | None = None,
+    *,
+    seed: int,
+    zero_steps: tuple[bool, ...],
     eta: float = 1.0,
     s_noise: float = 1.0,
-    disable: bool = False,
-    callback=None,
-    zero_steps: tuple[bool, ...] | None = None,
     model_sampling: FlowModelSampling | None = None,
     **kwargs,
 ) -> Tensor:
@@ -843,7 +770,6 @@ def sample_dpmpp_sde_gpu(
         raise ValueError("dpmpp_sde_gpu requires model_sampling")
     if len(sigmas) <= 1:
         return x
-    zero_steps = _zero_step_flags(sigmas, zero_steps)
     positive = sigmas[sigmas > 0]
     noise_sampler = _BrownianTreeNoiseSampler(
         x, positive.min(), positive.max(), seed
@@ -853,9 +779,9 @@ def sample_dpmpp_sde_gpu(
     r = 0.5
     fac = 1 / (2 * r)
 
-    for i in trange(len(sigmas) - 1, disable=disable):
+    for i in range(len(sigmas) - 1):
         sigma = sigmas[i]
-        denoised = _denoise_step(model, x, sigma, s_in, i, callback)
+        denoised = model(x, sigma * s_in)
         if zero_steps[i]:
             x = denoised
             continue
@@ -948,11 +874,10 @@ def sample_sa_solver_pece(
     model: Denoiser,
     x: Tensor,
     sigmas: Tensor,
-    seed: int | None = None,
+    *,
+    seed: int,
+    zero_steps: tuple[bool, ...],
     s_noise: float = 1.0,
-    disable: bool = False,
-    callback=None,
-    zero_steps: tuple[bool, ...] | None = None,
     model_sampling: FlowModelSampling | None = None,
     predictor_order: int = 3,
     corrector_order: int = 4,
@@ -964,7 +889,6 @@ def sample_sa_solver_pece(
         raise ValueError("sa_solver_pece requires model_sampling")
     if len(sigmas) <= 1:
         return x
-    zero_steps = _zero_step_flags(sigmas, zero_steps)
     sigmas = _offset_first_flow_sigma(sigmas, model_sampling)
     lambdas = _flow_lambda(sigmas)
     noise_sampler = default_noise_sampler(x, seed=seed)
@@ -980,8 +904,8 @@ def sample_sa_solver_pece(
     # Read once, so no step waits on the device for a sigma.
     host_sigmas = sigmas.tolist()
     lower_order_to_end = host_sigmas[-1] == 0.0
-    for i in trange(len(sigmas) - 1, disable=disable):
-        denoised = _denoise_step(model, predicted, sigmas[i], s_in, i, callback)
+    for i in range(len(sigmas) - 1):
+        denoised = model(predicted, sigmas[i] * s_in)
         predictions.append(denoised)
         predictions = predictions[-maximum_order:]
         predictor_used = min(predictor_order, len(predictions))
@@ -1074,11 +998,10 @@ def sample_er_sde(
     model: Denoiser,
     x: Tensor,
     sigmas: Tensor,
-    seed: int | None = None,
+    *,
+    seed: int,
+    zero_steps: tuple[bool, ...],
     s_noise: float = 1.0,
-    disable: bool = False,
-    callback=None,
-    zero_steps: tuple[bool, ...] | None = None,
     model_sampling: FlowModelSampling | None = None,
     max_stage: int = 3,
     **kwargs,
@@ -1091,18 +1014,7 @@ def sample_er_sde(
 
     noise_sampler = default_noise_sampler(x, seed=seed)
     s_in = x.new_ones([x.shape[0]])
-    if zero_steps is None:
-        zero_steps = tuple(
-            value == 0.0
-            for value in sigmas[1:].detach().cpu().tolist()
-        )
-
-    sigmas = sigmas.clone()
-    sigmas[0] = torch.where(
-        sigmas[0] >= 1.0,
-        sigmas.new_tensor(model_sampling.percent_to_sigma(1e-4)),
-        sigmas[0],
-    )
+    sigmas = _offset_first_flow_sigma(sigmas, model_sampling)
     half_log_snrs = torch.logit(sigmas).neg()
     er_lambdas = half_log_snrs.neg().exp()
 
@@ -1118,8 +1030,8 @@ def sample_er_sde(
     old_denoised = None
     old_denoised_d = None
 
-    for i in trange(len(sigmas) - 1, disable=disable):
-        denoised = _denoise_step(model, x, sigmas[i], s_in, i, callback)
+    for i in range(len(sigmas) - 1):
+        denoised = model(x, sigmas[i] * s_in)
         if zero_steps[i]:
             x = denoised
         else:
@@ -1210,11 +1122,12 @@ def sample(
     sigmas: Tensor,
     sampler_name: str,
     model_sampling: FlowModelSampling,
-    seed: int | None = None,
-    callback=None,
+    *,
+    seed: int,
     **sampler_kwargs,
 ) -> Tensor:
-    """Scale noise, execute the selected sampler, and unscale the result.
+    """Scale one image's noise, execute the selected sampler, and unscale
+    the result (:func:`sample_items` runs a batch one image at a time).
 
     ``denoise_fn(x, sigma)`` must return the *model output* (velocity); the CONST
     ``calculate_denoised`` conversion is applied here, exactly like
@@ -1224,6 +1137,8 @@ def sample(
         raise ValueError(f"unsupported sampler {sampler_name!r}")
     if len(sigmas) <= 1:
         return latent_image
+    if noise.shape[0] != 1:
+        raise ValueError("sample() runs one image; sample_items runs a batch")
 
     device = noise.device
     zero_steps = tuple(value == 0.0 for value in sigmas[1:].tolist())
@@ -1252,8 +1167,6 @@ def sample(
         x,
         sigmas,
         seed=seed,
-        disable=True,
-        callback=callback,
         zero_steps=zero_steps,
         model_sampling=model_sampling,
         **sampler_kwargs,

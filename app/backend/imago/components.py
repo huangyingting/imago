@@ -400,7 +400,9 @@ class ComponentCache:
 
 
     def put(self, component: Component, payload: Any, *, modules=payload_modules) -> None:
-        """Install an already loaded payload as ``component``, replacing any."""
+        """Install an already loaded payload as ``component``, replacing any.
+        Nothing in production installs parts this way; it is the seam tests
+        use to stand in a part without loading its files."""
         self._remove(component)
         self.get(component, lambda: payload, modules=modules)
 
@@ -459,9 +461,9 @@ class ComponentRuntime:
                 self.cache.listen(self.components[role], derived.clear)
         return derived.cache
 
-    def reference_cache(self, name: str = "reference_latents") -> LruCache:
+    def reference_cache(self) -> LruCache:
         """Reference images encoded by the VAE, by their content key."""
-        return self.role_cache("vae", name, max_entries=8, max_bytes=512 * 1024**2)
+        return self.role_cache("vae", "reference_latents", max_entries=8, max_bytes=512 * 1024**2)
 
     @staticmethod
     def remembered(cache: LruCache, key: Hashable | None, compute: Callable[[], Any]) -> Any:
@@ -526,6 +528,8 @@ class ComponentRuntime:
         return self.cache.resident(self.components[role])
 
     def install(self, role: str, payload: Any) -> None:
+        """Stand ``payload`` in for ``role`` (:meth:`ComponentCache.put`: the
+        test seam)."""
         self.cache.put(self.components[role], payload)
 
     def evict(self, role: str) -> None:

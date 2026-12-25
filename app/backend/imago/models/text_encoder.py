@@ -5,8 +5,7 @@ The encoder knows the Qwen3-VL model, not any family's protocol: each family
 formats its own conversation (:mod:`.qwen_chat`), picks the decoder layers it
 reads and turns their outputs into its conditioning.
 
-* :meth:`Qwen3VLTextEncoder.layer_outputs` (and its short form
-  :meth:`Qwen3VLTextEncoder.decoder_layer_outputs`) returns the raw outputs
+* :meth:`Qwen3VLTextEncoder.layer_outputs` returns the raw outputs
   (before the final RMSNorm) of any decoder layers for one conversation, and
   optionally the same layers for a content-free reference of that layout.
 * :meth:`Qwen3VLTextEncoder.generate_chat`,
@@ -1072,23 +1071,6 @@ class Qwen3VLTextEncoder(torch.nn.Module):
         finally:
             for hook in hooks:
                 hook.remove()
-
-    def decoder_layer_outputs(
-        self,
-        conversation: str,
-        layers: Sequence[int],
-        *,
-        images: Sequence[torch.Tensor] = (),
-        grounding_px: int = 0,
-        reference_keys: tuple[str, ...] | None = None,
-        max_tokens: int | None = None,
-    ) -> tuple[tuple[torch.Tensor, ...], list[int]]:
-        """:meth:`layer_outputs`' outputs and the conversation's tokens."""
-        result = self.layer_outputs(
-            conversation, layers, images=images, grounding_px=grounding_px,
-            reference_keys=reference_keys, max_tokens=max_tokens,
-        )
-        return result.outputs, result.tokens
 
     def _padding_token(self) -> int:
         pad = self.tokenizer.pad_token_id

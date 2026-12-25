@@ -144,9 +144,8 @@ def encode_text(
       ``<|vision_start|>`` and ``<|vision_end|>``.
     """
     conversation = prompt_template(len(images)).format(prompt if prompt else " ")
-    (out,), tokens = encoder.decoder_layer_outputs(
-        conversation, (-1,), images=images, reference_keys=reference_keys,
-    )
+    encoded = encoder.layer_outputs(conversation, (-1,), images=images, reference_keys=reference_keys)
+    (out,), tokens = encoded.outputs, encoded.tokens
     im_starts = [i for i, tok in enumerate(tokens) if tok == IM_START]
     keep = torch.ones(out.shape[1], dtype=torch.bool)
     if len(im_starts) > 1:
@@ -221,7 +220,7 @@ def prepare_reference_image(
 
 
 def compile_render(cfg: WorkflowConfig) -> CompiledRender:
-    return single_pass(cfg, DENOISE_PROGRAM_ID, cfg_scale=float(cfg.cfg))
+    return single_pass(cfg, DENOISE_PROGRAM_ID)
 
 
 def _detect_dit_config(state_dict: dict[str, Tensor]) -> dict[str, Any]:

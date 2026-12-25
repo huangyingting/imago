@@ -34,11 +34,8 @@ from imago.models.ideogram46 import (
     DETAIL_MU,
     DETAIL_STD,
     IMAGE_POSITION_OFFSET,
-    INPUT_IMAGE_LATENT_INDICATOR,
     LATENT_SCALE,
     LATENT_SHIFT,
-    LLM_TOKEN_INDICATOR,
-    OUTPUT_IMAGE_INDICATOR,
     QWEN3_VL_ACTIVATION_LAYERS,
     Ideogram46Config,
     Ideogram46Transformer,
@@ -52,7 +49,7 @@ from imago.models.ideogram46 import (
     unpatch_and_denormalize_latent,
 )
 from imago.models.qwen_chat import chat_conversation
-from imago.models.text_encoder import Qwen3VLTextEncoder
+from imago.models.text_encoder import LayerOutputs, Qwen3VLTextEncoder
 from imago.tiled_redraw import TiledRedrawParams
 from imago import workflows
 
@@ -142,6 +139,30 @@ def test_full_config_matches_exact_461_tensor_checkpoint_layout():
             assert tuple(sd[f"layers.{i}.{suffix}"].shape) == shape
 
 
+#: Token kinds of the reference implementation's full-sequence forward.
+OUTPUT_IMAGE_INDICATOR = 2
+LLM_TOKEN_INDICATOR = 3
+INPUT_IMAGE_LATENT_INDICATOR = 5
+
+
+def _full_sequence_forward(model, llm_features, x, ref_latents, t, position_ids, indicator):
+    """The reference implementation's forward over one ``[text | references |
+    image]`` sequence, every token projected by its kind: the oracle
+    ``forward_step`` must match."""
+    dtype = model.embed_image_indicator.weight.dtype
+    is_img = indicator == OUTPUT_IMAGE_INDICATOR
+    is_ref = indicator == INPUT_IMAGE_LATENT_INDICATOR
+    is_llm = indicator == LLM_TOKEN_INDICATOR
+    h = torch.zeros((x.shape[0], x.shape[1], model.config.emb_dim), dtype=dtype)
+    h = torch.where(is_llm.unsqueeze(-1), model.llm_cond_proj(model.llm_cond_norm(llm_features.to(dtype))), h)
+    h = torch.where(is_ref.unsqueeze(-1), model.ref_latent_proj(ref_latents.to(dtype)), h)
+    h = torch.where(is_img.unsqueeze(-1), model.input_proj(x.to(dtype)), h)
+    h = h + model.embed_image_indicator(is_img.long()) + model.reference_latent_indicator(is_ref.long())
+    adaln_input = model._embed_timestep(t.to(dtype=torch.float32))
+    cos, sin = model.rotary_emb(position_ids)
+    return model.final_layer(model._run_blocks(h, adaln_input, cos, sin), adaln_input)
+
+
 def test_forward_step_matches_reference_forward_for_t2i_and_edit():
     torch.manual_seed(0)
     cfg = _tiny_config()
@@ -159,7 +180,6 @@ def test_forward_step_matches_reference_forward_for_t2i_and_edit():
     t = torch.tensor([0.35], dtype=torch.float32)
 
     pos_ids = build_sequence_positions(n_txt, ref_grids, grid_h, grid_w)
-    seg_ids = torch.ones((1, total), dtype=torch.long)
 
     # Full-sequence reference tensors
     llm_full = torch.zeros(1, total, cfg.llm_features_dim)
@@ -175,10 +195,10 @@ def test_forward_step_matches_reference_forward_for_t2i_and_edit():
     ], dim=1)
 
     with torch.no_grad():
-        ref_out = model(llm_full, x_full, ref_full, t, pos_ids, seg_ids, ind)[:, -n_img:]
+        ref_out = _full_sequence_forward(model, llm_full, x_full, ref_full, t, pos_ids, ind)[:, -n_img:]
         llm_emb, ref_emb = model.project_conditioning(llm_txt, ref_tok)
         cos, sin = model.rotary_emb(pos_ids)
-        fast_out = model.forward_step(x_img, llm_emb, ref_emb, t, cos, sin, segment_ids=None)
+        fast_out = model.forward_step(x_img, llm_emb, ref_emb, t, cos, sin)
 
     assert torch.allclose(fast_out, ref_out, atol=1e-5, rtol=1e-5)
 
@@ -194,14 +214,13 @@ def test_forward_step_matches_reference_forward_for_t2i_and_edit():
         torch.full((1, n_txt), LLM_TOKEN_INDICATOR, dtype=torch.long),
         torch.full((1, n_img), OUTPUT_IMAGE_INDICATOR, dtype=torch.long),
     ], dim=1)
-    seg_t2i = torch.ones((1, total_t2i), dtype=torch.long)
 
     with torch.no_grad():
-        ref_t2i = model(llm_full_t2i, x_full_t2i, ref_full_t2i, t, pos_t2i, seg_t2i, ind_t2i)[:, -n_img:]
+        ref_t2i = _full_sequence_forward(model, llm_full_t2i, x_full_t2i, ref_full_t2i, t, pos_t2i, ind_t2i)[:, -n_img:]
         llm_emb2, ref_emb2 = model.project_conditioning(llm_txt, None)
         assert ref_emb2 is None
         cos2, sin2 = model.rotary_emb(pos_t2i)
-        fast_t2i = model.forward_step(x_img, llm_emb2, None, t, cos2, sin2, segment_ids=None)
+        fast_t2i = model.forward_step(x_img, llm_emb2, None, t, cos2, sin2)
 
     assert torch.allclose(fast_t2i, ref_t2i, atol=1e-5, rtol=1e-5)
 
@@ -666,8 +685,8 @@ def test_backend_prepare_render_sample_and_redraw_with_mocks(tmp_path: Path):
     dit = Ideogram46Transformer(cfg).eval()
 
     class _FakeTextEncoder:
-        def decoder_layer_outputs(self, _conversation: str, layers, **_kwargs):
-            return tuple(torch.randn(1, 6, cfg.llm_features_dim // len(layers)) for _ in layers), []
+        def layer_outputs(self, _conversation: str, layers, **_kwargs):
+            return LayerOutputs(tuple(torch.randn(1, 6, cfg.llm_features_dim // len(layers)) for _ in layers), [], _conversation)
 
     class _FakeVAE(nn.Module):
         def __init__(self) -> None:
@@ -826,9 +845,9 @@ def test_logit_normal_detail_schedule_and_tapered_cfg_with_independent_mrope(tmp
     seen_text_lens: list[int] = []
     orig_forward_step = dit.forward_step
 
-    def _counting_forward_step(x_img, llm_embeds, ref_embeds, t, cos, sin, segment_ids=None):
+    def _counting_forward_step(x_img, llm_embeds, ref_embeds, t, cos, sin):
         seen_text_lens.append(int(llm_embeds.shape[1]))
-        return orig_forward_step(x_img, llm_embeds, ref_embeds, t, cos, sin, segment_ids=segment_ids)
+        return orig_forward_step(x_img, llm_embeds, ref_embeds, t, cos, sin)
 
     dit.forward_step = _counting_forward_step  # type: ignore[method-assign]
 
@@ -931,9 +950,9 @@ def test_ideogram46_structured_json_prompt_styles_and_magic_prompt_merge(tmp_pat
     encoded_prompts: list[str] = []
 
     class _RecordingEncoder:
-        def decoder_layer_outputs(self, conversation: str, layers, **_kwargs):
+        def layer_outputs(self, conversation: str, layers, **_kwargs):
             encoded_prompts.append(conversation)
-            return tuple(torch.zeros(1, 4, 4) for _ in layers), []
+            return LayerOutputs(tuple(torch.zeros(1, 4, 4) for _ in layers), [], conversation)
 
     lora_file = tmp_path / "magic.safetensors"
     lora_file.write_bytes(b"placeholder")
@@ -1382,9 +1401,9 @@ def test_magic_prompt_bundle_discovery_validation_and_prepare_render(tmp_path: P
                 return '{"aspect_ratio":"1:1","prompt":"medium: photograph\\nscene: Red barn"}'
             return '{"aspect_ratio":"1:1","high_level_description":"A red barn","compositional_deconstruction":{"background":"Meadow","elements":[]}}'
 
-        def decoder_layer_outputs(self, conversation: str, layers, **_kwargs):
+        def layer_outputs(self, conversation: str, layers, **_kwargs):
             encoded_prompts.append(conversation)
-            return tuple(torch.randn(1, 6, cfg.llm_features_dim // len(layers)) for _ in layers), []
+            return LayerOutputs(tuple(torch.randn(1, 6, cfg.llm_features_dim // len(layers)) for _ in layers), [], conversation)
 
     runtime = Ideogram46Runtime(
         Ideogram46Models(
@@ -1538,7 +1557,7 @@ def test_rubber_duck_fixes_quantized_dit_and_magic_prompt_json(tmp_path: Path):
     with pytest.raises(ValueError, match="compositional_deconstruction"):
         _normalize_t2i_caption({"high_level_description": "ok", "compositional_deconstruction": "bad"})
 
-    # 2. Wrapped input_proj without .weight must still work in project_conditioning/forward_step/forward
+    # 2. Wrapped input_proj without .weight must still work in project_conditioning/forward_step
     cfg = _tiny_config()
     dit = Ideogram46Transformer(cfg).eval()
     inner_proj = dit.input_proj
@@ -1670,9 +1689,9 @@ def test_rubber_duck_fixes_prepare_render_redraw_validation_and_planning(tmp_pat
             return SimpleNamespace(latent_dist=SimpleNamespace(mode=lambda: mean))
 
     class _SimpleTE:
-        def decoder_layer_outputs(self, _conversation: str, layers, **_kwargs):
+        def layer_outputs(self, _conversation: str, layers, **_kwargs):
             dim = _tiny_config().llm_features_dim // len(layers)
-            return tuple(torch.randn(1, 4, dim) for _ in layers), []
+            return LayerOutputs(tuple(torch.randn(1, 4, dim) for _ in layers), [], _conversation)
 
     rt.install("vae", _CountingVAE())
     rt.install("text_encoder", _SimpleTE())

@@ -96,11 +96,11 @@ def encode_text(
     Text-to-image ends the chat with the assistant turn's opener
     (``add_generation_prompt``); reference editing does not.
     """
-    outputs, _ = encoder.decoder_layer_outputs(
+    outputs = encoder.layer_outputs(
         chat_conversation(prompt, generation_prompt=add_generation_prompt),
         QWEN3_VL_ACTIVATION_LAYERS,
         max_tokens=IDEOGRAM46_MAX_TEXT_TOKENS,
-    )
+    ).outputs
     stacked = torch.stack(outputs, dim=0)
     bsz, seq_len = stacked.shape[1], stacked.shape[2]
     return stacked.permute(1, 2, 3, 0).contiguous().view(bsz, seq_len, -1)
@@ -366,7 +366,7 @@ class Ideogram46Runtime(BackendRuntime):
 
         def predict(x: Tensor, sigma: Tensor, *, embeds: Tensor, rotary: tuple[Tensor, Tensor]) -> Tensor:
             t_tensor = (1.0 - sigma.float()).clamp(0.0, 1.0).to(device=device)
-            return -dit.forward_step(x, embeds, ref_embeds, t_tensor, *rotary, segment_ids=None).float()
+            return -dit.forward_step(x, embeds, ref_embeds, t_tensor, *rotary).float()
 
         def velocity_for(index: int) -> sampling.Denoiser:
             neg_item = (

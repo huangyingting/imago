@@ -145,7 +145,6 @@ def test_ancestral_sampler_uses_precomputed_zero_steps(monkeypatch):
         torch.ones(1),
         sigmas,
         seed=1,
-        disable=True,
         zero_steps=(False, True),
     )
 
@@ -220,22 +219,10 @@ def test_seeded_noise_is_seed_deterministic():
     assert a.shape == shape
 
 
-def test_seeded_noise_is_cpu_generated_and_batch_wise():
-    """Noise is generated per batch item on the CPU."""
-    single = sampling.seeded_noise((1, 16, 4, 4), 7)
-    batch = sampling.seeded_noise((3, 16, 4, 4), 7)
-    assert batch.device.type == "cpu"
-    assert torch.equal(batch[:1], single)
-
-
-def test_batch_noise_matches_each_items_own_seed():
-    """Item i of a batch is the noise a single render with seed + i draws, so
-    each batch image is reproducible alone; batch 1 keeps its historical noise."""
+def test_seeded_noise_is_cpu_generated_from_its_seed():
+    """An image's noise is drawn on the CPU from its seed, as it always was."""
     seed = 1099257494857840
-    batch = sampling.seeded_noise((4, 16, 4, 4), seed)
-    for index in range(4):
-        alone = sampling.seeded_noise((1, 16, 4, 4), seed + index)
-        assert torch.equal(batch[index : index + 1], alone)
+    assert sampling.seeded_noise((1, 16, 4, 4), seed).device.type == "cpu"
     legacy = torch.randn(
         (1, 16, 4, 4), dtype=torch.float32, generator=torch.manual_seed(seed)
     )
@@ -272,23 +259,19 @@ def test_sample_items_runs_each_item_alone_inside_its_denoiser_context():
 
 
 @pytest.mark.parametrize("brownian", [False, True])
-def test_step_noise_matches_each_items_own_seed(brownian):
-    x = torch.zeros(3, 4, 4, 4)
-
-    def draws(latent, seed):
+def test_step_noise_is_drawn_from_the_images_seed(brownian):
+    def draws(seed):
+        latent = torch.zeros(1, 4, 4, 4)
         if brownian:
             sampler = sampling._BrownianTreeNoiseSampler(
                 latent, torch.tensor(0.1), torch.tensor(1.0), seed
             )
-            return [sampler(torch.tensor(1.0), torch.tensor(0.5)) for _ in range(2)]
+            return torch.stack([sampler(torch.tensor(1.0), torch.tensor(0.5)) for _ in range(2)])
         sampler = sampling.default_noise_sampler(latent, seed=seed)
-        return [sampler(None, None) for _ in range(2)]
+        return torch.stack([sampler(None, None) for _ in range(2)])
 
-    batch = draws(x, 11)
-    for index in range(3):
-        alone = draws(torch.zeros(1, 4, 4, 4), 11 + index)
-        for step in range(2):
-            torch.testing.assert_close(batch[step][index : index + 1], alone[step])
+    assert torch.equal(draws(11), draws(11))
+    assert not torch.equal(draws(11), draws(12))
 
 
 # --- samplers -------------------------------------------------------------------------
@@ -312,9 +295,10 @@ def test_euler_ancestral_is_seed_deterministic():
 
     sigmas = torch.tensor([1.0, 0.6, 0.3, 0.0])
     x = torch.randn(1, 4, 4, 4)
-    a = sampling.sample_euler_ancestral_rf(model, x.clone(), sigmas, seed=3)
-    b = sampling.sample_euler_ancestral_rf(model, x.clone(), sigmas, seed=3)
-    c = sampling.sample_euler_ancestral_rf(model, x.clone(), sigmas, seed=4)
+    zero_steps = (False, False, True)
+    a = sampling.sample_euler_ancestral_rf(model, x.clone(), sigmas, seed=3, zero_steps=zero_steps)
+    b = sampling.sample_euler_ancestral_rf(model, x.clone(), sigmas, seed=3, zero_steps=zero_steps)
+    c = sampling.sample_euler_ancestral_rf(model, x.clone(), sigmas, seed=4, zero_steps=zero_steps)
     assert torch.equal(a, b)
     assert not torch.equal(a, c)
 
@@ -327,29 +311,21 @@ def test_heunpp2_matches_an_analytic_denoiser():
 
     sigmas = torch.tensor([1.0, 0.7, 0.4, 0.0])
     x = torch.randn(1, 4, 2, 2)
-    out = sampling.sample_heunpp2(model, x.clone(), sigmas, disable=True)
+    out = sampling.sample_heunpp2(model, x.clone(), sigmas)
 
     assert torch.allclose(out, x - velocity, atol=1e-5)
 
 
 def test_heunpp2_uses_heunpp_heun_then_euler_stages():
     calls = []
-    callbacks = []
 
     def model(x, sigma):
         calls.append(float(sigma[0]))
         return x * 0.5
 
-    sampling.sample_heunpp2(
-        model,
-        torch.ones(1, 2),
-        torch.tensor([1.0, 0.7, 0.4, 0.0]),
-        disable=True,
-        callback=lambda i, sigma, denoised: callbacks.append(i),
-    )
+    sampling.sample_heunpp2(model, torch.ones(1, 2), torch.tensor([1.0, 0.7, 0.4, 0.0]))
 
     assert calls == pytest.approx([1.0, 0.7, 0.4, 0.7, 0.4, 0.4])
-    assert callbacks == [0, 1, 2]
 
 
 def test_er_sde_is_seed_deterministic_and_finite():
@@ -360,13 +336,13 @@ def test_er_sde_is_seed_deterministic_and_finite():
     x = torch.randn(1, 4, 4, 4)
     kwargs = {"model_sampling": sampling.FlowModelSampling(shift=1.15)}
     a = sampling.sample_er_sde(
-        model, x.clone(), sigmas, seed=3, disable=True, **kwargs
+        model, x.clone(), sigmas, seed=3, zero_steps=(False, False, True), **kwargs
     )
     b = sampling.sample_er_sde(
-        model, x.clone(), sigmas, seed=3, disable=True, **kwargs
+        model, x.clone(), sigmas, seed=3, zero_steps=(False, False, True), **kwargs
     )
     c = sampling.sample_er_sde(
-        model, x.clone(), sigmas, seed=4, disable=True, **kwargs
+        model, x.clone(), sigmas, seed=4, zero_steps=(False, False, True), **kwargs
     )
 
     assert torch.isfinite(a).all()
@@ -395,7 +371,7 @@ def test_er_sde_does_not_convert_sigma_to_host_scalar():
         torch.ones(1),
         sigmas,
         seed=3,
-        disable=True,
+        zero_steps=(False, True),
         model_sampling=sampling.FlowModelSampling(shift=1.15),
     )
 
@@ -408,6 +384,8 @@ def test_er_sde_rejects_invalid_stage():
             lambda x, sigma: x,
             torch.ones(1),
             torch.tensor([1.0, 0.0]),
+            seed=1,
+            zero_steps=(True,),
             model_sampling=sampling.FlowModelSampling(shift=1.15),
             max_stage=4,
         )
@@ -435,7 +413,7 @@ def test_native_finalist_samplers_are_finite_and_repeatable(sampler_name):
         x.clone(),
         sigmas,
         seed=13,
-        disable=True,
+        zero_steps=(False, False, True),
         **kwargs,
     )
     second = sampling.SAMPLERS[sampler_name](
@@ -443,7 +421,7 @@ def test_native_finalist_samplers_are_finite_and_repeatable(sampler_name):
         x.clone(),
         sigmas,
         seed=13,
-        disable=True,
+        zero_steps=(False, False, True),
         **kwargs,
     )
 
@@ -470,7 +448,7 @@ def test_native_stochastic_finalists_use_the_seed(sampler_name):
         x.clone(),
         sigmas,
         seed=13,
-        disable=True,
+        zero_steps=(False, False, True),
         **kwargs,
     )
     second = sampling.SAMPLERS[sampler_name](
@@ -478,7 +456,7 @@ def test_native_stochastic_finalists_use_the_seed(sampler_name):
         x.clone(),
         sigmas,
         seed=14,
-        disable=True,
+        zero_steps=(False, False, True),
         **kwargs,
     )
 
@@ -491,7 +469,7 @@ def test_sa_solver_supports_partial_schedule_without_zero_endpoint():
         torch.ones(1, 4, 4, 4),
         torch.tensor([0.9, 0.7, 0.5]),
         seed=13,
-        disable=True,
+        zero_steps=(False, False),
         model_sampling=sampling.FlowModelSampling(shift=1.15),
     )
 

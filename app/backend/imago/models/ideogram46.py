@@ -40,9 +40,6 @@ from ..int8 import (
 )
 from .layers import RMSNorm
 
-OUTPUT_IMAGE_INDICATOR = 2
-LLM_TOKEN_INDICATOR = 3
-INPUT_IMAGE_LATENT_INDICATOR = 5
 IMAGE_POSITION_OFFSET = 65536
 
 #: Qwen3-VL-8B decoder layers tapped for text conditioning (13 x 4096 = 53248).
@@ -376,10 +373,9 @@ class Ideogram46FinalLayer(nn.Module):
 class Ideogram46Transformer(nn.Module):
     """Ideogram 4.6 dev Diffusion Transformer (461-tensor layout).
 
-    Exposes both the reference full-sequence ``forward(...)`` signature and a
-    pre-projected ``project_conditioning(...)`` + ``forward_step(...)`` fast
-    path that projects text and reference latents once per render instead of
-    once per denoising step.
+    Renders through ``project_conditioning(...)`` + ``forward_step(...)``,
+    which project text and reference latents once per render instead of once
+    per denoising step.
     """
 
     def __init__(self, config: Ideogram46Config | None = None) -> None:
@@ -406,20 +402,6 @@ class Ideogram46Transformer(nn.Module):
         self._compiled_blocks = False
         self._checkpoint_int8_attention = False
 
-    def _build_attn_mask(self, segment_ids: torch.Tensor | None) -> torch.Tensor | None:
-        if segment_ids is None:
-            return None
-        # Unpadded single-segment sequence needs no mask (allows FlashAttention).
-        if bool((segment_ids > 0).all()) and bool((segment_ids == segment_ids[:, :1]).all()):
-            return None
-        valid = segment_ids > 0
-        same_seg = segment_ids[:, :, None] == segment_ids[:, None, :]
-        mask = same_seg & valid[:, :, None] & valid[:, None, :]
-        # Keep self-attention unmasked on padding rows to avoid NaN softmax.
-        diag = torch.eye(segment_ids.shape[1], dtype=torch.bool, device=segment_ids.device)
-        mask = mask | (diag.unsqueeze(0) & ~valid[:, :, None])
-        return mask.unsqueeze(1)
-
     def _embed_timestep(self, t: torch.Tensor) -> torch.Tensor:
         t_cond = self.t_embedding(t).unsqueeze(1)
         return F.silu(self.adaln_proj(t_cond))
@@ -430,10 +412,10 @@ class Ideogram46Transformer(nn.Module):
         adaln_input: torch.Tensor,
         cos: torch.Tensor,
         sin: torch.Tensor,
-        attn_mask: torch.Tensor | None,
     ) -> torch.Tensor:
+        """The blocks over one unpadded sequence, which attends unmasked."""
         for layer in self.layers:
-            h = layer(h, adaln_input, cos, sin, attn_mask=attn_mask)
+            h = layer(h, adaln_input, cos, sin)
         return h
 
     def _compute_dtype_and_device(self) -> tuple[torch.dtype, torch.device]:
@@ -476,7 +458,6 @@ class Ideogram46Transformer(nn.Module):
         t: torch.Tensor,
         cos: torch.Tensor,
         sin: torch.Tensor,
-        segment_ids: torch.Tensor | None = None,
     ) -> torch.Tensor:
         """Fast single-step forward using pre-projected conditioning and RoPE.
 
@@ -494,60 +475,9 @@ class Ideogram46Transformer(nn.Module):
         parts.append(img_h)
         h = torch.cat(parts, dim=1)
         adaln_input = self._embed_timestep(t.to(dtype=torch.float32, device=h.device))
-        attn_mask = self._build_attn_mask(segment_ids)
-        h = self._run_blocks(h, adaln_input, cos, sin, attn_mask)
+        h = self._run_blocks(h, adaln_input, cos, sin)
         n_img = x_img.shape[1]
         return self.final_layer(h[:, -n_img:], adaln_input)
-
-    def forward(
-        self,
-        llm_features: torch.Tensor,
-        x: torch.Tensor,
-        ref_latents: torch.Tensor,
-        t: torch.Tensor,
-        position_ids: torch.Tensor,
-        segment_ids: torch.Tensor,
-        indicator: torch.Tensor,
-    ) -> torch.Tensor:
-        """Full-sequence forward returning ``(B, L, in_channels)``."""
-        dtype, _ = self._compute_dtype_and_device()
-        is_img = indicator == OUTPUT_IMAGE_INDICATOR
-        is_ref = indicator == INPUT_IMAGE_LATENT_INDICATOR
-        is_llm = indicator == LLM_TOKEN_INDICATOR
-
-        h = torch.zeros(
-            (x.shape[0], x.shape[1], self.config.emb_dim),
-            device=x.device,
-            dtype=dtype,
-        )
-        if bool(is_llm.any()):
-            h = torch.where(
-                is_llm.unsqueeze(-1),
-                self.llm_cond_proj(self.llm_cond_norm(llm_features.to(dtype))),
-                h,
-            )
-        if bool(is_ref.any()):
-            h = torch.where(
-                is_ref.unsqueeze(-1),
-                self.ref_latent_proj(ref_latents.to(dtype)),
-                h,
-            )
-        if bool(is_img.any()):
-            h = torch.where(
-                is_img.unsqueeze(-1),
-                self.input_proj(x.to(dtype)),
-                h,
-            )
-
-        img_ind = self.embed_image_indicator(is_img.long())
-        ref_ind = self.reference_latent_indicator(is_ref.long())
-        h = h + img_ind + ref_ind
-
-        adaln_input = self._embed_timestep(t.to(dtype=torch.float32, device=h.device))
-        cos, sin = self.rotary_emb(position_ids)
-        attn_mask = self._build_attn_mask(segment_ids)
-        h = self._run_blocks(h, adaln_input, cos, sin, attn_mask)
-        return self.final_layer(h, adaln_input)
 
     def optimize_for_inference(self, *, int8_turbo: bool = False) -> None:
         dtype, device = self._compute_dtype_and_device()
