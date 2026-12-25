@@ -242,3 +242,54 @@ def test_output_writer_retains_multiple_concurrent_source_reservations(tmp_path)
         assert second.identifier in writer.pending_sources
         writer.release_source(second.identifier)
         assert not writer.pending_sources
+
+
+def test_saves_that_pick_the_same_name_never_overwrite_each_other(tmp_path, monkeypatch):
+    # Every saver sees the name free, as racing savers would.
+    monkeypatch.setattr(image_output.os.path, "lexists", lambda _path: False)
+    first = image_output.save_image_batch(
+        torch.zeros(1, 8, 8, 3), str(tmp_path), filename="same", extension="png",
+    )
+    second = image_output.save_image_batch(
+        torch.ones(1, 8, 8, 3), str(tmp_path), filename="same", extension="png",
+    )
+    assert first == [str(tmp_path / "same.png")]
+    assert second == [str(tmp_path / "same_01.png")]
+    with Image.open(first[0]) as image:
+        assert image.getpixel((0, 0)) == (0, 0, 0)
+    assert not [path for path in tmp_path.iterdir() if path.name.startswith(".")]
+
+
+def test_a_failed_batch_save_leaves_no_partial_outputs(tmp_path, monkeypatch):
+    convert = image_output.tensor_to_pil
+
+    def fail_second(image, index=0):
+        if index == 1:
+            raise OSError("disk full")
+        return convert(image, index)
+
+    monkeypatch.setattr(image_output, "tensor_to_pil", fail_second)
+    try:
+        image_output.save_image_batch(torch.zeros(2, 8, 8, 3), str(tmp_path), filename="batch", extension="jpg")
+    except OSError as exc:
+        assert "disk full" in str(exc)
+    else:
+        raise AssertionError("the save should have failed")
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_metadata_the_gallery_could_not_read_fails_before_writing(tmp_path, monkeypatch):
+    from PIL import PngImagePlugin
+
+    monkeypatch.setattr(PngImagePlugin, "MAX_TEXT_CHUNK", 64)
+    manifest = {"schema": "imago.generation", "prompt": {"positive": "x" * 200}}
+    try:
+        image_output.save_image_batch(
+            torch.zeros(1, 8, 8, 3), str(tmp_path), filename="big", extension="png",
+            generation_manifest=manifest,
+        )
+    except ValueError as exc:
+        assert "PNG text limit" in str(exc)
+    else:
+        raise AssertionError("the save should have failed")
+    assert list(tmp_path.iterdir()) == []

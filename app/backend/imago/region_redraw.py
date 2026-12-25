@@ -15,7 +15,6 @@ from collections.abc import Callable, Sequence
 from contextlib import nullcontext
 from dataclasses import dataclass, replace
 import hashlib
-import io
 import logging
 import math
 import secrets
@@ -35,7 +34,8 @@ from .backends.render_planning import guidance_plan
 from .bundles import descriptor_for_model
 from .limits import MAX_PROMPT_LENGTH, MAX_SEED
 from .planning import resolve_execution_plan
-from .region_detection import InvalidRegionRequest, decode_mask_data_url
+from .image_description import decode_upload
+from .region_detection import InvalidRegionRequest, clamp_bbox, decode_mask_data_url, mask_bbox
 from .workflow import _INFERENCE_COORDINATOR, _cached_pipeline, redraw_settings, refine_runtime
 from .workflow_config import WorkflowConfig
 
@@ -167,6 +167,8 @@ class RegionRedrawSpec:
 
 @dataclass(frozen=True)
 class AppliedRegionSummary:
+    """What one region redraw ran with: enough to reproduce it."""
+
     index: int
     label: str
     mode: str
@@ -175,9 +177,15 @@ class AppliedRegionSummary:
     crop: CropGeometry
     mask_coverage: float
     elapsed_ms: float
+    #: The prompt that conditioned the redraw, after defaults.
+    prompt: str = ""
+    #: The resolved sampling: steps, cfg, sampler, scheduler, negative
+    #: prompt, and the refine denoise or the edit workflow and mode.
+    sampling: tuple[tuple[str, Any], ...] = ()
+    spec: RegionRedrawSpec | None = None
 
     def as_json(self) -> dict[str, Any]:
-        return {
+        payload: dict[str, Any] = {
             "index": self.index,
             "label": self.label,
             "mode": self.mode,
@@ -186,7 +194,23 @@ class AppliedRegionSummary:
             "crop": self.crop.as_json(),
             "mask_coverage": round(self.mask_coverage, 6),
             "elapsed_ms": round(self.elapsed_ms, 1),
+            "prompt": self.prompt,
+            **dict(self.sampling),
         }
+        if self.spec is not None:
+            payload.update({
+                "guide_size": self.spec.guide_size,
+                "context_scale": self.spec.context_scale,
+                "dilate_px": self.spec.dilate_px,
+                "feather_px": self.spec.feather_px,
+                "color_match": {
+                    "enabled": self.spec.color_match,
+                    "method": DEFAULT_COLOR_MATCH_METHOD,
+                    "strength": self.spec.color_match_strength,
+                },
+                "reference": self.spec.reference_key,
+            })
+        return payload
 
 
 @dataclass(frozen=True)
@@ -227,12 +251,11 @@ def compute_crop_geometry(
         raise InvalidRedrawRequest(
             f"mask shape {mask_hw.shape} does not match image dimensions ({image_h}, {image_w})"
         )
-    ys, xs = np.nonzero(mask_hw > 0.05)
-    if ys.size == 0:
+    bounds = mask_bbox(mask_hw, threshold=0.05)
+    if bounds is None:
         raise InvalidRedrawRequest("redraw mask is empty; paint or select a region first")
 
-    mx0, my0 = int(xs.min()), int(ys.min())
-    mx1, my1 = int(xs.max()) + 1, int(ys.max()) + 1
+    mx0, my0, mx1, my1 = bounds
     mw = max(1, mx1 - mx0)
     mh = max(1, my1 - my0)
 
@@ -518,6 +541,61 @@ def _resolve_region_prompt(
     return prompt
 
 
+def _refine_sampling(descriptor: Any, spec: RegionRedrawSpec) -> dict[str, Any]:
+    """The sampling a region refine runs with: the request over the model's
+    refine preset, clamped to what the model accepts."""
+    # A model offering region refine refines, so it declares its refine preset.
+    refine_defaults = descriptor.refine_defaults
+    steps = int(spec.steps if spec.steps is not None else refine_defaults.steps)
+    steps = max(descriptor.composer.steps_min, min(descriptor.composer.steps_max, steps))
+    default_denoise = 0.45 if spec.label == "hand" else float(refine_defaults.denoise)
+    denoise = float(spec.denoise if spec.denoise is not None else default_denoise)
+    denoise = max(0.05, min(1.0, denoise))
+    # A region refine samples like the tiled redraw: with the refine preset.
+    cfg_scale = float(spec.cfg) if spec.cfg is not None else float(refine_defaults.cfg)
+    if "cfg" not in descriptor.guidance_modes:
+        cfg_scale = 1.0
+    return {
+        "steps": steps,
+        "cfg": cfg_scale,
+        "sampler": spec.sampler or refine_defaults.sampler,
+        "scheduler": spec.scheduler or refine_defaults.scheduler,
+        "denoise": denoise,
+        "negative_prompt": spec.negative_prompt.strip() or descriptor.default_negative_prompt,
+    }
+
+
+def _edit_sampling(descriptor: Any, spec: RegionRedrawSpec) -> dict[str, Any]:
+    """The sampling a region edit or identity redraw runs with: the request
+    over its reference mode's settings and the workflow preset."""
+    ref_mode = _region_mode(descriptor, spec.mode)
+    mode_settings = dict(ref_mode.settings)
+    workflow = mode_settings.get("workflow", "standard")
+    preset = descriptor.sampling_preset(workflow)
+    steps = int(
+        spec.steps
+        if spec.steps is not None
+        else mode_settings.get("steps", preset["steps"])
+    )
+    steps = max(
+        descriptor.composer.steps_min,
+        min(descriptor.composer.steps_max, steps),
+    )
+    default_cfg = float(preset["cfg"]) if preset.get("cfg") is not None else 1.0
+    cfg_scale = float(spec.cfg) if spec.cfg is not None else default_cfg
+    if "cfg" not in descriptor.guidance_modes or "edit" in descriptor.cfg_free_tasks:
+        cfg_scale = 1.0
+    return {
+        "steps": steps,
+        "cfg": cfg_scale,
+        "sampler": spec.sampler or mode_settings.get("sampler_name") or preset["sampler"],
+        "scheduler": spec.scheduler or mode_settings.get("scheduler") or preset["scheduler"],
+        "negative_prompt": spec.negative_prompt.strip() or descriptor.default_negative_prompt,
+        "workflow": workflow,
+        "reference_mode": ref_mode.id,
+    }
+
+
 def _run_crop_refine(
     base_cfg: WorkflowConfig,
     descriptor: Any,
@@ -528,21 +606,13 @@ def _run_crop_refine(
     seed: int,
 ) -> Tensor:
     _, target_h, target_w, _ = crop_bhwc.shape
-    # A model offering region refine refines, so it declares its refine preset.
-    refine_defaults = descriptor.refine_defaults
-    steps = int(spec.steps if spec.steps is not None else refine_defaults.steps)
-    steps = max(descriptor.composer.steps_min, min(descriptor.composer.steps_max, steps))
-    default_denoise = 0.45 if spec.label == "hand" else float(refine_defaults.denoise)
-    denoise = float(spec.denoise if spec.denoise is not None else default_denoise)
-    denoise = max(0.05, min(1.0, denoise))
-
-    sampler = spec.sampler or refine_defaults.sampler
-    scheduler = spec.scheduler or refine_defaults.scheduler
-    # A region refine samples like the tiled redraw: with the refine preset.
-    cfg_scale = float(spec.cfg) if spec.cfg is not None else float(refine_defaults.cfg)
-    if "cfg" not in descriptor.guidance_modes:
-        cfg_scale = 1.0
-    neg_prompt = spec.negative_prompt.strip() or descriptor.default_negative_prompt
+    sampling = _refine_sampling(descriptor, spec)
+    steps = sampling["steps"]
+    denoise = sampling["denoise"]
+    sampler = sampling["sampler"]
+    scheduler = sampling["scheduler"]
+    cfg_scale = sampling["cfg"]
+    neg_prompt = sampling["negative_prompt"]
 
     refine_cfg, runtime = refine_runtime(base_cfg, descriptor, model_name, {
         "width": target_w,
@@ -593,25 +663,13 @@ def _run_crop_edit(
         ref_tensors += (spec.reference_image,)
         ref_keys += (spec.reference_key or image_ops.content_key(spec.reference_image),)
 
-    mode_settings = dict(ref_mode.settings)
-    workflow = mode_settings.get("workflow", "standard")
-    preset = descriptor.sampling_preset(workflow)
-    steps = int(
-        spec.steps
-        if spec.steps is not None
-        else mode_settings.get("steps", preset["steps"])
-    )
-    steps = max(
-        descriptor.composer.steps_min,
-        min(descriptor.composer.steps_max, steps),
-    )
-    sampler = spec.sampler or mode_settings.get("sampler_name") or preset["sampler"]
-    scheduler = spec.scheduler or mode_settings.get("scheduler") or preset["scheduler"]
-    default_cfg = float(preset["cfg"]) if preset.get("cfg") is not None else 1.0
-    cfg_scale = float(spec.cfg) if spec.cfg is not None else default_cfg
-    if "cfg" not in descriptor.guidance_modes or "edit" in descriptor.cfg_free_tasks:
-        cfg_scale = 1.0
-    neg_prompt = spec.negative_prompt.strip() or descriptor.default_negative_prompt
+    sampling = _edit_sampling(descriptor, spec)
+    workflow = sampling["workflow"]
+    steps = sampling["steps"]
+    sampler = sampling["sampler"]
+    scheduler = sampling["scheduler"]
+    cfg_scale = sampling["cfg"]
+    neg_prompt = sampling["negative_prompt"]
 
     edit_settings: dict[str, Any] = {
         **redraw_settings(descriptor, model_name),
@@ -762,6 +820,11 @@ def redraw_regions(
                 color_match_strength=spec.color_match_strength,
             )
             coverage = float((spec.mask > 0.05).sum()) / float(max(1, img_w * img_h))
+            sampling = (
+                _refine_sampling(descriptor, spec)
+                if mode == "refine"
+                else _edit_sampling(descriptor, replace(spec, mode=mode))
+            )
             applied.append(
                 AppliedRegionSummary(
                     index=idx,
@@ -772,6 +835,9 @@ def redraw_regions(
                     crop=crop,
                     mask_coverage=coverage,
                     elapsed_ms=(time.perf_counter() - t0) * 1000.0,
+                    prompt=effective_prompt,
+                    sampling=tuple(sampling.items()),
+                    spec=spec,
                 )
             )
 
@@ -799,10 +865,10 @@ def parse_region_redraw_payload(
         mask_hw = decode_mask_data_url(mask_png, expected_size=image_size)
     elif isinstance(bbox_raw, list) and len(bbox_raw) == 4:
         img_w, img_h = image_size
-        x0 = max(0, min(img_w - 1, int(round(float(bbox_raw[0])))))
-        y0 = max(0, min(img_h - 1, int(round(float(bbox_raw[1])))))
-        x1 = max(x0 + 1, min(img_w, int(round(float(bbox_raw[2])))))
-        y1 = max(y0 + 1, min(img_h, int(round(float(bbox_raw[3])))))
+        try:
+            x0, y0, x1, y1 = clamp_bbox(bbox_raw, img_w, img_h)
+        except InvalidRegionRequest as exc:
+            raise InvalidRedrawRequest(f"bbox: {exc}") from exc
         mask_hw = np.zeros((img_h, img_w), dtype=np.float32)
         mask_hw[y0:y1, x0:x1] = 1.0
     else:
@@ -848,6 +914,10 @@ def parse_region_redraw_payload(
             raise InvalidRedrawRequest(f"{key} must be between {lo} and {hi}")
         return val
 
+    color_match = item.get("color_match", True)
+    if not isinstance(color_match, bool):
+        raise InvalidRedrawRequest("color_match must be true or false")
+
     def _opt_int(key: str, lo: int, hi: int, default: int | None) -> int | None:
         raw = item.get(key)
         if raw is None or raw == "":
@@ -877,24 +947,19 @@ def parse_region_redraw_payload(
         sampler=str(item["sampler"]).strip() if isinstance(item.get("sampler"), str) and item["sampler"].strip() else None,
         scheduler=str(item["scheduler"]).strip() if isinstance(item.get("scheduler"), str) and item["scheduler"].strip() else None,
         seed=_opt_int("seed", 0, MAX_SEED, None),
-        context_scale=_opt_float("context_scale", 1.1, 4.0, DEFAULT_CONTEXT_SCALE) or DEFAULT_CONTEXT_SCALE,
-        guide_size=_opt_int("guide_size", MIN_GUIDE_SIZE, MAX_GUIDE_SIZE, DEFAULT_GUIDE_SIZE) or DEFAULT_GUIDE_SIZE,
-        dilate_px=_opt_int("dilate_px", 0, 64, DEFAULT_DILATE_PX) if item.get("dilate_px") is not None else DEFAULT_DILATE_PX,
-        feather_px=_opt_int("feather_px", 0, 96, DEFAULT_FEATHER_PX) if item.get("feather_px") is not None else DEFAULT_FEATHER_PX,
-        color_match=bool(item.get("color_match", True)),
-        color_match_strength=_opt_float("color_match_strength", 0.0, 1.0, DEFAULT_COLOR_MATCH_STRENGTH) or DEFAULT_COLOR_MATCH_STRENGTH,
+        context_scale=_opt_float("context_scale", 1.1, 4.0, DEFAULT_CONTEXT_SCALE),
+        guide_size=_opt_int("guide_size", MIN_GUIDE_SIZE, MAX_GUIDE_SIZE, DEFAULT_GUIDE_SIZE),
+        dilate_px=_opt_int("dilate_px", 0, 64, DEFAULT_DILATE_PX),
+        feather_px=_opt_int("feather_px", 0, 96, DEFAULT_FEATHER_PX),
+        color_match=color_match,
+        # An explicit 0 turns matching off; only a missing value takes the default.
+        color_match_strength=_opt_float("color_match_strength", 0.0, 1.0, DEFAULT_COLOR_MATCH_STRENGTH),
     )
 
 
 def decode_image_data_url(data_url: str, *, max_bytes: int = 32 * 1024 * 1024) -> tuple[Image.Image, str]:
     """Decode a PNG/JPEG/WebP data URL into an RGB PIL image plus a stable content digest."""
     raw = image_ops.data_url_bytes(data_url, "image_data_url", InvalidRedrawRequest)
-    if not raw or len(raw) > max_bytes:
-        raise InvalidRedrawRequest("image_data_url is empty or exceeds size limit")
-    try:
-        with Image.open(io.BytesIO(raw)) as opened:
-            img = opened.convert("RGB")
-    except Exception as exc:
-        raise InvalidRedrawRequest("image_data_url could not be decoded as an image") from exc
+    img = decode_upload(raw, None, error=InvalidRedrawRequest, max_bytes=max_bytes).convert("RGB")
     digest = hashlib.blake2b(raw, digest_size=16).hexdigest()
     return img, f"data:{digest}"

@@ -266,10 +266,10 @@ def test_region_detection_argument_validation(tmp_path):
     assert status["segmenter_available"] is False
 
     with pytest.raises(InvalidRegionRequest, match="unsupported region labels"):
-        detect_regions(img, str(tmp_path), "cpu", labels=["unicorn"])
+        detect_regions(img, str(tmp_path), "cpu", labels=["unicorn"], image_key="test")
 
     with pytest.raises(InvalidRegionRequest, match="at least one point or a box"):
-        segment_region(img, str(tmp_path), "cpu", points=[], box=None)
+        segment_region(img, str(tmp_path), "cpu", points=[], box=None, image_key="test")
 
 
 # ---------------------------------------------------------------------------
@@ -394,6 +394,9 @@ def test_http_region_endpoints_full_lifecycle(tmp_path):
                     ),
                     mask_coverage=0.05,
                     elapsed_ms=12.5,
+                    prompt=s.prompt or f"default {s.label} prompt",
+                    sampling=(("steps", 8), ("cfg", 1.0)),
+                    spec=s,
                 )
                 for i, s in enumerate(specs)
             ),
@@ -511,6 +514,90 @@ def test_http_region_endpoints_full_lifecycle(tmp_path):
         code, listing2 = _http_json(f"{base}/v1/images")
         assert code == 200
         assert len(listing2["images"]) == 2
+
+        # The saved manifest holds both rounds and the prompts that ran.
+        manifest = catalog.generation_data(saved_id)
+        assert manifest["kind"] == "region_redraw"
+        assert manifest["source_image_id"] == img_id
+        assert [[region["label"] for region in round_] for round_ in manifest["rounds"]] == [["face"], ["hand"]]
+        assert manifest["prompt"]["positive"] == "detailed portrait face\ndefault hand prompt"
+        assert manifest["rounds"][0][0]["steps"] == 8
+        assert manifest["rounds"][0][0]["color_match"]["strength"] == pytest.approx(0.65)
+        with Image.open(catalog.get(saved_id).path) as stored:
+            assert "Steps: 1" not in stored.info["parameters"]
+
+        # Concurrent saves of one preview never share or overwrite a file.
+        def save(_index):
+            return _http_json(
+                f"{base}/v1/regions/save",
+                method="POST",
+                payload={"preview_id": step2["preview_id"], "format": "png"},
+            )
+
+        from concurrent.futures import ThreadPoolExecutor
+
+        with ThreadPoolExecutor(4) as pool:
+            results = list(pool.map(save, range(4)))
+        assert [code for code, _ in results] == [201] * 4
+        saved_ids = {body["image"]["id"] for _, body in results}
+        assert len(saved_ids) == 4
+        assert all(catalog.get(image_id).path.exists() for image_id in saved_ids)
+
+
+def test_region_summaries_record_what_ran_and_honour_zero_color_match(tmp_path):
+    img = Image.new("RGB", (256, 256), (40, 40, 40))
+    mask = _make_circle_mask(256, 256, cx=128, cy=128, radius=24).astype(np.float32)
+    spec = parse_region_redraw_payload(
+        {
+            "mask_png": mask_array_to_data_url(mask),
+            "label": "face",
+            "mode": "refine",
+            "negative_prompt": "blurry",
+            "color_match_strength": 0,
+            "seed": 7,
+        },
+        image_size=(256, 256),
+    )
+    assert spec.color_match_strength == 0.0
+
+    def stub_runner(cfg, desc, model_name, crop_bhwc, prompt, spec, seed):
+        return crop_bhwc.clone()
+
+    cfg = WorkflowConfig(
+        model_root=str(tmp_path),
+        dit_model_name="krea2/krea2.safetensors",
+        output_dir=str(tmp_path / "out"),
+    )
+    result = redraw_regions(
+        cfg, img, [spec], installed_models=["krea2/krea2.safetensors"], patch_runner=stub_runner,
+    )
+    summary = result.regions_applied[0].as_json()
+    assert summary["prompt"].startswith("detailed natural human face")
+    assert summary["negative_prompt"] == "blurry"
+    assert summary["seed"] == 7
+    assert {"steps", "cfg", "sampler", "scheduler", "denoise"} <= set(summary)
+    assert summary["color_match"] == {"enabled": True, "method": "mkl", "strength": 0.0}
+    assert summary["guide_size"] == 768
+
+
+def test_region_request_parsing_rejects_ambiguous_values():
+    with pytest.raises(InvalidRedrawRequest, match="color_match"):
+        parse_region_redraw_payload({"bbox": [10, 10, 50, 50], "color_match": "false"}, image_size=(100, 100))
+    with pytest.raises(InvalidRedrawRequest, match="finite"):
+        parse_region_redraw_payload({"bbox": [10, 10, float("inf"), 50]}, image_size=(100, 100))
+    spec = parse_region_redraw_payload({"bbox": [10, 10, 50, 50], "color_match": False}, image_size=(100, 100))
+    assert spec.color_match is False
+
+
+def test_mask_decoding_refuses_oversized_masks_and_keeps_alpha():
+    huge = Image.new("L", (900, 900), 255)
+    with pytest.raises(InvalidRegionRequest, match="too large"):
+        decode_mask_data_url(_make_png_data_url(huge), expected_size=(100, 100))
+    overlay = Image.new("LA", (100, 100), (255, 0))
+    overlay.paste((255, 255), (10, 10, 30, 30))
+    decoded = decode_mask_data_url(_make_png_data_url(overlay), expected_size=(100, 100))
+    assert decoded[20, 20] == pytest.approx(1.0)
+    assert decoded[50, 50] == pytest.approx(0.0)
 
 
 def test_http_region_redraw_rejects_concurrent_request(tmp_path):

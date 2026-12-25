@@ -11,8 +11,10 @@ import time
 from typing import Any
 
 from PIL import Image, ImageOps
+from torch import Tensor
 
 from .. import image_ops, image_output, metadata
+from ..image_description import open_image
 from ..lru import LruCache
 from ..image_catalog import (
     GenerationDataNotFoundError,
@@ -36,11 +38,15 @@ from ..region_redraw import (
     redraw_regions,
 )
 from ..residency import MemoryAdmissionError
+from ..workflow import _OUTPUT_LOCK as OUTPUT_LOCK
 
 PREVIEW_ID_PATTERN = re.compile(r"^[0-9a-f]{16,32}$")
 MAX_PREVIEW_ENTRIES = 16
 #: Previews are full-resolution PNGs; past this many bytes the oldest go.
 MAX_PREVIEW_BYTES = 512 * 1024**2
+
+#: Redraw rounds, oldest first; each holds the regions that round redrew.
+RedrawRounds = tuple[tuple[dict[str, Any], ...], ...]
 
 
 @dataclass(frozen=True)
@@ -51,7 +57,7 @@ class CachedRedrawPreview:
     height: int
     source_image_id: str | None
     source_prompt: str
-    regions_applied: tuple[dict[str, Any], ...]
+    rounds: RedrawRounds
 
 
 class RedrawPreviewStore:
@@ -70,7 +76,7 @@ class RedrawPreviewStore:
         height: int,
         source_image_id: str | None = None,
         source_prompt: str = "",
-        regions_applied: tuple[dict[str, Any], ...] = (),
+        rounds: RedrawRounds = (),
     ) -> CachedRedrawPreview:
         preview_id = secrets.token_hex(12)
         entry = CachedRedrawPreview(
@@ -80,12 +86,18 @@ class RedrawPreviewStore:
             height=height,
             source_image_id=source_image_id,
             source_prompt=source_prompt,
-            regions_applied=regions_applied,
+            rounds=rounds,
         )
         return self._entries.put(preview_id, entry)
 
     def get(self, preview_id: str) -> CachedRedrawPreview | None:
         return self._entries.get(preview_id)
+
+
+def _open_rgb(source: Any) -> Image.Image:
+    """A trusted local image (a file or preview bytes), upright, as RGB."""
+    with open_image(source) as opened:
+        return ImageOps.exif_transpose(opened).convert("RGB")
 
 
 class RegionRoutes:
@@ -103,10 +115,11 @@ class RegionRoutes:
     def _resolve_region_source(
         self,
         payload: dict[str, Any],
-    ) -> tuple[Image.Image, str, str | None, str]:
+    ) -> tuple[Image.Image, str, str | None, str, RedrawRounds]:
         """Resolve an input image from ``preview_id``, ``image_id``, ``reference_id``, or ``image_data_url``.
 
-        Returns ``(pil_rgb, cache_key, source_image_id, source_prompt)``.
+        Returns ``(pil_rgb, cache_key, source_image_id, source_prompt,
+        rounds)``, where ``rounds`` are the redraws a preview already holds.
         """
         if not isinstance(payload, dict):
             raise InvalidRegionRequest("request body must be a JSON object")
@@ -117,37 +130,38 @@ class RegionRoutes:
             cached = self.api._region_previews.get(pid)
             if cached is None:
                 raise ImageNotFoundError(f"redraw preview not found or expired: {pid}")
-            with Image.open(io.BytesIO(cached.png_bytes)) as opened:
-                img = opened.convert("RGB")
-            return img, f"preview:{pid}", cached.source_image_id, cached.source_prompt
+            img = _open_rgb(cached.png_bytes)
+            return img, f"preview:{pid}", cached.source_image_id, cached.source_prompt, cached.rounds
 
         image_id = payload.get("image_id")
         if isinstance(image_id, str) and image_id.strip():
             iid = image_id.strip()
             record = self.catalog.get(iid)
-            with Image.open(record.path) as opened:
-                img = ImageOps.exif_transpose(opened).convert("RGB")
+            img = _open_rgb(record.path)
             source_prompt = ""
             try:
                 gen = self.catalog.generation_data(iid, expected_revision=record.revision)
                 prompt_block = gen.get("prompt") if isinstance(gen, dict) else None
-                if isinstance(prompt_block, dict):
+                if isinstance(gen, dict) and gen.get("kind") == "region_redraw":
+                    # A saved redraw's prompt holds the region prompts; the
+                    # prompt of the photo it redrew carries on.
+                    if isinstance(gen.get("source_prompt"), str):
+                        source_prompt = gen["source_prompt"]
+                elif isinstance(prompt_block, dict):
                     raw_prompt = prompt_block.get("positive") or prompt_block.get("user") or ""
                     if isinstance(raw_prompt, str):
                         source_prompt = raw_prompt
             except (GenerationDataNotFoundError, InvalidGenerationDataError, ImageNotFoundError):
                 pass  # An image without readable generation data has no source prompt.
-            return img, f"image:{record.image_id}:{record.revision}", record.image_id, source_prompt
+            return img, f"image:{record.image_id}:{record.revision}", record.image_id, source_prompt, ()
 
         ref_id = payload.get("reference_id")
         if isinstance(ref_id, str) and ref_id.strip():
             if self.identity_references is None:
                 raise InvalidRegionRequest("reference store is unavailable")
             rid = ref_id.strip()
-            ref_path = self.identity_references.resolve(rid)
-            with Image.open(ref_path) as opened:
-                img = ImageOps.exif_transpose(opened).convert("RGB")
-            return img, f"ref:{rid}", None, ""
+            img = _open_rgb(self.identity_references.resolve(rid))
+            return img, f"ref:{rid}", None, "", ()
 
         data_url = payload.get("image_data_url")
         if isinstance(data_url, str) and data_url.strip():
@@ -158,6 +172,7 @@ class RegionRoutes:
                 digest,
                 str(src_id).strip() if isinstance(src_id, str) and src_id.strip() else None,
                 "",
+                (),
             )
 
         raise InvalidRegionRequest(
@@ -176,32 +191,26 @@ class RegionRoutes:
                 path = self.identity_references.resolve(reference_id)
             except InvalidIdentityReference as exc:
                 raise InvalidRedrawRequest(str(exc)) from exc
-            with Image.open(path) as opened:
-                rgb = ImageOps.exif_transpose(opened).convert("RGB")
-            return image_ops.pil_to_tensor(rgb), f"ref:{reference_id}"
+            return image_ops.pil_to_tensor(_open_rgb(path)), f"ref:{reference_id}"
         if reference_image_id:
             try:
                 record = self.catalog.get(reference_image_id)
             except ImageNotFoundError as exc:
                 raise InvalidRedrawRequest(f"reference image not found: {reference_image_id}") from exc
-            with Image.open(record.path) as opened:
-                rgb = ImageOps.exif_transpose(opened).convert("RGB")
-            return image_ops.pil_to_tensor(rgb), f"img:{record.image_id}:{record.revision}"
+            return image_ops.pil_to_tensor(_open_rgb(record.path)), f"img:{record.image_id}:{record.revision}"
         return None, None
 
     def _save_redraw_to_gallery(
         self,
-        png_bytes: bytes,
+        image: Tensor,
         *,
         source_image_id: str | None,
         source_prompt: str,
-        regions_applied: tuple[dict[str, Any], ...],
+        rounds: RedrawRounds,
         extension: str = "png",
         quality: int = 95,
     ) -> dict[str, Any]:
         snapshot = self._region_config_snapshot()
-        with Image.open(io.BytesIO(png_bytes)) as opened:
-            tensor = image_ops.pil_to_tensor(opened.convert("RGB"))
         ext = str(extension or "png").strip().lower()
         if ext == "jpeg":
             ext = "jpg"
@@ -209,27 +218,29 @@ class RegionRoutes:
             raise InvalidRedrawRequest("format must be png, jpg, or webp")
         qual = max(1, min(100, int(quality)))
 
-        manifest = metadata.region_redraw_manifest(source_image_id, source_prompt, regions_applied)
+        manifest = metadata.region_redraw_manifest(source_image_id, source_prompt, rounds)
         param_lines: list[str] = []
-        if source_prompt:
-            param_lines.append(source_prompt)
+        if manifest["prompt"].get("positive"):
+            param_lines.append(manifest["prompt"]["positive"])
         summary_parts = [
-            f"{item.get('label', 'custom')}:{item.get('mode', 'refine')}({item.get('model', '')})"
-            for item in regions_applied
+            f"{item.get('label', 'custom')}:{item.get('mode', 'refine')}"
+            f"({item.get('model', '')}, seed {item.get('seed', '')})"
+            for round_regions in rounds
+            for item in round_regions
         ]
-        param_lines.append(
-            f"Steps: 1, Region redraw: {', '.join(summary_parts) if summary_parts else 'custom'}"
-        )
-        saved_paths = image_output.save_image_batch(
-            tensor,
-            output_dir=snapshot.job_output_dir or snapshot.output_dir,
-            filename="redraw-%time-%counter",
-            subdir="redraw",
-            extension=ext,
-            quality=qual,
-            metadata="\n".join(param_lines),
-            generation_manifest=manifest,
-        )
+        param_lines.append(f"Region redraw: {', '.join(summary_parts) if summary_parts else 'custom'}")
+        # Names are allocated under the lock every other save takes.
+        with OUTPUT_LOCK:
+            saved_paths = image_output.save_image_batch(
+                image,
+                output_dir=snapshot.job_output_dir or snapshot.output_dir,
+                filename="redraw-%time-%counter",
+                subdir="redraw",
+                extension=ext,
+                quality=qual,
+                metadata="\n".join(param_lines),
+                generation_manifest=manifest,
+            )
         if not saved_paths:
             raise RuntimeError("redraw image was not written to disk")
         self.catalog.register_output_paths(saved_paths)
@@ -276,7 +287,7 @@ class RegionRoutes:
     def _post_regions_detect(self, payload: Any) -> None:
         try:
             snapshot = self._region_config_snapshot()
-            img, cache_key, _, _ = self._resolve_region_source(payload)
+            img, cache_key, *_ = self._resolve_region_source(payload)
             labels = payload.get("labels", DEFAULT_DETECT_LABELS)
             if not isinstance(labels, list):
                 raise InvalidRegionRequest("labels must be an array of strings")
@@ -326,7 +337,7 @@ class RegionRoutes:
     def _post_regions_segment(self, payload: Any) -> None:
         try:
             snapshot = self._region_config_snapshot()
-            img, cache_key, _, _ = self._resolve_region_source(payload)
+            img, cache_key, *_ = self._resolve_region_source(payload)
             raw_points = payload.get("points") or []
             if not isinstance(raw_points, list):
                 raise InvalidRegionRequest("points must be an array")
@@ -385,7 +396,7 @@ class RegionRoutes:
     def _post_regions_redraw(self, payload: Any) -> None:
         try:
             snapshot = self._region_config_snapshot()
-            img, _, source_image_id, source_prompt = self._resolve_region_source(payload)
+            img, _, source_image_id, source_prompt, earlier_rounds = self._resolve_region_source(payload)
             raw_regions = payload.get("regions")
             if not isinstance(raw_regions, list) or not raw_regions:
                 raise InvalidRedrawRequest("regions must be a non-empty list")
@@ -432,24 +443,26 @@ class RegionRoutes:
                 )
             pil_out = image_ops.tensor_to_pil(result.image)
             buf = io.BytesIO()
-            pil_out.save(buf, format="PNG")
+            # Previews are transient; fast compression, as saved PNGs use.
+            pil_out.save(buf, format="PNG", compress_level=1)
             png_bytes = buf.getvalue()
             applied_json = tuple(item.as_json() for item in result.regions_applied)
+            rounds = (*earlier_rounds, applied_json)
             cached = self.api._region_previews.put(
                 png_bytes,
                 width=result.width,
                 height=result.height,
                 source_image_id=source_image_id,
                 source_prompt=source_prompt,
-                regions_applied=applied_json,
+                rounds=rounds,
             )
             saved_image = None
             if save_to_gallery:
                 saved_image = self._save_redraw_to_gallery(
-                    png_bytes,
+                    result.image,
                     source_image_id=source_image_id,
                     source_prompt=source_prompt,
-                    regions_applied=applied_json,
+                    rounds=rounds,
                     extension=save_format,
                     quality=save_quality,
                 )
@@ -492,28 +505,26 @@ class RegionRoutes:
                 cached = self.api._region_previews.get(preview_id.strip())
                 if cached is None:
                     raise ImageNotFoundError(f"redraw preview not found or expired: {preview_id}")
-                png_bytes = cached.png_bytes
+                image = image_ops.pil_to_tensor(_open_rgb(cached.png_bytes))
                 source_image_id = cached.source_image_id
                 source_prompt = cached.source_prompt
-                regions_applied = cached.regions_applied
+                rounds = cached.rounds
             elif isinstance(payload.get("image_data_url"), str) and payload["image_data_url"].strip():
                 img, _ = decode_image_data_url(payload["image_data_url"])
-                buf = io.BytesIO()
-                img.save(buf, format="PNG")
-                png_bytes = buf.getvalue()
+                image = image_ops.pil_to_tensor(img)
                 raw_src = payload.get("source_image_id")
                 source_image_id = (
                     str(raw_src).strip() if isinstance(raw_src, str) and raw_src.strip() else None
                 )
                 source_prompt = str(payload.get("source_prompt") or "")
-                regions_applied = ()
+                rounds = ()
             else:
                 raise InvalidRedrawRequest("provide preview_id or image_data_url to save")
             saved_image = self._save_redraw_to_gallery(
-                png_bytes,
+                image,
                 source_image_id=source_image_id,
                 source_prompt=source_prompt,
-                regions_applied=regions_applied,
+                rounds=rounds,
                 extension=extension,
                 quality=quality,
             )

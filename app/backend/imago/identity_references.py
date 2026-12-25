@@ -16,12 +16,7 @@ from typing import Any, Callable, Collection, Iterator, Mapping
 from PIL import Image, ImageOps
 
 from .limits import ID_PATTERN
-from .image_description import (
-    CONTENT_TYPES_BY_FORMAT,
-    MAX_IMAGE_PIXELS,
-    MAX_UPLOAD_BYTES,
-    SUPPORTED_CONTENT_TYPES,
-)
+from .image_description import CONTENT_TYPES_BY_FORMAT, decode_upload, open_image
 from .image_quality import analyze_image_quality
 from .state import atomic_file
 
@@ -39,6 +34,11 @@ logger = logging.getLogger(__name__)
 
 class InvalidIdentityReference(ValueError):
     """Raised when an Identity Edit reference is invalid or unavailable."""
+
+
+def reference_id(data: bytes) -> str:
+    """The ID of a stored reference: the digest of its normalized PNG."""
+    return blake2b(data, digest_size=16).hexdigest()
 
 
 @dataclass(frozen=True)
@@ -99,56 +99,15 @@ class IdentityReferenceStore:
     def _normalize(
         data: bytes,
         content_type: str,
-    ) -> tuple[bytes, tuple[int, int], dict[str, Any]]:
-        if content_type not in SUPPORTED_CONTENT_TYPES:
-            raise InvalidIdentityReference(
-                "image must be PNG, JPEG, or WebP"
-            )
-        if not data:
-            raise InvalidIdentityReference("image upload must not be empty")
-        if len(data) > MAX_UPLOAD_BYTES:
-            raise InvalidIdentityReference(
-                f"image upload must be at most "
-                f"{MAX_UPLOAD_BYTES // (1024 * 1024)} MB"
-            )
-        try:
-            with Image.open(io.BytesIO(data)) as opened:
-                expected_format = SUPPORTED_CONTENT_TYPES[content_type]
-                if opened.format != expected_format:
-                    raise InvalidIdentityReference(
-                        f"image bytes do not match {content_type}"
-                    )
-                if getattr(opened, "n_frames", 1) != 1:
-                    raise InvalidIdentityReference(
-                        "animated images are not supported"
-                    )
-                width, height = opened.size
-                if width < 1 or height < 1:
-                    raise InvalidIdentityReference(
-                        "image dimensions must be positive"
-                    )
-                if width * height > MAX_IMAGE_PIXELS:
-                    raise InvalidIdentityReference(
-                        "image must contain at most "
-                        f"{MAX_IMAGE_PIXELS:,} pixels"
-                    )
-                opened.load()
-                transposed = ImageOps.exif_transpose(opened)
-                source_size = transposed.size
-                if "A" in transposed.getbands():
-                    rgba = transposed.convert("RGBA")
-                    background = Image.new("RGBA", rgba.size, "white")
-                    normalized = Image.alpha_composite(background, rgba).convert(
-                        "RGB"
-                    )
-                else:
-                    normalized = transposed.convert("RGB")
-        except InvalidIdentityReference:
-            raise
-        except (Image.DecompressionBombError, OSError, ValueError) as exc:
-            raise InvalidIdentityReference(
-                "image is corrupt or unsupported"
-            ) from exc
+    ) -> tuple[bytes, tuple[int, int], tuple[int, int], dict[str, Any]]:
+        transposed = decode_upload(data, content_type, error=InvalidIdentityReference)
+        source_size = transposed.size
+        if "A" in transposed.getbands():
+            rgba = transposed.convert("RGBA")
+            background = Image.new("RGBA", rgba.size, "white")
+            normalized = Image.alpha_composite(background, rgba).convert("RGB")
+        else:
+            normalized = transposed.convert("RGB")
 
         resized = False
         if max(normalized.size) > MAX_REFERENCE_SIDE:
@@ -165,25 +124,25 @@ class IdentityReferenceStore:
         )
         encoded = io.BytesIO()
         normalized.save(encoded, format="PNG", compress_level=6)
-        return encoded.getvalue(), source_size, quality
+        return encoded.getvalue(), normalized.size, source_size, quality
 
     def put(self, data: bytes, content_type: str) -> IdentityReference:
         """Normalize an upload and persist one deduplicated local reference."""
-        normalized, source_size, quality = self._normalize(data, content_type)
-        return self._store(normalized, source_size, quality=quality)
+        normalized, size, source_size, quality = self._normalize(data, content_type)
+        return self._store(normalized, size, source_size, quality=quality)
 
     def put_file(self, path: Path, kind: str | None = None, *, max_side: int | None = None) -> IdentityReference:
         """Store an image file (a gallery image or a job output) as a
         reference, or as an edit ``kind`` upload, in the format it holds."""
         try:
-            with Image.open(path) as opened:
+            data = path.read_bytes()
+            with open_image(data) as opened:
                 image_format = opened.format
-        except (OSError, Image.UnidentifiedImageError) as exc:
+        except OSError as exc:
             raise InvalidIdentityReference(f"image could not be read: {exc}") from exc
         content_type = CONTENT_TYPES_BY_FORMAT.get(image_format or "")
         if content_type is None:
             raise InvalidIdentityReference(f"unsupported image format {image_format!r}")
-        data = path.read_bytes()
         if kind is None:
             return self.put(data, content_type)
         return self.put_edit(data, content_type, kind, max_side=max_side)
@@ -198,58 +157,47 @@ class IdentityReferenceStore:
     ) -> IdentityReference:
         if kind not in {"source", "mask"}:
             raise InvalidIdentityReference("edit upload kind must be source or mask")
-        if content_type not in SUPPORTED_CONTENT_TYPES or not data or len(data) > MAX_UPLOAD_BYTES:
-            raise InvalidIdentityReference("invalid or oversized edit image upload")
         if max_side is not None and (isinstance(max_side, bool) or max_side < 64):
             raise InvalidIdentityReference("max_side must be at least 64 pixels")
-        try:
-            with Image.open(io.BytesIO(data)) as opened:
-                if opened.format != SUPPORTED_CONTENT_TYPES[content_type] or getattr(opened, "n_frames", 1) != 1:
-                    raise InvalidIdentityReference("edit upload must be a static matching image")
-                opened.load()
-                transposed = ImageOps.exif_transpose(opened)
-                size = transposed.size
-                if size[0] < 1 or size[1] < 1 or size[0] * size[1] > MAX_IMAGE_PIXELS:
-                    raise InvalidIdentityReference("edit image dimensions exceed the supported limit")
-                if kind == "mask":
-                    if "A" in transposed.getbands() and transposed.getchannel("A").getextrema() != (255, 255):
-                        normalized = transposed.getchannel("A")
-                    else:
-                        normalized = transposed.convert("L")
-                else:
-                    normalized = transposed.convert("RGBA" if "A" in transposed.getbands() else "RGB")
-                resized = False
-                if max_side is not None and max(normalized.size) > max_side:
-                    resampler = (
-                        Image.Resampling.BILINEAR
-                        if kind == "mask"
-                        else Image.Resampling.LANCZOS
-                    )
-                    normalized.thumbnail((max_side, max_side), resampler)
-                    resized = True
-                quality = analyze_image_quality(
-                    normalized,
-                    source_size=size,
-                    kind=kind,
-                    resized=resized,
-                )
-                output = io.BytesIO()
-                normalized.save(output, format="PNG", compress_level=6)
-                return self._store(output.getvalue(), size, quality=quality)
-        except InvalidIdentityReference:
-            raise
-        except (Image.DecompressionBombError, OSError, ValueError) as exc:
-            raise InvalidIdentityReference("edit image is corrupt or unsupported") from exc
+        # The pixel limit is checked before the upload is decoded.
+        transposed = decode_upload(data, content_type, error=InvalidIdentityReference)
+        size = transposed.size
+        if kind == "mask":
+            if "A" in transposed.getbands() and transposed.getchannel("A").getextrema() != (255, 255):
+                normalized = transposed.getchannel("A")
+            else:
+                normalized = transposed.convert("L")
+        else:
+            normalized = transposed.convert("RGBA" if "A" in transposed.getbands() else "RGB")
+        resized = False
+        if max_side is not None and max(normalized.size) > max_side:
+            resampler = (
+                Image.Resampling.BILINEAR
+                if kind == "mask"
+                else Image.Resampling.LANCZOS
+            )
+            normalized.thumbnail((max_side, max_side), resampler)
+            resized = True
+        quality = analyze_image_quality(
+            normalized,
+            source_size=size,
+            kind=kind,
+            resized=resized,
+        )
+        output = io.BytesIO()
+        normalized.save(output, format="PNG", compress_level=6)
+        return self._store(output.getvalue(), normalized.size, size, quality=quality)
 
     def _store(
         self,
         normalized: bytes,
+        size: tuple[int, int],
         source_size: tuple[int, int],
         *,
         quality: Mapping[str, Any] | None = None,
     ) -> IdentityReference:
-        reference_id = blake2b(normalized, digest_size=16).hexdigest()
-        path = self.root / f"{reference_id}.png"
+        stored_id = reference_id(normalized)
+        path = self.root / f"{stored_id}.png"
         with self._write_lock:
             self.root.mkdir(parents=True, exist_ok=True)
             if not path.is_file():
@@ -257,14 +205,12 @@ class IdentityReferenceStore:
                     temporary.write_bytes(normalized)
             else:
                 os.utime(path)
-            self._prune_locked(reference_id)
-        with Image.open(io.BytesIO(normalized)) as image:
-            width, height = image.size
+            self._prune_locked(stored_id)
         return IdentityReference(
-            reference_id=reference_id,
+            reference_id=stored_id,
             path=path,
-            width=width,
-            height=height,
+            width=size[0],
+            height=size[1],
             source_width=source_size[0],
             source_height=source_size[1],
             quality=quality,
@@ -331,7 +277,7 @@ class IdentityReferenceStore:
         references: list[IdentityReference] = []
         for _modified, path in candidates:
             try:
-                with Image.open(path) as image:
+                with open_image(path) as image:
                     if image.format != "PNG" or getattr(image, "n_frames", 1) != 1:
                         raise InvalidIdentityReference(
                             "stored identity reference is not a static PNG"
@@ -379,16 +325,15 @@ class IdentityReferenceStore:
         destination = directory / f"{reference_id}.webp"
         if destination.is_file():
             return destination
-        with self._write_lock:
-            if destination.is_file():
-                return destination
-            with Image.open(source) as opened:
-                preview = opened.convert("RGB")
-                preview.thumbnail(
-                    (REFERENCE_THUMBNAIL_SIDE, REFERENCE_THUMBNAIL_SIDE),
-                    Image.Resampling.LANCZOS,
-                )
-            # Previews rebuild from their reference, so the rename need not be durable.
-            with atomic_file(destination, sync_directory=False) as temporary:
-                preview.save(temporary, format="WEBP", quality=85, method=4)
+        # Encoding holds no store lock, so uploads and job submission never
+        # wait behind it; concurrent encoders each publish whole files.
+        with open_image(source) as opened:
+            preview = opened.convert("RGB")
+            preview.thumbnail(
+                (REFERENCE_THUMBNAIL_SIDE, REFERENCE_THUMBNAIL_SIDE),
+                Image.Resampling.LANCZOS,
+            )
+        # Previews rebuild from their reference, so the rename need not be durable.
+        with atomic_file(destination, sync_directory=False) as temporary:
+            preview.save(temporary, format="WEBP", quality=85, method=4)
         return destination

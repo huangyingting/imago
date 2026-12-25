@@ -512,17 +512,29 @@ def manifest_from_image(image: Image.Image) -> dict[str, Any] | None:
 
 
 def region_redraw_manifest(
-    source_image_id: str | None, source_prompt: str, regions_applied: Sequence[Mapping[str, Any]],
+    source_image_id: str | None,
+    source_prompt: str,
+    rounds: Sequence[Sequence[Mapping[str, Any]]],
 ) -> dict[str, Any]:
-    """The manifest of an image saved from a region redraw: its source, the
-    source's prompt and the regions redrawn."""
+    """The manifest of an image saved from region redraws: its source, the
+    source's prompt, and every redraw round applied to it, oldest first,
+    each with the regions it redrew and what each ran with. ``prompt``
+    holds the prompts that conditioned the redraws, not the source's."""
+    prompts = {"positive": [], "negative": []}
+    for round_regions in rounds:
+        for region in round_regions:
+            for key, field in (("positive", "prompt"), ("negative", "negative_prompt")):
+                value = region.get(field)
+                if isinstance(value, str) and value and value not in prompts[key]:
+                    prompts[key].append(value)
     return {
         "schema": SCHEMA,
         "schema_version": SCHEMA_VERSION,
         "kind": "region_redraw",
         "source_image_id": source_image_id,
-        "prompt": {"positive": source_prompt} if source_prompt else {},
-        "regions_applied": [dict(item) for item in regions_applied],
+        "source_prompt": source_prompt,
+        "prompt": {key: "\n".join(values) for key, values in prompts.items() if values},
+        "rounds": [[dict(region) for region in round_regions] for round_regions in rounds],
     }
 
 

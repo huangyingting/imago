@@ -243,77 +243,107 @@ def save_image_batch(
         else extension
     )
 
-    paths = []
     batch = image.shape[0]
-    for index in range(batch):
-        suffix = "" if batch == 1 else f"_{index:02d}"
-        path = str(target_dir / f"{basename}{suffix}.{effective_extension}")
-        collision = 1
-        while os.path.exists(path):
-            path = str(
-                target_dir
-                / f"{basename}{suffix}_{collision:02d}.{effective_extension}"
-            )
-            collision += 1
-        image_file = tensor_to_pil(image, index)
-        parameters = metadata if metadata is None or isinstance(metadata, str) else metadata[index]
-        image_manifest = None
-        manifest_text = None
-        if generation_manifest is not None:
-            image_manifest = image_metadata.manifest_for_image(
+    image_format = (
+        "PNG" if effective_extension == "png"
+        else "JPEG" if effective_extension in {"jpg", "jpeg"}
+        else effective_extension.upper()
+    )
+    # Every item's metadata is encoded before the first file is written, so
+    # metadata that cannot be stored fails the batch with nothing on disk.
+    payloads = [
+        _metadata_payload(
+            image_format,
+            metadata if metadata is None or isinstance(metadata, str) else metadata[index],
+            image_metadata.manifest_for_image(
                 generation_manifest,
                 stage=image_stage,
                 batch_index=index,
                 width=image.shape[2],
                 height=image.shape[1],
                 image_format=effective_extension,
-            )
-            manifest_text = image_metadata.encode_manifest(
-                image_manifest
-            )
-        with atomic_file(Path(path)) as temporary:
-            if effective_extension == "png":
-                from PIL.PngImagePlugin import PngInfo
+            ) if generation_manifest is not None else None,
+        )
+        for index in range(batch)
+    ]
 
-                info = PngInfo()
-                if parameters:
-                    info.add_text("parameters", parameters)
-                if manifest_text:
-                    info.add_itxt(
-                        image_metadata.PNG_KEY,
-                        manifest_text,
-                        zip=True,
-                    )
-                image_file.save(
-                    temporary,
-                    format="PNG",
-                    pnginfo=info,
-                    compress_level=1,
-                )
-            else:
-                image_format = (
-                    "JPEG"
-                    if effective_extension in {"jpg", "jpeg"}
-                    else effective_extension.upper()
-                )
-                save_options: dict[str, Any] = {
-                    "optimize": True,
-                    "quality": quality,
-                }
-                if parameters or manifest_text:
-                    save_options["exif"] = (
-                        _jpeg_exif(image_manifest, parameters)
-                        if image_format == "JPEG"
-                        else _build_exif(manifest_text, parameters)
-                    )
-                image_file.save(
-                    temporary,
-                    format=image_format,
-                    **save_options,
-                )
-        paths.append(path)
-        logger.info("saved %s", path)
+    paths: list[str] = []
+    try:
+        for index, payload in enumerate(payloads):
+            suffix = "" if batch == 1 else f"_{index:02d}"
+            image_file = tensor_to_pil(image, index)
+            path = _publish_new(
+                target_dir, f"{basename}{suffix}", effective_extension,
+                lambda temporary: _encode(image_file, temporary, image_format, quality, payload),
+            )
+            paths.append(str(path))
+            logger.info("saved %s", path)
+    except BaseException:
+        # A batch is saved whole or not at all: an orphan from a failed save
+        # would appear in the gallery with no job that produced it.
+        for written in paths:
+            Path(written).unlink(missing_ok=True)
+        raise
     return paths
+
+
+def _metadata_payload(
+    image_format: str,
+    parameters: str | None,
+    manifest: Mapping[str, Any] | None,
+) -> dict[str, Any]:
+    """The save options that embed ``parameters`` and ``manifest``."""
+    manifest_text = image_metadata.encode_manifest(manifest) if manifest is not None else None
+    if image_format == "PNG":
+        from PIL.PngImagePlugin import MAX_TEXT_CHUNK, PngInfo
+
+        if manifest_text is not None and len(manifest_text.encode("utf-8")) > MAX_TEXT_CHUNK:
+            # Pillow refuses to read a zipped text chunk that inflates past
+            # this, so the gallery could not open the file.
+            raise ValueError(
+                f"generation metadata exceeds the PNG text limit of {MAX_TEXT_CHUNK} bytes"
+            )
+        info = PngInfo()
+        if parameters:
+            info.add_text("parameters", parameters)
+        if manifest_text:
+            info.add_itxt(image_metadata.PNG_KEY, manifest_text, zip=True)
+        return {"pnginfo": info, "compress_level": 1}
+    options: dict[str, Any] = {"optimize": True}
+    if parameters or manifest_text:
+        options["exif"] = (
+            _jpeg_exif(manifest, parameters)
+            if image_format == "JPEG"
+            else _build_exif(manifest_text, parameters)
+        )
+    return options
+
+
+def _encode(image_file: Any, temporary: Path, image_format: str, quality: int, payload: dict[str, Any]) -> None:
+    options = dict(payload)
+    if image_format != "PNG":
+        options["quality"] = quality
+    image_file.save(temporary, format=image_format, **options)
+
+
+def _publish_new(directory: Path, stem: str, extension: str, write: Any) -> Path:
+    """Write a new file ``stem.extension`` in ``directory``, or
+    ``stem_NN.extension`` with the first free ``NN``. Publishing never
+    replaces a file, so concurrent savers that pick the same name each get
+    their own."""
+    collision = 0
+    while True:
+        name = f"{stem}.{extension}" if not collision else f"{stem}_{collision:02d}.{extension}"
+        path = directory / name
+        collision += 1
+        if os.path.lexists(path):
+            continue
+        try:
+            with atomic_file(path, replace=False) as temporary:
+                write(temporary)
+        except FileExistsError:
+            continue
+        return path
 
 
 def build_a1111_parameters(

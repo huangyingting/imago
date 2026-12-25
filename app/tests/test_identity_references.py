@@ -172,3 +172,33 @@ def test_submission_guard_blocks_pruning_until_reference_is_protected(
     assert not thread.is_alive()
     assert original.path.is_file()
     assert uploaded[0].path.is_file()
+
+
+def test_edit_uploads_check_the_pixel_limit_before_decoding(tmp_path, monkeypatch):
+    from imago import image_description
+
+    monkeypatch.setattr(image_description, "MAX_IMAGE_PIXELS", 100)
+    data = _encoded_image((11, 10))
+    decoded = []
+    load = Image.Image.load
+
+    def counting_load(image):
+        decoded.append(image.size)
+        return load(image)
+
+    monkeypatch.setattr(Image.Image, "load", counting_load)
+    store = IdentityReferenceStore(tmp_path / "state")
+    with pytest.raises(InvalidIdentityReference, match="at most 100 pixels"):
+        store.put_edit(data, "image/png", "source")
+    assert decoded == []
+
+
+def test_reference_previews_do_not_hold_the_store_lock(tmp_path):
+    store = IdentityReferenceStore(tmp_path / "state")
+    reference = store.put(_encoded_image((64, 64)), "image/png")
+    with store.submission_guard():
+        finished = []
+        thread = threading.Thread(target=lambda: finished.append(store.thumbnail(reference.reference_id)))
+        thread.start()
+        thread.join(timeout=5)
+    assert finished and finished[0].is_file()

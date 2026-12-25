@@ -8,8 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-import hashlib
-import io
+import math
 import logging
 import os
 from pathlib import Path
@@ -21,6 +20,7 @@ import torch
 
 from . import loaders
 from .image_ops import data_url_bytes, png_data_url, to_uint8
+from .image_description import MAX_IMAGE_PIXELS, open_image
 from .components import COMPONENTS, Component
 from .lru import LruCache
 
@@ -210,22 +210,16 @@ def _segmenter_component(model_path: Path, device: str):
     )
 
 
-def _image_cache_key(image: Image.Image, image_key: str | None) -> str:
-    if image_key:
-        return image_key
-    thumb = image.resize((128, 128), Image.Resampling.BILINEAR)
-    digest = hashlib.blake2b(thumb.tobytes(), digest_size=16).hexdigest()
-    return f"{image.width}x{image.height}:{digest}"
-
-
 def _sam2_image_embeddings(
     image: Image.Image,
     model_path: Path,
     device: str,
-    image_key: str | None = None,
+    image_key: str,
 ) -> tuple[Any, Any, Any, list[list[int]]]:
+    """SAM 2.1's embeddings of ``image``, cached under ``image_key``, which
+    must name these exact pixels (a catalog revision, a preview, a digest)."""
     processor, model = _segmenter_component(model_path, device)
-    cache_id = (_image_cache_key(image, image_key), str(model_path), str(device))
+    cache_id = (image_key, str(model_path), str(device))
     cached = _EMBEDDING_CACHE.get(cache_id)
     if cached is not None:
         embeds, original_sizes = cached
@@ -253,14 +247,29 @@ def mask_array_to_data_url(mask_arr: np.ndarray) -> str:
     return png_data_url(Image.fromarray(mask_u8, mode="L"), optimize=True)
 
 
+#: How many times the pixels of the image it covers a mask may hold. The
+#: editor paints at display size or smaller, and a mask is resized to the
+#: image, so a much larger one is refused before it is decoded.
+MAX_MASK_PIXEL_RATIO = 4
+
+
 def decode_mask_data_url(mask_png: str, expected_size: tuple[int, int] | None = None) -> np.ndarray:
     """Decode a base64 PNG (raw or data URL) into an HxW float32 array in ``[0, 1]``."""
     payload = data_url_bytes(mask_png, "mask_png", InvalidRegionRequest)
     try:
-        with Image.open(io.BytesIO(payload)) as opened:
-            if opened.mode == "RGBA":
-                # Support transparent overlay masks as well as white-on-black masks.
-                rgba = np.asarray(opened, dtype=np.float32) / 255.0
+        with open_image(payload) as opened:
+            width, height = opened.size
+            limit = MAX_IMAGE_PIXELS
+            if expected_size is not None:
+                limit = min(limit, MAX_MASK_PIXEL_RATIO * max(1, expected_size[0] * expected_size[1]))
+            if width < 1 or height < 1 or width * height > limit:
+                raise InvalidRegionRequest(
+                    f"mask_png is {width}x{height}, too large for the image it masks"
+                )
+            if "A" in opened.getbands() or "transparency" in opened.info:
+                # Support transparent overlay masks as well as white-on-black
+                # masks, in any mode that carries transparency.
+                rgba = np.asarray(opened.convert("RGBA"), dtype=np.float32) / 255.0
                 rgb_max = rgba[..., :3].max(axis=-1)
                 alpha = rgba[..., 3]
                 gray = rgb_max * alpha
@@ -290,19 +299,29 @@ def ellipse_mask_for_bbox(
     return np.asarray(canvas, dtype=np.uint8)
 
 
-def mask_bbox(mask_u8: np.ndarray) -> tuple[int, int, int, int] | None:
-    """Tight ``(x0, y0, x1, y1)`` bounding box of non-zero pixels in an HxW mask."""
-    ys, xs = np.nonzero(mask_u8 > 0)
+def mask_bbox(mask: np.ndarray, threshold: float = 0) -> tuple[int, int, int, int] | None:
+    """Tight ``(x0, y0, x1, y1)`` bounding box of the pixels above
+    ``threshold`` in an HxW mask, or None when there are none."""
+    ys, xs = np.nonzero(mask > threshold)
     if ys.size == 0:
         return None
     return (int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1)
 
 
-def _clamp_bbox(
+def clamp_bbox(
     box: Sequence[float],
     width: int,
     height: int,
 ) -> tuple[int, int, int, int]:
+    """``box`` rounded and clamped to a non-empty box inside the image.
+    Raises InvalidRegionRequest for a non-numeric or non-finite coordinate."""
+    try:
+        values = [float(value) for value in box]
+    except (TypeError, ValueError) as exc:
+        raise InvalidRegionRequest("box coordinates must be numbers") from exc
+    if len(values) != 4 or not all(math.isfinite(value) for value in values):
+        raise InvalidRegionRequest("box must contain 4 finite numbers [x0, y0, x1, y1]")
+    box = values
     x0 = max(0, min(width - 1, int(round(float(box[0])))))
     y0 = max(0, min(height - 1, int(round(float(box[1])))))
     x1 = max(x0 + 1, min(width, int(round(float(box[2])))))
@@ -315,7 +334,7 @@ def _segment_boxes(
     boxes: Sequence[tuple[int, int, int, int]],
     model_root: str,
     device: str,
-    image_key: str | None,
+    image_key: str,
     segmenter_name: str,
 ) -> list[np.ndarray] | None:
     """SAM 2.1's mask for each box (its ellipse where SAM finds nothing), or
@@ -363,7 +382,7 @@ def detect_regions(
     threshold: float = 0.45,
     max_regions: int = 16,
     refine_masks: bool = True,
-    image_key: str | None = None,
+    image_key: str,
     detector_name: str = DEFAULT_DETECTOR_NAME,
     segmenter_name: str = DEFAULT_SEGMENTER_NAME,
 ) -> list[DetectedRegion]:
@@ -405,7 +424,7 @@ def detect_regions(
         label_name = id2label.get(int(label_id), str(label_id)).lower()
         if label_name not in requested:
             continue
-        bbox = _clamp_bbox(box_vals, width, height)
+        bbox = clamp_bbox(box_vals, width, height)
         if (bbox[2] - bbox[0]) < 8 or (bbox[3] - bbox[1]) < 8:
             continue
         candidates.append((label_name, float(score_val), bbox))
@@ -461,7 +480,7 @@ def segment_region(
     points: Sequence[tuple[float, float]] = (),
     point_labels: Sequence[int] = (),
     box: Sequence[float] | None = None,
-    image_key: str | None = None,
+    image_key: str,
     segmenter_name: str = DEFAULT_SEGMENTER_NAME,
 ) -> SegmentedRegion:
     """Segment one interactive region with SAM 2.1 from points and/or a box prompt."""
@@ -500,7 +519,7 @@ def segment_region(
     if box is not None:
         if len(box) != 4:
             raise InvalidRegionRequest("box must contain 4 numbers [x0, y0, x1, y1]")
-        clamped = _clamp_bbox(box, width, height)
+        clamped = clamp_bbox(box, width, height)
         proc_kwargs["input_boxes"] = [[[float(v) for v in clamped]]]
 
     prompt_inputs = seg_proc(**proc_kwargs).to(device)
@@ -528,10 +547,10 @@ def segment_region(
     tight = mask_bbox(mask_u8)
     if tight is None:
         if box is not None:
-            tight = _clamp_bbox(box, width, height)
+            tight = clamp_bbox(box, width, height)
         else:
             cx, cy = int(round(points[0][0])), int(round(points[0][1]))
-            tight = _clamp_bbox((cx - 16, cy - 16, cx + 16, cy + 16), width, height)
+            tight = clamp_bbox((cx - 16, cy - 16, cx + 16, cy + 16), width, height)
         mask_u8 = ellipse_mask_for_bbox(width, height, tight)
 
     area_ratio = float((mask_u8 > 0).sum()) / float(max(1, width * height))
