@@ -302,7 +302,7 @@ class Krea2Pipeline(ComponentRuntime):
     def _remembered(self, cache: str, key: Hashable, stable: bool, compute: Callable[[], Any]) -> Any:
         """``compute()``, remembered in ``cache`` when its inputs have stable
         keys (uploaded references do; ad-hoc tensors do not)."""
-        return self._cache(cache).get_or_compute(key, compute) if stable else compute()
+        return self.remembered(self._cache(cache), key if stable else None, compute)
 
     def _encode_sources(self, fitted: Iterable[Tensor]) -> tuple[Tensor, ...]:
         """VAE-encode fitted reference images into model-space latents."""

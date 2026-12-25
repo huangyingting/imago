@@ -705,7 +705,7 @@ def test_structure_control_defaults_to_its_first_variant():
     assert cfg.reference_variant == "fast"
 
 
-def test_submitted_job_rejects_identity_with_tiled_redraw(tmp_path):
+def test_identity_jobs_turn_off_the_tiled_redraw_the_mode_does_not_take(tmp_path):
     state = tmp_path / "state"
     model_root = tmp_path / "models"
     reference_store = IdentityReferenceStore(state)
@@ -731,18 +731,16 @@ def test_submitted_job_rejects_identity_with_tiled_redraw(tmp_path):
     )
 
     with SubmittedJobQueue(state) as queue:
-        with pytest.raises(
-            InvalidJobRequest,
-            match="tiled redraw is not supported",
-        ):
-            queue.submit(
-                {
-                    "prompt": "identity",
-                    "references": {"mode": "identity", "images": {"subject": [subject.reference_id]}},
-                },
-                config,
-                reference_store.resolve,
-            )
+        job = queue.submit(
+            {
+                "prompt": "identity",
+                "references": {"mode": "identity", "images": {"subject": [subject.reference_id]}},
+            },
+            config,
+            reference_store.resolve,
+        )
+    # Selecting the mode applies what it fixes, as Style Reference does.
+    assert job.config_snapshot["run_tiled_redraw"] is False
 
 
 def test_enhancement_preset_is_normalized_and_snapshotted(tmp_path):

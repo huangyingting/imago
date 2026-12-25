@@ -418,6 +418,16 @@ class ComponentRuntime:
                 self.cache.listen(self.components[role], derived.clear)
         return derived.cache
 
+    def reference_cache(self, name: str = "reference_latents") -> LruCache:
+        """Reference images encoded by the VAE, by their content key."""
+        return self.role_cache("vae", name, max_entries=8, max_bytes=512 * 1024**2)
+
+    @staticmethod
+    def remembered(cache: LruCache, key: Hashable | None, compute: Callable[[], Any]) -> Any:
+        """``compute()``, remembered in ``cache`` under ``key`` when its inputs
+        have one (uploaded references do; ad-hoc tensors, ``None``, do not)."""
+        return compute() if key is None else cache.get_or_compute(key, compute)
+
     def prompt_cache(self, name: str = "prompts") -> LruCache:
         """Encoded prompts, by whatever key the runtime encodes them under:
         one size and memory bound for every model."""

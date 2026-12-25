@@ -528,12 +528,17 @@ class QwenImageBackend(ComponentBackend):
             say(progress_label(1, f"preparing {len(raw_refs)} reference image{'s' if len(raw_refs) != 1 else ''} ({self.descriptor.display_name})"))
             with stage("edit_source_encode"):
                 resolution = inputs.reference_resolution
-                for index, ref in enumerate(raw_refs):
+                keys = request.reference_keys or (None,) * len(raw_refs)
+                for index, (ref, key) in enumerate(zip(raw_refs, keys)):
                     vlm_rgb, vae_rgba = prepare_reference_image(ref, resolution=resolution)
                     if index == 0 and inputs.reference_source_size:
                         height, width = int(vae_rgba.shape[1]), int(vae_rgba.shape[2])
                     vlm_images.append(vlm_rgb)
-                    ref_latents.append(runtime.encode_vae(vae_rgba))
+                    # A Chat Edit conversation encodes the same source every turn.
+                    ref_latents.append(runtime.remembered(
+                        runtime.reference_cache(), (key, tuple(vae_rgba.shape)) if key else None,
+                        lambda image=vae_rgba: runtime.encode_vae(image),
+                    ))
 
         with self.encoding_prompt(stage, say):
             pos, pos_slots = runtime.encode_conditioning(

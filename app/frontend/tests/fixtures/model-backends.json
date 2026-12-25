@@ -1845,6 +1845,8 @@
           }
         ],
         "settings": {
+          "run_color_match": false,
+          "run_tiled_redraw": false,
           "sampler_name": "euler",
           "scheduler": "simple"
         },
@@ -1908,8 +1910,13 @@
           }
         ],
         "settings": {
+          "batch_size": 1,
+          "negative_guidance_strength": 0.0,
           "prompt_adherence_strength": 0.0,
-          "prompt_adherence_text_scale": 1.0
+          "prompt_adherence_text_scale": 1.0,
+          "run_color_match": false,
+          "run_tiled_redraw": false,
+          "seed_variance_strength": 0.0
         },
         "source_canvas": false,
         "strength": [
@@ -2387,6 +2394,8 @@
           }
         ],
         "settings": {
+          "run_color_match": false,
+          "run_tiled_redraw": false,
           "sampler_name": "euler",
           "scheduler": "simple"
         },
@@ -2450,8 +2459,13 @@
           }
         ],
         "settings": {
+          "batch_size": 1,
+          "negative_guidance_strength": 0.0,
           "prompt_adherence_strength": 0.0,
-          "prompt_adherence_text_scale": 1.0
+          "prompt_adherence_text_scale": 1.0,
+          "run_color_match": false,
+          "run_tiled_redraw": false,
+          "seed_variance_strength": 0.0
         },
         "source_canvas": false,
         "strength": [
@@ -2929,6 +2943,8 @@
           }
         ],
         "settings": {
+          "run_color_match": false,
+          "run_tiled_redraw": false,
           "sampler_name": "euler",
           "scheduler": "simple"
         },
@@ -2992,8 +3008,13 @@
           }
         ],
         "settings": {
+          "batch_size": 1,
+          "negative_guidance_strength": 0.0,
           "prompt_adherence_strength": 0.0,
-          "prompt_adherence_text_scale": 1.0
+          "prompt_adherence_text_scale": 1.0,
+          "run_color_match": false,
+          "run_tiled_redraw": false,
+          "seed_variance_strength": 0.0
         },
         "source_canvas": false,
         "strength": [

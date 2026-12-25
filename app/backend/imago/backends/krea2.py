@@ -12,7 +12,9 @@ from .krea2_pipeline import Krea2Models, Krea2Pipeline
 from .base import MultipassRender, RenderRequest, StageTimer
 from .component_backend import ComponentBackend, RuntimeSession
 from .configuration import RuntimeEnvironment, runtime_settings
-from .krea2_contract import DESCRIPTOR, IDENTITY, IDENTITY_EDIT_SYSTEM_PROMPT, STRUCTURE, STYLE, bundled_asset
+from .krea2_contract import (
+    DESCRIPTOR, IDENTITY, IDENTITY_EDIT_SYSTEM_PROMPT, STRUCTURE, STYLE, bundled_asset, uses_clean_latent,
+)
 from ..metadata import _model_id
 
 if TYPE_CHECKING:
@@ -68,7 +70,7 @@ class Krea2Backend(ComponentBackend):
 
         details: dict[str, Any] = {}
         if cfg.visual_relay_mode != "off":
-            clean_latent = DESCRIPTOR.visual_relay_modes[cfg.visual_relay_mode].clean_latent
+            clean_latent = uses_clean_latent(cfg)
             details["visual_relay"] = {
                 "control_model": _model_id(bundled_asset("depth_control")),
                 "depth_model": _model_id(bundled_asset("depth_estimator")),
@@ -79,7 +81,7 @@ class Krea2Backend(ComponentBackend):
                 "clean_reference_boost": cfg.setting("visual_relay_clean_reference_boost") if clean_latent else 0.0,
                 "identity_adapter": (
                     {"name": _model_id(bundled_asset("identity")), "strength": 1.0}
-                    if cfg.visual_relay_mode == "fidelity" else None
+                    if clean_latent else None
                 ),
             }
         if cfg.reference_mode == IDENTITY.id:
@@ -98,7 +100,7 @@ class Krea2Backend(ComponentBackend):
                 "adapter": {"name": _model_id(bundled_asset("style_reference")), "strength": 1.0},
             }
         elif cfg.reference_mode == STRUCTURE.id:
-            fidelity = cfg.reference_variant == "fidelity"
+            fidelity = uses_clean_latent(cfg)
             details["structure_control"] = {
                 "type": "depth",
                 "control_model": _model_id(bundled_asset("depth_control")),
@@ -138,14 +140,14 @@ class Krea2Backend(ComponentBackend):
             grounding_px=cfg.setting("visual_relay_grounding_px"),
             grounding_system_prompt=cfg.setting("visual_relay_grounding_system_prompt"),
             depth_model=depth_path,
-            clean_reference_boost=cfg.setting("visual_relay_clean_reference_boost"),
+            # Only a clean-latent program attends to the clean source.
+            clean_reference_boost=cfg.setting("visual_relay_clean_reference_boost") if uses_clean_latent(cfg) else 0.0,
             progress=say,
             degrid=cfg.vae_degrid,
         )
         if relay:
             result = krea2_relay.run(
                 runtime,
-                mode=cfg.visual_relay_mode,
                 source_prefix=cfg.visual_relay_source_prefix,
                 target_prefix=cfg.visual_relay_target_prefix,
                 source_longest_side=cfg.setting("visual_relay_source_longest_side"),
@@ -159,7 +161,6 @@ class Krea2Backend(ComponentBackend):
         result = krea2_relay.run_from_image(
             runtime,
             source=request.references[0],
-            mode=cfg.reference_variant,
             clean_reference_longest_side=cfg.setting("visual_relay_source_longest_side"),
             **shared,
         )
@@ -198,7 +199,7 @@ class Krea2Backend(ComponentBackend):
         )
         strength = cfg.setting("visual_relay_depth_strength") if relay else cfg.reference_strength
         runtime_loras = models.runtime_loras
-        if (cfg.visual_relay_mode if relay else cfg.reference_variant) == "fidelity":
+        if uses_clean_latent(cfg):
             loaders.require_model("loras", bundled_asset("identity"), cfg.model_root, f"{label} Identity Edit adapter")
             runtime_loras = (*runtime_loras, (krea2_relay.IDENTITY_ADAPTER, bundled_asset("identity"), 1.0))
         return self.new_runtime(replace(

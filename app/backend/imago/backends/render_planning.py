@@ -29,6 +29,24 @@ class AdapterPlan:
         }
 
 
+def request_adapters(cfg: Any, lifecycle: str) -> tuple[AdapterPlan, ...]:
+    """The request's LoRAs as adapters loaded by ``lifecycle``, each with the
+    role its catalogue entry gives it: ``character``, its kind when it is
+    style-reference compatible, else ``creative``."""
+    catalog = cfg.resolve_lora_catalog()
+    adapters = []
+    for name, strength in cfg.resolve_loras():
+        entry = catalog.get(name)
+        if entry is not None and entry.kind == "character":
+            role = "character"
+        elif entry is not None and entry.style_reference_compatible:
+            role = entry.kind
+        else:
+            role = "creative"
+        adapters.append(AdapterPlan(f"{role}.{name}", name, float(strength), role, lifecycle))
+    return tuple(adapters)
+
+
 @dataclass(frozen=True)
 class DenoisePhase:
     """Half-open step range on one shared denoise schedule."""
