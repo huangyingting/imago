@@ -157,6 +157,23 @@ function LanguageSwitch() {
   );
 }
 
+function MobileLanguageButton() {
+  const { locale, setLocale, t } = useI18n();
+  const nextLocale = locale === "zh-CN" ? "en-US" : "zh-CN";
+
+  return (
+    <button
+      type="button"
+      className="topbar__lang"
+      onClick={() => setLocale(nextLocale)}
+      aria-label={t("Switch language")}
+      title={t("Switch language")}
+    >
+      {locale === "zh-CN" ? "EN" : "中文"}
+    </button>
+  );
+}
+
 export function AppShell({
   view,
   onNavigate,
@@ -189,6 +206,7 @@ export function AppShell({
             <div className="topbar__identity">
               <span className="topbar__view-title">{t(activeItem.label)}</span>
             </div>
+            <MobileLanguageButton />
             {status}
           </div>
         </header>

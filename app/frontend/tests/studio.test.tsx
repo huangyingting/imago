@@ -1683,4 +1683,84 @@ describe("queue drawer", () => {
     expect(document.body.classList.contains("modal-open")).toBe(false);
     harness.unmount();
   });
+
+  it("activates Empty Studio Hero on prompt workflows, enforces Queue/Inspector mutual exclusion, and closes narrow overlay Inspector on Escape", async () => {
+    window.history.replaceState(null, "", "#studio");
+    vi.spyOn(api, "images").mockResolvedValue({
+      images: [],
+      next_cursor: null,
+      total: 0,
+      favorites: 0,
+      max_bulk_ids: 500,
+    });
+    const originalMatchMedia = window.matchMedia;
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn((query: string) => ({
+        matches: query === "(max-width: 1180px)",
+        media: query,
+        onchange: null,
+        addListener: () => {},
+        removeListener: () => {},
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        dispatchEvent: () => false,
+      })),
+    );
+    try {
+      const harness = await mount();
+
+      // Empty Studio Hero activates even when default workflow has canvas: "prompt"
+      const canvas = harness.container.querySelector<HTMLElement>(
+        ".composer__canvas",
+      );
+      expect(canvas?.dataset.empty).toBe("true");
+
+      // Open Studio Inspector drawer
+      const settingsToggle = harness.container.querySelector<HTMLButtonElement>(
+        "#inspector-toggle",
+      );
+      expect(settingsToggle).not.toBeNull();
+      const workbench = () =>
+        harness.container.querySelector<HTMLElement>(".composer");
+
+      await harness.act(() => settingsToggle?.click());
+      expect(workbench()?.dataset.inspectorOpen).toBe("true");
+
+      // Rule C: Opening Queue closes Studio Inspector
+      const queueToggle = harness.container.querySelector<HTMLButtonElement>(
+        ".status__queue",
+      );
+      await harness.act(() => queueToggle?.click());
+      expect(document.querySelector(".drawer-layer")).not.toBeNull();
+      expect(workbench()?.dataset.inspectorOpen).toBe("false");
+
+      // Rule C reverse: Opening Studio Inspector closes Queue
+      await harness.act(() => settingsToggle?.click());
+      expect(document.querySelector(".drawer-layer")).toBeNull();
+      expect(workbench()?.dataset.inspectorOpen).toBe("true");
+
+      // On narrow viewports (<= 1180px), Escape dismisses the overlay Inspector
+      await harness.act(() => {
+        window.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+        );
+      });
+      expect(workbench()?.dataset.inspectorOpen).toBe("false");
+
+      // Re-open Inspector and verify backdrop click also dismisses it
+      await harness.act(() => settingsToggle?.click());
+      expect(workbench()?.dataset.inspectorOpen).toBe("true");
+      await harness.act(() => {
+        harness.container
+          .querySelector<HTMLDivElement>(".composer__rail-backdrop")
+          ?.click();
+      });
+      expect(workbench()?.dataset.inspectorOpen).toBe("false");
+
+      harness.unmount();
+    } finally {
+      window.matchMedia = originalMatchMedia;
+    }
+  });
 });

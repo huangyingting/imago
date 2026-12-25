@@ -950,8 +950,6 @@ const EN_US = {
   "{count} turn(s)": "{count} turn(s)",
   "Delete session": "Delete session",
   "Conversational image editing": "Conversational image editing",
-  "Iterate naturally turn by turn on a fast base canvas, compare before and after, branch any turn, and finish your favorite result in 4K with one click.":
-    "Iterate naturally turn by turn on a fast base canvas, compare before and after, branch any turn, and finish your favorite result in 4K with one click.",
   "Fast base-resolution turns ({low}–{high}px)":
     "Fast base-resolution turns ({low}–{high}px)",
   "Fast base-resolution turns": "Fast base-resolution turns",
@@ -1131,6 +1129,13 @@ const EN_US = {
     "Minimalist concrete pavilion at dusk, warm interior glow",
   "Macro glass perfume bottle on dark volcanic stone, studio rim light":
     "Macro glass perfume bottle on dark volcanic stone, studio rim light",
+  "Hide details": "Hide details",
+  "Show details": "Show details",
+  "Sessions": "Sessions",
+  "Toggle sessions": "Toggle sessions",
+  "How Chat edit works": "How Chat edit works",
+  "About Workflows": "About Workflows",
+  "Switch language": "Switch language",
 } as const;
 
 export type MessageKey = keyof typeof EN_US;
@@ -2044,8 +2049,6 @@ const ZH_CN: Record<MessageKey, string> = {
   "{count} turn(s)": "{count} 轮修改",
   "Delete session": "删除会话",
   "Conversational image editing": "多轮对话式修图",
-  "Iterate naturally turn by turn on a fast base canvas, compare before and after, branch any turn, and finish your favorite result in 4K with one click.":
-    "在高速底图画布上按轮次自然对话修改，实时滑动对比前后效果，随时从任意轮次分叉，满意后一键精修输出 4K 成品。",
   "Fast base-resolution turns ({low}–{high}px)":
     "高速底图多轮迭代（{low}–{high}px）",
   "Fast base-resolution turns": "高速底图多轮迭代",
@@ -2222,6 +2225,13 @@ const ZH_CN: Record<MessageKey, string> = {
     "黄昏时的极简清水混凝土建筑，室内透出温暖灯光",
   "Macro glass perfume bottle on dark volcanic stone, studio rim light":
     "深色火山石上的微距玻璃香水瓶，影棚轮廓光质感",
+  "Hide details": "隐藏信息",
+  "Show details": "显示信息",
+  "Sessions": "会话历史",
+  "Toggle sessions": "切换会话列表",
+  "How Chat edit works": "对话修图说明",
+  "About Workflows": "工作流说明",
+  "Switch language": "切换语言",
 };
 
 const MESSAGES: Record<Locale, Record<MessageKey, string>> = {

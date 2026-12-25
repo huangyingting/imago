@@ -4,8 +4,10 @@ import {
   GitBranch,
   ImagePlus,
   Images,
+  Info,
   LoaderCircle,
   MessagesSquare,
+  PanelLeft,
   Plus,
   RotateCcw,
   Send,
@@ -18,6 +20,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { ImageQualityNotice } from "../components/ImageQualityNotice";
+import { Tooltip } from "../components/Tooltip";
 import { useJobRefresh } from "../hooks/useJobRefresh";
 import type { NotificationInput } from "../hooks/useNotifications";
 import { serviceLabel, useI18n } from "../i18n";
@@ -161,6 +164,10 @@ export function EditView({
   const referenceResolution = chosenResolution ?? editResolution?.default ?? null;
   const [toggles, setToggles] = useState<Record<string, boolean>>({});
   const [showSettings, setShowSettings] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(() =>
+    typeof window === "undefined" ? true : window.innerWidth >= 1180,
+  );
+  const [sidebarTouched, setSidebarTouched] = useState(false);
   const [promotePreset, setPromotePreset] = useState("default");
 
   const [uploadingSource, setUploadingSource] = useState(false);
@@ -520,26 +527,92 @@ export function EditView({
   };
 
   const showingEmptyCreator = creatingNew || !activeSession;
+  const effectiveSidebarOpen = sidebarTouched
+    ? sidebarOpen
+    : sessions.length > 0 && sidebarOpen;
+  const toggleSidebar = () => {
+    setSidebarTouched(true);
+    setSidebarOpen((open) => (sidebarTouched ? !open : !effectiveSidebarOpen));
+  };
+
+  useEffect(() => {
+    if (!effectiveSidebarOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      if (window.innerWidth > 1180) return;
+      if (
+        document.querySelector(
+          '.modal-layer, .drawer-layer, .image-detail, [role="listbox"]',
+        )
+      ) {
+        return;
+      }
+      event.preventDefault();
+      setSidebarTouched(true);
+      setSidebarOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [effectiveSidebarOpen]);
+  const editTipsSummary = [
+    editResolution
+      ? t("Fast base-resolution turns ({low}–{high}px)", {
+          low: editResolution.choices[0],
+          high: editResolution.default,
+        })
+      : t("Fast base-resolution turns"),
+    t("Automatic pre-upscale recovery for 4K images"),
+    t("On-demand 4K finish & local region redraw"),
+  ].join(" · ");
 
   return (
-    <div className="edit-view">
-      <aside className="edit-sidebar" aria-label={t("Edit sessions")}>
+    <div
+      className="edit-view"
+      data-sidebar-open={effectiveSidebarOpen ? "true" : "false"}
+    >
+      <h1 className="sr-only">{t("Chat edit")}</h1>
+      {effectiveSidebarOpen && (
+        <div
+          className="edit-sidebar__backdrop"
+          aria-hidden="true"
+          onClick={() => {
+            setSidebarTouched(true);
+            setSidebarOpen(false);
+          }}
+        />
+      )}
+      <aside
+        className="edit-sidebar"
+        aria-label={t("Edit sessions")}
+        hidden={!effectiveSidebarOpen}
+      >
         <div className="edit-sidebar__head">
           <div className="edit-sidebar__title-wrap">
-            <MessagesSquare size={17} aria-hidden="true" />
-            <h1>{t("Chat edit")}</h1>
+            <MessagesSquare size={16} aria-hidden="true" />
+            <h2>{t("Sessions")}</h2>
           </div>
-          <button
-            type="button"
-            className="button button--primary button--small"
-            onClick={() => {
-              setCreatingNew(true);
-              setComposerError(null);
-            }}
-          >
-            <Plus size={14} aria-hidden="true" />
-            <span>{t("New session")}</span>
-          </button>
+          <div className="edit-sidebar__head-actions">
+            <button
+              type="button"
+              className="button button--primary button--small"
+              onClick={() => {
+                setCreatingNew(true);
+                setComposerError(null);
+              }}
+            >
+              <Plus size={14} aria-hidden="true" />
+              <span>{t("New session")}</span>
+            </button>
+            <button
+              type="button"
+              className="icon-button icon-button--quiet"
+              aria-label={t("Toggle sessions")}
+              title={t("Toggle sessions")}
+              onClick={toggleSidebar}
+            >
+              <X size={15} aria-hidden="true" />
+            </button>
+          </div>
         </div>
 
         {sessionsLoading && sessions.length === 0 ? (
@@ -613,33 +686,40 @@ export function EditView({
 
       {showingEmptyCreator ? (
         <section className="edit-creator">
+          {sessions.length > 0 && !effectiveSidebarOpen && (
+            <div className="edit-creator__toolbar">
+              <button
+                type="button"
+                className="button button--secondary button--small"
+                onClick={toggleSidebar}
+                aria-expanded={effectiveSidebarOpen}
+              >
+                <PanelLeft size={14} aria-hidden="true" />
+                <span>{t("Sessions")} ({sessions.length})</span>
+              </button>
+            </div>
+          )}
           <div className="edit-creator__card">
             <div className="edit-creator__icon">
-              <MessagesSquare size={28} aria-hidden="true" />
+              <MessagesSquare size={26} aria-hidden="true" />
             </div>
-            <h2>{t("Conversational image editing")}</h2>
+            <div className="edit-creator__heading">
+              <h2>{t("Conversational image editing")}</h2>
+              <Tooltip label={editTipsSummary} placement="bottom">
+                <button
+                  type="button"
+                  className="field__info"
+                  aria-label={t("How Chat edit works")}
+                >
+                  <Info size={14} aria-hidden="true" />
+                </button>
+              </Tooltip>
+            </div>
             <p className="edit-creator__lead">
               {t(
-                "Iterate naturally turn by turn on a fast base canvas, compare before and after, branch any turn, and finish your favorite result in 4K with one click.",
+                "Upload a photo or pick one from Gallery to start chatting edits.",
               )}
             </p>
-
-            <div className="edit-creator__pill-row">
-              <span className="edit-creator__pill">
-                {editResolution
-                  ? t("Fast base-resolution turns ({low}–{high}px)", {
-                      low: editResolution.choices[0],
-                      high: editResolution.default,
-                    })
-                  : t("Fast base-resolution turns")}
-              </span>
-              <span className="edit-creator__pill">
-                {t("Automatic pre-upscale recovery for 4K images")}
-              </span>
-              <span className="edit-creator__pill">
-                {t("On-demand 4K finish & local region redraw")}
-              </span>
-            </div>
 
             {composerError && (
               <p className="workflow-inline-error" role="alert">
@@ -716,15 +796,28 @@ export function EditView({
 
           <section className="edit-chat" aria-label={t("Edit conversation")}>
             <header className="edit-chat__head">
-              <div>
-                <h2 className="edit-chat__title">{activeSession.title}</h2>
-                <span className="edit-chat__subtitle">
-                  {modelDisplayName(
-                    selectedModel || activeSession.model,
-                    modelBackends,
-                  )}{" "}
-                  · {referenceResolution === 0 ? t("Source size") : `${referenceResolution}px`}
-                </span>
+              <div className="edit-chat__head-left">
+                <Tooltip label={t("Toggle sessions")} placement="bottom">
+                  <button
+                    type="button"
+                    className={`icon-button icon-button--quiet ${effectiveSidebarOpen ? "is-active" : ""}`}
+                    aria-expanded={effectiveSidebarOpen}
+                    aria-label={t("Toggle sessions")}
+                    onClick={toggleSidebar}
+                  >
+                    <PanelLeft size={16} aria-hidden="true" />
+                  </button>
+                </Tooltip>
+                <div className="edit-chat__head-meta">
+                  <h2 className="edit-chat__title">{activeSession.title}</h2>
+                  <span className="edit-chat__subtitle">
+                    {modelDisplayName(
+                      selectedModel || activeSession.model,
+                      modelBackends,
+                    )}{" "}
+                    · {referenceResolution === 0 ? t("Source size") : `${referenceResolution}px`}
+                  </span>
+                </div>
               </div>
               <button
                 type="button"

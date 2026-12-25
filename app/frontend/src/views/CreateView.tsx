@@ -133,7 +133,9 @@ interface CreateViewProps {
   acceptedJobs?: Job[];
   galleryUpdate?: GalleryUpdate;
   feedEnabled?: boolean;
+  queueOpen?: boolean;
   onOpenQueue?: () => void;
+  onCloseQueue?: () => void;
   onOpenGallery?: (outputPath?: string) => void;
   onRemix?: (remix: GenerationRemix) => void;
   onOpenChatEdit?: (imageId: string) => void;
@@ -155,7 +157,9 @@ function CreateViewComponent({
   acceptedJobs = [],
   galleryUpdate,
   feedEnabled = false,
+  queueOpen = false,
   onOpenQueue,
+  onCloseQueue,
   onOpenGallery,
   onRemix,
   onOpenChatEdit,
@@ -249,6 +253,44 @@ function CreateViewComponent({
   const [inspectorOpen, setInspectorOpen] = useState<boolean>(
     () => Boolean(initialRemix),
   );
+  const [feedEmpty, setFeedEmpty] = useState(false);
+
+  // Rule C: at most one right-side drawer is open at a time.
+  useEffect(() => {
+    if (queueOpen) {
+      setInspectorOpen(false);
+    }
+  }, [queueOpen]);
+
+  // Close the narrow-viewport overlay inspector on Escape when no higher overlay is open.
+  useEffect(() => {
+    if (!inspectorOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      if (window.innerWidth > 1180) return;
+      if (
+        document.querySelector(
+          '.modal-layer, .drawer-layer, .image-detail, [role="listbox"]',
+        )
+      ) {
+        return;
+      }
+      event.preventDefault();
+      setInspectorOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [inspectorOpen]);
+
+  const toggleInspector = useCallback(() => {
+    setInspectorOpen((open) => {
+      const next = !open;
+      if (next) {
+        onCloseQueue?.();
+      }
+      return next;
+    });
+  }, [onCloseQueue]);
   const [attempted, setAttempted] = useState(false);
   const [touched, setTouched] = useState<Set<GenerationField>>(new Set());
   const [submitting, setSubmitting] = useState(false);
@@ -1577,7 +1619,17 @@ function CreateViewComponent({
         onSubmit={handleSubmit}
         inspectorOpen={inspectorOpen}
       >
-        <section className="composer__canvas">
+        <section
+          className="composer__canvas"
+          data-empty={
+            feedEnabled &&
+            feedEmpty &&
+            !activeWorkflow?.edit_mode &&
+            activeWorkflow?.canvas !== "guidance-references"
+              ? "true"
+              : undefined
+          }
+        >
           <RecipeBar
             state={{
               workflows: studioWorkflows,
@@ -1646,6 +1698,7 @@ function CreateViewComponent({
             onRemix={onRemix}
             onOpenChatEdit={onOpenChatEdit}
             onSendToWorkflow={onSendToWorkflow}
+            onEmptyChange={setFeedEmpty}
             onPickStarter={(starter) => {
               setField("prompt", starter);
               window.requestAnimationFrame(() => {
@@ -1853,7 +1906,7 @@ function CreateViewComponent({
             modelValue={dockEffectiveModel}
             onSelectModel={(model) => setField("model", model)}
             onSelectSize={selectSize}
-            onToggleInspector={() => setInspectorOpen((open) => !open)}
+            onToggleInspector={toggleInspector}
             promptQueue={promptQueue}
             promptQueueOverLimit={promptQueueOverLimit}
             queueEachLine={queueEachLine}
@@ -1873,6 +1926,7 @@ function CreateViewComponent({
           id="composer-inspector"
           className="composer__rail"
           aria-label={c("Generation settings")}
+          aria-hidden={!inspectorOpen || undefined}
         >
           <div className="inspector-heading">
             <div>
@@ -2104,6 +2158,13 @@ function CreateViewComponent({
           </div>
         </aside>
       </StudioWorkbench>
+      {inspectorOpen && (
+        <div
+          className="composer__rail-backdrop"
+          aria-hidden="true"
+          onClick={() => setInspectorOpen(false)}
+        />
+      )}
       <RecipeDialogs
         state={{
           editorOpen: recipeEditorOpen,
@@ -2169,6 +2230,8 @@ export const CreateView = memo(
     previous.acceptedJobs === next.acceptedJobs &&
     previous.galleryUpdate?.token === next.galleryUpdate?.token &&
     previous.feedEnabled === next.feedEnabled &&
+    previous.queueOpen === next.queueOpen &&
+    previous.onCloseQueue === next.onCloseQueue &&
     previous.remix?.token === next.remix?.token &&
     previous.onRemixHandled === next.onRemixHandled &&
     previous.onDraftChange === next.onDraftChange &&

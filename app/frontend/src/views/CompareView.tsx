@@ -82,11 +82,15 @@ interface CompareViewProps {
   onNotify: (input: NotificationInput) => void;
   focus?: ComparisonFocus | null;
   onFocusHandled?: (token: number) => void;
+  queueOpen?: boolean;
+  onCloseQueue?: () => void;
 }
 function CompareViewComponent({
   onNotify,
   focus,
   onFocusHandled,
+  queueOpen = false,
+  onCloseQueue,
 }: CompareViewProps) {
   const { locale, t } = useI18n();
   const [options, setOptions] = useState<ComparisonOptions | null>(null);
@@ -106,6 +110,12 @@ function CompareViewComponent({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(true);
+
+  useEffect(() => {
+    if (queueOpen) {
+      setSidebarOpen(false);
+    }
+  }, [queueOpen]);
   const [sidebarTab, setSidebarTab] = useState<"new" | "recent">("new");
   const [selectedResult, setSelectedResult] =
     useState<SelectedComparisonResult | null>(null);
@@ -753,7 +763,13 @@ function CompareViewComponent({
             }
             aria-expanded={sidebarOpen}
             aria-controls="comparison-sidebar"
-            onClick={() => setSidebarOpen((current) => !current)}
+            onClick={() =>
+              setSidebarOpen((current) => {
+                const next = !current;
+                if (next) onCloseQueue?.();
+                return next;
+              })
+            }
           >
             {sidebarOpen ? (
               <PanelRightClose size={17} aria-hidden="true" />

@@ -1,5 +1,6 @@
 import { AlertCircle, ArrowRight, Copy, Download, Pencil, Sparkles, Star, Trash2 } from "lucide-react";
 
+import { Tooltip } from "../../../components/Tooltip";
 import { serviceLabel, useI18n, type Translate } from "../../../i18n";
 import type { ModelBackend, WorkflowTemplate } from "../../../types/api";
 import { modelDisplayName, shotLabel, slotLabel, templateDescription, templateTitle } from "../domain";
@@ -55,12 +56,10 @@ export function TemplateCard({
   const unavailable = eligibleCount === 0;
   const title = templateTitle(template, locale);
   const description = templateDescription(template, locale);
-  const shotPreviews =
-    template.execution_mode === "fanout" ? template.shots.slice(0, 3) : [];
-  const extraShots =
-    template.execution_mode === "fanout"
-      ? Math.max(0, template.shots.length - shotPreviews.length)
-      : 0;
+  const shotsSummary =
+    template.execution_mode === "fanout" && template.shots.length > 0
+      ? template.shots.map((shot) => shotLabel(shot, locale)).join(" · ")
+      : null;
   return (
     <article
       key={template.id}
@@ -73,9 +72,17 @@ export function TemplateCard({
         <span className="workflow-badge">
           {serviceLabel(categoryLabel, locale, t)}
         </span>
-        <span className="workflow-badge workflow-badge--muted">
-          {modeBadgeText(template, t)}
-        </span>
+        {shotsSummary ? (
+          <Tooltip label={shotsSummary} placement="top">
+            <span className="workflow-badge workflow-badge--muted" tabIndex={0}>
+              {modeBadgeText(template, t)}
+            </span>
+          </Tooltip>
+        ) : (
+          <span className="workflow-badge workflow-badge--muted">
+            {modeBadgeText(template, t)}
+          </span>
+        )}
         {!template.builtin && (
           <span className="workflow-badge workflow-badge--custom">
             {t("Custom")}
@@ -100,7 +107,18 @@ export function TemplateCard({
       </div>
 
       <h3 className="workflow-card__title">{title}</h3>
-      <p className="workflow-card__desc">{description}</p>
+      <p className="workflow-card__desc" title={description}>{description}</p>
+      {shotsSummary && (
+        <Tooltip label={shotsSummary} placement="top">
+          <p
+            className="workflow-card__shots"
+            aria-label={t("Included shots")}
+            tabIndex={0}
+          >
+            {shotsSummary}
+          </p>
+        </Tooltip>
+      )}
 
       <div className="workflow-card__slots">
         {template.slots.map((slot) => (
@@ -113,24 +131,6 @@ export function TemplateCard({
           </span>
         ))}
       </div>
-
-      {shotPreviews.length > 0 && (
-        <div
-          className="workflow-card__shots"
-          aria-label={t("Included shots")}
-        >
-          {shotPreviews.map((shot) => (
-            <span key={shot.id} className="workflow-shot-preview-chip">
-              {shotLabel(shot, locale)}
-            </span>
-          ))}
-          {extraShots > 0 && (
-            <span className="workflow-shot-preview-chip workflow-shot-preview-chip--more">
-              +{extraShots}
-            </span>
-          )}
-        </div>
-      )}
 
       <div className="workflow-card__meta">
         {unavailable ? (

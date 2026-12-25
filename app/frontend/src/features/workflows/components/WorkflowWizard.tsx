@@ -1,4 +1,5 @@
-import { Check } from "lucide-react";
+import { ArrowLeft, Check } from "lucide-react";
+import { useEffect } from "react";
 
 import type {
   ComposerLimits,
@@ -13,7 +14,7 @@ import type {
   WorkflowTemplateCategory,
   WorkflowTemplateDraft,
 } from "../../../types/api";
-import { slotLabel, uploadKindForSlot } from "../domain";
+import { slotLabel, templateTitle, uploadKindForSlot } from "../domain";
 import { GalleryPickerModal } from "./GalleryPickerModal";
 import { MaskPainterModal } from "./MaskPainterModal";
 import { useWorkflowWizard } from "./useWorkflowWizard";
@@ -54,6 +55,7 @@ export interface WorkflowWizardProps {
   onDuplicateTemplate: (template: WorkflowTemplate) => void;
   onDeleteTemplate: (template: WorkflowTemplate) => void;
   onRunCreated: (run: WorkflowRun) => void;
+  onStepChange?: (step: 1 | 2 | 3) => void;
   onNotify: (tone: "success" | "error" | "info", title: string, detail?: string) => void;
 }
 
@@ -80,38 +82,62 @@ export function WorkflowWizard(props: WorkflowWizardProps) {
     firstSourceRefForMask,
     steps,
   } = wizard;
+  const { onStepChange } = props;
+
+  useEffect(() => {
+    onStepChange?.(step);
+  }, [step, onStepChange]);
+
   return (
     <div className="workflow-wizard">
-      <nav
-        className="workflow-steps"
-        aria-label={t("Workflow wizard steps")}
-      >
-        {steps.map((item) => {
-          const completed = step > item.id;
-          const active = step === item.id;
-          const clickable =
-            item.id === 1 ||
-            (item.id === 2 && selectedTemplate !== null) ||
-            (item.id === 3 &&
-              selectedTemplate !== null &&
-              validationIssues.length === 0);
-          return (
+      {step > 1 && selectedTemplate && (
+        <div className="workflow-subbar">
+          <div className="workflow-subbar__crumb">
             <button
-              key={item.id}
               type="button"
-              className={`workflow-step ${active ? "is-active" : ""} ${completed ? "is-done" : ""}`}
-              disabled={!clickable}
-              aria-current={active ? "step" : undefined}
-              onClick={() => clickable && setStep(item.id)}
+              className="button button--secondary button--small"
+              onClick={() => setStep(1)}
             >
-              <span className="workflow-step__dot">
-                {completed ? <Check size={12} aria-hidden="true" /> : item.id}
-              </span>
-              <span>{item.label}</span>
+              <ArrowLeft size={14} aria-hidden="true" />
+              <span>{t("Templates wizard")}</span>
             </button>
-          );
-        })}
-      </nav>
+            <span className="workflow-subbar__sep" aria-hidden="true">/</span>
+            <strong className="workflow-subbar__title">
+              {templateTitle(selectedTemplate, locale)}
+            </strong>
+          </div>
+          <nav
+            className="workflow-steps"
+            aria-label={t("Workflow wizard steps")}
+          >
+            {steps.map((item) => {
+              const completed = step > item.id;
+              const active = step === item.id;
+              const clickable =
+                item.id === 1 ||
+                (item.id === 2 && selectedTemplate !== null) ||
+                (item.id === 3 &&
+                  selectedTemplate !== null &&
+                  validationIssues.length === 0);
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={`workflow-step ${active ? "is-active" : ""} ${completed ? "is-done" : ""}`}
+                  disabled={!clickable}
+                  aria-current={active ? "step" : undefined}
+                  onClick={() => clickable && setStep(item.id)}
+                >
+                  <span className="workflow-step__dot">
+                    {completed ? <Check size={12} aria-hidden="true" /> : item.id}
+                  </span>
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+      )}
 
       {step === 1 && <TemplateStep wizard={wizard} />}
 
