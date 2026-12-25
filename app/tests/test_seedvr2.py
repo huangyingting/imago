@@ -802,6 +802,34 @@ def test_tiled_decode_shape_and_blend_weights():
     assert torch.allclose(out, torch.ones_like(out), atol=1e-5)
 
 
+class _LocalVAE:
+    """A bf16 VAE whose output at each pixel depends only on that pixel, so
+    overlapping tiles agree exactly and a correct blend reproduces them."""
+
+    spatial_downsample_factor = 8
+
+    def slicing_encode(self, x):
+        return (torch.tanh(x[..., ::8, ::8] * 3.0) * 0.9).to(torch.bfloat16)
+
+    def slicing_decode(self, z):
+        pixels = z.float().repeat_interleave(8, -2).repeat_interleave(8, -1)
+        return (torch.sin(pixels * 2.3) * 0.97).to(torch.bfloat16)
+
+
+def test_bf16_tiles_blend_back_to_the_whole_frame_exactly():
+    # Summed in bf16 the seams drifted by up to 0.0078 (a full 8-bit level).
+    vae = _LocalVAE()
+    generator = torch.Generator().manual_seed(11)
+    x = torch.rand(1, 3, 1, 2048, 1536, generator=generator) * 2 - 1
+    encoded = tiled_encode(vae, x, tile_size=(1088, 1088), tile_overlap=(64, 64))
+    assert encoded.dtype == torch.bfloat16
+    assert torch.equal(encoded, vae.slicing_encode(x).squeeze(2))
+    z = torch.randn(1, 16, 1, 256, 192, generator=generator).to(torch.bfloat16)
+    decoded = tiled_decode(vae, z, tile_size=(1088, 1088), tile_overlap=(64, 64), tile_batch_size=2)
+    assert decoded.dtype == torch.bfloat16
+    assert torch.equal(decoded, vae.slicing_decode(z).squeeze(2))
+
+
 def test_tiling_is_skipped_when_the_image_fits_in_one_tile():
     vae = _FakeVAE()
     tiled_encode(vae, torch.zeros(1, 3, 1, 256, 256), tile_size=(512, 512),

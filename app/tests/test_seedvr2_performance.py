@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -737,7 +738,8 @@ class _TileVAE:
         return (x.repeat_interleave(2, -2).repeat_interleave(2, -1) * 0.73 + x.mean() * 0.1).to(self.dtype)
 
 
-def _old_tile_blend(vae, x, *, encode, tile_size=(16, 16), tile_overlap=(4, 4)):
+def _reference_tile_blend(vae, x, *, encode, tile_size=(16, 16), tile_overlap=(4, 4)):
+    """Raised-cosine blend of the tiles, summed in float32 and cast once."""
     scale = vae.spatial_downsample_factor
     size_h, size_w = (n // scale for n in tile_size)
     ov_h, ov_w = (n // scale for n in tile_overlap)
@@ -746,8 +748,19 @@ def _old_tile_blend(vae, x, *, encode, tile_size=(16, 16), tile_overlap=(4, 4)):
         height, width = (height + scale - 1) // scale, (width + scale - 1) // scale
     output_h, output_w = (height, width) if encode else (height * scale, width * scale)
     overlap_h, overlap_w = (ov_h, ov_w) if encode else tile_overlap
-    ramp_h = tiling._ramp(overlap_h, x.device, x.dtype)
-    ramp_w = tiling._ramp(overlap_w, x.device, x.dtype)
+
+    def ramp(steps):
+        return 0.5 - 0.5 * torch.cos(torch.linspace(0, 1, steps=steps) * math.pi)
+
+    def edge(length, overlap, start, end):
+        weights = torch.ones(length)
+        ov = max(0, min(overlap, length - 1))
+        if start:
+            weights[:ov] = ramp(overlap)[:ov]
+        if end:
+            weights[length - ov:] = 1 - ramp(overlap)[:ov]
+        return weights
+
     result = count = None
     for y in range(0, height, size_h - ov_h):
         end_y = min(y + size_h, height)
@@ -764,14 +777,16 @@ def _old_tile_blend(vae, x, *, encode, tile_size=(16, 16), tile_overlap=(4, 4)):
                 tile = vae.slicing_decode(x[..., y:end_y, z:end_z])
                 y0, y1, x0, x1 = y * scale, end_y * scale, z * scale, end_z * scale
             if result is None:
-                result = torch.zeros(*tile.shape[:3], output_h, output_w, dtype=tile.dtype)
-                count = torch.zeros(1, 1, 1, output_h, output_w, dtype=tile.dtype)
-            h, w = y1 - y0, x1 - x0
-            wh = tiling._edge_weights(h, overlap_h, y > 0, end_y < height, ramp_h, tile.device, tile.dtype).view(1, 1, 1, h, 1)
-            ww = tiling._edge_weights(w, overlap_w, z > 0, end_z < width, ramp_w, tile.device, tile.dtype).view(1, 1, 1, 1, w)
-            result[..., y0:y1, x0:x1] += tile * wh * ww
-            count[..., y0:y1, x0:x1].addcmul_(wh, ww)
-    result.div_(count.clamp(min=1e-6))
+                result = torch.zeros(*tile.shape[:3], output_h, output_w)
+                count = torch.zeros(1, 1, 1, output_h, output_w)
+                dtype = tile.dtype
+            mask = (
+                edge(y1 - y0, overlap_h, y > 0, end_y < height)[:, None]
+                * edge(x1 - x0, overlap_w, z > 0, end_z < width)[None, :]
+            )
+            result[..., y0:y1, x0:x1] += tile * mask
+            count[..., y0:y1, x0:x1] += mask
+    result = result.div_(count.clamp(min=1e-6)).to(dtype)
     return result.squeeze(2) if x.shape[2] == 1 else result
 
 
@@ -781,7 +796,7 @@ def _old_tile_blend(vae, x, *, encode, tile_size=(16, 16), tile_overlap=(4, 4)):
 def test_vae_tile_weight_reuse_preserves_nonconstant_batch_blending(monkeypatch, encode, frames, dtype):
     x = torch.randn(2, 3, frames, 42, 38)
     vae = _TileVAE(dtype)
-    expected = _old_tile_blend(vae, x, encode=encode)
+    expected = _reference_tile_blend(vae, x, encode=encode)
     original = tiling._edge_weights
     builds = []
 
