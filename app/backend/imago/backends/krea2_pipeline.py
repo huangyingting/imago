@@ -181,7 +181,6 @@ _DERIVED_CACHES: dict[str, tuple[tuple[str, ...], int, int | None]] = {
     "grounded": (("text_encoder",), 8, 256 * 1024**2),
     "prepared_contexts": (("dit", "text_encoder"), 8, 256 * 1024**2),
     "frequencies": (("dit",), 4, None),
-    "schedules": ((), 4, None),
     "edit_sources": (("vae",), 4, None),
     "projected_sources": (("dit", "vae"), 4, None),
 }
@@ -544,17 +543,6 @@ class Krea2Pipeline(ComponentRuntime):
             latent.device,
         ))
 
-    def _prepare_sigmas(
-        self,
-        scheduler: str,
-        steps: int,
-        denoise: float,
-    ) -> Tensor:
-        return self._cache("schedules").get_or_compute(
-            (scheduler, steps, denoise),
-            lambda: sampling.calculate_sigmas(self.model_sampling, scheduler, steps, denoise),
-        )
-
     def _make_denoiser(
         self,
         cond: Tensor,
@@ -672,9 +660,7 @@ class Krea2Pipeline(ComponentRuntime):
         latent_is_empty: bool,
         runtime_adapter_windows: tuple[RuntimeAdapterWindow, ...] = (),
     ) -> Tensor:
-        full_sigmas = self._prepare_sigmas(scheduler, steps, denoise)
-        # The sampler gets its own copy of the cached schedule.
-        sigmas = full_sigmas.clone()
+        sigmas = sampling.calculate_sigmas(self.model_sampling, scheduler, steps, denoise)
         if len(sigmas) <= 1:
             return latent
 
@@ -684,7 +670,7 @@ class Krea2Pipeline(ComponentRuntime):
             latent_image = krea2_vae.process_latent_in(latent_image)
 
         with sampling.gated_adapters(
-            make_denoiser(latent_image, sigmas), self._runtime_adapter_gates, runtime_adapter_windows, full_sigmas,
+            make_denoiser(latent_image, sigmas), self._runtime_adapter_gates, runtime_adapter_windows, sigmas,
         ) as denoise:
             samples = sampling.sample(
                 denoise,

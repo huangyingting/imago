@@ -437,7 +437,7 @@ class MossRuntime(ComponentRuntime):
             )
             return sampling.sample(
                 velocity, noise,
-                init_latent[index : index + 1] if init_latent is not None else torch.zeros_like(noise),
+                sampling.start_latent(init_latent, index, noise),
                 sigmas, sampler_name, model_sampling, seed=item_seed,
             )
 
