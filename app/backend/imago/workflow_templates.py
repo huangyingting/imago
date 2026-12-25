@@ -15,7 +15,7 @@ import re
 import shutil
 import threading
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import math
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Mapping, Sequence
@@ -1258,6 +1258,14 @@ BUILTIN_TEMPLATES_BY_ID: dict[str, WorkflowTemplate] = {
 }
 
 
+def _preview_files(preview: TemplatePreview | None) -> set[str]:
+    """The files ``preview`` shows."""
+    if preview is None:
+        return set()
+    frames = (preview.before, preview.after, preview.input, *preview.frames)
+    return {frame.file for frame in frames if frame is not None}
+
+
 class WorkflowTemplateStore:
     """Thread-safe JSON persistence for user-defined workflow templates."""
 
@@ -1267,6 +1275,9 @@ class WorkflowTemplateStore:
         self.preview_root = resolved_state / "workflow-template-previews"
         self._lock = threading.Lock()
         self._custom: dict[str, WorkflowTemplate] = {}
+        # The file tokens of previews being encoded, by template, which a
+        # concurrent preview change must not delete.
+        self._encoding: dict[str, set[str]] = {}
         self._load()
 
     def _load(self) -> None:
@@ -1287,18 +1298,44 @@ class WorkflowTemplateStore:
                 created_at=entry.get("created_at") if isinstance(entry.get("created_at"), str) else None,
             )
             if isinstance(entry.get("updated_at"), str) and entry["updated_at"]:
-                tpl = WorkflowTemplate(
-                    **{**tpl.__dict__, "updated_at": entry["updated_at"]}
-                )
+                tpl = replace(tpl, updated_at=entry["updated_at"])
             loaded[tpl.template_id] = tpl
         self._custom = loaded
 
-    def _save_locked(self) -> None:
+    def _commit_locked(self, custom: dict[str, WorkflowTemplate]) -> None:
+        """Write ``custom`` as the stored templates, then adopt it, so a
+        failed write leaves memory as it is on disk."""
         write_json_store(self.path, {
             "version": TEMPLATE_STORE_VERSION,
             "updated_at": utc_now(),
-            "templates": [tpl.as_json() for tpl in self._custom.values()],
+            "templates": [tpl.as_json() for tpl in custom.values()],
         })
+        self._custom = custom
+
+    def _prune_previews_locked(self, template_id: str) -> None:
+        """Delete ``template_id``'s preview files except those its stored
+        preview references and those a preview still being encoded writes;
+        the folder goes once empty."""
+        target = self.preview_root / template_id
+        if not target.is_dir():
+            return
+        template = self._custom.get(template_id)
+        keep = _preview_files(template.preview) if template is not None else set()
+        encoding = tuple(f"p-{token}-" for token in self._encoding.get(template_id, ()))
+        for path in target.iterdir():
+            if path.name in keep or path.name.startswith(encoding):
+                continue
+            try:
+                if path.is_dir() and not path.is_symlink():
+                    shutil.rmtree(path)
+                else:
+                    path.unlink(missing_ok=True)
+            except OSError:
+                pass
+        try:
+            target.rmdir()
+        except OSError:
+            pass
 
     def list_all(self) -> list[WorkflowTemplate]:
         with self._lock:
@@ -1324,8 +1361,7 @@ class WorkflowTemplateStore:
                 raise InvalidWorkflowTemplateRequest(
                     f"at most {MAX_CUSTOM_TEMPLATES} custom workflow templates may be stored"
                 )
-            self._custom[tpl.template_id] = tpl
-            self._save_locked()
+            self._commit_locked({**self._custom, tpl.template_id: tpl})
         return tpl
 
     def update(self, template_id: str, payload: object) -> WorkflowTemplate:
@@ -1347,11 +1383,8 @@ class WorkflowTemplateStore:
                 and "preview" not in payload
                 and existing.preview is not None
             ):
-                updated = WorkflowTemplate(
-                    **{**updated.__dict__, "preview": existing.preview}
-                )
-            self._custom[template_id] = updated
-            self._save_locked()
+                updated = replace(updated, preview=existing.preview)
+            self._commit_locked({**self._custom, template_id: updated})
         return updated
 
     def set_preview(
@@ -1379,14 +1412,13 @@ class WorkflowTemplateStore:
                 "aspect_ratio must have the form W:H (for example 4:5 or 1:1)"
             )
 
+        token = uuid.uuid4().hex[:8]
         with self._lock:
-            existing = self._custom.get(template_id)
-            if existing is None:
+            if template_id not in self._custom:
                 raise WorkflowTemplateNotFoundError(f"workflow template not found: {template_id}")
+            self._encoding.setdefault(template_id, set()).add(token)
 
         target_dir = self.preview_root / template_id
-        token = uuid.uuid4().hex[:8]
-        written_files: set[str] = set()
         primary_dims: tuple[int, int] | None = None
         any_transparent = False
 
@@ -1394,7 +1426,6 @@ class WorkflowTemplateStore:
             nonlocal primary_dims, any_transparent
             filename = f"p-{token}-{suffix}.webp"
             w, h, trans = _encode_preview_webp(src, target_dir / filename)
-            written_files.add(filename)
             if primary_dims is None:
                 primary_dims = (w, h)
             any_transparent = any_transparent or trans
@@ -1457,27 +1488,17 @@ class WorkflowTemplateStore:
                     raise WorkflowTemplateNotFoundError(
                         f"workflow template not found: {template_id}"
                     )
-                updated = WorkflowTemplate(
-                    **{**latest.__dict__, "preview": preview, "updated_at": utc_now()}
-                )
-                self._custom[template_id] = updated
-                self._save_locked()
-        except Exception:
-            for fname in written_files:
-                try:
-                    (target_dir / fname).unlink(missing_ok=True)
-                except OSError:
-                    pass
-            raise
-
-        # Remove superseded preview files for this custom template.
-        if target_dir.is_dir():
-            for stale in target_dir.iterdir():
-                if stale.is_file() and stale.name not in written_files:
-                    try:
-                        stale.unlink(missing_ok=True)
-                    except OSError:
-                        pass
+                updated = replace(latest, preview=preview, updated_at=utc_now())
+                self._commit_locked({**self._custom, template_id: updated})
+        finally:
+            # Whatever the stored preview does not reference goes: this
+            # call's files when it failed, the superseded ones when it did not.
+            with self._lock:
+                tokens = self._encoding[template_id]
+                tokens.discard(token)
+                if not tokens:
+                    del self._encoding[template_id]
+                self._prune_previews_locked(template_id)
         return updated
 
     def clear_preview(self, template_id: str) -> WorkflowTemplate:
@@ -1490,12 +1511,9 @@ class WorkflowTemplateStore:
             existing = self._custom.get(template_id)
             if existing is None:
                 raise WorkflowTemplateNotFoundError(f"workflow template not found: {template_id}")
-            updated = WorkflowTemplate(
-                **{**existing.__dict__, "preview": None, "updated_at": utc_now()}
-            )
-            self._custom[template_id] = updated
-            self._save_locked()
-        shutil.rmtree(self.preview_root / template_id, ignore_errors=True)
+            updated = replace(existing, preview=None, updated_at=utc_now())
+            self._commit_locked({**self._custom, template_id: updated})
+            self._prune_previews_locked(template_id)
         return updated
 
     def delete(self, template_id: str) -> None:
@@ -1506,8 +1524,7 @@ class WorkflowTemplateStore:
         with self._lock:
             if template_id not in self._custom:
                 raise WorkflowTemplateNotFoundError(f"workflow template not found: {template_id}")
-            del self._custom[template_id]
-            self._save_locked()
-        shutil.rmtree(self.preview_root / template_id, ignore_errors=True)
+            self._commit_locked({key: tpl for key, tpl in self._custom.items() if key != template_id})
+            self._prune_previews_locked(template_id)
 
 

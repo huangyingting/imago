@@ -32,6 +32,7 @@ from imago.workflow_templates import (
     parse_prompt_file_lines,
     recommend_model_for_template,
 )
+from imago import workflow_templates as workflow_templates_module
 from imago.workflow_runs import compile_workflow_run, preview_workflow_run
 
 QWEN_MODEL = "qwen_image/qwen-image-2.1__bf16.safetensors"
@@ -1398,3 +1399,54 @@ def test_custom_workflow_template_preview_save_serve_preserve_and_delete(tmp_pat
             urlopen(f"{base}/v1/workflow-templates/{tpl_id}/previews/{first_file}", timeout=10)
         assert exc_info.value.code == 404
 
+
+def _template(template_id: str) -> dict:
+    return {
+        "id": template_id, "name": "Portrait", "category": "creative",
+        "execution_mode": "fanout", "required_reference_mode": "instruction",
+        "slots": [{"key": "hero", "label": "Hero", "role": "source", "required": True}],
+        "shots": [{"id": "s1", "label": "S1", "prompt": "A portrait of {{hero}}"}],
+    }
+
+
+def test_a_template_store_that_cannot_write_keeps_what_is_on_disk(tmp_path, monkeypatch):
+    store = WorkflowTemplateStore(tmp_path)
+    kept = store.create(_template("kept"))
+
+    def disk_full(*_args, **_kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(workflow_templates_module, "write_json_store", disk_full)
+    with pytest.raises(OSError):
+        store.create(_template("lost"))
+    with pytest.raises(OSError):
+        store.delete("kept")
+    with pytest.raises(OSError):
+        store.update("kept", {**_template("kept"), "name": "Renamed"})
+    monkeypatch.undo()
+
+    assert {tpl.template_id for tpl in store.list_all()} >= {"kept"}
+    with pytest.raises(WorkflowTemplateNotFoundError):
+        store.get("lost")
+    assert store.get("kept") == kept
+    reopened = WorkflowTemplateStore(tmp_path)
+    assert reopened.get("kept") == kept
+    with pytest.raises(WorkflowTemplateNotFoundError):
+        reopened.get("lost")
+
+
+def test_a_superseded_preview_never_removes_the_stored_one(tmp_path):
+    store = WorkflowTemplateStore(tmp_path)
+    store.create(_template("shots"))
+    image = tmp_path / "image.png"
+    Image.new("RGB", (64, 80), (10, 20, 30)).save(image)
+
+    first = store.set_preview("shots", kind="single", after_path=image)
+    second = store.set_preview("shots", kind="single", after_path=image)
+
+    folder = store.preview_root / "shots"
+    assert {path.name for path in folder.iterdir()} == {second.preview.after.file}
+    assert first.preview.after.file != second.preview.after.file
+
+    store.clear_preview("shots")
+    assert not folder.exists()
