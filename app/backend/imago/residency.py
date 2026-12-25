@@ -302,12 +302,18 @@ class ResidencyManager:
         ``make_active=False`` only makes room for ``reservation`` (a finishing
         stage), leaving the active backend unchanged. Returns the evicted keys
         in release order.
+
+        Residents are measured outside the lock (measuring takes the
+        component cache's lock, which is never taken inside this one) and
+        decided on from that snapshot; a resident that left meanwhile is
+        skipped on release.
         """
+        if reservation is not None and reservation.owner != owner:
+            raise ValueError("reservation owner does not match activation")
+        residents, sizes = self._measured()
         with self._lock:
-            if reservation is not None and reservation.owner != owner:
-                raise ValueError("reservation owner does not match activation")
             others = sorted(
-                (r for r in self._residents.values() if owner not in r.used_by()),
+                (r for r in residents if owner not in r.used_by()),
                 key=lambda r: (self._rank(r.key.role), r.last_used),
             )
             victims = [
@@ -319,13 +325,12 @@ class ResidencyManager:
                 self.budget_bytes if self.budget_bytes is not None
                 else device_budget(reservation.device if reservation else "cuda")
             )
-            sizes = {r.key: r.measure() for r in self._residents.values()}
             needed = {
                 key for key in sizes
                 if reservation is not None and reservation.requires(key)
             }
             protected = {
-                r.key for r in self._residents.values() if reservation is not None
+                r.key for r in residents if reservation is not None
                 and r.used_by() & set(reservation.protected_owners) and r.key not in needed
             }
             protected_bytes = sum(sizes[key] for key in protected)
@@ -352,7 +357,7 @@ class ResidencyManager:
                 if estimate + protected_bytes > budget:
                     self._reject_admission(estimate + protected_bytes, budget)
             optional = [
-                r for r in self._residents.values()
+                r for r in residents
                 if r.key not in (needed | protected) and r not in victims
             ]
             remaining = sum(
@@ -363,14 +368,15 @@ class ResidencyManager:
                 self._active_owner = owner
         released = self._release(victims)
         while reservation is not None:
+            residents, sizes = self._measured()
             with self._lock:
                 self._optional_bytes = sum(
-                    resident.measure() for resident in self._residents.values()
+                    sizes[resident.key] for resident in residents
                     if not reservation.requires(resident.key)
                 )
                 required = estimate + self._optional_bytes
                 # Release callbacks may leave live session tensors outside the cache.
-                required += self._untracked_bytes(reservation, self.resident_bytes())
+                required += self._untracked_bytes(reservation, sum(sizes.values()))
                 budget = self.budget_bytes if self.budget_bytes is not None else device_budget(reservation.device)
                 self._admission["estimated_peak_bytes"] = required
                 self._admission["evicted_components"] = len(released)
@@ -383,16 +389,20 @@ class ResidencyManager:
                     )
                     break
                 remaining_optional = [
-                    r for r in self._residents.values() if not reservation.requires(r.key)
+                    r for r in residents if not reservation.requires(r.key)
                     and not r.used_by() & set(reservation.protected_owners)
                 ]
                 if not remaining_optional:
                     self._reject_admission(required, budget)
-                more = self._choose(
-                    remaining_optional, {r.key: r.measure() for r in remaining_optional}, required - budget,
-                )
+                more = self._choose(remaining_optional, sizes, required - budget)
             released.extend(self._release(more or remaining_optional[:1]))
         return released
+
+    def _measured(self) -> tuple[list[_Resident], dict[ComponentKey, int]]:
+        """The residents and their sizes, each measured once, outside the lock."""
+        with self._lock:
+            residents = list(self._residents.values())
+        return residents, {r.key: r.measure() for r in residents}
 
     def _untracked_bytes(self, reservation: MemoryReservation | None, tracked: int) -> int:
         if (
@@ -463,6 +473,11 @@ class ResidencyManager:
             if torch.cuda.is_available():
                 cuda_capture.empty_cache()
         return released
+
+    def active_backend(self) -> str | None:
+        """The backend last made active, without measuring anything."""
+        with self._lock:
+            return self._active_owner
 
     def status(self) -> dict[str, Any]:
         with self._lock:

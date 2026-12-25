@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import threading
+
 from imago.residency import ComponentKey, MemoryReservation, ResidencyManager
 
 
@@ -80,3 +82,34 @@ def test_a_shared_component_stays_while_any_of_its_users_is_needed():
     manager.plan_job({"b"})
     admit(manager, 60)  # 20 short
     assert released == ["idle:dit"]
+
+
+def test_admission_measures_residents_outside_its_lock():
+    """Measuring takes the component cache's lock, whose holders touch the
+    residency; measuring under the residency lock would deadlock them."""
+    manager, released = ResidencyManager(budget_bytes=100), []
+    key = ComponentKey("idle", "dit", "idle-dit")
+    touched: list[bool] = []
+
+    def measure() -> int:
+        # Another thread (a cache hit) touches the resident meanwhile.
+        other = threading.Thread(target=manager.touch, args=(key,))
+        other.start()
+        other.join(timeout=2)
+        touched.append(not other.is_alive())
+        return 30
+
+    manager.register(key, lambda: released.append("idle:dit"), measure)
+    admit(manager, 40)
+    assert touched and all(touched)
+    assert released == []
+
+
+def test_the_active_backend_is_read_without_measuring():
+    manager, measured = ResidencyManager(budget_bytes=100), []
+    manager.register(ComponentKey("a", "dit", "a-dit"), lambda: None, lambda: measured.append(1) or 10)
+    assert manager.active_backend() is None
+    manager.activate("a")
+    measured.clear()
+    assert manager.active_backend() == "a"
+    assert measured == []
