@@ -12,21 +12,15 @@
 # // See the License for the specific language governing permissions and
 # // limitations under the License.
 
-import random
-from typing import Optional
-import numpy as np
 import torch
 
 from imago.limits import MAX_SEEDVR2_SEED
-from imago.seedvr2.parallel import get_global_rank
 
 
-def set_seed(seed: Optional[int], same_across_ranks: bool = False):
-    """Function that sets the seed for pseudo-random number generators."""
-    if seed is not None:
-        seed += get_global_rank() if not same_across_ranks else 0
-        if not 0 <= seed <= MAX_SEEDVR2_SEED:
-            raise ValueError(f"SeedVR2 seed must be between 0 and {MAX_SEEDVR2_SEED}")
-        random.seed(seed)
-        np.random.seed(seed)
-        torch.manual_seed(seed)
+def seeded_generator(seed: int, device: torch.device) -> torch.Generator:
+    """A generator on ``device`` at ``seed``'s start. SeedVR2 draws its
+    noise from it rather than reseeding the process-wide generators, which
+    other code shares; it yields the stream ``torch.manual_seed`` would."""
+    if not 0 <= seed <= MAX_SEEDVR2_SEED:
+        raise ValueError(f"SeedVR2 seed must be between 0 and {MAX_SEEDVR2_SEED}")
+    return torch.Generator(device).manual_seed(seed)

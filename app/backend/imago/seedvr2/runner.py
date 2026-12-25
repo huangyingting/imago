@@ -29,7 +29,7 @@ from .color_fix import apply_color_correction
 from .config import load_config
 from .infer import VideoDiffusionInfer
 from .parallel import ensure_model_device, get_device
-from .seed import set_seed
+from .seed import seeded_generator
 
 logger = logging.getLogger(__name__)
 
@@ -278,10 +278,11 @@ class SeedVR2Upscaler:
         noises = []
         aug_noises = []
         for latent in cond_latents:
-            # Each image deliberately resets to the configured seed.
-            set_seed(self.cfg.seed, same_across_ranks=True)
-            noises.append(torch.randn_like(latent))
-            aug_noises.append(torch.randn_like(latent))
+            # Each image deliberately starts from the configured seed.
+            generator = seeded_generator(self.cfg.seed, latent.device)
+            # Like ``randn_like``, fill in the latent's (channels-last) memory order.
+            noises.append(torch.empty_like(latent).normal_(generator=generator))
+            aug_noises.append(torch.empty_like(latent).normal_(generator=generator))
 
         def _add_noise(x: Tensor, aug_noise: Tensor) -> Tensor:
             t = torch.tensor([1000.0], device=device) * self.cfg.cond_noise_scale
@@ -346,7 +347,6 @@ class SeedVR2Upscaler:
     ) -> list[Tensor]:
         cfg = self.cfg
         device = self.device
-        set_seed(cfg.seed, same_across_ranks=True)
 
         cond_latents = []
         for image in images:
@@ -360,7 +360,10 @@ class SeedVR2Upscaler:
             ensure_model_device(runner.dit, "cpu")
         ensure_model_device(runner.vae, device)
         input_videos = cond_latents
-        cond_latents = runner.vae_encode(cond_latents)
+        # Only an untiled encode samples the posterior (tiles take its mode).
+        cond_latents = runner.vae_encode(
+            cond_latents, generator=seeded_generator(cfg.seed, device),
+        )
         if not cfg.keep_dit_resident:
             ensure_model_device(runner.vae, "cpu")
 

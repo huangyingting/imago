@@ -18,14 +18,31 @@ from torch import nn
 
 from imago.seedvr2 import SeedVR2Config, color_fix
 from imago.seedvr2.dit.attention import sdpa_varlen_func
-from imago.seedvr2.seed import set_seed
+from imago.seedvr2.seed import seeded_generator
 from imago.seedvr2.runner import prepare_input
 from imago.seedvr2.vae.tiling import tiled_decode, tiled_encode
 
 
 def test_seedvr2_seed_rejects_values_numpy_cannot_represent():
     with pytest.raises(ValueError, match=f"between 0 and {(1 << 32) - 1}"):
-        set_seed(1 << 32, same_across_ranks=True)
+        seeded_generator(1 << 32, torch.device("cpu"))
+
+
+def test_seedvr2_noise_leaves_the_process_generators_alone():
+    """The local generator draws the stream a reseeded global one would,
+    without moving the global state other code shares."""
+    torch.manual_seed(5)
+    before = torch.get_rng_state()
+    for dtype in (torch.float32, torch.bfloat16):
+        # Encoded latents are channels-last views, so memory order matters.
+        latent = torch.zeros(1, 16, 6, 5, dtype=dtype).movedim(1, -1)
+        generator = seeded_generator(1234, torch.device("cpu"))
+        local = [torch.empty_like(latent).normal_(generator=generator) for _ in range(2)]
+        assert torch.equal(torch.get_rng_state(), before)
+        torch.manual_seed(1234)
+        expected = [torch.randn_like(latent) for _ in range(2)]
+        torch.set_rng_state(before)
+        assert all(torch.equal(a, b) for a, b in zip(local, expected))
 
 
 # --- variable length attention (flash-attn replacement) -------------------------------

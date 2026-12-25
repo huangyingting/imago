@@ -21,7 +21,6 @@ from torch import Tensor, nn
 
 __all__ = [
     "get_device",
-    "get_global_rank",
     "get_sequence_parallel_group",
     "get_sequence_parallel_rank",
     "get_sequence_parallel_world_size",
@@ -55,10 +54,6 @@ def ensure_model_device(module: nn.Module, device: str | torch.device) -> nn.Mod
     ):
         return module
     return module.to(target)
-
-
-def get_global_rank() -> int:
-    return 0
 
 
 def get_sequence_parallel_group() -> None:

@@ -426,7 +426,9 @@ class VideoDiffusionInfer():
     # -------------------------------- Helper ------------------------------- #
 
     @torch.no_grad()
-    def vae_encode(self, samples: List[Tensor]) -> List[Tensor]:
+    def vae_encode(
+        self, samples: List[Tensor], generator: Optional[torch.Generator] = None,
+    ) -> List[Tensor]:
         latents = []
         if len(samples) > 0:
             device = self.device
@@ -453,7 +455,8 @@ class VideoDiffusionInfer():
                 with torch.autocast(device.type, vae_dtype,
                                     enabled=vae_dtype != sample.dtype):
                     latent = self._run_tiled(
-                        lambda **kwargs: self.vae.encode(sample, **kwargs), tiling,
+                        lambda **kwargs: self.vae.encode(sample, generator=generator, **kwargs),
+                        tiling,
                     ).latent
                 latent = latent.unsqueeze(2) if latent.ndim == 4 else latent
                 latent = latent.movedim(1, -1)
