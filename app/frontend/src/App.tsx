@@ -538,8 +538,17 @@ export default function App() {
   }, [acceptStatus, fallback.data]);
 
   // Only the polled status reports disk usage; live status events do not.
-  const storage = usePolling({load: loadStatus, intervalMs: 60_000});
-  const diskWarning = storage.data?.storage?.some((entry) => entry.level !== "ok") ?? false;
+  // While the stream is down the fallback poll already carries it.
+  const storage = usePolling({
+    load: loadStatus,
+    intervalMs: 60_000,
+    enabled: streamLive,
+  });
+  const polledStatus = streamLive
+    ? (storage.data ?? fallback.data)
+    : fallback.data;
+  const diskWarning =
+    polledStatus?.storage?.some((entry) => entry.level !== "ok") ?? false;
 
   useEffect(() => prefetchViewsWhenIdle(), []);
 
