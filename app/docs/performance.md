@@ -166,8 +166,34 @@ stack). Eager renders were identical; Inductor's tuning was not the cause.
   compiled for `103 s` instead of `13.6 s`); Inductor deterministic mode (no
   effect, see 2.3).
 - **Cost:** one extra denoiser call per call that compiled, about `0.3 s` on
-  a process's first render. Qwen-Image's re-run reads the prefix KV the first
-  call stored, so its first render after a compile can still differ.
+  a process's first render. A re-run starts from the step state its call
+  started with (`sampling.step_state`), so Qwen-Image's prefix KV cache no
+  longer steers it onto the cached path; its first render after a start
+  matches later ones (fixed 2026-12-25).
+
+### 2.5 A fresh compile renders a fixed seed differently (open, 2026-12-25)
+
+2.3's per-process tuning, measured on whole renders. Within one compile cache
+every render of a seed is identical, but a fresh compile (another node, an
+emptied cache) renders it differently, and a redraw amplifies the decode's
+`±1`: Krea 2 up to `242/255`, MOSS `50`, Ideogram 4.6 `8` (`2048²` base plus
+redraw). Eager mode is bit-identical in every order and process.
+
+- **What steers it:** what the process tuned first. A `1024²` render before
+  the `2048²` target changed the target by `242`; the first diverging
+  operation is the first DiT block (same input, different output).
+- **Tried without effect:** static per-shape graphs (`dynamic=False` with
+  raised recompile limits: `61` instead of `242`, and every new size
+  cold-compiles, e.g. a redraw `57 s` instead of `15 s`); disabling Inductor's
+  in-process caches (all 56 traced block outputs still differed). Setting
+  Inductor `deterministic = True` directly is void (2.3: it does not stick).
+- **Mitigation in place:** the installer no longer wipes the compile cache
+  after an unclean stop, only when the GPU architecture changes, so a node's
+  renders stay stable across restarts.
+- **Next step if needed:** measure 2.3's pinned tuning
+  (`triton.autotune_pointwise = False`,
+  `test_configs.force_filter_reduction_configs = True`) on whole renders,
+  across two fresh caches, with its render-time cost.
 
 ---
 
