@@ -310,7 +310,6 @@ class MossRuntime(ComponentRuntime):
             # Before adapters attach, so their FP32 projections stay unquantized.
 
             quantize_turbo(model, model.layers, self.models.device, self.models.dtype, label="MOSS")
-        accel.tune_backends()
         if not uses_split_qkv:
             model.optimize_for_inference(
                 int8_turbo=self.models.acceleration_mode == "turbo",

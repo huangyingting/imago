@@ -40,7 +40,6 @@ def load_flux2_vae(path: Path, device: str) -> Any:
     vae = _read_flux2_vae(path, device)
     vae.enable_tiling()
     if torch.device(device).type == "cuda":
-        accel.tune_backends()
         vae = accel.channels_last(vae)
         vae.decoder = accel.compile_module(vae.decoder)
     return vae

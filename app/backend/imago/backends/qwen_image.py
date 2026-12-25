@@ -300,7 +300,6 @@ class QwenImageRuntime(ComponentRuntime):
             label="Qwen-Image", device=self.models.device, dtype=self.models.dtype,
             fp8_backend=self.models.fp8_backend, int8_backend=self.models.int8_backend,
         )
-        accel.tune_backends()
         model.optimize_for_inference(int8_turbo=(self.models.acceleration_mode == "turbo"))
         if torch.device(self.models.device).type == "cuda":
             accel.compile_repeated_method(model.transformer_blocks, "_forward_cached_impl", "_compiled_cached")
@@ -355,7 +354,7 @@ class QwenImageRuntime(ComponentRuntime):
 
         # 1024 px tiles (latent / 16) blending over 256 px.
         rgba = decode_items(
-            z, lambda part: self.vae.decode(part).sample, scale=16, tile=64, overlap=16,
+            z, lambda part: self.vae.decode(part).sample, scale=DESCRIPTOR.latent_downsample, tile=64, overlap=16,
             bytes_per_pixel=DESCRIPTOR.memory.decode_per_pixel, device=self.models.device, label="Qwen Image", finish=finish,
         )
         if preserve_alpha or float(rgba[:, 3].min()) < _OPAQUE_ALPHA_THRESHOLD:
@@ -413,7 +412,6 @@ class QwenImageRuntime(ComponentRuntime):
         negative_image_slots: Sequence[int] = (),
     ) -> Tensor:
         batch = init_latent.shape[0] if init_latent is not None else batch_size
-        accel.tune_backends()
         dit = self.dit
         device = self.models.device
         dtype = self.models.dtype

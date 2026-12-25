@@ -139,7 +139,7 @@ def _build_z_attn_processor(use_int8_attention: bool):
                 key = _apply_rotary_emb_real(key, freqs_cis)
 
             dtype_q = query.dtype
-            q = query.to(dtype_q).transpose(1, 2)
+            q = query.transpose(1, 2)
             k = key.to(dtype_q).transpose(1, 2)
             v = value.to(dtype_q).transpose(1, 2)
 
@@ -171,12 +171,8 @@ def _optimize_z_image_transformer(model: torch.nn.Module, *, use_int8_attention:
         ):
             continue
         mod.set_processor(proc)
-        if getattr(mod, "_fused_qkv", None) is not None:
-            continue
         q, k, v = mod.to_q, mod.to_k, mod.to_v
         if q is None or k is None or v is None:
-            continue
-        if any(getattr(layer, "_forward_hooks", None) for layer in (q, k, v)):
             continue
         fused = fuse_parallel_linears((q, k, v))
         if fused is None:
@@ -229,7 +225,6 @@ class ZImageRuntime(ComponentRuntime):
                 self.models.device, self.models.dtype
             )
         if is_cuda:
-            accel.tune_backends()
             fused = _optimize_z_image_transformer(
                 model, use_int8_attention=use_int8_attn
             )
@@ -315,7 +310,6 @@ class ZImageRuntime(ComponentRuntime):
         vae = vae.to(self.models.device, dtype=self.models.dtype).eval().requires_grad_(False)
         vae.enable_tiling()
         if torch.device(self.models.device).type == "cuda":
-            accel.tune_backends()
             vae = accel.channels_last(vae)
         return vae
 

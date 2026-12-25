@@ -51,6 +51,36 @@ def test_runtimes_naming_the_same_component_share_one_copy():
     assert first.loads + second.loads == 3
 
 
+def test_load_gates_do_not_outlive_their_loads():
+    """A failed load, and a prefetch with nothing parked, leave no gate."""
+    import pytest
+
+    shared = cache()
+    component = Component("fake", "dit", (), ("gated",), "cpu")
+
+    def fail():
+        raise RuntimeError("corrupt checkpoint")
+
+    with pytest.raises(RuntimeError, match="corrupt"):
+        shared.get(component, fail)
+    assert shared._loading == {}
+    assert shared.prefetch([component], 1 << 30) == []
+    assert shared._loading == {}
+    assert isinstance(shared.get(component, lambda: torch.nn.Linear(2, 2)), torch.nn.Linear)
+    assert shared._loading == {}
+
+
+def test_the_first_cuda_load_tunes_the_backends_first(monkeypatch):
+    from imago import components
+
+    calls = []
+    monkeypatch.setattr(components.accel, "tune_backends", lambda: calls.append("tune"))
+    shared = cache()
+    shared.get(Component("fake", "dit", (), ("cpu",), "cpu"), lambda: calls.append("cpu load") or object())
+    shared.get(Component("fake", "dit", (), ("cuda",), "cuda"), lambda: calls.append("cuda load") or object())
+    assert calls == ["cpu load", "tune", "cuda load"]
+
+
 def test_identity_follows_asset_files(tmp_path):
     asset = tmp_path / "model.safetensors"
     asset.write_bytes(b"one")

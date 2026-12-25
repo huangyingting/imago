@@ -31,6 +31,7 @@ from typing import Any, Generic, TypeVar
 
 import torch
 
+from . import accel
 from .lru import LruCache
 from .performance import PERFORMANCE
 from .residency import (
@@ -142,6 +143,14 @@ class _Entry:
     size: int | None = None
 
 
+@dataclass
+class _Gate:
+    """Serializes the loads of one component; it lives while anyone holds it."""
+
+    lock: threading.Lock = field(default_factory=threading.Lock)
+    holders: int = 0
+
+
 class ComponentCache:
     """The process-wide set of loaded components."""
 
@@ -150,7 +159,7 @@ class ComponentCache:
         self.host = host
         self._lock = threading.RLock()
         self._entries: dict[Component, _Entry] = {}
-        self._loading: dict[Component, threading.Lock] = {}
+        self._loading: dict[Component, _Gate] = {}
         self._listeners: dict[Component, list[Callable[[], Callable[[], None] | None]]] = {}
         self._uses = 0
         self._used: dict[Component, int] = {}
@@ -186,38 +195,65 @@ class ComponentCache:
                 self._counters["resident_hits"] += 1
                 entry.size = None
             else:
-                gate = self._loading.setdefault(component, threading.Lock())
+                gate = self._hold_gate(component)
         if entry is not None:
             # Residency measures entries under its own lock (``activate``),
             # so it is never entered while holding the cache lock.
             self.residency.touch(component.key)
             return entry.payload
-        with gate:
+        try:
+            with gate.lock:
+                return self._load(component, load, modules, measure)
+        finally:
+            self._release_gate(component, gate)
+
+    def _load(
+        self, component: Component, load: Callable[[], T],
+        modules: Callable[[Any], tuple[torch.nn.Module, ...]], measure: Callable[[Any], int] | None,
+    ) -> T:
+        """Load ``component`` holding its gate, unless a load before it did."""
+        with self._lock:
+            entry = self._entries.get(component)
+            if entry is not None:
+                return entry.payload
+        payload = self.host.take(component, component.device, keep_copy=component.immutable)
+        if payload is None:
+            if torch.device(component.device).type == "cuda":
+                # Before any model's first CUDA work, whichever part loads first.
+                accel.tune_backends()
+            started = time.perf_counter()
+            # Every model part's load is timed the same way, by owner and role.
+            with PERFORMANCE.measure(
+                "model_load", f"{component.owner}:{component.role}",
+                model=component.assets[0].name if component.assets else None,
+            ):
+                payload = load()
             with self._lock:
-                entry = self._entries.get(component)
-                if entry is not None:
-                    return entry.payload
-            payload = self.host.take(component, component.device, keep_copy=component.immutable)
-            if payload is None:
-                started = time.perf_counter()
-                # Every model part's load is timed the same way, by owner and role.
-                with PERFORMANCE.measure(
-                    "model_load", f"{component.owner}:{component.role}",
-                    model=component.assets[0].name if component.assets else None,
-                ):
-                    payload = load()
-                with self._lock:
-                    self._counters["loads"] += 1
-                    self._counters["load_seconds_total"] += time.perf_counter() - started
-                self._reserve_host_memory(component, modules(payload))
-            else:
-                with self._lock:
-                    self._counters["host_restores"] += 1
+                self._counters["loads"] += 1
+                self._counters["load_seconds_total"] += time.perf_counter() - started
+            self._reserve_host_memory(component, modules(payload))
+        else:
             with self._lock:
-                self._entries[component] = _Entry(payload, modules, measure)
-                self._loading.pop(component, None)
-            self._register(component)
-            return payload
+                self._counters["host_restores"] += 1
+        with self._lock:
+            self._entries[component] = _Entry(payload, modules, measure)
+        self._register(component)
+        return payload
+
+    def _hold_gate(self, component: Component) -> _Gate:
+        """``component``'s load gate, held until :meth:`_release_gate`;
+        call it under the cache lock."""
+        gate = self._loading.setdefault(component, _Gate())
+        gate.holders += 1
+        return gate
+
+    def _release_gate(self, component: Component, gate: _Gate) -> None:
+        """Let go of a gate; the last holder removes it, whether its load
+        succeeded, failed or found nothing to do."""
+        with self._lock:
+            gate.holders -= 1
+            if gate.holders == 0 and self._loading.get(component) is gate:
+                del self._loading[component]
 
     def mark(self) -> int:
         """A point to ask :meth:`used_since` about."""
@@ -238,18 +274,19 @@ class ComponentCache:
             if size is None or size > free_bytes:
                 continue
             with self._lock:
-                entry = self._entries.get(component)
-                gate = self._loading.setdefault(component, threading.Lock())
-            if entry is not None:
-                continue
-            with gate:
-                payload = self.host.take(component, component.device, keep_copy=component.immutable)
-                if payload is None:
+                if component in self._entries:
                     continue
-                with self._lock:
-                    self._entries[component] = _Entry(payload, *self._handling.get(component, (payload_modules, None)))
-                    self._loading.pop(component, None)
-                self._register(component)
+                gate = self._hold_gate(component)
+            try:
+                with gate.lock:
+                    payload = self.host.take(component, component.device, keep_copy=component.immutable)
+                    if payload is None:
+                        continue
+                    with self._lock:
+                        self._entries[component] = _Entry(payload, *self._handling.get(component, (payload_modules, None)))
+                    self._register(component)
+            finally:
+                self._release_gate(component, gate)
             free_bytes -= size
             restored.append(component)
         return restored

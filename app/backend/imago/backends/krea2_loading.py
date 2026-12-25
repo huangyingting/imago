@@ -98,8 +98,6 @@ def load_vae(path: str | Path, device="cuda", dtype=torch.bfloat16) -> WanVAE:
         model = WanVAE(dim=dim, z_dim=16, dim_mult=(1, 2, 4, 4), num_res_blocks=2,
                        attn_scales=(), temperal_downsample=(False, True, True),
                        image_channels=image_channels, conv_out_channels=conv_out_channels)
-    if device != "cpu":
-        accel.tune_backends()
     vae = _load_into(model, sd, dtype, device)
     if device != "cpu":
         # Compiled, the decoder runs 1.55x faster at 2048² (0.229 -> 0.148 s on
