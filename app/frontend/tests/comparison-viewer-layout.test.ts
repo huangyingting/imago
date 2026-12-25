@@ -1,11 +1,19 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 
 import {
   calculateComparisonViewerLayout,
   type ComparisonViewerLayout,
 } from "../src/lib/comparisonViewer";
+
+function loadStylesheet(entryPath: string): string {
+  const absolute = resolve(entryPath);
+  const raw = readFileSync(absolute, "utf8");
+  return raw.replace(/@import\s+["']([^"']+)["']\s*;/g, (_, specifier: string) =>
+    loadStylesheet(resolve(dirname(absolute), specifier)),
+  );
+}
 
 function occupied(layout: ComparisonViewerLayout): string[] {
   const cells: string[] = [];
@@ -31,10 +39,7 @@ function occupied(layout: ComparisonViewerLayout): string[] {
 
 describe("comparison viewer layout", () => {
   it("pins the full source image inside its media box without cropping", () => {
-    const styles = readFileSync(
-      resolve("frontend/src/styles.css"),
-      "utf8",
-    );
+    const styles = loadStylesheet("frontend/src/styles.css");
     const rule = styles.match(
       /\.comparison-image-viewer__media img\s*\{([^}]+)\}/,
     )?.[1];
@@ -56,10 +61,7 @@ describe("comparison viewer layout", () => {
   });
 
   it("keeps checks beside controls while image-overlay prompts scroll", () => {
-    const styles = readFileSync(
-      resolve("frontend/src/styles.css"),
-      "utf8",
-    );
+    const styles = loadStylesheet("frontend/src/styles.css");
     const sectionRule = styles.match(
       /\.comparison-image-viewer > section\s*\{([^}]+)\}/,
     )?.[1];
@@ -118,10 +120,7 @@ describe("comparison viewer layout", () => {
   });
 
   it("centers seamless image tiles without gutters", () => {
-    const styles = readFileSync(
-      resolve("frontend/src/styles.css"),
-      "utf8",
-    );
+    const styles = loadStylesheet("frontend/src/styles.css");
     const stageRule = styles.match(
       /\.comparison-image-viewer__stage\s*\{([^}]+)\}/,
     )?.[1];

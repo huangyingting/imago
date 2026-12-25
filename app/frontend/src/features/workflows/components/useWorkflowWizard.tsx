@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { useI18n } from "../../../i18n";
 import { api, errorMessage, exactSeed } from "../../../lib/api";
+import { STORAGE_KEYS } from "../../../lib/storageKeys";
 import type {
   IdentityReference,
   ImageQualityReport,
@@ -39,7 +40,7 @@ import { readStored, writeStored } from "../../../lib/storage";
 
 export type WizardStep = 1 | 2 | 3;
 
-const FAVORITE_TEMPLATES_KEY = "imago-studio:favorite-templates";
+const FAVORITE_TEMPLATES_KEY = STORAGE_KEYS.favoriteTemplates;
 
 function readFavoriteTemplates(): string[] {
   const raw = readStored(FAVORITE_TEMPLATES_KEY);

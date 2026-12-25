@@ -82,6 +82,7 @@ interface CompareViewProps {
   onNotify: (input: NotificationInput) => void;
   focus?: ComparisonFocus | null;
   onFocusHandled?: (token: number) => void;
+  onSelectedRunChange?: (runId: string | null) => void;
   queueOpen?: boolean;
   onCloseQueue?: () => void;
 }
@@ -89,6 +90,7 @@ function CompareViewComponent({
   onNotify,
   focus,
   onFocusHandled,
+  onSelectedRunChange,
   queueOpen = false,
   onCloseQueue,
 }: CompareViewProps) {
@@ -99,6 +101,10 @@ function CompareViewComponent({
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const [initialSelectedRunId] = useState(readStoredComparisonId);
   const selectedRunIdRef = useRef<string | null>(initialSelectedRunId);
+
+  useEffect(() => {
+    onSelectedRunChange?.(selectedRunId);
+  }, [onSelectedRunChange, selectedRunId]);
   const [run, setRun] = useState<ComparisonRun | null>(null);
   const [detailRefreshVersion, setDetailRefreshVersion] = useState(0);
   const [preview, setPreview] = useState<ComparisonPlan | null>(null);

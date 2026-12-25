@@ -2504,7 +2504,10 @@ describe("CompareView", () => {
       imageDialog?.querySelector('[aria-label="Previous group"]')
         ?.parentElement?.classList.contains("comparison-image-viewer__paging"),
     ).toBe(true);
-    expect(imageDialog?.querySelectorAll("button")).toHaveLength(8);
+    expect(imageDialog?.querySelectorAll("button")).toHaveLength(11);
+    expect(
+      imageDialog?.querySelector(".comparison-image-viewer__zoom-hud")?.textContent,
+    ).toContain("100%");
     expect(
       imageDialog?.querySelector<HTMLButtonElement>(
         '[aria-label="Previous group"]',
