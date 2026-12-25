@@ -13,7 +13,7 @@ from hashlib import blake2b
 from pathlib import Path
 from typing import Any, Callable, Collection, Iterator, Mapping
 
-from PIL import Image, ImageOps
+from PIL import Image
 
 from .limits import ID_PATTERN
 from .image_description import CONTENT_TYPES_BY_FORMAT, decode_upload, open_image
