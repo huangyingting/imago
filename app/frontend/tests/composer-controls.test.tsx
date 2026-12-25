@@ -2958,7 +2958,13 @@ describe("Composer layout", () => {
     const topbar = harness.container.querySelector(".composer__topbar");
     const canvas = harness.container.querySelector(".composer__canvas");
     const dock = harness.container.querySelector(".composer__dock");
+    const rail = harness.container.querySelector(".composer__rail");
     const coreBar = harness.container.querySelector(".composer__core-bar");
+    const inspectorHeading = harness.container.querySelector(".inspector-heading");
+    const inspectorTabsBar = harness.container.querySelector(".inspector-tabs-bar");
+    const summaryStrip = harness.container.querySelector<HTMLButtonElement>(
+      ".composer__summary-strip",
+    );
     const recipe = harness.container.querySelector(".recipe-bar");
     const recipePicker = harness.container.querySelector(".recipe-bar__picker");
     const recipeSelect = harness.container.querySelector("#generation-recipe");
@@ -2985,10 +2991,13 @@ describe("Composer layout", () => {
     expect(recipePicker?.contains(recipeSelect)).toBe(true);
     expect(recipeMenu?.parentElement).toBe(recipePicker);
     expect(dock?.parentElement).toBe(canvas);
-    expect(coreBar?.parentElement).toBe(dock);
-    expect(coreBar?.previousElementSibling).toBe(prompt?.closest(".field"));
+    expect(dock?.contains(prompt)).toBe(true);
+    expect(coreBar?.parentElement).toBe(rail);
+    expect(coreBar?.previousElementSibling).toBe(inspectorHeading);
+    expect(inspectorTabsBar?.previousElementSibling).toBe(coreBar);
+    expect(summaryStrip?.parentElement).toBe(dock);
     expect(action?.parentElement).toBe(dock);
-    expect(action?.previousElementSibling).toBe(coreBar);
+    expect(action?.previousElementSibling).toBe(summaryStrip);
     expect(primaryActions?.parentElement).toBe(
       harness.container.querySelector(".composer__submit"),
     );
@@ -2999,10 +3008,11 @@ describe("Composer layout", () => {
     expect(action?.contains(generate)).toBe(true);
     expect(generate?.getAttribute("type")).toBe("submit");
 
-    // Toggling Parameters expands and collapses the parameter workspace.
+    // Toggling Parameters expands the right-side inspector and hides the collapsed summary chip.
     await harness.act(() => inspectorToggle?.click());
     expect(composer?.getAttribute("data-inspector-open")).toBe("true");
     expect(inspectorToggle?.getAttribute("aria-expanded")).toBe("true");
+    expect(harness.container.querySelector(".composer__summary-strip")).toBeNull();
 
     // Parameter tabs switch cleanly between Sampling, Style, and Enhance groups.
     const tabs = [
