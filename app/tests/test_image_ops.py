@@ -338,3 +338,15 @@ def test_lanczos_resizes_a_single_channel_alpha_plane():
     out = image_ops.resize_bhwc(alpha, "lanczos", 32, 24)
     assert out.shape == (1, 24, 32, 1)
     assert torch.allclose(out, torch.full_like(out, 128 / 255), atol=1 / 255)
+
+
+def test_lanczos_runs_one_float32_kernel_for_every_device_and_dtype():
+    generator = torch.Generator().manual_seed(2)
+    image = torch.rand(2, 3, 37, 52, generator=generator)
+    resized = image_ops.resize_lanczos_bchw(image, 101, 64)
+    # No 8-bit rounding on the CPU any more.
+    assert not torch.equal(resized, (resized * 255).round() / 255)
+    # Half inputs sum their taps in float32 and round once at the end.
+    half = image.to(torch.bfloat16)
+    expected = image_ops.resize_lanczos_bchw(half.float(), 101, 64).to(torch.bfloat16)
+    assert torch.equal(image_ops.resize_lanczos_bchw(half, 101, 64), expected)

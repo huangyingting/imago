@@ -5,7 +5,6 @@ from __future__ import annotations
 import base64
 import binascii
 import hashlib
-from concurrent.futures import ThreadPoolExecutor
 import io
 import math
 from typing import Callable
@@ -114,11 +113,12 @@ def _resize_lanczos_tensor(
     width: int,
     height: int,
 ) -> Tensor:
-    """Separable float32 Lanczos-3 resize on GPU (or tensor) without uint8 loss."""
+    """Separable Lanczos-3 resize, summing the taps in float32 whatever the
+    input dtype, without 8-bit rounding."""
     batch, channels, in_h, in_w = samples.shape
     if in_h == height and in_w == width:
         return samples
-    out = samples.float() if samples.dtype not in (torch.float32, torch.float16, torch.bfloat16) else samples
+    out = samples.float()
     if in_w != width:
         idx, wt = _lanczos_weights(in_w, width, out.device, out.dtype)
         resized = torch.empty(
@@ -155,33 +155,11 @@ def resize_lanczos_bchw(
     width: int,
     height: int,
 ) -> Tensor:
-    """Lanczos-3 resize operating on BCHW tensors (CUDA fast path, PIL on CPU)."""
+    """Lanczos-3 resize of BCHW tensors. CPU and GPU run the same float32
+    kernel, so a result does not depend on where it was computed."""
     if samples.shape[-2] == height and samples.shape[-1] == width:
         return samples
-    if samples.is_cuda:
-        return _resize_lanczos_tensor(samples, width, height)
-
-    def resize_one(image: Tensor) -> Tensor:
-        array = to_uint8(image.movedim(0, -1).cpu().float().numpy())
-        # PIL has no (H, W, 1) mode: single-channel planes (alpha) go through "L".
-        single = array.shape[-1] == 1
-        resized = np.array(Image.fromarray(array[..., 0] if single else array).resize(
-            (width, height),
-            resample=Image.Resampling.LANCZOS,
-        ))
-        if single:
-            resized = resized[..., None]
-        return torch.from_numpy(
-            resized.astype(np.float32) / 255.0
-        ).movedim(-1, 0)
-
-    if len(samples) == 1:
-        images = [resize_one(samples[0])]
-    else:
-        with ThreadPoolExecutor(max_workers=min(len(samples), 4)) as pool:
-            images = list(pool.map(resize_one, samples))
-    result = torch.stack(images)
-    return result.to(samples.device, samples.dtype)
+    return _resize_lanczos_tensor(samples, width, height)
 
 
 def resize_bchw(
