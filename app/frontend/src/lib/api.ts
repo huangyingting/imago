@@ -40,6 +40,7 @@ import type {
   RegionSegmentRequest,
   RegionSegmentResponse,
   ServiceStatus,
+  SaveWorkflowTemplatePreviewRequest,
   SubmitEditTurnRequest,
   SubmitEditTurnResponse,
   WorkflowReferencesFromImagesRequest,
@@ -727,6 +728,32 @@ export const api = {
   ): Promise<void> {
     await requestJson<undefined>(
       `/v1/workflow-templates/${encodeURIComponent(id)}`,
+      { method: "DELETE", signal },
+    );
+  },
+
+  saveWorkflowTemplatePreview(
+    id: string,
+    payload: SaveWorkflowTemplatePreviewRequest,
+    signal?: AbortSignal,
+  ): Promise<WorkflowTemplateResponse> {
+    return requestJson(
+      `/v1/workflow-templates/${encodeURIComponent(id)}/preview`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: serializeExactJson(payload),
+        signal,
+      },
+    );
+  },
+
+  deleteWorkflowTemplatePreview(
+    id: string,
+    signal?: AbortSignal,
+  ): Promise<WorkflowTemplateResponse> {
+    return requestJson(
+      `/v1/workflow-templates/${encodeURIComponent(id)}/preview`,
       { method: "DELETE", signal },
     );
   },

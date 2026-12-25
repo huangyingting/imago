@@ -47,6 +47,7 @@ export function TemplateStep({ wizard }: { wizard: WorkflowWizardState }) {
     t,
     categoryFilter,
     setCategoryFilter,
+    favoriteCount,
     searchQuery,
     setSearchQuery,
     handleImportTemplateFile,
@@ -63,9 +64,21 @@ export function TemplateStep({ wizard }: { wizard: WorkflowWizardState }) {
           role="tablist"
           aria-label={t("Template categories")}
         >
-          {[{ id: "all" as const, label: t("All templates") }, ...categories.map((cat) => ({
-            id: cat.id, label: serviceLabel(cat.label, locale, t),
-          }))].map((cat) => (
+          {[
+            { id: "all" as const, label: t("All templates") },
+            ...(favoriteCount > 0 || categoryFilter === "favorites"
+              ? [
+                  {
+                    id: "favorites" as const,
+                    label: t("Favorites ({count})", { count: favoriteCount }),
+                  },
+                ]
+              : []),
+            ...categories.map((cat) => ({
+              id: cat.id,
+              label: serviceLabel(cat.label, locale, t),
+            })),
+          ].map((cat) => (
             <button
               key={cat.id}
               type="button"

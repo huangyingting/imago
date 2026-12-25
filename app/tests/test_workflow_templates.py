@@ -1278,3 +1278,123 @@ def test_builtin_template_previews_assets_http_and_capability_routing(tmp_path: 
             )
         assert exc_info.value.code == 404
 
+
+def test_custom_workflow_template_preview_save_serve_preserve_and_delete(tmp_path: Path):
+    cfg = _base_config(tmp_path)
+    source_out = Path(cfg.output_dir)
+    job_out = Path(cfg.job_output_dir)
+    state_dir = tmp_path / "state"
+    source_out.mkdir(parents=True)
+    job_out.mkdir(parents=True)
+    state_dir.mkdir(parents=True)
+
+    # Create 2 catalog images to act as run outputs
+    img1_path = job_out / "preview_out_1.png"
+    img2_path = job_out / "preview_out_2.png"
+    img1_path.write_bytes(_png_bytes((960, 1200), (40, 120, 210)))
+    img2_path.write_bytes(_png_bytes((960, 1200), (210, 90, 60)))
+
+    catalog = ImageCatalog(source_out, state_dir, job_out)
+    catalog.reconcile()
+    rec1 = catalog.resolve_output_path(str(img1_path))
+    rec2 = catalog.resolve_output_path(str(img2_path))
+    assert rec1 is not None and rec2 is not None
+
+    status = RuntimeStatus("serve")
+    queue = SubmittedJobQueue(state_dir / "submitted-jobs.sqlite3")
+
+    with HttpApiServer(
+        "127.0.0.1",
+        0,
+        catalog,
+        status,
+        submitted_jobs=queue,
+        job_config=cfg,
+        backfill_thumbnails=False,
+    ) as api:
+        host, port = api.address
+        base = f"http://{host}:{port}"
+
+        # Built-in template preview mutation is rejected with 409
+        code, _ = _http_json(
+            f"{base}/v1/workflow-templates/wedding-portrait-set/preview",
+            method="POST",
+            payload={"kind": "single", "after_image_id": rec1.image_id},
+        )
+        assert code == 409
+
+        # Create a custom template
+        code, created = _http_json(
+            f"{base}/v1/workflow-templates",
+            method="POST",
+            payload={
+                "name": "Custom Visual Pack",
+                "category": "portrait-set",
+                "execution_mode": "fanout",
+                "required_reference_mode": "instruction",
+                "slots": [{"key": "subject", "label": "Subject", "role": "source", "required": True}],
+                "shots": [
+                    {"id": "s1", "label": "Look 1", "prompt": "Editorial portrait of {{subject}}."},
+                    {"id": "s2", "label": "Look 2", "prompt": "Outdoor portrait of {{subject}}."},
+                ],
+            },
+        )
+        assert code == 201
+        tpl_id = created["template"]["id"]
+        assert created["template"].get("preview") is None
+
+        # Save a multi-shot preview from the two catalog images
+        code, saved = _http_json(
+            f"{base}/v1/workflow-templates/{tpl_id}/preview",
+            method="POST",
+            payload={
+                "kind": "multi_shot",
+                "image_ids": [rec1.image_id, rec2.image_id],
+                "labels": ["Look 1", "Look 2"],
+            },
+        )
+        assert code == 200, saved
+        preview = saved["template"]["preview"]
+        assert preview["kind"] == "multi_shot"
+        assert preview["aspect_ratio"] == "4:5"
+        assert len(preview["frames"]) == 2
+        first_file = preview["frames"][0]["file"]
+
+        # Generated WebP preview is served via GET .../previews/{file} and resized <= 480px
+        with urlopen(f"{base}/v1/workflow-templates/{tpl_id}/previews/{first_file}", timeout=10) as resp:
+            assert resp.status == 200
+            assert resp.headers.get("Content-Type") == "image/webp"
+            raw_webp = resp.read()
+        with Image.open(io.BytesIO(raw_webp)) as thumb:
+            assert max(thumb.size) == 480
+
+        # Updating template text fields via PUT preserves the saved preview
+        code, updated = _http_json(
+            f"{base}/v1/workflow-templates/{tpl_id}",
+            method="PUT",
+            payload={
+                "name": "Custom Visual Pack v2",
+                "category": "portrait-set",
+                "execution_mode": "fanout",
+                "required_reference_mode": "instruction",
+                "slots": [{"key": "subject", "label": "Subject", "role": "source", "required": True}],
+                "shots": [
+                    {"id": "s1", "label": "Look 1", "prompt": "Editorial portrait of {{subject}}."},
+                    {"id": "s2", "label": "Look 2", "prompt": "Outdoor portrait of {{subject}}."},
+                ],
+            },
+        )
+        assert code == 200, updated
+        assert updated["template"]["preview"]["frames"][0]["file"] == first_file
+
+        # Deleting the preview clears metadata and removes the WebP file
+        code, cleared = _http_json(
+            f"{base}/v1/workflow-templates/{tpl_id}/preview",
+            method="DELETE",
+        )
+        assert code == 200, cleared
+        assert cleared["template"].get("preview") is None
+        with pytest.raises(HTTPError) as exc_info:
+            urlopen(f"{base}/v1/workflow-templates/{tpl_id}/previews/{first_file}", timeout=10)
+        assert exc_info.value.code == 404
+

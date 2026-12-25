@@ -454,4 +454,46 @@ describe("EditView conversational editing", () => {
 
     harness.unmount();
   });
+
+  it("shows Masked badge on masked turns, opens Paint mask modal, and hands off active result to Workflows", async () => {
+    const initial = makeSession({
+      turns: [
+        {
+          ...makeSession().turns![0],
+          mask_reference_id: "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        },
+      ],
+    });
+    vi.spyOn(api, "defaults").mockResolvedValue(makeDefaults());
+    vi.spyOn(api, "workflowTemplates").mockRejectedValue(new Error("optional"));
+    vi.spyOn(api, "editSessions").mockResolvedValue({ sessions: [initial] });
+    vi.spyOn(api, "editSession").mockResolvedValue({ session: initial });
+
+    const onSendToWorkflow = vi.fn();
+    const harness = render(
+      <EditView
+        jobsVersion={0}
+        launch={null}
+        onLaunchHandled={() => {}}
+        onOpenGallery={() => {}}
+        onSendToWorkflow={onSendToWorkflow}
+        onNotify={() => {}}
+      />,
+    );
+
+    await harness.act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(harness.container.textContent).toContain("Masked");
+    expect(findButton(harness.container, "Paint mask")).toBeDefined();
+
+    await harness.act(() => {
+      findButton(harness.container, "Use in Template").click();
+    });
+    expect(onSendToWorkflow).toHaveBeenCalledWith(["img-t1"]);
+
+    harness.unmount();
+  });
 });

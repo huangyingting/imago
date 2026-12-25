@@ -1,4 +1,4 @@
-import { AlertCircle, ArrowRight, Copy, Download, Pencil, Sparkles, Trash2 } from "lucide-react";
+import { AlertCircle, ArrowRight, Copy, Download, Pencil, Sparkles, Star, Trash2 } from "lucide-react";
 
 import { serviceLabel, useI18n, type Translate } from "../../../i18n";
 import type { ModelBackend, WorkflowTemplate } from "../../../types/api";
@@ -26,6 +26,8 @@ export function TemplateCard({
   modelBackends,
   busy,
   confirmingDelete,
+  isFavorite = false,
+  onToggleFavorite,
   onUse,
   onExport,
   onDuplicate,
@@ -39,6 +41,8 @@ export function TemplateCard({
   /** A staged import is loading; templates cannot be used meanwhile. */
   busy: boolean;
   confirmingDelete: boolean;
+  isFavorite?: boolean;
+  onToggleFavorite?: () => void;
   onUse: () => void;
   onExport: () => void;
   onDuplicate: () => void;
@@ -76,6 +80,22 @@ export function TemplateCard({
           <span className="workflow-badge workflow-badge--custom">
             {t("Custom")}
           </span>
+        )}
+        {onToggleFavorite && (
+          <button
+            type="button"
+            className={`icon-button workflow-card__favorite ${isFavorite ? "is-active" : ""}`}
+            aria-pressed={isFavorite}
+            aria-label={isFavorite ? t("Unpin template") : t("Pin template")}
+            title={isFavorite ? t("Unpin template") : t("Pin template")}
+            onClick={onToggleFavorite}
+          >
+            <Star
+              size={14}
+              fill={isFavorite ? "currentColor" : "none"}
+              aria-hidden="true"
+            />
+          </button>
         )}
       </div>
 
