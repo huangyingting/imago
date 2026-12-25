@@ -62,6 +62,16 @@ jobs:
       - name: Typecheck and build Studio
         working-directory: app
         run: npm run build
+      # The release ships the committed build in app/backend/imago/web, so it
+      # must be exactly what the committed frontend source builds.
+      - name: Require the committed Studio build to match its source
+        run: |
+          changes="$(git status --porcelain --untracked-files=all -- app/backend/imago/web)"
+          if [ -n "$changes" ]; then
+            echo "::error::app/backend/imago/web is not the build of app/frontend; run npm run build in app and commit the result."
+            printf '%s\n' "$changes"
+            exit 1
+          fi
 
   infrastructure:
     runs-on: ubuntu-latest
