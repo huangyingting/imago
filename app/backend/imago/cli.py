@@ -40,6 +40,7 @@ from .deployment import DEPLOYMENT_JOURNAL_ENV, deployment_transaction_abandoned
 from .http_api import HttpApiServer
 from .image_catalog import ImageCatalog
 from .runtime_status import RuntimeStatus
+from .store_check import check_stores
 from .mcp_server import McpHttpServer, loopback_http_url
 from .profiles import DEFAULT_PROFILE, get_profile, latest_revision, profile_names, resolve_profile
 from .recipes import RecipeStore, InvalidRecipeRequest
@@ -571,6 +572,21 @@ def _check_source_drained(args: argparse.Namespace) -> int:
     return 0
 
 
+def _check_stores(args: argparse.Namespace) -> int:
+    """Check, without writing, that this release opens every store in the
+    configured state directory; the installer runs it before stopping the
+    service it replaces."""
+    state_dir = Path(args.state_dir).expanduser().resolve()
+    problems = check_stores(state_dir)
+    if problems:
+        raise SystemExit(
+            "this release cannot open these stores:\n"
+            + "\n".join(f"  {problem}" for problem in problems)
+        )
+    print(f"stores in {state_dir} are compatible")
+    return 0
+
+
 def _show_effective_config(args: argparse.Namespace) -> int:
     """Print the merged configuration after the checks a run would apply."""
     cfg = config_from_args(args)
@@ -630,6 +646,8 @@ def main(argv: list[str] | None = None) -> int:
         return _show_effective_config(args)
     if args.check_source_drained:
         return _check_source_drained(args)
+    if args.check_stores:
+        return _check_stores(args)
     _configure_logging(args.log_level, args.verbose, args.log_file)
     mode = _resolve_input_mode(args)
     source_spec = _source_spec(args) if mode == "source" else None

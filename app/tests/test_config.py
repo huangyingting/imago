@@ -921,6 +921,34 @@ def test_effective_config_uses_semantic_model_names(tmp_path, capsys):
     assert "\nclip = " not in rendered
 
 
+def test_check_stores_exits_non_zero_naming_each_store(tmp_path, capsys):
+    import sqlite3
+
+    from imago.jobs import JOB_REQUEST_SCHEMA_VERSION, SubmittedJobQueue
+
+    state = tmp_path / "state"
+    file = tmp_path / "imago.toml"
+    _write_config(file, f'state-dir = "{state}"\nmedia-dir = "{tmp_path / "media"}"\n')
+    assert main(["--config", str(file), "--check-stores"]) == 0
+    SubmittedJobQueue(state).close()
+    assert main(["--config", str(file), "--check-stores"]) == 0
+    assert f"stores in {state} are compatible" in capsys.readouterr().out
+
+    database = state / ".imago-submitted-job-queue.sqlite3"
+    db = sqlite3.connect(database)
+    with db:
+        db.execute(
+            "INSERT INTO submitted_jobs(job_id, request_json, state, created_at) VALUES (?, ?, 'queued', 0)",
+            ("a" * 32, json.dumps({"schema_version": 1})),
+        )
+    db.close()
+    with pytest.raises(SystemExit) as raised:
+        main(["--config", str(file), "--check-stores"])
+    message = str(raised.value.code)
+    assert f"submitted job queue {database}" in message
+    assert f"1 job request at version 1, expected {JOB_REQUEST_SCHEMA_VERSION}" in message
+
+
 def test_check_source_drained_combines_the_service_and_its_index(
     tmp_path, monkeypatch, capsys,
 ):

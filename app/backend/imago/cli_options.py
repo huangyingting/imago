@@ -681,6 +681,12 @@ def build_parser() -> argparse.ArgumentParser:
              "or unindexed work as JSON {\"empty\": bool, \"instance_id\": str} and exit",
     )
     action.add_argument(
+        "--check-stores",
+        action="store_true",
+        help="check, without writing, that this release can open every store in "
+             "the configured state-dir; exit non-zero naming each one it cannot",
+    )
+    action.add_argument(
         "--apply-profile",
         metavar="NAME",
         help="atomically apply the latest profile revision to --config and exit",

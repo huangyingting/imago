@@ -428,6 +428,9 @@ class SourceQueue:
 
     # Bump this for every table or index change so incompatible state is rejected.
     _SCHEMA_VERSION = 8
+    #: The tables an index holds; an unversioned database with any of them
+    #: is development state, not a new index.
+    APPLICATION_TABLES = frozenset({"source_files", "source_prompts", "source_prompt_completions"})
     _TAIL_BYTES = 4096
     _OOM_RETRY_DELAYS = (60, 120, 240)
     _INSERT_BATCH = 1000
@@ -503,11 +506,7 @@ class SourceQueue:
                 "SELECT name FROM sqlite_master WHERE type = 'table'"
             )
         }
-        application_tables = tables & {
-            "source_files",
-            "source_prompts",
-            "source_prompt_completions",
-        }
+        application_tables = tables & self.APPLICATION_TABLES
         if version == 0 and application_tables:
             raise SourceQueueSchemaError(
                 f"unversioned source queue schema in {self.path}; "

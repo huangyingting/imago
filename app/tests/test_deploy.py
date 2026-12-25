@@ -273,6 +273,8 @@ def test_upgrade_stages_before_stop_and_switches_current_atomically():
     daemon_reload = install_flow.index("systemctl daemon-reload", unit_install)
 
     assert stage < source_copy < sync < validate < marker
+    store_check = install_flow.index('check_release_stores "${STAGED_RELEASE}"')
+    assert validate < store_check < marker
     assert marker < stop < queue_backup < unit_install < daemon_reload
     assert daemon_reload < release_flush < snapshot_flush
     assert snapshot_flush < link < atomic_move < app_home_flush
@@ -280,6 +282,19 @@ def test_upgrade_stages_before_stop_and_switches_current_atomically():
     assert 'STAGED_RELEASE="${RELEASE_A}"' in script
     assert 'clear_fixed_tree "${STAGED_RELEASE}"' in script
     assert 'clear_fixed_tree "${RELEASES_DIR}"' not in script
+
+
+def test_the_staged_release_checks_the_stores_as_the_service_account():
+    script = INSTALLER.read_text()
+    check = script[
+        script.index("check_release_stores() {") :
+        script.index("require_model_root_access() {")
+    ]
+    assert 'runuser -u "${SERVICE_USER}"' in check
+    assert '"${runtime_home}/.venv/bin/imago"' in check
+    assert '--config "${CONFIG_PATH}"' in check
+    assert "--check-stores" in check
+    assert "fail " in check
 
 
 def test_marker_transitions_are_atomic_phase_pid_records_and_clear_safely(

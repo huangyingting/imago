@@ -490,6 +490,24 @@ validate_release_config() {
     load_effective_paths "${runtime_home}"
 }
 
+# Fails unless RUNTIME_HOME's release can open every store in the configured
+# state directory. The check only reads, so it runs beside the service before
+# the drain, which can take up to 45 minutes, rather than at the new start.
+check_release_stores() {
+    local runtime_home="$1"
+
+    if ! (
+        cd "${APP_HOME}"
+        runuser -u "${SERVICE_USER}" -- env \
+            HOME="${APP_HOME}" \
+            "${runtime_home}/.venv/bin/imago" \
+            --config "${CONFIG_PATH}" \
+            --check-stores
+    ); then
+        fail "The staged release cannot open the stores in ${UNIT_STATE_DIR}; reset the job queues for the new stored format, then re-run the installer."
+    fi
+}
+
 require_model_root_access() {
     [[ -d "${UNIT_MODEL_ROOT}" ]] || fail \
         "Configured model root does not exist: ${UNIT_MODEL_ROOT}"
@@ -1132,6 +1150,7 @@ if [[ ! -e "${CONFIG_PATH}" ]]; then
 fi
 secure_shared_config
 validate_release_config "${STAGED_RELEASE}"
+check_release_stores "${STAGED_RELEASE}"
 
 publish_deploy_marker drain
 

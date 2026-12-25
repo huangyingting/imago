@@ -1249,6 +1249,7 @@ The public CLI has generation, inspection, and profile-management forms:
 | `imago --show-profile NAME` | Inspect a packaged profile and its Identity Edit layer |
 | `imago --config FILE --show-effective-config` | Print the fully resolved TOML |
 | `imago --config FILE --check-source-drained` | Print `{"empty": bool, "instance_id": str}` for the running source service: empty when it has no pending, queued, running, or unindexed work; exits non-zero when it cannot tell. Installed nodes run it as `/usr/local/libexec/imago-service --check-source-drained` |
+| `imago --config FILE --check-stores` | Check, without writing, that this release can open every versioned store in `state-dir` (source index, job databases and the runs they hold, recipes, templates, favorites, theme and idle state); exits non-zero naming each store and its version. The installer runs it from the staged release before it stops the service |
 | `imago --config FILE --apply-profile NAME` | Apply or switch to the latest named profile |
 
 Generation always requires `--config FILE`; only recipe generation does not.
@@ -2143,6 +2144,8 @@ stored format changes, operators reset the job queues instead — export queued
 and running jobs, retire the job databases (dropping completed jobs and
 comparison runs), install the new release, and resubmit the exported jobs
 through `POST /v1/jobs` so the current schema and configuration apply. The
+installer refuses, before it drains the running service, a release that
+cannot open a store (`imago --check-stores`), so the reset comes first. The
 source index is not part of that reset because it records which prompt-file
 lines have already rendered.
 
