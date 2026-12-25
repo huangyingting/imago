@@ -213,10 +213,9 @@ class Krea2Pipeline(ComponentRuntime):
 
     def _load_dit(self) -> tuple[SingleStreamDiT, dict[str, Tensor]]:
         dit = krea2_loading.load_dit(
-            self.models.dit_model_name,
+            self.components["dit"].assets[0],
             self.device,
             self.dtype,
-            self.models.model_root,
             self.models.fp8_backend,
             self.models.int8_backend,
         )
@@ -262,22 +261,17 @@ class Krea2Pipeline(ComponentRuntime):
 
     @model_part
     def vae(self) -> WanVAE:
-        return krea2_loading.load_vae(
-            self.models.vae_name, self.device, self.dtype, self.models.model_root
-        )
+        return krea2_loading.load_vae(self.components["vae"].assets[0], self.device, self.dtype)
 
     def _load_decode_vae(self) -> WanVAE:
-        return krea2_loading.load_vae(
-            self.models.decode_vae_name, self.device, self.dtype, self.models.model_root,
-        )
+        return krea2_loading.load_vae(self.components["decode_vae"].assets[0], self.device, self.dtype)
 
     @model_part
     def text_encoder(self):
         return krea2_loading.load_text_encoder(
-            self.models.text_encoder_model_name,
+            self.components["text_encoder"].assets[0],
             self.device,
             self.dtype,
-            self.models.model_root,
             self.models.fp8_backend,
             self.models.int8_backend,
         )
