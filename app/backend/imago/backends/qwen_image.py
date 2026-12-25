@@ -302,10 +302,7 @@ class QwenImageRuntime(ComponentRuntime):
         accel.tune_backends()
         model.optimize_for_inference(int8_turbo=(self.models.acceleration_mode == "turbo"))
         if torch.device(self.models.device).type == "cuda":
-            for block in model.transformer_blocks:
-                block._compiled_cached = accel.compile_module(
-                    block._forward_cached_impl, dynamic=True
-                )
+            accel.compile_repeated_method(model.transformer_blocks, "_forward_cached_impl", "_compiled_cached")
             accel.compile_repeated_blocks(model.transformer_blocks)
         return model
 
@@ -446,7 +443,7 @@ class QwenImageRuntime(ComponentRuntime):
                 sampling.batch_item(negative, index, batch).to(device=device, dtype=dtype)
                 if negative is not None and guidance.uses_negative else None
             )
-            with prefix_kv_cache() as kv_cache:
+            with prefix_kv_cache() as kv_cache, sampling.step_state(kv_cache):
                 def predict(x_in: Tensor, sigma: Tensor, *, cond: Tensor, slots: Sequence[int], key: str) -> Tensor:
                     return dit(
                         x_in.to(dtype),

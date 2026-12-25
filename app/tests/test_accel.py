@@ -115,3 +115,41 @@ def test_each_compile_and_block_layout_gets_its_own_forward(monkeypatch):
     second = blocks(True)
     accel.compile_repeated_blocks(second)
     assert second[0].forward.__func__.__code__ is not code[0]
+
+
+def test_a_block_forward_copy_keeps_keyword_only_defaults(monkeypatch):
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(accel, "_compile_disabled", lambda: False)
+    monkeypatch.setattr(accel, "compile_module", lambda block: block)
+
+    class Block(torch.nn.Module):
+        def forward(self, x, scale=2, *, shift=1):
+            return x * scale + shift
+
+    blocks = torch.nn.ModuleList([Block()])
+    accel.compile_repeated_blocks(blocks)
+    assert blocks[0].forward.__func__.__code__ is not Block.forward.__code__
+    assert blocks[0](torch.ones(1)).item() == 3
+    assert blocks[0](torch.ones(1), shift=0).item() == 2
+
+
+def test_a_repeated_method_compiles_per_call_and_layout(monkeypatch):
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(accel, "_compile_disabled", lambda: False)
+    monkeypatch.setattr(accel, "compile_module", lambda method: method)
+
+    class Block(torch.nn.Module):
+        def __init__(self, bias):
+            super().__init__()
+            self.linear = torch.nn.Linear(2, 2, bias=bias)
+
+        def step(self, x, *, scale=1.0):
+            return self.linear(x) * scale
+
+    blocks = torch.nn.ModuleList([Block(True), Block(True), Block(False)])
+    accel.compile_repeated_method(blocks, "step", "compiled_step")
+    code = [block.compiled_step.__func__.__code__ for block in blocks]
+    assert code[0] is code[1] and code[0] is not code[2] and code[0] is not Block.step.__code__
+    assert blocks[0].compiled_step.__self__ is blocks[0]
+    x = torch.ones(1, 2)
+    assert torch.equal(blocks[2].compiled_step(x, scale=2.0), blocks[2].step(x, scale=2.0))

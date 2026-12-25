@@ -89,7 +89,8 @@ def load_dit(
 
 def load_vae(path: str | Path, device="cuda", dtype=torch.bfloat16) -> WanVAE:
     logger.info("loading vae %s", path)
-    sd = load_state_dict(path)
+    # A still frame never resamples in time (see ``Resample``).
+    sd = {key: value for key, value in load_state_dict(path).items() if ".time_conv." not in key}
     dim = sd["decoder.head.0.gamma"].shape[0]
     image_channels = sd["encoder.conv1.weight"].shape[1]
     conv_out_channels = sd["decoder.head.2.weight"].shape[0]

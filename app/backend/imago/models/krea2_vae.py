@@ -13,65 +13,31 @@ from einops import rearrange
 from torch import Tensor
 
 
-class CausalConv3d(nn.Conv3d):
-    """Conv3d with causal zero padding along the temporal axis."""
+class CausalConv3d(nn.Conv2d):
+    """A causal 3D convolution applied to one frame.
 
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self._padding = 2 * self.padding[0]
-        self.padding = (0, self.padding[1], self.padding[2])
-        self._weight_2d: Tensor | None = None
-        self._weight_2d_version: int | None = None
+    With full causal temporal padding every earlier frame is zero, so only the
+    kernel's last temporal slice reaches the frame: the layer is that slice as
+    a 2D convolution (a third of the FLOPs for 3-frame kernels). Checkpoints
+    keep their 3D weights and are sliced as they load.
+    """
 
-    def _apply(self, fn, recurse=True):
-        self._weight_2d = None
-        self._weight_2d_version = None
-        return super()._apply(fn, recurse=recurse)
+    def __init__(self, in_channels: int, out_channels: int, kernel_size, stride=1, padding=0):
+        kernel, stride, padding = (
+            (value,) * 3 if isinstance(value, int) else tuple(value) for value in (kernel_size, stride, padding)
+        )
+        if 2 * padding[0] != kernel[0] - 1:
+            raise ValueError("a still-frame causal convolution needs full temporal padding")
+        super().__init__(in_channels, out_channels, kernel[1:], stride=stride[1:], padding=padding[1:])
 
-    def _load_from_state_dict(self, *args, **kwargs):
-        self._weight_2d = None
-        self._weight_2d_version = None
-        return super()._load_from_state_dict(*args, **kwargs)
-
-    def _still_frame_weight_2d(self) -> Tensor:
-        weight = self.weight
-        if self.kernel_size[0] == 1:
-            return weight[:, :, 0]
-        cached = self._weight_2d
-        version = weight._version
-        if (
-            cached is None
-            or self._weight_2d_version != version
-            or cached.device != weight.device
-            or cached.dtype != weight.dtype
-        ):
-            cached = weight[:, :, -1].contiguous()
-            self._weight_2d = cached
-            self._weight_2d_version = version
-        return cached
+    def _load_from_state_dict(self, state_dict, prefix, *args, **kwargs):
+        weight = state_dict.get(prefix + "weight")
+        if weight is not None and weight.ndim == 5:
+            state_dict[prefix + "weight"] = weight[:, :, -1]
+        return super()._load_from_state_dict(state_dict, prefix, *args, **kwargs)
 
     def forward(self, x: Tensor) -> Tensor:
-        # For a single frame (T=1) with full causal temporal padding (k_t - 1),
-        # all preceding padded frames are zero, so the 3D convolution depends
-        # solely on the last temporal kernel slice and is mathematically
-        # identical to a 2D convolution (3x fewer FLOPs for k_t=3, no pad copy).
-        if (
-            x.shape[2] == 1
-            and self.dilation[0] == 1
-            and self._padding == self.kernel_size[0] - 1
-        ):
-            return F.conv2d(
-                x.squeeze(2),
-                self._still_frame_weight_2d(),
-                self.bias,
-                stride=self.stride[1:],
-                padding=self.padding[1:],
-                dilation=self.dilation[1:],
-                groups=self.groups,
-            ).unsqueeze(2)
-        if self._padding > 0:
-            x = F.pad(x, (0, 0, 0, 0, self._padding, 0))
-        return super().forward(x)
+        return super().forward(x.squeeze(2)).unsqueeze(2)
 
 
 class RMS_norm(nn.Module):
@@ -92,6 +58,10 @@ class RMS_norm(nn.Module):
 
 
 class Resample(nn.Module):
+    """Spatial resampling. A single frame skips the temporal resampling the
+    ``*3d`` modes add for video, so their ``time_conv`` weights go unused
+    (``load_vae`` leaves them out)."""
+
     def __init__(self, dim: int, mode: str):
         super().__init__()
         assert mode in ("none", "upsample2d", "upsample3d", "downsample2d", "downsample3d")
@@ -102,17 +72,12 @@ class Resample(nn.Module):
                 nn.Upsample(scale_factor=(2.0, 2.0), mode="nearest-exact"),
                 nn.Conv2d(dim, dim // 2, 3, padding=1),
             )
-            if mode == "upsample3d":
-                self.time_conv = CausalConv3d(dim, dim * 2, (3, 1, 1), padding=(1, 0, 0))
         elif mode in ("downsample2d", "downsample3d"):
             self.resample = nn.Sequential(nn.ZeroPad2d((0, 1, 0, 1)), nn.Conv2d(dim, dim, 3, stride=(2, 2)))
-            if mode == "downsample3d":
-                self.time_conv = CausalConv3d(dim, dim, (3, 1, 1), stride=(2, 1, 1), padding=(0, 0, 0))
         else:
             self.resample = nn.Identity()
 
     def forward(self, x: Tensor) -> Tensor:
-        # Temporal convolutions are only active for cached multi-frame inference.
         t = x.shape[2]
         x = rearrange(x, "b c t h w -> (b t) c h w")
         x = self.resample(x)

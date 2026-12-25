@@ -438,6 +438,13 @@ class PrefixKVCache:
     def clear(self) -> None:
         self._slots.clear()
 
+    def checkpoint(self) -> dict[str, tuple[list[tuple[Tensor, Tensor]], tuple[Tensor, Tensor]]]:
+        """The entries now, for :func:`imago.sampling.step_state`."""
+        return dict(self._slots)
+
+    def restore(self, saved: dict[str, tuple[list[tuple[Tensor, Tensor]], tuple[Tensor, Tensor]]]) -> None:
+        self._slots = dict(saved)
+
 
 class QwenImage21Transformer2DModel(nn.Module):
     def __init__(

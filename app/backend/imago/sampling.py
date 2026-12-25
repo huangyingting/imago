@@ -5,12 +5,15 @@ from __future__ import annotations
 import math
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
-from typing import TYPE_CHECKING, Callable, Sequence
+from contextvars import ContextVar
+from typing import TYPE_CHECKING, Any, Callable, Protocol, Sequence
 
 import torch
 import torchsde
 from torch import Tensor
 from tqdm.auto import trange
+
+from . import accel
 
 
 if TYPE_CHECKING:
@@ -298,11 +301,29 @@ def seeded_noise(shape: Sequence[int], seed: int) -> Tensor:
     ])
 
 
-def compiled_graphs() -> int:
-    """How many graphs TorchDynamo has compiled in this process."""
-    from torch._dynamo.utils import counters
+class StepState(Protocol):
+    """State a denoiser call may change for the calls after it (a cache of
+    the prompt's attention prefix, say)."""
 
-    return counters["stats"]["unique_graphs"]
+    def checkpoint(self) -> Any: ...
+
+    def restore(self, saved: Any) -> None: ...
+
+
+_STEP_STATE: ContextVar[tuple[StepState, ...]] = ContextVar("sampling_step_state", default=())
+
+
+@contextmanager
+def step_state(state: StepState) -> Iterator[StepState]:
+    """Register ``state`` for the sampling inside: a denoiser call that
+    compiled graphs runs again from the state it started with (see
+    :func:`sample`), as the same call does in a process that compiled them
+    before."""
+    token = _STEP_STATE.set((*_STEP_STATE.get(), state))
+    try:
+        yield state
+    finally:
+        _STEP_STATE.reset(token)
 
 
 def start_latent(init_latent: Tensor | None, index: int, noise: Tensor) -> Tensor:
@@ -1177,14 +1198,19 @@ def sample(
     sigmas = sigmas.to(device)
 
     def model_k(x: Tensor, sigma: Tensor) -> Tensor:
-        graphs = compiled_graphs()
+        states = _STEP_STATE.get()
+        saved = [state.checkpoint() for state in states]
+        graphs = accel.compiled_graphs()
         model_output = denoise_fn(x, sigma).float()
-        if compiled_graphs() != graphs:
+        if accel.compiled_graphs() != graphs:
             # Compiled repeated blocks share one cache per code object, and a
             # call that compiled graphs ran its early blocks before the later
             # blocks' graphs existed: once they do, the same input runs
-            # differently. Running it again uses the settled graphs, so a
-            # process's first render matches its later ones.
+            # differently. Running it again, from the state it started with,
+            # uses the settled graphs, so a process's first render matches
+            # its later ones.
+            for state, checkpoint in zip(states, saved):
+                state.restore(checkpoint)
             model_output = denoise_fn(x, sigma).float()
         return model_sampling.calculate_denoised(sigma, model_output, x)
 

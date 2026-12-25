@@ -972,10 +972,10 @@ def test_a_denoiser_call_that_compiled_graphs_runs_again(monkeypatch):
     """The settled graphs give a call's result, so a process's first render
     matches its later ones."""
     import torch
-    from imago import sampling
+    from imago import accel, sampling
 
     counts = iter([0, 1, 1, 1, 1, 1])
-    monkeypatch.setattr(sampling, "compiled_graphs", lambda: next(counts))
+    monkeypatch.setattr(accel, "compiled_graphs", lambda: next(counts))
     calls = []
 
     def denoise(x, sigma):
@@ -987,3 +987,36 @@ def test_a_denoiser_call_that_compiled_graphs_runs_again(monkeypatch):
                     sampling.FlowModelSampling(shift=1.0), seed=1)
     # The first call compiled a graph and ran twice; the second compiled none.
     assert calls == [1.0, 1.0, 0.5]
+
+
+def test_a_rerun_starts_from_the_step_state_its_call_started_with(monkeypatch):
+    """A prefix a compiling call cached must not steer its re-run onto the
+    cached path a warm process takes only from the next step on."""
+    import torch
+    from imago import accel, sampling
+
+    counts = iter([0, 1, 1, 1, 1, 1])
+    monkeypatch.setattr(accel, "compiled_graphs", lambda: next(counts))
+
+    class Prefix:
+        def __init__(self):
+            self.entries = {}
+
+        def checkpoint(self):
+            return dict(self.entries)
+
+        def restore(self, saved):
+            self.entries = dict(saved)
+
+    prefix = Prefix()
+    paths = []
+
+    def denoise(x, sigma):
+        paths.append("cached" if "pos" in prefix.entries else "full")
+        prefix.entries["pos"] = True
+        return torch.zeros_like(x)
+
+    with sampling.step_state(prefix):
+        sampling.sample(denoise, torch.zeros(1, 1, 2, 2), torch.zeros(1, 1, 2, 2), torch.tensor([1.0, 0.5, 0.0]),
+                        "euler", sampling.FlowModelSampling(shift=1.0), seed=1)
+    assert paths == ["full", "full", "cached"]
