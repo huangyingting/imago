@@ -3,7 +3,6 @@ files and themes, with the idle-generation scheduler."""
 
 from __future__ import annotations
 
-import json
 import logging
 import math
 import os
@@ -30,7 +29,7 @@ from .idle_prompt import TemplatePromptGenerator, load_bundled_generator
 from .planning import resolve_execution_plan
 from .profiles import get_profile
 from .residency import RESIDENCY, MemoryAdmissionError
-from .state import atomic_write_text
+from .state import read_json_store, write_json_store
 from .validation import DeviceConfigurationError, preflight, prepare_writable_directory
 from .limits import MAX_SEED, MAX_SEEDVR2_SEED
 from .workflow import (
@@ -49,6 +48,7 @@ IDLE_FAILURE_RETRY_SECONDS = 60.0
 IDLE_CANCEL_RETRY_SECONDS = 300.0
 IDLE_MAX_RETRY_SECONDS = 3600.0
 IDLE_STATE_FILE = ".imago-idle-generation.json"
+IDLE_STATE_SCHEMA_VERSION = 2
 #: How long the service's own sources wait before retrying a render the GPU
 #: had no memory for, e.g. while another process holds it.
 GPU_BUSY_RETRY_SECONDS = 60.0
@@ -146,18 +146,11 @@ class IdleJobScheduler:
         return self._output_dir
 
     def _load_state(self) -> None:
-        try:
-            raw = json.loads(self._state_path.read_text(encoding="utf-8"))
-        except FileNotFoundError:
+        raw = read_json_store(
+            self._state_path, "idle generation state", version=("schema", IDLE_STATE_SCHEMA_VERSION),
+        )
+        if raw is None:
             return
-        except (OSError, json.JSONDecodeError) as exc:
-            raise ValueError(
-                f"cannot read idle generation state {self._state_path}: {exc}"
-            ) from exc
-        if not isinstance(raw, dict):
-            raise ValueError(
-                f"invalid idle generation state in {self._state_path}"
-            )
         expected = {
             "schema",
             "queue_database",
@@ -168,17 +161,14 @@ class IdleJobScheduler:
             "next_eligible_at",
         }
         if set(raw) != expected:
-            raise ValueError(
-                f"invalid idle generation state in {self._state_path}"
-            )
+            raise OSError(f"invalid idle generation state {self._state_path}")
         last_job_id = raw["last_job_id"]
         last_job_sequence = raw["last_job_sequence"]
         terminal_job_id = raw["terminal_job_id"]
         failures = raw["consecutive_failures"]
         next_eligible_at = raw["next_eligible_at"]
         if (
-            raw["schema"] != 2
-            or raw["queue_database"] != jobs.IDLE_JOB_QUEUE_DATABASE_NAME
+            raw["queue_database"] != jobs.IDLE_JOB_QUEUE_DATABASE_NAME
             or (
                 last_job_id is not None
                 and (
@@ -210,9 +200,7 @@ class IdleJobScheduler:
             or not math.isfinite(next_eligible_at)
             or next_eligible_at < 0
         ):
-            raise ValueError(
-                f"invalid idle generation state in {self._state_path}"
-            )
+            raise OSError(f"invalid idle generation state {self._state_path}")
         self._last_job_id = last_job_id
         self._last_job_sequence = last_job_sequence
         self._terminal_job_id = terminal_job_id
@@ -220,22 +208,18 @@ class IdleJobScheduler:
         self._next_eligible_at = float(next_eligible_at)
 
     def _save_state(self) -> None:
-        atomic_write_text(
+        write_json_store(
             self._state_path,
-            json.dumps(
-                {
-                    "schema": 2,
-                    "queue_database": jobs.IDLE_JOB_QUEUE_DATABASE_NAME,
-                    "last_job_id": self._last_job_id,
-                    "last_job_sequence": self._last_job_sequence,
-                    "terminal_job_id": self._terminal_job_id,
-                    "consecutive_failures": self._consecutive_failures,
-                    "next_eligible_at": self._next_eligible_at,
-                },
-                ensure_ascii=True,
-                separators=(",", ":"),
-            )
-            + "\n",
+            {
+                "schema": IDLE_STATE_SCHEMA_VERSION,
+                "queue_database": jobs.IDLE_JOB_QUEUE_DATABASE_NAME,
+                "last_job_id": self._last_job_id,
+                "last_job_sequence": self._last_job_sequence,
+                "terminal_job_id": self._terminal_job_id,
+                "consecutive_failures": self._consecutive_failures,
+                "next_eligible_at": self._next_eligible_at,
+            },
+            compact=True,
             mode=0o600,
         )
 
@@ -785,17 +769,16 @@ def _render_pending(
                     if writer is not None:
                         writer.release_source(prompt.identifier)
 
-            def failed(exc, prompt=prompt, writer=writer, token=token):
+            # Saving writes CPU images on the output writer's thread; it does
+            # no GPU work, so a failure there is not a memory retry.
+            def failed(exc, prompt=prompt, writer=writer):
                 if writer is not None:
                     writer.release_source(prompt.identifier)
-                if isinstance(exc, RENDER_OOM_ERRORS):
-                    _retry_source_oom(queue, runtime, prompt, exc, token)
-                else:
-                    if runtime is not None:
-                        runtime.fail(exc)
-                    if stop_event is not None:
-                        stop_event.set()
-                    logger.exception("source prompt %s:%d could not be saved", prompt.file, prompt.line)
+                if runtime is not None:
+                    runtime.fail(exc)
+                if stop_event is not None:
+                    stop_event.set()
+                logger.error("source prompt %s:%d could not be saved", prompt.file, prompt.line, exc_info=exc)
 
             _after_render(result, saved, failed)
         except MemoryAdmissionError as exc:

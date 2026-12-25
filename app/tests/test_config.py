@@ -589,24 +589,6 @@ def test_identity_mode_keeps_its_redraw_off_under_a_redraw_profile(tmp_path):
     assert main(["--config", str(file), "--apply-profile", "maximum-detail", "--keep-pipeline-overrides"]) == 0
 
 
-def test_upgrade_current_profile_is_a_noop(tmp_path, capsys):
-    file = tmp_path / "imago.toml"
-    _write_config(
-        file,
-        "config-schema = 6\n"
-        'pipeline-profile = "balanced"\n'
-        "profile-revision = 1\n"
-        'media-dir = "media"\n'
-    )
-    before = file.read_bytes()
-
-    assert main(["--config", str(file), "--upgrade-profile"]) == 0
-
-    assert file.read_bytes() == before
-    assert not list(tmp_path.glob("imago.toml.bak.*"))
-    assert "already the latest revision" in capsys.readouterr().out
-
-
 def test_reference_images_require_a_reference_mode(tmp_path):
     file = tmp_path / "imago.toml"
     _write_config(file, 'reference = ["subject=/data/subject.jpg"]\nmedia-dir = "media"\n')

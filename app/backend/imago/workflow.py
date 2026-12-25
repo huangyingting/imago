@@ -397,6 +397,7 @@ def _conditioning_pipeline(cfg: WorkflowConfig):
 
 UPSCALER_OWNER = "finish:upscaler"
 RESTORATION_OWNER = "finish:restoration"
+FILTER_OWNER = "finish:filters"
 
 
 def _image_model_modules(model: Any) -> tuple[torch.nn.Module, ...]:
@@ -760,7 +761,13 @@ def _admit_finishing(
         dit, vae = weight_paths(seedvr2)
         owner, assets = SEEDVR2_OWNER, (("dit", dit), ("vae", vae))
         components = (upscaler_component(seedvr2),)
-        tile_pixels = (seedvr2.vae_tile or 1088) ** 2
+        # An untiled VAE decodes the whole output: the shorter side at the
+        # resolution, the longer one capped at the maximum.
+        height, width = int(image.shape[1]), int(image.shape[2])
+        scale = seedvr2.resolution / min(height, width)
+        if seedvr2.max_resolution:
+            scale = min(scale, seedvr2.max_resolution / max(height, width))
+        tile_pixels = seedvr2.vae_tile ** 2 if seedvr2.vae_tile else int(height * width * scale * scale)
         activation = int(memory_admission.SEEDVR2_WORKING_BYTES * max(
             1.0, tile_pixels / memory_admission.SEEDVR2_REFERENCE_TILE_PIXELS,
         ))
@@ -794,6 +801,10 @@ def _admit_finishing(
         components = (_restorer_component(name, cfg.device, cfg.model_root),) if name else ()
         activation = memory_admission.RESTORATION_WORKING_BYTES
         signature = (cfg.restoration_mode,)
+    elif stage in memory_admission.FILTER_BYTES_PER_PIXEL:
+        owner, assets, components = FILTER_OWNER, (), ()
+        activation = int(image.shape[0]) * pixels * memory_admission.FILTER_BYTES_PER_PIXEL[stage]
+        signature = (int(image.shape[0]), int(image.shape[1]), int(image.shape[2]))
     else:
         return
     memory_admission.admit_finishing(RESIDENCY, memory_admission.finishing_reservation(
@@ -849,7 +860,7 @@ def _run_nondiffusion_enhancements(
     finish_ids = {stage.stage_id for stage in plan.finish}
     if "seedvr2" not in finish_ids:
         say(progress_label(5, "SeedVR2 skipped"))
-    if "blend" not in finish_ids or cfg.blend_factor == 0:
+    if "blend" not in finish_ids:
         say(progress_label(6, "blend skipped"))
     if "cleanup" not in finish_ids:
         say(progress_label(7, "edge-aware final cleanup skipped"))
@@ -886,7 +897,7 @@ def _run_nondiffusion_enhancements(
                 lambda: seedvr2_upscale(value(), cfg.resolve_seedvr2()),
             )
             stages["seedvr2"] = image
-        elif node.stage_id == "blend" and cfg.blend_factor != 0:
+        elif node.stage_id == "blend":
             base, seed_out = value("base"), value("seedvr2")
             target_width, target_height, _ = image_dimensions(seed_out)
             refinement = " + 1x refinement" if cfg.blend_refiner_model_name else ""
@@ -904,8 +915,10 @@ def _run_nondiffusion_enhancements(
             stages["blend"] = image
         elif node.stage_id == "cleanup":
             say(progress_label(7, f"edge-aware final cleanup @ {cfg.final_cleanup_strength:g}"))
-            with _stage(timings, "final_cleanup", cfg, width, height):
-                image = final_cleanup.finish(value().to(cfg.device), cfg.final_cleanup_strength)
+            image = _finish_stage(
+                timings, "final_cleanup", cfg, width, height, value(),
+                lambda: final_cleanup.finish(value().to(cfg.device), cfg.final_cleanup_strength),
+            )
             stages["final_cleanup"] = image
         elif node.stage_id == "restoration":
             say(f"Restoration {cfg.restoration_mode} @ {cfg.restoration_strength:g}")
@@ -921,11 +934,13 @@ def _run_nondiffusion_enhancements(
             stages["restoration"] = image
         elif node.stage_id == "tonal-balance":
             say(progress_label(8, "neutral tonal balance " f"{cfg.tonal_balance_black_percentile:g}–{cfg.tonal_balance_white_percentile:g} percentiles"))
-            with _stage(timings, "tonal_balance", cfg, width, height):
-                image = tonal_balance.finish(
-                    value(), cfg.tonal_balance_black_percentile,
+            image = _finish_stage(
+                timings, "tonal_balance", cfg, width, height, value(),
+                lambda: tonal_balance.finish(
+                    value().to(cfg.device), cfg.tonal_balance_black_percentile,
                     cfg.tonal_balance_white_percentile, cfg.tonal_balance_neutral_strength,
-                )
+                ),
+            )
             stages["tonal_balance"] = image
         elif node.stage_id == "dlss5" and node.node_id == "finish:dlss5-final":
             image = _run_dlss5(cfg, value(), stages, timings, say, width, height, position="final")

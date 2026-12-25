@@ -532,7 +532,6 @@ def test_independent_image_generation_accepts_lazy_negative_embeddings():
     outputs = upscaler._generation_step(
         [torch.zeros(1, 2, 2, 2), torch.zeros(1, 2, 2, 2)],
         {"texts_pos": [torch.ones(2, 2)], "texts_neg": []},
-        independent=True,
     )
     assert negatives == [[], []]
     assert len(outputs) == 2 and outputs[0].shape == (1, 3, 4, 4)
@@ -541,7 +540,7 @@ def test_independent_image_generation_accepts_lazy_negative_embeddings():
 def test_single_image_output_does_not_copy_and_batches_still_concatenate(monkeypatch):
     upscaler = runner.SeedVR2Upscaler(runner.SeedVR2Config(device="cpu"))
     first, second = torch.rand(1, 4, 4, 3), torch.rand(1, 4, 4, 3)
-    monkeypatch.setattr(upscaler, "_upscale_videos", lambda images, independent: [first] if len(images) == 1 else [first, second])
+    monkeypatch.setattr(upscaler, "_upscale_videos", lambda images: [first] if len(images) == 1 else [first, second])
     assert upscaler.upscale_images(first) is first
     assert torch.equal(upscaler.upscale_images(torch.cat([first, second])), torch.cat([first, second]))
 

@@ -13,7 +13,6 @@ a file rewrite, and it is exactly what the HTTP surface already speaks.
 
 from __future__ import annotations
 
-import json
 import logging
 import os
 import threading
@@ -21,7 +20,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from .fields import utc_now
-from .state import atomic_write_text
+from .state import read_json_store, write_json_store
 
 logger = logging.getLogger(__name__)
 
@@ -45,50 +44,25 @@ class FavoriteStore:
     def _load_locked(self) -> None:
         if self._loaded:
             return
-        if not self.path.exists():
+        payload = read_json_store(self.path, "favorites store")
+        if payload is None:
             self._loaded = True
             return
-        try:
-            payload = json.loads(self.path.read_text(encoding="utf-8"))
-        except OSError:
-            raise
-        except ValueError:
-            logger.warning("ignoring malformed favorites store %s", self.path)
-            self._loaded = True
-            return
-        entries = payload.get("favorites") if isinstance(payload, dict) else None
-        if not isinstance(entries, list):
-            logger.warning("ignoring malformed favorites store %s", self.path)
-            self._loaded = True
-            return
-        loaded: dict[str, dict[str, str]] = {}
-        for entry in entries:
-            if not isinstance(entry, dict):
-                continue
-            image_id = entry.get("id")
-            if not isinstance(image_id, str) or not image_id:
-                continue
-            loaded[image_id] = {
-                "id": image_id,
-                "path": (
-                    entry["path"] if isinstance(entry.get("path"), str) else ""
-                ),
-                "favorited_at": (
-                    entry["favorited_at"]
-                    if isinstance(entry.get("favorited_at"), str)
-                    else ""
-                ),
-            }
+        entries = payload.get("favorites")
+        if not isinstance(entries, list) or not all(
+            isinstance(entry, dict)
+            and set(entry) == {"id", "path", "favorited_at"}
+            and all(isinstance(entry[key], str) for key in entry)
+            and entry["id"]
+            for entry in entries
+        ):
+            raise OSError(f"invalid favorites store {self.path}")
+        loaded = {entry["id"]: dict(entry) for entry in entries}
         self._entries = loaded
         self._loaded = True
 
     def _write_locked(self, entries: dict[str, dict[str, str]]) -> None:
-        payload = {"favorites": list(entries.values())}
-        atomic_write_text(
-            self.path,
-            json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
-            + "\n",
-        )
+        write_json_store(self.path, {"favorites": list(entries.values())}, compact=True)
 
     def ids(self) -> frozenset[str]:
         """Every favourited image id."""

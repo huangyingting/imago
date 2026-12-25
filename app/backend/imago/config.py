@@ -103,7 +103,6 @@ _TEMPLATE_SKIP = {
     "show_profile",
     "show_effective_config",
     "apply_profile",
-    "upgrade_profile",
     "keep_pipeline_overrides",
 }
 _TEMPLATE_HIDE: set[str] = {
@@ -190,7 +189,7 @@ _GROUP_INTROS = {
         "Use `imago --config FILE --reset-status` to clear completion state without deleting images.",
     ),
     "idle generation": (
-        "Idle generation is opt-in and uses the bundled wldga seed archive and wildcard catalogs.",
+        "Idle generation is opt-in and expands the bundled wildcard prompt templates.",
         "Submitted jobs and source/theme work always take priority; one idle job is held in a separate lowest-priority queue and written under media-dir/idle.",
         "A running render finishes safely, then newly arrived foreground work runs before the next idle job.",
         "Failed idle jobs use exponential backoff instead of creating a tight retry loop.",

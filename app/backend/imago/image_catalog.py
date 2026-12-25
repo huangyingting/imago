@@ -52,12 +52,11 @@ THUMBNAIL_ENCODE_WORKERS = 4
 THUMBNAIL_WEBP_METHOD = 4
 THUMBNAIL_WEBP_QUALITY = 85
 THUMBNAIL_FILE_PATTERN = re.compile(
-    r"(?P<image_id>[0-9a-f]{32})-(?P<revision>[0-9a-f]{24}|[0-9]+-[0-9]+-[0-9]+)-"
-    r"(?P<side>[1-9][0-9]{0,3})\.webp"
+    r"(?P<image_id>[0-9a-f]{32})-(?P<revision>[0-9a-f]{24})-(?P<side>[1-9][0-9]{0,3})\.webp"
 )
+#: A thumbnail an interrupted write left behind (``state.atomic_file`` names).
 THUMBNAIL_TEMP_PATTERN = re.compile(
-    r"\.[0-9a-f]{32}-(?:[0-9a-f]{24}|[0-9]+-[0-9]+-[0-9]+)-"
-    r"(?P<side>[1-9][0-9]{0,3})-[a-z0-9_]{8}\.webp"
+    r"\.[0-9a-f]{32}-[0-9a-f]{24}-(?P<side>[1-9][0-9]{0,3})\.webp\.[a-z0-9_]{8}\.tmp\.webp"
 )
 THUMBNAIL_TEMP_MAX_AGE = 3600
 # A full walk stats every file under both roots, so repeat reads inside this
@@ -419,10 +418,11 @@ class ImageCatalog:
     def _sync_index(self, records: Iterable[ImageRecord], removed: Iterable[str] = ()) -> None:
         if self._index is None:
             return
+        records = tuple(records)
+        with self._lock:
+            documents = [self._search_documents.get(record.image_id) for record in records]
         rows = []
-        for record in records:
-            with self._lock:
-                document = self._search_documents.get(record.image_id)
+        for record, document in zip(records, documents):
             rows.append((record.image_id, record.revision, record.origin, record.relative_path,
                          record.width, record.height, record.image_format, record.device,
                          record.inode, record.size, record.mtime_ns, record.ctime_ns,
@@ -759,44 +759,38 @@ class ImageCatalog:
         obsolete: set[str] = set()
         with self._lock:
             had_snapshot = self._reconciled_at > 0.0
-            complete = True
             roots = tuple(self.output_roots.items())
-            for output_path in dict.fromkeys(output_paths):
-                try:
-                    target = Path(output_path).expanduser().resolve()
-                except (OSError, RuntimeError, ValueError):
-                    complete = False
-                    continue
-                location: tuple[str, Path] | None = None
-                for origin, root in roots:
-                    try:
-                        target.relative_to(root)
-                    except ValueError:
-                        continue
-                    location = (origin, root)
-                    break
-                if location is None:
-                    complete = False
-                    continue
-                origin, root = location
-                relative_hint = target.relative_to(root).as_posix()
-                image_id = self._image_id(relative_hint, origin)
-                previous = self._records.get(image_id)
-                record = self._record(
-                    origin,
-                    root,
-                    target,
-                    previous,
-                )
-                if record is None:
-                    complete = False
-                    continue
-                if (
-                    previous is not None
-                    and previous.revision != record.revision
-                ):
+        complete = True
+        located: list[tuple[str, Path, Path, str]] = []
+        for output_path in dict.fromkeys(output_paths):
+            try:
+                target = Path(output_path).expanduser().resolve()
+            except (OSError, RuntimeError, ValueError):
+                complete = False
+                continue
+            location = next(
+                ((origin, root) for origin, root in roots if target.is_relative_to(root)), None,
+            )
+            if location is None:
+                complete = False
+                continue
+            origin, root = location
+            located.append((origin, root, target, self._image_id(target.relative_to(root).as_posix(), origin)))
+        with self._lock:
+            previous = {image_id: self._records.get(image_id) for *_location, image_id in located}
+        # Reading the files must not hold the catalog lock.
+        built: list[tuple[ImageRecord | None, ImageRecord]] = []
+        for origin, root, target, image_id in located:
+            record = self._record(origin, root, target, previous[image_id])
+            if record is None:
+                complete = False
+            else:
+                built.append((previous[image_id], record))
+        with self._lock:
+            for earlier, record in built:
+                if earlier is not None and earlier.revision != record.revision:
                     obsolete.add(record.image_id)
-                if previous is not record:
+                if earlier is not record:
                     self._changed_locked(record.image_id)
                 self._records[record.image_id] = record
                 indexed.append(record)
@@ -892,7 +886,9 @@ class ImageCatalog:
             record.revision, self._document_for_record(record, manifest),
         )
 
-    def _search_document(self, record: ImageRecord) -> str:
+    def _search_document(self, record: ImageRecord, indexed: list[ImageRecord]) -> str:
+        """``record``'s search text; a record whose text had to be built is
+        added to ``indexed`` for the caller to store in one write."""
         with self._lock:
             cached = self._search_documents.get(record.image_id)
             if cached is not None and cached[0] == record.revision:
@@ -907,7 +903,7 @@ class ImageCatalog:
             except (OSError, ValueError):
                 manifest = None
             document = self._document_for_record(record, manifest)
-            self._sync_index((record,))
+            indexed.append(record)
             return document
 
     def search(
@@ -953,12 +949,14 @@ class ImageCatalog:
                 record for record in records if record.image_id in favorites
             ]
         if terms:
-            matches = []
+            matches: list[ImageRecord] = []
+            indexed: list[ImageRecord] = []
             for record in records:
-                document = self._search_document(record)
+                document = self._search_document(record, indexed)
                 if all(term in document for term in terms):
                     matches.append(record)
             records = matches
+            self._sync_index(indexed)
 
         start = 0
         if cursor is not None:
@@ -1319,7 +1317,7 @@ class ImageCatalog:
                         temp_match = THUMBNAIL_TEMP_PATTERN.fullmatch(entry.name)
                         if temp_match is None or int(temp_match["side"]) > MAX_THUMBNAIL_SIDE:
                             continue
-                        target_name = entry.name[1:].rsplit("-", 1)[0] + ".webp"
+                        target_name = entry.name[1:].split(".webp.", 1)[0] + ".webp"
                         with self._gate_lock:
                             if target_name in self._thumbnail_gates:
                                 continue

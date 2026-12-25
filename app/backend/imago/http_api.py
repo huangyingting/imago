@@ -216,6 +216,13 @@ class HandlerCore(BaseHTTPRequestHandler):
     #: The owning server; set on the per-server subclass by
     #: ``HttpApiServer._handler_type``.
     api: "HttpApiServer"
+    #: Whether the current request's response began, so a late failure
+    #: does not write a second one.
+    _responded = False
+
+    def send_response(self, code: int, message: str | None = None) -> None:
+        self._responded = True
+        super().send_response(code, message)
 
     def handle_one_request(self) -> None:
         try:
@@ -669,6 +676,14 @@ class HandlerCore(BaseHTTPRequestHandler):
         return {key: values[0] for key, values in parsed.items()}
 
     @staticmethod
+    def _limit(query: dict[str, str], default: int) -> int:
+        """The ``limit`` query parameter as an integer; the listing checks its range."""
+        try:
+            return int(query.get("limit", default))
+        except ValueError as exc:
+            raise InvalidImageRequest("limit must be an integer") from exc
+
+    @staticmethod
     def _flag(value: str | None, name: str) -> bool:
         """Read a boolean query parameter strictly.
 
@@ -915,7 +930,9 @@ class HandlerCore(BaseHTTPRequestHandler):
     def _dispatch(self, serve: Callable[[], None], *, missing_file: str | None = None) -> None:
         """Run a request, turning domain and store failures into JSON errors
         the same way for every method; with ``missing_file``, a file that
-        vanished answers 404 with that message."""
+        vanished answers 404 with that message. Any other failure answers
+        500 rather than dropping the connection."""
+        self._responded = False
         try:
             serve()
         except DOMAIN_ERROR_TYPES as exc:
@@ -937,6 +954,10 @@ class HandlerCore(BaseHTTPRequestHandler):
                 "submitted-job state is unavailable",
                 "submitted-job request failed",
             )
+        except Exception:
+            if self._responded:
+                raise
+            self._server_error("internal_error", "the request failed", "API request failed")
 
     def _no_route(self, target: Any, parts: list[str]) -> None:
         """404 for a path no method serves, 405 for one another method serves."""

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import functools
-import json
 import os
 import threading
 import uuid
@@ -24,7 +23,7 @@ from .job_requests import (
 from .backends.base import BACKEND_TOGGLES
 from .backends.registry import descriptor_for
 from .bundles import BundleError, backend_for_model
-from .state import atomic_write_text
+from .state import read_json_store, write_json_store
 from .workflow_config import LoraTriggerBucket, WorkflowConfig, assemble_effective_prompt
 from .fields import text_field, utc_now
 from .workflows import infer_recipe_workflow
@@ -374,26 +373,14 @@ class RecipeStore:
     def _load_locked(self) -> None:
         if self._loaded:
             return
-        if not self.path.is_file():
+        payload = read_json_store(self.path, "recipe store", version=("version", RECIPE_STORE_VERSION))
+        if payload is None:
             original = self._original_from_config(self._initial_config)
             self._write_locked({original.recipe_id: original})
             self._recipes = {original.recipe_id: original}
             self._loaded = True
             self._created_original = True
             return
-        try:
-            payload = json.loads(self.path.read_text(encoding="utf-8"))
-        except OSError:
-            raise
-        except ValueError as exc:
-            raise OSError(f"invalid recipe store {self.path}: {exc}") from exc
-        if (
-            not isinstance(payload, dict)
-            or payload.get("version") != RECIPE_STORE_VERSION
-        ):
-            raise OSError(
-                f"invalid recipe store {self.path}: unsupported version"
-            )
         try:
             stored_original_id = self._validate_id(
                 payload.get("original_recipe_id")
@@ -488,18 +475,10 @@ class RecipeStore:
         self._recipes = loaded
         self._loaded = True
 
-    @staticmethod
-    def _write_json_atomic(path: Path, payload: dict[str, Any]) -> None:
-        atomic_write_text(
-            path,
-            json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
-        )
-
     def _write_locked(
         self,
         recipes: dict[str, Recipe],
     ) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
         payload = {
             "version": RECIPE_STORE_VERSION,
             "updated_at": utc_now(),
@@ -513,7 +492,7 @@ class RecipeStore:
                 )
             ],
         }
-        self._write_json_atomic(self.path, payload)
+        write_json_store(self.path, payload)
 
     def _normalize(
         self,

@@ -722,9 +722,9 @@ def test_upscale_request_always_clears_vae_temporal_caches(monkeypatch, fails):
     monkeypatch.setattr(upscaler, "_upscale_videos_unlocked", run)
     if fails:
         with pytest.raises(RuntimeError, match="failed request"):
-            upscaler._upscale_videos([], independent=False)
+            upscaler._upscale_videos([])
     else:
-        assert upscaler._upscale_videos([], independent=False) == ["done"]
+        assert upscaler._upscale_videos([]) == ["done"]
     assert fake.clears == 1
 
 

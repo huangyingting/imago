@@ -10,7 +10,6 @@ from .. import performance
 from ..events import Event, encode as encode_event
 from ..image_catalog import InvalidImageRequest
 from ..bundles import backend_for_model, declared_bundles, resolve_bundle
-from ..loaders import available_generation_models
 from ..backends.registry import descriptor_for
 from ..stages import FINISH_SPECS, PRODUCT_SPECS, RENDER_SPECS
 from ..residency import RESIDENCY
@@ -93,7 +92,8 @@ class ServiceRoutes:
         if target.query or self.job_config is None:
             self._error(HTTPStatus.BAD_REQUEST if target.query else HTTPStatus.NOT_FOUND, "invalid_request" if target.query else "not_found", "model catalog unavailable")
             return
-        installed = set(available_generation_models(self.job_config.model_root))
+        # The composer options' list, cached per model library.
+        installed = set(self.api._composer_options_for(self.job_config)["models"])
         bundles = {bundle.model: bundle for bundle in declared_bundles()}
         for model in installed - bundles.keys():
             backend = backend_for_model(self.job_config.model_root, model)
@@ -147,29 +147,30 @@ class ServiceRoutes:
         """Serve /v1/events as a long-lived text/event-stream."""
 
         subscription = self.events.subscribe(last_event_id)
-
-        self.close_connection = True
-        self.send_response(HTTPStatus.OK)
-        self.send_header("Content-Type", "text/event-stream")
-        self.send_header("Cache-Control", "no-store, no-transform")
-        self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("X-Accel-Buffering", "no")
-        self.send_header("Connection", "close")
-        self.end_headers()
-
-        hello: dict[str, Any] = {
-            "status": self.runtime.snapshot(),
-            "last_event_id": subscription.cursor,
-            "heartbeat_seconds": EVENT_HEARTBEAT_SECONDS,
-            "resumed": last_event_id is not None,
-            "replay_complete": subscription.replay_complete,
-        }
-        if self.submitted_jobs is not None:
-            try:
-                hello["counts"] = self.submitted_jobs.counts()
-            except Exception:  # pragma: no cover - advisory only
-                logger.debug("job counts unavailable", exc_info=True)
+        # Everything after subscribing releases it, even a client that
+        # leaves before the headers are out.
         try:
+            self.close_connection = True
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Cache-Control", "no-store, no-transform")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("X-Accel-Buffering", "no")
+            self.send_header("Connection", "close")
+            self.end_headers()
+
+            hello: dict[str, Any] = {
+                "status": self.runtime.snapshot(),
+                "last_event_id": subscription.cursor,
+                "heartbeat_seconds": EVENT_HEARTBEAT_SECONDS,
+                "resumed": last_event_id is not None,
+                "replay_complete": subscription.replay_complete,
+            }
+            if self.submitted_jobs is not None:
+                try:
+                    hello["counts"] = self.submitted_jobs.counts()
+                except Exception:  # pragma: no cover - advisory only
+                    logger.debug("job counts unavailable", exc_info=True)
             self.wfile.write(f"retry: {EVENT_RETRY_MS}\n\n".encode())
             self.wfile.write(
                 encode_event(Event(subscription.cursor, "hello", hello))

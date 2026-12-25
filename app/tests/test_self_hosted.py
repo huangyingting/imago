@@ -93,7 +93,7 @@ def test_backup_restores_consistent_state_and_selected_images(tmp_path):
     image.parent.mkdir(parents=True)
     Image.new("RGB", (32,32)).save(image)
     image_id = image_catalog.ImageCatalog._image_id("selected.png")
-    (state / "favorites.json").write_text(json.dumps({"favorites":[{"id":image_id,"path":"selected.png"}]}))
+    (state / "favorites.json").write_text(json.dumps({"favorites":[{"id":image_id,"path":"selected.png","favorited_at":"2026-01-01T00:00:00Z"}]}))
     with jobs.SubmittedJobQueue(state) as queue:
         job = queue.submit("queued")
         destination = tmp_path / "backup"

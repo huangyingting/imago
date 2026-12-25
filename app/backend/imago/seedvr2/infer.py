@@ -409,11 +409,6 @@ class VideoDiffusionInfer():
         state = load_checkpoint_state(
             self.config.vae.checkpoint, dtype=dtype, device=str(self.device)
         )
-        convert_deprecated_attention_blocks = getattr(
-            self.vae, "_convert_deprecated_attention_blocks", None
-        )
-        if callable(convert_deprecated_attention_blocks):
-            convert_deprecated_attention_blocks(state)
         expected_keys = set(self.vae.state_dict())
         checkpoint_keys = set(state)
         missing = sorted(expected_keys - checkpoint_keys)

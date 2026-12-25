@@ -6,7 +6,6 @@ Managed as shared auxiliary components under :data:`COMPONENTS`, mirroring
 
 from __future__ import annotations
 
-from collections import OrderedDict
 from collections.abc import Sequence
 from dataclasses import dataclass
 import hashlib
@@ -14,7 +13,6 @@ import io
 import logging
 import os
 from pathlib import Path
-import threading
 from typing import Any
 
 import numpy as np
@@ -22,8 +20,9 @@ from PIL import Image, ImageDraw
 import torch
 
 from . import loaders
-from .image_ops import data_url_bytes, png_data_url
+from .image_ops import data_url_bytes, png_data_url, to_uint8
 from .components import COMPONENTS, Component
+from .lru import LruCache
 
 logger = logging.getLogger(__name__)
 
@@ -50,9 +49,8 @@ DEFAULT_DETECT_LABELS = ("face", "hand")
 MAX_DETECT_REGIONS = 24
 MAX_SEGMENT_POINTS = 64
 
-_EMBEDDING_CACHE_MAX = 3
-_EMBEDDING_CACHE_LOCK = threading.Lock()
-_EMBEDDING_CACHE: OrderedDict[tuple[str, str, str], tuple[Any, list[list[int]]]] = OrderedDict()
+#: Image embeddings of the last few images segmented, by image and model.
+_EMBEDDING_CACHE: LruCache[tuple[str, str, str], tuple[Any, list[list[int]]]] = LruCache(3)
 
 
 class InvalidRegionRequest(ValueError):
@@ -228,12 +226,10 @@ def _sam2_image_embeddings(
 ) -> tuple[Any, Any, Any, list[list[int]]]:
     processor, model = _segmenter_component(model_path, device)
     cache_id = (_image_cache_key(image, image_key), str(model_path), str(device))
-    with _EMBEDDING_CACHE_LOCK:
-        cached = _EMBEDDING_CACHE.get(cache_id)
-        if cached is not None:
-            _EMBEDDING_CACHE.move_to_end(cache_id)
-            embeds, original_sizes = cached
-            return processor, model, embeds, original_sizes
+    cached = _EMBEDDING_CACHE.get(cache_id)
+    if cached is not None:
+        embeds, original_sizes = cached
+        return processor, model, embeds, original_sizes
 
     inputs = processor(images=image, return_tensors="pt").to(device)
     model_dtype = next(model.parameters()).dtype
@@ -241,11 +237,7 @@ def _sam2_image_embeddings(
     embeds = model.get_image_embeddings(pixel_values)
     original_sizes = inputs["original_sizes"].cpu().tolist()
 
-    with _EMBEDDING_CACHE_LOCK:
-        _EMBEDDING_CACHE[cache_id] = (embeds, original_sizes)
-        _EMBEDDING_CACHE.move_to_end(cache_id)
-        while len(_EMBEDDING_CACHE) > _EMBEDDING_CACHE_MAX:
-            _EMBEDDING_CACHE.popitem(last=False)
+    _EMBEDDING_CACHE.put(cache_id, (embeds, original_sizes))
     return processor, model, embeds, original_sizes
 
 
@@ -255,7 +247,7 @@ def mask_array_to_data_url(mask_arr: np.ndarray) -> str:
     if arr.dtype == np.bool_:
         mask_u8 = arr.astype(np.uint8) * 255
     elif np.issubdtype(arr.dtype, np.floating):
-        mask_u8 = np.clip(arr * 255.0, 0, 255).astype(np.uint8)
+        mask_u8 = to_uint8(arr)
     else:
         mask_u8 = arr.astype(np.uint8)
     return png_data_url(Image.fromarray(mask_u8, mode="L"), optimize=True)
@@ -272,7 +264,7 @@ def decode_mask_data_url(mask_png: str, expected_size: tuple[int, int] | None = 
                 rgb_max = rgba[..., :3].max(axis=-1)
                 alpha = rgba[..., 3]
                 gray = rgb_max * alpha
-                mask_img = Image.fromarray(np.clip(gray * 255.0, 0, 255).astype(np.uint8), mode="L")
+                mask_img = Image.fromarray(to_uint8(gray), mode="L")
             else:
                 mask_img = opened.convert("L")
             if expected_size is not None and mask_img.size != expected_size:

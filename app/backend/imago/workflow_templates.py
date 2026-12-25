@@ -30,7 +30,7 @@ from . import restoration
 from .profiles import enhancement_preset_names
 from .fields import bool_field, int_field, text_field, utc_now
 from .validation import reference_mode_available
-from .state import atomic_write_text
+from .state import read_json_store, write_json_store
 
 if TYPE_CHECKING:
     from .workflow_config import WorkflowConfig
@@ -1270,20 +1270,13 @@ class WorkflowTemplateStore:
         self._load()
 
     def _load(self) -> None:
-        if not self.path.is_file():
+        payload = read_json_store(
+            self.path, "workflow template store", version=("version", TEMPLATE_STORE_VERSION),
+        )
+        if payload is None:
             return
-        try:
-            payload = json.loads(self.path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as exc:
-            raise OSError(f"invalid workflow template store {self.path}: {exc}") from exc
-        if (
-            not isinstance(payload, dict)
-            or payload.get("version") != TEMPLATE_STORE_VERSION
-            or not isinstance(payload.get("templates"), list)
-        ):
-            raise OSError(
-                f"invalid workflow template store {self.path}: unsupported version"
-            )
+        if not isinstance(payload.get("templates"), list):
+            raise OSError(f"invalid workflow template store {self.path}")
         loaded: dict[str, WorkflowTemplate] = {}
         for entry in payload["templates"]:
             if not isinstance(entry, dict) or not isinstance(entry.get("id"), str):
@@ -1301,14 +1294,11 @@ class WorkflowTemplateStore:
         self._custom = loaded
 
     def _save_locked(self) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        payload = {
+        write_json_store(self.path, {
             "version": TEMPLATE_STORE_VERSION,
             "updated_at": utc_now(),
             "templates": [tpl.as_json() for tpl in self._custom.values()],
-        }
-        encoded = json.dumps(payload, indent=2, ensure_ascii=False) + "\n"
-        atomic_write_text(self.path, encoded)
+        })
 
     def list_all(self) -> list[WorkflowTemplate]:
         with self._lock:

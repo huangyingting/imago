@@ -30,7 +30,7 @@ from .limits import (
     ID_PATTERN,
     MAX_PROMPT_LENGTH,
 )
-from .state import resolve_sqlite_state
+from .state import open_sqlite
 from .validation import (
     expected_output_size,
 )
@@ -238,10 +238,7 @@ class SubmittedJobQueue:
     def __init__(self, state_dir: str | os.PathLike):
         state = Path(state_dir).expanduser()
         state.mkdir(parents=True, exist_ok=True)
-        self.path = resolve_sqlite_state(
-            state,
-            self._DATABASE_NAME,
-        )
+        self.path = state / self._DATABASE_NAME
         self._lock = threading.RLock()
         # Finished rows never change, but serializing one restores, validates
         # and re-plans its config snapshot; keep the JSON keyed by the row.
@@ -249,15 +246,7 @@ class SubmittedJobQueue:
         self._available = threading.Event()
         self._wake_callback: Callable[[], None] | None = None
         self._change_callback: Callable[[str, "SubmittedJob"], None] | None = None
-        self._db = sqlite3.connect(
-            self.path,
-            timeout=30,
-            check_same_thread=False,
-        )
-        self._db.row_factory = sqlite3.Row
-        self._db.execute("PRAGMA journal_mode=WAL")
-        self._db.execute("PRAGMA synchronous=NORMAL")
-        self._db.execute("PRAGMA busy_timeout=30000")
+        self._db = open_sqlite(self.path, check_same_thread=False)
         self._counts_cache: dict[str, int] | None = None
         self._counts_version: tuple[int, int] | None = None
         try:

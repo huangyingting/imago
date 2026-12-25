@@ -195,7 +195,8 @@ def test_conditioning_cache_byte_bound_evicts_oldest_and_oversized_values():
     assert list(cache) == ["second"]
     oversized = torch.zeros(8)
     assert cache.put("large", oversized) is oversized
-    assert not len(cache)
+    # Too large to keep, it is returned without evicting what fits.
+    assert list(cache) == ["second"]
 
 
 def test_prepared_context_cache_keeps_both_guidance_sources():

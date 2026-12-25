@@ -47,6 +47,8 @@ class LruCache(Generic[K, V]):
         self.max_bytes = max_bytes
         self.size_of = size_of
         self._items: OrderedDict[K, V] = OrderedDict()
+        self._sizes: dict[K, int] = {}
+        self._bytes = 0
         self._lock = threading.RLock()
 
     def get(self, key: K, default: V | None = None) -> V | None:
@@ -58,17 +60,25 @@ class LruCache(Generic[K, V]):
             return value  # type: ignore[return-value]
 
     def put(self, key: K, value: V) -> V:
+        size = self.size_of(value) if self.max_bytes is not None else 0
         with self._lock:
+            self._discard(key)
+            if self.max_bytes is not None and size > self.max_bytes:
+                # Kept, it would evict everything else and still not fit.
+                return value
             self._items[key] = value
-            self._items.move_to_end(key)
-            while len(self._items) > self.max_entries:
-                self._items.popitem(last=False)
-            if self.max_bytes is not None:
-                size = sum(self.size_of(item) for item in self._items.values())
-                while self._items and size > self.max_bytes:
-                    _, removed = self._items.popitem(last=False)
-                    size -= self.size_of(removed)
+            self._sizes[key] = size
+            self._bytes += size
+            while len(self._items) > self.max_entries or (
+                self.max_bytes is not None and self._bytes > self.max_bytes
+            ):
+                self._discard(next(iter(self._items)))
             return value
+
+    def _discard(self, key: K) -> V | None:
+        value = self._items.pop(key, None)
+        self._bytes -= self._sizes.pop(key, 0)
+        return value
 
     def get_or_compute(self, key: K, compute: Callable[[], V]) -> V:
         """The cached value, else ``compute()`` remembered under ``key``. The
@@ -80,11 +90,15 @@ class LruCache(Generic[K, V]):
 
     def pop(self, key: K, default: V | None = None) -> V | None:
         with self._lock:
-            return self._items.pop(key, default)
+            if key not in self._items:
+                return default
+            return self._discard(key)
 
     def clear(self) -> None:
         with self._lock:
             self._items.clear()
+            self._sizes.clear()
+            self._bytes = 0
 
     def update_from(self, other: LruCache[K, V]) -> None:
         """Take ``other``'s entries, oldest first, within this cache's bounds."""

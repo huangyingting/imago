@@ -264,17 +264,15 @@ class SeedVR2Upscaler:
         return torch.cat([video, padding], dim=1)
 
     def _generation_step(self, cond_latents: list[Tensor],
-                         text_embeds: dict[str, list[Tensor]],
-                         independent: bool = False) -> list[Tensor]:
+                         text_embeds: dict[str, list[Tensor]]) -> list[Tensor]:
         runner = self.runner
         assert runner is not None
         device = self.device
         noises = []
         aug_noises = []
         for latent in cond_latents:
-            if independent:
-                # Independent images deliberately reset to the configured seed.
-                set_seed(self.cfg.seed, same_across_ranks=True)
+            # Each image deliberately resets to the configured seed.
+            set_seed(self.cfg.seed, same_across_ranks=True)
             noises.append(torch.randn_like(latent))
             aug_noises.append(torch.randn_like(latent))
 
@@ -299,7 +297,7 @@ class SeedVR2Upscaler:
             self.dtype,
             enabled=device.type == "cuda" and self.dtype != torch.float32,
         ):
-            if independent and len(cond_latents) > 1:
+            if len(cond_latents) > 1:
                 # Preserve batch_size=1 DiT numerics, then group same-shaped VAE
                 # decodes. Variable-length attention across multiple images is
                 # faster but measurably changes pixels.
@@ -331,18 +329,17 @@ class SeedVR2Upscaler:
         ]
 
     @torch.no_grad()
-    def _upscale_videos(self, images: list[Tensor], independent: bool) -> list[Tensor]:
+    def _upscale_videos(self, images: list[Tensor]) -> list[Tensor]:
         with self._request_lock:
             runner = self.load()
             try:
-                return self._upscale_videos_unlocked(images, independent, runner)
+                return self._upscale_videos_unlocked(images, runner)
             finally:
                 runner.clear_vae_temporal_caches()
 
     def _upscale_videos_unlocked(
         self,
         images: list[Tensor],
-        independent: bool,
         runner: VideoDiffusionInfer,
     ) -> list[Tensor]:
         cfg = self.cfg
@@ -377,9 +374,7 @@ class SeedVR2Upscaler:
         if not cfg.keep_dit_resident:
             ensure_model_device(runner.vae, "cpu")
 
-        samples = self._generation_step(
-            cond_latents, self._text_embeds(), independent=independent
-        )
+        samples = self._generation_step(cond_latents, self._text_embeds())
         del cond_latents
 
         outputs = []
@@ -395,23 +390,13 @@ class SeedVR2Upscaler:
                 fast=cfg.acceleration_mode == "turbo",
             )
             sample = sample.clamp(-1, 1).mul_(0.5).add_(0.5)
-            outputs.append(
-                sample.permute(0, 2, 3, 1).contiguous().cpu().float()
-            )
+            outputs.append(sample.permute(0, 2, 3, 1).contiguous().float())
         return outputs
-
-    @torch.no_grad()
-    def upscale(self, image: Tensor) -> Tensor:
-        """Upscale one video represented as ``(T, H, W, C)``."""
-        return self._upscale_videos([image], independent=False)[0]
 
     @torch.no_grad()
     def upscale_images(self, image: Tensor) -> Tensor:
         """Upscale independent ``(B, H, W, C)`` images in one model call."""
-        outputs = self._upscale_videos(
-            [image[i:i + 1] for i in range(image.shape[0])],
-            independent=True,
-        )
+        outputs = self._upscale_videos([image[i:i + 1] for i in range(image.shape[0])])
         return outputs[0] if len(outputs) == 1 else torch.cat(outputs, dim=0)
 
 
@@ -477,8 +462,7 @@ def seedvr2_upscale(
 
     The 7B DiT takes ~7 s to load, so the upscaler is a shared component: it
     stays loaded until memory pressure moves it to host memory.
-    Images are split into independent one-frame jobs;
-    ``SeedVR2Upscaler.upscale`` remains the lower-level video API.
+    Images are split into independent one-frame jobs.
     """
     cfg = cfg or SeedVR2Config()
     if overrides:

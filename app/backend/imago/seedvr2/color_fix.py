@@ -162,7 +162,7 @@ def apply_color_correction(
     fast: bool = False,
 ) -> Tensor:
     """Dispatch on the ``color_correction`` name used by the workflow."""
-    if method in (None, "none", "disabled"):
+    if method == "none":
         return content_feat
     if method == "wavelet":
         return wavelet_reconstruction(content_feat, style_feat)

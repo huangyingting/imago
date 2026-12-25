@@ -18,6 +18,7 @@ from typing import Any, ClassVar
 
 from .jobs import SUBMITTED_JOB_QUEUE_DATABASE_NAME
 from .limits import ID_PATTERN
+from .state import open_sqlite
 
 RUN_ID_PATTERN = re.compile(ID_PATTERN)
 
@@ -76,9 +77,7 @@ class RunStore:
         """Create the subclass's own tables beside the runs."""
 
     def _connect(self) -> sqlite3.Connection:
-        connection = sqlite3.connect(self.path, timeout=30.0)
-        connection.row_factory = sqlite3.Row
-        return connection
+        return open_sqlite(self.path)
 
     def _decode(self, raw: str) -> dict[str, Any]:
         try:

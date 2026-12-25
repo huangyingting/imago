@@ -187,12 +187,15 @@ def observe_memory(manager: ResidencyManager, environment: RuntimeEnvironment):
 #: is given room for two 1088 px tiles (its measured 11.7-14.7 GiB working set)
 #: and keeps its speed; DLSS 5 scales with the pixels it enhances (7.1 GiB at
 #: 2048x2048, 28.3 GiB at 4096x4096); model upscalers and restoration are tiled
-#: and stay near 2 GiB and 0.6 GiB at any size.
+#: and stay near 2 GiB and 0.6 GiB at any size. The edge-aware cleanup and
+#: tonal balance filters scale with their pixels (195 and 42 bytes per pixel
+#: at 2048x2048, plus their float32 input).
 SEEDVR2_WORKING_BYTES = 16 * GIB
 SEEDVR2_REFERENCE_TILE_PIXELS = 1088 * 1088
 DLSS5_BYTES_PER_PIXEL = 1856
 UPSCALER_WORKING_BYTES = int(2.5 * GIB)
 RESTORATION_WORKING_BYTES = 1 * GIB
+FILTER_BYTES_PER_PIXEL = {"final_cleanup": 224, "tonal_balance": 64}
 
 
 def finishing_reservation(
