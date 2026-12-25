@@ -279,12 +279,18 @@ def save_image_batch(
             paths.append(str(path))
             logger.info("saved %s", path)
     except BaseException:
-        # A batch is saved whole or not at all: an orphan from a failed save
-        # would appear in the gallery with no job that produced it.
-        for written in paths:
-            Path(written).unlink(missing_ok=True)
+        remove_saved(paths)
         raise
     return paths
+
+
+def remove_saved(paths: Sequence[str]) -> None:
+    """Delete the files a failed save already wrote.
+
+    A save is whole or not at all: an orphan from a failed save would appear
+    in the gallery with no job that produced it."""
+    for written in paths:
+        Path(written).unlink(missing_ok=True)
 
 
 def _metadata_payload(

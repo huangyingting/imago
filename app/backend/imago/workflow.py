@@ -153,6 +153,9 @@ class _Timer:
         return self
 
     def __exit__(self, exc_type, exc_value, traceback):
+        # The ETA estimate reads only succeeded samples: a stage cut short by
+        # an error or a cancel says nothing about how long a finished one takes.
+        tags = {**self.tags, "outcome": "succeeded" if exc_type is None else "failed"}
         if self.cuda is not None:
             try:
                 cuda_elapsed = self.cuda.finish()
@@ -163,14 +166,14 @@ class _Timer:
             else:
                 if cuda_elapsed is not None:
                     performance.add_timing(self.sink, self.name, cuda_elapsed, cuda=True)
-                    performance.PERFORMANCE.record("stage", self.name, cuda_elapsed, clock="cuda", **self.tags)
+                    performance.PERFORMANCE.record("stage", self.name, cuda_elapsed, clock="cuda", **tags)
         elapsed = time.perf_counter() - self.t0
         if self.scope is not None:
             performance.add_timing(self.sink, self.name, elapsed)
             self.scope.__exit__(exc_type, exc_value, traceback)
         else:
             performance.add_timing(self.sink, self.name, elapsed)
-        performance.PERFORMANCE.record("stage", self.name, elapsed, clock="wall", **self.tags)
+        performance.PERFORMANCE.record("stage", self.name, elapsed, clock="wall", **tags)
         if exc_type is None:
             logger.info("%s: %.1fs", self.name, elapsed)
         else:
@@ -556,48 +559,7 @@ def _load_description_image(
     data: bytes,
     content_type: str,
 ) -> tuple[Tensor, int, int]:
-    if content_type not in image_description.SUPPORTED_CONTENT_TYPES:
-        raise image_description.InvalidImageDescription(
-            "image must be PNG, JPEG, or WebP"
-        )
-    if not data:
-        raise image_description.InvalidImageDescription(
-            "image upload must not be empty"
-        )
-    if len(data) > image_description.MAX_UPLOAD_BYTES:
-        raise image_description.InvalidImageDescription(
-            f"image upload must be at most "
-            f"{image_description.MAX_UPLOAD_BYTES // (1024 * 1024)} MB"
-        )
-    try:
-        with Image.open(io.BytesIO(data)) as opened:
-            expected_format = image_description.SUPPORTED_CONTENT_TYPES[content_type]
-            if opened.format != expected_format:
-                raise image_description.InvalidImageDescription(
-                    f"image bytes do not match {content_type}"
-                )
-            if getattr(opened, "n_frames", 1) != 1:
-                raise image_description.InvalidImageDescription(
-                    "animated images are not supported"
-                )
-            width, height = opened.size
-            if width < 1 or height < 1:
-                raise image_description.InvalidImageDescription(
-                    "image dimensions must be positive"
-                )
-            if width * height > image_description.MAX_IMAGE_PIXELS:
-                raise image_description.InvalidImageDescription(
-                    "image must contain at most "
-                    f"{image_description.MAX_IMAGE_PIXELS:,} pixels"
-                )
-            opened.load()
-            converted = ImageOps.exif_transpose(opened).convert("RGB")
-    except image_description.InvalidImageDescription:
-        raise
-    except (Image.DecompressionBombError, OSError, ValueError) as exc:
-        raise image_description.InvalidImageDescription(
-            "image is corrupt or unsupported"
-        ) from exc
+    converted = image_description.decode_upload(data, content_type).convert("RGB")
     width, height = converted.size
     return image_ops.pil_to_tensor(converted), width, height
 
@@ -1614,20 +1576,28 @@ def _save_workflow(output: _WorkflowOutput) -> None:
             reference_ids=output.reference_ids,
             rendered_prompt=output.rendered_prompt,
         )
-        result.paths = image_output.save_image_batch(
+        paths = image_output.save_image_batch(
             result.image, cfg.output_dir, cfg.filename, cfg.subdir, cfg.extension,
             cfg.quality, cfg.time_format, metadata=meta, generation_manifest=manifest,
             image_stage="base" if cfg.draft else "final",
         )
         if cfg.save_intermediates:
-            saved = {_image_alias_key(result.image)}
-            for name, img in result.stages.items():
-                key = _image_alias_key(img)
-                if key in saved:
-                    continue
-                saved.add(key)
-                image_output.save_image_batch(
-                    img, cfg.output_dir, f"{cfg.filename}_{name}", cfg.subdir,
-                    "png", cfg.quality, cfg.time_format, metadata=meta,
-                    generation_manifest=manifest, image_stage=name,
-                )
+            # The final images and their intermediates are one save: a stage
+            # that fails takes back every file the render already wrote.
+            written = list(paths)
+            try:
+                saved = {_image_alias_key(result.image)}
+                for name, img in result.stages.items():
+                    key = _image_alias_key(img)
+                    if key in saved:
+                        continue
+                    saved.add(key)
+                    written += image_output.save_image_batch(
+                        img, cfg.output_dir, f"{cfg.filename}_{name}", cfg.subdir,
+                        "png", cfg.quality, cfg.time_format, metadata=meta,
+                        generation_manifest=manifest, image_stage=name,
+                    )
+            except BaseException:
+                image_output.remove_saved(written)
+                raise
+        result.paths = paths

@@ -834,15 +834,15 @@ def test_source_queue_persists_and_resets_rejected_prompts(tmp_path):
         queue.reconcile()
         queue.reject(queue.next_pending(), "prompt is too long")
 
-        assert queue.failure_count() == 1
+        assert queue.status()["failed"] == 1
         assert queue.counts() == (2, 0, 1)
         assert queue.next_pending().text == "valid"
 
     with batch.SourceQueue(source, state) as resumed:
-        assert resumed.failure_count() == 1
+        assert resumed.status()["failed"] == 1
         assert resumed.next_pending().text == "valid"
         assert resumed.reset() == 1
-        assert resumed.failure_count() == 0
+        assert resumed.status()["failed"] == 0
         assert resumed.counts() == (2, 0, 2)
         assert resumed.next_pending().text == "invalid"
 
@@ -862,7 +862,7 @@ def test_source_oom_retries_are_durable_bounded_and_do_not_block_later_files(tmp
         assert queue.next_pending(now=100).text == "second"
         assert queue.next_pending(now=160).text == "first"
         assert queue.counts() == (2, 0, 2)
-        assert queue.failure_count() == 0
+        assert queue.status()["failed"] == 0
     with batch.SourceQueue(source, state) as queue:
         assert queue.next_retry_delay(now=100) == 60
         assert queue.retry_oom(prompt, "OOM 2", now=160)
@@ -871,11 +871,11 @@ def test_source_oom_retries_are_durable_bounded_and_do_not_block_later_files(tmp
         assert queue.next_retry_delay(now=280) == 240
         assert not queue.retry_oom(prompt, "OOM final", now=520)
         assert queue.next_retry_delay(now=520) is None
-        assert queue.failure_count() == 1
+        assert queue.status()["failed"] == 1
         assert queue.next_pending(now=520).text == "second"
         assert queue.next_pending(now=520).text == "second"
     with batch.SourceQueue(source, state) as queue:
-        assert queue.failure_count() == 1
+        assert queue.status()["failed"] == 1
         assert queue.reset() == 1
         assert queue.next_pending(now=520).text == "first"
 
@@ -901,7 +901,7 @@ def test_source_oom_success_or_anatomy_rejection_clears_retry_state(tmp_path):
         assert queue.retry_oom(first, "OOM", now=0)
         queue.reject(first, "anatomy")
         assert queue.next_retry_delay(now=0) is None
-        assert queue.failure_count() == 1
+        assert queue.status()["failed"] == 1
 
 
 def test_source_queue_reset_clears_active_completion_state(tmp_path):
@@ -1086,3 +1086,23 @@ def test_theme_progress_reset_starts_sequence_over(tmp_path):
 
     restarted = batch.ThemeProgress(tmp_path, "theme", seeds)
     assert restarted.next_index == 0
+
+
+def test_source_status_is_one_query(tmp_path):
+    from imago import render_loops
+    from imago.runtime_status import RuntimeStatus
+
+    source = tmp_path / "prompts.txt"
+    source.write_text("first\nsecond\n", encoding="utf-8")
+    statements = []
+    with batch.SourceQueue(source, tmp_path / "state") as queue:
+        queue.reconcile()
+        prompt = queue.next_pending()
+        queue.reject(prompt, "invalid")
+        queue._db.set_trace_callback(statements.append)
+        runtime = RuntimeStatus("source")
+        render_loops.update_source_status(queue, runtime)
+        queue._db.set_trace_callback(None)
+    assert [statement for statement in statements if "COUNT" in statement.upper()] == statements
+    assert len(statements) == 1
+    assert runtime.snapshot()["queue"] == {"total": 2, "completed": 0, "pending": 1, "failed": 1}

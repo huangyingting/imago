@@ -664,24 +664,15 @@ def _render_pending(
     """Render pending prompts directly from the durable source index."""
     pending: int | None = None
     if announce_empty:
-        total, done, pending = queue.counts()
-        failed = queue.failure_count()
+        status = queue.status()
+        pending = status["pending"]
         print(
-            f"{total} prompts, {done} rendered, {failed} rejected, "
-            f"{pending} to go",
+            f"{status['total']} prompts, {status['completed']} rendered, "
+            f"{status['failed']} rejected, {pending} to go",
             flush=True,
         )
         if runtime is not None:
-            queue_status = {
-                "total": total,
-                "completed": done,
-                "pending": pending,
-            }
-            if failed:
-                queue_status["failed"] = failed
-            runtime.set_queue(
-                **queue_status,
-            )
+            _publish_source_status(runtime, status)
     rendered = 0
     while (
         not _shutdown_requested(stop_event)
@@ -952,16 +943,12 @@ def update_source_status(
 ) -> None:
     if runtime is None:
         return
-    total, completed, pending = queue.counts()
-    queue_status = {
-        "total": total,
-        "completed": completed,
-        "pending": pending,
-    }
-    failed = queue.failure_count()
-    if failed:
-        queue_status["failed"] = failed
-    runtime.set_queue(**queue_status)
+    _publish_source_status(runtime, queue.status())
+
+
+def _publish_source_status(runtime: RuntimeStatus, status: dict[str, int]) -> None:
+    # The status reports rejected prompts only when there are some.
+    runtime.set_queue(**{key: value for key, value in status.items() if key != "failed" or value})
 
 
 def _reconcile_source_with_priority(

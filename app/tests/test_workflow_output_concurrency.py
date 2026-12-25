@@ -3,6 +3,7 @@ from dataclasses import replace
 from threading import Event, Lock, Thread
 
 import torch
+import pytest
 from PIL import Image
 
 from imago import batch, image_output, render_loops, runtime_status, workflow, workflow_config
@@ -293,3 +294,29 @@ def test_metadata_the_gallery_could_not_read_fails_before_writing(tmp_path, monk
     else:
         raise AssertionError("the save should have failed")
     assert list(tmp_path.iterdir()) == []
+
+
+def test_a_failed_intermediate_save_removes_every_file_the_render_wrote(monkeypatch, tmp_path):
+    cfg = workflow_config.WorkflowConfig(
+        prompt="p", width=8, height=8, device="cpu",
+        output_dir=str(tmp_path), filename="render", subdir="", extension="png",
+        save=True, save_intermediates=True,
+    )
+    result = workflow.WorkflowResult(torch.zeros(1, 2, 2, 3), "p", 2, 2)
+    result.stages = {"base": torch.ones(1, 2, 2, 3), "refined": torch.full((1, 2, 2, 3), 0.5)}
+    original = image_output.save_image_batch
+    stages = []
+
+    def save(image, *args, **kwargs):
+        stages.append(kwargs["image_stage"])
+        if kwargs["image_stage"] == "refined":
+            raise OSError("disk full")
+        return original(image, *args, **kwargs)
+
+    monkeypatch.setattr(image_output, "save_image_batch", save)
+    output = workflow._WorkflowOutput(result, cfg, workflow.resolve_execution_plan(cfg), {}, "p")
+    with pytest.raises(OSError, match="disk full"):
+        workflow._save_workflow(output)
+    assert stages == ["final", "base", "refined"]
+    assert not [path for path in tmp_path.rglob("*") if path.is_file()]
+    assert result.paths == []

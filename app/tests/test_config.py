@@ -1096,7 +1096,7 @@ def test_source_worker_rejects_oversized_prompt_and_continues(
     with batch.SourceQueue(source, tmp_path / "state") as queue:
         queue.reconcile()
         assert render_loops._render_pending(cfg, queue) == 1
-        assert queue.failure_count() == 1
+        assert queue.status()["failed"] == 1
         assert queue.counts() == (2, 1, 0)
 
     assert rendered == ["valid prompt"]
@@ -1257,11 +1257,8 @@ def test_service_reconciles_source_before_reporting_ready(
             events.append("source-reconcile")
             return 0
 
-        def counts(self):
-            return 0, 0, 0
-
-        def failure_count(self):
-            return 0
+        def status(self):
+            return {"total": 0, "completed": 0, "pending": 0, "failed": 0}
 
     class SubmittedQueue:
         def __init__(self, *_args):

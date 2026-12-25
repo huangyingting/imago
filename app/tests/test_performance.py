@@ -214,3 +214,17 @@ def test_a_submitted_job_tells_residency_what_the_queued_next_job_needs(tmp_path
         assert render_loops._render_next_submitted(workflow_config.WorkflowConfig(), queue)
         assert render_loops._render_next_submitted(workflow_config.WorkflowConfig(), queue)
     assert planned == [frozenset({"owner-of:second"}), None]
+
+
+def test_stage_timer_tags_samples_so_the_eta_skips_failed_stages(monkeypatch):
+    recorder = performance.PerformanceRecorder()
+    monkeypatch.setattr(performance, "PERFORMANCE", recorder)
+    tags = {"model": "m", "width": 64, "height": 64, "batch": 1}
+    with workflow._Timer({}, "base_sample", **tags):
+        pass
+    with pytest.raises(RuntimeError, match="interrupted"):
+        with workflow._Timer({}, "base_sample", **tags):
+            raise RuntimeError("interrupted")
+    succeeded, failed = recorder.snapshot()["recent"]
+    assert (succeeded["outcome"], failed["outcome"]) == ("succeeded", "failed")
+    assert recorder.estimate("m", 64, 64) == succeeded["seconds"]

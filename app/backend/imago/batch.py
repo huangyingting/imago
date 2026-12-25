@@ -1466,13 +1466,15 @@ class SourceQueue:
             )
         return None
 
-    def counts(self) -> tuple[int, int, int]:
+    def status(self) -> dict[str, int]:
+        """The active prompts' totals: all, rendered, pending and rejected."""
         row = self._db.execute(
             """
             SELECT
                 COUNT(*) AS total,
-                COALESCE(SUM(c.prompt_id IS NOT NULL), 0) AS done,
-                COALESCE(SUM(q.pending), 0) AS pending
+                COALESCE(SUM(c.prompt_id IS NOT NULL), 0) AS completed,
+                COALESCE(SUM(q.pending), 0) AS pending,
+                COALESCE(SUM(q.rejected_error IS NOT NULL), 0) AS failed
             FROM source_prompts AS q
             LEFT JOIN source_prompt_completions AS c
                 ON c.prompt_id = q.prompt_id
@@ -1480,9 +1482,11 @@ class SourceQueue:
             """,
             (self.source_id,),
         ).fetchone()
-        total = int(row["total"])
-        done = int(row["done"])
-        return total, done, int(row["pending"])
+        return {key: int(row[key]) for key in ("total", "completed", "pending", "failed")}
+
+    def counts(self) -> tuple[int, int, int]:
+        status = self.status()
+        return status["total"], status["completed"], status["pending"]
 
     def drained(self) -> bool:
         """Whether no indexed prompt is pending and the index records every
@@ -1515,18 +1519,6 @@ class SourceQueue:
             indexed.get(path) == snapshot or _prompt_file_error(Path(path)) is not None
             for path, snapshot in current.items()
         )
-
-    def failure_count(self) -> int:
-        row = self._db.execute(
-            """
-            SELECT COUNT(*) AS failed
-            FROM source_prompts
-            WHERE source_id = ? AND active = 1
-              AND rejected_error IS NOT NULL
-            """,
-            (self.source_id,),
-        ).fetchone()
-        return int(row["failed"])
 
     def retry_oom(self, prompt: Prompt, error: str, *, now: float | None = None) -> bool:
         """Defer a transient failure; return false when retries are exhausted."""
