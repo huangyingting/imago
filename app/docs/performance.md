@@ -144,6 +144,31 @@ This is a property of Inductor, not of any model's code.
   is deterministic and the shift came from retuning. Also check the changed
   layer on its own, eager and compiled, against the old version.
 
+### 2.4 Compiled-graph selection follows process history (fixed, 2026-12-25)
+
+A Krea 2 draft with a fixed seed rendered one image as a process's first
+render and another from its second render on, and the image it settled on
+depended on what the process had compiled before (another checkpoint or LoRA
+stack). Eager renders were identical; Inductor's tuning was not the cause.
+
+- **Cause: shared Dynamo caches.** Dynamo keeps one cache per code object
+  and tries its newest graph first. Every block of every DiT shared the
+  block class's ``forward``, so blocks of different layouts (LoRA-merged or
+  not) and of different models compiled into one cache, and the graph a
+  block ran changed as later blocks and models compiled theirs. One more
+  graph compiles during the first denoiser call from its inputs.
+- **Fix.** `accel.compile_repeated_blocks` gives each call, and each block
+  layout in it, its own copy of ``forward``, and `sampling.sample` runs a
+  denoiser call again when it compiled a graph, so the settled graphs give
+  its result. The first render after a start, later renders and renders
+  after a restart are now identical (`1024²` draft: four of four).
+- **Rejected:** one copy per block (also identical, but the first render
+  compiled for `103 s` instead of `13.6 s`); Inductor deterministic mode (no
+  effect, see 2.3).
+- **Cost:** one extra denoiser call per call that compiled, about `0.3 s` on
+  a process's first render. Qwen-Image's re-run reads the prefix KV the first
+  call stored, so its first render after a compile can still differ.
+
 ---
 
 ## 3. Quantization & projection fusion (`int8.py`, `native_fp8.py`, the DiTs in `models/`)

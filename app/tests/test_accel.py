@@ -92,3 +92,26 @@ def test_blocks_with_a_layer_that_does_not_compile_stay_eager(monkeypatch):
     assert compiled == []
     accel.compile_repeated_blocks(torch.nn.ModuleList([torch.nn.Sequential(torch.nn.Linear(2, 2))]))
     assert len(compiled) == 1
+
+
+def test_each_compile_and_block_layout_gets_its_own_forward(monkeypatch):
+    """Blocks share a compiled-graph cache only with blocks of the same layout
+    compiled in the same call, so what one model compiled never changes the
+    graph another model's block runs."""
+    import torch
+    from imago import accel
+
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(accel, "_compile_disabled", lambda: False)
+    monkeypatch.setattr(accel, "compile_module", lambda block: block)
+
+    def blocks(*biases):
+        return torch.nn.ModuleList([torch.nn.Sequential(torch.nn.Linear(2, 2, bias=bias)) for bias in biases])
+
+    first = blocks(True, True, False)
+    accel.compile_repeated_blocks(first)
+    code = [block.forward.__func__.__code__ for block in first]
+    assert code[0] is code[1] and code[0] is not code[2]
+    second = blocks(True)
+    accel.compile_repeated_blocks(second)
+    assert second[0].forward.__func__.__code__ is not code[0]

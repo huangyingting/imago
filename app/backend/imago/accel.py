@@ -15,6 +15,7 @@ import json
 import logging
 import os
 import sys
+import types
 from typing import Any, TypeVar
 
 import torch
@@ -198,8 +199,46 @@ def compile_repeated_blocks(blocks: torch.nn.ModuleList) -> None:
     # A layer declaring ``compiles = False`` would split every block's graph.
     if any(not getattr(module, "compiles", True) for block in blocks for module in block.modules()):
         return
+    # Dynamo keeps one cache per code object and tries its newest graph
+    # first. Blocks sharing ``forward`` across models (another checkpoint,
+    # another LoRA stack) or layouts (LoRA-adapted or merged layers) would
+    # compile into one cache, and the graph a block ran would depend on what
+    # the process compiled before. Each call, and each layout in it, gets its
+    # own copy of ``forward``.
+    forwards: dict[tuple, Any] = {}
     for i, block in enumerate(blocks):
+        layout = _layout(block)
+        if layout not in forwards:
+            forward = type(block).forward
+            forwards[layout] = types.FunctionType(
+                forward.__code__.replace(), forward.__globals__, forward.__name__,
+                forward.__defaults__, forward.__closure__,
+            )
+        block.forward = types.MethodType(forwards[layout], block)
         blocks[i] = compile_module(block)
+
+
+def _layout(block: torch.nn.Module) -> tuple:
+    """What tells a block's compiled graphs apart: its submodules' types,
+    the shapes and dtypes of the tensors they hold (compiled with static
+    shapes), whether each attribute is set, and their flags (bools and
+    strings; numbers are not specialized)."""
+    return tuple(
+        (name, type(module).__qualname__, tuple(sorted(
+            (key, _attribute_layout(value))
+            for key, value in (*vars(module).items(), *module._parameters.items(), *module._buffers.items())
+            if key not in {"_parameters", "_buffers", "_modules"}
+        )))
+        for name, module in block.named_modules()
+    )
+
+
+def _attribute_layout(value: Any) -> Any:
+    if isinstance(value, torch.Tensor):
+        return ("tensor", tuple(value.shape), value.dtype)
+    if value is None or isinstance(value, (bool, str)):
+        return value
+    return type(value).__qualname__
 
 
 def channels_last(module: M) -> M:
