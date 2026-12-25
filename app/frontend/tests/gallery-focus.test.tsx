@@ -64,7 +64,7 @@ function notice(action: NotificationRecord["action"]): NotificationRecord {
     duration: 5_000,
     action,
     priority: 0,
-    createdAt: 0,
+    revision: 0,
     closing: false,
   };
 }

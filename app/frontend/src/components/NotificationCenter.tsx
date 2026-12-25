@@ -125,7 +125,11 @@ function NotificationCenterComponent({
             >
               <X size={15} aria-hidden="true" />
             </button>
-            <span className="notification__timer" aria-hidden="true" />
+            <span
+              key={notice.revision}
+              className="notification__timer"
+              aria-hidden="true"
+            />
           </article>
         );
       })}

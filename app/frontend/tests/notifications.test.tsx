@@ -13,7 +13,7 @@ describe("useNotifications", () => {
     vi.useRealTimers();
   });
 
-  it("replaces a keyed notification instead of stacking", () => {
+  it("updates a keyed notification in place instead of stacking", () => {
     const harness = renderHook(() => useNotifications());
     let firstId = 0;
     let replacementId = 0;
@@ -32,7 +32,8 @@ describe("useNotifications", () => {
         title: "Image ready",
         description: "a quiet street",
       });
-      expect(replacementId).not.toBe(firstId);
+      // The same id keeps the toast element mounted across phases.
+      expect(replacementId).toBe(firstId);
     });
 
     expect(harness.current.notifications).toHaveLength(1);
@@ -109,8 +110,8 @@ describe("useNotifications", () => {
       });
     });
     expect(harness.current.notifications.map((item) => item.title)).toEqual([
-      "Generating second image",
       "First image saved",
+      "Generating second image",
     ]);
     harness.unmount();
   });
@@ -270,6 +271,62 @@ describe("useNotifications", () => {
       vi.advanceTimersByTime(2_100);
     });
     expect(harness.current.notifications).toHaveLength(0);
+    harness.unmount();
+  });
+
+  it("keeps a hovered toast paused through keyed updates", () => {
+    const harness = renderHook(() => useNotifications());
+    let id = 0;
+
+    act(() => {
+      id = harness.current.notify({
+        key: "comparison:1",
+        tone: "progress",
+        title: "1 of 4 prompts rendered",
+      });
+      harness.current.pause(id);
+    });
+    act(() => {
+      harness.current.notify({
+        key: "comparison:1",
+        priority: 4,
+        tone: "progress",
+        title: "2 of 4 prompts rendered",
+      });
+      vi.advanceTimersByTime(30_000);
+    });
+    expect(harness.current.notifications).toHaveLength(1);
+    expect(harness.current.notifications[0]).toMatchObject({
+      id,
+      title: "2 of 4 prompts rendered",
+      revision: 1,
+      closing: false,
+    });
+
+    act(() => {
+      harness.current.resume(id);
+      vi.advanceTimersByTime(8_100);
+    });
+    expect(harness.current.notifications).toHaveLength(0);
+    harness.unmount();
+  });
+
+  it("starts a new toast for a key whose earlier toast was dismissed", () => {
+    const harness = renderHook(() => useNotifications());
+    let firstId = 0;
+    let secondId = 0;
+
+    act(() => {
+      firstId = harness.current.notify({ key: "job:2", title: "Generating" });
+    });
+    act(() => {
+      harness.current.dismiss(firstId);
+    });
+    act(() => {
+      secondId = harness.current.notify({ key: "job:2", title: "Image ready" });
+    });
+    expect(secondId).not.toBe(firstId);
+    expect(harness.current.notifications.map((item) => item.revision)).toEqual([0]);
     harness.unmount();
   });
 

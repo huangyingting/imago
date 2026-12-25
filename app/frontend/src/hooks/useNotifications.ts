@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 export type NotificationTone = "success" | "error" | "info" | "progress";
 
@@ -29,15 +29,9 @@ export interface NotificationRecord {
   duration: number;
   action: NotificationAction | null;
   priority: number;
-  createdAt: number;
+  /** Bumped by each keyed update, so the countdown bar restarts with it. */
+  revision: number;
   closing: boolean;
-}
-
-export interface NotificationApi {
-  notify: (input: NotificationInput) => number;
-  dismiss: (id: number) => void;
-  pause: (id: number) => void;
-  resume: (id: number) => void;
 }
 
 const DEFAULT_DURATION: Record<NotificationTone, number> = {
@@ -47,7 +41,7 @@ const DEFAULT_DURATION: Record<NotificationTone, number> = {
   progress: 8_000,
 };
 export const MAX_VISIBLE_NOTIFICATIONS = 3;
-export const NOTIFICATION_COLLAPSE_MS = 650;
+const NOTIFICATION_COLLAPSE_MS = 650;
 
 interface NotificationTimers {
   collapse: number | null;
@@ -59,9 +53,10 @@ interface NotificationTimers {
 
 /**
  * Timed notification stack holding up to three concurrent toasts.
- * Keyed updates replace their matching item in-place and retain priority
- * ordering for asynchronous job phases; hovering or focusing a toast pauses
- * its auto-dismiss timer.
+ * Keyed updates replace their matching item in place (same id, so the toast
+ * neither remounts nor loses a hover pause) and retain priority ordering for
+ * asynchronous job phases; hovering or focusing a toast pauses its
+ * auto-dismiss timer.
  */
 export function useNotifications() {
   const [notifications, setNotifications] = useState<NotificationRecord[]>([]);
@@ -84,19 +79,12 @@ export function useNotifications() {
     }
   }, []);
 
-  const forget = useCallback(
-    (id: number) => {
-      clearTimer(id);
-    },
-    [clearTimer],
-  );
-
   const dismiss = useCallback(
     (id: number) => {
-      forget(id);
+      clearTimer(id);
       commit(records.current.filter((item) => item.id !== id));
     },
-    [commit, forget],
+    [clearTimer, commit],
   );
 
   const arm = useCallback(
@@ -181,8 +169,11 @@ export function useNotifications() {
         return existingPhase.id;
       }
 
-      const id = nextId.current;
-      nextId.current += 1;
+      const visible = key
+        ? current.find((item) => item.key === key)
+        : undefined;
+      const id = visible?.id ?? nextId.current;
+      if (!visible) nextId.current += 1;
       const record: NotificationRecord = {
         id,
         key,
@@ -192,7 +183,7 @@ export function useNotifications() {
         duration,
         action: input.action ?? null,
         priority,
-        createdAt: Date.now(),
+        revision: visible ? visible.revision + 1 : 0,
         closing: false,
       };
       if (key) {
@@ -204,21 +195,29 @@ export function useNotifications() {
         }
       }
 
-      const withoutMatchingKey = key
-        ? current.filter((item) => {
-            if (item.key === key) {
-              forget(item.id);
-              return false;
-            }
-            return true;
-          })
-        : current;
+      if (visible) {
+        commit(current.map((item) => (item.id === id ? record : item)));
+        // A toast under the pointer or focus stays paused; it restarts the
+        // countdown with the new duration once the reader moves away.
+        if (timers.current.get(id)?.paused) {
+          timers.current.set(id, {
+            collapse: null,
+            dismiss: null,
+            remainingMs: duration,
+            startedAt: Date.now(),
+            paused: true,
+          });
+        } else {
+          arm(id, duration);
+        }
+        return id;
+      }
 
-      const nextList = [...withoutMatchingKey, record];
+      const nextList = [...current, record];
       while (nextList.length > MAX_VISIBLE_NOTIFICATIONS) {
         const evicted = nextList.shift();
         if (evicted) {
-          forget(evicted.id);
+          clearTimer(evicted.id);
         }
       }
 
@@ -226,7 +225,7 @@ export function useNotifications() {
       arm(id, duration);
       return id;
     },
-    [arm, commit, forget],
+    [arm, clearTimer, commit],
   );
 
   useEffect(
@@ -241,10 +240,5 @@ export function useNotifications() {
     [],
   );
 
-  const api = useMemo<NotificationApi>(
-    () => ({ notify, dismiss, pause, resume }),
-    [notify, dismiss, pause, resume],
-  );
-
-  return { notifications, ...api };
+  return { notifications, notify, dismiss, pause, resume };
 }
