@@ -69,22 +69,6 @@
   border-top: 1px solid var(--line);
 }
 
-.app-rail__utility .language-switch {
-  display: grid;
-  grid-template-columns: 1fr;
-  width: 54px;
-  max-width: 100%;
-  padding: 2px;
-  gap: 2px;
-}
-
-.app-rail__utility .language-switch .segmented__option {
-  justify-content: center;
-  padding: 3px 0;
-  min-width: 0;
-  font-size: var(--step-0);
-}
-
 .topbar__lang {
   display: none;
   align-items: center;
@@ -191,39 +175,26 @@
 }
 
 .brand__text {
-  display: grid;
-  justify-items: center;
-  line-height: 1.1;
-}
-
-.brand__text strong {
-  font-size: var(--step-0);
-  font-weight: var(--weight-semibold);
-  letter-spacing: -0.02em;
-}
-
-.brand__text span {
   display: none;
 }
 
 .topnav {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  align-items: center;
+  gap: 6px;
   width: 100%;
   flex: 1 1 auto;
 }
 
 .topnav__item {
   position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  width: 100%;
-  min-height: 54px;
-  padding: 7px 4px;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  min-height: 38px;
+  padding: 0;
   background: transparent;
   border: 0;
   border-radius: var(--radius-sm);
@@ -242,10 +213,10 @@
 .topnav__item::before {
   content: "";
   position: absolute;
-  left: -8px;
+  left: -7px;
   top: 50%;
   width: 3px;
-  height: 22px;
+  height: 20px;
   border-radius: 0 3px 3px 0;
   background: var(--accent);
   transform: translateY(-50%) scaleY(0);
@@ -260,9 +231,13 @@
 }
 
 .topnav__item span {
-  max-width: 100%;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
   overflow: hidden;
-  text-overflow: ellipsis;
+  clip-path: inset(50%);
   white-space: nowrap;
 }
 
@@ -326,23 +301,10 @@
 }
 
 .language-switch {
-  display: grid;
-  grid-template-columns: 1fr;
-  width: 100%;
-  gap: 2px;
-  padding: 2px;
-  border-radius: 10px;
-}
-
-.language-switch .segmented__option {
-  width: 100%;
-  min-width: 0;
-  padding: 4px 2px;
   font-size: var(--step-0);
-  line-height: 1.15;
-  white-space: nowrap;
-  justify-content: center;
-  border-radius: 7px;
+  font-weight: var(--weight-semibold);
+  letter-spacing: -0.02em;
+  line-height: 1;
 }
 
 .main-content {

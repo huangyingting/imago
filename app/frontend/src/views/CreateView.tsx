@@ -1,14 +1,21 @@
 import {
+  Ban,
   CircleAlert,
+  Maximize2,
+  Palette,
   PanelBottomClose,
   PanelBottomOpen,
+  Save,
   SlidersHorizontal,
   Sparkles,
+  UserRound,
+  WandSparkles,
   X,
 } from "lucide-react";
 import {
   memo,
   type ChangeEvent,
+  type ComponentType,
   useCallback,
   useEffect,
   useEffectEvent,
@@ -25,6 +32,7 @@ import {
 } from "../components/ImageDescriptionPanel";
 import { Select } from "../components/Select";
 import { SettingsSection } from "../components/SettingsSection";
+import { Tooltip } from "../components/Tooltip";
 import { FinishingControls } from "../features/studio/components/FinishingControls";
 import { StudioWorkbench } from "../features/studio/components/StudioWorkbench";
 import {
@@ -256,10 +264,10 @@ function CreateViewComponent({
       new Set(
         initialRemix
           ? STUDIO_SETTINGS_GROUPS
-          : ["generation", "delivery", "upscale"],
+          : ["generation"],
       ),
   );
-  const [activeParamTab, setActiveParamTab] = useState<ParameterTabId>("sampling");
+  const [activeParamTab, setActiveParamTab] = useState<ParameterTabId>("generation");
   const [showAllParamTabs, setShowAllParamTabs] = useState<boolean>(
     () => Boolean(initialRemix),
   );
@@ -1538,7 +1546,8 @@ function CreateViewComponent({
   // entry of its own rather than leaving the control looking unset.
   const sizeChoices = useMemo(() => {
     // The glyph carries the framing's shape, so the descriptive word it used
-    // to spell out ("Widescreen", "Tall Portrait") is redundant.
+    // to spell out ("Widescreen", "Tall Portrait") is redundant, and base
+    // pixels stay hidden so users do not confuse them with upscaled output.
     const listed = sizes.map((preset) => ({
       value: sizeKey(preset.width, preset.height),
       label: preset.ratio,
@@ -1661,28 +1670,64 @@ function CreateViewComponent({
         "Quickly apply a tested resolution, sampling, and finishing preset for the selected model without changing your aspect ratio or style look.",
       );
 
-  const paramTabDefs: ReadonlyArray<{ id: ParameterTabId; label: string; count: number }> = [
+  const paramTabDefs: ReadonlyArray<{
+    id: ParameterTabId;
+    label: string;
+    icon: ComponentType<{ size?: number; "aria-hidden"?: boolean }>;
+    count: number;
+  }> = [
     {
-      id: "sampling",
-      label: "Sampling & output",
+      id: "generation",
+      label: "Base generation",
+      icon: SlidersHorizontal,
       count: activeWorkflowPreset ? 1 : 0,
     },
     {
       id: "style",
-      label: "Style & character",
-      count: styleStack.length + (selectedCharacter ? 1 : 0),
+      label: "Style",
+      icon: Palette,
+      count: styleStack.length,
     },
     {
-      id: "enhance",
-      label: "Enhance & negative",
+      id: "character",
+      label: "Character",
+      icon: UserRound,
+      count: selectedCharacter ? 1 : 0,
+    },
+    {
+      id: "upscale",
+      label: "Refine & upscale",
+      icon: Maximize2,
       count:
         (values.seedvr2Enabled ? 1 : 0) +
         (values.blendEnabled ? 1 : 0) +
         (values.modelUpscaleEnabled ? 1 : 0) +
         (values.tiledRedrawEnabled ? 1 : 0) +
+        (values.colorMatchEnabled ? 1 : 0),
+    },
+    {
+      id: "finishing",
+      label: "Image enhancements",
+      icon: WandSparkles,
+      count:
         (values.dlss5Enabled ? 1 : 0) +
-        (values.colorMatchEnabled ? 1 : 0) +
-        (settingsVisible("negative") && values.negativePrompt.trim() ? 1 : 0),
+        (values.finalCleanup ? 1 : 0) +
+        (values.restorationMode && values.restorationMode !== "off" ? 1 : 0) +
+        (values.tonalBalance ? 1 : 0),
+    },
+    {
+      id: "negative",
+      label: "Negative prompt",
+      icon: Ban,
+      count:
+        (values.negativePrompt.trim() ? 1 : 0) +
+        (Number(values.negativeGuidanceStrength) > 0 ? 1 : 0),
+    },
+    {
+      id: "delivery",
+      label: "Saving",
+      icon: Save,
+      count: values.outputSubdir.trim() ? 1 : 0,
     },
   ];
   const visibleParamTabs = paramTabDefs.filter((tab) =>
@@ -1692,7 +1737,7 @@ function CreateViewComponent({
     (tab) => tab.id === activeParamTab,
   )
     ? activeParamTab
-    : (visibleParamTabs[0]?.id ?? "sampling");
+    : (visibleParamTabs[0]?.id ?? "generation");
   const allParamsExpanded = allVisibleSettingsOpen && showAllParamTabs;
   const activeModelLabel =
     dockModelOptions.find((item) => item.value === dockEffectiveModel)?.label ??
@@ -2146,40 +2191,23 @@ function CreateViewComponent({
                 <Field
                   id="size-preset"
                   label={c("Framing")}
-                  groupLabel
                   inline
                   className="composer__core-framing"
                   error={dimensionsError}
                 >
                   {sizeChoices.length > 0 ? (
-                    <div
+                    <Select
                       id="size-preset"
-                      className="ratio-pills"
-                      role="group"
-                      aria-labelledby="size-preset-label"
-                      aria-invalid={Boolean(dimensionsError) || undefined}
-                      aria-describedby={controlDescription(
+                      compact
+                      invalid={Boolean(dimensionsError)}
+                      describedBy={controlDescription(
                         "size-preset",
                         dimensionsError,
                       )}
-                    >
-                      {sizeChoices.map((choice) => {
-                        const active =
-                          choice.value === sizeKey(values.width, values.height);
-                        return (
-                          <button
-                            key={choice.value}
-                            type="button"
-                            className={`ratio-pill ${active ? "is-active" : ""}`}
-                            aria-pressed={active}
-                            onClick={() => selectSize(choice.value)}
-                          >
-                            {choice.icon}
-                            <span>{choice.label}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
+                      value={sizeKey(values.width, values.height)}
+                      onChange={selectSize}
+                      options={sizeChoices}
+                    />
                   ) : (
                     <p className="field__hint">
                       {c(
@@ -2200,23 +2228,28 @@ function CreateViewComponent({
                 aria-label={c("Parameter groups")}
               >
                 {visibleParamTabs.map((tab) => {
+                  const Icon = tab.icon;
                   const selected = !showAllParamTabs && effectiveParamTab === tab.id;
+                  const tabLabel = c(tab.label);
                   return (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={selected}
-                      className={`inspector-tab ${selected ? "is-active" : ""}`}
-                      onClick={() => selectParamTab(tab.id)}
-                    >
-                      <span>{c(tab.label)}</span>
-                      {tab.count > 0 && (
-                        <span className="inspector-tab__count" aria-hidden="true">
-                          {tab.count}
-                        </span>
-                      )}
-                    </button>
+                    <Tooltip key={tab.id} label={tabLabel} placement="bottom">
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={selected}
+                        aria-label={tabLabel}
+                        data-param-tab-id={tab.id}
+                        className={`inspector-tab ${selected ? "is-active" : ""}`}
+                        onClick={() => selectParamTab(tab.id)}
+                      >
+                        <Icon size={15} aria-hidden={true} />
+                        {tab.count > 0 && (
+                          <span className="inspector-tab__count" aria-hidden="true">
+                            {tab.count}
+                          </span>
+                        )}
+                      </button>
+                    </Tooltip>
                   );
                 })}
               </div>

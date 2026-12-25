@@ -66,8 +66,9 @@
 
   .composer__dock .field--grow .prompt-input textarea {
     min-height: 200px;
-    height: auto;
-    resize: vertical;
+    height: 100%;
+    max-height: none;
+    resize: none;
   }
 
   .composer[data-prompt-expanded="true"] .composer__dock .field--grow .prompt-input textarea {
@@ -431,10 +432,28 @@
   }
 
   .topnav__item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
     flex: 1;
+    width: auto;
+    height: auto;
     min-height: 46px;
     padding: 4px 2px;
     font-size: var(--step-0);
+  }
+
+  .topnav__item span {
+    position: static;
+    width: auto;
+    height: auto;
+    margin: 0;
+    clip-path: none;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .topnav__item::before {
@@ -503,8 +522,8 @@
   }
 
   .composer__dock .field--grow .prompt-input textarea {
-    min-height: 136px;
-    max-height: 240px;
+    min-height: 160px;
+    max-height: none;
     padding: 9px 12px 24px;
   }
 
@@ -515,28 +534,6 @@
   .composer__core-models {
     grid-template-columns: minmax(0, 1fr);
     gap: 7px;
-  }
-
-  .composer__rail .composer__core-models > .composer__core-framing {
-    grid-template-columns: 78px minmax(0, 1fr);
-    align-items: center;
-  }
-
-  .ratio-pills {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    max-width: 100%;
-    padding-bottom: 2px;
-    scrollbar-width: none;
-    -webkit-overflow-scrolling: touch;
-  }
-
-  .ratio-pills::-webkit-scrollbar {
-    display: none;
-  }
-
-  .ratio-pill {
-    flex: 0 0 auto;
   }
 
   .button--describe span {
@@ -600,7 +597,6 @@
 @media (max-width: 430px) {
   .app-shell--studio .status__pulse { display: none; }
   .app-shell--studio .status { flex: 0 0 auto; margin-left: auto; }
-  .app-shell--studio .language-switch { order: 1; }
   .app-shell--studio .theme-toggle { order: 2; }
   .status__queue span {
     display: none;

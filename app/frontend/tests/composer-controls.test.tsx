@@ -1161,7 +1161,7 @@ describe("Composer LoRA stack", () => {
 
     await harness.act(() => {
       harness.container
-        .querySelector<HTMLButtonElement>('.language-switch [lang="en"]')
+        .querySelector<HTMLButtonElement>('button.language-switch[lang="en"]')
         ?.click();
     });
 
@@ -2592,15 +2592,8 @@ describe("Configuration sections", () => {
 
     await openMenu(harness, "pipeline-preset");
     await chooseOption(harness, "Maximum detail");
-    await harness.act(() => {
-      [
-        ...harness.container.querySelectorAll<HTMLButtonElement>(
-          "#size-preset .ratio-pill",
-        ),
-      ]
-        .find((button) => button.textContent?.includes("9:16"))
-        ?.click();
-    });
+    await openMenu(harness, "size-preset");
+    await chooseOption(harness, "9:16");
 
     expect(harness.container.querySelector("#settings-upscale-heading")?.textContent).toContain("2272 × 4096");
     harness.unmount();
@@ -3014,17 +3007,21 @@ describe("Composer layout", () => {
     expect(inspectorToggle?.getAttribute("aria-expanded")).toBe("true");
     expect(harness.container.querySelector(".composer__summary-strip")).toBeNull();
 
-    // Parameter tabs switch cleanly between Sampling, Style, and Enhance groups.
+    // Icon parameter tabs switch cleanly across dedicated single-purpose groups.
     const tabs = [
       ...harness.container.querySelectorAll<HTMLButtonElement>(
         '.inspector-tabs [role="tab"]',
       ),
     ];
-    expect(tabs.length).toBeGreaterThanOrEqual(2);
+    expect(tabs.length).toBeGreaterThanOrEqual(4);
     expect(tabs[0]?.getAttribute("aria-selected")).toBe("true");
-    const enhanceTab = tabs.find((tab) => tab.textContent?.includes("Enhance"));
-    await harness.act(() => enhanceTab?.click());
-    expect(enhanceTab?.getAttribute("aria-selected")).toBe("true");
+    expect(tabs[0]?.getAttribute("aria-label")).toBe("Base generation");
+    const upscaleTab = tabs.find(
+      (tab) => tab.getAttribute("data-param-tab-id") === "upscale",
+    );
+    expect(upscaleTab?.getAttribute("aria-label")).toBe("Refine & upscale");
+    await harness.act(() => upscaleTab?.click());
+    expect(upscaleTab?.getAttribute("aria-selected")).toBe("true");
     expect(
       harness.container
         .querySelector('[data-section="settings-upscale"]')

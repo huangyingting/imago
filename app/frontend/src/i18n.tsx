@@ -14,7 +14,6 @@ export const LOCALES = ["zh-CN", "en-US"] as const;
 export type Locale = (typeof LOCALES)[number];
 
 const EN_US = {
-  "Language": "Language",
   "Simplified Chinese": "Simplified Chinese",
   "English": "English",
   "Primary": "Primary",
@@ -1193,7 +1192,6 @@ export type Translate = (
 ) => string;
 
 const ZH_CN: Record<MessageKey, string> = {
-  "Language": "语言",
   "Simplified Chinese": "简体中文",
   "English": "English",
   "Primary": "主导航",

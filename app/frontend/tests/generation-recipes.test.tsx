@@ -434,7 +434,7 @@ describe("Studio recipes", () => {
 
     await harness.act(() => {
       harness.container
-        .querySelector<HTMLButtonElement>('.language-switch [lang="zh"]')
+        .querySelector<HTMLButtonElement>('button.language-switch[lang="zh-CN"]')
         ?.click();
     });
     expect(defaults).toHaveBeenCalledTimes(1);

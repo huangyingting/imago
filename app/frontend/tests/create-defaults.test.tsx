@@ -382,16 +382,19 @@ describe("CreateView defaults", () => {
     const harness = await mount(async () => DEFAULTS);
     await openSection(harness, "settings-upscale");
 
-    const pills = [
-      ...harness.container.querySelectorAll<HTMLButtonElement>(
-        "#size-preset .ratio-pill",
-      ),
+    await harness.act(() => {
+      harness.container
+        .querySelector<HTMLButtonElement>("#size-preset")
+        ?.click();
+    });
+    const options = [
+      ...document.querySelectorAll<HTMLElement>(".select__option"),
     ];
-    const framings = pills.map((node) => node.textContent);
+    const framings = options.map((node) => node.textContent);
 
     expect(framings).toEqual(["1:1", "2:3", "16:9"]);
     expect(
-      [...harness.container.querySelectorAll("#size-preset .ratio-glyph")].map(
+      [...document.querySelectorAll(".select__menu .ratio-glyph")].map(
         (node) => node.getAttribute("data-ratio"),
       ),
     ).toEqual(["1:1", "2:3", "16:9"]);
@@ -405,20 +408,20 @@ describe("CreateView defaults", () => {
     const harness = await mount(async () => DEFAULTS);
     await openSection(harness, "settings-upscale");
 
+    await harness.act(() => {
+      harness.container
+        .querySelector<HTMLButtonElement>("#size-preset")
+        ?.click();
+    });
     await harness.act(async () => {
-      [
-        ...harness.container.querySelectorAll<HTMLButtonElement>(
-          "#size-preset .ratio-pill",
-        ),
-      ]
+      [...document.querySelectorAll<HTMLElement>(".select__option")]
         .find((option) => option.textContent?.includes("16:9"))
         ?.click();
     });
 
-    const activePill = harness.container.querySelector(
-      '#size-preset .ratio-pill[aria-pressed="true"]',
-    );
-    expect(activePill?.textContent).toContain("16:9");
+    expect(
+      harness.container.querySelector("#size-preset")?.textContent,
+    ).toContain("16:9");
     expect(harness.container.textContent).not.toContain("2048 × 1152");
     expect(harness.container.querySelector("#settings-upscale-heading")?.textContent).toContain("4096 × 2304");
     expect(harness.container.querySelector(".pipeline-summary")).toBeNull();

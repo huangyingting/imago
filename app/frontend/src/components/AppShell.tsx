@@ -43,26 +43,28 @@ const NAVIGATION: NavigationItem[] = [
 
 function Brand({ onNavigate }: { onNavigate: (view: ViewId) => void }) {
   return (
-    <button
-      type="button"
-      className="brand"
-      aria-label="Imago Studio"
-      onClick={() => onNavigate("studio")}
-    >
-      <span className="brand__mark" aria-hidden="true">
-        <svg width="22" height="22" viewBox="0 0 24 24" role="presentation">
-          <path
-            d="M7 4h3v16H7z"
-            fill="currentColor"
-          />
-          <circle cx="19" cy="5.5" r="2.2" fill="currentColor" />
-        </svg>
-      </span>
-      <span className="brand__text">
-        <strong>Imago</strong>
-        <span>Studio</span>
-      </span>
-    </button>
+    <Tooltip label="Imago Studio" placement="right">
+      <button
+        type="button"
+        className="brand"
+        aria-label="Imago Studio"
+        onClick={() => onNavigate("studio")}
+      >
+        <span className="brand__mark" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" role="presentation">
+            <path
+              d="M7 4h3v16H7z"
+              fill="currentColor"
+            />
+            <circle cx="19" cy="5.5" r="2.2" fill="currentColor" />
+          </svg>
+        </span>
+        <span className="brand__text">
+          <strong>Imago</strong>
+          <span>Studio</span>
+        </span>
+      </button>
+    </Tooltip>
   );
 }
 
@@ -76,17 +78,19 @@ function Navigation({
       {NAVIGATION.map((item) => {
         const Icon = item.icon;
         const active = view === item.id;
+        const label = t(item.label);
         return (
-          <button
-            type="button"
-            key={item.id}
-            className={`topnav__item ${active ? "is-active" : ""}`}
-            onClick={() => onNavigate(item.id)}
-            aria-current={active ? "page" : undefined}
-          >
-            <Icon size={18} aria-hidden={true} />
-            <span>{t(item.label)}</span>
-          </button>
+          <Tooltip key={item.id} label={label} placement="right">
+            <button
+              type="button"
+              className={`topnav__item ${active ? "is-active" : ""}`}
+              onClick={() => onNavigate(item.id)}
+              aria-current={active ? "page" : undefined}
+            >
+              <Icon size={19} aria-hidden={true} />
+              <span>{label}</span>
+            </button>
+          </Tooltip>
         );
       })}
     </nav>
@@ -125,38 +129,23 @@ function ThemeToggle({
 
 function LanguageSwitch() {
   const { locale, setLocale, t } = useI18n();
+  const nextLocale = locale === "zh-CN" ? "en-US" : "zh-CN";
+  const nextName =
+    locale === "zh-CN" ? t("English") : t("Simplified Chinese");
+  const label = `${t("Switch language")}: ${nextName}`;
 
   return (
-    <div
-      className="language-switch segmented segmented--tight"
-      role="group"
-      aria-label={t("Language")}
-    >
+    <Tooltip label={label} placement="right">
       <button
         type="button"
-        className={`segmented__option ${
-          locale === "zh-CN" ? "is-active" : ""
-        }`}
-        onClick={() => setLocale("zh-CN")}
-        aria-pressed={locale === "zh-CN"}
-        lang="zh-CN"
+        className="theme-toggle language-switch"
+        onClick={() => setLocale(nextLocale)}
+        aria-label={label}
+        lang={nextLocale === "en-US" ? "en" : "zh-CN"}
       >
-        中文
-        <span className="sr-only">（{t("Simplified Chinese")}）</span>
+        {locale === "zh-CN" ? "EN" : "中"}
       </button>
-      <button
-        type="button"
-        className={`segmented__option ${
-          locale === "en-US" ? "is-active" : ""
-        }`}
-        onClick={() => setLocale("en-US")}
-        aria-pressed={locale === "en-US"}
-        lang="en"
-      >
-        EN
-        <span className="sr-only">（{t("English")}）</span>
-      </button>
-    </div>
+    </Tooltip>
   );
 }
 

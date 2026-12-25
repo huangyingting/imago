@@ -34,11 +34,12 @@ describe("shared theme styles", () => {
 
   it("uses the workbench layout without overriding the shared visual tokens", () => {
     expect(styles).toMatch(
-      /\.composer\[data-workbench="true"\]\s*\{[^}]*grid-template-areas:\s*"topbar topbar"\s*"canvas inspector"\s*"feed inspector"/s,
+      /\.composer\[data-workbench="true"\]\s*\{[^}]*grid-template-areas:\s*"topbar inspector"\s*"canvas inspector"\s*"feed inspector"/s,
     );
     expect(styles).toMatch(
-      /\.composer\[data-workbench="true"\]\[data-feed-empty="true"\],\s*\.composer\[data-workbench="true"\]\[data-feed-open="false"\]\s*\{[^}]*grid-template-areas:\s*"topbar topbar"\s*"canvas inspector"/s,
+      /\.composer\[data-workbench="true"\]\[data-feed-empty="true"\],\s*\.composer\[data-workbench="true"\]\[data-feed-open="false"\]\s*\{[^}]*grid-template-areas:\s*"topbar inspector"\s*"canvas inspector"/s,
     );
+    expect(styles).toContain("--rail-w: 52px");
     expect(styles).not.toContain('"program"');
     expect(styles).not.toContain("--studio-light-paper:");
     expect(styles).not.toContain("--studio-dark-paper:");

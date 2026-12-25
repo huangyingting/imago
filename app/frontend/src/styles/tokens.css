@@ -80,7 +80,7 @@
 
   --gutter: clamp(12px, 1.5vw, 24px);
   --topbar-h: 52px;
-  --rail-w: 68px;
+  --rail-w: 52px;
   --main-pad: clamp(10px, 1.2vw, 16px);
   --page: 1360px;
   --page-wide: 100%;

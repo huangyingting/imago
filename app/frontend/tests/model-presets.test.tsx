@@ -492,15 +492,8 @@ describe("CreateView model preset control", () => {
     expect(presetField).toBeInstanceOf(HTMLElement);
     expect(modelField?.nextElementSibling).toBe(presetField);
 
-    await harness.act(() => {
-      [
-        ...harness.container.querySelectorAll<HTMLButtonElement>(
-          "#size-preset .ratio-pill",
-        ),
-      ]
-        .find((button) => button.textContent?.includes("16:9"))
-        ?.click();
-    });
+    await openSelect(harness, "size-preset");
+    await pickOption(harness, "16:9");
 
     await openSelect(harness, "prompt-style");
     await pickOption(harness, "Zhang Yimou · Sculptural Color");
@@ -512,9 +505,7 @@ describe("CreateView model preset control", () => {
       "Fine Cinema · 3 MP base",
     );
     expect(
-      harness.container.querySelector(
-        '#size-preset .ratio-pill[aria-pressed="true"]',
-      )?.textContent,
+      harness.container.querySelector("#size-preset")?.textContent,
     ).toContain("16:9");
 
     const textarea = harness.container.querySelector<HTMLTextAreaElement>("#prompt")!;

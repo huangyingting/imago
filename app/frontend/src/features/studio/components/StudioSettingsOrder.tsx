@@ -3,22 +3,33 @@ import { Children, Fragment, cloneElement, isValidElement, type ReactNode } from
 import { STUDIO_SECTION_ORDER, type StudioSettingsGroup } from "../domain/sections";
 import type { ComposerTranslate } from "../text";
 
-export type ParameterTabId = "sampling" | "style" | "enhance";
+export type ParameterTabId =
+  | "generation"
+  | "style"
+  | "character"
+  | "upscale"
+  | "finishing"
+  | "negative"
+  | "delivery";
 
 export const PARAM_TAB_GROUPS: Readonly<Record<ParameterTabId, readonly StudioSettingsGroup[]>> = {
-  sampling: ["generation", "delivery"],
-  style: ["style", "character"],
-  enhance: ["upscale", "finishing", "negative"],
+  generation: ["generation"],
+  style: ["style"],
+  character: ["character"],
+  upscale: ["upscale"],
+  finishing: ["finishing"],
+  negative: ["negative"],
+  delivery: ["delivery"],
 };
 
 const SECTION_TAB: Readonly<Record<string, ParameterTabId>> = {
-  "settings-generation": "sampling",
-  "settings-delivery": "sampling",
+  "settings-generation": "generation",
   "settings-style": "style",
-  "settings-character": "style",
-  "settings-upscale": "enhance",
-  "settings-finishing": "enhance",
-  "settings-negative": "enhance",
+  "settings-character": "character",
+  "settings-upscale": "upscale",
+  "settings-finishing": "finishing",
+  "settings-negative": "negative",
+  "settings-delivery": "delivery",
 };
 
 const SECTION_PHASE: Readonly<Record<string, { id: string; num: string; label: string }>> = {

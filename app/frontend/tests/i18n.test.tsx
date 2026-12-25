@@ -29,9 +29,11 @@ describe("shared-screen language selection", () => {
     expect(harness.container.querySelector(".topnav")?.textContent).toContain(
       "生成图像",
     );
-    expect(
-      harness.container.querySelector('[aria-label="语言"]'),
-    ).not.toBeNull();
+    const toggle = harness.container.querySelector<HTMLButtonElement>(
+      "button.language-switch",
+    );
+    expect(toggle?.getAttribute("aria-label")).toBe("切换语言: English");
+    expect(toggle?.textContent).toBe("EN");
     expect(window.localStorage.getItem(LOCALE_STORAGE_KEY)).toBeNull();
     harness.unmount();
   });
@@ -41,7 +43,7 @@ describe("shared-screen language selection", () => {
 
     await harness.act(() => {
       harness.container
-        .querySelector<HTMLButtonElement>('.language-switch [lang="en"]')
+        .querySelector<HTMLButtonElement>('button.language-switch[lang="en"]')
         ?.click();
     });
 
@@ -50,6 +52,10 @@ describe("shared-screen language selection", () => {
     expect(harness.container.querySelector(".topnav")?.textContent).toContain(
       "Gallery",
     );
+    expect(
+      harness.container.querySelector<HTMLButtonElement>("button.language-switch")
+        ?.textContent,
+    ).toBe("中");
     harness.unmount();
 
     harness = render(shell(), { locale: null, persist: true });
