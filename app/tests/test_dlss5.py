@@ -132,12 +132,8 @@ def test_enhance_batches_sequentially_preserving_alpha_and_wrapping_seed(
     ]
 
 
-@pytest.mark.parametrize("channels,quantized", [(32, False), (64, True)])
-def test_streamed_window_block_matches_full_block(
-    tmp_path,
-    channels,
-    quantized,
-):
+@pytest.mark.parametrize("channels", [32, 64])
+def test_streamed_window_block_matches_full_block(tmp_path, channels):
     generator = torch.Generator().manual_seed(17)
     heads = channels // 32
     weights = {
@@ -156,7 +152,6 @@ def test_streamed_window_block_matches_full_block(
         path,
         device="cpu",
         dtype=torch.float32,
-        quantize_activations=quantized,
         block_chunk_windows=2,
     )
     source = torch.randn(16, 16, channels, generator=generator)

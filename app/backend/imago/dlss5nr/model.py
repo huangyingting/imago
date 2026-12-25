@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from functools import lru_cache
-import json
 from pathlib import Path
 
 import torch
@@ -12,12 +11,6 @@ from .. import accel
 from ..gpu_memory import CudaMemorySnapshot, cuda_memory_snapshot, retry_on_oom
 from .geometry import Geometry, WindowPhases
 from .layout import inverse_tiled_token
-
-
-def cuda_backend(capability: tuple[int, int]) -> str:
-    if capability[0] < 8:
-        raise RuntimeError("CUDA inference requires an Ampere or newer GPU")
-    return "fp16"
 
 
 def decode_e4m3(codes: torch.Tensor, dtype: torch.dtype = torch.float32) -> torch.Tensor:
@@ -229,26 +222,22 @@ class DLSS5NR(torch.nn.Module):
     def __init__(
         self,
         weights: str | Path,
-        config: str | Path | None = None,
         *,
         device: str | torch.device = "cpu",
         dtype: torch.dtype | None = None,
-        quantize_activations: bool = False,
         attention_chunk_head_windows: int = 32768,
         block_chunk_windows: int = 2048,
         block_stream_threshold_bytes: int = 512 * 1024**2,
     ) -> None:
         super().__init__()
         self.device_ = torch.device(device)
+        if (
+            self.device_.type == "cuda"
+            and torch.cuda.get_device_capability(self.device_)[0] < 8
+        ):
+            raise RuntimeError("CUDA inference requires an Ampere or newer GPU")
         self.dtype = dtype or (torch.float16 if self.device_.type == "cuda" else torch.float32)
-        self.cuda_backend = (
-            cuda_backend(torch.cuda.get_device_capability(self.device_))
-            if self.device_.type == "cuda"
-            else "cpu"
-        )
         self.weights = WeightStore(Path(weights), self.device_, self.dtype)
-        self.config = json.loads(Path(config).read_text()) if config else {}
-        self.quantize_activations = quantize_activations
         if attention_chunk_head_windows < 1:
             raise ValueError("attention_chunk_head_windows must be positive")
         if block_chunk_windows < 1:
@@ -258,8 +247,6 @@ class DLSS5NR(torch.nn.Module):
         self.attention_chunk_head_windows = attention_chunk_head_windows
         self.block_chunk_windows = block_chunk_windows
         self.block_stream_threshold_bytes = block_stream_threshold_bytes
-        self.mm_weights: dict[str, torch.Tensor] = {}
-        self.fp8_scale = torch.ones((), dtype=torch.float32, device=self.device_)
         self.window_key_order = torch.tensor(
             [inverse_tiled_token(index) for index in range(64)],
             dtype=torch.long,
@@ -281,23 +268,6 @@ class DLSS5NR(torch.nn.Module):
             self._window_softmax_fn = _window_softmax_core
             self._sum_softmax_fn = _sum_softmax_block_core
 
-    def publish(self, x: torch.Tensor) -> torch.Tensor:
-        if not self.quantize_activations:
-            return x
-        if self.device_.type == "cuda":
-            from .kernels import round_e4m3_f16_cuda
-
-            return round_e4m3_f16_cuda(x)
-        bounded = torch.nan_to_num(x, nan=0.0, posinf=448.0, neginf=-448.0).clamp(-448.0, 448.0)
-        quantized = bounded.to(torch.float8_e4m3fn)
-        return quantized.to(self.dtype)
-
-    def half(self, x: torch.Tensor) -> torch.Tensor:
-        return x.to(self.dtype) if x.dtype == torch.float8_e4m3fn else x
-
-    def floating_weight(self, key: str) -> torch.Tensor:
-        return self.weights.get(key)
-
     def _native_mm(
         self,
         x: torch.Tensor,
@@ -305,21 +275,18 @@ class DLSS5NR(torch.nn.Module):
         initial: torch.Tensor | None = None,
         scale: torch.Tensor | None = None,
     ) -> torch.Tensor:
-        source = self.half(x)
-        weight = self.floating_weight(key)
-        shape = (*source.shape[:-1], weight.shape[1])
-        source_2d = source.reshape(-1, source.shape[-1])
+        weight = self.weights.get(key)
+        shape = (*x.shape[:-1], weight.shape[1])
+        source_2d = x.reshape(-1, x.shape[-1])
         if initial is None:
             return torch.mm(source_2d, weight).reshape(shape)
         if scale is None:
             raise ValueError("scale is required with an initial residual")
-        seed = self.half(initial).reshape(-1, weight.shape[1])
+        seed = initial.reshape(-1, weight.shape[1])
         scaled_seed = seed * scale.to(self.dtype).reshape(1, -1)
         return torch.addmm(scaled_seed, source_2d, weight).reshape(shape)
 
-    def mm(
-        self, x: torch.Tensor, key: str, partition: int | None = None
-    ) -> torch.Tensor:
+    def mm(self, x: torch.Tensor, key: str) -> torch.Tensor:
         return self._native_mm(x, key)
 
     def mm_residual(
@@ -328,22 +295,17 @@ class DLSS5NR(torch.nn.Module):
         key: str,
         skip: torch.Tensor,
         scale: torch.Tensor,
-        partition: int | None = None,
     ) -> torch.Tensor:
         return self._native_mm(x, key, skip, scale)
 
     def _expert_mm(self, x: torch.Tensor, weight: torch.Tensor) -> torch.Tensor:
-        return torch.einsum("...ec,ech->...eh", self.half(x), self.half(weight))
+        return torch.einsum("...ec,ech->...eh", x, weight)
 
     def _shared_expert_mm(self, x: torch.Tensor, weight: torch.Tensor) -> torch.Tensor:
-        return torch.einsum("...c,ech->...eh", self.half(x), self.half(weight))
+        return torch.einsum("...c,ech->...eh", x, weight)
 
     def _window_softmax(self, logits: torch.Tensor) -> torch.Tensor:
-        return self.publish(self._window_softmax_fn(logits, self.window_key_order))
-
-    @staticmethod
-    def _sum_softmax_block(values: torch.Tensor) -> torch.Tensor:
-        return _sum_softmax_block_core(values)
+        return self._window_softmax_fn(logits, self.window_key_order)
 
     def _attention(
         self, x: torch.Tensor, block: int, width: int, height: int, phase: tuple[int, int]
@@ -370,28 +332,26 @@ class DLSS5NR(torch.nn.Module):
             chunk = windows[start : start + chunk_windows]
             q, k, v = chunk[:, :, 0], chunk[:, :, 1], chunk[:, :, 2]
             q = self._half_tree_normalize(q)
-            q = self.publish((q.to(torch.float16) * scale.to(torch.float16)).to(q.dtype))
-            k = self.publish(self._half_tree_normalize(k))
-            v = self.publish(v)
-            logits = torch.matmul(self.half(q), self.half(k).transpose(-1, -2)) + prior
+            q = (q.to(torch.float16) * scale.to(torch.float16)).to(q.dtype)
+            k = self._half_tree_normalize(k)
+            logits = torch.matmul(q, k.transpose(-1, -2)) + prior
             scores = self._window_softmax(logits)
-            attended[start : start + chunk_windows] = torch.matmul(self.half(scores), self.half(v))
+            attended[start : start + chunk_windows] = torch.matmul(scores, v)
         attended = attended.permute(0, 2, 1, 3).reshape(-1, 64, c)
         attended = attended.reshape(ph // 8, pw // 8, 8, 8, c).permute(0, 2, 1, 3, 4).reshape(ph, pw, c)
-        return self.publish(attended[sy : sy + height, sx : sx + width])
+        return attended[sy : sy + height, sx : sx + width]
 
     def _global_attention(self, x: torch.Tensor, block: int) -> torch.Tensor:
         p, c = f"blocks.{block}.attn", 1024
-        qkv = _global_qkv_layout(self.mm(x, f"{p}.qkv", partition=512))
+        qkv = _global_qkv_layout(self.mm(x, f"{p}.qkv"))
         q, k, v = qkv[:, 0], qkv[:, 1], qkv[:, 2]
         scale = self.weights.get(f"{p}.head_scale").reshape(-1, 1, 1).to(torch.float16)
         q = self._global_tree_normalize(q)
         q = (q.to(torch.float16) * q.new_tensor(32.0**0.5).to(torch.float16)).to(
             torch.float16
         )
-        q = self.publish((q * scale).to(torch.float16).to(q.dtype))
-        k = self.publish(self._global_tree_normalize(k))
-        v = self.publish(v)
+        q = (q * scale).to(torch.float16).to(q.dtype)
+        k = self._global_tree_normalize(k)
         attention_dtype = torch.float16 if self.device_.type == "cuda" else self.dtype
         logits = torch.matmul(
             q.to(attention_dtype), k.to(attention_dtype).transpose(-1, -2)
@@ -417,12 +377,12 @@ class DLSS5NR(torch.nn.Module):
             ).to(torch.float16)
             total = (total - correction).to(torch.float16)
         reciprocal = (1.0 / total.float()).to(torch.float16)
-        weights = self.publish(exponentials.to(logits.dtype))
+        weights = exponentials.to(logits.dtype)
         out = torch.matmul(weights.to(attention_dtype), v.to(attention_dtype))
         out = (out.float() * reciprocal.unsqueeze(-1).float()).to(torch.float16)
         if self.device_.type != "cuda":
             out = out.to(self.dtype)
-        return self.publish(out.permute(1, 0, 2).reshape(-1, c))
+        return out.permute(1, 0, 2).reshape(-1, c)
 
     def _block(
         self,
@@ -473,51 +433,24 @@ class DLSS5NR(torch.nn.Module):
         phase: tuple[int, int],
         ffn_skip: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor]:
-        p, c = f"blocks.{block}", x.shape[-1]
+        p = f"blocks.{block}"
         skip = x if ffn_skip is None else ffn_skip
         if f"{p}.ffn.initial" in self.weights.keys:
-            y = self.publish(self.mm(x, f"{p}.ffn.initial")).reshape(*x.shape[:-1], 8, 64)
-            w1 = self.weights.get(f"{p}.ffn.expand")
-            w2 = self.weights.get(f"{p}.ffn.contract")
-            y = self.publish(self._cubic_silu(self._expert_mm(y, w1)))
-            y = self.publish(self._expert_mm(y, w2).reshape_as(x))
-            ffn_raw = self.mm_residual(
-                y,
-                f"{p}.ffn.merge",
-                skip,
-                self.weights.get(f"{p}.ffn.scale"),
-            )
-            ffn = self.publish(ffn_raw)
+            y = self.mm(x, f"{p}.ffn.initial").reshape(*x.shape[:-1], 8, 64)
+            y = self._cubic_silu(self._expert_mm(y, self.weights.get(f"{p}.ffn.expand")))
+            y = self._expert_mm(y, self.weights.get(f"{p}.ffn.contract")).reshape_as(x)
+            merge = f"{p}.ffn.merge"
         elif self.weights.ndim(f"{p}.ffn.expand") == 3:
-            w1 = self.weights.get(f"{p}.ffn.expand")
-            w2 = self.weights.get(f"{p}.ffn.contract")
-            y = self.publish(self._cubic_silu(self._shared_expert_mm(x, w1)))
-            y = self.publish(self._expert_mm(y, w2).reshape_as(x))
-            ffn_raw = self.mm_residual(
-                y,
-                f"{p}.ffn.merge",
-                skip,
-                self.weights.get(f"{p}.ffn.scale"),
-            )
-            ffn = self.publish(ffn_raw)
+            y = self._cubic_silu(self._shared_expert_mm(x, self.weights.get(f"{p}.ffn.expand")))
+            y = self._expert_mm(y, self.weights.get(f"{p}.ffn.contract")).reshape_as(x)
+            merge = f"{p}.ffn.merge"
         else:
-            y = self.publish(self._cubic_silu(self.mm(x, f"{p}.ffn.expand")))
-            ffn_raw = self.mm_residual(
-                y,
-                f"{p}.ffn.contract",
-                skip,
-                self.weights.get(f"{p}.ffn.scale"),
-            )
-            ffn = self.publish(ffn_raw)
+            y = self._cubic_silu(self.mm(x, f"{p}.ffn.expand"))
+            merge = f"{p}.ffn.contract"
+        ffn = self.mm_residual(y, merge, skip, self.weights.get(f"{p}.ffn.scale"))
         attended = self._attention(ffn, block, width, height, phase)
-        attn_skip = ffn if c >= 64 else ffn_raw
-        raw = self.mm_residual(
-            attended,
-            f"{p}.attn.projection",
-            attn_skip,
-            self.weights.get(f"{p}.attn.scale"),
-        )
-        return self.publish(raw), raw
+        raw = self.mm_residual(attended, f"{p}.attn.projection", ffn, self.weights.get(f"{p}.attn.scale"))
+        return raw, raw
 
     @staticmethod
     def _full_block_peak_bytes(
@@ -587,43 +520,17 @@ class DLSS5NR(torch.nn.Module):
             stop = min(start + self.block_chunk_windows, x_windows.shape[0])
             source = x_windows[start:stop]
             skip = skip_windows[start:stop]
-            y = self.publish(
-                self._cubic_silu(self.mm(source, f"{p}.ffn.expand"))
-            )
-            ffn_raw = self.mm_residual(
-                y,
-                f"{p}.ffn.contract",
-                skip,
-                ffn_scale,
-            )
-            ffn = self.publish(ffn_raw)
+            y = self._cubic_silu(self.mm(source, f"{p}.ffn.expand"))
+            ffn = self.mm_residual(y, f"{p}.ffn.contract", skip, ffn_scale)
             qkv = _window_qkv_layout(self.mm(ffn, f"{p}.attn.qkv"), c)
             q, k, v = qkv.permute(0, 2, 3, 1, 4).unbind(2)
             q = self._half_tree_normalize(q)
-            q = self.publish(
-                (q.to(torch.float16) * scale.to(torch.float16)).to(q.dtype)
-            )
-            k = self.publish(self._half_tree_normalize(k))
-            v = self.publish(v)
-            logits = (
-                torch.matmul(
-                    self.half(q),
-                    self.half(k).transpose(-1, -2),
-                )
-                + prior
-            )
+            q = (q.to(torch.float16) * scale.to(torch.float16)).to(q.dtype)
+            k = self._half_tree_normalize(k)
+            logits = torch.matmul(q, k.transpose(-1, -2)) + prior
             scores = self._window_softmax(logits)
-            attended = torch.matmul(
-                self.half(scores),
-                self.half(v),
-            ).permute(0, 2, 1, 3).reshape(stop - start, 64, c)
-            attn_skip = ffn if c >= 64 else ffn_raw
-            output[start:stop] = self.mm_residual(
-                self.publish(attended),
-                f"{p}.attn.projection",
-                attn_skip,
-                attn_scale,
-            )
+            attended = torch.matmul(scores, v).permute(0, 2, 1, 3).reshape(stop - start, 64, c)
+            output[start:stop] = self.mm_residual(attended, f"{p}.attn.projection", ffn, attn_scale)
 
         ph = ((height + sy + 7) // 8) * 8
         pw = ((width + sx + 7) // 8) * 8
@@ -632,30 +539,14 @@ class DLSS5NR(torch.nn.Module):
             .permute(0, 2, 1, 3, 4)
             .reshape(ph, pw, c)[sy : sy + height, sx : sx + width]
         )
-        return self.publish(raw), raw
+        return raw, raw
 
     def _vit_block(self, x: torch.Tensor, block: int) -> torch.Tensor:
         p = f"blocks.{block}"
-        y = self.publish(self._cubic_silu(self.mm(x, f"{p}.ffn.expand")))
-        y = self.publish(
-            self.mm_residual(
-                y,
-                f"{p}.ffn.contract",
-                x,
-                self.weights.get(f"{p}.ffn.scale"),
-                partition=1024,
-            )
-        )
+        y = self._cubic_silu(self.mm(x, f"{p}.ffn.expand"))
+        y = self.mm_residual(y, f"{p}.ffn.contract", x, self.weights.get(f"{p}.ffn.scale"))
         attended = self._global_attention(y, block)
-        return self.publish(
-            self.mm_residual(
-                attended,
-                f"{p}.attn.projection",
-                y,
-                self.weights.get(f"{p}.attn.scale"),
-                partition=256,
-            )
-        )
+        return self.mm_residual(attended, f"{p}.attn.projection", y, self.weights.get(f"{p}.attn.scale"))
 
     @staticmethod
     def _pool(raw: torch.Tensor, height: int, width: int) -> torch.Tensor:
@@ -673,8 +564,6 @@ class DLSS5NR(torch.nn.Module):
 
     @staticmethod
     def _resize(x: torch.Tensor, height: int, width: int) -> torch.Tensor:
-        if x.dtype == torch.float8_e4m3fn:
-            x = x.to(torch.float16)
         resized = x.repeat_interleave(2, dim=0).repeat_interleave(2, dim=1)
         resized = resized[:height, :width]
         pad_h, pad_w = height - resized.shape[0], width - resized.shape[1]
@@ -707,17 +596,17 @@ class DLSS5NR(torch.nn.Module):
         phases = WindowPhases()
         x = features.to(self.device_, self.dtype)
         adapter_raw = self.mm(x, "input_adapter.weight")
-        x = self.publish(adapter_raw)
+        x = adapter_raw
         block0, block0_raw = self._block(x, 0, geometry.full_width, geometry.full_height, phases.take(6), adapter_raw)
 
         level = geometry.levels[0]
-        x = self.publish(self._pool(block0_raw, level.height, level.width))
+        x = self._pool(block0_raw, level.height, level.width)
         for b in range(1, 5):
             x, raw = self._block(x, b, level.width, level.height, phases.take(0))
         skip32 = x
         next_level = geometry.levels[1]
-        x = self.publish(self._pool(raw, next_level.height, next_level.width))
-        x = self.publish(self.mm(x, "transitions.4_5.weight"))
+        x = self._pool(raw, next_level.height, next_level.width)
+        x = self.mm(x, "transitions.4_5.weight")
 
         skips: dict[int, torch.Tensor] = {}
         stages = ((64, 5, 8, 1), (128, 9, 14, 2), (256, 15, 22, 3))
@@ -727,30 +616,24 @@ class DLSS5NR(torch.nn.Module):
                 x, raw = self._block(x, b, level.width, level.height, phases.take(li))
             skips[c] = x
             next_level = geometry.levels[li + 1]
-            x = self.publish(self._pool(raw, next_level.height, next_level.width))
-            x = self.publish(self.mm(x, f"transitions.{last}_{last + 1}.weight"))
+            x = self._pool(raw, next_level.height, next_level.width)
+            x = self.mm(x, f"transitions.{last}_{last + 1}.weight")
 
         level = geometry.levels[4]
         for b in range(23, 31):
             x, raw = self._block(x, b, level.width, level.height, phases.take(4))
         skip512 = x
         vit_level = geometry.levels[5]
-        x = self.publish(self._pool(raw, vit_level.height, vit_level.width))
-        x = self.publish(self.mm(x, "transitions.30_31.weight")).reshape(-1, 1024)
+        x = self._pool(raw, vit_level.height, vit_level.width)
+        x = self.mm(x, "transitions.30_31.weight").reshape(-1, 1024)
         for b in range(31, 39):
             x = self._vit_block(x, b)
 
-        x = self.mm(x, "transitions.38_39.weight", partition=256).reshape(
+        x = self.mm(x, "transitions.38_39.weight").reshape(
             geometry.levels[5].height, geometry.levels[5].width, 512
         )
-        x = self.publish(
-            self._upsample_residual(
-                x,
-                skip512,
-                self.weights.get("transitions.38_39.scale"),
-                level.height,
-                level.width,
-            )
+        x = self._upsample_residual(
+            x, skip512, self.weights.get("transitions.38_39.scale"), level.height, level.width,
         )
         for b in range(40, 48):
             x, _ = self._block(x, b, level.width, level.height, phases.take(4))
@@ -771,16 +654,16 @@ class DLSS5NR(torch.nn.Module):
                 high.height,
                 high.width,
             )
-            x = self.publish(merged_raw)
+            x = merged_raw
             for b in range(first, last + 1):
                 ffn_skip = merged_raw if b == first and c == 32 else None
                 x, _ = self._block(x, b, high.width, high.height, phases.take(li), ffn_skip)
 
         merged_raw = self._resize(x, geometry.full_height, geometry.full_width) * self.weights.get(
             "transitions.69_70.input_scale"
-        ) + self.half(block0) * self.weights.get("transitions.69_70.adapter_scale")
+        ) + block0 * self.weights.get("transitions.69_70.adapter_scale")
         x, raw = self._block(
-            self.publish(merged_raw), 70, geometry.full_width, geometry.full_height, phases.take(6), merged_raw
+            merged_raw, 70, geometry.full_width, geometry.full_height, phases.take(6), merged_raw
         )
         del x
         head = self.mm(raw, "head.weight")

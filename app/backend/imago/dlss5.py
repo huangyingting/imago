@@ -96,11 +96,11 @@ def model_component(model_root: str, device: str) -> Component:
     return Component(OWNER, "model", (Path(weights), Path(config)), (), device)
 
 
-def _load_model(weights: str, config: str, device: str) -> DLSS5NR:
+def _load_model(weights: str, device: str) -> DLSS5NR:
     from .dlss5nr import DLSS5NR
 
     logger.info("Loading DLSS5NR on %s (native FP16 on CUDA)", device)
-    return DLSS5NR(weights, config, device=device)
+    return DLSS5NR(weights, device=device)
 
 
 def _resident_bytes(model: DLSS5NR) -> int:
@@ -110,10 +110,10 @@ def _resident_bytes(model: DLSS5NR) -> int:
 
 
 def _model(model_root: str, device: str, components: ComponentCache = COMPONENTS) -> DLSS5NR:
-    weights, config = require_models(model_root)
+    weights, _config = require_models(model_root)
     # 0.15 GB: dropped rather than parked when evicted.
     return components.get(
-        model_component(model_root, device), lambda: _load_model(weights, config, device),
+        model_component(model_root, device), lambda: _load_model(weights, device),
         modules=lambda _model: (), measure=_resident_bytes,
     )
 

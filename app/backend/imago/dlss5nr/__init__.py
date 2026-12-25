@@ -8,4 +8,3 @@ __all__ = [
     "Geometry",
     "geometry_from_valid",
 ]
-__version__ = "0.1.0"
