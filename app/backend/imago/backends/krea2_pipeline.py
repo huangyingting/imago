@@ -157,6 +157,15 @@ _DERIVED_CACHES: dict[str, tuple[tuple[str, ...], int, int]] = {
 }
 
 
+def _plain_forward(
+    dit: SingleStreamDiT, x: Tensor, timesteps: Tensor, context: Tensor, frequencies: Tensor,
+) -> Tensor:
+    """The DiT over a prepared text context and its RoPE ``frequencies``."""
+    if context.shape[0] not in (1, x.shape[0]):
+        raise ValueError(f"conditioning batch {context.shape[0]} cannot drive latent batch {x.shape[0]}")
+    return dit(x, timesteps, context, context_is_prepared=True, freqs=frequencies)
+
+
 class Krea2Pipeline(BackendRuntime):
     """Own the lazily loaded models and expose generation operations."""
 
@@ -483,105 +492,68 @@ class Krea2Pipeline(BackendRuntime):
         self,
         cond: Tensor,
         latent: Tensor,
-        prompt_adherence_strength: float,
-        prompt_adherence_text_scale: float,
-    ):
+        layout: Callable[[int], Any],
+        forward: Callable[..., Tensor],
+        adherence: tuple[float, float] = (0.0, 1.0),
+    ) -> sampling.Denoiser:
+        """The denoiser of one conditioning: ``forward(dit, x, timesteps,
+        context, layout)`` over its prepared text context (``adherence``:
+        prompt adherence strength and text scale) and the ``layout`` of that
+        context's length."""
         dit = self.dit
-        context = self._prepare_context(
-            cond,
-            latent.shape[0],
-            prompt_adherence_strength,
-            prompt_adherence_text_scale,
-        )
-        freqs = self._prepare_frequencies(latent, context.shape[1])
+        context = self._prepare_context(cond, latent.shape[0], *adherence)
+        prepared = layout(context.shape[1])
+
         def denoise(x: Tensor, sigma: Tensor) -> Tensor:
-            if context.shape[0] not in (1, x.shape[0]):
-                raise ValueError(
-                    f"conditioning batch {context.shape[0]} cannot drive latent batch {x.shape[0]}"
-                )
-            out = dit(
-                x.to(self.dtype),
-                sigma.to(self.device).float(),
-                context,
-                context_is_prepared=True,
-                freqs=freqs,
-            )
-            return out.float()
+            return forward(dit, x.to(self.dtype), sigma.to(self.device).float(), context, prepared).float()
 
         return denoise
 
-    def _make_edit_denoiser(
+    def _guided(
         self,
         cond: Tensor,
+        negative: Tensor | None,
+        guidance: GuidancePlan,
+        sigmas: Tensor,
+        index: int,
         latent: Tensor,
-        source_latents: list[Tensor],
         *,
-        subject_boost: float,
-        scene_boost: float,
-        subject_boost_mask: Tensor | None,
-        prompt_adherence_strength: float,
-        prompt_adherence_text_scale: float,
-        prepared_sources: edit.PreparedSources | None = None,
-    ):
-        context = self._prepare_context(
-            cond,
-            latent.shape[0],
-            prompt_adherence_strength,
-            prompt_adherence_text_scale,
-        )
-        prepared = edit.prepare_edit(
-            self.dit,
-            source_latents,
-            latent,
-            context.shape[1],
-            subject_boost=subject_boost,
-            scene_boost=scene_boost,
-            subject_boost_mask=subject_boost_mask,
-            prepared_sources=prepared_sources,
-        )
-        dit = self.dit
+        batch: int,
+        layout: Callable[[int], Any],
+        forward: Callable[..., Tensor],
+        adherence: tuple[float, float] = (0.0, 1.0),
+    ) -> sampling.Denoiser:
+        """Batch item ``index``'s denoiser (:meth:`_make_denoiser`): its
+        positive conditioning and, when ``guidance`` reads it, its negative.
+        The layout depends only on the text length, so the two share it when
+        their contexts are equally long."""
+        layouts: dict[int, Any] = {}
 
-        def denoise(x: Tensor, sigma: Tensor) -> Tensor:
-            output = edit.edit_forward(
-                dit,
-                x.to(self.dtype),
-                sigma.to(self.device).float(),
-                context,
-                prepared,
-            )
-            return output.float()
+        def shared_layout(text_length: int) -> Any:
+            if text_length not in layouts:
+                layouts[text_length] = layout(text_length)
+            return layouts[text_length]
 
-        return denoise
-
-    def _make_style_reference_denoiser(
-        self,
-        cond: Tensor,
-        latent: Tensor,
-        source_latents: list[Tensor],
-        *,
-        prepared_sources: edit.PreparedSources | None = None,
-    ):
-        context = self._prepare_context(cond, latent.shape[0], 0.0, 1.0)
-        prepared = style_reference.prepare_style_reference(
-            self.dit,
-            source_latents,
-            latent,
-            context.shape[1],
-            prepared_sources=prepared_sources,
+        item_negative = sampling.batch_item(negative, index, batch)
+        return sampling.guided(
+            self._make_denoiser(sampling.batch_item(cond, index, batch), latent, shared_layout, forward, adherence),
+            self._make_denoiser(item_negative, latent, shared_layout, forward, adherence)
+            if guidance.uses_negative and item_negative is not None
+            else None,
+            guidance,
+            sigmas,
         )
 
-        dit = self.dit
-
-        def denoise(x: Tensor, sigma: Tensor) -> Tensor:
-            return style_reference.style_reference_forward(
-                dit,
-                x.to(self.dtype),
-                sigma.to(self.device).float(),
-                context,
-                prepared,
-            ).float()
-
-        return denoise
+    def _projected_sources(
+        self, tag: tuple, source_cache_key: tuple | None, source_latents: list[Tensor], latent: Tensor,
+    ) -> edit.PreparedSources:
+        """``source_latents`` projected by the DiT for ``latent``, remembered
+        under ``tag`` when the sources have a content key."""
+        return self.remembered(
+            self._cache("projected_sources"),
+            (*tag, source_cache_key, tuple(latent.shape), str(latent.device)) if source_cache_key is not None else None,
+            lambda: edit.project_edit_sources(self.dit, source_latents, latent),
+        )
 
     def _run_sample(
         self,
@@ -639,24 +611,12 @@ class Krea2Pipeline(BackendRuntime):
         batch = latent.shape[0]
 
         def make_denoiser(index: int, latent_image: Tensor, sigmas: Tensor) -> sampling.Denoiser:
-            item_negative = sampling.batch_item(negative_cond, index, batch)
-            positive = self._make_denoiser(
-                sampling.batch_item(cond, index, batch),
-                latent_image,
-                prompt_adherence_strength,
-                prompt_adherence_text_scale,
+            return self._guided(
+                cond, negative_cond, guidance, sigmas, index, latent_image, batch=batch,
+                layout=lambda text_length: self._prepare_frequencies(latent_image, text_length),
+                forward=_plain_forward,
+                adherence=(prompt_adherence_strength, prompt_adherence_text_scale),
             )
-            negative = (
-                self._make_denoiser(
-                    item_negative,
-                    latent_image,
-                    prompt_adherence_strength,
-                    prompt_adherence_text_scale,
-                )
-                if guidance.uses_negative and item_negative is not None
-                else None
-            )
-            return sampling.guided(positive, negative, guidance, sigmas)
 
         return self._run_sample(
             make_denoiser, latent, seed=seed, steps=steps, sampler_name=sampler_name,
@@ -737,42 +697,17 @@ class Krea2Pipeline(BackendRuntime):
         batch = latent.shape[0]
 
         def make_denoiser(index: int, latent_image: Tensor, sigmas: Tensor) -> sampling.Denoiser:
-            item_negative = sampling.batch_item(negative_cond, index, batch)
-            options = {
-                "subject_boost": subject_boost,
-                "scene_boost": scene_boost,
-                "subject_boost_mask": subject_boost_mask,
-                "prompt_adherence_strength": prompt_adherence_strength,
-                "prompt_adherence_text_scale": prompt_adherence_text_scale,
-            }
-            projected_key = (
-                source_cache_key,
-                tuple(latent_image.shape),
-                str(latent_image.device),
+            sources = self._projected_sources((), source_cache_key, source_latents, latent_image)
+            return self._guided(
+                cond, negative_cond, guidance, sigmas, index, latent_image, batch=batch,
+                layout=lambda text_length: edit.prepare_edit(
+                    self.dit, source_latents, latent_image, text_length,
+                    subject_boost=subject_boost, scene_boost=scene_boost,
+                    subject_boost_mask=subject_boost_mask, prepared_sources=sources,
+                ),
+                forward=edit.edit_forward,
+                adherence=(prompt_adherence_strength, prompt_adherence_text_scale),
             )
-            prepared_sources = self.remembered(
-                self._cache("projected_sources"), projected_key if source_cache_key is not None else None,
-                lambda: edit.project_edit_sources(self.dit, source_latents, latent_image),
-            )
-            positive = self._make_edit_denoiser(
-                sampling.batch_item(cond, index, batch),
-                latent_image,
-                source_latents,
-                prepared_sources=prepared_sources,
-                **options,
-            )
-            negative = (
-                self._make_edit_denoiser(
-                    item_negative,
-                    latent_image,
-                    source_latents,
-                    prepared_sources=prepared_sources,
-                    **options,
-                )
-                if guidance.uses_negative and item_negative is not None
-                else None
-            )
-            return sampling.guided(positive, negative, guidance, sigmas)
 
         return self._run_sample(
             make_denoiser, latent, seed=seed, steps=steps, sampler_name=sampler_name,
@@ -794,22 +729,16 @@ class Krea2Pipeline(BackendRuntime):
     ) -> Tensor:
         """Sample with the protocol expected by the Ostris style-reference LoRA."""
 
-        def make_denoiser(_index: int, latent_image: Tensor, _sigmas: Tensor) -> sampling.Denoiser:
-            projected_key = (
-                "style-reference",
-                source_cache_key,
-                tuple(latent_image.shape),
-                str(latent_image.device),
-            )
-            prepared_sources = self.remembered(
-                self._cache("projected_sources"), projected_key if source_cache_key is not None else None,
-                lambda: edit.project_edit_sources(self.dit, source_latents, latent_image),
-            )
-            return self._make_style_reference_denoiser(
-                cond,
-                latent_image,
-                source_latents,
-                prepared_sources=prepared_sources,
+        batch = latent.shape[0]
+
+        def make_denoiser(index: int, latent_image: Tensor, sigmas: Tensor) -> sampling.Denoiser:
+            sources = self._projected_sources(("style-reference",), source_cache_key, source_latents, latent_image)
+            return self._guided(
+                cond, None, GuidancePlan(), sigmas, index, latent_image, batch=batch,
+                layout=lambda text_length: style_reference.prepare_style_reference(
+                    self.dit, source_latents, latent_image, text_length, prepared_sources=sources,
+                ),
+                forward=style_reference.style_reference_forward,
             )
 
         return self._run_sample(

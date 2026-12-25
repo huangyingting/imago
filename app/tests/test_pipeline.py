@@ -697,15 +697,21 @@ def test_edit_cfg_reuses_projected_source_tokens(monkeypatch):
         lambda *_args, **_kwargs: projected,
     )
 
-    def make_edit_denoiser(*_args, prepared_sources=None, **_kwargs):
+    def prepare_edit(*_args, prepared_sources=None, **_kwargs):
         prepared.append(prepared_sources)
+        return object()
+
+    def make_denoiser(cond, _latent, layout, *_args):
+        # Both branches' text is three tokens long here.
+        layout(3)
         return lambda x, _sigma: x
 
     def run_sample(make_denoiser, latent, **_kwargs):
         make_denoiser(0, latent, torch.tensor([1.0, 0.5, 0.0]))
         return latent
 
-    monkeypatch.setattr(pipe, "_make_edit_denoiser", make_edit_denoiser)
+    monkeypatch.setattr(pipeline_module.edit, "prepare_edit", prepare_edit)
+    monkeypatch.setattr(pipe, "_make_denoiser", make_denoiser)
     monkeypatch.setattr(pipe, "_run_sample", run_sample)
 
     latent = pipe.empty_latent(32, 32)
@@ -722,7 +728,9 @@ def test_edit_cfg_reuses_projected_source_tokens(monkeypatch):
     )
 
     assert torch.equal(result, latent)
-    assert prepared == [projected, projected]
+    # One projection serves both branches, and so does the layout of their
+    # equal text length.
+    assert prepared == [projected]
 
 
 def test_edit_sampling_cache_reuses_projected_sources(monkeypatch):
@@ -735,7 +743,7 @@ def test_edit_sampling_cache_reuses_projected_sources(monkeypatch):
         projection_calls += 1
         return object()
 
-    def make_edit_denoiser(*_args, **_kwargs):
+    def make_denoiser(*_args, **_kwargs):
         return lambda x, _sigma: x
 
     def run_sample(make_denoiser, latent, **_kwargs):
@@ -743,7 +751,7 @@ def test_edit_sampling_cache_reuses_projected_sources(monkeypatch):
         return latent
 
     monkeypatch.setattr(pipeline_module.edit, "project_edit_sources", project)
-    monkeypatch.setattr(pipe, "_make_edit_denoiser", make_edit_denoiser)
+    monkeypatch.setattr(pipe, "_make_denoiser", make_denoiser)
     monkeypatch.setattr(pipe, "_run_sample", run_sample)
     latent = pipe.empty_latent(32, 32)
 
@@ -781,11 +789,7 @@ def test_style_reference_sampling_cache_reuses_projected_sources(monkeypatch):
         return latent
 
     monkeypatch.setattr(pipeline_module.edit, "project_edit_sources", project)
-    monkeypatch.setattr(
-        pipe,
-        "_make_style_reference_denoiser",
-        make_denoiser,
-    )
+    monkeypatch.setattr(pipe, "_make_denoiser", make_denoiser)
     monkeypatch.setattr(pipe, "_run_sample", run_sample)
     latent = pipe.empty_latent(32, 32)
 
@@ -987,7 +991,7 @@ def test_edit_batches_sample_one_image_per_run_with_its_own_seed_and_conditionin
     pipe.install("dit", (object(), {}))
     runs = []
     monkeypatch.setattr(pipeline_module.edit, "project_edit_sources", lambda *_args, **_kwargs: object())
-    monkeypatch.setattr(pipe, "_make_edit_denoiser", lambda cond, *_args, **_kwargs: lambda _x, _sigma: cond)
+    monkeypatch.setattr(pipe, "_make_denoiser", lambda cond, *_args, **_kwargs: lambda _x, _sigma: cond)
 
     def sample(denoise_fn, _noise, latent_image, _sigmas, _sampler_name, _model_sampling, *, seed, **_kwargs):
         runs.append((seed, tuple(latent_image.shape), float(denoise_fn(latent_image, torch.tensor([1.0])).sum())))
