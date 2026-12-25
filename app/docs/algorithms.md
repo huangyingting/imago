@@ -41,22 +41,38 @@ flowchart TD
     F --> G[Create latent noise]
     G --> H[Flow-model sampling]
     H --> I[VAE decode base image]
-    I --> J{tiled redraw?}
-    J -- yes --> K[Conventional upscale and tiled redraw]
-    J -- no --> L[Current image]
-    K --> L
-    L --> M{Color match?}
-    M -- yes --> N[Statistical color transfer]
-    M -- no --> O{SeedVR2?}
-    N --> O
-    O -- yes --> P[Diffusion super-resolution]
-    O -- no --> Q[Current image]
-    P --> R{Blend?}
-    R -- yes --> S[Restore and blend reference detail]
-    R -- no --> Q
-    S --> Q
-    Q --> T[Encode image and metadata]
+    I --> J[Enabled finishing stages in plan order]
+    J --> T[Encode image and metadata]
 ```
+
+### Finishing order
+
+The execution plan (`planning.py`) lists the enabled finishing stages in one
+fixed order; each reads the previous stage's image:
+
+| Order | Stage | Section |
+| ---: | --- | --- |
+| 1 | DLSS 5 before upscaling | [DLSS 5](#dlss-5) |
+| 2 | tiled redraw | [Tiled redraw](#tiled-redraw) |
+| 3 | color match (pre-redraw image to redraw) | [Color matching](#color-matching) |
+| 4 | direct model upscale | [Conventional model upscaling](#conventional-model-upscaling) |
+| 5 | SeedVR2 | [SeedVR2](#seedvr2) |
+| 6 | blend (SeedVR2's input into its output) | [Resize and blend](#resize-and-blend) |
+| 7 | final cleanup | [Final cleanup](#final-cleanup) |
+| 8 | restoration | [Optional restoration](#optional-restoration) |
+| 9 | neutral tonal balance | [Neutral tonal balance](#neutral-tonal-balance) |
+| 10 | DLSS 5 final step | [DLSS 5](#dlss-5) |
+
+`workflow._FINISHERS` declares every post-diffusion stage once: its timing
+name, residency owners, memory admission and out-of-memory advice. On CUDA,
+the DLSS stages and every stage after color matching first admit their weights
+plus an estimated working set (`memory_admission`), evicting resident
+components least recently used first only as far as the estimate requires;
+the model-free cleanup and tonal balance are sized by their pixel count and run
+on the job's device. A stage that still runs out of memory releases the
+diffusion runtimes (DLSS: the finished enhancement models) and retries once.
+RGB-only stages run without the alpha channel, which is re-attached at the
+end.
 
 ## Base resolution
 
@@ -103,13 +119,14 @@ The positive and negative prompts are wrapped in the Krea 2 Qwen3-VL chat
 template. The fixed system/user prefix tokens are removed from the returned
 conditioning sequence.
 
-Qwen hidden states from 12 layers are selected:
+The raw outputs (before the final RMSNorm) of 12 Qwen decoder layers are
+selected (`TEXT_DECODER_LAYERS`, zero-based):
 
 ```text
-2, 5, 8, 11, 14, 17, 20, 23, 26, 29, 32, 35
+1, 4, 7, 10, 13, 16, 19, 22, 25, 28, 31, 34
 ```
 
-Each selected state has width 2560. They are stacked and flattened so the final
+Each selected output has width 2560. They are stacked and flattened so the final
 conditioning shape is:
 
 ```text
@@ -124,9 +141,10 @@ path. A batch-one context is expanded to the image batch without re-encoding.
 The separate negative prompt recognizes `(concept:weight)` expressions with
 positive magnitudes for models whose descriptor declares
 `weighted_negative_prompt` (Krea 2); requests that use the syntax with any
-other model are rejected instead of encoding it as literal text. A fast Qwen tokenizer maps weighted spans on the exact
-full production chat string, and its token IDs must equal the IDs from the
-production tokenizer. Grounded prompts perform this check after image
+other model are rejected instead of encoding it as literal text. The encoder's
+own tokenizer maps weighted spans through its offset mapping on the exact full
+chat string the encoder runs; a span that maps to no token, or into the
+stripped chat prefix, is rejected. Grounded prompts are mapped after image
 placeholders have expanded, so their text positions include the visual-token
 prefix.
 
@@ -151,8 +169,9 @@ than adding classifier guidance.
 Let `R` be the original `txtfusion(context)` output. When adherence strength is
 nonzero:
 
-1. Split the 12 tapped hidden-state groups.
-2. Scale them by a fixed 24-entry activation profile and global multiplier 15.
+1. Split the stacked 12-layer taps into 24 equal chunks.
+2. Scale them by a fixed 24-entry activation profile and global multiplier 15,
+   each interpolated from 1 by the strength.
 3. Run the candidate through the same fusion path.
 4. Compute candidate delta `Delta = candidate - R`.
 5. Limit the relative root-mean-square delta:
@@ -167,11 +186,12 @@ Zero strength with `text-scale = 1` preserves the normal path.
 
 ### Seed variance
 
-Seed variance perturbs the conditioning tensor before sampling. It is disabled
-when strength is zero and then returns the original tensor object unchanged.
+Seed variance perturbs every model's conditioning tensor the same way before
+sampling (`enhancers.vary_conditioning`). It is disabled when strength is zero
+and then returns the original tensor object unchanged.
 
-For each batch item, deterministic seed derivation creates separate random
-streams for:
+For each batch item, deterministic derivation from the item's own seed (see
+[Batch sampling](#batch-sampling)) creates separate random streams for:
 
 - noise values;
 - the random selection mask.
@@ -188,7 +208,8 @@ Options determine:
 - strength as a multiple of the measured conditioning standard deviation.
 
 Batch-one conditioning is expanded before independent per-image perturbations
-are applied.
+are applied, so each image's variance equals that of the single render of its
+seed.
 
 ## DiT image tokens and position encoding
 
@@ -225,10 +246,10 @@ frames before the noisy target frame.
 
 ### Reconstruction
 
-After every transformer block:
+After the last transformer block:
 
 1. The final projection operates on the combined sequence.
-2. Only the image-token suffix is retained.
+2. Only the image-token span is retained.
 3. Tokens are rearranged back to `BCHW`.
 4. Patch padding is cropped to the original latent dimensions.
 
@@ -236,10 +257,22 @@ The architectural sequence layout and shapes are stable code behavior. Exact
 floating-point attention results are not guaranteed across PyTorch, CUDA, or
 kernel versions.
 
+### Krea 2 VAE
+
+Krea 2 uses the Qwen-Image VAE (Wan 2.1 architecture) on still images
+(`models/krea2_vae.py`). A still-image latent has one temporal frame, and full
+causal temporal padding makes every earlier frame zero, so each causal 3D
+convolution reduces to its kernel's last temporal slice applied as a 2D
+convolution. Checkpoints keep their 3D weights and are sliced as they load;
+temporal feature caching and temporal up- and downsampling are not needed.
+
 ## Flow-model parameterization
 
-`FlowModelSampling` uses a shifted continuous sigma parameterization with
-default shift `mu = 1.15`.
+`FlowModelSampling` uses a shifted continuous sigma parameterization whose
+shift `mu` each backend sets: Krea 2 uses `1.15`, Z-Image `ln 3`, Ideogram 4.6
+`0`, and Qwen-Image 2.1 interpolates `mu` linearly in the latent sequence
+length (`backends/qwen_image.dynamic_shift_mu`). MOSS-Image builds its own
+shifted schedule at shift 5 (`backends/moss_image/schedule.py`).
 
 For normalized time `t` and exponent `p = 1`:
 
@@ -306,20 +339,36 @@ For requested step count `N` and denoise fraction `d`:
   sigma entries.
 
 This starts sampling later in the trajectory while preserving the requested
-number of integration intervals.
+number of integration intervals. Every backend's refine slices its schedule
+this way (`sampling.executed_sigmas`), so a refine step count means the same
+work on every model.
 
 ## Initial and sampler noise
 
-Base latent noise is generated deterministically from the configured seed on
-CPU. A separate seeded per-device sampler supplies stochastic sampler noise.
-When that sampler itself runs on CPU, its seed is offset by one so it does not
-reuse the initial-noise stream.
+Each batch item's latent noise is generated deterministically on CPU from that
+item's seed (`sampling.item_seed`: the request seed for the first image, then
+`seed + index` modulo `2^64`). A separate seeded per-device sampler supplies
+stochastic sampler noise from the same item seed. When that sampler itself
+runs on CPU, its seed is offset by one so it does not reuse the initial-noise
+stream.
 `dpmpp_sde_gpu` instead uses a seeded Brownian tree on the latent device so
 its two substeps receive consistent increments from the same stochastic path.
 
 Source queue seeds add a stable durable-prompt offset. Theme seeds add the
 prompt index. Arithmetic is modulo `2^64` for base/tiled redraw and modulo `2^32` for
 SeedVR2.
+
+### Batch sampling
+
+Every backend samples a batch through `sampling.sample_items`: one sampling
+run per image, each on the same batch-one graph a single render uses, so each
+image of a batch equals the single render of its own seed. The backend
+supplies a denoiser context per item; it stays open for the whole run, so a
+model can open runtime-adapter gates there (`sampling.gated_adapters`) or
+register step state (`sampling.step_state`). Qwen-Image 2.1 registers its
+prefix K/V cache this way: when a denoiser call compiled new graphs,
+`sampling.sample` restores the registered state and runs the call again, so a
+process's first render matches its later ones.
 
 ## Euler sampler
 
@@ -558,10 +607,13 @@ that each image token span matches the declared grid length.
 
 ### Clean latent references
 
-Fitted references are VAE-encoded once and tokenized with replicated boundary
+Fitted references are VAE-encoded and tokenized with replicated boundary
 padding. A non-native fit may center-crop and resize the latent source to the
-target latent shape. Prepared sources are cached by reference identity, tensor
-version, and latent geometry.
+target latent shape. Each reference image is encoded once into the runtime's
+shared reference cache (`ComponentRuntime.encode_references`), keyed by its
+content hash, target size and image shape, so a reference an earlier render
+encoded is reused whatever it is combined with. The DiT-projected source
+tokens are cached by the references' content hashes and the latent shape.
 
 The edit-aware DiT sequence is:
 
@@ -609,7 +661,8 @@ non-model payload tensors in community Krea2 files are explicitly ignored.
 
 ### LoRA equation
 
-For low-rank matrices `A` and `B`, configured strength `s`, and optional alpha:
+For low-rank matrices `A` and `B`, configured strength `s`, and optional alpha
+(the adapter's scalar `.alpha` tensor, else the file's `ss_network_alpha`):
 
 ```text
 alpha_scale = alpha / rank       # when alpha exists
@@ -618,6 +671,10 @@ alpha_scale = 1                  # otherwise
 Delta_W = s * alpha_scale * (B @ A)
 W       = W + Delta_W
 ```
+
+A full-matrix LoKR (`lokr_w1`, `lokr_w2`) adds `s * kron(w1, w2)` and ignores
+alpha. `lora.py` parses every adapter file for every model; a model family
+supplies only its key mapper.
 
 LoRAs are applied in configured order. Zero-strength entries are removed.
 Identity Edit replaces ordinary style LoRAs with its packaged adapter.
@@ -628,7 +685,10 @@ base operation. An enabled LoRA that patches no model weights is an error.
 
 ## Quantized checkpoint classification
 
-Checkpoint parsing is shared across the primary DiT and Qwen text encoder.
+Checkpoint parsing (`quantization.parse_quantized_checkpoint`) is shared by
+every model's DiT, SeedVR2's included, and the Qwen text encoders; DiTs then
+load through `loaders.load_quantized_into` and
+`loaders.finalize_dit_quantization`.
 
 ```mermaid
 flowchart TD
@@ -640,6 +700,7 @@ flowchart TD
     D -->|INT8| G{Backend}
     D -->|mixed| H[Reject unless explicitly allowed]
     F -->|convert| I[Dequantize to compute dtype]
+    F -->|native| N[Scaled FP8 W8A8 linears]
     F -->|marlin| J[Packed W8A16 linears]
     G -->|convert| K[Inverse rotation and dequantize]
     G -->|kernel| L[Packed ConvRot W8A8 linears]
@@ -650,8 +711,9 @@ a model prefix so incompatible mixed projections cannot pass unnoticed.
 
 ### Conversion reservations
 
-`auto` estimates the target compute-dtype bytes. It atomically reserves
-projected conversion storage before model allocation. Concurrent DiT and text
+An `auto` load that converts (INT8 without its kernel, FP8 without native FP8)
+estimates the target compute-dtype bytes and atomically reserves that
+conversion storage before model allocation. Concurrent DiT and text
 encoder loads therefore cannot both make a decision using the same free-memory
 snapshot.
 
@@ -665,6 +727,15 @@ Scale metadata supports:
 
 Every required scale must be present and valid. Group scales resolve only to
 group sizes 32, 64, or 128.
+
+`auto` selects native FP8 where the device runs it and otherwise converts to
+the compute dtype under a conversion reservation.
+
+Native FP8 (`native_fp8.py`) keeps FP8 weights and quantizes activations to
+FP8 E4M3 per row at run time, then runs `torch._scaled_mm` with the row
+scales; the bias is added afterwards. It requires CUDA compute capability at
+least 8.9 (on 8.9, BF16 compute only) and in- and out-features divisible by 16;
+other FP8 linears are dequantized to compute dtype.
 
 Marlin W8A16 requires:
 
@@ -718,16 +789,29 @@ conditions are unmet; `auto` falls back to conversion.
 `upscale_with_model()`:
 
 1. Converts `BHWC` to device `BCHW`.
-2. Runs the spandrel model through generic tiled scaling.
-3. Converts the result back to `BHWC`.
+2. Runs the spandrel model through `upscale.apply_tiled_model`, which the
+   neural restoration models share.
+3. Lanczos-resizes to an exact output size when one is requested.
+4. Converts the result back to `BHWC`.
 
-The default tile is 1024 pixels with overlap. A CUDA out-of-memory error halves
-the tile and retries until the tile would fall below 128, at which point the
-error propagates.
+The default tile is 1056 pixels with a 32-pixel overlap; transformer
+architectures (DAT, ATD, DRCT, HAT, SwinIR, Swin2SR) cap it at 544 (ATD 416)
+and on CUDA may run several tiles per batch. On CUDA, inputs from 512 pixels
+use whole tiles spread evenly along each side (`tiling.even_starts`); other
+inputs step by `tile - overlap`. The stitched output stays on the GPU while it
+fits. A CUDA out-of-memory error steps down, retrying each time: fewer tiles
+per batch, then stitching on the CPU, then half-size tiles until the tile
+would fall below 128, at which point the error propagates.
+
+The direct model-upscale stage (`upscale.upscale_to_resolution`) runs this to
+an aspect-preserving size whose longest side is `model-upscale-resolution`.
 
 ### Tiled accumulation
 
-For every input tile:
+`tiling.py` holds the overlapping-tile arithmetic every tiled pass shares: tile
+start rules, per-axis feather weights and the float32 weighted-sum
+`Stitcher`. Each caller keeps its own start rule and feather curve. For every
+input tile:
 
 1. Run the model on a matching batch of tiles.
 2. Construct or reuse an output-space feather mask.
@@ -740,9 +824,11 @@ smooth overlap without retaining a full set of output tiles.
 
 ## Tiled redraw
 
-Every backend redraws the same way (`backends/refine_tiling.py`): it scales the
-image by `upscale_by`, then refines it with partial denoise as its descriptor's
-`refine_tiling` declares.
+Every backend redraws the same way (`backends/refine_tiling.redraw`): it scales
+the image by `upscale_by`, then refines it with partial denoise as its
+descriptor's `refine_tiling` declares. Each image of a batch is redrawn on its
+own from `seed + index`, so it equals the redraw of that image alone. The
+`disabled` traversal keeps the scaled image without refining it.
 
 ### Target size
 
@@ -751,17 +837,30 @@ target_w = round(input_w * upscale_by / multiple) * multiple
 target_h = round(input_h * upscale_by / multiple) * multiple
 ```
 
-`multiple` is the backend's latent patch. With an upscale model, the image is
-upscaled and then resized to the exact target; otherwise it is resized with
+`multiple` is the backend's latent patch. With an upscale model, an RGB image
+is upscaled and then resized to the exact target; otherwise it is resized with
 Lanczos.
+
+### Refining a frame
+
+The runtime's `refine_frame` refines each frame (the whole canvas or one
+tile). The shared implementation (`refine_tiling.refine_by_sampling`)
+VAE-encodes the frame, samples it from the `denoise` point of the stretched
+schedule ([Partial denoise](#partial-denoise)) with the render's own denoiser
+and guidance, and decodes it as RGB. A backend overrides only
+`refine_sampler` or `refine_decode_args` when it samples or decodes a frame
+its own way.
 
 ### Whole frame or tiles
 
 A canvas up to `whole_frame_max_pixels` (4.2 MP by default) is refined in one
 pass, so the model sees the whole picture. A larger canvas is refined in
 overlapping tiles whose outputs are blended back with a feather ramp
-(`cosine`, `cosine-full` or `linear`) across the overlaps; each tile has its
-own seed derived from the request seed.
+(`cosine`, `cosine-full` or `linear`) across the overlaps; tile `i` is seeded
+with `seed + i`. Along each side the redraw uses the fewest tiles that cover it
+with at least the declared overlap, shrinks them to the smallest multiple that
+still covers it, and spaces them evenly. The weighted sum is kept on the GPU
+while it fits beside the model.
 
 ### Tile traversal
 
@@ -795,12 +894,8 @@ share one mutually exclusive `restoration-mode` and a strength from zero to
 one. The supported modes are `smart-sharpen`, `scunet-real-psnr`,
 `scunet-real-gan`, and `dncnn-color-blind`; `off` preserves prior behavior.
 
-`restoration.py` also retains clean-room Haar wavelet denoising and bounded
-non-local means as tested library operators, but they are not selectable
-workflow modes.
-
-All three accept floating-point `BHWC` RGB tensors, preserve shape, dtype,
-device, and batch ordering, and return values in `[0, 1]`. A zero amount or
+Every mode accepts floating-point `BHWC` RGB tensors, preserves shape, dtype,
+and batch ordering, and returns values in `[0, 1]`. Mode `off` or a zero
 strength returns the original tensor object.
 
 ### Smart sharpening
@@ -815,9 +910,10 @@ lightness reduces chroma shifts at high-contrast edges.
 
 SCUNet real-PSNR, SCUNet real-GAN, and DnCNN color-blind use Spandrel
 single-image descriptors with scale 1 and three-channel input/output. They run
-through overlapping same-resolution tiles, retry with CPU accumulation or
-smaller tiles after CUDA OOM, then interpolate the restored image with the
-original according to `restoration-strength`.
+through overlapping same-resolution 512-pixel tiles (`upscale.apply_tiled_model`),
+which after a CUDA OOM stitch on the CPU and then use smaller tiles, then
+interpolate the restored image with the original according to
+`restoration-strength`.
 
 Checkpoints are loaded locally from `restoration_models/` under the configured
 model root:
@@ -829,108 +925,112 @@ model root:
 Imago does not bundle or provision these weights; operators must approve
 their checkpoint terms and install them locally.
 
-### Haar wavelet denoising
-
-Wavelet denoising builds up to four levels of an orthonormal Haar pyramid over
-CIELAB lightness. The finest diagonal band estimates noise with median
-absolute deviation:
-
-```text
-sigma = median(abs(HH)) / 0.6745
-```
-
-Each detail band receives an adaptive soft threshold derived from estimated
-noise variance and observed band variance. Exact inverse Haar reconstruction
-restores the original dimensions, including odd-sized inputs.
-
-### Non-local means
-
-Non-local means compares bounded lightness patches within a bounded search
-window. Average squared patch distance produces exponential weights:
-
-```text
-weight = exp(-patch_distance / filtering_h^2)
-```
-
-The weighted estimate is interpolated with the original lightness according
-to strength. Search radius is capped at five and patch radius at three so
-runtime and memory remain predictable.
-
 The rationale, external checkpoint evaluation, and adoption recommendation
 are recorded in
 [Eric Image Processing Nodes evaluation](evaluations/eric-image-processing-nodes.md).
 
+## Final cleanup
+
+Final cleanup (`final_cleanup.py`, default off, strength `0.4` when enabled)
+suppresses low-contrast high-frequency artifacts while protecting structural
+edges. It converts the image to float32 CIELAB on its device, computes a
+bilateral-filtered copy, and blends toward it with weight
+`strength * (1 - edge_protection)`, where the edge mask comes from Sobel
+gradients of blurred luminance. Lightness moves at 0.55 of that weight and
+chroma at the full weight. Strength zero returns the input.
+
+## Neutral tonal balance
+
+Neutral tonal balance (`tonal_balance.py`, default off) works per batch item in
+CIELAB:
+
+1. Sample the image on a stride of at most 262,144 pixels.
+2. Estimate a global cast from near-neutral samples (lightness 10 to 98,
+   chroma at most 12, weighted toward lower chroma), clamped to 8 units per
+   axis, scaled by the neutral strength, and ignored with fewer than 32
+   candidates.
+3. Map the configured black and white lightness percentiles (defaults `0.5`
+   and `99.5`) to 0 and 100.
+4. Subtract the cast and fade chroma within 5 lightness units of black and
+   white.
+
+## DLSS 5
+
+DLSS 5 (`dlss5.py`, the ported graph in `dlss5nr/`) is a same-resolution
+enhancement that runs before upscaling or as the final step. It processes one
+image at a time, seeding image `i` with `seed + i` modulo `2^32`, preserves
+dimensions and alpha, and returns the input unchanged at intensity zero.
+
 ## SeedVR2
 
-SeedVR2 performs diffusion super-resolution after optional tiled redraw and color
-matching.
+SeedVR2 performs diffusion super-resolution after the optional tiled redraw,
+color matching and direct model upscale.
 
-### Configuration and cache key
+### Configuration and component
 
-The workflow injects its device and dtype and defaults the model directory to:
+The workflow injects its device, dtype and acceleration mode and defaults the
+model directory to:
 
 ```text
 model-root/SEEDVR2
 ```
 
-One upscaler is cached by the SeedVR2 DiT, VAE, variant, directory, device,
-dtype, FP8 backend, CFG controls, sample count, and VAE tile settings. A cache
-miss releases the previous upscaler before loading another.
+The loaded DiT and VAE pair is one shared model component, keyed by the DiT
+and VAE paths, variant, dtype, FP8 backend, acceleration mode and device. It
+stays loaded across calls until memory pressure parks it in host memory; each
+request applies its own CFG, step count and VAE tile settings to it. The DiT
+loads through the shared quantized loader
+(`quantization.parse_quantized_checkpoint`, `loaders.load_quantized_into`),
+which declares the Marlin fallback and mixed storage described under
+[FP8](#fp8).
 
 ### Input preparation
 
-For each `BHWC` image:
+Each `BHWC` image is an independent one-frame job:
 
 1. Convert to channel-first form.
-2. Resize according to configured target resolution and maximum resolution.
+2. Scale the short side to `resolution` (bicubic, antialiased), unless that
+   would take the long side past `max-resolution`, which then sets the scale.
 3. Clamp.
-4. Crop to dimensions divisible by 16.
+4. Center-crop to dimensions divisible by 16.
 5. Normalize with mean and scale 0.5, mapping `[0, 1]` to `[-1, 1]`.
-6. Add the temporal dimension expected by the video-oriented model.
-
-Temporal length is padded to the SeedVR2-required `4n + 1` form. Imago uses
-this video implementation for single images and batches while returning image
-tensors.
-
-The high-level configuration calls `resolution` the target short edge and
-`max-resolution` the long-edge cap. Exact resize and crop behavior remains
-defined by SeedVR2's `NaResize` and divisible-crop transforms.
 
 ### Latent condition and inference
 
-1. Seed SeedVR2's random generators with its unsigned 32-bit seed.
+1. Draw from a generator seeded with SeedVR2's unsigned 32-bit seed, not from
+   the process-wide generators.
 2. Optionally offload the DiT before VAE encoding.
-3. VAE-encode the resized condition image, using configured tiled VAE
-   processing.
-4. Draw diffusion noise and augmentation noise.
+3. VAE-encode the condition image, using configured tiled VAE processing; a
+   CUDA out-of-memory error halves the VAE tile batch and retries.
+4. Draw diffusion noise and augmentation noise; each image starts from the
+   configured seed.
 5. Apply configured conditioning noise through the SeedVR2 forward schedule.
 6. Build super-resolution conditioning.
-7. Replicate text embeddings across batch as needed.
-8. Run batched inference, or independent latent inference when requested.
-9. Decode with the tiled VAE.
+7. Run the DiT on each image on its own, then decode with the tiled VAE.
 
 Default profile values use one diffusion step, CFG 1, no conditioning noise,
 and Lab color correction.
 
 ### Post-processing
 
-1. Truncate temporal padding to the original frame count.
-2. Apply `none`, wavelet, AdaIN, or Lab color correction against the reference.
-3. Clamp model output to `[-1, 1]`.
-4. Map to `[0, 1]`.
-5. Return CPU float `BHWC`.
-6. Clear temporal VAE caches after each call.
+1. Apply `none`, wavelet, AdaIN, or Lab color correction against the prepared
+   input.
+2. Clamp model output to `[-1, 1]`.
+3. Map to `[0, 1]`.
+4. Return float `BHWC`.
 
-`keep-dit-resident` controls whether the SeedVR2 DiT stays on the device across
-VAE phases. Releasing the upscaler unloads models and clears the global cache.
+`SeedVR2Config.keep_dit_resident` (on by default) controls whether the SeedVR2
+DiT stays on the device across VAE phases. Releasing the upscaler unloads its models and clears the cached
+RoPE frequencies.
 
 ## Resize and blend
 
 ### Generic resize
 
 `resize_bhwc()` can preserve aspect ratio when one requested dimension is zero.
-Center-crop mode crops in channel-first space before interpolation. Lanczos
-uses PIL; other supported modes use PyTorch interpolation.
+Center-crop mode crops in channel-first space before interpolation. Lanczos is
+a Lanczos-3 float32 tensor kernel that gives the same result on CPU and GPU;
+other supported modes use PyTorch interpolation.
 
 ### Blend modes
 
@@ -1022,17 +1122,20 @@ but not to guarantee platform-independent identical pixels.
 | Text and grounded conditioning | `models/text_encoder.py`, `backends/krea2_conditioning.py` |
 | DiT patching, RoPE, and forward pass | `models/krea2_dit.py` |
 | Conditioning enhancers | `enhancers.py` (seed variance), `models/krea2_dit.py` (prompt adherence) |
-| Flow schedules and solvers | `sampling.py` |
-| Krea 2 latent/VAE pipeline | `backends/krea2_pipeline.py` |
+| Flow schedules, batch sampling and solvers | `sampling.py` |
+| Krea 2 latent/VAE pipeline | `backends/krea2_pipeline.py`, `models/krea2_vae.py` |
 | Krea 2 Identity Edit geometry and attention | `backends/krea2_edit.py` |
 | Krea 2 style reference, visual relay and structure control | `backends/krea2_style_reference.py`, `backends/krea2_relay.py` |
 | Depth estimation | `depth_estimation.py` |
 | Checkpoint classification and reservations | `quantization.py` |
-| FP8 and INT8 kernels | `marlin.py`, `int8.py` |
+| FP8 and INT8 kernels | `native_fp8.py`, `marlin.py`, `int8.py` |
 | Model loading and LoRA | `loaders.py`, `lora.py` |
-| Generic resize and tiled accumulation | `image_ops.py`, `upscale.py` |
-| tiled redraw | `tiled_redraw.py` |
-| SeedVR2 wrapper | `seedvr2/config.py`, `seedvr2/runner.py` |
+| Generic resize and tiled accumulation | `image_ops.py`, `upscale.py`, `tiling.py` |
+| Tiled redraw | `backends/refine_tiling.py`, `tiled_redraw.py` (settings) |
+| SeedVR2 wrapper | `seedvr2/runner.py`, `seedvr2/infer.py` |
 | Color and blend stages | `color_match.py`, `blend.py` |
-| Stage orchestration | `workflow.py` |
+| Cleanup, restoration and tonal balance | `final_cleanup.py`, `restoration.py`, `tonal_balance.py` |
+| DLSS 5 | `dlss5.py`, `dlss5nr/` |
+| Stage order and orchestration | `planning.py`, `stages.py`, `workflow.py` (`_FINISHERS`) |
+| Finishing memory admission | `memory_admission.py`, `residency.py` |
 | Metadata and encoding | `metadata.py`, `image_output.py` |

@@ -80,7 +80,8 @@ baselines.
   `TORCHINDUCTOR_CACHE_DIR`) across service restarts.
 - **Compile cached-step paths too:** For models with a separate KV-cached step
   method (such as `QwenImage21TransformerBlock._forward_cached_impl`), compile
-  the cached path explicitly as well as `forward()`. On H100, compiling
+  the cached path explicitly as well as `forward()`
+  (`accel.compile_repeated_method`). On H100, compiling
   Qwen-Image-2.1 blocks improves steady-state 15-step `1024 × 1024` sampling
   from `5.67 s` (`2.65 it/s`) to **`4.81 s` (`3.14 it/s`, 1.18× speedup)** with
   `<1%` relative latent delta.
@@ -157,7 +158,9 @@ stack). Eager renders were identical; Inductor's tuning was not the cause.
   block ran changed as later blocks and models compiled theirs. One more
   graph compiles during the first denoiser call from its inputs.
 - **Fix.** `accel.compile_repeated_blocks` gives each call, and each block
-  layout in it, its own copy of ``forward``, and `sampling.sample` runs a
+  layout in it, its own copy of ``forward`` (`accel.compile_repeated_method`
+  does the same for a second entry point such as Qwen-Image's cached step),
+  and `sampling.sample` runs a
   denoiser call again when it compiled a graph, so the settled graphs give
   its result. The first render after a start, later renders and renders
   after a restart are now identical (`1024²` draft: four of four).
@@ -250,7 +253,8 @@ changes), so the difference shows across nodes and after a recompile.
   batched GEMMs.
 - **Keep INT8 `auto` backend selection consistent across loaders:**
   `Qwen3VLTextEncoder` resolves `resolve_int8_backend(...)` before
-  `try_reserve_conversion(...)` (matching `loaders.py` and MOSS), so 80 GB GPUs
+  `try_reserve_conversion(...)` (matching `loaders.load_quantized_into`, which
+  every DiT loads through), so 80 GB GPUs
   run native INT8 kernels instead of dequantizing INT8 text checkpoints to BF16.
 - **Hardware-adaptive service runtime & cache management (`install-imago-service.sh`, `accel.py`):**
   The systemd unit configures `PYTORCH_ALLOC_CONF=expandable_segments:True`,
@@ -282,10 +286,9 @@ changes), so the difference shows across nodes and after a recompile.
 ## 4. Conditioning, caching & memory residency
 
 ### 4.1 Prompt embedding LRU caches
-- Cache text-encoder outputs in a bounded LRU role cache
-  (`ComponentRuntime.role_cache`) in every family: `max_entries=16` in
-  `MossRuntime`, `QwenImageRuntime`, `ZImageRuntime` and `Ideogram46Runtime`;
-  8 entries and 256 MiB in `Krea2Pipeline`.
+- Cache text-encoder outputs in a bounded LRU role cache in every family
+  (`ComponentRuntime.prompt_cache`: 16 entries and 256 MiB); `Krea2Pipeline`'s
+  grounded-prompt and prepared-context caches keep 8 entries and 256 MiB.
 - On MOSS-Image with the INT8 Qwen3.5-9B text encoder, caching eliminates
   repeated encoding of the built-in anatomy negative prompt (`92.6 ms → 0.015 ms`,
   6,000× faster on cache hit).
@@ -357,8 +360,11 @@ changes), so the difference shows across nodes and after a recompile.
   expansion changes once for a given seed, then stays fixed.
 
 ### 4.6 GPU residency & OOM handling (`residency.py`)
-- Keep all active models resident in VRAM normally; evict completed enhancement
-  caches only on an OOM retry rather than reloading checkpoints between jobs.
+- Keep all active models resident in VRAM normally rather than reloading
+  checkpoints between jobs. Before each finishing stage, `memory_admission`
+  evicts resident components, least recently used first, only as far as the
+  stage's estimate requires; an OOM retry then releases the diffusion runtimes
+  (DLSS: the completed enhancement models).
 - Validate per-component `(path, size, mtime_ns, dev, ino)` asset identities on
   cached runtimes so in-place checkpoint or LoRA updates never serve stale
   weights.
@@ -550,8 +556,10 @@ busy `97%` of the time between jobs. Kernel-level tuning is close to
 exhausted, so the remaining levers change precision or work and need a visual
 quality review:
 
-1. **Native pre-quantized FP8/INT8 loading for Qwen-Image-2.1:** Eliminates
-   load-time dynamic quantization overhead and halves DiT VRAM.
+1. **Pre-quantized FP8/INT8 checkpoint for Qwen-Image-2.1:** Its loader
+   already takes FP8 and INT8 checkpoints (`loaders.build_quantized_dit`), but
+   the bundle ships BF16; a pre-quantized file would eliminate load-time
+   dynamic quantization overhead and halve DiT VRAM.
 
 Asynchronous output encoding/saving is already in place (`OutputWriter`
 overlaps each save with the next render).
