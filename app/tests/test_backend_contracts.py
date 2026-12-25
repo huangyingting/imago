@@ -242,7 +242,6 @@ def test_reservations_hold_every_reference_image_at_its_encoded_size(tmp_path, m
     from safetensors.torch import save_file
     from imago import memory_admission
     from imago.backends.configuration import RuntimeEnvironment
-    from imago.backends.qwen_image import edit_canvas_dimensions
     from imago.backends.registry import descriptor_for
     from imago.components import Component
 
@@ -261,7 +260,7 @@ def test_reservations_hold_every_reference_image_at_its_encoded_size(tmp_path, m
     reservation = memory_admission.render_reservation(env, cfg, plan, components)
 
     # One reference role holds three images, and native resolution keeps their size.
-    width, height = edit_canvas_dimensions(3000, 2000, 0)
+    width, height = get_backend("qwen_image").edit_canvas_dimensions(3000, 2000, 0)
     memory = descriptor_for(plan.render.foundation.backend_id).memory
     assert reservation.activation_bytes == memory.activation_bytes(
         *cfg.resolve_size(), cfg.batch_size, (width * height,) * 4,

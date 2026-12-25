@@ -42,7 +42,7 @@ from ..models.flux2_vae import decode_flux2, encode_flux2, flux2_vae_component, 
 from ..models.qwen_chat import chat_conversation
 from ..models.text_encoder import Qwen3VLTextEncoder, load_qwen3vl_8b_from, qwen3vl_8b_component
 from ..planning import ExecutionPlan
-from .component_backend import ComponentBackend, RuntimeSession
+from .component_backend import ComponentBackend, RuntimeSession, SourceCanvasSizing
 from .base import RefineSettings, RenderRequest, StageTimer, progress_label
 from .refine_tiling import refine_by_sampling
 from .configuration import RuntimeEnvironment, bundle_assets, dit_component, runtime_settings
@@ -115,19 +115,6 @@ def _fit_dimensions(width: int, height: int, *, multiple: int) -> tuple[int, int
         width, height, multiple=multiple, min_side=policy.min_dimension,
         max_side=policy.max_dimension, max_pixels=policy.max_pixels,
     )
-
-
-def edit_canvas_dimensions(
-    width: int,
-    height: int,
-    resolution: int | None = None,
-) -> tuple[int, int]:
-    """Return an output canvas matching the source aspect (optional long-side size)."""
-    if width <= 0 or height <= 0:
-        raise ValueError("source dimensions must be positive")
-    if resolution is not None and resolution > 0:
-        width, height = longest_side_dimensions(width, height, resolution)
-    return _fit_dimensions(width, height, multiple=DESCRIPTOR.resolution.multiple)
 
 
 def prepare_reference_image(
@@ -421,12 +408,10 @@ class Ideogram46Runtime(ComponentRuntime):
         )
 
 
-class Ideogram46Backend(ComponentBackend):
+class Ideogram46Backend(SourceCanvasSizing, ComponentBackend):
     descriptor = DESCRIPTOR
     model_config = staticmethod(model_config)
     runtime_class = Ideogram46Runtime
-
-    edit_canvas_dimensions = staticmethod(edit_canvas_dimensions)
 
     def prepare_session(
         self,
@@ -462,7 +447,7 @@ class Ideogram46Backend(ComponentBackend):
                     )
                 use_source_size = inputs.reference_source_size
                 if use_source_size:
-                    width, height = edit_canvas_dimensions(
+                    width, height = self.edit_canvas_dimensions(
                         int(raw_refs[0].shape[2]),
                         int(raw_refs[0].shape[1]),
                         resolution,

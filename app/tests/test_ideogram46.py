@@ -22,7 +22,6 @@ from imago.backends.ideogram46 import (
     Ideogram46Models,
     Ideogram46Runtime,
     compile_render,
-    edit_canvas_dimensions,
     encode_text,
     format_prompt_style,
 )
@@ -992,7 +991,7 @@ def test_ideogram46_structured_json_prompt_styles_and_magic_prompt_merge(tmp_pat
 def test_descriptor_workflows_and_display_helpers():
     assert registry.descriptor_for("ideogram46") is IDEOGRAM46_DESCRIPTOR
     assert IDEOGRAM46_DESCRIPTOR.latent_arch == "flux2_32ch"
-    assert edit_canvas_dimensions(1000, 500) == (992, 496)
+    assert registry.get_backend("ideogram46").edit_canvas_dimensions(1000, 500, None) == (992, 496)
     assert parse_checkpoint_display("ideogram46/ideogram-4.6-dev") == ("Ideogram 4.6 Dev", "")
     assert parse_checkpoint_display("ideogram46/ideogram-4.6-dev__bf16.safetensors") == (
         "Ideogram 4.6 Dev", "BF16",

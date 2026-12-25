@@ -12,7 +12,6 @@ from imago.backends.qwen_image import (
     QWEN_IMAGE21_SHIFT_TERMINAL,
     build_qwen_schedule,
     dynamic_shift_mu,
-    edit_canvas_dimensions,
     prepare_reference_image,
     prompt_requests_alpha,
     stretch_sigmas_to_terminal,
@@ -21,7 +20,7 @@ from imago.backends.qwen_image_contract import (
     DEFAULT_QWEN_IMAGE_NEGATIVE_PROMPT,
     REMOVE_BACKGROUND_PROMPT,
 )
-from imago.backends.registry import descriptor_for
+from imago.backends.registry import descriptor_for, get_backend
 from imago.backends.render_planning import guidance_plan
 from imago.bundles import declared_bundle
 from imago.image_ops import pil_to_tensor
@@ -70,6 +69,7 @@ def test_qwen_image_descriptor_and_bundle_metadata():
 
 
 def test_qwen_image_canvas_and_reference_sizing():
+    edit_canvas_dimensions = get_backend("qwen_image").edit_canvas_dimensions
     assert edit_canvas_dimensions(1920, 1080, 1024) == (1376, 768)
     assert edit_canvas_dimensions(1000, 1000, 0) == (992, 992)
     assert edit_canvas_dimensions(1000, 2000, 2048)[0] % 32 == 0

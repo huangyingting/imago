@@ -15,6 +15,7 @@ from ..components import COMPONENTS, ComponentCache, ComponentRuntime, RuntimeCa
 from .base import StageTimer, prefetch, progress_label
 from .configuration import RuntimeEnvironment
 from ..planning import resolve_execution_plan
+from ..resolution import source_canvas_dimensions
 
 if TYPE_CHECKING:
     from ..planning import ExecutionPlan
@@ -44,6 +45,17 @@ class RuntimeSession:
         if self.snapback_source is not None and decoded.shape[1:3] == self.snapback_source.shape[1:3]:
             return snapback.diff_snapback(self.snapback_source, decoded)
         return decoded
+
+
+class SourceCanvasSizing:
+    """A backend whose reference modes keep the source canvas
+    (:class:`~imago.backends.base.SourceCanvasBackend`): it sizes that
+    canvas as its descriptor's resolution policy declares (``source_fit``)."""
+
+    descriptor: ClassVar[BackendDescriptor]
+
+    def edit_canvas_dimensions(self, width: int, height: int, resolution: int | None) -> tuple[int, int]:
+        return source_canvas_dimensions(self.descriptor.resolution, width, height, resolution)
 
 
 class ComponentBackend:

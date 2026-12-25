@@ -270,6 +270,7 @@ DESCRIPTOR = BackendDescriptor(
         max_dimension=8_192,
         max_pixels=16_777_216,
         max_aspect=6.0,
+        source_fit="longest_side",
     ),
     backend_params=("magic_prompt", "snapback"),
     samplers=("euler", "res_multistep", "er_sde", "sa_solver_pece"),

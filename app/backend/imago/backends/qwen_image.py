@@ -15,7 +15,7 @@ from torch import Tensor
 
 from .. import accel, image_ops, loaders, sampling
 from ..quantization import parse_quantized_checkpoint, strip_checkpoint_prefix
-from ..resolution import fit_dimensions
+from ..resolution import source_canvas_dimensions
 from ..models.qwen_image21 import (
     QwenImage21Transformer2DModel,
     prefix_kv_cache,
@@ -32,7 +32,7 @@ from ..models.text_encoder import (
 from ..degrid import suppress_vae_nyquist_grid
 from ..vae_decode import decode_items
 from ..components import COMPONENTS, ComponentCache, ComponentRuntime, model_part
-from .component_backend import ComponentBackend, RuntimeSession
+from .component_backend import ComponentBackend, RuntimeSession, SourceCanvasSizing
 from .base import RefineSettings, RenderRequest, StageTimer
 from .refine_tiling import refine_by_sampling
 from .configuration import RuntimeEnvironment, bundle_assets, dit_component, runtime_settings, vae_component
@@ -191,27 +191,9 @@ def model_config(environment: RuntimeEnvironment, plan: ExecutionPlan) -> QwenIm
     )
 
 
-def edit_canvas_dimensions(
-    width: int,
-    height: int,
-    resolution: int | None = 1024,
-) -> tuple[int, int]:
-    """Edit dimensions matching the Qwen-Image-2.1 reference spec: the
-    source's aspect at ``resolution`` squared pixels (0 keeps its size),
-    each side clamped to the model's limits."""
-    if width <= 0 or height <= 0:
-        raise ValueError("source image dimensions must be positive")
-    budget = 1024 if resolution is None else int(resolution)
-    return fit_dimensions(
-        width, height, multiple=DESCRIPTOR.resolution.multiple,
-        max_side=DESCRIPTOR.resolution.max_dimension, area=budget * budget if budget > 0 else None,
-        keep_aspect=False,
-    )
-
-
 def prepare_reference_image(
     image: Tensor,
-    resolution: int | None = 1024,
+    resolution: int | None = None,
 ) -> tuple[Tensor, Tensor]:
     """Resize one BHWC reference image to 32-aligned size for both VLM and RGBA VAE.
 
@@ -223,7 +205,7 @@ def prepare_reference_image(
         raise ValueError("each Qwen Image 2.1 reference must be a BHWC RGB or RGBA tensor")
     single = image[:1].float().clamp(0.0, 1.0)
     src_h, src_w = int(single.shape[1]), int(single.shape[2])
-    target_w, target_h = edit_canvas_dimensions(src_w, src_h, resolution)
+    target_w, target_h = source_canvas_dimensions(DESCRIPTOR.resolution, src_w, src_h, resolution)
     if (target_w, target_h) != (src_w, src_h):
         resized = image_ops.resize_bhwc(single, "lanczos", target_w, target_h)
     else:
@@ -473,12 +455,10 @@ class QwenImageRuntime(ComponentRuntime):
         return refine_by_sampling(self, frame, conditioning, negative, seed, settings, degrid=settings.degrid)
 
 
-class QwenImageBackend(ComponentBackend):
+class QwenImageBackend(SourceCanvasSizing, ComponentBackend):
     descriptor = DESCRIPTOR
     model_config = staticmethod(model_config)
     runtime_class = QwenImageRuntime
-
-    edit_canvas_dimensions = staticmethod(edit_canvas_dimensions)
 
     def prepare_session(
         self,

@@ -204,13 +204,13 @@ def test_a_redraw_rounds_to_its_model_tile_multiple(multiple, expected):
 def test_model_canvases_fit_through_one_function(fit, source, resolution, expected):
     import torch
 
-    from imago.backends import ideogram46, qwen_image
+    from imago.backends import ideogram46, registry
 
     width, height = source
     if fit == "qwen":
-        assert qwen_image.edit_canvas_dimensions(width, height, resolution) == expected
+        assert registry.get_backend("qwen_image").edit_canvas_dimensions(width, height, resolution) == expected
     elif fit == "ideogram-canvas":
-        assert ideogram46.edit_canvas_dimensions(width, height, resolution) == expected
+        assert registry.get_backend("ideogram46").edit_canvas_dimensions(width, height, resolution) == expected
     else:
         prepared = ideogram46.prepare_reference_image(torch.zeros(1, height, width, 3), resolution=resolution)
         assert (prepared.shape[2], prepared.shape[1]) == expected

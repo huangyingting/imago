@@ -261,6 +261,9 @@ DESCRIPTOR = BackendDescriptor(
         multiple=32,
         max_dimension=4_096,
         max_pixels=16_777_216,
+        # The Qwen-Image-2.1 reference spec: the source's aspect at about 1 MP.
+        source_fit="area",
+        default_source_resolution=1024,
     ),
     backend_params=("vae_degrid",),
     samplers=("euler", "er_sde", "res_multistep"),

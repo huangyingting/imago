@@ -231,6 +231,14 @@ class ResolutionPolicy:
     #: Longest over shortest side; ``None`` allows any aspect ratio.
     max_aspect: float | None = None
     task_max_pixels: Mapping[str, int] = field(default_factory=dict)
+    #: How a reference mode that keeps the source canvas sizes it from the
+    #: source and a reference resolution (``None`` for models without such
+    #: modes): ``"area"`` keeps the aspect at ``resolution`` squared pixels,
+    #: ``"longest_side"`` scales the longest side to ``resolution``; see
+    #: :func:`imago.resolution.source_canvas_dimensions`.
+    source_fit: str | None = None
+    #: The reference resolution when a request names none.
+    default_source_resolution: int | None = None
 
     def as_json(self) -> dict[str, Any]:
         return {

@@ -4,6 +4,10 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .backends.base import ResolutionPolicy
 
 
 ASPECT_RATIOS = {
@@ -110,6 +114,35 @@ def fit_dimensions(
         else:
             out_h = max(lowest, out_h - multiple)
     return out_w, out_h
+
+
+def source_canvas_dimensions(
+    policy: ResolutionPolicy, width: int, height: int, resolution: int | None,
+) -> tuple[int, int]:
+    """The canvas a reference mode that keeps the source's canvas renders a
+    ``width`` x ``height`` source at, as ``policy.source_fit`` declares:
+    ``"area"`` keeps the source's aspect at ``resolution`` squared pixels
+    (0 keeps its size), each side clamped on its own; ``"longest_side"``
+    scales the longest side to ``resolution`` (none or 0 keeps it), then
+    fits the policy's limits. ``resolution`` defaults to the policy's."""
+    if width <= 0 or height <= 0:
+        raise ValueError("source image dimensions must be positive")
+    if resolution is None:
+        resolution = policy.default_source_resolution
+    if policy.source_fit == "area":
+        budget = int(resolution or 0)
+        return fit_dimensions(
+            width, height, multiple=policy.multiple, max_side=policy.max_dimension,
+            area=budget * budget if budget > 0 else None, keep_aspect=False,
+        )
+    if policy.source_fit == "longest_side":
+        if resolution is not None and resolution > 0:
+            width, height = longest_side_dimensions(width, height, resolution)
+        return fit_dimensions(
+            width, height, multiple=policy.multiple, min_side=policy.min_dimension,
+            max_side=policy.max_dimension, max_pixels=policy.max_pixels,
+        )
+    raise ValueError(f"no source canvas fit {policy.source_fit!r}")
 
 
 def redraw_dimensions(
