@@ -10,6 +10,7 @@ import {
 import type {
   FocusEventHandler,
   KeyboardEventHandler,
+  ReactNode,
   RefObject,
 } from "react";
 
@@ -58,6 +59,7 @@ interface RecipeBarProps {
   actions: RecipeBarActions;
   focus: RecipeBarFocus;
   displayName: (recipe: Recipe) => string;
+  trailing?: ReactNode;
   text: ComposerTranslate;
 }
 
@@ -66,6 +68,7 @@ export function RecipeBar({
   actions,
   focus,
   displayName,
+  trailing,
   text,
 }: RecipeBarProps) {
   const {
@@ -289,6 +292,7 @@ export function RecipeBar({
             {text("Save as new recipe")}
           </button>
         )}
+        {trailing}
       </div>
     </section>
   );

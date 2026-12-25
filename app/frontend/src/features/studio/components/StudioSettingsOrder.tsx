@@ -1,7 +1,25 @@
 import { Children, Fragment, cloneElement, isValidElement, type ReactNode } from "react";
 
-import { STUDIO_SECTION_ORDER } from "../domain/sections";
+import { STUDIO_SECTION_ORDER, type StudioSettingsGroup } from "../domain/sections";
 import type { ComposerTranslate } from "../text";
+
+export type ParameterTabId = "sampling" | "style" | "enhance";
+
+export const PARAM_TAB_GROUPS: Readonly<Record<ParameterTabId, readonly StudioSettingsGroup[]>> = {
+  sampling: ["generation", "delivery"],
+  style: ["style", "character"],
+  enhance: ["upscale", "finishing", "negative"],
+};
+
+const SECTION_TAB: Readonly<Record<string, ParameterTabId>> = {
+  "settings-generation": "sampling",
+  "settings-delivery": "sampling",
+  "settings-style": "style",
+  "settings-character": "style",
+  "settings-upscale": "enhance",
+  "settings-finishing": "enhance",
+  "settings-negative": "enhance",
+};
 
 const SECTION_PHASE: Readonly<Record<string, { id: string; num: string; label: string }>> = {
   "settings-generation": { id: "phase-base", num: "01", label: "Base & composition" },
@@ -25,12 +43,43 @@ function flatten(children: ReactNode): ReactNode[] {
 export function StudioSettingsOrder({
   children,
   text,
+  activeTab,
+  showAll = true,
 }: {
   children: ReactNode;
   text?: ComposerTranslate;
+  activeTab?: ParameterTabId;
+  showAll?: boolean;
 }) {
   const order = (item: ReactNode) => isValidElement<{ id?: string }>(item) ? STUDIO_SECTION_ORDER[item.props.id ?? ""] ?? 999 : 999;
   const sorted = flatten(children).sort((left, right) => order(left) - order(right));
+
+  if (!showAll && activeTab) {
+    return (
+      <div className="param-tab-panel" data-active-tab={activeTab}>
+        {sorted.map((item, index) => {
+          if (isValidElement<{ id?: string }>(item)) {
+            const id = item.props.id ?? "";
+            const tab = SECTION_TAB[id];
+            const isVisible = !tab || tab === activeTab;
+            return (
+              <div
+                key={id || index}
+                className="param-tab-panel__item"
+                data-section={id}
+                data-param-tab={tab}
+                hidden={!isVisible}
+              >
+                {item}
+              </div>
+            );
+          }
+          return <Fragment key={`ungrouped-${index}`}>{item}</Fragment>;
+        })}
+      </div>
+    );
+  }
+
   const groups: Array<{
     phase: { id: string; num: string; label: string } | null;
     items: ReactNode[];

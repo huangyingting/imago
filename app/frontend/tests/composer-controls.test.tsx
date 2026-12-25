@@ -2593,8 +2593,15 @@ describe("Configuration sections", () => {
 
     await openMenu(harness, "pipeline-preset");
     await chooseOption(harness, "Maximum detail");
-    await openMenu(harness, "size-preset");
-    await chooseOption(harness, "9:16");
+    await harness.act(() => {
+      [
+        ...harness.container.querySelectorAll<HTMLButtonElement>(
+          "#size-preset .ratio-pill",
+        ),
+      ]
+        .find((button) => button.textContent?.includes("9:16"))
+        ?.click();
+    });
 
     expect(harness.container.querySelector("#settings-upscale-heading")?.textContent).toContain("2272 × 4096");
     harness.unmount();
@@ -2616,7 +2623,9 @@ describe("Configuration sections", () => {
     expect(harness.container.querySelector("#settings-model")).toBeNull();
     expect(harness.container.querySelector("#settings-sampling")).toBeNull();
     expect(harness.container.querySelector("#settings-intent")).toBeNull();
-    for (const id of ["model", "model-workflow", "steps"]) {
+    expect(harness.container.querySelector(".composer__core-bar #model")).not.toBeNull();
+    expect(harness.container.querySelector(".composer__core-bar #size-preset")).not.toBeNull();
+    for (const id of ["model-workflow", "steps"]) {
       expect(harness.container.querySelector(`#settings-generation #${id}`)).not.toBeNull();
     }
     for (const id of ["sampler", "scheduler", "cfg", "decode-vae"]) {
@@ -2942,12 +2951,14 @@ describe("Configuration sections", () => {
 });
 
 describe("Composer layout", () => {
-  it("keeps recipes and Generate in the editor while settings own the rail", async () => {
+  it("keeps recipes in the topbar, core controls in the prompt workbench, and tabbed parameters in the inspector", async () => {
     mockDefaultRecipeCatalog();
     const harness = await mount(DEFAULTS, false);
     const composer = harness.container.querySelector(".composer");
+    const topbar = harness.container.querySelector(".composer__topbar");
     const canvas = harness.container.querySelector(".composer__canvas");
     const dock = harness.container.querySelector(".composer__dock");
+    const coreBar = harness.container.querySelector(".composer__core-bar");
     const recipe = harness.container.querySelector(".recipe-bar");
     const recipePicker = harness.container.querySelector(".recipe-bar__picker");
     const recipeSelect = harness.container.querySelector("#generation-recipe");
@@ -2965,17 +2976,19 @@ describe("Composer layout", () => {
     const generate = harness.container.querySelector(".button--generate");
 
     expect([...(composer?.children ?? [])].map((node) => node.className)).toEqual([
+      "composer__topbar",
       "composer__canvas",
       "composer__rail",
     ]);
     expect(composer?.getAttribute("data-inspector-open")).toBe("false");
-    expect(recipe?.parentElement).toBe(canvas);
-    expect(canvas?.firstElementChild).toBe(recipe);
+    expect(recipe?.parentElement).toBe(topbar);
     expect(recipePicker?.contains(recipeSelect)).toBe(true);
     expect(recipeMenu?.parentElement).toBe(recipePicker);
     expect(dock?.parentElement).toBe(canvas);
+    expect(coreBar?.parentElement).toBe(dock);
+    expect(coreBar?.previousElementSibling).toBe(prompt?.closest(".field"));
     expect(action?.parentElement).toBe(dock);
-    expect(action?.previousElementSibling).toBe(prompt?.closest(".field"));
+    expect(action?.previousElementSibling).toBe(coreBar);
     expect(primaryActions?.parentElement).toBe(
       harness.container.querySelector(".composer__submit"),
     );
@@ -2986,10 +2999,60 @@ describe("Composer layout", () => {
     expect(action?.contains(generate)).toBe(true);
     expect(generate?.getAttribute("type")).toBe("submit");
 
-    // Toggling Parameters expands and collapses the right inspector drawer.
+    // Toggling Parameters expands and collapses the parameter workspace.
     await harness.act(() => inspectorToggle?.click());
     expect(composer?.getAttribute("data-inspector-open")).toBe("true");
     expect(inspectorToggle?.getAttribute("aria-expanded")).toBe("true");
+
+    // Parameter tabs switch cleanly between Sampling, Style, and Enhance groups.
+    const tabs = [
+      ...harness.container.querySelectorAll<HTMLButtonElement>(
+        '.inspector-tabs [role="tab"]',
+      ),
+    ];
+    expect(tabs.length).toBeGreaterThanOrEqual(2);
+    expect(tabs[0]?.getAttribute("aria-selected")).toBe("true");
+    const enhanceTab = tabs.find((tab) => tab.textContent?.includes("Enhance"));
+    await harness.act(() => enhanceTab?.click());
+    expect(enhanceTab?.getAttribute("aria-selected")).toBe("true");
+    expect(
+      harness.container
+        .querySelector('[data-section="settings-upscale"]')
+        ?.hasAttribute("hidden"),
+    ).toBe(false);
+    expect(
+      harness.container
+        .querySelector('[data-section="settings-generation"]')
+        ?.hasAttribute("hidden"),
+    ).toBe(true);
+
+    // Expanding the prompt editor sets data-prompt-expanded and Escape restores it.
+    const expandPrompt = harness.container.querySelector<HTMLButtonElement>(
+      ".prompt-expand-toggle",
+    );
+    expect(expandPrompt).not.toBeNull();
+    await harness.act(() => expandPrompt?.click());
+    expect(composer?.getAttribute("data-prompt-expanded")).toBe("true");
+    await harness.act(() => {
+      prompt?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      );
+    });
+    expect(composer?.getAttribute("data-prompt-expanded")).toBe("false");
+
+    // Enabling multiline queue renders synchronized line numbers in the prompt gutter.
+    await harness.act(() => {
+      harness.container
+        .querySelector<HTMLInputElement>("#prompt-queue-each-line")
+        ?.click();
+    });
+    expect(
+      harness.container.querySelector(".prompt-input--multiline"),
+    ).not.toBeNull();
+    expect(
+      harness.container.querySelectorAll(".prompt-input__line-num").length,
+    ).toBeGreaterThanOrEqual(5);
+
     await harness.act(() =>
       harness.container
         .querySelector<HTMLButtonElement>(".inspector-heading__close")
@@ -3057,7 +3120,7 @@ describe("Composer rail density", () => {
     const harness = await mount();
 
     const inline = [...harness.container.querySelectorAll(".field--inline")].map(
-      (node) => node.querySelector("label")?.textContent,
+      (node) => node.querySelector("label, .field__group-label")?.textContent,
     );
 
     expect(inline).toEqual(expect.arrayContaining([
@@ -3093,7 +3156,7 @@ describe("Composer rail density", () => {
     expect(
       harness.container
         .querySelector("#size-preset")
-        ?.closest("#settings-generation-content"),
+        ?.closest(".composer__core-bar"),
     ).not.toBeNull();
     expect(harness.container.querySelector("#steps")?.closest(".field--inline")).not.toBeNull();
     expect(harness.container.querySelector("#negative-prompt")?.closest(".field--inline")).toBeNull();

@@ -1121,8 +1121,8 @@ const EN_US = {
   "Recent creations": "Recent creations",
   "Recent": "Recent",
   "Start creating": "Start creating",
-  "Type a prompt below to generate your first image. New renders appear here live.":
-    "Type a prompt below to generate your first image. New renders appear here live.",
+  "Enter a prompt to generate your first image. New renders appear here live.":
+    "Enter a prompt to generate your first image. New renders appear here live.",
   "Try an idea": "Try an idea",
   "Editorial portrait in soft window light, 85mm film grain":
     "Editorial portrait in soft window light, 85mm film grain",
@@ -2261,8 +2261,8 @@ const ZH_CN: Record<MessageKey, string> = {
   "Recent creations": "最近创作",
   "Recent": "最近",
   "Start creating": "开始创作",
-  "Type a prompt below to generate your first image. New renders appear here live.":
-    "在下方输入提示词生成你的第一张画面，新渲染结果将实时出现在这里。",
+  "Enter a prompt to generate your first image. New renders appear here live.":
+    "输入提示词生成你的第一张画面，新渲染结果将实时出现在这里。",
   "Try an idea": "试试灵感示例",
   "Editorial portrait in soft window light, 85mm film grain":
     "柔和窗光下的杂志感人像，85mm 胶片颗粒质感",
