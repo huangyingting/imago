@@ -19,8 +19,9 @@ from ..vae_decode import decode_items, diffusers_tiling_suspended
 from ..components import COMPONENTS, Component, ComponentCache, ComponentRuntime, model_part
 from .component_backend import ComponentBackend, RuntimeSession
 from .base import RefineSettings, RenderRequest, StageTimer
+from .refine_tiling import refine_by_sampling
 from .configuration import RuntimeEnvironment, bundle_assets, runtime_settings, settings_options
-from .z_image_contract import DENOISE_PROGRAM_ID, DESCRIPTOR, SAMPLER, SCHEDULER
+from .z_image_contract import DENOISE_PROGRAM_ID, DESCRIPTOR, SCHEDULER
 from .render_planning import CompiledRender, GuidancePlan, single_pass
 from ..int8 import device_supports_int8_attention, fuse_parallel_linears, quantize_turbo, scaled_dot_product_attention
 
@@ -346,10 +347,10 @@ class ZImageRuntime(ComponentRuntime):
         steps: int,
         seed: int,
         batch_size: int,
-        negative: list[Tensor] | None = None,
-        guidance: GuidancePlan = GuidancePlan(),
-        sampler_name: str = SAMPLER,
-        scheduler: str = SCHEDULER,
+        negative: list[Tensor] | None,
+        guidance: GuidancePlan,
+        sampler_name: str,
+        scheduler: str,
         init_latent: Tensor | None = None,
         denoise: float = 1.0,
     ) -> Tensor:
@@ -374,20 +375,18 @@ class ZImageRuntime(ComponentRuntime):
             """Item ``index``'s conditioning: its own under seed variance, else the prompt's."""
             return [embeds[index] if len(embeds) == batch_size else embeds[0]]
 
-        def render(index: int, item_seed: int) -> Tensor:
-            noise = sampling.seeded_noise(item_shape, item_seed).to(device)
-            latent_image = sampling.start_latent(init_latent, index, noise)
-            velocity = sampling.guided(
+        def velocity_for(index: int) -> sampling.Denoiser:
+            return sampling.guided(
                 partial(predict, cond=item(prompt_embeds, index)),
                 partial(predict, cond=item(negative, index)) if negative is not None else None,
                 guidance, sigmas,
             )
-            return sampling.sample(
-                velocity, noise, latent_image, sigmas, sampler_name,
-                self._model_sampling, seed=item_seed,
-            )
 
-        return sampling.per_item(batch_size, seed, render)
+        return sampling.sample_items(
+            batch_size, seed, item_shape, device=device, sigmas=sigmas, sampler_name=sampler_name,
+            model_sampling=self._model_sampling, denoiser=sampling.shared_denoiser(velocity_for),
+            init_latent=init_latent,
+        )
 
     @torch.inference_mode()
     def decode_vae(self, latents: Tensor) -> Tensor:
@@ -419,22 +418,7 @@ class ZImageRuntime(ComponentRuntime):
         self, frame: Tensor, conditioning: list[Tensor], negative: list[Tensor] | None, seed: int, settings: RefineSettings,
     ) -> Tensor:
         """Partially denoise one BHWC ``[0, 1]`` frame (RefineRuntime)."""
-        batch, height, width, _ = frame.shape
-        samples = self.sample_latent(
-            conditioning,
-            width=width,
-            height=height,
-            steps=settings.steps,
-            seed=seed,
-            batch_size=batch,
-            negative=negative,
-            guidance=settings.guidance,
-            sampler_name=settings.sampler,
-            scheduler=settings.scheduler,
-            init_latent=self.encode_vae(frame),
-            denoise=settings.denoise,
-        )
-        return self.decode_vae(samples)
+        return refine_by_sampling(self, frame, conditioning, negative, seed, settings)
 
 
 class ZImageBackend(ComponentBackend):

@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Hashable, Iterable
+from collections.abc import Callable, Hashable, Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 from pathlib import Path
@@ -19,6 +20,7 @@ from ..models.krea2_vae import WanVAE
 from ..models.qwen_chat import IMAGE_SLOT, chat_template
 from ..components import COMPONENTS, Component, ComponentCache, ComponentRuntime, model_part
 from .base import RefineSettings
+from .refine_tiling import refine_by_sampling
 from .configuration import settings_options
 from .render_planning import GuidancePlan, RuntimeAdapterWindow, adapter_windows
 from .krea2_contract import DESCRIPTOR, IDENTITY_EDIT_SYSTEM_PROMPT, PROMPT_SYSTEM, SHIFT, bundled_asset
@@ -484,18 +486,23 @@ class Krea2Pipeline(ComponentRuntime):
         self, frame: Tensor, conditioning: Tensor, negative: Tensor | None, seed: int, settings: RefineSettings,
     ) -> Tensor:
         """Partially denoise one BHWC ``[0, 1]`` frame (RefineRuntime)."""
-        samples = self.sample(
-            conditioning,
-            self.encode_vae(frame),
-            seed=seed,
-            steps=settings.steps,
-            guidance=settings.guidance,
-            sampler_name=settings.sampler,
-            scheduler=settings.scheduler,
-            denoise=settings.denoise,
-            negative_cond=negative,
+        return refine_by_sampling(
+            self, frame, conditioning, negative, seed, settings,
+            sample_latent=self._sample_frame, degrid=settings.degrid,
         )
-        return self.decode_vae(samples, degrid=settings.degrid)
+
+    def _sample_frame(
+        self, conditioning: Tensor, *, seed: int, negative: Tensor | None, width: int, height: int, steps: int,
+        guidance: GuidancePlan, sampler_name: str, scheduler: str, batch_size: int, init_latent: Tensor,
+        denoise: float,
+    ) -> Tensor:
+        """:meth:`sample` from a refined frame's latent, called the way
+        every runtime's ``sample_latent`` is (its size is the latent's)."""
+        del width, height, batch_size
+        return self.sample(
+            conditioning, init_latent, seed=seed, steps=steps, guidance=guidance, sampler_name=sampler_name,
+            scheduler=scheduler, denoise=denoise, negative_cond=negative,
+        )
 
     def _prepare_context(
         self,
@@ -642,7 +649,7 @@ class Krea2Pipeline(ComponentRuntime):
 
     def _run_sample(
         self,
-        make_denoiser,
+        make_denoiser: Callable[[int, Tensor, Tensor], sampling.Denoiser],
         latent: Tensor,
         *,
         seed: int,
@@ -652,26 +659,27 @@ class Krea2Pipeline(ComponentRuntime):
         denoise: float,
         runtime_adapter_windows: tuple[RuntimeAdapterWindow, ...] = (),
     ) -> Tensor:
+        """Sample each item of ``latent`` in its own run from its own seed
+        (:func:`sampling.sample_items`) with the denoiser
+        ``make_denoiser(index, latent_image, sigmas)`` builds, its runtime
+        adapters open only in their step windows."""
         sigmas = sampling.calculate_sigmas(self.model_sampling, scheduler, steps, denoise)
-        if len(sigmas) <= 1:
-            return latent
 
-        noise = sampling.prepare_noise(latent, seed).to(self.device)
-        latent_image = latent.to(self.device)
+        @contextmanager
+        def denoiser(index: int, latent_image: Tensor) -> Iterator[sampling.Denoiser]:
+            with sampling.gated_adapters(
+                make_denoiser(index, latent_image, sigmas), self._runtime_adapter_gates, runtime_adapter_windows, sigmas,
+            ) as gated:
+                yield gated
 
-        with sampling.gated_adapters(
-            make_denoiser(latent_image, sigmas), self._runtime_adapter_gates, runtime_adapter_windows, sigmas,
-        ) as denoise:
-            samples = sampling.sample(
-                denoise,
-                noise,
-                latent_image,
-                sigmas,
-                sampler_name,
-                self.model_sampling,
-                seed=seed,
-            )
-        return samples.float()
+        # One image per sampling run: each runs the same compiled batch-1
+        # graph as a single render, so it is bit-identical to one. Batched
+        # sampling gained at most ~4% on an H100, where one image already
+        # saturates the GPU.
+        return sampling.sample_items(
+            latent.shape[0], seed, (1, *latent.shape[1:]), device=self.device, sigmas=sigmas,
+            sampler_name=sampler_name, model_sampling=self.model_sampling, denoiser=denoiser, init_latent=latent,
+        )
 
     @torch.no_grad()
     def sample(
@@ -694,40 +702,30 @@ class Krea2Pipeline(ComponentRuntime):
         render, an encoded image for a redraw) with ``guidance``."""
         batch = latent.shape[0]
 
-        def make_denoiser_for(item_cond: Tensor, item_negative: Tensor | None):
-            def make_denoiser(latent_image: Tensor, sigmas: Tensor):
-                positive = self._make_denoiser(
-                    item_cond,
+        def make_denoiser(index: int, latent_image: Tensor, sigmas: Tensor) -> sampling.Denoiser:
+            item_negative = sampling.batch_item(negative_cond, index, batch)
+            positive = self._make_denoiser(
+                sampling.batch_item(cond, index, batch),
+                latent_image,
+                prompt_adherence_strength,
+                prompt_adherence_text_scale,
+            )
+            negative = (
+                self._make_denoiser(
+                    item_negative,
                     latent_image,
                     prompt_adherence_strength,
                     prompt_adherence_text_scale,
                 )
-                negative = (
-                    self._make_denoiser(
-                        item_negative,
-                        latent_image,
-                        prompt_adherence_strength,
-                        prompt_adherence_text_scale,
-                    )
-                    if guidance.uses_negative and item_negative is not None
-                    else None
-                )
-                return sampling.guided(positive, negative, guidance, sigmas)
+                if guidance.uses_negative and item_negative is not None
+                else None
+            )
+            return sampling.guided(positive, negative, guidance, sigmas)
 
-            return make_denoiser
-
-        # One image per sampling run: each runs the same compiled batch-1
-        # graph as a single render, so it is bit-identical to one. Batched
-        # sampling gained at most ~4% on an H100, where one image already
-        # saturates the GPU.
-        return sampling.per_item(batch, seed, lambda index, item_seed: self._run_sample(
-            make_denoiser_for(
-                sampling.batch_item(cond, index, batch), sampling.batch_item(negative_cond, index, batch),
-            ),
-            latent[index : index + 1], seed=item_seed, steps=steps, sampler_name=sampler_name,
-            scheduler=scheduler, denoise=denoise,
-            runtime_adapter_windows=runtime_adapter_windows,
-        ))
+        return self._run_sample(
+            make_denoiser, latent, seed=seed, steps=steps, sampler_name=sampler_name,
+            scheduler=scheduler, denoise=denoise, runtime_adapter_windows=runtime_adapter_windows,
+        )
 
     @torch.no_grad()
     def prepare_edit_sources(
@@ -807,52 +805,50 @@ class Krea2Pipeline(ComponentRuntime):
         """Sample a Krea2 in-context edit from clean source references, one
         image per run like every render (``sampling.per_item``)."""
 
-        def make_denoiser_for(item_cond: Tensor, item_negative: Tensor | None):
-            def make_denoiser(latent_image: Tensor, sigmas: Tensor):
-                options = {
-                    "subject_boost": subject_boost,
-                    "scene_boost": scene_boost,
-                    "subject_boost_mask": subject_boost_mask,
-                    "prompt_adherence_strength": prompt_adherence_strength,
-                    "prompt_adherence_text_scale": prompt_adherence_text_scale,
-                }
-                projected_key = (
-                    source_cache_key,
-                    tuple(latent_image.shape),
-                    str(latent_image.device),
-                )
-                prepared_sources = self._remembered(
-                    "projected_sources", projected_key, source_cache_key is not None,
-                    lambda: edit.project_edit_sources(self.dit, source_latents, latent_image),
-                )
-                positive = self._make_edit_denoiser(
-                    item_cond,
+        batch = latent.shape[0]
+
+        def make_denoiser(index: int, latent_image: Tensor, sigmas: Tensor) -> sampling.Denoiser:
+            item_negative = sampling.batch_item(negative_cond, index, batch)
+            options = {
+                "subject_boost": subject_boost,
+                "scene_boost": scene_boost,
+                "subject_boost_mask": subject_boost_mask,
+                "prompt_adherence_strength": prompt_adherence_strength,
+                "prompt_adherence_text_scale": prompt_adherence_text_scale,
+            }
+            projected_key = (
+                source_cache_key,
+                tuple(latent_image.shape),
+                str(latent_image.device),
+            )
+            prepared_sources = self._remembered(
+                "projected_sources", projected_key, source_cache_key is not None,
+                lambda: edit.project_edit_sources(self.dit, source_latents, latent_image),
+            )
+            positive = self._make_edit_denoiser(
+                sampling.batch_item(cond, index, batch),
+                latent_image,
+                source_latents,
+                prepared_sources=prepared_sources,
+                **options,
+            )
+            negative = (
+                self._make_edit_denoiser(
+                    item_negative,
                     latent_image,
                     source_latents,
                     prepared_sources=prepared_sources,
                     **options,
                 )
-                negative = (
-                    self._make_edit_denoiser(
-                        item_negative,
-                        latent_image,
-                        source_latents,
-                        prepared_sources=prepared_sources,
-                        **options,
-                    )
-                    if guidance.uses_negative and item_negative is not None
-                    else None
-                )
-                return sampling.guided(positive, negative, guidance, sigmas)
+                if guidance.uses_negative and item_negative is not None
+                else None
+            )
+            return sampling.guided(positive, negative, guidance, sigmas)
 
-            return make_denoiser
-
-        batch = latent.shape[0]
-        return sampling.per_item(batch, seed, lambda index, item_seed: self._run_sample(
-            make_denoiser_for(sampling.batch_item(cond, index, batch), sampling.batch_item(negative_cond, index, batch)),
-            latent[index : index + 1], seed=item_seed, steps=steps, sampler_name=sampler_name,
+        return self._run_sample(
+            make_denoiser, latent, seed=seed, steps=steps, sampler_name=sampler_name,
             scheduler=scheduler, denoise=1.0,
-        ))
+        )
 
     @torch.no_grad()
     def sample_style_reference(
@@ -869,8 +865,7 @@ class Krea2Pipeline(ComponentRuntime):
     ) -> Tensor:
         """Sample with the protocol expected by the Ostris style-reference LoRA."""
 
-        def make_denoiser(latent_image: Tensor, sigmas: Tensor):
-            del sigmas
+        def make_denoiser(_index: int, latent_image: Tensor, _sigmas: Tensor) -> sampling.Denoiser:
             projected_key = (
                 "style-reference",
                 source_cache_key,

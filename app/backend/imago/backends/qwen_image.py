@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Hashable
+from collections.abc import Hashable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
@@ -33,6 +34,7 @@ from ..vae_decode import decode_items
 from ..components import COMPONENTS, Component, ComponentCache, ComponentRuntime, model_part
 from .component_backend import ComponentBackend, RuntimeSession
 from .base import RefineSettings, RenderRequest, StageTimer, progress_label
+from .refine_tiling import refine_by_sampling
 from .configuration import RuntimeEnvironment, bundle_assets, runtime_settings, settings_options
 from .qwen_image_contract import DENOISE_PROGRAM_ID, DESCRIPTOR
 from .render_planning import CompiledRender, GuidancePlan, single_pass
@@ -402,9 +404,6 @@ class QwenImageRuntime(ComponentRuntime):
         positive: Tensor,
         *,
         negative: Tensor | None,
-        ref_latents: Sequence[Tensor],
-        image_slots: Sequence[int],
-        negative_image_slots: Sequence[int],
         width: int,
         height: int,
         steps: int,
@@ -415,6 +414,9 @@ class QwenImageRuntime(ComponentRuntime):
         batch_size: int = 1,
         init_latent: Tensor | None = None,
         denoise: float = 1.0,
+        ref_latents: Sequence[Tensor] = (),
+        image_slots: Sequence[int] = (),
+        negative_image_slots: Sequence[int] = (),
     ) -> Tensor:
         batch = init_latent.shape[0] if init_latent is not None else batch_size
         accel.tune_backends()
@@ -428,21 +430,20 @@ class QwenImageRuntime(ComponentRuntime):
         sigmas = sigmas.to(device)
         scale = DESCRIPTOR.latent_downsample
         refs = tuple(ref.to(device=device, dtype=dtype) for ref in ref_latents)
+        item_shape = (
+            (1, *init_latent.shape[1:]) if init_latent is not None
+            else (1, DESCRIPTOR.latent_channels, height // scale, width // scale)
+        )
 
-        def render(index: int, item_seed: int) -> Tensor:
-            latent_image = (
-                init_latent[index : index + 1].to(device=device, dtype=torch.float32) if init_latent is not None
-                else torch.zeros(
-                    (1, DESCRIPTOR.latent_channels, height // scale, width // scale),
-                    device=device, dtype=torch.float32,
-                )
-            )
-            noise = sampling.prepare_noise(latent_image, item_seed).to(device)
+        @contextmanager
+        def denoiser(index: int, _latent: Tensor) -> Iterator[sampling.Denoiser]:
             pos_cond = sampling.batch_item(positive, index, batch).to(device=device, dtype=dtype)
             neg_cond = (
                 sampling.batch_item(negative, index, batch).to(device=device, dtype=dtype)
                 if negative is not None and guidance.uses_negative else None
             )
+            # The prompt's attention prefix is cached across steps, so it is
+            # the step state a re-run denoiser call restores.
             with prefix_kv_cache() as kv_cache, sampling.step_state(kv_cache):
                 def predict(x_in: Tensor, sigma: Tensor, *, cond: Tensor, slots: Sequence[int], key: str) -> Tensor:
                     return dit(
@@ -455,46 +456,29 @@ class QwenImageRuntime(ComponentRuntime):
                         cache_key=key,
                     ).float()
 
-                velocity = sampling.guided(
+                yield sampling.guided(
                     partial(predict, cond=pos_cond, slots=image_slots, key="pos"),
                     partial(predict, cond=neg_cond, slots=negative_image_slots, key="neg")
                     if neg_cond is not None else None,
                     guidance, sigmas,
                 )
-                return sampling.sample(
-                    velocity, noise, latent_image, sigmas, sampler_name, model_sampling,
-                    seed=item_seed,
-                )
 
         # One image per sampling run: each runs the same compiled batch-1
         # graph as a single render (turbo's batched INT8 rounded
         # differently), and batching gained at most ~5% on an H100.
-        return sampling.per_item(batch, seed, render)
+        return sampling.sample_items(
+            batch, seed, item_shape, device=device, sigmas=sigmas, sampler_name=sampler_name,
+            model_sampling=model_sampling, denoiser=denoiser, init_latent=init_latent,
+        )
 
     @torch.no_grad()
     def refine_frame(
         self, frame: Tensor, conditioning: Tensor, negative: Tensor | None, seed: int, settings: RefineSettings,
     ) -> Tensor:
-        """Partially denoise one BHWC ``[0, 1]`` RGB frame (RefineRuntime)."""
-        _, height, width, _ = frame.shape
-        samples = self.sample_latent(
-            conditioning,
-            negative=negative,
-            ref_latents=(),
-            image_slots=(),
-            negative_image_slots=(),
-            width=width,
-            height=height,
-            steps=settings.steps,
-            guidance=settings.guidance,
-            sampler_name=settings.sampler,
-            scheduler=settings.scheduler,
-            seed=seed,
-            init_latent=self.encode_vae(frame),
-            denoise=settings.denoise,
-        )
-        # decode_vae adds alpha whenever the decode is not fully opaque.
-        return self.decode_vae(samples, degrid=settings.degrid)[..., :3]
+        """Partially denoise one BHWC ``[0, 1]`` RGB frame (RefineRuntime);
+        the decode adds alpha whenever it is not fully opaque, so the refine
+        keeps RGB."""
+        return refine_by_sampling(self, frame, conditioning, negative, seed, settings, degrid=settings.degrid)
 
 
 class QwenImageBackend(ComponentBackend):

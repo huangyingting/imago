@@ -130,7 +130,7 @@ def test_runtime_adapter_window_tracks_one_shared_sigma_schedule(monkeypatch):
     pipe.install("dit", (TinyDiT(), {"diversity.sda": gate}))
     observed = []
 
-    def make_denoiser(_latent, _sigmas):
+    def make_denoiser(_index, _latent, _sigmas):
         def denoise(x, _sigma):
             observed.append(float(gate))
             return torch.zeros_like(x)
@@ -496,7 +496,7 @@ def test_zero_negative_guidance_does_not_build_negative_denoiser(monkeypatch):
         return lambda x, _sigma: torch.full_like(x, value)
 
     def run_sample(make_denoiser, latent, **_kwargs):
-        denoiser = make_denoiser(latent, torch.tensor([1.0, 0.5, 0.0]))
+        denoiser = make_denoiser(0, latent, torch.tensor([1.0, 0.5, 0.0]))
         return denoiser(latent, torch.tensor(1.0))
 
     monkeypatch.setattr(pipe, "_make_denoiser", make_denoiser)
@@ -742,7 +742,7 @@ def test_edit_cfg_reuses_projected_source_tokens(monkeypatch):
         return lambda x, _sigma: x
 
     def run_sample(make_denoiser, latent, **_kwargs):
-        make_denoiser(latent, torch.tensor([1.0, 0.5, 0.0]))
+        make_denoiser(0, latent, torch.tensor([1.0, 0.5, 0.0]))
         return latent
 
     monkeypatch.setattr(pipe, "_make_edit_denoiser", make_edit_denoiser)
@@ -779,7 +779,7 @@ def test_edit_sampling_cache_reuses_projected_sources(monkeypatch):
         return lambda x, _sigma: x
 
     def run_sample(make_denoiser, latent, **_kwargs):
-        make_denoiser(latent, torch.tensor([1.0, 0.5, 0.0]))
+        make_denoiser(0, latent, torch.tensor([1.0, 0.5, 0.0]))
         return latent
 
     monkeypatch.setattr(pipeline_module.edit, "project_edit_sources", project)
@@ -817,7 +817,7 @@ def test_style_reference_sampling_cache_reuses_projected_sources(monkeypatch):
         return lambda x, _sigma: x
 
     def run_sample(make_denoiser, latent, **_kwargs):
-        make_denoiser(latent, torch.tensor([1.0, 0.5, 0.0]))
+        make_denoiser(0, latent, torch.tensor([1.0, 0.5, 0.0]))
         return latent
 
     monkeypatch.setattr(pipeline_module.edit, "project_edit_sources", project)
@@ -1027,13 +1027,13 @@ def test_edit_batches_sample_one_image_per_run_with_its_own_seed_and_conditionin
     pipe.install("dit", (object(), {}))
     runs = []
     monkeypatch.setattr(pipeline_module.edit, "project_edit_sources", lambda *_args, **_kwargs: object())
-    monkeypatch.setattr(pipe, "_make_edit_denoiser", lambda cond, *_args, **_kwargs: cond)
+    monkeypatch.setattr(pipe, "_make_edit_denoiser", lambda cond, *_args, **_kwargs: lambda _x, _sigma: cond)
 
-    def run_sample(make_denoiser, latent, *, seed, **_kwargs):
-        runs.append((seed, tuple(latent.shape), float(make_denoiser(latent, torch.tensor([1.0, 0.0])).sum())))
-        return latent
+    def sample(denoise_fn, _noise, latent_image, _sigmas, _sampler_name, _model_sampling, *, seed, **_kwargs):
+        runs.append((seed, tuple(latent_image.shape), float(denoise_fn(latent_image, torch.tensor([1.0])).sum())))
+        return latent_image
 
-    monkeypatch.setattr(pipe, "_run_sample", run_sample)
+    monkeypatch.setattr(pipeline_module.sampling, "sample", sample)
     latent = pipe.empty_latent(32, 32, batch_size=3)
     cond = torch.arange(3.0).reshape(3, 1, 1)
     pipe.sample_edit(cond, [torch.zeros_like(latent[:1])], latent, seed=10, steps=1,

@@ -438,7 +438,8 @@ def test_gated_depth_control_leaves_a_closed_pass_untouched(tmp_path):
 
 def test_controlled_target_hands_the_pipeline_a_denoiser_factory_it_can_call(monkeypatch, tmp_path):
     """The relay's denoiser factory takes what Krea2Pipeline._run_sample
-    passes it (the latent and the schedule), so a controlled render runs."""
+    passes it (the item index, its latent and the schedule), so a
+    controlled render runs."""
     from types import SimpleNamespace
 
     import torch
@@ -452,7 +453,7 @@ def test_controlled_target_hands_the_pipeline_a_denoiser_factory_it_can_call(mon
     monkeypatch.setattr(krea2_relay, "_prepare_control", lambda *_args: None)
 
     def run_sample(make_denoiser, latent, **_kwargs):
-        denoise = make_denoiser(latent, torch.tensor([1.0, 0.0]))
+        denoise = make_denoiser(0, latent, torch.tensor([1.0, 0.0]))
         called.append(denoise(latent, torch.tensor(1.0)))
         return latent
 

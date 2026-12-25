@@ -44,6 +44,7 @@ from ..models.text_encoder import Qwen3VLTextEncoder, load_qwen3vl_8b_from, qwen
 from ..planning import ExecutionPlan
 from .component_backend import ComponentBackend, RuntimeSession
 from .base import RefineSettings, RenderRequest, StageTimer, progress_label
+from .refine_tiling import refine_by_sampling
 from .configuration import RuntimeEnvironment, bundle_assets, runtime_settings, settings_options
 from .ideogram46_contract import DENOISE_PROGRAM_ID, DESCRIPTOR
 from .render_planning import AdapterPlan, CompiledRender, GuidancePlan, single_pass
@@ -336,11 +337,11 @@ class Ideogram46Runtime(ComponentRuntime):
         height: int,
         steps: int,
         seed: int,
-        batch_size: int = 1,
-        sampler_name: str = "euler",
-        scheduler: str = "logit_normal",
-        negative_features: Tensor | None = None,
-        guidance: GuidancePlan = GuidancePlan(),
+        batch_size: int,
+        sampler_name: str,
+        scheduler: str,
+        negative: Tensor | None,
+        guidance: GuidancePlan,
         ref_tokens: Tensor | None = None,
         ref_grids: tuple[tuple[int, int], ...] = (),
         init_latent: Tensor | None = None,
@@ -382,13 +383,13 @@ class Ideogram46Runtime(ComponentRuntime):
         neg_embeds: Tensor | None = None
         neg_cos: Tensor | None = None
         neg_sin: Tensor | None = None
-        if guidance.uses_negative and negative_features is not None:
+        if guidance.uses_negative and negative is not None:
             neg_embeds, _ = dit.project_conditioning(
-                negative_features.to(device=device, dtype=self.models.dtype),
+                negative.to(device=device, dtype=self.models.dtype),
                 None,
             )
             neg_pos_ids = build_sequence_positions(
-                int(negative_features.shape[1]), list(ref_grids), grid_h, grid_w, device=device,
+                int(negative.shape[1]), list(ref_grids), grid_h, grid_w, device=device,
             )
             neg_cos, neg_sin = dit.rotary_emb(neg_pos_ids)
 
@@ -400,35 +401,32 @@ class Ideogram46Runtime(ComponentRuntime):
             t_tensor = (1.0 - sigma.float()).clamp(0.0, 1.0).to(device=device)
             return -dit.forward_step(x, embeds, ref_embeds, t_tensor, *rotary, segment_ids=None).float()
 
-        def velocity_for(llm_embeds: Tensor, neg_item: Tensor | None):
-            return sampling.guided(
-                partial(predict, embeds=llm_embeds, rotary=(cos, sin)),
-                partial(predict, embeds=neg_item, rotary=(neg_cos, neg_sin)) if neg_item is not None else None,
-                guidance, sigmas,
-            )
-
-        def render(index: int, item_seed: int) -> Tensor:
+        def velocity_for(index: int) -> sampling.Denoiser:
             neg_item = (
                 sampling.batch_item(neg_embeds, index, batch_size)
                 if neg_embeds is not None
                 else None
             )
-            velocity = velocity_for(sampling.batch_item(batch_embeds, index, batch_size), neg_item)
-            noise = sampling.seeded_noise((1, n_img, dit.config.in_channels), item_seed).to(device=device)
-            if init_latent is not None and denoise < 1.0:
-                clean = init_latent[index : index + 1].to(device=device, dtype=torch.float32)
-            elif sampler_name == "euler":
-                # The reference Euler starts from the noise itself at the
-                # schedule's first (clamped, not quite 1) sigma.
-                clean = noise
-            else:
-                clean = torch.zeros_like(noise)
-            return sampling.sample(
-                velocity, noise, clean, sigmas, sampler_name, model_sampling,
-                seed=item_seed,
+            return sampling.guided(
+                partial(predict, embeds=sampling.batch_item(batch_embeds, index, batch_size), rotary=(cos, sin)),
+                partial(predict, embeds=neg_item, rotary=(neg_cos, neg_sin)) if neg_item is not None else None,
+                guidance, sigmas,
             )
 
-        return sampling.per_item(batch_size, seed, render)
+        def start(init: Tensor | None, index: int, noise: Tensor) -> Tensor:
+            if init is not None and denoise < 1.0:
+                return sampling.start_latent(init, index, noise)
+            if sampler_name == "euler":
+                # The reference Euler starts from the noise itself at the
+                # schedule's first (clamped, not quite 1) sigma.
+                return noise
+            return torch.zeros_like(noise)
+
+        return sampling.sample_items(
+            batch_size, seed, (1, n_img, dit.config.in_channels), device=device, sigmas=sigmas,
+            sampler_name=sampler_name, model_sampling=model_sampling,
+            denoiser=sampling.shared_denoiser(velocity_for), init_latent=init_latent, start=start,
+        )
 
     @torch.inference_mode()
     def refine_frame(
@@ -436,23 +434,11 @@ class Ideogram46Runtime(ComponentRuntime):
         settings: RefineSettings,
     ) -> Tensor:
         """Partially denoise one BHWC ``[0, 1]`` frame (RefineRuntime)."""
-        batch, h, w, _ = frame.shape
-        sampled = self.sample_latent(
-            conditioning,
-            width=w,
-            height=h,
-            steps=settings.steps,
-            seed=seed,
-            batch_size=batch,
-            sampler_name=settings.sampler,
-            scheduler=settings.scheduler,
-            negative_features=negative,
-            guidance=settings.guidance,
-            init_latent=self.encode_vae(frame),
-            denoise=settings.denoise,
-        )
+        _, height, width, _ = frame.shape
         scale = DESCRIPTOR.latent_downsample
-        return self.decode_vae(sampled, grid_h=h // scale, grid_w=w // scale)
+        return refine_by_sampling(
+            self, frame, conditioning, negative, seed, settings, grid_h=height // scale, grid_w=width // scale,
+        )
 
 
 class Ideogram46Backend(ComponentBackend):
@@ -561,7 +547,7 @@ class Ideogram46Backend(ComponentBackend):
                 "batch_size": request.plan.intent.batch_size,
                 "sampler_name": denoise.sampler,
                 "scheduler": denoise.scheduler,
-                "negative_features": negative,
+                "negative": negative,
                 "guidance": denoise.guidance,
                 "ref_tokens": ref_tokens,
                 "ref_grids": tuple(ref_grids),

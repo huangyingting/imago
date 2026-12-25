@@ -850,7 +850,8 @@ def test_logit_normal_detail_schedule_and_tapered_cfg_with_independent_mrope(tmp
         seed=42,
         sampler_name="euler",
         scheduler="logit_normal_detail",
-        negative_features=neg_feat,
+        batch_size=1,
+        negative=neg_feat,
         guidance=guidance_plan(1.0),
     )
     assert seen_text_lens == [7, 7, 7, 7]
@@ -865,7 +866,8 @@ def test_logit_normal_detail_schedule_and_tapered_cfg_with_independent_mrope(tmp
         seed=42,
         sampler_name="euler",
         scheduler="logit_normal_detail",
-        negative_features=neg_feat,
+        batch_size=1,
+        negative=neg_feat,
         guidance=guidance_plan(1.35, cutoff=0.75),
     )
     assert seen_text_lens == [7, 3, 7, 3, 7, 3, 7]
@@ -988,7 +990,7 @@ def test_ideogram46_structured_json_prompt_styles_and_magic_prompt_merge(tmp_pat
     assert "Wes Anderson" in session_prompt["style_description"]["aesthetics"]
     assert session.sample_args["scheduler"] == "logit_normal_detail"
     assert session.sample_args["guidance"].scale == 1.35
-    assert session.sample_args["negative_features"] is not None
+    assert session.sample_args["negative"] is not None
     assert len(encoded_prompts) == 2
     assert "blurry, deformed hands" in encoded_prompts[1]
 
@@ -1486,9 +1488,11 @@ def test_ideogram46_supported_samplers_and_const_duality(tmp_path: Path):
 
     outputs: dict[str, torch.Tensor] = {}
     for name in IDEOGRAM46_DESCRIPTOR.samplers:
-        out = runtime.sample_latent(
-            feats, width=64, height=64, steps=4, seed=123, sampler_name=name,
-        )
+        options = {
+            "sampler_name": name, "scheduler": "logit_normal", "batch_size": 1,
+            "negative": None, "guidance": GuidancePlan(),
+        }
+        out = runtime.sample_latent(feats, width=64, height=64, steps=4, seed=123, **options)
         assert out.shape == (1, 16, cfg.in_channels)
         assert torch.isfinite(out).all()
         refined = runtime.sample_latent(
@@ -1497,9 +1501,9 @@ def test_ideogram46_supported_samplers_and_const_duality(tmp_path: Path):
             height=64,
             steps=4,
             seed=123,
-            sampler_name=name,
             init_latent=out,
             denoise=0.5,
+            **options,
         )
         assert refined.shape == out.shape
         assert torch.isfinite(refined).all()

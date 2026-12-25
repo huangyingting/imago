@@ -307,7 +307,7 @@ def _run_controlled_target(
 
     progress(f"sampling controlled target {steps} steps @ {width}x{height}")
 
-    def make_denoiser(latent_image: Tensor, _sigmas: Tensor):
+    def make_denoiser(_index: int, latent_image: Tensor, _sigmas: Tensor):
         control = _prepare_control(
             model, latent_image, context, control_latent, control_projection, prepared_edit,
         )

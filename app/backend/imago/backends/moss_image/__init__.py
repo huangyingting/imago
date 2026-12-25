@@ -22,6 +22,7 @@ from ...components import COMPONENTS, Component, ComponentCache, ComponentRuntim
 
 from ..component_backend import ComponentBackend, RuntimeSession
 from ..base import RefineSettings, RenderRequest, StageTimer
+from ..refine_tiling import refine_by_sampling
 from ..configuration import RuntimeEnvironment, bundle_assets, runtime_settings, settings_options
 from .lora_checks import lora_target, require_moss_lora
 from .schedule import MossFlowSampling, moss_sigmas
@@ -373,9 +374,9 @@ class MossRuntime(ComponentRuntime):
 
     @torch.inference_mode()
     def sample_latent(
-        self, positive: Tensor, negative: Tensor | None, *, width: int, height: int,
+        self, positive: Tensor, *, negative: Tensor | None, width: int, height: int,
         steps: int, guidance: GuidancePlan, seed: int, batch_size: int, sampler_name: str, scheduler: str,
-        uncond_skip_layers: tuple[int, ...], uncond_skip_percent: tuple[float, float],
+        uncond_skip_layers: tuple[int, ...] = (), uncond_skip_percent: tuple[float, float] = (0.0, 0.0),
         init_latent: Tensor | None = None,
         denoise: float = 1.0,
     ) -> Tensor:
@@ -398,7 +399,9 @@ class MossRuntime(ComponentRuntime):
             value = float(sigma.reshape(-1)[0].detach().cpu())
             return uncond_skip_layers if sigma_end <= value <= sigma_start else ()
 
-        def velocity_for(item_positive: Tensor, item_negative: Tensor | None):
+        def velocity_for(index: int) -> sampling.Denoiser:
+            item_positive = sampling.batch_item(positive, index, batch)
+            item_negative = sampling.batch_item(negative, index, batch)
             prepared: dict[bool, tuple[Tensor, Tensor]] = {}
             dit = self.dit
 
@@ -425,26 +428,18 @@ class MossRuntime(ComponentRuntime):
             raise ValueError(f"unsupported MOSS single-pass scheduler {scheduler!r}")
         sigmas = sigmas.to(self.models.device)
         batch = init_latent.shape[0] if init_latent is not None else batch_size
-        item_shape = (1, DESCRIPTOR.latent_channels, height // scale, width // scale)
-
-        def render(index: int, item_seed: int) -> Tensor:
-            noise = sampling.seeded_noise(item_shape, item_seed).to(self.models.device)
-            # Full ER-SDE steps without solver-space linear extrapolation: its
-            # 2nd/3rd finite differences overshoot on extrapolated denoised
-            # estimates and distort fine anatomy.
-            velocity = velocity_for(
-                sampling.batch_item(positive, index, batch), sampling.batch_item(negative, index, batch),
-            )
-            return sampling.sample(
-                velocity, noise,
-                sampling.start_latent(init_latent, index, noise),
-                sigmas, sampler_name, model_sampling, seed=item_seed,
-            )
-
-        # One image per DiT call: the compiled DiT specializes batch 1 and a
-        # batched graph rounds differently, which made images drift from their
-        # single renders (batching gained only ~3%).
-        return sampling.per_item(batch, seed, render)
+        # Full ER-SDE steps without solver-space linear extrapolation: its
+        # 2nd/3rd finite differences overshoot on extrapolated denoised
+        # estimates and distort fine anatomy. One image per DiT call: the
+        # compiled DiT specializes batch 1 and a batched graph rounds
+        # differently, which made images drift from their single renders
+        # (batching gained only ~3%).
+        return sampling.sample_items(
+            batch, seed, (1, DESCRIPTOR.latent_channels, height // scale, width // scale),
+            device=self.models.device, sigmas=sigmas, sampler_name=sampler_name,
+            model_sampling=model_sampling, denoiser=sampling.shared_denoiser(velocity_for),
+            init_latent=init_latent,
+        )
 
     @model_part
     def vae(self) -> Any:
@@ -482,15 +477,7 @@ class MossRuntime(ComponentRuntime):
     ) -> Tensor:
         """Partially denoise one BHWC ``[0, 1]`` frame (RefineRuntime) with
         the render's denoiser; the negative branch skips no layers."""
-        batch, height, width, _ = frame.shape
-        refined = self.sample_latent(
-            conditioning, negative if settings.guidance.uses_negative else None,
-            width=width, height=height, steps=settings.steps, guidance=settings.guidance, seed=seed,
-            batch_size=batch, sampler_name=settings.sampler, scheduler=settings.scheduler,
-            uncond_skip_layers=(), uncond_skip_percent=(0.0, 0.0),
-            init_latent=self.encode_vae(frame), denoise=settings.denoise,
-        )
-        return self.decode_vae(refined)
+        return refine_by_sampling(self, frame, conditioning, negative, seed, settings)
 
 
 class MossBackend(ComponentBackend):

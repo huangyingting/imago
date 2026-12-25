@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any, Callable, Protocol, Sequence
 
@@ -334,9 +334,41 @@ def start_latent(init_latent: Tensor | None, index: int, noise: Tensor) -> Tenso
     return init_latent[index : index + 1].to(device=noise.device, dtype=torch.float32)
 
 
-def prepare_noise(latent_image: Tensor, seed: int) -> Tensor:
-    """Create deterministic CPU float32 noise from a manual seed (per batch item)."""
-    return seeded_noise(latent_image.shape, seed).to(dtype=latent_image.dtype)
+def sample_items(
+    batch: int,
+    seed: int,
+    item_shape: Sequence[int],
+    *,
+    device: Any,
+    sigmas: Tensor,
+    sampler_name: str,
+    model_sampling: FlowModelSampling,
+    denoiser: Callable[[int, Tensor], AbstractContextManager[Denoiser]],
+    init_latent: Tensor | None = None,
+    start: Callable[[Tensor | None, int, Tensor], Tensor] = start_latent,
+) -> Tensor:
+    """Sample ``batch`` images one run each (:func:`per_item`), as every
+    model renders: item ``i`` draws ``item_shape`` noise from its own seed,
+    starts from ``start(init_latent, i, noise)`` and samples with the
+    denoiser ``denoiser(i, start_latent)`` enters. The denoiser's context
+    stays open for the whole run, so a model registers its step state there
+    (:func:`step_state`) or opens adapter gates (:func:`gated_adapters`)."""
+
+    def render(index: int, seed_of_item: int) -> Tensor:
+        noise = seeded_noise(item_shape, seed_of_item).to(device)
+        latent_image = start(init_latent, index, noise)
+        with denoiser(index, latent_image) as velocity:
+            return sample(
+                velocity, noise, latent_image, sigmas, sampler_name, model_sampling, seed=seed_of_item,
+            )
+
+    return per_item(batch, seed, render)
+
+
+def shared_denoiser(velocity_for: Callable[[int], Denoiser]) -> Callable[[int, Tensor], AbstractContextManager[Denoiser]]:
+    """A :func:`sample_items` denoiser that needs no context: item ``i``
+    samples with ``velocity_for(i)``."""
+    return lambda index, _latent: nullcontext(velocity_for(index))
 
 
 def default_noise_sampler(x: Tensor, seed: int | None = None):

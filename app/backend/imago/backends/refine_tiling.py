@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable
+from typing import Any
 
 import torch
 from torch import Tensor
@@ -159,6 +160,41 @@ def scale_for_redraw(request: RedrawRequest, multiple: int, device: str | torch.
             output_size=(target_w, target_h),
         )
     return image_ops.resize_bhwc(image, "lanczos", target_w, target_h)
+
+
+def refine_by_sampling(
+    runtime: Any,
+    frame: Tensor,
+    conditioning: Any,
+    negative: Any,
+    seed: int,
+    settings: RefineSettings,
+    *,
+    sample_latent: Callable[..., Tensor] | None = None,
+    **decode_args: Any,
+) -> Tensor:
+    """One frame's refine on a model that redraws by sampling: encode the
+    BHWC ``[0, 1]`` RGB ``frame``, sample it ``settings.denoise`` of the way
+    with the render's denoiser (``runtime.sample_latent`` unless another
+    ``sample_latent`` takes the same keywords), and decode it as RGB with
+    ``decode_args``. The negative reaches the sampler only when the
+    guidance uses it."""
+    batch, height, width, _ = frame.shape
+    latent = (sample_latent or runtime.sample_latent)(
+        conditioning,
+        seed=seed,
+        negative=negative if settings.guidance.uses_negative else None,
+        width=width,
+        height=height,
+        steps=settings.steps,
+        guidance=settings.guidance,
+        sampler_name=settings.sampler,
+        scheduler=settings.scheduler,
+        batch_size=batch,
+        init_latent=runtime.encode_vae(frame),
+        denoise=settings.denoise,
+    )
+    return runtime.decode_vae(latent, **decode_args)[..., :3]
 
 
 def redraw(tiling: RefineTiling, runtime: RefineRuntime, request: RedrawRequest) -> Tensor:

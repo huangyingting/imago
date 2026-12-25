@@ -66,7 +66,7 @@ def test_native_runtime_matches_official_euler_cfg_noise_and_latent_unpack(batch
     pipe.install("vae", VAE())
     conditioning = torch.zeros(1, 3, 16)
     images = pipe.decode_vae(pipe.sample_latent(
-        conditioning, None if dmd else conditioning,
+        conditioning, negative=None if dmd else conditioning,
         width=32, height=32, steps=cfg.steps, guidance=guidance_plan(cfg.cfg), seed=42,
         batch_size=batch_size, sampler_name="euler", scheduler="moss",
         uncond_skip_layers=(22,), uncond_skip_percent=(0.0, 1.0),
@@ -155,7 +155,7 @@ def test_native_backend_uses_common_batched_image_output_and_metadata(tmp_path, 
         def encode_prompt(self, prompt):
             return torch.zeros(1, 3, 16)
 
-        def sample_latent(self, positive, negative, **kwargs):
+        def sample_latent(self, positive, *, negative, **kwargs):
             return torch.zeros(kwargs["batch_size"], 128, kwargs["height"] // 16, kwargs["width"] // 16)
 
         def decode_vae(self, latent, *, degrid=True):

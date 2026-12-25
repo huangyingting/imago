@@ -210,20 +210,20 @@ def test_denoise_shortens_the_schedule():
 
 # --- noise ---------------------------------------------------------------------------
 
-def test_prepare_noise_is_seed_deterministic():
-    latent = torch.zeros(1, 16, 8, 8)
-    a = sampling.prepare_noise(latent, 1099257494857840)
-    b = sampling.prepare_noise(latent, 1099257494857840)
-    c = sampling.prepare_noise(latent, 42)
+def test_seeded_noise_is_seed_deterministic():
+    shape = (1, 16, 8, 8)
+    a = sampling.seeded_noise(shape, 1099257494857840)
+    b = sampling.seeded_noise(shape, 1099257494857840)
+    c = sampling.seeded_noise(shape, 42)
     assert torch.equal(a, b)
     assert not torch.equal(a, c)
-    assert a.shape == latent.shape
+    assert a.shape == shape
 
 
-def test_prepare_noise_is_cpu_generated_and_batch_wise():
+def test_seeded_noise_is_cpu_generated_and_batch_wise():
     """Noise is generated per batch item on the CPU."""
-    single = sampling.prepare_noise(torch.zeros(1, 16, 4, 4), 7)
-    batch = sampling.prepare_noise(torch.zeros(3, 16, 4, 4), 7)
+    single = sampling.seeded_noise((1, 16, 4, 4), 7)
+    batch = sampling.seeded_noise((3, 16, 4, 4), 7)
     assert batch.device.type == "cpu"
     assert torch.equal(batch[:1], single)
 
@@ -232,14 +232,43 @@ def test_batch_noise_matches_each_items_own_seed():
     """Item i of a batch is the noise a single render with seed + i draws, so
     each batch image is reproducible alone; batch 1 keeps its historical noise."""
     seed = 1099257494857840
-    batch = sampling.prepare_noise(torch.zeros(4, 16, 4, 4), seed)
+    batch = sampling.seeded_noise((4, 16, 4, 4), seed)
     for index in range(4):
-        alone = sampling.prepare_noise(torch.zeros(1, 16, 4, 4), seed + index)
+        alone = sampling.seeded_noise((1, 16, 4, 4), seed + index)
         assert torch.equal(batch[index : index + 1], alone)
     legacy = torch.randn(
         (1, 16, 4, 4), dtype=torch.float32, generator=torch.manual_seed(seed)
     )
-    assert torch.equal(sampling.prepare_noise(torch.zeros(1, 16, 4, 4), seed), legacy)
+    assert torch.equal(sampling.seeded_noise((1, 16, 4, 4), seed), legacy)
+
+
+def test_sample_items_runs_each_item_alone_inside_its_denoiser_context():
+    """Every model samples through ``sample_items``: an item starts from its
+    own seed's noise and init latent, and the denoiser's context (step state,
+    adapter gates) stays open for exactly its run."""
+    from contextlib import contextmanager
+
+    events = []
+    init = torch.arange(3.0).reshape(3, 1, 1, 1).expand(3, 1, 2, 2)
+
+    @contextmanager
+    def denoiser(index, latent):
+        events.append(("enter", index, float(latent.mean())))
+        yield lambda x, _sigma: torch.zeros_like(x)
+        events.append(("exit", index))
+
+    sigmas = torch.tensor([0.5, 0.0])
+    out = sampling.sample_items(
+        3, 7, (1, 1, 2, 2), device="cpu", sigmas=sigmas, sampler_name="euler",
+        model_sampling=sampling.FlowModelSampling(shift=1.0), denoiser=denoiser, init_latent=init,
+    )
+    assert events == [e for index in range(3) for e in (("enter", index, float(index)), ("exit", index))]
+    for index in range(3):
+        alone = sampling.sample(
+            lambda x, _sigma: torch.zeros_like(x), sampling.seeded_noise((1, 1, 2, 2), 7 + index),
+            init[index : index + 1], sigmas, "euler", sampling.FlowModelSampling(shift=1.0), seed=7 + index,
+        )
+        assert torch.equal(out[index : index + 1], alone)
 
 
 @pytest.mark.parametrize("brownian", [False, True])

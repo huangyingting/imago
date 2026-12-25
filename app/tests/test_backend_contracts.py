@@ -1168,7 +1168,10 @@ def test_a_z_image_batch_item_equals_the_single_render_of_its_seed():
         device="cpu", dtype=torch.float32,
     ))
     runtime.install("dit", DiT())
-    options = dict(width=32, height=32, steps=4, sampler_name="euler_ancestral", scheduler="simple")
+    options = dict(
+        width=32, height=32, steps=4, sampler_name="euler_ancestral", scheduler="simple",
+        negative=None, guidance=GuidancePlan(),
+    )
     batch = runtime.sample_latent([torch.ones(1, 4)], seed=5, batch_size=2, **options)
     alone = runtime.sample_latent([torch.ones(1, 4)], seed=6, batch_size=1, **options)
     assert torch.equal(batch[1:], alone)
