@@ -298,7 +298,7 @@ def test_finishing_stage_frees_diffusion_runtimes_and_retries_after_oom(monkeypa
 
     cfg = WorkflowConfig(device="cpu")
     image = torch.zeros(1, 8, 8, 3)
-    assert workflow._finish_stage(performance.StageTimings(), "seedvr2", cfg, 8, 8, image, run) == "finished"
+    assert workflow._finish_stage(performance.StageTimings(), "seedvr2", cfg, 8, 8, image, run, stage_id="seedvr2") == "finished"
     assert released == [True]
     assert len(calls) == 2
 

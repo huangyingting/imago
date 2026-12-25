@@ -712,7 +712,7 @@ def _run_dlss5(
     retry_dlss = False
     try:
         with _stage(timings, "dlss5", cfg, width, height):
-            _admit_finishing(cfg, "dlss5", image, protected_owners=protected)
+            _admit_finishing(cfg, "dlss5", image, stage_id="dlss5", protected_owners=protected)
             image = enhance()
     except (PipelineOutOfMemoryError, MemoryAdmissionError):
         retry_dlss = True
@@ -743,13 +743,14 @@ def _admit_finishing(
     stage: str,
     image: Tensor,
     *,
+    stage_id: str,
     protected_owners: tuple[str, ...] = (),
 ) -> None:
-    """Make room for ``stage`` on ``image`` before it runs: its weights unless
-    resident, plus its measured working set (see ``memory_admission``).
-    Resident components are evicted, least recently used first, only as far
-    as the estimate requires."""
-    _advance_job(stage.replace("_", "-"))
+    """Make room for ``stage`` (the plan's ``stage_id``) on ``image`` before
+    it runs: its weights unless resident, plus its measured working set (see
+    ``memory_admission``). Resident components are evicted, least recently
+    used first, only as far as the estimate requires."""
+    _advance_job(stage_id)
     environment = RuntimeEnvironment.from_config(cfg)
     if not memory_admission.uses_cuda(environment):
         return
@@ -823,8 +824,11 @@ def _finish_stage(
     height: int,
     image: Tensor,
     run: Callable[[], Tensor],
+    *,
+    stage_id: str,
 ) -> Tensor:
-    """Run one post-diffusion stage after admitting its estimated memory.
+    """Run one post-diffusion stage (the plan's ``stage_id``) after admitting
+    its estimated memory.
 
     Sampling is over by now, so any resident diffusion runtime may make room.
     An estimate that still proves short releases them all and retries once;
@@ -833,7 +837,7 @@ def _finish_stage(
     environment = RuntimeEnvironment.from_config(cfg)
     try:
         with _stage(timings, name, cfg, width, height):
-            _admit_finishing(cfg, name, image)
+            _admit_finishing(cfg, name, image, stage_id=stage_id)
             with memory_admission.observe_memory(RESIDENCY, environment):
                 return run()
     except (PipelineOutOfMemoryError, MemoryAdmissionError):
@@ -879,7 +883,7 @@ def _run_nondiffusion_enhancements(
             say(finisher.describe(cfg, value))
             image = _finish_stage(
                 timings, finisher.name, cfg, width, height, value(finisher.sized_by),
-                lambda: finisher.run(cfg, value),
+                lambda: finisher.run(cfg, value), stage_id=node.stage_id,
             )
             stages[finisher.name] = image
         elif node.node_id == "finish:dlss5-final":
