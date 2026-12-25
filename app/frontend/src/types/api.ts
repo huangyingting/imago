@@ -1457,7 +1457,7 @@ export interface TemplatePreviewFrame {
 }
 
 export interface TemplatePreview {
-  kind: "before_after" | "multi_shot";
+  kind: "before_after" | "multi_shot" | "single";
   aspect_ratio?: string;
   before?: TemplatePreviewFrame;
   after?: TemplatePreviewFrame;
@@ -1531,6 +1531,18 @@ export interface WorkflowTemplatesResponse {
   output_side: Required<NumericRange>;
   /** Template categories in display order. */
   categories: Array<{ id: WorkflowTemplateCategory; label: string }>;
+}
+
+export interface SaveWorkflowTemplatePreviewRequest {
+  kind?: "before_after" | "multi_shot" | "single";
+  image_ids?: string[];
+  labels?: string[];
+  before_image_id?: string;
+  before_reference_id?: string;
+  after_image_id?: string;
+  input_image_id?: string;
+  input_reference_id?: string;
+  aspect_ratio?: string;
 }
 
 export interface WorkflowTemplateResponse {
@@ -1762,6 +1774,7 @@ export interface EditSessionTurn {
   draft: boolean;
   input_reference_id: string;
   extra_reference_ids: string[];
+  mask_reference_id?: string | null;
   result_reference_id: string | null;
   job_id: string | null;
   state: WorkflowRunItemState;
@@ -1821,6 +1834,7 @@ export interface SubmitEditTurnRequest {
   instruction: string;
   parent_turn_id?: string | null;
   extra_reference_ids?: string[];
+  mask_reference_id?: string | null;
   model?: string;
   mode?: string;
   reference_resolution?: number;

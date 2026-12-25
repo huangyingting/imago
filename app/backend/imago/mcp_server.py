@@ -54,7 +54,8 @@ MCP_BASE_PARAM_FIELDS = frozenset(
 MAX_JSON_RESPONSE_BYTES = 16 * 1024 * 1024
 MAX_PREVIEW_BYTES = 8 * 1024 * 1024
 MAX_FULL_IMAGE_BYTES = 32 * 1024 * 1024
-MAX_MCP_REQUEST_BYTES = 1024 * 1024
+MAX_MCP_REQUEST_BYTES = 16 * 1024 * 1024
+MAX_REFERENCE_UPLOAD_BYTES = 12 * 1024 * 1024
 MCP_STARTUP_TIMEOUT = 15.0
 MCP_SHUTDOWN_TIMEOUT = 15.0
 IMAGE_MEDIA_TYPES = frozenset(SUPPORTED_CONTENT_TYPES)
@@ -349,6 +350,143 @@ class ImagoApiClient:
             query={"path": path},
         )
 
+    def upload_reference_bytes(
+        self,
+        raw: bytes,
+        *,
+        mime_type: str,
+        kind: Literal["source", "identity", "mask"],
+    ) -> dict[str, Any]:
+        if mime_type not in IMAGE_MEDIA_TYPES:
+            raise ValueError(
+                f"mime_type must be one of: {', '.join(sorted(IMAGE_MEDIA_TYPES))}"
+            )
+        if not raw:
+            raise ValueError("image payload must not be empty")
+        if len(raw) > MAX_REFERENCE_UPLOAD_BYTES:
+            raise ValueError(
+                f"image payload exceeds {MAX_REFERENCE_UPLOAD_BYTES // (1024 * 1024)} MiB"
+            )
+        if kind == "identity":
+            url = self._url("/v1/identity-references")
+        else:
+            url = self._url("/v1/edit-references", {"kind": kind})
+        request = Request(
+            url,
+            data=raw,
+            headers={
+                "Accept": "application/json",
+                "Content-Type": mime_type,
+            },
+            method="POST",
+        )
+        try:
+            with urlopen(request, timeout=self.timeout) as response:
+                body = response.read(MAX_JSON_RESPONSE_BYTES + 1)
+                content_type = response.headers.get_content_type()
+        except HTTPError as exc:
+            error_body = exc.read(MAX_JSON_RESPONSE_BYTES + 1)
+            if len(error_body) > MAX_JSON_RESPONSE_BYTES:
+                raise ImagoApiUnavailable(
+                    "Imago API error response exceeded 16 MiB"
+                ) from exc
+            self._raise_api_error(exc.code, error_body)
+        except (URLError, TimeoutError, OSError) as exc:
+            raise ImagoApiUnavailable(
+                f"Imago API is unavailable at {self.base_url}: {exc}"
+            ) from exc
+        if len(body) > MAX_JSON_RESPONSE_BYTES:
+            raise ImagoApiUnavailable("Imago API JSON response exceeded 16 MiB")
+        if content_type != "application/json":
+            raise ImagoApiUnavailable(
+                f"Imago API returned unexpected content type {content_type!r}"
+            )
+        try:
+            value = json.loads(body)
+        except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
+            raise ImagoApiUnavailable("Imago API returned malformed JSON") from exc
+        if not isinstance(value, dict):
+            raise ImagoApiUnavailable(
+                "Imago API returned JSON that was not an object"
+            )
+        return value
+
+    def import_reference_from_image(
+        self,
+        image_id: str,
+        *,
+        kind: Literal["source", "identity", "mask"],
+    ) -> dict[str, Any]:
+        return self.request_json(
+            "POST",
+            "/v1/workflow-references/from-images",
+            payload={"kind": kind, "image_ids": [image_id]},
+        )
+
+    def list_workflow_templates(
+        self,
+        *,
+        locale: str | None = None,
+    ) -> dict[str, Any]:
+        return self.request_json(
+            "GET",
+            "/v1/workflow-templates",
+            query={"locale": locale} if locale else None,
+        )
+
+    def create_workflow_run(self, payload: dict[str, Any]) -> dict[str, Any]:
+        return self.request_json("POST", "/v1/workflow-runs", payload=payload)
+
+    def get_workflow_run(self, run_id: str) -> dict[str, Any]:
+        return self.request_json(
+            "GET",
+            f"/v1/workflow-runs/{self._segment(run_id)}",
+        )
+
+    def create_edit_session(self, payload: dict[str, Any]) -> dict[str, Any]:
+        return self.request_json("POST", "/v1/edit-sessions", payload=payload)
+
+    def get_edit_session(self, session_id: str) -> dict[str, Any]:
+        return self.request_json(
+            "GET",
+            f"/v1/edit-sessions/{self._segment(session_id)}",
+        )
+
+    def submit_edit_turn(
+        self,
+        session_id: str,
+        payload: dict[str, Any],
+    ) -> dict[str, Any]:
+        return self.request_json(
+            "POST",
+            f"/v1/edit-sessions/{self._segment(session_id)}/turns",
+            payload=payload,
+        )
+
+    def retry_edit_turn(
+        self,
+        session_id: str,
+        turn_id: str,
+        payload: dict[str, Any],
+    ) -> dict[str, Any]:
+        return self.request_json(
+            "POST",
+            f"/v1/edit-sessions/{self._segment(session_id)}/turns/{self._segment(turn_id)}/retry",
+            payload=payload,
+        )
+
+    def promote_edit_turn(
+        self,
+        session_id: str,
+        turn_id: str,
+        payload: dict[str, Any],
+    ) -> dict[str, Any]:
+        return self.request_json(
+            "POST",
+            f"/v1/edit-sessions/{self._segment(session_id)}/turns/{self._segment(turn_id)}/promote",
+            payload=payload,
+        )
+
 
 def _call_api(operation: Callable[[], dict[str, Any]]) -> dict[str, Any]:
     try:
@@ -537,7 +675,7 @@ def _image_tool_result(
     client: ImagoApiClient,
     image_id: str,
     *,
-    job_id: str,
+    job_id: str | None = None,
     variant: Literal["preview", "full"],
     max_side: int,
 ) -> CallToolResult:
@@ -551,6 +689,13 @@ def _image_tool_result(
         raise ToolError(exc.tool_message()) from exc
     except ImagoApiUnavailable as exc:
         raise ToolError(str(exc)) from exc
+    meta: dict[str, Any] = {
+        **({"job_id": job_id} if job_id is not None else {"image_id": image_id}),
+        "variant": variant,
+        "mime_type": image.mime_type,
+        "bytes": len(image.data),
+        **({"max_side": max_side} if variant == "preview" else {}),
+    }
     return CallToolResult(
         content=[
             ImageContent(
@@ -558,16 +703,109 @@ def _image_tool_result(
                 mimeType=image.mime_type,
             )
         ],
-        structuredContent={
-            "image": {
-                "job_id": job_id,
-                "variant": variant,
-                "mime_type": image.mime_type,
-                "bytes": len(image.data),
-                **({"max_side": max_side} if variant == "preview" else {}),
-            }
-        },
+        structuredContent={"image": meta},
     )
+
+
+def _compact_workflow_template(template: dict[str, Any]) -> dict[str, Any]:
+    shots = template.get("shots")
+    return {
+        "id": template.get("id"),
+        "name": template.get("name"),
+        "description": template.get("description"),
+        "category": template.get("category"),
+        "builtin": bool(template.get("builtin", False)),
+        "available": bool(template.get("available", True)),
+        "execution_mode": template.get("execution_mode"),
+        "required_reference_mode": template.get("required_reference_mode"),
+        "slots": template.get("slots", []),
+        "variables": template.get("variables", []),
+        "shot_count": len(shots) if isinstance(shots, list) else 0,
+        "eligible_models": template.get("eligible_models", []),
+        "recommended_model": template.get("recommended_model"),
+    }
+
+
+def _compact_workflow_run(response: dict[str, Any]) -> dict[str, Any]:
+    run = response.get("run")
+    if not isinstance(run, dict) or not isinstance(run.get("id"), str):
+        raise ImagoApiUnavailable("Imago API returned a malformed workflow run response")
+    items = []
+    for raw_item in run.get("items") or []:
+        if not isinstance(raw_item, dict):
+            continue
+        item_entry: dict[str, Any] = {
+            "index": raw_item.get("index"),
+            "label": raw_item.get("label"),
+            "job_id": raw_item.get("job_id"),
+            "state": raw_item.get("state"),
+            "image_ids": list(raw_item.get("image_ids") or []),
+        }
+        if raw_item.get("error"):
+            item_entry["error"] = raw_item["error"]
+        items.append(item_entry)
+    return {
+        "run_id": run["id"],
+        "template_id": run.get("template_id"),
+        "template_name": run.get("template_name"),
+        "name": run.get("name"),
+        "state": run.get("state"),
+        "model": run.get("model"),
+        "counts": run.get("counts"),
+        "items": items,
+        "created_at": run.get("created_at"),
+    }
+
+
+def _compact_edit_turn(turn: dict[str, Any]) -> dict[str, Any]:
+    entry: dict[str, Any] = {
+        "id": turn.get("id"),
+        "job_id": turn.get("job_id"),
+        "state": turn.get("state"),
+        "instruction": turn.get("instruction"),
+        "parent_turn_id": turn.get("parent_turn_id"),
+        "model": turn.get("model"),
+        "mode": turn.get("mode"),
+        "draft": turn.get("draft"),
+        "result_image_id": turn.get("result_image_id"),
+        "result_width": turn.get("result_width"),
+        "result_height": turn.get("result_height"),
+    }
+    if turn.get("mask_reference_id"):
+        entry["mask_reference_id"] = turn["mask_reference_id"]
+    if turn.get("promoted_image_id"):
+        entry["promoted_image_id"] = turn["promoted_image_id"]
+    if turn.get("promoted_state"):
+        entry["promoted_state"] = turn["promoted_state"]
+    if turn.get("error"):
+        entry["error"] = turn["error"]
+    return entry
+
+
+def _compact_edit_session(response: dict[str, Any]) -> dict[str, Any]:
+    session = response.get("session")
+    if not isinstance(session, dict) or not isinstance(session.get("id"), str):
+        raise ImagoApiUnavailable("Imago API returned a malformed edit session response")
+    raw_turns = session.get("turns") or []
+    turns = [_compact_edit_turn(t) for t in raw_turns if isinstance(t, dict)]
+    summary: dict[str, Any] = {
+        "session_id": session["id"],
+        "title": session.get("title"),
+        "model": session.get("model"),
+        "mode": session.get("mode"),
+        "reference_resolution": session.get("reference_resolution"),
+        "source_reference_id": session.get("source_reference_id"),
+        "source_width": session.get("source_width"),
+        "source_height": session.get("source_height"),
+        "source_origin": session.get("source_origin"),
+        "source_quality": session.get("source_quality"),
+        "turns": turns,
+        "created_at": session.get("created_at"),
+        "updated_at": session.get("updated_at"),
+    }
+    if isinstance(response.get("turn"), dict):
+        summary["turn"] = _compact_edit_turn(response["turn"])
+    return summary
 
 
 def _package_version() -> str:
@@ -585,11 +823,17 @@ def build_mcp_server(client: ImagoApiClient) -> MCPServer:
         title="Imago image service",
         version=_package_version(),
         instructions=(
-            "Call imago_generate with a prompt and optional aspect ratio. "
-            "Poll imago_get_generation with the returned job ID, then call "
-            "imago_get_generation_image with that same ID. Generation always "
-            "uses Base-only output processing; scale_factor 1 is a 1024-pixel "
-            "long edge and 2 is a 2048-pixel long edge."
+            "For standalone text-to-image generation, call imago_generate, poll "
+            "imago_get_generation, then fetch pixels via imago_get_generation_image. "
+            "For declarative multi-shot or reference workflows, inspect templates "
+            "with imago_list_workflow_templates, upload or import references via "
+            "imago_upload_reference, launch with imago_run_workflow_template, poll "
+            "imago_get_workflow_run, and retrieve outputs via imago_get_image. "
+            "For conversational multi-turn image editing (including masked region "
+            "edits and 4K promotion), create a session with imago_create_edit_session, "
+            "iterate with imago_submit_edit_turn / imago_retry_edit_turn / "
+            "imago_promote_edit_turn, poll imago_get_edit_session, and fetch "
+            "result_image_id or promoted_image_id via imago_get_image."
         ),
         log_level="WARNING",
     )
@@ -689,6 +933,400 @@ def build_mcp_server(client: ImagoApiClient) -> MCPServer:
             variant=variant,
             max_side=max_side,
         )
+
+    @server.tool(
+        name="imago_get_image",
+        title="Retrieve a catalog image by ID",
+        annotations=read_only,
+    )
+    def get_image(
+        image_id: Annotated[
+            str,
+            Field(
+                min_length=1,
+                description="Catalog image ID from a workflow run item or edit turn.",
+            ),
+        ],
+        variant: Literal["preview", "full"] = "preview",
+        max_side: Annotated[int, Field(ge=1, le=MAX_THUMBNAIL_SIDE)] = MAX_THUMBNAIL_SIDE,
+    ) -> CallToolResult:
+        """Return any catalog image (workflow output or edit turn) as inline MCP image content."""
+
+        return _image_tool_result(
+            client,
+            image_id,
+            variant=variant,
+            max_side=max_side,
+        )
+
+    @server.tool(
+        name="imago_list_workflow_templates",
+        title="List available workflow templates",
+        annotations=read_only,
+    )
+    def list_workflow_templates(
+        category: Annotated[
+            str | None,
+            Field(description="Optional category filter (e.g. portrait-set, ecommerce, restoration, cutout)."),
+        ] = None,
+        locale: Annotated[
+            str | None,
+            Field(description="Optional BCP-47 locale tag for localized template labels (e.g. zh, en)."),
+        ] = None,
+    ) -> dict[str, Any]:
+        """List built-in and custom workflow templates with their slots, variables, and eligible models."""
+
+        response = _call_api(lambda: client.list_workflow_templates(locale=locale))
+        raw_templates = response.get("templates")
+        if not isinstance(raw_templates, list):
+            raise ToolError("Imago API returned malformed workflow templates")
+        templates = [
+            _compact_workflow_template(tpl)
+            for tpl in raw_templates
+            if isinstance(tpl, dict)
+            and (category is None or tpl.get("category") == category)
+        ]
+        return {
+            "templates": templates,
+            "categories": response.get("categories", []),
+        }
+
+    @server.tool(
+        name="imago_upload_reference",
+        title="Upload or import a reference image",
+        annotations=enqueue,
+    )
+    def upload_reference(
+        kind: Literal["source", "identity", "mask"] = "source",
+        image_id: Annotated[
+            str | None,
+            Field(description="Existing Imago catalog image ID to import as a reference (zero transfer)."),
+        ] = None,
+        image_base64: Annotated[
+            str | None,
+            Field(description="Base64-encoded PNG, JPEG, or WebP image bytes (alternative to image_id)."),
+        ] = None,
+        mime_type: Annotated[
+            str,
+            Field(description="MIME type when uploading image_base64 (image/png, image/jpeg, or image/webp)."),
+        ] = "image/png",
+    ) -> dict[str, Any]:
+        """Register a source, identity, or mask reference image and return its reference ID and quality report."""
+
+        if bool(image_id) == bool(image_base64):
+            raise ToolError(
+                "provide exactly one of image_id or image_base64"
+            )
+        if image_id:
+            response = _call_api(
+                lambda: client.import_reference_from_image(image_id, kind=kind)
+            )
+            refs = response.get("references")
+            if not isinstance(refs, list) or not refs or not isinstance(refs[0], dict):
+                raise ToolError("Imago API returned malformed reference import response")
+            return {"reference": refs[0]}
+
+        assert image_base64 is not None
+        try:
+            raw = base64.b64decode(image_base64, validate=True)
+        except (ValueError, TypeError) as exc:
+            raise ToolError(f"image_base64 is not valid base64: {exc}") from exc
+        try:
+            response = _call_api(
+                lambda: client.upload_reference_bytes(
+                    raw,
+                    mime_type=mime_type,
+                    kind=kind,
+                )
+            )
+        except ValueError as exc:
+            raise ToolError(str(exc)) from exc
+        ref = response.get("reference")
+        if not isinstance(ref, dict):
+            raise ToolError("Imago API returned malformed reference upload response")
+        return {"reference": ref}
+
+    @server.tool(
+        name="imago_run_workflow_template",
+        title="Run a workflow template",
+        annotations=enqueue,
+    )
+    def run_workflow_template(
+        template_id: Annotated[
+            str,
+            Field(min_length=1, description="Template ID from imago_list_workflow_templates."),
+        ],
+        slots: Annotated[
+            dict[str, list[str]] | None,
+            Field(description="Mapping of slot key to reference IDs (from imago_upload_reference)."),
+        ] = None,
+        variables: Annotated[
+            dict[str, str] | None,
+            Field(description="Mapping of template variable keys to values."),
+        ] = None,
+        model: Annotated[
+            str | None,
+            Field(description="Optional model override from the template's eligible_models."),
+        ] = None,
+        name: Annotated[
+            str | None,
+            Field(description="Optional human-readable run name."),
+        ] = None,
+        width: Annotated[int | None, Field(ge=64, le=8192)] = None,
+        height: Annotated[int | None, Field(ge=64, le=8192)] = None,
+        use_source_size: bool | None = None,
+        output_format: Literal["png", "jpeg", "webp"] | None = None,
+        seed: Annotated[int, Field(ge=0, le=MAX_SEED)] | None = None,
+        seed_strategy: Literal["random", "fixed", "incremental"] | None = None,
+        enhancement_preset: str | None = None,
+        draft: bool | None = None,
+        prompts: Annotated[
+            list[str] | None,
+            Field(description="Prompt lines for prompt_file templates."),
+        ] = None,
+    ) -> dict[str, Any]:
+        """Enqueue a declarative workflow template run; poll imago_get_workflow_run for outputs."""
+
+        payload: dict[str, Any] = {"template_id": template_id}
+        if name:
+            payload["name"] = name
+        if model:
+            payload["model"] = model
+        if slots is not None:
+            payload["slots"] = slots
+        if variables is not None:
+            payload["variables"] = variables
+        if prompts is not None:
+            payload["prompts"] = prompts
+        settings: dict[str, Any] = {}
+        if width is not None:
+            settings["width"] = width
+        if height is not None:
+            settings["height"] = height
+        if use_source_size is not None:
+            settings["use_source_size"] = use_source_size
+        if output_format is not None:
+            settings["output_format"] = output_format
+        if seed is not None:
+            settings["seed"] = seed
+        if seed_strategy is not None:
+            settings["seed_strategy"] = seed_strategy
+        if enhancement_preset is not None:
+            settings["enhancement_preset"] = enhancement_preset
+        if draft is not None:
+            settings["draft"] = draft
+        if settings:
+            payload["settings"] = settings
+
+        response = _call_api(lambda: client.create_workflow_run(payload))
+        try:
+            return _compact_workflow_run(response)
+        except ImagoApiUnavailable as exc:
+            raise ToolError(str(exc)) from exc
+
+    @server.tool(
+        name="imago_get_workflow_run",
+        title="Get workflow run status and outputs",
+        annotations=read_only,
+    )
+    def get_workflow_run(
+        run_id: Annotated[str, Field(min_length=1, description="Workflow run ID.")],
+    ) -> dict[str, Any]:
+        """Poll a workflow run's status and per-item output image_ids."""
+
+        response = _call_api(lambda: client.get_workflow_run(run_id))
+        try:
+            return _compact_workflow_run(response)
+        except ImagoApiUnavailable as exc:
+            raise ToolError(str(exc)) from exc
+
+    @server.tool(
+        name="imago_create_edit_session",
+        title="Create a conversational image editing session",
+        annotations=enqueue,
+    )
+    def create_edit_session(
+        source_image_id: Annotated[
+            str | None,
+            Field(description="Catalog image ID to edit (auto-recovers pre-upscale base when available)."),
+        ] = None,
+        source_reference_id: Annotated[
+            str | None,
+            Field(description="Uploaded reference ID from imago_upload_reference (alternative to source_image_id)."),
+        ] = None,
+        title: Annotated[str | None, Field(description="Optional session title.")] = None,
+        model: Annotated[str | None, Field(description="Optional editing model ID.")] = None,
+        mode: Annotated[str | None, Field(description="Optional editing reference mode ID.")] = None,
+        reference_resolution: Annotated[
+            int | None,
+            Field(ge=0, le=2048, description="Working canvas long edge in pixels (0 for auto, or e.g. 1024, 1536, 2048)."),
+        ] = None,
+    ) -> dict[str, Any]:
+        """Start a multi-turn conversational editing session on a source image."""
+
+        if bool(source_image_id) == bool(source_reference_id):
+            raise ToolError(
+                "provide exactly one of source_image_id or source_reference_id"
+            )
+        payload: dict[str, Any] = {}
+        if source_image_id:
+            payload["source_image_id"] = source_image_id
+        if source_reference_id:
+            payload["source_reference_id"] = source_reference_id
+        if title:
+            payload["title"] = title
+        if model:
+            payload["model"] = model
+        if mode:
+            payload["mode"] = mode
+        if reference_resolution is not None:
+            payload["reference_resolution"] = reference_resolution
+
+        response = _call_api(lambda: client.create_edit_session(payload))
+        try:
+            return _compact_edit_session(response)
+        except ImagoApiUnavailable as exc:
+            raise ToolError(str(exc)) from exc
+
+    @server.tool(
+        name="imago_get_edit_session",
+        title="Get an edit session and all turns",
+        annotations=read_only,
+    )
+    def get_edit_session(
+        session_id: Annotated[str, Field(min_length=1, description="Edit session ID.")],
+    ) -> dict[str, Any]:
+        """Poll an edit session and inspect every turn's status and result_image_id."""
+
+        response = _call_api(lambda: client.get_edit_session(session_id))
+        try:
+            return _compact_edit_session(response)
+        except ImagoApiUnavailable as exc:
+            raise ToolError(str(exc)) from exc
+
+    @server.tool(
+        name="imago_submit_edit_turn",
+        title="Submit a conversational edit turn",
+        annotations=enqueue,
+    )
+    def submit_edit_turn(
+        session_id: Annotated[str, Field(min_length=1, description="Edit session ID.")],
+        instruction: Annotated[
+            str,
+            Field(
+                min_length=1,
+                max_length=MAX_PROMPT_LENGTH,
+                description="Natural-language editing instruction (supports {{source}} / {{refN}} tokens).",
+            ),
+        ],
+        parent_turn_id: Annotated[
+            str | None,
+            Field(description="Optional previous turn ID to branch/continue from (omit to edit the original source)."),
+        ] = None,
+        mask_reference_id: Annotated[
+            str | None,
+            Field(description="Optional mask reference ID (white = editable region, black = preserved pixels)."),
+        ] = None,
+        extra_reference_ids: Annotated[
+            list[str] | None,
+            Field(description="Optional extra reference image IDs (e.g. replacement object or style guide)."),
+        ] = None,
+        model: str | None = None,
+        mode: str | None = None,
+        reference_resolution: Annotated[int | None, Field(ge=0, le=2048)] = None,
+        seed: (
+            Annotated[int, Field(ge=0, le=MAX_SEED)]
+            | Literal["random"]
+            | None
+        ) = None,
+        draft: bool = True,
+    ) -> dict[str, Any]:
+        """Enqueue one conversational edit turn (optionally constrained by a painted mask)."""
+
+        payload: dict[str, Any] = {
+            "instruction": instruction,
+            "draft": draft,
+        }
+        if parent_turn_id is not None:
+            payload["parent_turn_id"] = parent_turn_id
+        if mask_reference_id is not None:
+            payload["mask_reference_id"] = mask_reference_id
+        if extra_reference_ids is not None:
+            payload["extra_reference_ids"] = extra_reference_ids
+        if model is not None:
+            payload["model"] = model
+        if mode is not None:
+            payload["mode"] = mode
+        if reference_resolution is not None:
+            payload["reference_resolution"] = reference_resolution
+        if seed is not None:
+            payload["seed"] = seed
+
+        response = _call_api(lambda: client.submit_edit_turn(session_id, payload))
+        try:
+            return _compact_edit_session(response)
+        except ImagoApiUnavailable as exc:
+            raise ToolError(str(exc)) from exc
+
+    @server.tool(
+        name="imago_retry_edit_turn",
+        title="Retry an edit turn with a fresh seed",
+        annotations=enqueue,
+    )
+    def retry_edit_turn(
+        session_id: Annotated[str, Field(min_length=1)],
+        turn_id: Annotated[str, Field(min_length=1)],
+        seed: (
+            Annotated[int, Field(ge=0, le=MAX_SEED)]
+            | Literal["random"]
+            | None
+        ) = None,
+        model: str | None = None,
+    ) -> dict[str, Any]:
+        """Re-run an existing edit turn as a non-destructive sibling attempt (preserving its mask and parent)."""
+
+        payload: dict[str, Any] = {}
+        if seed is not None:
+            payload["seed"] = seed
+        if model is not None:
+            payload["model"] = model
+        response = _call_api(
+            lambda: client.retry_edit_turn(session_id, turn_id, payload)
+        )
+        try:
+            return _compact_edit_session(response)
+        except ImagoApiUnavailable as exc:
+            raise ToolError(str(exc)) from exc
+
+    @server.tool(
+        name="imago_promote_edit_turn",
+        title="Promote an edit turn to high-resolution 4K output",
+        annotations=enqueue,
+    )
+    def promote_edit_turn(
+        session_id: Annotated[str, Field(min_length=1)],
+        turn_id: Annotated[str, Field(min_length=1)],
+        enhancement_preset: Annotated[
+            str | None,
+            Field(description="Optional enhancement preset name for promotion (omit for server default)."),
+        ] = None,
+    ) -> dict[str, Any]:
+        """Promote a succeeded base-resolution draft edit turn to full-resolution 4K output."""
+
+        payload: dict[str, Any] = {}
+        if enhancement_preset is not None:
+            payload["enhancement"] = {"preset": enhancement_preset}
+        response = _call_api(
+            lambda: client.promote_edit_turn(session_id, turn_id, payload)
+        )
+        try:
+            summary = _compact_edit_session(response)
+        except ImagoApiUnavailable as exc:
+            raise ToolError(str(exc)) from exc
+        job = response.get("job")
+        if isinstance(job, dict) and isinstance(job.get("id"), str):
+            summary["promote_job_id"] = job["id"]
+        return summary
 
     @server.custom_route("/health", methods=["GET"])
     async def health(_request: StarletteRequest) -> Response:

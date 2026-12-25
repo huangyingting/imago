@@ -35,8 +35,24 @@ import { TemplateCard } from "./TemplateCard";
 import type { WorkflowWizardProps } from "./WorkflowWizard";
 import { asImageBlob } from "../../../lib/images";
 import { downloadBlob } from "../../../lib/download";
+import { readStored, writeStored } from "../../../lib/storage";
 
 export type WizardStep = 1 | 2 | 3;
+
+const FAVORITE_TEMPLATES_KEY = "imago-studio:favorite-templates";
+
+function readFavoriteTemplates(): string[] {
+  const raw = readStored(FAVORITE_TEMPLATES_KEY);
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((item): item is string => typeof item === "string")
+      : [];
+  } catch {
+    return [];
+  }
+}
 
 /** The workflow wizard's state and actions, shared by its steps. */
 export function useWorkflowWizard({
@@ -65,8 +81,25 @@ export function useWorkflowWizard({
   const { locale, t } = useI18n();
   const [step, setStep] = useState<WizardStep>(1);
   const [categoryFilter, setCategoryFilter] = useState<
-    "all" | WorkflowTemplateCategory
+    "all" | "favorites" | WorkflowTemplateCategory
   >("all");
+  const [favoriteIds, setFavoriteIds] = useState<string[]>(() =>
+    readFavoriteTemplates(),
+  );
+  const favoriteSet = useMemo(() => new Set(favoriteIds), [favoriteIds]);
+  const favoriteCount = useMemo(
+    () => templates.filter((item) => favoriteSet.has(item.id)).length,
+    [templates, favoriteSet],
+  );
+  const toggleFavorite = useCallback((templateId: string) => {
+    setFavoriteIds((prev) => {
+      const next = prev.includes(templateId)
+        ? prev.filter((id) => id !== templateId)
+        : [templateId, ...prev];
+      writeStored(FAVORITE_TEMPLATES_KEY, JSON.stringify(next));
+      return next;
+    });
+  }, []);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedTemplateId, setSelectedTemplateId] = useState<string | null>(
     null,
@@ -277,8 +310,10 @@ export function useWorkflowWizard({
 
   const filteredTemplates = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
-    return templates.filter((item) => {
-      if (categoryFilter !== "all" && item.category !== categoryFilter) {
+    const matched = templates.filter((item) => {
+      if (categoryFilter === "favorites") {
+        if (!favoriteSet.has(item.id)) return false;
+      } else if (categoryFilter !== "all" && item.category !== categoryFilter) {
         return false;
       }
       if (!query) return true;
@@ -292,7 +327,10 @@ export function useWorkflowWizard({
         item.category.toLowerCase().includes(query)
       );
     });
-  }, [templates, categoryFilter, searchQuery, locale]);
+    return matched.sort(
+      (a, b) => Number(favoriteSet.has(b.id)) - Number(favoriteSet.has(a.id)),
+    );
+  }, [templates, categoryFilter, searchQuery, locale, favoriteSet]);
 
   const availableTemplates = useMemo(
     () => filteredTemplates.filter((item) => item.eligible_models.length > 0),
@@ -613,6 +651,8 @@ export function useWorkflowWizard({
       modelBackends={modelBackends}
       busy={importingStaged}
       confirmingDelete={confirmDeleteId === template.id}
+      isFavorite={favoriteSet.has(template.id)}
+      onToggleFavorite={() => toggleFavorite(template.id)}
       onUse={() => void handleSelectTemplate(template)}
       onExport={() => handleExportTemplateJson(template)}
       onDuplicate={() => onDuplicateTemplate(template)}
@@ -659,6 +699,8 @@ export function useWorkflowWizard({
     setStep,
     categoryFilter,
     setCategoryFilter,
+    favoriteCount,
+    toggleFavorite,
     searchQuery,
     setSearchQuery,
     selectedTemplateId,
