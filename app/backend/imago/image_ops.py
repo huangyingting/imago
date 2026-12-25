@@ -66,8 +66,11 @@ def padding_mode(image: Tensor, radius: int) -> str:
     return "reflect" if image.shape[-2] > radius and image.shape[-1] > radius else "replicate"
 
 
-def gaussian_blur(image: Tensor, sigma: float, radius: int) -> Tensor:
-    """Separable Gaussian blur of BCHW ``image`` with a ``2 * radius + 1`` tap kernel."""
+def gaussian_blur(image: Tensor, sigma: float, radius: int | None = None) -> Tensor:
+    """Separable Gaussian blur of BCHW ``image`` with a ``2 * radius + 1`` tap
+    kernel; ``radius`` defaults to ``ceil(3 * sigma)``, at least 1."""
+    if radius is None:
+        radius = max(1, math.ceil(3 * sigma))
     positions = torch.arange(-radius, radius + 1, dtype=image.dtype, device=image.device)
     kernel = torch.exp(-positions.square() / (2 * sigma * sigma))
     kernel = kernel / kernel.sum()

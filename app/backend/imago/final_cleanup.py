@@ -19,6 +19,8 @@ _BILATERAL_COLOR_SIGMA = 4.0
 _EDGE_LOW = 0.005
 _EDGE_HIGH = 0.040
 _EDGE_MASK_SIGMA = 0.8
+#: Narrower than the default 3-sigma kernel; the edge mask was tuned with it.
+_EDGE_MASK_RADIUS = 2
 _LUMINANCE_RATIO = 0.55
 _STRIPE_ROWS = 128
 
@@ -28,17 +30,13 @@ def validate_strength(strength: float) -> None:
     number_field(strength, "final-cleanup-strength", STRENGTH_RANGE)
 
 
-def _gaussian_blur(image: Tensor, sigma: float) -> Tensor:
-    return gaussian_blur(image, sigma, round(3 * sigma))
-
-
 def _edge_protection(rgb: Tensor) -> Tensor:
     luminance = (
         rgb[:, 0:1] * 0.299
         + rgb[:, 1:2] * 0.587
         + rgb[:, 2:3] * 0.114
     )
-    guide = _gaussian_blur(luminance, 1.0)
+    guide = gaussian_blur(luminance, 1.0)
     sobel_x = guide.new_tensor(
         [[-1.0, 0.0, 1.0], [-2.0, 0.0, 2.0], [-1.0, 0.0, 1.0]]
     ).view(1, 1, 3, 3)
@@ -50,7 +48,7 @@ def _edge_protection(rgb: Tensor) -> Tensor:
         0,
         1,
     )
-    return _gaussian_blur(protection, _EDGE_MASK_SIGMA)
+    return gaussian_blur(protection, _EDGE_MASK_SIGMA, _EDGE_MASK_RADIUS)
 
 
 def _bilateral_filter_one(lab: Tensor) -> Tensor:

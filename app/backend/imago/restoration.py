@@ -79,10 +79,6 @@ def _positive_float(value: float, name: str, maximum: float) -> float:
     return float(value)
 
 
-def _gaussian_blur(image: Tensor, sigma: float) -> Tensor:
-    return gaussian_blur(image, sigma, max(1, math.ceil(3 * sigma)))
-
-
 def _lab_lightness(image: Tensor) -> tuple[Tensor, Tensor, Tensor]:
     rgb = image.movedim(-1, 1).float().clamp(0, 1)
     lab = rgb_to_lab(rgb)
@@ -116,7 +112,7 @@ def smart_sharpen(
         return image
 
     rgb, lab, lightness = _lab_lightness(image)
-    detail = lightness - _gaussian_blur(lightness, radius)
+    detail = lightness - gaussian_blur(lightness, radius)
     selected = detail.sign() * (detail.abs() - threshold).clamp_min(0)
     limited = selected / (1 + selected.abs() / 0.08)
     return _replace_lightness(
