@@ -18,6 +18,7 @@ import type {
   ComparisonVariant,
 } from "../../types/api";
 import { readStored, writeStored } from "../../lib/storage";
+import { STORAGE_KEYS } from "../../lib/storageKeys";
 
 /** A request to open one comparison run, e.g. from a job notification. */
 export interface ComparisonFocus {
@@ -27,7 +28,7 @@ export interface ComparisonFocus {
 
 export const ACTIVE_POLL_MS = 2_500;
 export const PREVIEW_DELAY_MS = 80;
-const SELECTED_COMPARISON_STORAGE_KEY = "imago-studio:selected-comparison";
+const SELECTED_COMPARISON_STORAGE_KEY = STORAGE_KEYS.selectedComparison;
 
 export interface SelectedComparisonResult {
   variant: ComparisonVariant;

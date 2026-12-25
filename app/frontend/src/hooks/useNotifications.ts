@@ -36,6 +36,8 @@ export interface NotificationRecord {
 export interface NotificationApi {
   notify: (input: NotificationInput) => number;
   dismiss: (id: number) => void;
+  pause: (id: number) => void;
+  resume: (id: number) => void;
 }
 
 const DEFAULT_DURATION: Record<NotificationTone, number> = {
@@ -44,16 +46,22 @@ const DEFAULT_DURATION: Record<NotificationTone, number> = {
   error: 9_000,
   progress: 8_000,
 };
+export const MAX_VISIBLE_NOTIFICATIONS = 3;
 export const NOTIFICATION_COLLAPSE_MS = 650;
 
 interface NotificationTimers {
-  collapse: number;
-  dismiss: number;
+  collapse: number | null;
+  dismiss: number | null;
+  remainingMs: number;
+  startedAt: number;
+  paused: boolean;
 }
 
 /**
- * A single timed notification slot. New messages replace the visible message;
- * keyed updates retain priority ordering for asynchronous job phases.
+ * Timed notification stack holding up to three concurrent toasts.
+ * Keyed updates replace their matching item in-place and retain priority
+ * ordering for asynchronous job phases; hovering or focusing a toast pauses
+ * its auto-dismiss timer.
  */
 export function useNotifications() {
   const [notifications, setNotifications] = useState<NotificationRecord[]>([]);
@@ -70,8 +78,8 @@ export function useNotifications() {
   const clearTimer = useCallback((id: number) => {
     const timer = timers.current.get(id);
     if (timer) {
-      window.clearTimeout(timer.collapse);
-      window.clearTimeout(timer.dismiss);
+      if (timer.collapse !== null) window.clearTimeout(timer.collapse);
+      if (timer.dismiss !== null) window.clearTimeout(timer.dismiss);
       timers.current.delete(id);
     }
   }, []);
@@ -98,21 +106,63 @@ export function useNotifications() {
         return;
       }
       const collapseDelay = Math.max(0, duration - NOTIFICATION_COLLAPSE_MS);
-      timers.current.set(
-        id,
-        {
-          collapse: window.setTimeout(() => {
-            commit(
-              records.current.map((item) =>
-                item.id === id ? { ...item, closing: true } : item
-              ),
-            );
-          }, collapseDelay),
-          dismiss: window.setTimeout(() => dismiss(id), duration),
-        },
-      );
+      timers.current.set(id, {
+        collapse: window.setTimeout(() => {
+          commit(
+            records.current.map((item) =>
+              item.id === id ? { ...item, closing: true } : item,
+            ),
+          );
+        }, collapseDelay),
+        dismiss: window.setTimeout(() => dismiss(id), duration),
+        remainingMs: duration,
+        startedAt: Date.now(),
+        paused: false,
+      });
     },
     [clearTimer, commit, dismiss],
+  );
+
+  const pause = useCallback(
+    (id: number) => {
+      const timer = timers.current.get(id);
+      if (!timer || timer.paused) {
+        return;
+      }
+      if (timer.collapse !== null) window.clearTimeout(timer.collapse);
+      if (timer.dismiss !== null) window.clearTimeout(timer.dismiss);
+      const elapsed = Math.max(0, Date.now() - timer.startedAt);
+      const remainingMs = Math.max(
+        NOTIFICATION_COLLAPSE_MS + 250,
+        timer.remainingMs - elapsed,
+      );
+      timers.current.set(id, {
+        collapse: null,
+        dismiss: null,
+        remainingMs,
+        startedAt: Date.now(),
+        paused: true,
+      });
+      if (records.current.some((item) => item.id === id && item.closing)) {
+        commit(
+          records.current.map((item) =>
+            item.id === id ? { ...item, closing: false } : item,
+          ),
+        );
+      }
+    },
+    [commit],
+  );
+
+  const resume = useCallback(
+    (id: number) => {
+      const timer = timers.current.get(id);
+      if (!timer || !timer.paused) {
+        return;
+      }
+      arm(id, timer.remainingMs);
+    },
+    [arm],
   );
 
   const notify = useCallback(
@@ -153,8 +203,26 @@ export function useNotifications() {
           if (oldest !== undefined) keyedPhases.current.delete(oldest);
         }
       }
-      current.forEach((replaced) => forget(replaced.id));
-      commit([record]);
+
+      const withoutMatchingKey = key
+        ? current.filter((item) => {
+            if (item.key === key) {
+              forget(item.id);
+              return false;
+            }
+            return true;
+          })
+        : current;
+
+      const nextList = [...withoutMatchingKey, record];
+      while (nextList.length > MAX_VISIBLE_NOTIFICATIONS) {
+        const evicted = nextList.shift();
+        if (evicted) {
+          forget(evicted.id);
+        }
+      }
+
+      commit(nextList);
       arm(id, duration);
       return id;
     },
@@ -164,8 +232,8 @@ export function useNotifications() {
   useEffect(
     () => () => {
       timers.current.forEach((timer) => {
-        window.clearTimeout(timer.collapse);
-        window.clearTimeout(timer.dismiss);
+        if (timer.collapse !== null) window.clearTimeout(timer.collapse);
+        if (timer.dismiss !== null) window.clearTimeout(timer.dismiss);
       });
       timers.current.clear();
       keyedPhases.current.clear();
@@ -174,8 +242,8 @@ export function useNotifications() {
   );
 
   const api = useMemo<NotificationApi>(
-    () => ({ notify, dismiss }),
-    [notify, dismiss],
+    () => ({ notify, dismiss, pause, resume }),
+    [notify, dismiss, pause, resume],
   );
 
   return { notifications, ...api };

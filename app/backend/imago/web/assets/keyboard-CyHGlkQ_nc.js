@@ -1,0 +1,1 @@
+function e(e){return e instanceof Element&&e.closest(`input, textarea, select, [contenteditable]:not([contenteditable="false"])`)!==null}export{e as t};

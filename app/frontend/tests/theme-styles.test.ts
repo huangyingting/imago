@@ -1,8 +1,17 @@
 import { readdirSync, readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
-const styles = readFileSync(resolve("frontend/src/styles.css"), "utf8");
+function loadStylesheet(entryPath: string): string {
+  const raw = readFileSync(entryPath, "utf8");
+  const baseDir = dirname(entryPath);
+  return raw.replace(
+    /^@import\s+["']([^"']+)["'];\s*$/gm,
+    (_match, relPath: string) => loadStylesheet(resolve(baseDir, relPath)),
+  );
+}
+
+const styles = loadStylesheet(resolve("frontend/src/styles.css"));
 const foundationMarker =
   "/* -------------------------------------------------------------- foundation */";
 

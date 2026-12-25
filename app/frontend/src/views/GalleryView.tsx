@@ -18,6 +18,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -28,8 +29,10 @@ import { SegmentedControl } from "../components/SegmentedControl";
 import { Select } from "../components/Select";
 import { Tooltip } from "../components/Tooltip";
 import type { NotificationInput } from "../hooks/useNotifications";
+import type { RouteParamPatch, RouteParams } from "../hooks/useViewNavigation";
 import { useGallerySelection } from "../hooks/useGallerySelection";
 import { useGalleryWindow } from "../hooks/useGalleryWindow";
+import { useJustifiedGalleryWindow } from "../hooks/useJustifiedGalleryWindow";
 import { type MessageKey, useI18n } from "../i18n";
 import { ApiError, api, errorMessage } from "../lib/api";
 import type { GenerationRemix } from "../lib/generation";
@@ -45,6 +48,7 @@ import {
 import { isEditableTarget } from "../lib/keyboard";
 import type { ImageOrigin, ImageRecord } from "../types/api";
 import { readStored, writeStored } from "../lib/storage";
+import { STORAGE_KEYS } from "../lib/storageKeys";
 import { downloadBlob } from "../lib/download";
 
 export interface GalleryFocus {
@@ -66,6 +70,15 @@ export interface GalleryUpdate {
 }
 
 interface GalleryViewProps {
+  /** Whether the gallery view is currently visible (false while kept alive in background). */
+  active?: boolean;
+  /** Route query parameters parsed from `#gallery?...`. */
+  routeParams?: RouteParams;
+  /** Updates `#gallery?...` query parameters (`replace: false` pushes history). */
+  onUpdateRouteParams?: (
+    patch: RouteParamPatch,
+    options?: { replace?: boolean },
+  ) => void;
   /** Live catalog mutations received from the event stream. */
   update: GalleryUpdate;
   /** Clears mutations after their refresh has completed. */
@@ -104,8 +117,26 @@ const DENSITIES: Array<{ id: Density; label: MessageKey; sizes: string }> = [
   },
 ];
 
-const DENSITY_KEY = "imago-studio-density";
+const DENSITY_KEY = STORAGE_KEYS.galleryDensity;
+const ASPECT_KEY = STORAGE_KEYS.galleryAspect;
+const SORT_KEY = STORAGE_KEYS.gallerySort;
 const SEARCH_DEBOUNCE_MS = 250;
+
+type GalleryAspect = "natural" | "square";
+type GallerySort = "newest" | "oldest" | "largest" | "resolution";
+
+const ASPECT_OPTIONS: Array<{ id: GalleryAspect; label: MessageKey }> = [
+  { id: "natural", label: "Natural" },
+  { id: "square", label: "Square" },
+];
+
+const SORT_OPTIONS: Array<{ id: GallerySort; label: MessageKey }> = [
+  { id: "newest", label: "Newest" },
+  { id: "oldest", label: "Oldest" },
+  { id: "largest", label: "Largest file" },
+  { id: "resolution", label: "Highest resolution" },
+];
+
 const ORIGINS: Array<{ id: GalleryOrigin; label: MessageKey }> = [
   { id: "all", label: "All" },
   { id: "job", label: "Studio" },
@@ -121,8 +152,60 @@ function initialDensity(): Density {
   return stored === "compact" || stored === "cozy" || stored === "roomy" ? stored : "cozy";
 }
 
+function initialAspect(): GalleryAspect {
+  if (typeof window === "undefined") {
+    return "natural";
+  }
+  const stored = readStored(ASPECT_KEY);
+  return stored === "square" || stored === "natural" ? stored : "natural";
+}
+
+function initialSort(): GallerySort {
+  if (typeof window === "undefined") {
+    return "newest";
+  }
+  const stored = readStored(SORT_KEY);
+  return stored === "newest" ||
+    stored === "oldest" ||
+    stored === "largest" ||
+    stored === "resolution"
+    ? stored
+    : "newest";
+}
+
+function sortGalleryImages(
+  items: ImageRecord[],
+  sort: GallerySort,
+): ImageRecord[] {
+  if (sort === "newest" || items.length <= 1) {
+    return items;
+  }
+  const copy = [...items];
+  if (sort === "oldest") {
+    copy.sort(
+      (a, b) =>
+        a.modified_at.localeCompare(b.modified_at) || a.id.localeCompare(b.id),
+    );
+  } else if (sort === "largest") {
+    copy.sort(
+      (a, b) =>
+        b.size - a.size || b.modified_at.localeCompare(a.modified_at),
+    );
+  } else if (sort === "resolution") {
+    copy.sort(
+      (a, b) =>
+        b.width * b.height - a.width * a.height ||
+        b.modified_at.localeCompare(a.modified_at),
+    );
+  }
+  return copy;
+}
+
 
 function GalleryViewComponent({
+  active = true,
+  routeParams,
+  onUpdateRouteParams,
   update,
   onUpdateHandled,
   focus = null,
@@ -145,26 +228,48 @@ function GalleryViewComponent({
     null,
   );
   const [density, setDensity] = useState<Density>(initialDensity);
+  const [aspectMode, setAspectMode] = useState<GalleryAspect>(initialAspect);
+  const [sortOrder, setSortOrder] = useState<GallerySort>(initialSort);
   const [windowReplacement, setWindowReplacement] = useState(0);
   const [gridBreakId, setGridBreakId] = useState<string | null>(null);
+  const visibleImages = useMemo(
+    () => sortGalleryImages(images, sortOrder),
+    [images, sortOrder],
+  );
+  const visibleImagesRef = useRef<ImageRecord[]>(visibleImages);
+  visibleImagesRef.current = visibleImages;
   const gridBreakIndex = gridBreakId
-    ? images.findIndex((image) => image.id === gridBreakId)
+    ? visibleImages.findIndex((image) => image.id === gridBreakId)
     : 0;
   const windowing = useGalleryWindow(
-    images,
+    visibleImages,
     density,
     windowReplacement,
     Math.max(0, gridBreakIndex),
   );
-  const [query, setQuery] = useState("");
+  const justifiedWindowing = useJustifiedGalleryWindow(
+    visibleImages,
+    density,
+    active && aspectMode === "natural",
+  );
+  const [query, setQuery] = useState(() => routeParams?.q ?? "");
   const searchRef = useRef<HTMLInputElement>(null);
-  const [debouncedQuery, setDebouncedQuery] = useState("");
-  const [origin, setOrigin] = useState<GalleryOrigin>("all");
+  const [debouncedQuery, setDebouncedQuery] = useState(
+    () => (routeParams?.q ?? "").trim(),
+  );
+  const [origin, setOrigin] = useState<GalleryOrigin>(() => {
+    const param = routeParams?.origin;
+    return param === "job" || param === "source" || param === "idle"
+      ? param
+      : "all";
+  });
   const [total, setTotal] = useState<number | null>(null);
   // How many images one bulk request may name; every listed page reports it,
   // and nothing can be selected before the first one arrives.
   const [maxBulkIds, setMaxBulkIds] = useState(Number.POSITIVE_INFINITY);
-  const [favoritesOnly, setFavoritesOnly] = useState(false);
+  const [favoritesOnly, setFavoritesOnly] = useState(
+    () => routeParams?.fav === "1",
+  );
   const [favoriteCount, setFavoriteCount] = useState<number | null>(null);
   const [favoritePendingIds, setFavoritePendingIds] =
     useState<ReadonlySet<string>>(() => new Set());
@@ -234,13 +339,14 @@ function GalleryViewComponent({
     DENSITIES.find((option) => option.id === density)?.sizes ??
     DENSITIES[1].sizes;
   const selectedIndex = selectedId
-    ? images.findIndex((image) => image.id === selectedId)
+    ? visibleImages.findIndex((image) => image.id === selectedId)
     : -1;
-  const selected = selectedIndex >= 0 ? images[selectedIndex] : null;
-  const previousImage = selectedIndex > 0 ? images[selectedIndex - 1] : null;
+  const selected = selectedIndex >= 0 ? visibleImages[selectedIndex] : null;
+  const previousImage =
+    selectedIndex > 0 ? visibleImages[selectedIndex - 1] : null;
   const nextImage =
-    selectedIndex >= 0 && selectedIndex < images.length - 1
-      ? images[selectedIndex + 1]
+    selectedIndex >= 0 && selectedIndex < visibleImages.length - 1
+      ? visibleImages[selectedIndex + 1]
       : null;
   const notifySelectionLimit = useCallback(() => {
     onNotify({
@@ -251,24 +357,74 @@ function GalleryViewComponent({
     });
   }, [locale, maxBulkIds, onNotify, t]);
 
-  const selectImage = useCallback((id: string | null) => {
+  const activeRef = useRef(active);
+  activeRef.current = active;
+  const onUpdateRouteParamsRef = useRef(onUpdateRouteParams);
+  onUpdateRouteParamsRef.current = onUpdateRouteParams;
+
+  const setSelectedImageState = useCallback((id: string | null) => {
     selectedIdRef.current = id;
     setSelectedId(id);
   }, []);
 
-  /**
-   * One click handler for both gallery modes.
-   *
-   * The mutable pieces live in refs so the memoized cards keep a stable
-   * callback and only re-render when their own selected state changes.
-   */
-  const handleCardActivate = useCallback(
-    (id: string, extend: boolean) => {
-      if (!selectionModeRef.current) {
-        selectImage(id);
-        return;
+  const selectImage = useCallback((id: string | null) => {
+    const wasOpen = selectedIdRef.current !== null;
+    setSelectedImageState(id);
+    if (!activeRef.current || !onUpdateRouteParamsRef.current) {
+      return;
+    }
+    if (id) {
+      onUpdateRouteParamsRef.current(
+        { img: id },
+        { replace: wasOpen },
+      );
+    } else {
+      onUpdateRouteParamsRef.current({ img: null }, { replace: true });
+    }
+  }, [setSelectedImageState]);
+
+  const routeImg = routeParams?.img ?? null;
+  const prevRouteImgRef = useRef<string | null>(routeImg);
+
+  useEffect(() => {
+    if (!active) {
+      prevRouteImgRef.current = routeImg;
+      return;
+    }
+    const previous = prevRouteImgRef.current;
+    prevRouteImgRef.current = routeImg;
+    if (!routeImg) {
+      if (previous && selectedIdRef.current !== null) {
+        setKeyboardDeleteId(null);
+        setSelectedImageState(null);
       }
-      const listed = imagesRef.current;
+      return;
+    }
+    if (routeImg === selectedIdRef.current) {
+      return;
+    }
+    if (visibleImages.some((image) => image.id === routeImg)) {
+      setSelectedImageState(routeImg);
+    }
+  }, [active, routeImg, setSelectedImageState, visibleImages]);
+
+  useEffect(() => {
+    if (!active || !onUpdateRouteParams) {
+      return;
+    }
+    onUpdateRouteParams(
+      {
+        q: debouncedQuery || null,
+        origin: origin === "all" ? null : origin,
+        fav: favoritesOnly ? "1" : null,
+      },
+      { replace: true },
+    );
+  }, [active, debouncedQuery, favoritesOnly, onUpdateRouteParams, origin]);
+
+  const toggleSelectionForId = useCallback(
+    (id: string, extend: boolean) => {
+      const listed = visibleImagesRef.current;
       const anchor = anchorRef.current;
       const next = new Set(selectedIdsRef.current);
       if (extend && anchor && anchor !== id) {
@@ -279,10 +435,7 @@ function GalleryViewComponent({
           // A shift-click extends the run rather than replacing it, so
           // several ranges can be gathered before acting on them.
           for (const image of listed.slice(start, end + 1)) {
-            if (
-              !next.has(image.id)
-              && next.size >= maxBulkIds
-            ) {
+            if (!next.has(image.id) && next.size >= maxBulkIds) {
               notifySelectionLimit();
               break;
             }
@@ -306,7 +459,36 @@ function GalleryViewComponent({
       selectedIdsRef.current = next;
       setSelectedIds(next);
     },
-    [maxBulkIds, notifySelectionLimit, selectImage],
+    [anchorRef, maxBulkIds, notifySelectionLimit, selectedIdsRef, setSelectedIds],
+  );
+
+  /**
+   * One click handler for both gallery modes.
+   *
+   * The mutable pieces live in refs so the memoized cards keep a stable
+   * callback and only re-render when their own selected state changes.
+   */
+  const handleCardActivate = useCallback(
+    (id: string, extend: boolean) => {
+      if (!selectionModeRef.current) {
+        selectImage(id);
+        return;
+      }
+      toggleSelectionForId(id, extend);
+    },
+    [selectImage, selectionModeRef, toggleSelectionForId],
+  );
+
+  /** Direct hover-checkbox click enters multi-select mode immediately. */
+  const handleQuickSelect = useCallback(
+    (id: string, extend: boolean) => {
+      if (!selectionModeRef.current) {
+        selectionModeRef.current = true;
+        setSelectionMode(true);
+      }
+      toggleSelectionForId(id, extend);
+    },
+    [selectionModeRef, setSelectionMode, toggleSelectionForId],
   );
 
   /**
@@ -405,6 +587,9 @@ function GalleryViewComponent({
   );
 
   useEffect(() => {
+    if (!active) {
+      return;
+    }
     const handleEscape = (event: globalThis.KeyboardEvent) => {
       if (
         event.key !== "Escape"
@@ -425,6 +610,7 @@ function GalleryViewComponent({
     document.addEventListener("keydown", handleEscape);
     return () => document.removeEventListener("keydown", handleEscape);
   }, [
+    active,
     bulkBusy,
     cancelBulkDelete,
     confirmBulkDelete,
@@ -775,6 +961,16 @@ function GalleryViewComponent({
     writeStored(DENSITY_KEY, next);
   };
 
+  const changeAspect = (next: GalleryAspect) => {
+    setAspectMode(next);
+    writeStored(ASPECT_KEY, next);
+  };
+
+  const changeSort = (next: GallerySort) => {
+    setSortOrder(next);
+    writeStored(SORT_KEY, next);
+  };
+
   const clearFilters = () => {
     setQuery("");
     setDebouncedQuery("");
@@ -889,7 +1085,11 @@ function GalleryViewComponent({
   const handleGridKeyDown = useCallback(
     (event: KeyboardEvent<HTMLElement>) => {
       if (event.key !== "Delete") {
-        windowing.onKeyDown(event);
+        if (aspectMode === "natural") {
+          justifiedWindowing.onKeyDown(event);
+        } else {
+          windowing.onKeyDown(event);
+        }
         return;
       }
       const target = event.target instanceof Element ? event.target : null;
@@ -910,7 +1110,7 @@ function GalleryViewComponent({
       setKeyboardDeleteId(imageId);
       selectImage(imageId);
     },
-    [requestBulkDelete, selectImage, windowing],
+    [aspectMode, justifiedWindowing, requestBulkDelete, selectImage, windowing],
   );
 
   return (
@@ -958,6 +1158,31 @@ function GalleryViewComponent({
                 {total === null && nextCursor ? "+" : ""}
               </span>
             )}
+            <div className="gallery-sort">
+              <Select
+                id="gallery-sort"
+                compact
+                ariaLabel={t("Sort gallery")}
+                value={sortOrder}
+                options={SORT_OPTIONS.map((option) => ({
+                  value: option.id,
+                  label: t(option.label),
+                }))}
+                onChange={(value) => {
+                  const option = SORT_OPTIONS.find((item) => item.id === value);
+                  if (option) changeSort(option.id);
+                }}
+              />
+            </div>
+            <SegmentedControl
+              options={ASPECT_OPTIONS.map((option) => ({
+                id: option.id,
+                label: t(option.label),
+              }))}
+              value={aspectMode}
+              onChange={changeAspect}
+              ariaLabel={t("Gallery aspect ratio")}
+            />
             <div className="gallery-density">
               <Select
                 id="gallery-density"
@@ -1202,61 +1427,128 @@ function GalleryViewComponent({
               "Use arrow keys to move between images, Page Up and Page Down to move by a screen, Home and End to reach the first and last loaded images, or Delete to remove the focused image.",
             )}
           </p>
-          <section
-            className="gallery-grid gallery-grid--windowed"
-            ref={windowing.attachGrid}
-            data-density={density}
-            role="list"
-            aria-label={t("Image gallery")}
-            aria-describedby="gallery-keyboard-help"
-            aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight PageUp PageDown Home End Delete"
-            onKeyDown={handleGridKeyDown}
-          >
-            {windowing.segments.flatMap((segment) => {
-              if (segment.kind === "space") {
-                return [
-                  <div
-                    key={`space-${segment.row}`}
-                    className="gallery-grid__space"
-                    ref={(node) => {
-                      node?.style.setProperty(
-                        "--gallery-space",
-                        `${segment.height}px`,
-                      );
-                    }}
-                    aria-hidden="true"
-                  />,
-                ];
-              }
-              return [
-                ...images
-                  .slice(segment.start, segment.end)
-                  .map((image, offset) => (
+          {aspectMode === "natural" ? (
+            <section
+              className="gallery-grid gallery-grid--justified"
+              ref={justifiedWindowing.attachGrid}
+              data-density={density}
+              role="list"
+              aria-label={t("Image gallery")}
+              aria-describedby="gallery-keyboard-help"
+              aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight Home End Delete"
+              onKeyDown={handleGridKeyDown}
+            >
+              {justifiedWindowing.topSpace > 0 && (
+                <div
+                  className="gallery-grid__space"
+                  ref={(node) => {
+                    node?.style.setProperty(
+                      "--gallery-space",
+                      `${justifiedWindowing.topSpace}px`,
+                    );
+                  }}
+                  aria-hidden="true"
+                />
+              )}
+              {justifiedWindowing.rows.map((row) => (
+                <div
+                  key={`jrow-${row.rowIndex}`}
+                  className="gallery-justified__row"
+                >
+                  {row.items.map((tile) => (
                     <GalleryCard
-                      key={image.id}
-                      image={image}
-                      position={segment.start + offset + 1}
-                      total={images.length}
+                      key={tile.item.id}
+                      image={tile.item}
+                      position={tile.index + 1}
+                      total={visibleImages.length}
                       sizes={sizes}
-                      eager={segment.start + offset < 8}
-                      highPriority={segment.start + offset < 4}
+                      eager={tile.index < 8}
+                      highPriority={tile.index < 4}
                       selectable={selectionMode}
-                      selected={selectedIds.has(image.id)}
-                      favoritePending={favoritePendingIds.has(image.id)}
+                      selected={selectedIds.has(tile.item.id)}
+                      favoritePending={favoritePendingIds.has(tile.item.id)}
                       onSelect={handleCardActivate}
+                      onQuickSelect={handleQuickSelect}
+                      onQuickEdit={onOpenChatEdit}
                       onToggleFavorite={handleToggleFavorite}
+                      tileWidth={tile.width}
+                      tileHeight={tile.height}
+                    />
+                  ))}
+                </div>
+              ))}
+              {justifiedWindowing.bottomSpace > 0 && (
+                <div
+                  className="gallery-grid__space"
+                  ref={(node) => {
+                    node?.style.setProperty(
+                      "--gallery-space",
+                      `${justifiedWindowing.bottomSpace}px`,
+                    );
+                  }}
+                  aria-hidden="true"
+                />
+              )}
+            </section>
+          ) : (
+            <section
+              className="gallery-grid gallery-grid--windowed"
+              ref={windowing.attachGrid}
+              data-density={density}
+              role="list"
+              aria-label={t("Image gallery")}
+              aria-describedby="gallery-keyboard-help"
+              aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight PageUp PageDown Home End Delete"
+              onKeyDown={handleGridKeyDown}
+            >
+              {windowing.segments.flatMap((segment) => {
+                if (segment.kind === "space") {
+                  return [
+                    <div
+                      key={`space-${segment.row}`}
+                      className="gallery-grid__space"
+                      ref={(node) => {
+                        node?.style.setProperty(
+                          "--gallery-space",
+                          `${segment.height}px`,
+                        );
+                      }}
+                      aria-hidden="true"
+                    />,
+                  ];
+                }
+                return [
+                  ...visibleImages
+                    .slice(segment.start, segment.end)
+                    .map((image, offset) => (
+                      <GalleryCard
+                        key={image.id}
+                        image={image}
+                        position={segment.start + offset + 1}
+                        total={visibleImages.length}
+                        sizes={sizes}
+                        eager={segment.start + offset < 8}
+                        highPriority={segment.start + offset < 4}
+                        selectable={selectionMode}
+                        selected={selectedIds.has(image.id)}
+                        favoritePending={favoritePendingIds.has(image.id)}
+                        onSelect={handleCardActivate}
+                        onQuickSelect={handleQuickSelect}
+                        onQuickEdit={onOpenChatEdit}
+                        onToggleFavorite={handleToggleFavorite}
+                      />
+                    )),
+                  ...Array.from({ length: segment.padding }, (_, index) => (
+                    <div
+                      className="gallery-grid__placeholder"
+                      aria-hidden="true"
+                      key={`pad-${segment.row}-${index}`}
                     />
                   )),
-                ...Array.from({ length: segment.padding }, (_, index) => (
-                  <div
-                    className="gallery-grid__placeholder"
-                    aria-hidden="true"
-                    key={`pad-${segment.row}-${index}`}
-                  />
-                )),
-              ];
-            })}
-          </section>
+                ];
+              })}
+            </section>
+          )}
 
           <div className="gallery-sentinel" ref={attachSentinel}>
             {loadingMore && (
@@ -1320,17 +1612,29 @@ function GalleryViewComponent({
         </section>
       )}
 
-      {selected && (
+      {active && selected && (
         <ImageDetailDrawer
           image={selected}
-          items={images}
+          items={visibleImages}
           onSelectImage={(item) => selectImage(item.id)}
           onClose={() => {
             setKeyboardDeleteId(null);
             selectImage(null);
           }}
           onRestoreFocus={() => {
-            if (!windowing.focusImage(selected.id)) {
+            const focused =
+              aspectMode === "natural"
+                ? justifiedWindowing.focusImage(selected.id)
+                : windowing.focusImage(selected.id);
+            if (focused) {
+              return;
+            }
+            const cardBtn = document.querySelector<HTMLButtonElement>(
+              `[data-gallery-id="${CSS.escape(selected.id)}"] .gallery-card__button`,
+            );
+            if (cardBtn) {
+              cardBtn.focus({ preventScroll: true });
+            } else {
               searchRef.current?.focus({ preventScroll: true });
             }
           }}
@@ -1348,7 +1652,7 @@ function GalleryViewComponent({
           }
           onNext={nextImage ? () => selectImage(nextImage.id) : null}
           position={selectedIndex + 1}
-          total={images.length}
+          total={visibleImages.length}
         />
       )}
     </div>

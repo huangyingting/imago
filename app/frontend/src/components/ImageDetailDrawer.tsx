@@ -30,7 +30,12 @@ import type { PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 
 import type { NotificationInput } from "../hooks/useNotifications";
-import { lockScroll, unlockScroll } from "../hooks/useOverlay";
+import {
+  getFocusableElements,
+  lockScroll,
+  unlockScroll,
+  useDialogLayer,
+} from "../hooks/useOverlay";
 import {
   type Locale,
   type MessageKey,
@@ -457,6 +462,9 @@ export function ImageDetailDrawer({
   const descriptionRequestRef = useRef(0);
   const deletingRef = useRef(false);
   const confirmingDeleteRef = useRef(false);
+  const dialogLayer = useDialogLayer(true);
+  const isTopLayerRef = useRef(dialogLayer.isTop);
+  isTopLayerRef.current = dialogLayer.isTop;
   const filmstripOpen =
     filmstripOverride !== null ? filmstripOverride : !isMobile && infoOpen;
   const hasFilmstrip = Boolean(items && items.length > 1 && onSelectImage);
@@ -717,7 +725,12 @@ export function ImageDetailDrawer({
         return;
       }
       // Nested modals own Escape, arrows, and their own focus handling while open.
-      if (confirmingDeleteRef.current || redrawOpenRef.current) {
+      if (
+        event.defaultPrevented ||
+        !isTopLayerRef.current() ||
+        confirmingDeleteRef.current ||
+        redrawOpenRef.current
+      ) {
         return;
       }
       if (event.key === "Escape") {
@@ -832,11 +845,7 @@ export function ImageDetailDrawer({
       if (event.key !== "Tab") {
         return;
       }
-      const focusable = [
-        ...(dialogRef.current?.querySelectorAll<HTMLElement>(
-          'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-        ) ?? []),
-      ];
+      const focusable = getFocusableElements(dialogRef.current);
       if (focusable.length === 0) {
         event.preventDefault();
         return;
@@ -1151,7 +1160,7 @@ export function ImageDetailDrawer({
               )}
 
               <div className="image-detail__head-row image-detail__head-row--primary">
-                {remix && onRemix && (
+                {remix && onRemix ? (
                   <Tooltip label={t("Remix in Studio")} placement="bottom">
                     <button
                       type="button"
@@ -1163,6 +1172,10 @@ export function ImageDetailDrawer({
                       <span>{t("Remix")}</span>
                     </button>
                   </Tooltip>
+                ) : (
+                  <span className="image-detail__head-title" title={fileName(image.path)}>
+                    {fileName(image.path)}
+                  </span>
                 )}
 
                 <div className="image-detail__head-utilities">

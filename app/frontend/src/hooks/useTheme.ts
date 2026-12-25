@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { readStored, writeStored } from "../lib/storage";
+import { STORAGE_KEYS } from "../lib/storageKeys";
 
 export type ThemePreference = "light" | "dark";
 
-const STORAGE_KEY = "imago-studio-theme";
+const STORAGE_KEY = STORAGE_KEYS.theme;
 
 function storedPreference(): ThemePreference | null {
   if (typeof window === "undefined") {

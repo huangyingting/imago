@@ -8,6 +8,7 @@ import {
   useState,
 } from "react";
 import { readStored, writeStored } from "./lib/storage";
+import { STORAGE_KEYS } from "./lib/storageKeys";
 
 export const LOCALES = ["zh-CN", "en-US"] as const;
 export type Locale = (typeof LOCALES)[number];
@@ -1148,6 +1149,36 @@ const EN_US = {
   "How Chat edit works": "How Chat edit works",
   "About Workflows": "About Workflows",
   "Switch language": "Switch language",
+  "Zoom controls": "Zoom controls",
+  "Fit to screen": "Fit to screen",
+  "Natural": "Natural",
+  "Square": "Square",
+  "Gallery aspect ratio": "Gallery aspect ratio",
+  "Sort gallery": "Sort gallery",
+  "Newest": "Newest",
+  "Oldest": "Oldest",
+  "Largest file": "Largest file",
+  "Highest resolution": "Highest resolution",
+  "Quick edit {path}": "Chat edit {path}",
+  "Download {path}": "Download {path}",
+  "Keyboard shortcuts": "Keyboard shortcuts",
+  "Open shortcuts help": "Open shortcuts help",
+  "Global & Navigation": "Global & Navigation",
+  "Image Viewer & Compare": "Image Viewer & Compare",
+  "Gallery Browsing": "Gallery Browsing",
+  "Close dialog or cancel": "Close dialog or cancel",
+  "Generate image": "Generate image",
+  "Previous / next image": "Previous / next image",
+  "Zoom in / out": "Zoom in / out",
+  "Reset zoom to fit": "Reset zoom to fit",
+  "Actual size (1:1) / quick zoom": "Actual size (1:1) / quick zoom",
+  "Toggle details panel": "Toggle details panel",
+  "Toggle filmstrip": "Toggle filmstrip",
+  "Save / unsave image": "Save / unsave image",
+  "Delete focused image": "Delete focused image",
+  "Move across cards": "Move across cards",
+  "Range multi-select": "Range multi-select",
+  "Jump to first / last": "Jump to first / last",
 } as const;
 
 export type MessageKey = keyof typeof EN_US;
@@ -2256,6 +2287,36 @@ const ZH_CN: Record<MessageKey, string> = {
   "How Chat edit works": "对话修图说明",
   "About Workflows": "工作流说明",
   "Switch language": "切换语言",
+  "Zoom controls": "缩放控制",
+  "Fit to screen": "适配画面",
+  "Natural": "原比例",
+  "Square": "方形",
+  "Gallery aspect ratio": "图库比例模式",
+  "Sort gallery": "图库排序",
+  "Newest": "最新优先",
+  "Oldest": "最早优先",
+  "Largest file": "文件最大",
+  "Highest resolution": "分辨率最高",
+  "Quick edit {path}": "对话修图 {path}",
+  "Download {path}": "下载 {path}",
+  "Keyboard shortcuts": "键盘快捷键",
+  "Open shortcuts help": "查看键盘快捷键",
+  "Global & Navigation": "全局与导航",
+  "Image Viewer & Compare": "看图与对比",
+  "Gallery Browsing": "图库浏览",
+  "Close dialog or cancel": "关闭弹窗或取消",
+  "Generate image": "提交生成",
+  "Previous / next image": "上一张 / 下一张",
+  "Zoom in / out": "放大 / 缩小",
+  "Reset zoom to fit": "重置缩放适配",
+  "Actual size (1:1) / quick zoom": "原始像素 / 快速缩放",
+  "Toggle details panel": "显示或隐藏详情栏",
+  "Toggle filmstrip": "显示或隐藏缩略图条",
+  "Save / unsave image": "收藏或取消收藏",
+  "Delete focused image": "删除当前图片",
+  "Move across cards": "方向键切换卡片",
+  "Range multi-select": "连续范围多选",
+  "Jump to first / last": "跳至首张 / 末张",
 };
 
 const MESSAGES: Record<Locale, Record<MessageKey, string>> = {
@@ -2263,7 +2324,7 @@ const MESSAGES: Record<Locale, Record<MessageKey, string>> = {
   "en-US": EN_US,
 };
 
-export const LOCALE_STORAGE_KEY = "imago-studio:locale";
+export const LOCALE_STORAGE_KEY = STORAGE_KEYS.locale;
 
 function isLocale(value: string | null): value is Locale {
   return LOCALES.includes(value as Locale);
