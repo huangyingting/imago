@@ -90,7 +90,7 @@ def test_enhance_batches_sequentially_preserving_alpha_and_wrapping_seed(
     calls = []
     weights = tmp_path / "weights"
     weights.touch()
-    monkeypatch.setattr(dlss5, "require_models", lambda _root: (str(weights), str(weights)))
+    monkeypatch.setattr(dlss5, "require_model", lambda _root: str(weights))
 
     class Model:
         def __call__(self, features, geometry):

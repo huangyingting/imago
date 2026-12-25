@@ -11,7 +11,7 @@ import torch
 from torch import Tensor
 
 from . import loaders
-from .limits import MAX_SEEDVR2_SEED
+from .limits import MAX_SEED_32
 from .components import COMPONENTS, Component, ComponentCache
 from .fields import number_field
 
@@ -22,7 +22,6 @@ logger = logging.getLogger(__name__)
 
 MODEL_DIRECTORY = "DLSS5NR"
 MODEL_NAME = "dlss5nr.safetensors"
-CONFIG_NAME = "config.json"
 #: Where DLSS 5 runs, and the name the Studio shows for it.
 POSITION_LABELS = {"before-upscale": "Before upscaling", "final": "Final step"}
 POSITIONS = tuple(POSITION_LABELS)
@@ -33,14 +32,11 @@ CONTROL_RANGES = {"tone": (0.0, 2.0), "structure": (0.0, 2.0), "skin": (-1.0, 2.
 MIN_INPUT_SIDE = 33
 
 
-def require_models(model_root: str) -> tuple[str, str]:
-    return (
-        loaders.require_model(
-            MODEL_DIRECTORY, MODEL_NAME, model_root, "DLSS 5 checkpoint"
-        ),
-        loaders.require_model(
-            MODEL_DIRECTORY, CONFIG_NAME, model_root, "DLSS 5 configuration"
-        ),
+def require_model(model_root: str) -> str:
+    """The DLSS 5 checkpoint's path. Its architecture is fixed in the ported
+    graph, so the checkpoint is the only file the stage reads."""
+    return loaders.require_model(
+        MODEL_DIRECTORY, MODEL_NAME, model_root, "DLSS 5 checkpoint"
     )
 
 
@@ -55,7 +51,7 @@ def parse_seed(value: object) -> int | Literal["generation"]:
             return "generation"
         if value.isdecimal():
             value = int(value)
-    if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= MAX_SEEDVR2_SEED:
+    if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= MAX_SEED_32:
         raise ValueError("dlss5-seed must be an unsigned 32-bit integer or 'generation'")
     return value
 
@@ -79,8 +75,7 @@ OWNER = "finish:dlss5"
 
 
 def model_component(model_root: str, device: str) -> Component:
-    weights, config = require_models(model_root)
-    return Component(OWNER, "model", (Path(weights), Path(config)), (), device)
+    return Component(OWNER, "model", (Path(require_model(model_root)),), (), device)
 
 
 def _load_model(weights: str, device: str) -> DLSS5NR:
@@ -97,7 +92,7 @@ def _resident_bytes(model: DLSS5NR) -> int:
 
 
 def _model(model_root: str, device: str, components: ComponentCache = COMPONENTS) -> DLSS5NR:
-    weights, _config = require_models(model_root)
+    weights = require_model(model_root)
     # 0.15 GB: dropped rather than parked when evicted.
     return components.get(
         model_component(model_root, device), lambda: _load_model(weights, device),
@@ -158,7 +153,7 @@ def enhance(
     # the generation batch size or retain one image's head during the next.
     for index, source in enumerate(image):
         features = make_features(
-            source, geometry, seed=(seed + index) & 0xFFFFFFFF, device=device,
+            source, geometry, seed=(seed + index) & MAX_SEED_32, device=device,
             style=style, tone=tone, structure=structure, skin=skin,
             auto_mask=auto_mask,
         )

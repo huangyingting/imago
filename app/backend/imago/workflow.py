@@ -841,7 +841,7 @@ def _seedvr2_admission(cfg: WorkflowConfig, image: Tensor) -> _Admission:
 
 
 def _dlss5_admission(cfg: WorkflowConfig, image: Tensor) -> _Admission:
-    weights, _config = dlss5.require_models(cfg.model_root)
+    weights = dlss5.require_model(cfg.model_root)
     return _Admission(
         dlss5.OWNER, (("model", Path(weights)),), (dlss5.model_component(cfg.model_root, cfg.device),),
         int(image.shape[1]) * int(image.shape[2]) * memory_admission.DLSS5_BYTES_PER_PIXEL,

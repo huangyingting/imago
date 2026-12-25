@@ -26,7 +26,7 @@ from .validation import BLEND_FACTOR_RANGE, COLOR_MATCH_STRENGTH_RANGE, MODEL_UP
 from .defaults import DLSS5_BRIGHT_NATURAL
 from .fields import RANDOM_SEED, is_random_seed, seed_field, text_field
 from .image_output import OUTPUT_EXTENSIONS, QUALITY_RANGE
-from .limits import MAX_PROMPT_LENGTH, MAX_SEED, MAX_SEEDVR2_SEED
+from .limits import MAX_PROMPT_LENGTH, MAX_SEED, MAX_SEED_32
 from .model_layout import SEEDVR2_DIR
 from .tiled_redraw import TRAVERSALS
 from .workflow_config import DTYPES, LoraTriggerBucket, WorkflowConfig
@@ -753,7 +753,7 @@ def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
         dit_model=args.seedvr2_model,
         fp8_backend=args.seedvr2_fp8_backend,
         model_dir=os.path.join(model_root, SEEDVR2_DIR),
-        seed=resolve_seed(args.seedvr2_seed, "seedvr2-seed", MAX_SEEDVR2_SEED),
+        seed=resolve_seed(args.seedvr2_seed, "seedvr2-seed", MAX_SEED_32),
         resolution=args.seedvr2_resolution,
         max_resolution=args.seedvr2_max_resolution,
         color_correction=args.seedvr2_color_correction,

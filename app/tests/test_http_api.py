@@ -34,7 +34,7 @@ from imago.limits import (
     MAX_MULTILINE_PROMPT_BYTES,
     MAX_SAMPLING_STEPS,
     MAX_SEED,
-    MAX_SEEDVR2_SEED,
+    MAX_SEED_32,
     NEGATIVE_GUIDANCE_CFG,
 )
 from imago import limits as limits_module
@@ -3764,7 +3764,7 @@ def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
         "max": validation.MAX_REFERENCE_RESOLUTION,
         "multiple": validation.REFERENCE_RESOLUTION_MULTIPLE,
     }
-    assert limits["enhancement"]["dlss5"]["seed"] == {"min": 0, "max": MAX_SEEDVR2_SEED}
+    assert limits["enhancement"]["dlss5"]["seed"] == {"min": 0, "max": MAX_SEED_32}
     assert limits["min_dlss5_input_side"] == dlss5.MIN_INPUT_SIDE
     # "Restore recommended" applies the preset the pipeline defaults use.
     from imago.defaults import DLSS5_BRIGHT_NATURAL, PIPELINE_DEFAULTS

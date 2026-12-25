@@ -230,7 +230,6 @@ recommended reviewer; `--temperature 0` makes the report deterministic.
 | `SEEDVR2/seedvr2_ema_7b_fp16.safetensors` | SeedVR2 7B DiT |
 | `SEEDVR2/ema_vae_fp16.safetensors` | SeedVR2 video VAE |
 | `DLSS5NR/dlss5nr.safetensors` | Optional locally supplied DLSS5NR weights |
-| `DLSS5NR/config.json` | Matching converted DLSS5NR architecture metadata |
 
 LoRA files use
 `<publisher>-<adapter>__vMAJOR.MINOR.PATCH.safetensors`: lowercase ASCII
@@ -648,13 +647,12 @@ Supply locally converted weights you are authorized to use:
 
 ```text
 MODEL_ROOT/DLSS5NR/dlss5nr.safetensors
-MODEL_ROOT/DLSS5NR/config.json
 ```
 
 No weights, proprietary DLLs or SDK files are bundled or downloaded. Missing
 resources fail before generation when the stage is enabled; disabled DLSS
 does not load or require them. For a local converted checkout, copy its
-`models/dlss5nr.safetensors` and `models/config.json` into this directory.
+`models/dlss5nr.safetensors` into this directory.
 
 Studio's **Processing type → Model upscale** uses the
 selected Spandrel model (Nomos by default), resizes its result with Lanczos

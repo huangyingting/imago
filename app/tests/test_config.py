@@ -307,7 +307,7 @@ def test_generate_config_writes_profile_selector_and_round_trips(tmp_path):
     assert cfg.profile_revision == 1
     assert 0 <= cfg.seed <= render_loops.MAX_SEED
     assert 0 <= cfg.tiled_redraw_seed <= render_loops.MAX_SEED
-    assert 0 <= cfg.seedvr2.seed <= render_loops.MAX_SEEDVR2_SEED
+    assert 0 <= cfg.seedvr2.seed <= render_loops.MAX_SEED_32
 
 
 def test_profile_overrides_take_precedence_and_stay_scoped(tmp_path):
@@ -1057,7 +1057,7 @@ def test_batch_prompt_offsets_keep_seedvr2_seed_in_32_bit_range(tmp_path, monkey
     )
     cfg = WorkflowConfig(
         output_dir=str(tmp_path / "output"),
-        seedvr2=SeedVR2Config(seed=render_loops.MAX_SEEDVR2_SEED),
+        seedvr2=SeedVR2Config(seed=render_loops.MAX_SEED_32),
     )
 
     with batch.SourceQueue(source, cfg.output_dir) as queue:
@@ -1071,7 +1071,7 @@ def test_batch_prompt_offsets_keep_seedvr2_seed_in_32_bit_range(tmp_path, monkey
         assert render_loops._render_pending(cfg, queue) == 1
     assert rendered[0].seedvr2.seed == (
         cfg.seedvr2.seed + prompt.seed_offset
-    ) & render_loops.MAX_SEEDVR2_SEED
+    ) & render_loops.MAX_SEED_32
 
 
 def test_source_worker_rejects_oversized_prompt_and_continues(

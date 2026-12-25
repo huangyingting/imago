@@ -44,7 +44,7 @@ from .limits import (
     MAX_PROMPT_LENGTH,
     MAX_SAMPLING_STEPS,
     MAX_SEED,
-    MAX_SEEDVR2_SEED,
+    MAX_SEED_32,
     MAX_THUMBNAIL_SIDE,
     NEGATIVE_GUIDANCE_CFG,
     REFERENCE_RESOLUTION_CHOICES,
@@ -429,7 +429,7 @@ def composer_limits() -> dict[str, Any]:
             },
             "color_match": {"strength": _range(validation.COLOR_MATCH_STRENGTH_RANGE)},
             "seedvr2": {
-                "seed": {"min": 0, "max": MAX_SEEDVR2_SEED},
+                "seed": {"min": 0, "max": MAX_SEED_32},
                 # SeedVR2 crops its output to multiples of this.
                 "output_multiple": SEEDVR2_MULTIPLE,
             },
@@ -443,7 +443,7 @@ def composer_limits() -> dict[str, Any]:
                 "intensity": _range(dlss5.INTENSITY_RANGE),
                 "style": {"min": min(dlss5.STYLES), "max": max(dlss5.STYLES)},
                 **{name: _range(bounds) for name, bounds in dlss5.CONTROL_RANGES.items()},
-                "seed": {"min": 0, "max": MAX_SEEDVR2_SEED},
+                "seed": {"min": 0, "max": MAX_SEED_32},
             },
         },
     }

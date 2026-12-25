@@ -32,8 +32,8 @@ MAX_MODEL_ID_LENGTH = 255
 MAX_MODEL_ID_PARTS = 2
 MAX_LORA_ID_PARTS = 3
 MAX_DECODE_VAE_ID_PARTS = 1
-#: SeedVR2 and DLSS 5 seeds are unsigned 32-bit integers.
-MAX_SEEDVR2_SEED = (1 << 32) - 1
+#: The largest unsigned 32-bit seed, the range SeedVR2 and DLSS 5 seeds take.
+MAX_SEED_32 = (1 << 32) - 1
 #: Size reference images are prepared at when a request names none.
 DEFAULT_REFERENCE_RESOLUTION = 1024
 #: Reference sizes the Studio offers, besides 0 for the source's own size.

@@ -20,7 +20,7 @@ from .output_paths import COMPARISON_OUTPUT_DIRECTORY, IDLE_OUTPUT_DIRECTORY
 from .planning import ACCELERATION_MODES, ExecutionPlan, resolve_execution_plan
 from .defaults import PIPELINE_DEFAULTS
 from .profiles import enhancement_preset_names, get_enhancement_preset, profile_field, resolve_enhancement_preset
-from .limits import MAX_DECODE_VAE_ID_PARTS, MAX_LORA_ID_PARTS, MAX_MODEL_ID_LENGTH, MAX_MODEL_ID_PARTS, MAX_PROMPT_LENGTH, MAX_SEED, MAX_SEEDVR2_SEED
+from .limits import MAX_DECODE_VAE_ID_PARTS, MAX_LORA_ID_PARTS, MAX_MODEL_ID_LENGTH, MAX_MODEL_ID_PARTS, MAX_PROMPT_LENGTH, MAX_SEED, MAX_SEED_32
 from .seedvr2 import SeedVR2Config
 from .validation import validate_enhancement_models, validate_reference_models, validate_settings
 from .workflow_config import DTYPES, LoraTriggerBucket, WorkflowConfig
@@ -448,7 +448,7 @@ def _redraw_model(value: object, name: str) -> str | None:
 def _dlss5_seed(value: object, name: str) -> int | str:
     if isinstance(value, str) and value.strip().casefold() == "generation":
         return "generation"
-    return seed_field(value, name, maximum=MAX_SEEDVR2_SEED, error=InvalidJobRequest)
+    return seed_field(value, name, maximum=MAX_SEED_32, error=InvalidJobRequest)
 
 
 def _job_seed(maximum: int) -> Callable[[object, str], int]:
@@ -489,7 +489,7 @@ _ENHANCEMENT_STAGE_FIELDS: dict[str, dict[str, tuple[str, Callable[[object, str]
         "resolution": ("seedvr2.resolution", _integer),
         "max_resolution": ("seedvr2.max_resolution", _integer),
         "color_correction": ("seedvr2.color_correction", _text),
-        "seed": ("seedvr2.seed", _job_seed(MAX_SEEDVR2_SEED)),
+        "seed": ("seedvr2.seed", _job_seed(MAX_SEED_32)),
     },
     "blend": {
         "enabled": ("run_blend", _boolean),

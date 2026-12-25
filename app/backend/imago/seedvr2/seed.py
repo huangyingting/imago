@@ -14,13 +14,13 @@
 
 import torch
 
-from imago.limits import MAX_SEEDVR2_SEED
+from imago.limits import MAX_SEED_32
 
 
 def seeded_generator(seed: int, device: torch.device) -> torch.Generator:
     """A generator on ``device`` at ``seed``'s start. SeedVR2 draws its
     noise from it rather than reseeding the process-wide generators, which
     other code shares; it yields the stream ``torch.manual_seed`` would."""
-    if not 0 <= seed <= MAX_SEEDVR2_SEED:
-        raise ValueError(f"SeedVR2 seed must be between 0 and {MAX_SEEDVR2_SEED}")
+    if not 0 <= seed <= MAX_SEED_32:
+        raise ValueError(f"SeedVR2 seed must be between 0 and {MAX_SEED_32}")
     return torch.Generator(device).manual_seed(seed)

@@ -25,7 +25,7 @@ from pathlib import Path
 from pathspec import PathSpec
 from watchfiles import watch
 
-from .limits import MAX_SEED, MAX_SEEDVR2_SEED
+from .limits import MAX_SEED, MAX_SEED_32
 from .profiles import get_profile
 from .state import open_sqlite, read_json_store, stat_identity, write_json_store
 from .backends.registry import require_expansion_prompt
@@ -1798,7 +1798,7 @@ class ThemeProgress:
             raise ThemeProgressError(f"invalid saved base seed in {self.path}")
         if not 0 <= values["tiled_redraw"] <= MAX_SEED:
             raise ThemeProgressError(f"invalid saved tiled redraw seed in {self.path}")
-        if not 0 <= values["seedvr2"] <= MAX_SEEDVR2_SEED:
+        if not 0 <= values["seedvr2"] <= MAX_SEED_32:
             raise ThemeProgressError(f"invalid saved SeedVR2 seed in {self.path}")
         return dict(values)
 

@@ -31,7 +31,7 @@ from .profiles import get_profile
 from .residency import RESIDENCY, MemoryAdmissionError
 from .state import read_json_store, write_json_store
 from .validation import DeviceConfigurationError, preflight, prepare_writable_directory
-from .limits import ID_RE, MAX_SEED, MAX_SEEDVR2_SEED
+from .limits import ID_RE, MAX_SEED, MAX_SEED_32
 from .workflow import (
     GPU_MEMORY_ERRORS,
     RENDER_OOM_ERRORS,
@@ -1015,7 +1015,7 @@ def _offset_seeds(cfg: WorkflowConfig, offset: int) -> WorkflowConfig:
         cfg,
         seed=(cfg.seed + offset) & MAX_SEED,
         tiled_redraw_seed=(cfg.tiled_redraw_seed + offset) & MAX_SEED,
-        seedvr2=replace(cfg.seedvr2, seed=(cfg.seedvr2.seed + offset) & MAX_SEEDVR2_SEED),
+        seedvr2=replace(cfg.seedvr2, seed=(cfg.seedvr2.seed + offset) & MAX_SEED_32),
     )
 
 

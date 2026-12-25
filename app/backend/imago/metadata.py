@@ -13,6 +13,7 @@ import torch
 from PIL import Image
 
 from . import __version__, dlss5, enhancers, restoration, visual_relay
+from .limits import MAX_SEED_32
 from .bundles import bundle_id_for_model, declared_bundle, resolve_bundle
 from .image_description import open_image
 from .backends.registry import descriptor_for, expansion_prompt, get_backend
@@ -317,7 +318,7 @@ def _stage_metadata(cfg: WorkflowConfig) -> dict[str, Any]:
             "position": cfg.dlss5_position,
             "intensity": cfg.dlss5_intensity,
             "model": dlss5.MODEL_NAME,
-            "seed": cfg.resolve_dlss5_seed() & 0xFFFFFFFF,
+            "seed": cfg.resolve_dlss5_seed() & MAX_SEED_32,
             "configured_seed": cfg.dlss5_seed,
             "seed_policy": "(resolved_dlss5_seed + batch_index) mod 2^32",
             "style": cfg.dlss5_style,
@@ -325,7 +326,6 @@ def _stage_metadata(cfg: WorkflowConfig) -> dict[str, Any]:
             "structure": cfg.dlss5_structure,
             "skin": cfg.dlss5_skin,
             "auto_mask": cfg.dlss5_auto_mask,
-            "quantize_activations": False,
         },
         "tiled_redraw": {
             "enabled": cfg.run_tiled_redraw,

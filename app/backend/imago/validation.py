@@ -35,7 +35,7 @@ from .limits import (
     MAX_PROMPT_LENGTH,
     MAX_SAMPLING_STEPS,
     MAX_SEED,
-    MAX_SEEDVR2_SEED,
+    MAX_SEED_32,
     NEGATIVE_GUIDANCE_CFG,
 )
 from .model_layout import SEEDVR2_DIR
@@ -576,7 +576,7 @@ def _validate_enhancements(cfg: WorkflowConfig) -> None:
         _positive(cfg.seedvr2.resolution, "seedvr2-resolution")
         _positive(cfg.seedvr2.max_resolution, "seedvr2-max-resolution")
         _positive(cfg.seedvr2.sample_steps, "SeedVR2 sample steps")
-        if not 0 <= cfg.seedvr2.seed <= MAX_SEEDVR2_SEED:
+        if not 0 <= cfg.seedvr2.seed <= MAX_SEED_32:
             raise ValueError("seedvr2-seed must be an unsigned 32-bit integer")
         if cfg.seedvr2.color_correction not in COLOR_CORRECTIONS:
             raise ValueError(
@@ -833,7 +833,7 @@ def _capability_probe(base: WorkflowConfig, model: str, /, **feature: Any) -> Wo
 def validate_enhancement_models(cfg: WorkflowConfig) -> None:
     """Ensure every resource referenced by enabled enhancement stages exists."""
     if cfg.run_dlss5:
-        dlss5.require_models(cfg.model_root)
+        dlss5.require_model(cfg.model_root)
     restoration_model = restoration.required_model_name(
         cfg.restoration_mode
     )
