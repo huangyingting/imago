@@ -131,9 +131,9 @@ continuously.
 ## 4. Authenticate without changing any VM
 
 Run the monitor's authentication-only mode as the same Linux user that runs
-the service. It authenticates one named credential and exits before state,
-commands, or the `vms` section are opened, so it cannot start, stop, or run
-commands on a VM:
+the service. It validates the configuration, authenticates one named
+credential, and exits before state or commands are opened or any VM is
+processed, so it cannot start, stop, or run commands on a VM:
 
 ```bash
 cd /opt/imago-monitor

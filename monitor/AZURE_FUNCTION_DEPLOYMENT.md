@@ -25,6 +25,7 @@ post-deployment verification and incident-response runbook.
 - Blob, Queue, and Table private endpoints and private DNS zones
 - Storage Blob Data Owner plus Queue and Table Data Contributor for the
   Function host, deployment package, timer lock, state Blob, and control Blob
+- Azure Communication Services Email resources for containment alerts
 - Virtual Machine Contributor on only the configured VM resource groups
 
 The timer uses Azure Functions' storage-backed schedule monitor, and the Blob
@@ -78,7 +79,7 @@ traffic through its delegated subnet and resolves Storage through private DNS.
 Every data operation also requires Microsoft Entra authorization through the
 Function's managed identity; shared keys and anonymous Blob access remain
 disabled. Management HTTP triggers require an Azure Functions host or function
-key. The template intentionally does **not** create Log Analytics or
+key unless the deployment requires Microsoft Entra authentication instead. The template intentionally does **not** create Log Analytics or
 Application Insights. Add Application Insights only when retained invocation
 logs, traces, and code-level diagnostics justify the extra resource and
 ingestion cost.
@@ -116,21 +117,23 @@ The deploying identity needs:
 The repository includes `.github/workflows/deploy-monitor.yml` for
 secretless deployment from GitHub Actions. It uses Azure workload identity
 federation rather than a client secret or Function publishing key. The Azure
-user-assigned managed identity is `id-github-imago-monitor`. Its
-federated credential must accept the current repository subject:
+deployment identity is a user-assigned managed identity whose client ID is
+kept in a repository secret. Its federated credential must accept the current
+repository subject:
 
 ```text
 repo:huangyingting@24954047/imago@1330648696:ref:refs/heads/main
 ```
 
 GitHub includes the immutable owner and repository IDs, but also includes the
-current repository name. A rename from `fixit` to `imago` therefore requires
+current repository name. A repository rename therefore requires
 an Azure federated-credential update even though the IDs stay the same. The
 suffix limits deployment to the `main` branch.
 
 The workflow grants only `contents: read` and `id-token: write`, refuses to run
 outside `refs/heads/main`, runs the complete monitor test suite, and then calls
-the normal Bash deployment script. No Azure credential secret is stored in
+the normal Bash deployment script. A final step lists VMs through the deployed
+management API and fails unless the new code loads the production state. No Azure credential secret is stored in
 GitHub; environment identifiers are kept out of the public repository as
 repository secrets:
 
@@ -139,6 +142,7 @@ repository secrets:
 | `AZURE_CLIENT_ID` | Client ID of the deployment managed identity |
 | `AZURE_TENANT_ID` | Tenant ID of that identity |
 | `AZURE_SUBSCRIPTION_ID` | Subscription that holds the monitor resource group |
+| `MONITOR_FUNCTION_APP_NAME` | Name of the production Function App |
 | `MONITOR_FUNCTION_CONFIG` | The complete production Function configuration JSON |
 | `MONITOR_NOTIFICATION_RECIPIENTS` | Comma-separated email recipients for containment alerts, for example `ops@example.com` |
 
@@ -146,12 +150,12 @@ The workflow writes `MONITOR_FUNCTION_CONFIG` to a private temporary file,
 masks its VM names, subscriptions and resource groups in the job log, and
 passes it to `infra/deploy.sh --config`. It passes
 `MONITOR_NOTIFICATION_RECIPIENTS` to `--notification-recipients` and fails when
-either secret is missing.
+any of these secrets is missing.
 
 The deployment identity has `Contributor` and `Role Based Access Control
 Administrator` at these resource-group scopes only:
 
-- `IMAGO`, to update infrastructure, app settings, identity-backed deployment
+- the monitor resource group named in the workflow, to update infrastructure, app settings, identity-backed deployment
   storage, Function code, and the Function identity's storage roles;
 - each monitored VM's resource group, to deploy the nested
   VM-role module and maintain the Function identity's VM Contributor
@@ -335,12 +339,16 @@ Routes:
 
 - `GET /api/v1/vms`
 - `PUT /api/v1/vms/{name}/control`
+- `PUT /api/v1/vms/{name}/services`
+- `PUT /api/v1/vms/{name}/services/{service}`
+- `DELETE /api/v1/vms/{name}/services/{service}`
 - `POST /api/v1/vms/{name}/unlock-recovery`
 - `POST /api/v1/vms/{name}/enable`
 - `POST /api/v1/vms/{name}/commands`
 - `GET /api/v1/commands?vm={name}`
 - `GET /api/v1/commands/{command_id}`
 - `DELETE /api/v1/commands/{command_id}`
+- `POST /api/v1/notifications/test`
 
 Guest command requests select only deployment-reviewed actions that are
 explicitly allowed for the target VM; requests cannot supply shell text.
@@ -406,7 +414,11 @@ Identical PUT requests are idempotent. Competing writes return HTTP 409;
 invalid requests return 400; storage failures return 503. Function keys are
 shared secrets. Rotate them after suspected disclosure, and use Microsoft
 Entra App Service Authentication when individual operator identity and
-revocation are required.
+revocation are required: pass `--management-require-entra
+--management-client-id <application-id>` (Bash) or `-ManagementRequireEntra
+-ManagementClientId <application-id>` (PowerShell). The routes then accept
+anonymous Functions requests only after App Service Authentication has
+validated an Entra token for `api://<application-id>`.
 
 ## 2. Deploy infrastructure and code
 
@@ -499,7 +511,7 @@ The script:
 7. builds a minimal Function package
 8. publishes the timer and management routes through One Deploy with Azure
   Functions Core Tools remote build
-9. fails unless the timer and all seven management functions are registered
+9. fails unless the timer and all ten management functions are registered
 
 Both `infra/deploy.ps1` and `infra/deploy.sh` perform the same deployment.
 
@@ -515,8 +527,9 @@ For an existing deployment, use this order to avoid exposing bounded guest
 failure to an older cloud policy:
 
 1. Deploy and verify the new Function code and configuration.
-2. Install the guest drop-in on every monitored VM.
-3. Run `systemctl daemon-reload` and inspect effective unit properties.
+2. Run the application installer on every monitored VM; it renders the unit
+   and reloads systemd itself.
+3. Inspect effective unit properties.
 4. Confirm the next Function invocation completes normally.
 
 Run the application installer locally on each VM from the repository root, or
@@ -541,7 +554,9 @@ OnFailure=
 ```
 
 The empty `OnFailure` leaves guest recovery to the base unit. The installer updates and restarts the
-application service by design. If the timer can overlap guest RunCommand work,
+application service by design. It checks that the staged release can open the
+stores in the state directory before it drains the running service, and a
+failed install rolls back to the previous release. If the timer can overlap guest RunCommand work,
 temporarily disable the timer during installation and always restore it after
 verification.
 
@@ -564,7 +579,7 @@ Confirm:
 - Blob, Queue, and Table private endpoints are approved
 - each Storage private DNS zone is linked to the VNet and has an A record
 - the resource group has no Application Insights or Log Analytics resource
-- `monitor_timer` and all seven HTTP management functions are registered
+- `monitor_timer` and all ten HTTP management functions are registered
 - every HTTP route rejects requests without a Function key
 - the timer starts one monitor cycle
 - the Function can read each VM power state
@@ -589,8 +604,9 @@ Confirm:
 - no VM is changed unexpectedly by the configured hooks
 
 For two VMs, the invocation logs should contain separate entries prefixed with
-`[worker-one]` and `[worker-two]`. The state blob should contain one top-level
-object for each configured `name`.
+`[worker-one]` and `[worker-two]`. The state blob holds
+`{"schema_version": 1, "vms": {...}}` with one record per configured VM, keyed
+by `azure:` and the VM's normalized Azure resource ID.
 
 The minimal deployment exposes Azure platform metrics but does not retain
 application traces. Use **Function App > Monitoring > Metrics** for execution,
@@ -666,6 +682,6 @@ future lockout.
   the invocation instead of allowing unsafe VM actions.
 - A stopped recovery-locked VM never runs `job_check`, including when its hook
   is `always`, so containment cannot become an automatic start/deallocate loop.
-- With a ten-minute timer and serial VM processing, detection and verification
+- With a ten-minute timer, detection and verification
   happen on later invocations; `recovery_timeout_seconds` is elapsed wall-clock
   time, not a poll count.
