@@ -17,6 +17,7 @@ from intent to implementation without reconstructing the system from code.
 | [LoRA metadata](lora-metadata.md) | How are trigger words, guidance, and source identity represented? | Maintainers and model-library operators |
 | [Loraholic controls](loraholic-controls.md) | Which logically grouped control files are installed, and what ranges did their authors document? | Operators and prompt authors |
 | [Loraholic probe evidence](loraholic-probes.md) | How are adapter-off, negative, and positive strengths compared and retained? | Model-library operators and reviewers |
+| [Style and GirlsLike probe evidence](style-character-probes.md) | How were the public style and character adapters probed, and what was retained? | Model-library operators and reviewers |
 
 ## Suggested reading order
 
@@ -37,7 +38,8 @@ from intent to implementation without reconstructing the system from code.
 
 ## Documentation conventions
 
-- **Base image** means the image decoded directly from Krea 2 sampling.
+- **Base image** means the image decoded directly from the model's sampling,
+  before any finishing stage.
 - **Reference image** means the lower-resolution image used to restore detail
   during the final blend; it does not necessarily mean an uploaded input.
 - **Reference mode** means one of a model's declared ways of conditioning on
