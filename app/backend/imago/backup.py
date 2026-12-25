@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import json
-import hashlib
+import logging
 import os
+import re
 import shutil
 import sqlite3
 import stat
@@ -14,19 +15,32 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterable
 
-from .identity_references import REFERENCE_DIRECTORY, REFERENCE_ID_PATTERN
-from .state import atomic_write_text
+from .batch import SOURCE_QUEUE_DATABASE_NAME, THEME_PROGRESS_NAME
+from .identity_references import REFERENCE_DIRECTORY, REFERENCE_ID_PATTERN, reference_id
+from .jobs import IDLE_JOB_QUEUE_DATABASE_NAME, SUBMITTED_JOB_QUEUE_DATABASE_NAME
+from .state import atomic_write_text, fsync_directory, open_sqlite
 from .favorites import FavoriteStore
 
+logger = logging.getLogger(__name__)
+
 GIB = 1024 ** 3
-#: The durable state-directory stores. Backups copy them, and the service
-#: installer snapshots them for its rollback, reading these two sets through
-#: the release it installs.
+#: Every JSON state file a store keeps in the state directory, and the
+#: databases. Backups copy them, and the service installer snapshots them for
+#: its rollback, reading these two sets through the release it installs. The
+#: stores that export their file name are named here by it; the recipe, idle
+#: and workflow-template stores do not yet export theirs.
 STATE_FILES = {
-    "recipes.json", "favorites.json", "workflow-templates.json",
-    ".imago-idle-generation.json", ".imago-theme-progress.json",
+    "recipes.json",
+    FavoriteStore.FILENAME,
+    ".imago-idle-generation.json",
+    THEME_PROGRESS_NAME,
+    "workflow-templates.json",
 }
-DATABASES = {".imago-source-queue.sqlite3", ".imago-submitted-job-queue.sqlite3", ".imago-idle-job-queue.sqlite3"}
+DATABASES = {SOURCE_QUEUE_DATABASE_NAME, SUBMITTED_JOB_QUEUE_DATABASE_NAME, IDLE_JOB_QUEUE_DATABASE_NAME}
+#: The workflow-template store's preview images: ``<template id>/<file>``.
+TEMPLATE_PREVIEW_DIRECTORY = "workflow-template-previews"
+_TEMPLATE_ID_PATTERN = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
+_TEMPLATE_PREVIEW_PATTERN = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}\.(?:webp|png|jpe?g)$")
 
 
 def _private_directory(path: Path, root: Path) -> None:
@@ -64,6 +78,35 @@ def _reference_files(state: Path) -> list[Path]:
             raise ValueError(f"reference must be a regular file: {path}")
         result.append(path)
     return result
+
+
+def _template_previews(state: Path) -> list[str]:
+    """Every workflow-template preview file, as ``<template id>/<file>``."""
+    directory = state / TEMPLATE_PREVIEW_DIRECTORY
+    if directory.is_symlink() or (directory.exists() and not directory.is_dir()):
+        raise ValueError(f"template preview directory must be a real directory: {directory}")
+    if not directory.exists():
+        return []
+    result = []
+    for template in sorted(directory.iterdir()):
+        if not _TEMPLATE_ID_PATTERN.fullmatch(template.name) or template.is_symlink() or not template.is_dir():
+            continue
+        for path in sorted(template.iterdir()):
+            if not _TEMPLATE_PREVIEW_PATTERN.fullmatch(path.name):
+                continue
+            if path.is_symlink() or not path.is_file():
+                raise ValueError(f"template preview must be a regular file: {path}")
+            result.append(f"{template.name}/{path.name}")
+    return result
+
+
+def _valid_template_preview(value: object) -> bool:
+    if not isinstance(value, str):
+        return False
+    template, separator, name = value.partition("/")
+    return bool(separator) and bool(_TEMPLATE_ID_PATTERN.fullmatch(template)) and bool(
+        _TEMPLATE_PREVIEW_PATTERN.fullmatch(name)
+    )
 
 
 def _regular_file(path: Path) -> None:
@@ -137,11 +180,7 @@ def _restore_operations(operations: list[_RestoreOperation]) -> None:
                 os.replace(operation.staged, operation.target)
             applied.append(operation)
         for parent in {operation.target.parent for operation in operations}:
-            fd = os.open(parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
-            try:
-                os.fsync(fd)
-            finally:
-                os.close(fd)
+            fsync_directory(parent)
     except BaseException as exc:
         failures = []
         for operation in reversed(applied):
@@ -181,7 +220,7 @@ def storage_status(paths: Iterable[str | Path], warning_bytes: int = 20 * GIB, c
 
 def _copy_database(source: Path, target: Path) -> None:
     target.touch(mode=0o600, exist_ok=False)
-    source_db = sqlite3.connect(f"file:{source}?mode=ro", uri=True, timeout=30)
+    source_db = open_sqlite(source, read_only=True)
     target_db = sqlite3.connect(target, timeout=30)
     try:
         source_db.backup(target_db)
@@ -191,7 +230,6 @@ def _copy_database(source: Path, target: Path) -> None:
 
 
 def create_backup(config: str | Path, state: str | Path, roots: dict[str, str | Path], destination: str | Path) -> dict:
-    from .image_catalog import ImageCatalog
 
     raw_destination = Path(destination).expanduser()
     if raw_destination.is_symlink():
@@ -223,29 +261,44 @@ def create_backup(config: str | Path, state: str | Path, roots: dict[str, str | 
     references = _reference_files(state)
     for reference in references:
         _copy_private(reference, state_backup / REFERENCE_DIRECTORY / reference.name, destination)
-    favorites = FavoriteStore(state).ids()
-    selected = set(favorites)
-    images = []
-    for origin, value in roots.items():
-        root = Path(value).expanduser().resolve()
-        if not root.exists():
-            continue
-        for file in root.rglob("*"):
-            if not file.is_file() or file.is_symlink() or file.suffix.lower() not in {".png", ".jpg", ".jpeg", ".webp"}:
-                continue
-            relative = file.relative_to(root)
-            if any(part.startswith(".") for part in relative.parts):
-                continue
-            image_id = ImageCatalog._image_id(relative.as_posix(), origin)
-            if image_id not in selected:
-                continue
-            target = destination / "images" / origin / relative
-            _copy_private(file, target, destination)
-            images.append({"id": image_id, "origin": origin, "path": relative.as_posix()})
-            selected.remove(image_id)
-    manifest = {"schema": 1, "created_at": datetime.now(timezone.utc).isoformat(), "config": str(config), "state": str(state), "roots": {key:str(Path(value).expanduser().resolve()) for key,value in roots.items()}, "files": copied, "references": [path.stem for path in references], "images": images, "missing_favorites": sorted(selected)}
+    previews = _template_previews(state)
+    for preview in previews:
+        _copy_private(
+            state / TEMPLATE_PREVIEW_DIRECTORY / preview,
+            state_backup / TEMPLATE_PREVIEW_DIRECTORY / preview,
+            destination,
+        )
+    images, missing = _favorite_images(state, roots)
+    for image in images:
+        _copy_private(image.pop("file"), destination / "images" / image["origin"] / image["path"], destination)
+    manifest = {"schema": 1, "created_at": datetime.now(timezone.utc).isoformat(), "config": str(config), "state": str(state), "roots": {key:str(Path(value).expanduser().resolve()) for key,value in roots.items()}, "files": copied, "references": [path.stem for path in references], "template_previews": previews, "images": images, "missing_favorites": missing}
     atomic_write_text(destination / "manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
     return manifest
+
+
+def _favorite_images(state: Path, roots: dict[str, str | Path]) -> tuple[list[dict], list[str]]:
+    """The favourited images to back up, found through the catalog (one
+    lookup per favourite, not a walk of the library), and the favourites no
+    longer on disk."""
+    from .image_catalog import ImageCatalog
+
+    favorites = FavoriteStore(state).ids()
+    configured = {origin: value for origin, value in roots.items() if value is not None}
+    if not favorites or "source" not in configured:
+        return [], sorted(favorites)
+    catalog = ImageCatalog(
+        configured["source"], state,
+        job_output_dir=configured.get("job"), idle_output_dir=configured.get("idle"),
+    )
+    try:
+        records, missing = catalog.get_many(sorted(favorites))
+    finally:
+        catalog.close()
+    images = [
+        {"id": record.image_id, "origin": record.origin, "path": record.relative_path, "file": record.path}
+        for record in records
+    ]
+    return images, sorted(missing)
 
 
 def restore_backup(source: str | Path, config: str | Path, state: str | Path, roots: dict[str, str | Path]) -> dict:
@@ -272,6 +325,11 @@ def restore_backup(source: str | Path, config: str | Path, state: str | Path, ro
         raise ValueError("backup contains invalid reference IDs")
     if len(set(references)) != len(references):
         raise ValueError("backup contains duplicate reference IDs")
+    previews = manifest.get("template_previews", [])
+    if not isinstance(previews, list) or not all(_valid_template_preview(value) for value in previews):
+        raise ValueError("backup contains invalid template previews")
+    if len(set(previews)) != len(previews):
+        raise ValueError("backup contains duplicate template previews")
     images = manifest.get("images", [])
     if not isinstance(images, list):
         raise ValueError("backup contains invalid images")
@@ -292,7 +350,7 @@ def restore_backup(source: str | Path, config: str | Path, state: str | Path, ro
     for reference in references:
         original = source / "state" / REFERENCE_DIRECTORY / f"{reference}.png"
         _regular_file(original)
-        if hashlib.blake2b(original.read_bytes(), digest_size=16).hexdigest() != reference:
+        if reference_id(original.read_bytes()) != reference:
             raise ValueError(f"backup reference hash does not match: {reference}")
         target = state / REFERENCE_DIRECTORY / f"{reference}.png"
         if (state / REFERENCE_DIRECTORY).is_symlink():
@@ -303,6 +361,21 @@ def restore_backup(source: str | Path, config: str | Path, state: str | Path, ro
             _regular_file(target)
             if target.read_bytes() != original.read_bytes():
                 raise ValueError(f"refusing to replace different existing reference: {target}")
+            continue
+        operations.append((original, target))
+    preview_root = state / TEMPLATE_PREVIEW_DIRECTORY
+    if previews and preview_root.is_symlink():
+        raise ValueError(f"restore template preview directory must not be a symlink: {preview_root}")
+    for preview in previews:
+        original = source / "state" / TEMPLATE_PREVIEW_DIRECTORY / preview
+        _regular_file(original)
+        target = preview_root / preview
+        if target.parent.is_symlink() or target.is_symlink():
+            raise ValueError(f"restore target must not be a symlink: {target}")
+        if target.exists():
+            _regular_file(target)
+            if target.read_bytes() != original.read_bytes():
+                raise ValueError(f"refusing to replace different existing template preview: {target}")
             continue
         operations.append((original, target))
     for image in images:
@@ -323,6 +396,12 @@ def restore_backup(source: str | Path, config: str | Path, state: str | Path, ro
                 raise ValueError(f"refusing to replace different existing output: {target}")
             continue
         operations.append((original, target))
+    if SOURCE_QUEUE_DATABASE_NAME in manifest["files"]:
+        logger.warning(
+            "restoring the source index from the backup taken at %s: prompts completed "
+            "since then will render again",
+            manifest.get("created_at", "an unknown time"),
+        )
     staged = []
     try:
         for original, target in operations:

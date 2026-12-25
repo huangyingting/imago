@@ -143,6 +143,31 @@ def test_backup_is_private_and_includes_managed_references(tmp_path):
     assert (restored / "identity-references" / reference.path.name).read_bytes() == reference.path.read_bytes()
 
 
+def test_backup_covers_workflow_templates_and_their_previews(tmp_path):
+    state = tmp_path / "state"
+    state.mkdir()
+    config = tmp_path / "config.toml"
+    config.write_text("test")
+    (state / "workflow-templates.json").write_text('{"version": 2, "templates": []}')
+    preview = state / "workflow-template-previews" / "my-template" / "p-0123abcd-before.webp"
+    preview.parent.mkdir(parents=True)
+    preview.write_bytes(b"preview bytes")
+    # No store writes labels.json; a stray one is not state.
+    (state / "labels.json").write_text("{}")
+    destination = tmp_path / "backup"
+
+    manifest = backup.create_backup(config, state, {}, destination)
+
+    assert "workflow-templates.json" in manifest["files"]
+    assert "labels.json" not in manifest["files"]
+    assert manifest["template_previews"] == ["my-template/p-0123abcd-before.webp"]
+    restored = tmp_path / "restored-state"
+    backup.restore_backup(destination, tmp_path / "restored.toml", restored, {})
+    assert (restored / "workflow-templates.json").read_text() == '{"version": 2, "templates": []}'
+    restored_preview = restored / "workflow-template-previews" / "my-template" / "p-0123abcd-before.webp"
+    assert restored_preview.read_bytes() == b"preview bytes"
+
+
 def test_restore_preflights_all_conflicts_before_replacing_state(tmp_path):
     backup_root = tmp_path / "backup"
     (backup_root / "state").mkdir(parents=True)

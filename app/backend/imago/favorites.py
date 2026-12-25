@@ -28,11 +28,14 @@ logger = logging.getLogger(__name__)
 class FavoriteStore:
     """Thread-safe JSON-backed set of favourited catalog image ids."""
 
+    #: The store's file in the state directory.
+    FILENAME = "favorites.json"
+
     def __init__(
         self,
         state_dir: str | os.PathLike,
         *,
-        filename: str = "favorites.json",
+        filename: str = FILENAME,
     ):
         self.path = Path(state_dir).expanduser().resolve() / filename
         self._lock = threading.RLock()
