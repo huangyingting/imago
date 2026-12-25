@@ -13,7 +13,8 @@ and [Provisioning flow](provisioning-flow.md) before using tag-limited runs.
 - WSL with either `ansible-playbook` or `uvx`
 - OpenSSH public/private key pair; optional OpenSSH certificate
 - trusted IPv4 CIDR for SSH
-- Civitai token when production model downloads are enabled
+- Civitai and Hugging Face tokens when production model downloads are
+  enabled
 
 The generic deployment accepts OpenSSH and RFC4716 public keys. Private key and
 certificate paths must remain outside the repository.
@@ -33,7 +34,7 @@ Confirm before deployment:
 ### Storage sizing
 
 The default four 128 GiB disks provide about 512 GiB raw RAID 0 capacity. The
-pinned model manifest requires about 207.8 GiB before applications,
+pinned model manifest requires about 208.2 GiB before applications,
 virtual environments, caches, partial downloads, and generated output.
 
 Four 16 GiB smoke-test disks cannot hold the production model bundle. Pair that
@@ -48,6 +49,9 @@ execute:
 Set-Location infra
 python -m unittest discover -s tests -v
 ```
+
+On Linux, `cd app && .venv/bin/python -m pytest -q ../infra/tests` runs the
+same suites.
 
 Also run `git diff --check`. The contract suite is static: it validates cross-file
 invariants but does not provision Azure or execute GPU workloads.
@@ -65,9 +69,9 @@ Before a live deployment, review changes to:
 
 ## Generic deployment
 
-Use `infra/deploy.ps1` with explicit subscription, resource group, location,
-VM name/size, administrator account, SSH port, SSH key, and source CIDR. Supply the Civitai token as a
-`SecureString` for a complete production worker.
+Use `infra/azure/deploy.ps1` with explicit subscription, resource group, location,
+VM name/size, administrator account, SSH port, SSH key, and source CIDR. Supply the Civitai and
+Hugging Face tokens as `SecureString` values for a complete production worker.
 
 Important switches:
 
@@ -81,6 +85,8 @@ Important switches:
 | `SshCertificateFile` | Optional OpenSSH user certificate |
 | `AllowExistingRaidFormat` | One-run recovery permission to format an existing array with no recognizable filesystem |
 | `SkipModelDownloads` | Intentional asset-free guest setup |
+| `SkipHuggingFaceModels` | Skip assets that need a Hugging Face token |
+| `GuestConfigurationTags` | Run only the named Ansible tags, for example `models` |
 | `SkipGuestConfiguration` | Infrastructure only; no Ansible |
 
 ## Deployment profiles
@@ -153,7 +159,10 @@ the persisted filesystem UUID.
 Confirm Imago source `HEAD` matches `origin/HEAD`.
 
 For model assurance, compare final file sizes and hashes to `models.yml`, or
-rerun the model tag so Ansible performs the same verification.
+rerun the model tag. Ansible hashes a final file again only when its size or
+mtime no longer matches its record under
+`/var/lib/imago-provisioning/verified-models/`; remove a file's
+`<destination>.sha256` record there to force a full re-hash.
 
 ### Services
 
@@ -243,7 +252,8 @@ verify on a disposable worker, and recalculate storage requirements.
 | `/data` not mounted or wrong UUID | Storage contract broken | Repair/assemble array and mount before any application rerun |
 | Git checkout does not match its configured revision or `origin/HEAD` | Local change or divergent state | Inspect and resolve explicitly; do not force-reset through Ansible |
 | Model checksum fails | Corrupt/mutable/wrong artifact | Verify source; retain/resume partial or update reviewed manifest |
-| Civitai token file rejected | Missing, empty, or unsafe permissions | Create protected 0400/0600 controller file or restage securely |
+| Civitai or Hugging Face token file rejected | Missing, empty, or unsafe permissions | Create protected 0400/0600 controller file or restage securely |
+| Imago installer stops before draining: the staged release cannot open the stores | Stored format changed | Reset the job queues as the application docs describe, then rerun the installer |
 | Imago installer rollback/failure | Application preflight/runtime issue | Use application installer logs/docs; worker provisioning does not redefine unit |
 | Caddy inactive with no Caddyfile | Expected unconfigured state | Create/validate operator configuration, then start |
 

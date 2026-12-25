@@ -17,7 +17,7 @@ flowchart LR
     Operator[Operator workstation] -->|Azure CLI token| ARM[Azure control plane]
     Operator -->|Private key / optional certificate| WSL[Ephemeral WSL staging]
     WSL -->|SSH custom port| VM[Worker admin boundary]
-    WSL -->|Civitai token file path| Ansible[Ansible tasks]
+    WSL -->|Model token file paths| Ansible[Ansible tasks]
     Ansible -->|Temporary Bearer header| Sources[Model source]
     Sources --> Data[/data artifacts]
     Internet[Internet] -->|80/443 only| Caddy[Caddy boundary]
@@ -85,9 +85,9 @@ key through an independent channel or prepopulate the expected key.
 The VM disables password authentication and provisions the supplied public key
 for the administrator account.
 
-## Civitai token path
+## Model token path
 
-The token lifecycle is:
+The Civitai and Hugging Face tokens follow the same lifecycle:
 
 1. entered or supplied as a PowerShell `SecureString`;
 2. converted to plaintext only long enough to pipe into WSL under `umask 077`;
@@ -167,7 +167,9 @@ second unit definition.
 Rolling inputs are a deliberate operational tradeoff and prevent fully
 reproducible rebuilds. Update every third-party Git revision only after
 reviewing the exact new commit. Imago's Python dependencies are locked by the
-application (`app/uv.lock`).
+application (`app/uv.lock`), and its installer enforces the `uv` version that
+`[tool.uv] required-version` in `app/pyproject.toml` pins, bootstrapping it
+from a checksum-verified Astral installer when needed.
 
 ## Deployment profiles
 
@@ -204,7 +206,8 @@ Before production deployment:
 - [ ] Private key and optional certificate are outside the repository and
       access-controlled.
 - [ ] First-use SSH host key is independently verified where required.
-- [ ] Civitai token has least necessary scope and rotation plan.
+- [ ] Civitai and Hugging Face tokens have least necessary scope and a
+      rotation plan.
 - [ ] Azure deployer permissions are appropriate.
 - [ ] VM managed identity has no unintended role assignments.
 - [ ] Port 22 and the Imago ports remain closed at subnet and NIC scopes.
@@ -222,7 +225,7 @@ Before production deployment:
 If credential exposure is suspected:
 
 1. stop the current provisioning run;
-2. rotate/revoke the Civitai token or SSH credential;
+2. rotate/revoke the Civitai or Hugging Face token or SSH credential;
 3. remove temporary WSL paths and guest header files;
 4. inspect shell/process history and Ansible logs for accidental disclosure;
 5. replace authorized SSH keys or the VM if trust is uncertain; and

@@ -59,9 +59,10 @@ volume:
 - `/data/imago/runtime/source`; and
 - the Imago installation under `/data/imago`.
 
-RAID configuration precedes every data-consuming task. Model downloads and
-Imago explicitly require the mount. This prevents a missing array from silently
-filling the OS disk.
+RAID configuration precedes every data-consuming task, and the Imago task
+explicitly requires the mount. This prevents a missing array from silently
+filling the OS disk. Model downloads rely on that ordering, so a run limited to
+the `models` tag assumes `/data` is already mounted.
 
 The four Azure data disks use `deleteOption: Detach`, so replacing the VM does
 not automatically delete their data. The OS disk and NIC are replaceable.
@@ -126,8 +127,9 @@ enabled, but the operator owns its configuration and it cannot start without
 
 ### Keep secrets ephemeral
 
-The deployment accepts the Civitai token as a PowerShell `SecureString`, stages
-it in a mode-0600 WSL temporary directory, references only its path from the
+The deployment accepts the Civitai and Hugging Face tokens as PowerShell
+`SecureString`s, stages them in a mode-0600 WSL temporary directory,
+references only their paths from the
 ephemeral inventory, creates short-lived guest header files with `no_log`, and
 removes both controller and guest temporary material.
 

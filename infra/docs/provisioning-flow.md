@@ -15,7 +15,7 @@ flowchart TD
     CreateFlags --> ARM[Deploy Bicep]
     UpdateFlags --> ARM
     ARM --> Outputs[Read public IP and SSH port]
-    Outputs --> Stage[Stage ephemeral key, certificate, token, and inventory]
+    Outputs --> Stage[Stage ephemeral key, certificate, tokens, and inventory]
     Stage --> Play[Run ansible/worker.yml]
     Play --> Verify[Verify services and listeners]
     Verify --> Cleanup[Remove temporary controller material]
@@ -26,7 +26,7 @@ not run a partial guest play without RAID.
 
 ## Controller preflight
 
-`infra/deploy.ps1` validates:
+`infra/azure/deploy.ps1` validates:
 
 - subscription GUID, resource group, region, VM name, and VM size;
 - Spot or Regular priority;
@@ -36,7 +36,9 @@ not run a partial guest play without RAID.
 - an IPv4 CIDR for SSH exposure;
 - matching private key when guest configuration is enabled;
 - optional OpenSSH certificate path;
-- non-empty Civitai `SecureString` unless model downloads are skipped;
+- non-empty Civitai `SecureString` unless model downloads are skipped, and a
+  non-empty Hugging Face `SecureString` unless model downloads or Hugging
+  Face models are skipped (both are prompted for when absent);
 - WSL availability; and
 - `ansible-playbook` or fallback `uvx` availability inside WSL.
 
@@ -60,8 +62,8 @@ parameter file carries the public key and deployment settings, then is deleted
 in a `finally` block.
 
 The Bicep deployment creates or reconciles network, public IP, four disks, NIC,
-and VM. It outputs the public IP, admin username, VM identity principal ID,
-priority, disk settings, LUN list, and SSH port. The wrapper refuses an output
+and VM. It outputs the VM ID and name, public IP, admin username, VM identity
+principal ID, priority, data and OS disk settings, LUN list, and SSH port. The wrapper refuses an output
 port other than the requested `SshPort`.
 
 ## First boot
@@ -80,7 +82,8 @@ The wrapper creates a WSL temporary directory and stages:
 
 - SSH private key as mode 0600;
 - optional SSH certificate as mode 0644; and
-- optional Civitai token using `umask 077`.
+- the Civitai and Hugging Face tokens, when model downloads need them, using
+  `umask 077`.
 
 The ephemeral inventory contains paths to these files, not secret values. SSH
 uses `StrictHostKeyChecking=accept-new` and a repository-local ignored
@@ -174,8 +177,10 @@ unit, and enables it. It does not create a Caddyfile or start/restart the unit.
 Skipped only when `model_downloads_enabled` is false. The task validates the
 reference-worker manifest schema, rejects duplicate destinations, and checks paths,
 sizes, hashes, authentication values, and the protected controller token file.
-Each asset is revalidated, resumed through `.part`, checked, and atomically
-published under `/data/ComfyUI/models`. Versioned LoRA collection sidecars are
+An installed asset whose size and mtime match its root-owned verification
+record is kept without hashing; any other asset is hashed, resumed through
+`.part` when invalid or missing, checked, and atomically published under
+`/data/ComfyUI/models`, and its record is rewritten. Versioned LoRA collection sidecars are
 copied only after every requested weight has passed verification, making first
 deployment and later repair runs use the same catalog. See
 [Manifests](manifests.md).
@@ -184,7 +189,8 @@ deployment and later repair runs use the same catalog. See
 
 Requires `/data`, updates the persistent monorepo checkout without
 force reset, verifies `HEAD == origin/HEAD`, invokes the application installer
-with `IMAGO_SERVICE_USER` set to the administrator account,
+with `IMAGO_SERVICE_USER` set to the administrator account, copies the LoRA
+`.imago-evaluation.json` contracts from the checkout into the model root,
 and requires `imago.service` to be enabled and active.
 
 This is the final imported task by contract.

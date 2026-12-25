@@ -114,9 +114,10 @@ and filesystem at their previous size; use a separately reviewed grow
 procedure instead. Existing workers must also retain the exact four managed
 disk identities, LUNs, sizes, and SKUs expected by the template; deployment
 stops before ARM reconciliation if any attachment has drifted.
-The Civitai token is accepted as a PowerShell `SecureString`, written only to a
+The Civitai and Hugging Face tokens are accepted as PowerShell `SecureString`
+values, each written only to a
 mode-0600 temporary WSL file, referenced by path from the ephemeral Ansible
-inventory, and removed with the staged SSH credentials. It is never stored in
+inventory, and removed with the staged SSH credentials. Neither is stored in
 this repository or placed in a download URL. Use `-SkipModelDownloads` only
 when an asset-free guest setup is intentional.
 
@@ -161,7 +162,8 @@ reach both), then rerun without `-SkipModelDownloads` to verify all assets
 against the manifest.
 
 Install Ansible or `uv` in WSL before running the deployment. When only `uv`
-is present, the script runs `ansible-core` ephemerally through `uvx`. To install
+is present, the script runs `ansible-core` 2.21.7, the release CI validates
+the playbook with, ephemerally through `uvx`. To install
 Ansible persistently on Ubuntu:
 
 ```bash
@@ -207,13 +209,14 @@ The playbook also installs:
   unprivileged `caddy` account with state under `/var/lib/caddy`. Ansible does
   not create, validate, or start `/etc/caddy/Caddyfile`; that configuration is
   intentionally owned by the operator.
-- 230 pinned model and LoRA assets plus 19 versioned catalog sidecars
-  under `/data/ComfyUI/models`. The 46 model assets cover the Krea 2, MOSS,
+- 237 pinned model and LoRA assets plus 19 versioned catalog sidecars
+  under `/data/ComfyUI/models`. The 53 model assets cover the Krea 2, MOSS,
   Z-Image, Qwen Image 2.1, and Ideogram 4.6 checkpoints with their text
   encoders and VAEs, the MOSS DMD and Ideogram Magic Prompt adapters, depth
-  control and preprocessing, the image upscalers, and the SeedVR2 files. The 184 LoRAs are organized by model family (`loras/krea2/`,
+  control and preprocessing, the face/hand/person detector and SAM 2.1
+  segmentation models, the image upscalers, and the SeedVR2 files. The 184 LoRAs are organized by model family (`loras/krea2/`,
   `loras/moss_image/`) plus the internal adapters under `loras/_internal/`.
-  Together the binary assets require 223,171,340,107 bytes (about 207.8 GiB),
+  Together the binary assets require 223,509,907,932 bytes (about 208.2 GiB),
   excluding temporary and application files. Imago reads this directory as
   its model root; the application owns its own Python environment.
 
@@ -226,7 +229,7 @@ again only when its size or mtime no longer matches that record. Existing
 final files are retained until a verified replacement is ready, and secrets
 are suppressed from Ansible output. Sixty-three assets
 require Civitai authentication, 15 require Hugging Face authentication, and
-the remaining 152 are public downloads pinned to exact upstream releases.
+the remaining 159 are public downloads pinned to exact upstream releases.
 
 On the first CUDA installation, Ansible reboots the VM and reconnects before
 verifying `nvidia-smi`. `nvidia_manage_reboot` defaults to `true`. Set it to
@@ -237,7 +240,7 @@ models, and Imago.
 
 Copy `ansible/inventory.example.yml` to the ignored `ansible/inventory.yml`,
 update the connection values, and create the referenced controller-side
-Civitai token file with mode 0600. Then run from WSL or another Linux
+Civitai and Hugging Face token files with mode 0600. Then run from WSL or another Linux
 environment with Ansible installed:
 
 ```bash
@@ -302,7 +305,7 @@ it prints environment values to logs.
 
 Guest automation runs in this order:
 
-1. Create the worker VM and attach data disks with `infra/deploy.ps1`.
+1. Create the worker VM and attach data disks with `infra/azure/deploy.ps1`.
 2. Connect with Ansible over SSH.
 3. Install system/build dependencies, including GitHub CLI, and the NVIDIA
   CUDA stack; reboot once when the driver is first installed.

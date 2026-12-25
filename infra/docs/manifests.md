@@ -4,7 +4,10 @@ Worker provisioning keeps large binaries out of Git and keeps the asset
 inventory separate from task logic. One versioned YAML manifest,
 [`models.yml`](../models.yml), is loaded by `ansible/worker.yml`. Imago also
 reads its `model_bundles` and asset entries to build the packaged bundle
-catalog.
+catalog, and `cd app && .venv/bin/python tools/install_bundle.py --bundle <id>`
+installs one bundle's pinned Hugging Face components outside Ansible. That
+tool resumes partial downloads in `.imago-download/` under the model root and
+publishes each verified file with a same-filesystem rename.
 
 Manifest version changes require corresponding validation and installer changes
 before the version is accepted.
@@ -13,11 +16,19 @@ before the version is accepted.
 
 ### Schema
 
-The supported base format is version 1 with separate model, LoRA, and LoRA
-catalog file lists:
+The supported base format is version 1 with a bundle catalog and separate
+model, LoRA, and LoRA catalog file lists:
 
 ```yaml
 model_manifest_version: 1
+model_bundles:
+  - id: bundle-id
+    model: family/file.safetensors
+    backend: backend_id
+    family: family_id
+    components:
+      - {role: dit, asset: diffusion_models/family/file.safetensors}
+      - {role: vae, asset: vae/file.safetensors}
 model_assets:
   - name: Human-readable asset
     source: huggingface
@@ -48,18 +59,27 @@ Every asset requires:
 `source`, Civitai model-version ID, and Civitai file ID are descriptive and
 review aids; integrity enforcement depends on URL, size, and SHA-256.
 
-The pinned inventory contains 46 model assets and 184 LoRAs. Together they
-require 223,171,340,107 bytes (about 207.8 GiB), excluding `.part` files,
+Every bundle requires a lowercase hyphenated `id`, a non-empty `model`, a
+`backend` and `family` of lowercase letters, digits, and underscores, and
+exactly one `dit` component. Bundle `model` values are unique. Each component
+`asset` must name an asset destination, or a directory that contains asset
+destinations. After changing the manifest, regenerate the packaged bundle
+catalog with `cd app && .venv/bin/python -m imago.bundles --write`.
+
+The pinned inventory contains 53 model assets and 184 LoRAs. Together they
+require 223,509,907,932 bytes (about 208.2 GiB), excluding `.part` files,
 caches, and application output. Destinations are relative to the Imago model
 root, `/data/ComfyUI/models`.
 
 LoRA catalog files are small, versioned deployment assets. Their source and
 destination must remain relative, traversal-free paths under `lora-catalog/`
-and `loras/`, respectively. The five installed catalogs cover GirlsLike
-characters, human controls, image controls, independent characters, and
-styles. Provisioning installs them only after all binary assets have passed
-size and SHA-256 verification, so Imago never observes a new collection that
-points at incomplete first-deploy downloads.
+and `loras/`, respectively. The seven installed catalogs cover Krea 2
+GirlsLike characters, human controls, image controls, independent characters,
+and styles, plus MOSS human controls and styles. Provisioning installs them
+only after all binary assets have passed size and SHA-256 verification, so
+Imago never observes a new collection that points at incomplete first-deploy
+downloads. The `.imago-evaluation.json` contracts are copied from the updated
+Imago checkout after the application installer runs.
 
 ### Authentication contract
 
@@ -79,11 +99,12 @@ on the worker with `no_log: true` and removes it in an `always` block.
 ```mermaid
 flowchart TD
     Manifest[Validated manifest entry] --> Existing{Final file exists?}
-    Existing -->|Yes| VerifyFinal[Check exact size and SHA-256]
-    VerifyFinal -->|Valid| Keep[Retain final file]
-    VerifyFinal -->|Invalid| Remove[Remove invalid final file]
+    Existing -->|Yes| Record{Size and mtime match its record?}
+    Record -->|Yes| Keep[Retain final file]
+    Record -->|No| VerifyFinal[Check exact size and SHA-256]
+    VerifyFinal -->|Valid| Keep
+    VerifyFinal -->|Invalid| Partial
     Existing -->|No| Partial[Inspect .part]
-    Remove --> Partial
     Partial --> Oversize{Partial larger than expected?}
     Oversize -->|Yes| Drop[Delete partial]
     Oversize -->|No| Space[Calculate remaining bytes]
@@ -93,7 +114,14 @@ flowchart TD
     Download --> VerifyPart[Check exact size and SHA-256]
     VerifyPart --> Publish[Atomic mv to final path]
     Publish --> Mode[Set owner/group and mode 0644]
+    Mode --> Write[Write verification record]
 ```
+
+An invalid final file stays in place until the verified replacement is moved
+over it. After a file verifies, Ansible writes a root-owned record,
+`/var/lib/imago-provisioning/verified-models/<destination>.sha256`, holding
+its SHA-256, size, and mtime. A later run trusts a final file whose size and
+mtime still match that record and hashes it again otherwise.
 
 Download behavior includes redirects, connection timeout, five curl retries,
 retry-all-errors, 10-second retry delay, and Ansible-level retry around the
@@ -123,7 +151,9 @@ way to claim a production worker is complete.
    SHA-256 independently.
 4. Choose a destination under the model category directory Imago expects
    (see `app/backend/imago/model_layout.py`).
-5. Add the manifest entry without credentials in URL or Git.
+5. Add the manifest entry without credentials in URL or Git, add it to its
+   bundle's `components` when a bundle uses it, and regenerate the packaged
+   bundle catalog.
 6. Update expected entries/counts and total storage documentation.
 7. Test a fresh download and an interrupted `.part` resume.
 8. Test existing-valid reuse and existing-invalid replacement.
@@ -152,5 +182,6 @@ size, and hash together when the artifact version changes.
 3. Destination paths cannot escape their intended roots.
 4. Model final paths contain only verified complete files.
 5. Authenticated URLs do not carry query-string tokens.
-6. Civitai secrets are temporary and suppressed from Ansible logs.
+6. Civitai and Hugging Face tokens are temporary and suppressed from Ansible
+   logs.
 7. Contract tests enumerate the expected current assets.

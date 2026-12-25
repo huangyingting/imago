@@ -61,7 +61,7 @@ normal in-place updates to those properties.
 
 ### Deployment controller
 
-`infra/deploy.ps1` is the operational bridge:
+`infra/azure/deploy.ps1` is the operational bridge:
 
 - validates parameters and SSH key material;
 - converts RFC4716 public keys to OpenSSH in memory;
@@ -69,10 +69,11 @@ normal in-place updates to those properties.
 - determines whether the VM already exists;
 - writes a temporary ARM parameter file;
 - deploys Bicep and reads output public IP/SSH port;
-- stages private key, optional SSH certificate, and Civitai token in a WSL
-  temporary directory;
+- stages private key, optional SSH certificate, and the Civitai and Hugging
+  Face tokens in a WSL temporary directory;
 - writes an ephemeral JSON Ansible inventory;
-- runs `ansible-playbook`, or `uvx --from ansible-core ansible-playbook`; and
+- runs `ansible-playbook`, or `uvx --from ansible-core==2.21.7
+  ansible-playbook`; and
 - removes temporary Windows and WSL files in `finally` paths.
 
 The controller rejects an existing VM unless all four attachments have the
@@ -104,7 +105,12 @@ tasks are not reused as independent roles.
 ├── usr/
 │   ├── bin/caddy                    # verified custom Caddy binary
 │   └── local/go                     # pinned Go toolchain
-├── var/lib/caddy/                   # unprivileged Caddy state
+├── var/
+│   ├── cache/imago/inductor/        # Imago compile cache (installer-owned)
+│   ├── lib/caddy/                   # unprivileged Caddy state
+│   ├── lib/imago-deploy/            # installer journal and rollback snapshot
+│   └── lib/imago-provisioning/
+│       └── verified-models/         # root-owned model verification records
 └── data/                            # ext4 on /dev/md/imago-data
     ├── ComfyUI/
     │   └── models/                  # Imago model root (models.yml destinations)
@@ -138,8 +144,9 @@ configure TLS, identity, and reverse proxying to loopback Imago.
 ### Imago
 
 The final Ansible task updates `/data/imago/runtime/source` to `origin/HEAD` and invokes
-`app/deploy/install-imago-service.sh` with a pinned `uv` installer
-version. The external installer owns:
+`app/deploy/install-imago-service.sh`, which installs the `uv` version pinned
+by `[tool.uv] required-version` in `app/pyproject.toml`. The external
+installer owns:
 
 - `/data/imago` application installation;
 - `/data/ComfyUI/models` integration;
@@ -164,7 +171,7 @@ not reproduce its service definition.
 | Caddy/xcaddy/security | Pinned versions, built and verified |
 | Models/LoRA | Immutable/revisioned URL where available, exact size and SHA-256 |
 | Imago source | Rolling remote default branch, no force reset |
-| Imago `uv` | Version passed to application installer |
+| Imago `uv` | `required-version` in `app/pyproject.toml`, enforced by the application installer |
 
 This hybrid model should be visible in change reviews: not every successful
 rerun produces an identical machine.
@@ -195,8 +202,8 @@ roles they actually require through separately reviewed infrastructure.
 GitHub CLI and Copilot authentication are interactive and per-user. The
 playbook installs clients but stores no GitHub token.
 
-Civitai authentication exists only for model acquisition and travels through
-an ephemeral controller file and ephemeral guest header file.
+Civitai and Hugging Face authentication exist only for model acquisition and
+travel through ephemeral controller files and ephemeral guest header files.
 
 ## Integration with monitoring
 
