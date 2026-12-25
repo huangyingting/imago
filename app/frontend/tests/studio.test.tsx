@@ -1012,16 +1012,20 @@ describe("studio shell", () => {
     expect(html).not.toContain('aria-current="page">Queue');
   });
 
-  it("keeps navigation, health, and the queue handle in one top bar", () => {
+  it("places primary navigation in the left rail and keeps health and queue in the top bar", () => {
     window.history.replaceState(null, "", "#studio");
 
     const html = renderToString(<App />);
 
+    const rail = html.slice(
+      html.indexOf('class="app-rail"'),
+      html.indexOf("</aside>"),
+    );
     const bar = html.slice(
       html.indexOf('class="topbar"'),
       html.indexOf("</header>"),
     );
-    expect(bar).toContain('class="topnav"');
+    expect(rail).toContain('class="topnav"');
     expect(bar).toContain('aria-label="Service status"');
     expect(bar).toContain("Show the job queue");
   });
@@ -1201,7 +1205,55 @@ describe("studio shell", () => {
       await Promise.resolve();
     });
 
-    expect(images).toHaveBeenCalledTimes(3);
+    const galleryCalls = images.mock.calls.filter(
+      (call) => call[3]?.origin !== "job",
+    );
+    expect(galleryCalls).toHaveLength(3);
+    harness.unmount();
+  });
+
+  it("shows live rendering cards and starter prompts inside the Studio creation feed", async () => {
+    window.history.replaceState(null, "", "#studio");
+    vi.spyOn(api, "images").mockResolvedValue({
+      images: [],
+      next_cursor: null,
+      total: 0,
+      favorites: 0,
+      max_bulk_ids: 500,
+    });
+    const harness = await mount();
+
+    // Empty creation feed offers starter prompts that populate the prompt dock.
+    const starter = harness.container.querySelector<HTMLButtonElement>(
+      ".creation-feed__starter",
+    );
+    expect(starter).not.toBeNull();
+    await harness.act(() => starter?.click());
+    const prompt = harness.container.querySelector<HTMLTextAreaElement>("#prompt");
+    expect(prompt?.value.trim().length).toBeGreaterThan(10);
+
+    // Active jobs emitted over SSE appear immediately as live cards in the feed.
+    await harness.act(async () => {
+      SilentEventSource.instances[0]?.emit("jobs", {
+        event: "running",
+        job: {
+          id: "live-1",
+          state: "running",
+          attempts: 1,
+          created_at: "2026-01-01T00:00:00Z",
+          started_at: "2026-01-01T00:00:01Z",
+          finished_at: null,
+          request: { prompt: "Neon rain alley" },
+          result: null,
+          error: null,
+          url: "/v1/jobs/live-1",
+        },
+        counts: { ...COUNTS, running: 1 },
+      });
+      await Promise.resolve();
+    });
+    const liveCard = harness.container.querySelector(".creation-feed__live-card");
+    expect(liveCard?.textContent).toContain("Neon rain alley");
     harness.unmount();
   });
 

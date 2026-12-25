@@ -630,6 +630,14 @@ export default function App() {
           onDraftFlush={flushStudioDraft}
           status={status}
           statusError={statusError}
+          acceptedJobs={acceptedJobs}
+          galleryUpdate={galleryUpdate}
+          feedEnabled
+          onOpenQueue={() => setQueueOpen(true)}
+          onOpenGallery={handleOpenGallery}
+          onRemix={handleRemix}
+          onOpenChatEdit={(imageId) => handleOpenChatEdit({ imageId })}
+          onSendToWorkflow={handleSendToWorkflow}
           remix={studioRemix}
           onRemixHandled={handleRemixHandled}
           onAccepted={handleAccepted}

@@ -1119,6 +1119,18 @@ const EN_US = {
   "Retried from #{index}": "Retried from #{index}",
   "Could not retry turn": "Could not retry turn",
   "Depth {depth}": "Depth {depth}",
+  "Recent creations": "Recent creations",
+  "Recent": "Recent",
+  "Start creating": "Start creating",
+  "Type a prompt below to generate your first image. New renders appear here live.":
+    "Type a prompt below to generate your first image. New renders appear here live.",
+  "Try an idea": "Try an idea",
+  "Editorial portrait in soft window light, 85mm film grain":
+    "Editorial portrait in soft window light, 85mm film grain",
+  "Minimalist concrete pavilion at dusk, warm interior glow":
+    "Minimalist concrete pavilion at dusk, warm interior glow",
+  "Macro glass perfume bottle on dark volcanic stone, studio rim light":
+    "Macro glass perfume bottle on dark volcanic stone, studio rim light",
 } as const;
 
 export type MessageKey = keyof typeof EN_US;
@@ -2198,6 +2210,18 @@ const ZH_CN: Record<MessageKey, string> = {
   "Retried from #{index}": "重试自第 {index} 轮",
   "Could not retry turn": "重试该轮失败",
   "Depth {depth}": "第 {depth} 层",
+  "Recent creations": "最近创作",
+  "Recent": "最近",
+  "Start creating": "开始创作",
+  "Type a prompt below to generate your first image. New renders appear here live.":
+    "在下方输入提示词生成你的第一张画面，新渲染结果将实时出现在这里。",
+  "Try an idea": "试试灵感示例",
+  "Editorial portrait in soft window light, 85mm film grain":
+    "柔和窗光下的杂志感人像，85mm 胶片颗粒质感",
+  "Minimalist concrete pavilion at dusk, warm interior glow":
+    "黄昏时的极简清水混凝土建筑，室内透出温暖灯光",
+  "Macro glass perfume bottle on dark volcanic stone, studio rim light":
+    "深色火山石上的微距玻璃香水瓶，影棚轮廓光质感",
 };
 
 const MESSAGES: Record<Locale, Record<MessageKey, string>> = {

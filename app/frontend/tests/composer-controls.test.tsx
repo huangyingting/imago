@@ -2947,35 +2947,56 @@ describe("Composer layout", () => {
     const harness = await mount(DEFAULTS, false);
     const composer = harness.container.querySelector(".composer");
     const canvas = harness.container.querySelector(".composer__canvas");
+    const dock = harness.container.querySelector(".composer__dock");
     const recipe = harness.container.querySelector(".recipe-bar");
     const recipePicker = harness.container.querySelector(".recipe-bar__picker");
     const recipeSelect = harness.container.querySelector("#generation-recipe");
     const recipeMenu = harness.container.querySelector(".recipe-actions-menu");
     const prompt = harness.container.querySelector("#prompt");
     const action = harness.container.querySelector(".composer__footer");
+    const quickPills = harness.container.querySelector(".composer__quick-pills");
     const primaryActions = harness.container.querySelector(
       ".composer__primary-actions",
     );
     const describe = harness.container.querySelector(".button--describe");
+    const inspectorToggle = harness.container.querySelector<HTMLButtonElement>(
+      "#inspector-toggle",
+    );
     const generate = harness.container.querySelector(".button--generate");
 
     expect([...(composer?.children ?? [])].map((node) => node.className)).toEqual([
       "composer__canvas",
       "composer__rail",
     ]);
+    expect(composer?.getAttribute("data-inspector-open")).toBe("false");
     expect(recipe?.parentElement).toBe(canvas);
     expect(canvas?.firstElementChild).toBe(recipe);
     expect(recipePicker?.contains(recipeSelect)).toBe(true);
     expect(recipeMenu?.parentElement).toBe(recipePicker);
-    expect(action?.parentElement).toBe(canvas);
+    expect(dock?.parentElement).toBe(canvas);
+    expect(action?.parentElement).toBe(dock);
     expect(action?.previousElementSibling).toBe(prompt?.closest(".field"));
     expect(primaryActions?.parentElement).toBe(
       harness.container.querySelector(".composer__submit"),
     );
-    expect(primaryActions?.contains(describe)).toBe(true);
+    expect(quickPills?.contains(describe)).toBe(true);
     expect(describe?.getAttribute("type")).toBe("button");
+    expect(primaryActions?.contains(inspectorToggle)).toBe(true);
+    expect(inspectorToggle?.getAttribute("aria-expanded")).toBe("false");
     expect(action?.contains(generate)).toBe(true);
     expect(generate?.getAttribute("type")).toBe("submit");
+
+    // Toggling Parameters expands and collapses the right inspector drawer.
+    await harness.act(() => inspectorToggle?.click());
+    expect(composer?.getAttribute("data-inspector-open")).toBe("true");
+    expect(inspectorToggle?.getAttribute("aria-expanded")).toBe("true");
+    await harness.act(() =>
+      harness.container
+        .querySelector<HTMLButtonElement>(".inspector-heading__close")
+        ?.click(),
+    );
+    expect(composer?.getAttribute("data-inspector-open")).toBe("false");
+
     expect(harness.container.querySelector(".run-summary")).toBeNull();
     expect(harness.container.querySelector(".composer__defaults-note")).toBeNull();
     expect(harness.container.querySelector(".studio-heading")).toBeNull();

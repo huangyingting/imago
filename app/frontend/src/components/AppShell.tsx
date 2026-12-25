@@ -38,9 +38,14 @@ const NAVIGATION: NavigationItem[] = [
   { id: "compare", label: "Compare settings", icon: GitCompareArrows },
 ];
 
-function Brand() {
+function Brand({ onNavigate }: { onNavigate: (view: ViewId) => void }) {
   return (
-    <div className="brand" aria-label="Imago Studio">
+    <button
+      type="button"
+      className="brand"
+      aria-label="Imago Studio"
+      onClick={() => onNavigate("studio")}
+    >
       <span className="brand__mark" aria-hidden="true">
         <svg width="22" height="22" viewBox="0 0 24 24" role="presentation">
           <path
@@ -54,7 +59,7 @@ function Brand() {
         <strong>Imago</strong>
         <span>Studio</span>
       </span>
-    </div>
+    </button>
   );
 }
 
@@ -76,7 +81,7 @@ function Navigation({
             onClick={() => onNavigate(item.id)}
             aria-current={active ? "page" : undefined}
           >
-            <Icon size={16} aria-hidden={true} />
+            <Icon size={18} aria-hidden={true} />
             <span>{t(item.label)}</span>
           </button>
         );
@@ -98,7 +103,7 @@ function ThemeToggle({
       ? t("Switch to dark theme")
       : t("Switch to light theme");
   return (
-    <Tooltip label={label} placement="bottom">
+    <Tooltip label={label} placement="right">
       <button
         type="button"
         className="theme-toggle"
@@ -161,6 +166,7 @@ export function AppShell({
 }: AppShellProps) {
   const { theme, toggleTheme } = useTheme();
   const { t } = useI18n();
+  const activeItem = NAVIGATION.find((item) => item.id === view) ?? NAVIGATION[0];
 
   return (
     <div className={`app-shell app-shell--${view}`}>
@@ -168,27 +174,35 @@ export function AppShell({
         {t("Skip to content")}
       </a>
 
-      {/* Navigation, service health, and the queue handle share one bar so
-          the workspace below is nothing but canvas. */}
-      <header className="topbar">
-        <div className="topbar__inner">
-          <Brand />
-          <Navigation view={view} onNavigate={onNavigate} />
-          {status}
+      <aside className="app-rail" aria-label={t("Primary")}>
+        <Brand onNavigate={onNavigate} />
+        <Navigation view={view} onNavigate={onNavigate} />
+        <div className="app-rail__utility">
           <LanguageSwitch />
           <ThemeToggle theme={theme} onToggle={toggleTheme} />
         </div>
-      </header>
+      </aside>
 
-      <main
-        id="main-content"
-        className={`main-content main-content--${view}`}
-        tabIndex={-1}
-      >
-        <div className="view-swap" key={view}>
-          {children}
-        </div>
-      </main>
+      <div className="app-shell__stage">
+        <header className="topbar">
+          <div className="topbar__inner">
+            <div className="topbar__identity">
+              <span className="topbar__view-title">{t(activeItem.label)}</span>
+            </div>
+            {status}
+          </div>
+        </header>
+
+        <main
+          id="main-content"
+          className={`main-content main-content--${view}`}
+          tabIndex={-1}
+        >
+          <div className="view-swap" key={view}>
+            {children}
+          </div>
+        </main>
+      </div>
 
       {overlay}
     </div>
