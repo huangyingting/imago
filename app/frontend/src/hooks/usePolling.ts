@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
+import { isAbortError } from "../lib/api";
+
 interface PollingOptions<T> {
   load: (signal: AbortSignal) => Promise<T>;
   intervalMs: number;
@@ -14,9 +16,6 @@ interface PollingResult<T> {
   refresh: () => void;
 }
 
-function isAbortError(error: unknown): boolean {
-  return error instanceof DOMException && error.name === "AbortError";
-}
 
 export function usePolling<T>({
   load,

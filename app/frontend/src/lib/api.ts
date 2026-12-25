@@ -1041,3 +1041,8 @@ export const api = {
     });
   },
 };
+
+/** True for the rejection of a request whose AbortSignal fired. */
+export function isAbortError(error: unknown): boolean {
+  return error instanceof DOMException && error.name === "AbortError";
+}

@@ -34,7 +34,7 @@ import { useGallerySelection } from "../hooks/useGallerySelection";
 import { useGalleryWindow } from "../hooks/useGalleryWindow";
 import { useJustifiedGalleryWindow } from "../hooks/useJustifiedGalleryWindow";
 import { type MessageKey, useI18n } from "../i18n";
-import { ApiError, api, errorMessage } from "../lib/api";
+import { ApiError, api, errorMessage, isAbortError } from "../lib/api";
 import type { GenerationRemix } from "../lib/generation";
 import {
   previewSource,
@@ -251,6 +251,7 @@ function GalleryViewComponent({
     visibleImages,
     density,
     active && aspectMode === "natural",
+    windowReplacement,
   );
   const [query, setQuery] = useState(() => routeParams?.q ?? "");
   const searchRef = useRef<HTMLInputElement>(null);
@@ -382,6 +383,10 @@ function GalleryViewComponent({
       onUpdateRouteParamsRef.current({ img: null }, { replace: true });
     }
   }, [setSelectedImageState]);
+  const selectImageRecord = useCallback(
+    (image: ImageRecord) => selectImage(image.id),
+    [selectImage],
+  );
 
   const routeImg = routeParams?.img ?? null;
   const prevRouteImgRef = useRef<string | null>(routeImg);
@@ -758,10 +763,7 @@ function GalleryViewComponent({
         if (controller.signal.aborted || controllerRef.current !== controller) {
           return false;
         }
-        if (
-          !(nextError instanceof DOMException) ||
-          nextError.name !== "AbortError"
-        ) {
+        if (!isAbortError(nextError)) {
           setError(nextError);
         }
         return false;
@@ -901,7 +903,7 @@ function GalleryViewComponent({
         onFocusHandled?.(focus.token);
       })
       .catch((cause: unknown) => {
-        if (cause instanceof DOMException && cause.name === "AbortError") {
+        if (isAbortError(cause)) {
           return;
         }
         handledFocusRef.current = focus.token;
@@ -1435,7 +1437,7 @@ function GalleryViewComponent({
               role="list"
               aria-label={t("Image gallery")}
               aria-describedby="gallery-keyboard-help"
-              aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight Home End Delete"
+              aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight PageUp PageDown Home End Delete"
               onKeyDown={handleGridKeyDown}
             >
               {justifiedWindowing.topSpace > 0 && (
@@ -1616,7 +1618,7 @@ function GalleryViewComponent({
         <ImageDetailDrawer
           image={selected}
           items={visibleImages}
-          onSelectImage={(item) => selectImage(item.id)}
+          onSelectImage={selectImageRecord}
           onClose={() => {
             setKeyboardDeleteId(null);
             selectImage(null);

@@ -1,12 +1,20 @@
 import {
-  type KeyboardEvent,
   useCallback,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
 
-interface Item { id: string }
+import {
+  type GalleryAnchor,
+  type GalleryItem as Item,
+  type GalleryNavigation,
+  OVERSCAN_ROWS,
+  survivingAnchor,
+  useGalleryViewport,
+} from "./useGalleryViewport";
+
 interface Geometry {
   columns: number;
   stride: number;
@@ -15,14 +23,10 @@ interface Geometry {
   first: number;
   last: number;
 }
-interface Anchor {
-  id: string;
-  index: number;
+interface Anchor extends GalleryAnchor {
   offset: number;
   scroll: number;
   top: number;
-  items: readonly Item[];
-  replacement: number;
 }
 
 function breakPadding(count: number, columns: number, breakAfter: number) {
@@ -80,23 +84,7 @@ function captureAnchor(
   } : null;
 }
 
-function survivingAnchor(anchor: Anchor, items: readonly Item[], replacement: number) {
-  const loaded = new Set(items.map((item) => item.id));
-  if (loaded.has(anchor.id)) return anchor.id;
-  if (replacement !== anchor.replacement) return undefined;
-  // Local deletion/unsaving retains list continuity, unlike a replaced page.
-  for (let distance = 1; distance < anchor.items.length; distance++) {
-    for (const index of [anchor.index + distance, anchor.index - distance]) {
-      const item = anchor.items[index];
-      if (item && loaded.has(item.id)) return item.id;
-    }
-  }
-  return undefined;
-}
-
-const OVERSCAN_ROWS = 3;
-
-export function galleryRowWindow(
+function galleryRowWindow(
   count: number,
   columns: number,
   stride: number,
@@ -137,10 +125,6 @@ export function useGalleryWindow(
     geometry: Geometry;
     scroll: number;
     preferredId?: string;
-  } | null>(null);
-  const [focusedId, setFocusedId] = useState<string | null>(null);
-  const [focusRequest, setFocusRequest] = useState<{
-    id: string; favorite: boolean;
   } | null>(null);
 
   const measure = useCallback((restoreAnchor = false) => {
@@ -224,145 +208,50 @@ export function useGalleryWindow(
     if (!restored) measure();
   }, [geometry, grid, measure]);
 
-  useLayoutEffect(() => {
-    if (!grid) return;
-    let frame: number | undefined;
-    const onScroll = () => {
-      if (frame !== undefined) return;
-      frame = window.requestAnimationFrame(() => {
-        frame = undefined;
-        measure();
-      });
+  const navigation = useMemo<GalleryNavigation>(() => {
+    const move = (index: number, rows: number) => {
+      const listed = itemsRef.current;
+      const { columns } = geometryRef.current;
+      const boundary = breakAfterRef.current;
+      const padding = breakPadding(listed.length, columns, boundary);
+      return physicalIndex(
+        visualIndex(index, boundary, padding) + rows * columns,
+        listed.length,
+        boundary,
+        padding,
+        rows < 0 ? -1 : 1,
+      );
     };
-    const onResize = () => measure(true);
-    const onFocus = (event: FocusEvent) => {
-      const target = event.target instanceof Element ? event.target : null;
-      const card = target?.closest<HTMLElement>("[data-gallery-id]");
-      if (card && grid.contains(card)) {
-        setFocusedId(card.dataset.galleryId ?? null);
-      } else if (!target?.closest('[role="dialog"]')) {
-        setFocusedId(null);
-      }
+    const pageRows = () =>
+      Math.max(1, Math.floor(window.innerHeight / geometryRef.current.stride));
+    return {
+      above: (index) => move(index, -1),
+      below: (index) => move(index, 1),
+      pageAbove: (index) => move(index, -pageRows()),
+      pageBelow: (index) => move(index, pageRows()),
     };
-    const observer = typeof ResizeObserver === "undefined"
-      ? null : new ResizeObserver(onResize);
-    observer?.observe(grid);
-    if (grid.parentElement) observer?.observe(grid.parentElement);
-    window.addEventListener("scroll", onScroll, { passive: true });
-    window.addEventListener("resize", onResize);
-    document.addEventListener("focusin", onFocus);
-    return () => {
-      if (frame !== undefined) window.cancelAnimationFrame(frame);
-      observer?.disconnect();
-      window.removeEventListener("scroll", onScroll);
-      window.removeEventListener("resize", onResize);
-      document.removeEventListener("focusin", onFocus);
-    };
-  }, [grid, measure]);
-
-  useLayoutEffect(() => {
-    if (!focusRequest || !grid) return;
-    if (pendingRestoreRef.current) return;
-    const index = items.findIndex((item) => item.id === focusRequest.id);
-    if (index < 0) {
-      setFocusRequest(null);
-      return;
-    }
-    const card = [...grid.querySelectorAll<HTMLElement>("[data-gallery-id]")]
-      .find((node) => node.dataset.galleryId === focusRequest.id);
-    card?.querySelector<HTMLButtonElement>(focusRequest.favorite
-      ? ".gallery-card__favorite" : ".gallery-card__button")
-      ?.focus({ preventScroll: true });
-    const { columns, stride, gap, top } = geometryRef.current;
-    const padding = breakPadding(items.length, columns, breakAfter);
-    const rowTop = top + Math.floor(
-      visualIndex(index, breakAfter, padding) / columns,
-    ) * stride;
-    const rowBottom = rowTop + stride - gap;
-    if (rowTop < window.scrollY || rowBottom > window.scrollY + window.innerHeight) {
-      window.scrollTo({
-        top: rowTop < window.scrollY ? rowTop : rowBottom - window.innerHeight,
-        behavior: "instant",
-      });
-      measure();
-    }
-    setFocusRequest(null);
-  }, [breakAfter, focusRequest, geometry, grid, items, measure]);
-
-  const onKeyDown = useCallback((event: KeyboardEvent<HTMLElement>) => {
-    const target = event.target instanceof Element ? event.target : null;
-    const card = target?.closest<HTMLElement>("[data-gallery-id]");
-    if (!card) return;
-    const listed = itemsRef.current;
-    const index = listed.findIndex((item) => item.id === card.dataset.galleryId);
-    const favorite = target?.classList.contains("gallery-card__favorite") ?? false;
-    let next = index;
-    let nextFavorite = favorite;
-    const { columns, stride } = geometryRef.current;
-    const boundary = breakAfterRef.current;
-    const padding = breakPadding(listed.length, columns, boundary);
-    const pageRows = Math.max(1, Math.floor(window.innerHeight / stride));
-    switch (event.key) {
-      case "ArrowRight": next += 1; break;
-      case "ArrowLeft": next -= 1; break;
-      case "ArrowDown":
-        next = physicalIndex(
-          visualIndex(index, boundary, padding) + columns,
-          listed.length,
-          boundary,
-          padding,
-        );
-        break;
-      case "ArrowUp":
-        next = physicalIndex(
-          visualIndex(index, boundary, padding) - columns,
-          listed.length,
-          boundary,
-          padding,
-          -1,
-        );
-        break;
-      case "PageDown":
-        next = physicalIndex(
-          visualIndex(index, boundary, padding) + pageRows * columns,
-          listed.length,
-          boundary,
-          padding,
-        );
-        break;
-      case "PageUp":
-        next = physicalIndex(
-          visualIndex(index, boundary, padding) - pageRows * columns,
-          listed.length,
-          boundary,
-          padding,
-          -1,
-        );
-        break;
-      case "Home": next = 0; break;
-      case "End": next = listed.length - 1; break;
-      case "Tab":
-        if ((!event.shiftKey && !favorite) || (event.shiftKey && favorite)) return;
-        next += event.shiftKey ? -1 : 1;
-        if (next < 0 || next >= listed.length) return;
-        nextFavorite = event.shiftKey;
-        break;
-      default: return;
-    }
-    event.preventDefault();
-    next = Math.min(listed.length - 1, Math.max(0, next));
-    if (listed[next]) {
-      setFocusedId(listed[next].id);
-      setFocusRequest({ id: listed[next].id, favorite: nextFavorite });
-    }
   }, []);
 
-  const focusImage = useCallback((id: string) => {
-    if (!grid?.isConnected || !itemsRef.current.some((item) => item.id === id)) return false;
-    setFocusedId(id);
-    setFocusRequest({ id, favorite: false });
-    return true;
-  }, [grid]);
+  const rowSpan = useCallback((index: number) => {
+    const { columns, stride, gap, top } = geometryRef.current;
+    const boundary = breakAfterRef.current;
+    const padding = breakPadding(itemsRef.current.length, columns, boundary);
+    const rowTop = top + Math.floor(
+      visualIndex(index, boundary, padding) / columns,
+    ) * stride;
+    return { top: rowTop, bottom: rowTop + stride - gap };
+  }, []);
+
+  const { focusedId, focusRequestId, onKeyDown, focusImage } = useGalleryViewport({
+    container: grid,
+    active: true,
+    items,
+    measure: (resized) => measure(resized),
+    navigation,
+    rowSpan,
+    busy: () => pendingRestoreRef.current !== null,
+    layoutKey: geometry,
+  });
 
   const padding = breakPadding(
     items.length,
@@ -376,7 +265,7 @@ export function useGalleryWindow(
   for (let row = geometry.first; row < Math.min(rowCount, geometry.last); row++) {
     rows.add(row);
   }
-  for (const id of [focusedId, focusRequest?.id]) {
+  for (const id of [focusedId, focusRequestId]) {
     const index = id ? items.findIndex((item) => item.id === id) : -1;
     if (index >= 0) {
       rows.add(Math.floor(

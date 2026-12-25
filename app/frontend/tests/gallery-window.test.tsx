@@ -2,6 +2,7 @@ import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api } from "../src/lib/api";
+import { computeJustifiedLayout } from "../src/lib/justifiedLayout";
 import { STORAGE_KEYS } from "../src/lib/storageKeys";
 import type { NotificationInput } from "../src/hooks/useNotifications";
 import type { ImageRecord } from "../src/types/api";
@@ -507,5 +508,92 @@ describe("gallery row window", () => {
     expect(scroll).toBe(GRID_TOP);
     expect(cards(harness)).toHaveLength(20);
     expect(harness.container.querySelector('[data-gallery-id="400"]')).toBeNull();
+  });
+});
+
+describe("natural (justified) gallery window", () => {
+  // The default "cozy" density targets 236px rows with 6px gaps.
+  const rows = (count: number, first = 0) => computeJustifiedLayout(
+    Array.from({ length: count }, (_, index) => image(index + first)),
+    width,
+    236,
+    6,
+  ).rows;
+  const rowOf = (layout: ReturnType<typeof rows>, id: string) =>
+    layout.find((row) => row.items.some((tile) => tile.item.id === id))!;
+  const focusedId = () =>
+    document.activeElement?.closest<HTMLElement>("[data-gallery-id]")?.dataset.galleryId;
+  const press = async (harness: RenderHarness, key: string) => {
+    await harness.act(async () => {
+      document.activeElement!.dispatchEvent(
+        new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }),
+      );
+    });
+  };
+
+  beforeEach(() => {
+    window.localStorage.setItem(STORAGE_KEYS.galleryAspect, "natural");
+  });
+
+  it("scrolls the focused row into view when the keyboard moves focus", async () => {
+    const harness = await mount();
+    const layout = rows(1000);
+    const first = cards(harness)[0].querySelector<HTMLButtonElement>(".gallery-card__button")!;
+    await harness.act(async () => first.focus());
+    await press(harness, "End");
+    expect(focusedId()).toBe("999");
+    const last = rowOf(layout, "999");
+    expect(scroll).toBeCloseTo(GRID_TOP + last.top + last.height - window.innerHeight);
+    await press(harness, "Home");
+    expect(focusedId()).toBe("0");
+    expect(scroll).toBeCloseTo(GRID_TOP);
+  });
+
+  it("moves keyboard focus by one screen with Page Up and Page Down", async () => {
+    const harness = await mount();
+    const layout = rows(1000);
+    const perRow = layout[0].items.length;
+    const screenRows = layout.filter((row) => row.top <= window.innerHeight).length - 1;
+    const first = cards(harness)[0].querySelector<HTMLButtonElement>(".gallery-card__button")!;
+    await harness.act(async () => first.focus());
+    await press(harness, "PageDown");
+    expect(focusedId()).toBe(String(screenRows * perRow));
+    await press(harness, "PageUp");
+    expect(focusedId()).toBe("0");
+  });
+
+  it("keeps the reader's card in place when new images arrive at the head", async () => {
+    const listed = Array.from({ length: 1000 }, (_, index) => image(index));
+    const load = vi.spyOn(api, "images").mockResolvedValue({
+      images: listed, next_cursor: "999", total: 0, favorites: 0, max_bulk_ids: 500,
+    });
+    let update!: (value: GalleryUpdate) => void;
+    function Probe() {
+      const [value, setValue] = useState(clean);
+      update = setValue;
+      return <GalleryView update={value} onNotify={() => {}} />;
+    }
+    const harness = render(<Probe />);
+    harnesses.push(harness);
+    await harness.act(async () => { await Promise.resolve(); });
+    const before = rowOf(rows(1000), "400");
+    const anchoredScroll = GRID_TOP + before.top + 25;
+    await scrollTo(harness, anchoredScroll);
+    expect(harness.container.querySelector('[data-gallery-id="400"]')).not.toBeNull();
+
+    // One row's worth of new images moves every later card down a row.
+    const fresh = rows(1000)[0].items.length;
+    load.mockResolvedValue({
+      images: [
+        ...Array.from({ length: fresh }, (_, index) => image(index - fresh)),
+        ...listed.slice(0, 450),
+      ],
+      next_cursor: "449", total: 0, favorites: 0, max_bulk_ids: 500,
+    });
+    await harness.act(async () => update({ ...clean, token: 1, pending: true }));
+    const after = rowOf(rows(1000 + fresh, -fresh), "400");
+    expect(after.top).toBeGreaterThan(before.top);
+    expect(scroll).toBeCloseTo(GRID_TOP + after.top + 25);
+    expect(harness.container.querySelector('[data-gallery-id="400"]')).not.toBeNull();
   });
 });

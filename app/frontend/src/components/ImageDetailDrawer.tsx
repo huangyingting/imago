@@ -34,7 +34,7 @@ import {
   useI18n,
   workflowLabel,
 } from "../i18n";
-import { ApiError, api, errorMessage } from "../lib/api";
+import { ApiError, api, errorMessage, isAbortError } from "../lib/api";
 import { enhancementTypeFields } from "../features/studio/domain/presentation";
 import {
   INITIAL_GENERATION_FORM,
@@ -648,7 +648,7 @@ export function ImageDetailDrawer({
     } catch (error) {
       if (
         descriptionRequestRef.current !== request
-        || (error instanceof DOMException && error.name === "AbortError")
+        || isAbortError(error)
       ) {
         return;
       }
@@ -671,7 +671,7 @@ export function ImageDetailDrawer({
       .generationData(image.urls.generation_data, controller.signal)
       .then(setMetadata)
       .catch((error: unknown) => {
-        if (error instanceof DOMException && error.name === "AbortError") {
+        if (isAbortError(error)) {
           return;
         }
         if (
