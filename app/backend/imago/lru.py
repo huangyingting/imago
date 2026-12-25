@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import threading
 from collections import OrderedDict
 from collections.abc import Callable, Hashable, Iterator
@@ -25,10 +26,15 @@ def tensor_version(tensor: Tensor) -> int | None:
 
 
 def _nbytes(value: object) -> int:
+    """The tensor bytes ``value`` holds, in containers and dataclasses too."""
     if isinstance(value, Tensor):
         return value.nbytes
     if isinstance(value, (tuple, list)):
         return sum(_nbytes(item) for item in value)
+    if isinstance(value, dict):
+        return sum(_nbytes(item) for item in value.values())
+    if dataclasses.is_dataclass(value) and not isinstance(value, type):
+        return sum(_nbytes(getattr(value, field.name)) for field in dataclasses.fields(value))
     return 0
 
 

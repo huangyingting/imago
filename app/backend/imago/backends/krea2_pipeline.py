@@ -479,11 +479,16 @@ class Krea2Pipeline(ComponentRuntime):
         prompt_adherence_text_scale: float,
     ) -> Tensor:
         dit = self.dit
-        # Keyed by the (read-only) conditioning tensor, which the entry keeps
-        # alive so its id is not reused while remembered.
-        key = (id(cond), batch_size, prompt_adherence_strength, prompt_adherence_text_scale)
+        # Keyed by the (read-only) conditioning: the tensor it views and where
+        # (a batch item's slice is a new view of its batch every time), which
+        # the entry keeps alive so its id is not reused while remembered.
+        base = cond if cond._base is None else cond._base
+        key = (
+            id(base), cond.storage_offset(), tuple(cond.shape), cond.stride(),
+            batch_size, prompt_adherence_strength, prompt_adherence_text_scale,
+        )
         _, context = self._cache("prepared_contexts").get_or_compute(key, lambda: (
-            cond,
+            base,
             dit.prepare_context(
                 cond.to(self.device, self.dtype),
                 batch_size,

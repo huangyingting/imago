@@ -218,6 +218,39 @@ def test_prepared_context_cache_keeps_both_guidance_sources():
     assert len(pipe._cache("prepared_contexts")) == 8
 
 
+def test_prepared_context_cache_hits_per_item_conditioning_slices():
+    """Seed variance renders a batch item by item from slices of one batch
+    conditioning: each slice is a new view, yet the same item hits."""
+    from imago import sampling
+
+    pipe = Krea2Pipeline(Krea2Models(device="cpu", dtype=torch.float32))
+    calls = []
+    pipe.install("dit", (SimpleNamespace(prepare_context=lambda cond, *_args: calls.append(1) or cond + 1), {}))
+    batch = torch.arange(3.0).reshape(3, 1, 1).expand(3, 2, 4).contiguous()
+    for _ in range(2):
+        contexts = [pipe._prepare_context(sampling.batch_item(batch, index, 3), 1, 0.0, 1.0) for index in range(3)]
+    assert len(calls) == 3
+    assert [float(context.mean()) for context in contexts] == [1.0, 2.0, 3.0]
+    assert len(pipe._cache("prepared_contexts")) == 3
+
+
+def test_lru_bounds_count_tensors_inside_dataclasses():
+    from dataclasses import dataclass
+
+    @dataclass(frozen=True)
+    class Prepared:
+        tokens: tuple[torch.Tensor, ...]
+        grid: tuple[int, int]
+        extra: dict
+
+    cache = LruCache(4, max_bytes=100)
+    value = Prepared((torch.zeros(10),), (1, 1), {"bias": torch.zeros(10)})
+    cache.put("a", value)
+    assert cache._bytes == 80
+    cache.put("b", value)
+    assert list(cache) == ["b"]
+
+
 def fake_scaled_mm(a, b, *, scale_a, scale_b, bias, out_dtype, **kwargs):
     output = ((a.float() * scale_a) @ (b.float() * scale_b)).to(out_dtype)
     return output if bias is None else output + bias
