@@ -61,14 +61,14 @@ def require_krea2_lora(
 
 
 def load_dit(
-    name: str,
+    path: str | Path,
     device="cuda",
     dtype=torch.bfloat16,
-    model_root: str = DEFAULT_MODEL_ROOT,
     fp8_backend: str = "auto",
     int8_backend: str = "auto",
 ) -> SingleStreamDiT:
-    path = require_krea2_model(name, model_root)
+    """The DiT at ``path`` (validated with the bundle's assets), loaded
+    with its quantization; LoRAs attach before it is finalized."""
     logger.info("loading diffusion model %s", path)
     sd = load_state_dict(path, prefix="model.diffusion_model.")
     # Some community Krea2 files carry two documented non-model payload
@@ -87,9 +87,7 @@ def load_dit(
     )
 
 
-def load_vae(name: str, device="cuda",
-             dtype=torch.bfloat16, model_root: str = DEFAULT_MODEL_ROOT) -> WanVAE:
-    path = require_model("vae", name, model_root, "image VAE")
+def load_vae(path: str | Path, device="cuda", dtype=torch.bfloat16) -> WanVAE:
     logger.info("loading vae %s", path)
     sd = load_state_dict(path)
     dim = sd["decoder.head.0.gamma"].shape[0]
@@ -101,18 +99,21 @@ def load_vae(name: str, device="cuda",
                        image_channels=image_channels, conv_out_channels=conv_out_channels)
     if device != "cpu":
         accel.tune_backends()
-    return _load_into(model, sd, dtype, device)
+    vae = _load_into(model, sd, dtype, device)
+    if device != "cpu":
+        # Compiled, the decoder runs 1.55x faster at 2048² (0.229 -> 0.148 s on
+        # an H100), like the Qwen-Image and FLUX.2 decoders.
+        vae.decoder = accel.compile_module(vae.decoder)
+    return vae
 
 
 def load_text_encoder(
-    name: str,
+    path: str | Path,
     device="cuda",
     dtype=torch.bfloat16,
-    model_root: str = DEFAULT_MODEL_ROOT,
     fp8_backend: str = "auto",
     int8_backend: str = "auto",
 ):
-    path = require_model("text_encoders", name, model_root, "text encoder")
     logger.info("loading text encoder %s", path)
     return Qwen3VLTextEncoder(
         path,

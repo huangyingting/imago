@@ -369,13 +369,7 @@ def test_public_scaled_fp8_krea2_dit_matches_conversion_with_lora(model_root):
 
     outputs = {}
     for backend in ("convert", "marlin"):
-        model = krea2_loading.load_dit(
-            checkpoint.name,
-            "cuda",
-            torch.bfloat16,
-            model_root,
-            backend,
-        )
+        model = krea2_loading.load_dit(checkpoint, "cuda", torch.bfloat16, backend)
         patched = lora.apply_lora(
             model,
             lora.load_lora_file(str(lora_path)),
@@ -516,13 +510,7 @@ def test_public_int8_convrot_krea2_matches_conversion_with_lora(model_root):
     context = torch.randn(1, 4, 12 * 2560, dtype=torch.bfloat16)
     outputs = {}
     for backend in ("convert", "kernel"):
-        model = krea2_loading.load_dit(
-            checkpoint.name,
-            "cuda",
-            torch.bfloat16,
-            model_root,
-            int8_backend=backend,
-        )
+        model = krea2_loading.load_dit(checkpoint, "cuda", torch.bfloat16, int8_backend=backend)
         patched = lora.apply_lora(
             model,
             lora.load_lora_file(str(lora_path)),
