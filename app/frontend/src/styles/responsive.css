@@ -128,20 +128,52 @@
 }
 
 @media (max-width: 980px) {
-  .recipe-bar {
-    grid-template-columns: auto minmax(0, 1fr);
-  }
-
-  .recipe-bar__actions {
-    grid-column: 1 / -1;
-  }
-
   .advanced-grid {
     grid-template-columns: minmax(0, 1fr);
   }
 }
 
 @media (max-width: 620px) {
+  .recipe-bar {
+    gap: 8px;
+  }
+
+  .recipe-bar__modes {
+    width: 100%;
+  }
+
+  .recipe-bar__mode-tabs {
+    width: 100%;
+  }
+
+  .recipe-bar__mode-tabs .segmented__option {
+    flex: 1 0 auto;
+    justify-content: center;
+    padding: 3px 9px;
+  }
+
+  .recipe-bar__controls {
+    position: relative;
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .recipe-picker {
+    position: static;
+    flex: 1 1 auto;
+  }
+
+  .recipe-picker__trigger {
+    width: 100%;
+    max-width: none;
+  }
+
+  .recipe-picker__popover {
+    left: 0;
+    right: 0;
+    width: auto;
+  }
+
   .modal-layer {
     padding: 10px;
   }
@@ -667,51 +699,6 @@
 
   .composer__submit .button {
     flex: 1;
-  }
-
-  .recipe-bar {
-    flex-wrap: nowrap;
-    align-items: center;
-    gap: 6px;
-    width: 100%;
-    max-width: 100%;
-    padding: 0 0 6px;
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-
-  .recipe-bar__workflow {
-    padding-right: 8px;
-  }
-
-  .recipe-bar__workflow .select {
-    width: 108px;
-  }
-
-  .recipe-bar__identity {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    clip-path: inset(50%);
-    overflow: hidden;
-  }
-
-  .recipe-bar__picker {
-    width: auto;
-    flex: 1 1 auto;
-    min-width: 132px;
-  }
-
-  .recipe-bar__picker .select {
-    flex: 1 1 auto;
-    width: 100%;
-  }
-
-  .recipe-bar__actions {
-    width: auto;
-    flex: none;
-    flex-wrap: nowrap;
-    justify-content: flex-start;
   }
 
   .segmented__option {

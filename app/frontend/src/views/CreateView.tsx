@@ -65,7 +65,7 @@ import type { NotificationInput } from "../hooks/useNotifications";
 import { useI18n } from "../i18n";
 import { composerText, type ComposerTextParams } from "../features/studio/text";
 import { canonicalRecipeFingerprint } from "../features/studio/domain/recipeFingerprint";
-import { NEGATIVE_PROMPT_SUGGESTION, composeVisualRelayModes, enhancementTypeFields, finishingSummary, generationSummary, isActiveVisualRelayMode, matchingEnhancementType, matchingSize, outputFormatName, remapFraming, sizeKey } from "../features/studio/domain/presentation";
+import { NEGATIVE_PROMPT_SUGGESTION, composeVisualRelayModes, enhancementTypeFields, finishingSummary, generationSummary, isActiveVisualRelayMode, matchingEnhancementType, matchingSize, outputFormatName, recipeWorkflowId, remapFraming, sizeKey } from "../features/studio/domain/presentation";
 import { applyModelPreset, carriedModelPresetSizes, matchingModelPreset } from "../features/studio/domain/modelPresets";
 import {
   planPromptQueue,
@@ -241,6 +241,8 @@ function CreateViewComponent({
   const recipeDialogs = useRecipeDialogs();
   const {
     recipeEditorOpen,
+    editingRecipe,
+    deletingRecipe,
     recipeName,
     setRecipeName,
     recipeDescription,
@@ -248,14 +250,9 @@ function CreateViewComponent({
     recipeBusy,
     recipeError,
     setRecipeError,
-    confirmingRecipeAction,
-    setConfirmingRecipeAction,
-    pendingRecipeId,
-    switchCopyEditorOpen,
     recipeMenuOpen,
     setRecipeMenuOpen,
     recipeEditorReturnTargetRef,
-    recipeSwitchCancelRef,
     recipeManagementCancelRef,
     restoreRecipeFocusRef,
   } = recipeDialogs;
@@ -661,7 +658,7 @@ function CreateViewComponent({
   useEffect(() => onDraftFlush, [onDraftFlush]);
 
   useEffect(() => {
-    if (recipeEditorOpen || switchCopyEditorOpen) {
+    if (recipeEditorOpen) {
       recipeNameRef.current?.focus();
       recipeNameRef.current?.select();
     } else if (restoreRecipeFocusRef.current) {
@@ -672,7 +669,7 @@ function CreateViewComponent({
           : saveRecipeRef.current;
       target?.focus({ preventScroll: true });
     }
-  }, [switchCopyEditorOpen, recipeEditorOpen]);
+  }, [recipeEditorOpen]);
 
   const reportConfigurationLoadError = useEffectEvent((error: unknown) => {
     setConfigurationError(
@@ -1258,6 +1255,18 @@ function CreateViewComponent({
     );
   };
 
+  // The service publishes the workflows its installed models can run.
+  const studioWorkflows = useMemo(() => options?.workflows ?? [], [options]);
+  // The form selects the workflow that owns its edit mode, else the one whose
+  // canvas matches whether visual guidance is on.
+  const guidanceCanvas = visualGuidanceSource !== "off" || styleReferenceEnabled;
+  const activeWorkflow = studioWorkflows.find((wf) =>
+    values.editMode
+      ? wf.edit_mode === values.editMode
+      : !wf.edit_mode && wf.canvas === (guidanceCanvas ? "guidance-references" : "prompt"),
+  ) ?? null;
+  const activeWorkflowId = activeWorkflow?.id;
+
   const selectedRecipe =
     recipes.find((recipe) => recipe.id === selectedRecipeId) ?? null;
   const recipeDisplayName = (recipe: Recipe) =>
@@ -1291,20 +1300,22 @@ function CreateViewComponent({
   const recipeDirty =
     selectedRecipe !== null &&
     recipeFingerprints.get(selectedRecipe.id) !== currentRecipeSnapshot;
+  const fallbackWorkflowId = studioWorkflows[0]?.id ?? "text-to-image";
+  const modeRecipesForMatch = activeWorkflowId
+    ? recipes.filter(
+        (recipe) => recipeWorkflowId(recipe, fallbackWorkflowId) === activeWorkflowId,
+      )
+    : recipes;
   const matchingSavedRecipe =
-    recipes.find(
+    modeRecipesForMatch.find(
       (recipe) =>
         recipe.id === defaultRecipeId &&
         recipeFingerprints.get(recipe.id) === currentRecipeSnapshot,
     ) ??
-    recipes.find((recipe) => recipeFingerprints.get(recipe.id) === currentRecipeSnapshot) ??
+    modeRecipesForMatch.find(
+      (recipe) => recipeFingerprints.get(recipe.id) === currentRecipeSnapshot,
+    ) ??
     null;
-  const matchesSavedRecipe = matchingSavedRecipe !== null;
-  const hasUnsavedRecipeChanges = selectedRecipe
-    ? recipeDirty
-    : recipeDataReady && !matchesSavedRecipe;
-  const pendingRecipe =
-    recipes.find((recipe) => recipe.id === pendingRecipeId) ?? null;
 
   useEffect(() => {
     if (!recipeDataReady || selectedRecipeId || !matchingSavedRecipe) {
@@ -1350,18 +1361,6 @@ function CreateViewComponent({
     revealSettingsErrors();
   };
 
-  // The service publishes the workflows its installed models can run.
-  const studioWorkflows = useMemo(() => options?.workflows ?? [], [options]);
-  // The form selects the workflow that owns its edit mode, else the one whose
-  // canvas matches whether visual guidance is on.
-  const guidanceCanvas = visualGuidanceSource !== "off" || styleReferenceEnabled;
-  const activeWorkflow = studioWorkflows.find((wf) =>
-    values.editMode
-      ? wf.edit_mode === values.editMode
-      : !wf.edit_mode && wf.canvas === (guidanceCanvas ? "guidance-references" : "prompt"),
-  ) ?? null;
-  const activeWorkflowId = activeWorkflow?.id;
-
   const uploadStyleFile = async (file: File, replaceIndex?: number) => {
     const fakeEvent = {
       currentTarget: { files: [file], value: "" },
@@ -1378,17 +1377,15 @@ function CreateViewComponent({
 
   const {
     applyRecipe,
-    cancelRecipeSwitch,
+    closeDeleteConfirm,
     closeRecipeEditor,
-    closeRecipeManagementDialog,
-    createRecipe,
     deleteRecipe,
-    discardAndSwitchRecipe,
+    openDeleteConfirm,
     openRecipeEditor,
-    requestRecipeSelection,
-    returnToRecipeSwitch,
-    saveAndSwitchRecipe,
+    openRenameEditor,
+    saveEditorRecipe,
     saveRecipeOnEnter,
+    selectRecipe,
     setAsDefault,
     updateRecipe,
   } = useRecipeActions({
@@ -1399,7 +1396,6 @@ function CreateViewComponent({
     guidanceAfterRenderRef,
     defaults,
     formForRecipe,
-    hasUnsavedRecipeChanges,
     lastVisualGuidanceSourceRef,
     lastVisualRelayModeRef,
     leaveRecipeDialogsForInvalidSettings,
@@ -1441,12 +1437,12 @@ function CreateViewComponent({
     applyRecipe,
     defaultRecipeId,
     guidanceAfterRenderRef,
-    hasUnsavedRecipeChanges,
     generatedVisualRelayModes,
     lastVisualGuidanceSourceRef,
     lastVisualRelayModeRef,
     preferredVisualRelayMode,
     recipes,
+    selectedRecipeId,
     setSelectedRecipeId,
     setStructureUploadError,
     setStyleReferenceEnabled,
@@ -1789,7 +1785,6 @@ function CreateViewComponent({
               originalRecipeId,
               defaultRecipeId,
               recipeDirty,
-              hasUnsavedRecipeChanges,
               busy:
                 recipeBusy ||
                 structureUploadBusy ||
@@ -1800,27 +1795,20 @@ function CreateViewComponent({
             }}
             actions={{
               selectWorkflow: selectStudioWorkflow,
-              selectRecipe: requestRecipeSelection,
+              selectRecipe,
               toggleMenu: () =>
                 setRecipeMenuOpen((current) => !current),
               openCopyEditor: (returnTarget = "save") =>
-                openRecipeEditor(false, returnTarget),
-              confirmDefault: () => {
-                setRecipeMenuOpen(false);
-                setConfirmingRecipeAction("defaults");
-              },
-              confirmDelete: () => {
-                setRecipeMenuOpen(false);
-                setConfirmingRecipeAction("delete");
-              },
-              discardSelectedChanges: () => {
+                openRecipeEditor(returnTarget),
+              openRenameEditor,
+              setAsDefault: (recipeId) => void setAsDefault(recipeId),
+              openDeleteConfirm,
+              revertSelectedChanges: () => {
                 if (selectedRecipe) {
                   applyRecipe(selectedRecipe.id, true);
                 }
               },
               saveSelectedChanges: () => updateRecipe(),
-              discardTemporaryChanges: () =>
-                applyRecipe(defaultRecipeId, true),
             }}
             focus={{
               menuRef: recipeMenuRef,
@@ -2461,11 +2449,9 @@ function CreateViewComponent({
       <RecipeDialogs
         state={{
           editorOpen: recipeEditorOpen,
-          switchCopyEditorOpen,
-          confirmingAction: confirmingRecipeAction,
+          editingRecipe,
+          deletingRecipe,
           selectedRecipe,
-          pendingRecipe,
-          originalRecipeId,
           recipeDirty,
           name: recipeName,
           description: recipeDescription,
@@ -2482,22 +2468,15 @@ function CreateViewComponent({
           changeDescription: setRecipeDescription,
           saveOnEnter: saveRecipeOnEnter,
           saveRecipe: () =>
-            void createRecipe(
+            void saveEditorRecipe(
               recipeName.trim(),
               recipeDescription.trim(),
             ),
-          returnToSwitch: returnToRecipeSwitch,
-          cancelSwitch: cancelRecipeSwitch,
-          closeManagement: closeRecipeManagementDialog,
-          setAsDefault: () => void setAsDefault(),
+          closeDelete: closeDeleteConfirm,
           deleteRecipe: () => void deleteRecipe(),
-          discardAndSwitch: discardAndSwitchRecipe,
-          saveAndSwitch: () => void saveAndSwitchRecipe(),
-          openSwitchCopyEditor: () => openRecipeEditor(true),
         }}
         focus={{
           nameRef: recipeNameRef,
-          switchCancelRef: recipeSwitchCancelRef,
           managementCancelRef: recipeManagementCancelRef,
         }}
         displayName={recipeDisplayName}

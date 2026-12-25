@@ -9,9 +9,20 @@ import type {
   VisualRelayMode,
 } from "../../../types/api";
 import type { GuidanceCanvasMode } from "../components/GuidanceCanvas";
-import { enhancementTypeFields, isActiveVisualRelayMode } from "../domain/presentation";
+import {
+  enhancementTypeFields,
+  isActiveVisualRelayMode,
+  recipeWorkflowId,
+} from "../domain/presentation";
 import type { RecipeDialogs } from "./useRecipeDialogs";
 import type { StudioForm } from "./studioForm";
+
+interface ModeDraft {
+  values: GenerationFormValues;
+  selectedRecipeId: string;
+  styleReferenceEnabled: boolean;
+  visualGuidanceSource: VisualGuidanceSource;
+}
 
 export interface UseGuidanceWorkflowsInputs {
   form: StudioForm;
@@ -22,12 +33,12 @@ export interface UseGuidanceWorkflowsInputs {
   defaultRecipeId: string;
   /** Set by applyRecipe for visual-guidance recipes; consumed after render. */
   guidanceAfterRenderRef: RefObject<boolean>;
-  hasUnsavedRecipeChanges: boolean;
   generatedVisualRelayModes: ComposerChoiceOption<VisualRelayMode>[];
   lastVisualGuidanceSourceRef: RefObject<ActiveVisualGuidanceSource>;
   lastVisualRelayModeRef: RefObject<VisualRelayMode>;
   preferredVisualRelayMode: () => Exclude<VisualRelayMode, "off"> | null;
   recipes: Recipe[];
+  selectedRecipeId: string;
   setSelectedRecipeId: Dispatch<SetStateAction<string>>;
   setStructureUploadError: Dispatch<SetStateAction<string | null>>;
   setStyleReferenceEnabled: Dispatch<SetStateAction<boolean>>;
@@ -47,7 +58,7 @@ export interface UseGuidanceWorkflowsInputs {
   visualRelayModes: ComposerChoiceOption<VisualRelayMode>[];
 }
 
-/** Studio workflow switching and visual-guidance mode changes, including recipe restoration. */
+/** Studio creation-mode switching with zero-modal per-mode draft preservation. */
 export function useGuidanceWorkflows({
   form,
   dialogs,
@@ -55,12 +66,12 @@ export function useGuidanceWorkflows({
   applyRecipe,
   defaultRecipeId,
   guidanceAfterRenderRef,
-  hasUnsavedRecipeChanges,
   generatedVisualRelayModes,
   lastVisualGuidanceSourceRef,
   lastVisualRelayModeRef,
   preferredVisualRelayMode,
   recipes,
+  selectedRecipeId,
   setSelectedRecipeId,
   setStructureUploadError,
   setStyleReferenceEnabled,
@@ -86,12 +97,9 @@ export function useGuidanceWorkflows({
     setSubmitError,
     values,
   } = form;
-  const {
-    setConfirmingRecipeAction,
-    setPendingRecipeId,
-    setRecipeMenuOpen,
-  } = dialogs;
+  const { setRecipeMenuOpen } = dialogs;
   const promptAdherenceRestoreRef = useRef<string | null>(null);
+  const modeDraftsRef = useRef<Map<string, ModeDraft>>(new Map());
 
   const preferredGuidanceMode = (): GuidanceCanvasMode =>
     structureReference && structureControlCapability?.available
@@ -108,9 +116,49 @@ export function useGuidanceWorkflows({
 
   const selectStudioWorkflow = (workflowId: string) => {
     if (workflowId === activeWorkflow?.id) return;
+    setRecipeMenuOpen(false);
+
+    // Remember the working state of the mode being left so returning restores
+    // tweaks seamlessly without interrupting the user with a confirmation modal.
+    if (activeWorkflow?.id) {
+      modeDraftsRef.current.set(activeWorkflow.id, {
+        values: latestValuesRef.current,
+        selectedRecipeId,
+        styleReferenceEnabled,
+        visualGuidanceSource,
+      });
+    }
+
+    const savedDraft = modeDraftsRef.current.get(workflowId);
+    if (savedDraft) {
+      styleReferenceRestoreRef.current = null;
+      styleReferenceGuidanceRestoreRef.current = null;
+      promptAdherenceRestoreRef.current = null;
+      const restoredValues: GenerationFormValues = {
+        ...savedDraft.values,
+        prompt: latestValuesRef.current.prompt,
+      };
+      const recipeStillExists =
+        Boolean(savedDraft.selectedRecipeId) &&
+        recipes.some((recipe) => recipe.id === savedDraft.selectedRecipeId);
+      setSelectedRecipeId(recipeStillExists ? savedDraft.selectedRecipeId : "");
+      setStyleReferenceEnabled(savedDraft.styleReferenceEnabled);
+      setVisualGuidanceSource(savedDraft.visualGuidanceSource);
+      if (savedDraft.visualGuidanceSource !== "off") {
+        lastVisualGuidanceSourceRef.current = savedDraft.visualGuidanceSource;
+      }
+      if (restoredValues.visualRelayMode !== "off") {
+        lastVisualRelayModeRef.current = restoredValues.visualRelayMode;
+      }
+      dispatchForm({ type: "replace-values", values: restoredValues });
+      setSubmitError(null);
+      return;
+    }
+
     const target = studioWorkflows.find((wf) => wf.id === workflowId);
+    const fallbackWorkflowId = studioWorkflows[0]?.id ?? "text-to-image";
     const matchingRecipes = recipes.filter(
-      (recipe) => recipe.workflow === workflowId,
+      (recipe) => recipeWorkflowId(recipe, fallbackWorkflowId) === workflowId,
     );
     const preferredRecipe =
       matchingRecipes.find((recipe) => recipe.id === defaultRecipeId) ??
@@ -118,24 +166,13 @@ export function useGuidanceWorkflows({
       null;
 
     if (preferredRecipe) {
-      if (hasUnsavedRecipeChanges) {
-        // Same confirmation as the recipe picker: keep, save, or discard
-        // the unsaved changes before the workflow's recipe replaces them.
-        setRecipeMenuOpen(false);
-        setPendingRecipeId(preferredRecipe.id);
-        setConfirmingRecipeAction("switch");
-        return;
-      }
       applyRecipe(preferredRecipe.id, false);
       return;
     }
 
-    // No saved recipe exists for this workflow yet: detach from the previous
-    // workflow's recipe so switching workflows never marks that recipe as Modified.
+    // No saved recipe exists for this mode yet: detach from the previous
+    // mode's recipe so switching never marks another mode's recipe as modified.
     setSelectedRecipeId("");
-    setRecipeMenuOpen(false);
-    setConfirmingRecipeAction(null);
-    setPendingRecipeId(null);
 
     const currentModel = latestValuesRef.current.model;
     const needsModelSwitch = Boolean(
@@ -177,7 +214,10 @@ export function useGuidanceWorkflows({
             outputFormat: options.limits.alpha_output_format,
           }),
           ...stages,
-          ...enhancementTypeFields(options?.enhancement.presets ?? [], { ...latestValuesRef.current, ...stages }),
+          ...enhancementTypeFields(options?.enhancement.presets ?? [], {
+            ...latestValuesRef.current,
+            ...stages,
+          }),
           negativePrompt: "",
           // A workflow without finishing hides those controls; none may run unseen.
           ...(!target.supports_finishing

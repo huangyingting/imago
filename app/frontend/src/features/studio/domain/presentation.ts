@@ -1,7 +1,29 @@
 import type { Locale } from "../../../i18n";
 import type { GenerationFormValues } from "../../../lib/generation";
-import type { ComposerChoiceOption, ComposerOptions, SizePresetOption, VisualRelayMode } from "../../../types/api";
+import type {
+  ComposerChoiceOption,
+  ComposerOptions,
+  Recipe,
+  SizePresetOption,
+  VisualRelayMode,
+} from "../../../types/api";
 import { type ComposerTextParams, composerText } from "../text";
+
+/** Resolve the Studio creation-mode ID a recipe belongs to, matching the backend's
+ * ``infer_recipe_workflow`` when ``recipe.workflow`` is omitted. */
+export function recipeWorkflowId(
+  recipe: Recipe,
+  fallbackWorkflowId = "text-to-image",
+): string {
+  if (recipe.workflow) return recipe.workflow;
+  if (
+    recipe.params.visual_relay_mode &&
+    recipe.params.visual_relay_mode !== "off"
+  ) {
+    return "visual-guidance";
+  }
+  return fallbackWorkflowId;
+}
 
 /** English source text of the suggested negative prompt; render it through the composer translator. */
 export const NEGATIVE_PROMPT_SUGGESTION = "Artifacts, text, blur";

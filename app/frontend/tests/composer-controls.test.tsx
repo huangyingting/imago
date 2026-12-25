@@ -425,6 +425,31 @@ async function openMenu(harness: RenderHarness, id: string) {
   });
 }
 
+async function selectMode(harness: RenderHarness, label: string) {
+  await harness.act(async () => {
+    [
+      ...harness.container.querySelectorAll<HTMLButtonElement>(
+        '#studio-workflow [role="radio"]',
+      ),
+    ]
+      .find((option) => option.textContent?.includes(label))
+      ?.click();
+  });
+}
+
+async function revertRecipeChanges(harness: RenderHarness) {
+  await openMenu(harness, "generation-recipe");
+  await harness.act(async () => {
+    [
+      ...harness.container.querySelectorAll<HTMLButtonElement>(
+        '#recipe-picker-popover [role="menuitem"]',
+      ),
+    ]
+      .find((item) => item.textContent?.includes("Revert changes"))
+      ?.click();
+  });
+}
+
 async function chooseOption(harness: RenderHarness, text: string) {
   await harness.act(async () => {
     [...document.querySelectorAll<HTMLElement>(".select__option")]
@@ -558,8 +583,7 @@ describe("Composer model selection", () => {
       },
     });
     expect(harness.container.querySelector("#studio-workflow")).not.toBeNull();
-    await openMenu(harness, "studio-workflow");
-    await chooseOption(harness, "Image edit");
+    await selectMode(harness, "Image edit");
     expect(harness.container.querySelector(".workflow-canvas")).not.toBeNull();
     expect(harness.container.querySelector<HTMLInputElement>("#edit-source")?.multiple).toBe(true);
     expect(harness.container.querySelector("#edit-resolution")).not.toBeNull();
@@ -567,15 +591,13 @@ describe("Composer model selection", () => {
     expect(harness.container.querySelector("#edit-transparent-png")).not.toBeNull();
 
     // Switching to Remove background hides incompatible finishing sections & switches to single-source cutout.
-    await openMenu(harness, "studio-workflow");
-    await chooseOption(harness, "Remove background");
+    await selectMode(harness, "Remove background");
     expect(harness.container.querySelector<HTMLInputElement>("#edit-source")?.multiple).toBe(false);
     expect(harness.container.querySelector("#settings-upscale")).toBeNull();
     expect(harness.container.querySelector("#settings-finishing")).toBeNull();
 
     // Switching back to Text to image removes WorkflowCanvas and restores finishing sections.
-    await openMenu(harness, "studio-workflow");
-    await chooseOption(harness, "Text to image");
+    await selectMode(harness, "Text to image");
     expect(harness.container.querySelector(".workflow-canvas")).toBeNull();
     expect(harness.container.querySelector("#settings-upscale")).not.toBeNull();
     harness.unmount();
@@ -683,11 +705,7 @@ describe("Composer model selection", () => {
     expect(submit.mock.calls[0]?.[0]?.params).not.toHaveProperty("decode_vae");
     await openMenu(harness, "model");
     await chooseOption(harness, "krea2-flux");
-    await harness.act(() => {
-      [...harness.container.querySelectorAll<HTMLButtonElement>(".recipe-bar__actions button")]
-        .find((button) => button.textContent?.includes("Discard changes"))
-        ?.click();
-    });
+    await revertRecipeChanges(harness);
     await promptAndSubmit(harness);
     expect(submit).toHaveBeenCalledTimes(2);
     expect(submit.mock.calls[1]?.[0]?.params).toMatchObject({
@@ -1018,16 +1036,14 @@ describe("Composer feature exposure", () => {
     expect(
       harness.container.querySelector(".guidance-canvas"),
     ).toBeNull();
-    await openMenu(harness, "studio-workflow");
-    await chooseOption(harness, "Visual guidance");
+    await selectMode(harness, "Visual guidance");
     expect(
       harness.container.querySelector(".guidance-canvas"),
     ).not.toBeNull();
     expect(
       harness.container.querySelector("#settings-guidance"),
     ).toBeNull();
-    await openMenu(harness, "studio-workflow");
-    await chooseOption(harness, "Text to image");
+    await selectMode(harness, "Text to image");
     expect(
       harness.container.querySelector(".guidance-canvas"),
     ).toBeNull();
@@ -1403,8 +1419,7 @@ describe("Composer LoRA stack", () => {
     await openMenu(harness, "style-add");
     await chooseOption(harness, "Unapproved style");
     expect(harness.container.textContent).toContain("Unapproved style");
-    await openMenu(harness, "studio-workflow");
-    await chooseOption(harness, "Visual guidance");
+    await selectMode(harness, "Visual guidance");
     expect(
       harness.container.querySelector(
         "#settings-character-heading",
@@ -1423,8 +1438,7 @@ describe("Composer LoRA stack", () => {
       "compatible Style, Human, or Image adapters can remain active",
     );
 
-    await openMenu(harness, "studio-workflow");
-    await chooseOption(harness, "Text to image");
+    await selectMode(harness, "Text to image");
     expect(harness.container.querySelector("#style-stack")).not.toBeNull();
     expect(harness.container.textContent).toContain("Unapproved style");
     harness.unmount();
@@ -2379,8 +2393,7 @@ describe("Configuration sections", () => {
     const harness = await mount(KREA_DEFAULTS);
 
     expect(harness.container.querySelector("#color-match-enabled")).toBeNull();
-    await openMenu(harness, "studio-workflow");
-    await chooseOption(harness, "Visual guidance");
+    await selectMode(harness, "Visual guidance");
     expect(harness.container.querySelector(".guidance-canvas")).not.toBeNull();
     await openMenu(harness, "pipeline-preset");
     await chooseOption(harness, "Maximum detail");
@@ -2710,10 +2723,10 @@ describe("Configuration sections", () => {
       if (prompt) setNativeValue(prompt, "A changed prompt");
     });
 
-    expect(harness.container.querySelector(".recipe-bar__state.is-dirty"))
+    expect(harness.container.querySelector(".recipe-picker__dirty-dot"))
       .toBeNull();
-    expect(harness.container.textContent).not.toContain("Save changes");
-    expect(harness.container.textContent).not.toContain("Discard changes");
+    expect(harness.container.querySelector(".recipe-bar__save-btn.is-dirty"))
+      .toBeNull();
     expect(harness.container.textContent).not.toContain("Reset settings");
     harness.unmount();
   });
@@ -2740,8 +2753,7 @@ describe("Configuration sections", () => {
       .mockResolvedValue({ job: {} } as never);
     const harness = await mount();
 
-    await openMenu(harness, "studio-workflow");
-    await chooseOption(harness, "Visual guidance");
+    await selectMode(harness, "Visual guidance");
     await openMenu(harness, "visual-relay-mode");
     expect(menuOptions()).toEqual([
       "FastFaster. Preserves composition with a reference image and depth guidance.",
@@ -2774,8 +2786,7 @@ describe("Configuration sections", () => {
       .mockResolvedValue({ job: {} } as never);
     const harness = await mount();
 
-    await openMenu(harness, "studio-workflow");
-    await chooseOption(harness, "Visual guidance");
+    await selectMode(harness, "Visual guidance");
     await openMenu(harness, "visual-relay-mode");
     await chooseOption(harness, "Fast");
     await openMenu(harness, "visual-relay-target-preset");
@@ -2850,15 +2861,7 @@ describe("Configuration sections", () => {
     await harness.act(() => {
       harness.container.querySelector<HTMLButtonElement>(".advanced__toggle")?.click();
     });
-    await harness.act(() => {
-      [...harness.container.querySelectorAll<HTMLButtonElement>(
-        ".recipe-bar__actions button",
-      )]
-        .find((candidate) =>
-          candidate.textContent?.includes("Discard changes"),
-        )
-        ?.click();
-    });
+    await revertRecipeChanges(harness);
     expect(harness.container.querySelector("#settings-generation-heading")?.textContent)
       .toContain("CFG 1");
     expect(harness.container.querySelector("#cfg")).toBeNull();
@@ -2958,9 +2961,10 @@ describe("Composer layout", () => {
       ".composer__summary-strip",
     );
     const recipe = harness.container.querySelector(".recipe-bar");
-    const recipePicker = harness.container.querySelector(".recipe-bar__picker");
+    const recipeControls = harness.container.querySelector(".recipe-bar__controls");
+    const recipePicker = harness.container.querySelector(".recipe-picker");
     const recipeSelect = harness.container.querySelector("#generation-recipe");
-    const recipeMenu = harness.container.querySelector(".recipe-actions-menu");
+    const recipeSaveBtn = harness.container.querySelector(".recipe-bar__save-btn");
     const prompt = harness.container.querySelector("#prompt");
     const action = harness.container.querySelector(".composer__footer");
     const quickPills = harness.container.querySelector(".composer__quick-pills");
@@ -2982,7 +2986,8 @@ describe("Composer layout", () => {
     expect(composer?.getAttribute("data-inspector-open")).toBe("false");
     expect(recipe?.parentElement).toBe(topbar);
     expect(recipePicker?.contains(recipeSelect)).toBe(true);
-    expect(recipeMenu?.parentElement).toBe(recipePicker);
+    expect(recipePicker?.parentElement).toBe(recipeControls);
+    expect(recipeSaveBtn?.parentElement).toBe(recipeControls);
     expect(dock?.parentElement).toBe(canvas);
     expect(dock?.contains(prompt)).toBe(true);
     expect(coreBar?.parentElement).toBe(rail);

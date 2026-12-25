@@ -97,6 +97,7 @@ const RECIPE: Recipe = {
   id: "portrait",
   name: "Editorial portrait",
   description: "Warm portrait setup",
+  workflow: "text-to-image",
   params: {
     ...DEFAULT_FINISHING_PARAMS,
     seed: "random",
@@ -111,7 +112,7 @@ const RECIPE: Recipe = {
     sampler: "euler",
     scheduler: "simple",
     tonal_balance: false,
-    visual_relay_mode: "fidelity",
+    visual_relay_mode: "off",
     loras: [{ name: "grain.safetensors", strength: -0.4, triggers: [] }],
   },
   enhancement: DEFAULT_ENHANCEMENT,
@@ -120,10 +121,23 @@ const RECIPE: Recipe = {
   updated_at: "2026-09-01T00:00:00Z",
 };
 
+const GUIDANCE_RECIPE: Recipe = {
+  ...RECIPE,
+  id: "editorial-guidance",
+  name: "Guidance portrait",
+  description: "Fidelity visual relay setup",
+  workflow: "visual-guidance",
+  params: {
+    ...RECIPE.params,
+    visual_relay_mode: "fidelity",
+  },
+};
+
 const DEFAULT_RECIPE: Recipe = {
   id: "default",
   name: "Default",
   description: "",
+  workflow: "text-to-image",
   params: {
     ...DEFAULTS.params,
     seed: DEFAULTS.params.seed,
@@ -246,38 +260,60 @@ async function mount(
   return { harness, onNotify };
 }
 
-async function chooseRecipe(harness: RenderHarness) {
+async function openRecipePopover(harness: RenderHarness) {
+  const trigger = harness.container.querySelector<HTMLButtonElement>(
+    "#generation-recipe",
+  );
+  if (trigger?.getAttribute("aria-expanded") !== "true") {
+    await harness.act(async () => {
+      trigger?.click();
+    });
+  }
+}
+
+async function chooseRecipe(harness: RenderHarness, name = RECIPE.name) {
+  await openRecipePopover(harness);
   await harness.act(async () => {
-    harness.container
-      .querySelector<HTMLButtonElement>("#generation-recipe")
-      ?.click();
-  });
-  await harness.act(async () => {
-    [...overlay().querySelectorAll<HTMLButtonElement>(".select__option")]
-      .find((item) => item.textContent?.includes(RECIPE.name))
+    [
+      ...harness.container.querySelectorAll<HTMLButtonElement>(
+        "#recipe-picker-popover .recipe-picker__item",
+      ),
+    ]
+      .find((item) => item.textContent?.includes(name))
       ?.click();
   });
 }
 
-async function chooseOriginalRecipe(harness: RenderHarness) {
+async function resetToBuiltinDefaults(harness: RenderHarness) {
+  await openRecipePopover(harness);
   await harness.act(async () => {
-    harness.container
-      .querySelector<HTMLButtonElement>("#generation-recipe")
-      ?.click();
+    button(
+      harness.container.querySelector("#recipe-picker-popover")!,
+      "Reset to built-in defaults",
+    ).click();
   });
+}
+
+async function selectMode(harness: RenderHarness, label: string) {
   await harness.act(async () => {
-    [...overlay().querySelectorAll<HTMLButtonElement>(".select__option")]
-      .find((item) => item.textContent?.includes("Original"))
+    [
+      ...harness.container.querySelectorAll<HTMLButtonElement>(
+        '#studio-workflow [role="radio"]',
+      ),
+    ]
+      .find((item) => item.textContent?.includes(label))
       ?.click();
   });
 }
 
-async function openRecipeActions(harness: RenderHarness) {
-  await harness.act(() => {
-    harness.container
-      .querySelector<HTMLButtonElement>('[aria-label="More recipe actions"]')
-      ?.click();
-  });
+function quickSaveButton(harness: RenderHarness) {
+  const btn = harness.container.querySelector<HTMLButtonElement>(
+    ".recipe-bar__save-btn",
+  );
+  if (!btn) {
+    throw new Error("quick-save button not found");
+  }
+  return btn;
 }
 
 async function openSection(harness: RenderHarness, id: string) {
@@ -318,41 +354,128 @@ describe("Studio recipes", () => {
   it("starts on the immutable Original recipe when it is the default", async () => {
     const { harness } = await mount();
 
+    const trigger = harness.container.querySelector<HTMLButtonElement>(
+      "#generation-recipe",
+    )!;
+    expect(trigger.textContent).toContain("Original");
+    expect(trigger.textContent).not.toContain("Default");
+    expect(trigger.querySelector(".recipe-picker__default-star")).not.toBeNull();
+    expect(trigger.querySelector(".recipe-picker__dirty-dot")).toBeNull();
+
+    const saveBtn = quickSaveButton(harness);
+    expect(saveBtn.classList.contains("is-dirty")).toBe(false);
+    expect(saveBtn.getAttribute("aria-label")).toBe("Save as new recipe");
+
+    await openRecipePopover(harness);
+    const popover = harness.container.querySelector("#recipe-picker-popover")!;
+    expect(popover.textContent).toContain("Reset to built-in defaults");
     expect(
-      harness.container.querySelector("#generation-recipe")?.textContent,
-    ).toContain("Original");
-    expect(
-      harness.container.querySelector("#generation-recipe")?.textContent,
-    ).not.toContain("Default");
-    expect(harness.container.querySelector(".recipe-bar__state")?.textContent)
-      .toContain("Default");
-    expect(harness.container.textContent).not.toContain("Save as");
-    expect(
-      harness.container.querySelector('[aria-label="More recipe actions"]'),
+      popover.querySelector('[aria-label="Original is default"]'),
     ).not.toBeNull();
-    expect(
-      [...harness.container.querySelectorAll("button")].some(
-        (candidate) => candidate.textContent?.trim() === "Set as default",
-      ),
-    ).toBe(false);
-    expect(
-      harness.container.querySelector('[aria-label="Delete Original"]'),
-    ).toBeNull();
+    expect(popover.querySelector('[aria-label="Delete Original"]')).toBeNull();
     harness.unmount();
   });
 
-  it("hydrates visual relay mode from the selected recipe", async () => {
-    const { harness } = await mount();
+  it("filters recipes by active creation mode and auto-loads a guidance recipe on mode switch", async () => {
+    const { harness } = await mount([DEFAULT_RECIPE, RECIPE, GUIDANCE_RECIPE]);
 
     expect(harness.container.querySelector(".guidance-canvas")).toBeNull();
     expect(harness.container.querySelector("#visual-relay-mode")).toBeNull();
 
-    await chooseRecipe(harness);
+    await openRecipePopover(harness);
+    let popover = harness.container.querySelector("#recipe-picker-popover")!;
+    expect(popover.textContent).toContain(RECIPE.name);
+    expect(popover.textContent).not.toContain(GUIDANCE_RECIPE.name);
 
+    await selectMode(harness, "Visual guidance");
+
+    expect(document.querySelector(".recipe-switch-modal")).toBeNull();
     expect(harness.container.querySelector(".guidance-canvas")).not.toBeNull();
     expect(
       harness.container.querySelector("#visual-relay-mode")?.textContent,
     ).toContain("Fidelity");
+    expect(
+      harness.container.querySelector("#generation-recipe")?.textContent,
+    ).toContain(GUIDANCE_RECIPE.name);
+
+    await openRecipePopover(harness);
+    popover = harness.container.querySelector("#recipe-picker-popover")!;
+    expect(popover.textContent).toContain(GUIDANCE_RECIPE.name);
+    expect(popover.textContent).not.toContain(RECIPE.name);
+    harness.unmount();
+  });
+
+  it("shows an empty state when the active mode has no saved user recipes", async () => {
+    const { harness } = await mount([DEFAULT_RECIPE]);
+
+    await openRecipePopover(harness);
+    expect(
+      harness.container.querySelector("#recipe-picker-popover")?.textContent,
+    ).toContain("No saved recipes for this mode yet.");
+
+    await selectMode(harness, "Visual guidance");
+    expect(
+      harness.container.querySelector("#generation-recipe")?.textContent,
+    ).toContain("No recipe");
+    await openRecipePopover(harness);
+    expect(
+      harness.container.querySelector("#recipe-picker-popover")?.textContent,
+    ).toContain("No saved recipes for this mode yet.");
+    harness.unmount();
+  });
+
+  it("preserves per-mode working drafts and prompt when switching creation modes", async () => {
+    const { harness } = await mount([DEFAULT_RECIPE, RECIPE, GUIDANCE_RECIPE]);
+    await openSection(harness, "settings-generation");
+
+    await harness.act(() => {
+      setNativeValue(
+        harness.container.querySelector<HTMLTextAreaElement>("#prompt")!,
+        "Keep my prompt across modes",
+      );
+      setNativeValue(
+        harness.container.querySelector<HTMLInputElement>("#steps")!,
+        "11",
+      );
+    });
+    expect(
+      harness.container.querySelector(".recipe-picker__dirty-dot"),
+    ).not.toBeNull();
+
+    await selectMode(harness, "Visual guidance");
+    expect(document.querySelector(".recipe-switch-modal")).toBeNull();
+    expect(
+      harness.container.querySelector<HTMLTextAreaElement>("#prompt")?.value,
+    ).toBe("Keep my prompt across modes");
+    expect(
+      harness.container.querySelector<HTMLInputElement>("#steps")?.value,
+    ).toBe(String(GUIDANCE_RECIPE.params.steps));
+
+    await harness.act(() => {
+      setNativeValue(
+        harness.container.querySelector<HTMLInputElement>("#steps")!,
+        "12",
+      );
+    });
+
+    await selectMode(harness, "Text to image");
+    expect(
+      harness.container.querySelector<HTMLTextAreaElement>("#prompt")?.value,
+    ).toBe("Keep my prompt across modes");
+    expect(
+      harness.container.querySelector<HTMLInputElement>("#steps")?.value,
+    ).toBe("11");
+    expect(
+      harness.container.querySelector("#generation-recipe")?.textContent,
+    ).toContain("Original");
+
+    await selectMode(harness, "Visual guidance");
+    expect(
+      harness.container.querySelector<HTMLInputElement>("#steps")?.value,
+    ).toBe("12");
+    expect(
+      harness.container.querySelector("#generation-recipe")?.textContent,
+    ).toContain(GUIDANCE_RECIPE.name);
     harness.unmount();
   });
 
@@ -426,11 +549,7 @@ describe("Studio recipes", () => {
       harness.container.querySelector<HTMLButtonElement>("#generation-recipe")
         ?.disabled,
     ).toBe(true);
-    expect(
-      harness.container.querySelector('[aria-label="More recipe actions"]'),
-    ).toBeNull();
-    expect(harness.container.textContent).not.toContain("Save changes");
-    expect(harness.container.textContent).not.toContain("Save as new recipe");
+    expect(quickSaveButton(harness).disabled).toBe(true);
 
     await harness.act(() => {
       harness.container
@@ -450,6 +569,7 @@ describe("Studio recipes", () => {
       harness.container.querySelector<HTMLButtonElement>("#generation-recipe")
         ?.disabled,
     ).toBe(false);
+    expect(quickSaveButton(harness).disabled).toBe(false);
     await chooseRecipe(harness);
     expect(
       harness.container.querySelector("#generation-recipe")?.textContent,
@@ -466,17 +586,14 @@ describe("Studio recipes", () => {
       "#generation-recipe",
     )!;
 
-    await harness.act(() => trigger.click());
-    const menuText = [
-      ...overlay().querySelectorAll<HTMLButtonElement>(".select__option"),
-    ].map((option) => option.textContent);
-    expect(menuText.some((text) => text?.includes("Original"))).toBe(true);
-    expect(menuText.some((text) => text?.includes("Default"))).toBe(false);
-    expect(menuText.some((text) => text?.includes(RECIPE.name))).toBe(true);
-    expect(menuText.some((text) => text?.includes("Custom settings"))).toBe(
-      false,
-    );
-    expect(menuText.some((text) => text?.includes("Temporary"))).toBe(false);
+    await openRecipePopover(harness);
+    const popoverText =
+      harness.container.querySelector("#recipe-picker-popover")?.textContent ??
+      "";
+    expect(popoverText).toContain(RECIPE.name);
+    expect(popoverText).toContain("Reset to built-in defaults");
+    expect(popoverText).not.toContain("Custom settings");
+    expect(popoverText).not.toContain("Temporary");
     await harness.act(() => trigger.click());
 
     await harness.act(() => {
@@ -487,10 +604,9 @@ describe("Studio recipes", () => {
     });
 
     expect(trigger.textContent).toContain("Original");
-    expect(harness.container.querySelector(".recipe-bar__state.is-dirty"))
+    expect(harness.container.querySelector(".recipe-picker__dirty-dot"))
       .toBeNull();
-    expect(harness.container.textContent).not.toContain("Save changes");
-    expect(harness.container.textContent).not.toContain("Discard changes");
+    expect(quickSaveButton(harness).classList.contains("is-dirty")).toBe(false);
     await chooseRecipe(harness);
     expect(
       harness.container.querySelector<HTMLTextAreaElement>("#prompt")?.value,
@@ -499,7 +615,7 @@ describe("Studio recipes", () => {
     harness.unmount();
   });
 
-  it("does not treat a restored prompt as temporary recipe settings", async () => {
+  it("does not treat a restored prompt as unmatched recipe settings", async () => {
     const { harness } = await mount(
       undefined,
       vi.fn(),
@@ -514,21 +630,12 @@ describe("Studio recipes", () => {
     )!;
 
     expect(trigger.textContent).toContain("Original");
-    expect(harness.container.querySelector(".recipe-bar__state")?.textContent)
-      .toContain("Default");
-    await harness.act(() => trigger.click());
-    const menuText = [
-      ...overlay().querySelectorAll<HTMLButtonElement>(".select__option"),
-    ].map((option) => option.textContent);
-    expect(menuText.some((text) => text?.includes("Custom settings"))).toBe(
-      false,
-    );
-    expect(menuText.some((text) => text?.includes("Temporary"))).toBe(false);
-    expect(menuText.some((text) => text?.includes("Original"))).toBe(true);
+    expect(trigger.querySelector(".recipe-picker__default-star")).not.toBeNull();
+    expect(trigger.querySelector(".recipe-picker__dirty-dot")).toBeNull();
     harness.unmount();
   });
 
-  it("can discard temporary settings without discarding the prompt", async () => {
+  it("shows No recipe for unmatched restored settings and resets to built-in defaults without losing the prompt", async () => {
     const { harness } = await mount(
       undefined,
       vi.fn(),
@@ -542,15 +649,14 @@ describe("Studio recipes", () => {
       },
     );
 
-    expect(harness.container.querySelector(".recipe-bar__state")?.textContent)
-      .toContain("Temporary");
-    expect(button(harness.container, "Discard temporary settings"))
-      .not.toBeNull();
-    expect(button(harness.container, "Save as new recipe")).not.toBeNull();
+    expect(
+      harness.container.querySelector("#generation-recipe")?.textContent,
+    ).toContain("No recipe");
+    expect(quickSaveButton(harness).getAttribute("aria-label")).toBe(
+      "Save as new recipe",
+    );
 
-    await harness.act(() => {
-      button(harness.container, "Discard temporary settings").click();
-    });
+    await resetToBuiltinDefaults(harness);
 
     expect(
       harness.container.querySelector("#generation-recipe")?.textContent,
@@ -558,49 +664,75 @@ describe("Studio recipes", () => {
     expect(
       harness.container.querySelector<HTMLTextAreaElement>("#prompt")?.value,
     ).toBe("Keep this composition");
-    expect(harness.container.querySelector(".recipe-bar__state.is-temporary"))
-      .toBeNull();
+    expect(
+      harness.container.querySelector(".recipe-picker__dirty-dot"),
+    ).toBeNull();
     harness.unmount();
   });
 
   it("edits recipe metadata in a dialog and cancels with Escape", async () => {
     const create = vi.spyOn(api, "createRecipe");
     const { harness } = await mount([]);
-    await openRecipeActions(harness);
+    await openRecipePopover(harness);
     await harness.act(() => {
-      button(harness.container, "Duplicate recipe").click();
+      button(
+        harness.container.querySelector("#recipe-picker-popover")!,
+        "Duplicate recipe",
+      ).click();
     });
     const editor = document.querySelector<HTMLElement>(".recipe-editor-dialog")!;
     const name = editor.querySelector<HTMLInputElement>("#recipe-name")!;
     expect(name.value).toBe("Original copy");
     expect(document.activeElement).toBe(name);
     expect(harness.container.querySelector("#generation-recipe")).not.toBeNull();
-    expect(harness.container.querySelector(".recipe-bar__actions")).not.toBeNull();
     await harness.act(() => {
-      setNativeValue(editor.querySelector<HTMLInputElement>("#recipe-description")!, "Film grain setup");
+      setNativeValue(
+        editor.querySelector<HTMLInputElement>("#recipe-description")!,
+        "Film grain setup",
+      );
     });
-    expect(editor.querySelector<HTMLInputElement>("#recipe-description")?.value).toBe("Film grain setup");
+    expect(
+      editor.querySelector<HTMLInputElement>("#recipe-description")?.value,
+    ).toBe("Film grain setup");
     await harness.act(() => {
-      name.dispatchEvent(new KeyboardEvent("keydown", {
-        key: "Escape", isComposing: true, bubbles: true,
-      }));
+      name.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Escape",
+          isComposing: true,
+          bubbles: true,
+        }),
+      );
     });
     expect(document.querySelector(".recipe-editor-dialog")).toBe(editor);
     await harness.act(() => {
-      name.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      name.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      );
     });
     expect(document.querySelector(".recipe-editor-dialog")).toBeNull();
     expect(document.activeElement).toBe(
-      harness.container.querySelector('[aria-label="More recipe actions"]'),
+      harness.container.querySelector("#generation-recipe"),
     );
     expect(create).not.toHaveBeenCalled();
+
+    // Opening from the quick-save button returns focus there on Escape.
+    await harness.act(() => {
+      quickSaveButton(harness).click();
+    });
+    const secondName = document.querySelector<HTMLInputElement>("#recipe-name")!;
+    await harness.act(() => {
+      secondName.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      );
+    });
+    expect(document.activeElement).toBe(quickSaveButton(harness));
     harness.unmount();
   });
 
-  it("opens the recipe menu from the keyboard and focuses its first action", async () => {
+  it("opens the recipe popover from the keyboard and focuses its first action", async () => {
     const { harness } = await mount([]);
     const trigger = harness.container.querySelector<HTMLButtonElement>(
-      '[aria-label="More recipe actions"]',
+      "#generation-recipe",
     )!;
     await harness.act(async () => {
       trigger.focus();
@@ -611,7 +743,9 @@ describe("Studio recipes", () => {
     });
 
     expect(trigger.getAttribute("aria-expanded")).toBe("true");
-    expect(harness.container.querySelector('[role="menu"]')).not.toBeNull();
+    expect(
+      harness.container.querySelector('#recipe-picker-popover[role="menu"]'),
+    ).not.toBeNull();
     expect(document.activeElement?.getAttribute("role")).toBe("menuitem");
     expect(document.activeElement?.textContent).toContain("Duplicate recipe");
     harness.unmount();
@@ -624,9 +758,8 @@ describe("Studio recipes", () => {
     await harness.act(() => {
       setNativeValue(cfg, "invalid");
     });
-    await openRecipeActions(harness);
     await harness.act(async () => {
-      button(harness.container, "Save as new recipe").click();
+      quickSaveButton(harness).click();
       await new Promise((resolve) => window.requestAnimationFrame(resolve));
     });
 
@@ -640,21 +773,33 @@ describe("Studio recipes", () => {
   });
 
   it("keeps the name and description after a failed save so it can be retried", async () => {
-    vi.spyOn(api, "createRecipe").mockRejectedValue(new Error("Name already exists"));
+    vi.spyOn(api, "createRecipe").mockRejectedValue(
+      new Error("Name already exists"),
+    );
     const { harness } = await mount();
     await chooseRecipe(harness);
-    await openRecipeActions(harness);
+    await openRecipePopover(harness);
     await harness.act(() => {
-      button(harness.container, "Duplicate recipe").click();
+      button(
+        harness.container.querySelector("#recipe-picker-popover")!,
+        "Duplicate recipe",
+      ).click();
     });
-    expect(document.querySelector<HTMLInputElement>("#recipe-description")?.value)
-      .toBe(RECIPE.description);
-    await harness.act(() => { button(document, "Save recipe").click(); });
-    expect(document.querySelector("#recipe-save-error")?.textContent).toBe("Name already exists");
-    expect(document.querySelector<HTMLInputElement>("#recipe-name")?.value)
-      .toBe(`${RECIPE.name} copy`);
-    expect(document.querySelector<HTMLInputElement>("#recipe-description")?.value)
-      .toBe(RECIPE.description);
+    expect(
+      document.querySelector<HTMLInputElement>("#recipe-description")?.value,
+    ).toBe(RECIPE.description);
+    await harness.act(() => {
+      button(document, "Save recipe").click();
+    });
+    expect(document.querySelector("#recipe-save-error")?.textContent).toBe(
+      "Name already exists",
+    );
+    expect(document.querySelector<HTMLInputElement>("#recipe-name")?.value).toBe(
+      `${RECIPE.name} copy`,
+    );
+    expect(
+      document.querySelector<HTMLInputElement>("#recipe-description")?.value,
+    ).toBe(RECIPE.description);
     harness.unmount();
   });
 
@@ -688,9 +833,12 @@ describe("Studio recipes", () => {
     expect(harness.container.textContent).not.toContain("campaign/portraits");
     expect(harness.container.textContent).toContain("grain");
     expect(
-      harness.container.querySelector<HTMLInputElement>(".lora-row .slider")?.value,
+      harness.container.querySelector<HTMLInputElement>(".lora-row .slider")
+        ?.value,
     ).toBe("-0.4");
-    expect(harness.container.querySelector(".recipe-bar__state")).toBeNull();
+    expect(
+      harness.container.querySelector(".recipe-picker__dirty-dot"),
+    ).toBeNull();
     harness.unmount();
   });
 
@@ -725,7 +873,7 @@ describe("Studio recipes", () => {
     expect(harness.container.querySelector(".seed-note")?.textContent)
       .toContain("777");
 
-    await chooseOriginalRecipe(harness);
+    await resetToBuiltinDefaults(harness);
 
     expect(
       harness.container.querySelector<HTMLTextAreaElement>("#prompt")?.value,
@@ -748,7 +896,7 @@ describe("Studio recipes", () => {
     );
 
     await chooseRecipe(harness);
-    await chooseOriginalRecipe(harness);
+    await resetToBuiltinDefaults(harness);
     await harness.act(() => {
       button(harness.container, "Expand all").click();
     });
@@ -759,17 +907,16 @@ describe("Studio recipes", () => {
       button(harness.container, "Randomize").click();
     });
     await chooseRecipe(harness);
-    await chooseOriginalRecipe(harness);
+    await resetToBuiltinDefaults(harness);
 
     expect(harness.container.querySelector(".seed-note")).toBeNull();
     harness.unmount();
   });
 
-  it("asks before discarding a modified recipe during a switch", async () => {
+  it("switches recipes immediately without a confirmation dialog while preserving the prompt", async () => {
     const { harness } = await mount();
 
     await chooseRecipe(harness);
-    await openSection(harness, "settings-upscale");
     await openSection(harness, "settings-generation");
     expect(harness.container.querySelector("#size-preset")?.textContent)
       .toContain("2:3");
@@ -784,37 +931,13 @@ describe("Studio recipes", () => {
         "An unsaved portrait change",
       );
     });
-    await chooseOriginalRecipe(harness);
     expect(
-      harness.container.querySelector("#generation-recipe")?.textContent,
-    ).toContain(RECIPE.name);
-    expect(
-      harness.container.querySelector<HTMLTextAreaElement>("#prompt")?.value,
-    ).toBe("An unsaved portrait change");
-    expect(
-      document.querySelector(".recipe-switch-modal")?.getAttribute("role"),
-    ).toBe("dialog");
-    expect(document.body.classList.contains("modal-open")).toBe(true);
-    expect(document.activeElement?.textContent).toContain("Cancel");
-    expect(document.body.textContent).toContain(
-      `Save changes to ${RECIPE.name} before switching to Original?`,
-    );
+      harness.container.querySelector(".recipe-picker__dirty-dot"),
+    ).not.toBeNull();
+    expect(quickSaveButton(harness).classList.contains("is-dirty")).toBe(true);
 
-    await harness.act(() => button(document, "Cancel").click());
-    await harness.act(() => new Promise<void>((resolve) =>
-      window.requestAnimationFrame(() => resolve()),
-    ));
-    expect(document.activeElement?.id).toBe("generation-recipe");
+    await resetToBuiltinDefaults(harness);
     expect(document.querySelector(".recipe-switch-modal")).toBeNull();
-    expect(document.body.classList.contains("modal-open")).toBe(false);
-    expect(
-      harness.container.querySelector<HTMLTextAreaElement>("#prompt")?.value,
-    ).toBe("An unsaved portrait change");
-
-    await chooseOriginalRecipe(harness);
-    await harness.act(() =>
-      button(document, "Discard & switch").click(),
-    );
     expect(harness.container.querySelector("#size-preset")?.textContent)
       .toContain("1:1");
     expect(
@@ -823,298 +946,52 @@ describe("Studio recipes", () => {
     expect(
       harness.container.querySelector<HTMLTextAreaElement>("#prompt")?.value,
     ).toBe("An unsaved portrait change");
-    expect(harness.container.textContent).not.toContain("Reset settings");
-    harness.unmount();
-  });
-
-  it("closes the switch dialog before focusing invalid recipe settings", async () => {
-    const { harness } = await mount();
-    await chooseRecipe(harness);
-    await openSection(harness, "settings-generation");
-    const cfg = harness.container.querySelector<HTMLInputElement>("#cfg")!;
-    await harness.act(() => {
-      setNativeValue(cfg, "invalid");
-    });
-    await chooseOriginalRecipe(harness);
-    expect(document.querySelector(".recipe-switch-dialog")).not.toBeNull();
-
-    await harness.act(async () => {
-      button(document, "Save & switch").click();
-      await new Promise((resolve) => window.requestAnimationFrame(resolve));
-    });
-
-    expect(document.querySelector(".recipe-switch-dialog")).toBeNull();
-    expect(cfg.getAttribute("aria-invalid")).toBe("true");
-    expect(document.activeElement).toBe(cfg);
-    harness.unmount();
-  });
-
-  it("closes Save copy & switch before focusing invalid settings", async () => {
-    const { harness } = await mount();
-    await openSection(harness, "settings-generation");
-    const cfg = harness.container.querySelector<HTMLInputElement>("#cfg")!;
-    await harness.act(() => {
-      setNativeValue(cfg, "invalid");
-    });
-    await chooseRecipe(harness);
-    expect(document.querySelector(".recipe-switch-dialog")).not.toBeNull();
-
-    await harness.act(async () => {
-      button(document, "Save copy & switch").click();
-      await new Promise((resolve) => window.requestAnimationFrame(resolve));
-    });
-
-    expect(document.querySelector(".recipe-switch-dialog")).toBeNull();
-    expect(cfg.getAttribute("aria-invalid")).toBe("true");
-    expect(document.activeElement).toBe(cfg);
-    harness.unmount();
-  });
-
-  it("keeps newer edits instead of switching after an older save completes", async () => {
-    const pendingUpdate = deferred<{
-      recipe: Recipe;
-    }>();
-    vi.spyOn(api, "updateRecipe").mockReturnValue(pendingUpdate.promise);
-    const { harness } = await mount();
-    await chooseRecipe(harness);
-    await openSection(harness, "settings-generation");
-    await harness.act(() => {
-      setNativeValue(
-        harness.container.querySelector<HTMLInputElement>("#steps")!,
-        "11",
-      );
-    });
-    await chooseOriginalRecipe(harness);
-    await harness.act(() =>
-      button(document, "Save & switch").click(),
-    );
-    expect(button(document, "Cancel").disabled).toBe(true);
     expect(
-      document.querySelector<HTMLButtonElement>(
-        '[aria-label="Close recipe switch dialog"]',
-      )?.disabled,
-    ).toBe(true);
+      harness.container.querySelector(".recipe-picker__dirty-dot"),
+    ).toBeNull();
+    harness.unmount();
+  });
 
+  it("reverts modified recipe changes from the popover without changing the prompt", async () => {
+    const { harness } = await mount();
+
+    await chooseRecipe(harness);
+    await openSection(harness, "settings-generation");
     await harness.act(() => {
       setNativeValue(
         harness.container.querySelector<HTMLInputElement>("#steps")!,
         "12",
       );
+      setNativeValue(
+        harness.container.querySelector<HTMLTextAreaElement>("#prompt")!,
+        "Preserve prompt on revert",
+      );
     });
-    await harness.act(async () => {
-      pendingUpdate.resolve({
-        recipe: {
-          ...RECIPE,
-          params: { ...RECIPE.params, steps: 11 },
-        },
-      });
-      await Promise.resolve();
+    expect(
+      harness.container.querySelector(".recipe-picker__dirty-dot"),
+    ).not.toBeNull();
+
+    await openRecipePopover(harness);
+    await harness.act(() => {
+      button(
+        harness.container.querySelector("#recipe-picker-popover")!,
+        "Revert changes",
+      ).click();
     });
 
-    expect(
-      harness.container.querySelector("#generation-recipe")?.textContent,
-    ).toContain(RECIPE.name);
     expect(
       harness.container.querySelector<HTMLInputElement>("#steps")?.value,
-    ).toBe("12");
-    expect(
-      harness.container.querySelector(".recipe-bar__state.is-dirty")
-        ?.textContent,
-    ).toContain("Modified");
-    expect(document.body.textContent).toContain(
-      `Save changes to ${RECIPE.name} before switching to Original?`,
-    );
-    harness.unmount();
-  });
-
-  it("saves an editable recipe before switching when requested", async () => {
-    const pendingUpdate = deferred<{ recipe: Recipe }>();
-    const update = vi.spyOn(api, "updateRecipe").mockReturnValue(
-      pendingUpdate.promise,
-    );
-    const { harness } = await mount();
-    await chooseRecipe(harness);
-    await openSection(harness, "settings-generation");
-    await harness.act(() => {
-      setNativeValue(
-        harness.container.querySelector<HTMLInputElement>("#steps")!,
-        "11",
-      );
-      setNativeValue(
-        harness.container.querySelector<HTMLTextAreaElement>("#prompt")!,
-        "An independent prompt",
-      );
-    });
-
-    await chooseOriginalRecipe(harness);
-    await harness.act(() => {
-      button(document, "Save & switch").click();
-    });
-    await harness.act(() => {
-      setNativeValue(
-        harness.container.querySelector<HTMLTextAreaElement>("#prompt")!,
-        "The newest independent prompt",
-      );
-    });
-    await harness.act(async () => {
-      pendingUpdate.resolve({
-        recipe: {
-          ...RECIPE,
-          params: { ...RECIPE.params, steps: 11 },
-        },
-      });
-      await Promise.resolve();
-    });
-
-    expect(update).toHaveBeenCalledWith(
-      RECIPE.id,
-      expect.objectContaining({
-        params: expect.objectContaining({ steps: 11 }),
-      }),
-    );
-    expect(update.mock.calls[0]?.[1]).not.toHaveProperty("prompt");
-    expect(
-      harness.container.querySelector("#generation-recipe")?.textContent,
-    ).toContain("Original");
+    ).toBe(String(RECIPE.params.steps));
     expect(
       harness.container.querySelector<HTMLTextAreaElement>("#prompt")?.value,
-    ).toBe("The newest independent prompt");
+    ).toBe("Preserve prompt on revert");
+    expect(
+      harness.container.querySelector(".recipe-picker__dirty-dot"),
+    ).toBeNull();
     harness.unmount();
   });
 
-  it("keeps newer Original edits on the saved copy before switching", async () => {
-    const pendingCreate = deferred<{
-      recipe: Recipe;
-    }>();
-    vi.spyOn(api, "createRecipe").mockReturnValue(pendingCreate.promise);
-    const copy: Recipe = {
-      ...DEFAULT_RECIPE,
-      id: "original-copy",
-      name: "Original copy",
-      params: { ...DEFAULT_RECIPE.params, steps: 9 },
-    };
-    const { harness } = await mount();
-    await openSection(harness, "settings-generation");
-    await harness.act(() => {
-      setNativeValue(
-        harness.container.querySelector<HTMLInputElement>("#steps")!,
-        "9",
-      );
-      setNativeValue(
-        harness.container.querySelector<HTMLTextAreaElement>("#prompt")!,
-        "An independent Original prompt",
-      );
-    });
-    await chooseRecipe(harness);
-    await harness.act(() =>
-      button(document, "Save copy & switch").click(),
-    );
-    await harness.act(() => button(document, "Save & switch").click());
-    await harness.act(() => {
-      setNativeValue(
-        harness.container.querySelector<HTMLInputElement>("#steps")!,
-        "10",
-      );
-    });
-    await harness.act(async () => {
-      pendingCreate.resolve({ recipe: copy });
-      await Promise.resolve();
-    });
-
-    expect(
-      harness.container.querySelector("#generation-recipe")?.textContent,
-    ).toContain(copy.name);
-    expect(
-      harness.container.querySelector<HTMLInputElement>("#steps")?.value,
-    ).toBe("10");
-    expect(
-      harness.container.querySelector<HTMLTextAreaElement>("#prompt")?.value,
-    ).toBe("An independent Original prompt");
-    expect(document.body.textContent).toContain(
-      `Save changes to ${copy.name} before switching to ${RECIPE.name}?`,
-    );
-    harness.unmount();
-  });
-
-  it("restores recipe focus after cancelling Save copy & switch", async () => {
-    const { harness } = await mount();
-    await openSection(harness, "settings-generation");
-    await harness.act(() => {
-      setNativeValue(
-        harness.container.querySelector<HTMLInputElement>("#steps")!,
-        "9",
-      );
-    });
-    await chooseRecipe(harness);
-    await harness.act(() =>
-      button(document, "Save copy & switch").click(),
-    );
-    await harness.act(() => button(document, "Cancel").click());
-    await harness.act(() => new Promise<void>((resolve) =>
-      window.requestAnimationFrame(() => resolve()),
-    ));
-
-    expect(document.activeElement?.id).toBe("generation-recipe");
-    expect(
-      harness.container.querySelector("#generation-recipe")?.textContent,
-    ).toContain("Original");
-    expect(document.querySelector("#recipe-switch-name")).toBeNull();
-    harness.unmount();
-  });
-
-  it("saves a copy of Original before switching when requested", async () => {
-    const copy: Recipe = {
-      ...DEFAULT_RECIPE,
-      id: "original-copy",
-      name: "Original copy",
-      params: { ...DEFAULT_RECIPE.params, steps: 9 },
-    };
-    const create = vi.spyOn(api, "createRecipe").mockResolvedValue({
-      recipe: copy,
-    });
-    const { harness } = await mount();
-    await openSection(harness, "settings-generation");
-    await harness.act(() => {
-      setNativeValue(
-        harness.container.querySelector<HTMLInputElement>("#steps")!,
-        "9",
-      );
-      setNativeValue(
-        harness.container.querySelector<HTMLTextAreaElement>("#prompt")!,
-        "A preserved independent prompt",
-      );
-    });
-
-    await chooseRecipe(harness);
-    await harness.act(() =>
-      button(document, "Save copy & switch").click(),
-    );
-    expect(
-      document.querySelector<HTMLInputElement>("#recipe-switch-name")?.value,
-    ).toBe("Original copy");
-    expect(document.activeElement?.id).toBe("recipe-switch-name");
-    await harness.act(async () => {
-      button(document, "Save & switch").click();
-      await Promise.resolve();
-    });
-
-    expect(create).toHaveBeenCalledWith(
-      expect.objectContaining({
-        name: "Original copy",
-        params: expect.objectContaining({ steps: 9 }),
-      }),
-    );
-    expect(create.mock.calls[0]?.[0]).not.toHaveProperty("prompt");
-    expect(
-      harness.container.querySelector("#generation-recipe")?.textContent,
-    ).toContain(RECIPE.name);
-    expect(
-      harness.container.querySelector<HTMLTextAreaElement>("#prompt")?.value,
-    ).toBe("A preserved independent prompt");
-    harness.unmount();
-  });
-
-  it("saves the effective recipe settings", async () => {
+  it("saves the effective recipe settings in one click via the quick-save button", async () => {
     const update = vi.spyOn(api, "updateRecipe").mockResolvedValue({
       recipe: {
         ...RECIPE,
@@ -1134,8 +1011,9 @@ describe("Studio recipes", () => {
         .find((item) => item.textContent === "WEBP")
         ?.click();
     });
+    expect(quickSaveButton(harness).classList.contains("is-dirty")).toBe(true);
     await harness.act(async () => {
-      button(harness.container, "Save changes").click();
+      quickSaveButton(harness).click();
       await Promise.resolve();
     });
 
@@ -1155,8 +1033,10 @@ describe("Studio recipes", () => {
         },
       }),
     );
-    expect(harness.container.querySelector(".recipe-bar__state")).toBeNull();
-    expect(harness.container.textContent).not.toContain("Modified");
+    expect(
+      harness.container.querySelector(".recipe-picker__dirty-dot"),
+    ).toBeNull();
+    expect(quickSaveButton(harness).classList.contains("is-dirty")).toBe(false);
     harness.unmount();
   });
 
@@ -1172,9 +1052,8 @@ describe("Studio recipes", () => {
         "Campaign hero image",
       );
     });
-    await openRecipeActions(harness);
     await harness.act(() => {
-      button(harness.container, "Duplicate recipe").click();
+      quickSaveButton(harness).click();
     });
     const editor =
       document.querySelector<HTMLElement>(".recipe-editor-dialog");
@@ -1240,13 +1119,10 @@ describe("Studio recipes", () => {
         .find((item) => item.textContent?.includes("windowspy"))
         ?.click();
     });
-    await openRecipeActions(harness);
     await harness.act(() => {
-      button(harness.container, "Save as new recipe").click();
+      quickSaveButton(harness).click();
     });
-    const name = document.querySelector<HTMLInputElement>(
-      "#recipe-name",
-    )!;
+    const name = document.querySelector<HTMLInputElement>("#recipe-name")!;
     await harness.act(async () => {
       setNativeValue(name, "Window scene");
       name.dispatchEvent(
@@ -1272,11 +1148,13 @@ describe("Studio recipes", () => {
       params: {
         ...DEFAULTS.params,
         seed: "random",
-        loras: [{
-          name: VOYESPY_PATH,
-          strength: 1,
-          triggers: [WINDOWSPY_TRIGGER],
-        }],
+        loras: [
+          {
+            name: VOYESPY_PATH,
+            strength: 1,
+            triggers: [WINDOWSPY_TRIGGER],
+          },
+        ],
       },
     };
     const { harness } = await mount(
@@ -1290,14 +1168,9 @@ describe("Studio recipes", () => {
         harness.container.querySelector<HTMLTextAreaElement>("#prompt")!,
         "Editorial portrait",
       );
-      harness.container
-        .querySelector<HTMLButtonElement>("#generation-recipe")
-        ?.click();
     });
+    await chooseRecipe(harness, persisted.name);
     await harness.act(() => {
-      [...overlay().querySelectorAll<HTMLButtonElement>(".select__option")]
-        .find((item) => item.textContent?.includes(persisted.name))
-        ?.click();
       button(harness.container, "Expand all").click();
     });
 
@@ -1310,7 +1183,7 @@ describe("Studio recipes", () => {
     harness.unmount();
   });
 
-  it("updates a modified recipe without asking for its name again", async () => {
+  it("updates a modified recipe from the popover without asking for its name again", async () => {
     const update = vi.spyOn(api, "updateRecipe").mockResolvedValue({
       recipe: {
         ...RECIPE,
@@ -1322,9 +1195,15 @@ describe("Studio recipes", () => {
     await openSection(harness, "settings-delivery");
 
     await chooseSelectOption(harness, "output-format", "WEBP");
-    expect(harness.container.textContent).toContain("Modified");
+    expect(
+      harness.container.querySelector(".recipe-picker__dirty-dot"),
+    ).not.toBeNull();
+    await openRecipePopover(harness);
     await harness.act(async () => {
-      button(harness.container, "Save changes").click();
+      button(
+        harness.container.querySelector("#recipe-picker-popover")!,
+        `Update ${RECIPE.name}`,
+      ).click();
       await Promise.resolve();
     });
 
@@ -1339,10 +1218,13 @@ describe("Studio recipes", () => {
         }),
       }),
     );
+    expect(
+      harness.container.querySelector(".recipe-picker__dirty-dot"),
+    ).toBeNull();
     harness.unmount();
   });
 
-  it("updates an editable default recipe while preserving its default role", async () => {
+  it("updates an editable default recipe while preserving its default star", async () => {
     const activeDefaults: GenerationDefaults = {
       ...DEFAULTS,
       default_recipe_id: RECIPE.id,
@@ -1368,12 +1250,14 @@ describe("Studio recipes", () => {
     await openSection(harness, "settings-delivery");
 
     await chooseSelectOption(harness, "output-format", "WEBP");
-    expect(harness.container.querySelector(".recipe-bar__state")?.textContent)
-      .toContain("Default");
-    expect(harness.container.querySelector(".recipe-bar__state.is-dirty")?.textContent)
-      .toContain("Modified");
+    expect(
+      harness.container.querySelector(".recipe-picker__default-star"),
+    ).not.toBeNull();
+    expect(
+      harness.container.querySelector(".recipe-picker__dirty-dot"),
+    ).not.toBeNull();
     await harness.act(async () => {
-      button(harness.container, "Save changes").click();
+      quickSaveButton(harness).click();
       await Promise.resolve();
     });
 
@@ -1383,15 +1267,17 @@ describe("Studio recipes", () => {
         output: expect.objectContaining({ format: "webp" }),
       }),
     );
-    expect(harness.container.querySelector(".recipe-bar__state")?.textContent)
-      .toContain("Default");
-    expect(harness.container.querySelector(".recipe-bar__state.is-dirty"))
-      .toBeNull();
+    expect(
+      harness.container.querySelector(".recipe-picker__default-star"),
+    ).not.toBeNull();
+    expect(
+      harness.container.querySelector(".recipe-picker__dirty-dot"),
+    ).toBeNull();
     harness.unmount();
   });
 
-  it("selects a saved recipe as default only after confirmation", async () => {
-    const setDefault = vi.spyOn(api, "setDefaultRecipe").mockResolvedValue({
+  it("stars any recipe as default in one click without changing the active recipe or showing a modal", async () => {
+    const appliedDefaults: AppliedGenerationDefaults = {
       ...DEFAULTS,
       default_recipe_id: RECIPE.id,
       prompt: DEFAULTS.prompt,
@@ -1401,106 +1287,135 @@ describe("Studio recipes", () => {
         ...RECIPE.output,
         format: RECIPE.output.format ?? DEFAULTS.output.format,
       },
-    });
-    const { harness } = await mount();
-
-    await chooseRecipe(harness);
-    await openRecipeActions(harness);
-    await harness.act(async () => {
-      button(harness.container, "Set as default").click();
-    });
-    expect(setDefault).not.toHaveBeenCalled();
-    expect(overlay().textContent).toContain(
-      `Use ${RECIPE.name} for new renders?`,
-    );
-    expect(document.activeElement?.textContent).toContain("Cancel");
-    await harness.act(async () => {
-      button(overlay(), "Set default").click();
-      await Promise.resolve();
-    });
-
-    expect(setDefault).toHaveBeenCalledWith(RECIPE.id);
-    expect(
-      harness.container.querySelector("#generation-recipe")?.textContent,
-    ).toContain(RECIPE.name);
-    expect(harness.container.querySelector(".recipe-bar__state")?.textContent)
-      .toContain("Default");
-    harness.unmount();
-  });
-
-  it("keeps Original unchanged after another recipe becomes default", async () => {
-    const appliedDefaults: AppliedGenerationDefaults = {
-      ...DEFAULTS,
-      default_recipe_id: RECIPE.id,
-      params: {
-        ...RECIPE.params,
-      },
-      output: {
-        ...DEFAULTS.output,
-        ...RECIPE.output,
-        format: RECIPE.output.format ?? DEFAULTS.output.format,
-      },
-      prompt: DEFAULTS.prompt,
     };
-    const setDefault = vi.spyOn(api, "setDefaultRecipe").mockResolvedValue(
-      appliedDefaults,
-    );
+    const setDefault = vi
+      .spyOn(api, "setDefaultRecipe")
+      .mockResolvedValueOnce(appliedDefaults)
+      .mockResolvedValueOnce(DEFAULTS);
     const { harness } = await mount();
-    await chooseRecipe(harness);
-    await openRecipeActions(harness);
-    await harness.act(() => {
-      button(harness.container, "Set as default").click();
-    });
+
+    // Active recipe is Original; starring RECIPE does not switch away from Original.
+    await openRecipePopover(harness);
+    const starRecipeBtn = harness.container.querySelector<HTMLButtonElement>(
+      `[aria-label="Set ${RECIPE.name} as default"]`,
+    )!;
+    expect(starRecipeBtn).not.toBeNull();
     await harness.act(async () => {
-      button(overlay(), "Set default").click();
+      starRecipeBtn.click();
       await Promise.resolve();
     });
 
-    await chooseOriginalRecipe(harness);
     expect(setDefault).toHaveBeenCalledWith(RECIPE.id);
-    expect(
-      harness.container.querySelector<HTMLTextAreaElement>("#prompt")?.value,
-    ).toBe(DEFAULTS.prompt);
+    expect(document.querySelector(".recipe-confirm-modal")).toBeNull();
     expect(
       harness.container.querySelector("#generation-recipe")?.textContent,
     ).toContain("Original");
     expect(
-      [...harness.container.querySelectorAll("button")].some(
-        (candidate) => candidate.textContent?.trim() === "Save changes",
-      ),
-    ).toBe(false);
+      harness.container.querySelector(".recipe-picker__default-star"),
+    ).toBeNull();
     expect(
-      [...harness.container.querySelectorAll("button")].some(
-        (candidate) => candidate.textContent?.trim() === "Set as default",
+      harness.container.querySelector("#recipe-picker-popover"),
+    ).not.toBeNull();
+    expect(
+      harness.container.querySelector(
+        `[aria-label="${RECIPE.name} is default"]`,
       ),
-    ).toBe(false);
-    await openRecipeActions(harness);
-    expect(button(harness.container, "Set as default")).not.toBeNull();
+    ).not.toBeNull();
+    expect(
+      harness.container.querySelector(`[aria-label="Delete ${RECIPE.name}"]`),
+    ).toBeNull();
+
+    // Star built-in Original back as default in one click.
+    const starOriginalBtn = harness.container.querySelector<HTMLButtonElement>(
+      '[aria-label="Set Original as default"]',
+    )!;
+    await harness.act(async () => {
+      starOriginalBtn.click();
+      await Promise.resolve();
+    });
+
+    expect(setDefault).toHaveBeenLastCalledWith(DEFAULT_RECIPE.id);
+    expect(
+      harness.container.querySelector(".recipe-picker__default-star"),
+    ).not.toBeNull();
     expect(
       harness.container.querySelector('[aria-label="Delete Original"]'),
     ).toBeNull();
-    expect(
-      harness.container.querySelector(".recipe-bar__state"),
-    ).toBeNull();
-    await harness.act(() =>
-      setNativeValue(
-        harness.container.querySelector<HTMLTextAreaElement>("#prompt")!,
-        "A temporary change",
-      ),
-    );
-    expect(harness.container.textContent).not.toContain("Discard changes");
-    expect(harness.container.textContent).not.toContain("Save changes");
-    expect(harness.container.querySelector(".recipe-bar__state.is-dirty"))
-      .toBeNull();
-    expect(
-      [...harness.container.querySelectorAll("button")].some(
-        (candidate) => candidate.textContent?.trim() === "Save changes",
-      ),
-    ).toBe(false);
     harness.unmount();
   });
 
-  it("deletes a selected recipe only after confirmation", async () => {
+  it("renames a non-selected recipe inline while preserving its stored settings and 64-bit seed", async () => {
+    const bigSeedRecipe: Recipe = {
+      ...RECIPE,
+      params: {
+        ...RECIPE.params,
+        seed: "1844674407370955161",
+      },
+    };
+    const update = vi.spyOn(api, "updateRecipe").mockResolvedValue({
+      recipe: {
+        ...bigSeedRecipe,
+        name: "Renamed portrait",
+        description: "Updated notes",
+      },
+    });
+    const { harness } = await mount([DEFAULT_RECIPE, bigSeedRecipe]);
+    await openSection(harness, "settings-generation");
+    // Modify the active Original canvas — renaming bigSeedRecipe must NOT overwrite it with steps 12.
+    await harness.act(() => {
+      setNativeValue(
+        harness.container.querySelector<HTMLInputElement>("#steps")!,
+        "12",
+      );
+    });
+
+    await openRecipePopover(harness);
+    await harness.act(() => {
+      harness.container
+        .querySelector<HTMLButtonElement>(
+          `[aria-label="Rename ${bigSeedRecipe.name}"]`,
+        )
+        ?.click();
+    });
+
+    const modal = document.querySelector<HTMLElement>(".recipe-switch-modal")!;
+    const editor = modal.querySelector<HTMLElement>(".recipe-editor-dialog")!;
+    expect(editor).not.toBeNull();
+    expect(modal.textContent).toContain("Rename recipe");
+    const nameInput = editor.querySelector<HTMLInputElement>("#recipe-name")!;
+    const descInput = editor.querySelector<HTMLInputElement>(
+      "#recipe-description",
+    )!;
+    expect(nameInput.value).toBe(bigSeedRecipe.name);
+    expect(descInput.value).toBe(bigSeedRecipe.description);
+
+    await harness.act(async () => {
+      setNativeValue(nameInput, "Renamed portrait");
+      setNativeValue(descInput, "Updated notes");
+      button(editor, "Save changes").click();
+      await Promise.resolve();
+    });
+
+    expect(update).toHaveBeenCalledWith(
+      bigSeedRecipe.id,
+      expect.objectContaining({
+        name: "Renamed portrait",
+        description: "Updated notes",
+        workflow: "text-to-image",
+        params: expect.objectContaining({
+          steps: bigSeedRecipe.params.steps,
+          seed: BigInt("1844674407370955161"),
+        }),
+      }),
+    );
+    expect(document.querySelector(".recipe-editor-dialog")).toBeNull();
+    expect(
+      harness.container.querySelector("#generation-recipe")?.textContent,
+    ).toContain("Original");
+    harness.unmount();
+  });
+
+  it("deletes a selected recipe only after confirmation and keeps current parameters and prompt", async () => {
     const remove = vi.spyOn(api, "deleteRecipe").mockResolvedValue();
     const { harness } = await mount();
     await chooseRecipe(harness);
@@ -1510,10 +1425,12 @@ describe("Studio recipes", () => {
         "Keep this composition",
       );
     });
-    await openRecipeActions(harness);
+    await openRecipePopover(harness);
 
     await harness.act(async () => {
-      button(harness.container, "Delete").click();
+      harness.container
+        .querySelector<HTMLButtonElement>(`[aria-label="Delete ${RECIPE.name}"]`)
+        ?.click();
     });
     expect(remove).not.toHaveBeenCalled();
     expect(overlay().textContent).toContain(`Delete ${RECIPE.name}?`);
@@ -1529,9 +1446,7 @@ describe("Studio recipes", () => {
     ).not.toContain(RECIPE.name);
     expect(
       harness.container.querySelector("#generation-recipe")?.textContent,
-    ).toContain("Choose recipe");
-    expect(harness.container.querySelector(".recipe-bar__state")?.textContent)
-      .toContain("Temporary");
+    ).toContain("No recipe");
     await openSection(harness, "settings-generation");
     expect(
       harness.container.querySelector<HTMLInputElement>("#steps")?.value,
@@ -1542,7 +1457,36 @@ describe("Studio recipes", () => {
     harness.unmount();
   });
 
-  it("clears Modified after saving when the server normalizes fields or omits standard workflow", async () => {
+  it("deletes a non-selected recipe after confirmation without changing the active recipe", async () => {
+    const remove = vi.spyOn(api, "deleteRecipe").mockResolvedValue();
+    const { harness } = await mount();
+    expect(
+      harness.container.querySelector("#generation-recipe")?.textContent,
+    ).toContain("Original");
+
+    await openRecipePopover(harness);
+    await harness.act(() => {
+      harness.container
+        .querySelector<HTMLButtonElement>(`[aria-label="Delete ${RECIPE.name}"]`)
+        ?.click();
+    });
+    await harness.act(async () => {
+      button(overlay(), "Delete").click();
+      await Promise.resolve();
+    });
+
+    expect(remove).toHaveBeenCalledWith(RECIPE.id);
+    expect(
+      harness.container.querySelector("#generation-recipe")?.textContent,
+    ).toContain("Original");
+    await openRecipePopover(harness);
+    expect(
+      harness.container.querySelector("#recipe-picker-popover")?.textContent,
+    ).toContain("No saved recipes for this mode yet.");
+    harness.unmount();
+  });
+
+  it("clears modified state after saving when the server normalizes fields", async () => {
     const update = vi.spyOn(api, "updateRecipe").mockResolvedValue({
       recipe: {
         ...RECIPE,
@@ -1574,21 +1518,26 @@ describe("Studio recipes", () => {
     await openSection(harness, "settings-negative");
     await harness.act(() => {
       setNativeValue(
-        harness.container.querySelector<HTMLTextAreaElement>("#negative-prompt")!,
+        harness.container.querySelector<HTMLTextAreaElement>(
+          "#negative-prompt",
+        )!,
         "text   ",
       );
     });
-    expect(harness.container.textContent).toContain("Modified");
+    expect(
+      harness.container.querySelector(".recipe-picker__dirty-dot"),
+    ).not.toBeNull();
 
     await harness.act(async () => {
-      button(harness.container, "Save changes").click();
+      quickSaveButton(harness).click();
       await Promise.resolve();
     });
 
     expect(update).toHaveBeenCalledTimes(1);
-    expect(harness.container.querySelector(".recipe-bar__state.is-dirty"))
-      .toBeNull();
-    expect(harness.container.textContent).not.toContain("Modified");
+    expect(
+      harness.container.querySelector(".recipe-picker__dirty-dot"),
+    ).toBeNull();
+    expect(quickSaveButton(harness).classList.contains("is-dirty")).toBe(false);
     expect(
       harness.container.querySelector<HTMLTextAreaElement>("#prompt")?.value,
     ).toBe("Keep my prompt intact");
@@ -1598,36 +1547,46 @@ describe("Studio recipes", () => {
     harness.unmount();
   });
 
-  it("expands a collapsed pipeline disclosure and focuses the invalid field on Save changes", async () => {
+  it("expands a collapsed pipeline disclosure and focuses the invalid field on quick-save", async () => {
     const update = vi.spyOn(api, "updateRecipe").mockResolvedValue({
       recipe: RECIPE,
     });
     const { harness } = await mount();
     await chooseRecipe(harness);
     await harness.act(() => {
-      harness.container.querySelector<HTMLButtonElement>("#seedvr2-settings-toggle")?.click();
+      harness.container
+        .querySelector<HTMLButtonElement>("#seedvr2-settings-toggle")
+        ?.click();
     });
-    const seedvr2Seed = harness.container.querySelector<HTMLInputElement>("#seedvr2-seed")!;
+    const seedvr2Seed =
+      harness.container.querySelector<HTMLInputElement>("#seedvr2-seed")!;
     await harness.act(() => {
       setNativeValue(seedvr2Seed, "not-a-seed");
     });
     await harness.act(() => {
-      harness.container.querySelector<HTMLButtonElement>("#seedvr2-settings-toggle")?.click();
+      harness.container
+        .querySelector<HTMLButtonElement>("#seedvr2-settings-toggle")
+        ?.click();
     });
     expect(
-      harness.container.querySelector("#seedvr2-settings")?.hasAttribute("hidden"),
+      harness.container
+        .querySelector("#seedvr2-settings")
+        ?.hasAttribute("hidden"),
     ).toBe(true);
 
     await harness.act(async () => {
-      button(harness.container, "Save changes").click();
+      quickSaveButton(harness).click();
       await new Promise((resolve) => window.requestAnimationFrame(resolve));
     });
 
     expect(update).not.toHaveBeenCalled();
     expect(
-      harness.container.querySelector("#seedvr2-settings")?.hasAttribute("hidden"),
+      harness.container
+        .querySelector("#seedvr2-settings")
+        ?.hasAttribute("hidden"),
     ).toBe(false);
-    const reopenedSeed = harness.container.querySelector<HTMLInputElement>("#seedvr2-seed");
+    const reopenedSeed =
+      harness.container.querySelector<HTMLInputElement>("#seedvr2-seed");
     expect(reopenedSeed?.getAttribute("aria-invalid")).toBe("true");
     expect(document.activeElement).toBe(reopenedSeed);
     harness.unmount();

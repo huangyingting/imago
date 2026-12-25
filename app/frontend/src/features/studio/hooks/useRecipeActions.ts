@@ -1,4 +1,4 @@
-import type {  Dispatch, KeyboardEvent, RefObject, SetStateAction } from "react";
+import type { Dispatch, KeyboardEvent, RefObject, SetStateAction } from "react";
 import type { NotificationInput } from "../../../hooks/useNotifications";
 import { api, errorMessage } from "../../../lib/api";
 import {
@@ -20,6 +20,7 @@ import type {
 } from "../../../types/api";
 import { canonicalRecipeFingerprint, imageInputs } from "../domain/recipeFingerprint";
 import { formFromDefaults, formFromRecipe } from "../domain/hydration";
+import { recipeWorkflowId } from "../domain/presentation";
 import type { RecipeDialogs } from "./useRecipeDialogs";
 import type { StudioForm } from "./studioForm";
 
@@ -32,7 +33,6 @@ export interface UseRecipeActionsInputs {
   defaults: GenerationDefaults | null;
   formForRecipe: (recipe: Recipe, baseDefaults?: GenerationDefaults | null) => GenerationFormValues;
   guidanceAfterRenderRef: RefObject<boolean>;
-  hasUnsavedRecipeChanges: boolean;
   lastVisualGuidanceSourceRef: RefObject<ActiveVisualGuidanceSource>;
   lastVisualRelayModeRef: RefObject<VisualRelayMode>;
   leaveRecipeDialogsForInvalidSettings: () => void;
@@ -60,10 +60,10 @@ export interface UseRecipeActionsInputs {
   setVisualGuidanceSource: Dispatch<SetStateAction<VisualGuidanceSource>>;
   settingsValidation: GenerationSettingsValidation;
   structureReference: IdentityReference | null;
-  visualRelayPresets: { source: VisualRelayPresetOption[]; target: VisualRelayPresetOption[]; } | undefined;
+  visualRelayPresets: { source: VisualRelayPresetOption[]; target: VisualRelayPresetOption[] } | undefined;
 }
 
-/** Recipe selection, editing, saving, switching, deletion, and default selection for the Studio. */
+/** Preset-model recipe selection, saving, renaming, deletion, and 1-click default management. */
 export function useRecipeActions({
   form,
   dialogs,
@@ -72,7 +72,6 @@ export function useRecipeActions({
   defaults,
   formForRecipe,
   guidanceAfterRenderRef,
-  hasUnsavedRecipeChanges,
   lastVisualGuidanceSourceRef,
   lastVisualRelayModeRef,
   leaveRecipeDialogsForInvalidSettings,
@@ -105,7 +104,6 @@ export function useRecipeActions({
   const {
     c,
     dispatchForm,
-    formRef,
     latestValuesRef,
     options,
     setSubmitError,
@@ -113,23 +111,23 @@ export function useRecipeActions({
     values,
   } = form;
   const {
-    pendingRecipeId,
+    deletingRecipe,
+    editingRecipe,
     recipeBusy,
     recipeDescription,
     recipeEditorReturnTargetRef,
     recipeName,
-    recipeSwitchCancelRef,
     restoreRecipeFocusRef,
-    setConfirmingRecipeAction,
-    setPendingRecipeId,
+    setDeletingRecipe,
+    setEditingRecipe,
     setRecipeBusy,
     setRecipeDescription,
     setRecipeEditorOpen,
     setRecipeError,
     setRecipeMenuOpen,
     setRecipeName,
-    setSwitchCopyEditorOpen,
   } = dialogs;
+
   const recipeDraft = (
     name: string,
     description: string,
@@ -146,15 +144,7 @@ export function useRecipeActions({
     };
   };
 
-  const restoreRecipeSelectorFocus = () => {
-    window.requestAnimationFrame(() => {
-      formRef.current
-        ?.querySelector<HTMLButtonElement>("#generation-recipe")
-        ?.focus({ preventScroll: true });
-    });
-  };
-
-  const restoreRecipeMenuFocus = () => {
+  const restoreRecipePickerFocus = () => {
     window.requestAnimationFrame(() => {
       recipeMenuButtonRef.current?.focus({ preventScroll: true });
     });
@@ -168,9 +158,6 @@ export function useRecipeActions({
       : undefined;
     recipeSelectionEstablishedRef.current = true;
     setSelectedRecipeId(recipeId);
-    setConfirmingRecipeAction(null);
-    setPendingRecipeId(null);
-    setSwitchCopyEditorOpen(false);
     setRecipeMenuOpen(false);
     setRecipeError(null);
     const recipeValues = {
@@ -194,7 +181,10 @@ export function useRecipeActions({
     } else if (!structureReference) {
       setVisualGuidanceSource("off");
     }
-    const recipeWorkflow = options?.workflows.find((item) => item.id === recipe.workflow);
+    const fallbackWorkflowId = options?.workflows[0]?.id ?? "text-to-image";
+    const recipeWorkflow = options?.workflows.find(
+      (item) => item.id === recipeWorkflowId(recipe, fallbackWorkflowId),
+    );
     if (recipeWorkflow?.edit_mode) {
       setStyleReferenceEnabled(false);
       recipeValues.editMode = recipeWorkflow.edit_mode;
@@ -209,63 +199,64 @@ export function useRecipeActions({
     }
     // A visual-guidance recipe with Visual Relay off would otherwise leave
     // every guidance source off and lose its workflow.
-    guidanceAfterRenderRef.current = recipeWorkflow?.canvas === "guidance-references";
+    guidanceAfterRenderRef.current =
+      recipeWorkflow?.canvas === "guidance-references";
     dispatchForm({ type: "apply-recipe", values: recipeValues });
     setTouched(new Set());
     setAttempted(false);
     setSubmitError(null);
     if (restoreFocus) {
-      restoreRecipeSelectorFocus();
+      restoreRecipePickerFocus();
     }
   };
 
-  const requestRecipeSelection = (recipeId: string) => {
-    if (
-      recipeBusy ||
-      !recipeDataReady ||
-      recipeId === selectedRecipeId
-    ) {
+  /** Preset-model selection: applies immediately with zero interruption. */
+  const selectRecipe = (recipeId: string) => {
+    if (recipeBusy || !recipeDataReady) {
       return;
     }
-    if (hasUnsavedRecipeChanges) {
-      setPendingRecipeId(recipeId);
-      setConfirmingRecipeAction("switch");
-      setRecipeError(null);
+    if (recipeId === selectedRecipeId && !recipeDirty) {
+      setRecipeMenuOpen(false);
+      restoreRecipePickerFocus();
       return;
     }
-    applyRecipe(recipeId);
+    applyRecipe(recipeId, true);
   };
 
-  const openRecipeEditor = (
-    continuePendingSwitch = false,
-    returnTarget: "save" | "more" = "save",
-  ) => {
+  const openRecipeEditor = (returnTarget: "save" | "more" = "save") => {
     if (!settingsValidation.settings) {
-      if (continuePendingSwitch) {
-        leaveRecipeDialogsForInvalidSettings();
-      } else {
-        revealSettingsErrors();
-      }
+      setRecipeMenuOpen(false);
+      revealSettingsErrors();
       return;
     }
     setRecipeError(null);
     setRecipeMenuOpen(false);
+    setEditingRecipe(null);
+    setDeletingRecipe(null);
     setRecipeName(
-      selectedRecipe
+      selectedRecipe && !recipeDirty
         ? c("{name} copy", {
             name: recipeDisplayName(selectedRecipe).slice(0, 75),
           })
         : "",
     );
     setRecipeDescription(selectedRecipe?.description ?? "");
-    if (continuePendingSwitch) {
-      setSwitchCopyEditorOpen(true);
-    } else {
-      recipeEditorReturnTargetRef.current = returnTarget;
-      setRecipeEditorOpen(true);
-      setConfirmingRecipeAction(null);
-      setPendingRecipeId(null);
+    recipeEditorReturnTargetRef.current = returnTarget;
+    setRecipeEditorOpen(true);
+  };
+
+  const openRenameEditor = (target: Recipe) => {
+    if (recipeBusy || !recipeDataReady || target.id === originalRecipeId) {
+      return;
     }
+    setRecipeError(null);
+    setRecipeMenuOpen(false);
+    setDeletingRecipe(null);
+    setEditingRecipe(target);
+    setRecipeName(target.name);
+    setRecipeDescription(target.description ?? "");
+    recipeEditorReturnTargetRef.current = "more";
+    setRecipeEditorOpen(true);
   };
 
   const createRecipe = async (name: string, description: string) => {
@@ -280,48 +271,32 @@ export function useRecipeActions({
     setRecipeBusy(true);
     setRecipeError(null);
     try {
-      const switchTargetId = pendingRecipeId;
       const response = await api.createRecipe(draft);
       setRecipes((current) =>
         [...current, response.recipe].sort((left, right) =>
           left.name.localeCompare(right.name),
         ),
       );
-      setSwitchCopyEditorOpen(false);
-      if (switchTargetId) {
-        if (
-          canonicalRecipeFingerprint(latestValuesRef.current) ===
-          submittedValues
-        ) {
-          applyRecipe(switchTargetId, true);
-        } else {
-          recipeSelectionEstablishedRef.current = true;
-          setSelectedRecipeId(response.recipe.id);
-          setConfirmingRecipeAction("switch");
-          restoreRecipeSelectorFocus();
-        }
-        restoreRecipeFocusRef.current = false;
+      if (
+        canonicalRecipeFingerprint(latestValuesRef.current) ===
+        submittedValues
+      ) {
+        dispatchForm({
+          type: "replace-values",
+          values: {
+            ...formForRecipe(response.recipe),
+            ...imageInputs(latestValuesRef.current),
+          },
+        });
       } else {
-        if (
-          canonicalRecipeFingerprint(latestValuesRef.current) ===
-          submittedValues
-        ) {
-          dispatchForm({
-            type: "replace-values",
-            values: {
-              ...formForRecipe(response.recipe),
-              ...imageInputs(latestValuesRef.current),
-            },
-          });
-        } else {
-          dispatchForm({ type: "sync-overrides" });
-        }
-        recipeSelectionEstablishedRef.current = true;
-        setSelectedRecipeId(response.recipe.id);
-        recipeEditorReturnTargetRef.current = "more";
-        restoreRecipeFocusRef.current = true;
+        dispatchForm({ type: "sync-overrides" });
       }
+      recipeSelectionEstablishedRef.current = true;
+      setSelectedRecipeId(response.recipe.id);
+      recipeEditorReturnTargetRef.current = "more";
+      restoreRecipeFocusRef.current = true;
       setRecipeEditorOpen(false);
+      setEditingRecipe(null);
       setRecipeName("");
       setRecipeDescription("");
       onNotify({
@@ -335,6 +310,68 @@ export function useRecipeActions({
     }
   };
 
+  const renameRecipe = async (
+    target: Recipe,
+    name: string,
+    description: string,
+  ) => {
+    if (!recipeDataReady || target.id === originalRecipeId) {
+      return;
+    }
+    // Always preserve the target recipe's own stored parameters when editing
+    // its metadata so renaming never overwrites another preset with canvas tweaks.
+    const rawSeed = target.params.seed;
+    const seed: number | bigint | "random" =
+      rawSeed === "random"
+        ? "random"
+        : typeof rawSeed === "number"
+          ? rawSeed
+          : /^\d+$/.test(rawSeed.trim())
+            ? BigInt(rawSeed.trim())
+            : "random";
+    const draft: RecipeDraft = {
+      name,
+      description,
+      ...(target.workflow ? { workflow: target.workflow } : {}),
+      params: { ...target.params, seed },
+      enhancement: target.enhancement,
+      output: target.output,
+    };
+    setRecipeBusy(true);
+    setRecipeError(null);
+    try {
+      const response = await api.updateRecipe(target.id, draft);
+      setRecipes((current) =>
+        current
+          .map((item) =>
+            item.id === response.recipe.id ? response.recipe : item,
+          )
+          .sort((left, right) => left.name.localeCompare(right.name)),
+      );
+      restoreRecipeFocusRef.current = true;
+      setRecipeEditorOpen(false);
+      setEditingRecipe(null);
+      setRecipeName("");
+      setRecipeDescription("");
+      onNotify({
+        tone: "success",
+        title: c("Recipe updated"),
+      });
+    } catch (error) {
+      setRecipeError(errorMessage(error));
+    } finally {
+      setRecipeBusy(false);
+    }
+  };
+
+  const saveEditorRecipe = async (name: string, description: string) => {
+    if (editingRecipe) {
+      await renameRecipe(editingRecipe, name, description);
+    } else {
+      await createRecipe(name, description);
+    }
+  };
+
   const saveRecipeOnEnter = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key !== "Enter" || event.nativeEvent.isComposing) {
       return;
@@ -343,19 +380,14 @@ export function useRecipeActions({
     if (recipeBusy || !recipeName.trim()) {
       return;
     }
-    void createRecipe(recipeName.trim(), recipeDescription.trim());
+    void saveEditorRecipe(recipeName.trim(), recipeDescription.trim());
   };
 
   const closeRecipeEditor = () => {
-    const restoreSelectorFocus = pendingRecipeId !== null;
-    restoreRecipeFocusRef.current = !restoreSelectorFocus;
+    restoreRecipeFocusRef.current = true;
     setRecipeEditorOpen(false);
+    setEditingRecipe(null);
     setRecipeError(null);
-    setPendingRecipeId(null);
-    setConfirmingRecipeAction(null);
-    if (restoreSelectorFocus) {
-      restoreRecipeSelectorFocus();
-    }
   };
 
   const updateRecipe = async (reconcile = true): Promise<boolean> => {
@@ -375,6 +407,7 @@ export function useRecipeActions({
     }
     const submittedValues = canonicalRecipeFingerprint(values);
     setRecipeBusy(true);
+    setRecipeMenuOpen(false);
     try {
       const response = await api.updateRecipe(selectedRecipe.id, draft);
       const nextDefaults =
@@ -442,88 +475,73 @@ export function useRecipeActions({
     }
   };
 
-  const saveAndSwitchRecipe = async () => {
-    const targetId = pendingRecipeId;
-    const submittedValues = canonicalRecipeFingerprint(values);
-    if (!targetId || !(await updateRecipe(false))) {
-      return;
-    }
+  const openDeleteConfirm = (target: Recipe) => {
     if (
-      canonicalRecipeFingerprint(latestValuesRef.current) !== submittedValues
+      recipeBusy ||
+      !recipeDataReady ||
+      target.id === originalRecipeId ||
+      target.id === defaultRecipeId
     ) {
       return;
     }
-    applyRecipe(targetId, true);
+    setRecipeMenuOpen(false);
+    setDeletingRecipe(target);
   };
 
-  const discardAndSwitchRecipe = () => {
-    if (!pendingRecipeId) {
-      return;
-    }
-    applyRecipe(pendingRecipeId, true);
-  };
-
-  const cancelRecipeSwitch = () => {
-    setPendingRecipeId(null);
-    setConfirmingRecipeAction(null);
-    setSwitchCopyEditorOpen(false);
-    setRecipeError(null);
-  };
-
-  const closeRecipeManagementDialog = () => {
+  const closeDeleteConfirm = () => {
     if (recipeBusy) {
       return;
     }
-    setConfirmingRecipeAction(null);
-    restoreRecipeMenuFocus();
-  };
-
-  const returnToRecipeSwitch = () => {
-    setSwitchCopyEditorOpen(false);
-    setRecipeError(null);
-    window.requestAnimationFrame(() => {
-      recipeSwitchCancelRef.current?.focus({ preventScroll: true });
-    });
+    setDeletingRecipe(null);
+    restoreRecipePickerFocus();
   };
 
   const deleteRecipe = async () => {
+    const target = deletingRecipe;
     if (
       !recipeDataReady ||
-      !selectedRecipe ||
-      selectedRecipe.id === originalRecipeId ||
-      selectedRecipe.id === defaultRecipeId
+      !target ||
+      target.id === originalRecipeId ||
+      target.id === defaultRecipeId
     ) {
       return;
     }
     setRecipeBusy(true);
     try {
-      const deletedRecipe = selectedRecipe;
-      const nextRecipes = recipes.filter(
-        (item) => item.id !== deletedRecipe.id,
-      );
-      await api.deleteRecipe(selectedRecipe.id);
-      const currentSnapshot = canonicalRecipeFingerprint(
-        latestValuesRef.current,
-      );
-      const matchingRecipe =
-        nextRecipes.find(
-          (recipe) =>
-            recipe.id === defaultRecipeId &&
-            canonicalRecipeFingerprint(formForRecipe(recipe)) ===
-              currentSnapshot,
-        ) ??
-        nextRecipes.find(
-          (recipe) =>
-            canonicalRecipeFingerprint(formForRecipe(recipe)) ===
-              currentSnapshot,
-        ) ??
-        null;
+      const nextRecipes = recipes.filter((item) => item.id !== target.id);
+      await api.deleteRecipe(target.id);
       setRecipes(nextRecipes);
-      recipeSelectionEstablishedRef.current = true;
-      setSelectedRecipeId(matchingRecipe?.id ?? "");
-      setConfirmingRecipeAction(null);
+      if (target.id === selectedRecipeId) {
+        const currentSnapshot = canonicalRecipeFingerprint(
+          latestValuesRef.current,
+        );
+        const fallbackWorkflowId = options?.workflows[0]?.id ?? "text-to-image";
+        const modeRecipes = activeWorkflow?.id
+          ? nextRecipes.filter(
+              (item) =>
+                recipeWorkflowId(item, fallbackWorkflowId) ===
+                activeWorkflow.id,
+            )
+          : nextRecipes;
+        const matchingRecipe =
+          modeRecipes.find(
+            (recipe) =>
+              recipe.id === defaultRecipeId &&
+              canonicalRecipeFingerprint(formForRecipe(recipe)) ===
+                currentSnapshot,
+          ) ??
+          modeRecipes.find(
+            (recipe) =>
+              canonicalRecipeFingerprint(formForRecipe(recipe)) ===
+              currentSnapshot,
+          ) ??
+          null;
+        recipeSelectionEstablishedRef.current = true;
+        setSelectedRecipeId(matchingRecipe?.id ?? "");
+      }
+      setDeletingRecipe(null);
       setRecipeMenuOpen(false);
-      restoreRecipeSelectorFocus();
+      restoreRecipePickerFocus();
       onNotify({
         tone: "success",
         title: c("Recipe deleted"),
@@ -539,20 +557,23 @@ export function useRecipeActions({
     }
   };
 
-  const setAsDefault = async () => {
-    if (!recipeDataReady || !selectedRecipe || recipeDirty) {
+  /** 1-click default starring without an interruption dialog. */
+  const setAsDefault = async (recipeId: string) => {
+    if (
+      !recipeDataReady ||
+      recipeBusy ||
+      !recipeId ||
+      recipeId === defaultRecipeId
+    ) {
       return;
     }
     setRecipeBusy(true);
     try {
-      const response = await api.setDefaultRecipe(selectedRecipe.id);
+      const response = await api.setDefaultRecipe(recipeId);
       setDefaults(response);
       setOptions(response.options);
       setDefaultRecipeId(response.default_recipe_id);
       setOriginalRecipeId(response.original_recipe_id);
-      setSelectedRecipeId(response.default_recipe_id);
-      setConfirmingRecipeAction(null);
-      restoreRecipeMenuFocus();
       onNotify({
         tone: "success",
         title: c("Default recipe changed"),
@@ -570,17 +591,15 @@ export function useRecipeActions({
 
   return {
     applyRecipe,
-    cancelRecipeSwitch,
+    closeDeleteConfirm,
     closeRecipeEditor,
-    closeRecipeManagementDialog,
-    createRecipe,
     deleteRecipe,
-    discardAndSwitchRecipe,
+    openDeleteConfirm,
     openRecipeEditor,
-    requestRecipeSelection,
-    returnToRecipeSwitch,
-    saveAndSwitchRecipe,
+    openRenameEditor,
+    saveEditorRecipe,
     saveRecipeOnEnter,
+    selectRecipe,
     setAsDefault,
     updateRecipe,
   };

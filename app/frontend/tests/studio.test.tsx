@@ -229,12 +229,12 @@ describe("studio shell", () => {
       h: Awaited<ReturnType<typeof mount>>,
       label: string,
     ) => {
-      await h.act(() =>
-        h.container.querySelector<HTMLButtonElement>("#studio-workflow")?.click()
-      );
-      const opt = [...document.body.querySelectorAll<HTMLElement>('[role="option"]')]
-        .find((el) => el.textContent?.includes(label));
-      await h.act(() => opt?.click());
+      const tab = [
+        ...h.container.querySelectorAll<HTMLButtonElement>(
+          '#studio-workflow [role="radio"]',
+        ),
+      ].find((el) => el.textContent?.includes(label));
+      await h.act(() => tab?.click());
     };
 
     let harness = await mount();
@@ -718,12 +718,12 @@ describe("studio shell", () => {
 
     const harness = await mount();
     expect(harness.container.querySelector(".guidance-canvas")).toBeNull();
-    await harness.act(() =>
-      harness.container.querySelector<HTMLButtonElement>("#studio-workflow")?.click()
-    );
-    const opt = [...document.body.querySelectorAll<HTMLElement>('[role="option"]')]
-      .find((el) => el.textContent?.includes("Visual guidance"));
-    await harness.act(() => opt?.click());
+    const guidanceTab = [
+      ...harness.container.querySelectorAll<HTMLButtonElement>(
+        '#studio-workflow [role="radio"]',
+      ),
+    ].find((el) => el.textContent?.includes("Visual guidance"));
+    await harness.act(() => guidanceTab?.click());
     expect(
       harness.container.querySelector<HTMLImageElement>(
         ".guidance-canvas .workflow-canvas__card img",
@@ -756,17 +756,19 @@ describe("studio shell", () => {
     });
 
     const harness = await mount();
-    await harness.act(() =>
-      harness.container.querySelector<HTMLButtonElement>("#studio-workflow")?.click()
-    );
-    const opt = [...document.body.querySelectorAll<HTMLElement>('[role="option"]')]
-      .find((el) => el.textContent?.includes("Visual guidance"));
-    await harness.act(() => opt?.click());
+    const guidanceTab = [
+      ...harness.container.querySelectorAll<HTMLButtonElement>(
+        '#studio-workflow [role="radio"]',
+      ),
+    ].find((el) => el.textContent?.includes("Visual guidance"));
+    await harness.act(() => guidanceTab?.click());
 
     expect(harness.container.querySelector(".guidance-canvas")).not.toBeNull();
-    expect(harness.container.querySelector("#studio-workflow")?.textContent).toContain(
-      "Visual guidance",
-    );
+    expect(
+      harness.container.querySelector(
+        '#studio-workflow [role="radio"][aria-checked="true"]',
+      )?.textContent,
+    ).toContain("Visual guidance");
     harness.unmount();
   });
 
