@@ -6,7 +6,8 @@ import pytest
 import torch
 
 from imago.backends.base import RefineTiling
-from imago.backends.refine_tiling import refine_tiled
+from imago.backends.descriptors import BUILTIN_DESCRIPTORS
+from imago.backends.refine_tiling import _axis_layout, _tile_size, refine_tiled
 
 
 def recorder():
@@ -122,3 +123,15 @@ def test_a_refine_runs_exactly_the_requested_steps_on_every_schedule():
         assert float(sigmas[-1]) == 0.0
         if denoise < 1.0:
             assert torch.equal(sigmas, schedule(int(steps / denoise))[-(steps + 1):])
+
+
+@pytest.mark.parametrize("backend_id", sorted(BUILTIN_DESCRIPTORS))
+@pytest.mark.parametrize("side", [1024, 2048, 3072, 4096, 5000])
+def test_tiles_cover_each_side_evenly_with_the_declared_overlap(backend_id, side):
+    tiling = BUILTIN_DESCRIPTORS[backend_id].refine_tiling
+    tile, overlap, starts = _axis_layout(tiling, side)
+    assert tile <= _tile_size(tiling, side) and tile % tiling.multiple == 0
+    assert starts[0] == 0 and starts[-1] + tile == max(side, tile)
+    gaps = [after - before for before, after in zip(starts, starts[1:])]
+    assert all(tile - gap >= overlap for gap in gaps)
+    assert max(gaps, default=0) - min(gaps, default=0) <= 1
