@@ -354,11 +354,10 @@ class WorkflowRoutes:
 
     @requires("submitted_jobs", "job_config")
     def _get_workflow_runs(self, target: Any, parts: list[str]) -> None:
-        query = self._query(target.query, {"limit"})
+        limit = self._limit(self._query(target.query, {"limit"}), 20)
         try:
-            limit = int(query.get("limit", 20))
             runs = self.workflow_runs.list_recent(limit)
-        except (InvalidWorkflowRunRequest, ValueError) as exc:
+        except InvalidWorkflowRunRequest as exc:
             raise InvalidImageRequest(str(exc)) from exc
         except (OSError, sqlite3.DatabaseError):
             self._server_error(

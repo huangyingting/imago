@@ -26,7 +26,7 @@ from watchfiles import watch
 
 from .limits import MAX_SEED, MAX_SEEDVR2_SEED
 from .profiles import get_profile
-from .state import atomic_write_text, resolve_sqlite_state
+from .state import atomic_write_text, open_sqlite
 from .backends.registry import require_expansion_prompt
 
 #: Text extensions considered prompt files when a folder is given.
@@ -468,22 +468,9 @@ class SourceQueue:
         state = Path(state_dir).expanduser()
         if not read_only:
             state.mkdir(parents=True, exist_ok=True)
-        self.path = resolve_sqlite_state(
-            state,
-            SOURCE_QUEUE_DATABASE_NAME,
-        )
-        if read_only:
-            self._db = sqlite3.connect(
-                self.path.resolve().as_uri() + "?mode=ro", uri=True, timeout=30
-            )
-        else:
-            self._db = sqlite3.connect(self.path, timeout=30)
+        self.path = state / SOURCE_QUEUE_DATABASE_NAME
+        self._db = open_sqlite(self.path, read_only=read_only)
         self._owner = threading.get_ident()
-        self._db.row_factory = sqlite3.Row
-        if not read_only:
-            self._db.execute("PRAGMA journal_mode=WAL")
-            self._db.execute("PRAGMA synchronous=NORMAL")
-        self._db.execute("PRAGMA busy_timeout=30000")
         self._db.execute("PRAGMA foreign_keys=ON")
         self._verified_dispatch_files: dict[
             str, tuple[int, int, int, int, int]
@@ -1590,7 +1577,7 @@ class SourceQueue:
         else:
             # The save worker may complete while the main thread is indexing.
             # Separate connections keep transactions owned by their thread.
-            db = sqlite3.connect(self.path, timeout=30)
+            db = open_sqlite(self.path)
             try:
                 commit(db)
             finally:

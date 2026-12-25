@@ -26,9 +26,14 @@ def pil_to_tensor(img: Image.Image, *, keep_alpha: bool = False) -> Tensor:
     return torch.from_numpy(arr).unsqueeze(0)
 
 
+def to_uint8(values: np.ndarray) -> np.ndarray:
+    """``[0, 1]`` floats as the nearest 8-bit levels."""
+    return np.clip(np.rint(255.0 * values), 0, 255).astype(np.uint8)
+
+
 def tensor_to_pil(image: Tensor, index: int = 0) -> Image.Image:
     """(B, H, W, C) float32 in [0, 1] -> PIL RGB or RGBA."""
-    arr = np.clip(255.0 * image[index].detach().cpu().float().numpy(), 0, 255).astype(np.uint8)
+    arr = to_uint8(image[index].detach().cpu().float().numpy())
     if arr.ndim == 3 and arr.shape[-1] == 4:
         return Image.fromarray(arr, mode="RGBA")
     return Image.fromarray(arr)
@@ -152,11 +157,7 @@ def resize_lanczos_bchw(
         return _resize_lanczos_tensor(samples, width, height)
 
     def resize_one(image: Tensor) -> Tensor:
-        array = np.clip(
-            255.0 * image.movedim(0, -1).cpu().float().numpy(),
-            0,
-            255,
-        ).astype(np.uint8)
+        array = to_uint8(image.movedim(0, -1).cpu().float().numpy())
         # PIL has no (H, W, 1) mode: single-channel planes (alpha) go through "L".
         single = array.shape[-1] == 1
         resized = np.array(Image.fromarray(array[..., 0] if single else array).resize(

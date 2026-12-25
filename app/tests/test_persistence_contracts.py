@@ -9,11 +9,7 @@ def test_storage_versions_stay_stable():
 
 def test_recipe_store_envelope_carries_the_store_version(monkeypatch):
     captured = {}
-    monkeypatch.setattr(
-        recipes.RecipeStore,
-        "_write_json_atomic",
-        staticmethod(lambda _path, payload: captured.update(payload)),
-    )
+    monkeypatch.setattr(recipes, "write_json_store", lambda _path, payload: captured.update(payload))
     store = recipes.RecipeStore(".", default_recipe_id="default")
     recipe = recipes.Recipe(
         recipe_id="default",

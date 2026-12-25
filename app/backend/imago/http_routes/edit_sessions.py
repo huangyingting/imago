@@ -32,11 +32,10 @@ class EditSessionRoutes:
 
     @requires("submitted_jobs", "job_config")
     def _get_edit_sessions(self, target: Any, parts: list[str]) -> None:
-        query = self._query(target.query, {"limit"})
+        limit = self._limit(self._query(target.query, {"limit"}), 30)
         try:
-            limit = int(query.get("limit", 30))
             sessions = self.edit_sessions.list_recent(limit)
-        except (InvalidEditSessionRequest, ValueError) as exc:
+        except InvalidEditSessionRequest as exc:
             raise InvalidImageRequest(str(exc)) from exc
         except (OSError, sqlite3.DatabaseError):
             self._server_error(

@@ -194,40 +194,34 @@ _GROUNDED_EDIT = {
     "edit-prompt-prefix": None,
 }
 
-_BASE_PROFILES: dict[str, dict[int, BaseProfile]] = {
-    DEFAULT_BASE_PROFILE: {
-        1: BaseProfile(
-            name=DEFAULT_BASE_PROFILE,
-            revision=1,
-            description="Default-bundle base generation tuned for the installed model library",
-            values=_BASE_VALUES,
+_BASE_PROFILES: dict[str, BaseProfile] = {
+    DEFAULT_BASE_PROFILE: BaseProfile(
+        name=DEFAULT_BASE_PROFILE,
+        revision=1,
+        description="Default-bundle base generation tuned for the installed model library",
+        values=_BASE_VALUES,
+    ),
+    ORIGINAL_WORKFLOW_BASE_PROFILE: BaseProfile(
+        name=ORIGINAL_WORKFLOW_BASE_PROFILE,
+        revision=1,
+        description="Original workflow 1.5 MP base generation",
+        values={**_BASE_VALUES, "megapixels": 1.5},
+    ),
+    VISUAL_RELAY_BASE_PROFILE: BaseProfile(
+        name=VISUAL_RELAY_BASE_PROFILE,
+        revision=1,
+        description=(
+            "Two-stage visual translation with grounded reference and "
+            "depth geometry control"
         ),
-    },
-    ORIGINAL_WORKFLOW_BASE_PROFILE: {
-        1: BaseProfile(
-            name=ORIGINAL_WORKFLOW_BASE_PROFILE,
-            revision=1,
-            description="Original workflow 1.5 MP base generation",
-            values={**_BASE_VALUES, "megapixels": 1.5},
-        ),
-    },
-    VISUAL_RELAY_BASE_PROFILE: {
-        1: BaseProfile(
-            name=VISUAL_RELAY_BASE_PROFILE,
-            revision=1,
-            description=(
-                "Two-stage visual translation with grounded reference and "
-                "depth geometry control"
-            ),
-            values={
-                **_BASE_VALUES,
-                "visual-relay-mode": _DEFAULT_VISUAL_RELAY_MODE,
-                "dit-model": _DEFAULT_BUNDLE.model,
-                "prompt-adherence-strength": 0.0,
-                "loras": [],
-            },
-        ),
-    },
+        values={
+            **_BASE_VALUES,
+            "visual-relay-mode": _DEFAULT_VISUAL_RELAY_MODE,
+            "dit-model": _DEFAULT_BUNDLE.model,
+            "prompt-adherence-strength": 0.0,
+            "loras": [],
+        },
+    ),
 }
 
 
@@ -235,147 +229,125 @@ def _enhancement(**updates: Any) -> dict[str, Any]:
     return {**_ENHANCEMENT_VALUES, **updates}
 
 
-_ENHANCEMENT_PRESETS: dict[str, dict[int, EnhancementPreset]] = {
-    "model-upscale": {
-        1: EnhancementPreset(
-            name="model-upscale",
-            revision=1,
-            label="Model upscale",
-            description="Upscale with a dedicated model, without diffusion redraw",
-            values=_enhancement(**{"run-model-upscale": True}),
+_ENHANCEMENT_PRESETS: dict[str, EnhancementPreset] = {
+    "model-upscale": EnhancementPreset(
+        name="model-upscale",
+        revision=1,
+        label="Model upscale",
+        description="Upscale with a dedicated model, without diffusion redraw",
+        values=_enhancement(**{"run-model-upscale": True}),
+    ),
+    BASE_ONLY_PRESET: EnhancementPreset(
+        name=BASE_ONLY_PRESET,
+        revision=1,
+        label="None",
+        description="Return the base render without enhancement",
+        values=_enhancement(),
+    ),
+    "seedvr2": EnhancementPreset(
+        name="seedvr2",
+        revision=1,
+        label="SeedVR2",
+        description="Upscale the base render with SeedVR2",
+        values=_enhancement(**{"run-seedvr2": True}),
+    ),
+    "seedvr2-blend": EnhancementPreset(
+        name="seedvr2-blend",
+        revision=1,
+        label="SeedVR2 + Blend",
+        description="Upscale with SeedVR2, then blend conventional detail",
+        values=_enhancement(
+            **{"run-seedvr2": True, "run-blend": True},
         ),
-    },
-    BASE_ONLY_PRESET: {
-        1: EnhancementPreset(
-            name=BASE_ONLY_PRESET,
-            revision=1,
-            label="None",
-            description="Return the base render without enhancement",
-            values=_enhancement(),
+    ),
+    "tiled-redraw": EnhancementPreset(
+        name="tiled-redraw",
+        revision=2,
+        label="Tiled redraw",
+        description="Redraw fine detail while preserving the framing",
+        values=_enhancement(
+            **{
+                "run-tiled-redraw": True,
+                "run-color-match": True,
+            },
         ),
-    },
-    "seedvr2": {
-        1: EnhancementPreset(
-            name="seedvr2",
-            revision=1,
-            label="SeedVR2",
-            description="Upscale the base render with SeedVR2",
-            values=_enhancement(**{"run-seedvr2": True}),
+        base_profile=ORIGINAL_WORKFLOW_BASE_PROFILE,
+    ),
+    "tiled-redraw-seedvr2-blend": EnhancementPreset(
+        name="tiled-redraw-seedvr2-blend",
+        revision=2,
+        label="Maximum detail",
+        description="Apply the complete high-detail enhancement flow",
+        values=_enhancement(
+            **{
+                "run-tiled-redraw": True,
+                "run-color-match": True,
+                "run-seedvr2": True,
+                "run-blend": True,
+                # The source workflow bypasses its separate SkinContrast
+                # branch, so only the active Nomos final blend is retained.
+                "blend-refiner-model": "",
+            },
         ),
-    },
-    "seedvr2-blend": {
-        1: EnhancementPreset(
-            name="seedvr2-blend",
-            revision=1,
-            label="SeedVR2 + Blend",
-            description="Upscale with SeedVR2, then blend conventional detail",
-            values=_enhancement(
-                **{"run-seedvr2": True, "run-blend": True},
-            ),
-        ),
-    },
-    "tiled-redraw": {
-        2: EnhancementPreset(
-            name="tiled-redraw",
-            revision=2,
-            label="Tiled redraw",
-            description="Redraw fine detail while preserving the framing",
-            values=_enhancement(
-                **{
-                    "run-tiled-redraw": True,
-                    "run-color-match": True,
-                },
-            ),
-            base_profile=ORIGINAL_WORKFLOW_BASE_PROFILE,
-        ),
-    },
-    "tiled-redraw-seedvr2-blend": {
-        2: EnhancementPreset(
-            name="tiled-redraw-seedvr2-blend",
-            revision=2,
-            label="Maximum detail",
-            description="Apply the complete high-detail enhancement flow",
-            values=_enhancement(
-                **{
-                    "run-tiled-redraw": True,
-                    "run-color-match": True,
-                    "run-seedvr2": True,
-                    "run-blend": True,
-                    # The source workflow bypasses its separate SkinContrast
-                    # branch, so only the active Nomos final blend is retained.
-                    "blend-refiner-model": "",
-                },
-            ),
-            base_profile=ORIGINAL_WORKFLOW_BASE_PROFILE,
-        ),
-    },
+        base_profile=ORIGINAL_WORKFLOW_BASE_PROFILE,
+    ),
 }
 
-_SERVICE_PROFILES: dict[str, dict[int, ServiceProfile]] = {
-    "visual-relay": {
-        1: ServiceProfile(
-            name="visual-relay",
-            revision=1,
-            description=(
-                "Generate a flat visual source, then translate it into a "
-                "target medium with structural control and no enhancement"
-            ),
-            base_profile=VISUAL_RELAY_BASE_PROFILE,
-            base_revision=1,
-            enhancement_preset=BASE_ONLY_PRESET,
-            enhancement_revision=1,
+_SERVICE_PROFILES: dict[str, ServiceProfile] = {
+    "visual-relay": ServiceProfile(
+        name="visual-relay",
+        revision=1,
+        description=(
+            "Generate a flat visual source, then translate it into a "
+            "target medium with structural control and no enhancement"
         ),
-    },
-    "visual-relay-4k": {
-        1: ServiceProfile(
-            name="visual-relay-4k",
-            revision=1,
-            description=(
-                "Generate a structurally controlled visual translation, then "
-                "apply SeedVR2 and the final detail blend"
-            ),
-            base_profile=VISUAL_RELAY_BASE_PROFILE,
-            base_revision=1,
-            enhancement_preset="seedvr2-blend",
-            enhancement_revision=1,
+        base_profile=VISUAL_RELAY_BASE_PROFILE,
+        base_revision=1,
+        enhancement_preset=BASE_ONLY_PRESET,
+        enhancement_revision=1,
+    ),
+    "visual-relay-4k": ServiceProfile(
+        name="visual-relay-4k",
+        revision=1,
+        description=(
+            "Generate a structurally controlled visual translation, then "
+            "apply SeedVR2 and the final detail blend"
         ),
-    },
-    "fast": {
-        1: ServiceProfile(
-            name="fast",
-            revision=1,
-            description="Base generation without enhancement",
-            base_profile=DEFAULT_BASE_PROFILE,
-            base_revision=1,
-            enhancement_preset=BASE_ONLY_PRESET,
-            enhancement_revision=1,
+        base_profile=VISUAL_RELAY_BASE_PROFILE,
+        base_revision=1,
+        enhancement_preset="seedvr2-blend",
+        enhancement_revision=1,
+    ),
+    "fast": ServiceProfile(
+        name="fast",
+        revision=1,
+        description="Base generation without enhancement",
+        base_profile=DEFAULT_BASE_PROFILE,
+        base_revision=1,
+        enhancement_preset=BASE_ONLY_PRESET,
+        enhancement_revision=1,
+    ),
+    "balanced": ServiceProfile(
+        name="balanced",
+        revision=1,
+        description="Base generation with SeedVR2 and final detail blend",
+        base_profile=DEFAULT_BASE_PROFILE,
+        base_revision=1,
+        enhancement_preset="seedvr2-blend",
+        enhancement_revision=1,
+    ),
+    "maximum-detail": ServiceProfile(
+        name="maximum-detail",
+        revision=3,
+        description=(
+            "Original 1.5 MP workflow with 2x tiled redraw, ColorMatch, "
+            "SeedVR2 to 4096, and final detail blend"
         ),
-    },
-    "balanced": {
-        1: ServiceProfile(
-            name="balanced",
-            revision=1,
-            description="Base generation with SeedVR2 and final detail blend",
-            base_profile=DEFAULT_BASE_PROFILE,
-            base_revision=1,
-            enhancement_preset="seedvr2-blend",
-            enhancement_revision=1,
-        ),
-    },
-    "maximum-detail": {
-        3: ServiceProfile(
-            name="maximum-detail",
-            revision=3,
-            description=(
-                "Original 1.5 MP workflow with 2x tiled redraw, ColorMatch, "
-                "SeedVR2 to 4096, and final detail blend"
-            ),
-            base_profile=ORIGINAL_WORKFLOW_BASE_PROFILE,
-            base_revision=1,
-            enhancement_preset="tiled-redraw-seedvr2-blend",
-            enhancement_revision=2,
-        ),
-    },
+        base_profile=ORIGINAL_WORKFLOW_BASE_PROFILE,
+        base_revision=1,
+        enhancement_preset="tiled-redraw-seedvr2-blend",
+        enhancement_revision=2,
+    ),
 }
 
 
@@ -387,53 +359,44 @@ def _bundle_profiles() -> None:
             continue
         if bundle.bundle_id in _BASE_PROFILES or bundle.bundle_id in _SERVICE_PROFILES:
             raise ValueError(f"bundle {bundle.bundle_id!r} collides with a profile name")
-        _BASE_PROFILES[bundle.bundle_id] = {
-            1: BaseProfile(
-                name=bundle.bundle_id,
-                revision=1,
-                description=f"{bundle.name} with its own sampling preset",
-                values={
-                    **_BASE_VALUES,
-                    **_sampling(descriptor_for(bundle.backend), bundle.model),
-                    "megapixels": 1.0,
-                    "loras": [{"name": name, "strength": strength} for name, strength in default_loras(bundle.model)],
-                },
-            ),
-        }
-        _SERVICE_PROFILES[bundle.bundle_id] = {
-            1: ServiceProfile(
-                name=bundle.bundle_id,
-                revision=1,
-                description=f"{bundle.name} without enhancement",
-                base_profile=bundle.bundle_id,
-                base_revision=1,
-                enhancement_preset=BASE_ONLY_PRESET,
-                enhancement_revision=1,
-            ),
-        }
+        _BASE_PROFILES[bundle.bundle_id] = BaseProfile(
+            name=bundle.bundle_id,
+            revision=1,
+            description=f"{bundle.name} with its own sampling preset",
+            values={
+                **_BASE_VALUES,
+                **_sampling(descriptor_for(bundle.backend), bundle.model),
+                "megapixels": 1.0,
+                "loras": [{"name": name, "strength": strength} for name, strength in default_loras(bundle.model)],
+            },
+        )
+        _SERVICE_PROFILES[bundle.bundle_id] = ServiceProfile(
+            name=bundle.bundle_id,
+            revision=1,
+            description=f"{bundle.name} without enhancement",
+            base_profile=bundle.bundle_id,
+            base_revision=1,
+            enhancement_preset=BASE_ONLY_PRESET,
+            enhancement_revision=1,
+        )
 
 
 _bundle_profiles()
 
 
 def _get_revision(
-    registry: dict[str, dict[int, Any]],
+    registry: dict[str, Any],
     kind: str,
     name: str,
     revision: int | None,
 ) -> Any:
-    revisions = registry.get(name)
-    if revisions is None:
+    """``name``'s packaged entry; a stored ``revision`` must be its own."""
+    value = registry.get(name)
+    if value is None:
         choices = ", ".join(sorted(registry))
         raise ValueError(f"unknown {kind} {name!r}; choose one of: {choices}")
-    selected = max(revisions) if revision is None else revision
-    value = revisions.get(selected)
-    if value is None:
-        available = ", ".join(str(item) for item in sorted(revisions))
-        raise ValueError(
-            f"{kind} {name!r} has no revision {selected}; "
-            f"available revisions: {available}"
-        )
+    if revision is not None and revision != value.revision:
+        raise ValueError(f"{kind} {name!r} is at revision {value.revision}, not {revision}")
     return value
 
 
@@ -478,11 +441,7 @@ def profile_names() -> tuple[str, ...]:
 
 def latest_revision(name: str) -> int:
     """Return the newest packaged service profile revision for ``name``."""
-    revisions = _SERVICE_PROFILES.get(name)
-    if revisions is None:
-        get_service_profile(name)
-        raise AssertionError("unreachable")
-    return max(revisions)
+    return get_service_profile(name).revision
 
 
 def get_profile(name: str, revision: int | None = None) -> ResolvedProfile:
@@ -553,14 +512,12 @@ PROFILE_MANAGED_KEYS = frozenset(
         "height",
         *{
             key
-            for revisions in _BASE_PROFILES.values()
-            for profile in revisions.values()
+            for profile in _BASE_PROFILES.values()
             for key in profile.values
         },
         *{
             key
-            for revisions in _ENHANCEMENT_PRESETS.values()
-            for preset in revisions.values()
+            for preset in _ENHANCEMENT_PRESETS.values()
             for key in preset.values
         },
         *_GROUNDED_EDIT.keys(),

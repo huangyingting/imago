@@ -7,7 +7,7 @@ import json
 import os
 from pathlib import Path
 from struct import error as StructError
-from typing import TYPE_CHECKING, Any, Mapping
+from typing import TYPE_CHECKING, Any, Mapping, Sequence
 
 import torch
 from PIL import Image
@@ -374,17 +374,18 @@ def _stage_metadata(cfg: WorkflowConfig) -> dict[str, Any]:
             "vae_tile_overlap": seedvr2.vae_tile_overlap,
         },
         "blend": {
-            "enabled": cfg.run_blend and cfg.run_seedvr2,
+            "enabled": cfg.run_blend and cfg.run_seedvr2 and cfg.blend_factor != 0,
             "refiner_enabled": bool(
                 cfg.run_blend
                 and cfg.run_seedvr2
+                and cfg.blend_factor != 0
                 and cfg.blend_refiner_model_name
             ),
             "factor": cfg.blend_factor,
             "mode": cfg.blend_mode,
         },
         "final_cleanup": {
-            "enabled": cfg.run_final_cleanup,
+            "enabled": cfg.run_final_cleanup and cfg.final_cleanup_strength != 0,
             "strength": cfg.final_cleanup_strength,
             "color_space": "cielab-d65",
             "filter": "edge-aware-bilateral",
@@ -506,6 +507,21 @@ def manifest_from_image(image: Image.Image) -> dict[str, Any] | None:
     ):
         raise ValueError(f"unsupported {PNG_KEY} metadata")
     return manifest
+
+
+def region_redraw_manifest(
+    source_image_id: str | None, source_prompt: str, regions_applied: Sequence[Mapping[str, Any]],
+) -> dict[str, Any]:
+    """The manifest of an image saved from a region redraw: its source, the
+    source's prompt and the regions redrawn."""
+    return {
+        "schema": SCHEMA,
+        "schema_version": SCHEMA_VERSION,
+        "kind": "region_redraw",
+        "source_image_id": source_image_id,
+        "prompt": {"positive": source_prompt} if source_prompt else {},
+        "regions_applied": [dict(item) for item in regions_applied],
+    }
 
 
 def read_generation_manifest(path: str | os.PathLike) -> dict[str, Any] | None:

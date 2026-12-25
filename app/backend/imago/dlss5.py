@@ -172,9 +172,9 @@ def enhance(
             auto_mask=auto_mask,
         )
         head = model(features, geometry)
-        rgb = model.render(source, head, geometry, intensity).float().cpu()
+        rgb = model.render(source, head, geometry, intensity).float()
         if source.shape[-1] == 4:
-            rgb = torch.cat((rgb, source[..., 3:4].float().cpu()), dim=-1)
+            rgb = torch.cat((rgb, source[..., 3:4].float().to(rgb.device)), dim=-1)
         outputs.append(rgb)
         del features, head
     return torch.stack(outputs)

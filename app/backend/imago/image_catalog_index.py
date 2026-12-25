@@ -6,6 +6,12 @@ import sqlite3
 from pathlib import Path
 from typing import Any, Iterable
 
+from .state import open_sqlite
+
+#: The row layout. The index only accelerates the filesystem scan, so an
+#: index at any other version is dropped and rebuilt from the files.
+GALLERY_INDEX_VERSION = 1
+
 
 class GalleryIndex:
     def __init__(self, state_dir: str | Path):
@@ -15,7 +21,9 @@ class GalleryIndex:
         db = self._connect()
         try:
             with db:
-                db.execute("PRAGMA journal_mode=WAL")
+                if int(db.execute("PRAGMA user_version").fetchone()[0]) != GALLERY_INDEX_VERSION:
+                    db.execute("DROP TABLE IF EXISTS images")
+                    db.execute(f"PRAGMA user_version={GALLERY_INDEX_VERSION}")
                 db.execute("""CREATE TABLE IF NOT EXISTS images (
                     id TEXT PRIMARY KEY, revision TEXT NOT NULL, origin TEXT NOT NULL,
                     relative TEXT NOT NULL, width INTEGER NOT NULL, height INTEGER NOT NULL,
@@ -25,11 +33,8 @@ class GalleryIndex:
         finally:
             db.close()
 
-    def _connect(self):
-        db = sqlite3.connect(self.path, timeout=30)
-        db.execute("PRAGMA synchronous=NORMAL")
-        db.row_factory = sqlite3.Row
-        return db
+    def _connect(self) -> sqlite3.Connection:
+        return open_sqlite(self.path)
 
     def load(self) -> list[dict[str, Any]]:
         db = self._connect()

@@ -24,14 +24,7 @@ class JobRoutes:
             target.query,
             {"limit", "cursor"},
         )
-        try:
-            limit = int(
-                query.get("limit", DEFAULT_PAGE_SIZE)
-            )
-        except ValueError as exc:
-            raise InvalidImageRequest(
-                "limit must be an integer"
-            ) from exc
+        limit = self._limit(query, DEFAULT_PAGE_SIZE)
         try:
             jobs, next_cursor = self.submitted_jobs.list_recent_json(
                 limit=limit,

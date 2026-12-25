@@ -31,14 +31,13 @@ class ComparisonRoutes:
 
     @requires("submitted_jobs", "job_config")
     def _get_comparisons(self, target: Any, parts: list[str]) -> None:
-        query = self._query(target.query, {"limit"})
+        limit = self._limit(self._query(target.query, {"limit"}), 20)
         try:
-            limit = int(query.get("limit", 20))
             runs = self.comparisons.list_recent(limit)
             with self.api._defaults_lock:
                 snapshot = self.job_config.snapshot()
             options = self.api._comparison_options_for(snapshot)
-        except (InvalidComparisonRequest, ValueError) as exc:
+        except InvalidComparisonRequest as exc:
             raise InvalidImageRequest(str(exc)) from exc
         except (OSError, sqlite3.DatabaseError):
             self._server_error(

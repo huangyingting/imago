@@ -106,7 +106,6 @@ def _make_features_cuda(
     image: torch.Tensor,
     geometry: Geometry,
     *,
-    history: torch.Tensor | None,
     style: int,
     tone: float,
     structure: float,
@@ -122,14 +121,6 @@ def _make_features_cuda(
     xi = _reflect_indices_torch(geometry.full_width, geometry.valid_width, device)
     proxy = rgb[yi[:, None], xi[None, :]]
     proxy = (proxy.to(torch.float16) - 0.5) * 0.125
-    if history is None:
-        history_proxy = proxy
-    else:
-        history_rgb = history[..., :3].detach().to(device=device, dtype=torch.float32)
-        if history_rgb.shape[:2] != (geometry.valid_height, geometry.valid_width):
-            raise ValueError("history dimensions do not match geometry")
-        history_proxy = history_rgb[yi[:, None], xi[None, :]]
-        history_proxy = (history_proxy.to(torch.float16) - 0.5) * 0.125
     features = torch.zeros(
         (geometry.full_height, geometry.full_width, 16), dtype=torch.float16, device=device
     )
@@ -138,7 +129,8 @@ def _make_features_cuda(
     )
     features[..., 3] = 1.0
     features[..., 4:7] = proxy
-    features[..., 7:10] = history_proxy
+    # Single images have no reprojected history; the frame stands in for it.
+    features[..., 7:10] = proxy
     features[..., 10] = style / 128.0
     features[..., 11] = tone
     features[..., 12] = 1.0 if auto_mask else structure
@@ -151,7 +143,6 @@ def make_features(
     image: torch.Tensor,
     geometry: Geometry,
     *,
-    history: torch.Tensor | None = None,
     style: int = 0,
     tone: float = 1.0,
     structure: float = 1.0,
@@ -160,13 +151,12 @@ def make_features(
     seed: int = 0,
     device: str | torch.device | None = None,
 ) -> torch.Tensor:
-    """Build input features from a code-space image and optional reprojected history."""
+    """Build input features from a code-space image."""
     target = torch.device(device) if device is not None else image.device
     if target.type == "cuda":
         return _make_features_cuda(
             image,
             geometry,
-            history=history,
             style=style,
             tone=tone,
             structure=structure,
@@ -184,22 +174,11 @@ def make_features(
     xi = _reflect_indices(geometry.full_width, geometry.valid_width)
     proxy = rgb[yi[:, None], xi[None, :]]
     proxy = ((proxy.astype(np.float16) - np.float16(0.5)).astype(np.float16) * np.float16(0.125)).astype(np.float16)
-    if history is None:
-        history_proxy = proxy
-    else:
-        history_rgb = history[..., :3].detach().cpu().numpy().astype(np.float32)
-        if history_rgb.shape[:2] != (geometry.valid_height, geometry.valid_width):
-            raise ValueError("history dimensions do not match geometry")
-        history_proxy = history_rgb[yi[:, None], xi[None, :]]
-        history_proxy = (
-            (history_proxy.astype(np.float16) - np.float16(0.5)).astype(np.float16)
-            * np.float16(0.125)
-        ).astype(np.float16)
     features = np.zeros((geometry.full_height, geometry.full_width, 16), dtype=np.float32)
     features[..., :3] = gaussian3(geometry.full_width, geometry.full_height, seed)
     features[..., 3] = 1.0
     features[..., 4:7] = proxy
-    features[..., 7:10] = history_proxy
+    features[..., 7:10] = proxy
     features[..., 10] = np.float32(style / 128.0)
     features[..., 11] = np.float16(tone)
     features[..., 12] = np.float16(1.0 if auto_mask else structure)

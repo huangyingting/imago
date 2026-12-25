@@ -34,7 +34,6 @@ from .config import (
     DEFAULT_SOURCE_RECONCILE_INTERVAL,
     apply_pipeline_profile,
     config_options,
-    load_config,
     render_effective_config,
     write_config_template,
 )
@@ -316,69 +315,18 @@ def _print_profile(name: str) -> int:
 
 
 def _run_profile_update(args: argparse.Namespace) -> int:
-    """Apply or upgrade a packaged pipeline profile in the config file,
-    restoring it if the merged result is invalid."""
+    """Apply a packaged pipeline profile to the config file, restoring it if
+    the merged result is invalid."""
     if not args.config:
         raise SystemExit("profile updates require --config FILE")
     profile_name = args.apply_profile
-    configured_profile = None
-    configured_revision = None
-    if args.upgrade_profile:
-        configured = load_config(
-            args.config,
-            config_options(build_config_parser()),
-        )
-        profile_name = configured.get("pipeline_profile")
-        configured_profile = profile_name
-        configured_revision = configured.get("profile_revision")
-        if args.upgrade_profile and not profile_name:
-            raise SystemExit(
-                "--upgrade-profile requires a config that already selects a profile"
-            )
-    profile_name = profile_name or DEFAULT_PROFILE
-    revision = (
-        latest_revision(profile_name)
-        if args.apply_profile or args.upgrade_profile
-        else configured_revision
-    )
-    if args.upgrade_profile:
-        if (
-            configured_profile == profile_name
-            and configured_revision == revision
-        ):
-            print(f"{profile_name}@{revision} is already the latest revision")
-            return 0
-        else:
-            current = resolve_profile(
-                configured_profile,
-                configured_revision,
-            )
-            target = resolve_profile(
-                profile_name,
-                revision,
-            )
-            print(
-                f"upgrading {configured_profile}@{configured_revision} "
-                f"to {profile_name}@{revision}:"
-            )
-            for key in sorted(current.keys() | target.keys()):
-                before = current.get(key)
-                after = target.get(key)
-                if before != after:
-                    print(
-                        f"  {key}: "
-                        f"{json.dumps(before, ensure_ascii=False)} -> "
-                        f"{json.dumps(after, ensure_ascii=False)}"
-                    )
+    revision = latest_revision(profile_name)
     result = apply_pipeline_profile(
         args.config,
         config_options(build_config_parser()),
         profile_name=profile_name,
         revision=revision,
-        keep_overrides=(
-            args.keep_pipeline_overrides
-            or bool(args.upgrade_profile)
-        ),
+        keep_overrides=args.keep_pipeline_overrides,
     )
     # Validate the merged value types and cross-setting invariants before
     # reporting success. Filesystem/model preflight remains a service concern.
@@ -663,7 +611,7 @@ def main(argv: list[str] | None = None) -> int:
         return _print_profiles()
     if args.show_profile:
         return _print_profile(args.show_profile)
-    if args.apply_profile or args.upgrade_profile:
+    if args.apply_profile:
         return _run_profile_update(args)
     if args.keep_pipeline_overrides:
         raise SystemExit(

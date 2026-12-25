@@ -32,12 +32,7 @@ class ImageRoutes:
             target.query,
             {"limit", "cursor", "q", "origin", "favorite"},
         )
-        try:
-            limit = int(query.get("limit", DEFAULT_PAGE_SIZE))
-        except ValueError as exc:
-            raise InvalidImageRequest(
-                "limit must be an integer"
-            ) from exc
+        limit = self._limit(query, DEFAULT_PAGE_SIZE)
         favorite_ids = self.favorites.ids()
         records, next_cursor, total = self.catalog.search(
             limit=limit,

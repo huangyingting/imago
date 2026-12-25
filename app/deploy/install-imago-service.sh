@@ -44,7 +44,6 @@ RETRY_INTERVAL=30
 PROBE_TIMEOUT=30
 START_SERVICE=1
 PIPELINE_PROFILE=""
-UPGRADE_PROFILE=0
 ROLLBACK_RUNNING=0
 DEPLOY_ACTIVE=0
 QUEUE_BACKUP_READY=0
@@ -78,7 +77,6 @@ modifying shell profiles.
 
 Options:
   --pipeline PROFILE        Apply the latest packaged profile revision.
-  --upgrade-profile         Upgrade the configured profile to its latest revision.
   --no-start                Install and validate without starting the service.
   -h, --help                Show this help.
 
@@ -966,10 +964,6 @@ while [[ "$#" -gt 0 ]]; do
             PIPELINE_PROFILE="$2"
             shift 2
             ;;
-        --upgrade-profile)
-            UPGRADE_PROFILE=1
-            shift
-            ;;
         -h|--help)
             usage
             exit 0
@@ -980,9 +974,6 @@ while [[ "$#" -gt 0 ]]; do
             ;;
     esac
 done
-
-[[ -z "${PIPELINE_PROFILE}" || "${UPGRADE_PROFILE}" -eq 0 ]] || fail \
-    "--pipeline and --upgrade-profile cannot be combined."
 
 [[ "${EUID}" -eq 0 ]] || fail "Run this installer as root, for example with sudo."
 
@@ -1173,8 +1164,6 @@ PROFILE_COMMAND=(
 )
 if [[ -n "${PIPELINE_PROFILE}" ]]; then
     PROFILE_COMMAND+=(--apply-profile "${PIPELINE_PROFILE}")
-elif [[ "${UPGRADE_PROFILE}" -eq 1 ]]; then
-    PROFILE_COMMAND+=(--upgrade-profile)
 fi
 
 if systemctl is-active --quiet "${SERVICE_NAME}.service"; then

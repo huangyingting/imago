@@ -65,7 +65,9 @@ class SupportsPlanning(Protocol):
     run_color_match: bool
     run_seedvr2: bool
     run_blend: bool
+    blend_factor: float
     run_final_cleanup: bool
+    final_cleanup_strength: float
     restoration_mode: str
     run_tonal_balance: bool
     run_model_upscale: bool
@@ -409,8 +411,8 @@ def _finish(cfg: SupportsPlanning) -> tuple[FinishStagePlan, ...]:
         ("color-match", cfg.run_color_match),
         ("model-upscale", cfg.run_model_upscale),
         ("seedvr2", cfg.run_seedvr2),
-        ("blend", cfg.run_blend),
-        ("cleanup", cfg.run_final_cleanup),
+        ("blend", cfg.run_blend and cfg.blend_factor != 0),
+        ("cleanup", cfg.run_final_cleanup and cfg.final_cleanup_strength != 0),
         ("restoration", cfg.restoration_mode != "off"),
         ("tonal-balance", cfg.run_tonal_balance),
         ("dlss5", cfg.run_dlss5 and cfg.dlss5_position == "final"),

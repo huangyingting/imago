@@ -156,4 +156,4 @@ def upscale_with_model(
             resized = resize_lanczos_bchw(s, target_w, target_h)
             del s
             s = resized
-    return s.movedim(-3, -1).cpu()
+    return s.movedim(-3, -1)

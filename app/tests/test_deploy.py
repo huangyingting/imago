@@ -140,7 +140,7 @@ def test_service_installer_preserves_existing_deploy_behaviors():
     assert 'chown "${SERVICE_USER}:${SERVICE_GROUP}" "${CONFIG_PATH}"' not in script
     assert 'chmod 0660 "${CONFIG_PATH}"' not in script
     assert "--pipeline PROFILE" in script
-    assert "--upgrade-profile" in script
+    assert "--upgrade-profile" not in script
     # A reference mode is ordinary configuration, not an installer option.
     assert "identity" not in script
     assert 'PROFILE_COMMAND+=(--apply-profile "${PIPELINE_PROFILE}")' in script

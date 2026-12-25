@@ -514,18 +514,16 @@ def test_thumbnail_pruning_survives_restart_and_preserves_current_tiles(tmp_path
     fake.write_bytes(b"not a supported size")
     old = active.parent / f"{items['current.png'].image_id}-{'0' * 24}-256.webp"
     old.write_bytes(b"obsolete revision")
-    legacy = active.parent / f"{items['current.png'].image_id}-1786991672856948157-1787001381065576003-8290530-512.webp"
-    legacy.write_bytes(b"legacy revision")
-    stale_temp = active.parent / f".{items['current.png'].image_id}-{'0' * 24}-256-abcdefgh.webp"
+    stale_temp = active.parent / f".{items['current.png'].image_id}-{'0' * 24}-256.webp.abcdefgh.tmp.webp"
     stale_temp.write_bytes(b"interrupted")
     os.utime(stale_temp, (1, 1))
-    fresh_temp = active.parent / f".{items['current.png'].image_id}-{'0' * 24}-256-ijklmnop.webp"
+    fresh_temp = active.parent / f".{items['current.png'].image_id}-{'0' * 24}-256.webp.ijklmnop.tmp.webp"
     fresh_temp.write_bytes(b"in flight")
 
     restarted = ImageCatalog(output, state)
     assert restarted.warm_missing_thumbnails() == 1
     assert restarted.wait_for_thumbnail_warm()
-    assert not orphan.exists() and not old.exists() and not legacy.exists()
+    assert not orphan.exists() and not old.exists()
     assert not stale_temp.exists() and fresh_temp.exists()
     assert active.exists() and unrelated.exists() and fake.exists()
     assert restarted.prune_thumbnails() == 0
@@ -546,7 +544,7 @@ def test_thumbnail_pruning_skips_inflight_and_incomplete_scans(tmp_path, monkeyp
     assert orphan.exists()
     catalog._release_thumbnail_gate(orphan.name)
     assert not gate.locked()
-    temp = catalog.thumbnail_root / f".{orphan.stem}-abcdefgh.webp"
+    temp = catalog.thumbnail_root / f".{orphan.name}.abcdefgh.tmp.webp"
     temp.write_bytes(b"interrupted")
     os.utime(temp, (1, 1))
     catalog._acquire_thumbnail_gate(orphan.name, 0)
@@ -4773,7 +4771,7 @@ def test_http_api_marks_filters_and_prunes_favorites(tmp_path):
         assert json.loads(body)["favorites"] == 0
 
 
-def test_favorite_store_survives_a_restart_and_a_corrupt_file(tmp_path):
+def test_favorite_store_survives_a_restart_and_keeps_a_corrupt_file(tmp_path):
     store = favorites_module.FavoriteStore(tmp_path)
     assert store.add("a" * 32, "one.png") is True
     assert store.add("a" * 32, "one.png") is False
@@ -4784,11 +4782,13 @@ def test_favorite_store_survives_a_restart_and_a_corrupt_file(tmp_path):
     assert reopened.remove("a" * 32) is True
     assert reopened.remove("a" * 32) is False
 
+    # A store it cannot read fails loudly and is left as it is, never
+    # replaced by the next write.
     store.path.write_text("{ not json", encoding="utf-8")
-    recovered = favorites_module.FavoriteStore(tmp_path)
-    assert recovered.ids() == frozenset()
-    assert recovered.add("b" * 32) is True
-    assert favorites_module.FavoriteStore(tmp_path).count() == 1
+    broken = favorites_module.FavoriteStore(tmp_path)
+    with pytest.raises(OSError, match="invalid favorites store"):
+        broken.add("b" * 32)
+    assert store.path.read_text(encoding="utf-8") == "{ not json"
 
 
 def test_favorite_store_retries_after_a_transient_read_error(

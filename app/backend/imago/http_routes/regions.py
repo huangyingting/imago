@@ -2,19 +2,18 @@
 
 from __future__ import annotations
 
-from collections import OrderedDict
 from dataclasses import dataclass
 from http import HTTPStatus
 import io
 import re
 import secrets
-import threading
 import time
 from typing import Any
 
 from PIL import Image, ImageOps
 
-from .. import image_ops, image_output
+from .. import image_ops, image_output, metadata
+from ..lru import LruCache
 from ..image_catalog import (
     GenerationDataNotFoundError,
     ImageNotFoundError,
@@ -40,6 +39,8 @@ from ..residency import MemoryAdmissionError
 
 PREVIEW_ID_PATTERN = re.compile(r"^[0-9a-f]{16,32}$")
 MAX_PREVIEW_ENTRIES = 16
+#: Previews are full-resolution PNGs; past this many bytes the oldest go.
+MAX_PREVIEW_BYTES = 512 * 1024**2
 
 
 @dataclass(frozen=True)
@@ -57,9 +58,9 @@ class RedrawPreviewStore:
     """Bounded in-memory LRU cache for iterative interactive redraw previews."""
 
     def __init__(self, max_entries: int = MAX_PREVIEW_ENTRIES) -> None:
-        self._max_entries = max(1, int(max_entries))
-        self._lock = threading.Lock()
-        self._entries: OrderedDict[str, CachedRedrawPreview] = OrderedDict()
+        self._entries: LruCache[str, CachedRedrawPreview] = LruCache(
+            max(1, int(max_entries)), max_bytes=MAX_PREVIEW_BYTES, size_of=lambda entry: len(entry.png_bytes),
+        )
 
     def put(
         self,
@@ -81,19 +82,10 @@ class RedrawPreviewStore:
             source_prompt=source_prompt,
             regions_applied=regions_applied,
         )
-        with self._lock:
-            self._entries[preview_id] = entry
-            self._entries.move_to_end(preview_id)
-            while len(self._entries) > self._max_entries:
-                self._entries.popitem(last=False)
-        return entry
+        return self._entries.put(preview_id, entry)
 
     def get(self, preview_id: str) -> CachedRedrawPreview | None:
-        with self._lock:
-            entry = self._entries.get(preview_id)
-            if entry is not None:
-                self._entries.move_to_end(preview_id)
-            return entry
+        return self._entries.get(preview_id)
 
 
 class RegionRoutes:
@@ -218,12 +210,7 @@ class RegionRoutes:
             raise InvalidRedrawRequest("format must be png, jpg, or webp")
         qual = max(1, min(100, int(quality)))
 
-        manifest: dict[str, Any] = {
-            "kind": "region_redraw",
-            "source_image_id": source_image_id,
-            "prompt": {"positive": source_prompt} if source_prompt else {},
-            "regions_applied": list(regions_applied),
-        }
+        manifest = metadata.region_redraw_manifest(source_image_id, source_prompt, regions_applied)
         param_lines: list[str] = []
         if source_prompt:
             param_lines.append(source_prompt)

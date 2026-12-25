@@ -85,7 +85,7 @@ def test_upscale_and_blend_is_a_standalone_stage(monkeypatch):
     monkeypatch.setattr(
         blend,
         "upscale_with_model",
-        lambda _model, image: image.repeat_interleave(2, 1).repeat_interleave(2, 2),
+        lambda _model, image, *, device, output_size: image.repeat_interleave(2, 1).repeat_interleave(2, 2),
     )
     source = _img(0.8, 8)
     primary = _img(0.2, 16)
@@ -97,9 +97,10 @@ def test_upscale_and_blend_refines_resized_reference(monkeypatch):
     upscaler = object()
     refiner = SimpleNamespace(scale=1)
 
-    def fake_upscale(model, image):
+    def fake_upscale(model, image, *, device, output_size=None):
         if model is upscaler:
-            return _img(0.8, 32)
+            assert output_size == (16, 16)
+            return _img(0.8, 16)
         assert model is refiner
         assert image.shape == (1, 16, 16, 3)
         return _img(1.0, 16)
@@ -113,7 +114,7 @@ def test_upscale_and_blend_refines_resized_reference(monkeypatch):
 
 def test_upscale_and_blend_rejects_non_1x_refiner(monkeypatch):
     monkeypatch.setattr(
-        blend, "upscale_with_model", lambda _model, image: image
+        blend, "upscale_with_model", lambda _model, image, **_options: image
     )
     with pytest.raises(ValueError, match="must have a 1x scale"):
         blend.upscale_and_blend(

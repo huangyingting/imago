@@ -734,11 +734,6 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="NAME",
         help="atomically apply the latest profile revision to --config and exit",
     )
-    action.add_argument(
-        "--upgrade-profile",
-        action="store_true",
-        help="upgrade the configured profile to its latest revision and exit",
-    )
     p.add_argument(
         "--negative-prompt",
         default=argparse.SUPPRESS,
@@ -886,7 +881,6 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         cli_args.list_profiles
         or cli_args.show_profile
         or cli_args.apply_profile
-        or cli_args.upgrade_profile
     ):
         return cli_args
     settings_parser = build_config_parser()
