@@ -65,7 +65,7 @@ def test_resident_qwen_expands_a_theme(pipeline):
 def test_sampling_is_seed_deterministic(pipeline):
     cond = pipeline.encode_prompt(PROMPT)
     latent = pipeline.empty_latent(256, 256)
-    sampling = dict(cfg=1.0, sampler_name="euler_ancestral", scheduler="sgm_uniform", latent_is_empty=True)
+    sampling = dict(cfg=1.0, sampler_name="euler_ancestral", scheduler="sgm_uniform")
     a = pipeline.sample(cond, latent, seed=1234, steps=2, **sampling)
     b = pipeline.sample(cond, latent, seed=1234, steps=2, **sampling)
     c = pipeline.sample(cond, latent, seed=4321, steps=2, **sampling)
@@ -88,7 +88,6 @@ def test_txt2img_small(pipeline):
     cond = pipeline.encode_prompt(PROMPT)
     image = pipeline.decode_vae(pipeline.sample(
         cond, pipeline.empty_latent(256, 256), 7, 4, 1.0, "euler_ancestral", "sgm_uniform",
-        latent_is_empty=True,
     ))
     assert image.shape == (1, 256, 256, 3)
     assert 0.0 <= float(image.min()) and float(image.max()) <= 1.0
@@ -625,7 +624,6 @@ def test_public_int8_convrot_pipeline_runs_end_to_end(model_root):
         conditioning = pipeline.encode_prompt(PROMPT)
         image = pipeline.decode_vae(pipeline.sample(
             conditioning, pipeline.empty_latent(256, 256), 7, 2, 1.0, "euler_ancestral", "sgm_uniform",
-            latent_is_empty=True,
         ))
         assert image.shape == (1, 256, 256, 3)
         assert torch.isfinite(image).all()

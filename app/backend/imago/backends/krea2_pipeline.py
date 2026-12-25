@@ -307,7 +307,7 @@ class Krea2Pipeline(ComponentRuntime):
     def _encode_sources(self, fitted: Iterable[Tensor]) -> tuple[Tensor, ...]:
         """VAE-encode fitted reference images into model-space latents."""
         return tuple(
-            krea2_vae.process_latent_in(self.encode_vae(image).to(self.device)).to(self.dtype)
+            self.encode_vae(image).to(self.dtype)
             for image in fitted
         )
 
@@ -433,7 +433,6 @@ class Krea2Pipeline(ComponentRuntime):
         return self.sample(
             conditioning, latent, seed, denoise.steps, denoise.guidance,
             denoise.sampler, denoise.scheduler,
-            latent_is_empty=True,
             prompt_adherence_strength=cfg.prompt_adherence_strength,
             prompt_adherence_text_scale=cfg.prompt_adherence_text_scale,
             negative_cond=negative,
@@ -450,7 +449,8 @@ class Krea2Pipeline(ComponentRuntime):
 
     @torch.no_grad()
     def encode_vae(self, image: Tensor) -> Tensor:
-        """Encode BHWC pixels in ``[0, 1]`` to ``(B, 16, h, w)`` latents."""
+        """Encode BHWC pixels in ``[0, 1]`` to ``(B, 16, h, w)`` latents in
+        the normalized space sampling runs in."""
         pixels = image[:, :, :, :3]
         scale = DESCRIPTOR.latent_downsample
         h = (pixels.shape[1] // scale) * scale
@@ -462,17 +462,17 @@ class Krea2Pipeline(ComponentRuntime):
         x = pixels.movedim(-1, 1).unsqueeze(2).to(self.device, self.dtype)  # B,C,1,H,W
         x = x * 2.0 - 1.0
         latent = self.vae.encode(x)
-        return latent.squeeze(2).float()
+        return krea2_vae.process_latent_in(latent.squeeze(2).float())
 
     @torch.no_grad()
     def decode_vae(self, latent: Tensor, *, degrid: bool = True) -> Tensor:
-        """Decode ``(B, 16, h, w)`` latents to BHWC pixels in ``[0, 1]``.
+        """Decode ``(B, 16, h, w)`` sampling-space latents to BHWC pixels in ``[0, 1]``.
 
         Items decode one at a time: VAE activation memory grows with the
         batch, its throughput does not (a 2048x2048 batch of four ran out of
         memory decoding together).
         """
-        z = latent.to(self.device, self.dtype)
+        z = krea2_vae.process_latent_out(latent.float()).to(self.device, self.dtype)
         if z.ndim == 4:
             z = z.unsqueeze(2)
         vae = self.decode_vae_model
@@ -499,7 +499,6 @@ class Krea2Pipeline(ComponentRuntime):
             sampler_name=settings.sampler,
             scheduler=settings.scheduler,
             denoise=settings.denoise,
-            latent_is_empty=False,
             negative_cond=negative,
         )
         return self.decode_vae(samples, degrid=settings.degrid)
@@ -657,7 +656,6 @@ class Krea2Pipeline(ComponentRuntime):
         sampler_name: str,
         scheduler: str,
         denoise: float,
-        latent_is_empty: bool,
         runtime_adapter_windows: tuple[RuntimeAdapterWindow, ...] = (),
     ) -> Tensor:
         sigmas = sampling.calculate_sigmas(self.model_sampling, scheduler, steps, denoise)
@@ -666,8 +664,6 @@ class Krea2Pipeline(ComponentRuntime):
 
         noise = sampling.prepare_noise(latent, seed).to(self.device)
         latent_image = latent.to(self.device)
-        if not latent_is_empty:
-            latent_image = krea2_vae.process_latent_in(latent_image)
 
         with sampling.gated_adapters(
             make_denoiser(latent_image, sigmas), self._runtime_adapter_gates, runtime_adapter_windows, sigmas,
@@ -681,7 +677,7 @@ class Krea2Pipeline(ComponentRuntime):
                 self.model_sampling,
                 seed=seed,
             )
-        return krea2_vae.process_latent_out(samples.float())
+        return samples.float()
 
     @torch.no_grad()
     def sample(
@@ -694,7 +690,6 @@ class Krea2Pipeline(ComponentRuntime):
         sampler_name: str,
         scheduler: str,
         *,
-        latent_is_empty: bool,
         denoise: float = 1.0,
         prompt_adherence_strength: float = 0.0,
         prompt_adherence_text_scale: float = 1.0,
@@ -737,7 +732,7 @@ class Krea2Pipeline(ComponentRuntime):
             ),
             latent[index : index + 1], seed=item_seed, steps=steps, sampler_name=sampler_name,
             scheduler=scheduler, denoise=denoise,
-            latent_is_empty=latent_is_empty, runtime_adapter_windows=runtime_adapter_windows,
+            runtime_adapter_windows=runtime_adapter_windows,
         ))
 
     @torch.no_grad()
@@ -862,7 +857,7 @@ class Krea2Pipeline(ComponentRuntime):
         return sampling.per_item(batch, seed, lambda index, item_seed: self._run_sample(
             make_denoiser_for(sampling.batch_item(cond, index, batch), sampling.batch_item(negative_cond, index, batch)),
             latent[index : index + 1], seed=item_seed, steps=steps, sampler_name=sampler_name,
-            scheduler=scheduler, denoise=1.0, latent_is_empty=True,
+            scheduler=scheduler, denoise=1.0,
         ))
 
     @torch.no_grad()
@@ -901,5 +896,5 @@ class Krea2Pipeline(ComponentRuntime):
 
         return self._run_sample(
             make_denoiser, latent, seed=seed, steps=steps, sampler_name=sampler_name,
-            scheduler=scheduler, denoise=1.0, latent_is_empty=True,
+            scheduler=scheduler, denoise=1.0,
         )
