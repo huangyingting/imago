@@ -6,7 +6,7 @@ import torch
 import torch.nn.functional as F
 from torch import Tensor
 
-from .color_space import lab_to_rgb, rgb_to_lab
+from .color_space import apply_lab_edit, rgb_to_lab
 from .fields import number_field
 from .image_ops import gaussian_blur, padding_mode
 
@@ -117,7 +117,6 @@ def finish(image: Tensor, strength: float = DEFAULT_STRENGTH) -> Tensor:
     original_dtype = image.dtype
     rgb = image.movedim(-1, 1).float().clamp(0, 1)
     lab = rgb_to_lab(rgb)
-    identity = lab_to_rgb(lab)
     smooth = _bilateral_filter(lab)
     weight = strength * (1 - _edge_protection(rgb))
     mixed = torch.cat(
@@ -127,6 +126,4 @@ def finish(image: Tensor, strength: float = DEFAULT_STRENGTH) -> Tensor:
         ),
         dim=1,
     )
-    converted = lab_to_rgb(mixed)
-    result = (rgb + converted - identity).clamp(0, 1)
-    return result.to(original_dtype).movedim(1, -1)
+    return apply_lab_edit(rgb, lab, mixed).to(original_dtype).movedim(1, -1)

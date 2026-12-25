@@ -16,6 +16,7 @@ import torch
 from torch import Tensor
 
 from .base import RedrawRequest, RefineRuntime, RefineSettings, RefineTiling
+from ..gpu_memory import stitch_device
 from ..resolution import redraw_dimensions
 from .. import image_ops, upscale
 
@@ -114,7 +115,8 @@ def refine_tiled(
         )
     elif tiling.honors_traversal and traversal != "linear":
         raise ValueError(f"unsupported refine traversal {traversal!r}")
-    target = torch.device(device) if tiling.accumulate_on_device else torch.device("cpu")
+    # The weighted sum and its weights, on the GPU while they fit beside the model.
+    target = stitch_device(device, image.shape[0] * full_h * full_w * (image.shape[-1] + 1) * 4)
     ramp_limit = min(tile_h // 2, tile_w // 2)
     accum: Tensor | None = None
     weights = torch.zeros((image.shape[0], full_h, full_w, 1), dtype=torch.float32, device=target)

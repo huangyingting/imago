@@ -63,6 +63,7 @@ from .backends.registry import (
 )
 from .backends.configuration import RuntimeEnvironment
 from .memory_admission import admit_render
+from .stages import StageNode
 from .planning import (
     ExecutionPlan,
     resolve_execution_plan,
@@ -858,14 +859,9 @@ def _run_nondiffusion_enhancements(
 ) -> Tensor:
     """Run the shared post-diffusion stages for direct and relay generation."""
     finish_ids = {stage.stage_id for stage in plan.finish}
-    if "seedvr2" not in finish_ids:
-        say(progress_label(5, "SeedVR2 skipped"))
-    if "blend" not in finish_ids:
-        say(progress_label(6, "blend skipped"))
-    if "cleanup" not in finish_ids:
-        say(progress_label(7, "edge-aware final cleanup skipped"))
-    if "tonal-balance" not in finish_ids:
-        say(progress_label(8, "neutral tonal balance skipped"))
+    for stage_id, finisher in _FINISHERS.items():
+        if finisher.skipped is not None and stage_id not in finish_ids:
+            say(finisher.skipped)
 
     values = {("input", "base"): image}
     render_output = plan.render_graph.outputs.get("image")
@@ -874,78 +870,113 @@ def _run_nondiffusion_enhancements(
     for node in plan.program_graph.ordered():
         if not node.node_id.startswith("finish:"):
             continue
-        def value(port: str = "image") -> Tensor:
+        def value(port: str = "image", node: StageNode = node) -> Tensor:
             ref = node.inputs[port]
             return values[(ref.node, ref.port)]
 
-        if node.stage_id == "model-upscale":
-            say(f"Model upscale -> {cfg.model_upscale_resolution}px longest side")
+        finisher = _FINISHERS.get(node.stage_id)
+        if finisher is not None:
+            say(finisher.describe(cfg, value))
             image = _finish_stage(
-                timings, "model_upscale", cfg, width, height, value(),
-                lambda: upscale.upscale_to_resolution(
-                    _cached_upscale_model(cfg.model_upscale_name, cfg.device, cfg.model_root),
-                    value(), cfg.model_upscale_resolution, device=cfg.device,
-                ),
+                timings, finisher.name, cfg, width, height, value(finisher.sized_by),
+                lambda: finisher.run(cfg, value),
             )
-            stages["model_upscale"] = image
-        elif node.stage_id == "seedvr2":
-            say(progress_label(5, f"SeedVR2 -> {cfg.seedvr2.resolution}px"))
-            from .seedvr2 import seedvr2_upscale
-
-            image = _finish_stage(
-                timings, "seedvr2", cfg, width, height, value(),
-                lambda: seedvr2_upscale(value(), cfg.resolve_seedvr2()),
-            )
-            stages["seedvr2"] = image
-        elif node.stage_id == "blend":
-            base, seed_out = value("base"), value("seedvr2")
-            target_width, target_height, _ = image_dimensions(seed_out)
-            refinement = " + 1x refinement" if cfg.blend_refiner_model_name else ""
-            say(progress_label(6, f"model upscale + lanczos to {target_width}x{target_height}{refinement} + blend {cfg.blend_factor}"))
-            image = _finish_stage(
-                timings, "blend", cfg, width, height, seed_out,
-                lambda: blend.upscale_and_blend(
-                    _cached_upscale_model(cfg.blend_upscale_model_name, cfg.device, cfg.model_root),
-                    base, seed_out, cfg.blend_factor, cfg.blend_mode,
-                    _cached_upscale_model(cfg.blend_refiner_model_name, cfg.device, cfg.model_root)
-                    if cfg.blend_refiner_model_name else None,
-                    device=cfg.device,
-                ),
-            )
-            stages["blend"] = image
-        elif node.stage_id == "cleanup":
-            say(progress_label(7, f"edge-aware final cleanup @ {cfg.final_cleanup_strength:g}"))
-            image = _finish_stage(
-                timings, "final_cleanup", cfg, width, height, value(),
-                lambda: final_cleanup.finish(value().to(cfg.device), cfg.final_cleanup_strength),
-            )
-            stages["final_cleanup"] = image
-        elif node.stage_id == "restoration":
-            say(f"Restoration {cfg.restoration_mode} @ {cfg.restoration_strength:g}")
-            model_name = restoration.required_model_name(cfg.restoration_mode)
-            image = _finish_stage(
-                timings, "restoration", cfg, width, height, value(),
-                lambda: restoration.apply(
-                    value(), cfg.restoration_mode, cfg.restoration_strength,
-                    model=_cached_restoration_model(model_name, cfg.device, cfg.model_root)
-                    if model_name is not None else None, device=cfg.device,
-                ),
-            )
-            stages["restoration"] = image
-        elif node.stage_id == "tonal-balance":
-            say(progress_label(8, "neutral tonal balance " f"{cfg.tonal_balance_black_percentile:g}–{cfg.tonal_balance_white_percentile:g} percentiles"))
-            image = _finish_stage(
-                timings, "tonal_balance", cfg, width, height, value(),
-                lambda: tonal_balance.finish(
-                    value().to(cfg.device), cfg.tonal_balance_black_percentile,
-                    cfg.tonal_balance_white_percentile, cfg.tonal_balance_neutral_strength,
-                ),
-            )
-            stages["tonal_balance"] = image
-        elif node.stage_id == "dlss5" and node.node_id == "finish:dlss5-final":
+            stages[finisher.name] = image
+        elif node.node_id == "finish:dlss5-final":
             image = _run_dlss5(cfg, value(), stages, timings, say, width, height, position="final")
         values[(node.node_id, "image")] = image
     return image
+
+
+#: A finishing stage's tensors by input port ("image" unless it names one).
+_Inputs = Callable[..., Tensor]
+
+
+@dataclass(frozen=True)
+class _Finisher:
+    """One post-diffusion stage: ``name`` keys its timing, its stage output
+    and its memory admission; the input on ``sized_by`` sizes that admission;
+    ``skipped`` is announced when the plan leaves the stage out."""
+
+    name: str
+    describe: Callable[[WorkflowConfig, _Inputs], str]
+    run: Callable[[WorkflowConfig, _Inputs], Tensor]
+    sized_by: str = "image"
+    skipped: str | None = None
+
+
+def _seedvr2(cfg: WorkflowConfig, value: _Inputs) -> Tensor:
+    from .seedvr2 import seedvr2_upscale
+
+    return seedvr2_upscale(value(), cfg.resolve_seedvr2())
+
+
+def _describe_blend(cfg: WorkflowConfig, value: _Inputs) -> str:
+    target_width, target_height, _ = image_dimensions(value("seedvr2"))
+    refinement = " + 1x refinement" if cfg.blend_refiner_model_name else ""
+    return progress_label(
+        6, f"model upscale + lanczos to {target_width}x{target_height}{refinement} + blend {cfg.blend_factor}",
+    )
+
+
+def _restore(cfg: WorkflowConfig, value: _Inputs) -> Tensor:
+    model_name = restoration.required_model_name(cfg.restoration_mode)
+    return restoration.apply(
+        value(), cfg.restoration_mode, cfg.restoration_strength,
+        model=_cached_restoration_model(model_name, cfg.device, cfg.model_root)
+        if model_name is not None else None, device=cfg.device,
+    )
+
+
+_FINISHERS: dict[str, _Finisher] = {
+    "model-upscale": _Finisher(
+        "model_upscale",
+        lambda cfg, _value: f"Model upscale -> {cfg.model_upscale_resolution}px longest side",
+        lambda cfg, value: upscale.upscale_to_resolution(
+            _cached_upscale_model(cfg.model_upscale_name, cfg.device, cfg.model_root),
+            value(), cfg.model_upscale_resolution, device=cfg.device,
+        ),
+    ),
+    "seedvr2": _Finisher(
+        "seedvr2",
+        lambda cfg, _value: progress_label(5, f"SeedVR2 -> {cfg.seedvr2.resolution}px"),
+        _seedvr2, skipped=progress_label(5, "SeedVR2 skipped"),
+    ),
+    "blend": _Finisher(
+        "blend", _describe_blend,
+        lambda cfg, value: blend.upscale_and_blend(
+            _cached_upscale_model(cfg.blend_upscale_model_name, cfg.device, cfg.model_root),
+            value("base"), value("seedvr2"), cfg.blend_factor, cfg.blend_mode,
+            _cached_upscale_model(cfg.blend_refiner_model_name, cfg.device, cfg.model_root)
+            if cfg.blend_refiner_model_name else None,
+            device=cfg.device,
+        ),
+        sized_by="seedvr2", skipped=progress_label(6, "blend skipped"),
+    ),
+    "cleanup": _Finisher(
+        "final_cleanup",
+        lambda cfg, _value: progress_label(7, f"edge-aware final cleanup @ {cfg.final_cleanup_strength:g}"),
+        lambda cfg, value: final_cleanup.finish(value().to(cfg.device), cfg.final_cleanup_strength),
+        skipped=progress_label(7, "edge-aware final cleanup skipped"),
+    ),
+    "restoration": _Finisher(
+        "restoration",
+        lambda cfg, _value: f"Restoration {cfg.restoration_mode} @ {cfg.restoration_strength:g}",
+        _restore,
+    ),
+    "tonal-balance": _Finisher(
+        "tonal_balance",
+        lambda cfg, _value: progress_label(
+            8, "neutral tonal balance "
+            f"{cfg.tonal_balance_black_percentile:g}–{cfg.tonal_balance_white_percentile:g} percentiles",
+        ),
+        lambda cfg, value: tonal_balance.finish(
+            value().to(cfg.device), cfg.tonal_balance_black_percentile,
+            cfg.tonal_balance_white_percentile, cfg.tonal_balance_neutral_strength,
+        ),
+        skipped=progress_label(8, "neutral tonal balance skipped"),
+    ),
+}
 
 
 def _run_multipass(

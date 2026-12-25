@@ -645,8 +645,8 @@ def test_seedvr2_upscales_and_is_deterministic(seedvr2_input, model_root):
     cfg = SeedVR2Config(resolution=512, max_resolution=512)
     upscaler = SeedVR2Upscaler(cfg)
     try:
-        first = upscaler.upscale(seedvr2_input)
-        second = upscaler.upscale(seedvr2_input)
+        first = upscaler.upscale_images(seedvr2_input)
+        second = upscaler.upscale_images(seedvr2_input)
     finally:
         upscaler.unload()
         torch.cuda.empty_cache()
@@ -663,7 +663,7 @@ def test_seedvr2_respects_max_resolution(model_root):
     wide = torch.rand(1, 128, 256, 3)      # 2:1 aspect ratio
     upscaler = SeedVR2Upscaler(SeedVR2Config(resolution=512, max_resolution=512))
     try:
-        out = upscaler.upscale(wide)
+        out = upscaler.upscale_images(wide)
     finally:
         upscaler.unload()
         torch.cuda.empty_cache()
