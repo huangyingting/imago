@@ -182,41 +182,38 @@ class ImagoApiClient:
             url = f"{url}?{encoded_query}"
         return url
 
-    def request_json(
+    def _send(
         self,
-        method: str,
-        path: str,
+        request: Request,
+        limit: int,
         *,
-        query: dict[str, str | int | bool | None] | None = None,
-        payload: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
-        url = self._url(path, query)
-        data = None
-        headers = {"Accept": "application/json"}
-        if payload is not None:
-            data = json.dumps(
-                payload,
-                ensure_ascii=False,
-                allow_nan=False,
-                separators=(",", ":"),
-            ).encode("utf-8")
-            headers["Content-Type"] = "application/json"
-        request = Request(url, data=data, headers=headers, method=method)
+        inspect: Callable[[Any], None] | None = None,
+    ) -> tuple[bytes, str]:
+        """The response to ``request``: its body (read up to one byte past
+        ``limit``, so the caller can tell it was too long) and its content
+        type. An error status raises the API's error and an unreachable API
+        :class:`ImagoApiUnavailable`; ``inspect(response)`` may reject the
+        response before its body is read."""
         try:
             with urlopen(request, timeout=self.timeout) as response:
-                raw = response.read(MAX_JSON_RESPONSE_BYTES + 1)
-                content_type = response.headers.get_content_type()
+                if inspect is not None:
+                    inspect(response)
+                return response.read(limit + 1), response.headers.get_content_type()
         except HTTPError as exc:
-            raw = exc.read(MAX_JSON_RESPONSE_BYTES + 1)
-            if len(raw) > MAX_JSON_RESPONSE_BYTES:
+            error = exc.read(MAX_JSON_RESPONSE_BYTES + 1)
+            if len(error) > MAX_JSON_RESPONSE_BYTES:
                 raise ImagoApiUnavailable(
                     "Imago API error response exceeded 16 MiB"
                 ) from exc
-            self._raise_api_error(exc.code, raw)
+            self._raise_api_error(exc.code, error)
         except (URLError, TimeoutError, OSError) as exc:
             raise ImagoApiUnavailable(
                 f"Imago API is unavailable at {self.base_url}: {exc}"
             ) from exc
+
+    @staticmethod
+    def _decode_json(raw: bytes, content_type: str) -> dict[str, Any]:
+        """A JSON response body as the object it must be."""
         if len(raw) > MAX_JSON_RESPONSE_BYTES:
             raise ImagoApiUnavailable("Imago API JSON response exceeded 16 MiB")
         if content_type != "application/json":
@@ -235,6 +232,33 @@ class ImagoApiClient:
             )
         return value
 
+    def request_json(
+        self,
+        method: str,
+        path: str,
+        *,
+        query: dict[str, str | int | bool | None] | None = None,
+        payload: dict[str, Any] | None = None,
+        body: bytes | None = None,
+        content_type: str | None = None,
+    ) -> dict[str, Any]:
+        """The JSON object ``method`` on ``path`` answers, sending
+        ``payload`` as JSON or ``body`` as ``content_type``."""
+        data = body
+        headers = {"Accept": "application/json"}
+        if payload is not None:
+            data = json.dumps(
+                payload,
+                ensure_ascii=False,
+                allow_nan=False,
+                separators=(",", ":"),
+            ).encode("utf-8")
+            headers["Content-Type"] = "application/json"
+        elif content_type is not None:
+            headers["Content-Type"] = content_type
+        request = Request(self._url(path, query), data=data, headers=headers, method=method)
+        return self._decode_json(*self._send(request, MAX_JSON_RESPONSE_BYTES))
+
     def image_content(
         self,
         image_id: str,
@@ -250,51 +274,37 @@ class ImagoApiClient:
             path = f"/v1/images/{self._segment(image_id)}"
             query = None
             byte_limit = MAX_FULL_IMAGE_BYTES
+        too_large = (
+            f"Imago {variant} image exceeds the "
+            f"{byte_limit // (1024 * 1024)} MiB MCP limit"
+        )
+
+        def check_length(response: Any) -> None:
+            content_length = response.headers.get("Content-Length")
+            if content_length is None:
+                return
+            try:
+                declared_length = int(content_length)
+            except ValueError as exc:
+                raise ImagoApiUnavailable(
+                    "Imago API returned an invalid image content length"
+                ) from exc
+            if declared_length < 0 or declared_length > byte_limit:
+                raise ImagoApiUnavailable(too_large)
+
         request = Request(
             self._url(path, query),
             headers={"Accept": ", ".join(sorted(IMAGE_MEDIA_TYPES))},
             method="GET",
         )
-        try:
-            with urlopen(request, timeout=self.timeout) as response:
-                content_type = response.headers.get_content_type()
-                content_length = response.headers.get("Content-Length")
-                if content_length is not None:
-                    try:
-                        declared_length = int(content_length)
-                    except ValueError as exc:
-                        raise ImagoApiUnavailable(
-                            "Imago API returned an invalid image content length"
-                        ) from exc
-                    if declared_length < 0 or declared_length > byte_limit:
-                        raise ImagoApiUnavailable(
-                            f"Imago {variant} image exceeds the "
-                            f"{byte_limit // (1024 * 1024)} MiB MCP limit"
-                        )
-                raw = response.read(byte_limit + 1)
-        except HTTPError as exc:
-            error = exc.read(MAX_JSON_RESPONSE_BYTES + 1)
-            if len(error) > MAX_JSON_RESPONSE_BYTES:
-                raise ImagoApiUnavailable(
-                    "Imago API error response exceeded 16 MiB"
-                ) from exc
-            self._raise_api_error(exc.code, error)
-        except ImagoApiUnavailable:
-            raise
-        except (URLError, TimeoutError, OSError) as exc:
-            raise ImagoApiUnavailable(
-                f"Imago API is unavailable at {self.base_url}: {exc}"
-            ) from exc
+        raw, content_type = self._send(request, byte_limit, inspect=check_length)
         if content_type not in IMAGE_MEDIA_TYPES:
             raise ImagoApiUnavailable(
                 f"Imago API returned unexpected image content type "
                 f"{content_type!r}"
             )
         if len(raw) > byte_limit:
-            raise ImagoApiUnavailable(
-                f"Imago {variant} image exceeds the "
-                f"{byte_limit // (1024 * 1024)} MiB MCP limit"
-            )
+            raise ImagoApiUnavailable(too_large)
         return ImagoImageContent(raw, content_type)
 
     @staticmethod
@@ -367,49 +377,13 @@ class ImagoApiClient:
             raise ValueError(
                 f"image payload exceeds {MAX_REFERENCE_UPLOAD_BYTES // (1024 * 1024)} MiB"
             )
-        if kind == "identity":
-            url = self._url("/v1/identity-references")
-        else:
-            url = self._url("/v1/edit-references", {"kind": kind})
-        request = Request(
-            url,
-            data=raw,
-            headers={
-                "Accept": "application/json",
-                "Content-Type": mime_type,
-            },
-            method="POST",
+        return self.request_json(
+            "POST",
+            "/v1/identity-references" if kind == "identity" else "/v1/edit-references",
+            query=None if kind == "identity" else {"kind": kind},
+            body=raw,
+            content_type=mime_type,
         )
-        try:
-            with urlopen(request, timeout=self.timeout) as response:
-                body = response.read(MAX_JSON_RESPONSE_BYTES + 1)
-                content_type = response.headers.get_content_type()
-        except HTTPError as exc:
-            error_body = exc.read(MAX_JSON_RESPONSE_BYTES + 1)
-            if len(error_body) > MAX_JSON_RESPONSE_BYTES:
-                raise ImagoApiUnavailable(
-                    "Imago API error response exceeded 16 MiB"
-                ) from exc
-            self._raise_api_error(exc.code, error_body)
-        except (URLError, TimeoutError, OSError) as exc:
-            raise ImagoApiUnavailable(
-                f"Imago API is unavailable at {self.base_url}: {exc}"
-            ) from exc
-        if len(body) > MAX_JSON_RESPONSE_BYTES:
-            raise ImagoApiUnavailable("Imago API JSON response exceeded 16 MiB")
-        if content_type != "application/json":
-            raise ImagoApiUnavailable(
-                f"Imago API returned unexpected content type {content_type!r}"
-            )
-        try:
-            value = json.loads(body)
-        except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
-            raise ImagoApiUnavailable("Imago API returned malformed JSON") from exc
-        if not isinstance(value, dict):
-            raise ImagoApiUnavailable(
-                "Imago API returned JSON that was not an object"
-            )
-        return value
 
     def import_reference_from_image(
         self,
