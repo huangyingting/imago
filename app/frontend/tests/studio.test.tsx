@@ -1012,16 +1012,20 @@ describe("studio shell", () => {
     expect(html).not.toContain('aria-current="page">Queue');
   });
 
-  it("keeps navigation, health, and the queue handle in one top bar", () => {
+  it("places primary navigation in the left rail and keeps health and queue in the top bar", () => {
     window.history.replaceState(null, "", "#studio");
 
     const html = renderToString(<App />);
 
+    const rail = html.slice(
+      html.indexOf('class="app-rail"'),
+      html.indexOf("</aside>"),
+    );
     const bar = html.slice(
       html.indexOf('class="topbar"'),
       html.indexOf("</header>"),
     );
-    expect(bar).toContain('class="topnav"');
+    expect(rail).toContain('class="topnav"');
     expect(bar).toContain('aria-label="Service status"');
     expect(bar).toContain("Show the job queue");
   });
@@ -1201,7 +1205,55 @@ describe("studio shell", () => {
       await Promise.resolve();
     });
 
-    expect(images).toHaveBeenCalledTimes(3);
+    const galleryCalls = images.mock.calls.filter(
+      (call) => call[3]?.origin !== "job",
+    );
+    expect(galleryCalls).toHaveLength(3);
+    harness.unmount();
+  });
+
+  it("shows live rendering cards and starter prompts inside the Studio creation feed", async () => {
+    window.history.replaceState(null, "", "#studio");
+    vi.spyOn(api, "images").mockResolvedValue({
+      images: [],
+      next_cursor: null,
+      total: 0,
+      favorites: 0,
+      max_bulk_ids: 500,
+    });
+    const harness = await mount();
+
+    // Empty creation feed offers starter prompts that populate the prompt dock.
+    const starter = harness.container.querySelector<HTMLButtonElement>(
+      ".creation-feed__starter",
+    );
+    expect(starter).not.toBeNull();
+    await harness.act(() => starter?.click());
+    const prompt = harness.container.querySelector<HTMLTextAreaElement>("#prompt");
+    expect(prompt?.value.trim().length).toBeGreaterThan(10);
+
+    // Active jobs emitted over SSE appear immediately as live cards in the feed.
+    await harness.act(async () => {
+      SilentEventSource.instances[0]?.emit("jobs", {
+        event: "running",
+        job: {
+          id: "live-1",
+          state: "running",
+          attempts: 1,
+          created_at: "2026-01-01T00:00:00Z",
+          started_at: "2026-01-01T00:00:01Z",
+          finished_at: null,
+          request: { prompt: "Neon rain alley" },
+          result: null,
+          error: null,
+          url: "/v1/jobs/live-1",
+        },
+        counts: { ...COUNTS, running: 1 },
+      });
+      await Promise.resolve();
+    });
+    const liveCard = harness.container.querySelector(".creation-feed__live-card");
+    expect(liveCard?.textContent).toContain("Neon rain alley");
     harness.unmount();
   });
 
@@ -1630,5 +1682,85 @@ describe("queue drawer", () => {
     });
     expect(document.body.classList.contains("modal-open")).toBe(false);
     harness.unmount();
+  });
+
+  it("activates Empty Studio Hero on prompt workflows, enforces Queue/Inspector mutual exclusion, and closes narrow overlay Inspector on Escape", async () => {
+    window.history.replaceState(null, "", "#studio");
+    vi.spyOn(api, "images").mockResolvedValue({
+      images: [],
+      next_cursor: null,
+      total: 0,
+      favorites: 0,
+      max_bulk_ids: 500,
+    });
+    const originalMatchMedia = window.matchMedia;
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn((query: string) => ({
+        matches: query === "(max-width: 1180px)",
+        media: query,
+        onchange: null,
+        addListener: () => {},
+        removeListener: () => {},
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        dispatchEvent: () => false,
+      })),
+    );
+    try {
+      const harness = await mount();
+
+      // Empty Studio Hero activates even when default workflow has canvas: "prompt"
+      const canvas = harness.container.querySelector<HTMLElement>(
+        ".composer__canvas",
+      );
+      expect(canvas?.dataset.empty).toBe("true");
+
+      // Open Studio Inspector drawer
+      const settingsToggle = harness.container.querySelector<HTMLButtonElement>(
+        "#inspector-toggle",
+      );
+      expect(settingsToggle).not.toBeNull();
+      const workbench = () =>
+        harness.container.querySelector<HTMLElement>(".composer");
+
+      await harness.act(() => settingsToggle?.click());
+      expect(workbench()?.dataset.inspectorOpen).toBe("true");
+
+      // Rule C: Opening Queue closes Studio Inspector
+      const queueToggle = harness.container.querySelector<HTMLButtonElement>(
+        ".status__queue",
+      );
+      await harness.act(() => queueToggle?.click());
+      expect(document.querySelector(".drawer-layer")).not.toBeNull();
+      expect(workbench()?.dataset.inspectorOpen).toBe("false");
+
+      // Rule C reverse: Opening Studio Inspector closes Queue
+      await harness.act(() => settingsToggle?.click());
+      expect(document.querySelector(".drawer-layer")).toBeNull();
+      expect(workbench()?.dataset.inspectorOpen).toBe("true");
+
+      // On narrow viewports (<= 1180px), Escape dismisses the overlay Inspector
+      await harness.act(() => {
+        window.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+        );
+      });
+      expect(workbench()?.dataset.inspectorOpen).toBe("false");
+
+      // Re-open Inspector and verify backdrop click also dismisses it
+      await harness.act(() => settingsToggle?.click());
+      expect(workbench()?.dataset.inspectorOpen).toBe("true");
+      await harness.act(() => {
+        harness.container
+          .querySelector<HTMLDivElement>(".composer__rail-backdrop")
+          ?.click();
+      });
+      expect(workbench()?.dataset.inspectorOpen).toBe("false");
+
+      harness.unmount();
+    } finally {
+      window.matchMedia = originalMatchMedia;
+    }
   });
 });

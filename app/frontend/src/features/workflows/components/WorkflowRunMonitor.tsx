@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
-import { Modal } from "../../../components/Modal";
+import { ImageDetailDrawer } from "../../../components/ImageDetailDrawer";
 import { serviceLabel, useI18n } from "../../../i18n";
 import { api, errorMessage } from "../../../lib/api";
 import { formatDate } from "../../../lib/format";
@@ -204,6 +204,30 @@ export function WorkflowRunMonitor({
       ).length,
     [activeRun],
   );
+
+  const lightboxImages = useMemo(() => {
+    const records: Array<{ itemIndex: number; image: NonNullable<WorkflowRunItem["outputs"][number]["image"]> }> = [];
+    for (const item of activeRun?.items ?? []) {
+      const latestPromoted =
+        item.promoted_jobs && item.promoted_jobs.length > 0
+          ? item.promoted_jobs[item.promoted_jobs.length - 1]
+          : null;
+      const promotedOutput =
+        latestPromoted?.state === "succeeded"
+          ? latestPromoted.outputs[0]
+          : undefined;
+      const image = (promotedOutput ?? item.outputs[0])?.image;
+      if (image) {
+        records.push({ itemIndex: item.index, image });
+      }
+    }
+    return records;
+  }, [activeRun]);
+
+  const lightboxIndex = lightboxItem
+    ? lightboxImages.findIndex((entry) => entry.itemIndex === lightboxItem.index)
+    : -1;
+  const activeLightboxEntry = lightboxIndex >= 0 ? lightboxImages[lightboxIndex] : null;
 
   const promotableItems = useMemo(
     () =>
@@ -1003,32 +1027,48 @@ export function WorkflowRunMonitor({
         )}
       </section>
 
-      {lightboxItem?.outputs[0]?.image?.urls.image && (
-        <WorkflowLightbox
-          item={lightboxItem}
-          src={lightboxItem.outputs[0].image.urls.image}
+      {activeLightboxEntry && (
+        <ImageDetailDrawer
+          image={activeLightboxEntry.image}
+          position={lightboxIndex + 1}
+          total={lightboxImages.length}
+          onPrevious={
+            lightboxIndex > 0
+              ? () => {
+                  const prevIdx = lightboxImages[lightboxIndex - 1].itemIndex;
+                  const nextItem = (activeRun?.items ?? []).find((it) => it.index === prevIdx) ?? null;
+                  setLightboxItem(nextItem);
+                }
+              : null
+          }
+          onNext={
+            lightboxIndex < lightboxImages.length - 1
+              ? () => {
+                  const nextIdx = lightboxImages[lightboxIndex + 1].itemIndex;
+                  const nextItem = (activeRun?.items ?? []).find((it) => it.index === nextIdx) ?? null;
+                  setLightboxItem(nextItem);
+                }
+              : null
+          }
           onClose={() => setLightboxItem(null)}
+          onDeleted={() => {
+            setLightboxItem(null);
+            onRefresh();
+          }}
+          onOpenChatEdit={onOpenChatEdit}
+          onNotify={(input) =>
+            onNotify?.(
+              input.tone === "error"
+                ? "error"
+                : input.tone === "success"
+                  ? "success"
+                  : "info",
+              input.title,
+              input.description,
+            )
+          }
         />
       )}
     </div>
-  );
-}
-
-/** One run item's output, full size; Escape closes it and focus stays inside. */
-function WorkflowLightbox({
-  item,
-  src,
-  onClose,
-}: {
-  item: WorkflowRunItem;
-  src: string;
-  onClose: () => void;
-}) {
-  const { t } = useI18n();
-  return (
-    <Modal title={item.label} onClose={onClose} closeLabel={t("Close")} className="workflow-lightbox">
-        <img className="workflow-lightbox__img" src={src} alt={item.label} decoding="async" />
-        <p className="workflow-lightbox__prompt">{item.prompt}</p>
-    </Modal>
   );
 }

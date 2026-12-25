@@ -116,14 +116,15 @@ describe("App", () => {
     expect(html).not.toContain("Start with a prompt. Tune only what matters.");
   });
 
-  it("keeps service health in the shell instead of the compose page", () => {
+  it("keeps service health in the shell while rendering the creation feed in Studio", () => {
     window.history.replaceState(null, "", "#studio");
 
     const html = renderToString(<App />);
 
     expect(html).toContain('aria-label="Service status"');
     expect(html).toContain("Connecting");
-    expect(html).not.toContain("Recent creations");
+    expect(html).toContain('class="creation-feed"');
+    expect(html).toContain('class="composer__dock"');
   });
 
   it("no longer sweeps a progress beam across the header", () => {
