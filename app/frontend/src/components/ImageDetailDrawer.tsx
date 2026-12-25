@@ -11,8 +11,6 @@ import {
   Maximize2,
   MessageSquareText,
   MessagesSquare,
-  PanelRightClose,
-  PanelRightOpen,
   ScanFace,
   Scissors,
   Sparkles,
@@ -21,17 +19,18 @@ import {
   X,
 } from "lucide-react";
 import {
+  useCallback,
   useEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
+import type { PointerEvent as ReactPointerEvent } from "react";
 
 import { createPortal } from "react-dom";
 
 import type { NotificationInput } from "../hooks/useNotifications";
 import { lockScroll, unlockScroll } from "../hooks/useOverlay";
-import { useSwipe } from "../hooks/useSwipe";
 import {
   type Locale,
   type MessageKey,
@@ -66,11 +65,45 @@ import type {
   StudioWorkflowDefinition,
 } from "../types/api";
 import { RedrawEditorModal } from "../features/redraw/RedrawEditorModal";
+import { LightboxStage, type LightboxStageHandle } from "./LightboxStage";
 import { Modal } from "./Modal";
 import { Tooltip } from "./Tooltip";
 
+const MOBILE_LIGHTBOX_QUERY =
+  "(max-width: 820px), (hover: none) and (max-height: 500px)";
+const preloadedPreviewUrls = new Set<string>();
+
+function preloadImagePreview(record: ImageRecord | undefined) {
+  if (!record || typeof window === "undefined" || typeof Image === "undefined") {
+    return;
+  }
+  const url = previewSource(record).src;
+  if (preloadedPreviewUrls.has(url)) {
+    return;
+  }
+  if (preloadedPreviewUrls.size >= 120) {
+    const oldest = preloadedPreviewUrls.values().next().value;
+    if (oldest) {
+      preloadedPreviewUrls.delete(oldest);
+    }
+  }
+  preloadedPreviewUrls.add(url);
+  const img = new Image();
+  img.decoding = "async";
+  img.src = url;
+}
+
+function matchesMobileLightbox(): boolean {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+    return false;
+  }
+  return window.matchMedia(MOBILE_LIGHTBOX_QUERY).matches;
+}
+
 interface ImageDetailDrawerProps {
   image: ImageRecord;
+  items?: readonly ImageRecord[];
+  onSelectImage?: (image: ImageRecord) => void;
   onClose: () => void;
   onRestoreFocus?: () => void;
   deleteRequested?: boolean;
@@ -252,6 +285,8 @@ function summarizeMetadata(
 
 export function ImageDetailDrawer({
   image,
+  items,
+  onSelectImage,
   onClose,
   onRestoreFocus,
   deleteRequested = false,
@@ -408,7 +443,13 @@ export function ImageDetailDrawer({
   const [promptTab, setPromptTab] = useState<PromptTab>("recorded");
   const [openSection, setOpenSection] =
     useState<DetailSection | null>("information");
-  const [infoOpen, setInfoOpen] = useState(true);
+  const [isMobile, setIsMobile] = useState<boolean>(() => matchesMobileLightbox());
+  const [infoOpen, setInfoOpen] = useState<boolean>(() => !matchesMobileLightbox());
+  const [filmstripOverride, setFilmstripOverride] = useState<boolean | null>(null);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const lightboxRef = useRef<HTMLDivElement>(null);
+  const stageRef = useRef<LightboxStageHandle>(null);
+  const sheetDragOriginYRef = useRef<number | null>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const cancelDeleteRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLElement>(null);
@@ -416,15 +457,110 @@ export function ImageDetailDrawer({
   const descriptionRequestRef = useRef(0);
   const deletingRef = useRef(false);
   const confirmingDeleteRef = useRef(false);
-  const handlersRef = useRef({ onClose, onPrevious, onNext, onRestoreFocus });
-  handlersRef.current = { onClose, onPrevious, onNext, onRestoreFocus };
-  confirmingDeleteRef.current = confirmingDelete;
-  // Touch users get the same paging the arrow keys give the desktop.
-  const swipe = useSwipe({
-    onSwipeLeft: onNext,
-    onSwipeRight: onPrevious,
-    disabled: deleting || confirmingDelete,
+  const filmstripOpen =
+    filmstripOverride !== null ? filmstripOverride : !isMobile && infoOpen;
+  const hasFilmstrip = Boolean(items && items.length > 1 && onSelectImage);
+  const fullscreenSupported =
+    typeof document !== "undefined" &&
+    Boolean(document.fullscreenEnabled) &&
+    typeof HTMLElement !== "undefined" &&
+    typeof HTMLElement.prototype.requestFullscreen === "function";
+
+  const toggleInfoPanel = useCallback(() => {
+    setInfoOpen((open) => !open);
+  }, []);
+
+  const toggleFilmstrip = useCallback(() => {
+    setFilmstripOverride((current) => {
+      const effective = current !== null ? current : !isMobile && infoOpen;
+      return !effective;
+    });
+  }, [infoOpen, isMobile]);
+
+  const toggleFullscreen = useCallback(() => {
+    if (!fullscreenSupported || typeof document === "undefined") {
+      return;
+    }
+    const target = lightboxRef.current;
+    if (!target) {
+      return;
+    }
+    if (document.fullscreenElement) {
+      void document.exitFullscreen?.().catch(() => undefined);
+    } else {
+      void target.requestFullscreen?.().catch(() => undefined);
+    }
+  }, [fullscreenSupported]);
+
+  const handlersRef = useRef({
+    onClose,
+    onPrevious,
+    onNext,
+    onRestoreFocus,
+    onToggleFavorite,
+    favoritePending,
+    image,
+    hasFilmstrip,
+    toggleFilmstrip,
+    isMobile,
+    infoOpen,
   });
+  handlersRef.current = {
+    onClose,
+    onPrevious,
+    onNext,
+    onRestoreFocus,
+    onToggleFavorite,
+    favoritePending,
+    image,
+    hasFilmstrip,
+    toggleFilmstrip,
+    isMobile,
+    infoOpen,
+  };
+  confirmingDeleteRef.current = confirmingDelete;
+
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+      return undefined;
+    }
+    const media = window.matchMedia(MOBILE_LIGHTBOX_QUERY);
+    const update = () => setIsMobile(media.matches);
+    update();
+    if (typeof media.addEventListener === "function") {
+      media.addEventListener("change", update);
+      return () => media.removeEventListener("change", update);
+    }
+    media.addListener?.(update);
+    return () => media.removeListener?.(update);
+  }, []);
+
+  useEffect(() => {
+    if (!fullscreenSupported || typeof document === "undefined") {
+      return undefined;
+    }
+    const onFullscreenChange = () => {
+      setIsFullscreen(document.fullscreenElement === lightboxRef.current);
+    };
+    document.addEventListener("fullscreenchange", onFullscreenChange);
+    return () => {
+      document.removeEventListener("fullscreenchange", onFullscreenChange);
+    };
+  }, [fullscreenSupported]);
+
+  // Preload adjacent preview images so ArrowLeft/ArrowRight navigation feels instantaneous.
+  useEffect(() => {
+    if (!items || items.length <= 1) {
+      return;
+    }
+    const index = items.findIndex((entry) => entry.id === image.id);
+    if (index < 0) {
+      return;
+    }
+    preloadImagePreview(items[index - 1]);
+    preloadImagePreview(items[index + 1]);
+    preloadImagePreview(items[index + 2]);
+  }, [image.id, items]);
   const summary = useMemo(
     () => summarizeMetadata(metadata, image, locale, t),
     [image, locale, metadata, t],
@@ -585,10 +721,23 @@ export function ImageDetailDrawer({
         return;
       }
       if (event.key === "Escape") {
+        if (
+          typeof document !== "undefined" &&
+          document.fullscreenElement &&
+          document.fullscreenElement === lightboxRef.current
+        ) {
+          void document.exitFullscreen?.().catch(() => undefined);
+          return;
+        }
+        if (handlersRef.current.isMobile && handlersRef.current.infoOpen) {
+          setInfoOpen(false);
+          return;
+        }
         close();
         return;
       }
       const editable = isEditableTarget(event.target);
+      const unmodified = !event.metaKey && !event.ctrlKey && !event.altKey;
       if (
         (
           event.key === "ArrowLeft"
@@ -606,6 +755,7 @@ export function ImageDetailDrawer({
         && previous
       ) {
         event.preventDefault();
+        stageRef.current?.wakeHud();
         previous();
         return;
       }
@@ -614,6 +764,7 @@ export function ImageDetailDrawer({
         && next
       ) {
         event.preventDefault();
+        stageRef.current?.wakeHud();
         next();
         return;
       }
@@ -622,10 +773,61 @@ export function ImageDetailDrawer({
         setConfirmingDelete(true);
         return;
       }
-      if ((event.key === "i" || event.key === "I") && !editable && !event.metaKey && !event.ctrlKey && !event.altKey) {
-        event.preventDefault();
-        setInfoOpen((open) => !open);
-        return;
+      if (!editable && unmodified) {
+        if (event.key === "i" || event.key === "I") {
+          event.preventDefault();
+          setInfoOpen((open) => !open);
+          return;
+        }
+        if (
+          (event.key === "f" || event.key === "F") &&
+          handlersRef.current.onToggleFavorite &&
+          !handlersRef.current.favoritePending
+        ) {
+          event.preventDefault();
+          stageRef.current?.wakeHud();
+          handlersRef.current.onToggleFavorite(handlersRef.current.image);
+          return;
+        }
+        if (
+          (event.key === "t" || event.key === "T") &&
+          handlersRef.current.hasFilmstrip
+        ) {
+          event.preventDefault();
+          stageRef.current?.wakeHud();
+          handlersRef.current.toggleFilmstrip();
+          return;
+        }
+        if (event.key === "+" || event.key === "=") {
+          event.preventDefault();
+          stageRef.current?.wakeHud();
+          stageRef.current?.zoomIn();
+          return;
+        }
+        if (event.key === "-" || event.key === "_") {
+          event.preventDefault();
+          stageRef.current?.wakeHud();
+          stageRef.current?.zoomOut();
+          return;
+        }
+        if (event.key === "0") {
+          event.preventDefault();
+          stageRef.current?.wakeHud();
+          stageRef.current?.resetZoom();
+          return;
+        }
+        if (event.key === "1") {
+          event.preventDefault();
+          stageRef.current?.wakeHud();
+          stageRef.current?.toggleActualSize();
+          return;
+        }
+        if (event.key === "z" || event.key === "Z") {
+          event.preventDefault();
+          stageRef.current?.wakeHud();
+          stageRef.current?.toggleQuickZoom();
+          return;
+        }
       }
       if (event.key !== "Tab") {
         return;
@@ -704,12 +906,29 @@ export function ImageDetailDrawer({
     });
   };
 
+  const handleSheetHandlePointerDown = (
+    event: ReactPointerEvent<HTMLButtonElement>,
+  ) => {
+    sheetDragOriginYRef.current = event.clientY;
+  };
+
+  const handleSheetHandlePointerUp = (
+    event: ReactPointerEvent<HTMLButtonElement>,
+  ) => {
+    const startY = sheetDragOriginYRef.current;
+    sheetDragOriginYRef.current = null;
+    if (startY !== null && event.clientY - startY > 44) {
+      setInfoOpen(false);
+    }
+  };
+
   /* Portalled to the body because the view wrapper animates a transform, and a
      transformed ancestor makes `position: fixed` resolve against that ancestor
      instead of the viewport — which parked this dialog below the fold and
      stretched it to the height of the gallery. */
   return createPortal(
     <div
+      ref={lightboxRef}
       className="lightbox"
       aria-hidden={confirmingDelete || undefined}
       inert={confirmingDelete || undefined}
@@ -722,6 +941,7 @@ export function ImageDetailDrawer({
       <section
         className="image-detail"
         data-info-open={infoOpen ? "true" : "false"}
+        data-mobile={isMobile ? "true" : "false"}
         role="dialog"
         aria-modal="true"
         aria-labelledby="image-detail-title"
@@ -776,152 +996,91 @@ export function ImageDetailDrawer({
             </div>
           </Modal>
         )}
-        <div className="image-detail__stage" {...swipe}>
-          <div
-            className={`viewer ${previewLoaded ? "is-preview-ready" : ""} ${
-              fullLoaded ? "is-full-ready" : ""
-            }`}
-            aria-busy={
-              (!previewLoaded && !previewFailed && !fullLoaded)
-              || (fullRequested && !fullLoaded)
-            }
-          >
-            <div className="viewer__frame">
-              <img
-                key={`placeholder-${imageRevision}`}
-                className="viewer__layer viewer__layer--placeholder"
-                src={placeholder.src}
-                alt=""
-                aria-hidden="true"
-                decoding="async"
-              />
-              <img
-                key={`preview-${imageRevision}`}
-                className={`viewer__layer viewer__layer--preview ${
-                  previewLoaded ? "is-loaded" : ""
-                }`}
-                src={preview.src}
-                width={preview.width}
-                height={preview.height}
-                alt={summary.positivePrompt ?? image.path}
-                decoding="async"
-                onLoad={() => {
-                  setPreviewFailedFor((current) =>
-                    current === imageRevision ? null : current
-                  );
-                  setPreviewLoadedFor(imageRevision);
-                }}
-                onError={() => setPreviewFailedFor(imageRevision)}
-              />
-              {fullRequested && (
-                <img
-                  key={`full-${imageRevision}`}
-                  className={`viewer__layer viewer__layer--full ${
-                    fullLoaded ? "is-loaded" : ""
-                  }`}
-                  src={image.urls.image}
-                  alt=""
-                  aria-hidden="true"
-                  decoding="async"
-                  onLoad={() => setFullLoadedFor(imageRevision)}
-                  onError={() => {
-                    setFullRequestedFor((current) =>
-                      current === imageRevision ? null : current
-                    );
-                    setFullLoadedFor((current) =>
-                      current === imageRevision ? null : current
-                    );
-                    onNotify({
-                      tone: "error",
-                      title: t("Could not load the full-resolution image"),
-                    });
-                  }}
-                />
-              )}
-              {previewFailed && !fullLoaded && (
-                <div className="viewer__error" role="alert">
-                  <CircleAlert size={22} aria-hidden="true" />
-                  <p>{t("Could not load image preview")}</p>
-                  <button
-                    type="button"
-                    className="button button--secondary button--small"
-                    onClick={() => setFullRequestedFor(imageRevision)}
-                    disabled={fullRequested}
-                    aria-busy={fullRequested}
-                  >
-                    {fullRequested && (
-                      <LoaderCircle
-                        size={14}
-                        className="spin"
-                        aria-hidden="true"
-                      />
-                    )}
-                    {t("Load original")}
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>
 
-          <div className="image-detail__stage-hud">
-            <Tooltip
-              label={infoOpen ? t("Hide details") : t("Show details")}
-              placement="bottom"
-            >
+        <LightboxStage
+          ref={stageRef}
+          image={image}
+          imageRevision={imageRevision}
+          placeholder={placeholder}
+          preview={preview}
+          altText={summary.positivePrompt ?? image.path}
+          previewLoaded={previewLoaded}
+          previewFailed={previewFailed}
+          fullRequested={fullRequested}
+          fullLoaded={fullLoaded}
+          offersFullResolution={offersFullResolution}
+          onPreviewLoad={() => {
+            setPreviewFailedFor((current) =>
+              current === imageRevision ? null : current,
+            );
+            setPreviewLoadedFor(imageRevision);
+          }}
+          onPreviewError={() => setPreviewFailedFor(imageRevision)}
+          onFullLoad={() => setFullLoadedFor(imageRevision)}
+          onFullError={() => {
+            setFullRequestedFor((current) =>
+              current === imageRevision ? null : current,
+            );
+            setFullLoadedFor((current) =>
+              current === imageRevision ? null : current,
+            );
+            onNotify({
+              tone: "error",
+              title: t("Could not load the full-resolution image"),
+            });
+          }}
+          onRequestFull={() => setFullRequestedFor(imageRevision)}
+          infoOpen={infoOpen}
+          isMobile={isMobile}
+          deleting={deleting}
+          interactionDisabled={deleting || confirmingDelete || redrawOpen}
+          onToggleInfo={toggleInfoPanel}
+          onClose={onClose}
+          onPrevious={onPrevious}
+          onNext={onNext}
+          position={position}
+          total={total}
+          onToggleFavorite={onToggleFavorite}
+          favoritePending={favoritePending}
+          fullscreenSupported={fullscreenSupported}
+          isFullscreen={isFullscreen}
+          onToggleFullscreen={toggleFullscreen}
+          items={items}
+          onSelectImage={onSelectImage}
+          filmstripOpen={filmstripOpen}
+          onToggleFilmstrip={toggleFilmstrip}
+        />
+
+        {isMobile && infoOpen && (
+          <div
+            className="image-detail__sheet-scrim"
+            aria-hidden="true"
+            onClick={() => setInfoOpen(false)}
+          />
+        )}
+
+        <aside
+          className="image-detail__drawer"
+          aria-hidden={!infoOpen || undefined}
+          inert={!infoOpen || undefined}
+        >
+          <div className="image-detail__drawer-inner">
+            {isMobile && (
               <button
                 type="button"
-                className="image-detail__stage-btn"
-                onClick={() => setInfoOpen((open) => !open)}
-                aria-pressed={!infoOpen}
-                aria-keyshortcuts="I"
-                aria-label={infoOpen ? t("Hide details") : t("Show details")}
+                className="image-detail__sheet-handle"
+                aria-label={t("Hide details")}
+                onClick={() => setInfoOpen(false)}
+                onPointerDown={handleSheetHandlePointerDown}
+                onPointerUp={handleSheetHandlePointerUp}
+                onPointerCancel={() => {
+                  sheetDragOriginYRef.current = null;
+                }}
               >
-                {infoOpen ? (
-                  <PanelRightClose size={16} aria-hidden="true" />
-                ) : (
-                  <PanelRightOpen size={16} aria-hidden="true" />
-                )}
+                <span className="image-detail__sheet-pill" aria-hidden="true" />
               </button>
-            </Tooltip>
-            {!infoOpen && (
-              <Tooltip label={t("Close")} placement="bottom">
-                <button
-                  type="button"
-                  className="image-detail__stage-btn"
-                  onClick={onClose}
-                  disabled={deleting}
-                  aria-label={t("Close")}
-                >
-                  <X size={16} aria-hidden="true" />
-                </button>
-              </Tooltip>
             )}
-          </div>
-
-          {!infoOpen && onPrevious && (
-            <button
-              type="button"
-              className="image-detail__stage-nav image-detail__stage-nav--prev"
-              onClick={onPrevious}
-              aria-label={t("Previous image")}
-            >
-              <ChevronLeft size={20} aria-hidden="true" />
-            </button>
-          )}
-          {!infoOpen && onNext && (
-            <button
-              type="button"
-              className="image-detail__stage-nav image-detail__stage-nav--next"
-              onClick={onNext}
-              aria-label={t("Next image")}
-            >
-              <ChevronRight size={20} aria-hidden="true" />
-            </button>
-          )}
-        </div>
-
-        <aside className="image-detail__drawer">
-          <header className="image-detail__head">
+            <header className="image-detail__head">
             <div className="image-detail__tools">
               {metadata?.draft === true && typeof metadata.job_id === "string" && (
                 <div className="image-detail__promote">
@@ -1561,6 +1720,7 @@ export function ImageDetailDrawer({
               </button>
             </nav>
           </footer>
+          </div>
         </aside>
       </section>
       {redrawOpen && (

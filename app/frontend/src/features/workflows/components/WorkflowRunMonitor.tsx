@@ -228,6 +228,10 @@ export function WorkflowRunMonitor({
     ? lightboxImages.findIndex((entry) => entry.itemIndex === lightboxItem.index)
     : -1;
   const activeLightboxEntry = lightboxIndex >= 0 ? lightboxImages[lightboxIndex] : null;
+  const lightboxImageRecords = useMemo(
+    () => lightboxImages.map((entry) => entry.image),
+    [lightboxImages],
+  );
 
   const promotableItems = useMemo(
     () =>
@@ -1030,6 +1034,13 @@ export function WorkflowRunMonitor({
       {activeLightboxEntry && (
         <ImageDetailDrawer
           image={activeLightboxEntry.image}
+          items={lightboxImageRecords}
+          onSelectImage={(selected) => {
+            const match = lightboxImages.find((entry) => entry.image.id === selected.id);
+            if (!match) return;
+            const nextItem = (activeRun?.items ?? []).find((it) => it.index === match.itemIndex) ?? null;
+            setLightboxItem(nextItem);
+          }}
           position={lightboxIndex + 1}
           total={lightboxImages.length}
           onPrevious={
