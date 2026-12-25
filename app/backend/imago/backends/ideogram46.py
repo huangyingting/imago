@@ -44,7 +44,6 @@ from ..models.text_encoder import Qwen3VLTextEncoder, load_qwen3vl_8b_from, qwen
 from ..planning import ExecutionPlan
 from .component_backend import BackendRuntime, ComponentBackend, RuntimeSession, SourceCanvasSizing
 from .base import BackendDescriptor, RefineSettings, RenderRequest, StageTimer, progress_label
-from .refine_tiling import refine_by_sampling
 from .configuration import RuntimeEnvironment, bundle_assets, dit_component, runtime_settings
 from .ideogram46_contract import DENOISE_PROGRAM_ID, DESCRIPTOR
 from .render_planning import AdapterPlan, CompiledRender, GuidancePlan, single_pass
@@ -396,17 +395,11 @@ class Ideogram46Runtime(BackendRuntime):
             denoiser=sampling.shared_denoiser(velocity_for), init_latent=init_latent, start=start,
         )
 
-    @torch.inference_mode()
-    def refine_frame(
-        self, frame: Tensor, conditioning: Tensor, negative: Tensor | None, seed: int,
-        settings: RefineSettings,
-    ) -> Tensor:
-        """Partially denoise one BHWC ``[0, 1]`` frame (RefineRuntime)."""
+    def refine_decode_args(self, frame: Tensor, settings: RefineSettings) -> dict[str, Any]:
+        """A refined frame decodes on its own token grid."""
         _, height, width, _ = frame.shape
-        scale = DESCRIPTOR.latent_downsample
-        return refine_by_sampling(
-            self, frame, conditioning, negative, seed, settings, grid_h=height // scale, grid_w=width // scale,
-        )
+        scale = self.descriptor.latent_downsample
+        return {"grid_h": height // scale, "grid_w": width // scale}
 
 
 class Ideogram46Backend(SourceCanvasSizing, ComponentBackend):

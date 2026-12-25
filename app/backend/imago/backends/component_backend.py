@@ -5,14 +5,15 @@ from __future__ import annotations
 import time
 from collections.abc import Callable, Hashable, Iterator, Mapping
 from contextlib import contextmanager, suppress
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from torch import Tensor
 
 from .. import performance, snapback
 from ..components import COMPONENTS, ComponentCache, ComponentRuntime, RuntimeCache
-from .base import StageTimer, prefetch, progress_label
+from .base import RefineSettings, StageTimer, prefetch, progress_label
+from .refine_tiling import refine_by_sampling
 from .configuration import RuntimeEnvironment
 from ..planning import resolve_execution_plan
 from ..resolution import source_canvas_dimensions
@@ -73,6 +74,32 @@ class BackendRuntime(ComponentRuntime):
         """The backend that owns the runtime's components."""
         return self.descriptor.backend_id
 
+    def degrid_args(self, degrid: bool) -> dict[str, bool]:
+        """The decode's ``degrid`` keyword, for a model whose descriptor
+        takes VAE degridding (``vae_degrid``); none for any other."""
+        return {"degrid": degrid} if self.descriptor.takes("vae_degrid") else {}
+
+    def refine_frame(
+        self, frame: Tensor, conditioning: Any, negative: Any, seed: int, settings: RefineSettings,
+    ) -> Tensor:
+        """Partially denoise one BHWC ``[0, 1]`` RGB frame (RefineRuntime)
+        with the render's denoiser (:func:`refine_by_sampling`): sampled by
+        :attr:`refine_sampler`, decoded with :meth:`refine_decode_args`."""
+        return refine_by_sampling(
+            self, frame, conditioning, negative, seed, settings,
+            sample_latent=self.refine_sampler, **self.refine_decode_args(frame, settings),
+        )
+
+    @property
+    def refine_sampler(self) -> Callable[..., Tensor]:
+        """What samples a refined frame, called like ``sample_latent``."""
+        return self.sample_latent  # type: ignore[attr-defined]
+
+    def refine_decode_args(self, frame: Tensor, settings: RefineSettings) -> dict[str, Any]:
+        """The ``decode_vae`` keywords of a refined ``frame``."""
+        del frame
+        return self.degrid_args(settings.degrid)
+
 
 class ComponentBackend:
     """A backend whose runtime is a :class:`BackendRuntime` of the model
@@ -101,7 +128,7 @@ class ComponentBackend:
         that release the GIL) behind its references, prompt expansion and
         encoding. A resident DiT returns from the component cache at once."""
         if not self.loads_dit_while_preparing:
-            return self.prepare_session(runtime, request, stage=stage, say=say)
+            return self._with_degrid(self.prepare_session(runtime, request, stage=stage, say=say), request)
         wait = prefetch(lambda: runtime.dit)
         try:
             session = self.prepare_session(runtime, request, stage=stage, say=say)
@@ -110,7 +137,14 @@ class ComponentBackend:
                 wait()
             raise
         wait()
-        return session
+        return self._with_degrid(session, request)
+
+    def _with_degrid(self, session: RuntimeSession, request: RenderRequest) -> RuntimeSession:
+        """``session``, decoding with the request's VAE degridding when the
+        descriptor takes it (``vae_degrid``)."""
+        if not self.descriptor.takes("vae_degrid"):
+            return session
+        return replace(session, decode_args={**session.decode_args, "degrid": request.inputs.vae_degrid})
 
     def prepare_session(
         self, runtime: Any, request: RenderRequest, *, stage: StageTimer, say: Callable[[str], None],

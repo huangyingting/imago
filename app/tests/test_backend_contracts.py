@@ -1209,3 +1209,33 @@ def test_model_settings_are_declared_and_become_options_and_config_values(monkey
     monkeypatch.setattr(registry, "registered_descriptors", lambda: (krea, clash))
     with pytest.raises(ValueError, match="different defaults"):
         registry.model_settings()
+
+
+def test_vae_degridding_reaches_the_decodes_of_models_that_take_it():
+    """Renders and redraws decode with the request's VAE degridding exactly
+    when the model's descriptor takes it; no family plumbs it by hand."""
+    from types import SimpleNamespace
+
+    import torch
+
+    from imago.backends.base import RefineSettings
+    from imago.backends.component_backend import ComponentBackend, RuntimeSession
+
+    settings = RefineSettings(
+        steps=2, denoise=0.5, guidance=GuidancePlan(), sampler="euler", scheduler="simple", degrid=False,
+    )
+    frame = torch.zeros(1, 64, 64, 3)
+    for backend_id in registered_backends():
+        backend = get_backend(backend_id)
+        if not isinstance(backend, ComponentBackend):
+            continue
+        degrid = {"degrid": False} if backend.descriptor.takes("vae_degrid") else {}
+        session = backend._with_degrid(
+            RuntimeSession(None, None, "", decode_args={"kept": 1}),
+            SimpleNamespace(inputs=SimpleNamespace(vae_degrid=False)),
+        )
+        assert dict(session.decode_args) == {"kept": 1, **degrid}
+        runtime = backend.runtime_class.__new__(backend.runtime_class)
+        runtime.descriptor = backend.descriptor
+        refine_args = runtime.refine_decode_args(frame, settings)
+        assert {key: value for key, value in refine_args.items() if key == "degrid"} == degrid

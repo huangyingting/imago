@@ -20,9 +20,8 @@ from ..models.krea2_vae import WanVAE
 from ..models.qwen_chat import IMAGE_SLOT, chat_template
 from ..components import COMPONENTS, Component, ComponentCache, model_part
 from ..models.text_encoder import qwen3vl_component
-from .base import BackendDescriptor, RefineSettings
+from .base import BackendDescriptor
 from .component_backend import BackendRuntime
-from .refine_tiling import refine_by_sampling
 from .configuration import dit_component, vae_component
 from .render_planning import GuidancePlan, RuntimeAdapterWindow, adapter_windows
 from .krea2_contract import DESCRIPTOR, IDENTITY_EDIT_SYSTEM_PROMPT, PROMPT_SYSTEM, SHIFT
@@ -418,14 +417,10 @@ class Krea2Pipeline(BackendRuntime):
             device=self.device, label="Krea 2", finish=finish,
         )
 
-    def refine_frame(
-        self, frame: Tensor, conditioning: Tensor, negative: Tensor | None, seed: int, settings: RefineSettings,
-    ) -> Tensor:
-        """Partially denoise one BHWC ``[0, 1]`` frame (RefineRuntime)."""
-        return refine_by_sampling(
-            self, frame, conditioning, negative, seed, settings,
-            sample_latent=self._sample_frame, degrid=settings.degrid,
-        )
+    @property
+    def refine_sampler(self) -> Callable[..., Tensor]:
+        """A refined frame samples with :meth:`sample` from its latent."""
+        return self._sample_frame
 
     def _sample_frame(
         self, conditioning: Tensor, *, seed: int, negative: Tensor | None, width: int, height: int, steps: int,

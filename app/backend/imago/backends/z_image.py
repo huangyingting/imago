@@ -18,8 +18,7 @@ from ..quantization import parse_quantized_checkpoint
 from ..vae_decode import decode_items, diffusers_tiling_suspended
 from ..components import COMPONENTS, Component, ComponentCache, model_part
 from .component_backend import BackendRuntime, ComponentBackend, RuntimeSession
-from .base import BackendDescriptor, RefineSettings, RenderRequest, StageTimer
-from .refine_tiling import refine_by_sampling
+from .base import BackendDescriptor, RenderRequest, StageTimer
 from .configuration import RuntimeEnvironment, bundle_assets, dit_component, runtime_settings, vae_component
 from .z_image_contract import DENOISE_PROGRAM_ID, DESCRIPTOR, SCHEDULER
 from .render_planning import CompiledRender, GuidancePlan, single_pass
@@ -407,13 +406,6 @@ class ZImageRuntime(BackendRuntime):
         pixels = frame[..., :3].detach().to(self.models.device, vae.dtype).movedim(-1, 1) * 2 - 1
         latent = vae.encode(pixels).latent_dist.mode().float()
         return (latent - vae.config.shift_factor) * vae.config.scaling_factor
-
-    @torch.inference_mode()
-    def refine_frame(
-        self, frame: Tensor, conditioning: list[Tensor], negative: list[Tensor] | None, seed: int, settings: RefineSettings,
-    ) -> Tensor:
-        """Partially denoise one BHWC ``[0, 1]`` frame (RefineRuntime)."""
-        return refine_by_sampling(self, frame, conditioning, negative, seed, settings)
 
 
 class ZImageBackend(ComponentBackend):

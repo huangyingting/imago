@@ -91,7 +91,9 @@ def test_krea2_refines_a_frame_like_every_model():
     from imago.tiled_redraw import TiledRedrawParams
 
     sampled = []
-    pipe = SimpleNamespace(device="cpu")
+    pipe = Krea2Pipeline.__new__(Krea2Pipeline)
+    pipe.models = SimpleNamespace(device="cpu")
+    pipe.descriptor = DESCRIPTOR
     pipe.encode_vae = lambda frame: frame.movedim(-1, 1)
     pipe.decode_vae = lambda latent, degrid=True: latent.movedim(1, -1)
 
@@ -100,8 +102,6 @@ def test_krea2_refines_a_frame_like_every_model():
         return latent
 
     pipe.sample = sample
-    pipe._sample_frame = lambda *args, **kwargs: Krea2Pipeline._sample_frame(pipe, *args, **kwargs)
-    pipe.refine_frame = lambda *args: Krea2Pipeline.refine_frame(pipe, *args)
     image = torch.rand(1, 64, 96, 3)
     params = TiledRedrawParams(upscale_by=1.5, seed=11, steps=8, denoise=0.3, order="linear", sampler_name="euler", scheduler="simple")
 

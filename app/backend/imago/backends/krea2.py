@@ -288,5 +288,4 @@ class Krea2Backend(ComponentBackend):
                 "source_latents": source_latents,
                 "subject_boost_mask": subject_boost_mask,
             },
-            decode_args={"degrid": cfg.vae_degrid},
         )

@@ -33,8 +33,7 @@ from ..degrid import suppress_vae_nyquist_grid
 from ..vae_decode import decode_items
 from ..components import COMPONENTS, ComponentCache, model_part
 from .component_backend import BackendRuntime, ComponentBackend, RuntimeSession, SourceCanvasSizing
-from .base import BackendDescriptor, RefineSettings, RenderRequest, StageTimer
-from .refine_tiling import refine_by_sampling
+from .base import BackendDescriptor, RenderRequest, StageTimer
 from .configuration import RuntimeEnvironment, bundle_assets, dit_component, runtime_settings, vae_component
 from .qwen_image_contract import DENOISE_PROGRAM_ID, DESCRIPTOR
 from .render_planning import CompiledRender, GuidancePlan, single_pass
@@ -446,15 +445,6 @@ class QwenImageRuntime(BackendRuntime):
             model_sampling=model_sampling, denoiser=denoiser, init_latent=init_latent,
         )
 
-    @torch.no_grad()
-    def refine_frame(
-        self, frame: Tensor, conditioning: Tensor, negative: Tensor | None, seed: int, settings: RefineSettings,
-    ) -> Tensor:
-        """Partially denoise one BHWC ``[0, 1]`` RGB frame (RefineRuntime);
-        the decode adds alpha whenever it is not fully opaque, so the refine
-        keeps RGB."""
-        return refine_by_sampling(self, frame, conditioning, negative, seed, settings, degrid=settings.degrid)
-
 
 class QwenImageBackend(SourceCanvasSizing, ComponentBackend):
     descriptor = DESCRIPTOR
@@ -516,6 +506,6 @@ class QwenImageBackend(SourceCanvasSizing, ComponentBackend):
                 "scheduler": denoise.scheduler,
                 "batch_size": request.plan.intent.batch_size,
             },
-            decode_args={"preserve_alpha": preserve_alpha, "degrid": inputs.vae_degrid},
+            decode_args={"preserve_alpha": preserve_alpha},
         )
 

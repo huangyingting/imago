@@ -21,8 +21,7 @@ from ...quantization import attach_low_rank_adapter, parse_quantized_checkpoint
 from ...components import COMPONENTS, Component, ComponentCache, model_part
 
 from ..component_backend import BackendRuntime, ComponentBackend, RuntimeSession
-from ..base import BackendDescriptor, RefineSettings, RenderRequest, StageTimer
-from ..refine_tiling import refine_by_sampling
+from ..base import BackendDescriptor, RenderRequest, StageTimer
 from ..configuration import (
     RuntimeEnvironment, adapter_path, bundle_assets, dit_component, foundation_paths, runtime_settings,
 )
@@ -472,14 +471,6 @@ class MossRuntime(BackendRuntime):
             vae, z, device=self.models.device, label="MOSS",
             bytes_per_pixel=DESCRIPTOR.memory.decode_per_pixel,
         )
-
-    @torch.inference_mode()
-    def refine_frame(
-        self, frame: Tensor, conditioning: Tensor, negative: Tensor | None, seed: int, settings: RefineSettings,
-    ) -> Tensor:
-        """Partially denoise one BHWC ``[0, 1]`` frame (RefineRuntime) with
-        the render's denoiser; the negative branch skips no layers."""
-        return refine_by_sampling(self, frame, conditioning, negative, seed, settings)
 
 
 class MossBackend(ComponentBackend):
