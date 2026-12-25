@@ -28,7 +28,8 @@ def decode_tiled(
 
     Each tile decodes alone, which bounds activation memory at any size.
     Overlaps blend with linear ramps over ``overlap * scale`` pixels so seams
-    fade; ``tile``/``overlap`` are in latent pixels.
+    fade; ``tile``/``overlap`` are in latent pixels. The blend stays float32:
+    rounding it back to a bf16 VAE's dtype would add an error in every overlap.
     """
     height, width = z.shape[-2:]
     ramp = overlap * scale
@@ -56,7 +57,7 @@ def decode_tiled(
             rows = slice(top * scale, (top + tile_h) * scale)
             cols = slice(left * scale, (left + tile_w) * scale)
             stitcher.add((Ellipsis, rows, cols), pixels.float(), mask)
-    return stitcher.result().to(pixels.dtype)
+    return stitcher.result()
 
 
 @contextmanager

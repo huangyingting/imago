@@ -130,7 +130,7 @@ def test_refine_axis_weights_match_the_previous_curves(feather, size, start, ful
 @pytest.mark.parametrize("height,width,tile,overlap", [
     (40, 33, 128, 32), (200, 97, 64, 16), (300, 260, 128, 32),
 ])
-def test_decode_tiled_matches_the_previous_stitch(dtype, height, width, tile, overlap):
+def test_decode_tiled_matches_the_previous_stitch_in_float32(dtype, height, width, tile, overlap):
     def decode(z):
         pixels = torch.nn.functional.interpolate(z.flatten(1, 2), scale_factor=8, mode="bilinear")
         return torch.tanh(pixels[:, :3] * 0.7 + pixels[:, 3:6] ** 2).unsqueeze(2).to(dtype)
@@ -138,4 +138,6 @@ def test_decode_tiled_matches_the_previous_stitch(dtype, height, width, tile, ov
     z = torch.randn(1, 8, 1, height, width, generator=torch.Generator().manual_seed(height))
     expected = _old_decode_tiled(decode, z, scale=8, tile=tile, overlap=overlap)
     actual = vae_decode.decode_tiled(decode, z, scale=8, tile=tile, overlap=overlap)
-    assert actual.dtype == expected.dtype and torch.equal(actual, expected)
+    # The same blend, now kept in float32 instead of rounded to the VAE dtype.
+    assert actual.dtype == torch.float32
+    assert torch.equal(actual.to(dtype), expected)
