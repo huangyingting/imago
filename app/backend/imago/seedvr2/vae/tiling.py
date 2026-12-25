@@ -19,6 +19,8 @@ from typing import Tuple
 
 import torch
 
+from imago.tiling import stride_starts
+
 logger = logging.getLogger(__name__)
 
 __all__ = ["tiled_encode", "tiled_decode"]
@@ -69,8 +71,6 @@ def tiled_encode(vae, x: torch.Tensor, tile_size: Tuple[int, int] = (512, 512),
     lat_tile_w = max(1, tile_w // scale)
     lat_ov_h = max(0, min(overlap_h // scale, lat_tile_h - 1))
     lat_ov_w = max(0, min(overlap_w // scale, lat_tile_w - 1))
-    stride_h = max(1, lat_tile_h - lat_ov_h)
-    stride_w = max(1, lat_tile_w - lat_ov_w)
 
     lat_h_total = (height + scale - 1) // scale
     lat_w_total = (width + scale - 1) // scale
@@ -83,14 +83,10 @@ def tiled_encode(vae, x: torch.Tensor, tile_size: Tuple[int, int] = (512, 512),
     ramp_w = _ramp(lat_ov_w, x.device, x.dtype) if lat_ov_w > 0 else None
 
     coords: list[tuple[int, int, int, int, int, int, int, int]] = []
-    for y_lat in range(0, lat_h_total, stride_h):
+    for y_lat in stride_starts(lat_h_total, lat_tile_h, lat_ov_h):
         y_lat_end = min(y_lat + lat_tile_h, lat_h_total)
-        if y_lat > 0 and (y_lat_end - y_lat) <= lat_ov_h:
-            continue
-        for x_lat in range(0, lat_w_total, stride_w):
+        for x_lat in stride_starts(lat_w_total, lat_tile_w, lat_ov_w):
             x_lat_end = min(x_lat + lat_tile_w, lat_w_total)
-            if x_lat > 0 and (x_lat_end - x_lat) <= lat_ov_w:
-                continue
             y0, x0 = y_lat * scale, x_lat * scale
             y1 = min(y_lat_end * scale, height)
             x1 = min(x_lat_end * scale, width)
@@ -175,8 +171,6 @@ def tiled_decode(vae, z: torch.Tensor, tile_size: Tuple[int, int] = (512, 512),
 
     lat_ov_h = max(0, min(overlap_h // scale, lat_tile_h - 1))
     lat_ov_w = max(0, min(overlap_w // scale, lat_tile_w - 1))
-    stride_h = max(1, lat_tile_h - lat_ov_h)
-    stride_w = max(1, lat_tile_w - lat_ov_w)
     eff_ov_h = lat_ov_h * scale
     eff_ov_w = lat_ov_w * scale
     effective_batch = max(1, int(tile_batch_size)) if batch_in == 1 else 1
@@ -188,14 +182,10 @@ def tiled_decode(vae, z: torch.Tensor, tile_size: Tuple[int, int] = (512, 512),
     ramp_w = _ramp(eff_ov_w, z.device, z.dtype) if eff_ov_w > 0 else None
 
     coords: list[tuple[int, int, int, int]] = []
-    for y_lat in range(0, height, stride_h):
+    for y_lat in stride_starts(height, lat_tile_h, lat_ov_h):
         y_lat_end = min(y_lat + lat_tile_h, height)
-        if y_lat > 0 and (y_lat_end - y_lat) <= lat_ov_h:
-            continue
-        for x_lat in range(0, width, stride_w):
+        for x_lat in stride_starts(width, lat_tile_w, lat_ov_w):
             x_lat_end = min(x_lat + lat_tile_w, width)
-            if x_lat > 0 and (x_lat_end - x_lat) <= lat_ov_w:
-                continue
             coords.append((y_lat, y_lat_end, x_lat, x_lat_end))
 
     result = None

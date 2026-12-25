@@ -16,6 +16,8 @@ import torch.nn.functional as F
 from PIL import Image
 from torch import Tensor
 
+from . import tiling
+
 
 # --- conversions -------------------------------------------------------------------
 
@@ -240,22 +242,6 @@ def image_dimensions(image: Tensor) -> tuple[int, int, int]:
 
 # --- tiled upscale-model inference --------------------------------------------------
 
-def _tile_starts(length: int, tile: int, overlap: int) -> range:
-    if length < 1 or tile < 1 or not 0 <= overlap < tile:
-        raise ValueError("tile dimensions must be positive and overlap smaller than the tile")
-    return range(0, max(1, length - overlap), tile - overlap)
-
-
-def _uniform_tile_starts(length: int, tile: int, overlap: int) -> tuple[int, ...]:
-    if length < 1 or tile < 1 or not 0 <= overlap < tile:
-        raise ValueError("tile dimensions must be positive and overlap smaller than the tile")
-    if length <= tile:
-        return (0,)
-    count = math.ceil((length - overlap) / (tile - overlap))
-    span = length - tile
-    return tuple(round(i * span / (count - 1)) for i in range(count))
-
-
 def _pad_tile_to_size(tile: Tensor, target_h: int, target_w: int) -> Tensor:
     cur_h, cur_w = tile.shape[2], tile.shape[3]
     if cur_h == target_h and cur_w == target_w:
@@ -288,16 +274,8 @@ def tiled_upscale(
     tile_batch: int = 1,
 ) -> Tensor:
     """Scale tiled images while batching corresponding tiles across images."""
-    out = torch.zeros(
-        (samples.shape[0], out_channels)
-        + tuple(round(a * upscale_amount) for a in samples.shape[2:]),
-        device=output_device,
-    )
-    out_div = torch.zeros(
-        (1, 1, out.shape[2], out.shape[3]),
-        device=output_device,
-        dtype=out.dtype,
-    )
+    out_shape = (samples.shape[0], out_channels) + tuple(round(a * upscale_amount) for a in samples.shape[2:])
+    stitcher = tiling.Stitcher(out_shape, (1, 1, *out_shape[2:]), output_device)
     mask_cache: dict[tuple[int, int, torch.dtype, torch.device], Tensor] = {}
     feather = round(overlap * upscale_amount)
 
@@ -317,14 +295,14 @@ def tiled_upscale(
         return mask
 
     starts_y = (
-        _uniform_tile_starts(samples.shape[2], tile_y, overlap)
+        tiling.even_starts(samples.shape[2], tile_y, overlap)
         if uniform_tiles
-        else _tile_starts(samples.shape[2], tile_y, overlap)
+        else tiling.stride_starts(samples.shape[2], tile_y, overlap)
     )
     starts_x = (
-        _uniform_tile_starts(samples.shape[3], tile_x, overlap)
+        tiling.even_starts(samples.shape[3], tile_x, overlap)
         if uniform_tiles
-        else _tile_starts(samples.shape[3], tile_x, overlap)
+        else tiling.stride_starts(samples.shape[3], tile_x, overlap)
     )
     coords = [(y, x) for y in starts_y for x in starts_x]
 
@@ -338,7 +316,7 @@ def tiled_upscale(
                 shapes.append((s_in.shape[2], s_in.shape[3]))
                 slices.append(_pad_tile_to_size(s_in, tile_y, tile_x))
             batch_in = torch.cat(slices, dim=0)
-            batch_out = function(batch_in).to(output_device, dtype=out.dtype)
+            batch_out = function(batch_in).to(output_device, dtype=torch.float32)
             for i, (y, x) in enumerate(group):
                 in_h, in_w = shapes[i]
                 out_h = round(in_h * upscale_amount)
@@ -347,18 +325,17 @@ def tiled_upscale(
                 mask = _mask_for(out_h, out_w, ps.dtype, ps.device)
                 o_y = round(y * upscale_amount)
                 o_x = round(x * upscale_amount)
-                out[:, :, o_y : o_y + out_h, o_x : o_x + out_w] += ps * mask
-                out_div[:, :, o_y : o_y + out_h, o_x : o_x + out_w] += mask
+                stitcher.add((slice(None), slice(None), slice(o_y, o_y + out_h), slice(o_x, o_x + out_w)), ps, mask)
                 if pbar is not None:
                     pbar()
-        return out.div_(out_div)
+        return stitcher.result()
 
     for y, x in coords:
         s_in = samples[:, :, y : y + tile_y, x : x + tile_x]
         in_h, in_w = s_in.shape[2], s_in.shape[3]
         if uniform_tiles:
             s_in = _pad_tile_to_size(s_in, tile_y, tile_x)
-        ps = function(s_in).to(output_device, dtype=out.dtype)
+        ps = function(s_in).to(output_device, dtype=torch.float32)
         if uniform_tiles:
             out_h = round(in_h * upscale_amount)
             out_w = round(in_w * upscale_amount)
@@ -366,12 +343,13 @@ def tiled_upscale(
         mask = _mask_for(ps.shape[2], ps.shape[3], ps.dtype, ps.device)
         o_y = round(y * upscale_amount)
         o_x = round(x * upscale_amount)
-        out[:, :, o_y : o_y + ps.shape[2], o_x : o_x + ps.shape[3]] += ps * mask
-        out_div[:, :, o_y : o_y + ps.shape[2], o_x : o_x + ps.shape[3]] += mask
+        stitcher.add(
+            (slice(None), slice(None), slice(o_y, o_y + ps.shape[2]), slice(o_x, o_x + ps.shape[3])), ps, mask,
+        )
         if pbar is not None:
             for _ in range(samples.shape[0]):
                 pbar()
-    return out.div_(out_div)
+    return stitcher.result()
 
 
 def count_upscale_tiles(
@@ -384,11 +362,11 @@ def count_upscale_tiles(
     uniform_tiles: bool = False,
 ) -> int:
     if uniform_tiles:
-        rows = len(_uniform_tile_starts(height, tile_y, overlap))
-        cols = len(_uniform_tile_starts(width, tile_x, overlap))
+        rows = len(tiling.even_starts(height, tile_y, overlap))
+        cols = len(tiling.even_starts(width, tile_x, overlap))
     else:
-        rows = len(_tile_starts(height, tile_y, overlap))
-        cols = len(_tile_starts(width, tile_x, overlap))
+        rows = len(tiling.stride_starts(height, tile_y, overlap))
+        cols = len(tiling.stride_starts(width, tile_x, overlap))
     return rows * cols
 
 

@@ -10,28 +10,10 @@ from typing import Any, Callable, Iterator
 import torch
 from torch import Tensor
 
+from . import tiling
 from .gpu_memory import available_cuda_bytes, retry_on_oom
 
 logger = logging.getLogger(__name__)
-
-
-def _tile_starts(size: int, tile: int, overlap: int) -> list[int]:
-    if size <= tile:
-        return [0]
-    starts = list(range(0, size - tile + 1, tile - overlap))
-    if starts[-1] + tile < size:
-        starts.append(size - tile)
-    return starts
-
-
-def _blend_ramp(length: int, ramp: int, start: bool, end: bool, device) -> Tensor:
-    weights = torch.ones(length, device=device)
-    rising = (torch.arange(ramp, device=device) + 0.5) / ramp
-    if start:
-        weights[:ramp] = rising
-    if end:
-        weights[-ramp:] = rising.flip(0)
-    return weights
 
 
 def decode_tiled(
@@ -50,28 +32,31 @@ def decode_tiled(
     """
     height, width = z.shape[-2:]
     ramp = overlap * scale
-    output = weights = None
-    for top in _tile_starts(height, tile, overlap):
-        for left in _tile_starts(width, tile, overlap):
+    stitcher: tiling.Stitcher | None = None
+    for top in tiling.flush_starts(height, tile, overlap):
+        for left in tiling.flush_starts(width, tile, overlap):
             tile_h, tile_w = min(tile, height), min(tile, width)
             pixels = decode(z[..., top : top + tile_h, left : left + tile_w])
-            if output is None:
-                output = torch.zeros(
+            if stitcher is None:
+                stitcher = tiling.Stitcher(
                     (*pixels.shape[:-2], height * scale, width * scale),
-                    device=pixels.device, dtype=torch.float32,
+                    (height * scale, width * scale),
+                    pixels.device,
                 )
-                weights = torch.zeros(
-                    height * scale, width * scale, device=pixels.device
-                )
+                rising = (torch.arange(ramp, device=pixels.device) + 0.5) / ramp
+                falling = rising.flip(0)
             mask = (
-                _blend_ramp(tile_h * scale, ramp, top > 0, top + tile_h < height, pixels.device)[:, None]
-                * _blend_ramp(tile_w * scale, ramp, left > 0, left + tile_w < width, pixels.device)[None, :]
+                tiling.axis_weights(
+                    tile_h * scale, rising, falling, start=top > 0, end=top + tile_h < height,
+                )[:, None]
+                * tiling.axis_weights(
+                    tile_w * scale, rising, falling, start=left > 0, end=left + tile_w < width,
+                )[None, :]
             )
             rows = slice(top * scale, (top + tile_h) * scale)
             cols = slice(left * scale, (left + tile_w) * scale)
-            output[..., rows, cols] += pixels.float() * mask
-            weights[rows, cols] += mask
-    return (output / weights).to(pixels.dtype)
+            stitcher.add((Ellipsis, rows, cols), pixels.float(), mask)
+    return stitcher.result().to(pixels.dtype)
 
 
 @contextmanager

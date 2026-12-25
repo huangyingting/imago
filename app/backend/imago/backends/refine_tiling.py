@@ -20,6 +20,7 @@ from .base import RedrawRequest, RefineRuntime, RefineSettings, RefineTiling
 from ..gpu_memory import stitch_device
 from ..resolution import redraw_dimensions
 from .. import image_ops, upscale
+from .. import tiling as shared_tiling
 
 
 def _tile_size(tiling: RefineTiling, side: int) -> int:
@@ -50,38 +51,32 @@ def _axis_layout(tiling: RefineTiling, full: int) -> tuple[int, int, list[int]]:
     count = math.ceil((full - tile) / max(tiling.min_step, tile - overlap)) + 1
     m = tiling.multiple
     tile = min(tile, -(-(full + (count - 1) * overlap) // (count * m)) * m)
-    return tile, overlap, [round(index * (full - tile) / (count - 1)) for index in range(count)]
+    return tile, overlap, shared_tiling.spread_starts(full, tile, count)
 
 
 def _axis_weights(
     tiling: RefineTiling, size: int, start: int, full: int, overlap: int, ramp_limit: int,
 ) -> Tensor:
     """Blend weights along one axis of a tile: ones, ramped where it overlaps."""
-    weights = torch.ones(size, dtype=torch.float32)
     rising, falling = start > 0, start + size < full
     if tiling.feather == "cosine":
+        # At most half the tile, so the two ramps never meet.
         ramp = min(overlap, ramp_limit)
-        if ramp > 0:
-            curve = 0.5 * (1.0 - torch.cos(torch.linspace(0.0, math.pi, ramp + 2)[1:-1]))
-            if rising:
-                weights[:ramp] *= curve
-            if falling:
-                weights[-ramp:] *= curve.flip(0)
-    elif tiling.feather == "linear":
+        curve = 0.5 * (1.0 - torch.cos(torch.linspace(0.0, math.pi, max(ramp, 0) + 2)[1:-1]))
+        return shared_tiling.axis_weights(size, curve, curve.flip(0), start=rising, end=falling)
+    if tiling.feather == "linear":
         ramp = min(overlap, size)
-        if overlap > 0 and rising:
-            weights[:ramp] = torch.linspace(0.0, 1.0, ramp + 2)[1:-1]
-        if overlap > 0 and falling:
-            weights[-ramp:] = torch.linspace(1.0, 0.0, ramp + 2)[1:-1]
-    elif tiling.feather == "cosine-full":
+        return shared_tiling.axis_weights(
+            size,
+            torch.linspace(0.0, 1.0, ramp + 2)[1:-1],
+            torch.linspace(1.0, 0.0, ramp + 2)[1:-1],
+            start=overlap > 0 and rising,
+            end=overlap > 0 and falling,
+        )
+    if tiling.feather == "cosine-full":
         curve = 0.5 * (1.0 - torch.cos(torch.linspace(0.0, math.pi, overlap)))
-        if rising:
-            weights[:overlap] = curve
-        if falling:
-            weights[-overlap:] = curve.flip(0)
-    else:
-        raise ValueError(f"unknown refine feather {tiling.feather!r}")
-    return weights
+        return shared_tiling.axis_weights(size, curve, curve.flip(0), start=rising, end=falling)
+    raise ValueError(f"unknown refine feather {tiling.feather!r}")
 
 
 def refine_tiled(
@@ -123,23 +118,23 @@ def refine_tiled(
     # The weighted sum and its weights, on the GPU while they fit beside the model.
     target = stitch_device(device, image.shape[0] * full_h * full_w * (image.shape[-1] + 1) * 4)
     ramp_limit = min(tile_h // 2, tile_w // 2)
-    accum: Tensor | None = None
-    weights = torch.zeros((image.shape[0], full_h, full_w, 1), dtype=torch.float32, device=target)
+    stitcher: shared_tiling.Stitcher | None = None
     for index, (yi, xi) in enumerate(tiles):
         top, left = ys[yi], xs[xi]
         out = refine(
             image[:, top : top + tile_h, left : left + tile_w, :],
             (seed + index) % tiling.seed_modulus,
         ).to(target)
-        if accum is None:
-            accum = torch.zeros((image.shape[0], full_h, full_w, out.shape[-1]), dtype=torch.float32, device=target)
+        if stitcher is None:
+            stitcher = shared_tiling.Stitcher(
+                (image.shape[0], full_h, full_w, out.shape[-1]), (image.shape[0], full_h, full_w, 1), target,
+            )
         mask = (
             _axis_weights(tiling, tile_h, top, full_h, overlap_y, ramp_limit)[:, None]
             * _axis_weights(tiling, tile_w, left, full_w, overlap_x, ramp_limit)[None, :]
         ).unsqueeze(-1).to(target)
-        accum[:, top : top + tile_h, left : left + tile_w, :] += out * mask
-        weights[:, top : top + tile_h, left : left + tile_w, :] += mask
-    return (accum / weights.clamp_min(1e-6)).clamp(0.0, 1.0).cpu()
+        stitcher.add((slice(None), slice(top, top + tile_h), slice(left, left + tile_w), slice(None)), out, mask)
+    return stitcher.result(min_weight=1e-6).clamp(0.0, 1.0).cpu()
 
 
 def scale_for_redraw(request: RedrawRequest, multiple: int, device: str | torch.device) -> Tensor:
