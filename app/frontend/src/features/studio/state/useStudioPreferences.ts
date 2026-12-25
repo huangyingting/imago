@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState } from "react";
+import { studioPreferenceKey } from "../../../lib/storageKeys";
 
 type Update = (current: Set<string>) => Set<string>;
 
@@ -25,7 +26,7 @@ function write(key: string, values: Set<string>): void {
 }
 
 export function useStudioPreferences(id: string): [Set<string>, (update: Update) => void] {
-  const key = `imago-studio-ui:${id}`;
+  const key = studioPreferenceKey(id);
   const [state, setState] = useState(() => ({ key, values: read(key) }));
   const ref = useRef(state);
   if (ref.current.key !== key) ref.current = { key, values: read(key) };

@@ -1,4 +1,4 @@
-import { Check, Heart } from "lucide-react";
+import { Check, Download, Heart, MessagesSquare } from "lucide-react";
 import { memo } from "react";
 
 import { useI18n } from "../i18n";
@@ -17,7 +17,11 @@ interface GalleryCardProps {
   selected: boolean;
   favoritePending: boolean;
   onSelect: (id: string, extend: boolean) => void;
+  onQuickSelect?: (id: string, extend: boolean) => void;
+  onQuickEdit?: (imageId: string) => void;
   onToggleFavorite: (image: ImageRecord) => void;
+  tileWidth?: number;
+  tileHeight?: number;
 }
 
 export const GalleryCard = memo(function GalleryCard({
@@ -31,17 +35,27 @@ export const GalleryCard = memo(function GalleryCard({
   selected,
   favoritePending,
   onSelect,
+  onQuickSelect,
+  onQuickEdit,
   onToggleFavorite,
+  tileWidth,
+  tileHeight,
 }: GalleryCardProps) {
   const { locale, t } = useI18n();
   const favorite = image.favorite === true;
+  const justified = Boolean(tileWidth && tileHeight);
   return (
     <article
-      className={`gallery-card ${selected ? "is-selected" : ""}`.trim()}
+      className={`gallery-card ${justified ? "gallery-card--justified" : ""} ${selected ? "is-selected" : ""} ${selectable ? "is-selectable" : ""}`.trim()}
       data-gallery-id={image.id}
       role="listitem"
       aria-posinset={position}
       aria-setsize={total}
+      style={
+        justified
+          ? { width: `${tileWidth}px`, height: `${tileHeight}px` }
+          : undefined
+      }
     >
       <button
         type="button"
@@ -67,16 +81,6 @@ export const GalleryCard = memo(function GalleryCard({
             fetchPriority={highPriority ? "high" : "auto"}
             draggable={false}
           />
-          {selectable && (
-            <span
-              className={`gallery-card__check ${
-                selected ? "is-on" : ""
-              }`.trim()}
-              aria-hidden="true"
-            >
-              {selected && <Check size={14} />}
-            </span>
-          )}
           <span className={`origin-badge origin-badge--${image.origin}`}>
             {image.origin === "job"
               ? t("Studio")
@@ -95,6 +99,50 @@ export const GalleryCard = memo(function GalleryCard({
           </span>
         </span>
       </button>
+      {onQuickSelect && (
+        <button
+          type="button"
+          className={`gallery-card__check ${selected ? "is-on" : ""} ${selectable ? "is-visible" : ""}`.trim()}
+          onClick={(event) => {
+            event.stopPropagation();
+            onQuickSelect(image.id, event.shiftKey);
+          }}
+          aria-pressed={selected}
+          aria-label={t(selected ? "Deselect {path}" : "Select {path}", {
+            path: image.path,
+          })}
+        >
+          {selected && <Check size={13} aria-hidden="true" />}
+        </button>
+      )}
+      {!selectable && (
+        <div className="gallery-card__quick">
+          {onQuickEdit && (
+            <button
+              type="button"
+              className="gallery-card__action-btn"
+              onClick={(event) => {
+                event.stopPropagation();
+                onQuickEdit(image.id);
+              }}
+              aria-label={t("Quick edit {path}", { path: image.path })}
+              title={t("Chat edit")}
+            >
+              <MessagesSquare size={14} aria-hidden="true" />
+            </button>
+          )}
+          <a
+            className="gallery-card__action-btn"
+            href={image.urls.image}
+            download
+            onClick={(event) => event.stopPropagation()}
+            aria-label={t("Download {path}", { path: image.path })}
+            title={t("Download image")}
+          >
+            <Download size={14} aria-hidden="true" />
+          </a>
+        </div>
+      )}
       <button
         type="button"
         className={`gallery-card__favorite ${favorite ? "is-on" : ""}`.trim()}

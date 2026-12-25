@@ -690,17 +690,21 @@ describe("Image detail dialog", () => {
     harness.unmount();
   });
 
-  it("toggles the info drawer via the I shortcut and exposes floating stage navigation", async () => {
+  it("toggles the info drawer via the I shortcut and exposes floating stage navigation, download, and favorite", async () => {
     const previous = vi.fn();
     const next = vi.fn();
+    const toggleFavorite = vi.fn();
     const harness = render(
       <ImageDetailDrawer
         image={record}
         onClose={() => {}}
         onDeleted={() => {}}
+        onToggleFavorite={toggleFavorite}
         onNotify={() => {}}
         onPrevious={previous}
         onNext={next}
+        position={2}
+        total={5}
       />,
     );
     await harness.act(async () => {
@@ -708,17 +712,26 @@ describe("Image detail dialog", () => {
     });
 
     const dialog = overlay().querySelector<HTMLElement>(".image-detail");
+    const aside = overlay().querySelector<HTMLElement>(".image-detail__drawer");
     expect(dialog?.dataset.infoOpen).toBe("true");
-    // Floating stage arrows stay hidden while the info drawer header already provides navigation
-    expect(overlay().querySelector(".image-detail__stage-nav--prev")).toBeNull();
+    expect(aside?.getAttribute("aria-hidden")).toBeNull();
+    // Floating stage edge arrows and direct original download are available in split mode too
+    expect(overlay().querySelector(".image-detail__stage-nav--prev")).not.toBeNull();
+    expect(overlay().querySelector(".image-detail__stage-counter")?.textContent).toBe("2 / 5");
+    const downloadLink = overlay().querySelector<HTMLAnchorElement>(
+      'a[aria-label="Download original"]',
+    );
+    expect(downloadLink?.getAttribute("href")).toBe(record.urls.image);
+    expect(downloadLink?.getAttribute("download")).toBe("abc123.png");
 
-    // Pressing 'i' enters full-bleed immersion mode and reveals floating stage arrows
+    // Pressing 'i' enters full-bleed immersion mode and hides drawer accessibly
     await harness.act(() => {
       document.dispatchEvent(
         new KeyboardEvent("keydown", { key: "i", bubbles: true }),
       );
     });
     expect(dialog?.dataset.infoOpen).toBe("false");
+    expect(aside?.getAttribute("aria-hidden")).toBe("true");
 
     const prevBtn = overlay().querySelector<HTMLButtonElement>(
       ".image-detail__stage-nav--prev",
@@ -726,14 +739,20 @@ describe("Image detail dialog", () => {
     const nextBtn = overlay().querySelector<HTMLButtonElement>(
       ".image-detail__stage-nav--next",
     );
-    expect(prevBtn).not.toBeNull();
-    expect(nextBtn).not.toBeNull();
     await harness.act(() => {
       prevBtn?.click();
       nextBtn?.click();
     });
     expect(previous).toHaveBeenCalledOnce();
     expect(next).toHaveBeenCalledOnce();
+
+    // Pressing 'f' toggles favorite from keyboard
+    await harness.act(() => {
+      document.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "f", bubbles: true }),
+      );
+    });
+    expect(toggleFavorite).toHaveBeenCalledWith(record);
 
     // Pressing 'i' again restores the info drawer
     await harness.act(() => {
@@ -746,10 +765,162 @@ describe("Image detail dialog", () => {
     // Clicking the stage HUD toggle button also enters immersion mode
     await harness.act(() => {
       overlay()
-        .querySelector<HTMLButtonElement>(".image-detail__stage-btn")
+        .querySelector<HTMLButtonElement>(".image-detail__info-toggle")
         ?.click();
     });
     expect(dialog?.dataset.infoOpen).toBe("false");
+    harness.unmount();
+  });
+
+  it("supports zoom controls, keyboard zoom shortcuts, and auto-loads original resolution on zoom", async () => {
+    const harness = render(drawer());
+    await harness.act(async () => {
+      await Promise.resolve();
+    });
+
+    const stage = overlay().querySelector<HTMLElement>(".image-detail__stage")!;
+    const readout = () =>
+      overlay().querySelector<HTMLButtonElement>(".lightbox-zoom-bar__readout");
+
+    expect(stage.dataset.zoomed).toBe("false");
+    expect(readout()?.textContent).toBe("Fit");
+    expect(overlay().querySelector(".viewer__layer--full")).toBeNull();
+
+    // Zoom in via '+' shortcut triggers zoomed state and auto-requests full resolution
+    await harness.act(() => {
+      document.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "+", bubbles: true }),
+      );
+    });
+    expect(stage.dataset.zoomed).toBe("true");
+    expect(readout()?.textContent).not.toBe("Fit");
+    expect(overlay().querySelector(".viewer__layer--full")).not.toBeNull();
+
+    // Pressing '0' resets back to Fit
+    await harness.act(() => {
+      document.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "0", bubbles: true }),
+      );
+    });
+    expect(stage.dataset.zoomed).toBe("false");
+    expect(readout()?.textContent).toBe("Fit");
+
+    // Clicking 1:1 button toggles actual-pixel zoom
+    await harness.act(() => {
+      overlay()
+        .querySelector<HTMLButtonElement>('button[aria-label="Actual size (1:1)"]')
+        ?.click();
+    });
+    expect(stage.dataset.zoomed).toBe("true");
+    harness.unmount();
+  });
+
+  it("renders a toggleable filmstrip and selects sibling images while preloading neighbors", async () => {
+    const second: ImageRecord = {
+      ...record,
+      id: "def456",
+      path: "/data/out/job/def456.png",
+      urls: {
+        image: "/v1/images/def456",
+        thumbnail: "/v1/images/def456/thumbnail",
+        generation_data: "/v1/images/def456/generation-data",
+      },
+    };
+    const selectImage = vi.fn();
+    const harness = render(
+      <ImageDetailDrawer
+        image={record}
+        items={[record, second]}
+        onSelectImage={selectImage}
+        onClose={() => {}}
+        onDeleted={() => {}}
+        onNotify={() => {}}
+        position={1}
+        total={2}
+      />,
+    );
+    await harness.act(async () => {
+      await Promise.resolve();
+    });
+
+    const options = overlay().querySelectorAll<HTMLButtonElement>(
+      ".lightbox-filmstrip__item",
+    );
+    expect(options).toHaveLength(2);
+    expect(options[0].getAttribute("aria-selected")).toBe("true");
+
+    await harness.act(() => {
+      options[1].click();
+    });
+    expect(selectImage).toHaveBeenCalledWith(second);
+
+    // Pressing 't' hides the filmstrip; pressing 't' again restores it
+    await harness.act(() => {
+      document.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "t", bubbles: true }),
+      );
+    });
+    expect(overlay().querySelector(".lightbox-filmstrip")).toBeNull();
+
+    await harness.act(() => {
+      document.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "t", bubbles: true }),
+      );
+    });
+    expect(overlay().querySelector(".lightbox-filmstrip")).not.toBeNull();
+    harness.unmount();
+  });
+
+  it("opens full-screen on mobile viewports and dismisses the bottom sheet before closing on Escape", async () => {
+    const onClose = vi.fn();
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query.includes("820px"),
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    const harness = render(
+      <ImageDetailDrawer
+        image={record}
+        onClose={onClose}
+        onDeleted={() => {}}
+        onNotify={() => {}}
+      />,
+    );
+    await harness.act(async () => {
+      await Promise.resolve();
+    });
+
+    const dialog = overlay().querySelector<HTMLElement>(".image-detail");
+    expect(dialog?.dataset.mobile).toBe("true");
+    expect(dialog?.dataset.infoOpen).toBe("false");
+    expect(overlay().querySelector(".image-detail__sheet-scrim")).toBeNull();
+
+    // Tapping Info opens the mobile bottom sheet + scrim
+    await harness.act(() => {
+      overlay()
+        .querySelector<HTMLButtonElement>(".image-detail__info-toggle")
+        ?.click();
+    });
+    expect(dialog?.dataset.infoOpen).toBe("true");
+    expect(overlay().querySelector(".image-detail__sheet-scrim")).not.toBeNull();
+
+    // First Escape collapses the mobile sheet without closing the Lightbox
+    await harness.act(() => {
+      document.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      );
+    });
+    expect(dialog?.dataset.infoOpen).toBe("false");
+    expect(onClose).not.toHaveBeenCalled();
+
+    // Second Escape closes the Lightbox
+    await harness.act(() => {
+      document.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      );
+    });
+    expect(onClose).toHaveBeenCalledOnce();
     harness.unmount();
   });
 });

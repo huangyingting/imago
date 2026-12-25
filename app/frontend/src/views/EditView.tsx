@@ -25,6 +25,7 @@ import { useJobRefresh } from "../hooks/useJobRefresh";
 import type { NotificationInput } from "../hooks/useNotifications";
 import { serviceLabel, useI18n } from "../i18n";
 import { api, errorMessage } from "../lib/api";
+import { STORAGE_KEYS } from "../lib/storageKeys";
 import { formatDate } from "../lib/format";
 import type {
   EditSession,
@@ -60,10 +61,11 @@ interface EditViewProps {
   onLaunchHandled: (token: number) => void;
   onOpenGallery: (outputPath: string) => void;
   onSendToWorkflow?: (imageIds: string[]) => void;
+  onActiveSessionChange?: (sessionId: string | null) => void;
   onNotify: (input: NotificationInput) => void;
 }
 
-const STORAGE_SESSION_KEY = "imago-studio:edit-session";
+const STORAGE_SESSION_KEY = STORAGE_KEYS.editSession;
 const NO_BACKENDS: Record<string, ModelBackend> = {};
 /** Chained edits from this depth on may drift in small details. */
 const DRIFT_WARNING_DEPTH = 4;
@@ -126,6 +128,7 @@ export function EditView({
   onLaunchHandled,
   onOpenGallery,
   onSendToWorkflow,
+  onActiveSessionChange,
   onNotify,
 }: EditViewProps) {
   const { locale, t } = useI18n();
@@ -219,6 +222,10 @@ export function EditView({
 
   // Sync composer settings whenever switching sessions.
   const activeSessionId = activeSession?.id ?? null;
+
+  useEffect(() => {
+    onActiveSessionChange?.(activeSessionId);
+  }, [activeSessionId, onActiveSessionChange]);
   useEffect(() => {
     if (!activeSession) return;
     setSelectedModel(activeSession.model);

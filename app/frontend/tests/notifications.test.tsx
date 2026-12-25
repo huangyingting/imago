@@ -94,10 +94,11 @@ describe("useNotifications", () => {
       });
     });
 
-    expect(harness.current.notifications).toHaveLength(1);
-    expect(harness.current.notifications[0].title).toBe(
+    expect(harness.current.notifications).toHaveLength(2);
+    expect(harness.current.notifications.map((item) => item.title)).toEqual([
+      "First image ready",
       "Generating second image",
-    );
+    ]);
 
     act(() => {
       harness.current.notify({
@@ -107,7 +108,10 @@ describe("useNotifications", () => {
         title: "First image saved",
       });
     });
-    expect(harness.current.notifications[0].title).toBe("First image saved");
+    expect(harness.current.notifications.map((item) => item.title)).toEqual([
+      "Generating second image",
+      "First image saved",
+    ]);
     harness.unmount();
   });
 
@@ -205,7 +209,7 @@ describe("useNotifications", () => {
     harness.unmount();
   });
 
-  it("keeps only the newest notification", () => {
+  it("stacks up to three concurrent notifications and evicts oldest beyond cap", () => {
     const harness = renderHook(() => useNotifications());
 
     act(() => {
@@ -214,22 +218,26 @@ describe("useNotifications", () => {
       }
     });
 
-    expect(harness.current.notifications.map((item) => item.title)).toEqual(
-      ["Message 4"],
-    );
+    expect(harness.current.notifications.map((item) => item.title)).toEqual([
+      "Message 2",
+      "Message 3",
+      "Message 4",
+    ]);
     harness.unmount();
   });
 
-  it("cancels the replaced notification timer", () => {
+  it("cancels timers when a keyed notification is replaced", () => {
     const harness = renderHook(() => useNotifications());
 
     act(() => {
       harness.current.notify({
+        key: "job:replace",
         title: "Short lived",
         duration: 1_000,
       });
       vi.advanceTimersByTime(500);
       harness.current.notify({
+        key: "job:replace",
         title: "Replacement",
         duration: 5_000,
       });
@@ -239,6 +247,29 @@ describe("useNotifications", () => {
     expect(harness.current.notifications.map((item) => item.title)).toEqual(
       ["Replacement"],
     );
+    harness.unmount();
+  });
+
+  it("pauses and resumes auto-dismiss timers on hover or focus", () => {
+    const harness = renderHook(() => useNotifications());
+    let id = 0;
+
+    act(() => {
+      id = harness.current.notify({
+        title: "Keep reading",
+        duration: 4_000,
+      });
+      vi.advanceTimersByTime(2_000);
+      harness.current.pause(id);
+      vi.advanceTimersByTime(10_000);
+    });
+    expect(harness.current.notifications).toHaveLength(1);
+
+    act(() => {
+      harness.current.resume(id);
+      vi.advanceTimersByTime(2_100);
+    });
+    expect(harness.current.notifications).toHaveLength(0);
     harness.unmount();
   });
 

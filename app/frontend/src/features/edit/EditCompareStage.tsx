@@ -5,13 +5,22 @@ import {
   Image as ImageIcon,
   Info,
   LoaderCircle,
+  Minus,
+  Plus,
+  RotateCcw,
   ScanFace,
   Sparkles,
   Wand2,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import type {
+  MouseEvent as ReactMouseEvent,
+  PointerEvent as ReactPointerEvent,
+} from "react";
 
 import { ImageQualityNotice } from "../../components/ImageQualityNotice";
+import { Tooltip } from "../../components/Tooltip";
+import { useZoomPan, type ZoomPoint } from "../../hooks/useZoomPan";
 import { serviceLabel, useI18n } from "../../i18n";
 import type {
   ComposerOptions,
@@ -61,7 +70,13 @@ export function EditCompareStage({
   const [compareTarget, setCompareTarget] = useState<CompareTarget>("original");
   const [splitPercent, setSplitPercent] = useState(50);
   const stageRef = useRef<HTMLDivElement | null>(null);
-  const draggingRef = useRef(false);
+  const draggingSplitRef = useRef(false);
+  const panDragRef = useRef<{
+    pointerId: number;
+    x: number;
+    y: number;
+    panStart: ZoomPoint;
+  } | null>(null);
 
   const selectedTurn = selectedTurnId
     ? turns.find((item) => item.id === selectedTurnId) ?? null
@@ -127,6 +142,101 @@ export function EditCompareStage({
     latestPromoted?.state !== "running";
   const activeImageRecord =
     promotedOutput?.image ?? activeOutput?.image ?? null;
+
+  const isStageHudTarget = (target: EventTarget | null) =>
+    target instanceof Element &&
+    Boolean(target.closest('[data-zoom-hud="true"], input, button, a, select'));
+
+  const naturalWidth =
+    activeImageRecord?.width ?? session.source_width ?? 0;
+  const naturalHeight =
+    activeImageRecord?.height ?? session.source_height ?? 0;
+
+  const {
+    scale,
+    animatedZoom,
+    setAnimatedZoom,
+    dragging: panDragging,
+    setDragging: setPanDragging,
+    isZoomed,
+    zoomPercent,
+    transformStyle,
+    panRef,
+    zoomIn,
+    zoomOut,
+    resetZoom,
+    toggleActualSize,
+    toggleQuickZoom,
+    panBy,
+  } = useZoomPan({
+    containerRef: stageRef,
+    naturalWidth,
+    naturalHeight,
+    resetKey: `${session.id}:${selectedTurnId ?? "source"}:${afterUrl}`,
+    disabled: isRunning,
+    ignoreTarget: isStageHudTarget,
+  });
+
+  const handleCanvasPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (isRunning || isStageHudTarget(event.target)) return;
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+
+    const targetEl = event.target instanceof Element ? event.target : null;
+    const hitDivider = Boolean(targetEl?.closest('[data-compare-handle="true"]'));
+
+    if (compareMode && canCompare && (hitDivider || !isZoomed)) {
+      draggingSplitRef.current = true;
+      updateSplitFromClientX(event.clientX);
+      return;
+    }
+
+    if (isZoomed) {
+      panDragRef.current = {
+        pointerId: event.pointerId,
+        x: event.clientX,
+        y: event.clientY,
+        panStart: { ...panRef.current },
+      };
+      setPanDragging(true);
+      setAnimatedZoom(false);
+      try {
+        event.currentTarget.setPointerCapture(event.pointerId);
+      } catch {
+        // Synthetic test events may not have a capturable pointer.
+      }
+    }
+  };
+
+  const handleCanvasPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (draggingSplitRef.current && compareMode) {
+      updateSplitFromClientX(event.clientX);
+      return;
+    }
+    const drag = panDragRef.current;
+    if (drag && drag.pointerId === event.pointerId) {
+      panBy(drag.panStart, event.clientX - drag.x, event.clientY - drag.y);
+    }
+  };
+
+  const handleCanvasPointerEnd = (event: ReactPointerEvent<HTMLDivElement>) => {
+    draggingSplitRef.current = false;
+    if (panDragRef.current?.pointerId === event.pointerId) {
+      panDragRef.current = null;
+      setPanDragging(false);
+      try {
+        if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
+          event.currentTarget.releasePointerCapture(event.pointerId);
+        }
+      } catch {
+        // Ignore capture release errors on detached pointers.
+      }
+    }
+  };
+
+  const handleCanvasDoubleClick = (event: ReactMouseEvent<HTMLDivElement>) => {
+    if (isRunning || isStageHudTarget(event.target)) return;
+    toggleQuickZoom({ x: event.clientX, y: event.clientY });
+  };
 
   return (
     <div className="edit-stage">
@@ -294,17 +404,16 @@ export function EditCompareStage({
       <div
         ref={stageRef}
         className={`edit-stage__canvas ${compareMode ? "is-comparing" : ""}`}
-        onPointerMove={(event) => {
-          if (draggingRef.current && compareMode) {
-            updateSplitFromClientX(event.clientX);
-          }
-        }}
-        onPointerUp={() => {
-          draggingRef.current = false;
-        }}
+        data-zoomed={isZoomed ? "true" : "false"}
+        data-dragging={panDragging ? "true" : "false"}
+        onPointerDown={handleCanvasPointerDown}
+        onPointerMove={handleCanvasPointerMove}
+        onPointerUp={handleCanvasPointerEnd}
+        onPointerCancel={handleCanvasPointerEnd}
         onPointerLeave={() => {
-          draggingRef.current = false;
+          draggingSplitRef.current = false;
         }}
+        onDoubleClick={handleCanvasDoubleClick}
       >
         {isRunning ? (
           <div className="edit-stage__pending">
@@ -326,36 +435,40 @@ export function EditCompareStage({
             </div>
           </div>
         ) : compareMode && canCompare ? (
-          <div
-            className="edit-compare"
-            onPointerDown={(event) => {
-              draggingRef.current = true;
-              updateSplitFromClientX(event.clientX);
-            }}
-          >
-            <img
-              className="edit-compare__img"
-              src={afterUrl}
-              alt={t("Edited result")}
-              draggable={false}
-            />
+          <div className="edit-compare" data-zoomed={isZoomed ? "true" : "false"}>
             <div
-              className="edit-compare__before-clip"
-              style={{ clipPath: `inset(0 ${100 - splitPercent}% 0 0)` }}
+              className={`edit-stage__zoom-layer ${animatedZoom ? "is-animated" : ""}`.trim()}
+              style={transformStyle}
             >
               <img
                 className="edit-compare__img"
-                src={beforeUrl}
-                alt={t("Before edit")}
+                src={afterUrl}
+                alt={t("Edited result")}
                 draggable={false}
               />
             </div>
             <div
-              className="edit-compare__divider"
-              style={{ left: `${splitPercent}%` }}
-              aria-hidden="true"
+              className="edit-compare__before-clip"
+              style={{ clipPath: `inset(0 ${100 - splitPercent}% 0 0)` }}
             >
-              <span className="edit-compare__handle" />
+              <div
+                className={`edit-stage__zoom-layer ${animatedZoom ? "is-animated" : ""}`.trim()}
+                style={transformStyle}
+              >
+                <img
+                  className="edit-compare__img"
+                  src={beforeUrl}
+                  alt={t("Before edit")}
+                  draggable={false}
+                />
+              </div>
+            </div>
+            <div
+              className="edit-compare__divider"
+              data-compare-handle="true"
+              style={{ left: `${splitPercent}%` }}
+            >
+              <span className="edit-compare__handle" data-compare-handle="true" />
             </div>
             <span className="edit-compare__badge edit-compare__badge--before">
               {compareTarget === "parent" && parentTurn
@@ -378,11 +491,73 @@ export function EditCompareStage({
             />
           </div>
         ) : (
-          <img
-            className="edit-stage__img"
-            src={afterUrl}
-            alt={selectedTurn ? selectedTurn.instruction : session.title}
-          />
+          <div
+            className={`edit-stage__zoom-layer ${animatedZoom ? "is-animated" : ""}`.trim()}
+            style={transformStyle}
+          >
+            <img
+              className="edit-stage__img"
+              src={afterUrl}
+              alt={selectedTurn ? selectedTurn.instruction : session.title}
+              draggable={false}
+            />
+          </div>
+        )}
+
+        {!isRunning && (
+          <div
+            className="viewer-zoom-hud edit-stage__zoom-hud"
+            data-zoom-hud="true"
+            role="group"
+            aria-label={t("Zoom controls")}
+          >
+            <Tooltip label={t("Zoom out")} placement="top">
+              <button
+                type="button"
+                className="viewer-zoom-hud__btn"
+                aria-label={t("Zoom out")}
+                onClick={zoomOut}
+                disabled={scale <= 1.01}
+              >
+                <Minus size={14} aria-hidden="true" />
+              </button>
+            </Tooltip>
+            <span className="viewer-zoom-hud__pct" aria-live="polite">
+              {zoomPercent}%
+            </span>
+            <Tooltip label={t("Zoom in")} placement="top">
+              <button
+                type="button"
+                className="viewer-zoom-hud__btn"
+                aria-label={t("Zoom in")}
+                onClick={zoomIn}
+              >
+                <Plus size={14} aria-hidden="true" />
+              </button>
+            </Tooltip>
+            <Tooltip label={t("Actual size (1:1)")} placement="top">
+              <button
+                type="button"
+                className="viewer-zoom-hud__btn viewer-zoom-hud__btn--text"
+                aria-label={t("Actual size (1:1)")}
+                onClick={() => toggleActualSize()}
+              >
+                1:1
+              </button>
+            </Tooltip>
+            {isZoomed && (
+              <Tooltip label={t("Fit to screen")} placement="top">
+                <button
+                  type="button"
+                  className="viewer-zoom-hud__btn"
+                  aria-label={t("Fit to screen")}
+                  onClick={resetZoom}
+                >
+                  <RotateCcw size={13} aria-hidden="true" />
+                </button>
+              </Tooltip>
+            )}
+          </div>
         )}
       </div>
 

@@ -481,6 +481,8 @@ export const CreationFeed = memo(function CreationFeed({
       {selectedImage && (
         <ImageDetailDrawer
           image={selectedImage}
+          items={images}
+          onSelectImage={(item) => setSelectedId(item.id)}
           onClose={() => setSelectedId(null)}
           onDeleted={handleDeleted}
           onToggleFavorite={(img) => void handleToggleFavorite(img)}

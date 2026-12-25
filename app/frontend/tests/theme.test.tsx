@@ -2,6 +2,7 @@ import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useTheme } from "../src/hooks/useTheme";
+import { STORAGE_KEYS } from "../src/lib/storageKeys";
 import { renderHook } from "./harness";
 
 describe("theme preference", () => {
@@ -9,7 +10,7 @@ describe("theme preference", () => {
 
   beforeEach(() => {
     listener = null;
-    window.localStorage.removeItem("imago-studio-theme");
+    window.localStorage.removeItem(STORAGE_KEYS.theme);
     vi.stubGlobal("matchMedia", () => ({
       matches: false,
       media: "(prefers-color-scheme: light)",
@@ -33,7 +34,7 @@ describe("theme preference", () => {
   });
 
   afterEach(() => {
-    window.localStorage.removeItem("imago-studio-theme");
+    window.localStorage.removeItem(STORAGE_KEYS.theme);
     vi.unstubAllGlobals();
   });
 
@@ -44,7 +45,7 @@ describe("theme preference", () => {
 
     act(() => harness.current.toggleTheme());
     expect(harness.current.theme).toBe("light");
-    expect(window.localStorage.getItem("imago-studio-theme")).toBe("light");
+    expect(window.localStorage.getItem(STORAGE_KEYS.theme)).toBe("light");
     expect(listener).toBeNull();
 
     act(() => {

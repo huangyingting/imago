@@ -1,9 +1,22 @@
-import { ChevronLeft, ChevronRight, Info, X } from "lucide-react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Info,
+  Minus,
+  Plus,
+  RotateCcw,
+  X,
+} from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type {
+  MouseEvent as ReactMouseEvent,
+  PointerEvent as ReactPointerEvent,
+} from "react";
 import { createPortal } from "react-dom";
 import { Tooltip } from "../../../components/Tooltip";
 import { useDialogFocus, useScrollLock } from "../../../hooks/useOverlay";
 import { useSwipe } from "../../../hooks/useSwipe";
+import { useZoomPan, type ZoomPoint, type ZoomRect } from "../../../hooks/useZoomPan";
 import { useI18n } from "../../../i18n";
 import { calculateComparisonViewerLayout } from "../../../lib/comparisonViewer";
 import { isEditableTarget } from "../../../lib/keyboard";
@@ -37,7 +50,17 @@ export function FullscreenResult({
   const { locale, t } = useI18n();
   const dialogRef = useRef<HTMLElement>(null);
   const layoutRef = useRef<HTMLDivElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
+  const panDragRef = useRef<{
+    pointerId: number;
+    x: number;
+    y: number;
+    panStart: ZoomPoint;
+    tileRect: ZoomRect | null;
+    moved: boolean;
+  } | null>(null);
+  const suppressTileClickRef = useRef(false);
   const [mode, setMode] = useState<ComparisonViewerMode>("group");
   const [promptOpen, setPromptOpen] = useState(false);
   const [workspaceSize, setWorkspaceSize] = useState(() => ({
@@ -136,9 +159,60 @@ export function FullscreenResult({
   const navigationTotal = mode === "group"
     ? imageGroups.length
     : allResults.length;
+  const resolveTileRect = useCallback((target: EventTarget | null): ZoomRect | null => {
+    if (target instanceof Element) {
+      const tile = target.closest<HTMLElement>(".comparison-image-viewer__media");
+      if (tile) {
+        const rect = tile.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) return rect;
+      }
+    }
+    const firstTile = stageRef.current?.querySelector<HTMLElement>(
+      ".comparison-image-viewer__media",
+    );
+    if (firstTile) {
+      const rect = firstTile.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) return rect;
+    }
+    return null;
+  }, []);
+  const isViewerHudTarget = useCallback(
+    (target: EventTarget | null) =>
+      target instanceof Element &&
+      Boolean(
+        target.closest(
+          '[data-zoom-hud="true"], .comparison-image-viewer__prompt-toggle, .comparison-image-viewer__prompt-overlay',
+        ),
+      ),
+    [],
+  );
+  const {
+    scale,
+    animatedZoom,
+    setAnimatedZoom,
+    dragging: panDragging,
+    setDragging: setPanDragging,
+    isZoomed,
+    zoomPercent,
+    transformStyle,
+    panRef,
+    zoomIn,
+    zoomOut,
+    resetZoom,
+    toggleActualSize,
+    toggleQuickZoom,
+    panBy,
+  } = useZoomPan({
+    containerRef: stageRef,
+    naturalWidth: variant.image?.width ?? 0,
+    naturalHeight: variant.image?.height ?? 0,
+    resetKey: `${item.id}:${mode}`,
+    ignoreTarget: isViewerHudTarget,
+    resolveAnchorRect: resolveTileRect,
+  });
   const swipe = useSwipe({
-    onSwipeLeft: onNext,
-    onSwipeRight: onPrevious,
+    onSwipeLeft: isZoomed ? null : onNext,
+    onSwipeRight: isZoomed ? null : onPrevious,
   });
   const visibleResults = mode === "group" ? caseResults : [selection];
   const layout = calculateComparisonViewerLayout(
@@ -249,6 +323,21 @@ export function FullscreenResult({
       ) {
         event.preventDefault();
         onSelect(lastSelection);
+      } else if (event.key === "+" || event.key === "=") {
+        event.preventDefault();
+        zoomIn();
+      } else if (event.key === "-" || event.key === "_") {
+        event.preventDefault();
+        zoomOut();
+      } else if (event.key === "0") {
+        event.preventDefault();
+        resetZoom();
+      } else if (event.key === "1") {
+        event.preventDefault();
+        toggleActualSize(undefined, resolveTileRect(null));
+      } else if (event.key === "z" || event.key === "Z") {
+        event.preventDefault();
+        toggleQuickZoom(undefined, resolveTileRect(null));
       }
     };
     document.addEventListener("keydown", handleKeyDown);
@@ -261,7 +350,68 @@ export function FullscreenResult({
     onNext,
     onPrevious,
     onSelect,
+    resetZoom,
+    resolveTileRect,
+    toggleActualSize,
+    toggleQuickZoom,
+    zoomIn,
+    zoomOut,
   ]);
+
+  const handleStagePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!isZoomed || isViewerHudTarget(event.target)) return;
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    suppressTileClickRef.current = false;
+    panDragRef.current = {
+      pointerId: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      panStart: { ...panRef.current },
+      tileRect: resolveTileRect(event.target),
+      moved: false,
+    };
+    setPanDragging(true);
+    setAnimatedZoom(false);
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+      // Ignore synthetic events without capturable pointers.
+    }
+  };
+
+  const handleStagePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = panDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    const dx = event.clientX - drag.x;
+    const dy = event.clientY - drag.y;
+    if (Math.hypot(dx, dy) > 4) {
+      drag.moved = true;
+      suppressTileClickRef.current = true;
+    }
+    panBy(drag.panStart, dx, dy, drag.tileRect);
+  };
+
+  const handleStagePointerEnd = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = panDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    panDragRef.current = null;
+    setPanDragging(false);
+    try {
+      if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      }
+    } catch {
+      // Ignore capture release errors on detached pointers.
+    }
+  };
+
+  const handleStageDoubleClick = (event: ReactMouseEvent<HTMLDivElement>) => {
+    if (isViewerHudTarget(event.target)) return;
+    toggleQuickZoom(
+      { x: event.clientX, y: event.clientY },
+      resolveTileRect(event.target),
+    );
+  };
 
   if (!variant.image) return null;
   const stepButton = (
@@ -301,7 +451,7 @@ export function FullscreenResult({
         aria-modal="true"
         aria-labelledby="comparison-image-title"
         aria-describedby={promptOpen ? "comparison-image-prompt" : undefined}
-        aria-keyshortcuts="ArrowLeft ArrowRight PageUp PageDown Home End Escape"
+        aria-keyshortcuts="ArrowLeft ArrowRight PageUp PageDown Home End + - 0 1 Z Escape"
         data-view-mode={mode}
         data-layout={`${layout.columns}x${layout.rows}`}
       >
@@ -314,7 +464,17 @@ export function FullscreenResult({
           data-uniform-aspect-ratio={layout.uniformAspectRatio}
           {...swipe}
         >
-          <div className="comparison-image-viewer__stage">
+          <div
+            ref={stageRef}
+            className="comparison-image-viewer__stage"
+            data-zoomed={isZoomed ? "true" : "false"}
+            data-dragging={panDragging ? "true" : "false"}
+            onPointerDown={handleStagePointerDown}
+            onPointerMove={handleStagePointerMove}
+            onPointerUp={handleStagePointerEnd}
+            onPointerCancel={handleStagePointerEnd}
+            onDoubleClick={handleStageDoubleClick}
+          >
             {visibleResults.map((result) => {
               const selected = result.variant.id === variant.id;
               const placement = layout.images.find(
@@ -336,6 +496,10 @@ export function FullscreenResult({
                     ),
                   })}
                   onClick={() => {
+                    if (suppressTileClickRef.current) {
+                      suppressTileClickRef.current = false;
+                      return;
+                    }
                     if (mode === "group") onSelect(result);
                   }}
                   key={result.variant.id}
@@ -346,6 +510,8 @@ export function FullscreenResult({
                 >
                   <span className="comparison-image-viewer__media">
                     <img
+                      className={animatedZoom ? "is-animated" : undefined}
+                      style={transformStyle}
                       src={result.variant.image!.urls.image}
                       alt={reviewVariantLabel(
                         result.item,
@@ -362,6 +528,59 @@ export function FullscreenResult({
                 </button>
               );
             })}
+            <div
+              className="viewer-zoom-hud comparison-image-viewer__zoom-hud"
+              data-zoom-hud="true"
+              role="group"
+              aria-label={t("Zoom controls")}
+            >
+              <Tooltip label={t("Zoom out")} placement="top">
+                <button
+                  type="button"
+                  className="viewer-zoom-hud__btn"
+                  aria-label={t("Zoom out")}
+                  onClick={zoomOut}
+                  disabled={scale <= 1.01}
+                >
+                  <Minus size={14} aria-hidden="true" />
+                </button>
+              </Tooltip>
+              <span className="viewer-zoom-hud__pct" aria-live="polite">
+                {zoomPercent}%
+              </span>
+              <Tooltip label={t("Zoom in")} placement="top">
+                <button
+                  type="button"
+                  className="viewer-zoom-hud__btn"
+                  aria-label={t("Zoom in")}
+                  onClick={zoomIn}
+                >
+                  <Plus size={14} aria-hidden="true" />
+                </button>
+              </Tooltip>
+              <Tooltip label={t("Actual size (1:1)")} placement="top">
+                <button
+                  type="button"
+                  className="viewer-zoom-hud__btn viewer-zoom-hud__btn--text"
+                  aria-label={t("Actual size (1:1)")}
+                  onClick={() => toggleActualSize(undefined, resolveTileRect(null))}
+                >
+                  1:1
+                </button>
+              </Tooltip>
+              {isZoomed && (
+                <Tooltip label={t("Fit to screen")} placement="top">
+                  <button
+                    type="button"
+                    className="viewer-zoom-hud__btn"
+                    aria-label={t("Fit to screen")}
+                    onClick={resetZoom}
+                  >
+                    <RotateCcw size={13} aria-hidden="true" />
+                  </button>
+                </Tooltip>
+              )}
+            </div>
             {promptOpen && (
               <section
                 className="comparison-image-viewer__prompt-overlay"

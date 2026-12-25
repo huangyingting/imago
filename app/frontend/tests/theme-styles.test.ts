@@ -1,8 +1,17 @@
 import { readdirSync, readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
-const styles = readFileSync(resolve("frontend/src/styles.css"), "utf8");
+function loadStylesheet(entryPath: string): string {
+  const raw = readFileSync(entryPath, "utf8");
+  const baseDir = dirname(entryPath);
+  return raw.replace(
+    /^@import\s+["']([^"']+)["'];\s*$/gm,
+    (_match, relPath: string) => loadStylesheet(resolve(baseDir, relPath)),
+  );
+}
+
+const styles = loadStylesheet(resolve("frontend/src/styles.css"));
 const foundationMarker =
   "/* -------------------------------------------------------------- foundation */";
 
@@ -357,7 +366,7 @@ describe("shared theme styles", () => {
     );
     expect(styles).not.toContain(".image-detail__stage-info");
     expect(styles).toMatch(
-      /@media \(max-width: 820px\) and \(orientation: portrait\),[\s\S]*\.image-detail\s*\{[^}]*grid-template-rows:\s*minmax\(140px,\s*3fr\)\s+minmax\(180px,\s*2fr\)[\s\S]*\.image-detail__drawer\s*\{[^}]*grid-template-rows:\s*auto minmax\(0,\s*1fr\) auto[\s\S]*\.image-detail__scroll\s*\{[^}]*display:\s*flex;[^}]*overflow-y:\s*auto[\s\S]*\.image-detail__section\.is-open\s*\{[^}]*flex:\s*0 0 auto/s,
+      /@media \(max-width: 820px\),[\s\S]*\.image-detail\s*\{[^}]*grid-template-areas:\s*"stage"[\s\S]*\.image-detail__drawer\s*\{[^}]*position:\s*absolute[\s\S]*\.image-detail__scroll\s*\{[^}]*display:\s*flex;[^}]*overflow-y:\s*auto[\s\S]*\.image-detail__section\.is-open\s*\{[^}]*flex:\s*0 0 auto/s,
     );
   });
 
