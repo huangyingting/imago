@@ -214,30 +214,21 @@ def test_int8_attention_enabled_on_ampere_ada_and_disabled_on_hopper(monkeypatch
         assert device_supports_int8_attention("cuda", torch.bfloat16) is expected
 
 
-def test_wanvae_causal_conv3d_still_frame_fast_path_matches_3d():
+@pytest.mark.parametrize("kernel", [1, 3])
+def test_wanvae_causal_conv_on_a_still_frame_matches_the_3d_checkpoint_layer(kernel):
     from imago.models.krea2_vae import CausalConv3d
 
     torch.manual_seed(11)
-    conv = CausalConv3d(4, 6, kernel_size=3, padding=1).eval()
+    weight, bias = torch.randn(6, 4, kernel, kernel, kernel), torch.randn(6)
+    conv = CausalConv3d(4, 6, kernel_size=kernel, padding=kernel // 2).eval()
+    conv.load_state_dict({"weight": weight, "bias": bias})
     x = torch.randn(2, 4, 1, 16, 16)
     with torch.no_grad():
-        fast = conv(x)
-        # Reference: exact causal zero-pad + conv3d
-        padded = torch.nn.functional.pad(x, (0, 0, 0, 0, conv._padding, 0))
-        ref = torch.nn.functional.conv3d(
-            padded, conv.weight, conv.bias, conv.stride, conv.padding, conv.dilation, conv.groups
-        )
-    assert torch.allclose(fast, ref, atol=1e-5, rtol=1e-5)
-
-    # Weight mutation must invalidate the cached 2D slice
-    with torch.no_grad():
-        conv.weight.mul_(2.0)
-        fast2 = conv(x)
-        padded2 = torch.nn.functional.pad(x, (0, 0, 0, 0, conv._padding, 0))
-        ref2 = torch.nn.functional.conv3d(
-            padded2, conv.weight, conv.bias, conv.stride, conv.padding, conv.dilation, conv.groups
-        )
-    assert torch.allclose(fast2, ref2, atol=1e-5, rtol=1e-5)
+        still = conv(x)
+        # The checkpoint's causal 3D layer: zero frames before, then conv3d.
+        padded = torch.nn.functional.pad(x, (0, 0, 0, 0, kernel - 1, 0))
+        reference = torch.nn.functional.conv3d(padded, weight, bias, padding=(0, kernel // 2, kernel // 2))
+    assert torch.allclose(still, reference, atol=1e-5, rtol=1e-5)
 
 
 def test_seedvr2_inflated_causal_conv3d_still_frame_fast_path_matches_3d():

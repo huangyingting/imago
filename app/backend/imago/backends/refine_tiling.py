@@ -170,7 +170,9 @@ def redraw(tiling: RefineTiling, runtime: RefineRuntime, request: RedrawRequest)
     settings = RefineSettings.from_request(request)
     if settings.denoise <= 0.0:
         return image.detach().float().cpu()
-    with torch.inference_mode():
+    # The grad mode renders use: compiled graphs guard on it, so a redraw
+    # under inference mode would compile every graph a second time.
+    with torch.no_grad():
         return refine_tiled(
             image,
             lambda frame, seed: runtime.refine_frame(frame, request.conditioning, request.negative, seed, settings),

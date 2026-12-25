@@ -158,6 +158,13 @@ class _FallbackCompiledCallable:
         return _run_compiled(self, "_compiled_fn", self._orig_fn, args, kwargs)
 
 
+def compiled_graphs() -> int:
+    """How many graphs TorchDynamo has compiled in this process."""
+    from torch._dynamo.utils import counters
+
+    return counters["stats"]["unique_graphs"]
+
+
 def compile_module(module: M, **kwargs) -> M:
     """``torch.compile`` ``module``, falling back to eager on compile-time or lazy execution errors."""
     if _compile_disabled() or not torch.cuda.is_available():
@@ -194,28 +201,62 @@ def compile_repeated_blocks(blocks: torch.nn.ModuleList) -> None:
     reused across the sequence lengths the workflow uses (base resolution,
     upscale tiles).
     """
-    if _compile_disabled() or not torch.cuda.is_available():
+    if not _compiles_blocks(blocks):
         return
-    # A layer declaring ``compiles = False`` would split every block's graph.
-    if any(not getattr(module, "compiles", True) for block in blocks for module in block.modules()):
-        return
-    # Dynamo keeps one cache per code object and tries its newest graph
-    # first. Blocks sharing ``forward`` across models (another checkpoint,
-    # another LoRA stack) or layouts (LoRA-adapted or merged layers) would
-    # compile into one cache, and the graph a block ran would depend on what
-    # the process compiled before. Each call, and each layout in it, gets its
-    # own copy of ``forward``.
-    forwards: dict[tuple, Any] = {}
-    for i, block in enumerate(blocks):
-        layout = _layout(block)
-        if layout not in forwards:
-            forward = type(block).forward
-            forwards[layout] = types.FunctionType(
-                forward.__code__.replace(), forward.__globals__, forward.__name__,
-                forward.__defaults__, forward.__closure__,
-            )
-        block.forward = types.MethodType(forwards[layout], block)
+    for i, (block, forward) in enumerate(zip(blocks, _layout_copies(blocks, "forward"))):
+        block.forward = types.MethodType(forward, block)
         blocks[i] = compile_module(block)
+
+
+def compile_repeated_method(blocks: torch.nn.ModuleList, name: str, attribute: str) -> None:
+    """Compile each block's method ``name`` (a second entry point beside
+    ``forward``, such as a cached-prefix step) into ``block.<attribute>``,
+    with the same per-call, per-layout graph caches as
+    :func:`compile_repeated_blocks`."""
+    if not _compiles_blocks(blocks):
+        return
+    for block, method in zip(blocks, _layout_copies(blocks, name)):
+        setattr(block, attribute, compile_module(types.MethodType(method, block)))
+
+
+def _compiles_blocks(blocks: torch.nn.ModuleList) -> bool:
+    # A layer declaring ``compiles = False`` would split every block's graph.
+    return not _compile_disabled() and torch.cuda.is_available() and all(
+        getattr(module, "compiles", True) for block in blocks for module in block.modules()
+    )
+
+
+def _layout_copies(blocks: torch.nn.ModuleList, name: str) -> list[Any]:
+    """Each block's method ``name``, as a function shared by the blocks of
+    one layout and by no other call.
+
+    Dynamo keeps one cache per code object and tries its newest graph
+    first. Blocks sharing a method across models (another checkpoint,
+    another LoRA stack) or layouts (LoRA-adapted or merged layers) would
+    compile into one cache, and the graph a block ran would depend on what
+    the process compiled before.
+    """
+    copies: dict[tuple, Any] = {}
+    functions = []
+    for block in blocks:
+        layout = _layout(block)
+        if layout not in copies:
+            copies[layout] = _function_copy(getattr(type(block), name))
+        functions.append(copies[layout])
+    return functions
+
+
+def _function_copy(function: Any) -> Any:
+    """``function`` with a code object of its own (Dynamo's cache key) and
+    everything else, defaults and keyword-only defaults included, the same."""
+    copy = types.FunctionType(
+        function.__code__.replace(), function.__globals__, function.__name__,
+        function.__defaults__, function.__closure__,
+    )
+    copy.__kwdefaults__ = function.__kwdefaults__
+    copy.__qualname__, copy.__doc__ = function.__qualname__, function.__doc__
+    copy.__annotations__ = dict(function.__annotations__)
+    return copy
 
 
 def _layout(block: torch.nn.Module) -> tuple:
