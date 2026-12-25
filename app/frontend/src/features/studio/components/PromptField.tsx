@@ -1,5 +1,5 @@
 import { Check, X } from "lucide-react";
-import type { ClipboardEvent, Dispatch, SetStateAction } from "react";
+import type { ClipboardEvent, Dispatch, KeyboardEvent, SetStateAction } from "react";
 import { Select } from "../../../components/Select";
 import { Tooltip } from "../../../components/Tooltip";
 import type { Locale } from "../../../i18n";
@@ -27,6 +27,7 @@ interface PromptFieldProps {
   handlePromptPaste: (event: ClipboardEvent<HTMLTextAreaElement>) => void;
   locale: Locale;
   onQueueEachLineChange: ((enabled: boolean) => void) | undefined;
+  onQuickSubmit?: () => void;
   options: ComposerOptions | null;
   promptError: string | undefined;
   promptQueue: PromptQueuePlan;
@@ -54,6 +55,7 @@ export function PromptField({
   handlePromptPaste,
   locale,
   onQueueEachLineChange,
+  onQuickSubmit,
   options,
   promptError,
   promptQueue,
@@ -231,10 +233,16 @@ export function PromptField({
           <textarea
             id="prompt"
             name="prompt"
-            rows={optionalPrompt ? 2 : 6}
+            rows={optionalPrompt ? 2 : 3}
             value={values.prompt}
             onChange={(event) => setField("prompt", event.target.value)}
             onPaste={handlePromptPaste}
+            onKeyDown={(event: KeyboardEvent<HTMLTextAreaElement>) => {
+              if ((event.ctrlKey || event.metaKey) && event.key === "Enter" && !submitting) {
+                event.preventDefault();
+                onQuickSubmit?.();
+              }
+            }}
             onBlur={() => {
               if (values.prompt.trim()) touch("prompt");
             }}

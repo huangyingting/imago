@@ -5,15 +5,6 @@ export type ThemePreference = "light" | "dark";
 
 const STORAGE_KEY = "imago-studio-theme";
 
-function systemPreference(): ThemePreference {
-  if (typeof window === "undefined" || !window.matchMedia) {
-    return "dark";
-  }
-  return window.matchMedia("(prefers-color-scheme: light)").matches
-    ? "light"
-    : "dark";
-}
-
 function storedPreference(): ThemePreference | null {
   if (typeof window === "undefined") {
     return null;
@@ -22,10 +13,12 @@ function storedPreference(): ThemePreference | null {
   return value === "light" || value === "dark" ? value : null;
 }
 
+function initialThemePreference(): ThemePreference {
+  return storedPreference() ?? "dark";
+}
+
 export function useTheme() {
-  const [theme, setTheme] = useState<ThemePreference>(
-    () => storedPreference() ?? systemPreference(),
-  );
+  const [theme, setTheme] = useState<ThemePreference>(initialThemePreference);
   const [followsSystem, setFollowsSystem] = useState(
     () => storedPreference() === null,
   );
@@ -34,7 +27,7 @@ export function useTheme() {
     document.documentElement.dataset.theme = theme;
     document
       .querySelector('meta[name="theme-color"]')
-      ?.setAttribute("content", theme === "light" ? "#f6f5f1" : "#151c19");
+      ?.setAttribute("content", theme === "light" ? "#f6f5f1" : "#0b0d11");
   }, [theme]);
 
   useEffect(() => {
