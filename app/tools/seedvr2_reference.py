@@ -44,26 +44,17 @@ def load_image(path: str, size: int | None) -> torch.Tensor:
 
 
 def run_local(image: torch.Tensor, args) -> dict:
-    from torchvision.transforms import Compose, Lambda, Normalize
-
     from imago.seedvr2 import SeedVR2Config, SeedVR2Upscaler
-    from imago.seedvr2.transforms.divisible_crop import DivisibleCrop
-    from imago.seedvr2.transforms.na_resize import NaResize
-    from imago.seedvr2.transforms.rearrange import Rearrange
+    from imago.seedvr2.runner import prepare_input
 
     upscaler = SeedVR2Upscaler(SeedVR2Config(
         resolution=args.resolution, max_resolution=args.resolution, dit_model=args.model))
     runner = upscaler.load()
 
-    transform = Compose([
-        NaResize(resolution=args.resolution, mode="side", downsample_only=False,
-                 max_resolution=args.resolution),
-        Lambda(lambda x: torch.clamp(x, 0.0, 1.0)),
-        DivisibleCrop((16, 16)),
-        Normalize(0.5, 0.5),
-        Rearrange("t c h w -> c t h w"),
-    ])
-    video = transform(image[..., :3].permute(0, 3, 1, 2).to(args.device).float())
+    video = prepare_input(
+        image[..., :3].permute(0, 3, 1, 2).to(args.device).float(),
+        args.resolution, args.resolution,
+    )
 
     # Tiled encoding (always on in Imago) takes the posterior mode.
     latent = runner.vae_encode([video])[0]

@@ -19,7 +19,7 @@ from torch import nn
 from imago.seedvr2 import SeedVR2Config, color_fix
 from imago.seedvr2.dit.attention import sdpa_varlen_func
 from imago.seedvr2.seed import set_seed
-from imago.seedvr2.transforms.na_resize import NaResize
+from imago.seedvr2.runner import prepare_input
 from imago.seedvr2.vae.tiling import tiled_decode, tiled_encode
 
 
@@ -185,59 +185,51 @@ def test_apply_color_correction_rejects_unknown():
         color_fix.apply_color_correction("nope", torch.rand(1, 3, 4, 4), torch.rand(1, 3, 4, 4))
 
 
-# --- NaResize resolution limits ---------------------------------------------------------
+# --- input resize limits -----------------------------------------------------------------
 
 def _resize(image: torch.Tensor, resolution: int, max_resolution: int) -> tuple[int, int]:
-    out = NaResize(resolution=resolution, mode="side", downsample_only=False,
-                   max_resolution=max_resolution)(image)
+    out = prepare_input(image, resolution, max_resolution)
     return out.shape[-1], out.shape[-2]
 
 
-def test_na_resize_scales_the_short_edge():
+def test_input_resize_scales_the_short_edge():
     w, h = _resize(torch.rand(1, 3, 512, 256), resolution=1024, max_resolution=0)
     assert (w, h) == (1024, 2048)      # short edge (256) -> 1024
 
 
-def test_na_resize_caps_the_long_edge():
+def test_input_resize_caps_the_long_edge():
     """``max_resolution`` caps the long edge."""
     w, h = _resize(torch.rand(1, 3, 512, 256), resolution=1024, max_resolution=1024)
     assert max(w, h) <= 1024
     assert (w, h) == (512, 1024)       # aspect ratio preserved
 
 
-def test_side_resize_applies_the_final_capped_size_once(monkeypatch):
-    import imago.seedvr2.transforms.side_resize as side_resize
+def test_input_resize_applies_the_final_capped_size_once(monkeypatch):
+    import imago.seedvr2.runner as seedvr2_runner
 
     calls = []
-    original_resize = side_resize.TVF.resize
+    original_resize = seedvr2_runner.TVF.resize
 
     def recording_resize(image, size, interpolation):
         calls.append(tuple(size))
         return original_resize(image, size, interpolation)
 
-    monkeypatch.setattr(side_resize.TVF, "resize", recording_resize)
-    out = side_resize.SideResize(size=1024, max_size=1024)(
-        torch.rand(1, 3, 512, 256)
-    )
+    monkeypatch.setattr(seedvr2_runner.TVF, "resize", recording_resize)
+    out = prepare_input(torch.rand(1, 3, 512, 256), 1024, 1024)
 
-    assert out.shape[-2:] == (1024, 512)
+    assert out.shape == (3, 1, 1024, 512)
     assert calls == [(1024, 512)]
 
 
-def test_na_resize_square_input_hits_the_target():
+def test_input_resize_square_input_hits_the_target():
     assert _resize(torch.rand(1, 3, 2496, 2496), 4096, 4096) == (4096, 4096)
 
 
-def test_na_resize_downsample_only():
-    small = torch.rand(1, 3, 256, 256)
-    out = NaResize(resolution=1024, mode="side", downsample_only=True)(small)
-    assert out.shape[-2:] == (256, 256)
-
-
-def test_na_resize_area_mode():
-    out = NaResize(resolution=1024, mode="area", downsample_only=False)(torch.rand(1, 3, 512, 2048))
-    area = out.shape[-1] * out.shape[-2]
-    assert area == pytest.approx(1024 ** 2, rel=0.02)
+def test_input_is_cropped_to_the_latent_multiple_and_normalized():
+    image = torch.rand(1, 3, 1000, 777)
+    out = prepare_input(image, 777, 0)
+    assert out.shape == (3, 1, 992, 768)
+    assert out.min() >= -1 and out.max() <= 1
 
 
 # --- config -----------------------------------------------------------------------------

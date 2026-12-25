@@ -19,7 +19,8 @@ import torch
 from .. import cuda_capture
 from omegaconf import OmegaConf
 from torch import Tensor
-from torchvision.transforms import Compose, Lambda, Normalize
+from torchvision.transforms import InterpolationMode
+from torchvision.transforms import functional as TVF
 
 from ..components import COMPONENTS, Component, ComponentCache
 from ..model_layout import SEEDVR2_DIR
@@ -29,8 +30,6 @@ from .config import load_config
 from .infer import VideoDiffusionInfer
 from .parallel import ensure_model_device, get_device
 from .seed import set_seed
-from .transforms.divisible_crop import DivisibleCrop
-from .transforms.na_resize import NaResize
 
 logger = logging.getLogger(__name__)
 
@@ -137,6 +136,25 @@ def _vae_memory_limit(
             limit["conv_max_mem"] = max(float(limit.get("conv_max_mem", 0.5)), 4.0)
             limit["norm_max_mem"] = max(float(limit.get("norm_max_mem", 0.5)), 4.0)
     return limit
+
+
+def prepare_input(video: Tensor, resolution: int, max_resolution: int) -> Tensor:
+    """``(T, C, H, W)`` ``[0, 1]`` frames as the ``(C, T, H, W)`` ``[-1, 1]``
+    SeedVR2 input: the short side scaled to ``resolution`` (bicubic with
+    antialiasing) unless that takes the long side past ``max_resolution``
+    (0 for no cap), then center-cropped to a multiple of 16."""
+    height, width = video.shape[-2:]
+    size: int | tuple[int, int] = resolution
+    scale = resolution / min(height, width)
+    if max_resolution > 0 and max(height, width) * scale > max_resolution:
+        scale = max_resolution / max(height, width)
+        size = (round(height * scale), round(width * scale))
+    video = TVF.resize(video, size, InterpolationMode.BICUBIC).clamp(0.0, 1.0)
+    height, width = video.shape[-2:]
+    video = TVF.center_crop(
+        video, (height - height % SEEDVR2_MULTIPLE, width - width % SEEDVR2_MULTIPLE)
+    )
+    return video.sub(0.5).div_(0.5).permute(1, 0, 2, 3)
 
 
 class SeedVR2Upscaler:
@@ -330,19 +348,10 @@ class SeedVR2Upscaler:
         device = self.device
         set_seed(cfg.seed, same_across_ranks=True)
 
-        video_transform = Compose([
-            NaResize(resolution=cfg.resolution, mode="side", downsample_only=False,
-                     max_resolution=cfg.max_resolution),
-            Lambda(lambda x: torch.clamp(x, 0.0, 1.0)),
-            DivisibleCrop((SEEDVR2_MULTIPLE, SEEDVR2_MULTIPLE)),
-            Normalize(0.5, 0.5),
-            Lambda(lambda x: x.permute(1, 0, 2, 3)),
-        ])
-
         cond_latents = []
         for image in images:
             video = image[..., :3].permute(0, 3, 1, 2).to(device).float()
-            cond = video_transform(video)
+            cond = prepare_input(video, cfg.resolution, cfg.max_resolution)
             cond_latents.append(cond)
             logger.info("SeedVR2 input %s -> %s", tuple(video.shape[-2:]),
                         tuple(cond.shape[-2:]))
