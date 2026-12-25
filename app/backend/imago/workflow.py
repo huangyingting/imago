@@ -350,7 +350,7 @@ def _admit_runtime(
     are the decoded ``(width, height)`` of the request's reference images,
     masks excepted, which size their encodings."""
     environment = RuntimeEnvironment.from_config(cfg)
-    previous = RESIDENCY.status()["active_backend"]
+    previous = RESIDENCY.active_backend()
     started = time.perf_counter()
     components = tuple(runtime.components.values())
 
@@ -382,7 +382,7 @@ def _conditioning_pipeline(cfg: WorkflowConfig):
     resident), else the first vision-language model's current runtime or one
     for its declared bundle, which loads only the parts the work touches."""
 
-    active = RESIDENCY.status()["active_backend"]
+    active = RESIDENCY.active_backend()
     if active is not None and descriptor_for(active).vision_language:
         runtime = get_backend(active).runtimes.current()
         if runtime is not None:
@@ -698,7 +698,7 @@ def _run_dlss5(
         )
 
     # A redraw may still need the render's own runtime after an early DLSS.
-    active = RESIDENCY.status()["active_backend"] if position == "before-upscale" else None
+    active = RESIDENCY.active_backend() if position == "before-upscale" else None
     # Out of memory beside the enhancement models, DLSS retries once without them.
     image = _finish_stage(
         timings, "dlss5", cfg, width, height, image, enhance,

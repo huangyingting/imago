@@ -184,5 +184,5 @@ def test_descriptions_use_the_active_model_when_it_is_vision_language(monkeypatc
     monkeypatch.setattr(workflow, "get_backend", lambda backend_id: backends[backend_id])
     assert registry.vision_language_descriptor().backend_id == "krea2"
     for active, expected in (("qwen_image", qwen_runtime), ("z_image", krea_runtime), (None, krea_runtime)):
-        monkeypatch.setattr(workflow.RESIDENCY, "status", lambda active=active: {"active_backend": active})
+        monkeypatch.setattr(workflow.RESIDENCY, "active_backend", lambda active=active: active)
         assert workflow._conditioning_pipeline(workflow_config.WorkflowConfig()) is expected
