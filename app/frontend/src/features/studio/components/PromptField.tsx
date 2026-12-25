@@ -233,7 +233,7 @@ export function PromptField({
           <textarea
             id="prompt"
             name="prompt"
-            rows={optionalPrompt ? 2 : 3}
+            rows={2}
             value={values.prompt}
             onChange={(event) => setField("prompt", event.target.value)}
             onPaste={handlePromptPaste}

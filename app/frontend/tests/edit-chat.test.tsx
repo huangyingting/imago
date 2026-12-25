@@ -496,4 +496,67 @@ describe("EditView conversational editing", () => {
 
     harness.unmount();
   });
+
+  it("toggles the sessions sidebar and closes the narrow overlay sidebar on Escape", async () => {
+    const initial = makeSession();
+    vi.spyOn(api, "defaults").mockResolvedValue(makeDefaults());
+    vi.spyOn(api, "workflowTemplates").mockRejectedValue(new Error("optional"));
+    vi.spyOn(api, "editSessions").mockResolvedValue({ sessions: [initial] });
+    vi.spyOn(api, "editSession").mockResolvedValue({ session: initial });
+
+    const originalMatchMedia = window.matchMedia;
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn((query: string) => ({
+        matches: query === "(max-width: 1180px)",
+        media: query,
+        onchange: null,
+        addListener: () => {},
+        removeListener: () => {},
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        dispatchEvent: () => false,
+      })),
+    );
+    try {
+      const harness = render(
+        <EditView
+          jobsVersion={0}
+          launch={null}
+          onLaunchHandled={() => {}}
+          onOpenGallery={() => {}}
+          onNotify={() => {}}
+        />,
+      );
+
+      await harness.act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      const root = harness.container.querySelector<HTMLElement>(".edit-view");
+      expect(root?.dataset.sidebarOpen).toBe("false");
+
+      const toggles = [
+        ...harness.container.querySelectorAll<HTMLButtonElement>(
+          'button[aria-label="Toggle sessions"]',
+        ),
+      ];
+      const headerToggle = toggles.find((btn) => !btn.closest(".edit-sidebar"));
+      expect(headerToggle).toBeDefined();
+      await harness.act(() => headerToggle?.click());
+      expect(root?.dataset.sidebarOpen).toBe("true");
+
+      await harness.act(() => {
+        window.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+        );
+      });
+      expect(root?.dataset.sidebarOpen).toBe("false");
+
+      harness.unmount();
+    } finally {
+      window.matchMedia = originalMatchMedia;
+    }
+  });
 });

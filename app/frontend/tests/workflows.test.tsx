@@ -1687,6 +1687,116 @@ describe("WorkflowsView end-to-end UI flow", () => {
 
     harness.unmount();
   });
+
+  it("renders a breadcrumb subbar in wizard and runs subviews and opens outputs in the unified ImageDetailDrawer", async () => {
+    const OUTPUT_IMAGE = {
+      id: "wf-img-1",
+      revision: "rev-1",
+      origin: "job" as const,
+      path: "workflows/wf-img-1.png",
+      width: 1024,
+      height: 1536,
+      format: "png",
+      size: 4096,
+      modified_at: "2026-05-01T10:01:00Z",
+      urls: {
+        image: "/v1/images/wf-img-1/file",
+        thumbnail: "/v1/images/wf-img-1/thumbnail",
+        generation_data: "/v1/images/wf-img-1/generation-data",
+      },
+    };
+    const RUN_WITH_IMAGE: WorkflowRun = {
+      ...SAMPLE_RUN,
+      id: "44444444444444444444444444444444",
+      status: "completed",
+      counts: {
+        total: 1,
+        queued: 0,
+        running: 0,
+        succeeded: 1,
+        failed: 0,
+        cancelled: 0,
+        missing: 0,
+      },
+      items: [
+        {
+          ...SAMPLE_RUN.items![0],
+          state: "succeeded",
+          outputs: [{ path: "/tmp/wf-img-1.png", image: OUTPUT_IMAGE }],
+        },
+      ],
+    };
+
+    vi.spyOn(api, "workflowTemplates").mockResolvedValue({
+      ...WORKFLOW_CATALOG,
+      version: 3,
+      templates: [FANOUT_TEMPLATE],
+      installed_models: [IDEOGRAM_MODEL],
+      model_backends: { [IDEOGRAM_MODEL]: MODEL_BACKENDS[IDEOGRAM_MODEL] },
+      sizes: [],
+      enhancement_presets: [],
+    });
+    vi.spyOn(api, "identityReferences").mockResolvedValue({ references: [] });
+    vi.spyOn(api, "workflowRuns").mockResolvedValue({ runs: [RUN_WITH_IMAGE] });
+    vi.spyOn(api, "workflowRun").mockResolvedValue({ run: RUN_WITH_IMAGE });
+    vi.spyOn(api, "generationData").mockResolvedValue({});
+
+    const harness = render(
+      <WorkflowsView
+        jobsVersion={0}
+        focus={null}
+        onFocusHandled={() => {}}
+        onOpenGallery={() => {}}
+        onNotify={() => {}}
+      />,
+    );
+    await harness.act(async () => {
+      await Promise.resolve();
+    });
+
+    // Catalog root has no breadcrumb subbar
+    expect(harness.container.querySelector(".workflow-subbar")).toBeNull();
+
+    // Entering template wizard displays breadcrumb subbar with clickable root
+    await harness.act(() => {
+      findButton(harness.container, "Use template").click();
+    });
+    const subbar = harness.container.querySelector(".workflow-subbar");
+    expect(subbar).not.toBeNull();
+    expect(subbar?.textContent).toContain("Wedding Studio Set");
+
+    // Clicking breadcrumb root returns to Catalog
+    await harness.act(() => {
+      subbar?.querySelector<HTMLButtonElement>(".workflow-subbar__crumb button")?.click();
+    });
+    expect(harness.container.querySelector(".workflow-subbar")).toBeNull();
+
+    // Entering Batch runs and clicking output opens unified ImageDetailDrawer
+    await harness.act(async () => {
+      findButton(harness.container, "Batch runs").click();
+      await Promise.resolve();
+    });
+
+    const outputTrigger = harness.container.querySelector<HTMLButtonElement>(
+      ".workflow-output-card__preview-btn",
+    );
+    expect(outputTrigger).not.toBeNull();
+    await harness.act(async () => {
+      outputTrigger?.click();
+      await Promise.resolve();
+    });
+    expect(document.querySelector(".image-detail")).not.toBeNull();
+
+    // Escape closes the unified Lightbox
+    await harness.act(() => {
+      document.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      );
+    });
+    expect(document.querySelector(".image-detail")).toBeNull();
+
+    harness.unmount();
+  });
 });
 
 

@@ -689,4 +689,67 @@ describe("Image detail dialog", () => {
     );
     harness.unmount();
   });
+
+  it("toggles the info drawer via the I shortcut and exposes floating stage navigation", async () => {
+    const previous = vi.fn();
+    const next = vi.fn();
+    const harness = render(
+      <ImageDetailDrawer
+        image={record}
+        onClose={() => {}}
+        onDeleted={() => {}}
+        onNotify={() => {}}
+        onPrevious={previous}
+        onNext={next}
+      />,
+    );
+    await harness.act(async () => {
+      await Promise.resolve();
+    });
+
+    const dialog = overlay().querySelector<HTMLElement>(".image-detail");
+    expect(dialog?.dataset.infoOpen).toBe("true");
+    // Floating stage arrows stay hidden while the info drawer header already provides navigation
+    expect(overlay().querySelector(".image-detail__stage-nav--prev")).toBeNull();
+
+    // Pressing 'i' enters full-bleed immersion mode and reveals floating stage arrows
+    await harness.act(() => {
+      document.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "i", bubbles: true }),
+      );
+    });
+    expect(dialog?.dataset.infoOpen).toBe("false");
+
+    const prevBtn = overlay().querySelector<HTMLButtonElement>(
+      ".image-detail__stage-nav--prev",
+    );
+    const nextBtn = overlay().querySelector<HTMLButtonElement>(
+      ".image-detail__stage-nav--next",
+    );
+    expect(prevBtn).not.toBeNull();
+    expect(nextBtn).not.toBeNull();
+    await harness.act(() => {
+      prevBtn?.click();
+      nextBtn?.click();
+    });
+    expect(previous).toHaveBeenCalledOnce();
+    expect(next).toHaveBeenCalledOnce();
+
+    // Pressing 'i' again restores the info drawer
+    await harness.act(() => {
+      document.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "i", bubbles: true }),
+      );
+    });
+    expect(dialog?.dataset.infoOpen).toBe("true");
+
+    // Clicking the stage HUD toggle button also enters immersion mode
+    await harness.act(() => {
+      overlay()
+        .querySelector<HTMLButtonElement>(".image-detail__stage-btn")
+        ?.click();
+    });
+    expect(dialog?.dataset.infoOpen).toBe("false");
+    harness.unmount();
+  });
 });

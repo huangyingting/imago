@@ -633,7 +633,9 @@ export default function App() {
           acceptedJobs={acceptedJobs}
           galleryUpdate={galleryUpdate}
           feedEnabled
+          queueOpen={queueOpen}
           onOpenQueue={() => setQueueOpen(true)}
+          onCloseQueue={() => setQueueOpen(false)}
           onOpenGallery={handleOpenGallery}
           onRemix={handleRemix}
           onOpenChatEdit={(imageId) => handleOpenChatEdit({ imageId })}
@@ -687,6 +689,8 @@ export default function App() {
               onNotify={notify}
               focus={comparisonFocus}
               onFocusHandled={handleComparisonFocusHandled}
+              queueOpen={queueOpen}
+              onCloseQueue={() => setQueueOpen(false)}
             />
           )}
         </Suspense>

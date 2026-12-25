@@ -11,6 +11,8 @@ import {
   Maximize2,
   MessageSquareText,
   MessagesSquare,
+  PanelRightClose,
+  PanelRightOpen,
   ScanFace,
   Scissors,
   Sparkles,
@@ -406,6 +408,7 @@ export function ImageDetailDrawer({
   const [promptTab, setPromptTab] = useState<PromptTab>("recorded");
   const [openSection, setOpenSection] =
     useState<DetailSection | null>("information");
+  const [infoOpen, setInfoOpen] = useState(true);
   const closeRef = useRef<HTMLButtonElement>(null);
   const cancelDeleteRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLElement>(null);
@@ -619,6 +622,11 @@ export function ImageDetailDrawer({
         setConfirmingDelete(true);
         return;
       }
+      if ((event.key === "i" || event.key === "I") && !editable && !event.metaKey && !event.ctrlKey && !event.altKey) {
+        event.preventDefault();
+        setInfoOpen((open) => !open);
+        return;
+      }
       if (event.key !== "Tab") {
         return;
       }
@@ -713,6 +721,7 @@ export function ImageDetailDrawer({
     >
       <section
         className="image-detail"
+        data-info-open={infoOpen ? "true" : "false"}
         role="dialog"
         aria-modal="true"
         aria-labelledby="image-detail-title"
@@ -853,6 +862,62 @@ export function ImageDetailDrawer({
               )}
             </div>
           </div>
+
+          <div className="image-detail__stage-hud">
+            <Tooltip
+              label={infoOpen ? t("Hide details") : t("Show details")}
+              placement="bottom"
+            >
+              <button
+                type="button"
+                className="image-detail__stage-btn"
+                onClick={() => setInfoOpen((open) => !open)}
+                aria-pressed={!infoOpen}
+                aria-keyshortcuts="I"
+                aria-label={infoOpen ? t("Hide details") : t("Show details")}
+              >
+                {infoOpen ? (
+                  <PanelRightClose size={16} aria-hidden="true" />
+                ) : (
+                  <PanelRightOpen size={16} aria-hidden="true" />
+                )}
+              </button>
+            </Tooltip>
+            {!infoOpen && (
+              <Tooltip label={t("Close")} placement="bottom">
+                <button
+                  type="button"
+                  className="image-detail__stage-btn"
+                  onClick={onClose}
+                  disabled={deleting}
+                  aria-label={t("Close")}
+                >
+                  <X size={16} aria-hidden="true" />
+                </button>
+              </Tooltip>
+            )}
+          </div>
+
+          {!infoOpen && onPrevious && (
+            <button
+              type="button"
+              className="image-detail__stage-nav image-detail__stage-nav--prev"
+              onClick={onPrevious}
+              aria-label={t("Previous image")}
+            >
+              <ChevronLeft size={20} aria-hidden="true" />
+            </button>
+          )}
+          {!infoOpen && onNext && (
+            <button
+              type="button"
+              className="image-detail__stage-nav image-detail__stage-nav--next"
+              onClick={onNext}
+              aria-label={t("Next image")}
+            >
+              <ChevronRight size={20} aria-hidden="true" />
+            </button>
+          )}
         </div>
 
         <aside className="image-detail__drawer">

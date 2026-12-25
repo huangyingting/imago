@@ -52,6 +52,7 @@ interface CreationFeedProps {
   onRemix?: (remix: GenerationRemix) => void;
   onOpenChatEdit?: (imageId: string) => void;
   onSendToWorkflow?: (imageIds: string[]) => void;
+  onEmptyChange?: (empty: boolean) => void;
   onPickStarter?: (prompt: string) => void;
   onNotify: (input: NotificationInput) => void;
 }
@@ -66,6 +67,7 @@ export const CreationFeed = memo(function CreationFeed({
   onRemix,
   onOpenChatEdit,
   onSendToWorkflow,
+  onEmptyChange,
   onPickStarter,
   onNotify,
 }: CreationFeedProps) {
@@ -224,11 +226,16 @@ export const CreationFeed = memo(function CreationFeed({
     setSelectedId((current) => (current === deleted.id ? null : current));
   }, []);
 
+  const hasContent = activeJobs.length > 0 || images.length > 0;
+  const isHeroEmpty = enabled && !loading && !hasContent && !savedOnly;
+
+  useEffect(() => {
+    onEmptyChange?.(isHeroEmpty);
+  }, [isHeroEmpty, onEmptyChange]);
+
   if (!enabled) {
     return null;
   }
-
-  const hasContent = activeJobs.length > 0 || images.length > 0;
 
   return (
     <section className="creation-feed" aria-label={t("Recent creations")}>
