@@ -1006,17 +1006,17 @@ def test_render_sessions_implement_the_render_stages(backend_id: str):
     assert all(callable(getattr(session_cls, name, None)) for name in ("sample_latent", "decode"))
 
 
-def test_backends_validate_the_service_settings_they_own():
-    from dataclasses import replace as replace_config
+def test_model_settings_are_held_to_their_declared_ranges():
     from imago.validation import validate_settings
     from imago.workflow_config import WorkflowConfig
 
-    for registered in registered_backends():
-        descriptor = get_backend(registered).descriptor
-        if descriptor.config_validator:
-            descriptor.validate_config(WorkflowConfig())
-    with pytest.raises(ValueError, match="edit-grounding-px must be between 0 and 4096"):
+    validate_settings(WorkflowConfig())
+    with pytest.raises(ValueError, match="edit-grounding-px must be at least 0 and at most 4096"):
         validate_settings(WorkflowConfig().with_settings(edit_grounding_px=5000))
+    with pytest.raises(ValueError, match="visual-relay-depth-strength must be greater than 0"):
+        validate_settings(WorkflowConfig().with_settings(visual_relay_depth_strength=0.0))
+    with pytest.raises(ValueError, match="divisible by 32"):
+        validate_settings(WorkflowConfig().with_settings(visual_relay_source_longest_side=1000))
 
 
 def test_shared_modules_name_no_model_family():
@@ -1194,7 +1194,9 @@ def test_model_settings_are_declared_and_become_options_and_config_values(monkey
     with pytest.raises(ValueError, match="int, float or string"):
         ModelSetting("flag", True, "a boolean")
     krea = get_backend("krea2").descriptor
-    clash = replace(krea, settings=(ModelSetting(krea.settings[0].name, 99.0, "another default"),))
+    with pytest.raises(ValueError, match="declare a range"):
+        ModelSetting("unbounded", 1.0, "a number without bounds")
+    clash = replace(krea, settings=(ModelSetting(krea.settings[0].name, 99.0, "another default", minimum=0, maximum=100),))
     monkeypatch.setattr(registry, "registered_descriptors", lambda: (krea, clash))
     with pytest.raises(ValueError, match="different defaults"):
         registry.model_settings()

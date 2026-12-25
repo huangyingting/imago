@@ -1188,8 +1188,9 @@ class JobParameters:
             if self.visual_relay_mode is not None
             else updates.get("visual_relay_mode", base.visual_relay_mode)
         )
-        if effective_visual_relay != "off":
-            updates.update(features_off(("prompt_adherence",)))
+        if (relay := selected_descriptor.visual_relay_modes.get(effective_visual_relay)) is not None:
+            # A relay mode fixes what it declares, as a reference mode does.
+            updates.update(relay.settings)
         updates.update(
             (field_name, value)
             for name, field_name in REQUEST_CONFIG_FIELDS.items()

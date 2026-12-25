@@ -490,6 +490,8 @@ class VisualRelayMode:
     description: str
     #: The target also conditions on a clean latent of the source.
     clean_latent: bool = False
+    #: Configuration the mode fixes when a request selects it.
+    settings: Mapping[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -650,17 +652,35 @@ class ModelSetting:
     """An operator setting a model's own runtime reads, declared by its
     descriptor: the configuration carries it (``WorkflowConfig.setting``),
     as the ``--<name with dashes>`` option and TOML key, typed like its
-    default. The model validates its range."""
+    default. A numeric setting declares its range, which shared validation
+    enforces."""
 
     name: str
     default: int | float | str
     help: str
+    #: Inclusive bounds of a numeric setting (the lower one exclusive when
+    #: ``above_minimum``), and a step its value must be a multiple of.
+    minimum: float | None = None
+    maximum: float | None = None
+    above_minimum: bool = False
+    multiple: int | None = None
 
     def __post_init__(self) -> None:
         if not self.name.isidentifier() or not self.help:
             raise ValueError(f"model setting {self.name!r} needs an identifier name and help")
         if type(self.default) not in {int, float, str}:
             raise ValueError(f"model setting {self.name!r} defaults to an int, float or string")
+        if isinstance(self.default, str) != (self.minimum is None and self.maximum is None):
+            raise ValueError(f"model setting {self.name!r}: numeric settings declare a range, strings none")
+
+    def check(self, value: int | float) -> None:
+        """Reject ``value`` outside the declared range."""
+        low_ok = self.minimum is None or (value > self.minimum if self.above_minimum else value >= self.minimum)
+        if not low_ok or (self.maximum is not None and value > self.maximum):
+            low = "greater than" if self.above_minimum else "at least"
+            raise ValueError(f"{self.option} must be {low} {self.minimum:g} and at most {self.maximum:g}")
+        if self.multiple and value % self.multiple:
+            raise ValueError(f"{self.option} must be divisible by {self.multiple}")
 
     @property
     def option(self) -> str:
@@ -781,10 +801,6 @@ class BackendDescriptor:
     #: into the backend's native text-to-image caption format (e.g. structured
     #: JSON captions). Signature: ``(prompt, style_id, custom_prefix) -> str``.
     prompt_style_formatter: str = ""
-    #: ``"module:function"`` checking the service configuration settings this
-    #: backend owns (``WorkflowConfig -> None``, raising ``ValueError``); run
-    #: for every registered backend when a configuration is validated.
-    config_validator: str = ""
     #: Translations of the labels and hints this descriptor publishes, by
     #: locale and then by the English text; clients show them in place of
     #: the English, so no client keeps a model's text.
@@ -982,12 +998,6 @@ class BackendDescriptor:
         """The configuration turning off every feature and toggle the backend
         does not take (:data:`FEATURE_SETTINGS`)."""
         return features_off(name for name in FEATURE_SETTINGS if not self.takes(name))
-
-    def validate_config(self, cfg: Any) -> None:
-        """Check the service settings this backend owns, if it declares any."""
-        if self.config_validator:
-            module, _, name = self.config_validator.partition(":")
-            getattr(importlib.import_module(module), name)(cfg)
 
     def compiler(self) -> Callable[[Any], Any]:
         """The backend's render compiler, imported on first use."""

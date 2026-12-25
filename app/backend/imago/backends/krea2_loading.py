@@ -83,7 +83,7 @@ def load_dit(
         model = SingleStreamDiT(config)
     return load_quantized_into(
         model, checkpoint, device=device, dtype=dtype,
-        fp8_backend=fp8_backend, int8_backend=int8_backend, reserve_conversion=True,
+        fp8_backend=fp8_backend, int8_backend=int8_backend,
     )
 
 

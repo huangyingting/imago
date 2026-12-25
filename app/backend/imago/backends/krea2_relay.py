@@ -13,7 +13,6 @@ import torch.nn.functional as F
 from safetensors import safe_open
 from torch import Tensor, nn
 
-from .krea2_contract import DESCRIPTOR
 from ..depth_estimation import estimate_depth
 from ..models import krea2_vae
 from ..models.krea2_dit import SingleStreamDiT
@@ -353,7 +352,6 @@ def run(
     steps: int,
     sampler: str,
     scheduler: str,
-    mode: str,
     source_prefix: str,
     target_prefix: str,
     source_longest_side: int,
@@ -365,8 +363,6 @@ def run(
     degrid: bool = True,
 ) -> RelayResult:
     """Generate the source medium, depth, then the target medium."""
-    if mode not in DESCRIPTOR.visual_relay_modes:
-        raise ValueError(f"unsupported visual relay mode {mode!r}")
     source_prompt = _join_prompt(source_prefix, prompt)
     target_prompt = _join_prompt(target_prefix, prompt)
     source_width, source_height = source_dimensions(
@@ -405,9 +401,7 @@ def run(
         grounding_px=grounding_px,
         grounding_system_prompt=grounding_system_prompt,
         depth_model=depth_model,
-        clean_reference_boost=(
-            clean_reference_boost if mode == "fidelity" else 0.0
-        ),
+        clean_reference_boost=clean_reference_boost,
         clean_reference_longest_side=source_longest_side,
         progress=lambda message: progress(f"[relay] {message}"),
         degrid=degrid,
@@ -438,7 +432,6 @@ def run_from_image(
     grounding_px: int,
     grounding_system_prompt: str,
     depth_model: Path,
-    mode: str,
     clean_reference_boost: float,
     clean_reference_longest_side: int,
     progress: Callable[[str], None],
@@ -447,8 +440,6 @@ def run_from_image(
     """Generate directly from one uploaded image at the requested fidelity."""
     if source.ndim != 4 or source.shape[0] != 1 or source.shape[-1] != 3:
         raise ValueError("structure reference must be one BHWC RGB image")
-    if mode not in DESCRIPTOR.visual_relay_modes:
-        raise ValueError(f"unsupported structure control mode {mode!r}")
     image, depth = _run_controlled_target(
         pipe,
         source=source,
@@ -462,9 +453,7 @@ def run_from_image(
         grounding_px=grounding_px,
         grounding_system_prompt=grounding_system_prompt,
         depth_model=depth_model,
-        clean_reference_boost=(
-            clean_reference_boost if mode == "fidelity" else 0.0
-        ),
+        clean_reference_boost=clean_reference_boost,
         clean_reference_longest_side=clean_reference_longest_side,
         progress=lambda message: progress(f"[structure control] {message}"),
         degrid=degrid,

@@ -14,7 +14,7 @@ from ..moss_image_contract import (
     FAST_DMD_ADAPTER_STRENGTH,
     PROTOCOLS,
 )
-from ..render_planning import AdapterPlan, CompiledRender, single_pass
+from ..render_planning import AdapterPlan, CompiledRender, request_adapters, single_pass
 
 if TYPE_CHECKING:
     from ...workflow_config import WorkflowConfig
@@ -45,17 +45,7 @@ def _compile(cfg: WorkflowConfig, *, dmd: bool) -> CompiledRender:
             )
         )
     if not dmd:
-        for index, (name, strength) in enumerate(cfg.resolve_loras(), start=1):
-            if strength:
-                adapters.append(
-                    AdapterPlan(
-                        adapter_id=f"user.moss-lora.{index}",
-                        model=name,
-                        strength=float(strength),
-                        role="user",
-                        lifecycle="runtime-unmerged",
-                    )
-                )
+        adapters.extend(adapter for adapter in request_adapters(cfg, "runtime-unmerged") if adapter.strength)
     return single_pass(
         cfg, DMD_PROGRAM_ID if dmd else PROTOCOLS[cfg.workflow].program_id,
         sampler=DMD_SAMPLER if dmd else None, scheduler=DMD_SCHEDULER if dmd else None,

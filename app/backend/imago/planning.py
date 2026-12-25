@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import dataclass, field, replace
+from collections.abc import Mapping
 from typing import Any, Protocol
 
 from .backends.base import (
@@ -534,6 +535,13 @@ def reject_unread_negative_weights(descriptor: BackendDescriptor, negative_promp
         )
 
 
+def _hold_fixed_settings(cfg: SupportsPlanning, settings: Mapping[str, Any], label: str) -> None:
+    """Reject a configuration that changed what a selected mode fixes."""
+    for name, value in settings.items():
+        if getattr(cfg, name) != value:
+            raise ValueError(f"{label} requires {name.replace('_', '-')}={value}")
+
+
 def validate_backend_request(cfg: SupportsPlanning, descriptor: BackendDescriptor) -> None:
     """Reject settings the selected backend does not declare it supports."""
 
@@ -549,9 +557,17 @@ def validate_backend_request(cfg: SupportsPlanning, descriptor: BackendDescripto
     if cfg.cfg != 1 or cfg.negative_guidance_strength:
         # The negative prompt is encoded only for guidance.
         reject_unread_negative_weights(descriptor, cfg.negative_prompt)
-    if cfg.visual_relay_mode != "off" and not descriptor.supports("visual_relay"):
-        raise ValueError(f"{name} does not support visual relay")
+    if cfg.visual_relay_mode != "off":
+        if not descriptor.supports("visual_relay"):
+            raise ValueError(f"{name} does not support visual relay")
+        if cfg.reference_mode is not None:
+            raise ValueError("visual relay cannot be combined with uploaded references")
+        relay = descriptor.visual_relay_modes.get(cfg.visual_relay_mode)
+        if relay is not None:
+            _hold_fixed_settings(cfg, relay.settings, "visual relay")
     _validate_references(cfg, descriptor)
+    if (mode := descriptor.reference_mode(cfg.reference_mode)) is not None:
+        _hold_fixed_settings(cfg, mode.settings, mode.label)
     if cfg.decode_vae_name is not None and vae_latent_arch(cfg.decode_vae_name) not in {
         None, descriptor.latent_arch,
     }:

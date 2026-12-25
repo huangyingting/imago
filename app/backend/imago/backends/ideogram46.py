@@ -510,8 +510,12 @@ class Ideogram46Backend(ComponentBackend):
                     snapback_source = snapback.snapback_source(
                         raw_refs[0], prepared_refs[0], width, height, source_size=use_source_size,
                     )
-                for prepared in prepared_refs:
-                    tokens, grid = runtime.encode_reference_image(prepared, resolution=None)
+                keys = request.reference_keys or (None,) * len(prepared_refs)
+                for prepared, key in zip(prepared_refs, keys):
+                    tokens, grid = runtime.remembered(
+                        runtime.reference_cache(), (key, tuple(prepared.shape)) if key else None,
+                        lambda image=prepared: runtime.encode_reference_image(image, resolution=None),
+                    )
                     ref_tokens_list.append(tokens)
                     ref_grids.append(grid)
 

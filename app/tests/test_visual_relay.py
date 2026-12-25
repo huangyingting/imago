@@ -129,7 +129,8 @@ def test_workflow_routes_visual_relay_through_normal_finish(monkeypatch, dlss_up
     )
 
     assert observed["prompt"] == "one prompt"
-    assert observed["mode"] == "fast"
+    # Fast relay keeps no clean latent.
+    assert observed["clean_reference_boost"] == 0.0
     # The isolated DiT declares its depth control; fast relay adds no identity adapter.
     assert observed["models"].depth_control == ("/models/controlnet.safetensors", cfg.setting("visual_relay_depth_strength"))
     assert observed["models"].runtime_loras == ()
@@ -242,7 +243,6 @@ def test_workflow_uses_uploaded_image_directly_for_structure_control(
 
     assert observed["source"] is source
     assert observed["prompt"] == cfg.prompt
-    assert observed["mode"] == "fidelity"
     assert observed["models"].depth_control == ("/models/controlnet.safetensors", 0.8)
     assert observed["models"].runtime_loras == (
         (krea2_relay.IDENTITY_ADAPTER, bundled_asset("identity"), 1.0),
@@ -295,45 +295,16 @@ def test_manifest_records_structure_input_and_pinned_depth_models(tmp_path):
     assert control["clean_reference_boost"] == 0.5
 
 
-@pytest.mark.parametrize(("mode", "expected_boost"), [("fast", 0.0), ("fidelity", 0.5)])
-def test_uploaded_structure_mode_selects_fidelity_layers(
-    monkeypatch,
-    mode,
-    expected_boost,
-):
-    source = torch.full((1, 32, 48, 3), 0.25)
-    observed = {}
+@pytest.mark.parametrize(("variant", "clean"), [("fast", False), ("fidelity", True)])
+def test_structure_variants_and_relay_modes_declare_their_clean_latent(variant, clean):
+    from imago.backends.krea2_contract import uses_clean_latent
 
-    def fake_controlled_target(_pipe, **kwargs):
-        observed.update(kwargs)
-        return source, source
-
-    monkeypatch.setattr(
-        krea2_relay,
-        "_run_controlled_target",
-        fake_controlled_target,
+    structure = WorkflowConfig().with_references(
+        "structure", (("structure", "/state/reference.png", "ref"),), variant=variant,
     )
-
-    krea2_relay.run_from_image(
-        object(),
-        source=source,
-        prompt="translate this image",
-        width=64,
-        height=64,
-        seed=1,
-        steps=6,
-        sampler="er_sde",
-        scheduler="simple",
-        grounding_px=1024,
-        grounding_system_prompt="preserve geometry",
-        depth_model=Path("/models/depth"),
-        mode=mode,
-        clean_reference_boost=0.5,
-        clean_reference_longest_side=1024,
-        progress=lambda _message: None,
-    )
-
-    assert observed["clean_reference_boost"] == expected_boost
+    assert uses_clean_latent(structure) is clean
+    assert uses_clean_latent(WorkflowConfig(visual_relay_mode=variant)) is clean
+    assert not uses_clean_latent(WorkflowConfig())
 
 
 def test_depth_controlled_dit_is_its_own_component(tmp_path):

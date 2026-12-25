@@ -36,6 +36,7 @@ from .base import (
 from ..models.qwen_chat import chat_template
 from .render_planning import (
     AdapterPlan, CompiledRender, DenoisePhase, DenoiseProgram, GuidancePlan, guidance_plan, reference_roles,
+    request_adapters,
 )
 from .training import (
     Captioner, Checkout, PinnedFile, TrainedAdapter, Trainer, TrainingAsset, TrainingProfile,
@@ -123,26 +124,48 @@ VISUAL_RELAY_GROUNDING_SYSTEM_PROMPT = (
 )
 #: Operator settings of Identity Edit, structure control and visual relay.
 SETTINGS = (
-    ModelSetting("edit_subject_boost", 1.0, "target-to-subject-reference attention multiplier"),
-    ModelSetting("edit_scene_boost", 1.0, "target-to-scene-reference multiplier in two-reference edits"),
-    ModelSetting("edit_grounding_px", EDIT_GROUNDING_PX, "image-grounding longest-side cap; 0 keeps native resolution"),
+    ModelSetting("edit_subject_boost", 1.0, "target-to-subject-reference attention multiplier", minimum=0, maximum=1000),
+    ModelSetting(
+        "edit_scene_boost", 1.0, "target-to-scene-reference multiplier in two-reference edits", minimum=0, maximum=1000,
+    ),
+    ModelSetting(
+        "edit_grounding_px", EDIT_GROUNDING_PX, "image-grounding longest-side cap; 0 keeps native resolution",
+        minimum=0, maximum=4096,
+    ),
     ModelSetting("edit_system_prompt", "", "optional image-grounding system prompt override"),
-    ModelSetting("visual_relay_source_longest_side", 1024, "maximum source-intermediate side length"),
-    ModelSetting("visual_relay_grounding_px", 1024, "image-grounding longest-side cap for the source intermediate"),
+    ModelSetting(
+        "visual_relay_source_longest_side", 1024, "maximum source-intermediate side length",
+        minimum=256, maximum=2048, multiple=32,
+    ),
+    ModelSetting(
+        "visual_relay_grounding_px", 1024, "image-grounding longest-side cap for the source intermediate",
+        minimum=0, maximum=4096,
+    ),
     ModelSetting(
         "visual_relay_grounding_system_prompt", VISUAL_RELAY_GROUNDING_SYSTEM_PROMPT,
         "system instruction for target-medium grounding",
     ),
-    ModelSetting("visual_relay_depth_strength", 1.0, "depth control adapter strength"),
+    ModelSetting(
+        "visual_relay_depth_strength", 1.0, "depth control adapter strength", minimum=0, maximum=2, above_minimum=True,
+    ),
     ModelSetting(
         "visual_relay_clean_reference_boost", 0.5, "fidelity-mode attention multiplier for the clean source latent",
+        minimum=0, maximum=1000,
     ),
 )
+#: What Krea 2's direct programs (Style Reference, structure control and
+#: visual relay) fix: one image per run, no conditioning enhancers or
+#: negative guidance, and no finishing redraw.
+_DIRECT_PROGRAM = {
+    "batch_size": 1, "negative_guidance_strength": 0.0, "seed_variance_strength": 0.0,
+    "prompt_adherence_strength": 0.0, "prompt_adherence_text_scale": 1.0,
+    "run_tiled_redraw": False, "run_color_match": False,
+}
 IDENTITY = ReferenceMode(
     "identity", "edit", "Identity Edit",
     (ImageRole("scene"), ImageRole("subject", min=1), ImageRole("subject_mask", mask=True)),
     prompt_prefix=IDENTITY_EDIT_PROMPT_PREFIX,
-    settings={"sampler_name": "euler", "scheduler": "simple"},
+    settings={"sampler_name": "euler", "scheduler": "simple", "run_tiled_redraw": False, "run_color_match": False},
     keeps_lora=lambda entry: False,
 )
 #: Ostris Style Reference: one or two style images, an 8-step CFG-free
@@ -152,11 +175,8 @@ STYLE = ReferenceMode(
     (ImageRole("style", min=1, max=2),),
     prompt_reference_template="Picture {index}",
     settings={
-        "workflow": STANDARD.id, "steps": STYLE_REFERENCE_STEPS, "cfg": 1.0, "batch_size": 1,
-        "visual_relay_mode": "off", "seed_variance_strength": 0.0,
-        "prompt_adherence_strength": 0.0, "prompt_adherence_text_scale": 1.0,
-        "negative_guidance_strength": 0.0,
-        "run_tiled_redraw": False, "run_color_match": False,
+        **_DIRECT_PROGRAM, "workflow": STANDARD.id, "steps": STYLE_REFERENCE_STEPS, "cfg": 1.0,
+        "visual_relay_mode": "off",
     },
     keeps_lora=_style_reference_compatible,
 )
@@ -174,12 +194,15 @@ STRUCTURE = ReferenceMode(
             "Also use Identity guidance and a clean source latent to retain the subject more closely.",
         ),
     },
-    settings={"prompt_adherence_strength": 0.0, "prompt_adherence_text_scale": 1.0},
+    settings=_DIRECT_PROGRAM,
 )
 VISUAL_RELAY_MODES = {
-    "fast": VisualRelayMode("Fast", "Faster. Preserves composition with a reference image and depth guidance."),
+    "fast": VisualRelayMode(
+        "Fast", "Faster. Preserves composition with a reference image and depth guidance.", settings=_DIRECT_PROGRAM,
+    ),
     "fidelity": VisualRelayMode(
-        "Fidelity", "Slower. Adds identity guidance to preserve the subject more closely.", clean_latent=True,
+        "Fidelity", "Slower. Adds identity guidance to preserve the subject more closely.",
+        clean_latent=True, settings=_DIRECT_PROGRAM,
     ),
 }
 MODEL_PRESETS = (
@@ -742,11 +765,11 @@ DESCRIPTOR = BackendDescriptor(
     expansion_prompt=EXPANSION_PROMPT,
     settings=SETTINGS,
     weighted_negative_prompt=True,
+    builtin_adapter_roles=("protocol", "distillation", "scheduled"),
     training=TRAINING,
     runtime="imago.backends.krea2:Krea2Backend",
     capabilities=CAPABILITIES,
     render_compiler="imago.backends.krea2_contract:compile_render",
-    config_validator="imago.backends.krea2_contract:validate_config",
     checkpoint_signature=CheckpointSignature(any_key=r"^blocks\.\d+\.attn\.qknorm\."),
     checkpoint_prefixes=("krea2-", "krea-"),
     vae_prefixes=("qwen-image-16ch", "wan2.1-vae"),
@@ -762,71 +785,17 @@ DESCRIPTOR = BackendDescriptor(
 )
 
 
-def _direct_only(cfg: SupportsPlanning, label: str) -> None:
-    """Rules shared by Krea 2's programs that bypass guidance and finishing
-    redraws: Style Reference, structure control and visual relay. Their CFG
-    is held to 1 by planning, as ``cfg_free_tasks`` declares."""
-    if cfg.batch_size != 1:
-        raise ValueError(f"{label} requires batch-size=1")
-    if cfg.negative_guidance_strength:
-        raise ValueError(f"{label} does not support negative-conditioning guidance")
-    if cfg.seed_variance_strength:
-        raise ValueError(f"{label} does not support seed variance")
-    if cfg.prompt_adherence_strength or cfg.prompt_adherence_text_scale != 1.0:
-        raise ValueError(f"{label} requires prompt adherence to be disabled")
-    if cfg.run_tiled_redraw:
-        raise ValueError(f"{label} does not support tiled redraw")
+#: Structure-control variants that, like relay modes declaring
+#: ``clean_latent``, add the identity adapter and a clean source latent.
+CLEAN_LATENT_VARIANTS = frozenset({"fidelity"})
 
 
-def _validate_visual_relay(cfg: SupportsPlanning) -> None:
-    label = "visual relay"
-    if cfg.reference_mode is not None:
-        raise ValueError("visual relay cannot be combined with uploaded references")
-    _direct_only(cfg, label)
-    if not 256 <= cfg.setting("visual_relay_source_longest_side") <= 2048:
-        raise ValueError("visual-relay-source-longest-side must be between 256 and 2048")
-    if cfg.setting("visual_relay_source_longest_side") % 32:
-        raise ValueError("visual-relay-source-longest-side must be divisible by 32")
-    if not 0 <= cfg.setting("visual_relay_grounding_px") <= 4096:
-        raise ValueError("visual-relay-grounding-px must be between 0 and 4096")
-    if not 0 < cfg.setting("visual_relay_depth_strength") <= 2:
-        raise ValueError("visual-relay-depth-strength must be greater than 0 and at most 2")
-    if not 0 <= cfg.setting("visual_relay_clean_reference_boost") <= 1000:
-        raise ValueError("visual-relay-clean-reference-boost must be between 0 and 1000")
-    if cfg.visual_relay_mode == "fidelity" and cfg.setting("visual_relay_clean_reference_boost") == 0:
-        raise ValueError("visual relay fidelity requires a positive clean-reference boost")
-
-
-def _selected_adapters(cfg: SupportsPlanning) -> tuple[AdapterPlan, ...]:
-    """The request's LoRAs as statically merged adapters, by catalogue role."""
-    result = []
-    catalog = cfg.resolve_lora_catalog()
-    for name, strength in cfg.resolve_loras():
-        entry = catalog.get(name)
-        if entry is not None and entry.kind == "character":
-            role = "character"
-        elif entry is not None and entry.style_reference_compatible:
-            role = entry.kind
-        else:
-            role = "creative"
-        result.append(AdapterPlan(
-            adapter_id=f"{role}.{name}",
-            model=name,
-            strength=float(strength),
-            role=role,
-            lifecycle="static-merge",
-        ))
-    return tuple(result)
-
-
-def validate_config(cfg: SupportsPlanning) -> None:
-    """The service settings Krea 2's Identity Edit owns."""
-    if not 0 <= cfg.setting("edit_grounding_px") <= 4096:
-        raise ValueError("edit-grounding-px must be between 0 and 4096")
-    if not 0 <= cfg.setting("edit_subject_boost") <= 1000:
-        raise ValueError("edit-subject-boost must be between 0 and 1000")
-    if not 0 <= cfg.setting("edit_scene_boost") <= 1000:
-        raise ValueError("edit-scene-boost must be between 0 and 1000")
+def uses_clean_latent(cfg: SupportsPlanning) -> bool:
+    """Whether the render's relay mode or structure variant conditions on a
+    clean latent of the source (with the identity adapter)."""
+    if cfg.visual_relay_mode != "off":
+        return VISUAL_RELAY_MODES[cfg.visual_relay_mode].clean_latent
+    return cfg.reference_mode == STRUCTURE.id and cfg.reference_variant in CLEAN_LATENT_VARIANTS
 
 
 def compile_render(cfg: SupportsPlanning) -> CompiledRender:
@@ -834,22 +803,16 @@ def compile_render(cfg: SupportsPlanning) -> CompiledRender:
     mode = cfg.reference_mode
     roles = reference_roles(cfg)
     identity: tuple[AdapterPlan, ...] = ()
+    # Planning holds each mode to the settings it declares.
+    if uses_clean_latent(cfg) and cfg.setting("visual_relay_clean_reference_boost") == 0:
+        raise ValueError("a clean-latent program requires a positive clean-reference boost")
     if cfg.visual_relay_mode != "off":
-        _validate_visual_relay(cfg)
         strategy, conditioning, roles = "visual-relay", "relay", ("generated-source",)
     elif mode == STYLE.id:
-        if cfg.steps != STYLE_REFERENCE_STEPS:
-            raise ValueError(f"Style Reference requires exactly {STYLE_REFERENCE_STEPS} steps")
-        _direct_only(cfg, STYLE.label)
         strategy, conditioning = "single-pass", "style-reference"
     elif mode == STRUCTURE.id:
-        _direct_only(cfg, "structure control")
-        if cfg.reference_variant == "fidelity" and cfg.setting("visual_relay_clean_reference_boost") == 0:
-            raise ValueError("structure control fidelity requires a positive clean-reference boost")
         strategy, conditioning = "structure-control", "structure"
     elif mode == IDENTITY.id:
-        if cfg.run_tiled_redraw:
-            raise ValueError("tiled redraw is not supported in identity edit mode")
         strategy, conditioning = "single-pass", "identity"
         identity = (AdapterPlan(
             IDENTITY_ADAPTER_ID, bundled_asset("identity"), 1.0, "protocol", "static-merge",
@@ -857,7 +820,7 @@ def compile_render(cfg: SupportsPlanning) -> CompiledRender:
     else:
         strategy, conditioning, roles = "single-pass", "text", ()
     denoise, static, runtime = _denoise_program(
-        cfg, strategy, conditioning, _selected_adapters(cfg),
+        cfg, strategy, conditioning, request_adapters(cfg, "static-merge"),
     )
     if strategy != "single-pass" or conditioning == "style-reference":
         guidance = GuidancePlan("none", 1.0)
@@ -910,7 +873,7 @@ def _denoise_program(
         if cfg.run_tiled_redraw:
             raise ValueError("The Fast workflow does not support tiled redraw")
         adapter = AdapterPlan(
-            f"distillation.{FAST_PROGRAM_ID}", bundled_asset("distillation"), 1.0, "protocol", "static-merge",
+            f"distillation.{FAST_PROGRAM_ID}", bundled_asset("distillation"), 1.0, "distillation", "static-merge",
         )
         return (
             DenoiseProgram(

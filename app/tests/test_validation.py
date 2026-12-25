@@ -274,7 +274,7 @@ def _references(mode: str, *roles: str, **updates) -> WorkflowConfig:
 def test_identity_mode_requires_its_subject_and_supported_stages():
     with pytest.raises(ValueError, match="exactly 1 'subject'"):
         validation.validate_settings(_references("identity", "scene"))
-    with pytest.raises(ValueError, match="tiled redraw is not supported"):
+    with pytest.raises(ValueError, match="Identity Edit requires run-tiled-redraw=False"):
         validation.validate_settings(
             _references("identity", "subject", run_tiled_redraw=True)
         )
@@ -292,8 +292,8 @@ def test_a_reference_mode_takes_only_the_roles_it_declares():
     [
         ({"batch_size": 2}, "batch-size=1"),
         ({"cfg": 2.0}, "CFG 1"),
-        ({"prompt_adherence_strength": 0.5}, "prompt adherence"),
-        ({"run_tiled_redraw": True}, "does not support tiled redraw"),
+        ({"prompt_adherence_strength": 0.5}, "prompt-adherence-strength=0.0"),
+        ({"run_tiled_redraw": True}, "run-tiled-redraw=False"),
     ],
 )
 def test_visual_relay_rejects_unvalidated_combinations(updates, message):
@@ -348,11 +348,11 @@ def test_visual_relay_limits_direct_target_to_four_megapixels():
                 "negative_guidance_strength": 0.2,
                 "negative_prompt": "blur",
             },
-            "negative-conditioning",
+            "negative-guidance-strength=0.0",
         ),
-        ({"seed_variance_strength": 0.2}, "seed variance"),
-        ({"prompt_adherence_strength": 0.2}, "prompt adherence"),
-        ({"run_tiled_redraw": True}, "tiled redraw"),
+        ({"seed_variance_strength": 0.2}, "seed-variance-strength=0.0"),
+        ({"prompt_adherence_strength": 0.2}, "prompt-adherence-strength=0.0"),
+        ({"run_tiled_redraw": True}, "run-tiled-redraw=False"),
     ],
 )
 def test_structure_control_rejects_unsupported_combinations(updates, message):
@@ -388,9 +388,9 @@ def test_structure_control_fidelity_requires_clean_reference_boost():
 @pytest.mark.parametrize(
     ("updates", "message"),
     [
-        ({"workflow": "fast"}, "requires the Standard workflow"),
-        ({"steps": 9}, "exactly 8 steps"),
-        ({"cfg": 2.0}, "CFG 1"),
+        ({"workflow": "fast"}, "workflow=standard"),
+        ({"steps": 9}, "steps=8"),
+        ({"cfg": 2.0}, "cfg=1.0"),
         ({"batch_size": 2}, "batch-size=1"),
         (
             {"loras": [("creative.safetensors", 1.0)]},
@@ -402,11 +402,11 @@ def test_structure_control_fidelity_requires_clean_reference_boost():
                 "negative_guidance_strength": 0.2,
                 "negative_prompt": "blur",
             },
-            "negative-conditioning",
+            "negative-guidance-strength=0.0",
         ),
-        ({"seed_variance_strength": 0.2}, "seed variance"),
-        ({"prompt_adherence_strength": 0.2}, "prompt adherence"),
-        ({"run_tiled_redraw": True}, "tiled redraw"),
+        ({"seed_variance_strength": 0.2}, "seed-variance-strength=0.0"),
+        ({"prompt_adherence_strength": 0.2}, "prompt-adherence-strength=0.0"),
+        ({"run_tiled_redraw": True}, "run-tiled-redraw=False"),
     ],
 )
 def test_style_reference_rejects_unsupported_combinations(

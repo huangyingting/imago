@@ -11,7 +11,7 @@ from safetensors import safe_open
 
 from .. import depth_estimation
 from ..validation import _required_model
-from .krea2_contract import bundled_asset
+from .krea2_contract import bundled_asset, uses_clean_latent
 from ..state import file_identity
 
 if TYPE_CHECKING:
@@ -109,12 +109,12 @@ def _validate_depth_control_models(cfg: WorkflowConfig, label: str, fidelity: bo
 
 def validate_visual_relay_models(cfg: WorkflowConfig) -> None:
     """Validate the deployment resources required by the selected relay mode."""
-    _validate_depth_control_models(cfg, "visual relay", cfg.visual_relay_mode == "fidelity")
+    _validate_depth_control_models(cfg, "visual relay", uses_clean_latent(cfg))
 
 
 def validate_structure_control_models(cfg: WorkflowConfig) -> None:
     """Validate resources shared by uploaded depth-control jobs."""
-    _validate_depth_control_models(cfg, "structure control", cfg.reference_variant == "fidelity")
+    _validate_depth_control_models(cfg, "structure control", uses_clean_latent(cfg))
 
 
 def validate_style_reference_models(cfg: WorkflowConfig) -> None:

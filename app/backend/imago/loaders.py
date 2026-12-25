@@ -896,21 +896,20 @@ def load_quantized_into(
     dtype: torch.dtype,
     fp8_backend: str,
     int8_backend: str,
-    reserve_conversion: bool = False,
 ) -> torch.nn.Module:
     """Assign a parsed (``parse_quantized_checkpoint``) checkpoint to a
     meta-device model with the INT8 or FP8 backend it selects: ``convert``
     dequantizes to ``dtype``; a kernel backend keeps the quantized weights and
-    leaves a load plan for :func:`finalize_dit_quantization`.
-    ``reserve_conversion`` makes an ``auto`` choice convert only when the
-    dequantized weights can reserve their device memory."""
+    leaves a load plan for :func:`finalize_dit_quantization`. An ``auto``
+    conversion reserves its dequantized size against concurrent loads; an
+    FP8 one that cannot keeps the weights on a kernel backend."""
 
     state = checkpoint.state
     if checkpoint.kind == "int8":
         backend = int8.resolve_int8_backend(int8_backend, device, dtype)
         reservation = (
             quantization.try_reserve_conversion(device, checkpoint.converted_nbytes(dtype))
-            if reserve_conversion and backend == "convert" and int8_backend == "auto"
+            if backend == "convert" and int8_backend == "auto"
             else None
         )
         try:
@@ -931,7 +930,7 @@ def load_quantized_into(
     uses_float8 = checkpoint.kind == "fp8"
     converted_bytes = checkpoint.converted_nbytes(dtype)
     reservation = None
-    if reserve_conversion and uses_float8 and fp8_backend == "auto":
+    if uses_float8 and fp8_backend == "auto":
         native_auto = resolve_fp8_backend(fp8_backend, device, dtype) == "native"
         reservation = None if native_auto else quantization.try_reserve_conversion(device, converted_bytes)
     try:

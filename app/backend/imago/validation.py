@@ -35,7 +35,6 @@ from .negative_prompt import validate_negative_prompt
 from .backends.registry import (
     descriptor_for,
     model_settings,
-    registered_descriptors,
     require_expansion_prompt,
     resolve_backend,
     validate_bundle,
@@ -283,10 +282,12 @@ def _validate_model_settings(cfg: WorkflowConfig) -> None:
     for name, setting in declared.items():
         if isinstance(setting.default, str):
             _string(values[name], setting.option, allow_empty=True)
-        elif isinstance(setting.default, int):
+            continue
+        if isinstance(setting.default, int):
             _integer(values[name], setting.option)
         else:
             _number(values[name], setting.option)
+        setting.check(values[name])
 
 
 def _validate_value_types(cfg: WorkflowConfig) -> None:
@@ -462,11 +463,6 @@ def _validate_sampling_and_edit(cfg: WorkflowConfig) -> None:
         PROMPT_ADHERENCE_TEXT_SCALE_RANGE,
         "prompt-adherence-text-scale",
     )
-    # Settings a backend owns (such as its reference modes' tuning) are
-    # checked by that backend.
-
-    for registered in registered_descriptors():
-        registered.validate_config(cfg)
 
 
 def _validate_visual_guidance(cfg: WorkflowConfig) -> None:
@@ -781,6 +777,7 @@ def reference_mode_available(cfg: WorkflowConfig, model: str, mode: ReferenceMod
     return conditioning_available(_capability_probe(
         cfg,
         model,
+        **mode.settings,
         reference_mode=mode.id,
         reference_variant=variant if variant is not None else (mode.variants[0] if mode.variants else ""),
         reference_strength=1.0,
@@ -792,25 +789,29 @@ def reference_mode_available(cfg: WorkflowConfig, model: str, mode: ReferenceMod
 
 def visual_relay_available(cfg: WorkflowConfig, model: str, mode: str) -> bool:
     """Whether this deployment renders ``model`` with visual relay ``mode``."""
-    return conditioning_available(_capability_probe(cfg, model, visual_relay_mode=mode))
+    descriptor = descriptor_for(backend_for_model(cfg.model_root, model))
+    relay = descriptor.visual_relay_modes.get(mode)
+    return conditioning_available(_capability_probe(
+        cfg, model, **(relay.settings if relay is not None else {}), visual_relay_mode=mode,
+    ))
 
 
-def _capability_probe(cfg: WorkflowConfig, model: str, **feature: Any) -> WorkflowConfig:
-    """``cfg`` on ``model`` at its standard sampling, one 1024 px image and
+def _capability_probe(base: WorkflowConfig, model: str, /, **feature: Any) -> WorkflowConfig:
+    """``base`` on ``model`` at its standard sampling, one 1024 px image and
     every optional feature off, so the current recipe cannot fail a
     capability probe; ``feature`` is the one under test."""
-    preset = descriptor_for(backend_for_model(cfg.model_root, model)).sampling_preset()
-    return replace(cfg.without_references(), **{
+    preset = descriptor_for(backend_for_model(base.model_root, model)).sampling_preset()
+    return replace(base.without_references(), **{
         **features_off(FEATURE_SETTINGS),
         "dit_model_name": model,
         "workflow": "standard",
         "width": 1024,
         "height": 1024,
         "batch_size": 1,
-        "steps": int(preset["steps"] or cfg.steps),
-        "cfg": float(preset["cfg"]) if preset["cfg"] is not None else cfg.cfg,
-        "sampler_name": preset["sampler"] or cfg.sampler_name,
-        "scheduler": preset["scheduler"] or cfg.scheduler,
+        "steps": int(preset["steps"] or base.steps),
+        "cfg": float(preset["cfg"]) if preset["cfg"] is not None else base.cfg,
+        "sampler_name": preset["sampler"] or base.sampler_name,
+        "scheduler": preset["scheduler"] or base.scheduler,
         "run_tiled_redraw": False,
         "visual_relay_mode": "off",
         **feature,

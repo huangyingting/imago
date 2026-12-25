@@ -579,14 +579,14 @@ def test_references_condition_in_the_order_the_mode_declares(tmp_path):
     assert resolve_execution_plan(cfg).render.conditioning.reference_roles == ("scene", "subject")
 
 
-def test_tiled_redraw_profile_rejects_the_identity_mode(tmp_path):
+def test_identity_mode_keeps_its_redraw_off_under_a_redraw_profile(tmp_path):
     reference = tmp_path / "reference.jpg"
     reference.write_bytes(b"reference")
     file = tmp_path / "imago.toml"
     _write_config(file, IDENTITY_SERVICE.format(subject=reference))
 
-    with pytest.raises(SystemExit, match="tiled redraw is not supported in identity edit mode"):
-        main(["--config", str(file), "--apply-profile", "maximum-detail", "--keep-pipeline-overrides"])
+    # The mode fixes tiled redraw and color match off, whatever the profile.
+    assert main(["--config", str(file), "--apply-profile", "maximum-detail", "--keep-pipeline-overrides"]) == 0
 
 
 def test_upgrade_current_profile_is_a_noop(tmp_path, capsys):
