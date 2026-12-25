@@ -1,7 +1,8 @@
-import { ImagePlus, LoaderCircle, Sparkles } from "lucide-react";
-import type { Dispatch, SetStateAction } from "react";
+import { ImagePlus, LoaderCircle, SlidersHorizontal, Sparkles } from "lucide-react";
+import type { Dispatch, ReactNode, SetStateAction } from "react";
 import type { ImageDescriptionSession } from "../../../components/ImageDescriptionPanel";
 import { SegmentedControl } from "../../../components/SegmentedControl";
+import { Select, type SelectOption } from "../../../components/Select";
 import type { Locale } from "../../../i18n";
 import type { GenerationDraft } from "../../../lib/generation";
 import type { GenerationDefaults, StudioWorkflowDefinition } from "../../../types/api";
@@ -17,19 +18,27 @@ interface ComposerFooterProps {
   descriptionDialog: ImageDescriptionSession & { open: boolean; };
   draft: GenerationDraft | null;
   draftOnly: boolean;
+  inspectorOpen: boolean;
   locale: Locale;
+  modelOptions?: SelectOption[];
+  modelValue?: string;
+  onSelectModel?: (model: string) => void;
+  onSelectSize?: (sizeKey: string) => void;
+  onToggleInspector: () => void;
   promptQueue: PromptQueuePlan;
   promptQueueOverLimit: boolean;
   queueEachLine: boolean;
   repeatCount: 2 | 1 | 4 | 8;
   setDescriptionDialog: Dispatch<SetStateAction<ImageDescriptionSession & { open: boolean; }>>;
   setRepeatCount: Dispatch<SetStateAction<2 | 1 | 4 | 8>>;
+  sizeOptions?: Array<{ value: string; label: string; icon?: ReactNode }>;
+  sizeValue?: string;
   structureUploadBusy: boolean;
   styleReferenceUploadBusy: boolean;
   submitting: boolean;
 }
 
-/** Submit bar: repeat count, draft-only, prompt-queue status, and Generate. */
+/** Submit bar: quick model/framing pills, repeat count, Parameters toggle, and Generate. */
 export function ComposerFooter({
   activeWorkflow,
   anyEditUploadBusy,
@@ -38,13 +47,21 @@ export function ComposerFooter({
   descriptionDialog,
   draft,
   draftOnly,
+  inspectorOpen,
   locale,
+  modelOptions = [],
+  modelValue = "",
+  onSelectModel,
+  onSelectSize,
+  onToggleInspector,
   promptQueue,
   promptQueueOverLimit,
   queueEachLine,
   repeatCount,
   setDescriptionDialog,
   setRepeatCount,
+  sizeOptions = [],
+  sizeValue = "",
   structureUploadBusy,
   styleReferenceUploadBusy,
   submitting,
@@ -56,28 +73,54 @@ export function ComposerFooter({
     <>
       <footer className="composer__footer">
         <div className="composer__submit">
-          <div className="composer__primary-actions">
+          <div className="composer__quick-pills">
+            {modelOptions.length > 0 && onSelectModel && (
+              <div className="composer__quick-select composer__quick-select--model">
+                <Select
+                  id="dock-model"
+                  compact
+                  ariaLabel={c("Model")}
+                  value={modelValue}
+                  onChange={onSelectModel}
+                  options={modelOptions}
+                  placeholder={c("Model")}
+                />
+              </div>
+            )}
+            {sizeOptions.length > 0 && onSelectSize && (
+              <div className="composer__quick-select composer__quick-select--size">
+                <Select
+                  id="dock-size"
+                  compact
+                  ariaLabel={c("Framing")}
+                  value={sizeValue}
+                  onChange={onSelectSize}
+                  options={sizeOptions}
+                  placeholder={c("Framing")}
+                />
+              </div>
+            )}
             {!promptOptional && (
-            <button
-              type="button"
-              className="button button--secondary button--describe"
-              aria-expanded={descriptionDialog.open}
-              aria-controls="image-description"
-              aria-busy={descriptionDialog.loading}
-              onClick={() =>
-                setDescriptionDialog((current) => ({
-                  ...current,
-                  open: true,
-                }))
-              }
-            >
-              {descriptionDialog.loading ? (
-                <LoaderCircle className="spin" size={15} aria-hidden="true" />
-              ) : (
-                <ImagePlus size={15} aria-hidden="true" />
-              )}
-              {c("Describe image")}
-            </button>
+              <button
+                type="button"
+                className="button button--secondary button--describe"
+                aria-expanded={descriptionDialog.open}
+                aria-controls="image-description"
+                aria-busy={descriptionDialog.loading}
+                onClick={() =>
+                  setDescriptionDialog((current) => ({
+                    ...current,
+                    open: true,
+                  }))
+                }
+              >
+                {descriptionDialog.loading ? (
+                  <LoaderCircle className="spin" size={15} aria-hidden="true" />
+                ) : (
+                  <ImagePlus size={15} aria-hidden="true" />
+                )}
+                <span>{c("Describe image")}</span>
+              </button>
             )}
             {!queueEachLine && !promptOptional && (
               <SegmentedControl
@@ -90,6 +133,20 @@ export function ComposerFooter({
                 disabled={submitting}
               />
             )}
+          </div>
+
+          <div className="composer__primary-actions">
+            <button
+              type="button"
+              id="inspector-toggle"
+              className={`button button--secondary button--parameters ${inspectorOpen ? "is-active" : ""}`}
+              aria-expanded={inspectorOpen}
+              aria-controls="composer-inspector"
+              onClick={onToggleInspector}
+            >
+              <SlidersHorizontal size={15} aria-hidden="true" />
+              <span>{c("Parameters")}</span>
+            </button>
             <button
               type="submit"
               className="button button--primary button--generate"

@@ -1,6 +1,7 @@
 import {
   CircleAlert,
   Sparkles,
+  X,
 } from "lucide-react";
 import {
   memo,
@@ -109,6 +110,9 @@ import type {
 import { UpscaleSettings } from "../features/studio/components/UpscaleSettings";
 import { StyleLoraSettings } from "../features/studio/components/StyleLoraSettings";
 import { PromptField } from "../features/studio/components/PromptField";
+import { CreationFeed } from "../features/studio/components/CreationFeed";
+import type { GalleryUpdate } from "./GalleryView";
+import type { GenerationRemix } from "../lib/generation";
 import { NegativePromptSettings } from "../features/studio/components/NegativePromptSettings";
 import { ComposerFooter } from "../features/studio/components/ComposerFooter";
 import { CharacterSettings } from "../features/studio/components/CharacterSettings";
@@ -126,6 +130,16 @@ import { useGuidanceWorkflows } from "../features/studio/hooks/useGuidanceWorkfl
 interface CreateViewProps {
   status: ServiceStatus | null;
   statusError: unknown;
+  acceptedJobs?: Job[];
+  galleryUpdate?: GalleryUpdate;
+  feedEnabled?: boolean;
+  queueOpen?: boolean;
+  onOpenQueue?: () => void;
+  onCloseQueue?: () => void;
+  onOpenGallery?: (outputPath?: string) => void;
+  onRemix?: (remix: GenerationRemix) => void;
+  onOpenChatEdit?: (imageId: string) => void;
+  onSendToWorkflow?: (imageIds: string[]) => void;
   draft?: GenerationDraft | null;
   onDraftChange?: (draft: GenerationDraft) => void;
   onDraftFlush?: () => void;
@@ -140,6 +154,16 @@ interface CreateViewProps {
 function CreateViewComponent({
   status,
   statusError,
+  acceptedJobs = [],
+  galleryUpdate,
+  feedEnabled = false,
+  queueOpen = false,
+  onOpenQueue,
+  onCloseQueue,
+  onOpenGallery,
+  onRemix,
+  onOpenChatEdit,
+  onSendToWorkflow,
   draft = null,
   onDraftChange,
   onDraftFlush,
@@ -226,6 +250,47 @@ function CreateViewComponent({
           : ["generation", "upscale"],
       ),
   );
+  const [inspectorOpen, setInspectorOpen] = useState<boolean>(
+    () => Boolean(initialRemix),
+  );
+  const [feedEmpty, setFeedEmpty] = useState(false);
+
+  // Rule C: at most one right-side drawer is open at a time.
+  useEffect(() => {
+    if (queueOpen) {
+      setInspectorOpen(false);
+    }
+  }, [queueOpen]);
+
+  // Close the narrow-viewport overlay inspector on Escape when no higher overlay is open.
+  useEffect(() => {
+    if (!inspectorOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      if (window.innerWidth > 1180) return;
+      if (
+        document.querySelector(
+          '.modal-layer, .drawer-layer, .image-detail, [role="listbox"]',
+        )
+      ) {
+        return;
+      }
+      event.preventDefault();
+      setInspectorOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [inspectorOpen]);
+
+  const toggleInspector = useCallback(() => {
+    setInspectorOpen((open) => {
+      const next = !open;
+      if (next) {
+        onCloseQueue?.();
+      }
+      return next;
+    });
+  }, [onCloseQueue]);
   const [attempted, setAttempted] = useState(false);
   const [touched, setTouched] = useState<Set<GenerationField>>(new Set());
   const [submitting, setSubmitting] = useState(false);
@@ -496,15 +561,20 @@ function CreateViewComponent({
   };
 
   const revealInvalidSettings = (errors: GenerationErrors) => {
+    let hasSettingError = false;
     setOpenSettings((current) => {
       const next = new Set(current);
       for (const group of STUDIO_SETTINGS_GROUPS) {
         if (STUDIO_SETTINGS_FIELDS[group].some((field) => errors[field])) {
           next.add(group);
+          hasSettingError = true;
         }
       }
       return next;
     });
+    if (hasSettingError) {
+      setInspectorOpen(true);
+    }
   };
 
   useEffect(() => {
@@ -1518,11 +1588,48 @@ function CreateViewComponent({
           selectedEnhancementPreset?.label ?? "Custom",
         )}${finalSize ? ` · ${finalSize.width} × ${finalSize.height}` : ""}`;
 
+  const dockModelChoices = activeWorkflow?.models && activeWorkflow.models.length > 0
+    ? activeWorkflow.models
+    : (options?.models ?? []);
+  const dockEffectiveModel = dockModelChoices.includes(values.model)
+    ? values.model
+    : (dockModelChoices[0] ?? values.model);
+  const dockModelOptions = useMemo(
+    () =>
+      options
+        ? dockModelChoices.map((name) => {
+            const meta = options.model_backends[name];
+            return {
+              value: name,
+              label: meta?.model_label ?? name,
+              hint: meta?.model_badge || undefined,
+              group: meta?.family_label,
+            };
+          })
+        : [],
+    [dockModelChoices, options],
+  );
+  const dockShowFraming = !(values.editMode && values.editUseSourceSize);
+
   return (
     <div className="view create-view">
       <h1 className="sr-only">{c("Studio")}</h1>
-      <StudioWorkbench formRef={formRef} onSubmit={handleSubmit}>
-        <section className="composer__canvas">
+      <StudioWorkbench
+        formRef={formRef}
+        onSubmit={handleSubmit}
+        inspectorOpen={inspectorOpen}
+      >
+        <section
+          className="composer__canvas"
+          data-empty={
+            feedEnabled &&
+            feedEmpty &&
+            !activeWorkflow?.edit_mode &&
+            activeWorkflow?.canvas !== "guidance-references"
+              ? "true"
+              : undefined
+          }
+        >
           <RecipeBar
             state={{
               workflows: studioWorkflows,
@@ -1581,6 +1688,27 @@ function CreateViewComponent({
             text={c}
           />
 
+          <CreationFeed
+            enabled={feedEnabled}
+            acceptedJobs={acceptedJobs}
+            status={status}
+            galleryUpdate={galleryUpdate}
+            onOpenQueue={onOpenQueue}
+            onOpenGallery={onOpenGallery}
+            onRemix={onRemix}
+            onOpenChatEdit={onOpenChatEdit}
+            onSendToWorkflow={onSendToWorkflow}
+            onEmptyChange={setFeedEmpty}
+            onPickStarter={(starter) => {
+              setField("prompt", starter);
+              window.requestAnimationFrame(() => {
+                formRef.current?.querySelector<HTMLTextAreaElement>("#prompt")?.focus();
+              });
+            }}
+            onNotify={onNotify}
+          />
+
+          <div className="composer__dock">
           {initialRemix && (
             <div className="composer__remix" role="status">
               <Sparkles size={17} aria-hidden="true" />
@@ -1695,6 +1823,7 @@ function CreateViewComponent({
             handlePromptPaste={handlePromptPaste}
             locale={locale}
             onQueueEachLineChange={onQueueEachLineChange}
+            onQuickSubmit={() => formRef.current?.requestSubmit()}
             options={options}
             promptError={promptError}
             promptQueue={promptQueue}
@@ -1771,40 +1900,61 @@ function CreateViewComponent({
             descriptionDialog={descriptionDialog}
             draft={draft}
             draftOnly={draftOnly}
+            inspectorOpen={inspectorOpen}
             locale={locale}
+            modelOptions={dockModelOptions}
+            modelValue={dockEffectiveModel}
+            onSelectModel={(model) => setField("model", model)}
+            onSelectSize={selectSize}
+            onToggleInspector={toggleInspector}
             promptQueue={promptQueue}
             promptQueueOverLimit={promptQueueOverLimit}
             queueEachLine={queueEachLine}
             repeatCount={repeatCount}
             setDescriptionDialog={setDescriptionDialog}
             setRepeatCount={setRepeatCount}
+            sizeOptions={dockShowFraming ? sizeChoices : []}
+            sizeValue={sizeKey(values.width, values.height)}
             structureUploadBusy={structureUploadBusy}
             styleReferenceUploadBusy={styleReferenceUploadBusy}
             submitting={submitting}
           />
+          </div>
         </section>
 
         <aside
+          id="composer-inspector"
           className="composer__rail"
           aria-label={c("Generation settings")}
+          aria-hidden={!inspectorOpen || undefined}
         >
           <div className="inspector-heading">
             <div>
               <h2>{c("Parameters")}</h2>
             </div>
-            <button
-              type="button"
-              className="advanced__toggle"
-              onClick={() =>
-                setOpenSettings(
-                  new Set(allVisibleSettingsOpen ? [] : visibleSettingsGroups),
-                )
-              }
-              aria-expanded={allVisibleSettingsOpen}
-              aria-controls="advanced-controls"
-            >
-              {c(allVisibleSettingsOpen ? "Collapse all" : "Expand all")}
-            </button>
+            <div className="inspector-heading__actions">
+              <button
+                type="button"
+                className="advanced__toggle"
+                onClick={() =>
+                  setOpenSettings(
+                    new Set(allVisibleSettingsOpen ? [] : visibleSettingsGroups),
+                  )
+                }
+                aria-expanded={allVisibleSettingsOpen}
+                aria-controls="advanced-controls"
+              >
+                {c(allVisibleSettingsOpen ? "Collapse all" : "Expand all")}
+              </button>
+              <button
+                type="button"
+                className="icon-button icon-button--quiet inspector-heading__close"
+                aria-label={c("Close")}
+                onClick={() => setInspectorOpen(false)}
+              >
+                <X size={16} aria-hidden="true" />
+              </button>
+            </div>
           </div>
           <div className="composer__rail-scroll">
             <div id="advanced-controls">
@@ -2008,6 +2158,13 @@ function CreateViewComponent({
           </div>
         </aside>
       </StudioWorkbench>
+      {inspectorOpen && (
+        <div
+          className="composer__rail-backdrop"
+          aria-hidden="true"
+          onClick={() => setInspectorOpen(false)}
+        />
+      )}
       <RecipeDialogs
         state={{
           editorOpen: recipeEditorOpen,
@@ -2066,13 +2223,26 @@ export const CreateView = memo(
   (previous, next) =>
     serviceWarningVisible(previous.status) ===
       serviceWarningVisible(next.status) &&
+    previous.status?.stage === next.status?.stage &&
+    previous.status?.eta_seconds === next.status?.eta_seconds &&
+    previous.status?.state === next.status?.state &&
     Boolean(previous.statusError) === Boolean(next.statusError) &&
+    previous.acceptedJobs === next.acceptedJobs &&
+    previous.galleryUpdate?.token === next.galleryUpdate?.token &&
+    previous.feedEnabled === next.feedEnabled &&
+    previous.queueOpen === next.queueOpen &&
+    previous.onCloseQueue === next.onCloseQueue &&
     previous.remix?.token === next.remix?.token &&
     previous.onRemixHandled === next.onRemixHandled &&
     previous.onDraftChange === next.onDraftChange &&
     previous.onDraftFlush === next.onDraftFlush &&
     previous.queueEachLine === next.queueEachLine &&
     previous.onQueueEachLineChange === next.onQueueEachLineChange &&
+    previous.onOpenQueue === next.onOpenQueue &&
+    previous.onOpenGallery === next.onOpenGallery &&
+    previous.onRemix === next.onRemix &&
+    previous.onOpenChatEdit === next.onOpenChatEdit &&
+    previous.onSendToWorkflow === next.onSendToWorkflow &&
     previous.onAccepted === next.onAccepted &&
     previous.onNotify === next.onNotify,
 );

@@ -1,6 +1,7 @@
-import { Layers, Wand2 } from "lucide-react";
+import { Info, Layers, Wand2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
+import { Tooltip } from "../components/Tooltip";
 import { TemplateEditorModal } from "../features/workflows/components/TemplateEditorModal";
 import { WorkflowRunMonitor } from "../features/workflows/components/WorkflowRunMonitor";
 import {
@@ -451,49 +452,55 @@ export function WorkflowsView({
 
   return (
     <div className="workflows-view">
+      <h1 className="sr-only">{t("Workflows")}</h1>
       <header className="workflows-view__header">
-        <div>
-          <h1 className="workflows-view__title">{t("Workflows")}</h1>
-          <p className="workflows-view__sub">
-            {t(
+          <div
+            className="workflows-view__tabs"
+            role="tablist"
+            aria-label={t("Workflows workspace")}
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === "wizard"}
+              className={`workflow-tab ${tab === "wizard" ? "is-active" : ""}`}
+              onClick={() => setTab("wizard")}
+            >
+              <Wand2 size={15} aria-hidden="true" />
+              <span>{t("Templates wizard")}</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === "runs"}
+              className={`workflow-tab ${tab === "runs" ? "is-active" : ""}`}
+              onClick={() => setTab("runs")}
+            >
+              <Layers size={15} aria-hidden="true" />
+              <span>{t("Batch runs")}</span>
+              {runs.length > 0 && (
+                <span
+                  className={`workflow-tab__count ${activeRunCount > 0 ? "is-live" : ""}`}
+                >
+                  {activeRunCount > 0 ? activeRunCount : runs.length}
+                </span>
+              )}
+            </button>
+          </div>
+          <Tooltip
+            label={t(
               "Guided photo editing templates and batch runs that reuse reference photos across multiple shots.",
             )}
-          </p>
-        </div>
-
-        <div
-          className="workflows-view__tabs"
-          role="tablist"
-          aria-label={t("Workflows workspace")}
-        >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "wizard"}
-            className={`workflow-tab ${tab === "wizard" ? "is-active" : ""}`}
-            onClick={() => setTab("wizard")}
+            placement="bottom"
           >
-            <Wand2 size={15} aria-hidden="true" />
-            <span>{t("Templates wizard")}</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "runs"}
-            className={`workflow-tab ${tab === "runs" ? "is-active" : ""}`}
-            onClick={() => setTab("runs")}
-          >
-            <Layers size={15} aria-hidden="true" />
-            <span>{t("Batch runs")}</span>
-            {runs.length > 0 && (
-              <span
-                className={`workflow-tab__count ${activeRunCount > 0 ? "is-live" : ""}`}
-              >
-                {activeRunCount > 0 ? activeRunCount : runs.length}
-              </span>
-            )}
-          </button>
-        </div>
+            <button
+              type="button"
+              className="field__info workflows-view__info"
+              aria-label={t("About Workflows")}
+            >
+              <Info size={14} aria-hidden="true" />
+            </button>
+          </Tooltip>
       </header>
 
       {catalogError !== null && tab === "wizard" && (
