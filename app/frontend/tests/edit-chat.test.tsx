@@ -559,4 +559,43 @@ describe("EditView conversational editing", () => {
       window.matchMedia = originalMatchMedia;
     }
   });
+
+  it.each([
+    [1180, "false"],
+    [1181, "true"],
+  ])("docks the sessions sidebar only wider than the overlay breakpoint (%ipx)", async (
+    viewportWidth, expected,
+  ) => {
+    const initial = makeSession();
+    vi.spyOn(api, "defaults").mockResolvedValue(makeDefaults());
+    vi.spyOn(api, "workflowTemplates").mockRejectedValue(new Error("optional"));
+    vi.spyOn(api, "editSessions").mockResolvedValue({ sessions: [initial] });
+    vi.spyOn(api, "editSession").mockResolvedValue({ session: initial });
+    // The CSS overlays the sidebar at (max-width: 1180px), 1180 included.
+    vi.stubGlobal("innerWidth", viewportWidth);
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query === "(max-width: 1180px)" && viewportWidth <= 1180,
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    const harness = render(
+      <EditView
+        jobsVersion={0}
+        launch={null}
+        onLaunchHandled={() => {}}
+        onOpenGallery={() => {}}
+        onNotify={() => {}}
+      />,
+    );
+    await harness.act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(
+      harness.container.querySelector<HTMLElement>(".edit-view")?.dataset.sidebarOpen,
+    ).toBe(expected);
+    harness.unmount();
+    vi.unstubAllGlobals();
+  });
 });

@@ -48,6 +48,9 @@ export function useSelectedRecords<T extends { id: string }>({
   const [active, setActive] = useState<T | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const listVersion = useRef(0);
+  // Local changes also bump listVersion; this counts only loads, so the
+  // newest load (and only it) clears the loading flag.
+  const latestLoad = useRef(0);
   const detailRequest = useRef(0);
   const fetchers = useRef({ list, detail });
   fetchers.current = { list, detail };
@@ -67,6 +70,7 @@ export function useSelectedRecords<T extends { id: string }>({
 
   const loadList = useCallback(async (signal?: AbortSignal) => {
     const version = ++listVersion.current;
+    const load = ++latestLoad.current;
     setLoading(true);
     try {
       const next = await fetchers.current.list(signal);
@@ -78,7 +82,8 @@ export function useSelectedRecords<T extends { id: string }>({
     } catch {
       // Keep the list on transient errors.
     } finally {
-      if (!signal?.aborted) setLoading(false);
+      // A superseded load leaves the flag to the newer one still in flight.
+      if (!signal?.aborted && load === latestLoad.current) setLoading(false);
     }
   }, [select]);
 

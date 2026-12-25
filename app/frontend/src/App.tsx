@@ -126,6 +126,7 @@ export default function App() {
   const [jobsVersion, setJobsVersion] = useState(0);
   const [workflowsVersion, setWorkflowsVersion] = useState(0);
   const [editSessionsVersion, setEditSessionsVersion] = useState(0);
+  const [comparisonsVersion, setComparisonsVersion] = useState(0);
   const [queueOpen, setQueueOpen] = useState(false);
   const [queueEachPromptLine, setQueueEachPromptLine] = useState(false);
   const [galleryUpdate, setGalleryUpdate] = useState<GalleryUpdate>({
@@ -373,6 +374,9 @@ export default function App() {
         setJobsVersion((version) => version + 1);
         setWorkflowsVersion((version) => version + 1);
         setEditSessionsVersion((version) => version + 1);
+        if (event.comparison_ids?.length) {
+          setComparisonsVersion((version) => version + 1);
+        }
         for (const runId of event.comparison_ids ?? []) {
           refreshComparisonNotification(runId);
         }
@@ -383,6 +387,7 @@ export default function App() {
           setAcceptedJobs((current) => current.filter((item) => item.id !== job.id));
           const runId = ownerId(job, "comparisons");
           if (runId) {
+            setComparisonsVersion((version) => version + 1);
             refreshComparisonNotification(runId);
           }
           const wfRunId = ownerId(job, "workflows");
@@ -401,6 +406,7 @@ export default function App() {
       setAcceptedJobs((current) => rememberJob(current, job));
       const runId = ownerId(job, "comparisons");
       if (runId) {
+        setComparisonsVersion((version) => version + 1);
         refreshComparisonNotification(runId);
         return;
       }
@@ -739,6 +745,7 @@ export default function App() {
           )}
           {view === "compare" && (
             <CompareView
+              jobsVersion={comparisonsVersion}
               onNotify={notify}
               focus={comparisonFocus.request}
               onFocusHandled={handleComparisonFocusHandled}

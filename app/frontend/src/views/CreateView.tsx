@@ -114,6 +114,7 @@ import type {
 } from "../types/api";
 import type { StudioStatus } from "../features/studio/domain/studioStatus";
 import { UpscaleSettings } from "../features/studio/components/UpscaleSettings";
+import { useSidePanel } from "../hooks/useSidePanel";
 import { StyleLoraSettings } from "../features/studio/components/StyleLoraSettings";
 import { PromptField } from "../features/studio/components/PromptField";
 import { CreationFeed } from "../features/studio/components/CreationFeed";
@@ -261,52 +262,25 @@ function CreateViewComponent({
   const [showAllParamTabs, setShowAllParamTabs] = useState<boolean>(
     () => Boolean(initialRemix),
   );
-  const [inspectorOpen, setInspectorOpen] = useState<boolean>(
-    () =>
-      Boolean(initialRemix) ||
-      (typeof window !== "undefined" && window.innerWidth > 1180),
-  );
+  // At most one right-side panel is open: opening the inspector closes the
+  // queue and the queue closes the inspector. Narrow, it overlays the page
+  // and Escape closes it.
+  const inspector = useSidePanel({
+    initialOpen: initialRemix ? true : undefined,
+    queueOpen,
+    onCloseQueue,
+    closeOnEscape: true,
+  });
+  const { open: inspectorOpen, setOpen: setInspectorOpen, toggle: togglePanel } =
+    inspector;
   const [feedOpen, setFeedOpen] = useState<boolean>(true);
   const [promptExpanded, setPromptExpanded] = useState<boolean>(false);
   const [feedEmpty, setFeedEmpty] = useState(false);
 
-  // Rule C: at most one right-side drawer is open at a time.
-  useEffect(() => {
-    if (queueOpen) {
-      setInspectorOpen(false);
-    }
-  }, [queueOpen]);
-
-  // Close the narrow-viewport overlay inspector on Escape when no higher overlay is open.
-  useEffect(() => {
-    if (!inspectorOpen) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      if (window.innerWidth > 1180) return;
-      if (
-        document.querySelector(
-          '.modal-layer, .drawer-layer, .image-detail, [role="listbox"]',
-        )
-      ) {
-        return;
-      }
-      event.preventDefault();
-      setInspectorOpen(false);
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [inspectorOpen]);
-
   const toggleInspector = useCallback(() => {
     setPromptExpanded(false);
-    setInspectorOpen((open) => {
-      const next = !open;
-      if (next) {
-        onCloseQueue?.();
-      }
-      return next;
-    });
-  }, [onCloseQueue]);
+    togglePanel();
+  }, [togglePanel]);
 
   const selectParamTab = useCallback((tab: ParameterTabId) => {
     setActiveParamTab(tab);

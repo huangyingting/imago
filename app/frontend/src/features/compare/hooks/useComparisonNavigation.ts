@@ -8,7 +8,10 @@ import {
   useCallback,
   useEffect,
   useRef,
+  useState,
 } from "react";
+import { useCoalescedRefresh } from "../../../hooks/useCoalescedRefresh";
+import { useJobRefresh } from "../../../hooks/useJobRefresh";
 import { api, errorMessage } from "../../../lib/api";
 import { isEditableTarget } from "../../../lib/keyboard";
 import type {
@@ -29,6 +32,8 @@ export interface UseComparisonNavigationInputs {
   /** The comparison being planned. */
   planner: ComparisonPlanner;
   closeSidebar: (restoreFocus?: boolean) => void;
+  /** Bumps on every job event of a comparison run (from the event stream). */
+  comparisonsVersion: number;
   detailRefreshVersion: number;
   focus: ComparisonFocus | null | undefined;
   locale: Locale;
@@ -64,6 +69,7 @@ export interface UseComparisonNavigationInputs {
 export function useComparisonNavigation({
   planner,
   closeSidebar,
+  comparisonsVersion,
   detailRefreshVersion,
   focus,
   locale,
@@ -277,112 +283,98 @@ export function useComparisonNavigation({
     );
   }, [maxSuiteSeedBatches]);
 
+  // The selected run reloads on each of its job events, with a backup poll
+  // while it is active (or its last load failed).
+  const [runActive, setRunActive] = useState(false);
+  const runRequestRef = useRef<{ runId: string; controller: AbortController } | null>(null);
+  const loadRun = useCoalescedRefresh(async (runId: string) => {
+    const request = runRequestRef.current;
+    if (!request || request.runId !== runId || request.controller.signal.aborted) return;
+    const { controller } = request;
+    try {
+      const response = await api.comparison(runId, controller.signal);
+      if (controller.signal.aborted) return;
+      const detailedRun = response.run;
+      setRun((current) => {
+        const heldReview = (
+          reviewRef.current?.run_id === detailedRun.id
+          && reviewRef.current.revision
+            > (detailedRun.review?.revision ?? -1)
+        )
+          ? reviewRef.current
+          : null;
+        const heldSummary = (
+          current?.id === detailedRun.id
+          && (current.review_summary?.revision ?? -1)
+            > (detailedRun.review_summary?.revision ?? -1)
+        )
+          ? current.review_summary
+          : null;
+        return heldReview || heldSummary
+          ? {
+              ...detailedRun,
+              review: heldReview ?? detailedRun.review,
+              review_summary: heldSummary ?? detailedRun.review_summary,
+            }
+          : detailedRun;
+      });
+      setLoadError(null);
+      setRuns((current) => {
+        let summary = runSummary(detailedRun);
+        const retained = current.find((item) => item.id === summary.id);
+        if (
+          retained?.review_summary
+          && retained.review_summary.revision
+            > (summary.review_summary?.revision ?? -1)
+        ) {
+          summary = {
+            ...summary,
+            review_summary: retained.review_summary,
+          };
+        }
+        return current.some((item) => item.id === summary.id)
+          ? current.map((item) =>
+              item.id === summary.id ? summary : item
+            )
+          : [summary, ...current];
+      });
+      setRunActive(
+        detailedRun.progress.state === "queued"
+        || detailedRun.progress.state === "running",
+      );
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      setLoadError(errorMessage(error, localeRef.current));
+      setRunActive(true);
+    }
+  });
+
   useEffect(() => {
     if (!selectedRunId) {
+      runRequestRef.current = null;
       setRun(null);
+      setRunActive(false);
       return;
     }
     setRun((current) =>
       current?.id === selectedRunId ? current : null
     );
-    let timer: number | undefined;
-    let stopped = false;
-    let active = false;
-    let inFlight = false;
-    let controller = new AbortController();
-    const refresh = async () => {
-      inFlight = true;
-      try {
-        const response = await api.comparison(
-          selectedRunId,
-          controller.signal,
-        );
-        if (stopped) return;
-        const detailedRun = response.run;
-        setRun((current) => {
-          const heldReview = (
-            reviewRef.current?.run_id === detailedRun.id
-            && reviewRef.current.revision
-              > (detailedRun.review?.revision ?? -1)
-          )
-            ? reviewRef.current
-            : null;
-          const heldSummary = (
-            current?.id === detailedRun.id
-            && (current.review_summary?.revision ?? -1)
-              > (detailedRun.review_summary?.revision ?? -1)
-          )
-            ? current.review_summary
-            : null;
-          return heldReview || heldSummary
-            ? {
-                ...detailedRun,
-                review: heldReview ?? detailedRun.review,
-                review_summary: heldSummary ?? detailedRun.review_summary,
-              }
-            : detailedRun;
-        });
-        setLoadError(null);
-        setRuns((current) => {
-          let summary = runSummary(detailedRun);
-          const retained = current.find((item) => item.id === summary.id);
-          if (
-            retained?.review_summary
-            && retained.review_summary.revision
-              > (summary.review_summary?.revision ?? -1)
-          ) {
-            summary = {
-              ...summary,
-              review_summary: retained.review_summary,
-            };
-          }
-          return current.some((item) => item.id === summary.id)
-            ? current.map((item) =>
-                item.id === summary.id ? summary : item
-              )
-            : [summary, ...current];
-        });
-        active = detailedRun.progress.state === "queued" || detailedRun.progress.state === "running";
-      } catch (error) {
-        if (controller.signal.aborted || stopped) return;
-        setLoadError(errorMessage(error, localeRef.current));
-        active = true;
-      } finally {
-        inFlight = false;
-      }
-      schedule();
-    };
-    // Poll an active run (or retry a failed load) only while the page is visible.
-    const schedule = () => {
-      if (timer !== undefined) window.clearTimeout(timer);
-      timer = undefined;
-      if (stopped || !active || document.hidden) return;
-      timer = window.setTimeout(() => {
-        timer = undefined;
-        controller = new AbortController();
-        void refresh();
-      }, ACTIVE_POLL_MS);
-    };
-    // Back on the page, an active run reloads at once.
-    const handleVisibility = () => {
-      if (document.hidden || !active || inFlight) {
-        schedule();
-        return;
-      }
-      if (timer !== undefined) window.clearTimeout(timer);
-      timer = undefined;
-      controller = new AbortController();
-      void refresh();
-    };
-    void refresh();
-    document.addEventListener("visibilitychange", handleVisibility);
+    const request = { runId: selectedRunId, controller: new AbortController() };
+    runRequestRef.current = request;
+    loadRun(selectedRunId);
     return () => {
-      stopped = true;
-      controller.abort();
-      if (timer !== undefined) window.clearTimeout(timer);
-      document.removeEventListener("visibilitychange", handleVisibility);
+      request.controller.abort();
+      if (runRequestRef.current === request) runRequestRef.current = null;
     };
-  }, [detailRefreshVersion, selectedRunId]);
+  }, [detailRefreshVersion, loadRun, selectedRunId]);
+
+  useJobRefresh(
+    () => {
+      const request = runRequestRef.current;
+      if (request) loadRun(request.runId);
+    },
+    { jobsVersion: comparisonsVersion, active: runActive, intervalMs: ACTIVE_POLL_MS },
+  );
 
   return {
     handleSidebarKeyDown,

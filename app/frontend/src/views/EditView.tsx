@@ -45,6 +45,7 @@ import {
   referenceThumbnailUrl,
 } from "../features/workflows/domain";
 import { useSelectedRecords } from "../hooks/useSelectedRecords";
+import { useSidePanel } from "../hooks/useSidePanel";
 import { isActiveState } from "../lib/jobs";
 import { EditResolutionOptions } from "../components/EditResolutionOptions";
 import { asImageBlob } from "../lib/images";
@@ -167,9 +168,6 @@ export function EditView({
   const referenceResolution = chosenResolution ?? editResolution?.default ?? null;
   const [toggles, setToggles] = useState<Record<string, boolean>>({});
   const [showSettings, setShowSettings] = useState(false);
-  const [sidebarOpen, setSidebarOpen] = useState(() =>
-    typeof window === "undefined" ? true : window.innerWidth >= 1180,
-  );
   const [sidebarTouched, setSidebarTouched] = useState(false);
   const [promotePreset, setPromotePreset] = useState("default");
 
@@ -534,33 +532,20 @@ export function EditView({
   };
 
   const showingEmptyCreator = creatingNew || !activeSession;
+  // Docked beside the page when wide, an overlay closed by Escape when
+  // narrow; until the reader toggles it, it stays hidden with no sessions.
+  const sidebar = useSidePanel({
+    closeOnEscape: true,
+    available: sidebarTouched || sessions.length > 0,
+  });
+  const { open: sidebarOpen, setOpen: setSidebarOpen } = sidebar;
   const effectiveSidebarOpen = sidebarTouched
     ? sidebarOpen
     : sessions.length > 0 && sidebarOpen;
   const toggleSidebar = () => {
     setSidebarTouched(true);
-    setSidebarOpen((open) => (sidebarTouched ? !open : !effectiveSidebarOpen));
+    setSidebarOpen(!effectiveSidebarOpen);
   };
-
-  useEffect(() => {
-    if (!effectiveSidebarOpen) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      if (window.innerWidth > 1180) return;
-      if (
-        document.querySelector(
-          '.modal-layer, .drawer-layer, .image-detail, [role="listbox"]',
-        )
-      ) {
-        return;
-      }
-      event.preventDefault();
-      setSidebarTouched(true);
-      setSidebarOpen(false);
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [effectiveSidebarOpen]);
   const editTipsSummary = [
     editResolution
       ? t("Fast base-resolution turns ({low}–{high}px)", {

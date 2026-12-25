@@ -4,6 +4,11 @@ import { useEffect, useRef } from "react";
 let locks = 0;
 const dialogStack: symbol[] = [];
 
+/** True while any dialog (modal, drawer, image viewer) is open. */
+export function dialogOpen(): boolean {
+  return dialogStack.length > 0;
+}
+
 const FOCUSABLE_SELECTOR =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 

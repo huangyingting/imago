@@ -40,20 +40,9 @@ function parseHash(): { view: ViewId | null; params: RouteParams } {
   return { view, params };
 }
 
-export function formatRouteHash(
-  view: ViewId,
-  params?: RouteParamPatch | null,
-): string {
-  if (!params) {
-    return `#${view}`;
-  }
-  const search = new URLSearchParams();
-  for (const [key, value] of Object.entries(params)) {
-    if (value !== null && value !== undefined && value.trim() !== "") {
-      search.set(key, value.trim());
-    }
-  }
-  const qs = search.toString();
+/** The hash for a view and its already-cleaned params. */
+function formatRouteHash(view: ViewId, params: RouteParams): string {
+  const qs = new URLSearchParams(params).toString();
   return qs ? `#${view}?${qs}` : `#${view}`;
 }
 
@@ -142,6 +131,12 @@ export function useViewNavigation() {
     const handleLocationChange = () => {
       const parsed = parseHash();
       if (parsed.view) {
+        const current = locationRef.current;
+        // Back/Forward fires both popstate and hashchange; the second one
+        // finds the location already applied.
+        if (parsed.view === current.view && paramsEqual(parsed.params, current.params)) {
+          return;
+        }
         const updated: RouteLocation = {
           view: parsed.view,
           params: parsed.params,

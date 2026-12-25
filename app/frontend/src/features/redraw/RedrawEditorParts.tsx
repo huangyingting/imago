@@ -126,70 +126,58 @@ export function RedrawToolbars({ editor }: { editor: RedrawEditorState }) {
       </div>
 
       <div className="redraw-editor__draw-bar">
-        <div
-          className="segmented segmented--tight redraw-editor__tools"
-          role="group"
-          aria-label={t("Mask tools")}
-        >
-          <button
-            type="button"
-            className={`segmented__option ${tool === "smart" ? "is-active" : ""}`}
-            aria-pressed={tool === "smart"}
-            disabled={capabilities?.segmenter_available === false}
-            onClick={() => {
-              setTool("smart");
-              setStageMode("edit");
-            }}
-          >
-            <MousePointerClick size={13} aria-hidden="true" />
-            <span>{t("Smart click")}</span>
-          </button>
-          <button
-            type="button"
-            className={`segmented__option ${tool === "brush" ? "is-active" : ""}`}
-            aria-pressed={tool === "brush"}
-            onClick={() => {
-              setTool("brush");
-              setStageMode("edit");
-            }}
-          >
-            <Brush size={13} aria-hidden="true" />
-            <span>{t("Brush")}</span>
-          </button>
-          <button
-            type="button"
-            className={`segmented__option ${tool === "eraser" ? "is-active" : ""}`}
-            aria-pressed={tool === "eraser"}
-            onClick={() => {
-              setTool("eraser");
-              setStageMode("edit");
-            }}
-          >
-            <Eraser size={13} aria-hidden="true" />
-            <span>{t("Eraser")}</span>
-          </button>
-        </div>
+        <SegmentedControl
+          className="segmented--tight redraw-editor__tools"
+          ariaLabel={t("Mask tools")}
+          value={tool}
+          onChange={(next) => {
+            setTool(next);
+            setStageMode("edit");
+          }}
+          options={[
+            {
+              id: "smart",
+              disabled: capabilities?.segmenter_available === false,
+              label: (
+                <>
+                  <MousePointerClick size={13} aria-hidden="true" />
+                  <span>{t("Smart click")}</span>
+                </>
+              ),
+            },
+            {
+              id: "brush",
+              label: (
+                <>
+                  <Brush size={13} aria-hidden="true" />
+                  <span>{t("Brush")}</span>
+                </>
+              ),
+            },
+            {
+              id: "eraser",
+              label: (
+                <>
+                  <Eraser size={13} aria-hidden="true" />
+                  <span>{t("Eraser")}</span>
+                </>
+              ),
+            },
+          ]}
+        />
 
         {tool === "smart" ? (
           <div className="redraw-editor__smart-opts">
-            <div className="segmented segmented--tight">
-              <button
-                type="button"
-                className={`segmented__option ${smartPolarity === 1 ? "is-active" : ""}`}
-                aria-pressed={smartPolarity === 1}
-                onClick={() => setSmartPolarity(1)}
-              >
-                {t("+ Include")}
-              </button>
-              <button
-                type="button"
-                className={`segmented__option ${smartPolarity === 0 ? "is-active" : ""}`}
-                aria-pressed={smartPolarity === 0}
-                onClick={() => setSmartPolarity(0)}
-              >
-                {t("− Exclude")}
-              </button>
-            </div>
+            <SegmentedControl
+              className="segmented--tight"
+              ariaLabel={t("Smart click")}
+              value={smartPolarity}
+              onChange={setSmartPolarity}
+              options={[
+                { id: 1, label: t("+ Include") },
+                { id: 0, label: t("− Exclude") },
+              ]}
+            />
             {smartPoints.length > 0 && (
               <button
                 type="button"

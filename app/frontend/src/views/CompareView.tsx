@@ -48,6 +48,7 @@ import {
 } from "../features/compare/domain";
 import { useDismissiblePopover } from "../hooks/useDismissiblePopover";
 import type { NotificationInput } from "../hooks/useNotifications";
+import { useSidePanel } from "../hooks/useSidePanel";
 import { useI18n } from "../i18n";
 import { api, errorMessage } from "../lib/api";
 import { fileName } from "../lib/format";
@@ -80,6 +81,8 @@ export type { ComparisonFocus };
 
 interface CompareViewProps {
   onNotify: (input: NotificationInput) => void;
+  /** Bumps on every job event of a comparison run. */
+  jobsVersion?: number;
   focus?: ComparisonFocus | null;
   onFocusHandled?: (token: number) => void;
   onSelectedRunChange?: (runId: string | null) => void;
@@ -88,6 +91,7 @@ interface CompareViewProps {
 }
 function CompareViewComponent({
   onNotify,
+  jobsVersion = 0,
   focus,
   onFocusHandled,
   onSelectedRunChange,
@@ -115,13 +119,8 @@ function CompareViewComponent({
   const [submitting, setSubmitting] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
-  const [sidebarOpen, setSidebarOpen] = useState(true);
-
-  useEffect(() => {
-    if (queueOpen) {
-      setSidebarOpen(false);
-    }
-  }, [queueOpen]);
+  const sidebar = useSidePanel({ initialOpen: true, queueOpen, onCloseQueue });
+  const { open: sidebarOpen, setOpen: setSidebarOpen } = sidebar;
   const [sidebarTab, setSidebarTab] = useState<"new" | "recent">("new");
   const [selectedResult, setSelectedResult] =
     useState<SelectedComparisonResult | null>(null);
@@ -206,6 +205,7 @@ function CompareViewComponent({
   } = useComparisonNavigation({
     planner,
     closeSidebar,
+    comparisonsVersion: jobsVersion,
     detailRefreshVersion,
     focus,
     locale,
@@ -769,13 +769,7 @@ function CompareViewComponent({
             }
             aria-expanded={sidebarOpen}
             aria-controls="comparison-sidebar"
-            onClick={() =>
-              setSidebarOpen((current) => {
-                const next = !current;
-                if (next) onCloseQueue?.();
-                return next;
-              })
-            }
+            onClick={sidebar.toggle}
           >
             {sidebarOpen ? (
               <PanelRightClose size={17} aria-hidden="true" />

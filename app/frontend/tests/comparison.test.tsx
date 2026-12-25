@@ -3497,6 +3497,37 @@ describe("CompareView", () => {
     }
   }, 10_000);
 
+  it("reloads the selected run on its job events", async () => {
+    vi.spyOn(api, "comparisons").mockResolvedValue({
+      options,
+      runs: [{ ...run, case_count: 1, job_count: 2 }],
+    });
+    vi.spyOn(api, "previewComparison").mockResolvedValue({ preview });
+    const detail = vi.spyOn(api, "comparison").mockResolvedValue({ run });
+    let bump = () => {};
+    function EventsProbe() {
+      const [version, setVersion] = useState(0);
+      bump = () => setVersion((current) => current + 1);
+      return <CompareView onNotify={vi.fn()} jobsVersion={version} />;
+    }
+    const harness = render(<EventsProbe />);
+    await harness.act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+      await new Promise((resolve) => window.setTimeout(resolve, 120));
+    });
+    const loaded = detail.mock.calls.length;
+    expect(loaded).toBeGreaterThan(0);
+
+    await harness.act(async () => {
+      bump();
+      await Promise.resolve();
+    });
+    expect(detail).toHaveBeenCalledTimes(loaded + 1);
+    expect(detail.mock.calls.at(-1)?.[0]).toBe(run.id);
+    harness.unmount();
+  });
+
   it("keeps blind A/B roles stable while navigating between cases", async () => {
     const blindRun: ComparisonRun = {
       ...run,
