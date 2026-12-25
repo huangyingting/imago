@@ -24,7 +24,7 @@ import os
 import threading
 import time
 import weakref
-from collections.abc import Callable, Hashable
+from collections.abc import Callable, Hashable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Generic, TypeVar
@@ -431,6 +431,29 @@ class ComponentRuntime:
         """``compute()``, remembered in ``cache`` under ``key`` when its inputs
         have one (uploaded references do; ad-hoc tensors, ``None``, do not)."""
         return compute() if key is None else cache.get_or_compute(key, compute)
+
+    def encode_references(
+        self,
+        images: Sequence[torch.Tensor],
+        keys: Sequence[Hashable] | None,
+        encode: Callable[[torch.Tensor], Any],
+        *,
+        tag: Hashable = (),
+    ) -> list[Any]:
+        """Each image encoded by ``encode``, remembered one by one in
+        :meth:`reference_cache` under ``(tag, key, image shape)``: a reference
+        an earlier render encoded is not encoded again, whatever it is
+        combined with. Images without content ``keys`` (generated ones) are
+        encoded every time."""
+        if keys is None:
+            return [encode(image) for image in images]
+        if len(keys) != len(images):
+            raise ValueError("reference keys must match the reference images")
+        cache = self.reference_cache()
+        return [
+            cache.get_or_compute((tag, key, tuple(image.shape)), lambda image=image: encode(image))
+            for image, key in zip(images, keys)
+        ]
 
     def prompt_cache(self, name: str = "prompts") -> LruCache:
         """Encoded prompts, by whatever key the runtime encodes them under:

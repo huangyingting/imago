@@ -259,8 +259,12 @@ def _run_controlled_target(
     clean_reference_longest_side: int,
     progress: Callable[[str], None],
     degrid: bool = True,
+    source_key: str | None = None,
 ) -> tuple[Tensor, Tensor]:
-    """Generate one target from a normalized source image and depth control."""
+    """Generate one target from a normalized source image and depth control.
+    An uploaded ``source`` has a content key, so its grounding and clean
+    latent are remembered across renders; a generated one has none."""
+    source_keys = (source_key,) if source_key is not None else None
     progress("estimating reference depth")
     depth = estimate_depth(source, depth_model, pipe.device)
 
@@ -270,6 +274,7 @@ def _run_controlled_target(
         [source],
         grounding_px,
         grounding_system_prompt,
+        reference_keys=source_keys,
     )
 
     # The isolated runtime's DiT carries the strategy's depth control.
@@ -296,6 +301,7 @@ def _run_controlled_target(
             [source],
             reference_width,
             reference_height,
+            reference_keys=source_keys,
         )
         prepared_edit = edit.prepare_edit(
             model,
@@ -419,6 +425,7 @@ def run_from_image(
     pipe: Krea2Pipeline,
     *,
     source: Tensor,
+    source_key: str | None,
     prompt: str,
     width: int,
     height: int,
@@ -454,6 +461,7 @@ def run_from_image(
         clean_reference_longest_side=clean_reference_longest_side,
         progress=lambda message: progress(f"[structure control] {message}"),
         degrid=degrid,
+        source_key=source_key,
     )
     return StructureControlResult(
         image=image,

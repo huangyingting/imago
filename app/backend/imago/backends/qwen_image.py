@@ -33,7 +33,7 @@ from ..degrid import suppress_vae_nyquist_grid
 from ..vae_decode import decode_items
 from ..components import COMPONENTS, Component, ComponentCache, ComponentRuntime, model_part
 from .component_backend import ComponentBackend, RuntimeSession
-from .base import RefineSettings, RenderRequest, StageTimer, progress_label
+from .base import RefineSettings, RenderRequest, StageTimer
 from .refine_tiling import refine_by_sampling
 from .configuration import RuntimeEnvironment, bundle_assets, runtime_settings, settings_options
 from .qwen_image_contract import DENOISE_PROGRAM_ID, DESCRIPTOR
@@ -374,29 +374,24 @@ class QwenImageRuntime(ComponentRuntime):
         prompt: str,
         vlm_images: Sequence[Tensor] = (),
         *,
-        reference_keys: tuple[str, ...] | None = None,
-    ) -> tuple[Tensor, list[int]]:
-        prompts = self.prompt_cache()
-        # Reference images are remembered by content (``reference_keys``) and
-        # the size they were encoded at; ad-hoc images are not remembered.
-        if not vlm_images:
-            key: Hashable | None = prompt
-        elif reference_keys is not None:
-            key = (prompt, tuple(reference_keys), tuple(tuple(image.shape) for image in vlm_images))
-        else:
-            key = None
-        cached = prompts.get(key) if key is not None else None
-        if cached is not None:
-            return cached[0], list(cached[1])
-        cond, slots = encode_text(
-            self.text_encoder,
-            prompt,
-            vlm_images,
-            reference_keys=reference_keys,
+        reference_keys: Sequence[str] = (),
+    ) -> tuple[Tensor, tuple[int, ...]]:
+        """``prompt``'s conditioning and its image slots, remembered by the
+        prompt, the references' content keys and the size they were encoded at."""
+        if len(reference_keys) != len(vlm_images):
+            raise ValueError("reference keys must match the reference images")
+        key: Hashable = (
+            (prompt, tuple(reference_keys), tuple(tuple(image.shape) for image in vlm_images)) if vlm_images
+            else prompt
         )
-        if key is not None:
-            prompts.put(key, (cond, list(slots)))
-        return cond, slots
+
+        def encode() -> tuple[Tensor, tuple[int, ...]]:
+            cond, slots = encode_text(
+                self.text_encoder, prompt, vlm_images, reference_keys=tuple(reference_keys) if vlm_images else None,
+            )
+            return cond, tuple(slots)
+
+        return self.prompt_cache().get_or_compute(key, encode)
 
     @torch.no_grad()
     def sample_latent(
@@ -506,34 +501,26 @@ class QwenImageBackend(ComponentBackend):
         ref_latents: list[Tensor] = []
         width, height = request.width, request.height
         if raw_refs:
-            say(progress_label(1, f"preparing {len(raw_refs)} reference image{'s' if len(raw_refs) != 1 else ''} ({self.descriptor.display_name})"))
-            with stage("edit_source_encode"):
-                resolution = inputs.reference_resolution
-                keys = request.reference_keys or (None,) * len(raw_refs)
-                for index, (ref, key) in enumerate(zip(raw_refs, keys)):
-                    vlm_rgb, vae_rgba = prepare_reference_image(ref, resolution=resolution)
-                    if index == 0 and inputs.reference_source_size:
-                        height, width = int(vae_rgba.shape[1]), int(vae_rgba.shape[2])
-                    vlm_images.append(vlm_rgb)
-                    # A Chat Edit conversation encodes the same source every turn.
-                    ref_latents.append(runtime.remembered(
-                        runtime.reference_cache(), (key, tuple(vae_rgba.shape)) if key else None,
-                        lambda image=vae_rgba: runtime.encode_vae(image),
-                    ))
+            with self.encoding_references(stage, say, len(raw_refs)):
+                prepared = [
+                    prepare_reference_image(ref, resolution=inputs.reference_resolution) for ref in raw_refs
+                ]
+                vlm_images = [vlm_rgb for vlm_rgb, _ in prepared]
+                if inputs.reference_source_size:
+                    height, width = int(prepared[0][1].shape[1]), int(prepared[0][1].shape[2])
+                # A Chat Edit conversation encodes the same source every turn.
+                ref_latents = runtime.encode_references(
+                    [vae_rgba for _, vae_rgba in prepared], request.reference_keys, runtime.encode_vae,
+                )
 
+        reference_keys = request.reference_keys if vlm_images else ()
         with self.encoding_prompt(stage, say):
-            pos, pos_slots = runtime.encode_conditioning(
-                prompt,
-                vlm_images,
-                reference_keys=request.reference_keys if vlm_images else None,
-            )
+            pos, pos_slots = runtime.encode_conditioning(prompt, vlm_images, reference_keys=reference_keys)
             neg: Tensor | None = None
-            neg_slots: list[int] = []
+            neg_slots: tuple[int, ...] = ()
             if request.uses_negative:
                 neg, neg_slots = runtime.encode_conditioning(
-                    inputs.negative_prompt or "",
-                    vlm_images,
-                    reference_keys=request.reference_keys if vlm_images else None,
+                    inputs.negative_prompt or "", vlm_images, reference_keys=reference_keys,
                 )
 
         preserve_alpha = bool((mode is not None and mode.alpha_output) or prompt_requests_alpha(prompt))
@@ -544,8 +531,8 @@ class QwenImageBackend(ComponentBackend):
             sample_args={
                 "negative": neg,
                 "ref_latents": tuple(ref_latents),
-                "image_slots": tuple(pos_slots),
-                "negative_image_slots": tuple(neg_slots),
+                "image_slots": pos_slots,
+                "negative_image_slots": neg_slots,
                 "width": width,
                 "height": height,
                 "steps": denoise.steps,

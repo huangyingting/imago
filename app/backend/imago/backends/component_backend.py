@@ -97,6 +97,14 @@ class ComponentBackend:
         with stage("text_encode"):
             yield
 
+    @contextmanager
+    def encoding_references(self, stage: StageTimer, say: Callable[[str], None], count: int) -> Iterator[None]:
+        """Announce and time the encoding of a render's ``count`` reference images."""
+        plural = "s" if count != 1 else ""
+        say(progress_label(1, f"encoding {count} reference image{plural} ({self.descriptor.display_name})"))
+        with stage("edit_source_encode"):
+            yield
+
     def new_runtime(self, models: Hashable) -> Any:
         return self.runtime_class(models, self.components)
 

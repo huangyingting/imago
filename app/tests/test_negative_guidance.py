@@ -249,19 +249,9 @@ def test_workflow_routes_grounded_weighted_negative(monkeypatch):
         dit = object()
 
         @staticmethod
-        def encode_grounded(prompt, references, *_args, **_kwargs):
-            calls.append(("positive", prompt, len(references)))
-            return torch.zeros(1, 3, 8)
-
-        @staticmethod
-        def encode_grounded_weighted(
-            prompt,
-            references,
-            *_args,
-            **_kwargs,
-        ):
-            calls.append(("negative", prompt, len(references)))
-            return negative_cond
+        def encode_grounded(prompt, references, *_args, weighted=False, **_kwargs):
+            calls.append(("negative" if weighted else "positive", prompt, len(references)))
+            return negative_cond if weighted else torch.zeros(1, 3, 8)
 
         @staticmethod
         def prepare_edit_sources(*_args, **_kwargs):

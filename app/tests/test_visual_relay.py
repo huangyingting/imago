@@ -242,6 +242,8 @@ def test_workflow_uses_uploaded_image_directly_for_structure_control(
     )
 
     assert observed["source"] is source
+    # The upload's content key lets its grounding and clean latent be remembered.
+    assert observed["source_key"] == "source-hash"
     assert observed["prompt"] == cfg.prompt
     assert observed["models"].depth_control == ("/models/controlnet.safetensors", 0.8)
     assert observed["models"].runtime_loras == (

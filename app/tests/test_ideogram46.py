@@ -25,7 +25,6 @@ from imago.backends.ideogram46 import (
     edit_canvas_dimensions,
     encode_text,
     format_prompt_style,
-    prompt_text,
 )
 from imago.backends.ideogram46_contract import (
     DEFAULT_IDEOGRAM46_NEGATIVE_PROMPT,
@@ -53,6 +52,7 @@ from imago.models.ideogram46 import (
     schedule_sigmas,
     unpatch_and_denormalize_latent,
 )
+from imago.models.qwen_chat import chat_conversation
 from imago.models.text_encoder import Qwen3VLTextEncoder
 from imago.tiled_redraw import TiledRedrawParams
 from imago import workflows
@@ -425,13 +425,6 @@ def test_diff_snapback_preserves_unedited_pixels():
 
 
 def test_ideogram46_text_encoder_template_and_layer_interleaving():
-    assert prompt_text("hello", add_generation_prompt=True) == (
-        "<|im_start|>user\nhello<|im_end|>\n<|im_start|>assistant\n"
-    )
-    assert prompt_text("hello", add_generation_prompt=False) == (
-        "<|im_start|>user\nhello<|im_end|>\n"
-    )
-
     class _FakeLayer(nn.Module):
         def __init__(self, idx: int) -> None:
             super().__init__()
@@ -750,6 +743,7 @@ def test_backend_prepare_render_sample_and_redraw_with_mocks(tmp_path: Path):
         width=256,
         height=256,
         references=(ref_img,),
+        reference_keys=("sha256-ref",),
     )
     edit_session = backend.prepare_render(
         runtime, edit_req, stage=lambda _name: nullcontext(), say=lambda _msg: None,
@@ -1442,7 +1436,7 @@ def test_magic_prompt_bundle_discovery_validation_and_prepare_render(tmp_path: P
     )
     assert "magic_prompt" in stages
     assert session.rendered_prompt.startswith('{"high_level_description":"A red barn"')
-    assert encoded_prompts == [prompt_text(session.rendered_prompt)]
+    assert encoded_prompts == [chat_conversation(session.rendered_prompt)]
 
 
 def test_ideogram46_supported_samplers_and_const_duality(tmp_path: Path):
@@ -1727,6 +1721,7 @@ def test_rubber_duck_fixes_prepare_render_redraw_validation_and_planning(tmp_pat
             width=992,
             height=496,
             references=(src_1000x500,),
+            reference_keys=("sha256-src",),
         ),
         stage=lambda _n: nullcontext(),
         say=lambda _m: None,
@@ -1749,6 +1744,7 @@ def test_rubber_duck_fixes_prepare_render_redraw_validation_and_planning(tmp_pat
             width=992,
             height=496,
             references=(src_1000x500,),
+            reference_keys=("sha256-src",),
         ),
         stage=lambda _n: nullcontext(),
         say=lambda _m: None,

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Hashable, Iterable, Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
@@ -178,13 +178,14 @@ def _components(config: Krea2Models) -> dict[str, Component]:
 
 
 #: Caches derived from model parts: the parts they depend on, how many
-#: entries and how many tensor bytes they keep.
-_DERIVED_CACHES: dict[str, tuple[tuple[str, ...], int, int | None]] = {
+#: entries and how many tensor bytes they keep. Encoded reference latents
+#: live in the shared reference cache (``reference_cache``).
+_DERIVED_CACHES: dict[str, tuple[tuple[str, ...], int, int]] = {
     "grounded": (("text_encoder",), 8, 256 * 1024**2),
     "prepared_contexts": (("dit", "text_encoder"), 8, 256 * 1024**2),
-    "frequencies": (("dit",), 4, None),
-    "edit_sources": (("vae",), 4, None),
-    "projected_sources": (("dit", "vae"), 4, None),
+    "frequencies": (("dit",), 4, 64 * 1024**2),
+    # DiT-projected source tokens: about 96 MiB per 2 MP source.
+    "projected_sources": (("dit", "vae"), 4, 1024**3),
 }
 
 
@@ -295,17 +296,9 @@ class Krea2Pipeline(ComponentRuntime):
             prompt, lambda: krea2_conditioning.encode(self.text_encoder, prompt, weighted=True),
         )
 
-    def _remembered(self, cache: str, key: Hashable, stable: bool, compute: Callable[[], Any]) -> Any:
-        """``compute()``, remembered in ``cache`` when its inputs have stable
-        keys (uploaded references do; ad-hoc tensors do not)."""
-        return self.remembered(self._cache(cache), key if stable else None, compute)
-
-    def _encode_sources(self, fitted: Iterable[Tensor]) -> tuple[Tensor, ...]:
-        """VAE-encode fitted reference images into model-space latents."""
-        return tuple(
-            self.encode_vae(image).to(self.dtype)
-            for image in fitted
-        )
+    def _encode_source(self, image: Tensor) -> Tensor:
+        """VAE-encode a fitted reference image into a model-space latent."""
+        return self.encode_vae(image).to(self.dtype)
 
     def encode_grounded(
         self,
@@ -314,50 +307,25 @@ class Krea2Pipeline(ComponentRuntime):
         grounding_px: int = 768,
         system_prompt: str = "",
         *,
+        weighted: bool = False,
         reference_keys: tuple[str, ...] | None = None,
     ) -> Tensor:
-        """Encode an edit instruction with its Qwen3-VL image references."""
-        cache_key = (
-            prompt,
-            grounding_px,
-            system_prompt,
-            reference_keys,
+        """Encode an edit instruction with its Qwen3-VL image references
+        (``weighted`` reads a negative's ``(concept:weight)`` syntax),
+        remembered when the references have content keys."""
+        return self.remembered(
+            self._cache("grounded"),
+            (weighted, prompt, grounding_px, system_prompt, reference_keys) if reference_keys is not None else None,
+            lambda: encode_grounded(
+                self.text_encoder,
+                prompt,
+                references,
+                grounding_px,
+                system_prompt,
+                weighted=weighted,
+                reference_keys=reference_keys,
+            ),
         )
-        return self._remembered("grounded", cache_key, reference_keys is not None, lambda: encode_grounded(
-            self.text_encoder,
-            prompt,
-            references,
-            grounding_px,
-            system_prompt,
-            reference_keys=reference_keys,
-        ))
-
-    def encode_grounded_weighted(
-        self,
-        prompt: str,
-        references: list[Tensor],
-        grounding_px: int = 768,
-        system_prompt: str = "",
-        *,
-        reference_keys: tuple[str, ...] | None = None,
-    ) -> Tensor:
-        """Encode grounded CFG negative text with weighted concepts."""
-        cache_key = (
-            "weighted",
-            prompt,
-            grounding_px,
-            system_prompt,
-            reference_keys,
-        )
-        return self._remembered("grounded", cache_key, reference_keys is not None, lambda: encode_grounded(
-            self.text_encoder,
-            prompt,
-            references,
-            grounding_px,
-            system_prompt,
-            weighted=True,
-            reference_keys=reference_keys,
-        ))
 
     def encode_style_references(
         self,
@@ -367,17 +335,16 @@ class Krea2Pipeline(ComponentRuntime):
         reference_keys: tuple[str, ...] | None = None,
     ) -> Tensor:
         """Encode the prompt and references for an Ostris style LoRA."""
-        cache_key = (
-            "style-reference",
-            prompt,
-            reference_keys,
+        return self.remembered(
+            self._cache("grounded"),
+            ("style-reference", prompt, reference_keys) if reference_keys is not None else None,
+            lambda: encode_style_references(
+                self.text_encoder,
+                prompt,
+                references,
+                reference_keys=reference_keys,
+            ),
         )
-        return self._remembered("grounded", cache_key, reference_keys is not None, lambda: encode_style_references(
-            self.text_encoder,
-            prompt,
-            references,
-            reference_keys=reference_keys,
-        ))
 
     def sample_latent(
         self,
@@ -737,14 +704,14 @@ class Krea2Pipeline(ComponentRuntime):
         reference_keys: tuple[str, ...] | None = None,
     ) -> list[Tensor]:
         """Pixel-fit and VAE-encode clean reference latents before sampling."""
-        target = self.empty_latent(width, height)
-        return list(self._remembered(
-            "edit_sources", (reference_keys, width, height), reference_keys is not None,
-            lambda: self._encode_sources(
-                edit.fit_reference_pixels(reference, target.shape[-2], target.shape[-1])
-                for reference in references
+        scale = DESCRIPTOR.latent_downsample
+        return self.encode_references(
+            references, reference_keys,
+            lambda reference: self._encode_source(
+                edit.fit_reference_pixels(reference, height // scale, width // scale),
             ),
-        ))
+            tag=(width, height),
+        )
 
     def prepare_edit_mask(
         self,
@@ -754,13 +721,8 @@ class Krea2Pipeline(ComponentRuntime):
         height: int,
     ) -> Tensor:
         """Apply the subject reference's pixel geometry to its fidelity mask."""
-        target = self.empty_latent(width, height)
-        return edit.fit_reference_mask(
-            mask,
-            reference,
-            target.shape[-2],
-            target.shape[-1],
-        )
+        scale = DESCRIPTOR.latent_downsample
+        return edit.fit_reference_mask(mask, reference, height // scale, width // scale)
 
     @torch.no_grad()
     def prepare_style_reference_sources(
@@ -772,15 +734,13 @@ class Krea2Pipeline(ComponentRuntime):
         """Area-fit and VAE-encode references for an Ostris style LoRA."""
         if not 1 <= len(references) <= 2:
             raise ValueError("style reference requires one or two images")
-        return list(self._remembered(
-            "edit_sources", ("style-reference", reference_keys), reference_keys is not None,
-            lambda: self._encode_sources(
-                image_ops.fit_area_pixels(
-                    reference, style_reference.REFERENCE_MAX_PIXELS, style_reference.REFERENCE_SNAP,
-                )
-                for reference in references
-            ),
-        ))
+        return self.encode_references(
+            references, reference_keys,
+            lambda reference: self._encode_source(image_ops.fit_area_pixels(
+                reference, style_reference.REFERENCE_MAX_PIXELS, style_reference.REFERENCE_SNAP,
+            )),
+            tag="style-reference",
+        )
 
     @torch.no_grad()
     def sample_edit(
@@ -821,8 +781,8 @@ class Krea2Pipeline(ComponentRuntime):
                 tuple(latent_image.shape),
                 str(latent_image.device),
             )
-            prepared_sources = self._remembered(
-                "projected_sources", projected_key, source_cache_key is not None,
+            prepared_sources = self.remembered(
+                self._cache("projected_sources"), projected_key if source_cache_key is not None else None,
                 lambda: edit.project_edit_sources(self.dit, source_latents, latent_image),
             )
             positive = self._make_edit_denoiser(
@@ -872,8 +832,8 @@ class Krea2Pipeline(ComponentRuntime):
                 tuple(latent_image.shape),
                 str(latent_image.device),
             )
-            prepared_sources = self._remembered(
-                "projected_sources", projected_key, source_cache_key is not None,
+            prepared_sources = self.remembered(
+                self._cache("projected_sources"), projected_key if source_cache_key is not None else None,
                 lambda: edit.project_edit_sources(self.dit, source_latents, latent_image),
             )
             return self._make_style_reference_denoiser(

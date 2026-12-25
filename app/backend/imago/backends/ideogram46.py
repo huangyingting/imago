@@ -87,15 +87,6 @@ def format_prompt_style(
     )
 
 
-def prompt_text(prompt: str, *, add_generation_prompt: bool = True) -> str:
-    """Format a user prompt with Qwen3-VL chat markers for Ideogram 4.6.
-
-    Text-to-image uses ``add_generation_prompt=True`` (trailing assistant turn
-    opener); reference-image editing uses ``add_generation_prompt=False``.
-    """
-    return chat_conversation(prompt, generation_prompt=add_generation_prompt)
-
-
 def encode_text(
     encoder: Qwen3VLTextEncoder, prompt: str, *, add_generation_prompt: bool = True,
 ) -> Tensor:
@@ -104,9 +95,11 @@ def encode_text(
     Captures raw decoder-layer outputs (before the final RMSNorm) at
     ``QWEN3_VL_ACTIVATION_LAYERS`` and interleaves them as ``(1, L, 4096 * 13)``
     in ``(B, L, hidden, layer)`` order matching ``ideogram-oss/ideogram4.6``.
+    Text-to-image ends the chat with the assistant turn's opener
+    (``add_generation_prompt``); reference editing does not.
     """
     outputs, _ = encoder.decoder_layer_outputs(
-        prompt_text(prompt, add_generation_prompt=add_generation_prompt),
+        chat_conversation(prompt, generation_prompt=add_generation_prompt),
         QWEN3_VL_ACTIVATION_LAYERS,
         max_tokens=IDEOGRAM46_MAX_TEXT_TOKENS,
     )
@@ -262,12 +255,11 @@ class Ideogram46Runtime(ComponentRuntime):
             raise FileNotFoundError(
                 f"Ideogram 4.6 Magic Prompt requires the Magic Prompt LoRA at {lora_path}"
             )
-        ref_sig = (
-            tuple(reference_keys) if len(reference_keys) == len(references)
-            else tuple(image_ops.content_key(ref) for ref in references)
-        )
+        if len(reference_keys) != len(references):
+            raise ValueError("reference keys must match the reference images")
         cache_key = (
-            lora_path, prompt, None if references else width, None if references else height, ref_sig, int(seed),
+            lora_path, prompt, None if references else width, None if references else height,
+            tuple(reference_keys), int(seed),
         )
         return self.prompt_cache("magic_prompts").get_or_compute(
             cache_key,
@@ -292,17 +284,12 @@ class Ideogram46Runtime(ComponentRuntime):
         add_gen = not has_references
         return self.prompt_cache().get_or_compute(
             (prompt, add_gen),
-            lambda: encode_text(self.text_encoder, prompt, add_generation_prompt=add_gen).detach(),
+            lambda: encode_text(self.text_encoder, prompt, add_generation_prompt=add_gen),
         )
 
     @torch.inference_mode()
-    def encode_reference_image(
-        self,
-        image_bhwc: Tensor,
-        *,
-        resolution: int | None = None,
-    ) -> tuple[Tensor, tuple[int, int]]:
-        prepared = prepare_reference_image(image_bhwc, resolution=resolution)
+    def encode_reference_image(self, prepared: Tensor) -> tuple[Tensor, tuple[int, int]]:
+        """The reference tokens and grid of one :func:`prepare_reference_image` result."""
         return normalize_and_pack_reference_latent(encode_flux2(self.vae, prepared, device=self.models.device))
 
     @torch.inference_mode()
@@ -357,11 +344,7 @@ class Ideogram46Runtime(ComponentRuntime):
 
         ref_batch: Tensor | None = None
         if ref_tokens is not None and ref_tokens.shape[0] > 0:
-            if ref_tokens.shape[0] > MAX_REFERENCE_TOKENS:
-                raise ValueError(
-                    f"Ideogram 4.6 reference tokens ({ref_tokens.shape[0]}) exceed "
-                    f"maximum ({MAX_REFERENCE_TOKENS})"
-                )
+            # The session checked the references against MAX_REFERENCE_TOKENS.
             ref_batch = ref_tokens.unsqueeze(0).to(device=device, dtype=self.models.dtype)
 
         batch_embeds, ref_embeds = dit.project_conditioning(
@@ -465,12 +448,7 @@ class Ideogram46Backend(ComponentBackend):
         ref_grids: list[tuple[int, int]] = []
         snapback_source: Tensor | None = None
         if raw_refs:
-            say(progress_label(
-                1,
-                f"encoding {len(raw_refs)} reference image"
-                f"{'s' if len(raw_refs) != 1 else ''} ({self.descriptor.display_name})",
-            ))
-            with stage("edit_source_encode"):
+            with self.encoding_references(stage, say, len(raw_refs)):
                 resolution = inputs.reference_resolution
                 prepared_refs = [
                     prepare_reference_image(ref, resolution=resolution) for ref in raw_refs
@@ -496,12 +474,9 @@ class Ideogram46Backend(ComponentBackend):
                     snapback_source = snapback.snapback_source(
                         raw_refs[0], prepared_refs[0], width, height, source_size=use_source_size,
                     )
-                keys = request.reference_keys or (None,) * len(prepared_refs)
-                for prepared, key in zip(prepared_refs, keys):
-                    tokens, grid = runtime.remembered(
-                        runtime.reference_cache(), (key, tuple(prepared.shape)) if key else None,
-                        lambda image=prepared: runtime.encode_reference_image(image, resolution=None),
-                    )
+                for tokens, grid in runtime.encode_references(
+                    prepared_refs, request.reference_keys, runtime.encode_reference_image,
+                ):
                     ref_tokens_list.append(tokens)
                     ref_grids.append(grid)
 

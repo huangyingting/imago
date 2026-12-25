@@ -440,9 +440,7 @@ def test_conditioning_is_remembered_by_prompt_and_reference_content(monkeypatch)
         runtime.encode_conditioning("edit", [image], reference_keys=("a",))
         runtime.encode_conditioning("plain")
     assert len(calls) == 2
-    # Another size or other references encode again; unkeyed images always do.
+    # Another size or other references encode again.
     runtime.encode_conditioning("edit", [torch.zeros(1, 32, 32, 3)], reference_keys=("a",))
     runtime.encode_conditioning("edit", [image], reference_keys=("b",))
-    runtime.encode_conditioning("edit", [image])
-    runtime.encode_conditioning("edit", [image])
-    assert len(calls) == 6
+    assert len(calls) == 4

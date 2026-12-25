@@ -328,10 +328,10 @@ def test_krea2_runtime_release_clears_all_caches():
     from imago.backends.krea2_pipeline import Krea2Models
 
     rt = Krea2Pipeline(Krea2Models(device="cpu", dtype=torch.float32))
-    rt._cache("edit_sources").put(("e",), (torch.zeros(1),))
+    rt.reference_cache().put(("e",), torch.zeros(1))
     rt.prompt_cache().put("p", (1, torch.zeros(1)))
     rt.release()
-    assert not len(rt._cache("edit_sources"))
+    assert not len(rt.reference_cache())
     assert not len(rt.prompt_cache())
 
 

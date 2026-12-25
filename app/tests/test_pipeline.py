@@ -651,19 +651,22 @@ def test_grounded_weighted_cache_includes_negative_prompt(monkeypatch):
     pipe.install("text_encoder", encoder)
     reference = torch.zeros(1, 16, 16, 3)
 
-    first = pipe.encode_grounded_weighted(
+    first = pipe.encode_grounded(
         "extra fingers",
         [reference],
+        weighted=True,
         reference_keys=("sha256-a",),
     )
-    second = pipe.encode_grounded_weighted(
+    second = pipe.encode_grounded(
         "extra fingers",
         [reference.clone()],
+        weighted=True,
         reference_keys=("sha256-a",),
     )
-    third = pipe.encode_grounded_weighted(
+    third = pipe.encode_grounded(
         "blurry face",
         [reference],
+        weighted=True,
         reference_keys=("sha256-a",),
     )
 
@@ -698,6 +701,16 @@ def test_edit_source_cache_skips_repeated_vae_encoding(monkeypatch):
 
     assert calls == 1
     assert second[0] is first[0]
+
+    # Each reference is remembered on its own: a two-image edit that reuses
+    # one encodes only the new one; another canvas size encodes again.
+    pair = pipe.prepare_edit_sources(
+        [reference, torch.rand(1, 400, 400, 3)], 1024, 1024, reference_keys=("sha256-a", "sha256-b"),
+    )
+    assert calls == 2
+    assert pair[0] is first[0]
+    pipe.prepare_edit_sources([reference], 512, 512, reference_keys=("sha256-a",))
+    assert calls == 3
 
 
 def test_style_reference_source_cache_skips_repeated_vae_encoding(monkeypatch):

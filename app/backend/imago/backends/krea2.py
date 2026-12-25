@@ -161,6 +161,7 @@ class Krea2Backend(ComponentBackend):
         result = krea2_relay.run_from_image(
             runtime,
             source=request.references[0],
+            source_key=request.reference_keys[0],
             clean_reference_longest_side=cfg.setting("visual_relay_source_longest_side"),
             **shared,
         )
@@ -237,11 +238,12 @@ class Krea2Backend(ComponentBackend):
                     reference_keys=keys,
                 )
                 negative_cond = (
-                    pipe.encode_grounded_weighted(
+                    pipe.encode_grounded(
                         cfg.negative_prompt,
                         references,
                         cfg.setting("edit_grounding_px"),
                         cfg.setting("edit_system_prompt"),
+                        weighted=True,
                         reference_keys=keys,
                     )
                     if request.uses_negative

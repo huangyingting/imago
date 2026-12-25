@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from imago.backends import ideogram46, qwen_image
+from imago.backends import qwen_image
 from imago.backends.krea2_contract import IDENTITY_EDIT_SYSTEM_PROMPT, PROMPT_TEMPLATE
 from imago.backends.krea2_pipeline import edit_template, style_reference_template
 from imago.models.qwen_chat import IMAGE_SLOT, chat_conversation, chat_template
@@ -40,8 +40,8 @@ def test_every_template_is_the_literal_chat_string():
     assert qwen_image.prompt_template(2) == _chat(
         "Comprehend and analyze the provided prompt.", f"<image1>{SLOT} <image2>{SLOT}" + "{}",
     )
-    assert ideogram46.prompt_text("a poster") == "<|im_start|>user\na poster<|im_end|>\n<|im_start|>assistant\n"
-    assert ideogram46.prompt_text("a poster", add_generation_prompt=False) == (
+    assert chat_conversation("a poster") == "<|im_start|>user\na poster<|im_end|>\n<|im_start|>assistant\n"
+    assert chat_conversation("a poster", generation_prompt=False) == (
         "<|im_start|>user\na poster<|im_end|>\n"
     )
     assert chat_conversation("theme", system="Expand.", images=1) == _chat("Expand.", SLOT + "theme")

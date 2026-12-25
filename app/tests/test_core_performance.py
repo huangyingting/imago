@@ -162,12 +162,12 @@ def test_changing_only_vae_keeps_prepared_text_but_not_source_projections(monkey
     first.install("dit", (torch.nn.Linear(1, 1), {}))
     cond = torch.zeros(1, 3, 8)
     first._cache("prepared_contexts").put((id(cond), 1, 0.0, 1.0), (cond, cond + 1))
-    first._cache("edit_sources").put(("ref",), (cond,))
+    first.reference_cache().put(("ref",), cond)
     first._cache("projected_sources").put(("ref",), object())
     prepared = list(first._cache("prepared_contexts"))
     second = workflow._cached_pipeline(replace(cfg, vae_name="other.safetensors"))
     assert list(second._cache("prepared_contexts")) == prepared
-    assert not len(second._cache("edit_sources"))
+    assert not len(second.reference_cache())
     assert not len(second._cache("projected_sources"))
 
 
