@@ -281,6 +281,13 @@ def _run_controlled_target(
     # The isolated runtime's DiT carries the strategy's depth control.
     model = pipe.dit
     control_projection = model.depth_control_projection
+    # The depth control and identity adapters act on every controlled step,
+    # the identity adapter's text-fusion weights on the context too.
+    windows = tuple(
+        RuntimeAdapterWindow(adapter_id, 0, steps)
+        for adapter_id in (DEPTH_CONTROL_ADAPTER, IDENTITY_ADAPTER)
+        if adapter_id in pipe._runtime_adapter_gates
+    )
 
     target_latent = pipe.empty_latent(width, height)
     fitted_depth = edit.fit_reference_pixels(
@@ -289,7 +296,9 @@ def _run_controlled_target(
         target_latent.shape[-1],
     )
     control_latent = pipe.encode_vae(fitted_depth).to(pipe.device, pipe.dtype)
-    context = pipe._prepare_context(target_cond, 1, 0.0, 1.0)
+    context = pipe._prepare_context(
+        target_cond, 1, 0.0, 1.0, open_gates=frozenset(window.adapter_id for window in windows),
+    )
 
     prepared_edit = None
     if clean_reference_boost > 0:
@@ -314,7 +323,7 @@ def _run_controlled_target(
 
     progress(f"sampling controlled target {steps} steps @ {width}x{height}")
 
-    def make_denoiser(_index: int, latent_image: Tensor, _sigmas: Tensor):
+    def make_denoiser(_index: int, latent_image: Tensor, _sigmas: Tensor, _states: tuple = ()):
         control = _prepare_control(
             model, latent_image, context, control_latent, control_projection, prepared_edit,
         )
@@ -331,12 +340,6 @@ def _run_controlled_target(
 
         return denoise
 
-    # The depth control and identity adapters act on every controlled step.
-    windows = tuple(
-        RuntimeAdapterWindow(adapter_id, 0, steps)
-        for adapter_id in (DEPTH_CONTROL_ADAPTER, IDENTITY_ADAPTER)
-        if adapter_id in pipe._runtime_adapter_gates
-    )
     samples = pipe._run_sample(
         make_denoiser, target_latent, seed=seed, steps=steps, sampler_name=sampler,
         scheduler=scheduler, denoise=1.0,

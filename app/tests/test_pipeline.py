@@ -119,7 +119,7 @@ def test_runtime_adapter_window_tracks_one_shared_sigma_schedule(monkeypatch):
     pipe.install("dit", (TinyDiT(), {"diversity.sda": gate}))
     observed = []
 
-    def make_denoiser(_index, _latent, _sigmas):
+    def make_denoiser(_index, _latent, _sigmas, _states):
         def denoise(x, _sigma):
             observed.append(float(gate))
             return torch.zeros_like(x)
@@ -155,6 +155,56 @@ def test_runtime_adapter_window_tracks_one_shared_sigma_schedule(monkeypatch):
 
     assert observed == [1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
     assert float(gate) == 0.0
+
+
+def test_a_gated_adapter_on_text_fusion_reaches_the_prepared_context_of_its_steps(monkeypatch):
+    """Text fusion runs once per render, before the gates open: the context
+    of each gate state is prepared with exactly those adapters open, and
+    every step runs with the context of its own state."""
+    from imago.models.krea2_dit import Krea2Config, SingleStreamDiT
+    from imago.quantization import attach_low_rank_adapter
+
+    torch.manual_seed(0)
+    dit = SingleStreamDiT(Krea2Config(
+        features=32, tdim=8, txtdim=8, heads=2, kvheads=1, multiplier=1, layers=1,
+        patch=2, channels=16, txtlayers=2, txtheads=2, txtkvheads=1,
+    )).eval().requires_grad_(False)
+    gate = torch.zeros(())
+    attach_low_rank_adapter(
+        dit, "txtfusion.refiner_blocks.0.attn.wo", torch.randn(2, 8), torch.randn(8, 2), 1.0,
+        adapter_id="diversity.sda", gate=gate,
+    )
+    pipe = Krea2Pipeline(krea2_models(runtime_loras=[("diversity.sda", "sda.safetensors", 1.0)]))
+    pipe.install("dit", (dit, {"diversity.sda": gate}))
+    cond = torch.randn(1, 3, 16)
+    with torch.no_grad():
+        closed = dit.prepare_context(cond, 1)
+        gate.fill_(1.0)
+        opened = dit.prepare_context(cond, 1)
+        gate.zero_()
+    assert not torch.equal(opened, closed)
+
+    contexts = []
+
+    def forward(_dit, x, _timesteps, context, _frequencies):
+        contexts.append(context.clone())
+        return torch.zeros_like(x)
+
+    monkeypatch.setattr(pipeline_module, "_plain_forward", forward)
+    pipe.sample(
+        cond, pipe.empty_latent(32, 32), 1, 4, GuidancePlan(), "euler", "simple",
+        runtime_adapter_windows=(RuntimeAdapterWindow("diversity.sda", 0, 2),),
+    )
+
+    assert [torch.equal(context, opened) for context in contexts] == [True, True, False, False]
+    assert all(torch.equal(context, closed) for context in contexts[2:])
+    assert float(gate) == 0.0
+    # Each state's context is remembered under its own gates.
+    assert pipe._prepare_context(cond, 1, 0.0, 1.0, open_gates=frozenset({"diversity.sda"})) is not (
+        pipe._prepare_context(cond, 1, 0.0, 1.0)
+    )
+    with pytest.raises(ValueError, match="not loaded"):
+        pipe._prepare_context(cond, 1, 0.0, 1.0, open_gates=frozenset({"missing"}))
 
 
 def lora_update(value):

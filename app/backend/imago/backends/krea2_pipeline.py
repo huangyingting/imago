@@ -145,6 +145,21 @@ def _components(owner: str, config: Krea2Models) -> dict[str, Component]:
     }
 
 
+#: The runtime adapters open while no gated window is: none.
+CLOSED_GATES: frozenset[str] = frozenset()
+
+
+def gate_sets(windows: tuple[RuntimeAdapterWindow, ...], steps: int) -> tuple[frozenset[str], ...]:
+    """The distinct sets of runtime adapters ``windows`` open over ``steps``
+    sampling steps, in step order: every gate state sampling passes through
+    (:func:`imago.sampling.gated_adapters`)."""
+    states = dict.fromkeys(
+        frozenset(window.adapter_id for window in windows if window.start_step <= step < window.end_step)
+        for step in range(steps)
+    )
+    return tuple(states) or (CLOSED_GATES,)
+
+
 #: Caches derived from model parts: the parts they depend on, how many
 #: entries and how many tensor bytes they keep. Encoded reference latents
 #: live in the shared reference cache (``reference_cache``).
@@ -449,7 +464,12 @@ class Krea2Pipeline(BackendRuntime):
         batch_size: int,
         prompt_adherence_strength: float,
         prompt_adherence_text_scale: float,
+        open_gates: frozenset[str] = CLOSED_GATES,
     ) -> Tensor:
+        """The DiT's prepared text context of ``cond`` with the runtime
+        adapters ``open_gates`` names open and every other one closed: a
+        gated adapter's text-fusion weights act on the context it prepares
+        for the steps it is open in."""
         dit = self.dit
         # Keyed by the (read-only) conditioning: the tensor it views and where
         # (a batch item's slice is a new view of its batch every time), which
@@ -457,18 +477,60 @@ class Krea2Pipeline(BackendRuntime):
         base = cond if cond._base is None else cond._base
         key = (
             id(base), cond.storage_offset(), tuple(cond.shape), cond.stride(),
-            batch_size, prompt_adherence_strength, prompt_adherence_text_scale,
+            batch_size, prompt_adherence_strength, prompt_adherence_text_scale, open_gates,
         )
-        _, context = self._cache("prepared_contexts").get_or_compute(key, lambda: (
-            base,
-            dit.prepare_context(
-                cond.to(self.device, self.dtype),
-                batch_size,
-                prompt_adherence_strength,
-                prompt_adherence_text_scale,
-            ),
-        ))
+
+        def prepare() -> tuple[Tensor, Tensor]:
+            with self._gates_open(open_gates):
+                return base, dit.prepare_context(
+                    cond.to(self.device, self.dtype),
+                    batch_size,
+                    prompt_adherence_strength,
+                    prompt_adherence_text_scale,
+                )
+
+        _, context = self._cache("prepared_contexts").get_or_compute(key, prepare)
         return context
+
+    @contextmanager
+    def _gates_open(self, open_gates: frozenset[str]) -> Iterator[None]:
+        """Every runtime adapter gate open exactly when ``open_gates`` names
+        it, and back as it was afterwards."""
+        gates = self._runtime_adapter_gates
+        unknown = sorted(open_gates - gates.keys())
+        if unknown:
+            raise ValueError(f"runtime adapter {unknown[0]!r} is not loaded")
+        saved = {adapter_id: gate.clone() for adapter_id, gate in gates.items()}
+        try:
+            for adapter_id, gate in gates.items():
+                gate.fill_(1.0 if adapter_id in open_gates else 0.0)
+            yield
+        finally:
+            for adapter_id, gate in gates.items():
+                gate.copy_(saved[adapter_id])
+
+    def _gated_context(
+        self, contexts: list[Tensor], states: tuple[frozenset[str], ...],
+    ) -> Callable[[], Tensor]:
+        """The context of the gate state a denoiser call runs in: one of
+        ``contexts``, prepared for each of the ``states`` sampling passes
+        through, chosen on the device from the gates sampling wrote for the
+        call, so no step waits on the host."""
+        if len(contexts) == 1:
+            context = contexts[0]
+            return lambda: context
+        gates = self._runtime_adapter_gates
+        adapters = sorted(set().union(*states))
+
+        def select() -> Tensor:
+            opened = {adapter_id: gates[adapter_id] > 0 for adapter_id in adapters}
+            context = contexts[0]
+            for candidate, state in zip(contexts[1:], states[1:]):
+                matches = [opened[adapter_id] if adapter_id in state else ~opened[adapter_id] for adapter_id in adapters]
+                context = torch.where(torch.stack(matches).all(), candidate, context)
+            return context
+
+        return select
 
     def _prepare_frequencies(self, latent: Tensor, text_length: int) -> Tensor:
         dit = self.dit
@@ -494,17 +556,19 @@ class Krea2Pipeline(BackendRuntime):
         layout: Callable[[int], Any],
         forward: Callable[..., Tensor],
         adherence: tuple[float, float] = (0.0, 1.0),
+        states: tuple[frozenset[str], ...] = (CLOSED_GATES,),
     ) -> sampling.Denoiser:
         """The denoiser of one conditioning: ``forward(dit, x, timesteps,
         context, layout)`` over its prepared text context (``adherence``:
-        prompt adherence strength and text scale) and the ``layout`` of that
-        context's length."""
+        prompt adherence strength and text scale) for the gate state of the
+        call (one of ``states``), and the ``layout`` of that context's length."""
         dit = self.dit
-        context = self._prepare_context(cond, latent.shape[0], *adherence)
-        prepared = layout(context.shape[1])
+        contexts = [self._prepare_context(cond, latent.shape[0], *adherence, open_gates=state) for state in states]
+        prepared = layout(contexts[0].shape[1])
+        context = self._gated_context(contexts, states)
 
         def denoise(x: Tensor, sigma: Tensor) -> Tensor:
-            return forward(dit, x.to(self.dtype), sigma.to(self.device).float(), context, prepared).float()
+            return forward(dit, x.to(self.dtype), sigma.to(self.device).float(), context(), prepared).float()
 
         return denoise
 
@@ -521,6 +585,7 @@ class Krea2Pipeline(BackendRuntime):
         layout: Callable[[int], Any],
         forward: Callable[..., Tensor],
         adherence: tuple[float, float] = (0.0, 1.0),
+        states: tuple[frozenset[str], ...] = (CLOSED_GATES,),
     ) -> sampling.Denoiser:
         """Batch item ``index``'s denoiser (:meth:`_make_denoiser`): its
         positive conditioning and, when ``guidance`` reads it, its negative.
@@ -535,8 +600,8 @@ class Krea2Pipeline(BackendRuntime):
 
         item_negative = sampling.batch_item(negative, index, batch)
         return sampling.guided(
-            self._make_denoiser(sampling.batch_item(cond, index, batch), latent, shared_layout, forward, adherence),
-            self._make_denoiser(item_negative, latent, shared_layout, forward, adherence)
+            self._make_denoiser(sampling.batch_item(cond, index, batch), latent, shared_layout, forward, adherence, states),
+            self._make_denoiser(item_negative, latent, shared_layout, forward, adherence, states)
             if guidance.uses_negative and item_negative is not None
             else None,
             guidance,
@@ -556,7 +621,7 @@ class Krea2Pipeline(BackendRuntime):
 
     def _run_sample(
         self,
-        make_denoiser: Callable[[int, Tensor, Tensor], sampling.Denoiser],
+        make_denoiser: Callable[[int, Tensor, Tensor, tuple[frozenset[str], ...]], sampling.Denoiser],
         latent: Tensor,
         *,
         seed: int,
@@ -568,14 +633,17 @@ class Krea2Pipeline(BackendRuntime):
     ) -> Tensor:
         """Sample each item of ``latent`` in its own run from its own seed
         (:func:`sampling.sample_items`) with the denoiser
-        ``make_denoiser(index, latent_image, sigmas)`` builds, its runtime
-        adapters open only in their step windows."""
+        ``make_denoiser(index, latent_image, sigmas, states)`` builds for the
+        gate ``states`` (:func:`gate_sets`) its runtime adapters' step windows
+        pass through, each adapter open only in its windows."""
         sigmas = sampling.calculate_sigmas(self.model_sampling, scheduler, steps, denoise)
+        states = gate_sets(runtime_adapter_windows, len(sigmas) - 1)
 
         @contextmanager
         def denoiser(index: int, latent_image: Tensor) -> Iterator[sampling.Denoiser]:
             with sampling.gated_adapters(
-                make_denoiser(index, latent_image, sigmas), self._runtime_adapter_gates, runtime_adapter_windows, sigmas,
+                make_denoiser(index, latent_image, sigmas, states), self._runtime_adapter_gates,
+                runtime_adapter_windows, sigmas,
             ) as gated:
                 yield gated
 
@@ -609,12 +677,15 @@ class Krea2Pipeline(BackendRuntime):
         render, an encoded image for a redraw) with ``guidance``."""
         batch = latent.shape[0]
 
-        def make_denoiser(index: int, latent_image: Tensor, sigmas: Tensor) -> sampling.Denoiser:
+        def make_denoiser(
+            index: int, latent_image: Tensor, sigmas: Tensor, states: tuple[frozenset[str], ...] = (CLOSED_GATES,),
+        ) -> sampling.Denoiser:
             return self._guided(
                 cond, negative_cond, guidance, sigmas, index, latent_image, batch=batch,
                 layout=lambda text_length: self._prepare_frequencies(latent_image, text_length),
                 forward=_plain_forward,
                 adherence=(prompt_adherence_strength, prompt_adherence_text_scale),
+                states=states,
             )
 
         return self._run_sample(
@@ -695,7 +766,9 @@ class Krea2Pipeline(BackendRuntime):
 
         batch = latent.shape[0]
 
-        def make_denoiser(index: int, latent_image: Tensor, sigmas: Tensor) -> sampling.Denoiser:
+        def make_denoiser(
+            index: int, latent_image: Tensor, sigmas: Tensor, states: tuple[frozenset[str], ...] = (CLOSED_GATES,),
+        ) -> sampling.Denoiser:
             sources = self._projected_sources((), source_cache_key, source_latents, latent_image)
             return self._guided(
                 cond, negative_cond, guidance, sigmas, index, latent_image, batch=batch,
@@ -706,6 +779,7 @@ class Krea2Pipeline(BackendRuntime):
                 ),
                 forward=edit.edit_forward,
                 adherence=(prompt_adherence_strength, prompt_adherence_text_scale),
+                states=states,
             )
 
         return self._run_sample(
@@ -730,7 +804,9 @@ class Krea2Pipeline(BackendRuntime):
 
         batch = latent.shape[0]
 
-        def make_denoiser(index: int, latent_image: Tensor, sigmas: Tensor) -> sampling.Denoiser:
+        def make_denoiser(
+            index: int, latent_image: Tensor, sigmas: Tensor, states: tuple[frozenset[str], ...] = (CLOSED_GATES,),
+        ) -> sampling.Denoiser:
             sources = self._projected_sources(("style-reference",), source_cache_key, source_latents, latent_image)
             return self._guided(
                 cond, None, GuidancePlan(), sigmas, index, latent_image, batch=batch,
@@ -738,6 +814,7 @@ class Krea2Pipeline(BackendRuntime):
                     self.dit, source_latents, latent_image, text_length, prepared_sources=sources,
                 ),
                 forward=style_reference.style_reference_forward,
+                states=states,
             )
 
         return self._run_sample(

@@ -460,13 +460,20 @@ def test_controlled_target_hands_the_pipeline_a_denoiser_factory_it_can_call(mon
         called.append(denoise(latent, torch.tensor(1.0)))
         return latent
 
+    opened = []
+
+    def prepare_context(cond, *_args, open_gates):
+        opened.append(open_gates)
+        return cond
+
     pipe = SimpleNamespace(
-        device="cpu", dtype=torch.float32, _runtime_adapter_gates={},
+        device="cpu", dtype=torch.float32,
+        _runtime_adapter_gates={krea2_relay.DEPTH_CONTROL_ADAPTER: torch.zeros(()), krea2_relay.IDENTITY_ADAPTER: torch.zeros(())},
         dit=SimpleNamespace(depth_control_projection=None),
         encode_grounded=lambda *_args, **_kwargs: torch.zeros(1, 2, 8),
         empty_latent=lambda width, height: torch.zeros(1, 16, height // 8, width // 8),
         encode_vae=lambda pixels: pixels,
-        _prepare_context=lambda cond, *_args: cond,
+        _prepare_context=prepare_context,
         _run_sample=run_sample,
         decode_vae=lambda samples, degrid=True: samples,
     )
@@ -476,3 +483,6 @@ def test_controlled_target_hands_the_pipeline_a_denoiser_factory_it_can_call(mon
         clean_reference_boost=0.0, clean_reference_longest_side=512, progress=lambda _message: None,
     )
     assert len(called) == 1
+    # The controlled pass prepares its context with the adapters it opens on
+    # every step: the identity adapter's text-fusion weights act on it.
+    assert opened == [frozenset({krea2_relay.DEPTH_CONTROL_ADAPTER, krea2_relay.IDENTITY_ADAPTER})]
