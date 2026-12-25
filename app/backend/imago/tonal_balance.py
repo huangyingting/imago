@@ -8,6 +8,7 @@ import torch
 from torch import Tensor
 
 from .color_space import lab_to_rgb, rgb_to_lab
+from .fields import number_field
 
 DEFAULT_BLACK_PERCENTILE = 0.5
 DEFAULT_WHITE_PERCENTILE = 99.5
@@ -24,28 +25,13 @@ _MAX_WORKING_PIXELS = 1_048_576
 
 
 def validate_neutral_strength(strength: float) -> None:
-    if not NEUTRAL_STRENGTH_RANGE[0] <= strength <= NEUTRAL_STRENGTH_RANGE[1]:
-        raise ValueError(
-            "tonal-balance-neutral-strength must be between {:g} and {:g}".format(
-                *NEUTRAL_STRENGTH_RANGE
-            )
-        )
+    number_field(strength, "tonal-balance-neutral-strength", NEUTRAL_STRENGTH_RANGE)
 
 
 def validate_percentiles(black: float, white: float) -> None:
     """Validate conservative percentile endpoints."""
-    if not BLACK_PERCENTILE_RANGE[0] <= black <= BLACK_PERCENTILE_RANGE[1]:
-        raise ValueError(
-            "tonal-balance-black-percentile must be between {:g} and {:g}".format(
-                *BLACK_PERCENTILE_RANGE
-            )
-        )
-    if not WHITE_PERCENTILE_RANGE[0] <= white <= WHITE_PERCENTILE_RANGE[1]:
-        raise ValueError(
-            "tonal-balance-white-percentile must be between {:g} and {:g}".format(
-                *WHITE_PERCENTILE_RANGE
-            )
-        )
+    number_field(black, "tonal-balance-black-percentile", BLACK_PERCENTILE_RANGE)
+    number_field(white, "tonal-balance-white-percentile", WHITE_PERCENTILE_RANGE)
     if black >= white:
         raise ValueError(
             "tonal-balance-black-percentile must be smaller than "

@@ -61,6 +61,9 @@ def test_finish_handles_a_flat_image_without_dividing_by_zero():
         (5.1, 99.5, "black"),
         (0.5, 94.9, "white"),
         (0.5, 100.1, "white"),
+        (float("nan"), 99.5, "black"),
+        (True, 99.5, "black"),
+        (0.5, float("nan"), "white"),
     ],
 )
 def test_finish_rejects_destructive_percentiles(black, white, message):
@@ -73,6 +76,7 @@ def test_finish_rejects_non_rgb_layout():
         tonal_balance.finish(torch.zeros(1, 3, 4, 4))
 
 
-def test_finish_rejects_invalid_neutral_strength():
+@pytest.mark.parametrize("strength", [1.1, float("nan"), True])
+def test_finish_rejects_invalid_neutral_strength(strength):
     with pytest.raises(ValueError, match="neutral-strength"):
-        tonal_balance.finish(torch.zeros(1, 2, 2, 3), neutral_strength=1.1)
+        tonal_balance.finish(torch.zeros(1, 2, 2, 3), neutral_strength=strength)
