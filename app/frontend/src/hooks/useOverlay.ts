@@ -7,7 +7,7 @@ const dialogStack: symbol[] = [];
 const FOCUSABLE_SELECTOR =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-export function isElementFocusable(element: HTMLElement): boolean {
+function isElementFocusable(element: HTMLElement): boolean {
   if (element.hasAttribute("disabled") || element.hasAttribute("hidden")) {
     return false;
   }
@@ -17,7 +17,7 @@ export function isElementFocusable(element: HTMLElement): boolean {
   return true;
 }
 
-export function getFocusableElements(
+function getFocusableElements(
   root: HTMLElement | null | undefined,
 ): HTMLElement[] {
   if (!root) return [];
@@ -26,33 +26,12 @@ export function getFocusableElements(
   );
 }
 
-/**
- * Registers a non-standard dialog (e.g. Lightbox) in the shared overlay stack
- * so nested modals opened above it take exclusive Escape/keyboard precedence.
- */
-export function useDialogLayer(active: boolean) {
-  const tokenRef = useRef(Symbol("dialog-layer"));
-  const isTop = () => dialogStack[dialogStack.length - 1] === tokenRef.current;
-
-  useEffect(() => {
-    if (!active) return;
-    const token = tokenRef.current;
-    dialogStack.push(token);
-    return () => {
-      const index = dialogStack.lastIndexOf(token);
-      if (index >= 0) dialogStack.splice(index, 1);
-    };
-  }, [active]);
-
-  return { isTop };
-}
-
-export function lockScroll() {
+function lockScroll() {
   locks += 1;
   document.body.classList.add("modal-open");
 }
 
-export function unlockScroll() {
+function unlockScroll() {
   locks = Math.max(0, locks - 1);
   if (locks === 0) {
     document.body.classList.remove("modal-open");
@@ -69,19 +48,33 @@ export function useScrollLock(active: boolean) {
   }, [active]);
 }
 
+export interface DialogFocusOptions {
+  /**
+   * Keys the dialog handles itself, called first while it is the top layer.
+   * Return true when the key was handled (or must be ignored), which skips
+   * the default Escape-to-close and the Tab trap.
+   */
+  onKeyDown?: (event: KeyboardEvent) => boolean;
+  /** Called instead of focusing the opener when it has left the document. */
+  onRestoreFocus?: () => void;
+}
+
 /**
  * Traps Tab inside the dialog, closes it on Escape, and hands focus back to
- * whatever opened it.
+ * whatever opened it. Dialogs stack: only the top one reacts to keys.
  */
 export function useDialogFocus(
   active: boolean,
   onClose: () => void,
   dialogRef: React.RefObject<HTMLElement | null>,
   initialFocusRef?: React.RefObject<HTMLElement | null>,
+  options: DialogFocusOptions = {},
 ) {
   const closeRef = useRef(onClose);
+  const optionsRef = useRef(options);
   const dialogTokenRef = useRef(Symbol("dialog"));
   closeRef.current = onClose;
+  optionsRef.current = options;
 
   useEffect(() => {
     if (!active) {
@@ -114,6 +107,9 @@ export function useDialogFocus(
         event.defaultPrevented
         || dialogStack[dialogStack.length - 1] !== token
       ) {
+        return;
+      }
+      if (optionsRef.current.onKeyDown?.(event)) {
         return;
       }
       if (event.key === "Escape" && !event.isComposing) {
@@ -157,7 +153,11 @@ export function useDialogFocus(
       document.removeEventListener("keydown", handleKeyDown);
       const index = dialogStack.lastIndexOf(token);
       if (index >= 0) dialogStack.splice(index, 1);
-      previousFocus?.focus({ preventScroll: true });
+      if (previousFocus?.isConnected) {
+        previousFocus.focus({ preventScroll: true });
+      } else {
+        optionsRef.current.onRestoreFocus?.();
+      }
     };
   }, [active, dialogRef, initialFocusRef]);
 }

@@ -23,12 +23,8 @@ import type { PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 
 import type { NotificationInput } from "../hooks/useNotifications";
-import {
-  getFocusableElements,
-  lockScroll,
-  unlockScroll,
-  useDialogLayer,
-} from "../hooks/useOverlay";
+import { useDialogFocus, useScrollLock } from "../hooks/useOverlay";
+import { zoomKeyAction } from "../hooks/useZoomPan";
 import {
   type Locale,
   type MessageKey,
@@ -306,8 +302,6 @@ export function ImageDetailDrawer({
   const [promoting, setPromoting] = useState(false);
   const [sendingEdit, setSendingEdit] = useState<string | null>(null);
   const [redrawOpen, setRedrawOpen] = useState(false);
-  const redrawOpenRef = useRef(false);
-  redrawOpenRef.current = redrawOpen;
   // The installed workflows that edit an existing image, as the service publishes them.
   const [editWorkflows, setEditWorkflows] = useState<StudioWorkflowDefinition[]>([]);
   useEffect(() => {
@@ -455,10 +449,6 @@ export function ImageDetailDrawer({
   const descriptionControllerRef = useRef<AbortController | null>(null);
   const descriptionRequestRef = useRef(0);
   const deletingRef = useRef(false);
-  const confirmingDeleteRef = useRef(false);
-  const dialogLayer = useDialogLayer(true);
-  const isTopLayerRef = useRef(dialogLayer.isTop);
-  isTopLayerRef.current = dialogLayer.isTop;
   const filmstripOpen =
     filmstripOverride !== null ? filmstripOverride : !isMobile;
   const hasFilmstrip = Boolean(items && items.length > 1 && onSelectImage);
@@ -520,7 +510,6 @@ export function ImageDetailDrawer({
     isMobile,
     infoOpen,
   };
-  confirmingDeleteRef.current = confirmingDelete;
 
   useEffect(() => {
     if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
@@ -706,175 +695,112 @@ export function ImageDetailDrawer({
     deletingRef.current = deleting;
   }, [deleting]);
 
-  useEffect(() => {
-    const previousFocus =
-      document.activeElement instanceof HTMLElement
-        ? document.activeElement
-        : null;
-    lockScroll();
-    closeRef.current?.focus({ preventScroll: true });
-    const handleKeyDown = (event: KeyboardEvent) => {
-      const { onClose: close, onPrevious: previous, onNext: next } =
-        handlersRef.current;
-      if (deletingRef.current) {
-        return;
-      }
-      // Nested modals own Escape, arrows, and their own focus handling while open.
+  // Shortcuts the lightbox handles while it is the top dialog; nested
+  // dialogs (delete confirmation, redraw editor) sit above it in the shared
+  // dialog stack and own the keyboard while open.
+  const handleDialogKeyDown = useCallback((event: KeyboardEvent): boolean => {
+    const { onPrevious: previous, onNext: next } = handlersRef.current;
+    if (deletingRef.current) {
+      return true;
+    }
+    if (event.key === "Escape") {
       if (
-        event.defaultPrevented ||
-        !isTopLayerRef.current() ||
-        confirmingDeleteRef.current ||
-        redrawOpenRef.current
+        document.fullscreenElement &&
+        document.fullscreenElement === lightboxRef.current
       ) {
-        return;
+        void document.exitFullscreen?.().catch(() => undefined);
+        return true;
       }
-      if (event.key === "Escape") {
-        if (
-          typeof document !== "undefined" &&
-          document.fullscreenElement &&
-          document.fullscreenElement === lightboxRef.current
-        ) {
-          void document.exitFullscreen?.().catch(() => undefined);
-          return;
-        }
-        if (handlersRef.current.infoOpen) {
-          setInfoOpen(false);
-          closeRef.current?.focus({ preventScroll: true });
-          return;
-        }
-        close();
-        return;
+      if (handlersRef.current.infoOpen) {
+        setInfoOpen(false);
+        closeRef.current?.focus({ preventScroll: true });
+        return true;
       }
-      const editable = isEditableTarget(event.target);
-      const unmodified = !event.metaKey && !event.ctrlKey && !event.altKey;
+      return false;
+    }
+    const editable = isEditableTarget(event.target);
+    const unmodified = !event.metaKey && !event.ctrlKey && !event.altKey;
+    if (
+      (
+        event.key === "ArrowLeft"
+        || event.key === "ArrowRight"
+        || event.key === "PageUp"
+        || event.key === "PageDown"
+        || event.key === "Delete"
+      )
+      && editable
+    ) {
+      return true;
+    }
+    if (
+      (event.key === "ArrowLeft" || event.key === "PageUp")
+      && previous
+    ) {
+      event.preventDefault();
+      stageRef.current?.wakeHud();
+      previous();
+      return true;
+    }
+    if (
+      (event.key === "ArrowRight" || event.key === "PageDown")
+      && next
+    ) {
+      event.preventDefault();
+      stageRef.current?.wakeHud();
+      next();
+      return true;
+    }
+    if (event.key === "Delete") {
+      event.preventDefault();
+      setConfirmingDelete(true);
+      return true;
+    }
+    if (!editable && unmodified) {
+      if (event.key === "i" || event.key === "I") {
+        event.preventDefault();
+        setInfoOpen((open) => !open);
+        return true;
+      }
       if (
-        (
-          event.key === "ArrowLeft"
-          || event.key === "ArrowRight"
-          || event.key === "PageUp"
-          || event.key === "PageDown"
-          || event.key === "Delete"
-        )
-        && editable
-      ) {
-        return;
-      }
-      if (
-        (event.key === "ArrowLeft" || event.key === "PageUp")
-        && previous
+        (event.key === "f" || event.key === "F") &&
+        handlersRef.current.onToggleFavorite &&
+        !handlersRef.current.favoritePending
       ) {
         event.preventDefault();
         stageRef.current?.wakeHud();
-        previous();
-        return;
+        handlersRef.current.onToggleFavorite(handlersRef.current.image);
+        return true;
       }
       if (
-        (event.key === "ArrowRight" || event.key === "PageDown")
-        && next
+        (event.key === "t" || event.key === "T" || event.key === "g" || event.key === "G") &&
+        handlersRef.current.hasFilmstrip
       ) {
         event.preventDefault();
         stageRef.current?.wakeHud();
-        next();
-        return;
+        handlersRef.current.toggleFilmstrip();
+        return true;
       }
-      if (event.key === "Delete") {
+      const zoom = zoomKeyAction(event.key);
+      if (zoom) {
         event.preventDefault();
-        setConfirmingDelete(true);
-        return;
+        stageRef.current?.wakeHud();
+        stageRef.current?.[zoom]();
+        return true;
       }
-      if (!editable && unmodified) {
-        if (event.key === "i" || event.key === "I") {
-          event.preventDefault();
-          setInfoOpen((open) => !open);
-          return;
-        }
-        if (
-          (event.key === "f" || event.key === "F") &&
-          handlersRef.current.onToggleFavorite &&
-          !handlersRef.current.favoritePending
-        ) {
-          event.preventDefault();
-          stageRef.current?.wakeHud();
-          handlersRef.current.onToggleFavorite(handlersRef.current.image);
-          return;
-        }
-        if (
-          (event.key === "t" || event.key === "T" || event.key === "g" || event.key === "G") &&
-          handlersRef.current.hasFilmstrip
-        ) {
-          event.preventDefault();
-          stageRef.current?.wakeHud();
-          handlersRef.current.toggleFilmstrip();
-          return;
-        }
-        if (event.key === "+" || event.key === "=") {
-          event.preventDefault();
-          stageRef.current?.wakeHud();
-          stageRef.current?.zoomIn();
-          return;
-        }
-        if (event.key === "-" || event.key === "_") {
-          event.preventDefault();
-          stageRef.current?.wakeHud();
-          stageRef.current?.zoomOut();
-          return;
-        }
-        if (event.key === "0") {
-          event.preventDefault();
-          stageRef.current?.wakeHud();
-          stageRef.current?.resetZoom();
-          return;
-        }
-        if (event.key === "1") {
-          event.preventDefault();
-          stageRef.current?.wakeHud();
-          stageRef.current?.toggleActualSize();
-          return;
-        }
-        if (event.key === "z" || event.key === "Z") {
-          event.preventDefault();
-          stageRef.current?.wakeHud();
-          stageRef.current?.toggleQuickZoom();
-          return;
-        }
-      }
-      if (event.key !== "Tab") {
-        return;
-      }
-      const focusable = getFocusableElements(dialogRef.current);
-      if (focusable.length === 0) {
-        event.preventDefault();
-        return;
-      }
-      const first = focusable[0];
-      const last = focusable.at(-1);
-      if (
-        event.shiftKey &&
-        (document.activeElement === first ||
-          !dialogRef.current?.contains(document.activeElement))
-      ) {
-        event.preventDefault();
-        last?.focus({ preventScroll: true });
-      } else if (
-        !event.shiftKey &&
-        (document.activeElement === last ||
-          !dialogRef.current?.contains(document.activeElement))
-      ) {
-        event.preventDefault();
-        first?.focus({ preventScroll: true });
-      }
-    };
-    document.addEventListener("keydown", handleKeyDown);
-    return () => {
-      unlockScroll();
-      document.removeEventListener("keydown", handleKeyDown);
-      if (previousFocus?.isConnected) {
-        previousFocus.focus({ preventScroll: true });
-      } else {
-        handlersRef.current.onRestoreFocus?.();
-      }
-    };
+    }
+    return false;
   }, []);
+  const restoreFocus = useCallback(() => {
+    handlersRef.current.onRestoreFocus?.();
+  }, []);
+  const closeDialog = useCallback(() => {
+    handlersRef.current.onClose();
+  }, []);
+  useScrollLock(true);
+  useDialogFocus(true, closeDialog, dialogRef, closeRef, {
+    onKeyDown: handleDialogKeyDown,
+    onRestoreFocus: restoreFocus,
+  });
 
   const cancelDelete = () => {
     setConfirmingDelete(false);

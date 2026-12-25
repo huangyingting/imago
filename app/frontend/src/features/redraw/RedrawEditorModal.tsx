@@ -7,10 +7,13 @@ import {
   ScanFace,
   X,
 } from "lucide-react";
+import { useRef } from "react";
 import { createPortal } from "react-dom";
 
+import { SegmentedControl } from "../../components/SegmentedControl";
 import { Tooltip } from "../../components/Tooltip";
 import type { NotificationInput } from "../../hooks/useNotifications";
+import { useDialogFocus, useScrollLock } from "../../hooks/useOverlay";
 import type { ImageRecord } from "../../types/api";
 
 import { useRedrawEditor } from "./useRedrawEditor";
@@ -36,6 +39,11 @@ export function RedrawEditorModal(props: RedrawEditorModalProps) {
     handleSaveToGallery,
     activeStepSaved,
   } = editor;
+  const dialogRef = useRef<HTMLElement>(null);
+  // The editor joins the shared dialog stack above the image viewer: it
+  // traps Tab, closes on Escape, and hands focus back to its opener.
+  useScrollLock(true);
+  useDialogFocus(true, onClose, dialogRef);
 
   const modal = (
     <div
@@ -52,6 +60,7 @@ export function RedrawEditorModal(props: RedrawEditorModalProps) {
         role="dialog"
         aria-modal="true"
         aria-label={t("Region redraw editor")}
+        ref={dialogRef}
       >
         <header className="redraw-editor__head">
           <div className="redraw-editor__title-wrap">
@@ -67,28 +76,32 @@ export function RedrawEditorModal(props: RedrawEditorModalProps) {
 
           <div className="redraw-editor__head-actions">
             {activeStep.previewId && (
-              <div className="segmented segmented--tight redraw-editor__stage-tabs" role="tablist">
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={stageMode === "compare"}
-                  className={`segmented__option ${stageMode === "compare" ? "is-active" : ""}`}
-                  onClick={() => setStageMode("compare")}
-                >
-                  <Columns2 size={13} aria-hidden="true" />
-                  <span>{t("Compare")}</span>
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={stageMode === "edit"}
-                  className={`segmented__option ${stageMode === "edit" ? "is-active" : ""}`}
-                  onClick={() => setStageMode("edit")}
-                >
-                  <Brush size={13} aria-hidden="true" />
-                  <span>{t("Continue editing")}</span>
-                </button>
-              </div>
+              <SegmentedControl
+                className="segmented--tight redraw-editor__stage-tabs"
+                ariaLabel={t("Viewer mode")}
+                value={stageMode}
+                onChange={setStageMode}
+                options={[
+                  {
+                    id: "compare",
+                    label: (
+                      <>
+                        <Columns2 size={13} aria-hidden="true" />
+                        <span>{t("Compare")}</span>
+                      </>
+                    ),
+                  },
+                  {
+                    id: "edit",
+                    label: (
+                      <>
+                        <Brush size={13} aria-hidden="true" />
+                        <span>{t("Continue editing")}</span>
+                      </>
+                    ),
+                  },
+                ]}
+              />
             )}
 
             <button

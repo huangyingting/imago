@@ -39,8 +39,37 @@ export const DEFAULT_MIN_SCALE = 1;
 export const DEFAULT_BASE_MAX_SCALE = 5;
 export const DEFAULT_ZOOM_STEP = 1.35;
 
-function clamp(value: number, min: number, max: number): number {
+export function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
+}
+
+/** The zoom commands every image stage answers to from the keyboard. */
+export type ZoomKeyAction =
+  | "zoomIn"
+  | "zoomOut"
+  | "resetZoom"
+  | "toggleActualSize"
+  | "toggleQuickZoom";
+
+/** The shared zoom shortcut for a key: +/=, -/_, 0 (fit), 1 (1:1), Z (quick zoom). */
+export function zoomKeyAction(key: string): ZoomKeyAction | null {
+  switch (key) {
+    case "+":
+    case "=":
+      return "zoomIn";
+    case "-":
+    case "_":
+      return "zoomOut";
+    case "0":
+      return "resetZoom";
+    case "1":
+      return "toggleActualSize";
+    case "z":
+    case "Z":
+      return "toggleQuickZoom";
+    default:
+      return null;
+  }
 }
 
 export function useZoomPan({
@@ -304,6 +333,8 @@ export function useZoomPan({
   }, [applyZoom, containerRef, disabled]);
 
   const isZoomed = scale > minScale + 0.01;
+  const isActualSize =
+    isZoomed && Math.abs(scale - computeOneToOneScale()) < 0.12;
   const zoomPercent = Math.round(scale * 100);
   const transformStyle = isZoomed
     ? {
@@ -321,6 +352,7 @@ export function useZoomPan({
     dragging,
     setDragging,
     isZoomed,
+    isActualSize,
     zoomPercent,
     transformStyle,
     stageMetrics,
@@ -330,6 +362,7 @@ export function useZoomPan({
     zoomIn,
     zoomOut,
     resetZoom,
+    computeOneToOneScale,
     toggleActualSize,
     toggleQuickZoom,
     panBy,

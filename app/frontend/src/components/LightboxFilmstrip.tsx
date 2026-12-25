@@ -65,7 +65,7 @@ export const LightboxFilmstrip = memo(function LightboxFilmstrip({
       <div
         ref={trackRef}
         className="lightbox-filmstrip__track"
-        role="listbox"
+        role="group"
         aria-label={t("Image filmstrip")}
       >
         {visibleItems.map((item) => {
@@ -76,8 +76,6 @@ export const LightboxFilmstrip = memo(function LightboxFilmstrip({
               key={`${item.id}:${item.revision}`}
               ref={active ? activeButtonRef : undefined}
               type="button"
-              role="option"
-              aria-selected={active}
               aria-current={active ? "true" : undefined}
               aria-label={fileName(item.path)}
               className={`lightbox-filmstrip__item ${active ? "is-active" : ""}`.trim()}

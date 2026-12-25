@@ -142,6 +142,7 @@ describe("RedrawEditorModal", () => {
     expect(openBtn).toBeTruthy();
 
     await harness.act(async () => {
+      openBtn!.focus();
       openBtn!.click();
       await Promise.resolve();
     });
@@ -150,15 +151,32 @@ describe("RedrawEditorModal", () => {
     expect(dialog).toBeTruthy();
     const promptInput = dialog!.querySelector<HTMLTextAreaElement>("#redraw-prompt-input");
     expect(promptInput?.value).toBe("studio portrait in soft light");
+    // The editor is a real modal: focus moves in and Tab stays inside.
+    expect(dialog!.contains(document.activeElement)).toBe(true);
+    const focusable = [...dialog!.querySelectorAll<HTMLElement>(
+      'button:not([disabled]), textarea:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])',
+    )];
+    focusable.at(-1)?.focus();
+    await harness.act(async () => {
+      document.activeElement?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true }),
+      );
+    });
+    expect(dialog!.contains(document.activeElement)).toBe(true);
+    expect(dialog!.querySelector('[role="tablist"], [role="tab"]')).toBeNull();
 
     await harness.act(async () => {
-      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      document.activeElement?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+      );
       await Promise.resolve();
     });
 
     expect(document.querySelector(".redraw-editor")).toBeNull();
     expect(onDrawerClose).not.toHaveBeenCalled();
     expect(overlay().querySelector(".image-detail__drawer")).toBeTruthy();
+    // Focus returns to the control that opened the editor.
+    expect(document.activeElement).toBe(openBtn);
     harness.unmount();
   });
 
@@ -282,6 +300,10 @@ describe("RedrawEditorModal", () => {
 
     // Compare view & Step 1 history pill should now be active
     expect(document.querySelector(".redraw-editor__compare")).toBeTruthy();
+    // Compare/Edit is a radio group with arrow keys, not tabs without panels.
+    expect(
+      document.querySelector('.redraw-editor [role="radiogroup"][aria-label="Viewer mode"]'),
+    ).toBeTruthy();
     const steps = [...document.querySelectorAll<HTMLButtonElement>(".redraw-editor__step")];
     expect(steps).toHaveLength(2);
     expect(steps[1].textContent).toContain("Step 1");

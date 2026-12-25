@@ -41,7 +41,9 @@ import type {
 
 import { serviceLabel, useI18n } from "../i18n";
 import { useDismissiblePopover } from "../hooks/useDismissiblePopover";
+import { classifySwipe } from "../hooks/useSwipe";
 import {
+  clamp,
   DEFAULT_BASE_MAX_SCALE,
   DEFAULT_MIN_SCALE,
   DEFAULT_ZOOM_STEP,
@@ -60,11 +62,8 @@ const ZOOM_STEP = DEFAULT_ZOOM_STEP;
 const HUD_IDLE_MS = 2200;
 const DOUBLE_TAP_MS = 300;
 const DOUBLE_TAP_DISTANCE = 28;
-const SWIPE_HORIZONTAL_THRESHOLD = 56;
-const SWIPE_VERTICAL_OPEN_THRESHOLD = 56;
-const SWIPE_VERTICAL_CLOSE_THRESHOLD = 84;
-const SWIPE_DIRECTION_RATIO = 1.4;
-const SWIPE_TIMEOUT_MS = 800;
+/** A downward swipe closes the viewer only past this travel, in px. */
+const SWIPE_CLOSE_DISTANCE = 84;
 
 export interface LightboxStageHandle {
   zoomIn: () => void;
@@ -137,10 +136,6 @@ interface PointerOrigin {
   pointerType: string;
   panStart: Point;
   moved: boolean;
-}
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, value));
 }
 
 function isHudTarget(target: EventTarget | null): boolean {
@@ -294,6 +289,8 @@ export const LightboxStage = forwardRef<LightboxStageHandle, LightboxStageProps>
       setAnimatedZoom,
       dragging,
       setDragging,
+      isZoomed,
+      isActualSize,
       stageMetrics,
       clampPan,
       setTransform,
@@ -316,12 +313,6 @@ export const LightboxStage = forwardRef<LightboxStageHandle, LightboxStageProps>
       baseMaxScale: BASE_MAX_SCALE,
       zoomStep: ZOOM_STEP,
     });
-
-    const computeOneToOneScale = useCallback(() => {
-      const { actualScale, maxScale } = stageMetrics();
-      const target = actualScale > 1.15 ? actualScale : 2;
-      return clamp(target, 1.5, maxScale);
-    }, [stageMetrics]);
 
     useImperativeHandle(
       ref,
@@ -491,31 +482,28 @@ export const LightboxStage = forwardRef<LightboxStageHandle, LightboxStageProps>
           scaleRef.current <= MIN_SCALE + 0.02 &&
           !interactionDisabled
         ) {
-          const dx = event.clientX - origin.x;
-          const dy = event.clientY - origin.y;
-          const elapsed = Date.now() - origin.at;
-          if (elapsed <= SWIPE_TIMEOUT_MS) {
+          const swipe = classifySwipe(origin, {
+            x: event.clientX,
+            y: event.clientY,
+            at: Date.now(),
+          });
+          if (swipe?.direction === "left" || swipe?.direction === "right") {
+            const move = swipe.direction === "left" ? onNext : onPrevious;
+            move?.();
+            return;
+          }
+          if (swipe && isMobile && !infoOpen) {
             if (
-              Math.abs(dx) >= SWIPE_HORIZONTAL_THRESHOLD &&
-              Math.abs(dx) >= Math.abs(dy) * SWIPE_DIRECTION_RATIO
+              swipe.direction === "down" &&
+              swipe.dy >= SWIPE_CLOSE_DISTANCE &&
+              !deleting
             ) {
-              const move = dx < 0 ? onNext : onPrevious;
-              move?.();
+              onClose();
               return;
             }
-            if (
-              isMobile &&
-              !infoOpen &&
-              Math.abs(dy) >= Math.abs(dx) * SWIPE_DIRECTION_RATIO
-            ) {
-              if (dy >= SWIPE_VERTICAL_CLOSE_THRESHOLD && !deleting) {
-                onClose();
-                return;
-              }
-              if (dy <= -SWIPE_VERTICAL_OPEN_THRESHOLD) {
-                onToggleInfo();
-                return;
-              }
+            if (swipe.direction === "up") {
+              onToggleInfo();
+              return;
             }
           }
 
@@ -534,15 +522,13 @@ export const LightboxStage = forwardRef<LightboxStageHandle, LightboxStageProps>
             } else {
               lastTapRef.current = { at: now, x: event.clientX, y: event.clientY };
               if (!infoOpen) {
-                setHudIdle((idle) => {
-                  const nextIdle = !idle;
-                  if (nextIdle) {
-                    clearIdleTimer();
-                  } else {
-                    scheduleIdle();
-                  }
-                  return nextIdle;
-                });
+                const nextIdle = !hudIdle;
+                setHudIdle(nextIdle);
+                if (nextIdle) {
+                  clearIdleTimer();
+                } else {
+                  scheduleIdle();
+                }
               }
             }
           }
@@ -573,9 +559,6 @@ export const LightboxStage = forwardRef<LightboxStageHandle, LightboxStageProps>
       toggleQuickZoom({ x: event.clientX, y: event.clientY });
     };
 
-    const isZoomed = scale > MIN_SCALE + 0.02;
-    const oneToOneScale = computeOneToOneScale();
-    const isActualSize = Math.abs(scale - oneToOneScale) < 0.12 && isZoomed;
     const zoomPercent = `${Math.round(scale * 100)}%`;
     const hasFilmstripItems = Boolean(items && items.length > 1 && onSelectImage);
     const showFilmstrip = hasFilmstripItems && filmstripOpen;
@@ -1137,7 +1120,7 @@ export const LightboxStage = forwardRef<LightboxStageHandle, LightboxStageProps>
           onPointerLeave={scheduleIdle}
         >
           {draftPromote}
-          <div className="lightbox-zoom-bar" role="toolbar" aria-label={t("Zoom in")}>
+          <div className="lightbox-zoom-bar" role="toolbar" aria-label={t("Zoom controls")}>
             <Tooltip label={t("Zoom out")} placement="top">
               <button
                 type="button"

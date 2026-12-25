@@ -871,7 +871,12 @@ describe("Image detail dialog", () => {
       ".lightbox-filmstrip__item",
     );
     expect(options).toHaveLength(2);
-    expect(options[0].getAttribute("aria-selected")).toBe("true");
+    expect(options[0].getAttribute("aria-current")).toBe("true");
+    expect(options[1].hasAttribute("aria-current")).toBe(false);
+    expect(overlay().querySelector('.lightbox-filmstrip [role="listbox"], .lightbox-filmstrip [role="option"]')).toBeNull();
+    expect(
+      overlay().querySelector(".lightbox-zoom-bar")?.getAttribute("aria-label"),
+    ).toBe("Zoom controls");
 
     await harness.act(() => {
       options[1].click();

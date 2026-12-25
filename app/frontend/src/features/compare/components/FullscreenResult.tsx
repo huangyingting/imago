@@ -16,7 +16,12 @@ import { createPortal } from "react-dom";
 import { Tooltip } from "../../../components/Tooltip";
 import { useDialogFocus, useScrollLock } from "../../../hooks/useOverlay";
 import { useSwipe } from "../../../hooks/useSwipe";
-import { useZoomPan, type ZoomPoint, type ZoomRect } from "../../../hooks/useZoomPan";
+import {
+  useZoomPan,
+  zoomKeyAction,
+  type ZoomPoint,
+  type ZoomRect,
+} from "../../../hooks/useZoomPan";
 import { useI18n } from "../../../i18n";
 import { calculateComparisonViewerLayout } from "../../../lib/comparisonViewer";
 import { isEditableTarget } from "../../../lib/keyboard";
@@ -323,21 +328,18 @@ export function FullscreenResult({
       ) {
         event.preventDefault();
         onSelect(lastSelection);
-      } else if (event.key === "+" || event.key === "=") {
+      } else {
+        const zoom = zoomKeyAction(event.key);
+        if (!zoom) return;
         event.preventDefault();
-        zoomIn();
-      } else if (event.key === "-" || event.key === "_") {
-        event.preventDefault();
-        zoomOut();
-      } else if (event.key === "0") {
-        event.preventDefault();
-        resetZoom();
-      } else if (event.key === "1") {
-        event.preventDefault();
-        toggleActualSize(undefined, resolveTileRect(null));
-      } else if (event.key === "z" || event.key === "Z") {
-        event.preventDefault();
-        toggleQuickZoom(undefined, resolveTileRect(null));
+        const controls = {
+          zoomIn,
+          zoomOut,
+          resetZoom,
+          toggleActualSize: () => toggleActualSize(undefined, resolveTileRect(null)),
+          toggleQuickZoom: () => toggleQuickZoom(undefined, resolveTileRect(null)),
+        };
+        controls[zoom]();
       }
     };
     document.addEventListener("keydown", handleKeyDown);

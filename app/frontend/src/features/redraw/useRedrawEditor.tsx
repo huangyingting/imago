@@ -9,7 +9,6 @@ import {
 } from "react";
 
 import { type SelectOption } from "../../components/Select";
-import { lockScroll, unlockScroll } from "../../hooks/useOverlay";
 import { useI18n } from "../../i18n";
 import { api, errorMessage, exactSeed } from "../../lib/api";
 import { type CanvasRect, canvasPngDataUrl, loadImage, newCanvas } from "../../lib/canvas";
@@ -214,12 +213,6 @@ export function useRedrawEditor({
     segmenting,
     selectedDetectedRegions.length,
   ]);
-
-  // Lock page scroll while modal is open
-  useEffect(() => {
-    lockScroll();
-    return () => unlockScroll();
-  }, []);
 
   // Load capabilities and existing identity references on mount
   // The language only words a load error; switching it must not reload
@@ -481,16 +474,9 @@ export function useRedrawEditor({
     setMaskVersion((v) => v + 1);
   }, [detectedRegions.length, selectedRegionIds.size]);
 
-  // Keyboard shortcuts: Escape closes modal (without closing parent drawer); Cmd/Ctrl+Z undoes mask edit
+  // Cmd/Ctrl+Z undoes the last mask edit; the dialog itself owns Escape.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        if (document.querySelector(".select__menu")) return;
-        event.preventDefault();
-        event.stopPropagation();
-        onClose();
-        return;
-      }
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "z") {
         const target = event.target as HTMLElement | null;
         if (target && (target.tagName === "TEXTAREA" || target.tagName === "INPUT")) {
@@ -502,7 +488,7 @@ export function useRedrawEditor({
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [handleUndo, onClose]);
+  }, [handleUndo]);
 
   const handleClearMask = useCallback(() => {
     const maskCanvas = maskCanvasRef.current;
