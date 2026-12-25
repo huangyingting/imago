@@ -309,13 +309,14 @@ class QwenImageRuntime(BackendRuntime):
 
     @model_grad_mode()
     def encode_vae(self, image_rgba_bhwc: Tensor) -> Tensor:
-        """Encode BHWC [0, 1] RGBA (or RGB) tensor -> normalized 64-ch latent ``(B, 64, H//16, W//16)``."""
+        """Encode BHWC [0, 1] RGBA (or RGB) tensor -> normalized float32 64-ch latent ``(B, 64, H//16, W//16)``."""
         img = image_rgba_bhwc.to(self.models.device, dtype=self.models.dtype)
         if img.shape[-1] == 3:
             img = torch.cat([img, torch.ones_like(img[..., :1])], dim=-1)
         x = (img * 2.0 - 1.0).movedim(-1, 1).unsqueeze(2)  # (B, 4, 1, H, W)
         latent = self.vae.encode(x).latent_dist.mode().squeeze(2)  # (B, 64, H//16, W//16)
-        return process_latent_in(latent)
+        # Normalized in float32, as every model's latents are.
+        return process_latent_in(latent.float())
 
     @model_grad_mode()
     def decode_vae(
@@ -326,7 +327,8 @@ class QwenImageRuntime(BackendRuntime):
         degrid: bool = True,
     ) -> Tensor:
         """Decode normalized 64-ch latent -> BHWC float32 [0, 1] (RGBA if transparent or requested, else RGB)."""
-        z = process_latent_out(latent.to(self.models.device, dtype=self.models.dtype)).unsqueeze(2)
+        # Denormalized in float32, then cast once for the VAE.
+        z = process_latent_out(latent.to(self.models.device, torch.float32)).to(self.models.dtype).unsqueeze(2)
 
         def finish(pixels: Tensor) -> Tensor:
             pixels = pixels.squeeze(2)  # (1, 4, H, W): RGB plus alpha

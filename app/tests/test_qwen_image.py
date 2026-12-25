@@ -350,6 +350,37 @@ def test_qwen_decode_goes_straight_to_tiled_when_free_memory_is_short(monkeypatc
         assert len(vae.calls) > 1 and all(h <= 64 and w <= 64 for h, w in vae.calls)
 
 
+def test_qwen_normalizes_and_denormalizes_latents_in_float32():
+    """Like every model, Qwen normalizes the VAE's latents in float32 and
+    casts once: a BF16 model rounds neither side twice."""
+    from types import SimpleNamespace
+
+    from imago.backends.qwen_image import QwenImageModels, QwenImageRuntime
+
+    runtime = QwenImageRuntime(QwenImageModels(
+        dit=Path("dit"), text_encoder=Path("te"), vae=Path("vae"), device="cpu", dtype=torch.bfloat16,
+    ))
+    raw = torch.randn(1, 64, 2, 2).to(torch.bfloat16)
+    decoded = []
+
+    class VAE(torch.nn.Module):
+        def encode(self, _pixels):
+            return SimpleNamespace(latent_dist=SimpleNamespace(mode=lambda: raw.unsqueeze(2)))
+
+        def decode(self, latent):
+            decoded.append(latent)
+            return SimpleNamespace(sample=torch.zeros(1, 4, 1, 32, 32, dtype=latent.dtype))
+
+    runtime.install("vae", VAE())
+    encoded = runtime.encode_vae(torch.zeros(1, 32, 32, 3))
+    assert encoded.dtype == torch.float32
+    assert torch.equal(encoded, process_latent_in(raw.float()))
+
+    sampled = torch.randn(1, 64, 2, 2)
+    runtime.decode_vae(sampled, degrid=False)
+    assert torch.equal(decoded[0].squeeze(2), process_latent_out(sampled).to(torch.bfloat16))
+
+
 def test_qwen_image_dynamic_shift_and_terminal_schedule():
     mu_1k = dynamic_shift_mu(1024, 1024)
     mu_2k = dynamic_shift_mu(2400, 1600)
