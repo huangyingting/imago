@@ -147,6 +147,23 @@ def validate_checkpoint(path: Path) -> tuple[int, int, int]:
     return _validate(path, file_identity(path))
 
 
+@lru_cache(maxsize=16)
+def _weight_shapes(path: Path, identity: tuple) -> dict[str, tuple[int, ...]]:
+    del identity
+    model = _model(_read(path, header_only=True))
+    return {
+        name.removesuffix(".weight"): tuple(parameter.shape)
+        for name, parameter in model.named_parameters()
+        if name.endswith(".weight")
+    }
+
+
+def checkpoint_weight_shapes(path: Path) -> dict[str, tuple[int, ...]]:
+    """Each weight's shape, by module name, in the DiT a single-file
+    checkpoint builds (its fused ``qkv`` split as the model holds it)."""
+    return _weight_shapes(path, file_identity(path))
+
+
 def load_checkpoint(
     path: Path, *, device: str, dtype: torch.dtype, int8_backend: str = "auto",
     fp8_backend: str = "auto",

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from functools import lru_cache
 from pathlib import Path
 
@@ -34,13 +35,11 @@ def lora_target(stem: str) -> str | None:
     return f"layers.{parts[1]}.{parts[2]}" if parts[2] in PROJECTIONS else None
 
 
-@lru_cache(maxsize=1)
-def lora_targets() -> dict[str, tuple[int, ...]]:
-    """Each LoRA target's weight shape in the standard MOSS DiT, including
-    the fused ``qkv`` projection."""
-
+def projection_targets(shapes: Mapping[str, tuple[int, ...]]) -> dict[str, tuple[int, ...]]:
+    """Each LoRA target's weight shape in a MOSS DiT of these weight
+    ``shapes`` (by module name), including the fused ``qkv`` projection."""
     targets = {}
-    for name, shape in meta_weight_shapes(MOSSImageTransformer).items():
+    for name, shape in shapes.items():
         parts = name.split(".")
         if len(parts) == 4 and parts[0] == "layers" and parts[2] == "proj":
             targets[f"layers.{parts[1]}.{parts[3]}"] = shape
@@ -50,15 +49,33 @@ def lora_targets() -> dict[str, tuple[int, ...]]:
     return targets
 
 
+@lru_cache(maxsize=1)
+def lora_targets() -> dict[str, tuple[int, ...]]:
+    """Each LoRA target's weight shape in the standard MOSS DiT."""
+    return projection_targets(meta_weight_shapes(MOSSImageTransformer))
+
+
 def require_moss_lora(
     name: str,
     model_root: str = DEFAULT_MODEL_ROOT,
+    *,
+    model_path: str | Path | None = None,
 ) -> str:
+    """The LoRA ``name``, checked against the DiT it will patch: a
+    single-file checkpoint's own shapes at ``model_path``, else the
+    standard MOSS DiT's."""
     path = _require_family_lora(name, model_root, "moss_image")
-    validate_moss_lora(path)
+    targets = None
+    if model_path is not None and Path(model_path).is_file():
+        from .checkpoint import checkpoint_weight_shapes
+
+        targets = projection_targets(checkpoint_weight_shapes(Path(model_path)))
+    validate_moss_lora(path, targets)
     return path
 
 
-def validate_moss_lora(path: str | Path) -> None:
-    """Validate a MOSS-Image-SFT LoRA (down/up or A/B, with or without ``.proj.``, including fused ``qkv``)."""
-    validate_lora_file(path, lora_target, lora_targets(), label="MOSS", lokr=False)
+def validate_moss_lora(path: str | Path, targets: Mapping[str, tuple[int, ...]] | None = None) -> None:
+    """Validate a MOSS-Image-SFT LoRA (down/up or A/B, with or without
+    ``.proj.``, including fused ``qkv``) against ``targets``, by default
+    the standard MOSS DiT's."""
+    validate_lora_file(path, lora_target, lora_targets() if targets is None else targets, label="MOSS", lokr=False)

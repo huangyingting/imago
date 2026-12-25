@@ -682,6 +682,26 @@ def test_moss_er_sde_uses_simple_sigmas_and_early_negative_skip(shared_bundle, m
     assert [skip for _sigma, skip in negative_calls].count(()) == 12
 
 
+@pytest.mark.parametrize("fused", [False, True])
+def test_a_lora_is_checked_against_the_finetune_it_will_patch(tmp_path, fused):
+    """A single-file finetune of another size takes LoRAs of its own shapes,
+    which the standard MOSS DiT's would reject, and rejects the standard's."""
+    from imago.backends.moss_image.lora_checks import require_moss_lora
+
+    model_path = tmp_path / "diffusion_models" / "finetune.safetensors"
+    single_file_checkpoint(model_path, fused=fused)
+    lora_path = tmp_path / "loras" / "small.safetensors"
+    lora_path.parent.mkdir()
+    save_file({
+        "diffusion_model.layers.0.proj.q.lora_A.weight": torch.zeros(2, 32),
+        "diffusion_model.layers.0.proj.q.lora_B.weight": torch.zeros(32, 2),
+    }, lora_path)
+
+    assert require_moss_lora("small.safetensors", str(tmp_path), model_path=model_path) == str(lora_path)
+    with pytest.raises(ValueError, match="requires"):
+        require_moss_lora("small.safetensors", str(tmp_path))
+
+
 @pytest.mark.parametrize("prefix", ["", "diffusion_model.", "model.diffusion_model."])
 @pytest.mark.parametrize("fused", [False, True])
 def test_single_file_native_and_fused_checkpoints_match_native_forward(tmp_path, prefix, fused):

@@ -15,7 +15,7 @@ from torch import Tensor, nn
 from ... import accel, performance, sampling
 from ...bundles import resolve_bundle, template_bundle
 from ...loaders import normalize_model_root
-from ...lora import LoraFile, load_lora_file, lora_pairs, lora_scale
+from ...lora import AdapterPair, LoraFile, load_lora_file, lora_pairs, lora_scale
 from ...models.flux2_vae import decode_flux2, encode_flux2, flux2_vae_component, load_flux2_vae
 from ...quantization import attach_low_rank_adapter, parse_quantized_checkpoint
 from ...components import COMPONENTS, Component, ComponentCache, ComponentRuntime, model_part
@@ -136,30 +136,39 @@ def _features(module: nn.Module) -> tuple[int, int]:
     )
 
 
-def apply_adapter(
-    model: nn.Module,
-    adapter: LoraFile,
-    strength: float = 1,
-    *,
-    complete: bool = False,
-) -> int:
-    """Preserve small FP32 LoRA updates without merging into BF16/INT8/FP8 weights.
-
-    Supports both ``lora_down/lora_up`` (lodestones DMD) and ``lora_A/lora_B``
-    (CivitAI/SimpleTuner/Spine) layouts, with or without ``.proj.``, including
-    fused ``qkv`` projections (automatically split across ``q``, ``k``, ``v``
-    or attached directly to ``_qkv_fused``).
-    """
-    if not math.isfinite(strength):
-        raise ValueError("MOSS adapter strength must be finite")
-
-    paths = _projection_paths(model)
+def adapter_pairs(adapter: LoraFile) -> dict[str, AdapterPair]:
+    """A MOSS adapter's LoRA pairs, by ``layers.<index>.<projection>`` target."""
     try:
         pairs = lora_pairs(adapter.tensors, lora_target, label="MOSS adapter")
     except ValueError as exc:
         raise ValueError(f"MOSS adapter must contain matching native projection LoRA pairs ({exc})") from exc
     if any(pair.kind != "lora" for pair in pairs.values()):
         raise ValueError("MOSS adapter must contain matching native projection LoRA pairs (LoKR is unsupported)")
+    return pairs
+
+
+def apply_adapter(
+    model: nn.Module,
+    adapter: LoraFile,
+    strength: float = 1,
+    *,
+    complete: bool = False,
+    pairs: dict[str, AdapterPair] | None = None,
+) -> int:
+    """Preserve small FP32 LoRA updates without merging into BF16/INT8/FP8 weights.
+
+    Supports both ``lora_down/lora_up`` (lodestones DMD) and ``lora_A/lora_B``
+    (CivitAI/SimpleTuner/Spine) layouts, with or without ``.proj.``, including
+    fused ``qkv`` projections (automatically split across ``q``, ``k``, ``v``
+    or attached directly to ``_qkv_fused``). ``pairs`` are the adapter's
+    :func:`adapter_pairs` when the caller has parsed them already.
+    """
+    if not math.isfinite(strength):
+        raise ValueError("MOSS adapter strength must be finite")
+
+    paths = _projection_paths(model)
+    if pairs is None:
+        pairs = adapter_pairs(adapter)
     if complete and set(pairs) != set(paths):
         raise ValueError("MOSS adapter must contain matching native projection LoRA pairs")
 
@@ -293,12 +302,10 @@ class MossRuntime(ComponentRuntime):
         for path, strength, managed in self.models.adapters:
             with performance.PERFORMANCE.measure("model_load", "moss_image:adapter", model=path.name):
                 adapter = load_lora_file(path)
-            if any(
-                target.rsplit(".", 1)[-1] in {"q", "k", "v"}
-                for target in lora_pairs(adapter.tensors, lora_target, label="MOSS adapter")
-            ):
+            pairs = adapter_pairs(adapter)
+            if any(target.rsplit(".", 1)[-1] in {"q", "k", "v"} for target in pairs):
                 uses_split_qkv = True
-            loaded_adapters.append((path, adapter, strength, managed))
+            loaded_adapters.append((path, adapter, pairs, strength, managed))
         if self.models.acceleration_mode == "turbo":
             # Before adapters attach, so their FP32 projections stay unquantized.
 
@@ -308,8 +315,8 @@ class MossRuntime(ComponentRuntime):
             model.optimize_for_inference(
                 int8_turbo=self.models.acceleration_mode == "turbo",
             )
-        for path, adapter, strength, managed in loaded_adapters:
-            count = apply_adapter(model, adapter, strength, complete=managed)
+        for path, adapter, pairs, strength, managed in loaded_adapters:
+            count = apply_adapter(model, adapter, strength, complete=managed, pairs=pairs)
             logger.info("MOSS: attached %d unmerged FP32 projections from %s", count, path)
         if uses_split_qkv:
             model.optimize_for_inference(
@@ -499,9 +506,7 @@ class MossBackend(ComponentBackend):
         *,
         model_path: str | Path | None = None,
     ) -> Path:
-        del model_path
-
-        return Path(require_moss_lora(name, model_root))
+        return Path(require_moss_lora(name, model_root, model_path=model_path))
 
     def generation_metadata(self, cfg, plan):
         model = plan.render.foundation.model
