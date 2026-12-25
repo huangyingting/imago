@@ -45,7 +45,8 @@ production artifacts.
   `monitor/AZURE_FUNCTION_DEPLOYMENT.md`.
 - Worker setup: see `infra/README.md`.
 
-Pull requests run CPU application and training tests, Studio tests and build,
+Pull requests run CPU application and training tests, Studio tests and build
+(failing when the committed Studio build differs from its source),
 infrastructure contracts and Ansible syntax, and monitor tests. GPU integration
 tests remain opt-in because they require a CUDA worker and model library.
 
