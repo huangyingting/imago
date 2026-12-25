@@ -136,8 +136,7 @@ This is a property of Inductor, not of any model's code.
   traced to cuDNN or memory addresses, and it is stable within a process.
 - **Decision.** Keep the decoders compiled with default tuning. `±1` in 8-bit
   output is invisible, and a node with a warm cache reproduces its own
-  renders. Decode eagerly only if pixel-identical output across machines or
-  releases is ever required; it doubles decode time.
+  renders. Whole renders amplify it (2.5).
 - **When comparing renders across a code change,** expect a one-time shift if
   the change alters a compiled graph. Before blaming the change, render twice
   with the new code (a restart in between): identical results mean the code
@@ -173,27 +172,44 @@ stack). Eager renders were identical; Inductor's tuning was not the cause.
 
 ### 2.5 A fresh compile renders a fixed seed differently (open, 2026-12-25)
 
-2.3's per-process tuning, measured on whole renders. Within one compile cache
-every render of a seed is identical, but a fresh compile (another node, an
-emptied cache) renders it differently, and a redraw amplifies the decode's
-`±1`: Krea 2 up to `242/255`, MOSS `50`, Ideogram 4.6 `8` (`2048²` base plus
-redraw). Eager mode is bit-identical in every order and process.
+2.3's per-process tuning, measured on whole renders: a fresh compile (another
+node, an emptied cache) renders a fixed seed differently, and a redraw
+amplifies a decode's `±1`: Krea 2 up to `242/255`, MOSS `50`, Ideogram 4.6
+`8` (`2048²` base plus redraw). Eager mode is bit-identical throughout. A
+node with a warm cache reproduces its own renders, and the installer no longer
+wipes the cache after an unclean stop (only when the GPU architecture
+changes), so the difference shows across nodes and after a recompile.
 
-- **What steers it:** what the process tuned first. A `1024²` render before
-  the `2048²` target changed the target by `242`; the first diverging
-  operation is the first DiT block (same input, different output).
-- **Tried without effect:** static per-shape graphs (`dynamic=False` with
-  raised recompile limits: `61` instead of `242`, and every new size
-  cold-compiles, e.g. a redraw `57 s` instead of `15 s`); disabling Inductor's
-  in-process caches (all 56 traced block outputs still differed). Setting
-  Inductor `deterministic = True` directly is void (2.3: it does not stick).
-- **Mitigation in place:** the installer no longer wipes the compile cache
-  after an unclean stop, only when the GPU architecture changes, so a node's
-  renders stay stable across restarts.
-- **Next step if needed:** measure 2.3's pinned tuning
-  (`triton.autotune_pointwise = False`,
-  `test_configs.force_filter_reduction_configs = True`) on whole renders,
-  across two fresh caches, with its render-time cost.
+- **Two causes.**
+  1. **Timed tuning (2.3).** Fixed by pinned tuning
+     (`triton.autotune_pointwise = False`,
+     `test_configs.force_filter_reduction_configs = True`) plus
+     `torch.use_deterministic_algorithms(True, warn_only=True)` around
+     compiled calls only (it makes Inductor's deterministic mode stick and
+     needs `CUBLAS_WORKSPACE_CONFIG=:4096:8`; process-wide it slowed eager
+     code, SeedVR2 `+7%`). Pinned tuning alone left four reduction kernels
+     (RMS norm, attention prologue) timing `R0_BLOCK` 1024 against 512, and
+     Ideogram varied in one fresh process of three. With both, the same
+     job renders bit-identically in fresh processes (Krea: 56 of 56 traced
+     blocks; Ideogram: three of three).
+  2. **Dynamic graphs tune for their first input's sizes.** A `1024²` render
+     compiled before the `2048²` target still changed the target (first DiT
+     block: identical inputs, different output).
+- **Options measured for cause 2, none adopted.**
+  - *Static per-shape graphs* (`dynamic=False`): order-independent, but the
+    DiT sequence includes the prompt's text tokens, so every new prompt
+    length recompiles (`17709` vs `16556` tokens at one size) until Dynamo's
+    recompile limit sends it to eager.
+  - *A fixed size hint* (`mark_dynamic(..., hint_override=N)` /
+    `_dynamo_hint_overrides`) on every input dimension: fixed dimensions
+    (e.g. the `36864`-wide modulation vector) then fail to trace and fall
+    back to eager. It would need each model to declare which input
+    dimensions vary (tokens, latent height and width).
+- **Cost of fixing cause 1 alone** (dynamic graphs, H100, warm): base
+  sampling `11.71 s` (`11.72 s` before), SeedVR2 `4.96 s` (`4.98 s`), Krea 2
+  tiled redraw `16.7 s` (`15.5 s`, `+7.8%`). Not adopted on its own: it
+  helps only after a recompile on the same node, while nodes still differ by
+  cause 2.
 
 ---
 
