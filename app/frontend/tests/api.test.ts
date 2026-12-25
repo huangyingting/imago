@@ -485,6 +485,38 @@ describe("studio configuration cache", () => {
     expect(defaults.options.lora_collections).toEqual([]);
   });
 
+  it("hydrates normalized backend_families refs returned by setDefaultRecipe", async () => {
+    invalidateStudioConfiguration();
+    const [model, backend] = Object.entries(MODEL_BACKENDS)[0];
+    const family = structuredClone(backend);
+    delete (family as Partial<typeof family>).model_label;
+    delete (family as Partial<typeof family>).model_badge;
+    stubJson([
+      {
+        default_recipe_id: "custom-recipe",
+        options: {
+          backend_families: { [backend.id]: family },
+          model_backends: {
+            [model]: {
+              backend_id: backend.id,
+              model_label: "Custom Finetune",
+              model_badge: "FT",
+            },
+          },
+        },
+      },
+    ]);
+
+    const applied = await api.setDefaultRecipe("custom-recipe");
+    expect(applied.default_recipe_id).toBe("custom-recipe");
+    expect(applied.options.model_backends[model]).toMatchObject({
+      ...backend,
+      model_label: "Custom Finetune",
+      model_badge: "FT",
+    });
+    expect(applied.options.lora_collections).toEqual([]);
+  });
+
   it("caches loras and comparison options and sends batch/rename requests", async () => {
     invalidateStudioConfiguration();
     const lorasPayload = { lora_collections: [{ id: "styles", label: "Styles", items: [] }] };

@@ -319,7 +319,7 @@ function expandModelBackends(
 
 function hydrateGenerationDefaults(raw: GenerationDefaultsWire): GenerationDefaults {
   const { backend_families, model_backends, lora_collections, ...restOptions } = raw.options;
-  return {
+  const hydrated: GenerationDefaults = {
     ...raw,
     options: {
       ...restOptions,
@@ -327,6 +327,10 @@ function hydrateGenerationDefaults(raw: GenerationDefaultsWire): GenerationDefau
       lora_collections: lora_collections ?? [],
     },
   };
+  for (const backend of Object.values(hydrated.options.model_backends)) {
+    registerServiceTranslations(backend.translations);
+  }
+  return hydrated;
 }
 
 function remember<T>(
@@ -507,9 +511,6 @@ export const api = {
   async defaults(signal?: AbortSignal): Promise<GenerationDefaults> {
     const raw = await readStudioConfiguration<GenerationDefaultsWire>("/v1/defaults", signal);
     const response = hydrateGenerationDefaults(raw);
-    for (const backend of Object.values(response.options.model_backends)) {
-      registerServiceTranslations(backend.translations);
-    }
     cachedDefaults = remember(cachedDefaults, response);
     return cachedDefaults.value;
   },
@@ -533,16 +534,19 @@ export const api = {
     return cachedLoras?.value ?? null;
   },
 
-  setDefaultRecipe(
+  async setDefaultRecipe(
     recipeId: string,
     signal?: AbortSignal,
   ): Promise<AppliedGenerationDefaults> {
-    return mutateStudioConfiguration(() => requestJson("/v1/defaults", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: serializeExactJson({ recipe_id: recipeId }),
-      signal,
-    }));
+    const raw = await mutateStudioConfiguration(() =>
+      requestJson<GenerationDefaultsWire>("/v1/defaults", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: serializeExactJson({ recipe_id: recipeId }),
+        signal,
+      }),
+    );
+    return hydrateGenerationDefaults(raw);
   },
 
   async recipes(signal?: AbortSignal): Promise<RecipesResponse> {
