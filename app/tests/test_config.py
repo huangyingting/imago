@@ -1375,7 +1375,7 @@ def test_service_validates_idle_output_as_a_readiness_prerequisite(tmp_path, mon
     def wait(_seconds):
         attempts.append(1)
         assert runtime.snapshot()["ready"] is False
-        assert "idle-output-dir" in runtime.snapshot()["readiness_error"]
+        assert "media-dir/idle" in runtime.snapshot()["readiness_error"]
         idle.unlink()
         return False
 

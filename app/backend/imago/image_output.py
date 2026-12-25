@@ -64,7 +64,7 @@ def resolve_output_target(
         target_dir.relative_to(output_root)
     except ValueError as exc:
         raise ValueError(
-            f"output subdirectory escapes output-dir: {target_dir}"
+            f"output subdirectory escapes its output root: {target_dir}"
         ) from exc
     return target_dir, basename
 

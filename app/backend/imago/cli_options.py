@@ -693,7 +693,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--keep-pipeline-overrides",
         action="store_true",
-        help="retain [pipeline-overrides] while applying or upgrading a profile",
+        help="retain [pipeline-overrides] while applying a profile",
     )
     return p
 

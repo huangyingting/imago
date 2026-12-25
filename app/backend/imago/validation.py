@@ -142,8 +142,8 @@ def _validate_names_and_text(cfg: WorkflowConfig) -> None:
         ("blend-mode", cfg.blend_mode),
         ("visual-relay-mode", cfg.visual_relay_mode),
         ("state-dir", cfg.state_dir),
-        ("output-dir", cfg.output_dir),
-        ("job-output-dir", cfg.job_output_dir),
+        ("media-dir/source", cfg.output_dir),
+        ("media-dir/jobs", cfg.job_output_dir),
         ("filename", cfg.filename),
         ("extension", cfg.extension),
         ("time-format", cfg.time_format),
@@ -447,7 +447,7 @@ def _validate_runtime_settings(cfg: WorkflowConfig) -> None:
         )
         if _paths_overlap(output_root, job_output_root):
             raise ValueError(
-                "output-dir and job-output-dir must be separate, "
+                "media-dir/source and media-dir/jobs must be separate, "
                 "non-overlapping directories"
             )
 
@@ -959,15 +959,15 @@ def prepare_output(cfg: WorkflowConfig) -> None:
     if not cfg.save:
         return
     prepare_writable_directory(cfg.state_dir, "state-dir")
-    path = prepare_writable_directory(cfg.output_dir, "output-dir")
+    path = prepare_writable_directory(cfg.output_dir, "media-dir/source")
     if cfg.service_mode:
         job_path = prepare_writable_directory(
             cfg.job_output_dir,
-            "job-output-dir",
+            "media-dir/jobs",
         )
         if _paths_overlap(path.resolve(), job_path.resolve()):
             raise ValueError(
-                "output-dir and job-output-dir must resolve to separate, "
+                "media-dir/source and media-dir/jobs must resolve to separate, "
                 "non-overlapping directories"
             )
     width, height = cfg.resolve_size()

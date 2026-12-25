@@ -430,7 +430,7 @@ def test_save_image_uses_fast_lossless_png_compression(tmp_path, monkeypatch):
 
 
 def test_save_image_rejects_a_subdirectory_outside_output_root(tmp_path):
-    with pytest.raises(ValueError, match="escapes output-dir"):
+    with pytest.raises(ValueError, match="escapes its output root"):
         image_output.save_image_batch(
             torch.rand(1, 8, 8, 3), str(tmp_path), "escape",
             subdir="../outside", extension="png",

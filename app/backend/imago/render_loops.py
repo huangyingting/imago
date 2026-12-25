@@ -83,7 +83,7 @@ def await_render_readiness(
         try:
             preflight(cfg.snapshot())
             if idle_output_dir is not None:
-                prepare_writable_directory(idle_output_dir, "idle-output-dir")
+                prepare_writable_directory(idle_output_dir, "media-dir/idle")
         except (DeviceConfigurationError, OSError, ValueError) as exc:
             message = str(exc)
             runtime.readiness_failed(exc)

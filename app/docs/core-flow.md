@@ -394,7 +394,7 @@ pixel-affecting render configuration, including the concrete seed, is
 snapshotted at submission so retries do not drift after a restart or TOML
 generation-setting edit. Server-owned runtime paths and output policy are
 resolved from the current service configuration when work is claimed, so a
-changed `job-output-dir` remains inside the active catalog. An optional safe
+changed `media-dir` remains inside the active catalog. An optional safe
 relative subdirectory is appended below the job root. Their state transitions are
 `queued -> running -> succeeded|failed`; startup changes stale `running` rows
 back to `queued`.
@@ -403,7 +403,7 @@ Built-in wildcard generation persists at most one item in a separate idle-job
 SQLite FIFO. The worker claims that lane only after submitted and source/theme
 work are empty. A render already using the GPU finishes safely, then any newly
 arrived foreground work runs before another idle item. Idle images use the
-separate `idle-output-dir` root and never enter submitted-job history.
+separate `media-dir/idle` root and never enter submitted-job history.
 
 ## Shutdown and failure flow
 

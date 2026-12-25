@@ -211,7 +211,7 @@ The latter may be reported only when the contract declares a valid reference
 set. Manual rubric judgments, when added, belong in a mutable assessment store
 
 Comparison renders are WebP files in
-`job-output-dir/comparisons/<run-id>/<case-id>/<variant>/`. They stay
+`media-dir/jobs/comparisons/<run-id>/<case-id>/<variant>/`. They stay
 addressable through comparison details, including thumbnails and generation
 metadata, but do not enter Gallery browsing, search, labelling samples, or
 Gallery thumbnail prewarming. Manual rubric judgments, when added, belong in a mutable assessment store

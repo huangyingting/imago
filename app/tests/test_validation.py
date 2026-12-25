@@ -139,7 +139,7 @@ def test_preflight_rejects_output_path_escape_before_inference(tmp_path):
     cfg.state_dir = str(tmp_path / "state")
     cfg.output_dir = str(tmp_path / "output")
     cfg.subdir = "../outside"
-    with pytest.raises(ValueError, match="escapes output-dir"):
+    with pytest.raises(ValueError, match="escapes its output root"):
         validation.preflight(cfg)
 
 

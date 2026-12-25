@@ -276,7 +276,7 @@ def render_config_template(parser: argparse.ArgumentParser) -> str:
         "#   - Relative source, state, and output paths use the process working directory.",
         "#   - The TOML file's directory does not affect relative paths.",
         "#   - Model-root must be absolute; checkpoint names may be relative to it.",
-        "#   - The supplied systemd unit uses WorkingDirectory=/data/imago.",
+        "#   - The installed service runs from /data/imago.",
         "#",
         "# Operational state:",
         "#   - Source queue: STATE_DIR/.imago-source-queue.sqlite3.",
