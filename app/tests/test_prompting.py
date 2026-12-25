@@ -111,7 +111,6 @@ def test_qwen_expands_theme_with_the_declared_system_prompt():
     encoder.device = torch.device("cpu")
     encoder.model = _CausalTextModel()
     encoder.tokenizer = _Tokenizer()
-    encoder._on_device = False
 
     prompt = encoder.generate_prompt(
         "a quiet forest", seed=123, max_new_tokens=8, system_prompt=expansion_prompt().text,
@@ -128,7 +127,6 @@ def test_qwen_uses_a_custom_system_prompt():
     encoder.device = torch.device("cpu")
     encoder.model = _CausalTextModel()
     encoder.tokenizer = _Tokenizer()
-    encoder._on_device = False
 
     encoder.generate_prompt(
         "a quiet forest",
@@ -170,7 +168,6 @@ def test_text_generation_avoids_the_cudnn_attention_kernel():
     encoder.device = torch.device("cpu")
     encoder.model = _SpyModel()
     encoder.tokenizer = _Tokenizer()
-    encoder._on_device = False
 
     assert torch.backends.cuda.cudnn_sdp_enabled()
     encoder.generate_prompt("a quiet forest", seed=123, max_new_tokens=4, system_prompt="Expand.")

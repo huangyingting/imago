@@ -382,8 +382,6 @@ def stub_encoder():
     encoder.device = torch.device("cpu")
     encoder.dtype = torch.float32
     encoder._visual_features = LruCache(8, max_bytes=128 * 1024**2)
-    encoder.to_device = lambda: None
-    encoder.offload = lambda: None
     return encoder
 
 

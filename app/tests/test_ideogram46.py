@@ -447,8 +447,6 @@ def test_ideogram46_text_encoder_template_and_layer_interleaving():
     nn.Module.__init__(enc)
     enc.model = _FakeQwenModel()
     enc.device = "cpu"
-    enc.keep_loaded = True
-    enc._on_device = True
     enc.tokenizer = lambda text, add_special_tokens=False: {"input_ids": [1, 2, 3]}
 
     out = encode_text(enc, "test prompt", add_generation_prompt=True)
@@ -1241,9 +1239,6 @@ def test_qwen3vl_untied_lm_head_and_reversible_lora_hooks(tmp_path: Path):
     enc._lm_head_lock = threading.Lock()
     enc._fp8_backend = "auto"
     enc._int8_backend = "auto"
-    enc._on_device = True
-    enc._visual_on_device = True
-    enc.keep_loaded = True
     enc.config = SimpleNamespace(text_config=SimpleNamespace(tie_word_embeddings=False))
 
     # Minimal text and vision module trees matching Qwen3-VL paths

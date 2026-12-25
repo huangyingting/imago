@@ -186,7 +186,6 @@ def load_qwen3vl_8b(
         str(checkpoint),
         device=device,
         dtype=dtype,
-        keep_loaded=True,
         fp8_backend=fp8_backend,
         int8_backend=int8_backend,
         model_config=QWEN3VL_8B_CONFIG,
@@ -433,7 +432,6 @@ class Qwen3VLTextEncoder(torch.nn.Module):
     with the decoder layers and conversation format they own."""
 
     def __init__(self, checkpoint: str, device="cuda", dtype=torch.bfloat16,
-                 keep_loaded: bool = True,
                  fp8_backend: str = "auto", int8_backend: str = "auto",
                  model_config: dict | None = None):
         super().__init__()
@@ -449,7 +447,6 @@ class Qwen3VLTextEncoder(torch.nn.Module):
         self._int8_backend = int8_backend
         self.config = Qwen3VLConfig(**(model_config or QWEN3VL_4B_CONFIG))
         self._visual = None
-        self._visual_on_device = False
         self._visual_lock = threading.Lock()
         self._visual_features: LruCache[tuple, tuple] = LruCache(8, max_bytes=128 * 1024**2)
 
@@ -481,7 +478,6 @@ class Qwen3VLTextEncoder(torch.nn.Module):
         text_int8_specs = checkpoint_state.int8_specs
         text_scales = checkpoint_state.fp8_scales
         backend, reservation = self._select_backend(checkpoint_state, fp8_backend, int8_backend)
-        self._conversion_reservation = reservation
         converted = self._converted_weights(checkpoint_state, backend)
         model.requires_grad_(False)
         missing, unexpected = model.load_state_dict(
@@ -494,25 +490,26 @@ class Qwen3VLTextEncoder(torch.nn.Module):
             raise RuntimeError(f"text encoder weight mismatch: missing={missing[:5]} unexpected={unexpected[:5]}")
         del checkpoint_state, converted
 
-        if backend in {"kernel", "native", "marlin"}:
+        kernel_backend = backend in {"kernel", "native", "marlin"}
+        if kernel_backend:
             self._install_quantized_layers(model, backend, text_int8_specs, text_scales)
-            self._on_device = True
         else:
             model = model.to(dtype=dtype)
-            self._on_device = bool(text_int8_specs)
         # Non-persistent RoPE buffers stay on meta after assign loading.
         model.rotary_emb = type(model.rotary_emb)(self.config.text_config)
-        if backend in FP8_KERNEL_BACKENDS or text_int8_specs:
+        if kernel_backend:
             model.rotary_emb.to(self.device)
+        else:
+            # Dense weights staged on the CPU move here, so the loaded
+            # encoder is on its device when residency measures it.
+            model.to(self.device)
         meta = [n for n, t in list(model.named_parameters()) + list(model.named_buffers()) if t.is_meta]
         if meta:
             raise RuntimeError(f"text encoder tensors left on meta device: {meta[:5]}")
 
         self.model = model.eval().requires_grad_(False)
-        self.keep_loaded = keep_loaded
-        if text_int8_specs and reservation is not None:
+        if reservation is not None:
             reservation.release()
-            self._conversion_reservation = None
 
     def _select_backend(
         self, checkpoint_state: Any, fp8_backend: str, int8_backend: str,
@@ -564,8 +561,8 @@ class Qwen3VLTextEncoder(torch.nn.Module):
     def _converted_weights(self, checkpoint_state: Any, backend: str) -> dict[str, torch.Tensor]:
         """The checkpoint's tensors as ``backend`` loads them: quantized
         weights kept for a kernel backend, else dequantized to the compute
-        dtype; dense weights stage on the CPU unless the encoder stays on
-        its device."""
+        dtype; dense weights of a converted encoder stage on the CPU and
+        move to the device once the model is built."""
         dtype = self.dtype
         text_int8_specs = checkpoint_state.int8_specs
         converted = {}
@@ -725,7 +722,7 @@ class Qwen3VLTextEncoder(torch.nn.Module):
                 raise RuntimeError(
                     f"Qwen vision tensors left on meta device: {meta[:5]}"
                 )
-            self._visual = visual.eval().requires_grad_(False)
+            self._visual = visual.eval().requires_grad_(False).to(self.device)
             return self._visual
 
     def _ensure_lm_head(self):
@@ -771,10 +768,9 @@ class Qwen3VLTextEncoder(torch.nn.Module):
                     f"Qwen3-VL checkpoint is missing {weight_key}: {self.checkpoint}"
                 )
             raw_weight = parsed.state[weight_key]
-            target_device = self.device if self._on_device else torch.device("cpu")
             dequantized = loaders.dequantized_tensor(parsed, weight_key, raw_weight, self.dtype, self.device)
             weight = (raw_weight if dequantized is None else dequantized).to(
-                device=target_device, dtype=self.dtype,
+                device=self.device, dtype=self.dtype,
             )
             out_features, in_features = weight.shape
             with torch.device("meta"):
@@ -824,7 +820,6 @@ class Qwen3VLTextEncoder(torch.nn.Module):
             raise ValueError(f"LoRA {lora_path!s} contains LoKR tensors, which the text encoder does not support")
 
         visual = self._load_visual() if include_visual else None
-        self.to_device()
 
         def _make_hook(lora_a: torch.Tensor, lora_b: torch.Tensor):
             # The scale is folded into ``lora_b``: decoding launches every
@@ -865,48 +860,6 @@ class Qwen3VLTextEncoder(torch.nn.Module):
             pairs.clear()
             if self.device.type == "cuda" and torch.cuda.is_available():
                 cuda_capture.empty_cache()
-
-    def to_device(self):
-        if not self._on_device:
-            try:
-                self.model.to(self.device)
-                if (lm_head := getattr(self, "lm_head", None)) is not None:
-                    lm_head.to(self.device)
-                self._on_device = True
-            finally:
-                reservation = getattr(
-                    self,
-                    "_conversion_reservation",
-                    None,
-                )
-                if reservation is not None:
-                    reservation.release()
-                    self._conversion_reservation = None
-        visual = getattr(self, "_visual", None)
-        if visual is not None and not getattr(
-            self,
-            "_visual_on_device",
-            False,
-        ):
-            visual.to(self.device)
-            self._visual_on_device = True
-
-    def offload(self):
-        if self._on_device and not self.keep_loaded:
-            self.model.to("cpu")
-            if (lm_head := getattr(self, "lm_head", None)) is not None:
-                lm_head.to("cpu")
-            cuda_capture.empty_cache()
-            self._on_device = False
-        if (
-            getattr(self, "_visual", None) is not None
-            and getattr(self, "_visual_on_device", False)
-            and not self.keep_loaded
-        ):
-            self._visual.to("cpu")
-            self._visual_on_device = False
-        if not self.keep_loaded:
-            self._visual_features.clear()
 
     def tokenize(self, conversation: str) -> list[int]:
         """The token ids of a formatted ``conversation``."""
@@ -957,7 +910,6 @@ class Qwen3VLTextEncoder(torch.nn.Module):
             raise ValueError("reference keys must match the reference image count")
 
         visual = self._load_visual()
-        self.to_device()
         image_features: list[torch.Tensor] = []
         image_grids: list[torch.Tensor] = []
         deepstack_features: list[list[torch.Tensor]] = []
@@ -1103,8 +1055,6 @@ class Qwen3VLTextEncoder(torch.nn.Module):
                         padding,
                     ))
             else:
-                self.to_device()
-
                 def run(ids: list[int]) -> tuple[torch.Tensor, ...]:
                     input_ids = torch.tensor([ids], dtype=torch.long, device=self.device)
                     self.model(
@@ -1122,7 +1072,6 @@ class Qwen3VLTextEncoder(torch.nn.Module):
         finally:
             for hook in hooks:
                 hook.remove()
-            self.offload()
 
     def decoder_layer_outputs(
         self,
@@ -1316,7 +1265,6 @@ class Qwen3VLTextEncoder(torch.nn.Module):
             raise ValueError("repetition_penalty must be positive")
 
         self._ensure_lm_head()
-        self.to_device()
         generator = (
             torch.Generator(device=self.device).manual_seed(int(seed) & 0xFFFFFFFFFFFFFFFF)
             if temperature > 0
@@ -1332,32 +1280,29 @@ class Qwen3VLTextEncoder(torch.nn.Module):
             if token_id is not None
         }
         sampling = (temperature, top_k, top_p, repetition_penalty)
-        try:
-            if images:
-                conversation = chat_conversation(user_prompt, system=system_prompt, images=len(images))
-                prepared = self._prepare_multimodal_prompt(
-                    conversation,
-                    images,
-                    grounding_px,
-                    reference_keys=None,
-                )
-                generated = self._decode(
-                    self._prefill_prepared(prepared), prepared.next_position,
-                    generator, sampling, eos_ids, max_new_tokens,
-                )
-            else:
-                conversation = chat_conversation(user_prompt, system=system_prompt)
-                input_ids = self.tokenizer(
-                    conversation,
-                    add_special_tokens=False,
-                    return_tensors="pt",
-                )["input_ids"].to(self.device)
-                generated = self._decode(
-                    self.model(input_ids=input_ids, use_cache=True), input_ids.shape[1],
-                    generator, sampling, eos_ids, max_new_tokens,
-                )
-        finally:
-            self.offload()
+        if images:
+            conversation = chat_conversation(user_prompt, system=system_prompt, images=len(images))
+            prepared = self._prepare_multimodal_prompt(
+                conversation,
+                images,
+                grounding_px,
+                reference_keys=None,
+            )
+            generated = self._decode(
+                self._prefill_prepared(prepared), prepared.next_position,
+                generator, sampling, eos_ids, max_new_tokens,
+            )
+        else:
+            conversation = chat_conversation(user_prompt, system=system_prompt)
+            input_ids = self.tokenizer(
+                conversation,
+                add_special_tokens=False,
+                return_tensors="pt",
+            )["input_ids"].to(self.device)
+            generated = self._decode(
+                self.model(input_ids=input_ids, use_cache=True), input_ids.shape[1],
+                generator, sampling, eos_ids, max_new_tokens,
+            )
 
         return self.tokenizer.decode(generated, skip_special_tokens=True).strip()
 
@@ -1408,14 +1353,11 @@ class Qwen3VLTextEncoder(torch.nn.Module):
             if temperature > 0
             else None
         )
-        try:
-            generated = self._decode(
-                self._prefill_prepared(prepared), prepared.next_position,
-                generator, (temperature, top_k, top_p, repetition_penalty),
-                (self.tokenizer.eos_token_id,), max_new_tokens,
-            )
-        finally:
-            self.offload()
+        generated = self._decode(
+            self._prefill_prepared(prepared), prepared.next_position,
+            generator, (temperature, top_k, top_p, repetition_penalty),
+            (self.tokenizer.eos_token_id,), max_new_tokens,
+        )
 
         text = _without_thinking(self.tokenizer.decode(generated, skip_special_tokens=True))
         text = "\n".join(
@@ -1447,7 +1389,6 @@ class Qwen3VLTextEncoder(torch.nn.Module):
             raise ValueError("theme must not be empty")
         if not isinstance(system_prompt, str) or not system_prompt.strip():
             raise ValueError("system prompt must not be empty")
-        self.to_device()
         conversation = chat_conversation(theme.strip(), system=system_prompt.strip())
         input_ids = self.tokenizer(
             conversation, add_special_tokens=False, return_tensors="pt"
