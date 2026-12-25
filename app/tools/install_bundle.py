@@ -4,17 +4,16 @@
 Every component of the bundle is resolved to its pinned asset in
 ``infra/models.yml``, downloaded from its Hugging Face revision, checked
 against the pinned size and SHA-256, and published atomically. Components that
-are already installed are verified and kept.
+are already installed are verified and kept. Downloads resume in a directory
+under the model root, so they never land in the home directory's cache and
+are published with a same-filesystem rename.
 
     cd app && .venv/bin/python tools/install_bundle.py --bundle <id> [--model-root DIR]
 """
 
 import argparse
-import errno
 import hashlib
 import os
-import shutil
-import tempfile
 from pathlib import Path
 
 import yaml
@@ -25,6 +24,8 @@ from imago.loaders import DEFAULT_MODEL_ROOT
 
 ASSET_SECTIONS = ("model_assets", "lora_assets")
 HUB_PREFIX = "https://huggingface.co/"
+#: Below the model root: partial downloads resume here between runs.
+DOWNLOAD_DIRECTORY = ".imago-download"
 
 
 def digest(path: Path) -> str:
@@ -69,19 +70,13 @@ def install(root: Path, bundle_id: str) -> None:
             continue
         repo, revision_path = asset["url"].removeprefix(HUB_PREFIX).split("/resolve/", 1)
         revision, filename = revision_path.split("/", 1)
-        source = Path(hf_hub_download(repo, filename, revision=revision))
+        source = Path(hf_hub_download(
+            repo, filename, revision=revision, local_dir=root / DOWNLOAD_DIRECTORY / repo / revision,
+        ))
         if not pinned(source, asset):
             raise ValueError(f"Downloaded source does not match its pinned checksum: {source}")
         destination.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(prefix=".imago-install-", dir=destination.parent) as temporary:
-            staged = Path(temporary) / "asset"
-            try:
-                os.link(source, staged)
-            except OSError as exc:
-                if exc.errno != errno.EXDEV:
-                    raise
-                shutil.copyfile(source, staged)
-            os.replace(staged, destination)
+        os.replace(source, destination)
         print(f"Installed {destination}")
 
 

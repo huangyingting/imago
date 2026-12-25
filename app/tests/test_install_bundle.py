@@ -1,6 +1,6 @@
-import errno
 import hashlib
 import importlib.util
+import shutil
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -45,31 +45,38 @@ def installer(tmp_path, monkeypatch):
     monkeypatch.setattr(module, "declared_bundle", declared.get)
     calls = []
 
-    def download(repo, filename, *, revision):
+    def download(repo, filename, *, revision, local_dir):
         calls.append((repo, filename, revision))
-        return str(cache / filename)
+        target = Path(local_dir) / filename
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(cache / filename, target)
+        return str(target)
 
     monkeypatch.setattr(module, "hf_hub_download", download)
     return module, root, cache, calls
 
 
-@pytest.mark.parametrize("copy", [False, True])
-def test_installer_verifies_reuses_and_atomically_installs_a_bundle(installer, monkeypatch, copy):
+def test_installer_verifies_reuses_and_atomically_installs_a_bundle(installer, monkeypatch):
     module, root, cache, calls = installer
-    if copy:
-        def cross_device(*_args):
-            raise OSError(errno.EXDEV, "different filesystem")
+    downloads = []
+    original = module.hf_hub_download
 
-        monkeypatch.setattr(module.os, "link", cross_device)
+    def download(repo, filename, *, revision, local_dir):
+        downloads.append(Path(local_dir))
+        return original(repo, filename, revision=revision, local_dir=local_dir)
+
+    monkeypatch.setattr(module, "hf_hub_download", download)
     module.install(root, "adapted")
     for destination, filename in (
         (root / "diffusion_models/family/base/config.json", "config.json"),
         (root / "loras/_internal/family/adapter.safetensors", "lora.safetensors"),
     ):
         assert destination.read_bytes() == (cache / filename).read_bytes()
-        assert destination.samefile(cache / filename) is not copy
     assert len(calls) == 2
-    assert not list(root.rglob(".imago-install-*"))
+    # Downloads stay below the model root, so publishing is a rename and the
+    # downloaded file does not remain behind.
+    assert all(path.is_relative_to(root / module.DOWNLOAD_DIRECTORY) for path in downloads)
+    assert not [path for path in (root / module.DOWNLOAD_DIRECTORY).rglob("*") if path.is_file()]
     module.install(root, "adapted")
     assert len(calls) == 2
 
@@ -129,7 +136,7 @@ def test_every_declared_bundle_resolves_to_pinned_hub_assets(tmp_path, monkeypat
     class Downloading(Exception):
         """Stops the install at its first download."""
 
-    def download(repo, filename, *, revision):
+    def download(repo, filename, *, revision, local_dir):
         raise Downloading(repo)
 
     monkeypatch.setattr(module, "hf_hub_download", download)
