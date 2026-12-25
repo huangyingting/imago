@@ -299,8 +299,7 @@ DESCRIPTOR = BackendDescriptor(
         reference_bytes=512 << 20, reference_per_pixel=256,
     ),
     refine_tiling=RefineTiling(
-        overlap_quarter=(32, 256), feather="cosine-full", per_image=False,
-        accumulate_on_device=False, honors_traversal=True,
+        overlap_quarter=(32, 256), feather="cosine-full", per_image=False, honors_traversal=True,
     ),
     required_roles=("dit", "text_encoder", "vae"),
     # The bundled Magic Prompt adapter conditions the text encoder.

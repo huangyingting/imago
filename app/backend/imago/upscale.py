@@ -75,6 +75,63 @@ def _output_bytes(image: Tensor, scale: float) -> int:
     return height * width * (image.shape[0] * image.shape[3] + 1) * 4
 
 
+def apply_tiled_model(
+    model,
+    samples: Tensor,
+    *,
+    tile: int,
+    overlap: int,
+    output_device: torch.device,
+    uniform_tiles: bool = False,
+    tile_batch: int = 1,
+    label: str,
+    progress: bool = False,
+) -> Tensor:
+    """Run an image model (an upscaler or a 1x restorer) over BCHW
+    ``samples`` in feathered tiles, stitched on ``output_device``.
+
+    After a CUDA out-of-memory error it steps down: fewer tiles per batch,
+    then stitching on the CPU, then half-size tiles, down to 128 px.
+    """
+    input_dtype = _model_dtype(model)
+
+    def run(tile_input: Tensor) -> Tensor:
+        return model(tile_input.to(dtype=input_dtype).contiguous(memory_format=torch.channels_last)).float()
+
+    while True:
+        bar = tqdm(
+            total=samples.shape[0] * count_upscale_tiles(
+                samples.shape[3], samples.shape[2], tile, tile, overlap, uniform_tiles=uniform_tiles,
+            ),
+            desc=label, leave=False,
+        ) if progress else None
+        try:
+            return tiled_upscale(
+                samples, run, tile_x=tile, tile_y=tile, overlap=overlap,
+                upscale_amount=model.scale, output_device=output_device,
+                pbar=bar.update if bar is not None else None,
+                uniform_tiles=uniform_tiles, tile_batch=tile_batch,
+            )
+        except torch.cuda.OutOfMemoryError:
+            if tile_batch == 1 and output_device.type == "cpu" and tile // 2 < 128:
+                raise
+        finally:
+            if bar is not None:
+                bar.close()
+        # Stepped down outside the handler so the failed attempt's tensors are freed.
+        if tile_batch > 1:
+            tile_batch = max(1, tile_batch // 2)
+            logger.warning("%s ran out of memory; retrying with %d tiles per batch", label, tile_batch)
+        elif output_device.type != "cpu":
+            output_device = torch.device("cpu")
+            logger.warning("%s stitching ran out of GPU memory; retrying on the CPU", label)
+        else:
+            tile //= 2
+            overlap = min(overlap, tile - 1)
+            logger.warning("%s ran out of memory; retrying with %d px tiles", label, tile)
+        cuda_capture.empty_cache()
+
+
 @torch.inference_mode()
 def upscale_with_model(
     upscale_model,
@@ -93,7 +150,6 @@ def upscale_with_model(
     upscale_model.to(device)
     in_img = image.movedim(-1, -3).to(device)
     output_device = stitch_device(device, _output_bytes(image, upscale_model.scale))
-    input_dtype = _model_dtype(upscale_model)
     uniform_tiles = (
         torch.device(device).type == "cuda"
         and max(in_img.shape[2], in_img.shape[3]) >= 512
@@ -104,51 +160,10 @@ def upscale_with_model(
         else 1
     )
 
-    oom = True
-    s = None
-    while oom:
-        bar = None
-        try:
-            steps = in_img.shape[0] * count_upscale_tiles(
-                in_img.shape[3],
-                in_img.shape[2],
-                tile_x=tile,
-                tile_y=tile,
-                overlap=overlap,
-                uniform_tiles=uniform_tiles,
-            )
-            bar = tqdm(total=steps, desc="upscale", leave=False)
-            s = tiled_upscale(
-                in_img,
-                lambda a: upscale_model(
-                    a.to(dtype=input_dtype).contiguous(memory_format=torch.channels_last)
-                ).float(),
-                tile_x=tile,
-                tile_y=tile,
-                overlap=overlap,
-                upscale_amount=upscale_model.scale,
-                pbar=bar.update,
-                output_device=output_device,
-                uniform_tiles=uniform_tiles,
-                tile_batch=tile_batch,
-            )
-            bar.close()
-            oom = False
-        except torch.cuda.OutOfMemoryError:
-            if bar is not None:
-                bar.close()
-            if tile_batch > 1:
-                tile_batch = max(1, tile_batch // 2)
-                logger.warning("upscale batch OOM, retrying with tile_batch=%d", tile_batch)
-            elif output_device.type != "cpu":
-                output_device = torch.device("cpu")
-                logger.warning("upscale GPU stitching OOM, retrying with CPU accumulation")
-            else:
-                tile //= 2
-                logger.warning("upscale model OOM, retrying with tile=%d", tile)
-            cuda_capture.empty_cache()
-            if tile < 128:
-                raise
+    s = apply_tiled_model(
+        upscale_model, in_img, tile=tile, overlap=overlap, output_device=output_device,
+        uniform_tiles=uniform_tiles, tile_batch=tile_batch, label="upscale", progress=True,
+    )
     s.clamp_(min=0, max=1.0)
     if output_size is not None:
         target_w, target_h = output_size

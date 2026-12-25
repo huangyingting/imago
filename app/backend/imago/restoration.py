@@ -7,15 +7,14 @@ import math
 from numbers import Integral, Real
 
 import torch
-from . import cuda_capture
 import torch.nn.functional as F
 from torch import Tensor
 
-from .color_space import lab_to_rgb, rgb_to_lab
+from .color_space import apply_lab_edit, rgb_to_lab
 from .fields import number_field
 from .gpu_memory import stitch_device
-from .image_ops import gaussian_blur, padding_mode, tiled_upscale
-from .upscale import _model_dtype
+from .image_ops import gaussian_blur, padding_mode
+from .upscale import apply_tiled_model
 
 logger = logging.getLogger(__name__)
 
@@ -107,11 +106,9 @@ def _replace_lightness(
     lab: Tensor,
     lightness: Tensor,
 ) -> Tensor:
-    identity = lab_to_rgb(lab)
     adjusted = lab.clone()
     adjusted[:, :1] = lightness.clamp(0, 1) * 100
-    converted = lab_to_rgb(adjusted)
-    return (rgb + converted - identity).clamp(0, 1).to(image.dtype).movedim(1, -1)
+    return apply_lab_edit(rgb, lab, adjusted).to(image.dtype).movedim(1, -1)
 
 
 @torch.inference_mode()
@@ -337,39 +334,12 @@ def apply(
     source = image.movedim(-1, 1).float().to(target)
     # The restored float32 image and its tile-weight plane.
     output_device = stitch_device(target, image.numel() * 4 + image.shape[1] * image.shape[2] * 4)
-    model_dtype = _model_dtype(model)
-    current_tile = int(tile)
-    while True:
-        try:
-            restored = tiled_upscale(
-                source,
-                lambda sample: model(
-                    sample.to(dtype=model_dtype).contiguous(
-                        memory_format=torch.channels_last
-                    )
-                ).float(),
-                tile_x=current_tile,
-                tile_y=current_tile,
-                overlap=min(int(overlap), current_tile - 1),
-                upscale_amount=1,
-                output_device=output_device,
-            ).clamp_(0, 1)
-            break
-        except torch.cuda.OutOfMemoryError:
-            if output_device.type == "cuda":
-                output_device = torch.device("cpu")
-                logger.warning(
-                    "restoration GPU stitching OOM, retrying with CPU accumulation"
-                )
-            else:
-                current_tile //= 2
-                logger.warning(
-                    "restoration model OOM, retrying with tile=%d",
-                    current_tile,
-                )
-            cuda_capture.empty_cache()
-            if current_tile < 128:
-                raise
+    restored = apply_tiled_model(
+        model, source, tile=int(tile), overlap=min(int(overlap), int(tile) - 1),
+        output_device=output_device, label="restoration",
+    ).clamp_(0, 1)
+    # Stitching may have fallen back to the CPU.
+    output_device = restored.device
 
     original = image.movedim(-1, 1).to(
         device=output_device,

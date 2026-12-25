@@ -76,3 +76,10 @@ def lab_to_rgb(lab: Tensor) -> Tensor:
         1.055 * linear.clamp_min(1e-12).pow(1 / 2.4) - 0.055,
         12.92 * linear,
     ).clamp(0, 1)
+
+
+def apply_lab_edit(rgb: Tensor, lab: Tensor, edited: Tensor) -> Tensor:
+    """``rgb`` (BCHW, ``[0, 1]``) with the change from its ``lab`` to
+    ``edited`` applied as an RGB difference, so the conversion's round-trip
+    error never reaches pixels the edit leaves alone."""
+    return (rgb + lab_to_rgb(edited) - lab_to_rgb(lab)).clamp(0, 1)

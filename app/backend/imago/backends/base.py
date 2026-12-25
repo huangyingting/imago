@@ -429,7 +429,6 @@ class RefineTiling:
     seed_modulus: int = 1 << 64
     #: Tile each image of a batch on its own (else the batch together).
     per_image: bool = True
-    accumulate_on_device: bool = True
     #: Follows the requested tile traversal (linear or checkerboard).
     honors_traversal: bool = False
 
