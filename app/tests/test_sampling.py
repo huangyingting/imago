@@ -966,3 +966,24 @@ def test_unguided_sampling_never_reads_a_negative_and_guidance_requires_one():
     assert sampling.guided(positive, None, GuidancePlan(), sigmas) is positive
     with pytest.raises(ValueError, match="requires negative conditioning"):
         sampling.guided(positive, None, guidance_plan(2.0), sigmas)
+
+
+def test_a_denoiser_call_that_compiled_graphs_runs_again(monkeypatch):
+    """The settled graphs give a call's result, so a process's first render
+    matches its later ones."""
+    import torch
+    from imago import sampling
+
+    counts = iter([0, 1, 1, 1, 1, 1])
+    monkeypatch.setattr(sampling, "compiled_graphs", lambda: next(counts))
+    calls = []
+
+    def denoise(x, sigma):
+        calls.append(float(sigma.reshape(-1)[0]))
+        return torch.zeros_like(x)
+
+    sigmas = torch.tensor([1.0, 0.5, 0.0])
+    sampling.sample(denoise, torch.zeros(1, 1, 2, 2), torch.zeros(1, 1, 2, 2), sigmas, "euler",
+                    sampling.FlowModelSampling(shift=1.0), seed=1)
+    # The first call compiled a graph and ran twice; the second compiled none.
+    assert calls == [1.0, 1.0, 0.5]

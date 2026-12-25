@@ -298,6 +298,13 @@ def seeded_noise(shape: Sequence[int], seed: int) -> Tensor:
     ])
 
 
+def compiled_graphs() -> int:
+    """How many graphs TorchDynamo has compiled in this process."""
+    from torch._dynamo.utils import counters
+
+    return counters["stats"]["unique_graphs"]
+
+
 def start_latent(init_latent: Tensor | None, index: int, noise: Tensor) -> Tensor:
     """Batch item ``index``'s starting latent as float32 beside ``noise``:
     its init latent for a partial denoise, else zeros."""
@@ -1170,7 +1177,15 @@ def sample(
     sigmas = sigmas.to(device)
 
     def model_k(x: Tensor, sigma: Tensor) -> Tensor:
+        graphs = compiled_graphs()
         model_output = denoise_fn(x, sigma).float()
+        if compiled_graphs() != graphs:
+            # Compiled repeated blocks share one cache per code object, and a
+            # call that compiled graphs ran its early blocks before the later
+            # blocks' graphs existed: once they do, the same input runs
+            # differently. Running it again uses the settled graphs, so a
+            # process's first render matches its later ones.
+            model_output = denoise_fn(x, sigma).float()
         return model_sampling.calculate_denoised(sigma, model_output, x)
 
     x = model_sampling.noise_scaling(sigmas[0].unsqueeze(0), noise, latent_image)
