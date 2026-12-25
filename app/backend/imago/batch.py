@@ -26,7 +26,7 @@ from watchfiles import watch
 
 from .limits import MAX_SEED, MAX_SEEDVR2_SEED
 from .profiles import get_profile
-from .state import atomic_write_text, open_sqlite
+from .state import open_sqlite, read_json_store, write_json_store
 from .backends.registry import require_expansion_prompt
 
 #: Text extensions considered prompt files when a folder is given.
@@ -1738,24 +1738,15 @@ class ThemeProgress:
         if generation_revision is not None:
             identity = f"{identity}\0{generation_revision}"
         self.key = blake2b(identity.encode(), digest_size=16).hexdigest()
-        if self.path.exists():
-            try:
-                self.state = json.loads(self.path.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError) as exc:
-                raise ThemeProgressError(
-                    f"invalid theme progress file {self.path}: {exc}"
-                ) from exc
-            if (
-                not isinstance(self.state, dict)
-                or self.state.get("schema_version") != self._SCHEMA_VERSION
-                or not isinstance(self.state.get("themes"), dict)
-            ):
-                raise ThemeProgressError(f"unsupported theme progress file: {self.path}")
-        else:
-            self.state = {
-                "schema_version": self._SCHEMA_VERSION,
-                "themes": {},
-            }
+        try:
+            state = read_json_store(
+                self.path, "theme progress", version=("schema_version", self._SCHEMA_VERSION),
+            )
+        except OSError as exc:
+            raise ThemeProgressError(str(exc)) from exc
+        if state is not None and not isinstance(state.get("themes"), dict):
+            raise ThemeProgressError(f"invalid theme progress {self.path}")
+        self.state = state or {"schema_version": self._SCHEMA_VERSION, "themes": {}}
 
         entry = self.state["themes"].get(self.key)
         if entry is None:
@@ -1847,7 +1838,4 @@ class ThemeProgress:
         return sum(next_index for _key, next_index in matching)
 
     def _write(self) -> None:
-        atomic_write_text(
-            self.path,
-            json.dumps(self.state, ensure_ascii=False, sort_keys=True) + "\n",
-        )
+        write_json_store(self.path, self.state, compact=True)

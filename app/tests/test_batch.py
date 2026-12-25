@@ -921,7 +921,7 @@ def test_theme_progress_rejects_an_older_state_schema(tmp_path):
     path = tmp_path / batch.THEME_PROGRESS_NAME
     path.write_text('{"schema_version": 1, "themes": {}}')
 
-    with pytest.raises(batch.ThemeProgressError, match="unsupported theme progress"):
+    with pytest.raises(batch.ThemeProgressError, match="theme progress .*unsupported version"):
         batch.ThemeProgress(
             tmp_path,
             "theme",
