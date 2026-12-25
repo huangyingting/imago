@@ -42,7 +42,7 @@ def _auto_limit(grid: Tensor) -> Tensor:
 
 
 def suppress_vae_nyquist_grid(pixels_bchw: Tensor) -> Tensor:
-    """Suppress the faint 2px Nyquist lattice produced by Wan/Qwen-Image VAEs.
+    """Suppress the faint 2px Nyquist lattice that some VAE decoders leave.
 
     Uses a separable 9-tap alternating binomial notch with 2D response
     ``(1 - sin^8(wx/2))(1 - sin^8(wy/2))`` — an exact zero at 2px horizontal,
