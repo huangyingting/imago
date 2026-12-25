@@ -384,10 +384,9 @@ DESCRIPTOR = BackendDescriptor(
         color_match=False,
     ),
     minimum_cfg=1,
-    # Whole frames up to 2176 x 2176; about four tiles above that, the batch together.
+    # Whole frames up to 2176 x 2176; about four tiles above that.
     refine_tiling=RefineTiling(
-        whole_frame_max_pixels=4_718_592, tile_from_half=96, overlap_quarter=(16, 192),
-        feather="cosine-full", per_image=False,
+        whole_frame_max_pixels=4_718_592, tile_from_half=96, overlap_quarter=(16, 192), feather="cosine-full",
     ),
     required_roles=("dit", "text_encoder", "tokenizer", "vae"),
     lora_families=("moss_image",),

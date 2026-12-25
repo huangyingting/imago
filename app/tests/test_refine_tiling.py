@@ -53,14 +53,16 @@ def test_seeds_follow_tiles_and_wrap_at_the_declared_modulus():
     assert [seed for _, seed in calls] == [(1 << 63) - 1, 0]
 
 
-def test_batches_are_tiled_per_image_or_together_as_declared():
+def test_batches_are_refined_one_image_at_a_time_from_their_own_seeds():
+    """A batch image's redraw equals the redraw of that image alone: every
+    model encodes, samples and tiles it on its own."""
     calls, refine = recorder()
     image = torch.rand(2, 64, 64, 3)
     refine_tiled(image, refine, RefineTiling(whole_frame_max_pixels=1 << 20), seed=5, device="cpu")
     assert calls == [((1, 64, 64, 3), 5), ((1, 64, 64, 3), 6)]
     calls.clear()
-    refine_tiled(image, refine, RefineTiling(whole_frame_max_pixels=1 << 20, per_image=False), seed=5, device="cpu")
-    assert calls == [((2, 64, 64, 3), 5)]
+    refine_tiled(image, refine, RefineTiling(whole_frame_max_pixels=1, max_tile=64, overlap=16), seed=5, device="cpu")
+    assert calls == [((1, 64, 64, 3), 5), ((1, 64, 64, 3), 6)]
 
 
 def test_only_backends_that_honour_traversal_reorder_tiles():

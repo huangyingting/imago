@@ -90,10 +90,12 @@ def refine_tiled(
 ) -> Tensor:
     """Refine BHWC ``image`` with ``refine(frame, seed) -> BHWC``, in one pass
     when it fits and otherwise in feathered overlapping tiles. Returns a CPU
-    tensor. The ``disabled`` traversal keeps the image as it is (upscale only)."""
+    tensor. Each image of a batch refines on its own from its own seed, so it
+    equals the redraw of that image alone. The ``disabled`` traversal keeps
+    the image as it is (upscale only)."""
     if traversal == "disabled":
         return image.cpu()
-    if tiling.per_image and image.shape[0] > 1:
+    if image.shape[0] > 1:
         return torch.cat([
             refine_tiled(
                 image[index : index + 1], refine, tiling,
