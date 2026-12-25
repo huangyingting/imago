@@ -794,7 +794,10 @@
 
 .lightbox-filmstrip {
   pointer-events: auto;
+  width: fit-content;
   max-width: min(100%, 760px);
+  min-width: 0;
+  overflow: hidden;
   padding: 6px 8px;
   border-radius: 14px;
   border: 1px solid var(--media-line);
@@ -805,9 +808,12 @@
 }
 
 .lightbox-filmstrip__track {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 6px;
+  width: 100%;
+  max-width: 100%;
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;

@@ -1738,6 +1738,10 @@ describe("queue popover", () => {
       shortcuts?.click();
     });
     expect(document.body.classList.contains("modal-open")).toBe(true);
+    const shortcutsDialog = document.querySelector(".modal--shortcuts");
+    expect(shortcutsDialog?.querySelectorAll(".shortcuts-top-grid .shortcuts-group")).toHaveLength(2);
+    expect(shortcutsDialog?.querySelectorAll(".shortcuts-subgrid .shortcuts-list")).toHaveLength(2);
+    expect(shortcutsDialog?.querySelectorAll(".shortcuts-plus")).toHaveLength(2);
 
     await harness.act(async () => {
       document.dispatchEvent(

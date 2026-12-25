@@ -944,6 +944,8 @@ describe("Image detail dialog", () => {
         new KeyboardEvent("keydown", { key: "g", bubbles: true }),
       );
     });
+    const filmstrip = overlay().querySelector<HTMLElement>(".lightbox-filmstrip");
+    expect(filmstrip?.parentElement?.classList.contains("image-detail__stage-bottom")).toBe(true);
     const options = overlay().querySelectorAll<HTMLButtonElement>(
       ".lightbox-filmstrip__item",
     );

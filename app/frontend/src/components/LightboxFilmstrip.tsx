@@ -11,16 +11,21 @@ interface LightboxFilmstripProps {
   items: readonly ImageRecord[];
   activeId: string;
   onSelect: (image: ImageRecord) => void;
+  onPointerEnter?: () => void;
+  onPointerLeave?: () => void;
 }
 
 export const LightboxFilmstrip = memo(function LightboxFilmstrip({
   items,
   activeId,
   onSelect,
+  onPointerEnter,
+  onPointerLeave,
 }: LightboxFilmstripProps) {
   const { t } = useI18n();
   const trackRef = useRef<HTMLDivElement>(null);
   const activeButtonRef = useRef<HTMLButtonElement>(null);
+  const didMountScrollRef = useRef(false);
 
   const visibleItems = useMemo(() => {
     if (items.length <= FILMSTRIP_WINDOW_RADIUS * 2 + 1) {
@@ -34,15 +39,28 @@ export const LightboxFilmstrip = memo(function LightboxFilmstrip({
   }, [items, activeId]);
 
   useEffect(() => {
+    const track = trackRef.current;
     const button = activeButtonRef.current;
-    if (!button || typeof button.scrollIntoView !== "function") {
+    if (!track || !button) {
       return;
     }
-    button.scrollIntoView({
-      inline: "center",
-      block: "nearest",
-      behavior: "smooth",
-    });
+    const behavior: ScrollBehavior = didMountScrollRef.current
+      ? "smooth"
+      : "instant";
+    didMountScrollRef.current = true;
+    const maxScroll = Math.max(0, track.scrollWidth - track.clientWidth);
+    const targetLeft = Math.min(
+      maxScroll,
+      Math.max(
+        0,
+        button.offsetLeft + button.offsetWidth / 2 - track.clientWidth / 2,
+      ),
+    );
+    if (typeof track.scrollTo === "function") {
+      track.scrollTo({ left: targetLeft, behavior });
+    } else {
+      track.scrollLeft = targetLeft;
+    }
   }, [activeId]);
 
   if (items.length <= 1) {
@@ -53,6 +71,8 @@ export const LightboxFilmstrip = memo(function LightboxFilmstrip({
     <div
       className="lightbox-filmstrip"
       data-lightbox-hud="true"
+      onPointerEnter={onPointerEnter}
+      onPointerLeave={onPointerLeave}
       onWheel={(event) => {
         event.stopPropagation();
         const track = trackRef.current;

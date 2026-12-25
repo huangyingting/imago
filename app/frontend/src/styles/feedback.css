@@ -177,40 +177,48 @@
 /* ------------------------------------------------------ keyboard shortcuts */
 
 .modal--shortcuts {
-  width: min(640px, calc(100vw - 24px));
+  width: min(760px, calc(100vw - 32px));
 }
 
-.shortcuts-grid {
+.modal--shortcuts .modal__header {
+  padding: 15px 24px;
+}
+
+.shortcuts-sections {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
-  gap: 16px 20px;
+  gap: 24px;
+  padding: 20px 24px 24px;
+}
+
+.shortcuts-top-grid,
+.shortcuts-subgrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px 36px;
   align-items: start;
-}
-
-.shortcuts-column {
-  display: grid;
-  align-content: start;
-  gap: 16px;
 }
 
 .shortcuts-group {
   display: grid;
   align-content: start;
   gap: 8px;
+  min-width: 0;
 }
 
 .shortcuts-group__title {
   margin: 0;
+  padding-bottom: 7px;
+  border-bottom: 1px solid var(--line);
   font-size: var(--step-1);
   font-weight: var(--weight-semibold);
   color: var(--muted);
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.05em;
 }
 
 .shortcuts-list {
   display: grid;
-  gap: 6px;
+  gap: 0;
   margin: 0;
 }
 
@@ -218,36 +226,58 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 5px 8px;
-  border-radius: var(--radius-xs);
-  background: var(--surface-2);
+  gap: 16px;
+  min-height: 38px;
+  padding: 6px 2px;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+}
+
+.shortcuts-row:last-child {
+  border-bottom: 0;
 }
 
 .shortcuts-row__label {
+  min-width: 0;
   font-size: var(--step-2);
   color: var(--ink);
+  line-height: 1.35;
 }
 
 .shortcuts-keys {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   margin: 0;
   flex: none;
+}
+
+.shortcuts-key-part {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.shortcuts-plus {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: var(--step-0);
+  line-height: 1;
+  user-select: none;
 }
 
 .shortcuts-kbd {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 22px;
-  height: 22px;
-  padding: 0 6px;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 7px;
   border: 1px solid var(--line-strong);
-  border-radius: 5px;
-  background: var(--surface);
-  box-shadow: 0 1px 0 var(--line);
+  border-radius: 6px;
+  background: var(--surface-2);
+  box-shadow:
+    inset 0 -1px 0 var(--line),
+    0 1px 1px color-mix(in srgb, var(--ink) 6%, transparent);
   color: var(--ink);
   font-family: var(--font-mono);
   font-size: var(--step-0);

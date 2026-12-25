@@ -1260,16 +1260,13 @@ export const LightboxStage = forwardRef<LightboxStageHandle, LightboxStageProps>
           </div>
 
           {showFilmstrip && items && onSelectImage && (
-            <div
+            <LightboxFilmstrip
+              items={items}
+              activeId={image.id}
+              onSelect={onSelectImage}
               onPointerEnter={clearIdleTimer}
               onPointerLeave={scheduleIdle}
-            >
-              <LightboxFilmstrip
-                items={items}
-                activeId={image.id}
-                onSelect={onSelectImage}
-              />
-            </div>
+            />
           )}
         </div>
       </div>

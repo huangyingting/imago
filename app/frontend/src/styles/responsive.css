@@ -770,6 +770,28 @@
     padding: 6px 6px;
     font-size: var(--step-1);
   }
+
+  .modal--shortcuts .modal__header {
+    padding: 14px 16px;
+  }
+
+  .shortcuts-sections {
+    gap: 20px;
+    padding: 16px;
+  }
+
+  .shortcuts-top-grid,
+  .shortcuts-subgrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .shortcuts-subgrid {
+    gap: 0;
+  }
+
+  .shortcuts-subgrid .shortcuts-list:not(:last-child) .shortcuts-row:last-child {
+    border-bottom: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+  }
 }
 
 @media (max-width: 430px) {
