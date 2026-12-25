@@ -418,6 +418,11 @@ class ComponentRuntime:
                 self.cache.listen(self.components[role], derived.clear)
         return derived.cache
 
+    def prompt_cache(self, name: str = "prompts") -> LruCache:
+        """Encoded prompts, by whatever key the runtime encodes them under:
+        one size and memory bound for every model."""
+        return self.role_cache("text_encoder", name, max_entries=16, max_bytes=256 * 1024**2)
+
     def inherit(self, previous: ComponentRuntime) -> None:
         """Carry ``previous``'s derived caches whose parts both runtimes share."""
         for name, derived in previous._role_caches.items():

@@ -255,7 +255,7 @@ class ComparisonRoutes:
                     "review": review,
                     "review_summary": comparison_review_summary(
                         review,
-                        len(run.get("cases", [])),
+                        len(run["cases"]),
                     ),
                 },
             )

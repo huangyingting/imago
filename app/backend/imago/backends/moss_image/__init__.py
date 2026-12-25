@@ -324,7 +324,7 @@ class MossRuntime(ComponentRuntime):
 
     @torch.inference_mode()
     def encode_prompt(self, prompt: str) -> Tensor:
-        return self.role_cache("text_encoder", "prompts", max_entries=16).get_or_compute(
+        return self.prompt_cache().get_or_compute(
             prompt, lambda: self._encode(prompt),
         )
 

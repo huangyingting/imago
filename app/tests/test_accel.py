@@ -74,3 +74,21 @@ def test_compiled_trace_ignores_floats_an_earlier_compile_specialized(monkeypatc
         assert float_inputs(trace(tuple(fresh))) == fresh
     finally:
         torch._dynamo.reset()
+
+
+def test_blocks_with_a_layer_that_does_not_compile_stay_eager(monkeypatch):
+    import torch
+    from imago import accel
+
+    class Eager(torch.nn.Linear):
+        compiles = False
+
+    compiled = []
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(accel, "_compile_disabled", lambda: False)
+    monkeypatch.setattr(accel, "compile_module", lambda block: compiled.append(block) or block)
+
+    accel.compile_repeated_blocks(torch.nn.ModuleList([torch.nn.Sequential(Eager(2, 2))]))
+    assert compiled == []
+    accel.compile_repeated_blocks(torch.nn.ModuleList([torch.nn.Sequential(torch.nn.Linear(2, 2))]))
+    assert len(compiled) == 1

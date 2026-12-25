@@ -147,11 +147,11 @@ def test_changing_only_text_encoder_preserves_one_dit(monkeypatch):
     first = workflow._cached_pipeline(cfg)
     model = torch.nn.Linear(1, 1)
     first.install("dit", (model, {}))
-    first._cache("prompts").put("old", (0, torch.zeros(1)))
+    first.prompt_cache().put("old", (0, torch.zeros(1)))
     second = workflow._cached_pipeline(replace(cfg, text_encoder_model_name="other.safetensors"))
     assert second.dit is model
     assert first.loaded("dit")[0] is model
-    assert not len(second._cache("prompts"))
+    assert not len(second.prompt_cache())
     assert backend.runtimes.current() is second
 
 
@@ -181,9 +181,9 @@ def test_positive_cache_is_bounded(monkeypatch):
     pipe.install("text_encoder", SimpleNamespace())
     first = pipe.encode_prompt("repeat")
     assert pipe.encode_prompt("repeat") is first
-    for index in range(10):
+    for index in range(20):
         pipe.encode_prompt(str(index))
-    assert len(pipe._cache("prompts")) == 8
+    assert len(pipe.prompt_cache()) == pipe.prompt_cache().max_entries == 16
     assert calls.count("repeat") == 1
 
 

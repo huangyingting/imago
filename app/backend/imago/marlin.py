@@ -177,6 +177,9 @@ def _channel_group_scales(
 class MarlinFP8Linear(FP8Linear):
     """``nn.Linear`` replacement using FP8 weights and BF16/FP16 activations."""
 
+    #: Its custom GEMM breaks the compiled graph (accel.compile_repeated_blocks).
+    compiles = False
+
     def __init__(
         self,
         qweight: Tensor,

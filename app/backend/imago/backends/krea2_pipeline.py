@@ -178,8 +178,6 @@ def _components(config: Krea2Models) -> dict[str, Component]:
 #: Caches derived from model parts: the parts they depend on, how many
 #: entries and how many tensor bytes they keep.
 _DERIVED_CACHES: dict[str, tuple[tuple[str, ...], int, int | None]] = {
-    "prompts": (("text_encoder",), 8, 256 * 1024**2),
-    "weighted_prompts": (("text_encoder",), 8, 256 * 1024**2),
     "grounded": (("text_encoder",), 8, 256 * 1024**2),
     "prepared_contexts": (("dit", "text_encoder"), 8, 256 * 1024**2),
     "frequencies": (("dit",), 4, None),
@@ -258,13 +256,7 @@ class Krea2Pipeline(ComponentRuntime):
                 "model_load", "krea2:optimize", model=self.models.dit_model_name
             ):
                 dit.optimize_for_inference(int8_turbo=self.models.acceleration_mode == "turbo")
-        # Compute-dtype and ConvRot INT8 (torch.ops.comfy_kitchen) weights
-        # benefit from one reusable compiled graph across repeated blocks.
-        # Marlin and Native FP8 currently graph-break inside their GEMMs.
-        if self.models.compile_blocks and not (
-            getattr(dit, "_uses_marlin", False)
-            or getattr(dit, "_uses_native_fp8", False)
-        ):
+        if self.models.compile_blocks:
             with performance.PERFORMANCE.measure("model_load", "krea2:compile", model=self.models.dit_model_name):
                 accel.compile_repeated_blocks(dit.blocks)
         return dit, runtime_adapter_gates
@@ -298,13 +290,13 @@ class Krea2Pipeline(ComponentRuntime):
     # --- conditioning and latent operations -----------------------------------
     def encode_prompt(self, prompt: str) -> Tensor:
         """Encode text; cached conditioning is read-only."""
-        return self._cache("prompts").get_or_compute(
+        return self.prompt_cache().get_or_compute(
             prompt, lambda: krea2_conditioning.encode(self.text_encoder, prompt),
         )
 
     def encode_negative(self, prompt: str) -> Tensor:
         """Encode CFG negative text with ``(concept:weight)`` syntax."""
-        return self._cache("weighted_prompts").get_or_compute(
+        return self.prompt_cache("weighted_prompts").get_or_compute(
             prompt, lambda: krea2_conditioning.encode(self.text_encoder, prompt, weighted=True),
         )
 
