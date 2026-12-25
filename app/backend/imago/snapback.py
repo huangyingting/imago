@@ -34,6 +34,46 @@ def snapback_source(
     return None
 
 
+def _feather_alpha(core: np.ndarray, feather: float) -> tuple[np.ndarray, np.ndarray]:
+    """``(alpha, dist)``: the blend weight of the edit, one inside ``core``
+    and falling to zero ``feather`` pixels outside it along a cubic
+    smoothstep, and each pixel's Euclidean distance from ``core``."""
+    dist = distance_transform_edt(~core).astype(np.float32)
+    if feather > 0:
+        alpha = np.clip(1.0 - dist / float(feather), 0.0, 1.0)
+        alpha = alpha * alpha * (3.0 - 2.0 * alpha)
+    else:
+        alpha = core.astype(np.float32)
+    return alpha, dist
+
+
+def _shade_ring(dist: np.ndarray, feather: float) -> np.ndarray:
+    """The transition ring outside the edit where shades are compared."""
+    return (dist > 0.0) & (dist <= max(round(feather), 1))
+
+
+def _shade_matched(edited: np.ndarray, ref_lab: np.ndarray, ring: np.ndarray) -> np.ndarray:
+    """``edited`` shifted in CIE LAB so its mean over ``ring`` matches the
+    reference's; unchanged when the ring has too few pixels to measure."""
+    import cv2
+
+    if int(ring.sum()) <= 50:
+        return edited
+    ed_lab = cv2.cvtColor(edited, cv2.COLOR_RGB2LAB)
+    shift = (ref_lab - ed_lab)[ring].mean(axis=0)
+    return np.clip(
+        cv2.cvtColor(ed_lab + shift[None, None, :], cv2.COLOR_LAB2RGB),
+        0.0,
+        1.0,
+    )
+
+
+def _composite(ref: np.ndarray, frame: np.ndarray, alpha: np.ndarray) -> Tensor:
+    """``frame`` over ``ref`` with per-pixel weight ``alpha``, as float32."""
+    blended = ref * (1.0 - alpha[..., None]) + frame * alpha[..., None]
+    return torch.from_numpy(blended.astype(np.float32))
+
+
 def diff_snapback(
     source_bhwc: torch.Tensor,
     edited_bhwc: torch.Tensor,
@@ -76,25 +116,11 @@ def diff_snapback(
         if not np.any(core):
             out_frames.append(torch.from_numpy(ref_np.copy()))
             continue
-        dist = distance_transform_edt(~core).astype(np.float32)
-        if feather > 0:
-            alpha = np.clip(1.0 - dist / float(feather), 0.0, 1.0)
-            alpha = alpha * alpha * (3.0 - 2.0 * alpha)
-        else:
-            alpha = core.astype(np.float32)
+        alpha, dist = _feather_alpha(core, feather)
         frame = ed_np
         if shade_match and ref_lab is not None:
-            ring = (dist > 0.0) & (dist <= max(round(feather), 1))
-            if int(ring.sum()) > 50:
-                ed_lab = cv2.cvtColor(ed_np, cv2.COLOR_RGB2LAB)
-                shift = (ref_lab - ed_lab)[ring].mean(axis=0)
-                frame = np.clip(
-                    cv2.cvtColor(ed_lab + shift[None, None, :], cv2.COLOR_LAB2RGB),
-                    0.0,
-                    1.0,
-                )
-        blended = ref_np * (1.0 - alpha[..., None]) + frame * alpha[..., None]
-        out_frames.append(torch.from_numpy(blended.astype(np.float32)))
+            frame = _shade_matched(ed_np, ref_lab, _shade_ring(dist, feather))
+        out_frames.append(_composite(ref_np, frame, alpha))
     return torch.stack(out_frames, dim=0).to(device=edited_bhwc.device, dtype=edited_bhwc.dtype)
 
 
@@ -169,31 +195,19 @@ def masked_composite(
         if feather is None
         else max(0.0, float(feather))
     )
-    dist = distance_transform_edt(~core).astype(np.float32)
-    if feather_px > 0.0:
-        alpha = np.clip(1.0 - dist / feather_px, 0.0, 1.0)
-        alpha = alpha * alpha * (3.0 - 2.0 * alpha)
-    else:
-        alpha = core.astype(np.float32)
+    alpha, dist = _feather_alpha(core, feather_px)
 
     ref_np = source_rgb[0].detach().cpu().float().clamp(0.0, 1.0).numpy()
     ref_lab = cv2.cvtColor(ref_np, cv2.COLOR_RGB2LAB) if shade_match else None
-    ring = (dist > 0.0) & (dist <= max(round(feather_px), 1)) if shade_match else None
+    ring = _shade_ring(dist, feather_px) if shade_match else None
 
     out_frames: list[torch.Tensor] = []
     for idx in range(edited_rgb.shape[0]):
         ed_np = edited_rgb[idx].detach().cpu().float().clamp(0.0, 1.0).numpy()
         frame = ed_np
-        if shade_match and ref_lab is not None and ring is not None and int(ring.sum()) > 50:
-            ed_lab = cv2.cvtColor(ed_np, cv2.COLOR_RGB2LAB)
-            shift = (ref_lab - ed_lab)[ring].mean(axis=0)
-            frame = np.clip(
-                cv2.cvtColor(ed_lab + shift[None, None, :], cv2.COLOR_LAB2RGB),
-                0.0,
-                1.0,
-            )
-        blended = ref_np * (1.0 - alpha[..., None]) + frame * alpha[..., None]
-        out_frames.append(torch.from_numpy(blended.astype(np.float32)))
+        if shade_match and ref_lab is not None and ring is not None:
+            frame = _shade_matched(ed_np, ref_lab, ring)
+        out_frames.append(_composite(ref_np, frame, alpha))
 
     result_rgb = torch.stack(out_frames, dim=0).to(
         device=edited_bhwc.device, dtype=edited_bhwc.dtype,
