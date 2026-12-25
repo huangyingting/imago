@@ -1,5 +1,6 @@
 import {
   AlertTriangle,
+  Brush,
   GitBranch,
   ImagePlus,
   Images,
@@ -33,8 +34,10 @@ import type {
 import { EditCompareStage } from "../features/edit/EditCompareStage";
 import { RedrawEditorModal } from "../features/redraw/RedrawEditorModal";
 import { GalleryPickerModal } from "../features/workflows/components/GalleryPickerModal";
+import { MaskPainterModal } from "../features/workflows/components/MaskPainterModal";
 import {
   modelDisplayName,
+  referenceFullUrl,
   referenceThumbnailUrl,
 } from "../features/workflows/domain";
 import { useSelectedRecords } from "../hooks/useSelectedRecords";
@@ -53,6 +56,7 @@ interface EditViewProps {
   launch: EditLaunch | null;
   onLaunchHandled: (token: number) => void;
   onOpenGallery: (outputPath: string) => void;
+  onSendToWorkflow?: (imageIds: string[]) => void;
   onNotify: (input: NotificationInput) => void;
 }
 
@@ -118,6 +122,7 @@ export function EditView({
   launch,
   onLaunchHandled,
   onOpenGallery,
+  onSendToWorkflow,
   onNotify,
 }: EditViewProps) {
   const { locale, t } = useI18n();
@@ -147,6 +152,8 @@ export function EditView({
   // Per-turn composer controls
   const [instruction, setInstruction] = useState("");
   const [extraRefs, setExtraRefs] = useState<IdentityReference[]>([]);
+  const [maskRef, setMaskRef] = useState<IdentityReference | null>(null);
+  const [maskPainterOpen, setMaskPainterOpen] = useState(false);
   const [selectedModel, setSelectedModel] = useState("");
   const [selectedMode, setSelectedMode] = useState("");
   // null renders at the server's default edit size.
@@ -214,6 +221,8 @@ export function EditView({
     setToggles({ ...activeSession.toggles });
     setReplyParentTurnId(undefined);
     setExtraRefs([]);
+    setMaskRef(null);
+    setMaskPainterOpen(false);
     setComposerError(null);
     const turns = activeSession.turns ?? [];
     prevTurnCountRef.current = turns.length;
@@ -401,6 +410,7 @@ export function EditView({
         parent_turn_id: parentId,
         extra_reference_ids:
           overrideExtraIds ?? extraRefs.map((ref) => ref.id),
+        ...(maskRef ? { mask_reference_id: maskRef.id } : {}),
         ...(selectedModel ? { model: selectedModel } : {}),
         ...(selectedMode ? { mode: selectedMode } : {}),
         ...(referenceResolution !== null ? { reference_resolution: referenceResolution } : {}),
@@ -412,6 +422,7 @@ export function EditView({
       if (overrideParentId === undefined) {
         setInstruction("");
         setExtraRefs([]);
+        setMaskRef(null);
         setReplyParentTurnId(undefined);
       }
     } catch (error) {
@@ -698,6 +709,9 @@ export function EditView({
               setRedrawState({ image, prompt: initialPrompt })
             }
             onOpenGallery={onOpenGallery}
+            onSendToWorkflow={
+              onSendToWorkflow ? (imageId) => onSendToWorkflow([imageId]) : undefined
+            }
           />
 
           <section className="edit-chat" aria-label={t("Edit conversation")}>
@@ -866,6 +880,11 @@ export function EditView({
                             })}
                           </span>
                         )}
+                        {turn.mask_reference_id && (
+                          <span className="edit-turn__meta">
+                            {t("Masked")}
+                          </span>
+                        )}
                         {promotedOk && (
                           <span className="workflow-status-pill workflow-status-pill--ok">
                             4K
@@ -998,8 +1017,31 @@ export function EditView({
                 </div>
               )}
 
-              {extraRefs.length > 0 && (
+              {(extraRefs.length > 0 || maskRef) && (
                 <div className="edit-composer__refs">
+                  {maskRef && (
+                    <span className="edit-composer__ref-pill edit-composer__ref-pill--mask">
+                      <img
+                        src={maskRef.thumbnail_url || referenceThumbnailUrl(maskRef.id)}
+                        alt={t("Masked region")}
+                      />
+                      <button
+                        type="button"
+                        className="text-button"
+                        onClick={() => setMaskPainterOpen(true)}
+                      >
+                        {t("Masked region")}
+                      </button>
+                      <button
+                        type="button"
+                        className="edit-composer__ref-remove"
+                        aria-label={t("Clear mask")}
+                        onClick={() => setMaskRef(null)}
+                      >
+                        <X size={12} aria-hidden="true" />
+                      </button>
+                    </span>
+                  )}
                   {extraRefs.map((ref, idx) => {
                     const token = `{{ref${idx + 2}}}`;
                     return (
@@ -1100,6 +1142,14 @@ export function EditView({
                   </label>
                   <button
                     type="button"
+                    className={`button button--small ${maskRef ? "button--primary" : "button--secondary"}`}
+                    onClick={() => setMaskPainterOpen(true)}
+                  >
+                    <Brush size={13} aria-hidden="true" />
+                    <span>{maskRef ? t("Edit mask") : t("Paint mask")}</span>
+                  </button>
+                  <button
+                    type="button"
                     className="button button--secondary button--small"
                     disabled={extraRefs.length >= extraBudget}
                     onClick={() => setGalleryPickerMode("extra-ref")}
@@ -1163,6 +1213,27 @@ export function EditView({
               }
               return merged.slice(0, extraBudget);
             });
+          }}
+        />
+      )}
+
+      {activeSession && maskPainterOpen && (
+        <MaskPainterModal
+          open={true}
+          sourceRefId={
+            effectiveParentTurn?.result_reference_id ??
+            activeSession.source_reference_id
+          }
+          sourceUrl={
+            effectiveParentTurn?.outputs[0]?.image?.urls.image ??
+            (effectiveParentTurn?.result_reference_id
+              ? referenceFullUrl(effectiveParentTurn.result_reference_id)
+              : referenceFullUrl(activeSession.source_reference_id))
+          }
+          onClose={() => setMaskPainterOpen(false)}
+          onSaved={(reference) => {
+            setMaskRef(reference);
+            setMaskPainterOpen(false);
           }}
         />
       )}

@@ -42,6 +42,7 @@ from .limits import (
 from .metadata import read_generation_manifest
 from .output_paths import EDIT_OUTPUT_DIRECTORY
 from .run_store import RunStore
+from .snapback import describe_mask_region
 from .validation import REFERENCE_RESOLUTION_MULTIPLE, reference_mode_available
 
 if TYPE_CHECKING:
@@ -467,6 +468,7 @@ def submit_edit_turn(
         "instruction",
         "parent_turn_id",
         "extra_reference_ids",
+        "mask_reference_id",
         "model",
         "mode",
         "reference_resolution",
@@ -574,6 +576,25 @@ def submit_edit_turn(
     total_refs = sum(len(ids) for ids in role_images.values())
     compiled_prompt = _compile_chat_prompt(instruction, ref_mode, total_refs)
 
+    mask_reference_id: str | None = None
+    composite_mask_id: str | None = None
+    raw_mask = payload.get("mask_reference_id")
+    if raw_mask is not None and str(raw_mask).strip():
+        mask_reference_id = _validate_ref_id(raw_mask, "mask_reference_id")
+        mask_path = identity_references.resolve(mask_reference_id)
+        native_mask_role = next((r for r in ref_mode.roles if r.mask), None)
+        if native_mask_role is not None:
+            role_images[native_mask_role.role] = [mask_reference_id]
+        else:
+            composite_mask_id = mask_reference_id
+            region_hint = describe_mask_region(mask_path)
+            if region_hint:
+                compiled_prompt = (
+                    f"{compiled_prompt}\n{region_hint}"
+                    if compiled_prompt
+                    else region_hint
+                )
+
     reference_resolution = _normalize_resolution(
         payload.get("reference_resolution"),
         session["reference_resolution"],
@@ -618,6 +639,7 @@ def submit_edit_turn(
     ref_payload: dict[str, Any] = {
         "mode": ref_mode.id,
         "images": role_images,
+        **({"edit_mask": composite_mask_id} if composite_mask_id is not None else {}),
     }
     if use_source_size:
         ref_payload["use_source_size"] = True
@@ -660,6 +682,7 @@ def submit_edit_turn(
         "draft": is_draft,
         "input_reference_id": input_ref_id,
         "extra_reference_ids": extra_ref_ids,
+        "mask_reference_id": mask_reference_id,
         "result_reference_id": None,
         "job_id": None,
         "promote_job_ids": [],
@@ -813,6 +836,11 @@ def retry_edit_turn(
         "instruction": target.get("instruction", ""),
         "parent_turn_id": target["parent_turn_id"],
         "extra_reference_ids": list(target["extra_reference_ids"]),
+        **(
+            {"mask_reference_id": target["mask_reference_id"]}
+            if target.get("mask_reference_id")
+            else {}
+        ),
         "model": payload.get("model", target["model"]),
         "mode": target["mode"],
         "reference_resolution": target["reference_resolution"],
@@ -953,6 +981,7 @@ def summarize_edit_session(
                     ),
                     "input_reference_id": turn["input_reference_id"],
                     "extra_reference_ids": list(turn["extra_reference_ids"]),
+                    "mask_reference_id": turn.get("mask_reference_id"),
                     "result_reference_id": turn["result_reference_id"],
                     "job_id": job_id,
                     "state": state,
@@ -1013,9 +1042,13 @@ class EditSessionStore(RunStore):
 
     @staticmethod
     def reference_ids(run: dict[str, Any]) -> Iterable[str]:
-        """The session's source and every turn's input, result and extra
+        """The session's source and every turn's input, result, mask, and extra
         references, so pruning never evicts active history."""
         yield run["source_reference_id"]
         for turn in run["turns"]:
-            yield from (turn[key] for key in ("input_reference_id", "result_reference_id") if turn.get(key))
+            yield from (
+                turn[key]
+                for key in ("input_reference_id", "result_reference_id", "mask_reference_id")
+                if turn.get(key)
+            )
             yield from turn["extra_reference_ids"]

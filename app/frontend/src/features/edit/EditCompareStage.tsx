@@ -7,6 +7,7 @@ import {
   LoaderCircle,
   ScanFace,
   Sparkles,
+  Wand2,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
@@ -38,6 +39,7 @@ interface EditCompareStageProps {
   onPromoteTurn: (turn: EditSessionTurn) => void;
   onOpenRedraw: (image: ImageRecord, initialPrompt?: string) => void;
   onOpenGallery: (outputPath: string) => void;
+  onSendToWorkflow?: (imageId: string) => void;
 }
 
 export function EditCompareStage({
@@ -52,6 +54,7 @@ export function EditCompareStage({
   onPromoteTurn,
   onOpenRedraw,
   onOpenGallery,
+  onSendToWorkflow,
 }: EditCompareStageProps) {
   const { locale, t } = useI18n();
   const [compareMode, setCompareMode] = useState(false);
@@ -236,6 +239,17 @@ export function EditCompareStage({
                 </select>
               )}
             </div>
+          )}
+
+          {activeImageRecord && onSendToWorkflow && (
+            <button
+              type="button"
+              className="button button--secondary button--small"
+              onClick={() => onSendToWorkflow(activeImageRecord.id)}
+            >
+              <Wand2 size={14} aria-hidden="true" />
+              <span>{t("Use in Template")}</span>
+            </button>
           )}
 
           {activeImageRecord && (

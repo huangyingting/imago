@@ -3,6 +3,7 @@ import {
   Ban,
   Download,
   ExternalLink,
+  Image as ImageIcon,
   MessagesSquare,
   Pencil,
   RefreshCw,
@@ -57,6 +58,10 @@ interface WorkflowRunMonitorProps {
   onChainRun: (
     run: WorkflowRun,
     targetTemplate: WorkflowTemplate,
+    itemIndices?: number[],
+  ) => Promise<void>;
+  onSaveTemplatePreview?: (
+    run: WorkflowRun,
     itemIndices?: number[],
   ) => Promise<void>;
   onOpenGallery: (outputPath: string) => void;
@@ -124,6 +129,7 @@ export function WorkflowRunMonitor({
   onDeleteRun,
   onReuseRun,
   onChainRun,
+  onSaveTemplatePreview,
   onOpenGallery,
   onOpenChatEdit,
   onNotify,
@@ -227,6 +233,23 @@ export function WorkflowRunMonitor({
     setBusyKey(key);
     try {
       await onPromoteItems(activeRun.id, indices, promotePreset);
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const activeTemplate = activeRun
+    ? templateById.get(activeRun.template_id) ?? null
+    : null;
+
+  const handleSavePreview = async () => {
+    if (!activeRun || !onSaveTemplatePreview) return;
+    setBusyKey("save-preview");
+    try {
+      await onSaveTemplatePreview(
+        activeRun,
+        selectedItemIndices.length > 0 ? selectedItemIndices : undefined,
+      );
     } finally {
       setBusyKey(null);
     }
@@ -479,6 +502,24 @@ export function WorkflowRunMonitor({
                     </span>
                   </button>
                 )}
+                {onSaveTemplatePreview &&
+                  activeTemplate &&
+                  !activeTemplate.builtin &&
+                  downloadableImageIds.length > 0 && (
+                    <button
+                      type="button"
+                      className="button button--secondary button--small"
+                      disabled={busyKey === "save-preview"}
+                      onClick={() => void handleSavePreview()}
+                    >
+                      <ImageIcon size={14} aria-hidden="true" />
+                      <span>
+                        {busyKey === "save-preview"
+                          ? t("Saving…")
+                          : t("Save as preview")}
+                      </span>
+                    </button>
+                  )}
                 {downloadableImageIds.length > 0 && (
                   <button
                     type="button"

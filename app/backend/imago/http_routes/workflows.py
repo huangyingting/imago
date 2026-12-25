@@ -90,7 +90,16 @@ class WorkflowRoutes:
             )
             return
         try:
-            path, content_type = resolve_template_preview_path(parts[2], parts[4])
+            custom_root = (
+                self.workflow_templates.preview_root
+                if self.workflow_templates is not None
+                else None
+            )
+            path, content_type = resolve_template_preview_path(
+                parts[2],
+                parts[4],
+                custom_preview_root=custom_root,
+            )
         except WorkflowTemplateNotFoundError:
             self._error(
                 HTTPStatus.NOT_FOUND,
@@ -215,6 +224,133 @@ class WorkflowRoutes:
             "application/json",
             0,
         )
+
+    def _post_workflow_template_preview(self, parts: list[str], payload: Any) -> None:
+        if not isinstance(payload, dict):
+            raise InvalidImageRequest("preview payload must be a JSON object")
+        allowed = {
+            "kind",
+            "image_ids",
+            "labels",
+            "before_image_id",
+            "before_reference_id",
+            "after_image_id",
+            "input_image_id",
+            "input_reference_id",
+            "aspect_ratio",
+        }
+        unknown = set(payload) - allowed
+        if unknown:
+            raise InvalidImageRequest(f"unknown preview field: {sorted(unknown)[0]}")
+
+        def _resolve_image_id(raw: object, field: str) -> Any:
+            if not isinstance(raw, str) or not raw.strip():
+                raise InvalidImageRequest(f"{field} must be a non-empty image ID")
+            return self.catalog.get(raw.strip()).path
+
+        def _resolve_ref_id(raw: object, field: str) -> Any:
+            if self.identity_references is None:
+                raise InvalidImageRequest("reference store is unavailable")
+            if not isinstance(raw, str) or not raw.strip():
+                raise InvalidImageRequest(f"{field} must be a non-empty reference ID")
+            return self.identity_references.resolve(raw.strip())
+
+        raw_image_ids = payload.get("image_ids") or []
+        if not isinstance(raw_image_ids, list):
+            raise InvalidImageRequest("image_ids must be a list")
+        raw_labels = payload.get("labels") or []
+        if not isinstance(raw_labels, list):
+            raise InvalidImageRequest("labels must be a list")
+
+        before_path = None
+        if payload.get("before_image_id") is not None:
+            before_path = _resolve_image_id(payload["before_image_id"], "before_image_id")
+        elif payload.get("before_reference_id") is not None:
+            before_path = _resolve_ref_id(payload["before_reference_id"], "before_reference_id")
+
+        after_path = None
+        if payload.get("after_image_id") is not None:
+            after_path = _resolve_image_id(payload["after_image_id"], "after_image_id")
+
+        input_path = None
+        if payload.get("input_image_id") is not None:
+            input_path = _resolve_image_id(payload["input_image_id"], "input_image_id")
+        elif payload.get("input_reference_id") is not None:
+            input_path = _resolve_ref_id(payload["input_reference_id"], "input_reference_id")
+
+        frame_sources = []
+        for idx, raw_id in enumerate(raw_image_ids):
+            path = _resolve_image_id(raw_id, f"image_ids[{idx}]")
+            label = (
+                raw_labels[idx]
+                if idx < len(raw_labels) and isinstance(raw_labels[idx], str)
+                else ""
+            )
+            frame_sources.append((path, label))
+
+        raw_kind = payload.get("kind")
+        if raw_kind is not None:
+            if not isinstance(raw_kind, str) or not raw_kind.strip():
+                raise InvalidImageRequest("kind must be a non-empty string")
+            kind = raw_kind.strip()
+        elif before_path is not None and (after_path is not None or len(frame_sources) >= 1):
+            kind = "before_after"
+            if after_path is None:
+                after_path = frame_sources[0][0]
+        elif len(frame_sources) >= 2:
+            kind = "multi_shot"
+        else:
+            kind = "single"
+            if after_path is None and frame_sources:
+                after_path = frame_sources[0][0]
+
+        raw_aspect = payload.get("aspect_ratio")
+        aspect_ratio = raw_aspect.strip() if isinstance(raw_aspect, str) and raw_aspect.strip() else None
+
+        try:
+            template = self.workflow_templates.set_preview(
+                parts[2],
+                kind=kind,
+                before_path=before_path,
+                after_path=after_path,
+                input_path=input_path,
+                frame_sources=frame_sources,
+                aspect_ratio=aspect_ratio,
+            )
+        except WorkflowTemplateNotFoundError:
+            self._error(
+                HTTPStatus.NOT_FOUND,
+                "workflow_template_not_found",
+                "workflow template not found",
+            )
+            return
+        except OSError:
+            self._server_error(
+                "workflow_template_store_error",
+                "workflow templates are unavailable",
+                "workflow template preview save failed",
+            )
+            return
+        self._json(HTTPStatus.OK, {"template": template.as_json()})
+
+    def _delete_workflow_template_preview(self, parts: list[str]) -> None:
+        try:
+            template = self.workflow_templates.clear_preview(parts[2])
+        except WorkflowTemplateNotFoundError:
+            self._error(
+                HTTPStatus.NOT_FOUND,
+                "workflow_template_not_found",
+                "workflow template not found",
+            )
+            return
+        except OSError:
+            self._server_error(
+                "workflow_template_store_error",
+                "workflow templates are unavailable",
+                "workflow template preview deletion failed",
+            )
+            return
+        self._json(HTTPStatus.OK, {"template": template.as_json()})
 
     @requires("submitted_jobs", "job_config")
     def _get_workflow_runs(self, target: Any, parts: list[str]) -> None:
