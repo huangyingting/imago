@@ -84,13 +84,17 @@ export function SourceLane({ status, onPause }: SourceLaneProps) {
         {preempted || waitingForIdle ? (
           <span className="lane__item lane__item--paused">
             <Pause size={12} aria-hidden="true" />
-            {preempted
-              ? t("Paused for a submitted job")
-              : t("Waiting for the current idle image")}
+            <span className="lane__item-text">
+              {preempted
+                ? t("Paused for a submitted job")
+                : t("Waiting for the current idle image")}
+            </span>
           </span>
         ) : item ? (
           <Tooltip label={item.title}>
-            <span className="lane__item">{item.label}</span>
+            <span className="lane__item">
+              <span className="lane__item-text">{item.label}</span>
+            </span>
           </Tooltip>
         ) : null}
 
@@ -191,7 +195,7 @@ function LaneActivity({ stage, prompt }: { stage: string | null | undefined; pro
         <Tooltip label={stage}>
           <p className="lane__stage">
             <Activity size={12} aria-hidden="true" />
-            {stage}
+            <span>{stage}</span>
           </p>
         </Tooltip>
       )}

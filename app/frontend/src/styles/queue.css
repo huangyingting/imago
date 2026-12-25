@@ -55,7 +55,7 @@
 
 .queue-panel {
   display: grid;
-  gap: 14px;
+  gap: 10px;
   align-content: start;
   width: 100%;
   min-width: 0;
@@ -64,16 +64,16 @@
 .queue-panel__toolbar {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
   position: sticky;
-  top: -16px;
+  top: -10px;
   z-index: 2;
-  padding: 4px 0 10px;
+  padding: 4px 0 8px;
   margin-top: -4px;
   background: linear-gradient(
     180deg,
-    var(--surface) 72%,
+    var(--panel-surface) 78%,
     transparent
   );
 }
@@ -84,7 +84,7 @@
 }
 
 .queue-panel__toolbar .segmented__option {
-  flex: 1;
+  flex: 1 1 auto;
   justify-content: center;
   min-width: 0;
   padding-inline: 7px;
@@ -99,11 +99,10 @@
 .queue-panel__backlog {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   flex-wrap: wrap;
   min-width: 0;
-  padding: 9px 12px;
-  margin-bottom: 12px;
+  padding: 8px 10px;
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   background: color-mix(in srgb, var(--surface-2) 70%, transparent);
@@ -118,11 +117,11 @@
 
 .lane {
   display: grid;
-  gap: 7px;
+  gap: 6px;
   width: 100%;
   min-width: 0;
   max-width: 100%;
-  padding: 11px 12px;
+  padding: 9px 11px;
   background: var(--surface);
   border: 1px solid var(--line);
   border-left: 3px solid var(--line-strong);
@@ -160,7 +159,7 @@
   gap: 6px;
   flex: 1 1 120px;
   min-width: 0;
-  max-width: 46ch;
+  max-width: 100%;
   padding: 3px 9px;
   background: var(--surface-2);
   border: 1px solid var(--line);
@@ -171,6 +170,13 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.lane__item-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .lane__stats {
@@ -237,27 +243,34 @@
   );
 }
 
-.lane__stage,
-.lane__prompt {
+.lane__stage {
   display: flex;
   align-items: center;
   gap: 7px;
   min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.lane__stage {
   color: var(--accent);
   font-family: var(--font-mono);
   font-size: var(--step-0);
   letter-spacing: 0.02em;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.lane__stage > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .lane__prompt {
+  display: block;
+  min-width: 0;
   color: var(--muted);
   font-size: var(--step-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .lane__item--paused {

@@ -763,9 +763,25 @@
   }
 }
 
-@media (max-width: 520px) {
-  .drawer {
-    width: 100vw;
+@media (max-width: 640px) {
+  .header-popover__scrim {
+    display: block;
+  }
+
+  .header-popover {
+    top: calc(var(--topbar-h) + 6px);
+    left: 8px;
+    right: 8px;
+    width: auto;
+    max-width: none;
+    max-height: calc(100dvh - var(--topbar-h) - 80px);
+    transform-origin: top center;
+  }
+
+  .queue-panel__toolbar .segmented__option {
+    gap: 4px;
+    padding: 6px 6px;
+    font-size: var(--step-1);
   }
 }
 

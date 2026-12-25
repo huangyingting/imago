@@ -1352,34 +1352,76 @@ describe("studio shell", () => {
   });
 });
 
-describe("queue drawer", () => {
-  it("opens from the top bar and closes on Escape", async () => {
+describe("queue popover", () => {
+  it("opens from the top bar as a non-modal popover, dismisses on outside pointerdown or Escape, and keeps the desktop inspector open", async () => {
     window.history.replaceState(null, "", "#studio");
-    const harness = await mount();
-
-    expect(harness.container.querySelector(".drawer")).toBeNull();
-
-    const toggle = harness.container.querySelector<HTMLButtonElement>(
-      ".status__queue",
+    const originalMatchMedia = window.matchMedia;
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn((query: string) => ({
+        matches: false,
+        media: query,
+        onchange: null,
+        addListener: () => {},
+        removeListener: () => {},
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        dispatchEvent: () => false,
+      })),
     );
-    expect(toggle).not.toBeNull();
-    await harness.act(async () => {
-      toggle?.click();
-    });
+    try {
+      const harness = await mount();
 
-    const drawer = document.querySelector('[role="dialog"]');
-    expect(drawer).not.toBeNull();
-    expect(drawer?.getAttribute("aria-label")).toBe("Jobs");
-    expect(drawer?.querySelector(".queue-panel")).not.toBeNull();
+      expect(harness.container.querySelector(".header-popover")).toBeNull();
+      const workbench = () =>
+        harness.container.querySelector<HTMLElement>(".composer");
+      expect(workbench()?.dataset.inspectorOpen).toBe("true");
 
-    await harness.act(async () => {
-      document.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      const toggle = harness.container.querySelector<HTMLButtonElement>(
+        ".status__queue",
       );
-    });
+      expect(toggle).not.toBeNull();
+      await harness.act(async () => {
+        toggle?.click();
+      });
 
-    expect(document.querySelector('[role="dialog"]')).toBeNull();
-    harness.unmount();
+      const popover = document.querySelector<HTMLElement>('[role="dialog"]');
+      expect(popover).not.toBeNull();
+      expect(popover?.classList.contains("header-popover")).toBe(true);
+      expect(popover?.getAttribute("aria-modal")).toBe("false");
+      expect(popover?.getAttribute("aria-label")).toBe("Jobs");
+      expect(popover?.querySelector(".queue-panel")).not.toBeNull();
+      expect(toggle?.getAttribute("aria-controls")).toBe(popover?.id);
+      expect(document.body.classList.contains("modal-open")).toBe(false);
+      expect(workbench()?.dataset.inspectorOpen).toBe("true");
+
+      // Clicking outside closes the popover without dragging focus back to the trigger
+      const prompt = harness.container.querySelector<HTMLTextAreaElement>(
+        "textarea#prompt",
+      );
+      await harness.act(async () => {
+        prompt?.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+      });
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
+
+      // Re-open and verify Escape closes and returns focus to the top-bar button
+      await harness.act(async () => {
+        toggle?.click();
+      });
+      expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+
+      await harness.act(async () => {
+        document.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+        );
+      });
+
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
+      expect(document.activeElement).toBe(toggle);
+      harness.unmount();
+    } finally {
+      window.matchMedia = originalMatchMedia;
+    }
   });
 
   it("stays closed when a prompt is submitted", async () => {
@@ -1668,7 +1710,7 @@ describe("queue drawer", () => {
     harness.unmount();
   });
 
-  it("locks page scrolling only while an overlay is open", async () => {
+  it("locks page scrolling for mobile sheet and modal overlays, but not the desktop queue popover", async () => {
     window.history.replaceState(null, "", "#studio");
     const harness = await mount();
 
@@ -1680,13 +1722,63 @@ describe("queue drawer", () => {
     await harness.act(async () => {
       toggle?.click();
     });
-    expect(document.body.classList.contains("modal-open")).toBe(true);
+    expect(document.body.classList.contains("modal-open")).toBe(false);
 
     await harness.act(async () => {
       toggle?.click();
     });
+    expect(document.querySelector(".header-popover-layer")).toBeNull();
+
+    const shortcuts = harness.container.querySelector<HTMLButtonElement>(
+      ".rail-shortcuts-btn",
+    );
+    await harness.act(async () => {
+      shortcuts?.click();
+    });
+    expect(document.body.classList.contains("modal-open")).toBe(true);
+
+    await harness.act(async () => {
+      document.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      );
+    });
     expect(document.body.classList.contains("modal-open")).toBe(false);
     harness.unmount();
+
+    const originalMatchMedia = window.matchMedia;
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn((query: string) => ({
+        matches: query === "(max-width: 640px)",
+        media: query,
+        onchange: null,
+        addListener: () => {},
+        removeListener: () => {},
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        dispatchEvent: () => false,
+      })),
+    );
+    try {
+      const mobileHarness = await mount();
+      const mobileToggle = mobileHarness.container.querySelector<HTMLButtonElement>(
+        ".status__queue",
+      );
+      await mobileHarness.act(async () => {
+        mobileToggle?.click();
+      });
+      expect(document.body.classList.contains("modal-open")).toBe(true);
+      expect(
+        document.querySelector('[role="dialog"]')?.getAttribute("aria-modal"),
+      ).toBe("true");
+      await mobileHarness.act(async () => {
+        mobileToggle?.click();
+      });
+      expect(document.body.classList.contains("modal-open")).toBe(false);
+      mobileHarness.unmount();
+    } finally {
+      window.matchMedia = originalMatchMedia;
+    }
   });
 
   it("activates Empty Studio Hero on prompt workflows, enforces Queue/Inspector mutual exclusion, and closes narrow overlay Inspector on Escape", async () => {
@@ -1766,17 +1858,17 @@ describe("queue drawer", () => {
       await harness.act(() => settingsToggle?.click());
       expect(workbench()?.dataset.inspectorOpen).toBe("true");
 
-      // Rule C: Opening Queue closes Studio Inspector
+      // Rule C: Opening Queue closes narrow overlay Studio Inspector
       const queueToggle = harness.container.querySelector<HTMLButtonElement>(
         ".status__queue",
       );
       await harness.act(() => queueToggle?.click());
-      expect(document.querySelector(".drawer-layer")).not.toBeNull();
+      expect(document.querySelector(".header-popover-layer")).not.toBeNull();
       expect(workbench()?.dataset.inspectorOpen).toBe("false");
 
       // Rule C reverse: Opening Studio Inspector closes Queue
       await harness.act(() => settingsToggle?.click());
-      expect(document.querySelector(".drawer-layer")).toBeNull();
+      expect(document.querySelector(".header-popover-layer")).toBeNull();
       expect(workbench()?.dataset.inspectorOpen).toBe("true");
 
       // On narrow viewports (<= 1180px), Escape dismisses the overlay Inspector

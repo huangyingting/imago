@@ -64,8 +64,8 @@ export function useSidePanel({
   const [open, setOpen] = useState(() => initialOpen ?? !narrowNow());
 
   useEffect(() => {
-    if (queueOpen) setOpen(false);
-  }, [queueOpen]);
+    if (queueOpen && narrow) setOpen(false);
+  }, [narrow, queueOpen]);
 
   const toggle = useCallback(() => {
     const next = !open;

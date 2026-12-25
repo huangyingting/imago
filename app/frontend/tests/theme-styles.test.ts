@@ -303,12 +303,15 @@ describe("shared theme styles", () => {
     expect(styles).not.toContain(".toast-region");
   });
 
-  it("uses one width for every desktop right-side panel", () => {
+  it("uses one width for every desktop right-side panel and anchors the queue popover", () => {
     expect(styles).toMatch(
       /:root\s*\{[^}]*--side-panel-width:\s*clamp\(340px,\s*25vw,\s*400px\)/s,
     );
     expect(styles).toMatch(
-      /\.drawer\s*\{[^}]*width:\s*min\(var\(--side-panel-width\),\s*100vw\)/s,
+      /\.header-popover-layer\s*\{[^}]*pointer-events:\s*none/s,
+    );
+    expect(styles).toMatch(
+      /\.header-popover\s*\{[^}]*width:\s*min\(416px,\s*calc\(100vw - 24px\)\)[^}]*box-shadow:\s*var\(--shadow-pop\)/s,
     );
     expect(styles).toMatch(
       /\.composer\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+var\(--side-panel-width\)/s,
@@ -329,7 +332,10 @@ describe("shared theme styles", () => {
 
   it("contains queue content without horizontal scrolling", () => {
     expect(styles).toMatch(
-      /\.drawer__body\s*\{[^}]*min-width:\s*0;[^}]*overflow-x:\s*hidden;[^}]*overflow-y:\s*auto/s,
+      /\.header-popover__body\s*\{[^}]*min-width:\s*0;[^}]*overflow-x:\s*hidden;[^}]*overflow-y:\s*auto/s,
+    );
+    expect(styles).toMatch(
+      /@media \(max-width: 640px\)\s*\{[^}]*\.header-popover__scrim\s*\{[^}]*display:\s*block/s,
     );
     expect(styles).toMatch(
       /\.queue-panel\s*\{[^}]*width:\s*100%;[^}]*min-width:\s*0/s,

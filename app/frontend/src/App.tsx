@@ -3,16 +3,17 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useId,
   useRef,
   useState,
 } from "react";
 
 import { AppShell } from "./components/AppShell";
+import { HeaderPopover } from "./components/HeaderPopover";
 import { preloadImageDetailDrawer } from "./components/LazyImageDetailDrawer";
 import { preloadRedrawEditorModal } from "./features/redraw/LazyRedrawEditorModal";
 import { NotificationCenter } from "./components/NotificationCenter";
 import { QueuePanel } from "./components/QueuePanel";
-import { SideDrawer } from "./components/SideDrawer";
 import { StatusBar } from "./components/StatusBar";
 import { ViewLoadBoundary } from "./components/ViewLoadBoundary";
 import { useEventStream } from "./hooks/useEventStream";
@@ -128,6 +129,8 @@ export default function App() {
   const [editSessionsVersion, setEditSessionsVersion] = useState(0);
   const [comparisonsVersion, setComparisonsVersion] = useState(0);
   const [queueOpen, setQueueOpen] = useState(false);
+  const queueButtonRef = useRef<HTMLButtonElement>(null);
+  const queuePopoverId = useId();
   const [queueEachPromptLine, setQueueEachPromptLine] = useState(false);
   const [galleryUpdate, setGalleryUpdate] = useState<GalleryUpdate>({
     token: 0,
@@ -668,15 +671,18 @@ export default function App() {
           streamState={stream.state}
           counts={counts}
           queueOpen={queueOpen}
+          queueButtonRef={queueButtonRef}
+          queuePopoverId={queuePopoverId}
           onToggleQueue={toggleQueue}
         />
       }
       overlay={
         <>
-          <SideDrawer
+          <HeaderPopover
             open={queueOpen}
-            eyebrow={t("Live")}
+            id={queuePopoverId}
             title={t("Queue")}
+            anchorRef={queueButtonRef}
             onClose={closeQueue}
           >
             <QueuePanel
@@ -691,7 +697,7 @@ export default function App() {
               onNotify={notify}
               onAccepted={handleAccepted}
             />
-          </SideDrawer>
+          </HeaderPopover>
           <NotificationCenter
             notifications={notifications}
             onDismiss={dismiss}

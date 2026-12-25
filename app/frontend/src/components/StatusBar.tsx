@@ -1,4 +1,5 @@
 import { Activity, CircleAlert, ListTodo, Radio, RefreshCw } from "lucide-react";
+import type { RefObject } from "react";
 
 import { formatDuration } from "../lib/format";
 import { describeService, laneProgress } from "../lib/service";
@@ -13,12 +14,14 @@ interface StatusBarProps {
   streamState: StreamState;
   counts: JobCounts | null;
   queueOpen: boolean;
+  queueButtonRef?: RefObject<HTMLButtonElement | null>;
+  queuePopoverId?: string;
   onToggleQueue: () => void;
 }
 
 /**
  * Service readout that rides in the top bar: health, what the worker is doing,
- * background lane progress, and the handle that opens the queue drawer.
+ * background lane progress, and the trigger that opens the queue popover.
  */
 export function StatusBar({
   status,
@@ -26,6 +29,8 @@ export function StatusBar({
   streamState,
   counts,
   queueOpen,
+  queueButtonRef,
+  queuePopoverId,
   onToggleQueue,
 }: StatusBarProps) {
   const { locale, t } = useI18n();
@@ -117,10 +122,13 @@ export function StatusBar({
         placement="bottom"
       >
         <button
+          ref={queueButtonRef}
           type="button"
           className={`status__queue ${queueOpen ? "is-open" : ""}`}
           onClick={onToggleQueue}
           aria-expanded={queueOpen}
+          aria-haspopup="dialog"
+          aria-controls={queueOpen ? queuePopoverId : undefined}
           aria-label={
             queueOpen ? t("Hide the job queue") : t("Show the job queue")
           }
