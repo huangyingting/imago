@@ -1,17 +1,20 @@
 import {
   GitCompareArrows,
   Images,
+  Keyboard,
   Layers,
   MessagesSquare,
   Moon,
   Sparkles,
   Sun,
 } from "lucide-react";
-import type { ComponentType, ReactNode } from "react";
+import { type ComponentType, type ReactNode, useEffect, useState } from "react";
 
 import { useTheme } from "../hooks/useTheme";
 import { type MessageKey, useI18n } from "../i18n";
+import { isEditableTarget } from "../lib/keyboard";
 import type { ViewId } from "../types/api";
+import { KeyboardShortcutsModal } from "./KeyboardShortcutsModal";
 import { Tooltip } from "./Tooltip";
 
 interface AppShellProps {
@@ -183,7 +186,33 @@ export function AppShell({
 }: AppShellProps) {
   const { theme, toggleTheme } = useTheme();
   const { t } = useI18n();
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const activeItem = NAVIGATION.find((item) => item.id === view) ?? NAVIGATION[0];
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (
+        event.key !== "?" ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.altKey ||
+        event.defaultPrevented ||
+        isEditableTarget(event.target)
+      ) {
+        return;
+      }
+      if (
+        !shortcutsOpen &&
+        document.querySelector('[role="dialog"][aria-modal="true"]')
+      ) {
+        return;
+      }
+      event.preventDefault();
+      setShortcutsOpen((open) => !open);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [shortcutsOpen]);
 
   return (
     <div className={`app-shell app-shell--${view}`}>
@@ -196,6 +225,16 @@ export function AppShell({
         <Navigation view={view} onNavigate={onNavigate} />
         <div className="app-rail__utility">
           <LanguageSwitch />
+          <Tooltip label={`${t("Keyboard shortcuts")} (?)`} placement="right">
+            <button
+              type="button"
+              className="theme-toggle rail-shortcuts-btn"
+              onClick={() => setShortcutsOpen(true)}
+              aria-label={t("Keyboard shortcuts")}
+            >
+              <Keyboard size={16} aria-hidden="true" />
+            </button>
+          </Tooltip>
           <ThemeToggle theme={theme} onToggle={toggleTheme} />
         </div>
       </aside>
@@ -216,13 +255,17 @@ export function AppShell({
           className={`main-content main-content--${view}`}
           tabIndex={-1}
         >
-          <div className="view-swap" key={view}>
+          <div className="view-swap">
             {children}
           </div>
         </main>
       </div>
 
       {overlay}
+      <KeyboardShortcutsModal
+        open={shortcutsOpen}
+        onClose={() => setShortcutsOpen(false)}
+      />
     </div>
   );
 }

@@ -55,6 +55,7 @@ interface WorkflowsViewProps {
   onStagedImagesHandled?: (token: number) => void;
   onOpenGallery: (outputPath: string) => void;
   onOpenChatEdit?: (imageId: string) => void;
+  onSelectedRunChange?: (runId: string | null) => void;
   onNotify: (input: NotificationInput) => void;
 }
 
@@ -68,6 +69,7 @@ export function WorkflowsView({
   onStagedImagesHandled,
   onOpenGallery,
   onOpenChatEdit,
+  onSelectedRunChange,
   onNotify,
 }: WorkflowsViewProps) {
   const { locale, t } = useI18n();
@@ -97,6 +99,10 @@ export function WorkflowsView({
     storageKey: WORKFLOW_RUN_STORAGE_KEY,
     autoSelect: true,
   });
+
+  useEffect(() => {
+    onSelectedRunChange?.(tab === "runs" ? selectedRunId : null);
+  }, [onSelectedRunChange, selectedRunId, tab]);
 
   const [editorState, setEditorState] = useState<{
     open: boolean;

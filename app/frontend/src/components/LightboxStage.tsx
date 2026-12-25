@@ -30,15 +30,22 @@ import type {
 } from "react";
 
 import { useI18n } from "../i18n";
+import {
+  DEFAULT_BASE_MAX_SCALE,
+  DEFAULT_MIN_SCALE,
+  DEFAULT_ZOOM_STEP,
+  useZoomPan,
+  type ZoomPoint,
+} from "../hooks/useZoomPan";
 import { fileName } from "../lib/format";
 import type { ImageSource } from "../lib/images";
 import type { ImageRecord } from "../types/api";
 import { LightboxFilmstrip } from "./LightboxFilmstrip";
 import { Tooltip } from "./Tooltip";
 
-const MIN_SCALE = 1;
-const BASE_MAX_SCALE = 5;
-const ZOOM_STEP = 1.35;
+const MIN_SCALE = DEFAULT_MIN_SCALE;
+const BASE_MAX_SCALE = DEFAULT_BASE_MAX_SCALE;
+const ZOOM_STEP = DEFAULT_ZOOM_STEP;
 const HUD_IDLE_MS = 2200;
 const DOUBLE_TAP_MS = 300;
 const DOUBLE_TAP_DISTANCE = 28;
@@ -166,71 +173,19 @@ export const LightboxStage = forwardRef<LightboxStageHandle, LightboxStageProps>
   ) {
     const { t } = useI18n();
     const stageRef = useRef<HTMLDivElement>(null);
-    const [scale, setScale] = useState(MIN_SCALE);
-    const [pan, setPan] = useState<Point>({ x: 0, y: 0 });
-    const [animatedZoom, setAnimatedZoom] = useState(false);
-    const [dragging, setDragging] = useState(false);
     const [hudIdle, setHudIdle] = useState(false);
-
-    const scaleRef = useRef(scale);
-    const panRef = useRef(pan);
-    scaleRef.current = scale;
-    panRef.current = pan;
 
     const autoFullRequestedRef = useRef<string | null>(null);
     const idleTimerRef = useRef<number | null>(null);
-    const pointersRef = useRef<Map<number, Point>>(new Map());
+    const pointersRef = useRef<Map<number, ZoomPoint>>(new Map());
     const singleOriginRef = useRef<PointerOrigin | null>(null);
     const pinchRef = useRef<{
       startDistance: number;
       startScale: number;
-      startPan: Point;
-      startMidpoint: Point;
+      startPan: ZoomPoint;
+      startMidpoint: ZoomPoint;
     } | null>(null);
     const lastTapRef = useRef<{ at: number; x: number; y: number } | null>(null);
-
-    const stageMetrics = useCallback(() => {
-      const rect = stageRef.current?.getBoundingClientRect();
-      const stageW = rect?.width && rect.width > 0 ? rect.width : window.innerWidth || 1024;
-      const stageH = rect?.height && rect.height > 0 ? rect.height : window.innerHeight || 768;
-      const imgW = Math.max(1, image.width || 1);
-      const imgH = Math.max(1, image.height || 1);
-      const imgAspect = imgW / imgH;
-      const stageAspect = stageW / stageH;
-      const fitW = imgAspect > stageAspect ? stageW : stageH * imgAspect;
-      const fitH = imgAspect > stageAspect ? stageW / imgAspect : stageH;
-      const actualScale = fitW > 0 ? imgW / fitW : 2;
-      const maxScale = Math.max(
-        BASE_MAX_SCALE,
-        Math.min(8, Math.ceil(actualScale * 1.5)),
-      );
-      return {
-        left: rect?.left ?? 0,
-        top: rect?.top ?? 0,
-        stageW,
-        stageH,
-        fitW,
-        fitH,
-        actualScale,
-        maxScale,
-      };
-    }, [image.width, image.height]);
-
-    const clampPan = useCallback(
-      (nextPan: Point, nextScale: number): Point => {
-        if (nextScale <= MIN_SCALE + 0.005) {
-          return { x: 0, y: 0 };
-        }
-        const { stageW, stageH, fitW, fitH } = stageMetrics();
-        const maxX = Math.max(0, (fitW * nextScale - stageW) / 2);
-        const maxY = Math.max(0, (fitH * nextScale - stageH) / 2);
-        return {
-          x: clamp(nextPan.x, -maxX, maxX),
-          y: clamp(nextPan.y, -maxY, maxY),
-        };
-      },
-      [stageMetrics],
-    );
 
     const maybeAutoUpgradeFull = useCallback(
       (nextScale: number) => {
@@ -246,91 +201,6 @@ export const LightboxStage = forwardRef<LightboxStageHandle, LightboxStageProps>
         }
       },
       [fullLoaded, fullRequested, imageRevision, offersFullResolution, onRequestFull],
-    );
-
-    const applyZoom = useCallback(
-      (
-        targetScale: number,
-        anchorClient?: Point,
-        options?: { animate?: boolean },
-      ) => {
-        const { left, top, stageW, stageH, maxScale } = stageMetrics();
-        const oldScale = scaleRef.current;
-        const clampedScale =
-          targetScale <= 1.03 ? MIN_SCALE : clamp(targetScale, MIN_SCALE, maxScale);
-        let nextPan: Point = { x: 0, y: 0 };
-        if (clampedScale > MIN_SCALE) {
-          if (anchorClient) {
-            const dx = anchorClient.x - (left + stageW / 2);
-            const dy = anchorClient.y - (top + stageH / 2);
-            const ratio = clampedScale / oldScale;
-            nextPan = clampPan(
-              {
-                x: dx - (dx - panRef.current.x) * ratio,
-                y: dy - (dy - panRef.current.y) * ratio,
-              },
-              clampedScale,
-            );
-          } else {
-            const ratio = clampedScale / oldScale;
-            nextPan = clampPan(
-              {
-                x: panRef.current.x * ratio,
-                y: panRef.current.y * ratio,
-              },
-              clampedScale,
-            );
-          }
-        }
-        setAnimatedZoom(Boolean(options?.animate));
-        scaleRef.current = clampedScale;
-        panRef.current = nextPan;
-        setScale(clampedScale);
-        setPan(nextPan);
-        maybeAutoUpgradeFull(clampedScale);
-      },
-      [clampPan, maybeAutoUpgradeFull, stageMetrics],
-    );
-
-    const resetZoom = useCallback(() => {
-      applyZoom(MIN_SCALE, undefined, { animate: true });
-    }, [applyZoom]);
-
-    const zoomIn = useCallback(() => {
-      applyZoom(scaleRef.current * ZOOM_STEP, undefined, { animate: true });
-    }, [applyZoom]);
-
-    const zoomOut = useCallback(() => {
-      applyZoom(scaleRef.current / ZOOM_STEP, undefined, { animate: true });
-    }, [applyZoom]);
-
-    const computeOneToOneScale = useCallback(() => {
-      const { actualScale, maxScale } = stageMetrics();
-      const target = actualScale > 1.15 ? actualScale : 2;
-      return clamp(target, 1.5, maxScale);
-    }, [stageMetrics]);
-
-    const toggleActualSize = useCallback(
-      (anchorClient?: Point) => {
-        const target = computeOneToOneScale();
-        if (Math.abs(scaleRef.current - target) < 0.12) {
-          applyZoom(MIN_SCALE, undefined, { animate: true });
-        } else {
-          applyZoom(target, anchorClient, { animate: true });
-        }
-      },
-      [applyZoom, computeOneToOneScale],
-    );
-
-    const toggleQuickZoom = useCallback(
-      (anchorClient?: Point) => {
-        if (scaleRef.current > 1.05) {
-          applyZoom(MIN_SCALE, undefined, { animate: true });
-        } else {
-          applyZoom(computeOneToOneScale(), anchorClient, { animate: true });
-        }
-      },
-      [applyZoom, computeOneToOneScale],
     );
 
     const clearIdleTimer = useCallback(() => {
@@ -366,6 +236,44 @@ export const LightboxStage = forwardRef<LightboxStageHandle, LightboxStageProps>
       scheduleIdle();
     }, [scheduleIdle]);
 
+    const {
+      scale,
+      pan,
+      scaleRef,
+      panRef,
+      animatedZoom,
+      setAnimatedZoom,
+      dragging,
+      setDragging,
+      stageMetrics,
+      clampPan,
+      setTransform,
+      zoomIn,
+      zoomOut,
+      resetZoom,
+      toggleActualSize,
+      toggleQuickZoom,
+      panBy,
+    } = useZoomPan({
+      containerRef: stageRef,
+      naturalWidth: image.width,
+      naturalHeight: image.height,
+      resetKey: imageRevision,
+      disabled: interactionDisabled,
+      ignoreTarget: isHudTarget,
+      onScaleChange: maybeAutoUpgradeFull,
+      onActivity: wakeHud,
+      minScale: MIN_SCALE,
+      baseMaxScale: BASE_MAX_SCALE,
+      zoomStep: ZOOM_STEP,
+    });
+
+    const computeOneToOneScale = useCallback(() => {
+      const { actualScale, maxScale } = stageMetrics();
+      const target = actualScale > 1.15 ? actualScale : 2;
+      return clamp(target, 1.5, maxScale);
+    }, [stageMetrics]);
+
     useImperativeHandle(
       ref,
       () => ({
@@ -379,14 +287,8 @@ export const LightboxStage = forwardRef<LightboxStageHandle, LightboxStageProps>
       [resetZoom, toggleActualSize, toggleQuickZoom, wakeHud, zoomIn, zoomOut],
     );
 
-    // Reset zoom/pan and auto-full-res guard whenever the active image changes.
+    // Reset transient gesture refs and auto-full-res guard whenever active image changes.
     useEffect(() => {
-      scaleRef.current = MIN_SCALE;
-      panRef.current = { x: 0, y: 0 };
-      setAnimatedZoom(false);
-      setDragging(false);
-      setScale(MIN_SCALE);
-      setPan({ x: 0, y: 0 });
       pointersRef.current.clear();
       singleOriginRef.current = null;
       pinchRef.current = null;
@@ -403,46 +305,6 @@ export const LightboxStage = forwardRef<LightboxStageHandle, LightboxStageProps>
       }
       return clearIdleTimer;
     }, [clearIdleTimer, infoOpen, scheduleIdle]);
-
-    // Keep pan within valid bounds when window or stage resizes (e.g. toggling drawer).
-    useEffect(() => {
-      const stage = stageRef.current;
-      if (!stage) return undefined;
-      const reclamp = () => {
-        if (scaleRef.current <= MIN_SCALE + 0.005) return;
-        const nextPan = clampPan(panRef.current, scaleRef.current);
-        panRef.current = nextPan;
-        setPan(nextPan);
-      };
-      if (typeof ResizeObserver !== "undefined") {
-        const observer = new ResizeObserver(reclamp);
-        observer.observe(stage);
-        return () => observer.disconnect();
-      }
-      window.addEventListener("resize", reclamp);
-      return () => window.removeEventListener("resize", reclamp);
-    }, [clampPan]);
-
-    // Non-passive wheel listener so mouse-wheel / trackpad pinch zooms smoothly without page scroll.
-    useEffect(() => {
-      const stage = stageRef.current;
-      if (!stage) return undefined;
-      const onWheel = (event: WheelEvent) => {
-        if (interactionDisabled || isHudTarget(event.target)) {
-          return;
-        }
-        event.preventDefault();
-        wakeHud();
-        const factor = Math.exp(-event.deltaY * (event.ctrlKey ? 0.008 : 0.0024));
-        applyZoom(
-          scaleRef.current * factor,
-          { x: event.clientX, y: event.clientY },
-          { animate: false },
-        );
-      };
-      stage.addEventListener("wheel", onWheel, { passive: false });
-      return () => stage.removeEventListener("wheel", onWheel);
-    }, [applyZoom, interactionDisabled, wakeHud]);
 
     const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
       if (interactionDisabled || isHudTarget(event.target)) {
@@ -535,11 +397,7 @@ export const LightboxStage = forwardRef<LightboxStageHandle, LightboxStageProps>
           },
           nextScale,
         );
-        scaleRef.current = nextScale;
-        panRef.current = nextPan;
-        setScale(nextScale);
-        setPan(nextPan);
-        maybeAutoUpgradeFull(nextScale);
+        setTransform(nextScale, nextPan, false);
         return;
       }
 
@@ -553,15 +411,7 @@ export const LightboxStage = forwardRef<LightboxStageHandle, LightboxStageProps>
         origin.moved = true;
       }
       if (scaleRef.current > MIN_SCALE + 0.02) {
-        const nextPan = clampPan(
-          {
-            x: origin.panStart.x + dx,
-            y: origin.panStart.y + dy,
-          },
-          scaleRef.current,
-        );
-        panRef.current = nextPan;
-        setPan(nextPan);
+        panBy(origin.panStart, dx, dy);
       }
     };
 

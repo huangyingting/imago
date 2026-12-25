@@ -2,6 +2,7 @@ import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api } from "../src/lib/api";
+import { STORAGE_KEYS } from "../src/lib/storageKeys";
 import type { NotificationInput } from "../src/hooks/useNotifications";
 import type { ImageRecord } from "../src/types/api";
 import { GalleryView, type GalleryUpdate } from "../src/views/GalleryView";
@@ -63,6 +64,7 @@ beforeEach(() => {
   clampScroll = false;
   scrollAttempts.length = 0;
   window.localStorage.clear();
+  window.localStorage.setItem(STORAGE_KEYS.galleryAspect, "square");
   vi.useFakeTimers();
   vi.spyOn(window, "scrollY", "get").mockImplementation(() => scroll);
   vi.stubGlobal("innerHeight", 720);

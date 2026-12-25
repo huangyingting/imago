@@ -1208,7 +1208,7 @@ describe("studio shell", () => {
     const galleryCalls = images.mock.calls.filter(
       (call) => call[3]?.origin !== "job",
     );
-    expect(galleryCalls).toHaveLength(3);
+    expect(galleryCalls).toHaveLength(2);
     harness.unmount();
   });
 

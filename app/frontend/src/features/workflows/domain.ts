@@ -16,8 +16,10 @@ import type {
   WorkflowTemplateVariableOption,
 } from "../../types/api";
 
+import { STORAGE_KEYS } from "../../lib/storageKeys";
+
 /** Remembers the selected workflow run across visits. */
-export const WORKFLOW_RUN_STORAGE_KEY = "imago-studio:workflow-run";
+export const WORKFLOW_RUN_STORAGE_KEY = STORAGE_KEYS.workflowRun;
 
 /** The run settings the wizard edits, as form values. */
 export interface RunSettingsDraft {

@@ -7,15 +7,18 @@ import {
 } from "lucide-react";
 import { memo, type CSSProperties } from "react";
 
-import type {
-  NotificationRecord,
-  NotificationTone,
+import {
+  MAX_VISIBLE_NOTIFICATIONS,
+  type NotificationRecord,
+  type NotificationTone,
 } from "../hooks/useNotifications";
 import { useI18n } from "../i18n";
 
 interface NotificationCenterProps {
   notifications: NotificationRecord[];
   onDismiss: (id: number) => void;
+  onPause?: (id: number) => void;
+  onResume?: (id: number) => void;
 }
 
 type NotificationStyle = CSSProperties & {
@@ -32,6 +35,8 @@ const ICONS: Record<NotificationTone, typeof Info> = {
 function NotificationCenterComponent({
   notifications,
   onDismiss,
+  onPause,
+  onResume,
 }: NotificationCenterProps) {
   const { t } = useI18n();
   if (notifications.length === 0) {
@@ -45,7 +50,7 @@ function NotificationCenterComponent({
       aria-label={t("Notifications")}
       aria-live="polite"
     >
-      {notifications.slice(-1).map((notice) => {
+      {notifications.slice(-MAX_VISIBLE_NOTIFICATIONS).map((notice) => {
         const Icon = ICONS[notice.tone];
         const act = notice.action
           ? () => {
@@ -64,6 +69,14 @@ function NotificationCenterComponent({
             key={notice.id}
             role={notice.tone === "error" ? "alert" : "status"}
             style={style}
+            onMouseEnter={() => onPause?.(notice.id)}
+            onMouseLeave={() => onResume?.(notice.id)}
+            onFocus={() => onPause?.(notice.id)}
+            onBlur={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+                onResume?.(notice.id);
+              }
+            }}
             // The whole card is a click target so the message itself acts on
             // the thing it announces; the button below keeps the keyboard path.
             onClick={act ?? undefined}
