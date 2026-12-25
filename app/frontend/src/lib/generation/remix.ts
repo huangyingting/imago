@@ -10,8 +10,6 @@ import type {
   Scheduler,
 } from "../../types/api";
 import {
-} from "./capabilities";
-import {
   generationFormFromEnhancement,
   upscaleFormFromEnhancement,
   type GenerationFormValues,

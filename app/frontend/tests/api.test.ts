@@ -442,7 +442,14 @@ describe("studio configuration cache", () => {
       ([, candidate]) => Object.keys(candidate.translations["zh-CN"] ?? {}).length > 0,
     )!;
     const [english, chinese] = Object.entries(backend.translations["zh-CN"])[0];
-    stubJson([{ options: { model_backends: { [model]: backend } } }]);
+    stubJson([
+      {
+        options: {
+          backend_families: { [backend.id]: backend },
+          model_backends: { [model]: { backend_id: backend.id } },
+        },
+      },
+    ]);
 
     await api.defaults();
     expect(serviceText("zh-CN", english)).toBe(chinese);
@@ -491,10 +498,9 @@ describe("studio configuration cache", () => {
       .mockResolvedValueOnce(new Response(JSON.stringify(renamedPayload), { status: 200 }));
     vi.stubGlobal("fetch", request);
 
-    const loras = await api.currentLoras();
+    const loras = await api.loras();
     expect(loras).toEqual(lorasPayload);
     expect(api.cachedLoras()).toBe(loras);
-    expect(await api.currentLoras()).toBe(loras);
 
     const compOpts = await api.currentComparisonOptions();
     expect(compOpts).toEqual(optionsPayload);

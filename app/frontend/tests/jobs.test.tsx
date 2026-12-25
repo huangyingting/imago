@@ -85,12 +85,11 @@ describe("queue live updates", () => {
   });
 
   it("reports a failed jobs endpoint without per-job fanout", async () => {
-    vi.spyOn(api, "jobs").mockRejectedValue(new ApiError("Missing", { status: 404, code: "not_found" }));
-    const single = vi.spyOn(api, "job");
+    const load = vi.spyOn(api, "jobs").mockRejectedValue(new ApiError("Missing", { status: 404, code: "not_found" }));
     const harness = render(<QueuePanel acceptedJobs={[job()]} revision={0} live status={null}
       onOpenGallery={() => {}} />);
     await harness.act(async () => { await Promise.resolve(); });
-    expect(single).not.toHaveBeenCalled();
+    expect(load).toHaveBeenCalledTimes(1);
     expect(harness.container.textContent).toContain("Showing the latest available job data");
     harness.unmount();
   });

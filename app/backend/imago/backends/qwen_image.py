@@ -22,9 +22,8 @@ from ..models.qwen_image21 import (
     process_latent_in,
     process_latent_out,
 )
-from ..models.qwen_chat import IMAGE_SLOT, chat_template
+from ..models.qwen_chat import IM_START, IMAGE_SLOT, chat_template
 from ..models.text_encoder import (
-    IM_START,
     Qwen3VLTextEncoder,
     load_qwen3vl_8b_from,
     qwen3vl_8b_component,
@@ -110,7 +109,11 @@ def prompt_requests_alpha(prompt: str) -> bool:
     return bool(_ALPHA_PROMPT_RE.search(prompt or ""))
 
 
-_OPAQUE_ALPHA_THRESHOLD = 253.0 / 255.0
+# Treat decoded alpha as transparent only when a meaningful area is actually
+# translucent; Qwen's 4-channel VAE emits minor alpha noise (~246-254/255) on
+# fully opaque photos, which would otherwise force PNG output.
+_TRANSPARENT_ALPHA_MAX = 0.5
+_TRANSPARENT_MIN_FRACTION = 0.001
 
 SYSTEM_PROMPT = "Comprehend and analyze the provided prompt."
 #: Qwen-Image-2.1's chat template; ``{}`` takes the prompt.
@@ -340,7 +343,11 @@ class QwenImageRuntime(BackendRuntime):
             z, lambda part: self.vae.decode(part).sample, scale=self.descriptor.latent_downsample, tile=64, overlap=16,
             finish=finish, **self.decode_budget,
         )
-        if preserve_alpha or float(rgba[:, 3].min()) < _OPAQUE_ALPHA_THRESHOLD:
+        has_transparency = (
+            float((rgba[:, 3] < _TRANSPARENT_ALPHA_MAX).float().mean())
+            >= _TRANSPARENT_MIN_FRACTION
+        )
+        if preserve_alpha or has_transparency:
             return rgba.movedim(1, -1).contiguous()
         return rgba[:, :3].movedim(1, -1).contiguous()
 

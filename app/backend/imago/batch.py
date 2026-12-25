@@ -368,9 +368,6 @@ class SourceSpec:
         root, pattern = self._split_glob(value, require_root=False)
         self.absolute_excludes.append(_SourcePattern(root, self._pathspec(pattern)))
 
-    def includes_file(self, file: Path) -> bool:
-        return self._includes_resolved(file.expanduser().resolve())
-
     def _includes_resolved(self, file: Path) -> bool:
         matching = [pattern for pattern in self.includes if pattern.matches(file)]
         if not matching:

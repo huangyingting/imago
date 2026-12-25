@@ -207,11 +207,11 @@ class RegionRoutes:
         source_image_id: str | None,
         source_prompt: str,
         rounds: RedrawRounds,
-        extension: str = "png",
+        extension: str = "jpg",
         quality: int = 95,
     ) -> dict[str, Any]:
         snapshot = self._region_config_snapshot()
-        ext = str(extension or "png").strip().lower()
+        ext = str(extension or "jpg").strip().lower()
         if ext == "jpeg":
             ext = "jpg"
         if ext not in ("png", "jpg", "webp"):
@@ -409,7 +409,7 @@ class RegionRoutes:
                 for item in raw_regions
             ]
             save_to_gallery = bool(payload.get("save_to_gallery", False))
-            save_format = str(payload.get("format") or "png")
+            save_format = str(payload.get("format") or "jpg")
             save_quality = int(payload.get("quality", 95))
             installed = self._installed_models_for_regions(snapshot)
         except (InvalidRegionRequest, InvalidIdentityReference, ValueError, TypeError) as exc:
@@ -499,7 +499,7 @@ class RegionRoutes:
             if not isinstance(payload, dict):
                 raise InvalidRedrawRequest("request body must be a JSON object")
             preview_id = payload.get("preview_id")
-            extension = str(payload.get("format") or "png")
+            extension = str(payload.get("format") or "jpg")
             quality = int(payload.get("quality", 95))
             if isinstance(preview_id, str) and preview_id.strip():
                 cached = self.api._region_previews.get(preview_id.strip())

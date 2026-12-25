@@ -17,9 +17,7 @@ import torch
 from einops import rearrange
 from torch.nn import functional as F
 
-# from ..cache import Cache
 from imago.seedvr2.cache import Cache
-from imago.seedvr2.parallel import gather_heads_scatter_seq, gather_seq_scatter_heads_qkv
 from .. import na
 from ..attention import FlashAttentionVarlen
 from ..blocks.mmdit_window_block import MMWindowAttention, MMWindowTransformerBlock
@@ -76,18 +74,6 @@ class NaSwinAttention(MMWindowAttention):
     ]:
 
         vid_qkv, txt_qkv = self.proj_qkv(vid, txt)
-        vid_qkv = gather_seq_scatter_heads_qkv(
-            vid_qkv,
-            seq_dim=0,
-            qkv_shape=vid_shape,
-            cache=cache.namespace("vid"),
-        )
-        txt_qkv = gather_seq_scatter_heads_qkv(
-            txt_qkv,
-            seq_dim=0,
-            qkv_shape=txt_shape,
-            cache=cache.namespace("txt"),
-        )
 
         # re-org the input seq for window attn
         cache_win = cache.namespace(f"{self.window_method}_{self.window}_sd3")
@@ -146,9 +132,6 @@ class NaSwinAttention(MMWindowAttention):
         vid_out = rearrange(vid_out, "l h d -> l (h d)")
         txt_out = rearrange(txt_out, "l h d -> l (h d)")
         vid_out = window_reverse(vid_out)
-
-        vid_out = gather_heads_scatter_seq(vid_out, head_dim=1, seq_dim=0)
-        txt_out = gather_heads_scatter_seq(txt_out, head_dim=1, seq_dim=0)
 
         vid_out, txt_out = self.proj_out(vid_out, txt_out)
 

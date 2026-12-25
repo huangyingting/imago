@@ -390,7 +390,9 @@ export function ImageDetailDrawer({
           editReferences: [],
           editResolution: String(defaults.options.limits.reference_resolution.default),
           editUseSourceSize: true,
-          outputFormat: defaults.options.limits.alpha_output_format,
+          outputFormat: workflow.forces_png
+            ? defaults.options.limits.alpha_output_format
+            : defaults.output.format,
           ...stages,
           ...enhancementTypeFields(
             defaults.options.enhancement.presets,

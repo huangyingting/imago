@@ -63,14 +63,6 @@ class Schedule(ABC):
         """
         return (self.A(t) ** 2) / (self.B(t) ** 2)
 
-    def isnr(self, snr: torch.Tensor) -> torch.Tensor:
-        """
-        Inverse signal to noise ratio.
-        Returns tensor with the same shape as snr.
-        Subclass may implement.
-        """
-        raise NotImplementedError
-
     # ----------------------------------------------------
 
     def is_continuous(self) -> bool:

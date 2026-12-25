@@ -49,11 +49,3 @@ class SamplingDirection(str, Enum):
 
     backward = "backward"
     forward = "forward"
-
-    @staticmethod
-    def reverse(direction):
-        if direction == SamplingDirection.backward:
-            return SamplingDirection.forward
-        if direction == SamplingDirection.forward:
-            return SamplingDirection.backward
-        raise NotImplementedError

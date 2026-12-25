@@ -1303,6 +1303,35 @@ describe("studio shell", () => {
     harness.unmount();
   });
 
+  it("loads generation data via urls.generation_data on CreationFeed quick remix", async () => {
+    window.history.replaceState(null, "", "#studio");
+    const image = galleryImage("feed-remix", "editorial/feed-remix.jpg");
+    vi.spyOn(api, "images").mockResolvedValue({
+      images: [image],
+      next_cursor: null,
+      total: 1, favorites: 0, max_bulk_ids: 500,
+    });
+    const generationData = vi.spyOn(api, "generationData").mockResolvedValue({
+      prompt: { positive: "portrait from feed remix", user: "portrait from feed remix" },
+      models: { diffusion: "krea2-flux.safetensors" },
+      base: { width: 1024, height: 1024, steps: 20, seed: "42", cfg: 1, sampler: "euler", scheduler: "simple" },
+    });
+    const harness = await mount();
+
+    const quickRemix = harness.container.querySelector<HTMLButtonElement>(
+      '.creation-feed__card [aria-label="Remix"]',
+    );
+    expect(quickRemix).not.toBeNull();
+
+    await harness.act(async () => {
+      quickRemix?.click();
+      await Promise.resolve();
+    });
+
+    expect(generationData).toHaveBeenCalledWith(image.urls.generation_data);
+    harness.unmount();
+  });
+
   it("sends embedded image settings back to Studio for remixing", async () => {
     window.history.replaceState(null, "", "#gallery");
     const image = galleryImage("remix", "editorial/remix-me.jpg");
@@ -1594,6 +1623,7 @@ describe("queue popover", () => {
         SilentEventSource.instances[0]?.emit("jobs", {
           event: state,
           job: comparisonJob(id, state),
+          scope: { kind: "comparison", id: runId },
           counts: COUNTS,
         });
       });
@@ -1659,6 +1689,7 @@ describe("queue popover", () => {
         SilentEventSource.instances[0]?.emit("jobs", {
           event: "queued",
           job: { ...job, id: `comparison-job-${index}` },
+          scope: { kind: "comparison", id: runId },
           counts: COUNTS,
         });
       }

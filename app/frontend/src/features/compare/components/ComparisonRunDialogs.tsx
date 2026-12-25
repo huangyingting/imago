@@ -9,7 +9,6 @@ interface ComparisonRunDialogsProps {
   deleteRunKeepRef: RefObject<HTMLButtonElement | null>;
   displayedRun: ComparisonRun | null;
   renameRun: () => Promise<void>;
-  run: ComparisonRun | null;
   runAction: "rename" | "delete" | null;
   runActionError: string | null;
   runBusy: boolean;
@@ -17,8 +16,6 @@ interface ComparisonRunDialogsProps {
   runNameRef: RefObject<HTMLInputElement | null>;
   setRunAction: Dispatch<SetStateAction<"rename" | "delete" | null>>;
   setRunName: Dispatch<SetStateAction<string>>;
-  size: number;
-  submit: () => Promise<void>;
   t: Translate;
 }
 
@@ -28,7 +25,6 @@ export function ComparisonRunDialogs({
   deleteRunKeepRef,
   displayedRun,
   renameRun,
-  run,
   runAction,
   runActionError,
   runBusy,
@@ -36,8 +32,6 @@ export function ComparisonRunDialogs({
   runNameRef,
   setRunAction,
   setRunName,
-  size,
-  submit,
   t,
 }: ComparisonRunDialogsProps) {
   return (

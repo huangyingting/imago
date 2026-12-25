@@ -42,7 +42,7 @@ from transformers.models.qwen2.tokenization_qwen2 import Qwen2Tokenizer
 
 from ..components import Component
 from ..lru import LruCache
-from .qwen_chat import IM_START, IMAGE_PAD, chat_conversation, chat_template
+from .qwen_chat import IMAGE_PAD, chat_conversation, chat_template
 from ..loaders import attach_checkpoint_metadata
 from ..lora import load_lora_file, lora_pairs, lora_scale
 from ..quantization import FLOAT8_DTYPES, FP8_KERNEL_BACKENDS, parse_quantized_checkpoint

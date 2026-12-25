@@ -253,7 +253,7 @@ def _recover_pre_upscale_base(
     base_config: WorkflowConfig,
 ) -> tuple[Path, str] | None:
     """Walk up to ``_MAX_RECOVERY_HOPS`` of ``promoted_from`` lineage on
-    ``image_path``; if an intact pre-upscale draft PNG is still on disk, return
+    ``image_path``; if an intact pre-upscale draft image is still on disk, return
     ``(base_path, draft_job_id)``."""
     output_root = Path(base_config.job_output_dir).expanduser().resolve()
     current_path = image_path

@@ -38,14 +38,19 @@ def test_draft_promotion_reuses_base_without_sampling(monkeypatch, tmp_path):
     assert "load_base" in result.timings
 
 
-def test_draft_jobs_are_lossless_and_promotion_preserves_seed(tmp_path):
+def test_draft_jobs_default_to_jpeg_and_promotion_preserves_seed(tmp_path):
     cfg = config(tmp_path)
     with jobs.SubmittedJobQueue(tmp_path / "state") as queue:
         draft = queue.submit({"prompt":"same", "draft":True, "params":{"seed":123}}, cfg)
         assert draft.config_snapshot["draft"] is True
-        assert draft.config_snapshot["extension"] == "png"
+        assert draft.config_snapshot["extension"] == "jpg"
         assert draft.config_snapshot["run_seedvr2"] is False
-        path = Path(cfg.job_output_dir) / "base.png"
+        explicit_png = queue.submit(
+            {"prompt":"same", "draft":True, "params":{"seed":123}, "output":{"format":"png"}},
+            cfg,
+        )
+        assert explicit_png.config_snapshot["extension"] == "png"
+        path = Path(cfg.job_output_dir) / "base.jpg"
         path.parent.mkdir(parents=True)
         Image.new("RGB", (32,32)).save(path)
         queue.claim_next()

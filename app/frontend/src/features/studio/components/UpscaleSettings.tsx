@@ -5,7 +5,6 @@ import type {
   ComposerOptions,
   EnhancementSettings,
   SizePresetOption,
-  StudioWorkflowDefinition,
 } from "../../../types/api";
 import type { StudioSettingsGroup } from "../domain/sections";
 import type { ComposerTextParams } from "../text";
@@ -18,7 +17,6 @@ import {
 interface UpscaleSettingsProps {
   /** DOM id of the section; StudioSettingsOrder groups sections by it. */
   id: string;
-  activeWorkflow: StudioWorkflowDefinition | null;
   c: (key: string, params?: ComposerTextParams) => string;
   displayedError: (field: GenerationField) => string | undefined;
   imagePipelineSummary: string;
@@ -39,7 +37,6 @@ interface UpscaleSettingsProps {
 /** Enhancement preset and upscale pipeline settings. */
 export function UpscaleSettings({
   id,
-  activeWorkflow,
   c,
   displayedError,
   imagePipelineSummary,

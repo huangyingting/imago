@@ -5,34 +5,16 @@
 # // You may obtain a copy of the License at
 # //
 # //     http://www.apache.org/licenses/LICENSE-2.0
-"""Single-process replacements for SeedVR's ``common.distributed`` package.
-
-The official repository shards long sequences across GPUs with a sequence
-parallel process group.  ``imago`` always runs on a single device, and every
-one of those collectives is documented to be a no-op when no process group
-exists (see ``common/distributed/ops.py``), so they are simply identities here.
-"""
+"""Single-device helpers for SeedVR2 model loading and execution."""
 
 from itertools import chain
-from typing import Any, Optional
 
 import torch
-from torch import Tensor, nn
+from torch import nn
 
 __all__ = [
+    "ensure_model_device",
     "get_device",
-    "get_sequence_parallel_group",
-    "get_sequence_parallel_rank",
-    "get_sequence_parallel_world_size",
-    "get_next_sequence_parallel_rank",
-    "get_prev_sequence_parallel_rank",
-    "Gather",
-    "slice_inputs",
-    "gather_outputs",
-    "gather_heads_scatter_seq",
-    "gather_seq_scatter_heads_qkv",
-    "scatter_heads",
-    "gather_heads",
     "meta_non_persistent_buffer_init_fn",
 ]
 
@@ -54,62 +36,6 @@ def ensure_model_device(module: nn.Module, device: str | torch.device) -> nn.Mod
     ):
         return module
     return module.to(target)
-
-
-def get_sequence_parallel_group() -> None:
-    return None
-
-
-def get_sequence_parallel_rank() -> int:
-    return 0
-
-
-def get_sequence_parallel_world_size() -> int:
-    return 1
-
-
-def get_next_sequence_parallel_rank() -> int:
-    return 0
-
-
-def get_prev_sequence_parallel_rank() -> int:
-    return 0
-
-
-class Gather(torch.autograd.Function):
-    """Single-process stand-in for the sequence-parallel all-gather."""
-
-    @staticmethod
-    def forward(ctx, group, local_input: Tensor, dim: int = 0, grad_scale: bool = True) -> Tensor:
-        return local_input
-
-    @staticmethod
-    def backward(ctx, grad_output: Tensor):
-        return None, grad_output, None, None
-
-
-def slice_inputs(x: Tensor, dim: int, padding: bool = True) -> Tensor:
-    return x
-
-
-def gather_outputs(x: Tensor, **kwargs: Any) -> Tensor:
-    return x
-
-
-def gather_heads_scatter_seq(x: Tensor, head_dim: int, seq_dim: int) -> Tensor:
-    return x
-
-
-def gather_seq_scatter_heads_qkv(qkv_tensor: Tensor, **kwargs: Any) -> Tensor:
-    return qkv_tensor
-
-
-def scatter_heads(x: Tensor, dim: int) -> Tensor:
-    return x
-
-
-def gather_heads(x: Tensor, dim: int, grad_scale: Optional[bool] = False) -> Tensor:
-    return x
 
 
 def meta_non_persistent_buffer_init_fn(module: nn.Module) -> nn.Module:

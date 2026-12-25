@@ -381,6 +381,38 @@ def test_qwen_normalizes_and_denormalizes_latents_in_float32():
     assert torch.equal(decoded[0].squeeze(2), process_latent_out(sampled).to(torch.bfloat16))
 
 
+def test_qwen_decode_vae_returns_rgb_for_opaque_alpha_noise_and_rgba_for_transparency():
+    from types import SimpleNamespace
+
+    from imago.backends.qwen_image import QwenImageModels, QwenImageRuntime
+
+    def make_runtime(alpha_tensor: torch.Tensor) -> QwenImageRuntime:
+        class FixedAlphaVAE(torch.nn.Module):
+            def decode(self, _latent):
+                rgb = torch.full((1, 3, 1, 32, 32), 0.5)
+                return SimpleNamespace(sample=torch.cat([rgb, alpha_tensor], dim=1))
+
+        runtime = QwenImageRuntime(QwenImageModels(
+            dit=Path("dit"), text_encoder=Path("te"), vae=Path("vae"), device="cpu", dtype=torch.float32,
+        ))
+        runtime.install("vae", FixedAlphaVAE())
+        return runtime
+
+    # Minor VAE noise (~246/255 on a few pixels; VAE outputs [-1, 1]) on an
+    # opaque photo must decode to RGB so JPEG stays JPEG.
+    opaque_noisy = torch.ones(1, 1, 1, 32, 32)
+    opaque_noisy[0, 0, 0, 0, 0] = 2.0 * (246.0 / 255.0) - 1.0
+    assert make_runtime(opaque_noisy).decode_vae(torch.zeros(1, 64, 2, 2), degrid=False).shape == (1, 32, 32, 3)
+
+    # Explicit preserve_alpha always retains 4 channels.
+    assert make_runtime(opaque_noisy).decode_vae(torch.zeros(1, 64, 2, 2), preserve_alpha=True, degrid=False).shape == (1, 32, 32, 4)
+
+    # Genuine transparency (alpha -1.0 -> 0.0 across a meaningful region) retains 4 channels automatically.
+    cutout = torch.ones(1, 1, 1, 32, 32)
+    cutout[0, 0, 0, :4, :4] = -1.0
+    assert make_runtime(cutout).decode_vae(torch.zeros(1, 64, 2, 2), degrid=False).shape == (1, 32, 32, 4)
+
+
 def test_qwen_image_dynamic_shift_and_terminal_schedule():
     mu_1k = dynamic_shift_mu(1024, 1024)
     mu_2k = dynamic_shift_mu(2400, 1600)

@@ -653,8 +653,7 @@ class SubmittedJobQueue:
             if draft:
                 if render_config.batch_size != 1:
                     raise InvalidJobRequest("draft requires batch-size=1 so one base can be promoted")
-                render_config = replace(render_config, draft=True, extension="png", run_final_cleanup=False, restoration_mode="off", run_tonal_balance=False)
-                output_format = "png"
+                render_config = replace(render_config, draft=True, run_final_cleanup=False, restoration_mode="off", run_tonal_balance=False)
             if output_format is not None:
                 render_config = replace(
                     render_config,

@@ -12,14 +12,3 @@
 # // See the License for the specific language governing permissions and
 # // limitations under the License.
 
-from .mmdit_window_block import MMWindowTransformerBlock
-
-dit_blocks = {
-    "mmdit_window": MMWindowTransformerBlock,
-}
-
-
-def get_block(block_type: str):
-    if block_type in dit_blocks:
-        return dit_blocks[block_type]
-    raise NotImplementedError(f"{block_type} is not supported")

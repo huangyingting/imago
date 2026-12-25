@@ -33,10 +33,6 @@ from imago.seedvr2.vae.causal_inflation_lib import (
     init_causal_conv3d,
     remove_head,
 )
-from imago.seedvr2.vae.context_parallel_lib import (
-    causal_conv_gather_outputs,
-    causal_conv_slice_inputs,
-)
 from imago.seedvr2.vae.global_config import set_norm_limit
 from imago.seedvr2.vae.tiling import tiled_decode, tiled_encode
 from imago.seedvr2.vae.types import (
@@ -1166,24 +1162,20 @@ class VideoAutoencoderKL(diffusers.AutoencoderKL):
         self, x: torch.Tensor, memory_state: MemoryState = MemoryState.DISABLED
     ) -> torch.Tensor:
         _x = x.to(self.device)
-        _x = causal_conv_slice_inputs(_x, self.slicing_sample_min_size, memory_state=memory_state)
         h = self.encoder(_x, memory_state=memory_state)
         if self.quant_conv is not None:
             output = self.quant_conv(h, memory_state=memory_state)
         else:
             output = h
-        output = causal_conv_gather_outputs(output)
         return output.to(x.device)
 
     def _decode(
         self, z: torch.Tensor, memory_state: MemoryState = MemoryState.DISABLED
     ) -> torch.Tensor:
         _z = z.to(self.device)
-        _z = causal_conv_slice_inputs(_z, self.slicing_latent_min_size, memory_state=memory_state)
         if self.post_quant_conv is not None:
             _z = self.post_quant_conv(_z, memory_state=memory_state)
         output = self.decoder(_z, memory_state=memory_state)
-        output = causal_conv_gather_outputs(output)
         return output.to(z.device)
 
     # Imago encodes single frames, so the temporal slicing of the official

@@ -1,6 +1,6 @@
 import { Select } from "../../../components/Select";
 import { SettingsSection } from "../../../components/SettingsSection";
-import type { ComposerOptions, LoraSelection } from "../../../types/api";
+import type { LoraSelection } from "../../../types/api";
 import type { LocalizedLoraItem } from "../conditioning/catalog";
 import type { StudioSettingsGroup } from "../domain/sections";
 import type { ComposerTextParams } from "../text";
@@ -14,7 +14,6 @@ interface CharacterSettingsProps {
   characterItems: LocalizedLoraItem[];
   characterSummary: string;
   openSettings: Set<StudioSettingsGroup>;
-  options: ComposerOptions | null;
   selectedCharacter: LoraSelection | null;
   selectedCharacterItem: LocalizedLoraItem | undefined;
   setCharacter: (path: string) => void;
@@ -30,7 +29,6 @@ export function CharacterSettings({
   characterItems,
   characterSummary,
   openSettings,
-  options,
   selectedCharacter,
   selectedCharacterItem,
   setCharacter,

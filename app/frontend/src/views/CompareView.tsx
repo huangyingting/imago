@@ -182,7 +182,6 @@ function CompareViewComponent({
     setTargetLoras,
     setTriggerStrength,
     setTriggerWord,
-    size,
     strictAttribution,
     sweepLoraId,
     sweepMode,
@@ -1014,7 +1013,6 @@ function CompareViewComponent({
           selectRun={selectRun}
           selectedRunId={selectedRunId}
           setHistoryQuery={setHistoryQuery}
-          size={size}
           t={t}
         />
           )}
@@ -1026,7 +1024,6 @@ function CompareViewComponent({
         deleteRunKeepRef={deleteRunKeepRef}
         displayedRun={displayedRun}
         renameRun={renameRun}
-        run={run}
         runAction={runAction}
         runActionError={runActionError}
         runBusy={runBusy}
@@ -1034,8 +1031,6 @@ function CompareViewComponent({
         runNameRef={runNameRef}
         setRunAction={setRunAction}
         setRunName={setRunName}
-        size={size}
-        submit={submit}
         t={t}
       />
 

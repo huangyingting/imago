@@ -18,25 +18,28 @@ from contextlib import contextmanager
 from ctypes import c_float
 from typing import List, Optional, Union
 import torch
-import torch.distributed as dist
 import torch.nn.functional as F
 from diffusers.models.normalization import RMSNorm
 from einops import rearrange
 from torch import Tensor, nn
 from torch.nn import Conv3d
 
-from imago.seedvr2.parallel import (
-    get_next_sequence_parallel_rank,
-    get_prev_sequence_parallel_rank,
-    get_sequence_parallel_group,
-    get_sequence_parallel_rank,
-    get_sequence_parallel_world_size,
-)
 from imago.seedvr2.logger import get_logger
-from imago.seedvr2.vae.context_parallel_lib import cache_send_recv, get_cache_size
 from imago.seedvr2.vae.global_config import get_norm_limit
 from imago.seedvr2.vae.types import MemoryState, _inflation_mode_t, _memory_device_t
 logger = get_logger(__name__)
+
+
+def _get_cache_size(conv_module, input_len, pad_len, dim=0):
+    dilated_kernel_size = conv_module.dilation[dim] * (conv_module.kernel_size[dim] - 1) + 1
+    output_len = (input_len + pad_len - dilated_kernel_size) // conv_module.stride[dim] + 1
+    remain_len = (
+        input_len + pad_len - ((output_len - 1) * conv_module.stride[dim] + dilated_kernel_size)
+    )
+    overlap_len = dilated_kernel_size - conv_module.stride[dim]
+    cache_len = overlap_len + remain_len
+    assert output_len > 0
+    return cache_len
 
 
 @contextmanager
@@ -201,7 +204,7 @@ class InflatedCausalConv3d(Conv3d):
             # Prepare cache for next slice (this dim).
             next_cache = None
             cache_len = cache.size(split_dim) if cache is not None else 0
-            next_catch_size = get_cache_size(
+            next_catch_size = _get_cache_size(
                 conv_module=self,
                 input_len=x[idx].size(split_dim) + cache_len,
                 pad_len=pad_len,
@@ -245,7 +248,6 @@ class InflatedCausalConv3d(Conv3d):
             and input.shape[2] == 1
             and memory_state == MemoryState.DISABLED
             and self._fits_still_frame_memory_limit(input)
-            and get_sequence_parallel_group() is None
             and self.dilation[0] == 1
             and 1 + 2 * self.temporal_padding == self.kernel_size[0]
         ):
@@ -263,11 +265,7 @@ class InflatedCausalConv3d(Conv3d):
                 dilation=self.dilation[1:],
                 groups=self.groups,
             ).unsqueeze(2)
-        if (
-            math.isinf(self.memory_limit)
-            and torch.is_tensor(input)
-            and get_sequence_parallel_group() is None
-        ):
+        if math.isinf(self.memory_limit) and torch.is_tensor(input):
             return self.basic_forward(input, memory_state)
         return self.slicing_forward(input, memory_state)
 
@@ -303,46 +301,26 @@ class InflatedCausalConv3d(Conv3d):
             squeeze_out = True
 
         cache_size = self.kernel_size[0] - self.stride[0]
-        cache = cache_send_recv(
-            input, cache_size=cache_size, memory=self.memory, times=self.temporal_padding * 2
-        )
+        times = self.temporal_padding * 2
+        cache = None
+        if self.memory is not None:
+            cache = self.memory.to(input[0])
+        elif times > 0:
+            tile_repeat = [1] * input[0].ndim
+            tile_repeat[2] = times
+            cache = torch.tile(input[0][:, :, :1], tile_repeat)
 
-        # For slice=4 and sp=2, and 17 frames in total
-        #                  sp0                  sp1
-        # slice 0: [`0 0` 0 1 2 {3 4}]   [{3 4} 5 6 (7 8)]    extend=`0 0` cache={3 4} memory=(7 8)
-        # slice 1: [(7 8) 9 10 {11 12}]  [{11 12} 13 14 15 16]
-        sp_rank = get_sequence_parallel_rank()
-        sp_size = get_sequence_parallel_world_size()
-        sp_group = get_sequence_parallel_group()
-        send_dst = get_next_sequence_parallel_rank()
-        recv_src = get_prev_sequence_parallel_rank()
         if (
             memory_state in [MemoryState.INITIALIZING, MemoryState.ACTIVE]  # use_slicing
             and not self.training
             and (self.memory_device is not None)
-            and sp_rank in [0, sp_size - 1]
             and cache_size != 0
         ):
             if cache_size > input[-1].size(2) and cache is not None and len(input) == 1:
                 input[0] = torch.cat([cache, input[0]], dim=2)
                 cache = None
             assert cache_size <= input[-1].size(2)
-            if sp_size == 1:
-                self.memory = input[-1][:, :, -cache_size:].detach().contiguous()
-            else:
-                if sp_rank == sp_size - 1:
-                    dist.send(
-                        input[-1][:, :, -cache_size:].detach().contiguous(),
-                        send_dst,
-                        group=sp_group,
-                    )
-                if sp_rank == 0:
-                    shape = list(input[0].size())
-                    shape[2] = cache_size
-                    self.memory = torch.empty(
-                        *shape, device=input[0].device, dtype=input[0].dtype
-                    ).contiguous()
-                    dist.recv(self.memory, recv_src, group=sp_group)
+            self.memory = input[-1][:, :, -cache_size:].detach().contiguous()
             if self.memory_device == "cpu" and self.memory is not None:
                 self.memory = self.memory.to("cpu")
 
@@ -353,7 +331,7 @@ class InflatedCausalConv3d(Conv3d):
             cache_size = 0
             if i < len(input) - 1:
                 cache_len = cache.size(2) if cache is not None else 0
-                cache_size = get_cache_size(self, input[i].size(2) + cache_len, pad_len=0)
+                cache_size = _get_cache_size(self, input[i].size(2) + cache_len, pad_len=0)
             if cache_size != 0:
                 if cache_size > input[i].size(2) and cache is not None:
                     input[i] = torch.cat([cache, input[i]], dim=2)
@@ -372,15 +350,6 @@ class InflatedCausalConv3d(Conv3d):
             cache = next_cache
 
         return input[0] if squeeze_out else input
-
-    def tflops(self, args, kwargs, output) -> float:
-        if torch.is_tensor(output):
-            output_numel = output.numel()
-        elif isinstance(output, list):
-            output_numel = sum(o.numel() for o in output)
-        else:
-            raise NotImplementedError
-        return (2 * math.prod(self.kernel_size) * self.in_channels * (output_numel / 1e6)) / 1e6
 
     def _load_from_state_dict(
         self, state_dict, prefix, local_metadata, strict, missing_keys, unexpected_keys, error_msgs
@@ -469,8 +438,7 @@ def remove_head(tensor: Tensor, times: int = 1) -> Tensor:
     """
     Remove duplicated first frame features in the up-sampling process.
     """
-    sp_rank = get_sequence_parallel_rank()
-    if times == 0 or sp_rank > 0:
+    if times == 0:
         return tensor
     return torch.cat(tensors=(tensor[:, :, :1], tensor[:, :, times + 1 :]), dim=2)
 

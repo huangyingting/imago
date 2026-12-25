@@ -46,10 +46,3 @@ class LinearInterpolationSchedule(Schedule):
 
     def B(self, t: torch.Tensor) -> torch.Tensor:
         return t / self.T
-
-    # ----------------------------------------------------
-
-    def isnr(self, snr: torch.Tensor) -> torch.Tensor:
-        t = self.T / (1 + snr**0.5)
-        t = t if self.is_continuous() else t.round().int()
-        return t

@@ -19,7 +19,6 @@ from torch import nn
 from torch.nn.modules.utils import _triple
 
 from imago.seedvr2.cache import Cache
-from imago.seedvr2.parallel import gather_outputs, slice_inputs
 
 from . import na
 
@@ -79,8 +78,6 @@ class NaPatchIn(PatchIn):
             vid, vid_shape = na.rearrange(
                 vid, vid_shape, "(T t) (H h) (W w) c -> T H W (t h w c)", t=t, h=h, w=w
             )
-        # slice vid after patching in when using sequence parallelism
-        vid = slice_inputs(vid, dim=0)
         vid = self.proj(vid)
         return vid, vid_shape
 
@@ -97,14 +94,6 @@ class NaPatchOut(PatchOut):
     ]:
         t, h, w = self.patch_size
         vid = self.proj(vid)
-        # gather vid before patching out when enabling sequence parallelism
-        vid = gather_outputs(
-            vid,
-            gather_dim=0,
-            padding_dim=0,
-            unpad_shape=vid_shape,
-            cache=cache.namespace("vid"),
-        )
         if not (t == h == w == 1):
             vid, vid_shape = na.rearrange(
                 vid, vid_shape, "T H W (t h w c) -> (T t) (H h) (W w) c", t=t, h=h, w=w

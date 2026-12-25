@@ -651,7 +651,6 @@ export interface ComposerOptions {
   limits: ComposerLimits;
   sizes: SizePresetOption[];
   models: string[];
-  backend_families?: Record<string, ModelBackend>;
   model_backends: Record<string, ModelBackend>;
   workflows: StudioWorkflowDefinition[];
   prompt_styles: PromptStyleOption[];

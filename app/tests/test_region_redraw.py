@@ -501,7 +501,17 @@ def test_http_region_endpoints_full_lifecycle(tmp_path):
         assert code == 200
         assert step2["preview_id"] != preview_id
 
-        # 7. POST /v1/regions/save persists to gallery and registers in catalog
+        # 7. POST /v1/regions/save defaults to JPEG when format is omitted,
+        # persists to gallery, and registers in catalog.
+        code, saved_default = _http_json(
+            f"{base}/v1/regions/save",
+            method="POST",
+            payload={"preview_id": step2["preview_id"]},
+        )
+        assert code == 201
+        assert saved_default["image"]["format"] == "jpeg"
+        assert catalog.get(saved_default["image"]["id"]).path.suffix == ".jpg"
+
         code, saved = _http_json(
             f"{base}/v1/regions/save",
             method="POST",
@@ -513,7 +523,7 @@ def test_http_region_endpoints_full_lifecycle(tmp_path):
         assert catalog.get(saved_id).path.exists()
         code, listing2 = _http_json(f"{base}/v1/images")
         assert code == 200
-        assert len(listing2["images"]) == 2
+        assert len(listing2["images"]) == 3
 
         # The saved manifest holds both rounds and the prompts that ran.
         manifest = catalog.generation_data(saved_id)

@@ -183,7 +183,7 @@ export const CreationFeed = memo(function CreationFeed({
       if (!onRemix || remixPendingId === image.id) return;
       setRemixPendingId(image.id);
       try {
-        const data = await api.generationData(image.id);
+        const data = await api.generationData(image.urls.generation_data);
         if (!mountedRef.current) return;
         const remix = generationRemixFromMetadata(data, image.path);
         if (remix) {

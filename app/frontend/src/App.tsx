@@ -89,13 +89,6 @@ export function serviceInstanceChanged(
   return previous !== null && previous.instance_id !== next.instance_id;
 }
 
-/** The comparison, workflow run or edit session a job renders for, by its output folder. */
-function ownerId(job: Job, owner: "comparisons" | "workflows" | "edits"): string | null {
-  const subdir = job.request.output?.subdir ?? job.effective?.output.subdir ?? "";
-  const match = /^(comparisons|workflows|edits)\/([0-9a-f]{32})(?:\/|$)/.exec(subdir);
-  return match?.[1] === owner ? match[2] : null;
-}
-
 export default function App() {
   const { t } = useI18n();
   const { view, params: routeParams, setView: navigate, updateParams } =
@@ -376,44 +369,33 @@ export default function App() {
         setCounts(event.counts);
       }
       const job = event.job;
-      const resolveScope = () => {
-        if (event.scope) return event.scope;
-        if (!job) return null;
-        const comparisonId = ownerId(job, "comparisons");
-        if (comparisonId) return { kind: "comparison" as const, id: comparisonId };
-        const workflowId = ownerId(job, "workflows");
-        if (workflowId) return { kind: "workflow" as const, id: workflowId };
-        const editId = ownerId(job, "edits");
-        if (editId) return { kind: "edit" as const, id: editId };
-        return null;
-      };
+      const scope = event.scope ?? null;
       if (event.event === "cleared") {
         setAcceptedJobs((current) => current.filter((item) => item.state !== "queued"));
         setJobsVersion((version) => version + 1);
-        if (!event.workflow_run_ids || event.workflow_run_ids.length > 0) {
-          const onlyId = event.workflow_run_ids?.length === 1 ? event.workflow_run_ids[0] : null;
+        if (event.workflow_run_ids?.length) {
+          const onlyId = event.workflow_run_ids.length === 1 ? event.workflow_run_ids[0] : null;
           setWorkflowsChange((prev) => ({ version: prev.version + 1, id: onlyId }));
-          for (const wfRunId of event.workflow_run_ids ?? []) {
+          for (const wfRunId of event.workflow_run_ids) {
             refreshWorkflowNotification(wfRunId);
           }
         }
-        if (!event.edit_session_ids || event.edit_session_ids.length > 0) {
-          const onlyId = event.edit_session_ids?.length === 1 ? event.edit_session_ids[0] : null;
+        if (event.edit_session_ids?.length) {
+          const onlyId = event.edit_session_ids.length === 1 ? event.edit_session_ids[0] : null;
           setEditSessionsChange((prev) => ({ version: prev.version + 1, id: onlyId }));
         }
         if (event.comparison_ids?.length) {
           const onlyId = event.comparison_ids.length === 1 ? event.comparison_ids[0] : null;
           setComparisonsChange((prev) => ({ version: prev.version + 1, id: onlyId }));
-        }
-        for (const runId of event.comparison_ids ?? []) {
-          refreshComparisonNotification(runId);
+          for (const runId of event.comparison_ids) {
+            refreshComparisonNotification(runId);
+          }
         }
         return;
       }
       if (!job || event.event === "cancelled") {
         if (job) {
           setAcceptedJobs((current) => current.filter((item) => item.id !== job.id));
-          const scope = resolveScope();
           if (scope?.kind === "comparison") {
             setComparisonsChange((prev) => ({ version: prev.version + 1, id: scope.id }));
             refreshComparisonNotification(scope.id);
@@ -428,7 +410,6 @@ export default function App() {
         return;
       }
       setAcceptedJobs((current) => rememberJob(current, job));
-      const scope = resolveScope();
       if (scope?.kind === "comparison") {
         setComparisonsChange((prev) => ({ version: prev.version + 1, id: scope.id }));
         refreshComparisonNotification(scope.id);

@@ -190,7 +190,10 @@ export function useGuidanceWorkflows({
       applyGuidanceMode("off");
       dispatchForm({
         type: "patch-fields",
-        values: { editMode: "" },
+        values: {
+          editMode: "",
+          ...(activeWorkflow?.forces_png ? { outputFormat: "jpg" as const } : {}),
+        },
       });
     } else if (target?.edit_mode) {
       applyGuidanceMode("off");
@@ -211,7 +214,9 @@ export function useGuidanceWorkflows({
           editUseSourceSize: true,
           ...(options && {
             editResolution: String(options.limits.reference_resolution.default),
-            outputFormat: options.limits.alpha_output_format,
+            outputFormat: target.forces_png
+              ? options.limits.alpha_output_format
+              : "jpg",
           }),
           ...stages,
           ...enhancementTypeFields(options?.enhancement.presets ?? [], {
@@ -233,7 +238,10 @@ export function useGuidanceWorkflows({
     } else if (target?.canvas === "guidance-references") {
       dispatchForm({
         type: "patch-fields",
-        values: { editMode: "" },
+        values: {
+          editMode: "",
+          ...(activeWorkflow?.forces_png ? { outputFormat: "jpg" as const } : {}),
+        },
       });
       if (needsModelSwitch) {
         // applyGuidanceMode snapshots the form for restoring later; wait

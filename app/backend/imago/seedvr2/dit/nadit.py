@@ -18,7 +18,6 @@ import torch
 from torch import nn
 
 from imago.seedvr2.cache import Cache
-from imago.seedvr2.parallel import slice_inputs
 
 from . import na
 from .embedding import TimeEmbedding
@@ -157,12 +156,9 @@ class NaDiT(nn.Module):
         # Text input.
         if txt_shape.size(-1) == 1 and self.need_txt_repeat:
             txt, txt_shape = na.repeat(txt, txt_shape, "l c -> t l c", t=vid_shape[:, 0])
-        # slice vid after patching in when using sequence parallelism
-        txt = slice_inputs(txt, dim=0)
         txt = self.txt_in(txt)
 
         # Video input.
-        # Sequence parallel slicing is done inside patching class.
         vid, vid_shape = self.vid_in(vid, vid_shape)
 
         # Embedding input.

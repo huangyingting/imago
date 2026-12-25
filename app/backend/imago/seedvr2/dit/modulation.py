@@ -18,7 +18,6 @@ from einops import rearrange
 from torch import nn
 
 from imago.seedvr2.cache import Cache
-from imago.seedvr2.parallel import slice_inputs
 
 # (dim: int, emb_dim: int)
 ada_layer_type = Callable[[int, int], nn.Module]
@@ -76,10 +75,7 @@ class AdaSingle(nn.Module):
         if hid_len is not None and emb.shape[0] != 1:
             emb = cache(
                 f"emb_repeat_{idx}_{branch_tag}",
-                lambda: slice_inputs(
-                    torch.cat([e.repeat(l, *([1] * e.ndim)) for e, l in zip(emb, hid_len)]),
-                    dim=0,
-                ),
+                lambda: torch.cat([e.repeat(l, *([1] * e.ndim)) for e, l in zip(emb, hid_len)]),
             )
 
         shiftA, scaleA, gateA = emb.unbind(-1)

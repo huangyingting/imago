@@ -221,9 +221,6 @@ class RegionRedrawResult:
     regions_applied: tuple[AppliedRegionSummary, ...]
     total_ms: float
 
-    def preview_png_data_url(self) -> str:
-        return image_ops.png_data_url(image_ops.tensor_to_pil(self.image))
-
 
 def _align_dimension(value: float, multiple: int, minimum: int, maximum: int) -> int:
     mult = max(1, int(multiple))

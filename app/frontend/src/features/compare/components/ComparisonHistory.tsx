@@ -20,7 +20,6 @@ interface ComparisonHistoryProps {
   selectRun: (id: string | null) => void;
   selectedRunId: string | null;
   setHistoryQuery: Dispatch<SetStateAction<string>>;
-  size: number;
   t: Translate;
 }
 
@@ -37,7 +36,6 @@ export function ComparisonHistory({
   selectRun,
   selectedRunId,
   setHistoryQuery,
-  size,
   t,
 }: ComparisonHistoryProps) {
   return (

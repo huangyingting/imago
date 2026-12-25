@@ -589,17 +589,21 @@ describe("Composer model selection", () => {
     expect(harness.container.querySelector("#edit-resolution")).not.toBeNull();
     expect(harness.container.querySelector("#edit-canvas-size")).not.toBeNull();
     expect(harness.container.querySelector("#edit-transparent-png")).not.toBeNull();
+    // Non-cutout image edit keeps the default JPEG output format rather than forcing PNG.
+    expect(harness.container.querySelector("#settings-delivery .settings-section__title small")?.textContent).toBe("JPEG");
 
-    // Switching to Remove background hides incompatible finishing sections & switches to single-source cutout.
+    // Switching to Remove background hides incompatible finishing sections, switches to single-source cutout, and forces PNG.
     await selectMode(harness, "Remove background");
     expect(harness.container.querySelector<HTMLInputElement>("#edit-source")?.multiple).toBe(false);
     expect(harness.container.querySelector("#settings-upscale")).toBeNull();
     expect(harness.container.querySelector("#settings-finishing")).toBeNull();
+    expect(harness.container.querySelector("#settings-delivery .settings-section__title small")?.textContent).toBe("PNG");
 
-    // Switching back to Text to image removes WorkflowCanvas and restores finishing sections.
+    // Switching back to Text to image removes WorkflowCanvas, restores finishing sections, and keeps JPEG.
     await selectMode(harness, "Text to image");
     expect(harness.container.querySelector(".workflow-canvas")).toBeNull();
     expect(harness.container.querySelector("#settings-upscale")).not.toBeNull();
+    expect(harness.container.querySelector("#settings-delivery .settings-section__title small")?.textContent).toBe("JPEG");
     harness.unmount();
   });
 

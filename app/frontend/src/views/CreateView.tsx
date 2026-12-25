@@ -2326,7 +2326,6 @@ function CreateViewComponent({
               {settingsVisible("upscale") && (
                 <UpscaleSettings
                   id="settings-upscale"
-                  activeWorkflow={activeWorkflow}
                   c={c}
                   displayedError={displayedError}
                   imagePipelineSummary={imagePipelineSummary}
@@ -2396,7 +2395,6 @@ function CreateViewComponent({
                   characterItems={characterItems}
                   characterSummary={characterSummary}
                   openSettings={openSettings}
-                  options={options}
                   selectedCharacter={selectedCharacter}
                   selectedCharacterItem={selectedCharacterItem}
                   setCharacter={setCharacter}

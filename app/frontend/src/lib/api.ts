@@ -10,6 +10,7 @@ import type {
   ComparisonReviewUpdate,
   ComparisonSubmission,
   ComparisonsResponse,
+  ComposerOptions,
   CreateEditSessionRequest,
   EditSessionResponse,
   EditSessionsResponse,
@@ -33,6 +34,7 @@ import type {
   JobResponse,
   JobsResponse,
   JobSubmission,
+  LoraCollection,
   LorasResponse,
   ModelBackend,
   ModelBackendRef,
@@ -286,43 +288,43 @@ let cachedRecipes: CachedResponse<RecipesResponse> | null = null;
 let cachedLoras: CachedResponse<LorasResponse> | null = null;
 let cachedComparisonOptions: CachedResponse<ComparisonOptionsResponse> | null = null;
 
+type ComposerOptionsWire = Omit<ComposerOptions, "model_backends" | "lora_collections"> & {
+  backend_families: Record<string, ModelBackend>;
+  model_backends: Record<string, ModelBackendRef>;
+  lora_collections?: LoraCollection[];
+};
+
+type GenerationDefaultsWire = Omit<GenerationDefaults, "options"> & {
+  options: ComposerOptionsWire;
+};
+
 function expandModelBackends(
-  rawBackends: Record<string, ModelBackend | ModelBackendRef>,
-  families?: Record<string, ModelBackend>,
+  rawBackends: Record<string, ModelBackendRef>,
+  families: Record<string, ModelBackend>,
 ): Record<string, ModelBackend> {
-  if (!families) {
-    return rawBackends as Record<string, ModelBackend>;
-  }
   const expanded: Record<string, ModelBackend> = {};
   for (const [modelId, entry] of Object.entries(rawBackends)) {
-    if ("backend_id" in entry && typeof entry.backend_id === "string") {
-      const family = families[entry.backend_id];
-      if (family) {
-        expanded[modelId] = {
-          ...family,
-          ...(entry.model_label !== undefined ? { model_label: entry.model_label } : {}),
-          ...(entry.model_badge !== undefined ? { model_badge: entry.model_badge } : {}),
-        };
-        continue;
-      }
+    const family = families[entry.backend_id];
+    if (!family) {
+      throw new Error(`Unknown backend family: ${entry.backend_id}`);
     }
-    expanded[modelId] = entry as ModelBackend;
+    expanded[modelId] = {
+      ...family,
+      ...(entry.model_label !== undefined ? { model_label: entry.model_label } : {}),
+      ...(entry.model_badge !== undefined ? { model_badge: entry.model_badge } : {}),
+    };
   }
   return expanded;
 }
 
-export function hydrateGenerationDefaults(raw: GenerationDefaults): GenerationDefaults {
-  const options = raw.options;
-  const expandedBackends = expandModelBackends(
-    options.model_backends as Record<string, ModelBackend | ModelBackendRef>,
-    options.backend_families,
-  );
+function hydrateGenerationDefaults(raw: GenerationDefaultsWire): GenerationDefaults {
+  const { backend_families, model_backends, lora_collections, ...restOptions } = raw.options;
   return {
     ...raw,
     options: {
-      ...options,
-      model_backends: expandedBackends,
-      lora_collections: options.lora_collections ?? [],
+      ...restOptions,
+      model_backends: expandModelBackends(model_backends, backend_families),
+      lora_collections: lora_collections ?? [],
     },
   };
 }
@@ -503,7 +505,7 @@ export const api = {
 
   /** Unchanged responses keep the previously returned object identity. */
   async defaults(signal?: AbortSignal): Promise<GenerationDefaults> {
-    const raw = await readStudioConfiguration<GenerationDefaults>("/v1/defaults", signal);
+    const raw = await readStudioConfiguration<GenerationDefaultsWire>("/v1/defaults", signal);
     const response = hydrateGenerationDefaults(raw);
     for (const backend of Object.values(response.options.model_backends)) {
       registerServiceTranslations(backend.translations);
@@ -529,10 +531,6 @@ export const api = {
 
   cachedLoras(): LorasResponse | null {
     return cachedLoras?.value ?? null;
-  },
-
-  async currentLoras(signal?: AbortSignal): Promise<LorasResponse> {
-    return api.cachedLoras() ?? api.loras(signal);
   },
 
   setDefaultRecipe(
@@ -644,10 +642,6 @@ export const api = {
     return requestJson(paginatedPath("/v1/jobs", limit, cursor), {
       signal,
     });
-  },
-
-  job(id: string, signal?: AbortSignal): Promise<JobResponse> {
-    return requestJson(`/v1/jobs/${encodeURIComponent(id)}`, { signal });
   },
 
   promoteJob(
@@ -842,16 +836,6 @@ export const api = {
         body: serializeExactJson(payload),
         signal,
       },
-    );
-  },
-
-  deleteWorkflowTemplatePreview(
-    id: string,
-    signal?: AbortSignal,
-  ): Promise<WorkflowTemplateResponse> {
-    return requestJson(
-      `/v1/workflow-templates/${encodeURIComponent(id)}/preview`,
-      { method: "DELETE", signal },
     );
   },
 

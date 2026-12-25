@@ -19,12 +19,6 @@ from torch import nn
 from torch.nn import functional as F
 from torch.nn.modules.utils import _triple
 
-from imago.seedvr2.parallel import (
-    gather_heads,
-    gather_heads_scatter_seq,
-    gather_seq_scatter_heads_qkv,
-    scatter_heads,
-)
 from ..attention import TorchAttention
 from ..mlp import get_mlp
 from ..mm import MMArg, MMModule
@@ -76,7 +70,6 @@ class MMWindowAttention(nn.Module):
     ]:
         # Project q, k, v.
         vid_qkv, txt_qkv = self.proj_qkv(vid, txt)
-        vid_qkv = gather_seq_scatter_heads_qkv(vid_qkv, seq_dim=2)
         _, T, H, W, _ = vid_qkv.shape
         _, L, _ = txt.shape
 
@@ -96,7 +89,6 @@ class MMWindowAttention(nn.Module):
 
         vid_qkv = rearrange(vid_qkv, "b T H W (o h d) -> o b h (T H W) d", o=3, d=self.head_dim)
         txt_qkv = rearrange(txt_qkv, "b L (o h d) -> o b h L d", o=3, d=self.head_dim)
-        txt_qkv = scatter_heads(txt_qkv, dim=2)
 
         vid_q, vid_k, vid_v = vid_qkv.unbind()
         txt_q, txt_k, txt_v = txt_qkv.unbind()
@@ -140,7 +132,6 @@ class MMWindowAttention(nn.Module):
             nh=nh,
             nw=nw,
         )
-        vid_out = gather_heads_scatter_seq(vid_out, head_dim=4, seq_dim=2)
 
         # Process text attention.
         txt_msk = F.pad(txt_mask, (T * H * W, 0), value=True)
@@ -152,7 +143,6 @@ class MMWindowAttention(nn.Module):
             txt_msk,
         )
         txt_out = rearrange(txt_out, "b h L d -> b L (h d)")
-        txt_out = gather_heads(txt_out, dim=2)
 
         # Project output.
         vid_out, txt_out = self.proj_out(vid_out, txt_out)
