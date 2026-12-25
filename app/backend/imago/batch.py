@@ -10,6 +10,7 @@ from __future__ import annotations
 import fcntl
 import glob
 import json
+import logging
 import os
 import re
 import sqlite3
@@ -26,8 +27,10 @@ from watchfiles import watch
 
 from .limits import MAX_SEED, MAX_SEEDVR2_SEED
 from .profiles import get_profile
-from .state import open_sqlite, read_json_store, write_json_store
+from .state import open_sqlite, read_json_store, stat_identity, write_json_store
 from .backends.registry import require_expansion_prompt
+
+logger = logging.getLogger(__name__)
 
 #: Text extensions considered prompt files when a folder is given.
 PROMPT_SUFFIXES = (".txt", ".text", ".prompt", ".prompts")
@@ -59,7 +62,6 @@ __all__ = [
     "SourceWatcher",
     "ThemeProgress",
     "ThemeProgressError",
-    "iter_prompts",
 ]
 
 
@@ -119,25 +121,20 @@ class OutputLock:
 
 @dataclass(frozen=True)
 class Prompt:
-    """One line of one prompt file."""
+    """One indexed line of one prompt file."""
 
     file: Path
     line: int          # 1-based, matching what an editor shows
     text: str
-    durable_id: bytes | None = None
+    durable_id: bytes
     profile_name: str | None = None
     profile_revision: int | None = None
     queued_at: int | None = None
 
     @property
-    def key(self) -> str:
-        content = blake2b(self.text.encode(), digest_size=8).hexdigest()
-        return f"{self.file}\t{self.line}\t{content}"
-
-    @property
     def identifier(self) -> bytes:
-        """Compact durable identity, optionally supplied by the source queue."""
-        return self.durable_id or blake2b(self.key.encode(), digest_size=16).digest()
+        """Compact durable identity the source queue assigned."""
+        return self.durable_id
 
     @property
     def profile_reference(self) -> str | None:
@@ -149,56 +146,8 @@ class Prompt:
     @property
     def seed_offset(self) -> int:
         """Stable seed component derived from this prompt's durable identity."""
-        identity = self.durable_id if self.durable_id is not None else self.key.encode()
-        digest = blake2b(identity, digest_size=8).digest()
+        digest = blake2b(self.durable_id, digest_size=8).digest()
         return int.from_bytes(digest, "big") & ((1 << 63) - 1)
-
-
-def prompt_files(path: str | os.PathLike) -> list[Path]:
-    """The prompt files ``path`` refers to, sorted so a run is reproducible."""
-    p = Path(path).expanduser()
-    if p.is_dir():
-        files = sorted(f for f in p.rglob("*") if f.is_file()
-                       and f.suffix.lower() in PROMPT_SUFFIXES)
-        if not files:
-            raise FileNotFoundError(f"no {'/'.join(PROMPT_SUFFIXES)} files under {p}")
-        return files
-    if not p.exists():
-        raise FileNotFoundError(p)
-    return [p]
-
-
-def iter_prompts(path: str | os.PathLike) -> Iterator[Prompt]:
-    """Yield every non-empty, non-comment line of every prompt file under ``path``."""
-    for file in prompt_files(path):
-        profile_name: str | None = None
-        profile_revision: int | None = None
-        found_prompt = False
-        with open(file, encoding="utf-8", errors="replace") as fh:
-            for number, raw in enumerate(fh, start=1):
-                text = _normalize_prompt_text(raw)
-                profile = _parse_profile_directive(file, number, text)
-                if profile is not None:
-                    if found_prompt:
-                        raise ValueError(
-                            f"{file}:{number}: imago-profile must appear "
-                            "before the first prompt"
-                        )
-                    if profile_name is not None:
-                        raise ValueError(
-                            f"{file}:{number}: duplicate imago-profile directive"
-                        )
-                    profile_name, profile_revision = profile
-                    continue
-                if text and not text.startswith("#"):
-                    found_prompt = True
-                    yield Prompt(
-                        file.resolve(),
-                        number,
-                        text,
-                        profile_name=profile_name,
-                        profile_revision=profile_revision,
-                    )
 
 
 def _normalize_prompt_text(raw: bytes | str) -> str:
@@ -229,6 +178,49 @@ def _parse_profile_directive(
     except ValueError as exc:
         raise ValueError(f"{file}:{line}: {exc}") from exc
     return profile.name, profile.revision
+
+
+def _parse_prompt_lines(
+    file: Path,
+    lines: Iterable[bytes],
+    start: int = 1,
+) -> Iterator[tuple[int, bytes, str | None, tuple[str, int] | None]]:
+    """Every line of a prompt file as ``(number, raw, prompt, profile)``:
+    ``prompt`` is the text of a prompt line and ``profile`` the pinned
+    profile of an ``imago-profile`` directive, both None for blank lines and
+    comments. Raises ValueError for a malformed or misplaced directive."""
+    found_profile = False
+    found_prompt = False
+    for number, raw in enumerate(lines, start=start):
+        text = _normalize_prompt_text(raw)
+        profile = _parse_profile_directive(file, number, text)
+        if profile is not None:
+            if found_prompt:
+                raise ValueError(
+                    f"{file}:{number}: imago-profile must appear before the first prompt"
+                )
+            if found_profile:
+                raise ValueError(f"{file}:{number}: duplicate imago-profile directive")
+            found_profile = True
+            yield number, raw, None, profile
+        elif text and not text.startswith("#"):
+            found_prompt = True
+            yield number, raw, text, None
+        else:
+            yield number, raw, None, None
+
+
+def _prompt_file_error(file: Path) -> str | None:
+    """Why ``file`` cannot be indexed as a prompt file (a malformed or
+    misplaced ``imago-profile`` directive, an unknown profile, or a read
+    error), or None when it parses."""
+    try:
+        with file.open("rb") as fh:
+            for _line in _parse_prompt_lines(file, fh):
+                pass
+    except (ValueError, OSError) as exc:
+        return str(exc)
+    return None
 
 
 class _FileChangedDuringIndex(RuntimeError):
@@ -377,7 +369,9 @@ class SourceSpec:
         self.absolute_excludes.append(_SourcePattern(root, self._pathspec(pattern)))
 
     def includes_file(self, file: Path) -> bool:
-        file = file.expanduser().resolve()
+        return self._includes_resolved(file.expanduser().resolve())
+
+    def _includes_resolved(self, file: Path) -> bool:
         matching = [pattern for pattern in self.includes if pattern.matches(file)]
         if not matching:
             return False
@@ -393,18 +387,22 @@ class SourceSpec:
         self,
         should_stop: Callable[[], bool] | None = None,
     ) -> Iterator[Path]:
+        """Every current source file, resolved and already matched."""
         explicit = set(self.explicit_files)
         for file in self.explicit_files:
             if should_stop is not None and should_stop():
                 return
-            if file.is_file() and self.includes_file(file):
+            if file.is_file() and self._includes_resolved(file):
                 yield file
         for root in self.scan_roots:
             for file in root.rglob("*"):
                 if should_stop is not None and should_stop():
                     return
-                if file not in explicit and file.is_file() and self.includes_file(file):
-                    yield file
+                if file in explicit or not file.is_file():
+                    continue
+                resolved = file.resolve()
+                if self._includes_resolved(resolved):
+                    yield resolved
 
     @property
     def identity(self) -> tuple[str, ...]:
@@ -477,6 +475,11 @@ class SourceQueue:
         ] = {}
         # (scan, stored files missing from disk) for the scan in progress.
         self._missing_files: tuple[int, list[sqlite3.Row]] | None = None
+        # Prompt files the index skips, by path, with the reason.
+        self._invalid_files: dict[str, str] = {}
+        #: Called with ``invalid_files`` whenever it changes, so the service
+        #: can show which prompt files it skipped.
+        self.on_invalid_files: Callable[[dict[str, str]], None] | None = None
         try:
             self._initialize()
         except BaseException:
@@ -657,19 +660,8 @@ class SourceQueue:
 
     @staticmethod
     def _snapshot(stat: os.stat_result) -> tuple[int, int, int, int]:
-        return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns
-
-    @staticmethod
-    def _dispatch_snapshot(
-        stat: os.stat_result,
-    ) -> tuple[int, int, int, int, int]:
-        return (
-            stat.st_dev,
-            stat.st_ino,
-            stat.st_size,
-            stat.st_mtime_ns,
-            stat.st_ctime_ns,
-        )
+        """The identity the index stores for a file: no change time."""
+        return stat_identity(stat)[:4]
 
     @staticmethod
     def _tail_hash(data: bytes) -> bytes:
@@ -836,7 +828,8 @@ class SourceQueue:
 
     def _prompt_row(
         self,
-        prompt: Prompt,
+        line: int,
+        profile: tuple[str, int] | tuple[None, None],
         file_id: int,
         file_key: bytes,
         text_hash: bytes,
@@ -846,15 +839,9 @@ class SourceQueue:
     ) -> PromptRow:
         return (
             self.source_id,
-            self._prompt_identifier(
-                file_key,
-                text_hash,
-                occurrence,
-                prompt.profile_name,
-                prompt.profile_revision,
-            ),
+            self._prompt_identifier(file_key, text_hash, occurrence, *profile),
             file_id,
-            prompt.line,
+            line,
             byte_offset,
             byte_length,
             text_hash,
@@ -951,50 +938,23 @@ class SourceQueue:
         last_line = b""
         occurrences: Counter[bytes] = Counter()
         rows: list[PromptRow] = []
-        parsed_prompts: list[tuple[Prompt, bytes, int, int, int]] = []
-        profile_name: str | None = None
-        profile_revision: int | None = None
-        found_prompt = False
+        parsed_prompts: list[tuple[int, bytes, int, int, int]] = []
+        profile: tuple[str, int] | tuple[None, None] = (None, None)
         # Parse and hash the file outside SQLite's write transaction so large
         # or slow prompt files never block render-worker completion commits.
         with file.open("rb") as fh:
-            for line_count, raw in enumerate(fh, start=1):
+            for line_count, raw, text, directive in _parse_prompt_lines(file, fh):
                 byte_length = len(raw)
                 last_line = raw
                 tail = (tail + raw)[-self._TAIL_BYTES:]
                 content_hash = self._extend_content_hash(content_hash, raw)
-                text = _normalize_prompt_text(raw)
-                profile = _parse_profile_directive(file, line_count, text)
-                if profile is not None:
-                    if found_prompt:
-                        raise ValueError(
-                            f"{file}:{line_count}: imago-profile must "
-                            "appear before the first prompt"
-                        )
-                    if profile_name is not None:
-                        raise ValueError(
-                            f"{file}:{line_count}: duplicate "
-                            "imago-profile directive"
-                        )
-                    profile_name, profile_revision = profile
-                elif text and not text.startswith("#"):
-                    found_prompt = True
+                if directive is not None:
+                    profile = directive
+                elif text is not None:
                     text_hash = self._text_hash(text)
                     occurrences[text_hash] += 1
                     parsed_prompts.append(
-                        (
-                            Prompt(
-                                file,
-                                line_count,
-                                text,
-                                profile_name=profile_name,
-                                profile_revision=profile_revision,
-                            ),
-                            text_hash,
-                            occurrences[text_hash],
-                            byte_offset,
-                            byte_length,
-                        )
+                        (line_count, text_hash, occurrences[text_hash], byte_offset, byte_length)
                     )
                 byte_offset += byte_length
         after = file.stat()
@@ -1013,17 +973,9 @@ class SourceQueue:
                 "WHERE source_id = ? AND file_id = ?",
                 (self.source_id, file_id),
             )
-            for prompt, text_hash, occ, offset, length in parsed_prompts:
+            for line, text_hash, occ, offset, length in parsed_prompts:
                 rows.append(
-                    self._prompt_row(
-                        prompt,
-                        file_id,
-                        file_key,
-                        text_hash,
-                        occ,
-                        offset,
-                        length,
-                    )
+                    self._prompt_row(line, profile, file_id, file_key, text_hash, occ, offset, length)
                 )
                 if len(rows) >= self._INSERT_BATCH:
                     self._record_prompt_rows(rows)
@@ -1041,8 +993,7 @@ class SourceQueue:
                 self._tail_hash(tail),
                 content_hash,
                 seen_scan,
-                profile_name,
-                profile_revision,
+                *profile,
             )
 
     def _can_append(
@@ -1080,39 +1031,35 @@ class SourceQueue:
         last_line = b""
         # Parse appended bytes outside the SQLite write transaction so concurrent
         # save/completion callbacks never block on file I/O.
-        parsed_entries: list[tuple[int, str, bytes, int, int]] = []
+        parsed_entries: list[tuple[int, bytes, int, int]] = []
+        tail = b""
         with file.open("rb") as fh:
-            fh.seek(stored["size"])
-            for line_count, raw in enumerate(
-                fh, start=stored["line_count"] + 1
+            fh.seek(max(0, stored["size"] - self._TAIL_BYTES))
+            tail = fh.read(stored["size"] - max(0, stored["size"] - self._TAIL_BYTES))
+            for line_count, raw, text, directive in _parse_prompt_lines(
+                file, fh, stored["line_count"] + 1,
             ):
+                if directive is not None:
+                    raise _ProfileDirectiveRequiresFullIndex
                 byte_length = len(raw)
                 last_line = raw
+                tail = (tail + raw)[-self._TAIL_BYTES:]
                 content_hash = self._extend_content_hash(content_hash, raw)
-                text = _normalize_prompt_text(raw)
-                if (
-                    _parse_profile_directive(file, line_count, text)
-                    is not None
-                ):
-                    raise _ProfileDirectiveRequiresFullIndex
-                if text and not text.startswith("#"):
+                if text is not None:
                     parsed_entries.append(
-                        (line_count, text, self._text_hash(text), byte_offset, byte_length)
+                        (line_count, self._text_hash(text), byte_offset, byte_length)
                     )
                 byte_offset += byte_length
         after = file.stat()
-        if self._snapshot(before) != self._snapshot(after):
+        if self._snapshot(before) != self._snapshot(after) or byte_offset != after.st_size:
             raise _FileChangedDuringIndex(file_string)
-        with file.open("rb") as fh:
-            start = max(0, after.st_size - self._TAIL_BYTES)
-            fh.seek(start)
-            tail = fh.read()
         tail_hash = self._tail_hash(tail)
 
         occurrences: dict[bytes, int] = {}
         rows: list[PromptRow] = []
         with self._db:
-            for entry_line, text, text_hash, entry_offset, entry_length in parsed_entries:
+            profile = (stored["profile_name"], stored["profile_revision"])
+            for entry_line, text_hash, entry_offset, entry_length in parsed_entries:
                 if text_hash not in occurrences:
                     row = self._db.execute(
                         """
@@ -1127,13 +1074,8 @@ class SourceQueue:
                 occurrences[text_hash] += 1
                 rows.append(
                     self._prompt_row(
-                        Prompt(
-                            file,
-                            entry_line,
-                            text,
-                            profile_name=stored["profile_name"],
-                            profile_revision=stored["profile_revision"],
-                        ),
+                        entry_line,
+                        profile,
                         file_id,
                         file_key,
                         text_hash,
@@ -1158,11 +1100,17 @@ class SourceQueue:
             )
 
     def index_file(self, file: Path, seen_scan: int = 0) -> bool:
+        """Index one prompt file's changes. Raises ValueError for a file with
+        an invalid ``imago-profile`` directive and OSError for one that
+        cannot be read or keeps changing."""
         file = file.expanduser().resolve()
         if not file.is_file():
             return False
-        if not self.spec.includes_file(file):
+        if not self.spec._includes_resolved(file):
             return bool(self._remove_path(file))
+        return self._index_resolved(file, seen_scan)
+
+    def _index_resolved(self, file: Path, seen_scan: int) -> bool:
         file_string = str(file)
         for _attempt in range(2):
             before = file.stat()
@@ -1209,6 +1157,51 @@ class SourceQueue:
                 continue
         raise OSError(f"prompt file kept changing while indexing: {file}")
 
+    @property
+    def invalid_files(self) -> dict[str, str]:
+        """The prompt files the index skips, by path, with the reason: a
+        malformed or misplaced ``imago-profile`` directive, a profile this
+        release does not have, or a file that cannot be read. Their prompts
+        stay inactive until the file is fixed; every other file is served."""
+        return dict(self._invalid_files)
+
+    def _index_or_skip(self, file: Path, seen_scan: int, *, resolved: bool = False) -> bool:
+        """``index_file``, except that a file it cannot index is skipped: its
+        prompts are deactivated and the reason recorded, so one bad prompt
+        file never stops the queue."""
+        try:
+            changed = (
+                self._index_resolved(file, seen_scan)
+                if resolved
+                else self.index_file(file, seen_scan)
+            )
+        except FileNotFoundError:
+            return bool(self._remove_path(file))
+        except (ValueError, OSError) as exc:
+            return self._skip_file(file, str(exc))
+        path = str(file if resolved else file.expanduser().resolve())
+        self._forget_invalid(lambda value: value == path)
+        return changed
+
+    def _skip_file(self, file: Path, reason: str) -> bool:
+        path = str(file.expanduser().resolve())
+        if self._invalid_files.get(path) != reason:
+            logger.error("skipping prompt file %s: %s", path, reason)
+            self._invalid_files[path] = reason
+            self._report_invalid_files()
+        return bool(self._remove_path(Path(path)))
+
+    def _forget_invalid(self, gone: Callable[[str], bool]) -> None:
+        forgotten = [path for path in self._invalid_files if gone(path)]
+        for path in forgotten:
+            del self._invalid_files[path]
+        if forgotten:
+            self._report_invalid_files()
+
+    def _report_invalid_files(self) -> None:
+        if self.on_invalid_files is not None:
+            self.on_invalid_files(dict(self._invalid_files))
+
     def _remove_path(self, path: Path) -> int:
         value = str(path.expanduser().resolve())
         prefix = value.rstrip(os.sep) + os.sep
@@ -1236,15 +1229,19 @@ class SourceQueue:
         self,
         should_stop: Callable[[], bool] | None = None,
     ) -> int | None:
-        """Index source changes, or return ``None`` when a caller interrupts."""
+        """Index source changes, or return ``None`` when a caller interrupts.
+        A file that cannot be indexed is skipped (see ``invalid_files``)."""
         scan = time.time_ns()
         changed = 0
+        visited: set[str] = set()
         for file in self.spec.iter_files(should_stop):
             if should_stop is not None and should_stop():
                 return None
-            changed += int(self.index_file(file, scan))
+            visited.add(str(file))
+            changed += int(self._index_or_skip(file, scan, resolved=True))
         if should_stop is not None and should_stop():
             return None
+        self._forget_invalid(lambda path: path not in visited)
         stale = self._db.execute(
             "SELECT path FROM source_files "
             "WHERE source_id = ? AND active = 1 AND seen_scan != ?",
@@ -1257,9 +1254,13 @@ class SourceQueue:
         return changed
 
     def update_paths(self, paths: set[Path]) -> int:
-        """Apply filesystem changes without walking the full source tree."""
+        """Apply filesystem changes without walking the full source tree.
+        A file that cannot be indexed is skipped (see ``invalid_files``)."""
         changed = 0
         missing: list[Path] = []
+        # One token for the batch, so a burst of new files shares the list of
+        # stored files they may have moved from.
+        token = time.time_ns()
         for path in sorted({item.expanduser().resolve() for item in paths}):
             if not any(
                 path == root
@@ -1271,14 +1272,21 @@ class SourceQueue:
 
             if path.is_dir():
                 for file in path.rglob("*"):
-                    if file.is_file() and self.spec.includes_file(file):
-                        changed += int(self.index_file(file))
+                    if not file.is_file():
+                        continue
+                    resolved = file.resolve()
+                    if self.spec._includes_resolved(resolved):
+                        changed += int(self._index_or_skip(resolved, token, resolved=True))
             elif path.is_file():
-                changed += int(self.index_file(path))
+                changed += int(self._index_or_skip(path, token))
             else:
                 missing.append(path)
         for path in missing:
             changed += self._remove_path(path)
+            prefix = str(path).rstrip(os.sep) + os.sep
+            self._forget_invalid(
+                lambda value, path=str(path), prefix=prefix: value == path or value.startswith(prefix)
+            )
         return changed
 
     def next_pending(
@@ -1314,7 +1322,9 @@ class SourceQueue:
                 unstable_file = file
                 unstable_attempts = 1
             if unstable_attempts >= 3:
-                raise OSError(f"prompt source kept changing while reading {file}")
+                # The next change event or scan indexes it again.
+                self._skip_file(file, f"prompt file kept changing while reading {file}")
+                continue
             stored = self._stored_file(str(file))
             if stored is None:
                 continue
@@ -1324,6 +1334,8 @@ class SourceQueue:
                 self._remove_path(file)
             except _FileChangedDuringIndex:
                 continue
+            except (ValueError, OSError) as exc:
+                self._skip_file(file, str(exc))
 
     def _next_pending_row(self, now: float, excluded: tuple[bytes, ...]) -> sqlite3.Row | None:
         """The first pending prompt of the first active file with one, by path
@@ -1406,7 +1418,7 @@ class SourceQueue:
             row["profile_name"],
             row["profile_revision"],
         )
-        dispatch_snapshot = self._dispatch_snapshot(before)
+        dispatch_snapshot = stat_identity(before)
         content_matches = (
             self._verified_dispatch_files.get(str(file))
             == dispatch_snapshot
@@ -1419,7 +1431,7 @@ class SourceQueue:
                 )
             except _FileChangedDuringIndex:
                 content_hash = None
-            current_snapshot = self._dispatch_snapshot(file.stat())
+            current_snapshot = stat_identity(file.stat())
             content_matches = (
                 content_hash is not None
                 and content_hash == bytes(row["content_hash"])
@@ -1434,9 +1446,9 @@ class SourceQueue:
                 row["mtime_ns"],
             )
             and self._snapshot(after) == self._snapshot(before)
-            and self._dispatch_snapshot(opened_after)
+            and stat_identity(opened_after)
             == dispatch_snapshot
-            and self._dispatch_snapshot(after) == dispatch_snapshot
+            and stat_identity(after) == dispatch_snapshot
             and len(raw) == row["byte_length"]
             and text_hash == row["text_hash"]
             and identifier == row["prompt_id"]
@@ -1492,12 +1504,17 @@ class SourceQueue:
             return False
         current = {}
         for file in self.spec.iter_files():
-            resolved = file.expanduser().resolve()
             try:
-                current[str(resolved)] = self._snapshot(resolved.stat())
+                current[str(file)] = self._snapshot(file.stat())
             except FileNotFoundError:
                 continue
-        return current == indexed
+        if indexed.keys() - current.keys():
+            return False
+        # A prompt file the service skips as invalid holds no work.
+        return all(
+            indexed.get(path) == snapshot or _prompt_file_error(Path(path)) is not None
+            for path, snapshot in current.items()
+        )
 
     def failure_count(self) -> int:
         row = self._db.execute(

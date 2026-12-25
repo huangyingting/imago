@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import sqlite3
 
@@ -36,14 +37,23 @@ def _remove_v4_indexes(db):
     db.execute("ALTER TABLE source_files DROP COLUMN profile_revision")
 
 
-def test_iter_prompts_skips_blank_and_comment_lines(tmp_path):
+def _all_pending(queue):
+    prompts = []
+    while (prompt := queue.next_pending(exclude=[item.identifier for item in prompts])) is not None:
+        prompts.append(prompt)
+    return prompts
+
+
+def test_source_queue_skips_blank_and_comment_lines(tmp_path):
     f = tmp_path / "a.txt"
     f.write_text("first\n\n# a comment\n  second  \n")
-    prompts = list(batch.iter_prompts(f))
+    with batch.SourceQueue(f, tmp_path / "state") as queue:
+        queue.reconcile()
+        prompts = _all_pending(queue)
     assert [(p.line, p.text) for p in prompts] == [(1, "first"), (4, "second")]
 
 
-def test_iter_prompts_pins_file_profile_before_first_prompt(tmp_path):
+def test_source_queue_pins_file_profile_before_first_prompt(tmp_path):
     file = tmp_path / "profiled.txt"
     file.write_text(
         "\ufeff# ordinary comment\n"
@@ -53,7 +63,9 @@ def test_iter_prompts_pins_file_profile_before_first_prompt(tmp_path):
         "second\n"
     )
 
-    prompts = list(batch.iter_prompts(file))
+    with batch.SourceQueue(file, tmp_path / "state") as queue:
+        queue.reconcile()
+        prompts = _all_pending(queue)
 
     assert [prompt.profile_reference for prompt in prompts] == [
         "visual-relay@1",
@@ -82,33 +94,88 @@ def test_iter_prompts_pins_file_profile_before_first_prompt(tmp_path):
             "# imago-profile: missing@1\nprompt\n",
             "unknown pipeline profile",
         ),
+        (
+            "# imago-profile: fast@99\nprompt\n",
+            "fast",
+        ),
     ],
 )
-def test_iter_prompts_rejects_invalid_profile_directives(
+def test_source_queue_skips_a_file_with_an_invalid_profile_directive(
     tmp_path,
     contents,
     message,
 ):
-    file = tmp_path / "invalid.txt"
-    file.write_text(contents)
+    """One bad prompt file is reported and skipped; it never stops the queue."""
+    source = tmp_path / "source"
+    source.mkdir()
+    invalid = source / "invalid.txt"
+    invalid.write_text(contents)
+    (source / "valid.txt").write_text("valid prompt\n")
+    reports = []
 
-    with pytest.raises(ValueError, match=message):
-        list(batch.iter_prompts(file))
+    with batch.SourceQueue(source, tmp_path / "state") as queue:
+        queue.on_invalid_files = reports.append
+        assert queue.reconcile() is not None
+        assert list(queue.invalid_files) == [str(invalid.resolve())]
+        assert re.search(message, queue.invalid_files[str(invalid.resolve())])
+        assert reports and str(invalid.resolve()) in reports[-1]
+        assert [prompt.text for prompt in _all_pending(queue)] == ["valid prompt"]
+        # The file is skipped, not fatal, on every later scan and event.
+        assert queue.reconcile() is not None
+        queue.update_paths({invalid})
+        assert str(invalid.resolve()) in queue.invalid_files
+        assert len(reports) == 1
+        assert queue.drained() is False
+
+        invalid.write_text("fixed prompt\n")
+        queue.update_paths({invalid})
+        assert queue.invalid_files == {}
+        assert reports[-1] == {}
+        assert sorted(prompt.text for prompt in _all_pending(queue)) == ["fixed prompt", "valid prompt"]
 
 
-def test_iter_prompts_walks_a_folder_in_a_stable_order(tmp_path):
-    (tmp_path / "b.txt").write_text("bravo\n")
-    (tmp_path / "a.txt").write_text("alpha\n")
-    (tmp_path / "notes.md").write_text("ignored\n")
-    (tmp_path / "sub").mkdir()
-    (tmp_path / "sub" / "c.prompt").write_text("charlie\n")
-    assert [p.text for p in batch.iter_prompts(tmp_path)] == ["alpha", "bravo", "charlie"]
+def test_runtime_status_lists_skipped_prompt_files(tmp_path):
+    from imago.runtime_status import RuntimeStatus
+
+    source = tmp_path / "source"
+    source.mkdir()
+    invalid = source / "invalid.txt"
+    invalid.write_text("# imago-profile: missing@1\nprompt\n")
+    runtime = RuntimeStatus("source")
+    with batch.SourceQueue(source, tmp_path / "state") as queue:
+        queue.on_invalid_files = runtime.set_invalid_source_files
+        queue.reconcile()
+    listed = runtime.snapshot()["invalid_source_files"]
+    assert [item["path"] for item in listed] == [str(invalid.resolve())]
+    assert "unknown pipeline profile" in listed[0]["error"]
 
 
-def test_iter_prompts_rejects_a_folder_without_prompt_files(tmp_path):
-    (tmp_path / "image.png").write_bytes(b"")
-    with pytest.raises(FileNotFoundError):
-        list(batch.iter_prompts(tmp_path))
+def test_a_stale_output_failure_does_not_clear_the_next_job():
+    from imago.runtime_status import RuntimeStatus
+
+    runtime = RuntimeStatus("source")
+    runtime.begin({"source": "submitted", "job_id": "first"})
+    token = runtime.current_token()
+    runtime.begin({"source": "submitted", "job_id": "second"})
+    runtime.fail_output(RuntimeError("first could not be saved"), token)
+    assert runtime.snapshot()["current"]["job_id"] == "second"
+    runtime.fail_output(RuntimeError("second could not be saved"), runtime.current_token())
+    snapshot = runtime.snapshot()
+    assert snapshot["current"] is None
+    assert snapshot["last_error"] == "second could not be saved"
+
+
+def test_source_drain_check_ignores_a_skipped_prompt_file(tmp_path):
+    source = tmp_path / "source"
+    source.mkdir()
+    (source / "invalid.txt").write_text("# imago-profile: missing@1\nprompt\n")
+    (source / "valid.txt").write_text("valid prompt\n")
+
+    with batch.SourceQueue(source, tmp_path / "state") as queue:
+        queue.reconcile()
+        queue.mark(queue.next_pending())
+        assert queue.next_pending() is None
+        assert queue.drained() is True
 
 
 def test_source_queue_indexes_a_large_tree_incrementally(tmp_path, monkeypatch):
@@ -603,8 +670,9 @@ def test_source_queue_rejects_profile_directive_appended_after_prompt(tmp_path):
         queue.reconcile()
         source.write_text("one\n# imago-profile: fast@1\n")
 
-        with pytest.raises(ValueError, match="before the first prompt"):
-            queue.update_paths({source})
+        queue.update_paths({source})
+        assert "before the first prompt" in queue.invalid_files[str(source.resolve())]
+        assert queue.counts() == (0, 0, 0)
 
 
 def test_source_queue_preserves_status_across_rename_and_line_edits(tmp_path):
@@ -884,9 +952,10 @@ def test_source_watcher_incrementally_updates_queue(tmp_path):
 def test_seed_offset_is_stable(tmp_path):
     file = tmp_path / "p.txt"
     file.write_text("one\n")
-    first = next(batch.iter_prompts(file))
-    second = next(batch.iter_prompts(file))
+    first = batch.Prompt(file, 1, "one", b"\x01" * 16)
+    second = batch.Prompt(file, 1, "one", b"\x01" * 16)
     assert first.seed_offset == second.seed_offset
+    assert first.seed_offset != batch.Prompt(file, 1, "one", b"\x02" * 16).seed_offset
 
 
 def test_output_lock_rejects_a_concurrent_renderer(tmp_path):

@@ -29,6 +29,7 @@ class RuntimeStatus:
         self._current: dict[str, Any] | None = None
         self._queue: dict[str, Any] | None = None
         self._idle_queue: dict[str, Any] | None = None
+        self._invalid_source_files: list[dict[str, str]] = []
         self._last_error: str | None = None
         self._readiness_error: str | None = None
         self._last_outputs: list[str] = []
@@ -164,10 +165,13 @@ class RuntimeStatus:
         self._notify("completed" if current else "outputs", {"outputs": list(paths)})
 
     def fail_output(self, error: BaseException, token: int) -> None:
+        # The check and the state change share one critical section, so a
+        # job that begins in between is never wiped.
         with self._lock:
             if token != self._token:
                 return
-        self.job_failed(error)
+            self._job_failed_locked(error)
+        self._notify("job_failed")
 
     def set_prompt(self, prompt: str) -> None:
         with self._lock:
@@ -200,12 +204,23 @@ class RuntimeStatus:
 
     def job_failed(self, error: BaseException) -> None:
         with self._lock:
-            self._ready = True
-            self._state = "idle"
-            self._stage = None
-            self._current = None
-            self._last_error = str(error)
+            self._job_failed_locked(error)
         self._notify("job_failed")
+
+    def _job_failed_locked(self, error: BaseException) -> None:
+        self._ready = True
+        self._state = "idle"
+        self._stage = None
+        self._current = None
+        self._last_error = str(error)
+
+    def set_invalid_source_files(self, files: dict[str, str]) -> None:
+        """The prompt files the source queue skips, by path, with the reason."""
+        with self._lock:
+            self._invalid_source_files = [
+                {"path": path, "error": error} for path, error in sorted(files.items())
+            ]
+        self._notify("queue")
 
     def set_queue(self, **values: Any) -> None:
         with self._lock:
@@ -249,6 +264,8 @@ class RuntimeStatus:
                 "eta_seconds": max(0, round(self._eta - (time.monotonic() - self._eta_started))) if self._state == "running" and self._eta is not None else None,
                 "current": dict(self._current) if self._current is not None else None,
                 "queue": dict(self._queue) if self._queue is not None else None,
+                # Prompt files the source queue skips until they are fixed.
+                "invalid_source_files": [dict(item) for item in self._invalid_source_files],
                 "idle_queue": (
                     dict(self._idle_queue)
                     if self._idle_queue is not None

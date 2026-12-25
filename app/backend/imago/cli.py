@@ -669,6 +669,9 @@ def main(argv: list[str] | None = None) -> int:
                 prepared_source_queue = stack.enter_context(
                     batch.SourceQueue(source_spec, cfg.state_dir)
                 )
+                # A prompt file the queue cannot index is skipped, not fatal;
+                # the status lists it so the Studio can show it.
+                prepared_source_queue.on_invalid_files = runtime.set_invalid_source_files
                 if prepared_source_queue.reconcile(
                     lambda: stop_event.is_set()
                 ) is None:

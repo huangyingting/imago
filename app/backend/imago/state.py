@@ -11,6 +11,16 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
+StatIdentity = tuple[int, int, int, int, int]
+
+
+def stat_identity(stat: os.stat_result) -> StatIdentity:
+    """What tells one version of a file from another: its device, inode,
+    size, modification time and change time. A rewrite, a replace or an
+    in-place edit changes at least one of them."""
+    return (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
+
+
 def file_identity(path: str | os.PathLike) -> tuple[str, int, int, int, int] | None:
     """What a cache keyed on a file's contents compares: its path, device,
     inode, size and modification time, so a replaced or rewritten file is a
@@ -19,7 +29,7 @@ def file_identity(path: str | os.PathLike) -> tuple[str, int, int, int, int] | N
         stat = os.stat(path)
     except OSError:
         return None
-    return (os.fspath(path), stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns)
+    return (os.fspath(path), *stat_identity(stat)[:4])
 
 
 def fsync_directory(path: Path) -> None:
@@ -33,11 +43,17 @@ def fsync_directory(path: Path) -> None:
 
 
 @contextmanager
-def atomic_file(path: Path, *, sync_directory: bool = True) -> Iterator[Path]:
+def atomic_file(
+    path: Path, *, sync_directory: bool = True, replace: bool = True,
+) -> Iterator[Path]:
     """A sibling temporary path for the block to write ``path``'s new content
     to. When the block exits cleanly the file is fsynced and renamed over
     ``path`` (and, with ``sync_directory``, the rename is made durable too;
-    rebuildable caches skip it); on any error the temporary file is removed."""
+    rebuildable caches skip it); on any error the temporary file is removed.
+
+    With ``replace=False`` an existing ``path`` is never overwritten: the
+    file is published with a hard link, which fails with ``FileExistsError``
+    when another writer got there first, so callers pick another name."""
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, temporary_name = tempfile.mkstemp(
         dir=path.parent,
@@ -50,7 +66,11 @@ def atomic_file(path: Path, *, sync_directory: bool = True) -> Iterator[Path]:
         yield temporary
         with open(temporary, "rb") as handle:
             os.fsync(handle.fileno())
-        os.replace(temporary, path)
+        if replace:
+            os.replace(temporary, path)
+        else:
+            os.link(temporary, path)
+            temporary.unlink()
         if sync_directory:
             fsync_directory(path.parent)
     except BaseException:
@@ -106,7 +126,6 @@ def write_json_store(
 ) -> None:
     """Crash-durably replace the JSON store at ``path``."""
     target = Path(path)
-    target.parent.mkdir(parents=True, exist_ok=True)
     layout: dict[str, Any] = {"separators": (",", ":")} if compact else {"indent": 2}
     atomic_write_text(target, json.dumps(payload, ensure_ascii=False, **layout) + "\n", mode=mode)
 
