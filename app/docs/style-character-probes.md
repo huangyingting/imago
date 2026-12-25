@@ -8,7 +8,6 @@ outside the source tree:
 /data/imago/media/evaluations/style-probes-v1/
 /data/imago/media/evaluations/lora-overlap-probes-v1/
 /data/imago/media/evaluations/girlslike-lokr-probes-v1/
-/data/imago/media/evaluations/voyespy-trigger-probes-v1/
 ```
 
 Each case loads one adapter, renders all comparison panels with one prompt and
@@ -18,8 +17,8 @@ patched target counts, timings, and image-difference metrics.
 
 ## Styles
 
-The style probe covers the published catalog. Styles use Euler/beta at
-eight steps unless creator guidance specifies otherwise:
+The style probe covered the catalogued styles listed below. Styles use
+Euler/beta at eight steps unless creator guidance specifies otherwise:
 
 - Illustrator uses Heun++ 2 with SGM Uniform at 10 steps.
 - Mystic XXX uses Euler/beta at 12 steps.
@@ -31,28 +30,19 @@ justify their degradation; it does not mean the file failed to load.
 | Style | Conservative tested value |
 | --- | ---: |
 | Atmospheric photography | +0.5 |
-| Cinematic photography V3 | +0.8 |
-| Commercial photography | +0.6 |
 | Midjourney Chinese Aesthetics | +0.8 |
 | RedBook portrait V2 | +0.5 |
 | Illustrator V2 | +0.5 |
 | Mystic XXX V3 | +0.5 |
-| Voyespy epoch 16 | +0.5 |
 | Wetness | 0 |
-| Candid beta | +3 |
 
-Detail and Skin detail provide distinct bidirectional image control and
-targeted human skin control.
-
-Voyespy also has a dedicated follow-up suite. It compares adapter-off, `0.5`,
-`1.0`, and `1.5` independently for each of the nine complete creator-provided
-trigger phrases. All nine concepts produced a visible effect and the review
-selected `1.0` for every concept. The phrases are never combined.
+The bidirectional Detail image control provides a distinct image-detail
+control.
 
 ## GirlsLike characters
 
-All 66 character adapters have a portrait grid and a full-body grid, for 132
-comparison grids total. Every grid compares adapter-off with `0.8`, `1.0`,
+The probe covered 66 GirlsLike adapters, each with a portrait grid and a
+full-body grid, for 132 comparison grids total. Every grid compares adapter-off with `0.8`, `1.0`,
 `1.2`, and `1.5` at 1024x1024 using Euler/beta, eight steps, and fixed prompts
 and seeds within the comparison.
 
@@ -71,14 +61,14 @@ seven portrait pages and seven full-body pages.
 These exact Krea 2 releases were evaluated before a separate publication
 decision. Their downloaded files were SHA-256 checked against the official
 version API and validated against the installed Krea2 checkpoint's tensor
-targets and shapes. D2R Cinematic, Poppet, Filament Art, and Timboris are now
-published in the one-level `loras/styles/` collection with conservative
-defaults and source metadata.
+targets and shapes. Of these, Filament Art and Timboris are published in the
+`loras/krea2/styles/` collection with conservative defaults and source
+metadata.
 
 The suite uses `moodyKrea2Mix_v50BF16.safetensors`, Qwen VAE, 1024x1024,
 `er_sde` / `simple`, eight steps, CFG 1, and seeds `31415926` and `27182818`.
 Every adapter has three purpose-specific cases, each repeated at two seeds
-with adapter-off and three active strengths: 96 renders for the four published
+with adapter-off and three active strengths: 96 renders for the four
 styles. The complete
 trigger-prefixed prompt is identical across the four strengths, including the
 adapter-off baseline. This measures the adapter's incremental effect rather
@@ -113,7 +103,7 @@ change measurements, not quality scores.
 
 ### Results and limitations
 
-All four published files passed loading and all 96 jobs completed. The embedded image
+All four files passed loading and all 96 jobs completed. The embedded image
 manifests were checked against the exact planned checkpoint, LoRA stack, prompt,
 seed, dimensions and sampling settings; every enhancement stage remained off.
 This is a 1024-pixel probe, not a 2048-to-4096 production benchmark.
@@ -139,14 +129,12 @@ measures the additional contribution of the weights, not the total effect of
 the prompt plus adapter.
 
 No weights or generated images are committed to Git, and no Style Reference
-compatibility is asserted for the four published styles. Their catalog items
-are not assigned a Compare profile, so Compare offers Quick loadability only
-until an appropriate capability contract is written. Poppet is for clothed
-human subjects or nonhuman scenes only; its youthful-looking faces make nude
-or adult-content use inappropriate. Filament and Timboris require attribution
-to Wackiii and shakir_abdo, respectively. Filament also forbids derivative
-models. Publication in this local catalog does not grant redistribution
-rights beyond each exact Civitai release's terms.
+compatibility is asserted for Filament Art or Timboris. They have no Compare
+evaluation contract, so Compare treats them as unprofiled until an
+appropriate capability contract is written. Filament and Timboris require
+attribution to Wackiii and shakir_abdo, respectively. Filament also forbids
+derivative models. Publication in this local catalog does not grant
+redistribution rights beyond each exact Civitai release's terms.
 
 ## Wanimal Style, 2026-09-27
 
@@ -185,7 +173,7 @@ SHA-256 matched version `3363697`, file `3251520`, so it was re-probed without
 duplicating its catalog entry or changing its existing default of `1.0`.
 
 [Luna Atlantis Photography v1 for Krea 2 / 3344795](https://civitai.com/models/2953070?modelVersionId=3344795)
-is newly published in `loras/styles/`. File `3231676`,
+is published in `loras/krea2/styles/`. File `3231676`,
 `luna_photography_style_waxa_c1-st8000.safetensors`, contains 528 tensors and
 passed target/shape checks against the installed Krea2 checkpoint. The download
 is 234,680,648 bytes and its full SHA-256 is

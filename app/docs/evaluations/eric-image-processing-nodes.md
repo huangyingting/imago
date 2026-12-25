@@ -8,23 +8,24 @@ Do not copy or package code from
 4.0 and includes model-download behavior whose checkpoint rights and
 provenance are not consistently established.
 
-Imago instead has independent implementations of three conventional
-ideas in `restoration.py`: luminance-only smart sharpening, multilevel Haar
-wavelet denoising, and bounded patch-based non-local means. A later
-evaluation-only integration exposes Smart Sharpen, SCUNet real-PSNR, SCUNet
-real-GAN, and DnCNN color-blind through one default-off restoration stage.
-SCUNet real-PSNR remains the strongest denoising candidate and SwinIR
-classical x4 the strongest synthetic super-resolution candidate.
+Imago instead has an independent implementation of one conventional idea in
+`restoration.py`: luminance-only smart sharpening. The default-off
+`restoration` finishing stage offers Smart Sharpen, SCUNet real-PSNR, SCUNet
+real-GAN, and DnCNN color-blind; the neural modes run through the shared
+`upscale.apply_tiled_model` tiler and blend with the input by the stage
+strength. SCUNet real-PSNR remains the strongest denoising candidate and
+SwinIR classical x4 the strongest synthetic super-resolution candidate.
 
-No checkpoint is bundled or provisioned, the default workflow remains
-unchanged, and this branch must not be deployed.
+No checkpoint is bundled or provisioned: a neural mode needs its checkpoint
+placed under the model root's `restoration_models/`, and the default workflow
+leaves the stage off.
 
 ## Review boundary
 
 The upstream repository was inspected at the fixed commit above. Its code was
 used only to identify algorithm families and claimed checkpoint sources; no
-source was copied or adapted. The new conventional operators are clean-room
-Torch implementations based on standard published methods and Imago's
+source was copied or adapted. The conventional operators measured below are
+clean-room Torch implementations based on standard published methods and Imago's
 existing tensor conventions.
 
 Downloaded checkpoints and generated comparisons are intentionally outside
@@ -135,9 +136,9 @@ On one 4096 x 4096 image with sigma 0.025 noise:
 | Non-local means | 33.413 dB | 0.104 s | 3.64 GB |
 | Smart sharpen | 39.434 dB | 0.105 s | 3.64 GB |
 
-The conventional methods provide measurable but modest gains. They are useful
-as low-risk building blocks, not a justification for enabling a new default
-post-processing stage.
+The conventional methods provide measurable but modest gains, not a
+justification for enabling a new default post-processing stage. Only Smart
+sharpen is kept in `restoration.py`.
 
 ### Neural denoising
 

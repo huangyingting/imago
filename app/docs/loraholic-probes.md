@@ -66,47 +66,31 @@ is the conservative tested value.
 
 ## Conservative tested values
 
-These are starting suggestions, not new slider limits. A control remains off
-at zero until selected.
+These are starting suggestions for the installed adapters, not new slider
+limits. A control remains off at zero until selected.
 
 | Group | Adapter | Negative | Positive |
 | --- | --- | ---: | ---: |
 | Image controls / Detail | Detail | -2 | +2 |
-| Image controls / Lighting & color | Light | -3 | +4 |
 | Image controls / Lighting & color | Brightness | -3 | +3 |
 | Image controls / Lighting & color | Color temperature | -2 | +2 |
-| Image controls / Framing & composition | Zoom | -3 | +3 |
 | Image controls / Framing & composition | Subject size difference | -3 | +5 |
 | Human controls / Body proportions | Height | -2 | +2 |
-| Human controls / Face & hair | Head size | -3 | +3 |
 | Human controls / Face & hair | Hair length | -1.5 | +1.5 |
 | Human controls / Skin & appearance | Age | -2 | +4 |
 | Human controls / Skin & appearance | Skin tone | -2 | +3 |
 | Human controls / Face & hair | Hair volume | -3 | +3 |
 | Human controls / Skin & appearance | Asian / Caucasian | -3 | +2.5 |
-| Human controls / Face & hair | Monolid | -2 | +2 |
-| Human controls / Face & hair | Eyebrow | -1.5 | +2 |
 | Human controls / Body proportions | Hip / ass volume | -2 | +3 |
 | Human controls / Body proportions | Breast size | -3 | +4 |
 | Human controls / Body proportions | Body weight | -5 | +5 |
-| Human controls / Body proportions | Thigh gap | -1.5 | +3 |
 | Human controls / Body proportions | Natural / augmented breast | -3 | +3 |
-| Human controls / Adult anatomy | Areola size | -4 | +4 |
-| Human controls / Adult anatomy | Labia minora | -2 | +3 |
 | Image controls / Global | Adult detail | -1 | +2 |
 | Human controls / Adult anatomy | Pubic hair | -1.5 | +2 |
 | Human controls / Adult anatomy | Penis size | -2 | +4 |
-| Human controls / Adult anatomy | Mons pubis | -3 | +3 |
-| Human controls / Adult anatomy | Penis girth | -2 | +3 |
-| Human controls / Adult anatomy | Nipple protrusion | -3 | +3 |
-| Human controls / Adult anatomy | Genital color | -3 | +3 |
 | Human controls / Adult anatomy | Flaccid / erection | -3 | +3 |
-| Human controls / Adult anatomy | Penis length | -1.5 | +5 |
-| Human controls / Skin & appearance | Skin detail | n/a | +1 |
 | Styles / Effects | Wetness | -1 | +1 |
-| Styles / Photography | Candid | n/a | +3 |
 | Human controls / Adult anatomy | Anal helper | n/a | +1 |
-| Human controls / Adult anatomy | Gaping anus | n/a | +1.5 |
 
 The grids are evidence for a conservative operational recommendation, not a
 claim that one seed captures every prompt interaction. Creator-documented

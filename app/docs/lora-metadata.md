@@ -12,7 +12,9 @@ Imago separates LoRA behavior, descriptive metadata, and evaluation:
 
 All sidecars live beside the weights in each public
 `loras/<family>/<collection>/` directory. Top and subcategories are manifest metadata, not additional
-folders. The service joins metadata by stable item id. No adapter-specific
+folders. The checked-in sidecars are under `infra/lora-catalog/<family>/<collection>/`;
+worker provisioning copies them beside the weights (`lora_catalog_files` in
+`infra/models.yml`). The service joins metadata by stable item id. No adapter-specific
 trigger or guidance text is embedded in Python or TypeScript.
 
 ## Schema 1
@@ -38,15 +40,14 @@ Compare and reject direct job selection.
 
 Control items in `.imago-collection.json` use `min_strength` and
 `max_strength` as the validated full range. `recommended_min_strength` and
-`recommended_max_strength` define the safer range shown when Studio first
-opens; missing fields fall back to the full range. The default
-strength must be inside the recommended range. `default_visible` determines
-whether a control is common enough to show initially and defaults to `true`
-when omitted. Human and Image controls use a `0.1` step. Studio offers
-category-level **Show all** and **Extreme range** switches: the latter exposes
-the full range and colors the recommended segment green and the outer segments
-amber. An active uncommon control remains visible even after **Show all** is
-turned off.
+`recommended_max_strength` define the safer range; missing fields fall back to
+the full range. The default strength must be inside the recommended range, and
+a Compare strength sweep starts and ends there unless the request says
+otherwise. `default_visible` defaults to `true` when omitted and is published
+with the item. Krea 2 human and image controls use a `0.1` step. Studio lists
+every style and control in one stack picker grouped by category; each added
+adapter gets a slider over its full range, with the item's endpoint labels
+under it.
 
 Each item may declare `"compatibility": {"style_reference": true}` after that
 specific weight has passed the Style Reference target/shape and H100
@@ -121,9 +122,12 @@ silently publishing partial or mismatched hints.
 
 Evaluation contracts are independent because a Compare-only mistake must not
 hide an otherwise valid adapter from Studio. Compare publishes each target as
-`profiled`, `unprofiled`, or `invalid`. An unprofiled adapter can run only the
-generic Quick loadability profile; an invalid contract is reported explicitly
-and cannot be queued.
+`profiled`, `unprofiled`, or `invalid`. An unprofiled adapter gets the generic
+loadability contract, with no required concepts; an invalid contract is
+reported explicitly and the adapter cannot be queued in a comparison. A
+member's profile decides which scenarios receive its required concepts and,
+when every scenario of the profile is sensitive, that the adapter needs
+`include_sensitive`.
 
 ```json
 {
@@ -132,8 +136,8 @@ and cannot be queued.
   "defaults": {},
   "items": [
     {
-      "id": "illustrator-v2",
-      "profile": "style.illustration@1",
+      "id": "illustrator",
+      "profile": "style.art@1",
       "effect_mode": "style-transfer",
       "trigger_strategy": "selected-one",
       "strength_protocol": "off-default",
@@ -173,19 +177,19 @@ product. Quick is nested in Standard, and Standard is nested in Deep.
 Canonical runs isolate the target effect; robustness runs repeat the same
 semantic cases across the supported sampling matrix.
 
-Compare accepts one to four ordered LoRA selections. For a single member,
-Quick samples the recommended endpoints, Standard adds one representative
-published extreme, and Deep uses up to four values to cover both the
-recommended band and available extremes. Values are aligned to the item's
-published `step`, duplicate and zero-strength variants are removed, and the
-baseline remains the adapter-off result. `off-default` keeps its single active
-value in Quick but uses the same broader ladder in Standard and Deep. Multiple
-members use one fixed strength each and produce adapter-off,
-cumulative-prefix, and complete-stack columns, avoiding a combinatorial
-strength sweep. The composite profile round-robins nested selections from
-every member profile; applicable required concepts and automatic trigger
-choices are unioned deterministically. Stack order, strengths, contracts,
-sources, prompts, and variants are all fingerprinted.
+A comparison is either a suite or a sweep. A suite renders one to eight
+configurations, each a model plus a fixed stack of up to four LoRAs at chosen
+non-zero strengths, over the scenarios a comparison template selects for the
+Quick, Standard, or Deep protocol, with up to four seed batches. Configuration
+A is the baseline. A sweep varies one published LoRA, optionally on top of a
+fixed base stack, over one custom prompt or one scenario, with up to four seed
+batches. Its strength mode renders the adapter-off baseline plus up to twelve
+non-zero values from `strength_start` to `strength_end` by `strength_step`,
+which default to the item's recommended range and published step. Its
+trigger-isolation mode renders LoRA off, LoRA on without its trigger, and LoRA
+on with one published trigger. Strengths outside the published range are
+rejected. Models, stacks, strengths, contracts, sources, prompts, and variants
+are all fingerprinted.
 
 Adult profiles are opt-in and use explicit adult ages. The shared adult catalog
 covers language, subject count, distance, framing, era, wardrobe, time, scene,
@@ -208,99 +212,119 @@ queuing a different plan after metadata or catalog changes.
 Character evaluation without a licensed reference set measures identity
 **consistency** across scenarios, not identity **fidelity** to a real person.
 The latter may be reported only when the contract declares a valid reference
-set. Manual rubric judgments, when added, belong in a mutable assessment store
+set.
 
 Comparison renders are WebP files in
-`media-dir/jobs/comparisons/<run-id>/<case-id>/<variant>/`. They stay
+`media-dir/jobs/comparisons/<run-id>/<case-id>/<NN>-<variant>/`. They stay
 addressable through comparison details, including thumbnails and generation
-metadata, but do not enter Gallery browsing, search, labelling samples, or
-Gallery thumbnail prewarming. Manual rubric judgments, when added, belong in a mutable assessment store
-separate from immutable run snapshots.
+metadata, but do not enter Gallery browsing, search, or Gallery thumbnail
+prewarming. Manual review (`PUT /v1/comparisons/<run-id>/review`) is stored in
+a revisioned review record separate from immutable run snapshots.
 
 ## Installed collection audit
 
 ### Characters
 
-The 66 GirlsLike adapters match the files in
+The 106 GirlsLike adapters in the `girlslike` collection (folder
+`characters/`) match the files in
 [`ifmylove2011/girlslike-krea2`](https://huggingface.co/ifmylove2011/girlslike-krea2)
 by full SHA-256. Every character has one required name trigger in
 `characters/.imago-metadata.json`. The creator recommends strength 0.8 to 1.5,
 uses 1.0 in showcase images, and warns that values above 2.0 can visibly
 distort faces.
 
-Two private externally trained adapters are published in
+Two private externally trained adapters in the same collection are published in
 [`huangyingting/krea2-character-lokrs`](https://huggingface.co/huangyingting/krea2-character-lokrs):
 Azhua WAXA V1 defaults to 1.3, and Huangyangtiantian WAXA C1 defaults to 0.7.
 Their matched-seed probe sheets and metrics are stored beside the weights.
 Azhua has substantial clothing leakage at higher strengths; Huangyangtiantian
 is cleanest near 0.7 and becomes artifact-prone at 1.3.
 
-Ten independent character adapters from Civitai are enabled after matched
-ten-scenario identity probes: Nana: Ming Zhu (0.85), Zixuan: Golden Magnolia
-(1.0), BSS Mila (1.0), Vivian: Shanghai Noir (1.0), Xiao Xi: Hangzhou Morning
-(1.0), Yanxi: Chinese Glamour (1.0), LingLan: Dragon Grace (1.0), Rick's
-Versatile Beauty v2 (1.0), Nari (1.0), and Jungnago v1 (1.0). The probes vary
-seed, angle, expression, framing, clothing, setting, and light while preserving
-a shared no-character base for each scenario. Xiao Xi and Yanxi are marked
-sensitive because the probe found frequent revealing or nude clothing
-overrides. Metadata records each exact source version, full SHA-256, trigger
-requirements, probe guidance, and licensing caveats. Their
-`independent-characters` collection and weights are installed automatically by
-worker provisioning. BSS Mila is restricted to non-commercial use, requires
-credit, and does not permit derivatives. Nari permits only the upstream
-Civitai rental use, forbids derivatives, and requests no redistribution without
-consent.
+The `independent-characters` collection holds 19 adapters. Ten come from
+Civitai and are enabled after matched ten-scenario identity probes: Nana: Ming
+Zhu (0.85), Zixuan: Golden Magnolia (1.0), BSS Mila (1.0), Vivian: Shanghai
+Noir (1.0), Xiao Xi: Hangzhou Morning (1.0), Yanxi: Chinese Glamour (1.0),
+LingLan: Dragon Grace (1.0), Rick's Versatile Beauty v2 (1.0), Nari (1.0), and
+Jungnago v1 (1.0). The probes vary seed, angle, expression, framing, clothing,
+setting, and light while preserving a shared no-character base for each
+scenario. Xiao Xi and Yanxi are marked sensitive because the probe found
+frequent revealing or nude clothing overrides. BSS Mila is restricted to
+non-commercial use, requires credit, and does not permit derivatives. Nari
+permits only the upstream Civitai rental use, forbids derivatives, and
+requests no redistribution without consent.
+
+The other nine are LoKr adapters from
+[`huangyingting/krea2-character-lokrs`](https://huggingface.co/huangyingting/krea2-character-lokrs),
+each with one required `ct_…` trigger: Elaine: Zhong Chuxi, Irene Yun0608, Seo
+Jayeong, Wen Shinn, Haein Lin06, Itsjust Stila, Ivy Lee 1912, Jun Ji-hyun, and
+Ms Kuan. They default to 1.2 except Itsjust Stila (0.8); Haein Lin06 and
+Itsjust Stila are marked sensitive for their nudity bias. Their guidance
+records the selected training epoch and its checkpoint-comparison score.
+
+Metadata records each exact source version, full SHA-256, trigger
+requirements, probe guidance, and licensing caveats. Both character
+collections and their weights are installed automatically by worker
+provisioning.
 
 ### Human controls
 
-The 27 human controls under `human-controls/` are grouped for Studio by
-applicability: Global, Women, and Men. A source audit of every exact Civitai
-version places eight controls with direct cross-sex evidence under Global, 15
-female-oriented or not-yet-cross-sex-verified controls under Women, and four
-penis-anatomy controls under Men. Gaping anus remains under Women because the
-publisher explicitly says its training dataset contains only women. Generic
-controls with only female examples also remain there until the publisher or a
-controlled male-subject test establishes broader use. Together with the image
-controls, all 34 Loraholic controls match their exact latest Krea2 Civitai
-releases by full SHA-256. Height and Age are visible by default under Global;
-Hair length, Skin tone, Breast size, and Natural / augmented breast remain
-visible by default under Women. Each category can reveal its remaining
-controls without a separate sensitive-control disclosure. Every control
-publishes its probe-derived recommended range and validated full range. See
-[Loraholic controls](loraholic-controls.md) for the source-backed range and
-context notes represented by `human-controls/.imago-metadata.json`.
+The 14 Krea 2 human controls under `human-controls/` are grouped by
+applicability: Global (Age, Asian / Caucasian, Body weight, Height), Women
+(Anal helper, Breast size, Hair length, Hair volume, Hip / ass volume, Natural
+/ augmented breast, Pubic hair, Skin tone), and Men (Flaccid / erection, Penis
+size). Controls with only female examples stay under Women until the publisher
+or a controlled male-subject test establishes broader use. Together with the
+image controls and the Wetness style, all 20 installed Loraholic adapters
+match their exact latest Krea2 Civitai releases by full SHA-256. Height, Age,
+Hair length, Skin tone, Breast size, and Natural / augmented breast are marked
+`default_visible`. Every control publishes its probe-derived recommended range
+and validated full range. See [Loraholic controls](loraholic-controls.md) for
+the source-backed range and context notes represented by
+`human-controls/.imago-metadata.json`.
 
 ### Image controls
 
-The seven image controls under `image-controls/` cover Global, Framing &
-composition, Lighting & color, and Detail. Adult detail is global because it
+The five image controls under `image-controls/` cover Global (Adult detail),
+Framing & composition (Subject size difference), Lighting & color (Brightness,
+Color temperature), and Detail (Detail). Adult detail is global because it
 changes adult-content rendering across the scene and can also affect pose and
-camera angle. Detail and Adult detail are visible by default; category switches
-reveal the other controls. All controls retain zero-neutral slider behavior.
+camera angle. Detail and Adult detail are marked `default_visible`. All
+controls retain zero-neutral slider behavior.
 
 ### Styles
 
-| Style | Configured range/default | Trigger words | Creator guidance |
+| Style | Configured range/default | Trigger words | Guidance summary |
 | --- | --- | --- | --- |
-| Atmospheric photography | `0..1.5`, default `0.5` | None published | No strength range is published. The description emphasizes dramatic light/shadow and strong color contrast. |
-| Commercial photography | `0.6..0.9`, default `0.75` | `Styles of commercial advertising photography` | The creator explicitly recommends `0.6..0.9`. |
-| Illustrator V2 | `0..1.5`, default `1` | `Bradhamel art style` | Around `1.0`, 8-10 steps, `heunpp2 / sgm_uniform`; advanced enhancement preferably disabled. |
-| Mystic XXX V3 | `0..1.5`, default `1` | None published | Euler/beta for 12 steps on Krea Turbo; no strength range is published. |
-| Voyespy epoch 16 | `0..1.5`, default `1` | Nine complete concept phrases beginning with `downblouse`, `upskirt`, `asspy`, `bathspy`, `asslean`, `innersit`, `beachspy`, `windowspy`, or `underboob` | A trigger is required. Start the prompt with one complete trained phrase and do not combine the alternatives. A local same-seed probe confirmed all nine concepts and selected strength `1.0`. |
-| Wetness | `-2..+2`, default `1` | None published | The creator recommends an always-active band around `-1..+1`; sign polarity is not published. |
-| Candid beta | `0..9`, default `3` | None published | Behaves partly like Anti-babe and produces a relatively weak candid effect. |
+| Atmospheric photography | `0..1.5`, default `0.5` | None | Storm light, sun shafts, deeper shadows, and environmental color contrast; subtle on neutral product scenes. |
+| V0id cinematic mood | `0..2`, default `1` | None | Cinematic haze, hard backlight, flare, and gloss; `1.5..2.0` can darken skin and add flare. |
+| Midjourney Chinese Aesthetics | `0..1.5`, default `0.8` | `MJCN_Style` | `0.6..1.0` locally verified; adds a strong East Asian beauty prior. |
+| Ray Cinematic Film | `0..1.2`, default `0.75` | None | `0.5..0.75` locally verified; warm, Kodak Vision3-inspired period-film color. |
+| Ray Fujifilm | `0..1.2`, default `0.75` | None | `0.5..0.75` locally verified; green fluorescent shadows, amber practicals, and visible film grain. |
+| KREA 2 Midjourney | `0..1`, default `0.7` | None | `0.4..0.8` locally verified; epic portraits and polished world-building; reduce it when exact material fidelity matters. |
+| KreaFactory | `0..1`, default `0.75` | `Bradhamel art style` | `0.5..0.9` locally verified with 8 steps and `er_sde / simple`. |
+| RedBook Portrait | `0..1.5`, default `0.5` | None | `0.5..0.75` locally verified; `1.0` can homogenize and over-youthen faces. |
+| Illustrator | `0..1.5`, default `1` | `Bradhamel art style` | `1.0`, 8-10 steps, `heunpp2 / sgm_uniform`; enhancement disabled. |
+| Mystic XXX | `0..1.5`, default `1` | None | Euler/beta for 12 steps on Krea Turbo; sensitive, keep to explicit adult workflows. |
+| SNOFS | `0..1.5`, default `1` | None | Natural-language sentences; sensitive, strongly amplifies adult detail. |
+| Bondage & gags megapack | `0..1.5`, default `1` | None | `1.0..1.2` with precise descriptions; sensitive. |
+| Wetness | `-2..+2`, default `1` | None | Subtle bidirectional material control around `-1..+1`; compare both signs. |
+| Filament Art | `0..1.4`, default `1` | `filament` | `1.0` partial, `1.4` strong strand-built transformation; credit Wackiii, no derivatives. |
+| Timboris Hand-Finished Matte | `0..1.5`, default `1` | None | `1.0` for figures, `1.2` for material scenes; credit shakir_abdo. |
+| Wanimal Style | `0..1.4`, default `1` | None | Sensitive; `0.6` when wardrobe, identity, or composition matters. |
+| Luna Atlantis Photography | `0..1`, default `0.4` | `luna_atlantis, a photography by luna_atlantis` | Stronger values change clothing, faces, and composition. |
+
 Each style entry in `styles/.imago-metadata.json` includes its exact Civitai
-release URL, upstream filename, and verified SHA-256. The complete public
-inventory is 76 characters, 34 controls, and 12 styles: 122 public adapters.
-All 122 public adapters plus the private Identity Edit adapter have complete
-targets with matching tensor shapes against
-`moodyKrea2Mix_v50BF16.safetensors`.
+release URL, upstream filename, and verified SHA-256. The public Krea 2
+inventory is 127 characters, 19 controls, and 17 styles. MOSS-Image has its own
+`moss_image/human-controls/` (7 controls) and `moss_image/styles/` (10 styles)
+collections. Each item's targets and tensor shapes are checked against the
+selected checkpoint as described under Schema 1.
 
 Detailer, Realistic, and Adjust details and photorealism were removed after
 controlled same-seed comparisons and continued use found no useful standalone
-general-realism contribution. The bidirectional Detail image control and
-targeted Skin detail human control remain because their scopes are distinct.
-The removed adapters' comparison evidence is retained for audit.
+general-realism contribution. The bidirectional Detail image control remains
+because its scope is distinct. The removed adapters' comparison evidence is
+retained for audit.
 
 The retained same-seed comparisons and conservative visual-review results are
 documented in [Style and GirlsLike probe evidence](style-character-probes.md).

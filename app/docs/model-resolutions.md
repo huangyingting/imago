@@ -42,7 +42,7 @@ backend overrides that list only when its descriptor sets `size_presets`
   - Native `ResolutionPolicy(multiple=8, max_dimension=4096, max_pixels=16_777_216)`.
   - `task_max_pixels`: `edit` is capped at `2_000_000` px (~`1408 × 1408`; larger Identity Edit canvases risk duplicated or split subjects), while `visual_relay` and `structure_control` are capped at `4_300_000` px (~`2048 × 2048`).
   - Defaults to **`8 steps` `er_sde/beta`**, `CFG 1.0`, and zero-cost **`prompt_adherence_strength = 0.4`** (benchmark #263) with `replicate` patch padding on odd latent dimensions (`models/krea2_dit.py`), paired with **Detail · 4K** (`2048px + SeedVR2 + Blend`) as the default and **Fast · 4K** (`1664px + SeedVR2 + Blend`, ~34% faster base render with near-identical 4K output) one click away.
-  - `tiled-redraw` base profile defaults to `1.5 MP` followed by `2×` tiled redraw.
+  - The remaining presets are **Standard · 2K base** (`2048px`, no upscaling), the fixed **Fast · 4-step draft** and the fixed **Explore · 8-step diverse** program, all at `2048px` long side. Its `refine_defaults` redraw at `2×` on every canvas size (`upscale_by = large_canvas_upscale_by = 2.0`).
 
 ### MOSS-Image (`moss_image_contract.py`)
 
@@ -80,7 +80,7 @@ backend overrides that list only when its descriptor sets `size_presets`
 - **Imago contract & practical notes**:
   - `ResolutionPolicy(multiple=16, max_dimension=4096, max_pixels=16_777_216)` with `size_presets = SizePresets(megapixels=2.25, multiple=16)` (`1536 × 1536` at `1:1`, `2048 × 1152` at `16:9`), keeping every framing inside the upstream `1536` upper tier without square-canvas structural repetition.
   - Defaults to `12 steps`, `er_sde/beta`, `CFG 1.0` matching **Fine Cinema · 4K (`1536 + SeedVR2`)** (`9.5 s` warm on H100, #261), alongside `fine-cinema-4k-fast` (`1280` `7.2 s` — faster and cleaner than stock 9-step `native-4k` `8.25 s`), native base tiers (`1536`, `1280`, `1K`), **Fine Cinema · Negative CFG** (`CFG 1.35`, `cfg_cutoff=0.5`), and stock 9-step `euler/simple` baselines (`fast-1k`, `native-max`, `native-4k`; see #259).
-  - `refine_defaults` sets `large_canvas_threshold = 1536` with `large_canvas_upscale_by = 1.0`.
+  - `refine_defaults` keeps the shared `large_canvas_threshold = 1536` and `large_canvas_upscale_by = 1.0`, so a redraw of a canvas whose long side is at least `1536` keeps its size.
 
 ### Qwen Image 2.1 (`qwen_image_contract.py`)
 
@@ -103,7 +103,7 @@ backend overrides that list only when its descriptor sets `size_presets`
   - `ResolutionPolicy(multiple=32, max_dimension=4096, max_pixels=16_777_216)` with `size_presets = SizePresets(megapixels=1.5, multiple=32)` (`1248 × 1248` at `1:1`, `1664 × 928` at `16:9`) and defaults matching **Fine Cinema · 4K Fast** (`25 steps`, `er_sde/beta`, tapered `CFG 1.6`, `16.3 s` warm on H100 — 3× faster than `4 MP + 4K` with matching 1:1 4K detail, #261).
   - Uses upstream's resolution-adaptive exponential shift (`base_seq_len=256`, `max_seq_len=8192`, `base_shift=0.5`, `max_shift=0.9`, unclamped, with `shift_terminal=0.02`; e.g., `μ ≈ 0.69` at `1024 × 1024` and `μ ≈ 1.24` at `2400 × 1600`) plus 75% tapered CFG when `cfg != 1.0`.
   - Additional presets publish **Fine Cinema · 4K (`2 MP + SeedVR2`)** (`22.6 s`), upstream-scale native **Fine Cinema · 2K** (`25 steps`, ~4 MP 32-aligned, `2720 × 1536` at `16:9`), **Fine Cinema · 2K HQ** (`30 steps`), **Fine Cinema · 1.5 MP fast**, and the CFG-free **Native 2K** / **Balanced · 1 MP fast** baselines. One-click `remove_background` keeps `cfg = 1.0` (`euler/simple`) for speed.
-  - The 64-channel RGBA VAE uses roughly `6,718 B/px` untiled (~26 GiB VRAM at `2048 × 2048`); Imago's edit mode defaults `edit_canvas_dimensions` to a `1024²` (`1.0 MP`) area budget (`backends/qwen_image.py`) so multi-reference edits stay within comfortable VRAM limits.
+  - The 64-channel RGBA VAE uses roughly `6,718 B/px` untiled (~26 GiB VRAM at `2048 × 2048`). The contract's `ResolutionPolicy` also declares `source_fit = "area"` with `default_source_resolution = 1024`, so edit canvases and references keep the source aspect at a `1024²` (`1.0 MP`) area budget by default (`resolution.source_canvas_dimensions`, read by the shared `edit_canvas_dimensions`) and multi-reference edits stay within comfortable VRAM limits.
 
 ### Ideogram 4.6 dev (`ideogram46_contract.py`)
 
@@ -117,7 +117,7 @@ backend overrides that list only when its descriptor sets `size_presets`
     - **Native 4K tier**: total pixels up to **`4096 × 4096`** (`16,777,216` px / 16.78 MP) generated directly from scratch rather than upscaled
   - Side bounds: **`256` to `8192` px**, aspect ratios between **`1:6` and `6:1`**. (Official hosted API requires exact dimensions divisible by `32`; the open-weight DiT / FLUX.2 VAE latent stride is `16`.)
 - **Imago contract & practical notes**:
-  - `ResolutionPolicy(multiple=16, min_dimension=256, max_dimension=8192, max_pixels=16_777_216, max_aspect=6.0)` with `size_presets = None`.
+  - `ResolutionPolicy(multiple=16, min_dimension=256, max_dimension=8192, max_pixels=16_777_216, max_aspect=6.0, source_fit="longest_side")` with `size_presets = None`.
   - Studio's global presets cover the **2K tier** (`long_side = 2048`). Empirical 4K benchmarks (#261) show **`2K (2048px) + SeedVR2 + Blend 4K`** (`20.4 s` at 16 steps / `16.4 s` at 12 steps on H100) is **5.2×–6.5× faster AND visibly sharper/cleaner** than direct single-pass `4096px` native 4K (`106.9 s` warm, `225 s` cold); direct 4K remains available via `fine-cinema-4k-direct` and `native-4k` presets.
   - In edit mode, packed `4 × 4` reference VAE tokens are capped at `MAX_REFERENCE_TOKENS = 20,480` (~`4096²` combined reference area), and Magic Prompt resizes reference previews to at most `1024 px` on the long side.
 
