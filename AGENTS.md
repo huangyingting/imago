@@ -3,12 +3,14 @@
 ## 1. Repository
 - `huangyingting/imago`, branch `dev`. Commit and push completed work to `origin/dev`, with a `Co-authored-by` trailer.
 - The repository is public. Never commit host names, SSH details, keys, or other access information.
-- Layout (all under `app/` except `infra/`):
+- Layout (all under `app/` except `infra/` and `monitor/`):
   - `backend/imago/` — inference engine, HTTP API (`:8787`), MCP server (`:8790/mcp`), and the built Studio (`backend/imago/web/`)
   - `frontend/` — Studio UI (React 19, TypeScript, Vite). `npm run build` writes into `backend/imago/web/`.
   - `tests/`, `deploy/`, `tools/`
+  - `training/` — LoKR training automation for model families whose descriptor declares a training profile
   - `docs/performance.md` — verified H100 tuning, plus anti-patterns that were tested and rejected
   - `infra/` (repo root) — provisioning and the asset manifest `infra/models.yml`
+  - `monitor/` (repo root) — the Azure Function monitor and VM recovery
 - Per-model defaults (steps, sampler, scheduler) are server presets. The UI reads them from `/v1/defaults` and never hardcodes them.
 
 ### Model contract
@@ -41,7 +43,8 @@ Run these from the repo root:
 
 ## 4. Stored Data
 - **No compatibility code.** Do not add readers for old formats, back-fills, aliases, tombstones, or migrations.
-- Each store accepts only its current version. The versions are the `*_SCHEMA_VERSION` / `*_STORE_VERSION` constants in `jobs.py`, `metadata.py`, `comparisons.py`, `batch.py`, `recipes.py`, `workflow_templates.py`, `workflow_runs.py` and `bundles.py`.
+- Each store accepts only its current version. The versions are the `*_SCHEMA_VERSION` / `*_STORE_VERSION` constants in `jobs.py`, `metadata.py`, `comparisons.py`, `batch.py`, `recipes.py`, `workflow_templates.py`, `workflow_runs.py`, `edit_sessions.py`, `render_loops.py` and `bundles.py`.
+- `imago --config FILE --check-stores` checks, without writing, that a release can open every store in `state-dir`. The installer runs it from the staged release before draining the service and stops if a store has another version.
 - **When a stored format changes, reset the job queues** on every node (nodes are independent, so in parallel):
   1. Stop imago.
   2. Export the queued and running jobs.

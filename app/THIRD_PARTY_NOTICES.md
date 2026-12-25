@@ -54,9 +54,11 @@ boundaries only. They are not Imago APIs or runtime stage names.
   `1515d23a5b399a44ccd97482e1105a43937268ae` — MIT-0 and copyright 2026
   HARUKI. The retained license is
   `backend/imago/third_party/seed-variance.MIT-0.txt`.
-- Idle prompt generation code, seed templates, and wildcard catalogs adapted
-  from the local `wldga` tooling — MIT, copyright 2025 J Greely. The retained
-  license is `backend/imago/idle_prompt_data/LICENSE`.
+- Idle prompt generation code adapted from the local `wldga` tooling — MIT,
+  copyright 2025 J Greely. The retained license is
+  `backend/imago/idle_prompt_data/LICENSE`. The source and changes of the
+  bundled wildcard templates and catalogs are recorded in
+  `backend/imago/idle_prompt_data/seductive/SOURCE.json`.
 - Krea 2 architecture reference — <https://github.com/krea-ai/krea-2>.
 - The bundled local interface uses React and React DOM
   (<https://react.dev/>) under the MIT License.
@@ -88,7 +90,7 @@ Model artifact provenance:
 | `qwen3vl_4b_fp8_scaled.safetensors` | <https://huggingface.co/AlperKTS/Krea2_FP8> |
 | `Krea2-Turbo-int8-ConvRot.safetensors` | <https://huggingface.co/lilcheaty/Krea2-INT8-ConvRot> |
 | `qwen3-vl-4b-heretic_int8.safetensors` | <https://huggingface.co/DreamFast/Qwen3-VL-4b-Heretic-ComfyUI> |
-| `krea2-turbo-distill-4step__v1.0.0.safetensors` | <https://huggingface.co/lvladikov/Krea2-Turbo-Distill-4step-LoRA> |
+| `krea2-turbo-distill-4step__v1.1.0.safetensors` | <https://huggingface.co/lvladikov/Krea2-Turbo-Distill-4step-LoRA> |
 | `krea2-turbo-sda__v1.0.0.safetensors` | <https://huggingface.co/F16/krea2-turbo-sda> |
 
 The four-step distillation and SDA adapters are derivatives of Krea 2 Turbo
