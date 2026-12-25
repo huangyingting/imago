@@ -1,5 +1,7 @@
 import {
   CircleAlert,
+  PanelRightClose,
+  PanelRightOpen,
   Sparkles,
   X,
 } from "lucide-react";
@@ -24,7 +26,11 @@ import { Select } from "../components/Select";
 import { SettingsSection } from "../components/SettingsSection";
 import { FinishingControls } from "../features/studio/components/FinishingControls";
 import { StudioWorkbench } from "../features/studio/components/StudioWorkbench";
-import { StudioSettingsOrder } from "../features/studio/components/StudioSettingsOrder";
+import {
+  PARAM_TAB_GROUPS,
+  StudioSettingsOrder,
+  type ParameterTabId,
+} from "../features/studio/components/StudioSettingsOrder";
 import { GenerationControls } from "../features/studio/components/GenerationControls";
 import { WorkflowCanvas } from "../features/studio/components/WorkflowCanvas";
 import {
@@ -247,12 +253,20 @@ function CreateViewComponent({
       new Set(
         initialRemix
           ? STUDIO_SETTINGS_GROUPS
-          : ["generation", "upscale"],
+          : ["generation", "delivery", "upscale"],
       ),
   );
-  const [inspectorOpen, setInspectorOpen] = useState<boolean>(
+  const [activeParamTab, setActiveParamTab] = useState<ParameterTabId>("sampling");
+  const [showAllParamTabs, setShowAllParamTabs] = useState<boolean>(
     () => Boolean(initialRemix),
   );
+  const [inspectorOpen, setInspectorOpen] = useState<boolean>(
+    () =>
+      Boolean(initialRemix) ||
+      (typeof window !== "undefined" && window.innerWidth > 1180),
+  );
+  const [feedOpen, setFeedOpen] = useState<boolean>(true);
+  const [promptExpanded, setPromptExpanded] = useState<boolean>(false);
   const [feedEmpty, setFeedEmpty] = useState(false);
 
   // Rule C: at most one right-side drawer is open at a time.
@@ -283,6 +297,7 @@ function CreateViewComponent({
   }, [inspectorOpen]);
 
   const toggleInspector = useCallback(() => {
+    setPromptExpanded(false);
     setInspectorOpen((open) => {
       const next = !open;
       if (next) {
@@ -291,6 +306,18 @@ function CreateViewComponent({
       return next;
     });
   }, [onCloseQueue]);
+
+  const selectParamTab = useCallback((tab: ParameterTabId) => {
+    setActiveParamTab(tab);
+    setShowAllParamTabs(false);
+    setOpenSettings((current) => {
+      const next = new Set(current);
+      for (const group of PARAM_TAB_GROUPS[tab]) {
+        next.add(group);
+      }
+      return next;
+    });
+  }, []);
   const [attempted, setAttempted] = useState(false);
   const [touched, setTouched] = useState<Set<GenerationField>>(new Set());
   const [submitting, setSubmitting] = useState(false);
@@ -552,28 +579,56 @@ function CreateViewComponent({
     selectedEnhancementPreset?.sizes ?? carriedPresetSizes ?? standardSizes;
   const selectedSize = matchingSize(sizes, values.width, values.height);
   const toggleSettings = (group: StudioSettingsGroup) => {
+    const opening = !openSettings.has(group);
     setOpenSettings((current) => {
       const next = new Set(current);
       if (next.has(group)) next.delete(group);
       else next.add(group);
       return next;
     });
+    if (opening && !showAllParamTabs) {
+      const ownerTab = (
+        Object.entries(PARAM_TAB_GROUPS) as Array<
+          [ParameterTabId, readonly StudioSettingsGroup[]]
+        >
+      ).find(([, groups]) => groups.includes(group))?.[0];
+      if (ownerTab && ownerTab !== activeParamTab) {
+        setActiveParamTab(ownerTab);
+      }
+    }
   };
 
   const revealInvalidSettings = (errors: GenerationErrors) => {
-    let hasSettingError = false;
+    const invalidGroups = STUDIO_SETTINGS_GROUPS.filter((group) =>
+      STUDIO_SETTINGS_FIELDS[group].some((field) => errors[field]),
+    );
+    if (invalidGroups.length === 0) {
+      return;
+    }
+    const invalidTabs = new Set<ParameterTabId>();
+    for (const group of invalidGroups) {
+      for (const [tabId, groups] of Object.entries(PARAM_TAB_GROUPS) as Array<
+        [ParameterTabId, readonly StudioSettingsGroup[]]
+      >) {
+        if (groups.includes(group)) {
+          invalidTabs.add(tabId);
+        }
+      }
+    }
     setOpenSettings((current) => {
       const next = new Set(current);
-      for (const group of STUDIO_SETTINGS_GROUPS) {
-        if (STUDIO_SETTINGS_FIELDS[group].some((field) => errors[field])) {
-          next.add(group);
-          hasSettingError = true;
-        }
+      for (const group of invalidGroups) {
+        next.add(group);
       }
       return next;
     });
-    if (hasSettingError) {
-      setInspectorOpen(true);
+    setPromptExpanded(false);
+    setInspectorOpen(true);
+    if (invalidTabs.size > 1) {
+      setShowAllParamTabs(true);
+    } else if (invalidTabs.size === 1) {
+      const [firstTab] = invalidTabs;
+      setActiveParamTab(firstTab);
     }
   };
 
@@ -1292,7 +1347,7 @@ function CreateViewComponent({
     }
     window.requestAnimationFrame(() => {
       const invalid = [...(formRef.current?.querySelectorAll<HTMLElement>(
-        '.composer__rail [aria-invalid="true"]',
+        '.composer__core-bar [aria-invalid="true"], .composer__rail [aria-invalid="true"]',
       ) ?? [])].find((el) => !el.closest("[hidden]"));
       if (invalid) {
         invalid.focus();
@@ -1610,6 +1665,60 @@ function CreateViewComponent({
     [dockModelChoices, options],
   );
   const dockShowFraming = !(values.editMode && values.editUseSourceSize);
+  const coreModelHint = options
+    ? c(
+        dockModelChoices.length === 1
+          ? "{count} base model is available on this machine."
+          : "{count} base models are available on this machine.",
+        { count: dockModelChoices.length },
+      )
+    : c("Filename or model ID only; paths are not accepted.");
+  const coreModelPresets = selectedBackend?.model_presets ?? [];
+  const coreModelPresetHint = matchedModelPreset
+    ? matchedModelPreset.missing_loras?.length
+      ? c(
+          "{description} Optional preset LoRA is not installed on this worker and was skipped.",
+          { description: c(matchedModelPreset.description) },
+        )
+      : c(matchedModelPreset.description)
+    : c(
+        "Quickly apply a tested resolution, sampling, and finishing preset for the selected model without changing your aspect ratio or style look.",
+      );
+
+  const paramTabDefs: ReadonlyArray<{ id: ParameterTabId; label: string; count: number }> = [
+    {
+      id: "sampling",
+      label: "Sampling & output",
+      count: activeWorkflowPreset ? 1 : 0,
+    },
+    {
+      id: "style",
+      label: "Style & character",
+      count: styleStack.length + (selectedCharacter ? 1 : 0),
+    },
+    {
+      id: "enhance",
+      label: "Enhance & negative",
+      count:
+        (values.seedvr2Enabled ? 1 : 0) +
+        (values.blendEnabled ? 1 : 0) +
+        (values.modelUpscaleEnabled ? 1 : 0) +
+        (values.tiledRedrawEnabled ? 1 : 0) +
+        (values.dlss5Enabled ? 1 : 0) +
+        (values.colorMatchEnabled ? 1 : 0) +
+        (settingsVisible("negative") && values.negativePrompt.trim() ? 1 : 0),
+    },
+  ];
+  const visibleParamTabs = paramTabDefs.filter((tab) =>
+    PARAM_TAB_GROUPS[tab.id].some((group) => settingsVisible(group)),
+  );
+  const effectiveParamTab: ParameterTabId = visibleParamTabs.some(
+    (tab) => tab.id === activeParamTab,
+  )
+    ? activeParamTab
+    : (visibleParamTabs[0]?.id ?? "sampling");
+  const allParamsExpanded = allVisibleSettingsOpen && showAllParamTabs;
+  const effectiveFeedOpen = feedEnabled && feedOpen;
 
   return (
     <div className="view create-view">
@@ -1618,18 +1727,11 @@ function CreateViewComponent({
         formRef={formRef}
         onSubmit={handleSubmit}
         inspectorOpen={inspectorOpen}
+        feedOpen={effectiveFeedOpen}
+        feedEmpty={feedEmpty}
+        promptExpanded={promptExpanded}
       >
-        <section
-          className="composer__canvas"
-          data-empty={
-            feedEnabled &&
-            feedEmpty &&
-            !activeWorkflow?.edit_mode &&
-            activeWorkflow?.canvas !== "guidance-references"
-              ? "true"
-              : undefined
-          }
-        >
+        <div className="composer__topbar">
           <RecipeBar
             state={{
               workflows: studioWorkflows,
@@ -1684,30 +1786,40 @@ function CreateViewComponent({
               onMenuBlur: recipeMenu.onBlur,
               onMenuButtonKeyDown: recipeMenu.onTriggerKeyDown,
             }}
+            trailing={
+              feedEnabled ? (
+                <button
+                  type="button"
+                  className={`button button--secondary recipe-bar__feed-toggle ${feedOpen ? "is-active" : ""}`}
+                  aria-expanded={feedOpen}
+                  aria-controls="composer-feed"
+                  aria-label={c(
+                    feedOpen
+                      ? "Hide recent creations"
+                      : "Show recent creations",
+                  )}
+                  title={c(
+                    feedOpen
+                      ? "Hide recent creations"
+                      : "Show recent creations",
+                  )}
+                  onClick={() => setFeedOpen((open) => !open)}
+                >
+                  {feedOpen ? (
+                    <PanelRightClose size={15} aria-hidden="true" />
+                  ) : (
+                    <PanelRightOpen size={15} aria-hidden="true" />
+                  )}
+                  <span>{c("Recent creations")}</span>
+                </button>
+              ) : undefined
+            }
             displayName={recipeDisplayName}
             text={c}
           />
+        </div>
 
-          <CreationFeed
-            enabled={feedEnabled}
-            acceptedJobs={acceptedJobs}
-            status={status}
-            galleryUpdate={galleryUpdate}
-            onOpenQueue={onOpenQueue}
-            onOpenGallery={onOpenGallery}
-            onRemix={onRemix}
-            onOpenChatEdit={onOpenChatEdit}
-            onSendToWorkflow={onSendToWorkflow}
-            onEmptyChange={setFeedEmpty}
-            onPickStarter={(starter) => {
-              setField("prompt", starter);
-              window.requestAnimationFrame(() => {
-                formRef.current?.querySelector<HTMLTextAreaElement>("#prompt")?.focus();
-              });
-            }}
-            onNotify={onNotify}
-          />
-
+        <section className="composer__canvas">
           <div className="composer__dock">
           {initialRemix && (
             <div className="composer__remix" role="status">
@@ -1820,10 +1932,12 @@ function CreateViewComponent({
             editReferenceMode={editReferenceMode}
             draft={draft}
             draftOnly={draftOnly}
+            expanded={promptExpanded}
             handlePromptPaste={handlePromptPaste}
             locale={locale}
             onQueueEachLineChange={onQueueEachLineChange}
             onQuickSubmit={() => formRef.current?.requestSubmit()}
+            onToggleExpanded={() => setPromptExpanded((open) => !open)}
             options={options}
             promptError={promptError}
             promptQueue={promptQueue}
@@ -1841,6 +1955,121 @@ function CreateViewComponent({
             triggerBuckets={triggerBuckets}
             values={values}
           />
+
+          <div className="composer__core-bar">
+            <div className="composer__core-models">
+              <Field
+                id="model"
+                label={c("Model")}
+                inline
+                error={displayedError("model")}
+                hint={coreModelHint}
+              >
+                {options ? (
+                  <Select
+                    id="model"
+                    compact
+                    showHintInTrigger
+                    invalid={Boolean(displayedError("model"))}
+                    describedBy={controlDescription(
+                      "model",
+                      displayedError("model"),
+                      coreModelHint,
+                    )}
+                    value={dockEffectiveModel}
+                    onChange={(value) => setField("model", value)}
+                    options={dockModelOptions}
+                  />
+                ) : (
+                  <p className="field__hint">{c("Loading checkpoints…")}</p>
+                )}
+              </Field>
+              {coreModelPresets.length > 0 && !values.editMode && (
+                <Field
+                  id="model-preset"
+                  label={c("Model preset")}
+                  inline
+                  hint={coreModelPresetHint}
+                >
+                  <Select
+                    id="model-preset"
+                    compact
+                    disabled={styleReferenceEnabled}
+                    describedBy={controlDescription(
+                      "model-preset",
+                      undefined,
+                      coreModelPresetHint,
+                    )}
+                    value={matchedModelPreset?.id ?? "__custom__"}
+                    onChange={(value) => {
+                      if (value !== "__custom__") {
+                        selectModelPreset(value);
+                      }
+                    }}
+                    options={[
+                      ...coreModelPresets.map((preset) => ({
+                        value: preset.id,
+                        label: c(preset.label),
+                        hint: preset.description
+                          ? c(preset.description)
+                          : undefined,
+                      })),
+                      ...(matchedModelPreset
+                        ? []
+                        : [{ value: "__custom__", label: c("Custom") }]),
+                    ]}
+                  />
+                </Field>
+              )}
+              {dockShowFraming && (
+                <Field
+                  id="size-preset"
+                  label={c("Framing")}
+                  groupLabel
+                  inline
+                  className="composer__core-framing"
+                  error={dimensionsError}
+                >
+                  {sizeChoices.length > 0 ? (
+                    <div
+                      id="size-preset"
+                      className="ratio-pills"
+                      role="group"
+                      aria-labelledby="size-preset-label"
+                      aria-invalid={Boolean(dimensionsError) || undefined}
+                      aria-describedby={controlDescription(
+                        "size-preset",
+                        dimensionsError,
+                      )}
+                    >
+                      {sizeChoices.map((choice) => {
+                        const active =
+                          choice.value === sizeKey(values.width, values.height);
+                        return (
+                          <button
+                            key={choice.value}
+                            type="button"
+                            className={`ratio-pill ${active ? "is-active" : ""}`}
+                            aria-pressed={active}
+                            onClick={() => selectSize(choice.value)}
+                          >
+                            {choice.icon}
+                            <span>{choice.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <p className="field__hint">
+                      {c(
+                        "No framing choices are available. The configured output size will be used.",
+                      )}
+                    </p>
+                  )}
+                </Field>
+              )}
+            </div>
+          </div>
 
           {descriptionDialog.open && (
             <ImageDescriptionPanel
@@ -1902,10 +2131,6 @@ function CreateViewComponent({
             draftOnly={draftOnly}
             inspectorOpen={inspectorOpen}
             locale={locale}
-            modelOptions={dockModelOptions}
-            modelValue={dockEffectiveModel}
-            onSelectModel={(model) => setField("model", model)}
-            onSelectSize={selectSize}
             onToggleInspector={toggleInspector}
             promptQueue={promptQueue}
             promptQueueOverLimit={promptQueueOverLimit}
@@ -1913,8 +2138,6 @@ function CreateViewComponent({
             repeatCount={repeatCount}
             setDescriptionDialog={setDescriptionDialog}
             setRepeatCount={setRepeatCount}
-            sizeOptions={dockShowFraming ? sizeChoices : []}
-            sizeValue={sizeKey(values.width, values.height)}
             structureUploadBusy={structureUploadBusy}
             styleReferenceUploadBusy={styleReferenceUploadBusy}
             submitting={submitting}
@@ -1926,25 +2149,57 @@ function CreateViewComponent({
           id="composer-inspector"
           className="composer__rail"
           aria-label={c("Generation settings")}
-          aria-hidden={!inspectorOpen || undefined}
+          aria-hidden={!inspectorOpen || promptExpanded || undefined}
         >
           <div className="inspector-heading">
-            <div>
+            <div className="inspector-heading__lead">
               <h2>{c("Parameters")}</h2>
+              {visibleParamTabs.length > 1 && (
+                <div
+                  className="inspector-tabs"
+                  role="tablist"
+                  aria-label={c("Parameter groups")}
+                >
+                  {visibleParamTabs.map((tab) => {
+                    const selected = !showAllParamTabs && effectiveParamTab === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={selected}
+                        className={`inspector-tab ${selected ? "is-active" : ""}`}
+                        onClick={() => selectParamTab(tab.id)}
+                      >
+                        <span>{c(tab.label)}</span>
+                        {tab.count > 0 && (
+                          <span className="inspector-tab__count" aria-hidden="true">
+                            {tab.count}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
             <div className="inspector-heading__actions">
               <button
                 type="button"
                 className="advanced__toggle"
-                onClick={() =>
-                  setOpenSettings(
-                    new Set(allVisibleSettingsOpen ? [] : visibleSettingsGroups),
-                  )
-                }
-                aria-expanded={allVisibleSettingsOpen}
+                onClick={() => {
+                  if (allParamsExpanded) {
+                    setShowAllParamTabs(false);
+                    setOpenSettings(new Set());
+                  } else {
+                    setShowAllParamTabs(true);
+                    setOpenSettings(new Set(visibleSettingsGroups));
+                  }
+                }}
+                aria-expanded={allParamsExpanded}
                 aria-controls="advanced-controls"
               >
-                {c(allVisibleSettingsOpen ? "Collapse all" : "Expand all")}
+                {c(allParamsExpanded ? "Collapse all" : "Expand all")}
               </button>
               <button
                 type="button"
@@ -1958,7 +2213,11 @@ function CreateViewComponent({
           </div>
           <div className="composer__rail-scroll">
             <div id="advanced-controls">
-              <StudioSettingsOrder text={c}>
+              <StudioSettingsOrder
+                text={c}
+                activeTab={effectiveParamTab}
+                showAll={showAllParamTabs}
+              >
               <SettingsSection
                 id="settings-generation"
                 title={c("Base generation")}
@@ -1978,6 +2237,7 @@ function CreateViewComponent({
                   values={values}
                   options={options}
                   allowedModels={activeWorkflow?.models}
+                  showCoreFields={false}
                   styleReferenceEnabled={styleReferenceEnabled}
                   structureControlEnabled={Boolean(activeStructureReference)}
                   matchedModelPreset={matchedModelPreset}
@@ -1989,38 +2249,6 @@ function CreateViewComponent({
                   }}
                   onBlur={touch}
                   errorFor={displayedError}
-                  framing={
-                    values.editMode && values.editUseSourceSize ? undefined : (
-                    <Field
-                      id="size-preset"
-                      label={c("Framing")}
-                      inline
-                      error={dimensionsError}
-                    >
-                      {sizeChoices.length > 0 ? (
-                        <Select
-                          id="size-preset"
-                          compact
-                          describedBy={controlDescription(
-                            "size-preset",
-                            dimensionsError,
-                          )}
-                          value={sizeKey(values.width, values.height)}
-                          onChange={selectSize}
-                          options={sizeChoices}
-                          placeholder={c("Choose framing")}
-                          invalid={Boolean(dimensionsError)}
-                        />
-                      ) : (
-                        <p className="field__hint">
-                          {c(
-                            "No framing choices are available. The configured output size will be used.",
-                          )}
-                        </p>
-                      )}
-                    </Field>
-                    )
-                  }
                   text={c}
                 />
               </SettingsSection>
@@ -2157,6 +2385,37 @@ function CreateViewComponent({
             </div>
           </div>
         </aside>
+
+        {feedEnabled && (
+          <aside
+            id="composer-feed"
+            className="composer__feed"
+            aria-label={c("Recent creations")}
+            aria-hidden={!feedOpen || undefined}
+          >
+            <CreationFeed
+              enabled={feedEnabled}
+              acceptedJobs={acceptedJobs}
+              status={status}
+              galleryUpdate={galleryUpdate}
+              onOpenQueue={onOpenQueue}
+              onOpenGallery={onOpenGallery}
+              onRemix={onRemix}
+              onOpenChatEdit={onOpenChatEdit}
+              onSendToWorkflow={onSendToWorkflow}
+              onEmptyChange={setFeedEmpty}
+              onPickStarter={(starter) => {
+                setField("prompt", starter);
+                window.requestAnimationFrame(() => {
+                  formRef.current
+                    ?.querySelector<HTMLTextAreaElement>("#prompt")
+                    ?.focus();
+                });
+              }}
+              onNotify={onNotify}
+            />
+          </aside>
+        )}
       </StudioWorkbench>
       {inspectorOpen && (
         <div

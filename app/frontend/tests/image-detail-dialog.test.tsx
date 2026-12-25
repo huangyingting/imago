@@ -97,25 +97,25 @@ describe("Image detail dialog", () => {
       compactHeader?.querySelector(".image-detail__path"),
     ).toBeNull();
     expect(
-      compactHeader?.querySelector('[aria-label="Close image detail"]'),
+      compactHeader?.querySelector('[aria-label="Hide details"]'),
     ).not.toBeNull();
     expect(
-      compactHeader?.querySelector(".image-detail__tools"),
-    ).not.toBeNull();
-    expect(
-      overlay().querySelector(".image-detail__controls")
-        ?.querySelector(".image-detail__tools"),
-    ).toBeNull();
-    expect(
-      overlay().querySelector(".image-detail__controls")
+      overlay().querySelector(".image-detail__stage-hud")
         ?.querySelector('[aria-label="Close image detail"]'),
-    ).toBeNull();
+    ).not.toBeNull();
+    expect(overlay().querySelector(".image-detail__controls")).toBeNull();
     const facts = [...imageInformation!.querySelectorAll("dt")].map(
       (term) => term.textContent,
     );
     expect(facts).toContain("File size");
     expect(facts).toContain("Modified");
     expect(facts).not.toContain("Stage");
+    await harness.act(async () => {
+      overlay()
+        .querySelector<HTMLButtonElement>(".image-detail__info-toggle")
+        ?.click();
+      await Promise.resolve();
+    });
     await harness.act(async () => {
       overlay()
         .querySelector<HTMLButtonElement>(".image-detail__path")
@@ -234,9 +234,6 @@ describe("Image detail dialog", () => {
     expect(
       overlay().querySelector('[aria-label="Prompt source"]'),
     ).toBeNull();
-    expect(
-      overlay().querySelectorAll('[aria-label="Describe this image"]'),
-    ).toHaveLength(1);
     const promptPanel = overlay().querySelector<HTMLElement>(
       ".prompt-panel",
     );
@@ -261,7 +258,7 @@ describe("Image detail dialog", () => {
     ).toHaveLength(3);
     expect(generationInfo?.closest(".image-information")).toBe(informationPanel);
     expect(informationPanel?.classList).toContain("is-open");
-    expect(promptPanel?.classList).not.toContain("is-open");
+    expect(promptPanel?.classList).toContain("is-open");
     expect(rawPanel?.classList).not.toContain("is-open");
     expect(
       promptPanel!.compareDocumentPosition(rawPanel!) &
@@ -282,17 +279,9 @@ describe("Image detail dialog", () => {
       await Promise.resolve();
     });
     expect(rawPanel?.classList).toContain("is-open");
-    expect(informationPanel?.classList).not.toContain("is-open");
-    expect(promptPanel?.classList).not.toContain("is-open");
-
-    await harness.act(async () => {
-      promptPanel
-        ?.querySelector<HTMLButtonElement>(".prompt-panel__head")
-        ?.click();
-      await Promise.resolve();
-    });
+    expect(informationPanel?.classList).toContain("is-open");
     expect(promptPanel?.classList).toContain("is-open");
-    expect(rawPanel?.classList).not.toContain("is-open");
+
     await harness.act(async () => {
       copyButton?.click();
       await Promise.resolve();
@@ -304,10 +293,17 @@ describe("Image detail dialog", () => {
         ?.querySelector<HTMLButtonElement>(".prompt-panel__head")
         ?.click();
     });
+    expect(promptPanel?.classList).not.toContain("is-open");
 
     await harness.act(async () => {
       overlay()
-        .querySelector<HTMLButtonElement>('[aria-label="Describe this image"]')
+        .querySelector<HTMLButtonElement>('[aria-label="More actions"]')
+        ?.click();
+      await Promise.resolve();
+    });
+    await harness.act(async () => {
+      [...overlay().querySelectorAll<HTMLButtonElement>(".image-detail__more-item")]
+        .find((button) => button.textContent?.includes("Describe this image"))
         ?.click();
       await Promise.resolve();
     });
@@ -315,6 +311,9 @@ describe("Image detail dialog", () => {
       await Promise.resolve();
     });
 
+    expect(
+      overlay().querySelector<HTMLElement>(".image-detail")?.dataset.infoOpen,
+    ).toBe("true");
     expect(promptPanel?.classList).toContain("is-open");
     expect(
       overlay().querySelector<HTMLTextAreaElement>(
@@ -354,7 +353,13 @@ describe("Image detail dialog", () => {
     await harness.act(async () => {
       await Promise.resolve();
       overlay()
-        .querySelector<HTMLButtonElement>('[aria-label="Describe this image"]')
+        .querySelector<HTMLButtonElement>('[aria-label="More actions"]')
+        ?.click();
+      await Promise.resolve();
+    });
+    await harness.act(async () => {
+      [...overlay().querySelectorAll<HTMLButtonElement>(".image-detail__more-item")]
+        .find((button) => button.textContent?.includes("Describe this image"))
         ?.click();
       await Promise.resolve();
       await Promise.resolve();
@@ -542,10 +547,7 @@ describe("Image detail dialog", () => {
     expect(confirmation?.getAttribute("role")).toBe("dialog");
     expect(confirmation?.getAttribute("aria-modal")).toBe("true");
     expect(document.activeElement?.textContent?.trim()).toBe("Cancel");
-    expect(
-      overlay().querySelector(".image-detail__controls")
-        ?.closest(".image-detail__scroll"),
-    ).toBeNull();
+    expect(overlay().querySelector(".image-detail__controls")).toBeNull();
     expect(
       overlay().querySelector(".image-delete-dialog .button--danger"),
     ).not.toBeNull();
@@ -673,7 +675,13 @@ describe("Image detail dialog", () => {
 
     await harness.act(async () => {
       overlay()
-        .querySelector<HTMLButtonElement>('[aria-label="Remove background"]')
+        .querySelector<HTMLButtonElement>('[aria-label="More actions"]')
+        ?.click();
+      await Promise.resolve();
+    });
+    await harness.act(async () => {
+      [...overlay().querySelectorAll<HTMLButtonElement>(".image-detail__more-item")]
+        .find((button) => button.textContent?.includes("Remove background"))
         ?.click();
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
@@ -690,14 +698,15 @@ describe("Image detail dialog", () => {
     harness.unmount();
   });
 
-  it("toggles the info drawer via the I shortcut and exposes floating stage navigation, download, and favorite", async () => {
+  it("starts full-bleed by default, toggles the glass info drawer via I, and closes the drawer before the viewer on Escape", async () => {
+    const onClose = vi.fn();
     const previous = vi.fn();
     const next = vi.fn();
     const toggleFavorite = vi.fn();
     const harness = render(
       <ImageDetailDrawer
         image={record}
-        onClose={() => {}}
+        onClose={onClose}
         onDeleted={() => {}}
         onToggleFavorite={toggleFavorite}
         onNotify={() => {}}
@@ -713,9 +722,8 @@ describe("Image detail dialog", () => {
 
     const dialog = overlay().querySelector<HTMLElement>(".image-detail");
     const aside = overlay().querySelector<HTMLElement>(".image-detail__drawer");
-    expect(dialog?.dataset.infoOpen).toBe("true");
-    expect(aside?.getAttribute("aria-hidden")).toBeNull();
-    // Floating stage edge arrows and direct original download are available in split mode too
+    expect(dialog?.dataset.infoOpen).toBe("false");
+    expect(aside?.getAttribute("aria-hidden")).toBe("true");
     expect(overlay().querySelector(".image-detail__stage-nav--prev")).not.toBeNull();
     expect(overlay().querySelector(".image-detail__stage-counter")?.textContent).toBe("2 / 5");
     const downloadLink = overlay().querySelector<HTMLAnchorElement>(
@@ -724,14 +732,23 @@ describe("Image detail dialog", () => {
     expect(downloadLink?.getAttribute("href")).toBe(record.urls.image);
     expect(downloadLink?.getAttribute("download")).toBe("abc123.png");
 
-    // Pressing 'i' enters full-bleed immersion mode and hides drawer accessibly
+    // Pressing 'i' opens the floating glass info drawer without squeezing the photo
     await harness.act(() => {
       document.dispatchEvent(
         new KeyboardEvent("keydown", { key: "i", bubbles: true }),
       );
     });
+    expect(dialog?.dataset.infoOpen).toBe("true");
+    expect(aside?.getAttribute("aria-hidden")).toBeNull();
+
+    // First Escape closes the info drawer while keeping the viewer open
+    await harness.act(() => {
+      document.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      );
+    });
     expect(dialog?.dataset.infoOpen).toBe("false");
-    expect(aside?.getAttribute("aria-hidden")).toBe("true");
+    expect(onClose).not.toHaveBeenCalled();
 
     const prevBtn = overlay().querySelector<HTMLButtonElement>(
       ".image-detail__stage-nav--prev",
@@ -754,21 +771,28 @@ describe("Image detail dialog", () => {
     });
     expect(toggleFavorite).toHaveBeenCalledWith(record);
 
-    // Pressing 'i' again restores the info drawer
+    // Clicking the stage HUD toggle button opens and closes the info overlay
     await harness.act(() => {
-      document.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "i", bubbles: true }),
-      );
+      overlay()
+        .querySelector<HTMLButtonElement>(".image-detail__info-toggle")
+        ?.click();
     });
     expect(dialog?.dataset.infoOpen).toBe("true");
 
-    // Clicking the stage HUD toggle button also enters immersion mode
     await harness.act(() => {
       overlay()
         .querySelector<HTMLButtonElement>(".image-detail__info-toggle")
         ?.click();
     });
     expect(dialog?.dataset.infoOpen).toBe("false");
+
+    // Escape closes the viewer once the info overlay is closed
+    await harness.act(() => {
+      document.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      );
+    });
+    expect(onClose).toHaveBeenCalledOnce();
     harness.unmount();
   });
 
@@ -854,7 +878,7 @@ describe("Image detail dialog", () => {
     });
     expect(selectImage).toHaveBeenCalledWith(second);
 
-    // Pressing 't' hides the filmstrip; pressing 't' again restores it
+    // Pressing 't' hides the filmstrip; pressing 'g' restores it
     await harness.act(() => {
       document.dispatchEvent(
         new KeyboardEvent("keydown", { key: "t", bubbles: true }),
@@ -864,7 +888,7 @@ describe("Image detail dialog", () => {
 
     await harness.act(() => {
       document.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "t", bubbles: true }),
+        new KeyboardEvent("keydown", { key: "g", bubbles: true }),
       );
     });
     expect(overlay().querySelector(".lightbox-filmstrip")).not.toBeNull();

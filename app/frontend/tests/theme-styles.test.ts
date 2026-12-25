@@ -33,7 +33,9 @@ describe("shared theme styles", () => {
   });
 
   it("uses the workbench layout without overriding the shared visual tokens", () => {
-    expect(styles).toMatch(/\.composer\[data-workbench="true"\]\s*\{[^}]*grid-template-areas:\s*"canvas inspector"/s);
+    expect(styles).toMatch(
+      /\.composer\[data-workbench="true"\]\s*\{[^}]*grid-template-areas:\s*"topbar topbar"\s*"canvas feed"\s*"inspector feed"/s,
+    );
     expect(styles).not.toContain('"program"');
     expect(styles).not.toContain("--studio-light-paper:");
     expect(styles).not.toContain("--studio-dark-paper:");
@@ -57,7 +59,7 @@ describe("shared theme styles", () => {
       /\.image-detail__stage\s*\{[^}]*animation:\s*browser-media-in/s,
     );
     expect(styles).toMatch(
-      /\.image-detail__drawer\s*\{[^}]*animation:\s*browser-panel-in/s,
+      /\.image-detail__drawer\s*\{[^}]*transition:[^}]*transform\s+var\(--dur-med\)/s,
     );
     expect(styles).toMatch(
       /\.comparison-image-viewer\s*>\s*section\s*\{[^}]*animation:\s*browser-media-in/s,
@@ -299,7 +301,7 @@ describe("shared theme styles", () => {
       /\.composer\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+var\(--side-panel-width\)/s,
     );
     expect(styles).toMatch(
-      /\.image-detail\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+var\(--side-panel-width\)/s,
+      /\.image-detail__drawer\s*\{[^}]*width:\s*min\(var\(--side-panel-width\),\s*calc\(100vw - 24px\)\)/s,
     );
     expect(styles).toMatch(
       /\.comparison__workspace\[data-sidebar-open\]\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+var\(--side-panel-width\)/s,
@@ -345,12 +347,18 @@ describe("shared theme styles", () => {
     );
   });
 
-  it("gives each Gallery detail section its own scroll area", () => {
+  it("renders Gallery detail drawer as a floating glass overlay with scrollable sections", () => {
     expect(styles).toMatch(
-      /\.image-detail__scroll\s*\{[^}]*display:\s*flex;[^}]*overflow:\s*hidden/s,
+      /\.image-detail\s*\{[^}]*display:\s*block;[^}]*width:\s*100vw;[^}]*height:\s*100dvh/s,
     );
     expect(styles).toMatch(
-      /\.image-detail__section\.is-open\s*\{[^}]*display:\s*grid;[^}]*grid-template-rows:\s*auto minmax\(0,\s*1fr\);[^}]*flex:\s*1 1 0/s,
+      /\.image-detail__drawer\s*\{[^}]*position:\s*absolute;[^}]*backdrop-filter:\s*blur\(/s,
+    );
+    expect(styles).toMatch(
+      /\.image-detail__scroll\s*\{[^}]*display:\s*flex;[^}]*overflow-y:\s*auto/s,
+    );
+    expect(styles).toMatch(
+      /\.image-detail__section\.is-open\s*\{[^}]*display:\s*grid;[^}]*grid-template-rows:\s*auto auto/s,
     );
     expect(styles).toMatch(
       /\.image-detail__section-content\s*\{[^}]*min-height:\s*0;[^}]*overflow:\s*auto;[^}]*overscroll-behavior:\s*contain;[^}]*scrollbar-gutter:\s*stable/s,
@@ -366,7 +374,7 @@ describe("shared theme styles", () => {
     );
     expect(styles).not.toContain(".image-detail__stage-info");
     expect(styles).toMatch(
-      /@media \(max-width: 820px\),[\s\S]*\.image-detail\s*\{[^}]*grid-template-areas:\s*"stage"[\s\S]*\.image-detail__drawer\s*\{[^}]*position:\s*absolute[\s\S]*\.image-detail__scroll\s*\{[^}]*display:\s*flex;[^}]*overflow-y:\s*auto[\s\S]*\.image-detail__section\.is-open\s*\{[^}]*flex:\s*0 0 auto/s,
+      /@media \(max-width: 820px\),[\s\S]*\.image-detail__drawer\s*\{[^}]*position:\s*absolute;[^}]*inset:\s*auto 0 0 0;[^}]*width:\s*100%/s,
     );
   });
 

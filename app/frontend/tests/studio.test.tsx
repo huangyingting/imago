@@ -1710,19 +1710,27 @@ describe("queue drawer", () => {
     try {
       const harness = await mount();
 
-      // Empty Studio Hero activates even when default workflow has canvas: "prompt"
-      const canvas = harness.container.querySelector<HTMLElement>(
-        ".composer__canvas",
+      const workbench = () =>
+        harness.container.querySelector<HTMLElement>(".composer");
+
+      // Empty feed narrows the right column cleanly via data-feed-empty,
+      // and the topbar toggle can collapse/restore the feed column.
+      expect(workbench()?.dataset.feedEmpty).toBe("true");
+      expect(workbench()?.dataset.feedOpen).toBe("true");
+      const feedToggle = harness.container.querySelector<HTMLButtonElement>(
+        ".recipe-bar__feed-toggle",
       );
-      expect(canvas?.dataset.empty).toBe("true");
+      expect(feedToggle).not.toBeNull();
+      await harness.act(() => feedToggle?.click());
+      expect(workbench()?.dataset.feedOpen).toBe("false");
+      await harness.act(() => feedToggle?.click());
+      expect(workbench()?.dataset.feedOpen).toBe("true");
 
       // Open Studio Inspector drawer
       const settingsToggle = harness.container.querySelector<HTMLButtonElement>(
         "#inspector-toggle",
       );
       expect(settingsToggle).not.toBeNull();
-      const workbench = () =>
-        harness.container.querySelector<HTMLElement>(".composer");
 
       await harness.act(() => settingsToggle?.click());
       expect(workbench()?.dataset.inspectorOpen).toBe("true");
