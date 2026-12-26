@@ -1,19 +1,4 @@
 import {
-  CircleAlert,
-  Download,
-  Ellipsis,
-  GitCompareArrows,
-  LayoutTemplate,
-  LoaderCircle,
-  PanelRightClose,
-  PanelRightOpen,
-  Pencil,
-  Play,
-  RotateCcw,
-  SlidersHorizontal,
-  Trash2,
-} from "lucide-react";
-import {
   memo,
   useCallback,
   useEffect,
@@ -22,37 +7,36 @@ import {
   useState,
 } from "react";
 
-import { Tooltip } from "../components/Tooltip";
-
+import { ComparisonResultsBody } from "../features/compare/components/ComparisonResultsBody";
+import { ComparisonRunDialogs } from "../features/compare/components/ComparisonRunDialogs";
+import { ComparisonSidebar } from "../features/compare/components/ComparisonSidebar";
+import { ComparisonToolbar } from "../features/compare/components/ComparisonToolbar";
 import { FullscreenResult } from "../features/compare/components/FullscreenResult";
-
-import { ResultGrid } from "../features/compare/components/ResultGrid";
-import { ReviewPanel } from "../features/compare/components/ReviewPanel";
-import { ReviewSummaryLine } from "../features/compare/components/ReviewSummaryLine";
 import {
+  type ComparisonFocus,
   type ComparisonLoraDraft,
   PREVIEW_DELAY_MS,
   type SelectedComparisonResult,
   comparisonSearchText,
-  comparisonWarningMessage,
   configurationLabel,
-  differenceVariableLabel,
   emptyReview,
   loraTargets,
-  protocolLabel,
   readStoredComparisonId,
   requiredConcepts,
   runConfigurations,
-  stateLabel,
-  visibleComparisonWarnings,
 } from "../features/compare/domain";
+import { useApplyRunSettings } from "../features/compare/hooks/useApplyRunSettings";
+import { useComparisonConfigurations } from "../features/compare/hooks/useComparisonConfigurations";
+import { useComparisonDraft } from "../features/compare/hooks/useComparisonDraft";
+import { useComparisonNavigation } from "../features/compare/hooks/useComparisonNavigation";
+import { useComparisonPlanner } from "../features/compare/hooks/useComparisonPlanner";
+import { useComparisonRunActions } from "../features/compare/hooks/useComparisonRunActions";
 import { useDismissiblePopover } from "../hooks/useDismissiblePopover";
 import type { NotificationInput } from "../hooks/useNotifications";
 import { useSidePanel } from "../hooks/useSidePanel";
 import { useI18n } from "../i18n";
 import { api, errorMessage } from "../lib/api";
 import { fileName } from "../lib/format";
-
 import type {
   ComparisonExportFormat,
   ComparisonOptions,
@@ -62,20 +46,6 @@ import type {
   ComparisonRun,
   ComparisonRunSummary,
 } from "../types/api";
-import { useComparisonRunActions } from "../features/compare/hooks/useComparisonRunActions";
-import { useApplyRunSettings } from "../features/compare/hooks/useApplyRunSettings";
-import { useComparisonConfigurations } from "../features/compare/hooks/useComparisonConfigurations";
-import { useComparisonPlanner } from "../features/compare/hooks/useComparisonPlanner";
-import { useComparisonDraft } from "../features/compare/hooks/useComparisonDraft";
-import { useComparisonNavigation } from "../features/compare/hooks/useComparisonNavigation";
-
-import type { ComparisonFocus } from "../features/compare/domain";
-import { SweepPlanner } from "../features/compare/components/SweepPlanner";
-import { SuitePlanner } from "../features/compare/components/SuitePlanner";
-import { ComparisonRunDialogs } from "../features/compare/components/ComparisonRunDialogs";
-import { ComparisonPreviewPanel } from "../features/compare/components/ComparisonPreviewPanel";
-import { ComparisonHistory } from "../features/compare/components/ComparisonHistory";
-import { ComparisonAdvancedSettings } from "../features/compare/components/ComparisonAdvancedSettings";
 
 export type { ComparisonFocus };
 
@@ -172,7 +142,6 @@ function CompareViewComponent({
     setAdditionalConfigurations,
     setBaseLoras,
     setIncludeTargetConfiguration,
-    setSensitiveOptIn,
     setStrictAttribution,
     setSweepEnd,
     setSweepMode,
@@ -609,186 +578,6 @@ function CompareViewComponent({
         .join(` ${t("versus")} `)
       : `${fileName(displayedRun.sweep?.lora_id ?? "")} · ${t("Strength sweep")}`
     : null;
-  const resultsToolbar = (
-    <header className="comparison__toolbar">
-      <div className="comparison__toolbar-leading">
-        <div className="comparison__current">
-          <strong>
-            {runLoading
-              ? t("Loading comparisons…")
-              : (displayedRun?.name ?? t("Compare"))}
-          </strong>
-          {displayedRun && (
-            <div
-              className="comparison__toolbar-summary"
-              aria-label={t("Comparison summary")}
-            >
-              {displayedTarget && (
-                <span className="comparison__toolbar-target">
-                  {displayedTarget}
-                </span>
-              )}
-              <span>
-                {protocolLabel(displayedRun.protocol, options?.protocols ?? [], locale, t)}
-              </span>
-              <span>
-                {displayedRun.cases.length} {t("scenarios")}
-              </span>
-              <span>
-                {displayedRun.width} × {displayedRun.height}
-              </span>
-              <span>{displayedRun.steps} {t("steps")}</span>
-              <span data-state={displayedRun.progress.state}>
-                {displayedRun.progress.completed}/{displayedRun.progress.total}
-                {" · "}
-                {stateLabel(displayedRun.progress.state, t)}
-              </span>
-              <ReviewSummaryLine
-                summary={displayedRun.review_summary}
-                compact
-              />
-            </div>
-          )}
-        </div>
-      </div>
-      <div className="comparison__toolbar-actions">
-        {displayedRun && (
-          <Tooltip label={t("Review")} placement="bottom">
-            <button
-              type="button"
-              role="switch"
-              className={`icon-button comparison-review-switch${
-                reviewOpen ? " is-active" : ""
-              }`}
-              aria-label={t("Review")}
-              aria-checked={reviewOpen}
-              aria-controls="comparison-review-panel"
-              disabled={reviewSaving}
-              onClick={() => setReviewOpen((current) => !current)}
-            >
-              <Pencil size={17} aria-hidden="true" />
-            </button>
-          </Tooltip>
-        )}
-        {displayedRun && (
-          <div
-            className="comparison-run-menu"
-            ref={runMenuRef}
-            onBlur={runMenu.onBlur}
-          >
-            <Tooltip label={t("Manage comparison")} placement="bottom">
-              <button
-                type="button"
-                className="icon-button"
-                ref={runMenuButtonRef}
-                aria-label={t("Manage comparison")}
-                aria-expanded={runMenuOpen}
-                aria-haspopup="menu"
-                aria-controls="comparison-run-menu"
-                onClick={() => setRunMenuOpen((current) => !current)}
-                onKeyDown={runMenu.onTriggerKeyDown}
-              >
-                <Ellipsis size={17} aria-hidden="true" />
-              </button>
-            </Tooltip>
-            {runMenuOpen && (
-              <div
-                className="comparison-run-menu__popover"
-                id="comparison-run-menu"
-                role="menu"
-              >
-                {(["json", "markdown"] as ComparisonExportFormat[]).map(
-                  (format) => (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      disabled={exporting !== null}
-                      aria-busy={exporting === format}
-                      onClick={() => {
-                        setRunMenuOpen(false);
-                        void downloadExport(format);
-                      }}
-                      key={format}
-                    >
-                      {exporting === format ? (
-                        <LoaderCircle
-                          className="spin"
-                          size={15}
-                          aria-hidden="true"
-                        />
-                      ) : (
-                        <Download size={15} aria-hidden="true" />
-                      )}
-                      {format === "json"
-                        ? t("Download JSON")
-                        : t("Download Markdown")}
-                    </button>
-                  ),
-                )}
-                <button type="button" role="menuitem" onClick={openRenameRun}>
-                  <Pencil size={15} aria-hidden="true" />
-                  {t("Rename comparison")}
-                </button>
-                <button type="button" role="menuitem" onClick={useRunSettings}>
-                  <RotateCcw size={15} aria-hidden="true" />
-                  {t("Use settings for new comparison")}
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="is-danger"
-                  disabled={
-                    displayedRun.progress.state === "queued"
-                    || displayedRun.progress.state === "running"
-                  }
-                  onClick={() => {
-                    setRunActionError(null);
-                    setRunMenuOpen(false);
-                    setRunAction("delete");
-                  }}
-                >
-                  <Trash2 size={15} aria-hidden="true" />
-                  {displayedRun.progress.state === "queued"
-                    || displayedRun.progress.state === "running"
-                    ? t("Delete after completion")
-                    : t("Delete comparison")}
-                </button>
-              </div>
-            )}
-          </div>
-        )}
-        <Tooltip
-          label={
-            sidebarOpen
-              ? t("Close comparison sidebar")
-              : t("Open comparison sidebar")
-          }
-          placement="left"
-        >
-          <button
-            type="button"
-            className="icon-button"
-            ref={sidebarToggleRef}
-            aria-label={
-              sidebarOpen
-                ? t("Close comparison sidebar")
-                : t("Open comparison sidebar")
-            }
-            aria-expanded={sidebarOpen}
-            aria-controls="comparison-sidebar"
-            onClick={sidebar.toggle}
-          >
-            {sidebarOpen ? (
-              <PanelRightClose size={17} aria-hidden="true" />
-            ) : (
-              <PanelRightOpen size={17} aria-hidden="true" />
-            )}
-          </button>
-        </Tooltip>
-      </div>
-    </header>
-  );
-
   return (
     <div className="comparison">
       <h1 className="sr-only">{t("Compare")}</h1>
@@ -796,346 +585,126 @@ function CompareViewComponent({
         className="comparison__workspace"
         data-sidebar-open={sidebarOpen || undefined}
       >
-      {sidebarOpen && (
-        <aside
-          className="comparison-sidebar"
-          id="comparison-sidebar"
-          data-scroll-region="sidebar"
-          aria-label={t("Comparison controls")}
-          onKeyDown={handleSidebarKeyDown}
-        >
-          <header className="comparison-sidebar__head">
-            <div
-              className="comparison-sidebar__tabs"
-              role="tablist"
-              aria-label={t("Comparison controls")}
-            >
-              <button
-                type="button"
-                id="comparison-tab-new"
-                role="tab"
-                aria-selected={sidebarTab === "new"}
-                aria-controls="comparison-panel-new"
-                tabIndex={sidebarTab === "new" ? 0 : -1}
-                className={sidebarTab === "new" ? "is-active" : ""}
-                onClick={() => setSidebarTab("new")}
-                onKeyDown={handleSidebarTabKeyDown}
-              >
-                {t("New comparison")}
-              </button>
-              <button
-                type="button"
-                id="comparison-tab-recent"
-                role="tab"
-                aria-selected={sidebarTab === "recent"}
-                aria-controls="comparison-panel-recent"
-                tabIndex={sidebarTab === "recent" ? 0 : -1}
-                className={sidebarTab === "recent" ? "is-active" : ""}
-                onClick={() => setSidebarTab("recent")}
-                onKeyDown={handleSidebarTabKeyDown}
-              >
-                {t("Comparison history")}
-                {runs.length ? <span>{runs.length}</span> : null}
-              </button>
-            </div>
-            <button
-              type="button"
-              className="icon-button comparison-sidebar__close"
-              aria-label={t("Close comparison sidebar")}
-              aria-expanded="true"
-              aria-controls="comparison-sidebar"
-              onClick={() => closeSidebar(true)}
-            >
-              <PanelRightClose size={17} aria-hidden="true" />
-            </button>
-          </header>
-          {sidebarTab === "new" ? (
-        <section
-          id="comparison-panel-new"
-          className="comparison-planner"
-          data-scroll-region="sidebar-panel"
-          role="tabpanel"
-          aria-labelledby="comparison-tab-new"
-        >
-          <div className="comparison-planner__body">
-            <div
-              className="comparison-workflow-picker"
-              role="group"
-              aria-label={t("Comparison workflow")}
-            >
-              <button
-                type="button"
-                className={kind === "suite" ? "is-active" : ""}
-                aria-pressed={kind === "suite"}
-                onClick={() => selectKind("suite")}
-              >
-                <LayoutTemplate size={17} aria-hidden="true" />
-                <span>
-                  <strong>{t("Template matrix")}</strong>
-                  <small>{t("Compare one to N complete configurations")}</small>
-                </span>
-              </button>
-              <button
-                type="button"
-                className={kind === "sweep" ? "is-active" : ""}
-                aria-pressed={kind === "sweep"}
-                onClick={() => selectKind("sweep")}
-              >
-                <SlidersHorizontal size={17} aria-hidden="true" />
-                <span>
-                  <strong>{t("Strength sweep")}</strong>
-                  <small>{t("Find a LoRA's useful range")}</small>
-                </span>
-              </button>
-            </div>
+        {sidebarOpen && (
+          <ComparisonSidebar
+            planner={planner}
+            sidebarTab={sidebarTab}
+            setSidebarTab={setSidebarTab}
+            closeSidebar={closeSidebar}
+            handleSidebarKeyDown={handleSidebarKeyDown}
+            handleSidebarTabKeyDown={handleSidebarTabKeyDown}
+            selectKind={selectKind}
+            addSuiteConfiguration={addSuiteConfiguration}
+            configurationsDiffer={configurationsDiffer}
+            copyBaseLoras={copyBaseLoras}
+            estimatedRenderCount={estimatedRenderCount}
+            maxConfigurations={maxConfigurations}
+            maxSuiteSeedBatches={maxSuiteSeedBatches}
+            options={options}
+            removeLastSuiteConfiguration={removeLastSuiteConfiguration}
+            removeTargetConfiguration={removeTargetConfiguration}
+            selectBaseModel={selectBaseModel}
+            selectedTemplate={selectedTemplate}
+            suiteConfigurationCount={suiteConfigurationCount}
+            supportedProtocols={supportedProtocols}
+            updateAdditionalConfiguration={updateAdditionalConfiguration}
+            sweepPromptOptions={sweepPromptOptions}
+            sweepRequiredConcepts={sweepRequiredConcepts}
+            sweepScenario={sweepScenario}
+            sweepStrengths={sweepStrengths}
+            sweepTarget={sweepTarget}
+            withinRenderBudget={withinRenderBudget}
+            sensitiveRequired={sensitiveRequired}
+            additionalConfigurationTargets={additionalConfigurationTargets}
+            preview={preview}
+            previewError={previewError}
+            previewing={previewing}
+            selectedBaseTargets={selectedBaseTargets}
+            selectedTargetConfigurationTargets={
+              selectedTargetConfigurationTargets
+            }
+            stackStrengthsValid={stackStrengthsValid}
+            canSubmit={canSubmit}
+            submitting={submitting}
+            onSubmit={() => void submit()}
+            filteredRuns={filteredRuns}
+            historyQuery={historyQuery}
+            setHistoryQuery={setHistoryQuery}
+            refreshIndex={refreshIndex}
+            refreshing={refreshing}
+            runs={runs}
+            selectRun={selectRun}
+            selectedRunId={selectedRunId}
+          />
+        )}
 
-            {kind === "suite" ? (
-              <SuitePlanner
-                planner={planner}
-                addSuiteConfiguration={addSuiteConfiguration}
-                configurationsDiffer={configurationsDiffer}
-                copyBaseLoras={copyBaseLoras}
-                estimatedRenderCount={estimatedRenderCount}
-                locale={locale}
-                maxConfigurations={maxConfigurations}
-                maxSuiteSeedBatches={maxSuiteSeedBatches}
-                options={options}
-                removeLastSuiteConfiguration={removeLastSuiteConfiguration}
-                removeTargetConfiguration={removeTargetConfiguration}
-                selectBaseModel={selectBaseModel}
-                selectedTemplate={selectedTemplate}
-                suiteConfigurationCount={suiteConfigurationCount}
-                supportedProtocols={supportedProtocols}
-                t={t}
-                updateAdditionalConfiguration={updateAdditionalConfiguration}
-              />
-            ) : (
-              <SweepPlanner
-                planner={planner}
-                estimatedRenderCount={estimatedRenderCount}
-                locale={locale}
-                options={options}
-                selectBaseModel={selectBaseModel}
-                sweepPromptOptions={sweepPromptOptions}
-                sweepRequiredConcepts={sweepRequiredConcepts}
-                sweepScenario={sweepScenario}
-                sweepStrengths={sweepStrengths}
-                sweepTarget={sweepTarget}
-                t={t}
-              />
-            )}
-
-            {!withinRenderBudget && (
-              <p className="comparison-inline-notice" role="alert">
-                <CircleAlert size={14} aria-hidden="true" />
-                {t("This plan exceeds the {max}-render budget.", {
-                  max: options?.limits.max_renders ?? 0,
-                })}
-              </p>
-            )}
-
-            {sensitiveRequired && (
-              <label className="comparison-consent">
-                <input
-                  type="checkbox"
-                  checked={sensitiveOptIn}
-                  onChange={(event) =>
-                    setSensitiveOptIn(event.target.checked)
-                  }
-                />
-                <span>
-                  <strong>{t("Adult-content confirmation required")}</strong>
-                  <small>
-                    {t(
-                      "I confirm that every depicted person is an adult and consent to queue this evaluation.",
-                    )}
-                  </small>
-                </span>
-              </label>
-            )}
-
-            <ComparisonPreviewPanel
-              planner={planner}
-              protocols={options?.protocols ?? []}
-              additionalConfigurationTargets={additionalConfigurationTargets}
-              locale={locale}
-              preview={preview}
-              previewError={previewError}
-              previewing={previewing}
-              selectedBaseTargets={selectedBaseTargets}
-              selectedTargetConfigurationTargets={selectedTargetConfigurationTargets}
-              stackStrengthsValid={stackStrengthsValid}
-              t={t}
-            />
-
-            <ComparisonAdvancedSettings
-              planner={planner}
-              locale={locale}
-              options={options}
-              t={t}
-            />
-          </div>
-
-          <footer className="comparison-planner__footer">
-            <p>
-              {t(
-                kind === "sweep"
-                  ? "Only swept LoRA strength changes within each matched batch."
-                  : "Same effective prompt and settings within every configuration group.",
-              )}
-            </p>
-            <button
-              type="button"
-              className="button button--primary"
-              disabled={!canSubmit || submitting}
-              aria-busy={submitting}
-              onClick={() => void submit()}
-            >
-              {submitting ? (
-                <LoaderCircle className="spin" size={16} aria-hidden="true" />
-              ) : (
-                <Play size={16} aria-hidden="true" />
-              )}
-              {t("Queue comparison")}
-            </button>
-          </footer>
-        </section>
-          ) : (
-        <ComparisonHistory
-          closeSidebar={closeSidebar}
-          filteredRuns={filteredRuns}
-          historyQuery={historyQuery}
-          locale={locale}
-          protocols={options?.protocols ?? []}
-          refreshIndex={refreshIndex}
-          refreshing={refreshing}
-          runs={runs}
-          selectRun={selectRun}
-          selectedRunId={selectedRunId}
-          setHistoryQuery={setHistoryQuery}
+        <ComparisonRunDialogs
+          deleteRun={deleteRun}
+          deleteRunKeepRef={deleteRunKeepRef}
+          displayedRun={displayedRun}
+          renameRun={renameRun}
+          runAction={runAction}
+          runActionError={runActionError}
+          runBusy={runBusy}
+          runName={runName}
+          runNameRef={runNameRef}
+          setRunAction={setRunAction}
+          setRunName={setRunName}
           t={t}
         />
-          )}
-        </aside>
-      )}
 
-      <ComparisonRunDialogs
-        deleteRun={deleteRun}
-        deleteRunKeepRef={deleteRunKeepRef}
-        displayedRun={displayedRun}
-        renameRun={renameRun}
-        runAction={runAction}
-        runActionError={runActionError}
-        runBusy={runBusy}
-        runName={runName}
-        runNameRef={runNameRef}
-        setRunAction={setRunAction}
-        setRunName={setRunName}
-        t={t}
-      />
-
-      <section
-        className="comparison__results"
-      >
-        {resultsToolbar}
-        <div
-          className="comparison__results-body"
-          data-scroll-region="results"
-          data-review-open={reviewOpen || undefined}
-        >
-          {loading || runLoading ? (
-            <div className="comparison-empty">
-              <LoaderCircle className="spin" size={22} aria-hidden="true" />
-              <p>{t("Loading comparisons…")}</p>
-            </div>
-          ) : loadError && !displayedRun ? (
-            <div className="comparison-empty comparison-empty--error">
-              <CircleAlert size={22} aria-hidden="true" />
-              <h2>{t("Comparisons are unavailable")}</h2>
-              <p>{loadError}</p>
-              <button
-                type="button"
-                className="button button--secondary button--small"
-                onClick={retryLoad}
-              >
-                {t("Try again")}
-              </button>
-            </div>
-          ) : !displayedRun ? (
-            <div className="comparison-empty">
-              <span className="comparison-empty__icon" aria-hidden="true">
-                <GitCompareArrows size={24} />
-              </span>
-              <h2>{t("Start with a comparison workflow")}</h2>
-              <p>
-                {t(
-                  "Choose a template matrix or strength sweep in the sidebar to start.",
-                )}
-              </p>
-              <button
-                type="button"
-                className="button button--primary"
-                onClick={() => {
-                  setSidebarTab("new");
-                  setSidebarOpen(true);
-                }}
-              >
-                <GitCompareArrows size={16} aria-hidden="true" />
-                {t("New comparison")}
-              </button>
-            </div>
-          ) : (
-            <div className="comparison-result-content">
-              {(displayedRun.difference?.status === "multiple"
-                || (displayedRun.warnings?.length ?? 0) > 0) && (
-                <div className="comparison-run-warnings">
-                  {displayedRun.difference?.status === "multiple" && (
-                    <p role="alert">
-                      <CircleAlert size={14} aria-hidden="true" />
-                      <span>
-                        <strong>{t("Multiple variables changed")}</strong>{" "}
-                        {t("Results cannot be attributed to one change alone.")}{" "}
-                        {displayedRun.difference.variables
-                          .map((variable) =>
-                            differenceVariableLabel(variable, t)
-                          )
-                          .join(" · ")}
-                      </span>
-                    </p>
-                  )}
-                  {visibleComparisonWarnings(
-                    displayedRun.difference,
-                    displayedRun.warnings,
-                  ).map((warning) => (
-                    <p key={warning.code}>
-                      <CircleAlert size={14} aria-hidden="true" />
-                      <span>{comparisonWarningMessage(warning, t)}</span>
-                    </p>
-                  ))}
-                </div>
-              )}
-              <ResultGrid
-                run={displayedRun}
-                review={review ?? emptyReview(displayedRun.id)}
-                onOpen={openResult}
-              />
-              {reviewOpen && options && (
-                <ReviewPanel
-                  key={displayedRun.id}
-                  run={displayedRun}
-                  review={review ?? emptyReview(displayedRun.id)}
-                  reviewOptions={options.review}
-                  dirty={reviewDirty}
-                  saving={reviewSaving}
-                  error={reviewError}
-                  onChange={changeReview}
-                  onSave={() => void saveReview()}
-                />
-              )}
-            </div>
-          )}
-        </div>
-      </section>
+        <section className="comparison__results">
+          <ComparisonToolbar
+            runLoading={runLoading}
+            displayedRun={displayedRun}
+            displayedTarget={displayedTarget}
+            protocols={options?.protocols ?? []}
+            reviewOpen={reviewOpen}
+            reviewSaving={reviewSaving}
+            onToggleReview={() => setReviewOpen((current) => !current)}
+            runMenuRef={runMenuRef}
+            runMenuButtonRef={runMenuButtonRef}
+            runMenuOpen={runMenuOpen}
+            onToggleRunMenu={() => setRunMenuOpen((current) => !current)}
+            onRunMenuBlur={runMenu.onBlur}
+            onRunMenuTriggerKeyDown={runMenu.onTriggerKeyDown}
+            exporting={exporting}
+            onDownloadExport={(format) => {
+              setRunMenuOpen(false);
+              void downloadExport(format);
+            }}
+            onOpenRenameRun={openRenameRun}
+            onUseRunSettings={useRunSettings}
+            onOpenDeleteRun={() => {
+              setRunActionError(null);
+              setRunMenuOpen(false);
+              setRunAction("delete");
+            }}
+            sidebarOpen={sidebarOpen}
+            sidebarToggleRef={sidebarToggleRef}
+            onToggleSidebar={sidebar.toggle}
+          />
+          <ComparisonResultsBody
+            loading={loading}
+            runLoading={runLoading}
+            loadError={loadError}
+            displayedRun={displayedRun}
+            options={options}
+            review={review}
+            reviewOpen={reviewOpen}
+            reviewDirty={reviewDirty}
+            reviewSaving={reviewSaving}
+            reviewError={reviewError}
+            onRetryLoad={retryLoad}
+            onStartNewComparison={() => {
+              setSidebarTab("new");
+              setSidebarOpen(true);
+            }}
+            onOpenResult={openResult}
+            onChangeReview={changeReview}
+            onSaveReview={() => void saveReview()}
+          />
+        </section>
       </div>
 
       {currentSelectedResult?.variant.image && displayedRun && (

@@ -1,16 +1,13 @@
 import {
   Ban,
-  CircleAlert,
   Maximize2,
   Palette,
   PanelBottomClose,
   PanelBottomOpen,
   Save,
   SlidersHorizontal,
-  Sparkles,
   UserRound,
   WandSparkles,
-  X,
 } from "lucide-react";
 import {
   memo,
@@ -18,131 +15,107 @@ import {
   type ComponentType,
   useCallback,
   useEffect,
-  useEffectEvent,
-  useLayoutEffect,
   useMemo,
   useReducer,
   useRef,
   useState,
 } from "react";
 
-import {
-  ImageDescriptionPanel,
-  type ImageDescriptionSession,
-} from "../components/ImageDescriptionPanel";
-import { Select } from "../components/Select";
-import { SettingsSection } from "../components/SettingsSection";
-import { Tooltip } from "../components/Tooltip";
-import { FinishingControls } from "../features/studio/components/FinishingControls";
-import { StudioWorkbench } from "../features/studio/components/StudioWorkbench";
+import type { ImageDescriptionSession } from "../components/ImageDescriptionPanel";
+import { Tooltip } from "../ui";
+import { CreationFeed } from "../features/studio/components/CreationFeed";
+import { StudioCanvasDock } from "../features/studio/components/StudioCanvasDock";
+import { StudioInspectorRail } from "../features/studio/components/StudioInspectorRail";
 import {
   PARAM_TAB_GROUPS,
-  StudioSettingsOrder,
   type ParameterTabId,
 } from "../features/studio/components/StudioSettingsOrder";
-import { GenerationControls } from "../features/studio/components/GenerationControls";
-import { WorkflowCanvas } from "../features/studio/components/WorkflowCanvas";
-import {
-  GuidanceCanvas,
-} from "../features/studio/components/GuidanceCanvas";
-import { styleReferenceSettings } from "../lib/generation/references";
-import {
-  StudioField as Field,
-  studioControlDescription as controlDescription,
-} from "../features/studio/components/StudioField";
+import { StudioWorkbench } from "../features/studio/components/StudioWorkbench";
 import {
   createLocalizedLoraCatalog,
   loraTriggerBuckets,
 } from "../features/studio/conditioning/catalog";
-import { selectCharacterInStack } from "../features/studio/conditioning/stack";
-import {
-  loraMetadataHint,
-} from "../features/studio/conditioning/triggers";
-import { RecipeBar } from "../features/studio/recipes/RecipeBar";
-import { RecipeDialogs } from "../features/studio/recipes/RecipeDialogs";
-import { useDismissiblePopover } from "../hooks/useDismissiblePopover";
-import type { NotificationInput } from "../hooks/useNotifications";
-import { useI18n } from "../i18n";
-import { composerText, type ComposerTextParams } from "../features/studio/text";
-import { canonicalRecipeFingerprint } from "../features/studio/domain/recipeFingerprint";
-import { NEGATIVE_PROMPT_SUGGESTION, composeVisualRelayModes, enhancementTypeFields, finishingSummary, generationSummary, isActiveVisualRelayMode, matchingEnhancementType, matchingSize, outputFormatName, recipeWorkflowId, remapFraming, sizeKey } from "../features/studio/domain/presentation";
-import { applyModelPreset, carriedModelPresetSizes, matchingModelPreset } from "../features/studio/domain/modelPresets";
-import {
-  planPromptQueue,
-} from "../features/studio/domain/promptQueue";
+import { loraMetadataHint } from "../features/studio/conditioning/triggers";
 import {
   formFromDefaults,
   formFromRecipe,
 } from "../features/studio/domain/hydration";
 import {
+  carriedModelPresetSizes,
+  matchingModelPreset,
+} from "../features/studio/domain/modelPresets";
+import {
+  composeVisualRelayModes,
+  isActiveVisualRelayMode,
+  matchingEnhancementType,
+  matchingSize,
+  outputFormatName,
+  recipeWorkflowId,
+  sizeKey,
+} from "../features/studio/domain/presentation";
+import { planPromptQueue } from "../features/studio/domain/promptQueue";
+import { canonicalRecipeFingerprint } from "../features/studio/domain/recipeFingerprint";
+import {
   STUDIO_SETTINGS_FIELDS,
   STUDIO_SETTINGS_GROUPS,
   type StudioSettingsGroup,
 } from "../features/studio/domain/sections";
+import type { StudioStatus } from "../features/studio/domain/studioStatus";
+import type { StudioForm } from "../features/studio/hooks/studioForm";
+import { useEnhancementActions } from "../features/studio/hooks/useEnhancementActions";
+import { useGuidanceWorkflows } from "../features/studio/hooks/useGuidanceWorkflows";
+import { useImageDescriptionActions } from "../features/studio/hooks/useImageDescriptionActions";
+import { useRecipeActions } from "../features/studio/hooks/useRecipeActions";
+import { useRecipeDialogs } from "../features/studio/hooks/useRecipeDialogs";
+import { useStructureReference } from "../features/studio/hooks/useStructureReference";
+import { useStudioConfiguration } from "../features/studio/hooks/useStudioConfiguration";
+import { useStudioFieldController } from "../features/studio/hooks/useStudioFieldController";
+import { useStudioGuidanceSync } from "../features/studio/hooks/useStudioGuidanceSync";
+import { useStudioSubmission } from "../features/studio/hooks/useStudioSubmission";
+import { useStyleReferences } from "../features/studio/hooks/useStyleReferences";
+import { useVisualRelayActions } from "../features/studio/hooks/useVisualRelayActions";
+import { RecipeBar } from "../features/studio/recipes/RecipeBar";
+import { RecipeDialogs } from "../features/studio/recipes/RecipeDialogs";
 import {
   initialStudioFormState,
   studioFormReducer,
 } from "../features/studio/state/studioFormReducer";
-import { api, errorMessage } from "../lib/api";
-import { fileName } from "../lib/format";
+import { composerText, type ComposerTextParams } from "../features/studio/text";
+import { useDismissiblePopover } from "../hooks/useDismissiblePopover";
+import type { NotificationInput } from "../hooks/useNotifications";
+import { useSidePanel } from "../hooks/useSidePanel";
+import { useI18n } from "../i18n";
 import {
   INITIAL_GENERATION_FORM,
-  dlss5FormValues,
   clampSteps,
-  resolveBackendCapabilities,
   composerWorkflow,
+  dlss5FormValues,
   expectedOutputSize,
-  outputSizeRules,
   loraCollectionsFor,
-  lorasCarryOver,
-  compatibleDecodeVae,
-  modelPresetFields,
-  offersFinishStage,
-  type GenerationErrors,
-  type GenerationDraft,
-  type GenerationField,
-  type GenerationFormValues,
-  type ActiveVisualGuidanceSource,
-  type PendingGenerationRemix,
-  type VisualGuidanceSource,
-  refinePresetFields,
-  validateGenerationSettings,
+  outputSizeRules,
   panelImageLimit,
   referenceMode,
+  resolveBackendCapabilities,
+  validateGenerationSettings,
+  type ActiveVisualGuidanceSource,
+  type GenerationDraft,
+  type GenerationErrors,
+  type GenerationField,
+  type GenerationFormValues,
+  type GenerationRemix,
+  type PendingGenerationRemix,
+  type VisualGuidanceSource,
 } from "../lib/generation";
+import { styleReferenceSettings } from "../lib/generation/references";
 import type {
   ComposerChoiceOption,
-  ComposerOptions,
   GenerationDefaults,
   IdentityReference,
-  LoraCollection,
-  Recipe,
-  RecipesResponse,
   Job,
-  LoraSelection,
+  Recipe,
   VisualRelayMode,
 } from "../types/api";
-import type { StudioStatus } from "../features/studio/domain/studioStatus";
-import { UpscaleSettings } from "../features/studio/components/UpscaleSettings";
-import { useSidePanel } from "../hooks/useSidePanel";
-import { StyleLoraSettings } from "../features/studio/components/StyleLoraSettings";
-import { PromptField } from "../features/studio/components/PromptField";
-import { CreationFeed } from "../features/studio/components/CreationFeed";
 import type { GalleryUpdate } from "./GalleryView";
-import type { GenerationRemix } from "../lib/generation";
-import { NegativePromptSettings } from "../features/studio/components/NegativePromptSettings";
-import { ComposerFooter } from "../features/studio/components/ComposerFooter";
-import { CharacterSettings } from "../features/studio/components/CharacterSettings";
-import { useStudioSubmission } from "../features/studio/hooks/useStudioSubmission";
-import { useRecipeActions } from "../features/studio/hooks/useRecipeActions";
-import { useRecipeDialogs } from "../features/studio/hooks/useRecipeDialogs";
-import { useImageDescriptionActions } from "../features/studio/hooks/useImageDescriptionActions";
-import { useEnhancementActions } from "../features/studio/hooks/useEnhancementActions";
-import { useVisualRelayActions } from "../features/studio/hooks/useVisualRelayActions";
-import { useStructureReference } from "../features/studio/hooks/useStructureReference";
-import { useStyleReferences } from "../features/studio/hooks/useStyleReferences";
-import type { StudioForm } from "../features/studio/hooks/studioForm";
-import { useGuidanceWorkflows } from "../features/studio/hooks/useGuidanceWorkflows";
 
 const EMPTY_JOBS: Job[] = [];
 
@@ -202,8 +175,7 @@ function CreateViewComponent({
   const initialRemix = initialRemixRef.current;
   const initialDraftRef = useRef(draft);
   const initialDraft = initialDraftRef.current;
-  const initialOverrides =
-    initialRemix?.values ?? initialDraft?.values ?? {};
+  const initialOverrides = initialRemix?.values ?? initialDraft?.values ?? {};
   // Set when Visual guidance is entered through a recipe or a model switch;
   // the guidance source is chosen after those values render
   // (see useGuidanceWorkflows).
@@ -227,31 +199,36 @@ function CreateViewComponent({
     scheduler: values.scheduler,
     promptAdherenceStrength: values.promptAdherenceStrength,
   });
-  const [defaults, setDefaults] = useState<GenerationDefaults | null>(null);
-  const [baseOptions, setBaseOptions] = useState<ComposerOptions | null>(null);
-  const [loraCollections, setLoraCollections] = useState<LoraCollection[] | null>(
-    () => api.cachedLoras()?.lora_collections ?? null,
-  );
-  const options = useMemo<ComposerOptions | null>(
-    () =>
-      baseOptions
-        ? {
-            ...baseOptions,
-            lora_collections: loraCollections ?? baseOptions.lora_collections,
-          }
-        : null,
-    [baseOptions, loraCollections],
-  );
-  const [recipes, setRecipes] = useState<Recipe[]>([]);
-  const [recipesLoaded, setRecipesLoaded] = useState(false);
-  const [defaultRecipeId, setDefaultRecipeId] = useState("");
-  const [originalRecipeId, setOriginalRecipeId] = useState("");
   const [selectedRecipeId, setSelectedRecipeId] = useState(
     initialRemix ? "" : (initialDraft?.recipeId ?? ""),
   );
   const recipeSelectionEstablishedRef = useRef(
     Boolean(initialRemix || initialDraft),
   );
+
+  const {
+    defaults,
+    setDefaults,
+    setBaseOptions,
+    options,
+    recipes,
+    setRecipes,
+    recipesLoaded,
+    defaultRecipeId,
+    setDefaultRecipeId,
+    originalRecipeId,
+    setOriginalRecipeId,
+    configurationError,
+  } = useStudioConfiguration({
+    c,
+    latestOverridesRef,
+    standardSamplingRef,
+    recipeSelectionEstablishedRef,
+    setSelectedRecipeId,
+    dispatchForm,
+    onNotify,
+  });
+
   const recipeDialogs = useRecipeDialogs();
   const {
     recipeEditorOpen,
@@ -270,17 +247,14 @@ function CreateViewComponent({
     recipeManagementCancelRef,
     restoreRecipeFocusRef,
   } = recipeDialogs;
+
   const [openSettings, setOpenSettings] = useState<Set<StudioSettingsGroup>>(
-    () =>
-      new Set(
-        initialRemix
-          ? STUDIO_SETTINGS_GROUPS
-          : ["generation"],
-      ),
+    () => new Set(initialRemix ? STUDIO_SETTINGS_GROUPS : ["generation"]),
   );
-  const [activeParamTab, setActiveParamTab] = useState<ParameterTabId>("generation");
-  const [showAllParamTabs, setShowAllParamTabs] = useState<boolean>(
-    () => Boolean(initialRemix),
+  const [activeParamTab, setActiveParamTab] =
+    useState<ParameterTabId>("generation");
+  const [showAllParamTabs, setShowAllParamTabs] = useState<boolean>(() =>
+    Boolean(initialRemix),
   );
   // At most one right-side panel is open: opening the inspector closes the
   // queue and the queue closes the inspector. Narrow, it overlays the page
@@ -313,6 +287,7 @@ function CreateViewComponent({
       return next;
     });
   }, []);
+
   const [attempted, setAttempted] = useState(false);
   const [touched, setTouched] = useState<Set<GenerationField>>(new Set());
   const [submitting, setSubmitting] = useState(false);
@@ -321,9 +296,7 @@ function CreateViewComponent({
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [draftOnly, setDraftOnly] = useState(initialDraft?.draftOnly ?? false);
   const [repeatCount, setRepeatCount] = useState<1 | 2 | 4 | 8>(1);
-  const [configurationError, setConfigurationError] = useState<string | null>(
-    null,
-  );
+
   const initialStructureReference =
     initialRemix?.structureControl?.reference ??
     initialDraft?.structureControl?.reference ??
@@ -353,17 +326,18 @@ function CreateViewComponent({
   // The relay mode last used, preferred when relay turns back on ("" until one is).
   const lastVisualRelayModeRef = useRef<VisualRelayMode>(
     initialDraft?.visualGuidance?.lastRelayMode ??
-      (initialOverrides.visualRelayMode && initialOverrides.visualRelayMode !== "off"
+      (initialOverrides.visualRelayMode &&
+      initialOverrides.visualRelayMode !== "off"
         ? initialOverrides.visualRelayMode
         : ""),
   );
   const [structureUploadBusy, setStructureUploadBusy] = useState(false);
-  const [structureUploadError, setStructureUploadError] =
-    useState<string | null>(null);
+  const [structureUploadError, setStructureUploadError] = useState<
+    string | null
+  >(null);
   const initialStyleReference =
     initialRemix?.styleReference ??
-    initialDraft?.styleReference ??
-    { enabled: false, references: [] };
+    initialDraft?.styleReference ?? { enabled: false, references: [] };
   const [styleReferenceEnabled, setStyleReferenceEnabled] = useState(
     initialStyleReference.enabled,
   );
@@ -372,18 +346,17 @@ function CreateViewComponent({
   );
   const [styleReferenceUploadBusy, setStyleReferenceUploadBusy] =
     useState(false);
-  const [styleReferenceUploadError, setStyleReferenceUploadError] =
-    useState<string | null>(null);
+  const [styleReferenceUploadError, setStyleReferenceUploadError] = useState<
+    string | null
+  >(null);
   const [editUploadBusy, setEditUploadBusy] = useState({
     source: false,
     mask: false,
   });
   const editUploadSeqRef = useRef({ source: 0, mask: 0 });
   const anyEditUploadBusy = editUploadBusy.source || editUploadBusy.mask;
-  const [
-    unavailableStyleReferenceIds,
-    setUnavailableStyleReferenceIds,
-  ] = useState<ReadonlySet<string>>(() => new Set());
+  const [unavailableStyleReferenceIds, setUnavailableStyleReferenceIds] =
+    useState<ReadonlySet<string>>(() => new Set());
   const styleReferenceRestoreRef =
     useRef<Partial<GenerationFormValues> | null>(null);
   const styleReferenceGuidanceRestoreRef =
@@ -406,31 +379,31 @@ function CreateViewComponent({
     },
     [],
   );
+
   const latestValuesRef = useRef(values);
+  latestValuesRef.current = values;
+  const latestVisualGuidanceSourceRef = useRef(visualGuidanceSource);
+  latestVisualGuidanceSourceRef.current = visualGuidanceSource;
+
   const selectedBackend = options?.model_backends[values.model];
-  const redrawBackend = options?.model_backends[values.tiledRedrawModel || values.model];
+  const redrawBackend =
+    options?.model_backends[values.tiledRedrawModel || values.model];
   const limits = options?.limits;
   const backendCaps = resolveBackendCapabilities(selectedBackend);
-  // A non-standard workflow is summarized by its published preset label.
-  const activeWorkflowPreset = backendCaps.hasWorkflows && values.workflow !== "standard"
-    ? composerWorkflow(selectedBackend, values.workflow)
-    : undefined;
+  const activeWorkflowPreset =
+    backendCaps.hasWorkflows && values.workflow !== "standard"
+      ? composerWorkflow(selectedBackend, values.workflow)
+      : undefined;
   const latentControlsAvailable = backendCaps.supportsRefine;
   const loraControlsAvailable = backendCaps.supportsLoras;
   const cfgAvailable = backendCaps.supportsCfg;
   const negativeGuidanceAvailable = backendCaps.supportsNegativeGuidance;
-  latestValuesRef.current = values;
-  const latestVisualGuidanceSourceRef = useRef(visualGuidanceSource);
-  latestVisualGuidanceSourceRef.current = visualGuidanceSource;
+
   const structureControlCapability = options?.structure_control;
   const styleReferenceCapability = options?.style_reference;
-  const styleReferenceAvailable =
-    styleReferenceCapability?.available === true;
-  const {
-    styleReferenceCharacterPaths,
-    styleReferenceCompatiblePaths,
-  } = useMemo(
-    () => {
+  const styleReferenceAvailable = styleReferenceCapability?.available === true;
+  const { styleReferenceCharacterPaths, styleReferenceCompatiblePaths } =
+    useMemo(() => {
       const characterPaths = new Set<string>();
       const compatiblePaths = new Set<string>();
       for (const collection of options?.lora_collections ?? []) {
@@ -447,9 +420,8 @@ function CreateViewComponent({
         styleReferenceCharacterPaths: characterPaths,
         styleReferenceCompatiblePaths: compatiblePaths,
       };
-    },
-    [options?.lora_collections],
-  );
+    }, [options?.lora_collections]);
+
   const structureControlModes = useMemo(() => {
     if (!structureControlCapability?.available) return [];
     return structureControlCapability.modes
@@ -470,6 +442,7 @@ function CreateViewComponent({
   const structureControlSourceAvailable = structureControlModes.length > 0;
   const activeStructureReference =
     visualGuidanceSource === "reference" ? structureReference : null;
+
   const promptQueue = useMemo(
     () =>
       planPromptQueue(values, queueEachLine, locale, {
@@ -485,7 +458,6 @@ function CreateViewComponent({
         unavailableStyleReferenceIds,
         characterPaths: styleReferenceCharacterPaths,
         styleReferenceCompatiblePaths,
-        // As submission validates: a prompt style can supply the negative prompt.
         promptStyles: options?.prompt_styles,
       }),
     [
@@ -519,11 +491,25 @@ function CreateViewComponent({
   }, [values]);
   settingsValidationValuesRef.current = values;
   const settingsValidation = useMemo(
-    () => validateGenerationSettings(
-      settingsValidationValuesRef.current, locale, selectedBackend, limits, redrawBackend, options?.prompt_styles,
-    ),
-    [settingsOnlyKey, locale, selectedBackend, limits, redrawBackend, options?.prompt_styles],
+    () =>
+      validateGenerationSettings(
+        settingsValidationValuesRef.current,
+        locale,
+        selectedBackend,
+        limits,
+        redrawBackend,
+        options?.prompt_styles,
+      ),
+    [
+      settingsOnlyKey,
+      locale,
+      selectedBackend,
+      limits,
+      redrawBackend,
+      options?.prompt_styles,
+    ],
   );
+
   const formRef = useRef<HTMLFormElement>(null);
   const recipeNameRef = useRef<HTMLInputElement>(null);
   const saveRecipeRef = useRef<HTMLButtonElement>(null);
@@ -538,6 +524,7 @@ function CreateViewComponent({
     initialFocusSelector: '[role="menuitem"]:not(:disabled)',
     keyboardNavigation: true,
   });
+
   const deploymentSizes = options?.sizes ?? [];
   const standardSizes = selectedBackend?.sizes ?? deploymentSizes;
   const visualRelayModes = useMemo(
@@ -560,19 +547,31 @@ function CreateViewComponent({
     [options, values.model, visualRelayModes],
   );
   const visualRelayPresets = options?.visual_relay_presets;
-  const selectedEnhancementPreset = matchingEnhancementType(options?.enhancement.presets ?? [], values);
-  const matchedModelPreset = matchingModelPreset(selectedBackend, values, options);
+  const selectedEnhancementPreset = matchingEnhancementType(
+    options?.enhancement.presets ?? [],
+    values,
+  );
+  const matchedModelPreset = matchingModelPreset(
+    selectedBackend,
+    values,
+    options,
+  );
   const carriedModelSizes = carriedModelPresetSizes(selectedBackend, values);
   const carriedPresetSizes = options?.enhancement.presets
     .map((preset) => preset.sizes)
     .find(
       (presetSizes) =>
-        presetSizes &&
-        matchingSize(presetSizes, values.width, values.height),
+        presetSizes && matchingSize(presetSizes, values.width, values.height),
     );
-  const sizes = matchedModelPreset?.sizes ?? carriedModelSizes ?? selectedBackend?.sizes ??
-    selectedEnhancementPreset?.sizes ?? carriedPresetSizes ?? standardSizes;
+  const sizes =
+    matchedModelPreset?.sizes ??
+    carriedModelSizes ??
+    selectedBackend?.sizes ??
+    selectedEnhancementPreset?.sizes ??
+    carriedPresetSizes ??
+    standardSizes;
   const selectedSize = matchingSize(sizes, values.width, values.height);
+
   const toggleSettings = (group: StudioSettingsGroup) => {
     const opening = !openSettings.has(group);
     setOpenSettings((current) => {
@@ -632,10 +631,11 @@ function CreateViewComponent({
       values: {
         ...overrides,
         ...(Object.keys(overrides).some((field) => field.startsWith("dlss5"))
-          ? dlss5FormValues(values) : {}),
+          ? dlss5FormValues(values)
+          : {}),
       },
       recipeId: selectedRecipeId,
-      ...(draftOnly ? {draftOnly: true} : {}),
+      ...(draftOnly ? { draftOnly: true } : {}),
       structureControl: {
         reference: structureReference,
       },
@@ -685,132 +685,6 @@ function CreateViewComponent({
     }
   }, [recipeEditorOpen]);
 
-  const reportConfigurationLoadError = useEffectEvent((error: unknown) => {
-    setConfigurationError(
-      c("Could not load {surface} configuration: {error}", {
-        surface: c("Studio"),
-        error: errorMessage(error),
-      }),
-    );
-  });
-
-  const reportRecipeLoadError = useEffectEvent((error: unknown) => {
-    onNotify({
-      key: "studio:recipes",
-      tone: "error",
-      title: c("Could not load recipes"),
-      description: errorMessage(error),
-    });
-  });
-
-  const appliedDefaultsRef = useRef<GenerationDefaults | null>(null);
-  const applyDefaults = useEffectEvent((response: GenerationDefaults) => {
-    if (appliedDefaultsRef.current === response) {
-      return;
-    }
-    appliedDefaultsRef.current = response;
-    const hydratedDefaults = formFromDefaults(
-      INITIAL_GENERATION_FORM,
-      response,
-    );
-    const hydratedValues = {
-      ...hydratedDefaults,
-      ...latestOverridesRef.current,
-    };
-    standardSamplingRef.current = {
-      steps: hydratedValues.steps,
-      cfg: hydratedValues.cfg,
-      sampler: hydratedValues.sampler,
-      scheduler: hydratedValues.scheduler,
-      promptAdherenceStrength: hydratedValues.promptAdherenceStrength,
-    };
-    setConfigurationError(null);
-    setDefaults(response);
-    setBaseOptions(response.options);
-    setDefaultRecipeId(response.default_recipe_id);
-    setOriginalRecipeId(response.original_recipe_id);
-    if (!recipeSelectionEstablishedRef.current) {
-      recipeSelectionEstablishedRef.current = true;
-      setSelectedRecipeId(response.default_recipe_id);
-    }
-    dispatchForm({
-      type: "hydrate-defaults",
-      values: hydratedDefaults,
-      visualRelayPresets: response.options.visual_relay_presets,
-      modelBackends: response.options.model_backends,
-    });
-  });
-
-  const appliedRecipesRef = useRef<RecipesResponse | null>(null);
-  const applyRecipes = useEffectEvent((response: RecipesResponse) => {
-    if (appliedRecipesRef.current === response) {
-      return;
-    }
-    appliedRecipesRef.current = response;
-    setRecipes(response.recipes);
-    setRecipesLoaded(true);
-    setDefaultRecipeId(response.default_recipe_id);
-    setOriginalRecipeId(response.original_recipe_id);
-  });
-
-  // Returning to the Studio paints the last configuration before the
-  // revalidating fetches below settle.
-  useLayoutEffect(() => {
-    const cachedDefaults = api.cachedDefaults();
-    if (cachedDefaults) {
-      applyDefaults(cachedDefaults);
-    }
-    const cachedRecipes = api.cachedRecipes();
-    if (cachedRecipes) {
-      applyRecipes(cachedRecipes);
-    }
-    const cachedLoras = api.cachedLoras();
-    if (cachedLoras) {
-      setLoraCollections(cachedLoras.lora_collections);
-    }
-  }, []);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    api
-      .defaults(controller.signal)
-      .then(applyDefaults)
-      .catch((error) => {
-        if (!controller.signal.aborted) {
-          reportConfigurationLoadError(error);
-        }
-      });
-    return () => controller.abort();
-  }, []);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    api
-      .loras(controller.signal)
-      .then((response) => {
-        if (!controller.signal.aborted) {
-          setLoraCollections(response.lora_collections);
-        }
-      })
-      .catch(() => {
-        // Non-fatal: the Studio stays usable without the LoRA catalog.
-      });
-    return () => controller.abort();
-  }, []);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    api
-      .recipes(controller.signal)
-      .then(applyRecipes)
-      .catch((error) => {
-        if (!controller.signal.aborted) {
-          reportRecipeLoadError(error);
-        }
-      });
-    return () => controller.abort();
-  }, []);
-
   useEffect(() => {
     if (!initialRemix) {
       return;
@@ -829,154 +703,93 @@ function CreateViewComponent({
     return validation.errors[field] ?? settingsValidation.errors[field];
   };
 
-  const setField = useCallback(
-    <K extends keyof GenerationFormValues>(
-      field: K,
-      value: GenerationFormValues[K],
-    ) => {
-      const nextBackend = typeof value === "string" ? options?.model_backends[value] : undefined;
-      // Unknown models (list not loaded yet) keep their current settings.
-      const backendId = (model: string) => options?.model_backends[model]?.id ?? "";
-      const backendChanged = typeof value === "string"
-        && backendId(value) !== backendId(latestValuesRef.current.model);
-      if (field === "model" && typeof value === "string" && backendChanged) {
-        const prevBackend = options?.model_backends[latestValuesRef.current.model];
-        const withoutCfg = nextBackend ? !nextBackend.guidance_modes.includes("cfg") : false;
-        const nextSizes = nextBackend?.sizes ?? deploymentSizes;
-        const remapped = remapFraming(latestValuesRef.current, sizes, nextSizes);
-        const multiple = nextBackend?.resolution.multiple ?? 8;
-        const snap = (dim: string) => {
-          const n = Number(dim);
-          if (!Number.isFinite(n) || n <= 0) return dim;
-          return String(Math.max(multiple, Math.round(n / multiple) * multiple));
-        };
-        const sameLoraFamily = lorasCarryOver(prevBackend, nextBackend);
-        // Keep the current or default decode VAE where the new model lists
-        // it, else take the model's first.
-        const nextDecodeVae = compatibleDecodeVae(
-          nextBackend, latestValuesRef.current.decodeVae, defaults?.params.decode_vae,
-        ) || (nextBackend?.decode_vaes[0] ?? "");
-        dispatchForm({
-          type: "patch-fields",
-          values: {
-            model: value,
-            width: snap(remapped.width),
-            height: snap(remapped.height),
-            // Each model's sampling presets come from the service.
-            ...(nextBackend ? modelPresetFields(nextBackend) : {}),
-            workflow: "standard",
-            ...(latestValuesRef.current.editMode && !referenceMode(nextBackend, latestValuesRef.current.editMode)
-              ? { editMode: "", editSource: "", editReferences: [], editMask: "", editResolution: "", editUseSourceSize: false } : {}),
-            ...(sameLoraFamily ? {} : { loras: [] }),
-            // Refine LoRAs follow the main model when Refine reuses it.
-            ...(sameLoraFamily || latestValuesRef.current.tiledRedrawModel ? {} : { tiledRedrawLoras: [] }),
-            decodeVae: nextDecodeVae,
-            negativeGuidanceStrength: "0",
-            visualRelayMode: "off",
-            ...(() => {
-              const currentNeg = latestValuesRef.current.negativePrompt.trim();
-              const targetDefaultNeg = nextBackend?.default_negative_prompt ?? "";
-              const isPrevBuiltInNeg = Boolean(
-                currentNeg && (
-                  currentNeg === prevBackend?.default_negative_prompt?.trim()
-                  || prevBackend?.model_presets?.some((preset) => preset.negative_prompt?.trim() === currentNeg)
-                ),
-              );
-              if (withoutCfg) return { negativePrompt: "" };
-              if (targetDefaultNeg) {
-                if (
-                  !currentNeg ||
-                  currentNeg === NEGATIVE_PROMPT_SUGGESTION ||
-                  currentNeg === c(NEGATIVE_PROMPT_SUGGESTION) ||
-                  isPrevBuiltInNeg
-                ) {
-                  return { negativePrompt: targetDefaultNeg };
-                }
-                return {};
-              }
-              if (isPrevBuiltInNeg) {
-                return { negativePrompt: "" };
-              }
-              return {};
-            })(),
-            ...(latestValuesRef.current.tiledRedrawEnabled && !latestValuesRef.current.tiledRedrawModel
-              && !offersFinishStage(nextBackend, "tiled-redraw")
-              ? {
-                  tiledRedrawEnabled: false, colorMatchEnabled: false,
-                  ...enhancementTypeFields(options?.enhancement.presets ?? [], {
-                    ...latestValuesRef.current, tiledRedrawEnabled: false, colorMatchEnabled: false,
-                  }),
-                }
-              : latestValuesRef.current.tiledRedrawEnabled && !latestValuesRef.current.tiledRedrawModel
-                && nextBackend?.refine_defaults
-                ? refinePresetFields(nextBackend, latestValuesRef.current.width, latestValuesRef.current.height)
-                : {}),
-          },
-        });
-        setStyleReferenceEnabled(false);
-        setVisualGuidanceSource("off");
-        setStructureReference(null);
-      } else if (field === "workflow" && typeof value === "string") {
-        const current = latestValuesRef.current;
-        const leaving = composerWorkflow(selectedBackend, current.workflow);
-        const workflow = composerWorkflow(selectedBackend, value);
-        // A fixed workflow is a complete sampling program: remember the
-        // sampling it replaces and restore it when the user leaves.
-        if (workflow?.fixed_steps && !leaving?.fixed_steps) {
-          standardSamplingRef.current = {
-            steps: current.steps,
-            cfg: current.cfg,
-            sampler: current.sampler,
-            scheduler: current.scheduler,
-            promptAdherenceStrength: current.promptAdherenceStrength,
-          };
-        }
-        dispatchForm({
-          type: "patch-fields",
-          values: {
-            [field]: value,
-            ...(leaving?.fixed_steps && !workflow?.fixed_steps
-              ? standardSamplingRef.current
-              : workflow ? {
-                // Workflow presets come from the service.
-                ...(workflow.steps != null ? { steps: String(workflow.steps) } : {}),
-                ...(workflow.sampler ? { sampler: workflow.sampler as GenerationFormValues["sampler"] } : {}),
-                ...(workflow.scheduler ? { scheduler: workflow.scheduler as GenerationFormValues["scheduler"] } : {}),
-                ...(workflow.cfg != null ? { cfg: String(workflow.cfg) } : {}),
-              } : {}),
-            ...(workflow?.creative_adapters === false ? { loras: [] } : {}),
-            ...(workflow?.unsupported?.includes("negative_guidance")
-              ? { negativeGuidanceStrength: "0" }
-              : {}),
-            ...(workflow?.unsupported?.includes("prompt_adherence")
-              ? { promptAdherenceStrength: "0" }
-              : {}),
-          },
-        });
-      } else {
-        dispatchForm({ type: "patch-fields", values: { [field]: value } });
-      }
-      if (field === "model" && latestValuesRef.current.editMode && nextBackend && !referenceMode(nextBackend, latestValuesRef.current.editMode)) {
-        setSubmitError(c("The selected model does not support the current edit mode; edit inputs were cleared."));
-      } else {
-        setSubmitError(null);
-      }
-    },
-    [
-      c,
-      defaults?.params.decode_vae,
-      deploymentSizes,
-      options?.enhancement.presets,
-      options?.model_backends,
-      selectedBackend,
-      sizes,
-    ],
+  const compatibleLoraCollections = useMemo(
+    () => loraCollectionsFor(options?.lora_collections ?? [], selectedBackend),
+    [options?.lora_collections, selectedBackend],
   );
+  const stack = values.loras;
+  const loraCatalog = useMemo(
+    () => createLocalizedLoraCatalog(compatibleLoraCollections, locale),
+    [compatibleLoraCollections, locale],
+  );
+  const {
+    itemsByPath: semanticItemsByPath,
+    characterItems,
+    stackableItems,
+    characterPaths,
+  } = loraCatalog;
+  const selectedCharacter =
+    stack.find((entry) => characterPaths.has(entry.name)) ?? null;
+  const styleStack = stack.filter((entry) => !characterPaths.has(entry.name));
+  const activeStyleItems = styleReferenceEnabled
+    ? stackableItems.filter((item) =>
+        styleReferenceCompatiblePaths.has(item.path),
+      )
+    : stackableItems;
+  const unusedStyles = activeStyleItems.filter(
+    (item) => !stack.some((entry) => entry.name === item.path),
+  );
+  const triggerBuckets = loraTriggerBuckets(stack, semanticItemsByPath);
 
-  // The form as the action hooks share it.
+  const {
+    setField,
+    prefillNegativePrompt,
+    selectSize,
+    selectModelPreset,
+    setLoras,
+    setLoraTriggers,
+    setCharacter,
+  } = useStudioFieldController({
+    c,
+    options,
+    defaults,
+    selectedBackend,
+    values,
+    overrides,
+    latestValuesRef,
+    standardSamplingRef,
+    formRef,
+    sizes,
+    deploymentSizes,
+    characterItems,
+    characterPaths,
+    dispatchForm,
+    setSubmitError,
+    setStyleReferenceEnabled,
+    setVisualGuidanceSource,
+    setStructureReference,
+  });
+
+  useStudioGuidanceSync({
+    options,
+    visualGuidanceSource,
+    setVisualGuidanceSource,
+    lastVisualGuidanceSourceRef,
+    lastVisualRelayModeRef,
+    visualRelayMode: values.visualRelayMode,
+    generatedVisualRelayModes,
+    structureControlSourceAvailable,
+    structureControlModes,
+    structureReference,
+    structureControlMode: values.structureControlMode,
+    tiledRedrawEnabled: values.tiledRedrawEnabled,
+    setField,
+    setStructureUploadError,
+    setSubmitError,
+  });
+
   const form: StudioForm = {
-    c, options, values, latestValuesRef, dispatchForm, setField, formRef, setTouched, setSubmitError,
+    c,
+    options,
+    values,
+    latestValuesRef,
+    dispatchForm,
+    setField,
+    formRef,
+    setTouched,
+    setSubmitError,
   };
+
   const {
     removeStyleReference,
     setStyleReferenceMode,
@@ -1002,110 +815,16 @@ function CreateViewComponent({
     visualGuidanceSource,
   });
 
-  useEffect(() => {
-    if (values.visualRelayMode === "off") return;
-    lastVisualRelayModeRef.current = values.visualRelayMode;
-    lastVisualGuidanceSourceRef.current = "generated";
-    if (visualGuidanceSource !== "generated") {
-      setVisualGuidanceSource("generated");
-    }
-  }, [values.visualRelayMode, visualGuidanceSource]);
-
-  useEffect(() => {
-    if (!options || visualGuidanceSource === "off") return;
-    const generatedAvailable = generatedVisualRelayModes.length > 0;
-    const referenceAvailable = structureControlSourceAvailable;
-    if (visualGuidanceSource === "generated") {
-      if (!generatedAvailable) {
-        if (referenceAvailable) {
-          lastVisualGuidanceSourceRef.current = "reference";
-          setVisualGuidanceSource("reference");
-          setField("visualRelayMode", "off");
-        } else {
-          setVisualGuidanceSource("off");
-          setField("visualRelayMode", "off");
-        }
-      } else if (
-        !generatedVisualRelayModes.some(
-          (mode) => mode.id === values.visualRelayMode,
-        )
-      ) {
-        const mode = generatedVisualRelayModes[0].id;
-        lastVisualRelayModeRef.current = mode;
-        setField("visualRelayMode", mode);
-      }
-    } else if (
-      visualGuidanceSource === "reference" &&
-      !referenceAvailable
-    ) {
-      if (generatedAvailable) {
-        const mode = generatedVisualRelayModes[0].id;
-        lastVisualGuidanceSourceRef.current = "generated";
-        lastVisualRelayModeRef.current = mode;
-        setVisualGuidanceSource("generated");
-        setField("visualRelayMode", mode);
-      } else {
-        setVisualGuidanceSource("off");
-      }
-    }
-  }, [
-    generatedVisualRelayModes,
-    options,
-    setField,
-    structureControlSourceAvailable,
-    values.visualRelayMode,
-    visualGuidanceSource,
-  ]);
-
-  useEffect(() => {
-    if (
-      !structureReference ||
-      structureControlModes.length === 0 ||
-      structureControlModes.some(
-        (mode) => mode.id === values.structureControlMode,
-      )
-    ) {
-      return;
-    }
-    setField("structureControlMode", structureControlModes[0].id);
-  }, [
-    setField,
-    structureControlModes,
-    structureReference,
-    values.structureControlMode,
-  ]);
-
-  useEffect(() => {
-    if (!values.tiledRedrawEnabled || visualGuidanceSource === "off") {
-      return;
-    }
-    lastVisualGuidanceSourceRef.current = visualGuidanceSource;
-    if (values.visualRelayMode !== "off") {
-      lastVisualRelayModeRef.current = values.visualRelayMode;
-    }
-    setVisualGuidanceSource("off");
-    setField("visualRelayMode", "off");
-    setStructureUploadError(null);
-    setSubmitError(null);
-  }, [
-    setField,
-    values.tiledRedrawEnabled,
-    values.visualRelayMode,
-    visualGuidanceSource,
-  ]);
-
-  const {
-    removeStructureReference,
-    uploadStructureReference,
-  } = useStructureReference({
-    form,
-    lastVisualGuidanceSourceRef,
-    latestVisualGuidanceSourceRef,
-    setStructureReference,
-    setStructureUploadBusy,
-    setStructureUploadError,
-    setVisualGuidanceSource,
-  });
+  const { removeStructureReference, uploadStructureReference } =
+    useStructureReference({
+      form,
+      lastVisualGuidanceSourceRef,
+      latestVisualGuidanceSourceRef,
+      setStructureReference,
+      setStructureUploadBusy,
+      setStructureUploadError,
+      setVisualGuidanceSource,
+    });
 
   const {
     customizeVisualRelayPrefix,
@@ -1130,26 +849,6 @@ function CreateViewComponent({
     standardSizes,
   });
 
-  const prefillNegativePrompt = useCallback(() => {
-    if (
-      defaults &&
-      !values.negativePrompt &&
-      overrides.negativePrompt === undefined &&
-      !selectedBackend?.default_negative_prompt
-    ) {
-      setField("negativePrompt", c(NEGATIVE_PROMPT_SUGGESTION));
-    }
-  }, [defaults, overrides.negativePrompt, values.negativePrompt, selectedBackend, setField, c]);
-
-  useEffect(() => {
-    if (
-      formRef.current?.querySelector("#negative-prompt") ===
-      document.activeElement
-    ) {
-      prefillNegativePrompt();
-    }
-  }, [prefillNegativePrompt]);
-
   const touch = (field: GenerationField) => {
     setTouched((current) => {
       const next = new Set(current);
@@ -1173,131 +872,16 @@ function CreateViewComponent({
     t,
   });
 
-  const selectSize = (key: string) => {
-    const preset = sizes.find(
-      (option) => sizeKey(option.width, option.height) === key,
-    );
-    if (!preset) return;
-    dispatchForm({
-      type: "patch-fields",
-      values: {
-        width: String(preset.width),
-        height: String(preset.height),
-      },
-    });
-    setSubmitError(null);
-  };
-
-  const selectModelPreset = (presetId: string) => {
-    if (!selectedBackend) return;
-    const preset = selectedBackend.model_presets?.find((entry) => entry.id === presetId);
-    if (!preset) return;
-    const current = latestValuesRef.current;
-    const leaving = composerWorkflow(selectedBackend, current.workflow);
-    const targetWorkflow = preset.workflow
-      ? composerWorkflow(selectedBackend, preset.workflow)
-      : leaving;
-    if (targetWorkflow?.fixed_steps && !leaving?.fixed_steps) {
-      standardSamplingRef.current = {
-        steps: current.steps,
-        cfg: current.cfg,
-        sampler: current.sampler,
-        scheduler: current.scheduler,
-        promptAdherenceStrength: current.promptAdherenceStrength,
-      };
-    }
-    const next = applyModelPreset(current, preset, selectedBackend, options, sizes);
-    dispatchForm({ type: "replace-values", values: next });
-    setSubmitError(null);
-  };
-
-  const setLoras = (update: (stack: LoraSelection[]) => LoraSelection[]) => {
-    const loras = update(values.loras);
-    dispatchForm({
-      type: "patch-fields",
-      values: {
-        loras,
-        // Adding LoRAs leaves a workflow that runs without them.
-        ...(loras.length > 0 && composerWorkflow(selectedBackend, values.workflow)?.creative_adapters === false
-          ? {
-              workflow: "standard",
-              ...standardSamplingRef.current,
-            }
-          : {}),
-      },
-    });
-    setSubmitError(null);
-  };
-
-  const compatibleLoraCollections = useMemo(
-    () => loraCollectionsFor(options?.lora_collections ?? [], selectedBackend),
-    [options?.lora_collections, selectedBackend],
-  );
-
-  const stack = values.loras;
-  const loraCatalog = useMemo(
-    () =>
-      createLocalizedLoraCatalog(compatibleLoraCollections, locale),
-    [compatibleLoraCollections, locale],
-  );
-  const {
-    itemsByPath: semanticItemsByPath,
-    characterItems,
-    stackableItems,
-    characterPaths,
-  } = loraCatalog;
-  const selectedCharacter =
-    stack.find((entry) => characterPaths.has(entry.name)) ?? null;
-  const styleStack = stack.filter(
-    (entry) => !characterPaths.has(entry.name),
-  );
-  const activeStyleItems = styleReferenceEnabled
-    ? stackableItems.filter((item) =>
-      styleReferenceCompatiblePaths.has(item.path)
-    )
-    : stackableItems;
-  const unusedStyles = activeStyleItems.filter(
-    (item) => !stack.some((entry) => entry.name === item.path),
-  );
-  const triggerBuckets = loraTriggerBuckets(stack, semanticItemsByPath);
-
-  const setLoraTriggers = (
-    path: string,
-    triggers: string[],
-    triggerDisabled = false,
-  ) => {
-    setLoras((current) =>
-      current.map((entry) =>
-        entry.name === path
-          ? {
-              ...entry,
-              triggers,
-              ...(triggerDisabled
-                ? { trigger_disabled: true }
-                : { trigger_disabled: undefined }),
-            }
-          : entry,
-      ),
-    );
-  };
-
-  const setCharacter = (path: string) => {
-    const selected = characterItems.find((item) => item.path === path);
-    setLoras((current) =>
-      selectCharacterInStack(current, selected, characterPaths),
-    );
-  };
-
-  // The service publishes the workflows its installed models can run.
   const studioWorkflows = useMemo(() => options?.workflows ?? [], [options]);
-  // The form selects the workflow that owns its edit mode, else the one whose
-  // canvas matches whether visual guidance is on.
-  const guidanceCanvas = visualGuidanceSource !== "off" || styleReferenceEnabled;
-  const activeWorkflow = studioWorkflows.find((wf) =>
-    values.editMode
-      ? wf.edit_mode === values.editMode
-      : !wf.edit_mode && wf.canvas === (guidanceCanvas ? "guidance-references" : "prompt"),
-  ) ?? null;
+  const guidanceCanvas =
+    visualGuidanceSource !== "off" || styleReferenceEnabled;
+  const activeWorkflow =
+    studioWorkflows.find((wf) =>
+      values.editMode
+        ? wf.edit_mode === values.editMode
+        : !wf.edit_mode &&
+          wf.canvas === (guidanceCanvas ? "guidance-references" : "prompt"),
+    ) ?? null;
   const activeWorkflowId = activeWorkflow?.id;
 
   const selectedRecipe =
@@ -1321,13 +905,23 @@ function CreateViewComponent({
       ? { seed: restoredSeedRef.current }
       : {}),
   });
-  // Each saved recipe's fingerprint, computed when the recipes or what
-  // formForRecipe reads change rather than on every keystroke.
   const restoredSeed = restoredSeedRef.current;
   const recipeFingerprints = useMemo(
-    () => new Map(recipes.map((recipe) => [recipe.id, canonicalRecipeFingerprint(formForRecipe(recipe))])),
-    // What formForRecipe reads.
-    [recipes, defaults, visualRelayPresets, options?.model_backends, originalRecipeId, restoredSeed],
+    () =>
+      new Map(
+        recipes.map((recipe) => [
+          recipe.id,
+          canonicalRecipeFingerprint(formForRecipe(recipe)),
+        ]),
+      ),
+    [
+      recipes,
+      defaults,
+      visualRelayPresets,
+      options?.model_backends,
+      originalRecipeId,
+      restoredSeed,
+    ],
   );
   const currentRecipeSnapshot = canonicalRecipeFingerprint(values);
   const recipeDirty =
@@ -1336,7 +930,8 @@ function CreateViewComponent({
   const fallbackWorkflowId = studioWorkflows[0]?.id ?? "text-to-image";
   const modeRecipesForMatch = activeWorkflowId
     ? recipes.filter(
-        (recipe) => recipeWorkflowId(recipe, fallbackWorkflowId) === activeWorkflowId,
+        (recipe) =>
+          recipeWorkflowId(recipe, fallbackWorkflowId) === activeWorkflowId,
       )
     : recipes;
   const matchingSavedRecipe =
@@ -1374,9 +969,11 @@ function CreateViewComponent({
       setSubmitError(firstError);
     }
     window.requestAnimationFrame(() => {
-      const invalid = [...(formRef.current?.querySelectorAll<HTMLElement>(
-        '.composer__core-bar [aria-invalid="true"], .composer__rail [aria-invalid="true"]',
-      ) ?? [])].find((el) => !el.closest("[hidden]"));
+      const invalid = [
+        ...(formRef.current?.querySelectorAll<HTMLElement>(
+          '.composer__core-bar [aria-invalid="true"], .composer__rail [aria-invalid="true"]',
+        ) ?? []),
+      ].find((el) => !el.closest("[hidden]"));
       if (invalid) {
         invalid.focus();
       } else if (firstError) {
@@ -1459,40 +1056,37 @@ function CreateViewComponent({
     visualRelayPresets,
   });
 
-  const {
-    applyGuidanceMode,
-    guidanceCanvasMode,
-    selectStudioWorkflow,
-  } = useGuidanceWorkflows({
-    form,
-    dialogs: recipeDialogs,
-    activeWorkflow,
-    applyRecipe,
-    defaultRecipeId,
-    guidanceAfterRenderRef,
-    generatedVisualRelayModes,
-    lastVisualGuidanceSourceRef,
-    lastVisualRelayModeRef,
-    preferredVisualRelayMode,
-    recipes,
-    selectedRecipeId,
-    setSelectedRecipeId,
-    setStructureUploadError,
-    setStyleReferenceEnabled,
-    setStyleReferenceMode,
-    setStyleReferenceUploadError,
-    setVisualGuidanceSource,
-    structureControlCapability,
-    structureControlSourceAvailable,
-    structureReference,
-    studioWorkflows,
-    styleReferenceAvailable,
-    styleReferenceEnabled,
-    styleReferenceGuidanceRestoreRef,
-    styleReferenceRestoreRef,
-    visualGuidanceSource,
-    visualRelayModes,
-  });
+  const { applyGuidanceMode, guidanceCanvasMode, selectStudioWorkflow } =
+    useGuidanceWorkflows({
+      form,
+      dialogs: recipeDialogs,
+      activeWorkflow,
+      applyRecipe,
+      defaultRecipeId,
+      guidanceAfterRenderRef,
+      generatedVisualRelayModes,
+      lastVisualGuidanceSourceRef,
+      lastVisualRelayModeRef,
+      preferredVisualRelayMode,
+      recipes,
+      selectedRecipeId,
+      setSelectedRecipeId,
+      setStructureUploadError,
+      setStyleReferenceEnabled,
+      setStyleReferenceMode,
+      setStyleReferenceUploadError,
+      setVisualGuidanceSource,
+      structureControlCapability,
+      structureControlSourceAvailable,
+      structureReference,
+      studioWorkflows,
+      styleReferenceAvailable,
+      styleReferenceEnabled,
+      styleReferenceGuidanceRestoreRef,
+      styleReferenceRestoreRef,
+      visualGuidanceSource,
+      visualRelayModes,
+    });
 
   const editReferenceMode = referenceMode(selectedBackend, values.editMode);
   const maxEditRefs = panelImageLimit(editReferenceMode);
@@ -1502,48 +1096,44 @@ function CreateViewComponent({
     ...(multiEditRefsEnabled ? (values.editReferences ?? []) : []),
   ];
 
-  const {
-    handleSubmit,
-    insertEditTag,
-    removeEditRef,
-    uploadEdit,
-  } = useStudioSubmission({
-    form,
-    activeStructureReference,
-    anyEditUploadBusy,
-    draftOnly,
-    editUploadSeqRef,
-    limits,
-    locale,
-    maxEditRefs,
-    multiEditRefsEnabled,
-    onAccepted,
-    onNotify,
-    queueEachLine,
-    promptStyles: options?.prompt_styles,
-    redrawBackend,
-    repeatCount,
-    revealInvalidSettings,
-    selectedBackend,
-    setAttempted,
-    setEditUploadBusy,
-    setOpenSettings,
-    setStructureUploadError,
-    setStyleReferenceUploadError,
-    setSubmitting,
-    structureControlAvailable,
-    structureReference,
-    structureUploadBusy,
-    styleReferenceAvailable,
-    styleReferenceMaxImages: styleReferenceCapability?.max_images,
-    styleReferenceCharacterPaths,
-    styleReferenceCompatiblePaths,
-    styleReferenceEnabled,
-    styleReferenceUploadBusy,
-    styleReferences,
-    unavailableStyleReferenceIds,
-    visualGuidanceSource,
-  });
+  const { handleSubmit, insertEditTag, removeEditRef, uploadEdit } =
+    useStudioSubmission({
+      form,
+      activeStructureReference,
+      anyEditUploadBusy,
+      draftOnly,
+      editUploadSeqRef,
+      limits,
+      locale,
+      maxEditRefs,
+      multiEditRefsEnabled,
+      onAccepted,
+      onNotify,
+      queueEachLine,
+      promptStyles: options?.prompt_styles,
+      redrawBackend,
+      repeatCount,
+      revealInvalidSettings,
+      selectedBackend,
+      setAttempted,
+      setEditUploadBusy,
+      setOpenSettings,
+      setStructureUploadError,
+      setStyleReferenceUploadError,
+      setSubmitting,
+      structureControlAvailable,
+      structureReference,
+      structureUploadBusy,
+      styleReferenceAvailable,
+      styleReferenceMaxImages: styleReferenceCapability?.max_images,
+      styleReferenceCharacterPaths,
+      styleReferenceCompatiblePaths,
+      styleReferenceEnabled,
+      styleReferenceUploadBusy,
+      styleReferences,
+      unavailableStyleReferenceIds,
+      visualGuidanceSource,
+    });
 
   const dimensionsError =
     displayedError("dimensions") ??
@@ -1569,14 +1159,11 @@ function CreateViewComponent({
       ? c("The service is not ready yet. Prompts will queue until it recovers.")
       : null;
   const stepsValue = clampSteps(
-    Number(values.steps || Number.NaN), selectedBackend, values.workflow,
+    Number(values.steps || Number.NaN),
+    selectedBackend,
+    values.workflow,
   );
-  // A remix can carry a size this deployment no longer offers, so it gets an
-  // entry of its own rather than leaving the control looking unset.
   const sizeChoices = useMemo(() => {
-    // The glyph carries the framing's shape, so the descriptive word it used
-    // to spell out ("Widescreen", "Tall Portrait") is redundant, and base
-    // pixels stay hidden so users do not confuse them with upscaled output.
     const listed = sizes.map((preset) => ({
       value: sizeKey(preset.width, preset.height),
       label: preset.ratio,
@@ -1603,6 +1190,7 @@ function CreateViewComponent({
     }
     return listed;
   }, [selectedSize, sizes, values.height, values.width, c]);
+
   const styleHint =
     limits && stack.length >= limits.max_loras
       ? c("Adapter stack full at {count}.", { count: limits.max_loras })
@@ -1632,24 +1220,28 @@ function CreateViewComponent({
           })
         : c("Negative guidance off");
   const outputFormatLabel = outputFormatName(values.outputFormat);
-  // An edit at CFG 1 ignores the negative prompt, so it stays hidden until
-  // CFG is raised or a negative prompt is already set.
-  const negativePromptInert = Boolean(activeWorkflow?.edit_mode)
-    && (Number(values.cfg) || 1) <= 1
-    && !values.negativePrompt.trim();
+  const negativePromptInert =
+    Boolean(activeWorkflow?.edit_mode) &&
+    (Number(values.cfg) || 1) <= 1 &&
+    !values.negativePrompt.trim();
   const visibleSettingsGroups = STUDIO_SETTINGS_GROUPS.filter((group) => {
-    // The active workflow publishes the sections it owns.
     if (activeWorkflow && !activeWorkflow.sections.includes(group)) return false;
     if (group === "negative") return cfgAvailable && !negativePromptInert;
-    if (!loraControlsAvailable && ["style", "character"].includes(group)) return false;
+    if (!loraControlsAvailable && ["style", "character"].includes(group)) {
+      return false;
+    }
     if (group === "character") return characterItems.length > 0;
     return true;
   });
-  const settingsVisible = (group: StudioSettingsGroup) => visibleSettingsGroups.includes(group);
+  const settingsVisible = (group: StudioSettingsGroup) =>
+    visibleSettingsGroups.includes(group);
   const allVisibleSettingsOpen = visibleSettingsGroups.every((group) =>
     openSettings.has(group),
   );
-  const finalSize = expectedOutputSize(values, outputSizeRules(limits, redrawBackend));
+  const finalSize = expectedOutputSize(
+    values,
+    outputSizeRules(limits, redrawBackend),
+  );
   const imagePipelineSummary =
     values.editMode && values.editUseSourceSize
       ? `${c("Match source")} · ${c(selectedEnhancementPreset?.label ?? "Custom")}`
@@ -1657,9 +1249,10 @@ function CreateViewComponent({
           selectedEnhancementPreset?.label ?? "Custom",
         )}${finalSize ? ` · ${finalSize.width} × ${finalSize.height}` : ""}`;
 
-  const dockModelChoices = activeWorkflow?.models && activeWorkflow.models.length > 0
-    ? activeWorkflow.models
-    : (options?.models ?? []);
+  const dockModelChoices =
+    activeWorkflow?.models && activeWorkflow.models.length > 0
+      ? activeWorkflow.models
+      : (options?.models ?? []);
   const dockEffectiveModel = dockModelChoices.includes(values.model)
     ? values.model
     : (dockModelChoices[0] ?? values.model);
@@ -1783,14 +1376,17 @@ function CreateViewComponent({
     .filter(Boolean)
     .join(" · ");
 
-  const pickStarter = useCallback((starter: string) => {
-    setField("prompt", starter);
-    window.requestAnimationFrame(() => {
-      formRef.current
-        ?.querySelector<HTMLTextAreaElement>("#prompt")
-        ?.focus();
-    });
-  }, [setField]);
+  const pickStarter = useCallback(
+    (starter: string) => {
+      setField("prompt", starter);
+      window.requestAnimationFrame(() => {
+        formRef.current
+          ?.querySelector<HTMLTextAreaElement>("#prompt")
+          ?.focus();
+      });
+    },
+    [setField],
+  );
 
   return (
     <div className="view create-view">
@@ -1809,9 +1405,7 @@ function CreateViewComponent({
               workflows: studioWorkflows,
               activeWorkflowId,
               workflowBusy:
-                recipeBusy ||
-                structureUploadBusy ||
-                styleReferenceUploadBusy,
+                recipeBusy || structureUploadBusy || styleReferenceUploadBusy,
               recipes,
               selectedRecipe,
               selectedRecipeId,
@@ -1829,8 +1423,7 @@ function CreateViewComponent({
             actions={{
               selectWorkflow: selectStudioWorkflow,
               selectRecipe,
-              toggleMenu: () =>
-                setRecipeMenuOpen((current) => !current),
+              toggleMenu: () => setRecipeMenuOpen((current) => !current),
               openCopyEditor: (returnTarget = "save") =>
                 openRecipeEditor(returnTarget),
               openRenameEditor,
@@ -1887,572 +1480,158 @@ function CreateViewComponent({
           />
         </div>
 
-        <section className="composer__canvas">
-          <div className="composer__dock">
-          {initialRemix && (
-            <div className="composer__remix" role="status">
-              <Sparkles size={17} aria-hidden="true" />
-              <div>
-                <strong>
-                  {c("Remixing {name}", {
-                    name: fileName(initialRemix.source),
-                  })}
-                </strong>
-              </div>
-            </div>
-          )}
+        <StudioCanvasDock
+          c={c}
+          locale={locale}
+          formRef={formRef}
+          initialRemix={initialRemix}
+          activeWorkflow={activeWorkflow}
+          options={options}
+          defaults={defaults}
+          selectedBackend={selectedBackend}
+          values={values}
+          latestValuesRef={latestValuesRef}
+          dispatchForm={dispatchForm}
+          setField={setField}
+          touch={touch}
+          displayedError={displayedError}
+          guidanceCanvasMode={guidanceCanvasMode}
+          styleReferenceAvailable={styleReferenceAvailable}
+          styleReferences={styleReferences}
+          styleReferenceUploadBusy={styleReferenceUploadBusy}
+          styleReferenceError={styleReferenceError}
+          unavailableStyleReferenceIds={unavailableStyleReferenceIds}
+          applyGuidanceMode={applyGuidanceMode}
+          uploadStyleFile={uploadStyleFile}
+          removeStyleReference={removeStyleReference}
+          swapStyleReferences={swapStyleReferences}
+          setStyleReferencePreviewAvailable={setStyleReferencePreviewAvailable}
+          structureReference={structureReference}
+          structureUploadBusy={structureUploadBusy}
+          structureError={structureError}
+          structureControlModes={structureControlModes}
+          uploadDepthFile={uploadDepthFile}
+          removeStructureReference={removeStructureReference}
+          visualRelayModes={visualRelayModes}
+          generatedVisualRelayModes={generatedVisualRelayModes}
+          lastVisualRelayModeRef={lastVisualRelayModeRef}
+          selectVisualRelayPreset={selectVisualRelayPreset}
+          customizeVisualRelayPrefix={customizeVisualRelayPrefix}
+          editReferenceMode={editReferenceMode}
+          allEditRefs={allEditRefs}
+          maxEditRefs={maxEditRefs}
+          editUploadBusy={editUploadBusy}
+          anyEditUploadBusy={anyEditUploadBusy}
+          uploadEdit={uploadEdit}
+          insertEditTag={insertEditTag}
+          removeEditRef={removeEditRef}
+          promptExpanded={promptExpanded}
+          onTogglePromptExpanded={() => setPromptExpanded((open) => !open)}
+          draftOnly={draftOnly}
+          setDraftOnly={setDraftOnly}
+          queueEachLine={queueEachLine}
+          setLocalQueueEachLine={setLocalQueueEachLine}
+          onQueueEachLineChange={onQueueEachLineChange}
+          promptError={promptError}
+          promptQueue={promptQueue}
+          promptQueueOverLimit={promptQueueOverLimit}
+          triggerBuckets={triggerBuckets}
+          handlePromptPaste={handlePromptPaste}
+          pickStarter={pickStarter}
+          setAttempted={setAttempted}
+          setSubmitError={setSubmitError}
+          setLoraTriggers={setLoraTriggers}
+          submitting={submitting}
+          descriptionDialog={descriptionDialog}
+          setDescriptionDialog={setDescriptionDialog}
+          describeFile={describeFile}
+          useImageDescription={useImageDescription}
+          serviceWarning={serviceWarning}
+          configurationError={configurationError}
+          attempted={attempted}
+          submitError={submitError}
+          inspectorOpen={inspectorOpen}
+          collapsedSummaryText={collapsedSummaryText}
+          toggleInspector={toggleInspector}
+          repeatCount={repeatCount}
+          setRepeatCount={setRepeatCount}
+        />
 
-          {activeWorkflow?.canvas === "guidance-references" && (
-            <GuidanceCanvas
-              mode={guidanceCanvasMode}
-              styleAvailable={styleReferenceAvailable}
-              styleSettings={styleReferenceSettings(selectedBackend)}
-              depthAvailable={structureControlCapability?.available === true}
-              relayAvailable={visualRelayModes.some(isActiveVisualRelayMode)}
-              onModeChange={applyGuidanceMode}
-              styleReferences={styleReferences}
-              maxStyleReferences={styleReferenceCapability?.max_images ?? 0}
-              unavailableStyleReferenceIds={unavailableStyleReferenceIds}
-              styleUploadBusy={styleReferenceUploadBusy}
-              styleError={styleReferenceError}
-              onAddStyleReference={uploadStyleFile}
-              onRemoveStyleReference={removeStyleReference}
-              onSwapStyleReferences={swapStyleReferences}
-              onStylePreviewAvailability={setStyleReferencePreviewAvailable}
-              depthReference={structureReference}
-              depthUploadBusy={structureUploadBusy}
-              depthError={structureError}
-              depthMode={values.structureControlMode}
-              depthModes={structureControlModes}
-              depthStrength={values.structureControlStrength}
-              depthStrengthError={displayedError("structureControlStrength")}
-              depthMinStrength={structureControlCapability?.min_strength}
-              depthMaxStrength={structureControlCapability?.max_strength}
-              onUploadDepthReference={(file) => void uploadDepthFile(file)}
-              onRemoveDepthReference={removeStructureReference}
-              onDepthModeChange={(mode) => setField("structureControlMode", mode)}
-              onDepthStrengthChange={(value) => setField("structureControlStrength", value)}
-              relayMode={values.visualRelayMode}
-              relayModes={generatedVisualRelayModes}
-              sourcePreset={values.visualRelaySourcePreset}
-              targetPreset={values.visualRelayTargetPreset}
-              sourcePrefix={values.visualRelaySourcePrefix}
-              targetPrefix={values.visualRelayTargetPrefix}
-              sourcePrefixError={displayedError("visualRelaySourcePrefix")}
-              targetPrefixError={displayedError("visualRelayTargetPrefix")}
-              prefixMaxLength={limits?.max_visual_relay_prefix_length}
-              sourcePresets={visualRelayPresets?.source ?? []}
-              targetPresets={visualRelayPresets?.target ?? []}
-              onRelayModeChange={(mode) => {
-                lastVisualRelayModeRef.current = mode;
-                setField("visualRelayMode", mode);
-              }}
-              onSourcePresetChange={(presetId) => selectVisualRelayPreset("source", presetId)}
-              onTargetPresetChange={(presetId) => selectVisualRelayPreset("target", presetId)}
-              onSourcePrefixChange={(val) => customizeVisualRelayPrefix("source", val)}
-              onTargetPrefixChange={(val) => customizeVisualRelayPrefix("target", val)}
-              onBlurSourcePrefix={() => touch("visualRelaySourcePrefix")}
-              onBlurTargetPrefix={() => touch("visualRelayTargetPrefix")}
-              text={c}
-            />
-          )}
-
-          {values.editMode && (
-            <WorkflowCanvas
-              referenceMode={editReferenceMode}
-              backend={selectedBackend}
-              references={allEditRefs}
-              maxReferences={maxEditRefs}
-              uploadBusy={editUploadBusy.source}
-              resolution={values.editResolution ?? ""}
-              referenceResolution={limits?.reference_resolution}
-              useSourceSize={Boolean(values.editUseSourceSize)}
-              sourceError={displayedError("editSource") ?? displayedError("editReferences")}
-              resolutionError={displayedError("editResolution")}
-              maskError={displayedError("editMask")}
-              strengthValue={values.editStrength}
-              strengthError={displayedError("editStrength")}
-              onUploadSource={(files) => void uploadEdit(files, "source")}
-              onUploadMask={(files) => void uploadEdit(files, "mask")}
-              onInsertTag={insertEditTag}
-              onRemoveReference={removeEditRef}
-              onResolutionChange={(value) => setField("editResolution", value)}
-              onUseSourceSizeChange={(useSource) => setField("editUseSourceSize", useSource)}
-              onStrengthChange={(value) => setField("editStrength", value)}
-              onAddTransparentPng={() => {
-                const current = latestValuesRef.current.prompt.trim();
-                const nextPrompt = /transparent|png|透明/i.test(current)
-                  ? current
-                  : current
-                    ? `${current}, transparent background, output a PNG image`
-                    : "transparent background, output a PNG image";
-                dispatchForm({
-                  type: "patch-fields",
-                  values: { prompt: nextPrompt, ...(options && { outputFormat: options.limits.alpha_output_format }) },
-                });
-              }}
-              text={c}
-            />
-          )}
-
-          <PromptField
-            c={c}
-            editReferenceMode={editReferenceMode}
-            draftOnly={draftOnly}
-            expanded={promptExpanded}
-            handlePromptPaste={handlePromptPaste}
-            locale={locale}
-            onPickStarter={pickStarter}
-            onQueueEachLineChange={onQueueEachLineChange}
-            onQuickSubmit={() => formRef.current?.requestSubmit()}
-            onToggleExpanded={() => setPromptExpanded((open) => !open)}
-            options={options}
-            promptError={promptError}
-            promptQueue={promptQueue}
-            promptQueueOverLimit={promptQueueOverLimit}
-            queueEachLine={queueEachLine}
-            setAttempted={setAttempted}
-            setDraftOnly={setDraftOnly}
-            setField={setField}
-            setLocalQueueEachLine={setLocalQueueEachLine}
-            setLoraTriggers={setLoraTriggers}
-            setSubmitError={setSubmitError}
-            submitting={submitting}
-            touch={touch}
-            triggerBuckets={triggerBuckets}
-            values={values}
-          />
-
-          {descriptionDialog.open && (
-            <ImageDescriptionPanel
-              session={descriptionDialog}
-              hasPrompt={Boolean(values.prompt.trim())}
-              maxPromptLength={limits?.max_prompt_length}
-              onClose={() => {
-                setDescriptionDialog((current) => ({
-                  ...current,
-                  open: false,
-                }));
-                window.requestAnimationFrame(() => {
-                  formRef.current
-                    ?.querySelector<HTMLButtonElement>(".button--describe")
-                    ?.focus();
-                });
-              }}
-              onFile={(file) => void describeFile(file)}
-              onDescriptionChange={(description) =>
-                setDescriptionDialog((current) => ({ ...current, description }))
-              }
-              onRetry={() => {
-                if (descriptionDialog.file) {
-                  void describeFile(descriptionDialog.file);
-                }
-              }}
-              onUse={useImageDescription}
-            />
-          )}
-
-          {serviceWarning && (
-            <p className="composer__service-note" role="status">
-              <CircleAlert size={15} aria-hidden="true" />
-              {serviceWarning}
-            </p>
-          )}
-
-          {configurationError ||
-          (attempted && !validation.payload) ||
-          submitError ? (
-            <div className="composer__error-summary" role="alert">
-              <CircleAlert size={17} aria-hidden="true" />
-              <span>
-                {configurationError ??
-                  submitError ??
-                  Object.values(validation.errors)[0] ??
-                  c("Review the highlighted fields before generating.")}
-              </span>
-            </div>
-          ) : null}
-
-          {!inspectorOpen && collapsedSummaryText && (
-            <button
-              type="button"
-              className="composer__summary-strip"
-              onClick={toggleInspector}
-              aria-controls="composer-inspector"
-            >
-              <SlidersHorizontal size={13} aria-hidden="true" />
-              <span className="composer__summary-strip__text">
-                {collapsedSummaryText}
-              </span>
-            </button>
-          )}
-
-          <ComposerFooter
-            activeWorkflow={activeWorkflow}
-            anyEditUploadBusy={anyEditUploadBusy}
-            c={c}
-            defaults={defaults}
-            descriptionDialog={descriptionDialog}
-            draftOnly={draftOnly}
-            inspectorOpen={inspectorOpen}
-            locale={locale}
-            onToggleInspector={toggleInspector}
-            promptQueue={promptQueue}
-            promptQueueOverLimit={promptQueueOverLimit}
-            queueEachLine={queueEachLine}
-            repeatCount={repeatCount}
-            setDescriptionDialog={setDescriptionDialog}
-            setRepeatCount={setRepeatCount}
-            structureUploadBusy={structureUploadBusy}
-            styleReferenceUploadBusy={styleReferenceUploadBusy}
-            submitting={submitting}
-          />
-          </div>
-        </section>
-
-        <aside
-          id="composer-inspector"
-          className="composer__rail"
-          aria-label={c("Generation settings")}
-          aria-hidden={!inspectorOpen || promptExpanded || undefined}
-        >
-          <div className="inspector-heading">
-            <h2>{c("Parameters")}</h2>
-            <div className="inspector-heading__actions">
-              <button
-                type="button"
-                className="advanced__toggle"
-                onClick={() => {
-                  if (allParamsExpanded) {
-                    setShowAllParamTabs(false);
-                    setOpenSettings(new Set());
-                  } else {
-                    setShowAllParamTabs(true);
-                    setOpenSettings(new Set(visibleSettingsGroups));
-                  }
-                }}
-                aria-expanded={allParamsExpanded}
-                aria-controls="advanced-controls"
-              >
-                {c(allParamsExpanded ? "Collapse all" : "Expand all")}
-              </button>
-              <button
-                type="button"
-                className="icon-button icon-button--quiet inspector-heading__close"
-                aria-label={c("Close")}
-                onClick={() => setInspectorOpen(false)}
-              >
-                <X size={16} aria-hidden="true" />
-              </button>
-            </div>
-          </div>
-
-          <div className="composer__core-bar">
-            <div className="composer__core-models">
-              <Field
-                id="model"
-                label={c("Model")}
-                inline
-                error={displayedError("model")}
-                hint={coreModelHint}
-              >
-                {options ? (
-                  <Select
-                    id="model"
-                    compact
-                    showHintInTrigger
-                    invalid={Boolean(displayedError("model"))}
-                    describedBy={controlDescription(
-                      "model",
-                      displayedError("model"),
-                      coreModelHint,
-                    )}
-                    value={dockEffectiveModel}
-                    onChange={(value) => setField("model", value)}
-                    options={dockModelOptions}
-                  />
-                ) : (
-                  <p className="field__hint">{c("Loading checkpoints…")}</p>
-                )}
-              </Field>
-              {coreModelPresets.length > 0 && !values.editMode && (
-                <Field
-                  id="model-preset"
-                  label={c("Model preset")}
-                  inline
-                  hint={coreModelPresetHint}
-                >
-                  <Select
-                    id="model-preset"
-                    compact
-                    disabled={styleReferenceEnabled}
-                    describedBy={controlDescription(
-                      "model-preset",
-                      undefined,
-                      coreModelPresetHint,
-                    )}
-                    value={matchedModelPreset?.id ?? "__custom__"}
-                    onChange={(value) => {
-                      if (value !== "__custom__") {
-                        selectModelPreset(value);
-                      }
-                    }}
-                    options={[
-                      ...coreModelPresets.map((preset) => ({
-                        value: preset.id,
-                        label: c(preset.label),
-                        hint: preset.description
-                          ? c(preset.description)
-                          : undefined,
-                      })),
-                      ...(matchedModelPreset
-                        ? []
-                        : [{ value: "__custom__", label: c("Custom") }]),
-                    ]}
-                  />
-                </Field>
-              )}
-              {dockShowFraming && (
-                <Field
-                  id="size-preset"
-                  label={c("Framing")}
-                  inline
-                  className="composer__core-framing"
-                  error={dimensionsError}
-                >
-                  {sizeChoices.length > 0 ? (
-                    <Select
-                      id="size-preset"
-                      compact
-                      invalid={Boolean(dimensionsError)}
-                      describedBy={controlDescription(
-                        "size-preset",
-                        dimensionsError,
-                      )}
-                      value={sizeKey(values.width, values.height)}
-                      onChange={selectSize}
-                      options={sizeChoices}
-                    />
-                  ) : (
-                    <p className="field__hint">
-                      {c(
-                        "No framing choices are available. The configured output size will be used.",
-                      )}
-                    </p>
-                  )}
-                </Field>
-              )}
-            </div>
-          </div>
-
-          {visibleParamTabs.length > 1 && (
-            <div className="inspector-tabs-bar">
-              <div
-                className="inspector-tabs"
-                role="tablist"
-                aria-label={c("Parameter groups")}
-              >
-                {visibleParamTabs.map((tab) => {
-                  const Icon = tab.icon;
-                  const selected = !showAllParamTabs && effectiveParamTab === tab.id;
-                  const tabLabel = c(tab.label);
-                  return (
-                    <Tooltip key={tab.id} label={tabLabel} placement="bottom">
-                      <button
-                        type="button"
-                        role="tab"
-                        aria-selected={selected}
-                        aria-label={tabLabel}
-                        data-param-tab-id={tab.id}
-                        className={`inspector-tab ${selected ? "is-active" : ""}`}
-                        onClick={() => selectParamTab(tab.id)}
-                      >
-                        <Icon size={18} aria-hidden={true} />
-                        {tab.count > 0 && (
-                          <span className="inspector-tab__count" aria-hidden="true">
-                            {tab.count}
-                          </span>
-                        )}
-                      </button>
-                    </Tooltip>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          <div className="composer__rail-scroll">
-            <div id="advanced-controls">
-              <StudioSettingsOrder
-                text={c}
-                activeTab={effectiveParamTab}
-                showAll={showAllParamTabs}
-              >
-              <SettingsSection
-                id="settings-generation"
-                title={c("Base generation")}
-                summary={generationSummary(
-                  values,
-                  {
-                    workflowLabel: activeWorkflowPreset?.label ?? null,
-                    quantizedModel: /int8/i.test(selectedBackend?.model_badge ?? values.model),
-                    steps: stepsValue,
-                  },
-                  c,
-                )}
-                open={openSettings.has("generation")}
-                onToggle={() => toggleSettings("generation")}
-              >
-                <GenerationControls
-                  values={values}
-                  options={options}
-                  allowedModels={activeWorkflow?.models}
-                  showCoreFields={false}
-                  styleReferenceEnabled={styleReferenceEnabled}
-                  structureControlEnabled={Boolean(activeStructureReference)}
-                  matchedModelPreset={matchedModelPreset}
-                  onSelectModelPreset={selectModelPreset}
-                  onFieldChange={setField}
-                  onRandomizeSeed={() => {
-                    restoredSeedRef.current = null;
-                    setField("seed", "random");
-                  }}
-                  onBlur={touch}
-                  errorFor={displayedError}
-                  text={c}
-                />
-              </SettingsSection>
-
-              {settingsVisible("upscale") && (
-                <UpscaleSettings
-                  id="settings-upscale"
-                  c={c}
-                  displayedError={displayedError}
-                  imagePipelineSummary={imagePipelineSummary}
-                  latentControlsAvailable={latentControlsAvailable}
-                  openSettings={openSettings}
-                  options={options}
-                  selectEnhancementPreset={selectEnhancementPreset}
-                  selectedEnhancementPreset={selectedEnhancementPreset}
-                  setEnhancementField={setEnhancementField}
-                  setEnhancementFields={setEnhancementFields}
-                  setPipelineStage={setPipelineStage}
-                  styleReferenceEnabled={styleReferenceEnabled}
-                  toggleSettings={toggleSettings}
-                  touch={touch}
-                  values={values}
-                />
-              )}
-
-              {settingsVisible("finishing") && (
-              <SettingsSection
-                id="settings-finishing"
-                title={c("Image enhancements")}
-                summary={finishingSummary(values, options?.limits.restoration_mode_labels, c)}
-                open={openSettings.has("finishing")}
-                onToggle={() => toggleSettings("finishing")}
-              >
-                <FinishingControls
-                  values={values}
-                  onChange={(updates) => {
-                    dispatchForm({ type: "patch-fields", values: updates });
-                    setSubmitError(null);
-                  }}
-                  onBlur={touch}
-                  errorFor={displayedError}
-                  text={c}
-                  limits={limits}
-                  brightNatural={options?.enhancement.dlss5_bright_natural}
-                />
-              </SettingsSection>
-              )}
-
-              {settingsVisible("style") && (
-              <StyleLoraSettings
-                id="settings-style"
-                activeStyleItems={activeStyleItems}
-                c={c}
-                displayedError={displayedError}
-                locale={locale}
-                openSettings={openSettings}
-                options={options}
-                semanticItemsByPath={semanticItemsByPath}
-                setLoras={setLoras}
-                stack={stack}
-                styleHint={styleHint}
-                styleReferenceEnabled={styleReferenceEnabled}
-                styleStack={styleStack}
-                styleSummary={styleSummary}
-                toggleSettings={toggleSettings}
-                unusedStyles={unusedStyles}
-              />
-              )}
-              {settingsVisible("character") && (
-                <CharacterSettings
-                  id="settings-character"
-                  c={c}
-                  characterHint={characterHint}
-                  characterItems={characterItems}
-                  characterSummary={characterSummary}
-                  openSettings={openSettings}
-                  selectedCharacter={selectedCharacter}
-                  selectedCharacterItem={selectedCharacterItem}
-                  setCharacter={setCharacter}
-                  setLoras={setLoras}
-                  toggleSettings={toggleSettings}
-                />
-              )}
-              {settingsVisible("negative") && (
-              <NegativePromptSettings
-                id="settings-negative"
-                c={c}
-                displayedError={displayedError}
-                guidanceSummary={guidanceSummary}
-                handleNegativePromptPaste={handleNegativePromptPaste}
-                limits={limits}
-                negativeGuidanceAvailable={negativeGuidanceAvailable}
-                openSettings={openSettings}
-                prefillNegativePrompt={prefillNegativePrompt}
-                selectedBackend={selectedBackend}
-                setField={setField}
-                toggleSettings={toggleSettings}
-                touch={touch}
-                values={values}
-              />
-                )}
-
-
-              <SettingsSection
-                id="settings-delivery"
-                title={c("Saving")}
-                summary={outputFormatLabel}
-                open={openSettings.has("delivery")}
-                onToggle={() => toggleSettings("delivery")}
-              >
-                <div className="advanced-grid">
-                  <Field
-                    id="output-format"
-                    label={c("Storage format")}
-                    inline
-                    error={displayedError("outputFormat")}
-                  >
-                    <Select
-                      id="output-format"
-                      compact
-                      value={values.outputFormat}
-                      onChange={(value) => setField("outputFormat", value)}
-                      options={(limits?.output_formats ?? [values.outputFormat]).map((format) => ({
-                        value: format,
-                        label: outputFormatName(format),
-                      }))}
-                    />
-                  </Field>
-                </div>
-              </SettingsSection>
-              </StudioSettingsOrder>
-            </div>
-          </div>
-        </aside>
+        <StudioInspectorRail
+          c={c}
+          locale={locale}
+          inspectorOpen={inspectorOpen}
+          promptExpanded={promptExpanded}
+          onCloseInspector={() => setInspectorOpen(false)}
+          allParamsExpanded={allParamsExpanded}
+          onToggleExpandAll={() => {
+            if (allParamsExpanded) {
+              setShowAllParamTabs(false);
+              setOpenSettings(new Set());
+            } else {
+              setShowAllParamTabs(true);
+              setOpenSettings(new Set(visibleSettingsGroups));
+            }
+          }}
+          options={options}
+          activeWorkflow={activeWorkflow}
+          selectedBackend={selectedBackend}
+          values={values}
+          dockEffectiveModel={dockEffectiveModel}
+          dockModelOptions={dockModelOptions}
+          coreModelHint={coreModelHint}
+          coreModelPresets={coreModelPresets}
+          matchedModelPreset={matchedModelPreset}
+          coreModelPresetHint={coreModelPresetHint}
+          dockShowFraming={dockShowFraming}
+          sizeChoices={sizeChoices}
+          dimensionsError={dimensionsError}
+          visibleParamTabs={visibleParamTabs}
+          effectiveParamTab={effectiveParamTab}
+          showAllParamTabs={showAllParamTabs}
+          onSelectParamTab={selectParamTab}
+          openSettings={openSettings}
+          settingsVisible={settingsVisible}
+          toggleSettings={toggleSettings}
+          activeWorkflowPreset={activeWorkflowPreset}
+          stepsValue={stepsValue}
+          styleReferenceEnabled={styleReferenceEnabled}
+          activeStructureReference={activeStructureReference}
+          restoredSeedRef={restoredSeedRef}
+          setField={setField}
+          selectSize={selectSize}
+          selectModelPreset={selectModelPreset}
+          touch={touch}
+          displayedError={displayedError}
+          dispatchForm={dispatchForm}
+          setSubmitError={setSubmitError}
+          imagePipelineSummary={imagePipelineSummary}
+          latentControlsAvailable={latentControlsAvailable}
+          selectedEnhancementPreset={selectedEnhancementPreset}
+          selectEnhancementPreset={selectEnhancementPreset}
+          setEnhancementField={setEnhancementField}
+          setEnhancementFields={setEnhancementFields}
+          setPipelineStage={setPipelineStage}
+          stack={stack}
+          styleStack={styleStack}
+          activeStyleItems={activeStyleItems}
+          unusedStyles={unusedStyles}
+          semanticItemsByPath={semanticItemsByPath}
+          setLoras={setLoras}
+          styleHint={styleHint}
+          styleSummary={styleSummary}
+          characterItems={characterItems}
+          selectedCharacter={selectedCharacter}
+          selectedCharacterItem={selectedCharacterItem}
+          characterHint={characterHint}
+          characterSummary={characterSummary}
+          setCharacter={setCharacter}
+          guidanceSummary={guidanceSummary}
+          handleNegativePromptPaste={handleNegativePromptPaste}
+          negativeGuidanceAvailable={negativeGuidanceAvailable}
+          prefillNegativePrompt={prefillNegativePrompt}
+          outputFormatLabel={outputFormatLabel}
+        />
 
         <aside
           id="composer-feed"
@@ -2503,10 +1682,7 @@ function CreateViewComponent({
           changeDescription: setRecipeDescription,
           saveOnEnter: saveRecipeOnEnter,
           saveRecipe: () =>
-            void saveEditorRecipe(
-              recipeName.trim(),
-              recipeDescription.trim(),
-            ),
+            void saveEditorRecipe(recipeName.trim(), recipeDescription.trim()),
           closeDelete: closeDeleteConfirm,
           deleteRecipe: () => void deleteRecipe(),
         }}

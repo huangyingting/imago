@@ -22,18 +22,14 @@ import {
 } from "./hooks/useEventStreamBridge";
 import { useNotifications } from "./hooks/useNotifications";
 import { useStudioDraft } from "./hooks/useStudioDraft";
-import { useOneShot } from "./hooks/useOneShot";
 import { useViewNavigation } from "./hooks/useViewNavigation";
 import { useStudioStatus } from "./features/studio/domain/studioStatus";
 import { useI18n } from "./i18n";
 import type { GenerationRemix } from "./lib/generation";
 import { EnsureQueryProvider, useDefaultsQuery } from "./lib/queries";
+import { useWorkspaceStore } from "./state/workspaceStore";
 import type { ViewId } from "./types/api";
 import { CreateView } from "./views/CreateView";
-import type { ComparisonFocus } from "./views/CompareView";
-import type { EditLaunch } from "./views/EditView";
-import type { GalleryFocus } from "./views/GalleryView";
-import type { WorkflowFocus, WorkflowStagedImages } from "./views/WorkflowsView";
 
 export { serviceInstanceChanged };
 
@@ -106,40 +102,58 @@ function AppWorkspace() {
     },
     [flushStudioDraft, navigate],
   );
-  const [queueOpen, setQueueOpen] = useState(false);
+  const queueOpen = useWorkspaceStore((state) => state.queueOpen);
+  const openQueue = useWorkspaceStore((state) => state.openQueue);
+  const closeQueue = useWorkspaceStore((state) => state.closeQueue);
+  const toggleQueue = useWorkspaceStore((state) => state.toggleQueue);
+  const queueEachPromptLine = useWorkspaceStore((state) => state.queueEachPromptLine);
+  const setQueueEachPromptLine = useWorkspaceStore(
+    (state) => state.setQueueEachPromptLine,
+  );
+  const galleryFocus = useWorkspaceStore((state) => state.intents.galleryFocus);
+  const comparisonFocus = useWorkspaceStore((state) => state.intents.comparisonFocus);
+  const workflowFocus = useWorkspaceStore((state) => state.intents.workflowFocus);
+  const workflowStaged = useWorkspaceStore((state) => state.intents.workflowStaged);
+  const studioRemix = useWorkspaceStore((state) => state.intents.studioRemix);
+  const editLaunch = useWorkspaceStore((state) => state.intents.editLaunch);
+  const issueIntent = useWorkspaceStore((state) => state.issueIntent);
+  const consumeIntent = useWorkspaceStore((state) => state.consumeIntent);
+  const clearIntent = useWorkspaceStore((state) => state.clearIntent);
   const queueButtonRef = useRef<HTMLButtonElement>(null);
   const queuePopoverId = useId();
-  const [queueEachPromptLine, setQueueEachPromptLine] = useState(false);
-  const galleryFocus = useOneShot<Omit<GalleryFocus, "token">>();
-  const comparisonFocus = useOneShot<Omit<ComparisonFocus, "token">>();
-  const workflowFocus = useOneShot<Omit<WorkflowFocus, "token">>();
-  const workflowStaged = useOneShot<Omit<WorkflowStagedImages, "token">>();
-  const studioRemix = useOneShot<GenerationRemix>();
-  const editLaunch = useOneShot<Omit<EditLaunch, "token">>();
-  const {
-    issue: issueGalleryFocus,
-    handled: handleGalleryFocusHandled,
-    clear: clearGalleryFocus,
-  } = galleryFocus;
-  const { issue: issueComparisonFocus, handled: handleComparisonFocusHandled } =
-    comparisonFocus;
-  const { issue: issueWorkflowFocus, handled: handleWorkflowFocusHandled } = workflowFocus;
-  const { issue: issueWorkflowStaged, handled: handleWorkflowStagedHandled } =
-    workflowStaged;
-  const { issue: issueStudioRemix, handled: handleRemixHandled } = studioRemix;
-  const { issue: issueEditLaunch, handled: handleEditLaunchHandled } = editLaunch;
 
-  const openQueue = useCallback(() => setQueueOpen(true), []);
-  const closeQueue = useCallback(() => setQueueOpen(false), []);
-  const toggleQueue = useCallback(() => setQueueOpen((open) => !open), []);
+  const handleGalleryFocusHandled = useCallback(
+    (token: number) => consumeIntent("galleryFocus", token),
+    [consumeIntent],
+  );
+  const handleComparisonFocusHandled = useCallback(
+    (token: number) => consumeIntent("comparisonFocus", token),
+    [consumeIntent],
+  );
+  const handleWorkflowFocusHandled = useCallback(
+    (token: number) => consumeIntent("workflowFocus", token),
+    [consumeIntent],
+  );
+  const handleWorkflowStagedHandled = useCallback(
+    (token: number) => consumeIntent("workflowStaged", token),
+    [consumeIntent],
+  );
+  const handleRemixHandled = useCallback(
+    (token: number) => consumeIntent("studioRemix", token),
+    [consumeIntent],
+  );
+  const handleEditLaunchHandled = useCallback(
+    (token: number) => consumeIntent("editLaunch", token),
+    [consumeIntent],
+  );
 
   const handleOpenChatEdit = useCallback(
     (target: { imageId?: string; sessionId?: string }) => {
-      issueEditLaunch(target);
-      setQueueOpen(false);
+      issueIntent("editLaunch", target);
+      closeQueue();
       setView("edit");
     },
-    [issueEditLaunch, setView],
+    [closeQueue, issueIntent, setView],
   );
 
   const handleOpenImageChatEdit = useCallback(
@@ -151,48 +165,48 @@ function AppWorkspace() {
 
   const handleOpenGallery = useCallback(
     (outputPath?: string) => {
-      setQueueOpen(false);
+      closeQueue();
       setView("gallery");
       if (outputPath) {
-        issueGalleryFocus({ path: outputPath });
+        issueIntent("galleryFocus", { path: outputPath });
       } else {
-        clearGalleryFocus();
+        clearIntent("galleryFocus");
       }
     },
-    [clearGalleryFocus, issueGalleryFocus, setView],
+    [clearIntent, closeQueue, issueIntent, setView],
   );
 
   const handleOpenComparison = useCallback(
     (runId: string) => {
-      issueComparisonFocus({ runId });
-      setQueueOpen(false);
+      issueIntent("comparisonFocus", { runId });
+      closeQueue();
       setView("compare");
     },
-    [issueComparisonFocus, setView],
+    [closeQueue, issueIntent, setView],
   );
 
   const handleOpenWorkflow = useCallback(
     (runId: string) => {
-      issueWorkflowFocus({ runId });
-      setQueueOpen(false);
+      issueIntent("workflowFocus", { runId });
+      closeQueue();
       setView("workflows");
     },
-    [issueWorkflowFocus, setView],
+    [closeQueue, issueIntent, setView],
   );
 
   const handleSendToWorkflow = useCallback(
     (imageIds: string[]) => {
       if (imageIds.length === 0) return;
-      issueWorkflowStaged({ imageIds });
-      setQueueOpen(false);
+      issueIntent("workflowStaged", { imageIds });
+      closeQueue();
       setView("workflows");
     },
-    [issueWorkflowStaged, setView],
+    [closeQueue, issueIntent, setView],
   );
 
   const handleRemix = useCallback(
     (remix: GenerationRemix) => {
-      issueStudioRemix({
+      issueIntent("studioRemix", {
         source: remix.source,
         values: remix.values,
         ...(remix.structureControl
@@ -204,15 +218,15 @@ function AppWorkspace() {
       });
       setView("studio");
     },
-    [issueStudioRemix, setView],
+    [issueIntent, setView],
   );
 
   const handleQueueRemix = useCallback(
     (remix: GenerationRemix) => {
-      setQueueOpen(false);
+      closeQueue();
       handleRemix(remix);
     },
-    [handleRemix],
+    [closeQueue, handleRemix],
   );
 
   const {
@@ -274,7 +288,7 @@ function AppWorkspace() {
     if (view === "edit" && routeParams.session) {
       if (deepLinkEditRef.current !== routeParams.session) {
         deepLinkEditRef.current = routeParams.session;
-        issueEditLaunch({ sessionId: routeParams.session });
+        issueIntent("editLaunch", { sessionId: routeParams.session });
       }
     } else if (view !== "edit") {
       deepLinkEditRef.current = null;
@@ -283,7 +297,7 @@ function AppWorkspace() {
     if (view === "workflows" && routeParams.run) {
       if (deepLinkWorkflowRef.current !== routeParams.run) {
         deepLinkWorkflowRef.current = routeParams.run;
-        issueWorkflowFocus({ runId: routeParams.run });
+        issueIntent("workflowFocus", { runId: routeParams.run });
       }
     } else if (view !== "workflows") {
       deepLinkWorkflowRef.current = null;
@@ -292,19 +306,12 @@ function AppWorkspace() {
     if (view === "compare" && routeParams.run) {
       if (deepLinkCompareRef.current !== routeParams.run) {
         deepLinkCompareRef.current = routeParams.run;
-        issueComparisonFocus({ runId: routeParams.run });
+        issueIntent("comparisonFocus", { runId: routeParams.run });
       }
     } else if (view !== "compare") {
       deepLinkCompareRef.current = null;
     }
-  }, [
-    issueComparisonFocus,
-    issueEditLaunch,
-    issueWorkflowFocus,
-    routeParams.run,
-    routeParams.session,
-    view,
-  ]);
+  }, [issueIntent, routeParams.run, routeParams.session, view]);
 
   const handleEditSessionSync = useCallback(
     (sessionId: string | null) => {
@@ -335,9 +342,9 @@ function AppWorkspace() {
 
   useEffect(() => {
     if (view !== "gallery") {
-      clearGalleryFocus();
+      clearIntent("galleryFocus");
     }
-  }, [clearGalleryFocus, view]);
+  }, [clearIntent, view]);
 
   const studioStatus = useStudioStatus(status);
 

@@ -10,6 +10,7 @@ import {
   createAppQueryClient,
   setActiveQueryClient,
 } from "../src/lib/queryClient";
+import { resetWorkspaceStore } from "../src/state/workspaceStore";
 
 declare global {
   // eslint-disable-next-line no-var
@@ -72,6 +73,7 @@ export function renderHook<T>(hook: () => T): HookHarness<T> {
       });
       queryClient.clear();
       restoreQueryClient();
+      resetWorkspaceStore();
       container.remove();
     },
   };
@@ -131,6 +133,7 @@ export function render(
       });
       queryClient.clear();
       restoreQueryClient();
+      resetWorkspaceStore();
       container.remove();
     },
   };
