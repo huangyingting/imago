@@ -14,6 +14,7 @@ import {
 import { memo } from "react";
 
 import { Tooltip } from "./Tooltip";
+import { Notice } from "./ui";
 import { type MessageKey, serviceLabel, useI18n, workflowLabel } from "../i18n";
 import { api } from "../lib/api";
 import {
@@ -363,10 +364,15 @@ export const JobRow = memo(function JobRow({
           </div>
 
           {job.error && (
-            <p className="job-row__error" role="alert">
-              <CircleAlert size={14} aria-hidden="true" />
+            <Notice
+              tone="danger"
+              compact
+              role="alert"
+              icon={<CircleAlert size={14} aria-hidden="true" />}
+              className="job-row__error"
+            >
               {job.error}
-            </p>
+            </Notice>
           )}
           {outputs.length > 0 && (
             <div className="job-row__outputs">

@@ -1,0 +1,166 @@
+# Imago Studio Design System
+
+This specification defines the visual language, CSS layer architecture, typography scale, component selection rules, motion system, and automated guardrails for the Studio UI (`app/frontend/`).
+
+Every new view, modal, panel, or feature stylesheet MUST follow these rules. Automated assertions in `frontend/tests/architecture.test.ts` and `frontend/tests/theme-styles.test.ts` enforce them in CI.
+
+---
+
+## 1. CSS Layer Architecture
+
+All styles enter through `src/styles.css` in a strict 6-layer cascade:
+
+```css
+@layer reset, tokens, base, primitives, layout, features;
+```
+
+| Layer | Directory | Responsibility |
+|---|---|---|
+| `reset` | `styles/base/reset.css` | Box model, document defaults, form font inheritance, scrollbar utilities (`.scroll-thin`, `.scroll-none`). |
+| `tokens` | `styles/tokens/theme.css` | Single source of truth for colors, surfaces, typography, spacing/geometry, radii, shadows, z-index, and motion tokens (light & dark themes). |
+| `base` | `styles/base/typography.css`, `motion.css` | Headings, links, `.eyebrow`, shared `@keyframes`, and global `prefers-reduced-motion` policy. |
+| `primitives` | `styles/primitives/*.css` | Reusable UI building blocks: `button`, `badge`, `form`, `overlay`, `feedback`, `surface`, `media`. |
+| `layout` | `styles/layout/shell.css` | Application chrome: workspace shell, top bar, left rail, mobile bottom nav, page headers. |
+| `features` | `styles/features/*.css` | Domain-specific layout and composition only (`studio`, `queue`, `gallery`, `lightbox`, `compare`, `workflows`, `edit-redraw`, `previews`). Never re-implement primitives here. |
+
+**Hard rules:**
+- No raw color literals (`#...`, `rgb(...)`, `hsl(...)`) outside `styles/tokens/` (only `transparent`, `currentColor`, `inherit`, `none`, `initial`, `unset` are permitted).
+- Every `var(--name)` without a fallback must be declared in CSS.
+- Every `font-size` declaration must use a typography token (`var(--step-*)`, `var(--text-*)`, or `var(--font-size-*)`).
+- Every `z-index > 8` must use a `--z-*` token (`--z-sticky: 10`, `--z-dropdown: 30`, `--z-chrome: 50`, `--z-rail: 60`, `--z-drawer: 65`, `--z-popover: 80`, `--z-modal: 120`, `--z-modal-top: 140`, `--z-toast: 160`, `--z-tooltip: 200`). Local stacking inside `isolation: isolate` containers stays in `0..8`.
+
+---
+
+## 2. Typography Scale & Usage
+
+Font families:
+- `--font-sans`: Inter Variable + subsetted Imago CJK + system sans fallback. Default for all UI copy.
+- `--font-mono`: Space Mono + Imago CJK + system monospace. Use for seeds, dimensions, timestamps, step counts, API tokens, shortcuts, and uppercase eyebrows. Always pair numeric readouts with `font-variant-numeric: tabular-nums`.
+
+Font weights:
+- `--weight-regular` (`400`): body copy, descriptions, prompt inputs.
+- `--weight-medium` (`500`): labels, controls, badges, tabs, secondary actions.
+- `--weight-semibold` (`600`): headings, primary buttons, active states, emphasis.
+
+| Token | Alias | Size | Exact UI Role |
+|---|---|---|---|
+| `--text-3xs` | — | `0.625rem` (`10px`) | Ultra-compact counters, micro corner overlays, dense timeline ticks. Avoid for readable prose. |
+| `--text-2xs` | `--step-0` | `0.6875rem` (`11px`) | Monospace eyebrows, `<Badge>`, status pills, keyboard hints, timestamps, compact `<Notice compact>`, HUD readouts, metadata tags. |
+| `--text-xs` | `--step-1` | `0.75rem` (`12px`) | Helper text, descriptions, `.modal__description`, tooltips, compact buttons (`.button--small`), form hints, secondary captions. |
+| `--text-sm` | `--step-2` | `0.8125rem` (`13px`) | **Default Studio UI body size.** Field labels, modal/popover body text (`.modal__body`, `.header-popover__body`), list rows, `<Notice>`, search inputs, sidebar items. |
+| `--text-base` | `--step-3` | `0.875rem` (`14px`) | Standard buttons (`.button`), form inputs & prompt textareas, card titles, modal/popover titles (`.modal__header h2`), empty-state copy. |
+| `--text-lg` | `--step-4` | `1rem` (`16px`) | Primary CTA (`.button--generate`), section sub-headings (`h3`), mobile touch form inputs (prevents iOS auto-zoom). |
+| `--text-xl` | `--step-6` | `1.25rem` (`20px`) | Top-level view headings (`h1`, `h2`) and dialog hero titles. |
+
+**Rule of thumb:** Never rely on `body`'s inherited `1rem` inside a dialog or panel without an explicit scale token; `.modal__body` and `.header-popover__body` default to `var(--step-2)`.
+
+---
+
+## 3. Surfaces & Color Semantics
+
+| Token | Role |
+|---|---|
+| `--workspace-canvas` | Outer page backdrop behind panels and grids. |
+| `--chrome-surface` | Top bar, navigation rail, docked bars. |
+| `--panel-surface` | Elevated side panels, drawers, popovers, toolbars. |
+| `--surface` / `--surface-2` | Card fills and recessed headers / subtle fills. |
+| `--control-surface` / `--control-active` | Inputs, selects, secondary buttons, focused controls. |
+| `--media-canvas` & `--media-*` | Dark photographic mat & translucent HUD tokens (`--media-control`, `--media-ink`, `--media-line`). Always dark in both light and dark themes so artwork contrast stays neutral. |
+
+Semantic accents:
+- `--accent` / `--accent-soft` / `--accent-line`: primary actions, active selections, info notices, focus rings.
+- `--teal` / `--teal-soft`: completed, ready, active/enabled, positive confirmations.
+- `--amber` / `--amber-soft`: warnings, queued/pending states, trigger chips, quality advisories.
+- `--hot` / `--hot-soft`: errors, failures, destructive actions.
+
+---
+
+## 4. Component Selection Matrix
+
+Always use the shared React primitives in `src/components/ui/` and their matching classes in `src/styles/primitives/` before writing bespoke feature markup or styles.
+
+### Actions & Buttons (`components/ui/Button.tsx`, `primitives/button.css`)
+| Situation | Component / Class | Notes |
+|---|---|---|
+| Single primary CTA per section/dialog | `<Button variant="primary">` | Limit to one primary action per footer or toolbar. |
+| Default secondary action | `<Button variant="secondary">` | Standard bordered action (`size="small"` inside compact toolbars & modals). |
+| Low-emphasis toolbar / row action | `<Button variant="ghost">` | Borderless until hovered. |
+| Confirmed destructive action | `<Button variant="danger">` | Use only inside confirmation steps (e.g. Delete, Purge). |
+| Initial destructive trigger | `<Button variant="danger-quiet">` | Outlined danger button that opens a confirmation or inline confirm. |
+| Icon-only control | `.icon-button` | Always supply `aria-label` (and tooltip when non-obvious). |
+| Inline link-style action | `.text-button` | Secondary reset/navigation actions inside banners or modal footers. |
+
+### Status, Metadata & Selection (`components/ui/Badge.tsx`, `primitives/badge.css`, `components/SegmentedControl.tsx`)
+| Situation | Component / Class | Notes |
+|---|---|---|
+| Read-only status, category, or count | `<Badge tone="neutral\|accent\|teal\|amber\|danger\|overlay" mono? live?>` | Non-interactive pill. Set `live` for pulsing running/active indicator; set `tone="overlay"` over images. |
+| Interactive filter, toggle, or removable tag | `.chip` (`.chip--active`, `.chip--accent`, `.chip--mono`) or `.prompt-trigger-tag` | Must be a `<button>` (or have explicit toggle semantics), never a clickable `<span>`. |
+| Mutually exclusive mode switch (2–4 options) | `<SegmentedControl>` | Single-choice view/mode toggle (e.g. scope, aspect mode, layout). |
+| Option list (> 4 choices or long labels) | `<Select>` | Custom accessible dropdown with keyboard support. |
+
+### Feedback & Validation (`components/ui/Notice.tsx`, `primitives/feedback.css`, `useNotifications`)
+| Situation | Component / Class | Notes |
+|---|---|---|
+| Single form field validation error | `.field__error` | Placed directly under the offending input inside `.field`. |
+| Persistent inline error, warning, or advisory | `<Notice tone="neutral\|info\|warning\|danger" compact? icon? action?>` | Left-accented banner. Use `compact` inside tight cards, rows, or composer docks. |
+| Transient action confirmation / background failure | `onNotify({ tone, title, description })` | Floating auto-dismissing toast pill; never use for errors the user must act on inside a form. |
+
+### Empty States, Dropzones & Search (`components/ui/EmptyState.tsx`, `Dropzone.tsx`, `primitives/form.css`)
+| Situation | Component / Class | Notes |
+|---|---|---|
+| Empty view, list, or picker | `<EmptyState icon? title? description? action? compact? inline? panel?>` | Default for full-page empty views; `compact` for modal/tab panels; `inline` for tight sidebars/popovers. |
+| Drag-and-drop / click file upload area | `<Dropzone as="label\|div\|button" compact? dragging?>` | Unified dashed drop target with hover and drag-active spring states. |
+| Filter / search text box | `.search-input` (`.search-input__icon`, `.search-input__field`, `.search-input__clear`) | Unified search bar height, icon alignment, focus ring, and clear button across Gallery, Compare, and Workflows. |
+
+### Containers, Overlays & Media Stages (`components/Modal.tsx`, `primitives/overlay.css`, `surface.css`, `media.css`)
+| Situation | Component / Class | Notes |
+|---|---|---|
+| Blocking confirmation or focused form | `<Modal className="modal--sm\|md\|lg\|xl">` | Wrap contents in `.modal__body` and actions in `.modal__footer` (add `.modal__footer--divided` above a separator, `.modal__footer--stack` for full-width mobile buttons). Sizes: `sm` 460px, `md` 520px, `lg` 760px, `xl` 860px. |
+| Contextual top-bar panel (queue, recipes, notifications) | `.header-popover` | Non-blocking desktop popover; turns into scrim-backed sheet at `<= 760px`. |
+| Card / panel / toolbar container | `.surface-card` (`.surface-card--interactive`), `.surface-panel`, `.surface-toolbar` | Shared border, radius, elevation, and hover-lift behavior; `.surface-disclosure__chevron` rotates 180° when `[aria-expanded="true"]` or `.is-open`. |
+| Full-bleed image viewer & floating controls | `.media-stage` + `.media-hud` (`.media-hud__btn`, `.media-hud__chip`, `.media-hud__readout`) | Unified dark-mat canvas and frosted floating pill HUD shared by Lightbox, Compare fullscreen viewer, and Edit stage. |
+| Custom subtle scrollbars | `.scroll-thin` / `.scroll-none` | Shared thin / hidden scrollbar utilities instead of per-feature `::-webkit-scrollbar` blocks. |
+
+---
+
+## 5. Motion & Reduced Motion
+
+All durations and curves live in `styles/tokens/theme.css`; all `@keyframes` live in `styles/base/motion.css`.
+
+- `--dur-instant` (`100ms`): active press feedback (`scale(0.96..0.97)`).
+- `--dur-fast` (`150ms`): hover color/border transitions, tooltips, badges, notices, scrims.
+- `--dur-med` (`260ms`): dialogs, drawers, card hover lifts, empty states.
+- `--dur-slow` (`420ms`): layout reveals and collapse transitions.
+- Curves: `--ease` (standard), `--ease-out-expo` (entrances & hover settle), `--ease-spring` (tactile pop/press).
+
+**Invariants:**
+- Never animate `opacity` on `.lightbox` or `.comparison-image-viewer` backdrops (prevents flash on dark media mats).
+- Respect `@media (prefers-reduced-motion: reduce)` — `motion.css` collapses non-essential transitions and entrance animations automatically while preserving functional spinners.
+
+---
+
+## 6. Responsive Breakpoints
+
+Only three canonical width tiers are allowed across all stylesheets:
+
+| Breakpoint | Target | Paired min-width |
+|---|---|---|
+| `max-width: 1180px` | Compact desktop / tablet landscape (side panels narrow or collapse to drawers) | `min-width: 1181px` |
+| `max-width: 760px` | Tablet portrait & mobile shell (rail moves to bottom nav, popovers gain scrim) | `min-width: 761px` |
+| `max-width: 480px` | Small phone (single-column forms, stacked modal footers, tighter gutters) | — |
+
+Use `@media (hover: none)` / `@media (pointer: coarse)` only for touch-target sizing and hover suppression.
+
+---
+
+## 7. Automated Guardrails
+
+`frontend/tests/architecture.test.ts` and `frontend/tests/theme-styles.test.ts` enforce:
+1. Exact 6-layer `@layer` order and stylesheet imports in `src/styles.css`.
+2. Zero raw color literals outside `styles/tokens/`.
+3. Zero undefined `var(--*)` references without fallbacks; zero unused `--*` declarations or `@keyframes`.
+4. Token-only `font-size` declarations across all stylesheets.
+5. Token-only `z-index > 8` declarations.
+6. Canonical width breakpoints (`1180px`, `760px`, `480px`).
+7. Every exported component in `src/components/ui/` and every core primitive family in `src/styles/primitives/` must be actively used in the application (zero dead primitives), and feature stylesheets may not define custom `::-webkit-scrollbar` blocks (use `.scroll-thin` / `.scroll-none` from `base/reset.css`).
+8. Every `block--modifier` class rendered in JSX must have a corresponding CSS rule.

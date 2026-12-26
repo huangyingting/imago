@@ -18,6 +18,7 @@ import {
 } from "../lib/imageDescription";
 import { useI18n } from "../i18n";
 import { Modal } from "./Modal";
+import { Dropzone, Notice } from "./ui";
 
 export interface ImageDescriptionSession {
   file: File | null;
@@ -115,18 +116,14 @@ export function ImageDescriptionPanel({
       >
         <div className="image-description__body">
           {!session.file ? (
-            <div
-              className={`dropzone image-description__dropzone ${
-                dragActive ? "is-dragging" : ""
-              }`}
-            >
+            <Dropzone dragging={dragActive} className="image-description__dropzone">
               <span className="image-description__drop-icon">
                 <ClipboardPaste size={26} aria-hidden="true" />
               </span>
               <strong>{t("Paste an image here")}</strong>
               <span>{t("or drop a file anywhere in this panel")}</span>
               {picker}
-            </div>
+            </Dropzone>
           ) : (
             <>
               <div className="image-description__source">
@@ -182,19 +179,24 @@ export function ImageDescriptionPanel({
           )}
 
           {session.error && (
-            <div className="image-description__error" role="alert">
+            <Notice
+              tone="danger"
+              role="alert"
+              action={
+                session.file ? (
+                  <button
+                    type="button"
+                    className="text-button"
+                    onClick={onRetry}
+                  >
+                    <RotateCcw size={14} aria-hidden="true" />
+                    {t("Retry")}
+                  </button>
+                ) : undefined
+              }
+            >
               <span>{session.error}</span>
-              {session.file && (
-                <button
-                  type="button"
-                  className="text-button"
-                  onClick={onRetry}
-                >
-                  <RotateCcw size={14} aria-hidden="true" />
-                  {t("Retry")}
-                </button>
-              )}
-            </div>
+            </Notice>
           )}
         </div>
 

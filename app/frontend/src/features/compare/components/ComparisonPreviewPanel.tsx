@@ -1,5 +1,6 @@
 import type { Locale, Translate } from "../../../i18n";
 import { CircleAlert, LoaderCircle } from "lucide-react";
+import { Notice } from "../../../components/ui";
 import type { ComparisonLoraTarget, ComparisonOptions, ComparisonPlan } from "../../../types/api";
 import { type ComparisonLoraDraft, checkLabel, comparisonWarningMessage, configurationBadge, coverageAxisLabel, differenceVariableLabel, formatStrength, localizedPurpose, promptLabel, protocolLabel, targetLabel, visibleComparisonWarnings } from "../domain";
 import type { ComparisonPlanner } from "../hooks/useComparisonPlanner";
@@ -110,12 +111,14 @@ export function ComparisonPreviewPanel({
               ).filter(
                 (difference) => difference.status === "multiple",
               ).map((difference, index) => (
-                <p
-                  className="comparison-attribution-warning"
+                <Notice
+                  tone="danger"
+                  compact
                   role="alert"
+                  icon={<CircleAlert size={14} aria-hidden="true" />}
+                  className="comparison-attribution-warning"
                   key={index}
                 >
-                  <CircleAlert size={14} aria-hidden="true" />
                   <span>
                     <strong>
                       {"configuration_label" in difference
@@ -130,16 +133,21 @@ export function ComparisonPreviewPanel({
                       )
                       .join(" · ")}
                   </span>
-                </p>
+                </Notice>
               ))}
               {visibleComparisonWarnings(
                 preview.difference,
                 preview.warnings,
               ).map((warning) => (
-                <p className="comparison-plan-warning" key={warning.code}>
-                  <CircleAlert size={13} aria-hidden="true" />
+                <Notice
+                  tone="neutral"
+                  compact
+                  icon={<CircleAlert size={13} aria-hidden="true" />}
+                  className="comparison-plan-warning"
+                  key={warning.code}
+                >
                   <span>{comparisonWarningMessage(warning, t)}</span>
-                </p>
+                </Notice>
               ))}
               <details className="comparison-profile__details">
                 <summary>{t("Plan details")}</summary>

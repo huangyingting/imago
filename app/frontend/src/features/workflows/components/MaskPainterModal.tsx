@@ -9,6 +9,7 @@ import {
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Modal } from "../../../components/Modal";
+import { Notice } from "../../../components/ui";
 import { useI18n } from "../../../i18n";
 import { api, errorMessage } from "../../../lib/api";
 import { type CanvasRect, canvasPngBlob, loadImage } from "../../../lib/canvas";
@@ -314,9 +315,9 @@ export function MaskPainterModal({
         </div>
 
         {error && (
-          <p className="workflow-inline-error" role="alert">
+          <Notice tone="danger" compact role="alert">
             {error}
-          </p>
+          </Notice>
         )}
 
         <div className="workflow-mask-painter__stage">

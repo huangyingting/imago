@@ -2,6 +2,7 @@ import { Info, X } from "lucide-react";
 import { Select } from "../../../components/Select";
 import { SettingsSection } from "../../../components/SettingsSection";
 import { Tooltip } from "../../../components/Tooltip";
+import { EmptyState } from "../../../components/ui";
 import type { Locale } from "../../../i18n";
 import type { GenerationField } from "../../../lib/generation";
 import type { ComposerOptions, LoraSelection } from "../../../types/api";
@@ -90,11 +91,13 @@ export function StyleLoraSettings({
               )}
             >
               {styleStack.length === 0 && (
-                <p className="lora-stack__empty">
-                  {c(
+                <EmptyState
+                  as="div"
+                  inline
+                  description={c(
                     "No visual style — the base checkpoint renders on its own.",
                   )}
-                </p>
+                />
               )}
               {styleStack.map((entry) => {
                 const item = semanticItemsByPath.get(entry.name);

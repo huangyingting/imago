@@ -258,11 +258,10 @@ describe("ImageDetailDrawer", () => {
     expect(html).not.toContain("viewer__bar");
     expect(html).not.toContain("viewer-nav");
     expect(html).not.toContain("image-detail__visual-meta");
-    const drawer = html.slice(html.indexOf('class="image-detail__drawer"'));
-    const stage = html.slice(
-      html.indexOf('class="image-detail__stage"'),
-      html.indexOf('class="image-detail__drawer"'),
-    );
+    const host = document.createElement("div");
+    host.innerHTML = html;
+    const stage = host.querySelector(".image-detail__stage")?.outerHTML ?? "";
+    const drawer = host.querySelector(".image-detail__drawer")?.outerHTML ?? "";
     expect(stage).not.toContain("image-detail__stage-info");
     expect(stage).not.toContain("image-detail__path");
     expect(stage).toContain('aria-label="Download original"');
@@ -270,13 +269,11 @@ describe("ImageDetailDrawer", () => {
     expect(stage).toContain('aria-label="More actions"');
     expect(stage).toContain('aria-label="Close image detail"');
     expect(drawer).toContain('class="image-detail__head"');
-    expect(drawer).toContain('class="image-detail__scroll"');
+    expect(drawer).toContain("image-detail__scroll");
     expect(drawer).not.toContain('class="image-detail__controls"');
     expect(drawer).not.toContain('class="image-detail__tools"');
     expect(drawer).toContain("image-information");
     expect(drawer).toContain("image-detail__path");
-    const host = document.createElement("div");
-    host.innerHTML = html;
     const head = host.querySelector(".image-detail__head");
     const sections = host.querySelectorAll<HTMLElement>(
       ".image-detail__section",

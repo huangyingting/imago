@@ -3,6 +3,7 @@ import { ImagePlus, Scissors, Sparkles, Upload, X } from "lucide-react";
 import { useDropZone } from "../../../hooks/useDropZone";
 import { ImageFileInput } from "../../../components/ImageFileInput";
 import { Select } from "../../../components/Select";
+import { Badge, Dropzone } from "../../../components/ui";
 import { maskRole } from "../../../lib/generation/references";
 import type { ComposerLimits, ModelBackend, ReferenceMode } from "../../../types/api";
 import type { ComposerTranslate } from "../text";
@@ -85,7 +86,7 @@ export function WorkflowCanvas({
             {c(isCutout ? "Remove background" : "Reference images")}
           </strong>
           {isCutout && backend?.output_alpha && (
-            <span className="workflow-canvas__badge">RGBA PNG</span>
+            <Badge tone="neutral" mono>RGBA PNG</Badge>
           )}
           {multiRef && (
             <span className="workflow-canvas__count">
@@ -114,7 +115,7 @@ export function WorkflowCanvas({
       </div>
 
       {sourceError && (
-        <p className="workflow-canvas__error" role="alert">
+        <p className="field__error" role="alert">
           {sourceError}
         </p>
       )}
@@ -136,7 +137,7 @@ export function WorkflowCanvas({
             </button>
           </div>
         ) : (
-          <label htmlFor="edit-source" className="dropzone workflow-canvas__dropzone">
+          <Dropzone as="label" htmlFor="edit-source" className="workflow-canvas__dropzone">
             <Upload size={22} aria-hidden="true" />
             <strong>{c("Upload image")}</strong>
             <span>
@@ -144,7 +145,7 @@ export function WorkflowCanvas({
                 "Upload a source image to extract its subject onto a transparent PNG background. Prompt is optional.",
               )}
             </span>
-          </label>
+          </Dropzone>
         )
       ) : references.length > 0 ? (
         <div className="workflow-canvas__strip">
@@ -182,7 +183,7 @@ export function WorkflowCanvas({
           ))}
         </div>
       ) : (
-        <label htmlFor="edit-source" className="dropzone dropzone--compact workflow-canvas__dropzone workflow-canvas__dropzone--compact">
+        <Dropzone as="label" htmlFor="edit-source" compact className="workflow-canvas__dropzone">
           <ImagePlus size={18} aria-hidden="true" />
           <span>
             {c(
@@ -190,7 +191,7 @@ export function WorkflowCanvas({
               { max: maxReferences },
             )}
           </span>
-        </label>
+        </Dropzone>
       )}
 
       <div className="workflow-canvas__controls">

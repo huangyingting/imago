@@ -532,7 +532,7 @@ export function FullscreenResult({
               );
             })}
             <div
-              className="viewer-zoom-hud comparison-image-viewer__zoom-hud"
+              className="media-hud comparison-image-viewer__zoom-hud"
               data-zoom-hud="true"
               role="group"
               aria-label={t("Zoom controls")}
@@ -540,7 +540,7 @@ export function FullscreenResult({
               <Tooltip label={t("Zoom out")} placement="top">
                 <button
                   type="button"
-                  className="viewer-zoom-hud__btn"
+                  className="media-hud__btn"
                   aria-label={t("Zoom out")}
                   onClick={zoomOut}
                   disabled={scale <= 1.01}
@@ -548,13 +548,13 @@ export function FullscreenResult({
                   <Minus size={14} aria-hidden="true" />
                 </button>
               </Tooltip>
-              <span className="viewer-zoom-hud__pct" aria-live="polite">
+              <span className="media-hud__readout" aria-live="polite">
                 {zoomPercent}%
               </span>
               <Tooltip label={t("Zoom in")} placement="top">
                 <button
                   type="button"
-                  className="viewer-zoom-hud__btn"
+                  className="media-hud__btn"
                   aria-label={t("Zoom in")}
                   onClick={zoomIn}
                 >
@@ -564,7 +564,7 @@ export function FullscreenResult({
               <Tooltip label={t("Actual size (1:1)")} placement="top">
                 <button
                   type="button"
-                  className="viewer-zoom-hud__btn viewer-zoom-hud__btn--text"
+                  className="media-hud__chip"
                   aria-label={t("Actual size (1:1)")}
                   onClick={() => toggleActualSize(undefined, resolveTileRect(null))}
                 >
@@ -575,7 +575,7 @@ export function FullscreenResult({
                 <Tooltip label={t("Fit to screen")} placement="top">
                   <button
                     type="button"
-                    className="viewer-zoom-hud__btn"
+                    className="media-hud__btn"
                     aria-label={t("Fit to screen")}
                     onClick={resetZoom}
                   >

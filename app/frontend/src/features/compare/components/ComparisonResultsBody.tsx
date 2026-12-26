@@ -1,5 +1,6 @@
 import { CircleAlert, GitCompareArrows, LoaderCircle } from "lucide-react";
 
+import { Button, EmptyState } from "../../../components/ui";
 import { useI18n } from "../../../i18n";
 import type {
   ComparisonCase,
@@ -66,43 +67,42 @@ export function ComparisonResultsBody({
       data-review-open={reviewOpen || undefined}
     >
       {loading || runLoading ? (
-        <div className="comparison-empty">
-          <LoaderCircle className="spin" size={22} aria-hidden="true" />
-          <p>{t("Loading comparisons…")}</p>
-        </div>
+        <EmptyState
+          as="div"
+          icon={<LoaderCircle className="spin" size={22} />}
+          description={t("Loading comparisons…")}
+        />
       ) : loadError && !displayedRun ? (
-        <div className="comparison-empty comparison-empty--error">
-          <CircleAlert size={22} aria-hidden="true" />
-          <h2>{t("Comparisons are unavailable")}</h2>
-          <p>{loadError}</p>
-          <button
-            type="button"
-            className="button button--secondary button--small"
-            onClick={onRetryLoad}
-          >
-            {t("Try again")}
-          </button>
-        </div>
+        <EmptyState
+          as="div"
+          icon={<CircleAlert size={22} />}
+          title={t("Comparisons are unavailable")}
+          description={loadError}
+          className="empty-state--error"
+          action={
+            <Button variant="secondary" size="small" onClick={onRetryLoad}>
+              {t("Try again")}
+            </Button>
+          }
+        />
       ) : !displayedRun ? (
-        <div className="comparison-empty">
-          <span className="comparison-empty__icon" aria-hidden="true">
-            <GitCompareArrows size={24} />
-          </span>
-          <h2>{t("Start with a comparison workflow")}</h2>
-          <p>
-            {t(
-              "Choose a template matrix or strength sweep in the sidebar to start.",
-            )}
-          </p>
-          <button
-            type="button"
-            className="button button--primary"
-            onClick={onStartNewComparison}
-          >
-            <GitCompareArrows size={16} aria-hidden="true" />
-            {t("New comparison")}
-          </button>
-        </div>
+        <EmptyState
+          as="div"
+          icon={<GitCompareArrows size={24} />}
+          title={t("Start with a comparison workflow")}
+          description={t(
+            "Choose a template matrix or strength sweep in the sidebar to start.",
+          )}
+          action={
+            <Button
+              variant="primary"
+              icon={<GitCompareArrows size={16} aria-hidden="true" />}
+              onClick={onStartNewComparison}
+            >
+              {t("New comparison")}
+            </Button>
+          }
+        />
       ) : (
         <div className="comparison-result-content">
           {(displayedRun.difference?.status === "multiple" ||

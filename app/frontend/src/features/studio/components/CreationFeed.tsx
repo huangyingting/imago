@@ -11,6 +11,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { ImageDetailDrawer } from "../../../components/LazyImageDetailDrawer";
 import { Tooltip } from "../../../components/Tooltip";
+import { EmptyState } from "../../../components/ui";
 import type { NotificationInput } from "../../../hooks/useNotifications";
 import { useI18n } from "../../../i18n";
 import { api, errorMessage } from "../../../lib/api";
@@ -278,22 +279,22 @@ export const CreationFeed = memo(function CreationFeed({
       </div>
 
       {loading && !hasContent ? (
-        <div className="creation-feed__strip" aria-busy="true">
+        <div className="creation-feed__strip scroll-none" aria-busy="true">
           {Array.from({ length: 6 }, (_, index) => (
             <div key={index} className="creation-feed__skeleton" />
           ))}
         </div>
       ) : !hasContent ? (
         savedOnly ? (
-          <div className="creation-feed__empty creation-feed__empty--saved">
+          <EmptyState as="div" inline className="creation-feed__empty">
             <strong>{t("Nothing saved yet")}</strong>
             <span>
               {t("Use the heart on a tile to keep the frames worth returning to.")}
             </span>
-          </div>
+          </EmptyState>
         ) : null
       ) : (
-        <div className="creation-feed__strip" role="list">
+        <div className="creation-feed__strip scroll-none" role="list">
           {activeJobs.map((job) => {
             const running = job.state === "running";
             const stage = running && status?.state === "running" ? status.stage : null;

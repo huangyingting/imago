@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { Columns2, Layers } from "lucide-react";
 
 import { Tooltip } from "../../../components/Tooltip";
+import { Badge } from "../../../components/ui";
 import { useI18n } from "../../../i18n";
 import type { TemplatePreview, TemplatePreviewFrame } from "../../../types/api";
 
@@ -128,16 +129,16 @@ export function TemplatePreviewMedia({
           <div className="workflow-preview__hud">
             {hovering ? (
               <>
-                <span className="workflow-preview__pill">{beforeText}</span>
-                <span className="workflow-preview__pill workflow-preview__pill--right">
+                <Badge tone="overlay">{beforeText}</Badge>
+                <Badge tone="overlay" className="workflow-preview__pill--right">
                   {afterText}
-                </span>
+                </Badge>
               </>
             ) : (
-              <span className="workflow-preview__pill">
+              <Badge tone="overlay">
                 <Columns2 size={11} aria-hidden="true" />
                 <span>{t("Hover to compare")}</span>
-              </span>
+              </Badge>
             )}
           </div>
         )}
@@ -222,14 +223,14 @@ export function TemplatePreviewMedia({
       })}
 
       <div className="workflow-preview__hud">
-        <span className="workflow-preview__pill">
+        <Badge tone="overlay">
           <Layers size={11} aria-hidden="true" />
           <span>
             {hovering && currentLabel
               ? currentLabel
               : t("{count} preview shots", { count: frames.length })}
           </span>
-        </span>
+        </Badge>
       </div>
 
       {inputUrl && (

@@ -1,22 +1,26 @@
 import type { ReactNode } from "react";
 
 interface EmptyStateProps {
+  as?: "section" | "div";
   icon?: ReactNode;
   title?: ReactNode;
   description?: ReactNode;
   action?: ReactNode;
   compact?: boolean;
+  inline?: boolean;
   panel?: boolean;
   className?: string;
   children?: ReactNode;
 }
 
 export function EmptyState({
+  as = "section",
   icon,
   title,
   description,
   action,
   compact = false,
+  inline = false,
   panel = false,
   className = "",
   children,
@@ -24,14 +28,15 @@ export function EmptyState({
   const classes = [
     "empty-state",
     compact ? "empty-state--compact" : "",
+    inline ? "empty-state--inline" : "",
     panel ? "panel" : "",
     className,
   ]
     .filter(Boolean)
     .join(" ");
 
-  return (
-    <section className={classes}>
+  const content = (
+    <>
       {icon && (
         <span className="empty-state__icon" aria-hidden="true">
           {icon}
@@ -41,6 +46,12 @@ export function EmptyState({
       {description && <p>{description}</p>}
       {children}
       {action}
-    </section>
+    </>
   );
+
+  if (as === "div") {
+    return <div className={classes}>{content}</div>;
+  }
+
+  return <section className={classes}>{content}</section>;
 }

@@ -84,7 +84,7 @@ export const LightboxFilmstrip = memo(function LightboxFilmstrip({
     >
       <div
         ref={trackRef}
-        className="lightbox-filmstrip__track"
+        className="lightbox-filmstrip__track scroll-none"
         role="group"
         aria-label={t("Image filmstrip")}
       >

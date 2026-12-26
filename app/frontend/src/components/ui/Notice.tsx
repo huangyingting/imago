@@ -3,21 +3,25 @@ import type { ReactNode } from "react";
 export type NoticeTone = "neutral" | "info" | "warning" | "danger";
 
 interface NoticeProps {
+  id?: string;
   tone?: NoticeTone;
   compact?: boolean;
   icon?: ReactNode;
   action?: ReactNode;
   role?: "alert" | "status";
+  ariaLive?: "polite" | "assertive";
   className?: string;
   children: ReactNode;
 }
 
 export function Notice({
+  id,
   tone = "neutral",
   compact = false,
   icon,
   action,
   role,
+  ariaLive,
   className = "",
   children,
 }: NoticeProps) {
@@ -31,7 +35,7 @@ export function Notice({
     .join(" ");
 
   return (
-    <div className={classes} role={role}>
+    <div id={id} className={classes} role={role} aria-live={ariaLive}>
       {icon}
       <div className="notice__body">{children}</div>
       {action}

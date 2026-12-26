@@ -5,6 +5,7 @@ import { useDropZone } from "../../../hooks/useDropZone";
 import { ImageFileInput } from "../../../components/ImageFileInput";
 import { SegmentedControl } from "../../../components/SegmentedControl";
 import { Select } from "../../../components/Select";
+import { Dropzone } from "../../../components/ui";
 import type {
   IdentityReference,
   StructureControlMode,
@@ -189,7 +190,7 @@ export function GuidanceCanvas({
             )}
           </p>
           {styleError && (
-            <p className="workflow-canvas__error" role="alert">
+            <p className="field__error" role="alert">
               {styleError}
             </p>
           )}
@@ -260,7 +261,7 @@ export function GuidanceCanvas({
               )}
             </div>
           ) : (
-            <label className="dropzone dropzone--compact workflow-canvas__dropzone workflow-canvas__dropzone--compact">
+            <Dropzone as="label" compact className="workflow-canvas__dropzone">
               {styleUploadBusy ? (
                 <LoaderCircle className="spin" size={17} aria-hidden="true" />
               ) : (
@@ -277,7 +278,7 @@ export function GuidanceCanvas({
                 aria-invalid={Boolean(styleError)}
                 onFiles={(files) => onAddStyleReference(files[0])}
               />
-            </label>
+            </Dropzone>
           )}
           {styleReferences.length === 2 && (
             <div className="workflow-canvas__controls">
@@ -298,7 +299,7 @@ export function GuidanceCanvas({
       {mode === "depth" && (
         <>
           {depthError && (
-            <p className="workflow-canvas__error" role="alert">
+            <p className="field__error" role="alert">
               {depthError}
             </p>
           )}
@@ -337,7 +338,7 @@ export function GuidanceCanvas({
               </div>
             </div>
           ) : (
-            <label className="dropzone dropzone--compact workflow-canvas__dropzone workflow-canvas__dropzone--compact">
+            <Dropzone as="label" compact className="workflow-canvas__dropzone">
               {depthUploadBusy ? (
                 <LoaderCircle className="spin" size={17} aria-hidden="true" />
               ) : (
@@ -354,7 +355,7 @@ export function GuidanceCanvas({
                 aria-invalid={Boolean(depthError)}
                 onFiles={(files) => onUploadDepthReference(files[0])}
               />
-            </label>
+            </Dropzone>
           )}
           <div className="workflow-canvas__controls">
             {depthModes.length > 0 && (
@@ -392,7 +393,7 @@ export function GuidanceCanvas({
             </div>
           </div>
           {depthStrengthError && (
-            <p className="workflow-canvas__error" role="alert">
+            <p className="field__error" role="alert">
               {depthStrengthError}
             </p>
           )}
@@ -483,7 +484,7 @@ export function GuidanceCanvas({
                     aria-invalid={Boolean(sourcePrefixError)}
                   />
                   {sourcePrefixError && (
-                    <p className="workflow-canvas__error" role="alert">
+                    <p className="field__error" role="alert">
                       {sourcePrefixError}
                     </p>
                   )}
@@ -500,7 +501,7 @@ export function GuidanceCanvas({
                     aria-invalid={Boolean(targetPrefixError)}
                   />
                   {targetPrefixError && (
-                    <p className="workflow-canvas__error" role="alert">
+                    <p className="field__error" role="alert">
                       {targetPrefixError}
                     </p>
                   )}

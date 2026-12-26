@@ -532,12 +532,14 @@ export function QueuePanel({
           }
         />
       ) : jobs.length > 0 ? (
-        <p className="job-rows__empty">
-          {t("No {filter} jobs among the latest {count}.", {
+        <EmptyState
+          as="div"
+          inline
+          description={t("No {filter} jobs among the latest {count}.", {
             filter: t(FILTERS.find((option) => option.id === filter)?.noun ?? "All"),
             count: jobs.length.toLocaleString(locale),
           })}
-        </p>
+        />
       ) : (
         <EmptyState
           icon={<ListTodo size={24} />}

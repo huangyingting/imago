@@ -2,6 +2,7 @@ import { Info, Layers, Wand2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
 import { Tooltip } from "../components/Tooltip";
+import { EmptyState, Notice } from "../components/ui";
 import { TemplateEditorModal } from "../features/workflows/components/TemplateEditorModal";
 import { WorkflowRunMonitor } from "../features/workflows/components/WorkflowRunMonitor";
 import {
@@ -542,16 +543,14 @@ export function WorkflowsView({
       </header>
 
       {catalogError !== null && tab === "wizard" && (
-        <p className="workflow-inline-error" role="alert">
+        <Notice tone="danger" compact role="alert">
           {errorMessage(catalogError, locale)}
-        </p>
+        </Notice>
       )}
 
       {tab === "wizard" ? (
         catalogLoading && templates.length === 0 ? (
-          <div className="workflow-empty">
-            <p>{t("Loading workflow templates…")}</p>
-          </div>
+          <EmptyState as="div" compact description={t("Loading workflow templates…")} />
         ) : (
           <WorkflowWizard
             templates={templates}

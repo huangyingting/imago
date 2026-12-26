@@ -79,7 +79,7 @@ export function GalleryToolbar({
   return (
     <header className="gallery-header">
       <div className="gallery-discovery">
-        <div className="gallery-search" role="search">
+        <div className="search-input gallery-search" role="search">
           <Search size={16} aria-hidden="true" />
           <input
             ref={searchRef}
@@ -93,7 +93,7 @@ export function GalleryToolbar({
           {query && (
             <button
               type="button"
-              className="gallery-search__clear"
+              className="search-input__clear"
               onClick={onClearQuery}
               aria-label={t("Clear gallery search")}
             >

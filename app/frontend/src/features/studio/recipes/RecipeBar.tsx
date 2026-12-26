@@ -18,6 +18,7 @@ import type {
 
 import { SegmentedControl } from "../../../components/SegmentedControl";
 import { Tooltip } from "../../../components/Tooltip";
+import { Badge, EmptyState } from "../../../components/ui";
 import type { Recipe, StudioWorkflowDefinition } from "../../../types/api";
 import { recipeWorkflowId } from "../domain/presentation";
 import type { ComposerTranslate } from "../text";
@@ -122,7 +123,7 @@ export function RecipeBar({
         <div className="recipe-bar__modes">
           <SegmentedControl
             id="studio-workflow"
-            className="recipe-bar__mode-tabs"
+            className="recipe-bar__mode-tabs scroll-none"
             ariaLabel={text("Creation mode")}
             disabled={workflowBusy}
             value={activeWorkflowId ?? ""}
@@ -237,9 +238,11 @@ export function RecipeBar({
                 </div>
 
                 {modeUserRecipes.length === 0 ? (
-                  <p className="recipe-picker__empty">
-                    {text("No saved recipes for this mode yet.")}
-                  </p>
+                  <EmptyState
+                    as="div"
+                    inline
+                    description={text("No saved recipes for this mode yet.")}
+                  />
                 ) : (
                   <div className="recipe-picker__list">
                     {modeUserRecipes.map((recipe) => {
@@ -270,9 +273,9 @@ export function RecipeBar({
                                   {name}
                                 </span>
                                 {isDefault && (
-                                  <span className="recipe-picker__default-tag">
+                                  <Badge tone="teal" mono>
                                     {text("Default")}
-                                  </span>
+                                  </Badge>
                                 )}
                               </span>
                               {recipe.description && (
@@ -374,9 +377,9 @@ export function RecipeBar({
                       <RotateCcw size={14} aria-hidden="true" />
                       <span>{text("Reset to built-in defaults")}</span>
                       {modeOriginalRecipe.id === defaultRecipeId && (
-                        <span className="recipe-picker__default-tag">
+                        <Badge tone="teal" mono>
                           {text("Default")}
-                        </span>
+                        </Badge>
                       )}
                     </button>
                     <Tooltip

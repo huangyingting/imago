@@ -77,9 +77,15 @@
   min-width: 46px;
   padding: 0 8px;
   font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+
+button.media-hud__readout {
+  cursor: pointer;
 }
 
 .media-hud__btn:hover:not(:disabled),
+button.media-hud__readout:hover:not(:disabled),
 .media-hud__chip:hover:not(:disabled) {
   background: var(--media-control-hover);
 }
@@ -93,4 +99,18 @@
 .media-hud__chip:disabled {
   opacity: 0.35;
   cursor: default;
+}
+
+.media-hud__btn.is-active,
+.media-hud__readout.is-active,
+.media-hud__chip.is-active {
+  background: color-mix(in srgb, var(--accent) 28%, transparent);
+  color: var(--media-ink);
+}
+
+.media-hud__sep {
+  width: 1px;
+  height: 14px;
+  margin: 0 3px;
+  background: var(--media-line);
 }

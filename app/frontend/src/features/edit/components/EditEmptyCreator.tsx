@@ -8,7 +8,7 @@ import {
 } from "lucide-react";
 
 import { useI18n } from "../../../i18n";
-import { Tooltip } from "../../../ui";
+import { Notice, Tooltip } from "../../../ui";
 
 export interface EditEmptyCreatorProps {
   sessionCount: number;
@@ -38,7 +38,7 @@ export function EditEmptyCreator({
   const { t } = useI18n();
 
   return (
-    <section className="edit-creator">
+    <section className="surface-panel edit-creator">
       {sessionCount > 0 && !sidebarOpen && (
         <div className="edit-creator__toolbar">
           <button
@@ -75,9 +75,9 @@ export function EditEmptyCreator({
         </p>
 
         {composerError && (
-          <p className="workflow-inline-error" role="alert">
+          <Notice tone="danger" compact role="alert">
             {composerError}
-          </p>
+          </Notice>
         )}
 
         <div className="edit-creator__actions">

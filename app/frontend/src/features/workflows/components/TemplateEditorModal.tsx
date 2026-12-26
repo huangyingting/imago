@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 
 import { Modal } from "../../../components/Modal";
 import { Select } from "../../../components/Select";
+import { Notice } from "../../../components/ui";
 import { serviceLabel, useI18n } from "../../../i18n";
 import type {
   ModelBackend,
@@ -422,9 +423,9 @@ export function TemplateEditorModal({
 
         <form className="workflow-editor-modal__body" onSubmit={handleSubmit}>
           {(localError || error) && (
-            <p className="workflow-inline-error" role="alert">
+            <Notice tone="danger" compact role="alert">
               {localError || error}
-            </p>
+            </Notice>
           )}
 
           <div className="workflow-editor__grid">

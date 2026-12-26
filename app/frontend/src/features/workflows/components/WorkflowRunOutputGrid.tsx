@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 
 import { Tooltip } from "../../../components/Tooltip";
+import { Badge, type BadgeTone, Notice } from "../../../components/ui";
 import { useI18n } from "../../../i18n";
 import type { WorkflowRunItem, WorkflowRunStatus } from "../../../types/api";
 import { referenceThumbnailUrl } from "../domain";
@@ -31,21 +32,20 @@ export function statusLabelKey(status: WorkflowRunStatus | string): string {
   }
 }
 
-export function statusTone(status: string): string {
+export function statusTone(status: string): BadgeTone {
   switch (status) {
     case "completed":
     case "succeeded":
-      return "ok";
+      return "teal";
     case "running":
-      return "live";
+      return "accent";
     case "completed_with_errors":
-      return "warn";
+      return "amber";
     case "failed":
-      return "err";
+      return "danger";
     case "cancelled":
-      return "muted";
     default:
-      return "idle";
+      return "neutral";
   }
 }
 
@@ -147,15 +147,13 @@ export function WorkflowRunOutputGrid({
                         </button>
                       ) : (
                         <div className="workflow-output-card__placeholder">
-                          <span
-                            className={`workflow-status workflow-status--${statusTone(item.state)}`}
-                          >
+                          <Badge tone={statusTone(item.state)} live={item.state === "running"}>
                             {t(
                               statusLabelKey(item.state) as Parameters<
                                 typeof t
                               >[0],
                             )}
-                          </span>
+                          </Badge>
                         </div>
                       )}
                       {item.source_reference_id && (
@@ -174,13 +172,11 @@ export function WorkflowRunOutputGrid({
                         <strong className="workflow-output-card__label">
                           {item.label}
                         </strong>
-                        <span
-                          className={`workflow-status workflow-status--${statusTone(item.state)}`}
-                        >
+                        <Badge tone={statusTone(item.state)} live={item.state === "running"}>
                           {t(
                             statusLabelKey(item.state) as Parameters<typeof t>[0],
                           )}
-                        </span>
+                        </Badge>
                       </div>
 
                       <div className="workflow-output-card__meta">
@@ -193,19 +189,20 @@ export function WorkflowRunOutputGrid({
                           </span>
                         )}
                         {item.draft && !latestPromoted && (
-                          <span className="workflow-status-pill workflow-status-pill--draft">
+                          <Badge tone="accent">
                             {t("Base draft")}
-                          </span>
+                          </Badge>
                         )}
                         {latestPromoted && (
-                          <span
-                            className={`workflow-status-pill workflow-status-pill--${
+                          <Badge
+                            tone={
                               latestPromoted.state === "succeeded"
-                                ? "ok"
+                                ? "teal"
                                 : latestPromoted.state === "failed"
-                                  ? "err"
-                                  : "live"
-                            }`}
+                                  ? "danger"
+                                  : "accent"
+                            }
+                            live={latestPromoted.state === "running"}
                           >
                             {latestPromoted.state === "succeeded"
                               ? t("4K Ready")
@@ -214,14 +211,14 @@ export function WorkflowRunOutputGrid({
                                 : latestPromoted.state === "queued"
                                   ? t("4K Queued")
                                   : t("4K Failed")}
-                          </span>
+                          </Badge>
                         )}
                       </div>
 
                       {item.error && (
-                        <p className="workflow-inline-error" role="alert">
+                        <Notice tone="danger" compact role="alert">
                           {item.error}
-                        </p>
+                        </Notice>
                       )}
 
                       {isEditing ? (

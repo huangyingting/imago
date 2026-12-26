@@ -22,6 +22,7 @@ import { ImageFileInput } from "../../components/ImageFileInput";
 import { SegmentedControl } from "../../components/SegmentedControl";
 import { Select } from "../../components/Select";
 import { Tooltip } from "../../components/Tooltip";
+import { Notice } from "../../components/ui";
 
 import { REGION_COLORS } from "./useRedrawEditor";
 import type { RedrawEditorState } from "./useRedrawEditor";
@@ -317,7 +318,7 @@ export function RedrawStage({ editor }: { editor: RedrawEditorState }) {
     updateCompareFromPointer,
   } = editor;
   return (
-    <div className="redraw-editor__stage">
+    <div className="redraw-editor__stage scroll-thin">
       {stageMode === "compare" && activeStep.previewId ? (
         <div className="redraw-editor__compare">
           <div
@@ -488,11 +489,11 @@ export function RedrawInspector({ editor }: { editor: RedrawEditorState }) {
   } = editor;
   return (
     <aside className="redraw-editor__inspector">
-      <div className="redraw-editor__inspector-scroll">
+      <div className="redraw-editor__inspector-scroll scroll-thin">
         {capabilitiesError && (
-          <div className="redraw-editor__alert" role="alert">
+          <Notice tone="danger" compact role="alert">
             {capabilitiesError}
-          </div>
+          </Notice>
         )}
 
         <section className="redraw-editor__section">
@@ -646,7 +647,7 @@ export function RedrawInspector({ editor }: { editor: RedrawEditorState }) {
           <div className="field">
             <textarea
               id="redraw-prompt-input"
-              className="redraw-editor__textarea"
+              className="redraw-editor__textarea scroll-thin"
               rows={4}
               value={prompt}
               placeholder={t(

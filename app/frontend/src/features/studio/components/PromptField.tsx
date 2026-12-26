@@ -347,7 +347,7 @@ export function PromptField({
               <Sparkles size={12} />
               <span>{c("Try an idea")}</span>
             </span>
-            <div className="prompt-starters__list">
+            <div className="prompt-starters__list scroll-none">
               {PROMPT_STARTERS.map((starter) => {
                 const text = c(starter);
                 return (

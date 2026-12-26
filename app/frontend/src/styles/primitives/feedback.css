@@ -422,6 +422,23 @@
   padding: 20px 16px;
 }
 
+.empty-state--compact p {
+  font-size: var(--step-2);
+}
+
+.empty-state--inline {
+  gap: 6px;
+  padding: 14px 12px;
+  border: 1px dashed var(--line);
+  border-radius: var(--radius-sm);
+  color: var(--muted);
+  font-size: var(--step-1);
+}
+
+.empty-state--inline p {
+  font-size: var(--step-1);
+}
+
 .empty-state p {
   max-width: 46ch;
   color: var(--muted);
@@ -436,6 +453,11 @@
   background: var(--accent-soft);
   border-radius: var(--radius-md);
   color: var(--accent);
+}
+
+.empty-state--error .empty-state__icon {
+  background: var(--hot-soft);
+  color: var(--hot);
 }
 
 .empty-state .button {

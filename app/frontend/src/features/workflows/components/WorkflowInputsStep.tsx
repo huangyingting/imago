@@ -13,6 +13,7 @@ import {
 import { ImageQualityNotice } from "../../../components/ImageQualityNotice";
 import { Select } from "../../../components/Select";
 import { Tooltip } from "../../../components/Tooltip";
+import { Dropzone, Notice } from "../../../components/ui";
 import type { WorkflowTemplate } from "../../../types/api";
 import {
   referenceThumbnailUrl,
@@ -82,9 +83,9 @@ export function InputsStep({ wizard, template: selectedTemplate }: { wizard: Wor
       </div>
 
       {uploadError && (
-        <p className="workflow-inline-error" role="alert">
+        <Notice tone="danger" compact role="alert">
           {uploadError}
-        </p>
+        </Notice>
       )}
 
       <div className="workflow-slots-grid">
@@ -156,7 +157,8 @@ export function InputsStep({ wizard, template: selectedTemplate }: { wizard: Wor
                 );
               })}
 
-              <div
+              <Dropzone
+                compact
                 className={`workflow-dropzone ${!canAddMore ? "is-full" : ""}`}
                 onDragOver={(event) => {
                   event.preventDefault();
@@ -226,7 +228,7 @@ export function InputsStep({ wizard, template: selectedTemplate }: { wizard: Wor
                     </button>
                   )}
                 </div>
-              </div>
+              </Dropzone>
 
               {pickerSlot === slot.key && recentReferences.length > 0 && (
                 <div className="workflow-recent-picker">
@@ -439,9 +441,9 @@ export function InputsStep({ wizard, template: selectedTemplate }: { wizard: Wor
       )}
 
       {submitError && (
-        <p className="workflow-inline-error" role="alert">
+        <Notice tone="danger" compact role="alert">
           {submitError}
-        </p>
+        </Notice>
       )}
 
       <footer className="workflow-stage__foot">

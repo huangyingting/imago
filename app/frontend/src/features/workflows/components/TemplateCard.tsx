@@ -1,6 +1,7 @@
 import { AlertCircle, ArrowRight, Copy, Download, Pencil, Sparkles, Star, Trash2 } from "lucide-react";
 
 import { Tooltip } from "../../../components/Tooltip";
+import { Badge, Button } from "../../../components/ui";
 import { serviceLabel, useI18n, type Translate } from "../../../i18n";
 import type { ModelBackend, WorkflowTemplate } from "../../../types/api";
 import { modelDisplayName, shotLabel, slotLabel, templateDescription, templateTitle } from "../domain";
@@ -63,30 +64,30 @@ export function TemplateCard({
   return (
     <article
       key={template.id}
-      className={`workflow-card ${unavailable ? "is-unavailable" : ""}`}
+      className={`surface-card workflow-card ${unavailable ? "is-unavailable" : "surface-card--interactive"}`}
     >
       {template.preview && (
         <TemplatePreviewMedia preview={template.preview} title={title} />
       )}
       <div className="workflow-card__top">
-        <span className="workflow-badge">
+        <Badge tone="accent">
           {serviceLabel(categoryLabel, locale, t)}
-        </span>
+        </Badge>
         {shotsSummary ? (
           <Tooltip label={shotsSummary} placement="top">
-            <span className="workflow-badge workflow-badge--muted" tabIndex={0}>
+            <Badge tone="neutral" tabIndex={0}>
               {modeBadgeText(template, t)}
-            </span>
+            </Badge>
           </Tooltip>
         ) : (
-          <span className="workflow-badge workflow-badge--muted">
+          <Badge tone="neutral">
             {modeBadgeText(template, t)}
-          </span>
+          </Badge>
         )}
         {!template.builtin && (
-          <span className="workflow-badge workflow-badge--custom">
+          <Badge tone="amber">
             {t("Custom")}
-          </span>
+          </Badge>
         )}
         {onToggleFavorite && (
           <Tooltip
@@ -128,13 +129,13 @@ export function TemplateCard({
 
       <div className="workflow-card__slots">
         {template.slots.map((slot) => (
-          <span
+          <Badge
             key={slot.key}
-            className={`workflow-slot-chip ${slot.required ? "is-required" : ""}`}
+            tone={slot.required ? "accent" : "neutral"}
           >
             {slotLabel(slot, locale)}
             {slot.multiple ? ` (1–${slot.max_items})` : ""}
-          </span>
+          </Badge>
         ))}
       </div>
 
@@ -157,9 +158,9 @@ export function TemplateCard({
       </div>
 
       <div className="workflow-card__foot">
-        <button
-          type="button"
-          className="button button--primary button--small"
+        <Button
+          variant="primary"
+          size="small"
           disabled={unavailable || busy}
           onClick={onUse}
         >
@@ -167,7 +168,7 @@ export function TemplateCard({
             {busy ? t("Loading…") : t("Use template")}
           </span>
           <ArrowRight size={14} aria-hidden="true" />
-        </button>
+        </Button>
 
         <div className="workflow-card__icon-actions">
           <Tooltip label={t("Export template JSON")} placement="top">
@@ -203,13 +204,13 @@ export function TemplateCard({
                 </button>
               </Tooltip>
               {confirmingDelete ? (
-                <button
-                  type="button"
-                  className="button button--danger button--small"
+                <Button
+                  variant="danger"
+                  size="small"
                   onClick={onDelete}
                 >
                   {t("Confirm delete")}
-                </button>
+                </Button>
               ) : (
                 <Tooltip label={t("Delete template")} placement="top">
                   <button

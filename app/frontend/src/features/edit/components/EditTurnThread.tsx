@@ -9,7 +9,7 @@ import {
 import { useI18n } from "../../../i18n";
 import { isActiveState } from "../../../lib/jobs";
 import type { EditSessionTurn } from "../../../types/api";
-import { Tooltip } from "../../../ui";
+import { Badge, Notice, Tooltip } from "../../../ui";
 import { referenceThumbnailUrl } from "../../../lib/images";
 import { DRIFT_WARNING_DEPTH, QUICK_EDIT_PROMPTS } from "../domain";
 
@@ -119,9 +119,9 @@ export function EditTurnThread({
                     <span className="edit-turn__meta">{t("Masked")}</span>
                   )}
                   {promotedOk && (
-                    <span className="workflow-status-pill workflow-status-pill--ok">
+                    <Badge tone="teal" mono>
                       4K
-                    </span>
+                    </Badge>
                   )}
                 </div>
 
@@ -221,9 +221,9 @@ export function EditTurnThread({
                   </span>
                 </div>
               ) : turn.error ? (
-                <p className="workflow-inline-error" role="alert">
+                <Notice tone="danger" compact role="alert">
                   {turn.error}
-                </p>
+                </Notice>
               ) : null}
             </article>
           );

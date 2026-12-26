@@ -3,6 +3,7 @@ import { AlertTriangle, Info } from "lucide-react";
 import { useI18n, type Translate } from "../i18n";
 import type { ImageQualityReport, ImageQualityWarning } from "../types/api";
 import { Tooltip } from "./Tooltip";
+import { Notice } from "./ui";
 
 function localizedWarning(
   warning: ImageQualityWarning,
@@ -171,11 +172,15 @@ export function ImageQualityNotice({
     );
   }
 
+  const noticeTone = tone === "poor" ? "danger" : tone === "caution" ? "warning" : "info";
+
   return (
-    <div
-      className={`quality-notice quality-notice--${tone} ${compact ? "quality-notice--compact" : ""}`}
+    <Notice
+      tone={noticeTone}
+      compact={compact}
       role="status"
-      aria-live="polite"
+      ariaLive="polite"
+      className={`quality-notice quality-notice--${tone}`}
     >
       <div className="quality-notice__head">
         {tone === "info" ? (
@@ -208,6 +213,6 @@ export function ImageQualityNotice({
           );
         })}
       </ul>
-    </div>
+    </Notice>
   );
 }

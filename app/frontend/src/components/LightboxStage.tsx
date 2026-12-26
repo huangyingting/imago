@@ -586,7 +586,7 @@ export const LightboxStage = forwardRef<LightboxStageHandle, LightboxStageProps>
     return (
       <div
         ref={stageRef}
-        className="image-detail__stage"
+        className="media-stage image-detail__stage"
         data-zoomed={isZoomed ? "true" : "false"}
         data-dragging={dragging ? "true" : "false"}
         data-hud-idle={hudIdle ? "true" : "false"}

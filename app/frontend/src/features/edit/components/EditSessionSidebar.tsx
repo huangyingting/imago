@@ -3,7 +3,7 @@ import { MessagesSquare, Plus, Trash2, X } from "lucide-react";
 import { useI18n } from "../../../i18n";
 import { formatDate } from "../../../lib/format";
 import type { EditSession } from "../../../types/api";
-import { Tooltip } from "../../../ui";
+import { EmptyState, Tooltip } from "../../../ui";
 import { referenceThumbnailUrl } from "../../../lib/images";
 
 export interface EditSessionSidebarProps {
@@ -79,13 +79,15 @@ export function EditSessionSidebar({
         </div>
 
         {loading && sessions.length === 0 ? (
-          <p className="edit-sidebar__empty">{t("Loading sessions…")}</p>
+          <EmptyState as="div" inline description={t("Loading sessions…")} />
         ) : sessions.length === 0 ? (
-          <p className="edit-sidebar__empty">
-            {t(
+          <EmptyState
+            as="div"
+            inline
+            description={t(
               "Upload a photo or pick one from Gallery to start chatting edits.",
             )}
-          </p>
+          />
         ) : (
           <ul className="edit-session-list">
             {sessions.map((item) => {

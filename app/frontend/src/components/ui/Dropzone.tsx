@@ -1,11 +1,14 @@
-import type { DragEventHandler, ReactNode } from "react";
+import type { DragEventHandler, MouseEventHandler, ReactNode } from "react";
 
 interface DropzoneProps {
-  as?: "label" | "div";
+  as?: "label" | "div" | "button";
   htmlFor?: string;
   compact?: boolean;
   dragging?: boolean;
+  disabled?: boolean;
+  ariaLabel?: string;
   className?: string;
+  onClick?: MouseEventHandler<HTMLElement>;
   onDragOver?: DragEventHandler<HTMLElement>;
   onDragLeave?: DragEventHandler<HTMLElement>;
   onDrop?: DragEventHandler<HTMLElement>;
@@ -17,7 +20,10 @@ export function Dropzone({
   htmlFor,
   compact = false,
   dragging = false,
+  disabled = false,
+  ariaLabel,
   className = "",
+  onClick,
   onDragOver,
   onDragLeave,
   onDrop,
@@ -37,6 +43,8 @@ export function Dropzone({
       <label
         htmlFor={htmlFor}
         className={classes}
+        aria-label={ariaLabel}
+        onClick={onClick}
         onDragOver={onDragOver}
         onDragLeave={onDragLeave}
         onDrop={onDrop}
@@ -46,9 +54,28 @@ export function Dropzone({
     );
   }
 
+  if (as === "button") {
+    return (
+      <button
+        type="button"
+        className={classes}
+        disabled={disabled}
+        aria-label={ariaLabel}
+        onClick={onClick}
+        onDragOver={onDragOver}
+        onDragLeave={onDragLeave}
+        onDrop={onDrop}
+      >
+        {children}
+      </button>
+    );
+  }
+
   return (
     <div
       className={classes}
+      aria-label={ariaLabel}
+      onClick={onClick}
       onDragOver={onDragOver}
       onDragLeave={onDragLeave}
       onDrop={onDrop}

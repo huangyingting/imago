@@ -13,6 +13,7 @@ import { useEffect, useMemo, useState } from "react";
 import { ImageDetailDrawer } from "../../../components/LazyImageDetailDrawer";
 import { Select } from "../../../components/Select";
 import { Tooltip } from "../../../components/Tooltip";
+import { Badge, EmptyState } from "../../../components/ui";
 import { serviceLabel, useI18n } from "../../../i18n";
 import { api, errorMessage } from "../../../lib/api";
 import { formatDate } from "../../../lib/format";
@@ -365,14 +366,15 @@ export function WorkflowRunMonitor({
     <div className="workflow-runs">
       <aside className="workflow-runs__list">
         <div className="workflow-runs__list-head">
-          <input
-            type="search"
-            className="workflow-search"
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder={t("Filter runs…")}
-            aria-label={t("Filter runs…")}
-          />
+          <div className="search-input workflow-search">
+            <input
+              type="search"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder={t("Filter runs…")}
+              aria-label={t("Filter runs…")}
+            />
+          </div>
           <Tooltip label={t("Refresh runs")} placement="bottom">
             <button
               type="button"
@@ -387,13 +389,15 @@ export function WorkflowRunMonitor({
         </div>
 
         {filteredRuns.length === 0 ? (
-          <div className="workflow-empty workflow-empty--compact">
-            <p>
-              {loadingRuns
+          <EmptyState
+            as="div"
+            inline
+            description={
+              loadingRuns
                 ? t("Loading runs…")
-                : t("No workflow runs yet. Launch a template to get started.")}
-            </p>
-          </div>
+                : t("No workflow runs yet. Launch a template to get started.")
+            }
+          />
         ) : (
           <ul className="workflow-run-items">
             {filteredRuns.map((run) => {
@@ -407,11 +411,9 @@ export function WorkflowRunMonitor({
                   >
                     <div className="workflow-run-nav__top">
                       <span className="workflow-run-nav__name">{run.name}</span>
-                      <span
-                        className={`workflow-status workflow-status--${statusTone(run.status)}`}
-                      >
+                      <Badge tone={statusTone(run.status)} live={run.status === "running"}>
                         {t(statusLabelKey(run.status) as Parameters<typeof t>[0])}
-                      </span>
+                      </Badge>
                     </div>
                     <div className="workflow-run-nav__meta">
                       <span>{run.template_name}</span>
@@ -432,28 +434,28 @@ export function WorkflowRunMonitor({
 
       <section className="workflow-runs__detail">
         {!activeRun ? (
-          <div className="workflow-empty">
-            <p>
-              {loadingDetail
+          <EmptyState
+            as="div"
+            compact
+            description={
+              loadingDetail
                 ? t("Loading run details…")
-                : t("Select a workflow run to inspect its progress and outputs.")}
-            </p>
-          </div>
+                : t("Select a workflow run to inspect its progress and outputs.")
+            }
+          />
         ) : (
           <>
             <header className="workflow-run-head">
               <div className="workflow-run-head__info">
                 <div className="workflow-run-head__title-row">
                   <h2>{activeRun.name}</h2>
-                  <span
-                    className={`workflow-status workflow-status--${statusTone(activeRun.status)}`}
-                  >
+                  <Badge tone={statusTone(activeRun.status)} live={activeRun.status === "running"}>
                     {t(
                       statusLabelKey(activeRun.status) as Parameters<
                         typeof t
                       >[0],
                     )}
-                  </span>
+                  </Badge>
                 </div>
                 <p className="workflow-run-head__meta">
                   {(() => {
@@ -614,7 +616,7 @@ export function WorkflowRunMonitor({
             </div>
 
             {onPromoteItems && promotableItems.length > 0 && (
-              <div className="workflow-promote-bar">
+              <div className="surface-toolbar workflow-promote-bar">
                 <div className="workflow-promote-bar__label">
                   <Sparkles size={14} aria-hidden="true" />
                   <span>

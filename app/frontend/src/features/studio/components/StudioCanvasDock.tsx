@@ -11,6 +11,7 @@ import {
   ImageDescriptionPanel,
   type ImageDescriptionSession,
 } from "../../../components/ImageDescriptionPanel";
+import { Notice } from "../../../components/ui";
 import type { Locale } from "../../../i18n";
 import { fileName } from "../../../lib/format";
 import type {
@@ -427,15 +428,19 @@ export function StudioCanvasDock({
         {configurationError ||
         (attempted && !validation.payload) ||
         submitError ? (
-          <div className="composer__error-summary" role="alert">
-            <CircleAlert size={17} aria-hidden="true" />
+          <Notice
+            tone="danger"
+            role="alert"
+            icon={<CircleAlert size={17} aria-hidden="true" />}
+            className="composer__error-summary"
+          >
             <span>
               {configurationError ??
                 submitError ??
                 Object.values(validation.errors)[0] ??
                 c("Review the highlighted fields before generating.")}
             </span>
-          </div>
+          </Notice>
         ) : null}
 
         {!inspectorOpen && collapsedSummaryText && (

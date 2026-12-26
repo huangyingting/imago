@@ -7,6 +7,7 @@ import {
 import { editResolutionSelectOptions } from "../../../components/EditResolutionOptions";
 import { Select } from "../../../components/Select";
 import { Tooltip } from "../../../components/Tooltip";
+import { Notice } from "../../../components/ui";
 import { serviceLabel } from "../../../i18n";
 import { stepPolicy } from "../../../lib/generation/capabilities";
 import type { WorkflowSeedStrategy, WorkflowTemplate } from "../../../types/api";
@@ -77,9 +78,9 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
         </div>
 
         {previewError && (
-          <p className="workflow-inline-error" role="alert">
+          <Notice tone="danger" compact role="alert">
             {previewError}
-          </p>
+          </Notice>
         )}
 
         {selectedTemplate.execution_mode === "fanout" ? (
@@ -548,9 +549,9 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
         </div>
 
         {submitError && (
-          <p className="workflow-inline-error" role="alert">
+          <Notice tone="danger" compact role="alert">
             {submitError}
-          </p>
+          </Notice>
         )}
 
         <button

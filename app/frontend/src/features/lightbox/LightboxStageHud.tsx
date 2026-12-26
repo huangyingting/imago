@@ -532,7 +532,7 @@ export function LightboxStageHud({
           </div>
         )}
         <div
-          className="lightbox-zoom-bar"
+          className="media-hud lightbox-zoom-bar"
           role="toolbar"
           aria-label={t("Zoom controls")}
           onPointerEnter={clearIdleTimer}
@@ -543,7 +543,7 @@ export function LightboxStageHud({
               <Tooltip label={t("Previous image")} placement="top">
                 <button
                   type="button"
-                  className="lightbox-zoom-bar__btn image-detail__stage-nav image-detail__stage-nav--prev"
+                  className="media-hud__btn image-detail__stage-nav image-detail__stage-nav--prev"
                   onClick={onPrevious ?? undefined}
                   disabled={!onPrevious}
                   aria-label={t("Previous image")}
@@ -560,7 +560,7 @@ export function LightboxStageHud({
               <Tooltip label={t("Next image")} placement="top">
                 <button
                   type="button"
-                  className="lightbox-zoom-bar__btn image-detail__stage-nav image-detail__stage-nav--next"
+                  className="media-hud__btn image-detail__stage-nav image-detail__stage-nav--next"
                   onClick={onNext ?? undefined}
                   disabled={!onNext}
                   aria-label={t("Next image")}
@@ -569,14 +569,14 @@ export function LightboxStageHud({
                   <ChevronRight size={15} aria-hidden="true" />
                 </button>
               </Tooltip>
-              <span className="lightbox-zoom-bar__sep" aria-hidden="true" />
+              <span className="media-hud__sep" aria-hidden="true" />
             </>
           )}
 
           <Tooltip label={t("Zoom out")} placement="top">
             <button
               type="button"
-              className="lightbox-zoom-bar__btn"
+              className="media-hud__btn"
               onClick={zoomOut}
               disabled={!isZoomed}
               aria-label={t("Zoom out")}
@@ -592,7 +592,7 @@ export function LightboxStageHud({
           >
             <button
               type="button"
-              className={`lightbox-zoom-bar__readout ${
+              className={`media-hud__readout lightbox-zoom-bar__readout ${
                 isZoomed ? "is-active" : ""
               }`.trim()}
               onClick={() => (isZoomed ? resetZoom() : toggleActualSize())}
@@ -606,7 +606,7 @@ export function LightboxStageHud({
           <Tooltip label={t("Zoom in")} placement="top">
             <button
               type="button"
-              className="lightbox-zoom-bar__btn"
+              className="media-hud__btn"
               onClick={zoomIn}
               aria-label={t("Zoom in")}
               aria-keyshortcuts="+"
@@ -618,7 +618,7 @@ export function LightboxStageHud({
           <Tooltip label={t("Actual size (1:1)")} placement="top">
             <button
               type="button"
-              className={`lightbox-zoom-bar__chip lightbox-zoom-bar__chip--actual ${
+              className={`media-hud__chip lightbox-zoom-bar__chip--actual ${
                 isActualSize ? "is-active" : ""
               }`.trim()}
               onClick={() => toggleActualSize()}
@@ -632,7 +632,7 @@ export function LightboxStageHud({
 
           {(canLoadFull || fullLoaded) && (
             <>
-              <span className="lightbox-zoom-bar__sep" aria-hidden="true" />
+              <span className="media-hud__sep" aria-hidden="true" />
               {canLoadFull ? (
                 <Tooltip
                   label={t("Load full resolution · {size}", {
@@ -642,7 +642,7 @@ export function LightboxStageHud({
                 >
                   <button
                     type="button"
-                    className={`lightbox-zoom-bar__chip lightbox-zoom-bar__original ${
+                    className={`media-hud__chip lightbox-zoom-bar__original ${
                       isZoomed && !fullRequested ? "is-hinted" : ""
                     }`.trim()}
                     onClick={onRequestFull}
@@ -685,7 +685,7 @@ export function LightboxStageHud({
 
           {hasFilmstripItems && (
             <>
-              <span className="lightbox-zoom-bar__sep" aria-hidden="true" />
+              <span className="media-hud__sep" aria-hidden="true" />
               <Tooltip
                 label={
                   filmstripOpen ? t("Hide filmstrip") : t("Show filmstrip")
@@ -694,7 +694,7 @@ export function LightboxStageHud({
               >
                 <button
                   type="button"
-                  className={`lightbox-zoom-bar__btn ${
+                  className={`media-hud__btn ${
                     filmstripOpen ? "is-active" : ""
                   }`.trim()}
                   onClick={onToggleFilmstrip}

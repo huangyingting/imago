@@ -99,7 +99,7 @@ export function RecipeDialogs({
             </label>
             {state.error && (
               <p
-                className="recipe-switch-dialog__error"
+                className="field__error"
                 id="recipe-save-error"
                 role="alert"
               >

@@ -8,6 +8,7 @@ import type { AccessToken, AccessTokenScope } from "../types/api";
 import { Modal } from "./Modal";
 import { SegmentedControl } from "./SegmentedControl";
 import { Select } from "./Select";
+import { Button, EmptyState, Notice } from "./ui";
 
 const EXPIRY_OPTIONS: readonly { value: string; label: MessageKey; days: number | null }[] = [
   { value: "30", label: "30 days", days: 30 },
@@ -155,37 +156,40 @@ function AccessTokensDialog({ onClose }: { onClose: () => void }) {
             />
           </div>
           <div className="modal__footer">
-            <button
+            <Button
               type="submit"
-              className="button button--primary button--small"
+              variant="primary"
+              size="small"
               disabled={busy || !name.trim()}
               aria-busy={busy}
             >
               <KeyRound size={14} aria-hidden="true" />
               {t("Create token")}
-            </button>
+            </Button>
           </div>
         </form>
 
         {created && (
-          <div className="notice notice--info access-tokens__created" role="status">
-            <KeyRound size={16} aria-hidden="true" />
-            <div className="notice__body">
-              <p>
-                <strong>{created.name}</strong>
-                {" · "}
-                {t("Copy this token now. It will not be shown again.")}
-              </p>
-              <div className="access-tokens__secret">
-                <code>{created.secret}</code>
-                <button type="button" className="button button--secondary button--small" onClick={() => void copy()}>
-                  {copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
-                  {copied ? t("Copied") : t("Copy")}
-                </button>
-              </div>
-              <small>{t("Send it in the request header: Authorization: Bearer <token>")}</small>
+          <Notice
+            tone="info"
+            role="status"
+            icon={<KeyRound size={16} aria-hidden="true" />}
+            className="access-tokens__created"
+          >
+            <p>
+              <strong>{created.name}</strong>
+              {" · "}
+              {t("Copy this token now. It will not be shown again.")}
+            </p>
+            <div className="access-tokens__secret">
+              <code>{created.secret}</code>
+              <Button variant="secondary" size="small" onClick={() => void copy()}>
+                {copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
+                {copied ? t("Copied") : t("Copy")}
+              </Button>
             </div>
-          </div>
+            <small>{t("Send it in the request header: Authorization: Bearer <token>")}</small>
+          </Notice>
         )}
 
         {error && (
@@ -196,14 +200,14 @@ function AccessTokensDialog({ onClose }: { onClose: () => void }) {
         )}
 
         {tokens === null ? (
-          <div className="empty-state empty-state--compact">
-            <LoaderCircle className="spin" size={18} aria-hidden="true" />
-            <p>{t("Loading tokens")}</p>
-          </div>
+          <EmptyState
+            as="div"
+            compact
+            icon={<LoaderCircle className="spin" size={18} aria-hidden="true" />}
+            description={t("Loading tokens")}
+          />
         ) : tokens.length === 0 ? (
-          <div className="empty-state empty-state--compact">
-            <p>{t("No access tokens yet.")}</p>
-          </div>
+          <EmptyState as="div" compact description={t("No access tokens yet.")} />
         ) : (
           <ul className="access-tokens__list" aria-label={t("Access tokens")}>
             {tokens.map((token) => (
@@ -227,26 +231,26 @@ function AccessTokensDialog({ onClose }: { onClose: () => void }) {
                     <button type="button" className="text-button" onClick={() => setRevoking(null)} disabled={busy}>
                       {t("Keep")}
                     </button>
-                    <button
-                      type="button"
-                      className="button button--danger button--small"
+                    <Button
+                      variant="danger"
+                      size="small"
                       onClick={() => void revoke(token.id)}
                       disabled={busy}
                     >
                       {t("Revoke")}
-                    </button>
+                    </Button>
                   </span>
                 ) : (
-                  <button
-                    type="button"
-                    className="button button--danger-quiet button--small"
+                  <Button
+                    variant="danger-quiet"
+                    size="small"
                     onClick={() => setRevoking(token.id)}
                     disabled={busy}
                     aria-label={t("Revoke {name}", { name: token.name })}
                   >
                     <Trash2 size={14} aria-hidden="true" />
                     {t("Revoke")}
-                  </button>
+                  </Button>
                 )}
               </li>
             ))}

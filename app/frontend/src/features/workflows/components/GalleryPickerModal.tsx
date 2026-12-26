@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Modal } from "../../../components/Modal";
 import { Tooltip } from "../../../components/Tooltip";
+import { EmptyState, Notice } from "../../../components/ui";
 import { useI18n } from "../../../i18n";
 import { api, errorMessage } from "../../../lib/api";
 import { fileName } from "../../../lib/format";
@@ -156,7 +157,7 @@ export function GalleryPickerModal({
     >
 
         <div className="workflow-gallery-picker__toolbar">
-          <div className="workflow-gallery-picker__search">
+          <div className="search-input workflow-gallery-picker__search">
             <Search size={15} aria-hidden="true" />
             <input
               type="search"
@@ -172,20 +173,16 @@ export function GalleryPickerModal({
         </div>
 
         {error && (
-          <p className="workflow-inline-error" role="alert">
+          <Notice tone="danger" compact role="alert">
             {error}
-          </p>
+          </Notice>
         )}
 
         <div className="workflow-gallery-picker__grid-wrap">
           {loading && images.length === 0 ? (
-            <div className="workflow-empty workflow-empty--compact">
-              <p>{t("Loading gallery images…")}</p>
-            </div>
+            <EmptyState as="div" compact description={t("Loading gallery images…")} />
           ) : images.length === 0 ? (
-            <div className="workflow-empty workflow-empty--compact">
-              <p>{t("No gallery images found.")}</p>
-            </div>
+            <EmptyState as="div" compact description={t("No gallery images found.")} />
           ) : (
             <>
               <div className="workflow-gallery-picker__grid">

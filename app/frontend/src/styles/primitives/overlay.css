@@ -148,6 +148,7 @@
   min-width: 0;
   min-height: 0;
   padding: 10px 12px 12px;
+  font-size: var(--step-2);
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -231,6 +232,7 @@
   display: grid;
   gap: 14px;
   padding: 16px 18px;
+  font-size: var(--step-2);
 }
 
 .modal__footer {

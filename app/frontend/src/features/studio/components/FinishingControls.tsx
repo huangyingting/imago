@@ -6,6 +6,7 @@ import {
   type GenerationFormValues,
 } from "../../../lib/generation";
 import { Select } from "../../../components/Select";
+import { Badge } from "../../../components/ui";
 import type { ComposerLimits, Dlss5Preset, NumericRange } from "../../../types/api";
 import type { ComposerTranslate } from "../text";
 import { publishedLabel } from "../domain/presentation";
@@ -203,9 +204,9 @@ export function FinishingControls({
         {(values.dlss5Enabled || dlssError) && (
           <div className="finishing-card__body">
             <div className="finishing-card__preset">
-              <span className={`finishing-card__badge${recommended ? " is-recommended" : ""}`}>
+              <Badge tone={recommended ? "accent" : "neutral"}>
                 {c(recommended ? "Bright natural" : "Custom")}
-              </span>
+              </Badge>
               <button
                 id="dlss5-bright-natural"
                 type="button"

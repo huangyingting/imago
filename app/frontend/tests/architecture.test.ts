@@ -303,4 +303,78 @@ describe("frontend architecture boundaries", () => {
     }
     expect(violations).toEqual([]);
   });
+
+  it("ensures every exported UI primitive and CSS primitive family is actively used", () => {
+    const uiIndex = readFileSync(resolve(SRC_ROOT, "components/ui/index.ts"), "utf8");
+    const exportedComponents: string[] = [];
+    for (const match of uiIndex.matchAll(/export\s*\{([^}]+)\}/g)) {
+      for (const part of match[1].split(",")) {
+        const trimmed = part.trim();
+        if (!trimmed || trimmed.startsWith("type ")) continue;
+        const name = trimmed.split(/\s+as\s+/).pop()!.trim();
+        if (/^[A-Z]/.test(name)) {
+          exportedComponents.push(name);
+        }
+      }
+    }
+    expect(exportedComponents.length).toBeGreaterThan(0);
+
+    const appTs = tsFiles
+      .filter((file) => {
+        const rel = toPosixRelative(file);
+        return !rel.startsWith("components/ui/") && rel !== "ui/index.ts";
+      })
+      .map((file) => readFileSync(file, "utf8"))
+      .join("\n");
+
+    const unusedComponents = exportedComponents.filter(
+      (name) => !new RegExp(`\\b${name}\\b`).test(appTs),
+    );
+    expect(unusedComponents).toEqual([]);
+
+    const primitiveClasses = [
+      "button",
+      "badge",
+      "chip",
+      "dropzone",
+      "empty-state",
+      "notice",
+      "search-input",
+      "surface-card",
+      "surface-panel",
+      "surface-toolbar",
+      "surface-disclosure__chevron",
+      "media-stage",
+      "media-hud",
+      "modal",
+      "header-popover",
+      "tooltip",
+    ];
+    const primitivesCss = cssFiles
+      .filter((file) => toPosix(relative(SRC_ROOT, file)).startsWith("styles/primitives/"))
+      .map((file) => readFileSync(file, "utf8"))
+      .join("\n");
+    const allTs = tsFiles.map((file) => readFileSync(file, "utf8")).join("\n");
+
+    const missingInCss = primitiveClasses.filter(
+      (cls) => !new RegExp(`\\.${cls}(?![a-zA-Z0-9_-])`).test(primitivesCss),
+    );
+    expect(missingInCss).toEqual([]);
+
+    const unusedPrimitives = primitiveClasses.filter(
+      (cls) => !new RegExp(`["'\`\\s]${cls}(?:["'\`\\s]|$)`).test(allTs),
+    );
+    expect(unusedPrimitives).toEqual([]);
+
+    const featureScrollbarViolations: string[] = [];
+    for (const file of cssFiles) {
+      const rel = toPosix(relative(SRC_ROOT, file));
+      if (!rel.startsWith("styles/features/")) continue;
+      const body = readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+      if (body.includes("::-webkit-scrollbar")) {
+        featureScrollbarViolations.push(rel);
+      }
+    }
+    expect(featureScrollbarViolations).toEqual([]);
+  });
 });

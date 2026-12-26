@@ -2,6 +2,7 @@ import type { Locale, Translate } from "../../../i18n";
 import type { Dispatch, SetStateAction } from "react";
 import { RefreshCw, Search, X } from "lucide-react";
 import { Tooltip } from "../../../components/Tooltip";
+import { EmptyState } from "../../../components/ui";
 import { fileName } from "../../../lib/format";
 import type { ComparisonOptions, ComparisonRunSummary } from "../../../types/api";
 import { categoryLabel, configurationLabel, formatRunDate, protocolLabel, runConfigurations, stateLabel } from "../domain";
@@ -64,7 +65,7 @@ export function ComparisonHistory({
           </button>
         </Tooltip>
       </header>
-      <label className="comparison-history__search">
+      <label className="search-input search-input--compact comparison-history__search">
         <Search size={14} aria-hidden="true" />
         <span className="sr-only">{t("Search comparisons")}</span>
         <input
@@ -77,6 +78,7 @@ export function ComparisonHistory({
           <Tooltip label={t("Clear comparison search")} placement="left">
             <button
               type="button"
+              className="search-input__clear"
               aria-label={t("Clear comparison search")}
               onClick={() => setHistoryQuery("")}
             >
@@ -143,16 +145,14 @@ export function ComparisonHistory({
               </button>
             ))}
             {!filteredRuns.length ? (
-              <div className="comparison-history__empty">
+              <EmptyState as="div" inline>
                 <Search size={18} aria-hidden="true" />
                 <span>{t("No comparisons match your search.")}</span>
-              </div>
+              </EmptyState>
             ) : null}
           </>
         ) : (
-          <p className="comparison-history__empty">
-            {t("No comparisons yet.")}
-          </p>
+          <EmptyState as="div" inline description={t("No comparisons yet.")} />
         )}
       </div>
     </section>

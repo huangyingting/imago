@@ -29,7 +29,9 @@ export function StudioDisclosure({ id, title, forceOpen = false, children }: Pro
         onClick={() => setExpanded(!open)}
       >
         {title}
-        <ChevronDown size={14} aria-hidden="true" />
+        <span className="surface-disclosure__chevron" aria-hidden="true">
+          <ChevronDown size={14} aria-hidden="true" />
+        </span>
       </button>
       <div id={id} className="studio-disclosure__content" hidden={!open}>
         {children}

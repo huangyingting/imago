@@ -98,20 +98,6 @@
   z-index: 4;
 }
 
-.workflow-preview__pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 8px;
-  border-radius: var(--radius-pill);
-  background: var(--media-overlay-strong);
-  backdrop-filter: blur(6px);
-  color: var(--media-ink);
-  font-size: var(--step-0);
-  font-weight: var(--weight-medium);
-  line-height: 1.4;
-}
-
 .workflow-preview__pill--right {
   margin-left: auto;
 }
@@ -178,38 +164,13 @@
 /* ------------------------------------------- upload quality notices */
 
 .quality-notice {
+  align-items: stretch;
+}
+
+.quality-notice .notice__body {
   display: flex;
   flex-direction: column;
   gap: 5px;
-  padding: 9px 11px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--line);
-  background: var(--surface-2);
-  font-size: var(--step-1);
-  color: var(--ink-soft);
-}
-
-.quality-notice--compact {
-  padding: 7px 9px;
-  font-size: var(--step-0);
-}
-
-.quality-notice--info {
-  border-color: var(--accent-line);
-  background: var(--accent-soft);
-  color: var(--accent-ink);
-}
-
-.quality-notice--caution {
-  border-color: color-mix(in srgb, var(--amber) 42%, var(--line));
-  background: var(--amber-soft);
-  color: var(--ink);
-}
-
-.quality-notice--poor {
-  border-color: color-mix(in srgb, var(--hot) 45%, var(--line));
-  background: var(--hot-soft);
-  color: var(--ink);
 }
 
 .quality-notice__head {

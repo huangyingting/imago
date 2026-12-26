@@ -13,7 +13,7 @@ import type { RefObject } from "react";
 import { ImageQualityNotice } from "../../../components/ImageQualityNotice";
 import { useI18n } from "../../../i18n";
 import type { EditSessionTurn, IdentityReference } from "../../../types/api";
-import { Tooltip } from "../../../ui";
+import { Notice, Tooltip } from "../../../ui";
 import { referenceThumbnailUrl } from "../../../lib/images";
 
 export interface EditTurnComposerProps {
@@ -181,9 +181,9 @@ export function EditTurnComposer({
       )}
 
       {composerError && (
-        <p className="workflow-inline-error" role="alert">
+        <Notice tone="danger" compact role="alert">
           {composerError}
-        </p>
+        </Notice>
       )}
 
       <textarea

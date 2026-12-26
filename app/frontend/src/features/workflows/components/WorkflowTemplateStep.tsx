@@ -1,5 +1,6 @@
 import { FileJson2, Images, Plus } from "lucide-react";
 
+import { Button, EmptyState } from "../../../components/ui";
 import { serviceLabel } from "../../../i18n";
 import type { WorkflowWizardState } from "./useWorkflowWizard";
 
@@ -28,7 +29,7 @@ export function TemplateStep({ wizard }: { wizard: WorkflowWizardState }) {
     <section className="workflow-catalog">
       <div className="workflow-catalog__bar">
         <div
-          className="workflow-category-pills"
+          className="workflow-category-pills scroll-none"
           role="tablist"
           aria-label={t("Template categories")}
         >
@@ -52,7 +53,7 @@ export function TemplateStep({ wizard }: { wizard: WorkflowWizardState }) {
               type="button"
               role="tab"
               aria-selected={categoryFilter === cat.id}
-              className={`workflow-pill ${categoryFilter === cat.id ? "is-active" : ""}`}
+              className={`chip ${categoryFilter === cat.id ? "chip--active" : ""}`.trim()}
               onClick={() => setCategoryFilter(cat.id)}
             >
               {cat.label}
@@ -60,14 +61,15 @@ export function TemplateStep({ wizard }: { wizard: WorkflowWizardState }) {
           ))}
         </div>
         <div className="workflow-catalog__actions">
-          <input
-            type="search"
-            className="workflow-search"
-            value={searchQuery}
-            onChange={(event) => setSearchQuery(event.target.value)}
-            placeholder={t("Search templates…")}
-            aria-label={t("Search templates…")}
-          />
+          <div className="search-input workflow-search">
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(event) => setSearchQuery(event.target.value)}
+              placeholder={t("Search templates…")}
+              aria-label={t("Search templates…")}
+            />
+          </div>
           {onImportTemplate && (
             <label className="button button--secondary workflow-file-button">
               <FileJson2 size={15} aria-hidden="true" />
@@ -85,14 +87,13 @@ export function TemplateStep({ wizard }: { wizard: WorkflowWizardState }) {
               />
             </label>
           )}
-          <button
-            type="button"
-            className="button button--primary"
+          <Button
+            variant="primary"
             onClick={onCreateTemplate}
           >
             <Plus size={15} aria-hidden="true" />
             <span>{t("New template")}</span>
-          </button>
+          </Button>
         </div>
       </div>
 
@@ -108,21 +109,19 @@ export function TemplateStep({ wizard }: { wizard: WorkflowWizardState }) {
             </span>
           </div>
           {onClearStagedImages && (
-            <button
-              type="button"
-              className="button button--secondary button--small"
+            <Button
+              variant="secondary"
+              size="small"
               onClick={onClearStagedImages}
             >
               {t("Clear")}
-            </button>
+            </Button>
           )}
         </div>
       )}
 
       {filteredTemplates.length === 0 ? (
-        <div className="workflow-empty">
-          <p>{t("No templates match your filter.")}</p>
-        </div>
+        <EmptyState as="div" compact description={t("No templates match your filter.")} />
       ) : (
         <>
           {availableTemplates.length > 0 && (

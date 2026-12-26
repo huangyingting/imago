@@ -23,6 +23,7 @@ import type {
 import { ImageQualityNotice } from "../../components/ImageQualityNotice";
 import { Select, type SelectOption } from "../../components/Select";
 import { Tooltip } from "../../components/Tooltip";
+import { Badge } from "../../components/ui";
 import { useZoomPan, type ZoomPoint } from "../../hooks/useZoomPan";
 import { serviceLabel, useI18n } from "../../i18n";
 import type {
@@ -648,7 +649,7 @@ export function EditCompareStage({
 
       <div
         ref={stageRef}
-        className={`edit-stage__canvas ${compareMode ? "is-comparing" : ""}`}
+        className={`media-stage edit-stage__canvas ${compareMode ? "is-comparing" : ""}`.trim()}
         data-zoomed={isZoomed ? "true" : "false"}
         data-dragging={panDragging ? "true" : "false"}
         onPointerDown={handleCanvasPointerDown}
@@ -715,16 +716,16 @@ export function EditCompareStage({
             >
               <span className="edit-compare__handle" data-compare-handle="true" />
             </div>
-            <span className="edit-compare__badge edit-compare__badge--before">
+            <Badge tone="overlay" className="edit-compare__badge edit-compare__badge--before">
               {compareTarget === "parent" && parentTurn
                 ? t("Turn #{index}", { index: parentTurn.index })
                 : t("Original image")}
-            </span>
-            <span className="edit-compare__badge edit-compare__badge--after">
+            </Badge>
+            <Badge tone="overlay" className="edit-compare__badge edit-compare__badge--after">
               {promotedOutput
                 ? t("Turn #{index} · 4K", { index: selectedTurn?.index ?? 0 })
                 : t("Turn #{index}", { index: selectedTurn?.index ?? 0 })}
-            </span>
+            </Badge>
             <input
               type="range"
               min={2}
@@ -751,7 +752,7 @@ export function EditCompareStage({
 
         {!isRunning && (
           <div
-            className="viewer-zoom-hud edit-stage__zoom-hud"
+            className="media-hud edit-stage__zoom-hud"
             data-zoom-hud="true"
             role="group"
             aria-label={t("Zoom controls")}
@@ -759,7 +760,7 @@ export function EditCompareStage({
             <Tooltip label={t("Zoom out")} placement="top">
               <button
                 type="button"
-                className="viewer-zoom-hud__btn"
+                className="media-hud__btn"
                 aria-label={t("Zoom out")}
                 onClick={zoomOut}
                 disabled={scale <= 1.01}
@@ -767,13 +768,13 @@ export function EditCompareStage({
                 <Minus size={14} aria-hidden="true" />
               </button>
             </Tooltip>
-            <span className="viewer-zoom-hud__pct" aria-live="polite">
+            <span className="media-hud__readout" aria-live="polite">
               {zoomPercent}%
             </span>
             <Tooltip label={t("Zoom in")} placement="top">
               <button
                 type="button"
-                className="viewer-zoom-hud__btn"
+                className="media-hud__btn"
                 aria-label={t("Zoom in")}
                 onClick={zoomIn}
               >
@@ -783,7 +784,7 @@ export function EditCompareStage({
             <Tooltip label={t("Actual size (1:1)")} placement="top">
               <button
                 type="button"
-                className="viewer-zoom-hud__btn viewer-zoom-hud__btn--text"
+                className="media-hud__chip"
                 aria-label={t("Actual size (1:1)")}
                 onClick={() => toggleActualSize()}
               >
@@ -794,7 +795,7 @@ export function EditCompareStage({
               <Tooltip label={t("Fit to screen")} placement="top">
                 <button
                   type="button"
-                  className="viewer-zoom-hud__btn"
+                  className="media-hud__btn"
                   aria-label={t("Fit to screen")}
                   onClick={resetZoom}
                 >

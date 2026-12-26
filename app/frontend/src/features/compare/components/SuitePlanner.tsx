@@ -354,13 +354,18 @@ export function SuitePlanner({
               </span>
             </label>
             {strictAttribution && (
-              <p className="comparison-attribution-warning" role="alert">
-                <CircleAlert size={14} aria-hidden="true" />
+              <Notice
+                tone="danger"
+                compact
+                role="alert"
+                icon={<CircleAlert size={14} aria-hidden="true" />}
+                className="comparison-attribution-warning"
+              >
                 <span>
                   <strong>{t("Strict attribution is on")}</strong>
                   {t("Preview must find exactly one meaningful change.")}
                 </span>
-              </p>
+              </Notice>
             )}
           </>
         )}

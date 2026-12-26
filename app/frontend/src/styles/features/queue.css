@@ -247,13 +247,6 @@
   list-style: none;
 }
 
-.job-rows__empty {
-  padding: 22px 4px;
-  color: var(--muted);
-  font-size: var(--step-2);
-  text-align: center;
-}
-
 .job-row {
   --row: var(--line-strong);
   position: relative;
@@ -505,14 +498,6 @@
 }
 
 .job-row__error {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 9px 11px;
-  background: var(--hot-soft);
-  border-radius: var(--radius-sm);
-  color: var(--hot);
-  font-size: var(--step-2);
   overflow-wrap: anywhere;
 }
 

@@ -12,6 +12,7 @@ import {
 import type { PointerEvent as ReactPointerEvent } from "react";
 
 import { Tooltip } from "../../components/Tooltip";
+import { Badge } from "../../components/ui";
 import { useI18n } from "../../i18n";
 import { fileName, formatBytes, formatDate } from "../../lib/format";
 import type { GenerationRemix } from "../../lib/generation";
@@ -152,7 +153,7 @@ export function LightboxInfoPanel({
             </button>
             <div
               id="image-detail-information-content"
-              className="image-detail__section-content image-information__content"
+              className="image-detail__section-content scroll-thin image-information__content"
               hidden={!openSections.has("information")}
             >
               <div className="image-information__identity">
@@ -308,7 +309,7 @@ export function LightboxInfoPanel({
             </div>
             <div
               id="image-detail-prompt-content"
-              className="image-detail__section-content prompt-panel__content"
+              className="image-detail__section-content scroll-thin prompt-panel__content"
               hidden={!openSections.has("prompt")}
             >
               {hasDescription && (
@@ -406,17 +407,14 @@ export function LightboxInfoPanel({
                     <div className="prompt-panel__negative">
                       <div className="prompt-panel__label">
                         <small>{t("Negative prompt")}</small>
-                        <span
-                          className={`prompt-tag ${
-                            summary.negativeApplied
-                              ? "prompt-tag--active"
-                              : "prompt-tag--idle"
-                          }`}
+                        <Badge
+                          tone={summary.negativeApplied ? "accent" : "neutral"}
+                          mono
                         >
                           {summary.negativeApplied
                             ? t("Applied")
                             : t("Not applied")}
-                        </span>
+                        </Badge>
                       </div>
                       <p className="prompt-panel__note">
                         {summary.negativeDetail}
@@ -472,7 +470,7 @@ export function LightboxInfoPanel({
             </button>
             <div
               id="image-detail-raw-content"
-              className="image-detail__section-content raw-metadata__content"
+              className="image-detail__section-content scroll-thin raw-metadata__content"
               hidden={!openSections.has("raw")}
             >
               {metadataLoading ? (

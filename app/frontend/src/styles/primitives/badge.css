@@ -47,9 +47,64 @@
   color: var(--hot);
 }
 
+.badge--overlay {
+  background: var(--media-control);
+  border-color: var(--media-line);
+  color: var(--media-ink);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
 .badge--mono {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
+}
+
+/* Interactive filter / selection chip */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--control-surface);
+  color: var(--ink-soft);
+  font-size: var(--step-1);
+  font-weight: var(--weight-medium);
+  line-height: 1.25;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    color var(--dur-fast) var(--ease),
+    background-color var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease),
+    transform var(--dur-fast) var(--ease-spring);
+}
+
+.chip:hover:not(:disabled) {
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+
+.chip:active:not(:disabled) {
+  transition-duration: var(--dur-instant);
+  transform: scale(0.96);
+}
+
+.chip--active,
+.chip[aria-pressed="true"],
+.chip[aria-selected="true"] {
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+  color: var(--accent-ink);
+}
+
+.chip--mono {
+  font-family: var(--font-mono);
+  font-size: var(--step-0);
 }
 
 .badge__dot {
