@@ -1,13 +1,11 @@
 import { X } from "lucide-react";
-import { Select } from "../../../components/Select";
-import { SettingsSection } from "../../../components/SettingsSection";
-import { IconButton, LoraStack } from "../../../components/ui";
+import { IconButton, LoraStack, Select, SettingsSection } from "../../../ui";
 import type { Locale } from "../../../i18n";
 import type { GenerationField } from "../../../lib/generation";
 import type { ComposerOptions, LoraSelection } from "../../../types/api";
 import type { LocalizedLoraItem } from "../conditioning/catalog";
 import { initialLoraTriggers, styleOptionHint } from "../conditioning/triggers";
-import type { StudioSettingsGroup } from "../domain/sections";
+import { STUDIO_SECTION_ORDER, type StudioSettingsGroup } from "../domain/sections";
 import type { ComposerTextParams } from "../text";
 import {
   StudioField as Field,
@@ -56,6 +54,7 @@ export function StyleLoraSettings({
   return (
     <SettingsSection
         id={id}
+        order={STUDIO_SECTION_ORDER[id]}
         title={c("Style")}
         summary={styleSummary}
         open={openSettings.has("style")}

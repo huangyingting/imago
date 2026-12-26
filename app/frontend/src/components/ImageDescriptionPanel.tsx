@@ -17,7 +17,7 @@ import {
 } from "../lib/imageDescription";
 import { useI18n } from "../i18n";
 import { Modal } from "./Modal";
-import { Button, Dropzone, FileButton, Notice } from "./ui";
+import { Button, Dropzone, FileButton, Notice, Textarea } from "./ui";
 
 export interface ImageDescriptionSession {
   file: File | null;
@@ -96,7 +96,8 @@ export function ImageDescriptionPanel({
       onClose={onClose}
       closeLabel={t("Close image description")}
       size="lg"
-      className="image-description-modal w-[min(720px,_100%)] h-[min(480px,_calc(100dvh_-_32px))] [&_.modal__content]:overflow-hidden"
+      className="image-description-modal w-[min(720px,_100%)] h-[min(480px,_calc(100dvh_-_32px))]"
+      contentClassName="overflow-hidden"
       initialFocusRef={pickerRef}
     >
       <div
@@ -161,9 +162,10 @@ export function ImageDescriptionPanel({
                     </label>
                     <span>{t("Editable")}</span>
                   </div>
-                  <textarea
+                  <Textarea
                     id="image-description-result"
-                    className="field-control min-h-[160px] py-[11px] px-3 leading-[1.55] bg-[color-mix(in_srgb,var(--surface)_82%,transparent)]"
+                    translucent
+                    className="min-h-[160px] py-[11px] px-3 leading-[1.55]"
                     rows={8}
                     maxLength={maxPromptLength}
                     value={session.description}

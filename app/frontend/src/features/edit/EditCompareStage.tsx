@@ -18,9 +18,18 @@ import type {
 } from "react";
 
 import { ImageQualityNotice } from "../../components/ImageQualityNotice";
-import { Select, type SelectOption } from "../../components/Select";
-import { Tooltip } from "../../components/Tooltip";
-import { BeforeAfterStage, Button, IconButton, PopoverMenu, ZoomHud } from "../../components/ui";
+import type { SelectOption } from "../../components/Select";
+import {
+  BeforeAfterStage,
+  Button,
+  IconButton,
+  InlineConfirmButton,
+  MediaThumb,
+  PopoverMenu,
+  Select,
+  Tooltip,
+  ZoomHud,
+} from "../../ui";
 import { useZoomPan, type ZoomPoint } from "../../hooks/useZoomPan";
 import { serviceLabel, useI18n } from "../../i18n";
 import type {
@@ -81,7 +90,6 @@ export function EditCompareStage({
   const [compareTarget, setCompareTarget] = useState<CompareTarget>("original");
   const [splitPercent, setSplitPercent] = useState(50);
   const [promoteOpen, setPromoteOpen] = useState(false);
-  const [confirmDeleteTurn, setConfirmDeleteTurn] = useState(false);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const promoteRef = useRef<HTMLDivElement | null>(null);
   const draggingSplitRef = useRef(false);
@@ -141,7 +149,6 @@ export function EditCompareStage({
 
   useEffect(() => {
     setPromoteOpen(false);
-    setConfirmDeleteTurn(false);
   }, [selectedTurnId, session.id]);
 
   useEffect(() => {
@@ -361,21 +368,19 @@ export function EditCompareStage({
 
   return (
     <div className="surface-panel flex flex-col gap-2 min-w-0 min-h-0 py-2.5 px-3 overflow-hidden max-desktop:overflow-visible">
-      <div className="relative flex flex-none items-center justify-between gap-2 h-8 min-h-8 flex-nowrap max-desktop:h-auto max-desktop:min-h-8 max-desktop:flex-wrap max-desktop:gap-y-1.5 [&_.icon-button]:relative [&_.icon-button]:size-[30px] [&_.icon-button]:flex-none">
+      <div className="relative flex flex-none items-center justify-between gap-2 h-8 min-h-8 flex-nowrap max-desktop:h-auto max-desktop:min-h-8 max-desktop:flex-wrap max-desktop:gap-y-1.5">
         <div className="surface-row surface-row--tight flex-auto gap-[5px] flex-nowrap overflow-hidden">
           <IconButton
             size="sm"
             variant="soft"
             active={sidebarOpen}
-            className="edit-stage__sessions-btn"
+            badge={sessionCount > 0 ? sessionCount : undefined}
+            className="edit-stage__sessions-btn flex-none"
             label={t("Toggle sessions")}
             aria-expanded={sidebarOpen}
             onClick={onToggleSidebar}
           >
             <PanelLeft size={15} aria-hidden="true" />
-            {sessionCount > 0 && (
-              <span className="-top-[3px] -right-[3px] absolute inline-flex items-center justify-center min-w-[15px] h-3.5 py-0 px-[3px] rounded-full bg-accent-fill text-accent-contrast shadow-[0_0_0_1.5px_var(--panel-surface)] font-mono text-3xs font-semibold leading-none tracking-[-0.02em] pointer-events-none">{sessionCount}</span>
-            )}
           </IconButton>
           <span className="u-truncate text-xs font-semibold">
             {selectedTurn
@@ -396,10 +401,11 @@ export function EditCompareStage({
             <IconButton
               size="xs"
               round
+              tone="accent"
               tooltip={baseInfoNote.detail}
               tooltipOpenOnClick
               label={`${baseInfoNote.shortLabel}: ${baseInfoNote.detail}`}
-              className="size-[26px] flex-none border-[color-mix(in_srgb,var(--accent-fill)_35%,var(--line))] bg-[color-mix(in_srgb,var(--accent-fill)_10%,var(--surface))] text-accent-ink hover:border-accent-fill"
+              className="size-[26px] flex-none"
             >
               <Info size={14} aria-hidden="true" />
             </IconButton>
@@ -413,16 +419,24 @@ export function EditCompareStage({
           {showPromoteAction && selectedTurn && (
             <div className="relative" ref={promoteRef}>
               <IconButton
+                size="sm"
                 variant="soft"
                 active={promoteOpen}
+                tone={
+                  promotedOutput ? "teal" : promoteFailed ? "error" : undefined
+                }
+                badge="4K"
+                badgeTone={
+                  promotedOutput ? "teal" : promoteFailed ? "danger" : "accent"
+                }
                 tooltip={promoteTooltipLabel}
                 label={promoteAriaLabel}
                 className={
                   promotedOutput
-                    ? "is-ready border-[color-mix(in_srgb,var(--teal)_45%,var(--line))] bg-teal-soft text-teal"
+                    ? "is-ready flex-none"
                     : promoteFailed
-                      ? "is-error border-[color-mix(in_srgb,var(--hot)_45%,var(--line))] bg-hot-soft text-hot"
-                      : "is-accent"
+                      ? "is-error flex-none"
+                      : "is-accent flex-none"
                 }
                 aria-expanded={promoteOpen}
                 aria-haspopup="dialog"
@@ -434,17 +448,6 @@ export function EditCompareStage({
                 ) : (
                   <Sparkles size={15} aria-hidden="true" />
                 )}
-                <span
-                  className={`-top-[3px] -right-[3px] absolute inline-flex items-center justify-center min-w-[15px] h-3.5 py-0 px-[3px] rounded-full shadow-[0_0_0_1.5px_var(--panel-surface)] font-mono text-3xs font-semibold leading-none tracking-[-0.02em] pointer-events-none ${
-                    promotedOutput
-                      ? "bg-teal text-accent-contrast"
-                      : promoteFailed
-                        ? "bg-hot text-hot-contrast"
-                        : "bg-accent-fill text-accent-contrast"
-                  }`}
-                >
-                  4K
-                </span>
               </IconButton>
 
               {promoteOpen && (
@@ -537,6 +540,7 @@ export function EditCompareStage({
           {canCompare && (
             <div className="surface-row surface-row--tight gap-[5px]">
               <IconButton
+                size="sm"
                 active={compareMode}
                 label={t("Compare")}
                 aria-pressed={compareMode}
@@ -563,6 +567,7 @@ export function EditCompareStage({
 
           {activeImageRecord && onSendToWorkflow && (
             <IconButton
+              size="sm"
               label={t("Use in Template")}
               onClick={() => onSendToWorkflow(activeImageRecord.id)}
             >
@@ -572,6 +577,7 @@ export function EditCompareStage({
 
           {activeImageRecord && (
             <IconButton
+              size="sm"
               label={t("Region redraw")}
               onClick={() =>
                 onOpenRedraw(activeImageRecord, selectedTurn?.instruction)
@@ -583,6 +589,7 @@ export function EditCompareStage({
 
           {(promotedOutput ?? activeOutput) && (
             <IconButton
+              size="sm"
               label={t("Open in Gallery")}
               onClick={() =>
                 onOpenGallery((promotedOutput ?? activeOutput)!.path)
@@ -594,7 +601,7 @@ export function EditCompareStage({
 
           <Tooltip label={t("Download image")} placement="bottom">
             <a
-              className="icon-button"
+              className="icon-button icon-button--sm flex-none"
               href={afterUrl}
               download
               aria-label={t("Download image")}
@@ -604,38 +611,26 @@ export function EditCompareStage({
           </Tooltip>
 
           {selectedTurn && onDeleteTurn && (
-            confirmDeleteTurn ? (
-              <Button
-                variant="danger"
-                size="small"
-                className="edit-stage__delete-confirm h-7 py-0 px-2 text-2xs"
-                disabled={deletingTurn}
-                onBlur={() => setConfirmDeleteTurn(false)}
-                onClick={() => {
-                  setConfirmDeleteTurn(false);
-                  onDeleteTurn(selectedTurn);
-                }}
-              >
-                {t("Delete")}
-              </Button>
-            ) : (
-              <IconButton
-                variant="danger"
-                className="edit-stage__delete-btn"
-                label={t("Delete turn")}
-                disabled={deletingTurn}
-                onClick={() => setConfirmDeleteTurn(true)}
-              >
-                <Trash2 size={15} aria-hidden="true" />
-              </IconButton>
-            )
+            <InlineConfirmButton
+              key={selectedTurn.id}
+              onConfirm={() => onDeleteTurn(selectedTurn)}
+              label={t("Delete turn")}
+              confirmLabel={t("Delete")}
+              variant="quiet"
+              size="sm"
+              danger
+              disabled={deletingTurn}
+              icon={<Trash2 size={15} aria-hidden="true" />}
+              className="edit-stage__delete-btn flex-none"
+              confirmClassName="edit-stage__delete-confirm h-7 py-0 px-2 text-2xs"
+            />
           )}
         </div>
       </div>
 
       <div
         ref={stageRef}
-        className={`media-stage relative flex flex-1 items-center justify-center min-h-0 rounded-md border border-line bg-[color-mix(in_srgb,var(--surface)_70%,var(--paper-sunk))] overflow-hidden select-none data-[zoomed=true]:cursor-grab data-[zoomed=true]:touch-none data-[dragging=true]:cursor-grabbing max-desktop:flex-none max-desktop:min-h-[280px] max-desktop:max-h-[56vh] ${compareMode ? "is-comparing" : ""}`.trim()}
+        className={`media-stage media-stage--soft relative flex flex-1 items-center justify-center min-h-0 rounded-md border border-line overflow-hidden select-none data-[zoomed=true]:cursor-grab data-[zoomed=true]:touch-none data-[dragging=true]:cursor-grabbing max-desktop:flex-none max-desktop:min-h-[280px] max-desktop:max-h-[56vh] ${compareMode ? "is-comparing" : ""}`.trim()}
         data-zoomed={isZoomed ? "true" : "false"}
         data-dragging={panDragging ? "true" : "false"}
         onPointerDown={handleCanvasPointerDown}
@@ -730,12 +725,10 @@ export function EditCompareStage({
 
       <div className="flex flex-none items-center [justify-content:safe_center] gap-1.5 pb-0.5 overflow-x-auto" role="list" aria-label={t("Edit history")}>
         <Tooltip label={t("Original photo")} placement="top">
-          <button
-            type="button"
+          <MediaThumb
             role="listitem"
-            className={`media-thumb-btn flex flex-none flex-col items-center gap-[3px] w-14 p-[3px] border-[1.5px] bg-surface text-ink ${
-              selectedTurnId === null ? "is-selected" : ""
-            }`.trim()}
+            selected={selectedTurnId === null}
+            className="flex flex-none flex-col items-center gap-[3px] w-14 p-[3px] border-[1.5px] bg-surface text-ink"
             onClick={() => onSelectTurn(null)}
           >
             <img className="size-11 flex items-center justify-center rounded-xs bg-control object-cover"
@@ -743,7 +736,7 @@ export function EditCompareStage({
               alt={t("Original photo")}
             />
             <span className="text-2xs font-semibold whitespace-nowrap">{t("Original image")}</span>
-          </button>
+          </MediaThumb>
         </Tooltip>
 
         {turns.map((turn) => {
@@ -756,12 +749,10 @@ export function EditCompareStage({
           const active = selectedTurnId === turn.id;
           return (
             <Tooltip key={turn.id} label={turn.instruction} placement="top">
-              <button
-                type="button"
+              <MediaThumb
                 role="listitem"
-                className={`media-thumb-btn flex flex-none flex-col items-center gap-[3px] w-14 p-[3px] border-[1.5px] bg-surface text-ink ${
-                  active ? "is-selected" : ""
-                } is-${turn.state}`.trim()}
+                selected={active}
+                className={`flex flex-none flex-col items-center gap-[3px] w-14 p-[3px] border-[1.5px] bg-surface text-ink is-${turn.state}`}
                 onClick={() => onSelectTurn(turn.id)}
               >
                 {thumbUrl ? (
@@ -779,7 +770,7 @@ export function EditCompareStage({
                   #{turn.index}
                   {has4k ? " · 4K" : ""}
                 </span>
-              </button>
+              </MediaThumb>
             </Tooltip>
           );
         })}

@@ -420,11 +420,19 @@ describe("frontend architecture boundaries", () => {
       "field-control",
       "field-control--compact",
       "field-control--mono",
+      "field-control--translucent",
+      "field-checkbox",
+      "field-checkbox-card",
       "search-input",
       "surface-card",
       "surface-card--compact",
       "surface-card--flat",
       "surface-item",
+      "surface-accent-rail",
+      "surface-finishing-card",
+      "surface-translucent-panel",
+      "surface-danger-strip",
+      "surface-header-subtle",
       "surface-row",
       "surface-row--tight",
       "surface-row--between",
@@ -441,8 +449,13 @@ describe("frontend architecture boundaries", () => {
       "media-cover",
       "media-card__overlay",
       "media-thumb-btn",
+      "media-select-check",
+      "media-frame-bordered",
       "before-after",
       "modal",
+      "drawer-backdrop",
+      "drawer-panel",
+      "progress-bar",
       "header-popover",
       "tooltip",
     ];
@@ -490,6 +503,11 @@ describe("frontend architecture boundaries", () => {
       "text-button": "use <Button variant='text'>",
       "icon-button": "use <IconButton>",
       "image-detail__rail-btn": "use <IconButton variant='rail'>",
+      "surface-item": "use <SelectableItem>",
+      "media-thumb-btn": "use <MediaThumb>",
+      "media-hud__btn": "use <HudButton>",
+      "media-hud__chip": "use <HudChip>",
+      "media-btn--pill": "use <MediaPillButton>",
     };
     const forbiddenElementClasses: Record<string, string> = {
       "text-button": "use <Button variant='text'>",
@@ -503,8 +521,14 @@ describe("frontend architecture boundaries", () => {
       "search-input": "use <SearchInput>",
       field__switch: "use <Switch>",
       field__info: "use <HelpTip>",
+      "field-checkbox": "use <Checkbox>",
+      "field-checkbox-card": "use <CheckboxCard>",
       slider: "use <RangeField>",
       segmented__option: "use <SegmentedControl>",
+      "progress-bar": "use <ProgressBar>",
+      "drawer-backdrop": "use <Drawer>",
+      "drawer-panel": "use <Drawer>",
+      "modal-layer": "use <Modal>",
     };
 
     const extractTokens = (raw: string): string[] =>
@@ -521,10 +545,14 @@ describe("frontend architecture boundaries", () => {
       if (rel.startsWith("components/ui/")) continue;
       const body = readFileSync(file, "utf8");
 
-      // Catch raw native disclosure/form elements that have shared UI primitives.
+      // Catch raw native disclosure/form/status elements that have shared UI primitives.
       for (const match of body.matchAll(/<details\b/g)) {
         const line = body.slice(0, match.index ?? 0).split("\n").length;
         violations.push(`${rel}:${line} -> raw <details> (use <Disclosure as='details'>)`);
+      }
+      for (const match of body.matchAll(/<input\b[^>]*type=["']checkbox["']/g)) {
+        const line = body.slice(0, match.index ?? 0).split("\n").length;
+        violations.push(`${rel}:${line} -> raw <input type='checkbox'> (use <Checkbox>, <CheckboxCard>, or <Switch>)`);
       }
       if (rel !== "components/ImageFileInput.tsx") {
         for (const match of body.matchAll(/<input\b[^>]*type=["']file["']/g)) {
@@ -535,6 +563,10 @@ describe("frontend architecture boundaries", () => {
       for (const match of body.matchAll(/<input\b[^>]*type=["']range["']/g)) {
         const line = body.slice(0, match.index ?? 0).split("\n").length;
         violations.push(`${rel}:${line} -> raw <input type='range'> (use <RangeField>)`);
+      }
+      for (const match of body.matchAll(/role=["']progressbar["']/g)) {
+        const line = body.slice(0, match.index ?? 0).split("\n").length;
+        violations.push(`${rel}:${line} -> raw role='progressbar' (use <ProgressBar>)`);
       }
       if (rel !== "components/Select.tsx") {
         for (const match of body.matchAll(/<select\b/g)) {
@@ -554,7 +586,7 @@ describe("frontend architecture boundaries", () => {
         }
       }
 
-      // Catch raw <button> using primitive button/icon-button/text-button/rail-btn classes
+      // Catch raw <button> using primitive button/icon-button/text-button/rail-btn/surface-item/media classes
       // (semantic <a download> links stay allowed).
       for (const match of body.matchAll(
         /<button\b[^>]*className=(?:"([^"]*)"|\{`([^`]*)`\})/g,
@@ -576,12 +608,60 @@ describe("frontend architecture boundaries", () => {
           if (token === "segmented__option" && rel === "components/SegmentedControl.tsx") {
             continue;
           }
+          if (token === "modal-layer" && rel === "components/Modal.tsx") {
+            continue;
+          }
           const hint = forbiddenElementClasses[token];
           if (hint) {
             const line = body.slice(0, match.index ?? 0).split("\n").length;
             violations.push(`${rel}:${line} -> raw .${token} (${hint})`);
           }
         }
+      }
+    }
+    expect(violations).toEqual([]);
+  });
+
+  it("forbids inline color-mix() and arbitrary [&...] selector hacks in TSX", () => {
+    const violations: string[] = [];
+    for (const file of tsFiles) {
+      if (!file.endsWith(".tsx")) continue;
+      const rel = toPosixRelative(file);
+      const body = readFileSync(file, "utf8");
+      for (const match of body.matchAll(/color-mix\(/g)) {
+        const line = body.slice(0, match.index ?? 0).split("\n").length;
+        violations.push(`${rel}:${line} -> inline color-mix() in TSX (use Tailwind /opacity tokens or a primitive class in styles/primitives/)`);
+      }
+      for (const match of body.matchAll(/\[&[^\]]*\]/g)) {
+        const line = body.slice(0, match.index ?? 0).split("\n").length;
+        violations.push(`${rel}:${line} -> arbitrary deep selector ${match[0]} in TSX (style children directly or expose a primitive slot prop)`);
+      }
+    }
+    expect(violations).toEqual([]);
+  });
+
+  it("prevents shared UI primitives from importing feature modules", () => {
+    const sharedFiles = new Set([
+      "components/Modal.tsx",
+      "components/Select.tsx",
+      "components/SegmentedControl.tsx",
+      "components/SettingsSection.tsx",
+      "components/Tooltip.tsx",
+    ]);
+    const violations: string[] = [];
+    for (const file of tsFiles) {
+      const rel = toPosixRelative(file);
+      if (
+        !rel.startsWith("components/ui/") &&
+        !rel.startsWith("ui/") &&
+        !sharedFiles.has(rel)
+      ) {
+        continue;
+      }
+      const body = readFileSync(file, "utf8");
+      for (const match of body.matchAll(/from\s+["']((?:\.\.\/)+features\/[^"']+)["']/g)) {
+        const line = body.slice(0, match.index ?? 0).split("\n").length;
+        violations.push(`${rel}:${line} -> shared UI module imports feature path "${match[1]}"`);
       }
     }
     expect(violations).toEqual([]);

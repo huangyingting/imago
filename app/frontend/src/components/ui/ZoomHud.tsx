@@ -1,7 +1,130 @@
 import { Minus, Plus, RotateCcw } from "lucide-react";
-import type { ReactNode } from "react";
+import type { ButtonHTMLAttributes, ReactNode, Ref } from "react";
 
 import { Tooltip } from "../Tooltip";
+import type { TooltipPlacement } from "./IconButton";
+
+export interface HudButtonProps
+  extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, "aria-label"> {
+  label: string;
+  tooltip?: ReactNode | false;
+  tooltipPlacement?: TooltipPlacement;
+  active?: boolean;
+  ref?: Ref<HTMLButtonElement>;
+  children: ReactNode;
+}
+
+export function HudButton({
+  label,
+  tooltip,
+  tooltipPlacement = "top",
+  active = false,
+  type = "button",
+  className = "",
+  children,
+  ref,
+  ...rest
+}: HudButtonProps) {
+  const button = (
+    <button
+      ref={ref}
+      type={type}
+      className={`media-hud__btn ${active ? "is-active" : ""} ${className}`.trim()}
+      aria-label={label}
+      {...rest}
+    >
+      {children}
+    </button>
+  );
+
+  if (tooltip === false) return button;
+  return (
+    <Tooltip label={tooltip ?? label} placement={tooltipPlacement}>
+      {button}
+    </Tooltip>
+  );
+}
+
+export interface HudChipProps
+  extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, "aria-label"> {
+  label: string;
+  tooltip?: ReactNode | false;
+  tooltipPlacement?: TooltipPlacement;
+  active?: boolean;
+  hinted?: boolean;
+  ref?: Ref<HTMLButtonElement>;
+  children: ReactNode;
+}
+
+export function HudChip({
+  label,
+  tooltip,
+  tooltipPlacement = "top",
+  active = false,
+  hinted = false,
+  type = "button",
+  className = "",
+  children,
+  ref,
+  ...rest
+}: HudChipProps) {
+  const button = (
+    <button
+      ref={ref}
+      type={type}
+      className={[
+        "media-hud__chip",
+        active ? "is-active" : "",
+        hinted ? "is-hinted media-hud__chip--hinted" : "",
+        className,
+      ]
+        .filter(Boolean)
+        .join(" ")}
+      aria-label={label}
+      {...rest}
+    >
+      {children}
+    </button>
+  );
+
+  if (tooltip === false) return button;
+  return (
+    <Tooltip label={tooltip ?? label} placement={tooltipPlacement}>
+      {button}
+    </Tooltip>
+  );
+}
+
+export interface MediaPillButtonProps
+  extends ButtonHTMLAttributes<HTMLButtonElement> {
+  tone?: "default" | "accent";
+  ref?: Ref<HTMLButtonElement>;
+  children: ReactNode;
+}
+
+export function MediaPillButton({
+  tone = "default",
+  type = "button",
+  className = "",
+  children,
+  ref,
+  ...rest
+}: MediaPillButtonProps) {
+  const classes = [
+    "media-btn",
+    "media-btn--pill",
+    tone === "accent" ? "media-btn--accent" : "",
+    className,
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+  return (
+    <button ref={ref} type={type} className={classes} {...rest}>
+      {children}
+    </button>
+  );
+}
 
 export interface ZoomHudProps {
   /** Formatted zoom level, e.g. `"150%"`. */

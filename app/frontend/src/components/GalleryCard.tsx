@@ -90,7 +90,7 @@ export const GalleryCard = memo(function GalleryCard({
                 ? "bg-accent text-accent-contrast"
                 : image.origin === "idle"
                   ? "bg-ink text-paper"
-                  : "bg-[color-mix(in_srgb,var(--mat)_72%,transparent)]"
+                  : "bg-mat/72"
             }`}
           >
             {image.origin === "job"

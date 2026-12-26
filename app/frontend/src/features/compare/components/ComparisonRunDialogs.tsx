@@ -1,8 +1,7 @@
 import type { Translate } from "../../../i18n";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import { Pencil, Trash2 } from "lucide-react";
-import { Modal } from "../../../components/Modal";
-import { Button, ConfirmDialog } from "../../../components/ui";
+import { Button, ConfirmDialog, Input, Modal } from "../../../ui";
 import type { ComparisonRun } from "../../../types/api";
 
 interface ComparisonRunDialogsProps {
@@ -55,7 +54,8 @@ export function ComparisonRunDialogs({
             }}
           >
             <label className="text-muted text-2xs font-semibold" htmlFor="comparison-run-name">{t("Comparison name")}</label>
-            <input className="w-full"
+            <Input
+              className="w-full"
               id="comparison-run-name"
               ref={runNameRef}
               value={runName}

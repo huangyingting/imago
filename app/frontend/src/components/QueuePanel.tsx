@@ -401,7 +401,7 @@ export function QueuePanel({
       </div>
 
       {counts.queued > 0 && (
-        <div className="queue-panel__backlog flex items-center gap-2 flex-wrap min-w-0 py-2 px-2.5 bg-[color-mix(in_srgb,var(--surface-2)_70%,transparent)] border border-line rounded-sm">
+        <div className="queue-panel__backlog flex items-center gap-2 flex-wrap min-w-0 py-2 px-2.5 bg-surface-2/70 border border-line rounded-sm">
           {confirmClear ? (
             <>
               <span

@@ -255,7 +255,7 @@ export function PipelineControls({ values, options, onChange, onFields, onStage,
     label: outputFormatName(values.outputFormat),
   });
 
-  return <div className="pipeline-controls [&_.studio-disclosure]:col-span-full grid gap-2 pt-1 px-0 pb-0 field--wide" aria-describedby="pipeline-stage-hint">
+  return <div className="pipeline-controls grid gap-2 pt-1 px-0 pb-0 field--wide" aria-describedby="pipeline-stage-hint">
     <p className="sr-only" id="pipeline-stage-hint">{c("Stages run in order. Direct upscale cannot be combined with tiled redraw, SeedVR2, or blend.")}</p>
     <div id="pipeline-flow-summary" className="pipeline-flow flex flex-wrap items-center gap-y-[5px] gap-x-1.5 py-[7px] px-2.5 border-0 rounded-sm bg-surface-2 text-2xs font-normal leading-[1.35]" aria-label={c("Execution flow")}>
       {flowSteps.map((step, index) => (
@@ -270,7 +270,7 @@ export function PipelineControls({ values, options, onChange, onFields, onStage,
     </div>
     {available("model-upscale") && toggle("pipeline-model-upscale", "modelUpscaleEnabled", "Direct model upscale", "Enlarge directly with an upscale model only. Fastest, without AI redraw.")}
     {tiledRedrawAvailable && toggle("pipeline-tiled-redraw", "tiledRedrawEnabled", "Tiled redraw", "Run a second-stage diffusion pass (same or different model) to refine skin and texture before final upscaling.")}
-    {values.tiledRedrawEnabled && <div id="pipeline-redraw-controls" className="pipeline-blend-controls border-l-2 border-l-[color-mix(in_srgb,var(--accent)_55%,transparent)] rounded-r-sm rounded-l-none bg-[color-mix(in_srgb,var(--surface-2)_78%,transparent)] grid gap-2 py-2 px-2.5">
+    {values.tiledRedrawEnabled && <div id="pipeline-redraw-controls" className="pipeline-blend-controls surface-accent-rail grid gap-2 py-2 px-2.5">
       {refinementChoices.length > 0 && field("tiled-redraw-refine-model", "tiledRedrawModel", "Refine model",
         <Select
           id="tiled-redraw-refine-model"
@@ -407,7 +407,7 @@ export function PipelineControls({ values, options, onChange, onFields, onStage,
       {number("seedvr2-seed", "seedvr2Seed", "Seed", bounds?.seedvr2.seed.min, bounds?.seedvr2.seed.max, 1)}
     </StudioDisclosure>}
     {available("blend") && toggle("pipeline-blend", "blendEnabled", "Final blend", "Mix a conventional upscaler into SeedVR2 to keep faces and edges crisp.")}
-    {values.blendEnabled && <div id="pipeline-blend-controls" className="pipeline-blend-controls border-l-2 border-l-[color-mix(in_srgb,var(--accent)_55%,transparent)] rounded-r-sm rounded-l-none bg-[color-mix(in_srgb,var(--surface-2)_78%,transparent)] grid gap-2 py-2 px-2.5">
+    {values.blendEnabled && <div id="pipeline-blend-controls" className="pipeline-blend-controls surface-accent-rail grid gap-2 py-2 px-2.5">
       {field("blend-preset", "blendUpscaleModel", "Blend preset",
         <Select
           id="blend-preset"

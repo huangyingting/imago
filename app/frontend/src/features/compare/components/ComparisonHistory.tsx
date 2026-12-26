@@ -1,7 +1,7 @@
 import type { Locale, Translate } from "../../../i18n";
 import type { Dispatch, SetStateAction } from "react";
 import { RefreshCw, Search } from "lucide-react";
-import { EmptyState, IconButton, SearchInput } from "../../../components/ui";
+import { EmptyState, IconButton, SearchInput, SelectableItem } from "../../../ui";
 import { fileName } from "../../../lib/format";
 import type { ComparisonOptions, ComparisonRunSummary } from "../../../types/api";
 import { categoryLabel, configurationLabel, formatRunDate, protocolLabel, runConfigurations, stateLabel } from "../domain";
@@ -86,9 +86,10 @@ export function ComparisonHistory({
         {runs.length ? (
           <>
             {filteredRuns.map((item) => (
-              <button
-                type="button"
-                className={[`surface-item ${item.id === selectedRunId ? "is-active" : ""}`.trim(), "items-center justify-between gap-2.5 w-full py-[9px] px-2 bg-transparent border-transparent rounded-sm overflow-hidden hover:bg-surface-2 hover:border-transparent [&.is-active]:shadow-none"].filter(Boolean).join(" ")}
+              <SelectableItem
+                variant="ghost"
+                active={item.id === selectedRunId}
+                className="items-center justify-between gap-2.5 w-full py-[9px] px-2 overflow-hidden"
                 aria-current={
                   item.id === selectedRunId ? "true" : undefined
                 }
@@ -129,7 +130,7 @@ export function ComparisonHistory({
                 <i className="flex-none text-muted text-2xs font-semibold not-italic data-[state=succeeded]:text-teal data-[state=failed]:text-hot data-[state=missing]:text-hot" data-state={item.progress.state}>
                   {stateLabel(item.progress.state, t)}
                 </i>
-              </button>
+              </SelectableItem>
             ))}
             {!filteredRuns.length ? (
               <EmptyState as="div" inline>

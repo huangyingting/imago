@@ -1,8 +1,16 @@
 import type { Locale, Translate } from "../../../i18n";
 import { CircleAlert, Copy, Minus, Plus } from "lucide-react";
-import { SegmentedControl } from "../../../components/SegmentedControl";
-import { Select } from "../../../components/Select";
-import { Button, Field, HelpTip, IconButton, Notice } from "../../../components/ui";
+import {
+  Button,
+  CheckboxCard,
+  Field,
+  HelpTip,
+  IconButton,
+  Input,
+  Notice,
+  SegmentedControl,
+  Select,
+} from "../../../ui";
 import type { ComparisonOptions, ComparisonSuite, ComparisonTemplate } from "../../../types/api";
 import { type AdditionalConfigurationDraft, configurationBadge, protocolLabel, templateDescription } from "../domain";
 import { ConfigurationEditor } from "./ConfigurationEditor";
@@ -116,7 +124,8 @@ export function SuitePlanner({
           }
         >
           <SegmentedControl
-            className="segmented--fill [&_.segmented__option]:gap-[5px]"
+            className="segmented--fill"
+            optionClassName="gap-[5px]"
             ariaLabel={t("Evaluation depth")}
             options={(options?.protocols ?? []).map(({ id: value }) => ({
               id: value,
@@ -142,7 +151,8 @@ export function SuitePlanner({
                 )}
               </small>
             </span>
-            <input className="w-full min-w-0 text-center"
+            <Input
+              className="w-full min-w-0 text-center"
               id="comparison-suite-seed-batches"
               type="number"
               min={1}
@@ -334,23 +344,15 @@ export function SuitePlanner({
         )}
         {suiteConfigurationCount >= 2 && (
           <>
-            <label className="comparison-strict-attribution grid grid-cols-[auto_minmax(0,1fr)] items-start gap-[7px] min-w-0 p-[7px] text-ink-soft bg-surface border border-line rounded-xs cursor-pointer">
-              <input className="mt-0.5"
-                type="checkbox"
-                checked={strictAttribution}
-                onChange={(event) =>
-                  setStrictAttribution(event.target.checked)
-                }
-              />
-              <span className="grid gap-0.5 min-w-0">
-                <strong className="text-2xs">{t("Require one meaningful change")}</strong>
-                <small className="text-muted text-2xs leading-[1.35]">
-                  {t(
-                    "Require every alternative to differ from configuration A in exactly one meaningful way.",
-                  )}
-                </small>
-              </span>
-            </label>
+            <CheckboxCard
+              className="comparison-strict-attribution"
+              checked={strictAttribution}
+              onChange={setStrictAttribution}
+              title={t("Require one meaningful change")}
+              description={t(
+                "Require every alternative to differ from configuration A in exactly one meaningful way.",
+              )}
+            />
             {strictAttribution && (
               <Notice
                 tone="danger"

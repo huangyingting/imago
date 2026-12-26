@@ -53,7 +53,7 @@ import {
 } from "../features/lightbox/metadata";
 import { RedrawEditorModal } from "../features/redraw/LazyRedrawEditorModal";
 import { LightboxStage, type LightboxStageHandle } from "./LightboxStage";
-import { ConfirmDialog } from "./ui";
+import { ConfirmDialog, MediaPillButton } from "./ui";
 
 export { describeNegativeUse } from "../features/lightbox/metadata";
 
@@ -701,9 +701,9 @@ export function ImageDetailDrawer({
           onChange={setPromoteMode}
           className="image-detail__promote-select min-w-[140px] max-w-[240px]"
         />
-        <button
-          type="button"
-          className="media-btn media-btn--pill h-7 py-0 px-2.5 shadow-none opacity-[0.92] hover:enabled:opacity-100 bg-[color-mix(in_srgb,var(--accent-fill)_86%,var(--media-control))] border-[color-mix(in_srgb,var(--accent)_60%,var(--media-line))] text-accent-contrast hover:enabled:bg-accent-fill hover:enabled:border-accent"
+        <MediaPillButton
+          tone="accent"
+          className="h-7 py-0 px-2.5 shadow-none"
           disabled={promoting}
           onClick={async () => {
             setPromoting(true);
@@ -740,7 +740,7 @@ export function ImageDetailDrawer({
           }}
         >
           {t("Make final")}
-        </button>
+        </MediaPillButton>
       </div>
     ) : null;
 

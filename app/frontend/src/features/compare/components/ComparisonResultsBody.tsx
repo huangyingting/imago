@@ -107,7 +107,7 @@ export function ComparisonResultsBody({
         <div className="comparison-result-content">
           {(displayedRun.difference?.status === "multiple" ||
             (displayedRun.warnings?.length ?? 0) > 0) && (
-            <div className="comparison-run-warnings grid gap-[5px] py-2 px-2.5 bg-[color-mix(in_srgb,var(--hot)_7%,var(--surface))] border-b border-b-[color-mix(in_srgb,var(--hot)_30%,var(--line))]">
+            <div className="comparison-run-warnings surface-danger-strip grid gap-[5px] py-2 px-2.5">
               {displayedRun.difference?.status === "multiple" && (
                 <p className="flex items-start gap-1.5 min-w-0 m-0 text-hot text-2xs leading-[1.35] wrap-anywhere" role="alert">
                   <CircleAlert className="flex-none" size={14} aria-hidden="true" />

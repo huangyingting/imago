@@ -12,7 +12,7 @@ import type { RefObject } from "react";
 import { ImageQualityNotice } from "../../../components/ImageQualityNotice";
 import { useI18n } from "../../../i18n";
 import type { EditSessionTurn, IdentityReference } from "../../../types/api";
-import { Button, Chip, FileButton, IconButton, Notice, Tooltip } from "../../../ui";
+import { Button, Chip, FileButton, IconButton, Notice, Textarea, Tooltip } from "../../../ui";
 import { referenceThumbnailUrl } from "../../../lib/images";
 
 export interface EditTurnComposerProps {
@@ -192,9 +192,9 @@ export function EditTurnComposer({
         </Notice>
       )}
 
-      <textarea
+      <Textarea
         ref={composerInputRef}
-        className="field-control edit-composer__input min-h-[54px] max-h-[150px] py-2 px-2.5 rounded-md text-xs leading-[1.48] resize-y"
+        className="edit-composer__input min-h-[54px] max-h-[150px] py-2 px-2.5 rounded-md text-xs leading-[1.48] resize-y"
         rows={2}
         value={instruction}
         onChange={(event) => onInstructionChange(event.target.value)}

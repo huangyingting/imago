@@ -11,8 +11,17 @@ import {
 import { useEffect, useMemo, useState } from "react";
 
 import { ImageDetailDrawer } from "../../../components/LazyImageDetailDrawer";
-import { Select } from "../../../components/Select";
-import { Badge, Button, EmptyState, IconButton, SearchInput } from "../../../components/ui";
+import {
+  Badge,
+  Button,
+  EmptyState,
+  IconButton,
+  InlineConfirmButton,
+  ProgressBar,
+  SearchInput,
+  Select,
+  SelectableItem,
+} from "../../../ui";
 import { serviceLabel, useI18n } from "../../../i18n";
 import { api, errorMessage } from "../../../lib/api";
 import { formatDate } from "../../../lib/format";
@@ -399,9 +408,9 @@ export function WorkflowRunMonitor({
               const selected = run.id === selectedRunId;
               return (
                 <li key={run.id}>
-                  <button
-                    type="button"
-                    className={`surface-item flex-col items-stretch gap-1 py-2.5 px-[11px] ${selected ? "is-selected" : "border-transparent bg-transparent hover:bg-surface-2 hover:border-line-strong"}`}
+                  <SelectableItem
+                    selected={selected}
+                    className={`flex-col items-stretch gap-1 py-2.5 px-[11px] ${selected ? "" : "border-transparent bg-transparent hover:bg-surface-2 hover:border-line-strong"}`}
                     onClick={() => onSelectRun(run.id)}
                   >
                     <div className="surface-row surface-row--between workflow-run-nav__top">
@@ -419,7 +428,7 @@ export function WorkflowRunMonitor({
                     <div className="text-2xs text-muted">
                       {formatDate(run.created_at, {}, locale)}
                     </div>
-                  </button>
+                  </SelectableItem>
                 </li>
               );
             })}
@@ -548,40 +557,23 @@ export function WorkflowRunMonitor({
                     <span>{t("Cancel queued")}</span>
                   </Button>
                 )}
-                {confirmDeleteId === activeRun.id ? (
-                  <Button
-                    variant="danger"
-                    size="small"
-                    disabled={busyKey === `delete:${activeRun.id}`}
-                    onClick={() => handleDelete(activeRun.id)}
-                  >
-                    {t("Confirm delete")}
-                  </Button>
-                ) : (
-                  <IconButton
-                    label={t("Delete run")}
-                    tooltipPlacement="bottom"
-                    onClick={() => setConfirmDeleteId(activeRun.id)}
-                  >
-                    <Trash2 size={15} aria-hidden="true" />
-                  </IconButton>
-                )}
+                <InlineConfirmButton
+                  confirming={confirmDeleteId === activeRun.id}
+                  onConfirmingChange={(next) =>
+                    setConfirmDeleteId(next ? activeRun.id : null)
+                  }
+                  onConfirm={() => void handleDelete(activeRun.id)}
+                  label={t("Delete run")}
+                  confirmLabel={t("Confirm delete")}
+                  tooltipPlacement="bottom"
+                  disabled={busyKey === `delete:${activeRun.id}`}
+                  icon={<Trash2 size={15} aria-hidden="true" />}
+                />
               </div>
             </header>
 
             <div className="surface-stack gap-1.5">
-              <div
-                className="h-1.5 rounded-full bg-surface-2 overflow-hidden"
-                role="progressbar"
-                aria-valuenow={progressPercent}
-                aria-valuemin={0}
-                aria-valuemax={100}
-              >
-                <div
-                  className="h-full bg-accent-fill transition-[width] duration-250 ease-default"
-                  style={{ width: `${progressPercent}%` }}
-                />
-              </div>
+              <ProgressBar value={progressPercent} />
               <div className="flex gap-3.5 flex-wrap text-xs text-muted">
                 <span>
                   {t("{succeeded} of {total} succeeded", {
@@ -621,9 +613,10 @@ export function WorkflowRunMonitor({
                         })}
                   </span>
                 </div>
-                <div className="surface-row surface-row--wrap [&_.select]:min-w-[180px] [&_.select]:max-w-[280px]">
+                <div className="surface-row surface-row--wrap">
                   <Select
                     compact
+                    className="min-w-[180px] max-w-[280px]"
                     ariaLabel={t("Refinish pipeline")}
                     value={promotePreset}
                     disabled={busyKey === "promote"}
@@ -699,9 +692,10 @@ export function WorkflowRunMonitor({
                   </div>
                 </div>
                 {chainTargets.length > 0 && (
-                  <div className="surface-row surface-row--wrap [&_.select]:min-w-[210px] [&_.select]:max-w-[320px]">
+                  <div className="surface-row surface-row--wrap">
                     <Select
                       compact
+                      className="min-w-[210px] max-w-[320px]"
                       ariaLabel={t("Next workflow template")}
                       value={chainTargetId}
                       disabled={busyKey === "chain"}

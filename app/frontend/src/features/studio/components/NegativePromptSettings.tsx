@@ -1,10 +1,9 @@
 import type { ClipboardEvent } from "react";
-import { SettingsSection } from "../../../components/SettingsSection";
-import { Switch } from "../../../components/ui";
+import { SettingsSection, Switch } from "../../../ui";
 import type { GenerationField, GenerationFormValues } from "../../../lib/generation";
 import type { ComposerLimits, ModelBackend } from "../../../types/api";
 import { NEGATIVE_PROMPT_SUGGESTION } from "../domain/presentation";
-import type { StudioSettingsGroup } from "../domain/sections";
+import { STUDIO_SECTION_ORDER, type StudioSettingsGroup } from "../domain/sections";
 import type { ComposerTextParams } from "../text";
 import {
   StudioField as Field,
@@ -79,6 +78,7 @@ export function NegativePromptSettings({
       return (
   <SettingsSection
     id={id}
+    order={STUDIO_SECTION_ORDER[id]}
     title={c("Negative prompt")}
     summary={negSummary}
     open={openSettings.has("negative")}

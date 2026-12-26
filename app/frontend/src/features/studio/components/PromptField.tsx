@@ -6,9 +6,7 @@ import {
   type KeyboardEvent,
   type SetStateAction,
 } from "react";
-import { Select } from "../../../components/Select";
-import { Tooltip } from "../../../components/Tooltip";
-import { Chip, IconButton } from "../../../components/ui";
+import { Checkbox, Chip, IconButton, Select, Tooltip } from "../../../ui";
 import type { Locale, MessageKey } from "../../../i18n";
 import { formatBytes } from "../../../lib/format";
 import type {
@@ -373,45 +371,32 @@ export function PromptField({
         {!optionalPrompt && (
         <div className="prompt-queue-control flex items-center justify-between flex-wrap gap-2.5 min-h-6 text-muted text-xs">
           <div className="inline-flex items-center flex-wrap gap-1.5">
-            <Chip
-              as="label"
-              htmlFor="prompt-draft-only"
-              size="sm"
-              variant="surface"
-              className={`prompt-toggle-pill ${draftOnly ? "is-checked" : ""}`.trim()}
+            <Checkbox
+              id="prompt-draft-only"
+              variant="pill"
+              className="prompt-toggle-pill"
+              checked={draftOnly}
+              disabled={submitting}
+              onChange={setDraftOnly}
             >
-              <input
-                id="prompt-draft-only"
-                type="checkbox"
-                checked={draftOnly}
-                disabled={submitting}
-                onChange={(event) => setDraftOnly(event.target.checked)}
-              />
               <span>{c("Draft only")}</span>
-            </Chip>
-            <Chip
-              as="label"
-              htmlFor="prompt-queue-each-line"
-              size="sm"
-              variant="surface"
-              className={`prompt-toggle-pill ${queueEachLine ? "is-checked" : ""}`.trim()}
+            </Checkbox>
+            <Checkbox
+              id="prompt-queue-each-line"
+              variant="pill"
+              className="prompt-toggle-pill"
+              checked={queueEachLine}
+              disabled={submitting}
+              ariaDescribedBy="prompt-queue-each-line-hint"
+              onChange={(enabled) => {
+                setLocalQueueEachLine(enabled);
+                onQueueEachLineChange?.(enabled);
+                setAttempted(false);
+                setSubmitError(null);
+              }}
             >
-              <input
-                id="prompt-queue-each-line"
-                type="checkbox"
-                checked={queueEachLine}
-                disabled={submitting}
-                aria-describedby="prompt-queue-each-line-hint"
-                onChange={(event) => {
-                  const enabled = event.target.checked;
-                  setLocalQueueEachLine(enabled);
-                  onQueueEachLineChange?.(enabled);
-                  setAttempted(false);
-                  setSubmitError(null);
-                }}
-              />
               <span>{c("Queue each non-empty line separately")}</span>
-            </Chip>
+            </Checkbox>
           </div>
           {queueEachLine && (
             <span

@@ -32,8 +32,8 @@ export function TemplateStep({ wizard }: { wizard: WorkflowWizardState }) {
         <SegmentedControl
           mode="tabs"
           bare
-          className="surface-row surface-row--wrap surface-row--tight max-tablet:flex-nowrap max-tablet:overflow-x-auto max-tablet:max-w-full max-tablet:pb-0.5 scroll-none [&_.chip]:max-tablet:flex-none"
-          optionClassName="chip"
+          className="surface-row surface-row--wrap surface-row--tight max-tablet:flex-nowrap max-tablet:overflow-x-auto max-tablet:max-w-full max-tablet:pb-0.5 scroll-none"
+          optionClassName="chip max-tablet:flex-none"
           ariaLabel={t("Template categories")}
           value={categoryFilter}
           onChange={setCategoryFilter}

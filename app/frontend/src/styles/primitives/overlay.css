@@ -271,9 +271,75 @@
   max-height: 88dvh;
 }
 
+.modal-layer--top {
+  z-index: var(--z-modal-top);
+  padding: clamp(10px, 2vw, 24px);
+}
+
 .modal--xl {
   width: min(860px, 95vw);
   max-height: 92dvh;
+}
+
+.modal--workbench {
+  display: flex;
+  flex-direction: column;
+  width: min(1380px, 96vw);
+  height: min(92vh, 920px);
+  max-width: 96vw;
+  max-height: 92vh;
+  padding: 0;
+  background: var(--panel-surface);
+}
+
+.modal__footer--split > :first-child {
+  margin-right: auto;
+}
+
+.drawer-backdrop {
+  position: fixed;
+  top: var(--topbar-h);
+  right: 0;
+  bottom: 0;
+  left: var(--rail-w);
+  z-index: calc(var(--z-drawer) - 1);
+  background: color-mix(in srgb, var(--ink) 12%, transparent);
+}
+
+.drawer-panel {
+  position: fixed;
+  top: calc(var(--topbar-h) + var(--main-pad) + 46px);
+  left: calc(var(--rail-w) + var(--gutter) + 10px);
+  z-index: var(--z-drawer);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(308px, calc(100vw - var(--rail-w) - var(--gutter) * 2 - 20px));
+  max-height: min(520px, calc(100dvh - var(--topbar-h) - var(--main-pad) * 2 - 76px));
+  min-height: 0;
+  padding: 12px;
+  border-color: var(--line-strong);
+  background: var(--surface);
+  box-shadow: var(--shadow-dock);
+}
+
+.drawer-panel[hidden] {
+  display: none;
+}
+
+@media (max-width: 760px) {
+  .drawer-backdrop {
+    bottom: 60px;
+    left: 0;
+  }
+
+  .drawer-panel {
+    top: calc(var(--topbar-h) + 52px);
+    left: 10px;
+    right: 10px;
+    width: min(320px, calc(100vw - 20px));
+    max-height: calc(100dvh - var(--topbar-h) - 60px - 68px);
+  }
 }
 
 .modal__header {

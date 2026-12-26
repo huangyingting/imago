@@ -378,11 +378,11 @@ export const JobRow = memo(function JobRow({
             </Notice>
           )}
           {outputs.length > 0 && (
-            <div className="flex items-center justify-between gap-2 min-w-0 py-1.5 px-2 bg-accent-soft rounded-sm text-sm [&>span]:inline-flex [&>span]:items-center [&>span]:gap-2 [&>span]:min-w-0 [&>span]:text-accent [&>span]:font-mono [&>span]:text-2xs [&>span]:truncate [&>span>span]:min-w-0 [&>span>span]:truncate">
+            <div className="flex items-center justify-between gap-2 min-w-0 py-1.5 px-2 bg-accent-soft rounded-sm text-sm">
               <Tooltip label={outputs.join("\n")}>
-                <span>
-                  <ImageIcon size={14} aria-hidden="true" />
-                  <span>{outputs.map(fileName).join(", ")}</span>
+                <span className="inline-flex items-center gap-2 min-w-0 text-accent font-mono text-2xs truncate">
+                  <ImageIcon size={14} className="flex-none" aria-hidden="true" />
+                  <span className="min-w-0 truncate">{outputs.map(fileName).join(", ")}</span>
                 </span>
               </Tooltip>
               <IconButton

@@ -113,7 +113,7 @@ export const ResultGrid = memo(function ResultGrid({
                           {" · "}
                           {promptLabel(item.prompt, locale)}
                         </strong>
-                        <div className="flex justify-center gap-y-1 gap-x-[9px] flex-wrap font-mono text-2xs text-[color-mix(in_srgb,var(--media-ink)_72%,transparent)]">
+                        <div className="flex justify-center gap-y-1 gap-x-[9px] flex-wrap font-mono text-2xs text-media-ink/72">
                           {item.trigger && !(review.blind && hasBlindOrder(item)) && (
                             <span>{item.trigger}</span>
                           )}
@@ -137,7 +137,7 @@ export const ResultGrid = memo(function ResultGrid({
                         {(item.checks ?? item.prompt.checks).length > 0 && (
                           <div className="comparison-grid__checks flex gap-[3px] flex-wrap justify-center gap-y-1 gap-x-[9px] font-mono text-2xs">
                             {(item.checks ?? item.prompt.checks).map((check) => (
-                              <Chip as="span" key={check} size="sm" className="py-0.5 px-1 border-0 text-inherit bg-[color-mix(in_srgb,var(--media-ink)_12%,transparent)] cursor-default">
+                              <Chip as="span" key={check} size="sm" className="py-0.5 px-1 border-0 text-inherit bg-media-ink/12 cursor-default">
                                 {checkLabel(check, locale)}
                               </Chip>
                             ))}
@@ -187,7 +187,7 @@ export const ResultGrid = memo(function ResultGrid({
                       size="xs"
                       className={`comparison-grid__info-toggle focus-visible:outline-accent focus-visible:outline-offset-2 size-5 flex-none ${
                         detailsOpen
-                          ? "text-accent-contrast [&_svg]:fill-accent"
+                          ? "text-accent-contrast"
                           : "text-muted hover:text-accent hover:bg-transparent hover:border-transparent"
                       }`}
                       tooltipPlacement="top"
@@ -199,7 +199,12 @@ export const ResultGrid = memo(function ResultGrid({
                         setOpenDetails((current) => (current === key ? null : key))
                       }
                     >
-                      <Info size={17} strokeWidth={2.2} aria-hidden="true" />
+                      <Info
+                        size={17}
+                        strokeWidth={2.2}
+                        className={detailsOpen ? "fill-accent" : undefined}
+                        aria-hidden="true"
+                      />
                     </IconButton>
                   ) : (
                     <span className="flex-none text-muted text-2xs font-semibold data-[state=succeeded]:text-teal data-[state=failed]:text-hot data-[state=missing]:text-hot" data-state={variant.state}>

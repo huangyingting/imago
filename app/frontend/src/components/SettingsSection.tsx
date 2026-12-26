@@ -1,7 +1,6 @@
 import { ChevronDown } from "lucide-react";
 import type { ReactNode } from "react";
 
-import { STUDIO_SECTION_ORDER } from "../features/studio/domain/sections";
 import { Tooltip } from "./Tooltip";
 
 interface SettingsSectionProps {
@@ -9,6 +8,7 @@ interface SettingsSectionProps {
   title: string;
   summary: string;
   open: boolean;
+  order?: number;
   onToggle: () => void;
   children: ReactNode;
 }
@@ -18,6 +18,7 @@ export function SettingsSection({
   title,
   summary,
   open,
+  order,
   onToggle,
   children,
 }: SettingsSectionProps) {
@@ -26,7 +27,7 @@ export function SettingsSection({
       id={id}
       className="settings-section border-0 overflow-hidden bg-transparent rounded-none"
       aria-labelledby={`${id}-heading`}
-      style={{ order: STUDIO_SECTION_ORDER[id] }}
+      style={order !== undefined ? { order } : undefined}
     >
       <h3 id={`${id}-heading`}>
         <Tooltip label={summary} placement="left">

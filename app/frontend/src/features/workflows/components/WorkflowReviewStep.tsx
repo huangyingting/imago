@@ -5,8 +5,7 @@ import {
 } from "lucide-react";
 
 import { editResolutionSelectOptions } from "../../../components/EditResolutionOptions";
-import { Select } from "../../../components/Select";
-import { Button, Field, IconButton, Notice, Switch } from "../../../components/ui";
+import { Button, Checkbox, Field, IconButton, Input, Notice, Select, Switch, Textarea } from "../../../ui";
 import { serviceLabel } from "../../../i18n";
 import { stepPolicy } from "../../../lib/generation/capabilities";
 import type { WorkflowSeedStrategy, WorkflowTemplate } from "../../../types/api";
@@ -136,22 +135,19 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
                   className={`surface-card workflow-shot-row py-3 px-3.5 ${shot.enabled ? "" : "opacity-55"}`}
                 >
                   <div className="surface-row surface-row--between workflow-shot-row__head">
-                    <label className="inline-flex items-center gap-2 text-sm text-ink cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={shot.enabled}
-                        onChange={(event) =>
-                          setShots((prev) =>
-                            prev.map((item, i) =>
-                              i === idx
-                                ? { ...item, enabled: event.target.checked }
-                                : item,
-                            ),
-                          )
-                        }
-                      />
+                    <Checkbox
+                      className="text-sm text-ink"
+                      checked={shot.enabled}
+                      onChange={(enabled) =>
+                        setShots((prev) =>
+                          prev.map((item, i) =>
+                            i === idx ? { ...item, enabled } : item,
+                          ),
+                        )
+                      }
+                    >
                       <strong>{shotLabel(shot, locale)}</strong>
-                    </label>
+                    </Checkbox>
                     <div className="surface-row surface-row--wrap surface-row--tight workflow-shot-row__controls">
                       <ShotAspectSelect
                         shot={shot}
@@ -190,8 +186,8 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
                       )}
                     </div>
                   </div>
-                  <textarea
-                    className="field-control text-sm"
+                  <Textarea
+                    className="text-sm"
                     rows={2}
                     disabled={!shot.enabled}
                     value={shot.prompt}
@@ -265,7 +261,7 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
         <h3 className="m-0 text-lg text-ink">{t("Run settings")}</h3>
 
         <Field id="wf-review-run-name" label={t("Run name")}>
-          <input
+          <Input
             id="wf-review-run-name"
             type="text"
             value={runName}
@@ -312,7 +308,7 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
               )}
               {activeRefMode.strength != null && (
                 <Field id="wf-review-ref-strength" label={t("Reference strength")}>
-                  <input
+                  <Input
                     id="wf-review-ref-strength"
                     type="number"
                     min={activeRefMode.strength[0]}

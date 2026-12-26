@@ -11,6 +11,7 @@ interface NoticeProps {
   role?: "alert" | "status";
   ariaLive?: "polite" | "assertive";
   className?: string;
+  bodyClassName?: string;
   children: ReactNode;
 }
 
@@ -23,6 +24,7 @@ export function Notice({
   role,
   ariaLive,
   className = "",
+  bodyClassName = "",
   children,
 }: NoticeProps) {
   const classes = [
@@ -37,7 +39,7 @@ export function Notice({
   return (
     <div id={id} className={classes} role={role} aria-live={ariaLive}>
       {icon}
-      <div className="notice__body">{children}</div>
+      <div className={`notice__body ${bodyClassName}`.trim()}>{children}</div>
       {action}
     </div>
   );

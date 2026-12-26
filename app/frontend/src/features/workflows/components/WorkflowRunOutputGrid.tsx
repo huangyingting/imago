@@ -6,8 +6,7 @@ import {
   Sparkles,
 } from "lucide-react";
 
-import { Tooltip } from "../../../components/Tooltip";
-import { Badge, type BadgeTone, Button, IconButton, Notice } from "../../../components/ui";
+import { Badge, type BadgeTone, Button, Checkbox, IconButton, Notice, Textarea, Tooltip } from "../../../ui";
 import { useI18n } from "../../../i18n";
 import type { WorkflowRunItem, WorkflowRunStatus } from "../../../types/api";
 import { referenceThumbnailUrl } from "../domain";
@@ -118,24 +117,20 @@ export function WorkflowRunOutputGrid({
                 return (
                   <article
                     key={item.index}
-                    className={`surface-card gap-0 p-0 overflow-hidden ${isSelected ? "is-selected border-accent shadow-[0_0_0_2px_color-mix(in_srgb,var(--accent)_28%,transparent)]" : ""}`}
+                    className={`surface-card gap-0 p-0 overflow-hidden ${isSelected ? "is-selected border-accent ring-2 ring-accent/28" : ""}`}
                   >
                     <div className="relative aspect-[4/5] bg-media">
                       {canSelect && (
-                        <label
-                          className="workflow-output-card__select top-2 left-2 size-[26px] absolute z-2 inline-flex items-center justify-center rounded-xs border border-line-strong bg-[color-mix(in_srgb,var(--surface)_88%,transparent)] cursor-pointer shadow-md"
+                        <Checkbox
+                          variant="overlay"
+                          className="workflow-output-card__select top-2 left-2 absolute z-2"
+                          checked={isSelected}
+                          ariaLabel={t("Select {label}", {
+                            label: item.label,
+                          })}
                           onClick={(event) => event.stopPropagation()}
-                        >
-                          <input
-                            type="checkbox"
-                            className="size-[15px] m-0 accent-accent-fill cursor-pointer"
-                            checked={isSelected}
-                            aria-label={t("Select {label}", {
-                              label: item.label,
-                            })}
-                            onChange={() => onToggleItemSelection(item.index)}
-                          />
-                        </label>
+                          onChange={() => onToggleItemSelection(item.index)}
+                        />
                       )}
                       {imageUrl ? (
                         <button
@@ -224,8 +219,8 @@ export function WorkflowRunOutputGrid({
 
                       {isEditing ? (
                         <div className="surface-stack gap-1.5">
-                          <textarea
-                            className="field-control field-control--compact"
+                          <Textarea
+                            compact
                             rows={3}
                             value={editingPrompt}
                             onChange={(event) =>

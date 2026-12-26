@@ -111,10 +111,10 @@ export function SourceLane({ status, onPause }: SourceLaneProps) {
           </Tooltip>
         ) : null}
 
-        <span className="flex-[1_1_100%] inline-flex items-center flex-wrap gap-y-1 gap-x-3 min-w-0 text-muted text-xs [&>span]:whitespace-nowrap [&_strong]:text-ink [&_strong]:font-semibold [&_strong]:tabular-nums">
+        <span className="flex-[1_1_100%] inline-flex items-center flex-wrap gap-y-1 gap-x-3 min-w-0 text-muted text-xs">
           <LaneCount value={completed} label={t("done")} />
           {pending !== null && <LaneCount value={pending} label={t("pending")} />}
-          <span className="font-mono text-2xs tabular-nums tracking-[0.08em] text-ink">
+          <span className="whitespace-nowrap font-mono text-2xs tabular-nums tracking-[0.08em] text-ink">
             {percent === null ? t("Unbounded") : `${percent}%`}
           </span>
         </span>
@@ -179,11 +179,11 @@ export function IdleLane({ status }: SourceLaneProps) {
               : t("Ready when other queues are empty")}
         </Badge>
 
-        <span className="flex-[1_1_100%] inline-flex items-center flex-wrap gap-y-1 gap-x-3 min-w-0 text-muted text-xs [&>span]:whitespace-nowrap [&_strong]:text-ink [&_strong]:font-semibold [&_strong]:tabular-nums">
+        <span className="flex-[1_1_100%] inline-flex items-center flex-wrap gap-y-1 gap-x-3 min-w-0 text-muted text-xs">
           <LaneCount value={generated} label={t("generated")} />
           {failed > 0 && <LaneCount value={failed} label={t("failed")} />}
           {(queued > 0 || runningCount > 0) && (
-            <span className="font-mono text-2xs tabular-nums tracking-[0.08em] text-ink">
+            <span className="whitespace-nowrap font-mono text-2xs tabular-nums tracking-[0.08em] text-ink">
               {runningCount > 0 ? t("running") : t("queued")}
             </span>
           )}
@@ -200,8 +200,16 @@ export function IdleLane({ status }: SourceLaneProps) {
 /** A lane count, its label before the number in Chinese and after it in English. */
 function LaneCount({ value, label }: { value: number; label: string }) {
   const { locale } = useI18n();
-  const number = <strong>{value.toLocaleString(locale)}</strong>;
-  return locale === "zh-CN" ? <span>{label} {number}</span> : <span>{number} {label}</span>;
+  const number = (
+    <strong className="text-ink font-semibold tabular-nums">
+      {value.toLocaleString(locale)}
+    </strong>
+  );
+  return locale === "zh-CN" ? (
+    <span className="whitespace-nowrap">{label} {number}</span>
+  ) : (
+    <span className="whitespace-nowrap">{number} {label}</span>
+  );
 }
 
 /** The running stage and the prompt a lane is rendering, when it is. */

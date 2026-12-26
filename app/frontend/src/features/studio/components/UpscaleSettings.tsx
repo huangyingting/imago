@@ -1,12 +1,11 @@
-import { Select } from "../../../components/Select";
-import { SettingsSection } from "../../../components/SettingsSection";
+import { Select, SettingsSection } from "../../../ui";
 import type { GenerationField, GenerationFormValues } from "../../../lib/generation";
 import type {
   ComposerOptions,
   EnhancementSettings,
   SizePresetOption,
 } from "../../../types/api";
-import type { StudioSettingsGroup } from "../domain/sections";
+import { STUDIO_SECTION_ORDER, type StudioSettingsGroup } from "../domain/sections";
 import type { ComposerTextParams } from "../text";
 import { PipelineControls } from "./PipelineControls";
 import {
@@ -56,6 +55,7 @@ export function UpscaleSettings({
   return (
   <SettingsSection
     id={id}
+    order={STUDIO_SECTION_ORDER[id]}
     title={c("Image pipeline")}
     summary={imagePipelineSummary}
     open={openSettings.has("upscale")}

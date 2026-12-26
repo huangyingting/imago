@@ -10,29 +10,43 @@ import { useDialogFocus, useScrollLock } from "../hooks/useOverlay";
 import { IconButton } from "./ui/IconButton";
 
 interface ModalProps {
-  title: string;
+  title?: string;
+  ariaLabel?: string;
   eyebrow?: string;
   /** A line under the title saying what the dialog is for. */
   description?: ReactNode;
+  /** Custom header node for full-bleed workbench dialogs (replaces standard `.modal__header`). */
+  header?: ReactNode;
   children: ReactNode;
   onClose: () => void;
-  closeLabel: string;
+  closeLabel?: string;
   closeDisabled?: boolean;
-  size?: "sm" | "md" | "lg" | "xl";
+  size?: "sm" | "md" | "lg" | "xl" | "workbench";
+  /** Render above other overlays (uses `--z-modal-top`). */
+  elevated?: boolean;
   className?: string;
+  layerClassName?: string;
+  headerClassName?: string;
+  contentClassName?: string;
   initialFocusRef?: RefObject<HTMLElement | null>;
 }
 
 export function Modal({
   title,
+  ariaLabel,
   eyebrow,
   description,
+  header,
   children,
   onClose,
-  closeLabel,
+  closeLabel = "Close",
   closeDisabled = false,
   size,
+  elevated = false,
   className = "",
+  layerClassName = "",
+  headerClassName = "",
+  contentClassName = "",
   initialFocusRef,
 }: ModalProps) {
   const dialogRef = useRef<HTMLElement>(null);
@@ -44,7 +58,8 @@ export function Modal({
 
   return createPortal(
     <div
-      className="modal-layer"
+      className={`modal-layer ${elevated ? "modal-layer--top" : ""} ${layerClassName}`.trim()}
+      role="presentation"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget && !closeDisabled) {
           onClose();
@@ -55,25 +70,34 @@ export function Modal({
         className={`modal ${sizeClass} ${className}`.trim()}
         role="dialog"
         aria-modal="true"
-        aria-labelledby={titleId}
+        aria-labelledby={!header && title ? titleId : undefined}
+        aria-label={header ? ariaLabel ?? title : ariaLabel}
         ref={dialogRef}
       >
-        <header className="modal__header">
-          <div>
-            {eyebrow && <p className="eyebrow">{eyebrow}</p>}
-            <h2 id={titleId}>{title}</h2>
-            {description && <p className="modal__description">{description}</p>}
+        {header ?? (
+          <header className={`modal__header ${headerClassName}`.trim()}>
+            <div>
+              {eyebrow && <p className="eyebrow">{eyebrow}</p>}
+              {title && <h2 id={titleId}>{title}</h2>}
+              {description && <p className="modal__description">{description}</p>}
+            </div>
+            <IconButton
+              label={closeLabel}
+              tooltip={false}
+              onClick={onClose}
+              disabled={closeDisabled}
+            >
+              <X size={18} aria-hidden="true" />
+            </IconButton>
+          </header>
+        )}
+        {header ? (
+          children
+        ) : (
+          <div className={`modal__content ${contentClassName}`.trim()}>
+            {children}
           </div>
-          <IconButton
-            label={closeLabel}
-            tooltip={false}
-            onClick={onClose}
-            disabled={closeDisabled}
-          >
-            <X size={18} aria-hidden="true" />
-          </IconButton>
-        </header>
-        <div className="modal__content">{children}</div>
+        )}
       </section>
     </div>,
     document.body,

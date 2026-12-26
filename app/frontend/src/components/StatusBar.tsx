@@ -188,7 +188,7 @@ export function StatusBar({
             <span
               className={`status__badge grid place-items-center min-w-[19px] h-[19px] py-0 px-1.5 rounded-full text-accent-contrast font-mono text-2xs font-semibold ${
                 queueOpen
-                  ? "bg-[color-mix(in_srgb,var(--accent-contrast)_22%,transparent)]"
+                  ? "bg-accent-contrast/22"
                   : "bg-[image:var(--accent-grad)]"
               }`}
             >

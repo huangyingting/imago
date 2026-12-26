@@ -61,9 +61,9 @@ function ShortcutList({
     <dl className="shortcuts-list grid gap-0 m-0">
       {items.map((item) => (
         <div
-          className={`shortcuts-row flex items-center justify-between gap-4 min-h-[38px] py-1.5 px-0.5 border-b border-b-[color-mix(in_srgb,var(--line)_70%,transparent)] last:border-b-0 ${
+          className={`shortcuts-row flex items-center justify-between gap-4 min-h-[38px] py-1.5 px-0.5 border-b border-b-line/70 last:border-b-0 ${
             continueOnMobile
-              ? "max-tablet:last:border-b max-tablet:last:border-b-[color-mix(in_srgb,var(--line)_70%,transparent)]"
+              ? "max-tablet:last:border-b max-tablet:last:border-b-line/70"
               : ""
           }`.trim()}
           key={item.label}
@@ -77,7 +77,7 @@ function ShortcutList({
                     +
                   </span>
                 )}
-                <kbd className="shortcuts-kbd inline-flex items-center justify-center min-w-6 h-6 py-0 px-[7px] border border-line-strong rounded-xs bg-surface-2 text-ink font-mono text-2xs font-medium leading-none shadow-[inset_0_-1px_0_var(--line),0_1px_1px_color-mix(in_srgb,var(--ink)_6%,transparent)]">
+                <kbd className="shortcuts-kbd inline-flex items-center justify-center min-w-6 h-6 py-0 px-[7px] border border-line-strong rounded-xs bg-surface-2 text-ink font-mono text-2xs font-medium leading-none shadow-[inset_0_-1px_0_var(--line)]">
                   {key === "Click" ? t("Click") : key}
                 </kbd>
               </span>
@@ -114,7 +114,8 @@ export function KeyboardShortcutsModal({
       title={t("Keyboard shortcuts")}
       onClose={onClose}
       closeLabel={t("Close")}
-      className="modal--shortcuts [&_.modal__header]:py-[15px] [&_.modal__header]:px-6 max-tablet:[&_.modal__header]:py-3.5 max-tablet:[&_.modal__header]:px-4"
+      className="modal--shortcuts"
+      headerClassName="py-[15px] px-6 max-tablet:py-3.5 max-tablet:px-4"
     >
       <div className="grid gap-6 pt-5 px-6 pb-6 max-tablet:gap-5 max-tablet:p-4">
         <div className="shortcuts-top-grid grid grid-cols-2 gap-y-5 gap-x-9 items-start max-tablet:grid-cols-1">

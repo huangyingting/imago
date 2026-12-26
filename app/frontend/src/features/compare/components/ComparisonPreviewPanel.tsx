@@ -46,7 +46,7 @@ export function ComparisonPreviewPanel({
     <>
       {(previewing || preview || previewError) && (
         <div
-          className="surface-card surface-card--compact surface-card--flat grid gap-0.5 min-h-[50px] py-[7px] px-2 data-[status=invalid]:border-[color-mix(in_srgb,var(--hot)_45%,var(--line))]"
+          className="surface-card surface-card--compact surface-card--flat grid gap-0.5 min-h-[50px] py-[7px] px-2 data-[status=invalid]:border-hot/45"
           data-status={
             !stackStrengthsValid(baseLoras, selectedBaseTargets)
             || (

@@ -5,6 +5,7 @@ export interface SwitchProps {
   checked: boolean;
   onChange: (checked: boolean) => void;
   label: ReactNode;
+  compact?: boolean;
   disabled?: boolean;
   invalid?: boolean;
   describedBy?: string;
@@ -16,6 +17,7 @@ export function Switch({
   checked,
   onChange,
   label,
+  compact = false,
   disabled = false,
   invalid,
   describedBy,
@@ -23,7 +25,7 @@ export function Switch({
 }: SwitchProps) {
   return (
     <label
-      className={`field__switch ${className}`.trim()}
+      className={`field__switch ${compact ? "field__switch--compact" : ""} ${className}`.trim()}
       htmlFor={id}
     >
       <input

@@ -1,8 +1,7 @@
 import { CircleAlert, LoaderCircle, RotateCcw, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { Modal } from "../../../components/Modal";
-import { Button, EmptyState } from "../../../components/ui";
+import { Button, EmptyState, Modal, SelectableItem } from "../../../ui";
 import type { NotificationInput } from "../../../hooks/useNotifications";
 import { useI18n } from "../../../i18n";
 import { api, errorMessage, isAbortError } from "../../../lib/api";
@@ -157,11 +156,11 @@ export function TrashDialog({ onClose, onRestored, onNotify }: TrashDialogProps)
             <ul className="grid grid-cols-[repeat(auto-fill,minmax(132px,1fr))] gap-2.5 max-h-[min(52dvh,_480px)] m-0 p-0 overflow-auto list-none" aria-label={t("Trashed images")}>
               {entries.map((entry) => (
                 <li key={entry.id}>
-                  <button
-                    type="button"
-                    className={`surface-item trash-card grid gap-1 p-1.5 bg-surface-2 text-2xs ${
+                  <SelectableItem
+                    selected={selected.has(entry.id)}
+                    className={`trash-card grid gap-1 p-1.5 bg-surface-2 text-2xs ${
                       selected.has(entry.id)
-                        ? "is-selected border-accent bg-surface-2 shadow-[0_0_0_1px_var(--accent)]"
+                        ? "border-accent bg-surface-2 shadow-[0_0_0_1px_var(--accent)]"
                         : ""
                     }`.trim()}
                     aria-pressed={selected.has(entry.id)}
@@ -174,14 +173,14 @@ export function TrashDialog({ onClose, onRestored, onNotify }: TrashDialogProps)
                     <span className="u-truncate text-muted">
                       {t("Deleted {time}", { time: formatRelativeTime(entry.deleted_at, locale) })}
                     </span>
-                  </button>
+                  </SelectableItem>
                 </li>
               ))}
             </ul>
           </>
         )}
         {listing !== null && entries.length > 0 && (
-          <footer className="modal__footer modal__footer--divided [&_.text-button]:mr-auto [&>.button:first-child]:mr-auto">
+          <footer className="modal__footer modal__footer--divided modal__footer--split">
             {confirm ? (
               <>
                 <span className="mr-auto text-sm font-semibold">

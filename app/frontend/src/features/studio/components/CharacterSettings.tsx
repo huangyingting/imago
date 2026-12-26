@@ -1,9 +1,7 @@
-import { Select } from "../../../components/Select";
-import { SettingsSection } from "../../../components/SettingsSection";
-import { RangeField } from "../../../components/ui";
+import { RangeField, Select, SettingsSection } from "../../../ui";
 import type { LoraSelection } from "../../../types/api";
 import type { LocalizedLoraItem } from "../conditioning/catalog";
-import type { StudioSettingsGroup } from "../domain/sections";
+import { STUDIO_SECTION_ORDER, type StudioSettingsGroup } from "../domain/sections";
 import type { ComposerTextParams } from "../text";
 import { StudioField as Field } from "./StudioField";
 
@@ -39,6 +37,7 @@ export function CharacterSettings({
   return (
     <SettingsSection
       id={id}
+      order={STUDIO_SECTION_ORDER[id]}
       title={c("Character")}
       summary={characterSummary}
       open={openSettings.has("character")}

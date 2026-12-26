@@ -84,7 +84,7 @@ Semantic accents:
 
 Always use the shared React primitives in `src/components/ui/` (also re-exported from `src/ui/index.ts`) and their matching classes in `src/styles/primitives/` before writing bespoke feature markup or styles.
 
-### Actions & Buttons (`components/ui/Button.tsx`, `IconButton.tsx`, `PopoverMenu.tsx`, `primitives/button.css`)
+### Actions & Buttons (`components/ui/Button.tsx`, `IconButton.tsx`, `InlineConfirmButton.tsx`, `PopoverMenu.tsx`, `primitives/button.css`)
 | Situation | Component / Class | Notes |
 |---|---|---|
 | Single primary CTA per section/dialog | `<Button variant="primary">` | Limit to one primary action per footer or toolbar. Supports `busy`, `icon`, `size="small"\|"compact"\|"generate"`, `active`. |
@@ -93,27 +93,32 @@ Always use the shared React primitives in `src/components/ui/` (also re-exported
 | Confirmed destructive action | `<Button variant="danger">` | Use only inside confirmation steps (e.g. Delete, Purge). |
 | Initial destructive trigger | `<Button variant="danger-quiet">` | Outlined danger button that opens a confirmation or inline confirm. |
 | Inline link-style action | `<Button variant="text">` | Renders `.text-button` for secondary reset/navigation actions inside banners or modal footers. |
-| Icon-only control | `<IconButton label="..." variant="default\|quiet\|soft\|danger\|media\|rail" danger? size="default\|sm\|xs" round? active? tooltip?>` | Wraps `.icon-button` (or `.media-btn` / `.image-detail__rail-btn` over dark photographic stages) with accessible `aria-label` and `<Tooltip>` by default (pass `tooltip={false}` when unneeded). Use `variant="soft"` for Studio-matched recessed utility icon buttons across the rail, editors, and toolbars. |
+| Icon-only control | `<IconButton label="..." variant="default\|quiet\|soft\|danger\|media\|rail" tone="accent-tint\|teal\|error"? badge? badgeTone? danger? size="default\|sm\|xs" round? active? tooltip?>` | Wraps `.icon-button` (or `.media-btn` / `.image-detail__rail-btn` over dark photographic stages) with accessible `aria-label`, optional corner count/dot `badge`, semantic `tone`, and `<Tooltip>` by default (pass `tooltip={false}` when unneeded). Use `variant="soft"` for Studio-matched recessed utility icon buttons across the rail, editors, and toolbars. |
+| Two-step inline destructive confirmation | `<InlineConfirmButton label confirmLabel onConfirm confirming? onConfirmingChange? variant? size? danger? icon? disabled? busy?>` | Unified icon trigger that transitions in place to a compact danger `<Button>` for row/toolbar deletes without bespoke per-feature confirm state boilerplate. |
 | File upload trigger button | `<FileButton variant="primary\|secondary\|ghost\|icon" size? accept? multiple? disabled? icon? onFiles>` | Unified `<label>` + `.sr-only` `<input type="file">` button that auto-resets after selection so the same file can be re-uploaded. Use `<ImageFileInput>` only when an unstyled hidden input is paired with a custom dropzone. |
 | Floating action menu | `<PopoverMenu media?>` + `<MenuItem danger? active? busy? icon?>` + `<MenuDivider>` | Unified role="menu" surface (pass `media` over dark photographic stages) with accessible menu items and dividers. |
 
-### Forms & Inputs (`components/ui/Field.tsx`, `RangeField.tsx`, `HelpTip.tsx`, `Switch.tsx`, `SearchInput.tsx`, `primitives/form.css`)
+### Forms & Inputs (`components/ui/Field.tsx`, `Input.tsx`, `Checkbox.tsx`, `RangeField.tsx`, `HelpTip.tsx`, `Switch.tsx`, `SearchInput.tsx`, `primitives/form.css`)
 | Situation | Component / Class | Notes |
 |---|---|---|
 | Labeled form field with optional hint & error | `<Field id? label? hint? description? error? action? inline? optional?>` | Unified label row, `<HelpTip>` info trigger, `.field__error`, and `fieldControlDescription()` ARIA wiring (also wrapped by Studio's `<StudioField>`). |
+| Text / numeric / search / prompt input or textarea | `<Input compact? mono? translucent? invalid?>`, `<Textarea compact? mono? translucent? invalid?>` | Unified `.field-control` primitives with shared focus-ring, surface, and error-state tokens. |
+| Checkbox / selectable option card | `<Checkbox checked onChange label? variant="default\|compact\|pill\|defect\|overlay"?>`, `<CheckboxCard checked onChange title description? meta?>` | Unified custom checkboxes replacing raw `<input type="checkbox">` across Compare, Workflows, and Studio pickers. |
 | Range slider with readout | `<RangeField value min max step onChange displayValue? inline? bare? help?>` | Unified `.slider` primitive supporting stacked field, compact `inline` toolbar, and `bare` (slider + `<output>`) layouts. |
 | Standalone inline help button | `<HelpTip label ariaLabel? placement? iconSize?>` | Unified info-icon trigger (`.field__info`) backed by `<Tooltip>`. |
-| Boolean setting toggle | `<Switch checked onChange label id? disabled? invalid? describedBy?>` | Unified accessible labeled checkbox toggle (`.field__switch`). |
+| Boolean setting toggle | `<Switch checked onChange label id? compact? disabled? invalid? describedBy?>` | Unified accessible labeled checkbox toggle (`.field__switch`, `.field__switch--compact`). |
 | Filter / search text box | `<SearchInput value onChange placeholder ariaLabel clearLabel? compact?>` | Unified `.search-input` with search icon, clear button, and focus-return behavior across Gallery, Compare, Workflows, and Pickers. |
-| Standalone text input / textarea outside `.field` | `.field-control` (`.field-control--compact`, `.field-control--mono`) | Shares Studio's exact border, surface fill, and focus-ring rules with `.field input/textarea` and `.prompt-input textarea`. |
 
-### Status, Metadata & Selection (`components/ui/Badge.tsx`, `Chip.tsx`, `KeyValueGrid.tsx`, `primitives/badge.css`, `components/SegmentedControl.tsx`)
+### Status, Metadata & Selection (`components/ui/Badge.tsx`, `Chip.tsx`, `KeyValueGrid.tsx`, `ProgressBar.tsx`, `SelectableItem.tsx`, `MediaThumb.tsx`, `primitives/badge.css`, `components/SegmentedControl.tsx`)
 | Situation | Component / Class | Notes |
 |---|---|---|
 | Read-only status, category, or count | `<Badge tone="neutral\|accent\|teal\|amber\|danger\|overlay" mono? live?>` | Non-interactive pill. Set `live` for pulsing running/active indicator; set `tone="overlay"` over images. |
 | Interactive filter, toggle, or tag | `<Chip as="button\|span\|label" variant="default\|surface\|ghost\|amber\|danger" size="default\|sm" active? accent? mono? icon?>` | Unified `.chip` primitive; defaults to `<button type="button">` for interactive filters/tabs and supports `as="span"` / `as="label"` where semantic HTML requires it. |
+| Linear completion meter | `<ProgressBar value max? label? tone="accent\|teal\|amber\|danger" size="sm\|md"?>` | Unified accessible `role="progressbar"` fill bar across Workflows, Compare, and Edit progress banners. |
+| Selectable sidebar / list / card item | `<SelectableItem active? variant="default\|ghost\|card" onClick?>` | Unified `.surface-item` interactive button with active accent border/fill states. |
+| Selectable image thumbnail button | `<MediaThumb src alt active? badge? footer? onClick?>` | Unified `.media-thumb-btn` selectable thumbnail shared by Edit, Redraw, Compare, and Workflows. |
 | Metadata key/value summary grid | `<KeyValueGrid items columns="auto\|two" ariaLabel?>` | Unified `<dl>` grid with eyebrow `<dt>` labels, tabular `<dd>` values, optional `mono` and `wide` cells (used by Queue job specs and Lightbox metadata). |
-| Mutually exclusive mode switch, toggles, or tablist | `<SegmentedControl mode="radiogroup\|toggle\|tabs" allowDeselect? bare? optionClassName?>` | Unified single-choice radiogroup, toggle group (`aria-pressed`), or keyboard-navigable tablist (`role="tablist"` with roving Arrow/Home/End). |
+| Mutually exclusive mode switch, toggles, or tablist | `<SegmentedControl mode="radiogroup\|toggle\|tabs" variant="default\|tabs" allowDeselect? bare? optionClassName?>` | Unified single-choice radiogroup, toggle group (`aria-pressed`), or keyboard-navigable tablist (`role="tablist"` with roving Arrow/Home/End). |
 | LoRA stack editor | `<LoraStack variant="slider\|number" items emptyText? addControl?>` | Shared add/remove/strength LoRA stack used by both Studio conditioning (`slider`) and Compare candidate overrides (`number`). |
 | Option list (> 4 choices or long labels) | `<Select>` | Custom accessible dropdown with keyboard support. |
 
@@ -121,7 +126,7 @@ Always use the shared React primitives in `src/components/ui/` (also re-exported
 | Situation | Component / Class | Notes |
 |---|---|---|
 | Single form field validation error | `.field__error` | Placed directly under the offending input inside `<Field>` / `.field`. |
-| Persistent inline error, warning, or advisory | `<Notice tone="neutral\|info\|warning\|danger" compact? icon? action?>` | Left-accented banner. Use `compact` inside tight cards, rows, or composer docks. |
+| Persistent inline error, warning, or advisory | `<Notice tone="neutral\|info\|warning\|danger" compact? icon? action? bodyClassName?>` | Left-accented banner. Use `compact` inside tight cards, rows, or composer docks; use `bodyClassName` for custom body layouts instead of deep selector overrides. |
 | Transient action confirmation / background failure | `onNotify({ tone, title, description })` | Floating auto-dismissing toast pill; never use for errors the user must act on inside a form. |
 
 ### Empty States, Disclosures & Dropzones (`components/ui/EmptyState.tsx`, `Disclosure.tsx`, `Dropzone.tsx`)
@@ -131,14 +136,15 @@ Always use the shared React primitives in `src/components/ui/` (also re-exported
 | Collapsible section / drawer panel | `<Disclosure as="div\|section\|details" title open? defaultOpen? onToggle? icon? meta? action? headerClassName?>` | Accessible `aria-expanded` / `aria-controls` toggle (or native `<details className="surface-disclosure">`) with shared `.surface-disclosure__chevron` rotation across Studio settings, Workflows, Edit, Compare, and Lightbox. |
 | Drag-and-drop / click file upload area | `<Dropzone as="label\|div\|button" compact? dragging?>` | Unified dashed drop target with hover and drag-active spring states. |
 
-### Containers, Overlays & Media Stages (`components/Modal.tsx`, `components/ui/ConfirmDialog.tsx`, `ZoomHud.tsx`, `primitives/overlay.css`, `surface.css`, `media.css`)
+### Containers, Overlays & Media Stages (`components/Modal.tsx`, `components/ui/Drawer.tsx`, `ConfirmDialog.tsx`, `ZoomHud.tsx`, `primitives/overlay.css`, `surface.css`, `media.css`)
 | Situation | Component / Class | Notes |
 |---|---|---|
 | Destructive or irreversible confirmation modal | `<ConfirmDialog title onClose onConfirm cancelLabel confirmLabel confirmVariant? confirmIcon? busy? error?>` | Wraps `<Modal size="sm">` with initial focus on the safe cancel button, `<Button>` footer, and inline error display. |
-| Blocking form or detailed dialog | `<Modal size="sm\|md\|lg\|xl">` | Wrap contents in `.modal__body` and actions in `.modal__footer` (add `.modal__footer--divided` above a separator, `.modal__footer--stack` for full-width mobile buttons). Sizes: `sm` 460px, `md` 520px, `lg` 760px, `xl` 860px. |
+| Blocking form, detail, or workbench dialog | `<Modal size="sm\|md\|lg\|xl\|workbench" elevated? header? headerClassName? contentClassName?>` | Wrap contents in `.modal__body` and actions in `.modal__footer` (`--divided`, `--split`, `--stack`). Sizes: `sm` 460px, `md` 520px, `lg` 760px, `xl` 860px, `workbench` full-viewport workbench modal (`elevated` raises to `--z-modal-top`). |
+| Slide-over sidebar / sheet drawer | `<Drawer open onClose side="left\|right" backdrop? ariaLabel?>` | Unified backdrop + slide-over panel with Escape handling for narrow/overlay sidebars (Edit sessions, Compare sidebar, etc.). |
 | Contextual top-bar panel (queue, recipes, notifications) | `.header-popover` | Non-blocking desktop popover; turns into scrim-backed sheet at `<= 760px`. |
-| Card / panel / toolbar container | `.surface-card` (`--interactive`, `--compact`, `--flat`), `.surface-item`, `.surface-panel`, `.surface-toolbar` (`--accent`, `__label`), `.surface-row` (`--tight`, `--between`, `--end`, `--wrap`), `.surface-stack` | Shared Studio border, radius, elevation, selectable row/item styling, flex row/stack layout, and hover-lift behavior; `.surface-disclosure__chevron` rotates 180° when `[aria-expanded="true"]` or `.is-open`. |
-| Full-bleed image viewer & zoom controls | `<ZoomHud>` + `.media-stage` + `.media-hud` + `.media-cover` + `.media-card__overlay` + `.media-thumb-btn` | Unified dark-mat canvas, floating zoom HUD, hover/touch action scrims, and selectable thumbnail buttons shared by Lightbox, Compare, Gallery, Studio CreationFeed, Edit, Redraw, and Workflows. |
+| Card / panel / toolbar / accent container | `.surface-card` (`--interactive`, `--compact`, `--flat`), `.surface-accent-rail`, `.surface-finishing-card`, `.surface-translucent-panel`, `.surface-danger-strip`, `.surface-header-subtle`, `.surface-panel`, `.surface-toolbar` (`--accent`, `__label`), `.surface-row` (`--tight`, `--between`, `--end`, `--wrap`), `.surface-stack` | Shared Studio border, radius, elevation, accent-rail, translucent panel, flex row/stack layout, and hover-lift behavior; `.surface-disclosure__chevron` rotates 180° when `[aria-expanded="true"]` or `.is-open`. |
+| Full-bleed image viewer & HUD controls | `<ZoomHud>` + `<HudButton>` + `<HudChip>` + `<MediaPillButton>` + `.media-stage` (`--soft`) + `.media-hud` + `.media-cover` + `.media-card__overlay` + `.media-select-check` + `.media-frame-bordered` | Unified dark-mat canvas, floating HUD buttons/chips/pills, hover/touch action scrims, and selectable thumbnail buttons shared by Lightbox, Compare, Gallery, Studio CreationFeed, Edit, Redraw, and Workflows. |
 | Before/after split curtain | `<BeforeAfterStage interaction="drag\|hover" leftSrc? rightSrc split? onSplitChange? ...>` + `.before-after*` | Unified pointer-drag / hover split comparison stage shared by Edit, Redraw, and Workflow template previews. |
 | Typography & truncation helpers | `.u-eyebrow`, `.u-truncate`, `.u-mono-meta` | Shared uppercase monospace eyebrows, single-line ellipsis truncation, and muted monospace metadata readouts (`styles/base/typography.css`). |
 | Custom subtle scrollbars | `.scroll-thin` / `.scroll-none` | Shared thin / hidden scrollbar utilities instead of per-feature `::-webkit-scrollbar` blocks. |
@@ -186,5 +192,7 @@ Use `@media (hover: none)` / `@media (pointer: coarse)` only for touch-target si
 6. Token-only `z-index > 8` declarations.
 7. Canonical width breakpoints (`1180px`, `760px`, `480px`).
 8. Every exported component in `src/components/ui/` (and re-exported via `src/ui/index.ts`) and every core primitive family in `src/styles/primitives/` must be actively used in the application (zero dead primitives), and feature stylesheets may not define custom `::-webkit-scrollbar` blocks (use `.scroll-thin` / `.scroll-none` from `base/reset.css`).
-9. Raw primitive markup (`.button`/`.text-button`/`.icon-button`/`.image-detail__rail-btn` on `<button>`, `<label className="... button|icon-button ...">`, `.chip`, `.badge`, `.popover-menu*`, `.empty-state`, `.notice`, `.search-input`, `.field__switch`, `.field__info`, `.slider`, `.segmented__option`, and raw `<details>`, `<input type="file">`, `<input type="range">`, `<select>`) is forbidden in TSX files outside their canonical shared component modules — callers must compose the shared UI library instead.
+9. Raw primitive markup (`.button`/`.text-button`/`.icon-button`/`.image-detail__rail-btn`/`.surface-item`/`.media-thumb-btn`/`.media-hud__btn`/`.media-hud__chip`/`.media-btn--pill` on `<button>`, `<label className="... button|icon-button ...">`, `.chip`, `.badge`, `.popover-menu*`, `.empty-state`, `.notice`, `.search-input`, `.field__switch`, `.field__info`, `.field-checkbox*`, `.slider`, `.segmented__option`, `.progress-bar`, `.drawer-backdrop`/`.drawer-panel`, `.modal-layer`, and raw `<details>`, `<input type="checkbox">`, `<input type="file">`, `<input type="range">`, `role="progressbar"`, `<select>`) is forbidden in TSX files outside their canonical shared component modules — callers must compose the shared UI library instead.
 10. Every `block--modifier` class rendered in JSX must have a corresponding CSS rule.
+11. Inline `color-mix(...)` expressions and arbitrary Tailwind `[&...]` deep selector hacks are forbidden in TSX — use Tailwind `/opacity` semantic utilities, semantic primitive classes in `styles/primitives/`, or explicit component slot props (`headerClassName`, `contentClassName`, `bodyClassName`).
+12. Shared UI primitives (`src/components/ui/`, `src/ui/`, `Modal`, `Select`, `SegmentedControl`, `SettingsSection`, `Tooltip`) must never import from `src/features/`.

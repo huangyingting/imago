@@ -7,8 +7,14 @@ import {
 } from "lucide-react";
 import type { Dispatch, KeyboardEvent, SetStateAction } from "react";
 
-import { SegmentedControl } from "../../../components/SegmentedControl";
-import { Button, IconButton, Notice } from "../../../components/ui";
+import {
+  Button,
+  CheckboxCard,
+  IconButton,
+  Notice,
+  SegmentedControl,
+  SelectableItem,
+} from "../../../ui";
 import { useI18n } from "../../../i18n";
 import type {
   ComparisonLoraTarget,
@@ -147,9 +153,8 @@ export function ComparisonSidebar({
       <header className="comparison-sidebar__head">
         <SegmentedControl
           mode="tabs"
-          bare
+          variant="tabs"
           className="comparison-sidebar__tabs"
-          optionClassName="truncate flex items-center justify-center gap-[7px] min-w-0 min-h-[34px] py-1.5 px-2 text-muted font-[inherit] text-xs font-semibold bg-transparent border border-transparent rounded-sm cursor-pointer hover:text-ink hover:bg-surface-2 focus-visible:text-ink focus-visible:bg-surface-2 [&.is-active]:text-ink [&.is-active]:bg-surface-2 [&.is-active]:border-line"
           ariaLabel={t("Comparison controls")}
           value={sidebarTab}
           onChange={setSidebarTab}
@@ -196,15 +201,15 @@ export function ComparisonSidebar({
           role="tabpanel"
           aria-labelledby="comparison-tab-new"
         >
-          <div className="comparison-planner__body grid content-start gap-2 min-w-0 [&>*]:min-w-0 pt-[9px] px-[11px] pb-[11px]">
+          <div className="comparison-planner__body grid content-start gap-2 min-w-0 pt-[9px] px-[11px] pb-[11px]">
             <div
               className="comparison-workflow-picker grid grid-cols-2 gap-1.5"
               role="group"
               aria-label={t("Comparison workflow")}
             >
-              <button
-                type="button"
-                className={[`surface-item ${kind === "suite" ? "is-active" : ""}`.trim(), "grid grid-cols-[auto_minmax(0,1fr)] items-start gap-[7px] min-h-[52px] p-2 text-muted bg-surface-2 rounded-sm hover:text-ink hover:border-accent-line focus-visible:text-ink focus-visible:border-accent-line [&.is-active]:text-accent"].filter(Boolean).join(" ")}
+              <SelectableItem
+                variant="card"
+                active={kind === "suite"}
                 aria-pressed={kind === "suite"}
                 onClick={() => selectKind("suite")}
               >
@@ -213,10 +218,10 @@ export function ComparisonSidebar({
                   <strong className="text-ink text-2xs leading-[1.2]">{t("Template matrix")}</strong>
                   <small className="text-muted text-2xs leading-[1.25]">{t("Compare one to N complete configurations")}</small>
                 </span>
-              </button>
-              <button
-                type="button"
-                className={[`surface-item ${kind === "sweep" ? "is-active" : ""}`.trim(), "grid grid-cols-[auto_minmax(0,1fr)] items-start gap-[7px] min-h-[52px] p-2 text-muted bg-surface-2 rounded-sm hover:text-ink hover:border-accent-line focus-visible:text-ink focus-visible:border-accent-line [&.is-active]:text-accent"].filter(Boolean).join(" ")}
+              </SelectableItem>
+              <SelectableItem
+                variant="card"
+                active={kind === "sweep"}
                 aria-pressed={kind === "sweep"}
                 onClick={() => selectKind("sweep")}
               >
@@ -225,7 +230,7 @@ export function ComparisonSidebar({
                   <strong className="text-ink text-2xs leading-[1.2]">{t("Strength sweep")}</strong>
                   <small className="text-muted text-2xs leading-[1.25]">{t("Find a LoRA's useful range")}</small>
                 </span>
-              </button>
+              </SelectableItem>
             </div>
 
             {kind === "suite" ? (
@@ -278,21 +283,15 @@ export function ComparisonSidebar({
             )}
 
             {sensitiveRequired && (
-              <label className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-2 min-w-0 p-2 text-ink bg-[color-mix(in_srgb,var(--hot)_7%,var(--surface))] border border-[color-mix(in_srgb,var(--hot)_35%,var(--line))] rounded-sm cursor-pointer">
-                <input className="mt-0.5"
-                  type="checkbox"
-                  checked={sensitiveOptIn}
-                  onChange={(event) => setSensitiveOptIn(event.target.checked)}
-                />
-                <span className="grid gap-0.5 min-w-0">
-                  <strong className="text-2xs">{t("Adult-content confirmation required")}</strong>
-                  <small className="text-muted text-2xs leading-[1.35]">
-                    {t(
-                      "I confirm that every depicted person is an adult and consent to queue this evaluation.",
-                    )}
-                  </small>
-                </span>
-              </label>
+              <CheckboxCard
+                tone="danger"
+                checked={sensitiveOptIn}
+                onChange={setSensitiveOptIn}
+                title={t("Adult-content confirmation required")}
+                description={t(
+                  "I confirm that every depicted person is an adult and consent to queue this evaluation.",
+                )}
+              />
             )}
 
             <ComparisonPreviewPanel

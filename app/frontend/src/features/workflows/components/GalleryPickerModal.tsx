@@ -1,17 +1,18 @@
 import { Check, Heart, LoaderCircle, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { Modal } from "../../../components/Modal";
-import { SegmentedControl } from "../../../components/SegmentedControl";
-import { Tooltip } from "../../../components/Tooltip";
 import {
   Badge,
   Button,
   EmptyState,
   IconButton,
+  MediaThumb,
+  Modal,
   Notice,
   SearchInput,
-} from "../../../components/ui";
+  SegmentedControl,
+  Tooltip,
+} from "../../../ui";
 import { type MessageKey, useI18n } from "../../../i18n";
 import { api, errorMessage } from "../../../lib/api";
 import { fileName } from "../../../lib/format";
@@ -292,11 +293,9 @@ export function GalleryPickerModal({
                     label={`${name} · ${dims}`}
                     placement="top"
                   >
-                    <button
-                      type="button"
-                      className={`media-thumb-btn workflow-gallery-picker__card ${
-                        isSelected ? "is-selected" : ""
-                      } ${isCapped ? "is-capped" : ""}`.trim()}
+                    <MediaThumb
+                      selected={isSelected}
+                      className={`workflow-gallery-picker__card ${isCapped ? "is-capped" : ""}`.trim()}
                       onClick={() => toggleSelect(image)}
                       onDoubleClick={
                         !multiple
@@ -336,7 +335,7 @@ export function GalleryPickerModal({
                           {dims}
                         </span>
                       </span>
-                    </button>
+                    </MediaThumb>
                   </Tooltip>
                 );
               })}
@@ -389,9 +388,8 @@ export function GalleryPickerModal({
                       label={t("Deselect {path}", { path: name })}
                       placement="top"
                     >
-                      <button
-                        type="button"
-                        className="media-thumb-btn gallery-picker__picked-item"
+                      <MediaThumb
+                        className="gallery-picker__picked-item"
                         onClick={() => toggleSelect(item)}
                         disabled={importing}
                         aria-label={t("Deselect {path}", { path: name })}
@@ -407,7 +405,7 @@ export function GalleryPickerModal({
                         >
                           <X size={12} />
                         </span>
-                      </button>
+                      </MediaThumb>
                     </Tooltip>
                   );
                 })}

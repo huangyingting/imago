@@ -29,8 +29,16 @@ import type {
 } from "react";
 
 import { LightboxFilmstrip } from "../../components/LightboxFilmstrip";
-import { Tooltip } from "../../components/Tooltip";
-import { IconButton, MenuDivider, MenuItem, PopoverMenu, ZoomHud } from "../../components/ui";
+import {
+  HudButton,
+  HudChip,
+  IconButton,
+  MenuDivider,
+  MenuItem,
+  PopoverMenu,
+  Tooltip,
+  ZoomHud,
+} from "../../ui";
 import { serviceLabel, useI18n } from "../../i18n";
 import { fileName, formatBytes } from "../../lib/format";
 import type { ImageRecord, StudioWorkflowDefinition } from "../../types/api";
@@ -503,35 +511,29 @@ export function LightboxStageHud({
           leading={
             hasNavigation ? (
               <>
-                <Tooltip label={t("Previous image")} placement="top">
-                  <button
-                    type="button"
-                    className="media-hud__btn image-detail__stage-nav image-detail__stage-nav--prev"
-                    onClick={onPrevious ?? undefined}
-                    disabled={!onPrevious}
-                    aria-label={t("Previous image")}
-                    aria-keyshortcuts="ArrowLeft"
-                  >
-                    <ChevronLeft size={15} aria-hidden="true" />
-                  </button>
-                </Tooltip>
+                <HudButton
+                  className="image-detail__stage-nav image-detail__stage-nav--prev"
+                  label={t("Previous image")}
+                  onClick={onPrevious ?? undefined}
+                  disabled={!onPrevious}
+                  aria-keyshortcuts="ArrowLeft"
+                >
+                  <ChevronLeft size={15} aria-hidden="true" />
+                </HudButton>
                 {position !== undefined && total !== undefined && total > 0 && (
                   <span className="py-0 px-[5px] text-media-muted font-mono text-2xs tabular-nums leading-none whitespace-nowrap select-none image-detail__stage-counter">
                     {position} / {total}
                   </span>
                 )}
-                <Tooltip label={t("Next image")} placement="top">
-                  <button
-                    type="button"
-                    className="media-hud__btn image-detail__stage-nav image-detail__stage-nav--next"
-                    onClick={onNext ?? undefined}
-                    disabled={!onNext}
-                    aria-label={t("Next image")}
-                    aria-keyshortcuts="ArrowRight"
-                  >
-                    <ChevronRight size={15} aria-hidden="true" />
-                  </button>
-                </Tooltip>
+                <HudButton
+                  className="image-detail__stage-nav image-detail__stage-nav--next"
+                  label={t("Next image")}
+                  onClick={onNext ?? undefined}
+                  disabled={!onNext}
+                  aria-keyshortcuts="ArrowRight"
+                >
+                  <ChevronRight size={15} aria-hidden="true" />
+                </HudButton>
                 <span className="media-hud__sep" aria-hidden="true" />
               </>
             ) : undefined
@@ -542,46 +544,38 @@ export function LightboxStageHud({
                 <>
                   <span className="media-hud__sep" aria-hidden="true" />
                   {canLoadFull ? (
-                    <Tooltip
-                      label={t("Load full resolution · {size}", {
+                    <HudChip
+                      hinted={isZoomed && !fullRequested}
+                      className="lightbox-zoom-bar__original border border-transparent disabled:opacity-70 disabled:cursor-default"
+                      label={t("Load full resolution, {size}", {
                         size: formatBytes(image.size),
                       })}
-                      placement="top"
+                      tooltip={t("Load full resolution · {size}", {
+                        size: formatBytes(image.size),
+                      })}
+                      onClick={onRequestFull}
+                      disabled={fullRequested}
+                      aria-busy={fullRequested}
+                      aria-keyshortcuts="O"
                     >
-                      <button
-                        type="button"
-                        className={`media-hud__chip lightbox-zoom-bar__original border disabled:opacity-70 disabled:cursor-default ${
-                          isZoomed && !fullRequested
-                            ? "is-hinted border-[color-mix(in_srgb,var(--accent)_55%,var(--media-line))] bg-[color-mix(in_srgb,var(--accent)_16%,transparent)]"
-                            : "border-transparent"
-                        }`.trim()}
-                        onClick={onRequestFull}
-                        disabled={fullRequested}
-                        aria-busy={fullRequested}
-                        aria-keyshortcuts="O"
-                        aria-label={t("Load full resolution, {size}", {
-                          size: formatBytes(image.size),
-                        })}
-                      >
-                        {fullRequested ? (
-                          <LoaderCircle
-                            size={12}
-                            className="spin"
-                            aria-hidden="true"
-                          />
-                        ) : (
-                          <Maximize2 size={12} aria-hidden="true" />
-                        )}
-                        <span>
-                          {fullRequested ? t("Loading original") : t("Full")}
+                      {fullRequested ? (
+                        <LoaderCircle
+                          size={12}
+                          className="spin"
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        <Maximize2 size={12} aria-hidden="true" />
+                      )}
+                      <span>
+                        {fullRequested ? t("Loading original") : t("Full")}
+                      </span>
+                      {!fullRequested && image.size != null && image.size > 0 && (
+                        <span className="text-media-muted tabular-nums max-mobile:hidden">
+                          {formatBytes(image.size)}
                         </span>
-                        {!fullRequested && image.size != null && image.size > 0 && (
-                          <span className="text-media-muted tabular-nums max-mobile:hidden">
-                            {formatBytes(image.size)}
-                          </span>
-                        )}
-                      </button>
-                    </Tooltip>
+                      )}
+                    </HudChip>
                   ) : (
                     <Tooltip label={t("Showing the original file")} placement="top">
                       <span className="lightbox-zoom-bar__badge inline-flex items-center gap-1 h-[26px] py-0 px-2 rounded-full font-mono text-2xs font-medium leading-none whitespace-nowrap select-none text-accent is-full">
@@ -596,27 +590,17 @@ export function LightboxStageHud({
               {hasFilmstripItems && (
                 <>
                   <span className="media-hud__sep" aria-hidden="true" />
-                  <Tooltip
+                  <HudButton
+                    active={filmstripOpen}
                     label={
                       filmstripOpen ? t("Hide filmstrip") : t("Show filmstrip")
                     }
-                    placement="top"
+                    onClick={onToggleFilmstrip}
+                    aria-pressed={filmstripOpen}
+                    aria-keyshortcuts="G T"
                   >
-                    <button
-                      type="button"
-                      className={`media-hud__btn ${
-                        filmstripOpen ? "is-active" : ""
-                      }`.trim()}
-                      onClick={onToggleFilmstrip}
-                      aria-pressed={filmstripOpen}
-                      aria-keyshortcuts="G T"
-                      aria-label={
-                        filmstripOpen ? t("Hide filmstrip") : t("Show filmstrip")
-                      }
-                    >
-                      <GalleryHorizontalEnd size={14} aria-hidden="true" />
-                    </button>
-                  </Tooltip>
+                    <GalleryHorizontalEnd size={14} aria-hidden="true" />
+                  </HudButton>
                 </>
               )}
             </>

@@ -112,6 +112,56 @@
   white-space: nowrap;
 }
 
+.media-btn--accent {
+  background: color-mix(in srgb, var(--accent-fill) 86%, var(--media-control));
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--media-line));
+  color: var(--accent-contrast);
+}
+
+.media-btn--accent:hover:not(:disabled) {
+  background: var(--accent-fill);
+  border-color: var(--accent);
+}
+
+.media-hud__chip--hinted {
+  border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--media-line));
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+.media-select-check {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-xs);
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  box-shadow: var(--shadow-card);
+  cursor: pointer;
+}
+
+.media-select-check input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--accent-fill);
+  cursor: pointer;
+}
+
+.media-stage--soft {
+  background: color-mix(in srgb, var(--surface) 70%, var(--paper-sunk));
+}
+
+.media-frame-bordered {
+  border: 1px solid color-mix(in srgb, var(--media-line) 42%, transparent);
+  box-shadow: var(--media-shadow);
+}
+
 .media-btn.is-active,
 .media-btn.is-on,
 .media-btn[aria-pressed="true"] {

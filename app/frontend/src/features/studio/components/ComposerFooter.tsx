@@ -101,10 +101,16 @@ export function ComposerFooter({
               id="inspector-toggle"
               variant="secondary"
               active={inspectorOpen}
-              className={`min-h-8 [&_svg]:transition-transform [&_svg]:duration-(--dur-med) [&_svg]:ease-(--ease-spring) ${inspectorOpen ? "[&_svg]:rotate-90" : ""}`.trim()}
+              className="min-h-8"
               aria-expanded={inspectorOpen}
               aria-controls="composer-inspector"
-              icon={<SlidersHorizontal size={15} aria-hidden="true" />}
+              icon={
+                <SlidersHorizontal
+                  size={15}
+                  className={`transition-transform duration-(--dur-med) ease-(--ease-spring) ${inspectorOpen ? "rotate-90" : ""}`.trim()}
+                  aria-hidden="true"
+                />
+              }
               onClick={onToggleInspector}
             >
               <span>{c("Parameters")}</span>

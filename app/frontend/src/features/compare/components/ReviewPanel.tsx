@@ -1,7 +1,12 @@
 import { EyeOff, Save } from "lucide-react";
-import { SegmentedControl } from "../../../components/SegmentedControl";
-import { Select } from "../../../components/Select";
-import { Button, Disclosure } from "../../../components/ui";
+import {
+  Button,
+  Checkbox,
+  Disclosure,
+  SegmentedControl,
+  Select,
+  Textarea,
+} from "../../../ui";
 import { useI18n } from "../../../i18n";
 import type {
   ComparisonCase,
@@ -119,19 +124,16 @@ export function ReviewPanel({
             })}
           </small>
         </div>
-        <label className="comparison-review__blind flex items-center gap-[5px] flex-none text-ink-soft text-2xs cursor-pointer">
-          <input
-            type="checkbox"
-            className="flex-none size-[13px] m-0 accent-accent-fill"
-            checked={review.blind}
-            disabled={saving}
-            onChange={(event) =>
-              onChange({ ...review, blind: event.target.checked })
-            }
-          />
+        <Checkbox
+          variant="compact"
+          className="comparison-review__blind"
+          checked={review.blind}
+          disabled={saving}
+          onChange={(blind) => onChange({ ...review, blind })}
+        >
           <EyeOff size={14} aria-hidden="true" />
           <span>{t(pairwiseReview ? "Blind A/B" : "Blind review")}</span>
-        </label>
+        </Checkbox>
       </header>
       <div className="comparison-review__body">
         <div className="comparison-review__cases">
@@ -230,37 +232,34 @@ export function ReviewPanel({
                               caseReview.defects[variant.id]?.includes(defect) ?? false;
                             const hardFailure = hardFailureTags.has(defect);
                             return (
-                              <label
-                                data-hard-failure={hardFailure || undefined}
+                              <Checkbox
                                 key={defect}
+                                variant="defect"
+                                hardFailure={hardFailure}
+                                checked={selected}
+                                disabled={saving}
+                                onChange={() =>
+                                  updateCase(item.id, (current) => {
+                                    const existing = current.defects[variant.id] ?? [];
+                                    return {
+                                      ...current,
+                                      defects: {
+                                        ...current.defects,
+                                        [variant.id]: selected
+                                          ? existing.filter((itemDefect) => itemDefect !== defect)
+                                          : [...existing, defect],
+                                      },
+                                    };
+                                  })
+                                }
                               >
-                                <input
-                                  type="checkbox"
-                                  className="flex-none size-[13px] m-0 accent-accent-fill"
-                                  checked={selected}
-                                  disabled={saving}
-                                  onChange={() =>
-                                    updateCase(item.id, (current) => {
-                                      const existing = current.defects[variant.id] ?? [];
-                                      return {
-                                        ...current,
-                                        defects: {
-                                          ...current.defects,
-                                          [variant.id]: selected
-                                            ? existing.filter((itemDefect) => itemDefect !== defect)
-                                            : [...existing, defect],
-                                        },
-                                      };
-                                    })
-                                  }
-                                />
                                 <span className="flex items-center gap-1">
                                   {defectTagLabel(defect, t)}
                                   {hardFailure && (
                                     <small className="text-hot text-2xs font-semibold">{t("Hard failure")}</small>
                                   )}
                                 </span>
-                              </label>
+                              </Checkbox>
                             );
                           })}
                         </div>
@@ -269,8 +268,7 @@ export function ReviewPanel({
                   </div>
                   <label className="comparison-review__notes grid gap-1 min-w-0 text-muted text-2xs">
                     <span>{t("Case notes")}</span>
-                    <textarea
-                      className="field-control"
+                    <Textarea
                       rows={2}
                       maxLength={maxCaseNote}
                       value={caseReview.notes}
@@ -313,8 +311,7 @@ export function ReviewPanel({
           )}
           <label className="grid gap-1 min-w-0 text-muted text-2xs">
             <span>{t("Overall notes")}</span>
-            <textarea
-              className="field-control"
+            <Textarea
               rows={3}
               maxLength={maxReviewNote}
               value={review.notes}

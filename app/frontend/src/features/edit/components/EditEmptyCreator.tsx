@@ -53,7 +53,7 @@ export function EditEmptyCreator({
         </div>
       )}
       <div className="flex flex-col items-center gap-3 max-w-[480px] text-center">
-        <div className="size-14 inline-flex items-center justify-center rounded-lg border border-[color-mix(in_srgb,var(--accent-fill)_32%,var(--line))] bg-[color-mix(in_srgb,var(--accent-fill)_14%,var(--surface))] text-ink">
+        <div className="size-14 inline-flex items-center justify-center rounded-lg border border-accent-line bg-accent-soft text-ink">
           <MessagesSquare size={26} aria-hidden="true" />
         </div>
         <div className="inline-flex items-center justify-center gap-1.5">

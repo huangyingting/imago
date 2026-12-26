@@ -654,7 +654,7 @@ export const LightboxStage = forwardRef<LightboxStageHandle, LightboxStageProps>
             </div>
 
             {previewFailed && !fullLoaded && (
-              <div className="viewer__error top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 absolute z-3 grid justify-items-center gap-2.5 min-w-[min(280px,_calc(100%_-_32px))] p-4 bg-[color-mix(in_srgb,var(--surface)_94%,transparent)] text-ink text-center border border-line rounded-md shadow-lg" role="alert" data-lightbox-hud="true">
+              <div className="viewer__error top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 absolute z-3 grid justify-items-center gap-2.5 min-w-[min(280px,_calc(100%_-_32px))] p-4 bg-surface/94 text-ink text-center border border-line rounded-md shadow-lg" role="alert" data-lightbox-hud="true">
                 <CircleAlert size={22} aria-hidden="true" />
                 <p className="m-0">{t("Could not load image preview")}</p>
                 <Button

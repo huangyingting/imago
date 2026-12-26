@@ -9,7 +9,7 @@ import {
 import { useI18n } from "../../../i18n";
 import { isActiveState } from "../../../lib/jobs";
 import type { EditSessionTurn } from "../../../types/api";
-import { Badge, Button, Chip, IconButton, Notice } from "../../../ui";
+import { Badge, Chip, IconButton, InlineConfirmButton, Notice } from "../../../ui";
 import { referenceThumbnailUrl } from "../../../lib/images";
 import { DRIFT_WARNING_DEPTH, QUICK_EDIT_PROMPTS } from "../domain";
 
@@ -169,31 +169,24 @@ export function EditTurnThread({
                       <Sparkles size={13} aria-hidden="true" />
                     </IconButton>
                   )}
-                  {confirmDeleteTurnId === turn.id ? (
-                    <Button
-                      variant="danger"
-                      size="small"
-                      className="h-5.5 py-0 px-[7px] text-2xs"
-                      disabled={deletingTurnId === turn.id}
-                      onBlur={onCancelDeleteTurn}
-                      onClick={() => onConfirmDeleteTurn(turn)}
-                    >
-                      {t("Delete")}
-                    </Button>
-                  ) : (
-                    <IconButton
-                      variant="quiet"
-                      danger
-                      size="xs"
-                      className="edit-turn__icon-btn"
-                      label={t("Delete turn")}
-                      tooltipPlacement="top"
-                      disabled={deletingTurnId === turn.id}
-                      onClick={() => onRequestDeleteTurn(turn.id)}
-                    >
-                      <Trash2 size={13} aria-hidden="true" />
-                    </IconButton>
-                  )}
+                  <InlineConfirmButton
+                    confirming={confirmDeleteTurnId === turn.id}
+                    onConfirmingChange={(next) => {
+                      if (next) onRequestDeleteTurn(turn.id);
+                      else onCancelDeleteTurn();
+                    }}
+                    onConfirm={() => onConfirmDeleteTurn(turn)}
+                    label={t("Delete turn")}
+                    confirmLabel={t("Delete")}
+                    variant="quiet"
+                    danger
+                    size="xs"
+                    tooltipPlacement="top"
+                    disabled={deletingTurnId === turn.id}
+                    icon={<Trash2 size={13} aria-hidden="true" />}
+                    className="edit-turn__icon-btn"
+                    confirmClassName="h-5.5 py-0 px-[7px] text-2xs"
+                  />
                 </div>
               </div>
 

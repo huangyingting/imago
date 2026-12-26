@@ -1,7 +1,6 @@
 import { AlertCircle, ArrowRight, Copy, Download, Pencil, Sparkles, Star, Trash2 } from "lucide-react";
 
-import { Tooltip } from "../../../components/Tooltip";
-import { Badge, Button, IconButton } from "../../../components/ui";
+import { Badge, Button, IconButton, InlineConfirmButton, Tooltip } from "../../../ui";
 import { serviceLabel, useI18n, type Translate } from "../../../i18n";
 import type { ModelBackend, WorkflowTemplate } from "../../../types/api";
 import { modelDisplayName, shotLabel, slotLabel, templateDescription, templateTitle } from "../domain";
@@ -190,23 +189,17 @@ export function TemplateCard({
               >
                 <Pencil size={14} aria-hidden="true" />
               </IconButton>
-              {confirmingDelete ? (
-                <Button
-                  variant="danger"
-                  size="small"
-                  onClick={onDelete}
-                >
-                  {t("Confirm delete")}
-                </Button>
-              ) : (
-                <IconButton
-                  label={t("Delete template")}
-                  tooltipPlacement="top"
-                  onClick={onAskDelete}
-                >
-                  <Trash2 size={14} aria-hidden="true" />
-                </IconButton>
-              )}
+              <InlineConfirmButton
+                confirming={confirmingDelete}
+                onConfirmingChange={(next) => {
+                  if (next) onAskDelete();
+                }}
+                onConfirm={onDelete}
+                label={t("Delete template")}
+                confirmLabel={t("Confirm delete")}
+                tooltipPlacement="top"
+                icon={<Trash2 size={14} aria-hidden="true" />}
+              />
             </>
           )}
         </div>

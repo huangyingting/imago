@@ -73,6 +73,84 @@
   color: var(--accent-ink);
 }
 
+.surface-item--ghost {
+  border-color: transparent;
+  background: transparent;
+}
+
+.surface-item--ghost:hover:not(:disabled) {
+  background: var(--surface-2);
+  border-color: transparent;
+}
+
+.surface-item--ghost.is-selected,
+.surface-item--ghost.is-active {
+  box-shadow: none;
+}
+
+.surface-item--card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 7px;
+  min-height: 52px;
+  padding: 8px;
+  color: var(--muted);
+  background: var(--surface-2);
+}
+
+.surface-item--card:hover:not(:disabled),
+.surface-item--card:focus-visible {
+  color: var(--ink);
+  border-color: var(--accent-line);
+}
+
+.surface-item--card.is-active,
+.surface-item--card[aria-pressed="true"] {
+  color: var(--accent);
+}
+
+.surface-accent-rail {
+  border-left: 2px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  background: color-mix(in srgb, var(--surface-2) 78%, transparent);
+}
+
+.surface-danger-strip {
+  background: color-mix(in srgb, var(--hot) 7%, var(--surface));
+  border-bottom: 1px solid color-mix(in srgb, var(--hot) 30%, var(--line));
+}
+
+.surface-finishing-card {
+  min-width: 0;
+  overflow: hidden;
+  border-radius: 0;
+  background: transparent;
+}
+
+.surface-finishing-card + .surface-finishing-card {
+  border-top: 1px solid color-mix(in srgb, var(--line) 45%, transparent);
+  padding-top: 4px;
+}
+
+.surface-finishing-card[data-enabled="true"] {
+  border-left: 2px solid color-mix(in srgb, var(--accent) 60%, transparent);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  background: color-mix(in srgb, var(--surface-2) 65%, transparent);
+  padding-left: 8px;
+}
+
+.surface-translucent-panel {
+  background: color-mix(in srgb, var(--control-surface) 92%, transparent);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+
+.surface-header-subtle {
+  background: color-mix(in srgb, var(--surface-2) 65%, var(--panel-surface));
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+}
+
 .surface-row {
   display: flex;
   align-items: center;

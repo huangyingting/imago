@@ -8,7 +8,7 @@ import type {
   ModelBackend,
   ReferenceMode,
 } from "../../../types/api";
-import { Field, IconButton, PopoverMenu, Select, Switch } from "../../../ui";
+import { Field, IconButton, Input, PopoverMenu, Select, Switch } from "../../../ui";
 import { modelDisplayName } from "../../../lib/images";
 
 export interface EditChatHeaderProps {
@@ -87,10 +87,11 @@ export function EditChatHeader({
                   onCommitRename();
                 }}
               >
-                <input
+                <Input
                   ref={renameInputRef}
                   type="text"
-                  className="field-control field-control--compact edit-chat__rename-input flex-auto min-w-0 h-[26px] min-h-[26px] py-0.5 px-2 border-accent-line text-xs font-semibold"
+                  compact
+                  className="edit-chat__rename-input flex-auto min-w-0 h-[26px] min-h-[26px] py-0.5 px-2 border-accent-line text-xs font-semibold"
                   aria-label={t("Session title")}
                   value={renameDraft}
                   maxLength={80}

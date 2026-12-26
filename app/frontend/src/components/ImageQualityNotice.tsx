@@ -182,7 +182,8 @@ export function ImageQualityNotice({
       compact={compact}
       role="status"
       ariaLive="polite"
-      className="items-stretch [&_.notice__body]:flex [&_.notice__body]:flex-col [&_.notice__body]:gap-[5px]"
+      className="items-stretch"
+      bodyClassName="flex flex-col gap-[5px]"
     >
       <div className="flex items-center gap-1.5 font-medium">
         {tone === "info" ? (

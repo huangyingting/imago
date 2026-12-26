@@ -33,7 +33,7 @@ import {
   outputFormatName,
   sizeKey,
 } from "../domain/presentation";
-import type { StudioSettingsGroup } from "../domain/sections";
+import { STUDIO_SECTION_ORDER, type StudioSettingsGroup } from "../domain/sections";
 import type { StudioFormEvent } from "../state/studioFormReducer";
 import type { ComposerTextParams } from "../text";
 import { CharacterSettings } from "./CharacterSettings";
@@ -241,7 +241,7 @@ export function StudioInspectorRail({
       aria-label={c("Generation settings")}
       aria-hidden={!inspectorOpen || promptExpanded || undefined}
     >
-      <div className="inspector-heading flex items-center justify-between gap-y-2 gap-x-2.5 py-2 px-3 bg-[color-mix(in_srgb,var(--surface-2)_55%,var(--panel-surface))] border-b border-b-line flex-none max-desktop:px-3">
+      <div className="inspector-heading surface-header-subtle flex items-center justify-between gap-y-2 gap-x-2.5 py-2 px-3 flex-none max-desktop:px-3">
         <h2 className="text-sm font-semibold tracking-normal">{c("Parameters")}</h2>
         <div className="inline-flex items-center gap-1.5 ml-auto">
           <Button
@@ -411,6 +411,7 @@ export function StudioInspectorRail({
           >
             <SettingsSection
               id="settings-generation"
+              order={STUDIO_SECTION_ORDER["settings-generation"]}
               title={c("Base generation")}
               summary={generationSummary(
                 values,
@@ -470,6 +471,7 @@ export function StudioInspectorRail({
             {settingsVisible("finishing") && (
               <SettingsSection
                 id="settings-finishing"
+                order={STUDIO_SECTION_ORDER["settings-finishing"]}
                 title={c("Image enhancements")}
                 summary={finishingSummary(
                   values,
@@ -552,6 +554,7 @@ export function StudioInspectorRail({
 
             <SettingsSection
               id="settings-delivery"
+              order={STUDIO_SECTION_ORDER["settings-delivery"]}
               title={c("Saving")}
               summary={outputFormatLabel}
               open={openSettings.has("delivery")}

@@ -247,6 +247,64 @@
   color: var(--hot);
 }
 
+.icon-button--accent-tint {
+  border-color: color-mix(in srgb, var(--accent-fill) 35%, var(--line));
+  background: color-mix(in srgb, var(--accent-fill) 10%, var(--surface));
+  color: var(--accent-ink);
+}
+
+.icon-button--accent-tint:hover:not(:disabled) {
+  border-color: var(--accent-fill);
+}
+
+.icon-button--teal {
+  border-color: color-mix(in srgb, var(--teal) 45%, var(--line));
+  background: var(--teal-soft);
+  color: var(--teal);
+}
+
+.icon-button--error {
+  border-color: color-mix(in srgb, var(--hot) 45%, var(--line));
+  background: var(--hot-soft);
+  color: var(--hot);
+}
+
+.icon-button--badge-host {
+  position: relative;
+}
+
+.icon-button__badge {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 15px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: var(--radius-pill);
+  background: var(--accent-fill);
+  color: var(--accent-contrast);
+  box-shadow: 0 0 0 1.5px var(--panel-surface);
+  font-family: var(--font-mono);
+  font-size: var(--text-3xs);
+  font-weight: var(--weight-semibold);
+  line-height: 1;
+  letter-spacing: -0.02em;
+  pointer-events: none;
+}
+
+.icon-button__badge--teal {
+  background: var(--teal);
+  color: var(--accent-contrast);
+}
+
+.icon-button__badge--danger {
+  background: var(--hot);
+  color: var(--hot-contrast);
+}
+
 .icon-button.is-favorite,
 .image-detail__rail-btn.is-favorite {
   color: var(--hot);

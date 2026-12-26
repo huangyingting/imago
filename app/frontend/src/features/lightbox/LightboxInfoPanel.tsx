@@ -12,7 +12,7 @@ import type { PointerEvent as ReactPointerEvent } from "react";
 
 import { SegmentedControl } from "../../components/SegmentedControl";
 import { Tooltip } from "../../components/Tooltip";
-import { Badge, Button, Disclosure, IconButton, KeyValueGrid } from "../../components/ui";
+import { Badge, Button, Disclosure, IconButton, KeyValueGrid, Textarea } from "../../components/ui";
 import { useI18n } from "../../i18n";
 import { fileName, formatBytes, formatDate } from "../../lib/format";
 import type { GenerationRemix } from "../../lib/generation";
@@ -56,7 +56,7 @@ export interface LightboxInfoPanelProps {
 }
 
 const DETAIL_SECTION_CLASS =
-  "image-detail__section min-h-0 flex-none bg-[color-mix(in_srgb,var(--control-surface)_92%,transparent)] border border-line rounded-sm overflow-hidden";
+  "image-detail__section surface-translucent-panel min-h-0 flex-none rounded-sm overflow-hidden";
 
 export function LightboxInfoPanel({
   image,
@@ -108,7 +108,7 @@ export function LightboxInfoPanel({
             onPointerCancel={onSheetHandlePointerCancel}
           >
             <span
-              className="w-[38px] h-1 rounded-full bg-[color-mix(in_srgb,var(--ink)_26%,transparent)]"
+              className="w-[38px] h-1 rounded-full bg-ink/26"
               aria-hidden="true"
             />
           </button>
@@ -166,7 +166,7 @@ export function LightboxInfoPanel({
                         ? "bg-accent text-accent-contrast"
                         : image.origin === "idle"
                           ? "bg-ink text-paper"
-                          : "bg-[color-mix(in_srgb,var(--mat)_72%,transparent)]"
+                          : "bg-mat/72"
                     }`}
                   >
                     {image.origin === "job"
@@ -309,8 +309,9 @@ export function LightboxInfoPanel({
                   </>
                 ) : (
                   <>
-                    <textarea
-                      className="field-control prompt-panel__text bg-[color-mix(in_srgb,var(--surface)_82%,transparent)] leading-[1.5] min-h-[82px] max-h-[min(20dvh,_180px)] py-[9px] px-2.5 text-xs"
+                    <Textarea
+                      translucent
+                      className="prompt-panel__text leading-[1.5] min-h-[82px] max-h-[min(20dvh,_180px)] py-[9px] px-2.5 text-xs"
                       value={description ?? ""}
                       onChange={(event) => onChangeDescription(event.target.value)}
                       rows={7}
@@ -345,7 +346,7 @@ export function LightboxInfoPanel({
                 <div className="skeleton skeleton--block" />
               ) : (
                 <>
-                  <p className="[&.is-inactive]:text-muted [&.is-inactive]:opacity-75 text-xs leading-[1.55] whitespace-pre-wrap">
+                  <p className="text-xs leading-[1.55] whitespace-pre-wrap">
                     {summary.positivePrompt ??
                       t("No prompt recorded with this image.")}
                   </p>
@@ -362,12 +363,14 @@ export function LightboxInfoPanel({
                             : t("Not applied")}
                         </Badge>
                       </div>
-                      <p className="text-muted font-mono text-2xs leading-[1.5] [&.is-inactive]:text-muted [&.is-inactive]:opacity-75 text-xs">
+                      <p className="text-muted font-mono text-2xs leading-[1.5]">
                         {summary.negativeDetail}
                       </p>
                       <p
                         className={
-                          [summary.negativeApplied ? undefined : "is-inactive", "[&.is-inactive]:text-muted [&.is-inactive]:opacity-75 text-muted text-xs"].filter(Boolean).join(" ")
+                          summary.negativeApplied
+                            ? "text-muted text-xs"
+                            : "is-inactive text-muted opacity-75 text-xs"
                         }
                       >
                         {summary.negativePrompt}

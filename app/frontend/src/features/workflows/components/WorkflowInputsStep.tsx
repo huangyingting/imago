@@ -11,9 +11,22 @@ import {
 } from "lucide-react";
 
 import { ImageQualityNotice } from "../../../components/ImageQualityNotice";
-import { Select } from "../../../components/Select";
-import { Tooltip } from "../../../components/Tooltip";
-import { Badge, Button, Chip, Disclosure, Dropzone, Field, FileButton, IconButton, Notice } from "../../../components/ui";
+import {
+  Badge,
+  Button,
+  Chip,
+  Disclosure,
+  Dropzone,
+  Field,
+  FileButton,
+  IconButton,
+  Input,
+  MediaThumb,
+  Notice,
+  Select,
+  Textarea,
+  Tooltip,
+} from "../../../ui";
 import type { WorkflowTemplate } from "../../../types/api";
 import {
   referenceThumbnailUrl,
@@ -235,9 +248,8 @@ export function InputsStep({ wizard, template: selectedTemplate }: { wizard: Wor
                 <div className="grid grid-cols-[repeat(auto-fill,minmax(56px,1fr))] gap-1.5 pt-2 border-t border-t-line">
                   {recentReferences.slice(0, 12).map((ref) => (
                     <Tooltip key={ref.id} label={ref.id} placement="top">
-                      <button
-                        type="button"
-                        className="media-thumb-btn workflow-recent-picker__item rounded-xs aspect-square bg-surface-2"
+                      <MediaThumb
+                        className="workflow-recent-picker__item rounded-xs aspect-square bg-surface-2"
                         onClick={() => handleAttachExisting(slot, ref.id)}
                       >
                         <img
@@ -245,7 +257,7 @@ export function InputsStep({ wizard, template: selectedTemplate }: { wizard: Wor
                           src={ref.thumbnail_url || referenceThumbnailUrl(ref.id)}
                           alt={ref.id}
                         />
-                      </button>
+                      </MediaThumb>
                     </Tooltip>
                   ))}
                 </div>
@@ -312,7 +324,7 @@ export function InputsStep({ wizard, template: selectedTemplate }: { wizard: Wor
                       }
                     />
                   ) : (
-                    <input
+                    <Input
                       id={varFieldId}
                       type="text"
                       aria-label={varLabel}
@@ -396,9 +408,9 @@ export function InputsStep({ wizard, template: selectedTemplate }: { wizard: Wor
             </div>
           )}
 
-          <textarea
+          <Textarea
             ref={promptTextareaRef}
-            className="field-control workflow-prompt-textarea text-sm leading-[1.5]"
+            className="workflow-prompt-textarea text-sm leading-[1.5]"
             rows={7}
             value={promptText}
             onChange={(event) => setPromptText(event.target.value)}
@@ -432,8 +444,8 @@ export function InputsStep({ wizard, template: selectedTemplate }: { wizard: Wor
                     "Applied to every uploaded photo. Use {{source}} to refer to each photo.",
                   )}
             </p>
-            <textarea
-              className="field-control workflow-prompt-textarea text-sm leading-[1.5]"
+            <Textarea
+              className="workflow-prompt-textarea text-sm leading-[1.5]"
               rows={3}
               value={perImagePrompt}
               onChange={(event) => setPerImagePrompt(event.target.value)}

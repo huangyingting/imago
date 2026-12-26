@@ -16,8 +16,6 @@ import {
   Wand2,
 } from "lucide-react";
 
-import { SegmentedControl } from "../../components/SegmentedControl";
-import { Select } from "../../components/Select";
 import {
   Badge,
   BeforeAfterStage,
@@ -27,10 +25,15 @@ import {
   Field,
   FileButton,
   IconButton,
+  Input,
+  MediaThumb,
   Notice,
   RangeField,
+  SegmentedControl,
+  Select,
   Switch,
-} from "../../components/ui";
+  Textarea,
+} from "../../ui";
 
 import { REGION_COLORS } from "./useRedrawEditor";
 import type { RedrawEditorState } from "./useRedrawEditor";
@@ -332,7 +335,7 @@ export function RedrawStage({ editor }: { editor: RedrawEditorState }) {
           rightLabel={t("Original image")}
           split={compareSplit}
           onSplitChange={setCompareSplit}
-          frameClassName="inline-block max-w-full max-h-[calc(100%_-_44px)] rounded-xs border border-[color-mix(in_srgb,var(--media-line)_42%,transparent)] shadow-media"
+          frameClassName="media-frame-bordered inline-block max-w-full max-h-[calc(100%_-_44px)] rounded-xs shadow-media"
           imgClassName="max-h-[60vh]"
           rangeLabel={t("Compare split")}
           rangePlacement="below"
@@ -342,7 +345,7 @@ export function RedrawStage({ editor }: { editor: RedrawEditorState }) {
           ref={displayCanvasRef}
           width={canvasSize.width}
           height={canvasSize.height}
-          className={`size-auto block max-w-full max-h-full touch-none rounded-xs border border-[color-mix(in_srgb,var(--media-line)_42%,transparent)] shadow-media ${tool === "smart" ? "cursor-cell" : "cursor-crosshair"}`}
+          className={`media-frame-bordered size-auto block max-w-full max-h-full touch-none rounded-xs shadow-media ${tool === "smart" ? "cursor-cell" : "cursor-crosshair"}`}
           onPointerDown={handleCanvasPointerDown}
           onPointerMove={handleCanvasPointerMove}
           onPointerUp={handleCanvasPointerUp}
@@ -551,26 +554,24 @@ export function RedrawInspector({ editor }: { editor: RedrawEditorState }) {
             {references.length > 0 ? (
               <div className="grid grid-cols-4 gap-1.5">
                 {mode === "edit" && (
-                  <button
-                    type="button"
-                    className={`media-thumb-btn aspect-square text-2xs ${!identityReferenceId ? "is-selected" : ""}`.trim()}
+                  <MediaThumb
+                    selected={!identityReferenceId}
+                    className="aspect-square text-2xs"
                     onClick={() => setIdentityReferenceId("")}
                   >
                     {t("No reference")}
-                  </button>
+                  </MediaThumb>
                 )}
                 {references.slice(0, 8).map((ref) => (
-                  <button
+                  <MediaThumb
                     key={ref.id}
-                    type="button"
-                    className={`media-thumb-btn redraw-editor__ref-thumb aspect-square text-2xs ${
-                      identityReferenceId === ref.id ? "is-selected" : ""
-                    }`.trim()}
+                    selected={identityReferenceId === ref.id}
+                    className="redraw-editor__ref-thumb aspect-square text-2xs"
                     aria-pressed={identityReferenceId === ref.id}
                     onClick={() => setIdentityReferenceId(ref.id)}
                   >
                     <img className="media-cover" src={ref.url} alt="" />
-                  </button>
+                  </MediaThumb>
                 ))}
               </div>
             ) : (
@@ -586,7 +587,7 @@ export function RedrawInspector({ editor }: { editor: RedrawEditorState }) {
             {t("Region prompt")}
           </label>
           <Field id="redraw-prompt-input">
-            <textarea
+            <Textarea
               id="redraw-prompt-input"
               className="redraw-editor__textarea min-h-[86px] py-2 px-2.5 resize-y leading-[1.5] text-xs scroll-thin"
               rows={4}
@@ -638,10 +639,12 @@ export function RedrawInspector({ editor }: { editor: RedrawEditorState }) {
               </div>
               <div className="grid grid-cols-[minmax(0,1fr)_118px] items-center gap-2.5">
                 <label className="text-xs text-ink-soft" htmlFor="redraw-steps">{t("Steps")}</label>
-                <input
+                <Input
                   id="redraw-steps"
                   type="number"
-                  className="field-control field-control--compact field-control--mono h-7 min-h-7 py-0 px-2 text-xs"
+                  compact
+                  mono
+                  className="h-7 min-h-7 py-0 px-2 text-xs"
                   min={1}
                   max={60}
                   value={stepsCount}
@@ -652,10 +655,12 @@ export function RedrawInspector({ editor }: { editor: RedrawEditorState }) {
               </div>
               <div className="grid grid-cols-[minmax(0,1fr)_118px] items-center gap-2.5">
                 <label className="text-xs text-ink-soft" htmlFor="redraw-dilate">{t("Mask expand (px)")}</label>
-                <input
+                <Input
                   id="redraw-dilate"
                   type="number"
-                  className="field-control field-control--compact field-control--mono h-7 min-h-7 py-0 px-2 text-xs"
+                  compact
+                  mono
+                  className="h-7 min-h-7 py-0 px-2 text-xs"
                   min={0}
                   max={48}
                   value={dilatePx}
@@ -666,10 +671,12 @@ export function RedrawInspector({ editor }: { editor: RedrawEditorState }) {
               </div>
               <div className="grid grid-cols-[minmax(0,1fr)_118px] items-center gap-2.5">
                 <label className="text-xs text-ink-soft" htmlFor="redraw-feather">{t("Feather blur (px)")}</label>
-                <input
+                <Input
                   id="redraw-feather"
                   type="number"
-                  className="field-control field-control--compact field-control--mono h-7 min-h-7 py-0 px-2 text-xs"
+                  compact
+                  mono
+                  className="h-7 min-h-7 py-0 px-2 text-xs"
                   min={0}
                   max={48}
                   value={featherPx}
@@ -680,11 +687,13 @@ export function RedrawInspector({ editor }: { editor: RedrawEditorState }) {
               </div>
               <div className="grid grid-cols-[minmax(0,1fr)_118px] items-center gap-2.5">
                 <label className="text-xs text-ink-soft" htmlFor="redraw-seed">{t("Seed (optional)")}</label>
-                <input
+                <Input
                   id="redraw-seed"
                   type="text"
                   inputMode="numeric"
-                  className="field-control field-control--compact field-control--mono h-7 min-h-7 py-0 px-2 text-xs"
+                  compact
+                  mono
+                  className="h-7 min-h-7 py-0 px-2 text-xs"
                   placeholder={t("Random")}
                   value={seedInput}
                   onChange={(event) => setSeedInput(event.target.value)}
@@ -692,7 +701,8 @@ export function RedrawInspector({ editor }: { editor: RedrawEditorState }) {
               </div>
 
               <Switch
-                className="redraw-editor__switch mt-0.5 flex items-center gap-2 text-xs text-ink-soft cursor-pointer [&_input]:m-0 [&_input]:accent-accent-fill"
+                compact
+                className="redraw-editor__switch mt-0.5"
                 checked={colorMatch}
                 onChange={setColorMatch}
                 label={t("Color match boundary")}

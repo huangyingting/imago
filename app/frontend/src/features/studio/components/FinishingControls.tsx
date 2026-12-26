@@ -118,7 +118,7 @@ export function FinishingControls({
       <p className="mt-0 mx-0 mb-1 text-muted text-2xs leading-[1.5]">
         {c("Optional enhancements for any recipe. Choose when DLSS runs.")}
       </p>
-      <section className="finishing-card rounded-none bg-transparent data-[enabled=true]:border-l-2 data-[enabled=true]:border-l-[color-mix(in_srgb,var(--accent)_60%,transparent)] data-[enabled=true]:rounded-r-sm data-[enabled=true]:bg-[color-mix(in_srgb,var(--surface-2)_65%,transparent)] data-[enabled=true]:pl-2 min-w-0 overflow-hidden" data-enabled={values.finalCleanup} aria-label={c("Artifact cleanup")}>
+      <section className="finishing-card surface-finishing-card rounded-none bg-transparent min-w-0 overflow-hidden" data-enabled={values.finalCleanup} aria-label={c("Artifact cleanup")}>
         <div className="py-1 px-0.5">
           {toggle(
             "final-cleanup", "finalCleanup", "Artifact cleanup",
@@ -139,7 +139,7 @@ export function FinishingControls({
         )}
       </section>
       <section
-        className="finishing-card border-t border-t-[color-mix(in_srgb,var(--line)_45%,transparent)] pt-1 rounded-none bg-transparent data-[enabled=true]:border-l-2 data-[enabled=true]:border-l-[color-mix(in_srgb,var(--accent)_60%,transparent)] data-[enabled=true]:rounded-r-sm data-[enabled=true]:bg-[color-mix(in_srgb,var(--surface-2)_65%,transparent)] data-[enabled=true]:pl-2 min-w-0 overflow-hidden"
+        className="finishing-card surface-finishing-card border-t border-t-line/45 pt-1 rounded-none bg-transparent min-w-0 overflow-hidden"
         data-enabled={values.restorationMode !== "off"}
         aria-label={c("Restoration")}
       >
@@ -183,7 +183,7 @@ export function FinishingControls({
           </div>
         )}
       </section>
-      <section className="finishing-card border-t border-t-[color-mix(in_srgb,var(--line)_45%,transparent)] pt-1 rounded-none bg-transparent data-[enabled=true]:border-l-2 data-[enabled=true]:border-l-[color-mix(in_srgb,var(--accent)_60%,transparent)] data-[enabled=true]:rounded-r-sm data-[enabled=true]:bg-[color-mix(in_srgb,var(--surface-2)_65%,transparent)] data-[enabled=true]:pl-2 min-w-0 overflow-hidden" data-enabled={values.tonalBalance} aria-label={c("Automatic tonal correction")}>
+      <section className="finishing-card surface-finishing-card border-t border-t-line/45 pt-1 rounded-none bg-transparent min-w-0 overflow-hidden" data-enabled={values.tonalBalance} aria-label={c("Automatic tonal correction")}>
         <div className="py-1 px-0.5">
           {toggle(
             "tonal-balance", "tonalBalance", "Automatic tonal correction",
@@ -191,7 +191,7 @@ export function FinishingControls({
           )}
         </div>
       </section>
-      <section className="finishing-card border-t border-t-[color-mix(in_srgb,var(--line)_45%,transparent)] pt-1 rounded-none bg-transparent data-[enabled=true]:border-l-2 data-[enabled=true]:border-l-[color-mix(in_srgb,var(--accent)_60%,transparent)] data-[enabled=true]:rounded-r-sm data-[enabled=true]:bg-[color-mix(in_srgb,var(--surface-2)_65%,transparent)] data-[enabled=true]:pl-2 min-w-0 overflow-hidden" data-enabled={values.dlss5Enabled} aria-label="DLSS 5">
+      <section className="finishing-card surface-finishing-card border-t border-t-line/45 pt-1 rounded-none bg-transparent min-w-0 overflow-hidden" data-enabled={values.dlss5Enabled} aria-label="DLSS 5">
         <div className="py-1 px-0.5">
           {toggle(
             "dlss5-enabled", "dlss5Enabled", "DLSS 5",

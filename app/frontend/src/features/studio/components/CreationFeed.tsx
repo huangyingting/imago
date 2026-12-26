@@ -257,7 +257,7 @@ export const CreationFeed = memo(function CreationFeed({
           {activeJobs.length > 0 && (
             <Chip
               size="sm"
-              className="creation-feed__active-chip font-semibold hover:bg-[color-mix(in_srgb,var(--accent-soft)_150%,transparent)] hover:-translate-y-px"
+              className="creation-feed__active-chip font-semibold hover:bg-accent-soft hover:border-accent-line hover:-translate-y-px"
               icon={<LoaderCircle size={12} className="spin" aria-hidden="true" />}
               onClick={onOpenQueue}
             >
@@ -270,11 +270,15 @@ export const CreationFeed = memo(function CreationFeed({
             <Chip
               size="sm"
               variant="ghost"
-              className="creation-feed__gallery-link [&_svg]:transition-transform [&_svg]:duration-(--dur-fast) [&_svg]:ease-(--ease-spring) hover:[&_svg]:translate-x-[1.5px] hover:[&_svg]:-translate-y-[1.5px]"
+              className="creation-feed__gallery-link group"
               onClick={() => onOpenGallery()}
             >
               <span>{t("Open gallery")}</span>
-              <ArrowUpRight size={13} aria-hidden="true" />
+              <ArrowUpRight
+                size={13}
+                className="transition-transform duration-(--dur-fast) ease-(--ease-spring) group-hover:translate-x-[1.5px] group-hover:-translate-y-[1.5px]"
+                aria-hidden="true"
+              />
             </Chip>
           )}
         </div>

@@ -3,7 +3,7 @@ import { MessagesSquare, Plus, Trash2, X } from "lucide-react";
 import { useI18n } from "../../../i18n";
 import { formatDate } from "../../../lib/format";
 import type { EditSession } from "../../../types/api";
-import { Button, EmptyState, IconButton } from "../../../ui";
+import { Button, Drawer, EmptyState, IconButton, InlineConfirmButton, SelectableItem } from "../../../ui";
 import { referenceThumbnailUrl } from "../../../lib/images";
 
 export interface EditSessionSidebarProps {
@@ -38,19 +38,13 @@ export function EditSessionSidebar({
   const { locale, t } = useI18n();
 
   return (
-    <>
-      {open && (
-        <div
-          className="edit-sidebar__backdrop fixed top-[var(--topbar-h)] right-0 bottom-0 left-[var(--rail-w)] max-tablet:bottom-[60px] max-tablet:left-0 z-[calc(var(--z-drawer)-1)] bg-[color-mix(in_srgb,var(--ink)_12%,transparent)]"
-          aria-hidden="true"
-          onClick={onClose}
-        />
-      )}
-      <aside
-        className="surface-panel edit-sidebar hidden [&:not([hidden])]:flex top-[calc(var(--topbar-h)_+_var(--main-pad)_+_46px)] left-[calc(var(--rail-w)_+_var(--gutter)_+_10px)] max-tablet:top-[calc(var(--topbar-h)_+_52px)] max-tablet:left-2.5 max-tablet:right-2.5 fixed z-[var(--z-drawer)] flex-col gap-2.5 w-[min(308px,_calc(100vw_-_var(--rail-w)_-_var(--gutter)_*_2_-_20px))] max-h-[min(520px,_calc(100dvh_-_var(--topbar-h)_-_var(--main-pad)_*_2_-_76px))] min-h-0 p-3 border-line-strong bg-surface shadow-xl max-tablet:w-[min(320px,_calc(100vw_-_20px))] max-tablet:max-h-[calc(100dvh_-_var(--topbar-h)_-_60px_-_68px)]"
-        aria-label={t("Edit sessions")}
-        hidden={!open}
-      >
+    <Drawer
+      open={open}
+      onClose={onClose}
+      ariaLabel={t("Edit sessions")}
+      backdropClassName="edit-sidebar__backdrop"
+      className="edit-sidebar"
+    >
         <div className="surface-row surface-row--between edit-sidebar__head">
           <div className="surface-row edit-sidebar__title-wrap gap-[7px] min-w-0">
             <MessagesSquare size={16} aria-hidden="true" />
@@ -95,11 +89,11 @@ export function EditSessionSidebar({
                 referenceThumbnailUrl(item.source_reference_id);
               return (
                 <li key={item.id} className="relative flex items-center gap-1">
-                  <button
-                    type="button"
-                    className={`surface-item flex-auto min-w-0 items-center gap-2.5 py-[7px] px-2 ${
+                  <SelectableItem
+                    selected={selected}
+                    className={`flex-auto min-w-0 items-center gap-2.5 py-[7px] px-2 ${
                       selected
-                        ? "is-selected bg-surface border-line-strong shadow-none"
+                        ? "bg-surface border-line-strong shadow-none"
                         : "border-transparent bg-transparent hover:bg-control hover:border-transparent"
                     }`}
                     onClick={() => onSelectSession(item.id)}
@@ -121,32 +115,25 @@ export function EditSessionSidebar({
                         {formatDate(item.updated_at, {}, locale)}
                       </span>
                     </div>
-                  </button>
-                  {confirmDeleteId === item.id ? (
-                    <Button
-                      variant="danger"
-                      size="small"
-                      className="shrink-0"
-                      onClick={() => onConfirmDeleteSession(item.id)}
-                    >
-                      {t("Delete")}
-                    </Button>
-                  ) : (
-                    <IconButton
-                      className="shrink-0"
-                      label={t("Delete session")}
-                      tooltipPlacement="left"
-                      onClick={() => onRequestDeleteSession(item.id)}
-                    >
-                      <Trash2 size={14} aria-hidden="true" />
-                    </IconButton>
-                  )}
+                  </SelectableItem>
+                  <InlineConfirmButton
+                    confirming={confirmDeleteId === item.id}
+                    onConfirmingChange={(next) => {
+                      if (next) onRequestDeleteSession(item.id);
+                    }}
+                    onConfirm={() => onConfirmDeleteSession(item.id)}
+                    label={t("Delete session")}
+                    confirmLabel={t("Delete")}
+                    tooltipPlacement="left"
+                    icon={<Trash2 size={14} aria-hidden="true" />}
+                    className="shrink-0"
+                    confirmClassName="shrink-0"
+                  />
                 </li>
               );
             })}
           </ul>
         )}
-      </aside>
-    </>
+    </Drawer>
   );
 }

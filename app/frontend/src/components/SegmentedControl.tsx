@@ -30,6 +30,12 @@ interface SegmentedControlBaseProps<T extends string | number> {
    * - `"tabs"`: tablist (`role="tablist"` / `role="tab"` / `aria-selected`) with roving arrow keys
    */
   mode?: "radiogroup" | "toggle" | "tabs";
+  /**
+   * Visual presentation:
+   * - `"default"` (default): recessed segmented pill strip (`.segmented` / `.segmented__option`)
+   * - `"tabs"`: flat panel tab strip (`.segmented--tabs` / `.segmented__tab`)
+   */
+  variant?: "default" | "tabs";
   /** Classes added to `segmented` (or replaces `segmented` when `bare` is true). */
   className?: string;
   /** When true, omit the default `segmented` wrapper class (e.g. tab strips with custom shell classes). */
@@ -83,6 +89,7 @@ export function SegmentedControl<T extends string | number>({
   ariaLabelledBy,
   ariaDescribedBy,
   mode = "radiogroup",
+  variant = "default",
   allowDeselect = false,
   className,
   bare = false,
@@ -123,11 +130,15 @@ export function SegmentedControl<T extends string | number>({
 
   const containerRole =
     mode === "tabs" ? "tablist" : mode === "toggle" ? "group" : "radiogroup";
+  const defaultContainer =
+    variant === "tabs" ? "segmented--tabs" : "segmented";
+  const defaultOption =
+    variant === "tabs" ? "segmented__tab" : "segmented__option";
   const containerClass = bare
     ? className ?? ""
     : className
-      ? `segmented ${className}`
-      : "segmented";
+      ? `${defaultContainer} ${className}`
+      : defaultContainer;
 
   return (
     <div
@@ -142,7 +153,7 @@ export function SegmentedControl<T extends string | number>({
       {options.map((option) => {
         const active = option.id === value;
         const btnClass = [
-          bare ? "" : "segmented__option",
+          bare ? "" : defaultOption,
           optionClassName ?? "",
           option.className ?? "",
           active ? "is-active" : "",
