@@ -28,6 +28,7 @@ from .lru import LruCache
 from .image_description import open_image
 from .output_paths import comparison_run_id_from_subdir
 from .image_catalog_index import GalleryIndex
+from .image_trash import ImageTrash
 from .limits import ID_PATTERN, MAX_THUMBNAIL_SIDE, THUMBNAIL_SIDES
 from .metadata import manifest_from_image, read_generation_manifest
 from .state import StatIdentity, atomic_file, stat_identity
@@ -238,6 +239,7 @@ class ImageCatalog:
         self.thumbnail_root = (
             Path(state_dir).expanduser().resolve() / "thumbnails"
         )
+        self.trash = ImageTrash(self.output_roots, self._image_id)
         self._records: dict[str, ImageRecord] = {}
         self._lock = threading.RLock()
         self._reconcile_lock = threading.Lock()
@@ -1289,17 +1291,22 @@ class ImageCatalog:
                 )
 
     def delete(
-        self, image_id: str, *, _reconcile: bool = True, _cleanup: bool = True,
-        _index_sync: bool = True,
+        self, image_id: str, *, favorite: bool = False, _reconcile: bool = True,
+        _cleanup: bool = True, _index_sync: bool = True,
     ) -> ImageRecord:
+        """Move an image to the trash; ``favorite`` is remembered so a
+        restore marks it again."""
         record = self.get(image_id, _reconcile=_reconcile)
-        # Unlinking must not hold the lock every gallery read takes; the
-        # record is only dropped if it still is the version removed.
+        # Moving must not hold the lock every gallery read takes; the record
+        # is only dropped if it still is the version removed.
         try:
             stat = record.path.stat()
             if not record.matches(stat):
                 raise FileNotFoundError(record.path)
-            record.path.unlink()
+            self.trash.move_in(
+                record.origin, record.relative_path, record.path, image_id,
+                favorite=favorite,
+            )
         except FileNotFoundError as exc:
             raise ImageNotFoundError(image_id) from exc
         with self._lock:
@@ -1318,8 +1325,10 @@ class ImageCatalog:
     def delete_many(
         self,
         image_ids: Iterable[str],
+        *,
+        favorite_ids: frozenset[str] = frozenset(),
     ) -> tuple[list[str], list[str], list[str]]:
-        """Delete several images at once.
+        """Move several images to the trash at once.
 
         One unreadable file must not abandon the rest of the selection, so
         every ID is reported back as deleted, already missing, or failed.
@@ -1331,7 +1340,8 @@ class ImageCatalog:
             image_id = record.image_id
             try:
                 record = self.delete(
-                    image_id, _reconcile=False, _cleanup=False, _index_sync=False,
+                    image_id, favorite=image_id in favorite_ids,
+                    _reconcile=False, _cleanup=False, _index_sync=False,
                 )
             except ImageNotFoundError:
                 missing.append(image_id)

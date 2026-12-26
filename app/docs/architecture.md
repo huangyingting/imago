@@ -137,7 +137,7 @@ result includes:
 
 `HttpApiServer` wraps `ThreadingHTTPServer` in a context manager. It serves
 health, runtime status, image listing/download, thumbnails, generation
-metadata, deletion, and parameterized job submission/status. HTTP request
+metadata, deletion to the trash, and parameterized job submission/status. HTTP request
 threads validate and snapshot jobs but never invoke `run_workflow()`; the
 single main worker claims and renders them.
 
@@ -369,6 +369,7 @@ and within its declared dimension, pixel and aspect limits.
 | `recipes.json` | Immutable Original recipe, named recipes, and active default pointer | Atomic replace |
 | `favorites.json` | Favorited catalog image IDs | Atomic replace |
 | `workflow-templates.json` | Custom workflow templates | Atomic replace |
+| `access-tokens.json` | Personal access tokens: name, scope, expiry, last use and a SHA-256 hash of each secret (`ACCESS_TOKEN_STORE_VERSION`) | Atomic replace under a file lock shared with the CLI; mode 0600 |
 | `identity-references/` | Content-addressed managed images shared by reference-mode, workflow, region-redraw and edit-session jobs | Protected while queued/running |
 | `thumbnails/` | Derived WebP cache | Disposable |
 
@@ -378,6 +379,14 @@ through `state.read_json_store` and `state.write_json_store`: a store that
 cannot be read or carries another version raises instead of being treated as
 empty. `imago --check-stores` opens every store read-only and names each one
 this release would reject.
+
+Deleting a gallery image renames it into `<root>/.trash/<deleted-ns>-<image-id>/`
+at its original relative path, with a `.favorite` marker when it was a
+favorite. The catalog walk skips dot-entries, so the entry leaves the gallery;
+`/v1/trash` lists, previews, restores and purges entries, and entries older than
+30 days are removed when the service starts and whenever the trash is listed.
+Restoring renames the file back, so the image keeps its ID and modification
+time. Each entry describes itself, so the trash keeps no separate store.
 
 Source/theme, submitted-job, and generated idle images use separate configured
 roots. All are deliberately outside operational state; deleting an image root

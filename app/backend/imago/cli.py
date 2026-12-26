@@ -40,6 +40,7 @@ from .deployment import DEPLOYMENT_JOURNAL_ENV, deployment_transaction_abandoned
 from .http_api import HttpApiServer
 from .image_catalog import ImageCatalog
 from .runtime_status import RuntimeStatus
+from .access_tokens import AccessTokenError, AccessTokenStore
 from .store_check import check_stores
 from .mcp_server import McpHttpServer, loopback_http_url
 from .profiles import DEFAULT_PROFILE, get_profile, latest_revision, profile_names, resolve_profile
@@ -587,6 +588,29 @@ def _check_stores(args: argparse.Namespace) -> int:
     return 0
 
 
+def _access_tokens(args: argparse.Namespace) -> int:
+    """Create, list or revoke personal access tokens in the configured
+    state directory; the running service picks up the change at once."""
+    store = AccessTokenStore(Path(args.state_dir).expanduser().resolve())
+    try:
+        if args.create_access_token:
+            token, secret = store.create(
+                args.create_access_token,
+                args.access_token_scope,
+                args.access_token_days or None,
+            )
+            print(json.dumps({"token": token.as_json(), "secret": secret}, indent=2))
+        elif args.revoke_access_token:
+            if not store.revoke(args.revoke_access_token):
+                raise SystemExit(f"access token not found: {args.revoke_access_token}")
+            print(f"revoked {args.revoke_access_token}")
+        else:
+            print(json.dumps([token.as_json() for token in store.list()], indent=2))
+    except (AccessTokenError, OSError) as exc:
+        raise SystemExit(str(exc)) from exc
+    return 0
+
+
 def _show_effective_config(args: argparse.Namespace) -> int:
     """Print the merged configuration after the checks a run would apply."""
     cfg = config_from_args(args)
@@ -648,6 +672,8 @@ def main(argv: list[str] | None = None) -> int:
         return _check_source_drained(args)
     if args.check_stores:
         return _check_stores(args)
+    if args.create_access_token or args.list_access_tokens or args.revoke_access_token:
+        return _access_tokens(args)
     _configure_logging(args.log_level, args.verbose, args.log_file)
     mode = _resolve_input_mode(args)
     source_spec = _source_spec(args) if mode == "source" else None

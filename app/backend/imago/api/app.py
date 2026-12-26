@@ -13,6 +13,7 @@ from starlette.responses import Response
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from .routes import (
+    ACCESS_TOKEN_ROUTES,
     COMPARISON_ROUTES,
     EDIT_SESSION_ROUTES,
     IMAGE_ROUTES,
@@ -21,6 +22,7 @@ from .routes import (
     REFERENCE_ROUTES,
     REGION_ROUTES,
     SERVICE_ROUTES,
+    TRASH_ROUTES,
     WORKFLOW_ROUTES,
 )
 from .runtime import (
@@ -29,6 +31,7 @@ from .runtime import (
     EncodedJson,
     ResponseCache,
     UiStaticCache,
+    check_access_token,
     check_cors_simple_content_type,
     check_host_header,
     check_mutation_guards,
@@ -55,6 +58,8 @@ ALL_ROUTES: tuple[ApiRoute, ...] = (
     *REFERENCE_ROUTES,
     *JOB_ROUTES,
     *IMAGE_ROUTES,
+    *TRASH_ROUTES,
+    *ACCESS_TOKEN_ROUTES,
 )
 
 _ROUTES_BY_METHOD: dict[str, tuple[ApiRoute, ...]] = {
@@ -124,6 +129,9 @@ def create_asgi_app(
         host_error = check_host_header(request, server_address)
         if host_error is not None:
             return host_error
+        access_token, token_error = check_access_token(request, plane)
+        if token_error is not None:
+            return token_error
 
         method = request.method.upper()
         path = request.url.path
@@ -137,6 +145,7 @@ def create_asgi_app(
             raw_query=raw_query,
             parts=parts,
             response_cache=response_cache,
+            access_token=access_token,
         )
 
         # Read-only OpenAPI 3.1 contract endpoint.

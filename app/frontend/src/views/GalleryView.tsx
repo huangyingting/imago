@@ -15,6 +15,7 @@ import { Notice } from "../components/ui";
 import { GalleryGridStage } from "../features/gallery/components/GalleryGridStage";
 import { GallerySelectionBar } from "../features/gallery/components/GallerySelectionBar";
 import { GalleryToolbar } from "../features/gallery/components/GalleryToolbar";
+import { TrashDialog } from "../features/gallery/components/TrashDialog";
 import {
   ASPECT_KEY,
   DENSITIES,
@@ -111,6 +112,7 @@ function GalleryViewComponent({
   // How many images one bulk request may name; every listed page reports it,
   // and nothing can be selected before the first one arrives.
   const [maxBulkIds, setMaxBulkIds] = useState(Number.POSITIVE_INFINITY);
+  const [trashOpen, setTrashOpen] = useState(false);
 
   const {
     selectionMode,
@@ -471,8 +473,8 @@ function GalleryViewComponent({
           response.deleted.length > 0
             ? t(
                 response.deleted.length === 1
-                  ? "Deleted {count} image"
-                  : "Deleted {count} images",
+                  ? "Moved {count} image to the trash"
+                  : "Moved {count} images to the trash",
                 { count: response.deleted.length.toLocaleString(locale) },
               )
             : t("Could not delete the selection"),
@@ -594,7 +596,15 @@ function GalleryViewComponent({
         }
         loading={loading}
         onRefresh={() => void fetchPage(null, true)}
+        onOpenTrash={() => setTrashOpen(true)}
       />
+      {trashOpen && (
+        <TrashDialog
+          onClose={() => setTrashOpen(false)}
+          onRestored={() => void fetchPage(null, true)}
+          onNotify={onNotify}
+        />
+      )}
 
       {selectionMode && (
         <GallerySelectionBar

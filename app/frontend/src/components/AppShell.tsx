@@ -2,6 +2,7 @@ import {
   GitCompareArrows,
   Images,
   Keyboard,
+  KeyRound,
   Layers,
   MessagesSquare,
   Moon,
@@ -14,6 +15,7 @@ import { useTheme } from "../hooks/useTheme";
 import { type MessageKey, useI18n } from "../i18n";
 import { isEditableTarget } from "../lib/keyboard";
 import type { ViewId } from "../types/api";
+import { AccessTokensModal } from "./AccessTokensModal";
 import { KeyboardShortcutsModal } from "./KeyboardShortcutsModal";
 import { Tooltip } from "./Tooltip";
 
@@ -177,6 +179,7 @@ export function AppShell({
   const { theme, toggleTheme } = useTheme();
   const { t } = useI18n();
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [tokensOpen, setTokensOpen] = useState(false);
   const activeItem = NAVIGATION.find((item) => item.id === view) ?? NAVIGATION[0];
 
   useEffect(() => {
@@ -225,6 +228,16 @@ export function AppShell({
               <Keyboard size={16} aria-hidden="true" />
             </button>
           </Tooltip>
+          <Tooltip label={t("Access tokens")} placement="right">
+            <button
+              type="button"
+              className="theme-toggle rail-shortcuts-btn"
+              onClick={() => setTokensOpen(true)}
+              aria-label={t("Access tokens")}
+            >
+              <KeyRound size={16} aria-hidden="true" />
+            </button>
+          </Tooltip>
           <ThemeToggle theme={theme} onToggle={toggleTheme} />
         </div>
       </aside>
@@ -256,6 +269,7 @@ export function AppShell({
         open={shortcutsOpen}
         onClose={() => setShortcutsOpen(false)}
       />
+      <AccessTokensModal open={tokensOpen} onClose={() => setTokensOpen(false)} />
     </div>
   );
 }

@@ -894,6 +894,16 @@ export interface ImageResponse {
   image: ImageRecord;
 }
 
+export type TrashEntry = ApiSchema<"TrashEntryWire">;
+export type TrashListResponse = ApiSchema<"TrashListResponse">;
+export type TrashRestoreResponse = ApiSchema<"TrashRestoreResponse">;
+export type TrashPurgeResponse = ApiSchema<"TrashPurgeResponse">;
+
+export type AccessToken = ApiSchema<"AccessTokenWire">;
+export type AccessTokenScope = AccessToken["scope"];
+export type AccessTokensResponse = ApiSchema<"AccessTokensListResponse">;
+export type AccessTokenCreateResponse = ApiSchema<"AccessTokenCreateResponse">;
+
 export interface ImageDescriptionResponse {
   description: string;
   image: {

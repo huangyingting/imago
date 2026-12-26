@@ -50,7 +50,7 @@ Run these from the repo root:
 
 ## 4. Stored Data
 - **No compatibility code.** Do not add readers for old formats, back-fills, aliases, tombstones, or migrations.
-- Each store accepts only its current version. The versions are the `*_SCHEMA_VERSION` / `*_STORE_VERSION` constants in `jobs.py`, `metadata.py`, `comparisons.py`, `batch.py`, `recipes.py`, `workflow_templates.py`, `workflow_runs.py`, `edit_sessions.py`, `render_loops.py` and `bundles.py`.
+- Each store accepts only its current version. The versions are the `*_SCHEMA_VERSION` / `*_STORE_VERSION` constants in `jobs.py`, `metadata.py`, `comparisons.py`, `batch.py`, `recipes.py`, `workflow_templates.py`, `workflow_runs.py`, `edit_sessions.py`, `render_loops.py`, `access_tokens.py` and `bundles.py`.
 - `imago --config FILE --check-stores` checks, without writing, that a release can open every store in `state-dir`. The installer runs it from the staged release before draining the service and stops if a store has another version.
 - **When a stored format changes, reset the job queues** on every node (nodes are independent, so in parallel):
   1. Stop imago.

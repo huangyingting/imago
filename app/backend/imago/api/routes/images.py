@@ -281,7 +281,9 @@ def _requested_image_ids(payload: object) -> list[str]:
 
 def post_bulk_delete(ctx: ApiContext) -> Response:
     image_ids = _requested_image_ids(ctx.body)
-    deleted, missing, failed = ctx.plane.catalog.delete_many(image_ids)
+    deleted, missing, failed = ctx.plane.catalog.delete_many(
+        image_ids, favorite_ids=ctx.plane.favorites.ids() & frozenset(image_ids),
+    )
     if deleted or missing:
         ctx.plane.favorites.discard_many([*deleted, *missing])
     if deleted:
@@ -322,7 +324,9 @@ def post_archive(ctx: ApiContext) -> Response:
 
 def delete_image(ctx: ApiContext) -> Response:
     try:
-        record = ctx.plane.catalog.delete(ctx.parts[2])
+        record = ctx.plane.catalog.delete(
+            ctx.parts[2], favorite=ctx.plane.favorites.contains(ctx.parts[2]),
+        )
         ctx.plane.favorites.remove(record.image_id)
         ctx.plane.events.publish(
             "images",
@@ -427,7 +431,7 @@ ROUTES: tuple[ApiRoute, ...] = (
         openapi_path="/v1/images/delete",
         matches=lambda path, _q, _p: path == "/v1/images/delete",
         handler=post_bulk_delete,
-        summary="Delete multiple catalog images",
+        summary="Move multiple catalog images to the trash",
         tag="images",
         body_kind="json",
         request_model=BulkImageIdsRequest,
@@ -492,7 +496,7 @@ ROUTES: tuple[ApiRoute, ...] = (
         openapi_path="/v1/images/{image_id}",
         matches=lambda _path, q, parts: len(parts) == 3 and parts[:2] == ["v1", "images"] and not q,
         handler=delete_image,
-        summary="Delete a single catalog image",
+        summary="Move a catalog image to the trash",
         tag="images",
         response_status=int(HTTPStatus.NO_CONTENT),
     ),

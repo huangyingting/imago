@@ -135,7 +135,7 @@ describe("Gallery selection", () => {
     expect(document.activeElement?.getAttribute("aria-label")).toBe(
       "Select images",
     );
-    expect(notes[0]?.title).toBe("Deleted 3 images");
+    expect(notes[0]?.title).toBe("Moved 3 images to the trash");
     harness.unmount();
   });
 
@@ -153,7 +153,7 @@ describe("Gallery selection", () => {
       await Promise.resolve();
     });
 
-    expect(harness.container.textContent).toContain("Delete 1 permanently?");
+    expect(harness.container.textContent).toContain("Move 1 to the trash?");
     const question = harness.container.querySelector<HTMLElement>(
       ".gallery-selection__confirm",
     )!;
@@ -211,7 +211,7 @@ describe("Gallery selection", () => {
     });
 
     expect(remove).toHaveBeenCalledWith(["one"]);
-    expect(harness.container.textContent).toContain("Delete 1 permanently?");
+    expect(harness.container.textContent).toContain("Move 1 to the trash?");
     expect(document.activeElement).toBe(confirmDelete);
     expect(confirmDelete.disabled).toBe(false);
     harness.unmount();
@@ -245,7 +245,7 @@ describe("Gallery selection", () => {
 
     expect(cards(harness)).toHaveLength(2);
     expect(harness.container.textContent).toContain("2 selected");
-    expect(harness.container.textContent).toContain("Delete 2 permanently?");
+    expect(harness.container.textContent).toContain("Move 2 to the trash?");
     expect(document.activeElement).toBe(confirmDelete);
     harness.unmount();
   });

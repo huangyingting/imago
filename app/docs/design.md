@@ -309,9 +309,15 @@ per-tag defect totals, and severe hard-failure totals. Severe tags are anatomy,
 artifacts, content loss, identity, prompt adherence, and trigger leakage. Both
 the stored review and its derived summary are included in exports.
 
-There is no authentication or TLS, so the server accepts only numeric loopback
-addresses. Remote access must cross an independently authenticated local proxy
-or operating-system boundary. Static responses use a restrictive content
+There is no TLS, so the server accepts only numeric loopback addresses. Remote
+access must cross an independently authenticated local proxy or
+operating-system boundary. The one credential Imago checks itself is a personal
+access token: any request whose Authorization header carries an `imago_pat_`
+token must present exactly one live token, and a read-only token may only read.
+This lets a proxy admit scripts to `/v1/*` by that header without its own
+sign-in, while every other request still depends on the proxy. Tokens are
+managed only from a request without a token, so a leaked token cannot mint
+more. Static responses use a restrictive content
 security policy, deny framing, and do not load third-party fonts, scripts, or
 services; the interface typefaces are vendored into the bundle and served from
 `/assets/`.
@@ -332,6 +338,8 @@ as untrusted mutable storage. Probe and benchmark evidence lives under
 - cached inode and timestamp data are revalidated before use;
 - thumbnail cache data stays under `state-dir`, not among original outputs;
 - an image that cannot be opened is skipped, not fatal to the gallery.
+- a delete renames the image into a `.trash` entry inside its own root, so it
+  leaves the gallery but can be restored for 30 days.
 
 Requests cannot replace any output root. Jobs may select only a normalized
 relative `output.subdir` below `media-dir/jobs`; traversal and absolute paths
@@ -448,6 +456,8 @@ software stack, kernels, and compatible hardware.
 | SQLite source index | Large queues need incremental state | State schema is explicitly versioned |
 | Filesystem output catalog | Output files are the product | The SQLite gallery index is a disposable accelerator, rebuilt from the files |
 | Loopback-only API | No authentication or TLS | Remote use requires a trusted proxy |
+| Personal access tokens checked by Imago | Scripts have no browser session for the proxy to sign in | The proxy admits `imago_pat_` bearer requests to `/v1/*`; Imago verifies every one |
+| Delete moves images to a per-root trash | A bulk delete of the wrong selection must be recoverable | Trashed files keep disk space for 30 days; restore keeps the image ID |
 | At-least-once active prompt | Never skip unfinished work | A crash can repeat the active prompt |
 | Strict checkpoint loading | Detect incompatible files early | Community variants need explicit support |
 | Compatibility names only at boundaries | Keep internal design semantic | Some external strings cannot be renamed |

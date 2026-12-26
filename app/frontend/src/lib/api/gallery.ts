@@ -16,6 +16,9 @@ import type {
   RegionSaveResponse,
   RegionSegmentRequest,
   RegionSegmentResponse,
+  TrashListResponse,
+  TrashPurgeResponse,
+  TrashRestoreResponse,
 } from "../../types/api";
 import { serializeExactJson } from "../decoders";
 import { paginatedPath, requestJson, responseError } from "./client";
@@ -109,6 +112,36 @@ export const galleryApi = {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ ids }),
+      signal,
+    });
+  },
+
+  trash(signal?: AbortSignal): Promise<TrashListResponse> {
+    return requestJson("/v1/trash", { signal });
+  },
+
+  restoreTrash(ids: string[], signal?: AbortSignal): Promise<TrashRestoreResponse> {
+    return requestJson("/v1/trash/restore", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ids }),
+      signal,
+    });
+  },
+
+  purgeTrash(ids: string[], signal?: AbortSignal): Promise<TrashPurgeResponse> {
+    return requestJson("/v1/trash/purge", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ids }),
+      signal,
+    });
+  },
+
+  emptyTrash(signal?: AbortSignal): Promise<{ purged: number }> {
+    return requestJson("/v1/trash/empty", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
       signal,
     });
   },

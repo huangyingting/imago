@@ -596,3 +596,101 @@
 .gallery-sentinel__status--end {
   opacity: 0.6;
 }
+
+
+/* Trash dialog: a selectable grid of deleted images with restore and purge. */
+.trash-dialog {
+  width: min(760px, 100%);
+}
+
+.trash-dialog__body {
+  display: grid;
+  gap: 12px;
+  padding: 14px 16px 16px;
+}
+
+.trash-dialog__status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0;
+  color: var(--muted);
+}
+
+.trash-dialog__summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--muted);
+  font-size: var(--step-0);
+}
+
+.trash-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  gap: 10px;
+  max-height: min(52dvh, 480px);
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+
+.trash-card {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  padding: 6px;
+  color: inherit;
+  text-align: left;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.trash-card img {
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+  background: var(--surface-3);
+  border-radius: var(--radius-xs);
+}
+
+.trash-card.is-selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.trash-card__name,
+.trash-card__meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.trash-card__name {
+  font-size: var(--step-0);
+}
+
+.trash-card__meta {
+  color: var(--muted);
+  font-size: var(--step-0);
+}
+
+.trash-dialog__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.trash-dialog__spacer {
+  flex: 1;
+}
+
+.trash-dialog__confirm {
+  flex: 1;
+  font-weight: var(--weight-semibold);
+}

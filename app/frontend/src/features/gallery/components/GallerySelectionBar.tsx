@@ -79,7 +79,7 @@ export function GallerySelectionBar({
             className="gallery-selection__confirm"
             id={bulkDeleteQuestionId}
           >
-            {t("Delete {count} permanently?", {
+            {t("Move {count} to the trash?", {
               count: selectedCount.toLocaleString(locale),
             })}
           </span>

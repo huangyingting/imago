@@ -24,6 +24,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
+from .access_tokens import ACCESS_TOKEN_STORE_VERSION, AccessTokenStore
 from .batch import SOURCE_QUEUE_DATABASE_NAME, THEME_PROGRESS_NAME, SourceQueue, ThemeProgress
 from .comparison_runs import ComparisonStore
 from .comparisons import COMPARISON_REVIEW_VERSION
@@ -48,6 +49,7 @@ JSON_STORES: tuple[tuple[str, str, tuple[str, int] | None], ...] = (
     ("idle generation state", IDLE_STATE_FILE, ("schema", IDLE_STATE_SCHEMA_VERSION)),
     ("theme progress", THEME_PROGRESS_NAME, ("schema_version", ThemeProgress._SCHEMA_VERSION)),
     ("favorites store", FavoriteStore.FILENAME, None),
+    ("access token store", AccessTokenStore.FILENAME, ("version", ACCESS_TOKEN_STORE_VERSION)),
 )
 #: The job databases: the submitted queue holds the comparison, workflow
 #: and edit runs too.

@@ -1627,9 +1627,10 @@ probe images never appear in Gallery.
 | `media-dir` | `"media"` | One storage root with managed `source/`, `jobs/`, `idle/`, and uncatalogued `evaluations/` subdirectories. |
 | `default-recipe-id` | `"default"` | Stable internal id of the immutable Original recipe. The active default recipe is selected in Studio and persisted in `recipes.json`. |
 
-There is intentionally no authentication or TLS. Loopback-only binding is
+There is intentionally no TLS and no sign-in. Loopback-only binding is
 therefore mandatory; use operating-system access controls or an authenticated
-local proxy if another trust boundary is needed. Source service mode requires
+local proxy if another trust boundary is needed. The only credential the API
+checks itself is a personal access token (see below). Source service mode requires
 `reconcile-interval > 0` so watching stays active. When a finite theme reaches
 `prompt-count`, generation becomes idle but the API continues running.
 
@@ -1644,10 +1645,60 @@ reverse_proxy 127.0.0.1:8787 {
 }
 ```
 
+#### Access tokens for scripts
+
+Scripts have no browser session, so they authenticate with a personal access
+token. Create one in Studio (the key button in the side rail) or on the node:
+
+```bash
+imago --config /data/imago/imago.toml --create-access-token "nightly batch" \
+  --access-token-scope write --access-token-days 90   # 0 never expires
+imago --config /data/imago/imago.toml --list-access-tokens
+imago --config /data/imago/imago.toml --revoke-access-token ID
+```
+
+The secret (`imago_pat_…`) is printed once; only its SHA-256 hash is stored in
+`state-dir/access-tokens.json`. Send it as a bearer token:
+
+```bash
+curl -H "Authorization: Bearer $IMAGO_TOKEN" https://imago.example.com/v1/images?limit=10
+```
+
+A `read` token may only issue `GET` and `HEAD`. Every request whose
+Authorization header contains `imago_pat_` must carry exactly one live token,
+or it is refused with `401`; requests without one are unaffected. Tokens are
+listed, created and revoked only from a request without a token. For scripts to
+reach the API through an authenticating proxy, let `/v1/*` requests that carry
+such a token past its sign-in; Imago then verifies them. With caddy-security:
+
+```caddyfile
+@api {
+	path /v1/*
+	not header Authorization "Bearer imago_pat_*"
+}
+@page not path /v1/*
+authorize @api with api_policy
+authorize @page with browser_policy
+reverse_proxy 127.0.0.1:8787 {
+	header_up Host 127.0.0.1:8787
+}
+```
+
+#### Trash
+
+Deleting images in Gallery (or with `DELETE /v1/images/{id}` and
+`POST /v1/images/delete`) moves them to a trash inside their output root
+(`media-dir/<root>/.trash/`). Gallery's trash button lists them, restores them
+to their original path and ID (favorites included), or deletes them for good.
+Entries are removed automatically after 30 days; until then they still use disk
+space. The API is `GET /v1/trash`, `GET /v1/trash/{id}/thumbnail`, and
+`POST /v1/trash/restore`, `/v1/trash/purge` (both `{"ids": [...]}`) and
+`/v1/trash/empty`.
+
 Open `http://127.0.0.1:8787/` for the bundled Imago Studio interface. It
 provides responsive Studio, Gallery, and Compare workspaces over the same-origin API,
 including advanced generation overrides, live worker progress, durable recent
-jobs, generation metadata, downloads, guarded image deletion, and persistent
+jobs, generation metadata, downloads, image deletion with a restorable trash, and persistent
 configuration matrices and LoRA strength sweeps. Studio reads
 `GET /v1/defaults` and prefills every setting with the value the service would
 have applied, so the form shows real numbers instead of "Default" placeholders.

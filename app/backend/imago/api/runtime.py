@@ -24,6 +24,7 @@ import orjson
 from starlette.requests import ClientDisconnect, Request as StarletteRequest
 from starlette.responses import Response, StreamingResponse
 
+from ..access_tokens import TOKEN_PREFIX, AccessToken, AccessTokenError
 from ..comparisons import (
     ComparisonNotFoundError,
     ComparisonReviewConflictError,
@@ -36,6 +37,7 @@ from ..edit_sessions import (
 )
 from ..events import DEFAULT_MAX_SUBSCRIBERS, SubscriberLimitError
 from ..identity_references import InvalidIdentityReference
+from ..image_trash import InvalidTrashRequest, TrashEntryNotFoundError
 from ..image_catalog import (
     ArchiveTooLargeError,
     GenerationDataNotFoundError,
@@ -157,6 +159,9 @@ class ApiContext:
     body: Any = None
     content_type: str = ""
     response_cache: ResponseCache | None = None
+    #: The personal access token that authenticated the request; None for a
+    #: request without one (a browser session admitted by the proxy).
+    access_token: AccessToken | None = None
 
     @property
     def method(self) -> str:
@@ -893,6 +898,52 @@ def check_host_header(
     )
 
 
+def check_access_token(
+    request: StarletteRequest,
+    plane: ControlPlane,
+) -> tuple[AccessToken | None, Response | None]:
+    """Authenticate a request that presents a personal access token.
+
+    The proxy admits ``/v1/*`` requests carrying an ``imago_pat_`` bearer
+    token without its own sign-in, so any request in which that prefix
+    appears in an Authorization header is checked here: it must carry exactly
+    one Authorization header, holding a live token whose scope allows the
+    method. Requests without the prefix are left to the proxy, as before.
+    """
+    values = [
+        value.decode("latin-1")
+        for key, value in request.scope.get("headers", ())
+        if key == b"authorization"
+    ]
+    if not any(TOKEN_PREFIX in value for value in values):
+        return None, None
+    scheme, _, secret = values[0].strip().partition(" ") if len(values) == 1 else ("", "", "")
+    token = (
+        plane.access_tokens.authenticate(secret.strip())
+        if scheme.lower() == "bearer"
+        else None
+    )
+    if token is None:
+        response = error_response(
+            HTTPStatus.UNAUTHORIZED,
+            "invalid_token",
+            "the access token is invalid, expired or revoked",
+            close_connection=True,
+        )
+        response.headers["WWW-Authenticate"] = 'Bearer error="invalid_token"'
+        return None, response
+    if not token.allows(request.method.upper()):
+        response = error_response(
+            HTTPStatus.FORBIDDEN,
+            "insufficient_scope",
+            "this access token is read-only",
+            close_connection=True,
+        )
+        response.headers["WWW-Authenticate"] = 'Bearer error="insufficient_scope", scope="write"'
+        return None, response
+    return token, None
+
+
 def check_mutation_guards(
     request: StarletteRequest,
     plane: ControlPlane,
@@ -1167,6 +1218,9 @@ DOMAIN_ERRORS: tuple[
     tuple[type[Exception], HTTPStatus, str, Callable[[Exception], str]], ...
 ] = (
     (ImageNotFoundError, HTTPStatus.NOT_FOUND, "image_not_found", str),
+    (AccessTokenError, HTTPStatus.BAD_REQUEST, "invalid_access_token", str),
+    (TrashEntryNotFoundError, HTTPStatus.NOT_FOUND, "trash_entry_not_found", str),
+    (InvalidTrashRequest, HTTPStatus.BAD_REQUEST, "invalid_request", str),
     (
         GenerationDataNotFoundError,
         HTTPStatus.NOT_FOUND,

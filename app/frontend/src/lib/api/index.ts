@@ -6,6 +6,7 @@ import {
   invalidateStudioConfiguration,
   readDefaultsSnapshot,
 } from "./client";
+import { accessTokensApi } from "./accessTokens";
 import { comparisonsApi } from "./comparisons";
 import { editApi } from "./edit";
 import { galleryApi } from "./gallery";
@@ -14,6 +15,7 @@ import { studioApi } from "./studio";
 import { workflowsApi } from "./workflows";
 
 export {
+  accessTokensApi,
   ApiError,
   clearDefaultsSnapshot,
   comparisonsApi,
@@ -40,4 +42,5 @@ export const api = {
   ...editApi,
   ...workflowsApi,
   ...comparisonsApi,
+  ...accessTokensApi,
 };

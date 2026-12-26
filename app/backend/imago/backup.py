@@ -23,6 +23,7 @@ from .favorites import FavoriteStore
 from .recipes import RecipeStore
 from .render_loops import IDLE_STATE_FILE
 from .workflow_templates import WorkflowTemplateStore
+from .access_tokens import AccessTokenStore
 
 logger = logging.getLogger(__name__)
 
@@ -32,6 +33,7 @@ GIB = 1024 ** 3
 #: its rollback, reading these two sets through the release it installs. Each
 #: is named by the store that owns it.
 STATE_FILES = {
+    AccessTokenStore.FILENAME,
     RecipeStore.FILENAME,
     FavoriteStore.FILENAME,
     IDLE_STATE_FILE,

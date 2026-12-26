@@ -273,6 +273,74 @@ class FavoriteUpdateResponse(WireModel):
     favorites: int
 
 
+# --- Trash ---
+
+
+class TrashEntryUrls(WireModel):
+    thumbnail: str
+
+
+class TrashEntryWire(WireModel):
+    id: str
+    image_id: str
+    origin: Literal["source", "job", "idle"]
+    path: str
+    size: int
+    favorite: bool
+    deleted_at: str
+    expires_at: str
+    urls: TrashEntryUrls
+
+
+class TrashListResponse(WireModel):
+    entries: list[TrashEntryWire]
+    total: int
+    bytes: int
+    retention_days: int
+
+
+class TrashEntryIdsRequest(WireModel):
+    ids: list[str]
+
+
+class TrashRestoreResponse(WireModel):
+    restored: list[str]
+    missing: list[str]
+    conflicts: list[str]
+
+
+class TrashPurgeResponse(WireModel):
+    purged: list[str]
+    missing: list[str]
+
+
+# --- Access tokens ---
+
+
+class AccessTokenWire(WireModel):
+    id: str
+    name: str
+    scope: Literal["read", "write"]
+    created_at: str
+    expires_at: str | None
+    last_used_at: str | None
+
+
+class AccessTokensListResponse(WireModel):
+    tokens: list[AccessTokenWire]
+
+
+class AccessTokenCreateRequest(WireModel):
+    name: str
+    scope: Literal["read", "write"]
+    expires_in_days: int | None
+
+
+class AccessTokenCreateResponse(WireModel):
+    token: AccessTokenWire
+    secret: str
+
+
 class ImageDescriptionResponse(WireModel):
     description: str
 

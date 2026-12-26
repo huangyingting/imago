@@ -1,0 +1,227 @@
+import { Check, Copy, KeyRound, LoaderCircle, Trash2 } from "lucide-react";
+import { type FormEvent, useCallback, useEffect, useId, useRef, useState } from "react";
+
+import { type MessageKey, useI18n } from "../i18n";
+import { api, errorMessage, isAbortError } from "../lib/api";
+import { formatDate } from "../lib/format";
+import type { AccessToken, AccessTokenScope } from "../types/api";
+import { Modal } from "./Modal";
+import { SegmentedControl } from "./SegmentedControl";
+import { Select } from "./Select";
+
+const EXPIRY_OPTIONS: readonly { value: string; label: MessageKey; days: number | null }[] = [
+  { value: "30", label: "30 days", days: 30 },
+  { value: "90", label: "90 days", days: 90 },
+  { value: "365", label: "1 year", days: 365 },
+  { value: "never", label: "Never expires", days: null },
+];
+
+interface AccessTokensModalProps {
+  open: boolean;
+  onClose: () => void;
+}
+
+export function AccessTokensModal({ open, onClose }: AccessTokensModalProps) {
+  if (!open) return null;
+  return <AccessTokensDialog onClose={onClose} />;
+}
+
+function AccessTokensDialog({ onClose }: { onClose: () => void }) {
+  const { locale, t } = useI18n();
+  const nameId = useId();
+  const nameRef = useRef<HTMLInputElement>(null);
+  const [tokens, setTokens] = useState<AccessToken[] | null>(null);
+  const [name, setName] = useState("");
+  const [scope, setScope] = useState<AccessTokenScope>("write");
+  const [expiry, setExpiry] = useState("90");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [created, setCreated] = useState<{ name: string; secret: string } | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [revoking, setRevoking] = useState<string | null>(null);
+
+  const load = useCallback(async (signal?: AbortSignal) => {
+    try {
+      setTokens((await api.accessTokens(signal)).tokens);
+    } catch (caught) {
+      if (!isAbortError(caught)) setError(errorMessage(caught, locale));
+    }
+  }, [locale]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void load(controller.signal);
+    return () => controller.abort();
+  }, [load]);
+
+  const create = async (event: FormEvent) => {
+    event.preventDefault();
+    const option = EXPIRY_OPTIONS.find((item) => item.value === expiry) ?? EXPIRY_OPTIONS[1];
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await api.createAccessToken(name.trim(), scope, option.days);
+      setCreated({ name: result.token.name, secret: result.secret });
+      setCopied(false);
+      setName("");
+      await load();
+    } catch (caught) {
+      setError(errorMessage(caught, locale));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const revoke = async (id: string) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.revokeAccessToken(id);
+      setRevoking(null);
+      await load();
+    } catch (caught) {
+      setError(errorMessage(caught, locale));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const copy = async () => {
+    if (!created) return;
+    try {
+      await navigator.clipboard.writeText(created.secret);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
+  };
+
+  return (
+    <Modal
+      title={t("Access tokens")}
+      description={t("Scripts and other tools call the Imago API with a token instead of signing in.")}
+      onClose={onClose}
+      closeLabel={t("Close")}
+      closeDisabled={busy}
+      className="access-tokens-modal"
+      initialFocusRef={nameRef}
+    >
+      <div className="access-tokens">
+        <form className="access-tokens__form" onSubmit={(event) => void create(event)}>
+          <label htmlFor={nameId}>{t("Token name")}</label>
+          <input
+            id={nameId}
+            ref={nameRef}
+            value={name}
+            maxLength={80}
+            placeholder={t("For example: nightly batch script")}
+            onChange={(event) => setName(event.target.value)}
+          />
+          <div className="access-tokens__options">
+            <SegmentedControl
+              options={[
+                { id: "write", label: t("Read and write") },
+                { id: "read", label: t("Read only") },
+              ]}
+              value={scope}
+              onChange={setScope}
+              ariaLabel={t("Token permissions")}
+            />
+            <Select
+              value={expiry}
+              options={EXPIRY_OPTIONS.map((option) => ({ value: option.value, label: t(option.label) }))}
+              onChange={setExpiry}
+              ariaLabel={t("Token lifetime")}
+              compact
+            />
+            <button
+              type="submit"
+              className="button button--primary button--small"
+              disabled={busy || !name.trim()}
+              aria-busy={busy}
+            >
+              <KeyRound size={14} aria-hidden="true" />
+              {t("Create token")}
+            </button>
+          </div>
+        </form>
+
+        {created && (
+          <div className="access-tokens__created" role="status">
+            <p>
+              <strong>{created.name}</strong>
+              {" · "}
+              {t("Copy this token now. It will not be shown again.")}
+            </p>
+            <div className="access-tokens__secret">
+              <code>{created.secret}</code>
+              <button type="button" className="button button--secondary button--small" onClick={() => void copy()}>
+                {copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
+                {copied ? t("Copied") : t("Copy")}
+              </button>
+            </div>
+            <small>{t("Send it in the request header: Authorization: Bearer <token>")}</small>
+          </div>
+        )}
+
+        {error && <p className="field__error">{error}</p>}
+
+        {tokens === null ? (
+          <p className="access-tokens__status">
+            <LoaderCircle className="spin" size={16} aria-hidden="true" />
+            {t("Loading tokens")}
+          </p>
+        ) : tokens.length === 0 ? (
+          <p className="access-tokens__status">{t("No access tokens yet.")}</p>
+        ) : (
+          <ul className="access-tokens__list" aria-label={t("Access tokens")}>
+            {tokens.map((token) => (
+              <li key={token.id} className="access-tokens__item">
+                <div className="access-tokens__item-text">
+                  <strong>{token.name}</strong>
+                  <span>
+                    {token.scope === "write" ? t("Read and write") : t("Read only")}
+                    {" · "}
+                    {token.expires_at
+                      ? t("Expires {date}", { date: formatDate(token.expires_at, { timeStyle: undefined }, locale) })
+                      : t("Never expires")}
+                    {" · "}
+                    {token.last_used_at
+                      ? t("Last used {date}", { date: formatDate(token.last_used_at, {}, locale) })
+                      : t("Never used")}
+                  </span>
+                </div>
+                {revoking === token.id ? (
+                  <span className="access-tokens__confirm">
+                    <button type="button" className="text-button" onClick={() => setRevoking(null)} disabled={busy}>
+                      {t("Keep")}
+                    </button>
+                    <button
+                      type="button"
+                      className="button button--danger button--small"
+                      onClick={() => void revoke(token.id)}
+                      disabled={busy}
+                    >
+                      {t("Revoke")}
+                    </button>
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    className="button button--danger-quiet button--small"
+                    onClick={() => setRevoking(token.id)}
+                    disabled={busy}
+                    aria-label={t("Revoke {name}", { name: token.name })}
+                  >
+                    <Trash2 size={14} aria-hidden="true" />
+                    {t("Revoke")}
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </Modal>
+  );
+}

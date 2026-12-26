@@ -1,6 +1,133 @@
 {
   "components": {
     "schemas": {
+      "AccessTokenCreateRequest": {
+        "additionalProperties": true,
+        "properties": {
+          "expires_in_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires In Days"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "scope": {
+            "enum": [
+              "read",
+              "write"
+            ],
+            "title": "Scope",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "scope",
+          "expires_in_days"
+        ],
+        "title": "AccessTokenCreateRequest",
+        "type": "object"
+      },
+      "AccessTokenCreateResponse": {
+        "additionalProperties": true,
+        "properties": {
+          "secret": {
+            "title": "Secret",
+            "type": "string"
+          },
+          "token": {
+            "$ref": "#/components/schemas/AccessTokenWire"
+          }
+        },
+        "required": [
+          "token",
+          "secret"
+        ],
+        "title": "AccessTokenCreateResponse",
+        "type": "object"
+      },
+      "AccessTokenWire": {
+        "additionalProperties": true,
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "last_used_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Used At"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "scope": {
+            "enum": [
+              "read",
+              "write"
+            ],
+            "title": "Scope",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "scope",
+          "created_at",
+          "expires_at",
+          "last_used_at"
+        ],
+        "title": "AccessTokenWire",
+        "type": "object"
+      },
+      "AccessTokensListResponse": {
+        "additionalProperties": true,
+        "properties": {
+          "tokens": {
+            "items": {
+              "$ref": "#/components/schemas/AccessTokenWire"
+            },
+            "title": "Tokens",
+            "type": "array"
+          }
+        },
+        "required": [
+          "tokens"
+        ],
+        "title": "AccessTokensListResponse",
+        "type": "object"
+      },
       "ApiErrorDetail": {
         "additionalProperties": true,
         "properties": {
@@ -1839,6 +1966,185 @@
         "title": "SubmitJobsBatchResponse",
         "type": "object"
       },
+      "TrashEntryIdsRequest": {
+        "additionalProperties": true,
+        "properties": {
+          "ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "title": "TrashEntryIdsRequest",
+        "type": "object"
+      },
+      "TrashEntryUrls": {
+        "additionalProperties": true,
+        "properties": {
+          "thumbnail": {
+            "title": "Thumbnail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "thumbnail"
+        ],
+        "title": "TrashEntryUrls",
+        "type": "object"
+      },
+      "TrashEntryWire": {
+        "additionalProperties": true,
+        "properties": {
+          "deleted_at": {
+            "title": "Deleted At",
+            "type": "string"
+          },
+          "expires_at": {
+            "title": "Expires At",
+            "type": "string"
+          },
+          "favorite": {
+            "title": "Favorite",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "image_id": {
+            "title": "Image Id",
+            "type": "string"
+          },
+          "origin": {
+            "enum": [
+              "source",
+              "job",
+              "idle"
+            ],
+            "title": "Origin",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          },
+          "urls": {
+            "$ref": "#/components/schemas/TrashEntryUrls"
+          }
+        },
+        "required": [
+          "id",
+          "image_id",
+          "origin",
+          "path",
+          "size",
+          "favorite",
+          "deleted_at",
+          "expires_at",
+          "urls"
+        ],
+        "title": "TrashEntryWire",
+        "type": "object"
+      },
+      "TrashListResponse": {
+        "additionalProperties": true,
+        "properties": {
+          "bytes": {
+            "title": "Bytes",
+            "type": "integer"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/TrashEntryWire"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "retention_days": {
+            "title": "Retention Days",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "entries",
+          "total",
+          "bytes",
+          "retention_days"
+        ],
+        "title": "TrashListResponse",
+        "type": "object"
+      },
+      "TrashPurgeResponse": {
+        "additionalProperties": true,
+        "properties": {
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "purged": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Purged",
+            "type": "array"
+          }
+        },
+        "required": [
+          "purged",
+          "missing"
+        ],
+        "title": "TrashPurgeResponse",
+        "type": "object"
+      },
+      "TrashRestoreResponse": {
+        "additionalProperties": true,
+        "properties": {
+          "conflicts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Conflicts",
+            "type": "array"
+          },
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "restored": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Restored",
+            "type": "array"
+          }
+        },
+        "required": [
+          "restored",
+          "missing",
+          "conflicts"
+        ],
+        "title": "TrashRestoreResponse",
+        "type": "object"
+      },
       "WorkflowReferencesFromImagesRequest": {
         "additionalProperties": true,
         "properties": {
@@ -2274,6 +2580,110 @@
         "summary": "Service readiness health check",
         "tags": [
           "service"
+        ]
+      }
+    },
+    "/v1/access-tokens": {
+      "get": {
+        "operationId": "get_v1_access_tokens",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessTokensListResponse"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error response"
+          }
+        },
+        "summary": "List personal access tokens",
+        "tags": [
+          "access-tokens"
+        ]
+      },
+      "post": {
+        "operationId": "post_v1_access_tokens",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccessTokenCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessTokenCreateResponse"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error response"
+          }
+        },
+        "summary": "Create a personal access token; its secret is returned only once",
+        "tags": [
+          "access-tokens"
+        ]
+      }
+    },
+    "/v1/access-tokens/{token_id}": {
+      "delete": {
+        "operationId": "delete_v1_access_tokens_token_id",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error response"
+          }
+        },
+        "summary": "Revoke a personal access token",
+        "tags": [
+          "access-tokens"
         ]
       }
     },
@@ -3637,7 +4047,7 @@
             "description": "Error response"
           }
         },
-        "summary": "Delete multiple catalog images",
+        "summary": "Move multiple catalog images to the trash",
         "tags": [
           "images"
         ]
@@ -3766,7 +4176,7 @@
             "description": "Error response"
           }
         },
-        "summary": "Delete a single catalog image",
+        "summary": "Move a catalog image to the trash",
         "tags": [
           "images"
         ]
@@ -5025,6 +5435,192 @@
         "summary": "Runtime worker status and storage capacity",
         "tags": [
           "service"
+        ]
+      }
+    },
+    "/v1/trash": {
+      "get": {
+        "operationId": "get_v1_trash",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrashListResponse"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error response"
+          }
+        },
+        "summary": "List deleted images kept in the trash",
+        "tags": [
+          "trash"
+        ]
+      }
+    },
+    "/v1/trash/empty": {
+      "post": {
+        "operationId": "post_v1_trash_empty",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error response"
+          }
+        },
+        "summary": "Delete every trashed image permanently",
+        "tags": [
+          "trash"
+        ]
+      }
+    },
+    "/v1/trash/purge": {
+      "post": {
+        "operationId": "post_v1_trash_purge",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrashEntryIdsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrashPurgeResponse"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error response"
+          }
+        },
+        "summary": "Delete trashed images permanently",
+        "tags": [
+          "trash"
+        ]
+      }
+    },
+    "/v1/trash/restore": {
+      "post": {
+        "operationId": "post_v1_trash_restore",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrashEntryIdsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrashRestoreResponse"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error response"
+          }
+        },
+        "summary": "Restore trashed images to the gallery",
+        "tags": [
+          "trash"
+        ]
+      }
+    },
+    "/v1/trash/{entry_id}/thumbnail": {
+      "get": {
+        "operationId": "get_v1_trash_entry_id_thumbnail",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "entry_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/webp": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error response"
+          }
+        },
+        "summary": "Stream a WebP preview of a trashed image",
+        "tags": [
+          "trash"
         ]
       }
     },

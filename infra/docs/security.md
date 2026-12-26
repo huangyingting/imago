@@ -51,6 +51,13 @@ only loopback addresses. Any public access must pass through an
 operator-supplied Caddy policy. Do not bind Imago to all interfaces or add an
 NSG rule for its ports as a shortcut.
 
+Imago verifies one credential itself: personal access tokens
+(`Authorization: Bearer imago_pat_…`, stored as SHA-256 hashes in
+`state-dir/access-tokens.json`). A proxy may therefore let `/v1/*` requests
+carrying such a token past its own sign-in; any request in which the prefix
+appears must hold exactly one live token. A read-only token may only read, and
+tokens are managed only from requests without one.
+
 ### SSH source policy
 
 The generic deployment requires an explicit IPv4 CIDR. Prefer the operator's
@@ -213,6 +220,8 @@ Before production deployment:
 - [ ] Port 22 and the Imago ports remain closed at subnet and NIC scopes.
 - [ ] Caddyfile has reviewed TLS/auth/proxy policy before service start.
 - [ ] `caddy.env` and other secret files have restrictive ownership/mode.
+- [ ] Only `/v1/*` requests carrying an `imago_pat_` bearer token skip Caddy's
+      sign-in; Imago verifies those tokens itself.
 - [ ] MCP API keys terminate at Caddy, are stripped before loopback proxying,
       and have tested revocation/rotation procedures.
 - [ ] New models have source/license/supply-chain review.

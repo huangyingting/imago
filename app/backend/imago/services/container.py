@@ -10,6 +10,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from ..access_tokens import AccessTokenStore
 from ..comparison_runs import ComparisonStore
 from ..deployment import DEPLOYMENT_JOURNAL_ENV, DEPLOYMENT_MARKER_ENV
 from ..edit_sessions import EditSessionStore
@@ -67,6 +68,7 @@ class ControlPlane:
         self.favorites = favorites or FavoriteStore(
             catalog.thumbnail_root.parent
         )
+        self.access_tokens = AccessTokenStore(catalog.thumbnail_root.parent)
         self.image_describer = image_describer
         self.submitted_jobs = submitted_jobs
         self.job_config = job_config
@@ -148,6 +150,13 @@ class ControlPlane:
             max_subscribers=max_event_streams,
             initial_sequence=time.time_ns() // 1_000,
         )
+        try:
+            purged = self.catalog.trash.purge_expired()
+        except OSError as exc:
+            logger.warning("could not purge expired trash entries: %s", exc)
+        else:
+            if purged:
+                logger.info("purged %d expired trash entries", purged)
 
     def _run_store(
         self,

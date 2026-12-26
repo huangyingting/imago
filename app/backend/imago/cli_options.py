@@ -691,6 +691,34 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="NAME",
         help="atomically apply the latest profile revision to --config and exit",
     )
+    action.add_argument(
+        "--create-access-token",
+        metavar="NAME",
+        help="create a personal access token for scripts, print its secret once and exit",
+    )
+    action.add_argument(
+        "--list-access-tokens",
+        action="store_true",
+        help="list personal access tokens (never their secrets) and exit",
+    )
+    action.add_argument(
+        "--revoke-access-token",
+        metavar="ID",
+        help="revoke a personal access token and exit",
+    )
+    p.add_argument(
+        "--access-token-scope",
+        choices=("read", "write"),
+        default="write",
+        help="scope of the token --create-access-token creates (default: write)",
+    )
+    p.add_argument(
+        "--access-token-days",
+        type=int,
+        default=90,
+        metavar="DAYS",
+        help="lifetime of the token --create-access-token creates; 0 never expires (default: 90)",
+    )
     p.add_argument(
         "--negative-prompt",
         default=argparse.SUPPRESS,

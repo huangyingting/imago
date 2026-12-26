@@ -508,3 +508,110 @@
   }
 }
 
+
+/* Access tokens dialog. */
+.access-tokens-modal {
+  width: min(640px, 100%);
+}
+
+.access-tokens {
+  display: grid;
+  gap: 14px;
+  padding: 14px 16px 16px;
+}
+
+.access-tokens__form {
+  display: grid;
+  gap: 8px;
+}
+
+.access-tokens__form label {
+  color: var(--muted);
+  font-size: var(--step-0);
+  font-weight: var(--weight-semibold);
+}
+
+.access-tokens__form input {
+  width: 100%;
+}
+
+.access-tokens__options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.access-tokens__created {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-sm);
+}
+
+.access-tokens__created p,
+.access-tokens__created small {
+  margin: 0;
+}
+
+.access-tokens__created small {
+  color: var(--muted);
+}
+
+.access-tokens__secret {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.access-tokens__secret code {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.access-tokens__status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--muted);
+}
+
+.access-tokens__list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.access-tokens__item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+
+.access-tokens__item-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.access-tokens__item-text span {
+  color: var(--muted);
+  font-size: var(--step-0);
+}
+
+.access-tokens__confirm {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}

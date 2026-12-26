@@ -5,6 +5,30 @@ export const OPENAPI_VERSION = "3.1.0" as const;
 
 export interface components {
   schemas: {
+    AccessTokenCreateRequest: {
+      expires_in_days: number | null;
+      name: string;
+      scope: "read" | "write";
+      [key: string]: unknown;
+    };
+    AccessTokenCreateResponse: {
+      secret: string;
+      token: components["schemas"]["AccessTokenWire"];
+      [key: string]: unknown;
+    };
+    AccessTokenWire: {
+      created_at: string;
+      expires_at: string | null;
+      id: string;
+      last_used_at: string | null;
+      name: string;
+      scope: "read" | "write";
+      [key: string]: unknown;
+    };
+    AccessTokensListResponse: {
+      tokens: components["schemas"]["AccessTokenWire"][];
+      [key: string]: unknown;
+    };
     ApiErrorDetail: {
       code: string;
       message: string;
@@ -377,6 +401,44 @@ export interface components {
       jobs: components["schemas"]["JobRecordWire"][];
       [key: string]: unknown;
     };
+    TrashEntryIdsRequest: {
+      ids: string[];
+      [key: string]: unknown;
+    };
+    TrashEntryUrls: {
+      thumbnail: string;
+      [key: string]: unknown;
+    };
+    TrashEntryWire: {
+      deleted_at: string;
+      expires_at: string;
+      favorite: boolean;
+      id: string;
+      image_id: string;
+      origin: "source" | "job" | "idle";
+      path: string;
+      size: number;
+      urls: components["schemas"]["TrashEntryUrls"];
+      [key: string]: unknown;
+    };
+    TrashListResponse: {
+      bytes: number;
+      entries: components["schemas"]["TrashEntryWire"][];
+      retention_days: number;
+      total: number;
+      [key: string]: unknown;
+    };
+    TrashPurgeResponse: {
+      missing: string[];
+      purged: string[];
+      [key: string]: unknown;
+    };
+    TrashRestoreResponse: {
+      conflicts: string[];
+      missing: string[];
+      restored: string[];
+      [key: string]: unknown;
+    };
     WorkflowReferencesFromImagesRequest: {
       image_ids: string[];
       kind?: "source" | "identity" | "mask";
@@ -466,6 +528,61 @@ export interface paths {
             "application/json": components["schemas"]["HealthResponse"];
           };
         };
+        default: {
+          content: {
+            "application/json": components["schemas"]["ApiErrorEnvelope"];
+          };
+        };
+      };
+    };
+  };
+  "/v1/access-tokens": {
+    get: {
+      operationId: "get_v1_access_tokens";
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["AccessTokensListResponse"];
+          };
+        };
+        default: {
+          content: {
+            "application/json": components["schemas"]["ApiErrorEnvelope"];
+          };
+        };
+      };
+    };
+    post: {
+      operationId: "post_v1_access_tokens";
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["AccessTokenCreateRequest"];
+        };
+      };
+      responses: {
+        "201": {
+          content: {
+            "application/json": components["schemas"]["AccessTokenCreateResponse"];
+          };
+        };
+        default: {
+          content: {
+            "application/json": components["schemas"]["ApiErrorEnvelope"];
+          };
+        };
+      };
+    };
+  };
+  "/v1/access-tokens/{token_id}": {
+    delete: {
+      operationId: "delete_v1_access_tokens_token_id";
+      parameters: {
+        path: {
+          token_id: string;
+        };
+      };
+      responses: {
+        "204": { content?: never };
         default: {
           content: {
             "application/json": components["schemas"]["ApiErrorEnvelope"];
@@ -1884,6 +2001,106 @@ export interface paths {
       };
     };
   };
+  "/v1/trash": {
+    get: {
+      operationId: "get_v1_trash";
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["TrashListResponse"];
+          };
+        };
+        default: {
+          content: {
+            "application/json": components["schemas"]["ApiErrorEnvelope"];
+          };
+        };
+      };
+    };
+  };
+  "/v1/trash/empty": {
+    post: {
+      operationId: "post_v1_trash_empty";
+      responses: {
+        "200": {
+          content: {
+            "application/json": Record<string, unknown>;
+          };
+        };
+        default: {
+          content: {
+            "application/json": components["schemas"]["ApiErrorEnvelope"];
+          };
+        };
+      };
+    };
+  };
+  "/v1/trash/purge": {
+    post: {
+      operationId: "post_v1_trash_purge";
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["TrashEntryIdsRequest"];
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["TrashPurgeResponse"];
+          };
+        };
+        default: {
+          content: {
+            "application/json": components["schemas"]["ApiErrorEnvelope"];
+          };
+        };
+      };
+    };
+  };
+  "/v1/trash/restore": {
+    post: {
+      operationId: "post_v1_trash_restore";
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["TrashEntryIdsRequest"];
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["TrashRestoreResponse"];
+          };
+        };
+        default: {
+          content: {
+            "application/json": components["schemas"]["ApiErrorEnvelope"];
+          };
+        };
+      };
+    };
+  };
+  "/v1/trash/{entry_id}/thumbnail": {
+    get: {
+      operationId: "get_v1_trash_entry_id_thumbnail";
+      parameters: {
+        path: {
+          entry_id: string;
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "image/webp": string;
+          };
+        };
+        default: {
+          content: {
+            "application/json": components["schemas"]["ApiErrorEnvelope"];
+          };
+        };
+      };
+    };
+  };
   "/v1/workflow-references/from-images": {
     post: {
       operationId: "post_v1_workflow_references_from_images";
@@ -2299,6 +2516,7 @@ export interface paths {
 export type ApiSchema<K extends keyof components["schemas"]> = components["schemas"][K];
 export type ApiPath = keyof paths;
 export type ApiOperationId =
+  | "delete_v1_access_tokens_token_id"
   | "delete_v1_comparisons_run_id"
   | "delete_v1_edit_sessions_session_id"
   | "delete_v1_edit_sessions_session_id_turns_turn_id"
@@ -2311,6 +2529,7 @@ export type ApiOperationId =
   | "delete_v1_workflow_templates_template_id"
   | "delete_v1_workflow_templates_template_id_preview"
   | "get_health"
+  | "get_v1_access_tokens"
   | "get_v1_capabilities"
   | "get_v1_comparisons"
   | "get_v1_comparisons_options"
@@ -2339,11 +2558,14 @@ export type ApiOperationId =
   | "get_v1_regions_capabilities"
   | "get_v1_regions_previews_preview_id"
   | "get_v1_status"
+  | "get_v1_trash"
+  | "get_v1_trash_entry_id_thumbnail"
   | "get_v1_workflow_runs"
   | "get_v1_workflow_runs_run_id"
   | "get_v1_workflow_templates"
   | "get_v1_workflow_templates_template_id_previews_filename"
   | "patch_v1_edit_sessions_session_id"
+  | "post_v1_access_tokens"
   | "post_v1_comparisons"
   | "post_v1_comparisons_preview"
   | "post_v1_edit_references"
@@ -2368,6 +2590,9 @@ export type ApiOperationId =
   | "post_v1_regions_segment"
   | "post_v1_source_pause"
   | "post_v1_source_resume"
+  | "post_v1_trash_empty"
+  | "post_v1_trash_purge"
+  | "post_v1_trash_restore"
   | "post_v1_workflow_references_from_images"
   | "post_v1_workflow_runs"
   | "post_v1_workflow_runs_preview"

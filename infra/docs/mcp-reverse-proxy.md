@@ -109,6 +109,21 @@ reverse_proxy 127.0.0.1:8787 {
 }
 ```
 
+Scripts call `/v1/*` with an Imago personal access token
+(`Authorization: Bearer imago_pat_…`, created in Studio or with
+`imago --create-access-token`). Imago verifies every request that carries one,
+so the site's sign-in policy only needs to skip those requests:
+
+```caddyfile
+@api {
+	path /v1/*
+	not header Authorization "Bearer imago_pat_*"
+}
+@page not path /v1/*
+authorize @api with api_policy
+authorize @page with browser_policy
+```
+
 ## Rotate or revoke
 
 Use a new 24-character ID for every rotation. Reusing an existing ID does not

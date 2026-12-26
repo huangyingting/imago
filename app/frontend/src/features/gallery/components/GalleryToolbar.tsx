@@ -3,6 +3,7 @@ import {
   Heart,
   RefreshCw,
   Search,
+  Trash2,
   X,
 } from "lucide-react";
 import type { RefObject } from "react";
@@ -44,6 +45,7 @@ export interface GalleryToolbarProps {
   onToggleSelectionMode: () => void;
   loading: boolean;
   onRefresh: () => void;
+  onOpenTrash: () => void;
 }
 
 export function GalleryToolbar({
@@ -70,6 +72,7 @@ export function GalleryToolbar({
   onToggleSelectionMode,
   loading,
   onRefresh,
+  onOpenTrash,
 }: GalleryToolbarProps) {
   const { locale, t } = useI18n();
 
@@ -196,6 +199,16 @@ export function GalleryToolbar({
               ref={selectionModeButtonRef}
             >
               <CheckSquare size={17} aria-hidden="true" />
+            </button>
+          </Tooltip>
+          <Tooltip label={t("Trash")} placement="bottom">
+            <button
+              type="button"
+              className="icon-button"
+              onClick={onOpenTrash}
+              aria-label={t("Open the trash")}
+            >
+              <Trash2 size={17} aria-hidden="true" />
             </button>
           </Tooltip>
           <Tooltip label={t("Refresh gallery")} placement="bottom">
