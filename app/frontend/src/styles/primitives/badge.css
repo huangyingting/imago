@@ -158,31 +158,18 @@
   animation: pulse 1.8s var(--ease) infinite;
 }
 
-/* Interactive trigger tags & chips */
+/* Interactive trigger tags & chips (extend .chip / .icon-button) */
 
 .prompt-trigger-tag,
 .prompt-trigger-chip {
+  white-space: normal;
   background: color-mix(in srgb, var(--amber-soft) 64%, var(--surface));
-  border: 1px solid color-mix(in srgb, var(--amber) 22%, var(--line));
-  transition:
-    color var(--dur-fast) var(--ease),
-    background-color var(--dur-fast) var(--ease),
-    border-color var(--dur-fast) var(--ease),
-    transform var(--dur-fast) var(--ease-spring);
-}
-
-.prompt-trigger-tag:active,
-.prompt-trigger-chip:active {
-  transition-duration: var(--dur-instant);
+  border-color: color-mix(in srgb, var(--amber) 22%, var(--line));
 }
 
 .prompt-trigger-remove,
 .prompt-trigger-restore {
   border: 1px dashed color-mix(in srgb, var(--amber) 30%, var(--line));
-  transition:
-    color var(--dur-fast) var(--ease),
-    border-color var(--dur-fast) var(--ease),
-    transform var(--dur-fast) var(--ease-spring);
 }
 
 .prompt-trigger-tag:hover,

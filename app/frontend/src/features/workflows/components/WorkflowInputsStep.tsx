@@ -13,7 +13,7 @@ import {
 import { ImageQualityNotice } from "../../../components/ImageQualityNotice";
 import { Select } from "../../../components/Select";
 import { Tooltip } from "../../../components/Tooltip";
-import { Badge, Button, Chip, Dropzone, Field, Notice } from "../../../components/ui";
+import { Badge, Button, Chip, Disclosure, Dropzone, Field, FileButton, IconButton, Notice } from "../../../components/ui";
 import type { WorkflowTemplate } from "../../../types/api";
 import {
   referenceThumbnailUrl,
@@ -133,14 +133,16 @@ export function InputsStep({ wizard, template: selectedTemplate }: { wizard: Wor
                       <span className="media-pill left-1 top-1 absolute py-px px-[5px] rounded-xs border-0 font-mono">
                         {index + 1}
                       </span>
-                      <button
-                        type="button"
-                        className="media-btn media-btn--sm border-0 right-1 top-1 absolute"
-                        aria-label={t("Remove photo")}
+                      <IconButton
+                        variant="media"
+                        size="sm"
+                        tooltip={false}
+                        className="border-0 right-1 top-1 absolute"
+                        label={t("Remove photo")}
                         onClick={() => handleRemoveRef(slot.key, index)}
                       >
                         <X size={12} aria-hidden="true" />
-                      </button>
+                      </IconButton>
                     </div>
                   ))}
                 </div>
@@ -172,21 +174,17 @@ export function InputsStep({ wizard, template: selectedTemplate }: { wizard: Wor
                   }
                 }}
               >
-                <label className="inline-flex items-center gap-2 text-sm text-ink cursor-pointer flex-1">
-                  <input
-                    type="file"
-                    className="hidden"
-                    accept="image/*"
-                    multiple={slot.multiple}
-                    disabled={isUploading}
-                    onChange={(event) => {
-                      if (event.target.files?.length) {
-                        void handleUploadFiles(slot, event.target.files);
-                        event.target.value = "";
-                      }
-                    }}
-                  />
-                  <Upload size={16} aria-hidden="true" />
+                <FileButton
+                  variant="inline"
+                  className="flex-1"
+                  accept="image/*"
+                  multiple={slot.multiple}
+                  disabled={isUploading}
+                  icon={<Upload size={16} aria-hidden="true" />}
+                  onFiles={(files) => {
+                    void handleUploadFiles(slot, files);
+                  }}
+                >
                   <span>
                     {isUploading
                       ? t("Uploading…")
@@ -196,7 +194,7 @@ export function InputsStep({ wizard, template: selectedTemplate }: { wizard: Wor
                           ? t("Replace photo")
                           : t("Drop a photo here or click to upload")}
                   </span>
-                </label>
+                </FileButton>
                 <div className="surface-row surface-row--wrap surface-row--tight workflow-dropzone__buttons">
                   <Button
                     variant="secondary"
@@ -239,7 +237,7 @@ export function InputsStep({ wizard, template: selectedTemplate }: { wizard: Wor
                     <Tooltip key={ref.id} label={ref.id} placement="top">
                       <button
                         type="button"
-                        className="workflow-recent-picker__item p-0 border border-line rounded-xs overflow-hidden aspect-square bg-surface-2 cursor-pointer"
+                        className="media-thumb-btn workflow-recent-picker__item rounded-xs aspect-square bg-surface-2"
                         onClick={() => handleAttachExisting(slot, ref.id)}
                       >
                         <img
@@ -346,22 +344,17 @@ export function InputsStep({ wizard, template: selectedTemplate }: { wizard: Wor
                 )}
               </p>
             </div>
-            <label className="button button--secondary button--small">
-              <FileText size={14} aria-hidden="true" />
+            <FileButton
+              variant="secondary"
+              size="small"
+              accept=".txt,.prompt,text/plain"
+              icon={<FileText size={14} aria-hidden="true" />}
+              onFiles={(files) => {
+                void handleImportPromptFile(files[0]);
+              }}
+            >
               <span>{t("Import .txt file")}</span>
-              <input
-                type="file"
-                className="hidden"
-                accept=".txt,.prompt,text/plain"
-                onChange={(event) => {
-                  const file = event.target.files?.[0];
-                  if (file) {
-                    void handleImportPromptFile(file);
-                    event.target.value = "";
-                  }
-                }}
-              />
-            </label>
+            </FileButton>
           </div>
 
           {(totalUploadedRefs > 0 ||
@@ -420,16 +413,16 @@ export function InputsStep({ wizard, template: selectedTemplate }: { wizard: Wor
       )}
 
       {selectedTemplate.execution_mode === "per_image" && (
-        <details
+        <Disclosure
+          as="details"
           className="surface-card gap-2.5 py-3 px-3.5"
-          open={
+          toggleClassName="text-sm font-medium text-ink-soft"
+          title={t("Advanced: customize batch edit prompt")}
+          defaultOpen={
             !selectedTemplate.default_prompt && !activeRefMode?.default_prompt
           }
+          contentClassName="flex flex-col gap-2 mt-2.5"
         >
-          <summary className="cursor-pointer text-sm font-medium text-ink-soft select-none">
-            <span>{t("Advanced: customize batch edit prompt")}</span>
-          </summary>
-          <div className="flex flex-col gap-2 mt-2.5">
             <p className="text-muted text-sm">
               {activeRefMode?.default_prompt
                 ? t(
@@ -446,8 +439,7 @@ export function InputsStep({ wizard, template: selectedTemplate }: { wizard: Wor
               onChange={(event) => setPerImagePrompt(event.target.value)}
               placeholder={t("Describe the edit to run on each photo…")}
             />
-          </div>
-        </details>
+        </Disclosure>
       )}
 
       {submitError && (

@@ -5,7 +5,7 @@ import { useDropZone } from "../../../hooks/useDropZone";
 import { ImageFileInput } from "../../../components/ImageFileInput";
 import { SegmentedControl } from "../../../components/SegmentedControl";
 import { Select } from "../../../components/Select";
-import { Button, Disclosure, Dropzone, IconButton, RangeField } from "../../../components/ui";
+import { Button, Disclosure, Dropzone, FileButton, IconButton, RangeField } from "../../../components/ui";
 import type {
   IdentityReference,
   StructureControlMode,
@@ -13,6 +13,7 @@ import type {
   VisualRelayPresetOption,
 } from "../../../types/api";
 import type { ComposerTranslate } from "../text";
+import { CanvasControl, CanvasReferenceCard } from "./CanvasParts";
 
 export type GuidanceCanvasMode = "style" | "depth" | "relay";
 
@@ -197,40 +198,40 @@ export function GuidanceCanvas({
           {styleReferences.length > 0 ? (
             <div className="flex gap-2.5 overflow-x-auto pb-0.5">
               {styleReferences.map((ref, index) => (
-                <div className="surface-card workflow-canvas__card p-1.5 rounded-xs" key={`${ref.id}-${index}`}>
-                  <img
-                    className="media-cover h-[84px] rounded-xs"
-                    src={ref.thumbnail_url ?? ref.url}
-                    onLoad={() => onStylePreviewAvailability?.(ref.id, true)}
-                    onError={(event) => {
-                      if (
-                        ref.thumbnail_url &&
-                        event.currentTarget.dataset.fallback !== "source"
-                      ) {
-                        event.currentTarget.dataset.fallback = "source";
-                        event.currentTarget.src = ref.url;
-                        return;
-                      }
-                      onStylePreviewAvailability?.(ref.id, false);
-                    }}
-                    alt={c("Style reference {number} preview", { number: index + 1 })}
-                  />
-                  <div className="flex items-center justify-between gap-1 text-2xs">
-                    <strong>
-                      {unavailableStyleReferenceIds?.has(ref.id)
-                        ? c("Reference unavailable · replace or remove")
-                        : ref.width && ref.height
-                          ? `${ref.width} × ${ref.height}`
-                          : c("Reference {number}", { number: index + 1 })}
-                    </strong>
-                    <div className="inline-flex items-center gap-1">
-                      <label className="button button--compact workflow-canvas__action-chip h-[var(--compact-control-height,_28px)]">
+                <CanvasReferenceCard
+                  key={`${ref.id}-${index}`}
+                  src={ref.thumbnail_url ?? ref.url}
+                  onLoad={() => onStylePreviewAvailability?.(ref.id, true)}
+                  onError={(event) => {
+                    if (
+                      ref.thumbnail_url &&
+                      event.currentTarget.dataset.fallback !== "source"
+                    ) {
+                      event.currentTarget.dataset.fallback = "source";
+                      event.currentTarget.src = ref.url;
+                      return;
+                    }
+                    onStylePreviewAvailability?.(ref.id, false);
+                  }}
+                  alt={c("Style reference {number} preview", { number: index + 1 })}
+                  caption={
+                    unavailableStyleReferenceIds?.has(ref.id)
+                      ? c("Reference unavailable · replace or remove")
+                      : ref.width && ref.height
+                        ? `${ref.width} × ${ref.height}`
+                        : c("Reference {number}", { number: index + 1 })
+                  }
+                  actions={
+                    <>
+                      <FileButton
+                        variant="secondary"
+                        size="compact"
+                        className="workflow-canvas__action-chip h-[var(--compact-control-height,_28px)]"
+                        disabled={styleUploadBusy}
+                        onFiles={(files) => onAddStyleReference(files[0], index)}
+                      >
                         <span>{c("Replace")}</span>
-                        <ImageFileInput
-                          disabled={styleUploadBusy}
-                          onFiles={(files) => onAddStyleReference(files[0], index)}
-                        />
-                      </label>
+                      </FileButton>
                       <IconButton
                         disabled={styleUploadBusy}
                         label={c("Remove style reference {number}", { number: index + 1 })}
@@ -239,9 +240,9 @@ export function GuidanceCanvas({
                       >
                         <X size={13} aria-hidden="true" />
                       </IconButton>
-                    </div>
-                  </div>
-                </div>
+                    </>
+                  }
+                />
               ))}
               {styleReferences.length < maxStyleReferences && (
                 <label className="surface-card workflow-canvas__card p-1.5 rounded-xs workflow-canvas__card--add flex-col items-center justify-center min-h-[118px] border-dashed text-muted text-2xs text-center cursor-pointer hover:border-accent hover:bg-accent-soft hover:text-accent-ink">
@@ -305,26 +306,25 @@ export function GuidanceCanvas({
           )}
           {depthReference ? (
             <div className="flex gap-2.5 overflow-x-auto pb-0.5">
-              <div className="surface-card workflow-canvas__card p-1.5 rounded-xs">
-                <img
-                  className="media-cover h-[84px] rounded-xs"
-                  src={depthReference.thumbnail_url ?? depthReference.url}
-                  alt={c("Structure reference preview")}
-                />
-                <div className="flex items-center justify-between gap-1 text-2xs">
-                  <strong>
-                    {depthReference.width && depthReference.height
-                      ? `${depthReference.width} × ${depthReference.height}`
-                      : c("Depth")}
-                  </strong>
-                  <div className="inline-flex items-center gap-1">
-                    <label className="button button--compact workflow-canvas__action-chip h-[var(--compact-control-height,_28px)]">
+              <CanvasReferenceCard
+                src={depthReference.thumbnail_url ?? depthReference.url}
+                alt={c("Structure reference preview")}
+                caption={
+                  depthReference.width && depthReference.height
+                    ? `${depthReference.width} × ${depthReference.height}`
+                    : c("Depth")
+                }
+                actions={
+                  <>
+                    <FileButton
+                      variant="secondary"
+                      size="compact"
+                      className="workflow-canvas__action-chip h-[var(--compact-control-height,_28px)]"
+                      disabled={depthUploadBusy}
+                      onFiles={(files) => onUploadDepthReference(files[0])}
+                    >
                       <span>{c("Replace")}</span>
-                      <ImageFileInput
-                        disabled={depthUploadBusy}
-                        onFiles={(files) => onUploadDepthReference(files[0])}
-                      />
-                    </label>
+                    </FileButton>
                     <IconButton
                       disabled={depthUploadBusy}
                       label={c("Remove structure reference")}
@@ -333,9 +333,9 @@ export function GuidanceCanvas({
                     >
                       <X size={13} aria-hidden="true" />
                     </IconButton>
-                  </div>
-                </div>
-              </div>
+                  </>
+                }
+              />
             </div>
           ) : (
             <Dropzone as="label" compact className="workflow-canvas__dropzone">
@@ -359,8 +359,7 @@ export function GuidanceCanvas({
           )}
           <div className="workflow-canvas__controls flex flex-wrap items-center gap-y-2 gap-x-4">
             {depthModes.length > 0 && (
-              <div className="workflow-canvas__control inline-flex items-center gap-2">
-                <label className="text-ink-soft font-medium whitespace-nowrap" htmlFor="structure-control-mode">{c("Mode")}</label>
+              <CanvasControl htmlFor="structure-control-mode" label={c("Mode")}>
                 <Select
                   id="structure-control-mode"
                   compact
@@ -372,10 +371,9 @@ export function GuidanceCanvas({
                     hint: item.description,
                   }))}
                 />
-              </div>
+              </CanvasControl>
             )}
-            <div className="workflow-canvas__control inline-flex items-center gap-2">
-              <label className="text-ink-soft font-medium whitespace-nowrap" htmlFor="structure-control-strength">{c("Strength")}</label>
+            <CanvasControl htmlFor="structure-control-strength" label={c("Strength")}>
               <RangeField
                 id="structure-control-strength"
                 bare
@@ -390,7 +388,7 @@ export function GuidanceCanvas({
                 onChange={() => {}}
                 onChangeRaw={onDepthStrengthChange}
               />
-            </div>
+            </CanvasControl>
           </div>
           {depthStrengthError && (
             <p className="field__error" role="alert">
@@ -404,8 +402,7 @@ export function GuidanceCanvas({
         <>
           <div className="workflow-canvas__controls flex flex-wrap items-center gap-y-2 gap-x-4 workflow-canvas__controls--flush">
             {relayModes.length > 0 && (
-              <div className="workflow-canvas__control inline-flex items-center gap-2">
-                <label className="text-ink-soft font-medium whitespace-nowrap" htmlFor="visual-relay-mode">{c("Mode")}</label>
+              <CanvasControl htmlFor="visual-relay-mode" label={c("Mode")}>
                 <Select
                   id="visual-relay-mode"
                   compact
@@ -417,11 +414,10 @@ export function GuidanceCanvas({
                     hint: item.description,
                   }))}
                 />
-              </div>
+              </CanvasControl>
             )}
             {sourcePresets.length > 0 && (
-              <div className="workflow-canvas__control inline-flex items-center gap-2">
-                <label className="text-ink-soft font-medium whitespace-nowrap" htmlFor="visual-relay-source-preset">{c("Source style")}</label>
+              <CanvasControl htmlFor="visual-relay-source-preset" label={c("Source style")}>
                 <Select
                   id="visual-relay-source-preset"
                   compact
@@ -436,11 +432,10 @@ export function GuidanceCanvas({
                     { value: "custom", label: c("Custom") },
                   ]}
                 />
-              </div>
+              </CanvasControl>
             )}
             {targetPresets.length > 0 && (
-              <div className="workflow-canvas__control inline-flex items-center gap-2">
-                <label className="text-ink-soft font-medium whitespace-nowrap" htmlFor="visual-relay-target-preset">{c("Target style")}</label>
+              <CanvasControl htmlFor="visual-relay-target-preset" label={c("Target style")}>
                 <Select
                   id="visual-relay-target-preset"
                   compact
@@ -455,7 +450,7 @@ export function GuidanceCanvas({
                     { value: "custom", label: c("Custom") },
                   ]}
                 />
-              </div>
+              </CanvasControl>
             )}
           </div>
           <Disclosure

@@ -10,7 +10,6 @@ import type {
   PointerEvent as ReactPointerEvent,
 } from "react";
 import { createPortal } from "react-dom";
-import { Tooltip } from "../../../components/Tooltip";
 import { Button, Chip, IconButton, ZoomHud } from "../../../components/ui";
 import { useDialogFocus, useScrollLock } from "../../../hooks/useOverlay";
 import { useSwipe } from "../../../hooks/useSwipe";
@@ -564,23 +563,23 @@ export function FullscreenResult({
                 </p>
               </section>
             )}
-            <Tooltip label={promptToggleLabel} placement="left">
-              <button
-                type="button"
-                className="media-btn comparison-image-viewer__prompt-toggle"
-                aria-label={promptToggleLabel}
-                aria-expanded={promptOpen}
-                aria-pressed={promptOpen}
-                aria-controls="comparison-image-prompt-overlay"
-                onClick={() => setPromptOpen((current) => !current)}
-                style={{
-                  gridColumn: selectedPlacement?.column,
-                  gridRow: selectedPlacement?.row,
-                }}
-              >
-                <Info size={18} strokeWidth={2.2} aria-hidden="true" />
-              </button>
-            </Tooltip>
+            <IconButton
+              variant="media"
+              tooltip={promptToggleLabel}
+              tooltipPlacement="left"
+              className="comparison-image-viewer__prompt-toggle"
+              label={promptToggleLabel}
+              aria-expanded={promptOpen}
+              aria-pressed={promptOpen}
+              aria-controls="comparison-image-prompt-overlay"
+              onClick={() => setPromptOpen((current) => !current)}
+              style={{
+                gridColumn: selectedPlacement?.column,
+                gridRow: selectedPlacement?.row,
+              }}
+            >
+              <Info size={18} strokeWidth={2.2} aria-hidden="true" />
+            </IconButton>
           </div>
           <aside className="comparison-image-viewer__info">
             <header className="comparison-image-viewer__controls">

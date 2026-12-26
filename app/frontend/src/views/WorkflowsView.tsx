@@ -1,6 +1,7 @@
 import { Layers, Wand2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
+import { SegmentedControl } from "../components/SegmentedControl";
 import { Badge, EmptyState, HelpTip, Notice } from "../components/ui";
 import { TemplateEditorModal } from "../features/workflows/components/TemplateEditorModal";
 import { WorkflowRunMonitor } from "../features/workflows/components/WorkflowRunMonitor";
@@ -492,41 +493,43 @@ export function WorkflowsView({
     <div className="w-full my-0 mx-auto pt-0 px-0 pb-5 flex flex-col gap-2.5">
       <h1 className="sr-only">{t("Workflows")}</h1>
       <header className="surface-row surface-row--between surface-row--wrap gap-2.5">
-          <div
-            className="segmented inline-flex gap-1"
-            role="tablist"
-            aria-label={t("Workflows workspace")}
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === "wizard"}
-              className={`segmented__option inline-flex items-center gap-[7px] ${tab === "wizard" ? "is-active" : ""}`}
-              onClick={() => setTab("wizard")}
-            >
-              <Wand2 size={15} aria-hidden="true" />
-              <span>{t("Templates wizard")}</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === "runs"}
-              className={`segmented__option inline-flex items-center gap-[7px] ${tab === "runs" ? "is-active" : ""}`}
-              onClick={() => setTab("runs")}
-            >
-              <Layers size={15} aria-hidden="true" />
-              <span>{t("Batch runs")}</span>
-              {runs.length > 0 && (
-                <Badge
-                  tone={activeRunCount > 0 ? "accent" : "neutral"}
-                  mono
-                  className={`min-h-0 py-px px-[7px] border-transparent ${activeRunCount > 0 ? "is-live" : ""}`.trim()}
-                >
-                  {activeRunCount > 0 ? activeRunCount : runs.length}
-                </Badge>
-              )}
-            </button>
-          </div>
+          <SegmentedControl
+            mode="tabs"
+            className="inline-flex gap-1"
+            optionClassName="inline-flex items-center gap-[7px]"
+            ariaLabel={t("Workflows workspace")}
+            value={tab}
+            onChange={setTab}
+            options={[
+              {
+                id: "wizard",
+                label: (
+                  <>
+                    <Wand2 size={15} aria-hidden="true" />
+                    <span>{t("Templates wizard")}</span>
+                  </>
+                ),
+              },
+              {
+                id: "runs",
+                label: (
+                  <>
+                    <Layers size={15} aria-hidden="true" />
+                    <span>{t("Batch runs")}</span>
+                    {runs.length > 0 && (
+                      <Badge
+                        tone={activeRunCount > 0 ? "accent" : "neutral"}
+                        mono
+                        className={`min-h-0 py-px px-[7px] border-transparent ${activeRunCount > 0 ? "is-live" : ""}`.trim()}
+                      >
+                        {activeRunCount > 0 ? activeRunCount : runs.length}
+                      </Badge>
+                    )}
+                  </>
+                ),
+              },
+            ]}
+          />
           <HelpTip
             label={t(
               "Guided photo editing templates and batch runs that reuse reference photos across multiple shots.",

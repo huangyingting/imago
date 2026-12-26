@@ -2,7 +2,13 @@ import type { ButtonHTMLAttributes, ReactNode, Ref } from "react";
 
 import { Tooltip } from "../Tooltip";
 
-export type IconButtonVariant = "default" | "quiet" | "soft" | "danger";
+export type IconButtonVariant =
+  | "default"
+  | "quiet"
+  | "soft"
+  | "danger"
+  | "media"
+  | "rail";
 export type IconButtonSize = "default" | "sm" | "xs";
 export type TooltipPlacement = "top" | "bottom" | "left" | "right";
 
@@ -39,15 +45,31 @@ export function IconButton({
   ref,
   ...rest
 }: IconButtonProps) {
-  const classes = [
-    "icon-button",
-    variant !== "default" ? `icon-button--${variant}` : "",
-    danger && variant !== "danger" ? "icon-button--danger" : "",
-    size !== "default" ? `icon-button--${size}` : "",
-    round ? "icon-button--round" : "",
-    active ? "is-active" : "",
-    className,
-  ]
+  const classes = (
+    variant === "media"
+      ? [
+          "media-btn",
+          size === "sm" || size === "xs" ? "media-btn--sm" : "media-btn--md",
+          active ? "is-active" : "",
+          className,
+        ]
+      : variant === "rail"
+        ? [
+            "image-detail__rail-btn",
+            danger ? "image-detail__rail-btn--danger" : "",
+            active ? "is-active" : "",
+            className,
+          ]
+        : [
+            "icon-button",
+            variant !== "default" ? `icon-button--${variant}` : "",
+            danger && variant !== "danger" ? "icon-button--danger" : "",
+            size !== "default" ? `icon-button--${size}` : "",
+            round ? "icon-button--round" : "",
+            active ? "is-active" : "",
+            className,
+          ]
+  )
     .filter(Boolean)
     .join(" ");
 

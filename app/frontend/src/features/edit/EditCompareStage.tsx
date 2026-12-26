@@ -20,7 +20,7 @@ import type {
 import { ImageQualityNotice } from "../../components/ImageQualityNotice";
 import { Select, type SelectOption } from "../../components/Select";
 import { Tooltip } from "../../components/Tooltip";
-import { Badge, Button, IconButton, PopoverMenu, ZoomHud } from "../../components/ui";
+import { BeforeAfterStage, Button, IconButton, PopoverMenu, ZoomHud } from "../../components/ui";
 import { useZoomPan, type ZoomPoint } from "../../hooks/useZoomPan";
 import { serviceLabel, useI18n } from "../../i18n";
 import type {
@@ -667,61 +667,34 @@ export function EditCompareStage({
             </div>
           </div>
         ) : compareMode && canCompare ? (
-          <div className="relative inline-grid place-items-center max-w-full max-h-full touch-none overflow-hidden cursor-ew-resize data-[zoomed=true]:cursor-grab max-desktop:max-h-[56vh]" data-zoomed={isZoomed ? "true" : "false"}>
-            <div
-              className={`[grid-area:1/1] origin-center will-change-transform size-full flex items-center justify-center ${animatedZoom ? "transition-transform duration-med ease-out-expo" : ""}`.trim()}
-              style={transformStyle}
-            >
-              <img
-                className="[grid-area:1/1] block max-w-full max-h-full object-contain pointer-events-none max-desktop:max-h-[56vh]"
-                src={afterUrl}
-                alt={t("Edited result")}
-                draggable={false}
-              />
-            </div>
-            <div
-              className="[grid-area:1/1] size-full flex items-center justify-center pointer-events-none"
-              style={{ clipPath: `inset(0 ${100 - splitPercent}% 0 0)` }}
-            >
-              <div
-                className={`origin-center will-change-transform size-full flex items-center justify-center ${animatedZoom ? "transition-transform duration-med ease-out-expo" : ""}`.trim()}
-                style={transformStyle}
-              >
-                <img
-                  className="[grid-area:1/1] block max-w-full max-h-full object-contain pointer-events-none max-desktop:max-h-[56vh]"
-                  src={beforeUrl}
-                  alt={t("Before edit")}
-                  draggable={false}
-                />
-              </div>
-            </div>
-            <div
-              className="top-0 bottom-0 absolute w-0.5 -translate-x-px bg-media-ink shadow-media pointer-events-auto cursor-ew-resize z-3"
-              data-compare-handle="true"
-              style={{ left: `${splitPercent}%` }}
-            >
-              <span className="top-[50%] left-[50%] -translate-x-1/2 -translate-y-1/2 size-7 absolute rounded-full border-2 border-media-control bg-media-ink shadow-media cursor-ew-resize" data-compare-handle="true" />
-            </div>
-            <Badge tone="overlay" className="top-2.5 absolute pointer-events-none left-2.5">
-              {compareTarget === "parent" && parentTurn
+          <BeforeAfterStage
+            leftSrc={beforeUrl}
+            leftAlt={t("Before edit")}
+            leftLabel={
+              compareTarget === "parent" && parentTurn
                 ? t("Turn #{index}", { index: parentTurn.index })
-                : t("Original image")}
-            </Badge>
-            <Badge tone="overlay" className="top-2.5 absolute pointer-events-none right-2.5">
-              {promotedOutput
+                : t("Original image")
+            }
+            rightSrc={afterUrl}
+            rightAlt={t("Edited result")}
+            rightLabel={
+              promotedOutput
                 ? t("Turn #{index} · 4K", { index: selectedTurn?.index ?? 0 })
-                : t("Turn #{index}", { index: selectedTurn?.index ?? 0 })}
-            </Badge>
-            <input
-              type="range"
-              min={2}
-              max={98}
-              value={splitPercent}
-              aria-label={t("Before and after split position")}
-              className="absolute inset-x-3 bottom-2.5 top-auto w-[calc(100%_-_24px)] accent-accent-fill cursor-ew-resize"
-              onChange={(event) => setSplitPercent(Number(event.target.value))}
-            />
-          </div>
+                : t("Turn #{index}", { index: selectedTurn?.index ?? 0 })
+            }
+            split={splitPercent}
+            minSplit={2}
+            maxSplit={98}
+            onSplitChange={setSplitPercent}
+            handlePointerDrag={false}
+            transformStyle={transformStyle}
+            animatedTransform={animatedZoom}
+            isZoomed={isZoomed}
+            frameClassName="inline-grid place-items-center max-w-full max-h-full data-[zoomed=true]:cursor-grab max-desktop:max-h-[56vh]"
+            imgClassName="max-desktop:max-h-[56vh]"
+            rangeLabel={t("Before and after split position")}
+            rangePlacement="overlay"
+          />
         ) : (
           <div
             className={`origin-center will-change-transform size-full flex items-center justify-center ${animatedZoom ? "transition-transform duration-med ease-out-expo" : ""}`.trim()}
@@ -760,11 +733,9 @@ export function EditCompareStage({
           <button
             type="button"
             role="listitem"
-            className={`flex flex-none flex-col items-center gap-[3px] w-14 p-[3px] rounded-sm border-[1.5px] bg-surface text-ink cursor-pointer transition-[border-color,transform] duration-fast ease-standard ${
-              selectedTurnId === null
-                ? "is-selected border-accent-fill"
-                : "border-line hover:border-line-strong"
-            }`}
+            className={`media-thumb-btn flex flex-none flex-col items-center gap-[3px] w-14 p-[3px] border-[1.5px] bg-surface text-ink ${
+              selectedTurnId === null ? "is-selected" : ""
+            }`.trim()}
             onClick={() => onSelectTurn(null)}
           >
             <img className="size-11 flex items-center justify-center rounded-xs bg-control object-cover"
@@ -788,11 +759,9 @@ export function EditCompareStage({
               <button
                 type="button"
                 role="listitem"
-                className={`flex flex-none flex-col items-center gap-[3px] w-14 p-[3px] rounded-sm border-[1.5px] bg-surface text-ink cursor-pointer transition-[border-color,transform] duration-fast ease-standard ${
-                  active
-                    ? "is-selected border-accent-fill"
-                    : "border-line hover:border-line-strong"
-                } is-${turn.state}`}
+                className={`media-thumb-btn flex flex-none flex-col items-center gap-[3px] w-14 p-[3px] border-[1.5px] bg-surface text-ink ${
+                  active ? "is-selected" : ""
+                } is-${turn.state}`.trim()}
                 onClick={() => onSelectTurn(turn.id)}
               >
                 {thumbUrl ? (

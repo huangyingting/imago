@@ -3,7 +3,7 @@ import { Settings2 } from "lucide-react";
 import { SegmentedControl } from "../../../components/SegmentedControl";
 import { Select } from "../../../components/Select";
 import type { ComparisonOptions, ComparisonSamplingProfile, Sampler, Scheduler } from "../../../types/api";
-import { Field, HelpTip, Switch } from "../../../components/ui";
+import { Disclosure, Field, HelpTip, Switch } from "../../../components/ui";
 import type { ComparisonPlanner } from "../hooks/useComparisonPlanner";
 
 interface ComparisonAdvancedSettingsProps {
@@ -47,12 +47,14 @@ export function ComparisonAdvancedSettings({
       && candidate.size === size,
   );
   return (
-    <details className="comparison-advanced border-t border-t-line">
-      <summary className="flex items-center font-semibold text-ink-soft cursor-pointer list-none gap-[7px] pt-2 text-xs">
-        <Settings2 size={15} aria-hidden="true" />
-        {t("Evaluation settings")}
-      </summary>
-      <div className="grid gap-2 pt-2">
+    <Disclosure
+      as="details"
+      className="comparison-advanced border-t border-t-line"
+      toggleClassName="font-semibold text-ink-soft pt-2 text-xs"
+      icon={<Settings2 size={15} aria-hidden="true" />}
+      title={t("Evaluation settings")}
+      contentClassName="grid gap-2 pt-2"
+    >
         {kind === "suite" && (
           <Field
             id="comparison-sampling"
@@ -206,7 +208,6 @@ export function ComparisonAdvancedSettings({
             onChange={setSize}
           />
         </Field>
-      </div>
-    </details>
+    </Disclosure>
   );
 }

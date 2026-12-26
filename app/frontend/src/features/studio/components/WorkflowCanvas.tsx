@@ -3,10 +3,11 @@ import { ImagePlus, Scissors, Sparkles, Upload, X } from "lucide-react";
 import { useDropZone } from "../../../hooks/useDropZone";
 import { ImageFileInput } from "../../../components/ImageFileInput";
 import { Select } from "../../../components/Select";
-import { Badge, Button, Dropzone, IconButton } from "../../../components/ui";
+import { Badge, Button, Dropzone, FileButton, IconButton } from "../../../components/ui";
 import { maskRole } from "../../../lib/generation/references";
 import type { ComposerLimits, ModelBackend, ReferenceMode } from "../../../types/api";
 import type { ComposerTranslate } from "../text";
+import { CanvasControl, CanvasReferenceCard } from "./CanvasParts";
 import { StudioField as Field } from "./StudioField";
 
 interface WorkflowCanvasProps {
@@ -94,8 +95,16 @@ export function WorkflowCanvas({
             </Badge>
           )}
         </div>
-        <label className="button button--compact workflow-canvas__upload-btn h-[var(--compact-control-height,_28px)]">
-          <Upload size={13} aria-hidden="true" />
+        <FileButton
+          variant="secondary"
+          size="compact"
+          className="workflow-canvas__upload-btn h-[var(--compact-control-height,_28px)]"
+          icon={<Upload size={13} aria-hidden="true" />}
+          inputId="edit-source"
+          multiple={multiRef}
+          disabled={uploadBusy || (multiRef && references.length >= maxReferences)}
+          onFiles={onUploadSource}
+        >
           <span>
             {uploadBusy
               ? c("Uploading…")
@@ -105,13 +114,7 @@ export function WorkflowCanvas({
                   ? c("Replace image")
                   : c("Upload image")}
           </span>
-          <ImageFileInput
-            id="edit-source"
-            multiple={multiRef}
-            disabled={uploadBusy || (multiRef && references.length >= maxReferences)}
-            onFiles={onUploadSource}
-          />
-        </label>
+        </FileButton>
       </div>
 
       {sourceError && (
@@ -150,17 +153,13 @@ export function WorkflowCanvas({
       ) : references.length > 0 ? (
         <div className="flex gap-2.5 overflow-x-auto pb-0.5">
           {references.map((refId, index) => (
-            <div className="surface-card workflow-canvas__card p-1.5 rounded-xs" key={`${refId}-${index}`}>
-              <img
-                className="media-cover h-[84px] rounded-xs"
-                src={`/v1/identity-references/${encodeURIComponent(refId)}/thumbnail`}
-                alt={multiRef ? `<image${index + 1}>` : c("Source image")}
-              />
-              <div className="flex items-center justify-between gap-1 text-2xs">
-                <strong>
-                  {multiRef ? `<image${index + 1}>` : c("Source image")}
-                </strong>
-                <div className="inline-flex items-center gap-1">
+            <CanvasReferenceCard
+              key={`${refId}-${index}`}
+              src={`/v1/identity-references/${encodeURIComponent(refId)}/thumbnail`}
+              alt={multiRef ? `<image${index + 1}>` : c("Source image")}
+              caption={multiRef ? `<image${index + 1}>` : c("Source image")}
+              actions={
+                <>
                   {multiRef && (
                     <Button
                       size="compact"
@@ -177,9 +176,9 @@ export function WorkflowCanvas({
                   >
                     <X size={13} aria-hidden="true" />
                   </IconButton>
-                </div>
-              </div>
-            </div>
+                </>
+              }
+            />
           ))}
         </div>
       ) : (
@@ -198,8 +197,7 @@ export function WorkflowCanvas({
         {supportsSizing && (
           <>
             {referenceResolution && (
-            <div className="workflow-canvas__control inline-flex items-center gap-2">
-              <label className="text-ink-soft font-medium whitespace-nowrap" htmlFor="edit-resolution">{c("Reference size")}</label>
+            <CanvasControl htmlFor="edit-resolution" label={c("Reference size")}>
               <Select
                 id="edit-resolution"
                 compact
@@ -213,10 +211,9 @@ export function WorkflowCanvas({
                   { value: "0", label: c("Original size") },
                 ]}
               />
-            </div>
+            </CanvasControl>
             )}
-            <div className="workflow-canvas__control inline-flex items-center gap-2">
-              <label className="text-ink-soft font-medium whitespace-nowrap" htmlFor="edit-canvas-size">{c("Output size")}</label>
+            <CanvasControl htmlFor="edit-canvas-size" label={c("Output size")}>
               <Select
                 id="edit-canvas-size"
                 compact
@@ -227,7 +224,7 @@ export function WorkflowCanvas({
                   { value: "custom", label: c("Custom framing") },
                 ]}
               />
-            </div>
+            </CanvasControl>
             {backend?.output_alpha && !isCutout && (
               <Button
                 id="edit-transparent-png"

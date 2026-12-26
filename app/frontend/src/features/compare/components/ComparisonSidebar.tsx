@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 import type { Dispatch, KeyboardEvent, SetStateAction } from "react";
 
+import { SegmentedControl } from "../../../components/SegmentedControl";
 import { Button, IconButton, Notice } from "../../../components/ui";
 import { useI18n } from "../../../i18n";
 import type {
@@ -35,7 +36,6 @@ export interface ComparisonSidebarProps {
   setSidebarTab: (tab: "new" | "recent") => void;
   closeSidebar: (restoreFocus?: boolean) => void;
   handleSidebarKeyDown: (event: KeyboardEvent<HTMLElement>) => void;
-  handleSidebarTabKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void;
   selectKind: (kind: "suite" | "sweep") => void;
   addSuiteConfiguration: () => void;
   configurationsDiffer: boolean;
@@ -92,7 +92,6 @@ export function ComparisonSidebar({
   setSidebarTab,
   closeSidebar,
   handleSidebarKeyDown,
-  handleSidebarTabKeyDown,
   selectKind,
   addSuiteConfiguration,
   configurationsDiffer,
@@ -146,39 +145,38 @@ export function ComparisonSidebar({
       onKeyDown={handleSidebarKeyDown}
     >
       <header className="comparison-sidebar__head">
-        <div
+        <SegmentedControl
+          mode="tabs"
+          bare
           className="comparison-sidebar__tabs"
-          role="tablist"
-          aria-label={t("Comparison controls")}
-        >
-          <button
-            type="button"
-            id="comparison-tab-new"
-            role="tab"
-            aria-selected={sidebarTab === "new"}
-            aria-controls="comparison-panel-new"
-            tabIndex={sidebarTab === "new" ? 0 : -1}
-            className={[sidebarTab === "new" ? "is-active" : "", "truncate flex items-center justify-center gap-[7px] min-w-0 min-h-[34px] py-1.5 px-2 text-muted font-[inherit] text-xs font-semibold bg-transparent border border-transparent rounded-sm cursor-pointer hover:text-ink hover:bg-surface-2 focus-visible:text-ink focus-visible:bg-surface-2 [&.is-active]:text-ink [&.is-active]:bg-surface-2 [&.is-active]:border-line"].filter(Boolean).join(" ")}
-            onClick={() => setSidebarTab("new")}
-            onKeyDown={handleSidebarTabKeyDown}
-          >
-            {t("New comparison")}
-          </button>
-          <button
-            type="button"
-            id="comparison-tab-recent"
-            role="tab"
-            aria-selected={sidebarTab === "recent"}
-            aria-controls="comparison-panel-recent"
-            tabIndex={sidebarTab === "recent" ? 0 : -1}
-            className={[sidebarTab === "recent" ? "is-active" : "", "truncate flex items-center justify-center gap-[7px] min-w-0 min-h-[34px] py-1.5 px-2 text-muted font-[inherit] text-xs font-semibold bg-transparent border border-transparent rounded-sm cursor-pointer hover:text-ink hover:bg-surface-2 focus-visible:text-ink focus-visible:bg-surface-2 [&.is-active]:text-ink [&.is-active]:bg-surface-2 [&.is-active]:border-line"].filter(Boolean).join(" ")}
-            onClick={() => setSidebarTab("recent")}
-            onKeyDown={handleSidebarTabKeyDown}
-          >
-            {t("Comparison history")}
-            {runs.length ? <span className="grid min-w-4.5 h-4.5 place-items-center px-[5px] text-accent bg-accent-soft rounded-full font-mono text-2xs">{runs.length}</span> : null}
-          </button>
-        </div>
+          optionClassName="truncate flex items-center justify-center gap-[7px] min-w-0 min-h-[34px] py-1.5 px-2 text-muted font-[inherit] text-xs font-semibold bg-transparent border border-transparent rounded-sm cursor-pointer hover:text-ink hover:bg-surface-2 focus-visible:text-ink focus-visible:bg-surface-2 [&.is-active]:text-ink [&.is-active]:bg-surface-2 [&.is-active]:border-line"
+          ariaLabel={t("Comparison controls")}
+          value={sidebarTab}
+          onChange={setSidebarTab}
+          options={[
+            {
+              id: "new",
+              elementId: "comparison-tab-new",
+              controls: "comparison-panel-new",
+              label: t("New comparison"),
+            },
+            {
+              id: "recent",
+              elementId: "comparison-tab-recent",
+              controls: "comparison-panel-recent",
+              label: (
+                <>
+                  {t("Comparison history")}
+                  {runs.length ? (
+                    <span className="grid min-w-4.5 h-4.5 place-items-center px-[5px] text-accent bg-accent-soft rounded-full font-mono text-2xs">
+                      {runs.length}
+                    </span>
+                  ) : null}
+                </>
+              ),
+            },
+          ]}
+        />
         <IconButton
           className="hidden max-tablet:grid max-tablet:self-center max-tablet:mr-[7px]"
           label={t("Close comparison sidebar")}

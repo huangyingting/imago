@@ -6,6 +6,7 @@ import { Button, Field, HelpTip, IconButton, Notice } from "../../../components/
 import type { ComparisonOptions, ComparisonSuite, ComparisonTemplate } from "../../../types/api";
 import { type AdditionalConfigurationDraft, configurationBadge, protocolLabel, templateDescription } from "../domain";
 import { ConfigurationEditor } from "./ConfigurationEditor";
+import { PlannerStepCard } from "./PlannerStepCard";
 import type { ComparisonPlanner } from "../hooks/useComparisonPlanner";
 
 interface SuitePlannerProps {
@@ -71,18 +72,17 @@ export function SuitePlanner({
   } = planner;
   return (
     <>
-      <section className="surface-card surface-card--compact grid gap-2 min-w-0 p-2 bg-surface-2 rounded-sm">
-        <header className="flex items-center justify-between gap-[7px] min-w-0 text-muted text-2xs">
-          <span className="flex items-center gap-1.5 min-w-0">
-            <b className="grid flex-[0_0_20px] size-5 place-items-center text-accent bg-accent-soft border border-accent-line rounded-full font-mono text-2xs">1</b>
-            <strong className="text-ink text-xs">{t("Choose a prompt template")}</strong>
-          </span>
+      <PlannerStepCard
+        step={1}
+        title={t("Choose a prompt template")}
+        aside={
           <HelpTip
             label={t(
               "A template is a reusable set of built-in prompts. All configurations receive the same prompt and seed.",
             )}
           />
-        </header>
+        }
+      >
         <Field
           id="comparison-template"
           description={
@@ -160,18 +160,19 @@ export function SuitePlanner({
             />
           </label>
         </Field>
-      </section>
-      <section className="surface-card surface-card--compact grid gap-2 min-w-0 p-2 bg-surface-2 rounded-sm">
-        <header className="flex items-center justify-between gap-[7px] min-w-0 text-muted text-2xs">
-          <span className="flex items-center gap-1.5 min-w-0">
-            <b className="grid flex-[0_0_20px] size-5 place-items-center text-accent bg-accent-soft border border-accent-line rounded-full font-mono text-2xs">2</b>
-            <strong className="text-ink text-xs">{t("Build configurations")}</strong>
+      </PlannerStepCard>
+      <PlannerStepCard
+        step={2}
+        title={t("Build configurations")}
+        aside={
+          <span>
+            {t("{count} / {max} renders", {
+              count: estimatedRenderCount,
+              max: options?.limits.max_renders ?? 0,
+            })}
           </span>
-          <span>{t("{count} / {max} renders", {
-            count: estimatedRenderCount,
-            max: options?.limits.max_renders ?? 0,
-          })}</span>
-        </header>
+        }
+      >
         <div className="surface-card surface-card--compact surface-row surface-row--between comparison-configuration-count flex-row gap-2.5 pt-1.5 pr-[7px] pb-1.5 pl-[9px] rounded-xs">
           <span className="grid gap-px min-w-0">
             <strong className="text-ink text-2xs">{t("Configuration count")}</strong>
@@ -366,7 +367,7 @@ export function SuitePlanner({
             )}
           </>
         )}
-      </section>
+      </PlannerStepCard>
     </>
   );
 }

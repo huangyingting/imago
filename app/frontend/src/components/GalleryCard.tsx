@@ -3,6 +3,7 @@ import { memo } from "react";
 
 import { useI18n } from "../i18n";
 import { Tooltip } from "./Tooltip";
+import { IconButton } from "./ui";
 import { fileName, formatRelativeTime } from "../lib/format";
 import { GRID_THUMBNAIL_SIDES, thumbnailSrcSet, thumbnailUrl } from "../lib/images";
 import type { ImageRecord } from "../types/api";
@@ -98,7 +99,7 @@ export const GalleryCard = memo(function GalleryCard({
                 ? t("Idle")
                 : t("Source")}
           </span>
-          <span className="gallery-card__meta absolute grid gap-0.5 text-media-ink">
+          <span className="media-card__overlay gallery-card__meta absolute grid gap-0.5 text-media-ink">
             <strong className="u-truncate text-xs font-semibold tracking-[-0.01em]">{fileName(image.path)}</strong>
             <span className="flex items-center justify-between gap-2.5 text-media-muted font-mono text-2xs tracking-[0.04em] whitespace-nowrap">
               {image.width} × {image.height}
@@ -110,37 +111,40 @@ export const GalleryCard = memo(function GalleryCard({
         </span>
       </button>
       {onQuickSelect && (
-        <button
-          type="button"
-          className={`media-btn media-btn--sm gallery-card__check top-2 right-2 size-6 absolute z-2 rounded-sm ${selected ? "is-on" : ""} ${selectable ? "is-visible" : ""}`.trim()}
+        <IconButton
+          variant="media"
+          size="sm"
+          tooltip={false}
+          className={`gallery-card__check top-2 right-2 size-6 absolute z-2 rounded-sm ${selected ? "is-on" : ""} ${selectable ? "is-visible" : ""}`.trim()}
           onClick={(event) => {
             event.stopPropagation();
             onQuickSelect(image.id, event.shiftKey);
           }}
           aria-pressed={selected}
-          aria-label={t(selected ? "Deselect {path}" : "Select {path}", {
+          label={t(selected ? "Deselect {path}" : "Select {path}", {
             path: image.path,
           })}
         >
           {selected && <Check size={13} aria-hidden="true" />}
-        </button>
+        </IconButton>
       )}
       {!selectable && (
         <div className="gallery-card__quick right-10 bottom-2 absolute z-2 inline-flex items-center gap-1">
           {onQuickEdit && (
-            <Tooltip label={t("Chat edit")} placement="top">
-              <button
-                type="button"
-                className="media-btn media-btn--sm border-transparent"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  onQuickEdit(image.id);
-                }}
-                aria-label={t("Quick edit {path}", { path: image.path })}
-              >
-                <MessagesSquare size={14} aria-hidden="true" />
-              </button>
-            </Tooltip>
+            <IconButton
+              variant="media"
+              size="sm"
+              tooltip={t("Chat edit")}
+              tooltipPlacement="top"
+              className="border-transparent"
+              onClick={(event) => {
+                event.stopPropagation();
+                onQuickEdit(image.id);
+              }}
+              label={t("Quick edit {path}", { path: image.path })}
+            >
+              <MessagesSquare size={14} aria-hidden="true" />
+            </IconButton>
           )}
           <Tooltip label={t("Download image")} placement="top">
             <a
@@ -155,19 +159,21 @@ export const GalleryCard = memo(function GalleryCard({
           </Tooltip>
         </div>
       )}
-      <button
-        type="button"
-        className={`media-btn media-btn--sm media-btn--fav gallery-card__favorite ${favorite ? "is-on" : ""}`.trim()}
+      <IconButton
+        variant="media"
+        size="sm"
+        tooltip={false}
+        className={`media-btn--fav gallery-card__favorite ${favorite ? "is-on" : ""}`.trim()}
         onClick={() => onToggleFavorite(image)}
         disabled={favoritePending}
         aria-busy={favoritePending}
         aria-pressed={favorite}
-        aria-label={t(favorite ? "Unsave {path}" : "Save {path}", {
+        label={t(favorite ? "Unsave {path}" : "Save {path}", {
           path: image.path,
         })}
       >
         <Heart size={15} aria-hidden="true" />
-      </button>
+      </IconButton>
     </article>
   );
 });

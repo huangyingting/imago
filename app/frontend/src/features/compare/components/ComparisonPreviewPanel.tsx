@@ -1,6 +1,6 @@
 import type { Locale, Translate } from "../../../i18n";
 import { CircleAlert, LoaderCircle } from "lucide-react";
-import { KeyValueGrid, Notice } from "../../../components/ui";
+import { Disclosure, KeyValueGrid, Notice } from "../../../components/ui";
 import type { ComparisonLoraTarget, ComparisonOptions, ComparisonPlan } from "../../../types/api";
 import { type ComparisonLoraDraft, checkLabel, comparisonWarningMessage, configurationBadge, coverageAxisLabel, differenceVariableLabel, formatStrength, localizedPurpose, promptLabel, protocolLabel, targetLabel, visibleComparisonWarnings } from "../domain";
 import type { ComparisonPlanner } from "../hooks/useComparisonPlanner";
@@ -149,8 +149,12 @@ export function ComparisonPreviewPanel({
                   <span>{comparisonWarningMessage(warning, t)}</span>
                 </Notice>
               ))}
-              <details className="comparison-profile__details mt-1 pt-[5px] border-t border-t-line">
-                <summary className="flex items-center font-semibold text-ink-soft cursor-pointer list-none gap-1.5 text-2xs">{t("Plan details")}</summary>
+              <Disclosure
+                as="details"
+                className="comparison-profile__details mt-1 pt-[5px] border-t border-t-line"
+                toggleClassName="font-semibold text-ink-soft text-2xs"
+                title={t("Plan details")}
+              >
                 <KeyValueGrid
                   className="mt-[7px] mx-0 mb-0"
                   items={[
@@ -240,20 +244,22 @@ export function ComparisonPreviewPanel({
                 <div className="comparison-plan-cases grid gap-[5px] mt-2 min-w-0">
                   <strong className="text-ink-soft text-2xs">{t("Planned cases")}</strong>
                   {preview.cases.map((item, index) => (
-                    <details className="min-w-0 py-[5px] px-1.5 bg-surface border border-line rounded-xs" key={item.id}>
-                      <summary className="grid grid-cols-[minmax(0,1fr)_auto] gap-1.5 min-w-0 text-ink-soft text-2xs cursor-pointer">
-                        <span className="u-truncate">
-                          {String(index + 1).padStart(2, "0")} ·{" "}
-                          {promptLabel(item.prompt, locale)}
-                        </span>
+                    <Disclosure
+                      as="details"
+                      className="min-w-0 py-[5px] px-1.5 bg-surface border border-line rounded-xs"
+                      toggleClassName="text-ink-soft text-2xs"
+                      title={`${String(index + 1).padStart(2, "0")} · ${promptLabel(item.prompt, locale)}`}
+                      meta={
                         <small className="text-muted font-mono">
                           {t("seed {seed}", { seed: String(item.seed) })}
                           {item.seed_batch ? ` · ${t("Batch {count}", {
                             count: item.seed_batch,
                           })}` : ""}
                         </small>
-                      </summary>
-                      <div className="grid gap-1 min-w-0 pt-1.5">
+                      }
+                      contentClassName="grid gap-1 min-w-0 pt-1.5"
+                      key={item.id}
+                    >
                         <p className="min-w-0 m-0 text-muted text-2xs leading-[1.4] wrap-anywhere">{localizedPurpose(item, locale)}</p>
                         {(item.checks ?? item.prompt.checks).length > 0 && (
                           <p className="min-w-0 m-0 text-muted text-2xs leading-[1.4] wrap-anywhere">
@@ -294,11 +300,10 @@ export function ComparisonPreviewPanel({
                             )}
                           </div>
                         )}
-                      </div>
-                    </details>
+                    </Disclosure>
                   ))}
                 </div>
-              </details>
+              </Disclosure>
             </>
           ) : previewError ? (
             <>

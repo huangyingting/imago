@@ -1,11 +1,10 @@
 import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Select } from "../../../components/Select";
-import { Tooltip } from "../../../components/Tooltip";
 import { useI18n } from "../../../i18n";
 import type { ComparisonLoraTarget } from "../../../types/api";
 import { type ComparisonLoraDraft, categoryLabel, targetLabel } from "../domain";
-import { HelpTip, IconButton } from "../../../components/ui";
+import { HelpTip, IconButton, LoraStack } from "../../../components/ui";
 
 export function LoraStackEditor({
   id,
@@ -82,116 +81,99 @@ export function LoraStackEditor({
         </span>
         <small className="u-mono-meta">{selections.length}/{max}</small>
       </div>
-      {selected.length > 0 && (
-        <div className="surface-card surface-card--compact surface-card--flat grid gap-[5px] w-full min-w-0 mt-[5px] p-1.5" aria-label={label}>
-          {selected.map(({ selection, target }, index) => (
-            <div
-              className="comparison-stack__member grid grid-cols-[minmax(0,1fr)_64px_78px] items-center gap-[5px] min-w-0"
-              data-fixed-strength
-              key={target.id}
-            >
-              <span className="flex items-center min-w-0 gap-[7px]">
-                <b className="grid flex-[0_0_22px] size-[22px] place-items-center text-muted bg-surface border border-line rounded-full font-mono text-2xs">{index + 1}</b>
-                <span className="grid min-w-0">
-                  <Tooltip label={targetLabel(target, locale)} placement="top">
-                    <strong className="u-truncate">{targetLabel(target, locale)}</strong>
-                  </Tooltip>
-                  <small className="u-truncate text-muted text-2xs">{categoryLabel(target.category, t)}</small>
-                </span>
-              </span>
-              <input
-                className="w-full min-w-0 text-center"
-                type="number"
-                min={target.min_strength}
-                max={target.max_strength}
-                step={target.strength_step}
-                value={selection.strength}
-                aria-label={t("Strength for {label}", {
+      <LoraStack
+        variant="number"
+        ariaLabel={label}
+        emptyText={selections.length === 0 ? t("No LoRA") : undefined}
+        items={selected.map(({ selection, target }, index) => ({
+          id: target.id,
+          label: targetLabel(target, locale),
+          subtitle: categoryLabel(target.category, t),
+          strength: selection.strength,
+          min: target.min_strength,
+          max: target.max_strength,
+          step: target.strength_step,
+          strengthAriaLabel: t("Strength for {label}", {
+            label: targetLabel(target, locale),
+          }),
+          onStrengthChange: (strength) =>
+            onChange(
+              selections.map((item) =>
+                item.id === target.id ? { ...item, strength } : item,
+              ),
+            ),
+          actions: (
+            <>
+              <IconButton
+                variant="quiet"
+                size="xs"
+                className="disabled:opacity-[0.22]"
+                disabled={index === 0}
+                tooltipPlacement="left"
+                label={t("Move {label} up", {
                   label: targetLabel(target, locale),
                 })}
-                onChange={(event) =>
+                onClick={() => move(index, -1)}
+              >
+                <ArrowUp size={13} aria-hidden="true" />
+              </IconButton>
+              <IconButton
+                variant="quiet"
+                size="xs"
+                className="disabled:opacity-[0.22]"
+                disabled={index === selected.length - 1}
+                tooltipPlacement="left"
+                label={t("Move {label} down", {
+                  label: targetLabel(target, locale),
+                })}
+                onClick={() => move(index, 1)}
+              >
+                <ArrowDown size={13} aria-hidden="true" />
+              </IconButton>
+              <IconButton
+                variant="quiet"
+                size="xs"
+                tooltipPlacement="left"
+                label={t("Remove {label}", {
+                  label: targetLabel(target, locale),
+                })}
+                onClick={() =>
                   onChange(
-                    selections.map((item) =>
-                      item.id === target.id
-                        ? { ...item, strength: Number(event.target.value) }
-                        : item
-                    ),
+                    selections.filter((item) => item.id !== target.id),
                   )
                 }
+              >
+                <Trash2 size={13} aria-hidden="true" />
+              </IconButton>
+            </>
+          ),
+        }))}
+        addControl={
+          selections.length < max && available.length > 0 ? (
+            <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-[5px] mt-[5px]">
+              <Select
+                id={`${id}-add-lora`}
+                value={candidate}
+                onChange={setCandidate}
+                compact
+                options={available.map((target) => ({
+                  value: target.id,
+                  label: targetLabel(target, locale),
+                  hint: categoryLabel(target.category, t),
+                }))}
               />
-              <span className="flex justify-end gap-px">
-                <IconButton
-                  variant="quiet"
-                  size="xs"
-                  className="disabled:opacity-[0.22]"
-                  disabled={index === 0}
-                  tooltipPlacement="left"
-                  label={t("Move {label} up", {
-                    label: targetLabel(target, locale),
-                  })}
-                  onClick={() => move(index, -1)}
-                >
-                  <ArrowUp size={13} aria-hidden="true" />
-                </IconButton>
-                <IconButton
-                  variant="quiet"
-                  size="xs"
-                  className="disabled:opacity-[0.22]"
-                  disabled={index === selected.length - 1}
-                  tooltipPlacement="left"
-                  label={t("Move {label} down", {
-                    label: targetLabel(target, locale),
-                  })}
-                  onClick={() => move(index, 1)}
-                >
-                  <ArrowDown size={13} aria-hidden="true" />
-                </IconButton>
-                <IconButton
-                  variant="quiet"
-                  size="xs"
-                  tooltipPlacement="left"
-                  label={t("Remove {label}", {
-                    label: targetLabel(target, locale),
-                  })}
-                  onClick={() =>
-                    onChange(
-                      selections.filter((item) => item.id !== target.id),
-                    )
-                  }
-                >
-                  <Trash2 size={13} aria-hidden="true" />
-                </IconButton>
-              </span>
+              <IconButton
+                className="size-8"
+                tooltipPlacement="left"
+                label={t("Add LoRA")}
+                onClick={add}
+              >
+                <Plus size={15} aria-hidden="true" />
+              </IconButton>
             </div>
-          ))}
-        </div>
-      )}
-      {selections.length < max && available.length > 0 && (
-        <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-[5px] mt-[5px]">
-          <Select
-            id={`${id}-add-lora`}
-            value={candidate}
-            onChange={setCandidate}
-            compact
-            options={available.map((target) => ({
-              value: target.id,
-              label: targetLabel(target, locale),
-              hint: categoryLabel(target.category, t),
-            }))}
-          />
-          <IconButton
-            className="size-8"
-            tooltipPlacement="left"
-            label={t("Add LoRA")}
-            onClick={add}
-          >
-            <Plus size={15} aria-hidden="true" />
-          </IconButton>
-        </div>
-      )}
-      {selections.length === 0 && (
-        <small className="field__hint">{t("No LoRA")}</small>
-      )}
+          ) : undefined
+        }
+      />
     </div>
   );
 }

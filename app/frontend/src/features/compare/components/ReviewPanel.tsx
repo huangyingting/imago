@@ -1,6 +1,7 @@
 import { EyeOff, Save } from "lucide-react";
+import { SegmentedControl } from "../../../components/SegmentedControl";
 import { Select } from "../../../components/Select";
-import { Button } from "../../../components/ui";
+import { Button, Disclosure } from "../../../components/ui";
 import { useI18n } from "../../../i18n";
 import type {
   ComparisonCase,
@@ -139,8 +140,11 @@ export function ReviewPanel({
               (variant) => variant.id === caseReview.preferred_variant_id,
             );
             return (
-              <details className="comparison-review__case" key={item.id}>
-                <summary className="flex items-center justify-between gap-2 min-w-0 min-h-[34px] py-[5px] px-2 cursor-pointer list-none">
+              <Disclosure
+                as="details"
+                className="comparison-review__case"
+                toggleClassName="min-h-[34px] py-[5px] px-2"
+                title={
                   <span className="flex items-center gap-[7px] min-w-0">
                     <b className="u-mono-meta">{String(caseIndex + 1).padStart(2, "0")}</b>
                     <span className="grid min-w-0">
@@ -148,6 +152,8 @@ export function ReviewPanel({
                       <small className="u-truncate text-muted text-2xs not-italic">{localizedPurpose(item, locale)}</small>
                     </span>
                   </span>
+                }
+                meta={
                   <i className="text-muted text-2xs not-italic">
                     {item.review_pair
                       ? caseReview.decision
@@ -162,36 +168,31 @@ export function ReviewPanel({
                           )
                         : t("Not reviewed")}
                   </i>
-                </summary>
-                <div className="grid gap-1.5 min-w-0 p-[7px] border-t border-t-line">
+                }
+                contentClassName="grid gap-1.5 min-w-0 p-[7px] border-t border-t-line"
+                key={item.id}
+              >
                   {item.review_pair ? (
-                    <div
-                      className="segmented segmented--fill comparison-review__decision"
-                      role="group"
-                      aria-label={t("Decision for {label}", {
+                    <SegmentedControl
+                      mode="toggle"
+                      allowDeselect
+                      className="segmented--fill comparison-review__decision"
+                      ariaLabel={t("Decision for {label}", {
                         label: promptLabel(item.prompt, locale),
                       })}
-                    >
-                      {decisions.map((decision) => (
-                        <button
-                          type="button"
-                          className={`segmented__option ${
-                            caseReview.decision === decision ? "is-active" : ""
-                          }`}
-                          aria-pressed={caseReview.decision === decision}
-                          disabled={saving}
-                          onClick={() =>
-                            updateCase(item.id, (current) => ({
-                              ...current,
-                              decision: current.decision === decision ? null : decision,
-                            }))
-                          }
-                          key={decision}
-                        >
-                          {decisionLabel(item, decision)}
-                        </button>
-                      ))}
-                    </div>
+                      disabled={saving}
+                      value={caseReview.decision}
+                      onChange={(decision) =>
+                        updateCase(item.id, (current) => ({
+                          ...current,
+                          decision,
+                        }))
+                      }
+                      options={decisions.map((decision) => ({
+                        id: decision,
+                        label: decisionLabel(item, decision),
+                      }))}
+                    />
                   ) : (
                     <div className="comparison-review__preferred grid gap-1 min-w-0 text-muted text-2xs">
                       <span>{t("Preferred result")}</span>
@@ -280,8 +281,7 @@ export function ReviewPanel({
                       }
                     />
                   </label>
-                </div>
-              </details>
+              </Disclosure>
             );
           })}
         </div>
@@ -290,37 +290,24 @@ export function ReviewPanel({
           data-pairwise={pairwiseReview || undefined}
         >
           {pairwiseReview && (
-            <div
-              className="segmented segmented--fill segmented--tight"
-              role="group"
-              aria-label={t("Overall decision")}
-            >
-              {overallOptions.map(
-                (decision) => (
-                  <button
-                    type="button"
-                    className={`segmented__option ${
-                      review.overall === decision ? "is-active" : ""
-                    }`}
-                    aria-pressed={review.overall === decision}
-                    disabled={saving}
-                    onClick={() =>
-                      onChange({
-                        ...review,
-                        overall: review.overall === decision ? null : decision,
-                      })
-                    }
-                    key={decision}
-                  >
-                    {decision === "candidate"
-                      ? t("Candidate")
-                      : decision === "hold"
-                        ? t("Hold")
-                        : t("Reject")}
-                  </button>
-                ),
-              )}
-            </div>
+            <SegmentedControl
+              mode="toggle"
+              allowDeselect
+              className="segmented--fill segmented--tight"
+              ariaLabel={t("Overall decision")}
+              disabled={saving}
+              value={review.overall}
+              onChange={(overall) => onChange({ ...review, overall })}
+              options={overallOptions.map((decision) => ({
+                id: decision,
+                label:
+                  decision === "candidate"
+                    ? t("Candidate")
+                    : decision === "hold"
+                      ? t("Hold")
+                      : t("Reject"),
+              }))}
+            />
           )}
           <label className="grid gap-1 min-w-0 text-muted text-2xs">
             <span>{t("Overall notes")}</span>

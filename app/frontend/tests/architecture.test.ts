@@ -427,6 +427,9 @@ describe("frontend architecture boundaries", () => {
       "media-stage",
       "media-hud",
       "media-cover",
+      "media-card__overlay",
+      "media-thumb-btn",
+      "before-after",
       "modal",
       "header-popover",
       "tooltip",
@@ -474,6 +477,7 @@ describe("frontend architecture boundaries", () => {
       button: "use <Button>",
       "text-button": "use <Button variant='text'>",
       "icon-button": "use <IconButton>",
+      "image-detail__rail-btn": "use <IconButton variant='rail'>",
     };
     const forbiddenElementClasses: Record<string, string> = {
       "text-button": "use <Button variant='text'>",
@@ -488,6 +492,7 @@ describe("frontend architecture boundaries", () => {
       field__switch: "use <Switch>",
       field__info: "use <HelpTip>",
       slider: "use <RangeField>",
+      segmented__option: "use <SegmentedControl>",
     };
 
     const extractTokens = (raw: string): string[] =>
@@ -504,8 +509,41 @@ describe("frontend architecture boundaries", () => {
       if (rel.startsWith("components/ui/")) continue;
       const body = readFileSync(file, "utf8");
 
-      // Catch raw <button> using primitive button/icon-button/text-button classes
-      // (semantic <a download> and file-input <label> triggers stay allowed).
+      // Catch raw native disclosure/form elements that have shared UI primitives.
+      for (const match of body.matchAll(/<details\b/g)) {
+        const line = body.slice(0, match.index ?? 0).split("\n").length;
+        violations.push(`${rel}:${line} -> raw <details> (use <Disclosure as='details'>)`);
+      }
+      if (rel !== "components/ImageFileInput.tsx") {
+        for (const match of body.matchAll(/<input\b[^>]*type=["']file["']/g)) {
+          const line = body.slice(0, match.index ?? 0).split("\n").length;
+          violations.push(`${rel}:${line} -> raw <input type='file'> (use <FileButton> or <ImageFileInput>)`);
+        }
+      }
+      for (const match of body.matchAll(/<input\b[^>]*type=["']range["']/g)) {
+        const line = body.slice(0, match.index ?? 0).split("\n").length;
+        violations.push(`${rel}:${line} -> raw <input type='range'> (use <RangeField>)`);
+      }
+      if (rel !== "components/Select.tsx") {
+        for (const match of body.matchAll(/<select\b/g)) {
+          const line = body.slice(0, match.index ?? 0).split("\n").length;
+          violations.push(`${rel}:${line} -> raw <select> (use <Select>)`);
+        }
+      }
+
+      // Catch raw <label> acting as a file-upload button outside FileButton.
+      for (const match of body.matchAll(
+        /<label\b[^>]*className=(?:"([^"]*)"|\{`([^`]*)`\})/g,
+      )) {
+        const tokens = extractTokens(match[1] ?? match[2] ?? "");
+        if (tokens.includes("button") || tokens.includes("icon-button")) {
+          const line = body.slice(0, match.index ?? 0).split("\n").length;
+          violations.push(`${rel}:${line} -> raw <label className='... button ...'> (use <FileButton>)`);
+        }
+      }
+
+      // Catch raw <button> using primitive button/icon-button/text-button/rail-btn classes
+      // (semantic <a download> links stay allowed).
       for (const match of body.matchAll(
         /<button\b[^>]*className=(?:"([^"]*)"|\{`([^`]*)`\})/g,
       )) {
@@ -523,6 +561,9 @@ describe("frontend architecture boundaries", () => {
       for (const match of body.matchAll(/className=(?:"([^"]*)"|\{`([^`]*)`\})/g)) {
         const tokens = extractTokens(match[1] ?? match[2] ?? "");
         for (const token of tokens) {
+          if (token === "segmented__option" && rel === "components/SegmentedControl.tsx") {
+            continue;
+          }
           const hint = forbiddenElementClasses[token];
           if (hint) {
             const line = body.slice(0, match.index ?? 0).split("\n").length;

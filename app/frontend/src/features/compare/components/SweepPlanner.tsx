@@ -8,6 +8,7 @@ import type {
 } from "../../../types/api";
 import { categoryLabel, formatStrength, promptLabel, promptPeopleLabel, targetLabel } from "../domain";
 import { ConfigurationEditor } from "./ConfigurationEditor";
+import { PlannerStepCard } from "./PlannerStepCard";
 import { Badge, Field } from "../../../components/ui";
 import type { ComparisonPlanner } from "../hooks/useComparisonPlanner";
 
@@ -69,13 +70,7 @@ export function SweepPlanner({
   } = planner;
   return (
     <>
-      <section className="surface-card surface-card--compact grid gap-2 min-w-0 p-2 bg-surface-2 rounded-sm">
-        <header className="flex items-center justify-between gap-[7px] min-w-0 text-muted text-2xs">
-          <span className="flex items-center gap-1.5 min-w-0">
-            <b className="grid flex-[0_0_20px] size-5 place-items-center text-accent bg-accent-soft border border-accent-line rounded-full font-mono text-2xs">1</b>
-            <strong className="text-ink text-xs">{t("Build the fixed configuration")}</strong>
-          </span>
-        </header>
+      <PlannerStepCard step={1} title={t("Build the fixed configuration")}>
         <ConfigurationEditor
           id="comparison-sweep-base"
           title={t("Base configuration")}
@@ -162,14 +157,8 @@ export function SweepPlanner({
             {t("Trigger isolation needs a published trigger word.")}
           </p>
         )}
-      </section>
-      <section className="surface-card surface-card--compact grid gap-2 min-w-0 p-2 bg-surface-2 rounded-sm">
-        <header className="flex items-center justify-between gap-[7px] min-w-0 text-muted text-2xs">
-          <span className="flex items-center gap-1.5 min-w-0">
-            <b className="grid flex-[0_0_20px] size-5 place-items-center text-accent bg-accent-soft border border-accent-line rounded-full font-mono text-2xs">2</b>
-            <strong className="text-ink text-xs">{t("Choose one prompt")}</strong>
-          </span>
-        </header>
+      </PlannerStepCard>
+      <PlannerStepCard step={2} title={t("Choose one prompt")}>
         <SegmentedControl
           ariaLabel={t("Prompt source")}
           options={[
@@ -248,22 +237,23 @@ export function SweepPlanner({
             )}
           </Field>
         )}
-      </section>
-      <section className="surface-card surface-card--compact grid gap-2 min-w-0 p-2 bg-surface-2 rounded-sm">
-        <header className="flex items-center justify-between gap-[7px] min-w-0 text-muted text-2xs">
-          <span className="flex items-center gap-1.5 min-w-0">
-            <b className="grid flex-[0_0_20px] size-5 place-items-center text-accent bg-accent-soft border border-accent-line rounded-full font-mono text-2xs">3</b>
-            <strong className="text-ink text-xs">
-              {sweepMode === "strength"
-                ? t("Set the strength schedule")
-                : t("Set trigger isolation")}
-            </strong>
+      </PlannerStepCard>
+      <PlannerStepCard
+        step={3}
+        title={
+          sweepMode === "strength"
+            ? t("Set the strength schedule")
+            : t("Set trigger isolation")
+        }
+        aside={
+          <span>
+            {t("{count} / {max} renders", {
+              count: estimatedRenderCount,
+              max: options?.limits.max_renders ?? 0,
+            })}
           </span>
-          <span>{t("{count} / {max} renders", {
-            count: estimatedRenderCount,
-            max: options?.limits.max_renders ?? 0,
-          })}</span>
-        </header>
+        }
+      >
         {sweepMode === "strength" ? (
           <>
             <div className="comparison-sweep-grid grid grid-cols-2 gap-1.5">
@@ -361,7 +351,7 @@ export function SweepPlanner({
               : "Each seed batch repeats all three trigger-isolation variants with one matched seed.",
           )}
         </p>
-      </section>
+      </PlannerStepCard>
     </>
   );
 }

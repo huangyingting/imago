@@ -11,7 +11,7 @@ import {
 import { type SelectOption } from "../../components/Select";
 import { useI18n } from "../../i18n";
 import { api, errorMessage, exactSeed } from "../../lib/api";
-import { type CanvasRect, canvasPngDataUrl, loadImage, newCanvas } from "../../lib/canvas";
+import { type CanvasRect, canvasPngDataUrl, canvasPointerCoords, loadImage, newCanvas } from "../../lib/canvas";
 import {
   MaskHistory,
   MaskOverlay,
@@ -177,7 +177,6 @@ export function useRedrawEditor({
   const samBaseRef = useRef<ImageData | null>(null);
   const drawingRef = useRef(false);
   const lastPointRef = useRef<{ x: number; y: number } | null>(null);
-  const refUploadInputRef = useRef<HTMLInputElement | null>(null);
   const canvasSide = api.cachedDefaults()?.options.limits.max_thumbnail_side ?? FALLBACK_CANVAS_SIDE;
   const canvasSize = useMemo(
     () => fitCanvasSize(image.width, image.height, canvasSide),
@@ -612,17 +611,13 @@ export function useRedrawEditor({
   // Coordinate mapping from pointer event to canvas pixels & original image pixels
   const pointerToCoords = useCallback(
     (clientX: number, clientY: number) => {
-      const canvas = displayCanvasRef.current;
-      if (!canvas) return null;
-      const rect = canvas.getBoundingClientRect();
-      if (rect.width <= 0 || rect.height <= 0) return null;
-      const nx = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-      const ny = Math.max(0, Math.min(1, (clientY - rect.top) / rect.height));
+      const pt = canvasPointerCoords(displayCanvasRef.current, clientX, clientY);
+      if (!pt) return null;
       return {
-        cx: nx * canvas.width,
-        cy: ny * canvas.height,
-        ix: Math.round(nx * activeStep.width),
-        iy: Math.round(ny * activeStep.height),
+        cx: pt.x,
+        cy: pt.y,
+        ix: Math.round(pt.nx * activeStep.width),
+        iy: Math.round(pt.ny * activeStep.height),
       };
     },
     [activeStep.height, activeStep.width],
@@ -1015,16 +1010,6 @@ export function useRedrawEditor({
     [],
   );
 
-  const compareDraggingRef = useRef(false);
-  const updateCompareFromPointer = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
-    const rect = event.currentTarget.getBoundingClientRect();
-    if (rect.width <= 0) return;
-    const pct = Math.round(
-      Math.max(0, Math.min(100, ((event.clientX - rect.left) / rect.width) * 100)),
-    );
-    setCompareSplit(pct);
-  }, []);
-
   const selectionStatusText = customMaskDirty
     ? hasCustomMask
       ? t("Custom mask ready")
@@ -1127,7 +1112,6 @@ export function useRedrawEditor({
     samBaseRef,
     drawingRef,
     lastPointRef,
-    refUploadInputRef,
     canvasSide,
     canvasSize,
     activeStep,
@@ -1157,8 +1141,6 @@ export function useRedrawEditor({
     activeStepSaved,
     modelOptions,
     cropSizeOptions,
-    compareDraggingRef,
-    updateCompareFromPointer,
     selectionStatusText,
   };
 }

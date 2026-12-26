@@ -8,10 +8,11 @@ import {
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Modal } from "../../../components/Modal";
+import { SegmentedControl } from "../../../components/SegmentedControl";
 import { Button, Notice, RangeField } from "../../../components/ui";
 import { useI18n } from "../../../i18n";
 import { api, errorMessage } from "../../../lib/api";
-import { type CanvasRect, canvasPngBlob, loadImage } from "../../../lib/canvas";
+import { type CanvasRect, canvasPngBlob, canvasPointerCoords, loadImage } from "../../../lib/canvas";
 import {
   MaskHistory,
   MaskOverlay,
@@ -146,17 +147,11 @@ export function MaskPainterModal({
 
   if (!open) return null;
 
-  const canvasCoords = (event: React.PointerEvent<HTMLCanvasElement>) => {
-    const canvas = displayCanvasRef.current;
-    if (!canvas) return { x: 0, y: 0 };
-    const rect = canvas.getBoundingClientRect();
-    const scaleX = canvas.width / Math.max(1, rect.width);
-    const scaleY = canvas.height / Math.max(1, rect.height);
-    return {
-      x: (event.clientX - rect.left) * scaleX,
-      y: (event.clientY - rect.top) * scaleY,
+  const canvasCoords = (event: React.PointerEvent<HTMLCanvasElement>) =>
+    canvasPointerCoords(displayCanvasRef.current, event.clientX, event.clientY) ?? {
+      x: 0,
+      y: 0,
     };
-  };
 
   const paintStroke = (
     from: { x: number; y: number },
@@ -251,24 +246,32 @@ export function MaskPainterModal({
     >
 
         <div className="surface-row surface-row--between surface-row--wrap gap-2.5">
-          <div className="surface-row surface-row--wrap surface-row--tight workflow-mask-painter__tools">
-            <Button
-              variant={tool === "brush" ? "primary" : "secondary"}
-              size="small"
-              icon={<Brush size={14} aria-hidden="true" />}
-              onClick={() => setTool("brush")}
-            >
-              <span>{t("Brush")}</span>
-            </Button>
-            <Button
-              variant={tool === "eraser" ? "primary" : "secondary"}
-              size="small"
-              icon={<Eraser size={14} aria-hidden="true" />}
-              onClick={() => setTool("eraser")}
-            >
-              <span>{t("Eraser")}</span>
-            </Button>
-          </div>
+          <SegmentedControl
+            className="segmented--tight workflow-mask-painter__tools"
+            ariaLabel={t("Mask tools")}
+            value={tool}
+            onChange={setTool}
+            options={[
+              {
+                id: "brush",
+                label: (
+                  <>
+                    <Brush size={13} aria-hidden="true" />
+                    <span>{t("Brush")}</span>
+                  </>
+                ),
+              },
+              {
+                id: "eraser",
+                label: (
+                  <>
+                    <Eraser size={13} aria-hidden="true" />
+                    <span>{t("Eraser")}</span>
+                  </>
+                ),
+              },
+            ]}
+          />
 
           <RangeField
             inline
@@ -329,7 +332,7 @@ export function MaskPainterModal({
           />
         </div>
 
-        <footer className="flex justify-end gap-2 pt-3 border-t border-t-line">
+        <footer className="modal__footer modal__footer--divided justify-between">
           <span className="text-muted text-sm">
             {canvasDims.width} × {canvasDims.height}
           </span>

@@ -6,7 +6,7 @@ import {
   type GenerationFormValues,
 } from "../../../lib/generation";
 import { Select } from "../../../components/Select";
-import { Badge, RangeField, Switch } from "../../../components/ui";
+import { Badge, Button, RangeField, Switch } from "../../../components/ui";
 import type { ComposerLimits, Dlss5Preset, NumericRange } from "../../../types/api";
 import type { ComposerTranslate } from "../text";
 import { publishedLabel } from "../domain/presentation";
@@ -204,17 +204,17 @@ export function FinishingControls({
               <Badge tone={recommended ? "accent" : "neutral"}>
                 {c(recommended ? "Bright natural" : "Custom")}
               </Badge>
-              <button
+              <Button
                 id="dlss5-bright-natural"
-                type="button"
-                className="inline-flex items-center gap-1.5 py-[5px] px-0 border-0 bg-transparent text-accent-ink text-2xs font-medium cursor-pointer disabled:text-muted disabled:opacity-55 disabled:cursor-default"
+                variant="text"
+                className="text-accent-ink text-2xs py-[5px] disabled:text-muted disabled:opacity-55"
                 disabled={recommended || brightNaturalForm === undefined}
+                icon={<RotateCcw size={13} aria-hidden="true" />}
                 onClick={() => brightNaturalForm && onChange({ ...brightNaturalForm })}
                 aria-label={c("Reset to bright natural")}
               >
-                <RotateCcw size={13} aria-hidden="true" />
                 {c("Restore recommended")}
-              </button>
+              </Button>
             </div>
             <Field
               id="dlss5-position"

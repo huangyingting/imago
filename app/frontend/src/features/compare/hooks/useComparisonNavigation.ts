@@ -65,7 +65,6 @@ export interface UseComparisonNavigationInputs {
   setSelectedRunId: Dispatch<SetStateAction<string | null>>;
   setSidebarTab: Dispatch<SetStateAction<"new" | "recent">>;
   sidebarOpen: boolean;
-  sidebarTab: "new" | "recent";
   sidebarToggleRef: RefObject<HTMLButtonElement | null>;
 }
 
@@ -103,7 +102,6 @@ export function useComparisonNavigation({
   setSelectedRunId,
   setSidebarTab,
   sidebarOpen,
-  sidebarTab,
   sidebarToggleRef,
 }: UseComparisonNavigationInputs) {
   const {
@@ -133,28 +131,6 @@ export function useComparisonNavigation({
       closeSidebar(true);
     },
     [closeSidebar],
-  );
-  const handleSidebarTabKeyDown = useCallback(
-    (event: ReactKeyboardEvent<HTMLButtonElement>) => {
-      let next: "new" | "recent" | null = null;
-      if (event.key === "Home") next = "new";
-      if (event.key === "End") next = "recent";
-      if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
-        next = sidebarTab === "new" ? "recent" : "new";
-      }
-      if (event.key === "ArrowRight" || event.key === "ArrowDown") {
-        next = sidebarTab === "new" ? "recent" : "new";
-      }
-      if (!next) return;
-      event.preventDefault();
-      setSidebarTab(next);
-      window.requestAnimationFrame(() => {
-        document.getElementById(`comparison-tab-${next}`)?.focus({
-          preventScroll: true,
-        });
-      });
-    },
-    [sidebarTab],
   );
 
   const selectRun = useCallback((id: string | null) => {
@@ -411,7 +387,6 @@ export function useComparisonNavigation({
 
   return {
     handleSidebarKeyDown,
-    handleSidebarTabKeyDown,
     loadIndex,
     selectRun,
   };

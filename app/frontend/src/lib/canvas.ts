@@ -7,6 +7,25 @@ export interface CanvasRect {
   height: number;
 }
 
+/** Project a viewport pointer position into normalized [0,1] and canvas pixel coordinates. */
+export function canvasPointerCoords(
+  canvas: HTMLCanvasElement | null,
+  clientX: number,
+  clientY: number,
+): { nx: number; ny: number; x: number; y: number } | null {
+  if (!canvas) return null;
+  const rect = canvas.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return null;
+  const nx = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+  const ny = Math.max(0, Math.min(1, (clientY - rect.top) / rect.height));
+  return {
+    nx,
+    ny,
+    x: nx * canvas.width,
+    y: ny * canvas.height,
+  };
+}
+
 export function newCanvas(width: number, height: number): HTMLCanvasElement {
   const canvas = document.createElement("canvas");
   canvas.width = width;

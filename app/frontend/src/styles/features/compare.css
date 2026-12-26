@@ -127,25 +127,6 @@
   line-height: 1.25;
 }
 
-.comparison-profile__details > summary::-webkit-details-marker,
-.comparison-advanced > summary::-webkit-details-marker,
-.comparison-review__case > summary::-webkit-details-marker {
-  display: none;
-}
-
-.comparison-profile__details > summary::after,
-.comparison-advanced > summary::after {
-  content: "+";
-  margin-left: auto;
-  color: var(--muted);
-  font-family: var(--font-mono);
-}
-
-.comparison-profile__details[open] > summary::after,
-.comparison-advanced[open] > summary::after {
-  content: "−";
-}
-
 .comparison-history__list {
   display: grid;
   grid-auto-rows: max-content;

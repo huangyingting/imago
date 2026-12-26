@@ -9,7 +9,7 @@ import type {
   SetStateAction,
 } from "react";
 
-import { IconButton, Select, SettingsSection, Tooltip } from "../../../ui";
+import { Button, IconButton, Select, SettingsSection, Tooltip } from "../../../ui";
 import type { Locale } from "../../../i18n";
 import type {
   GenerationField,
@@ -244,15 +244,15 @@ export function StudioInspectorRail({
       <div className="inspector-heading flex items-center justify-between gap-y-2 gap-x-2.5 py-2 px-3 border-b border-b-line flex-none max-desktop:px-3">
         <h2 className="text-sm font-semibold">{c("Parameters")}</h2>
         <div className="inline-flex items-center gap-1.5 ml-auto">
-          <button
-            type="button"
-            className="advanced__toggle py-1 px-0 bg-transparent border-0 text-accent text-2xs font-medium cursor-pointer"
+          <Button
+            variant="text"
+            className="advanced__toggle py-1 text-2xs"
             onClick={onToggleExpandAll}
             aria-expanded={allParamsExpanded}
             aria-controls="advanced-controls"
           >
             {c(allParamsExpanded ? "Collapse all" : "Expand all")}
-          </button>
+          </Button>
           <IconButton
             variant="quiet"
             className="inspector-heading__close size-7"

@@ -1,15 +1,19 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { SegmentedControl } from "../src/components/SegmentedControl";
 import {
+  BeforeAfterStage,
   Button,
   Chip,
   ConfirmDialog,
   Disclosure,
   EmptyState,
   Field,
+  FileButton,
   HelpTip,
   IconButton,
   KeyValueGrid,
+  LoraStack,
   MenuDivider,
   MenuItem,
   PopoverMenu,
@@ -456,5 +460,213 @@ describe("shared UI primitives", () => {
     expect(harness.container.querySelector(".empty-state.empty-state--error")?.textContent).toBe(
       "Failed to load",
     );
+  });
+
+  it("IconButton supports media and rail variants over dark stages", () => {
+    harness = render(
+      <>
+        <IconButton variant="media" size="sm" tooltip={false} label="Favorite">
+          <span>♥</span>
+        </IconButton>
+        <IconButton variant="rail" danger active tooltip={false} label="Delete">
+          <span>×</span>
+        </IconButton>
+      </>,
+    );
+
+    const [mediaBtn, railBtn] = [...harness.container.querySelectorAll("button")];
+    expect(mediaBtn.className).toContain("media-btn");
+    expect(mediaBtn.className).toContain("media-btn--sm");
+    expect(mediaBtn.className).not.toContain("icon-button");
+    expect(railBtn.className).toContain("image-detail__rail-btn");
+    expect(railBtn.className).toContain("image-detail__rail-btn--danger");
+    expect(railBtn.className).toContain("is-active");
+  });
+
+  it("Disclosure supports native details element with meta badge and chevron", () => {
+    harness = render(
+      <Disclosure as="details" title="Diagnostics" meta="3 items" defaultOpen>
+        <p className="details-body">Diagnostic content</p>
+      </Disclosure>,
+    );
+
+    const details = harness.container.querySelector("details.surface-disclosure") as HTMLDetailsElement;
+    expect(details).not.toBeNull();
+    expect(details.open).toBe(true);
+    expect(details.querySelector("summary")?.textContent).toContain("Diagnostics");
+    expect(details.querySelector("summary")?.textContent).toContain("3 items");
+    expect(details.querySelector(".surface-disclosure__chevron")).not.toBeNull();
+    expect(details.querySelector(".details-body")?.textContent).toBe("Diagnostic content");
+  });
+
+  it("FileButton wraps a hidden file input inside a styled label and emits selected files", async () => {
+    const onFiles = vi.fn();
+    harness = render(
+      <FileButton variant="secondary" size="small" accept="image/*" multiple onFiles={onFiles}>
+        Upload photos
+      </FileButton>,
+    );
+
+    const label = harness.container.querySelector("label.button.button--secondary.button--small")!;
+    expect(label).not.toBeNull();
+    const input = label.querySelector('input[type="file"].sr-only') as HTMLInputElement;
+    expect(input).not.toBeNull();
+    expect(input.accept).toBe("image/*");
+    expect(input.multiple).toBe(true);
+
+    const file = new File(["png"], "sample.png", { type: "image/png" });
+    Object.defineProperty(input, "files", { value: [file], configurable: true });
+    await harness.act(() => {
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(onFiles).toHaveBeenCalledWith([file]);
+  });
+
+  it("BeforeAfterStage supports drag and hover split modes with keyboard scrubbing", async () => {
+    const onSplitChange = vi.fn();
+    harness = render(
+      <BeforeAfterStage
+        interaction="drag"
+        split={50}
+        onSplitChange={onSplitChange}
+        leftSrc="/before.png"
+        rightSrc="/after.png"
+        leftAlt="Before"
+        rightAlt="After"
+        rangeLabel="Split comparison"
+        rangePlacement="below"
+      />,
+    );
+
+    const stage = harness.container.querySelector(".before-after.before-after--drag")!;
+    expect(stage).not.toBeNull();
+    const rangeInput = harness.container.querySelector('input[type="range"][aria-label="Split comparison"]') as HTMLInputElement;
+    expect(rangeInput).not.toBeNull();
+    expect(rangeInput.value).toBe("50");
+
+    harness.unmount();
+
+    harness = render(
+      <BeforeAfterStage
+        interaction="hover"
+        leftSrc="/before.png"
+        rightSrc="/after.png"
+        leftAlt="Before"
+        rightAlt="After"
+        leftLabel="Before"
+        rightLabel="After"
+        leftImageDataPreview
+      />,
+    );
+
+    const hoverStage = harness.container.querySelector(".before-after.before-after--hover") as HTMLElement;
+    expect(hoverStage).not.toBeNull();
+    expect(hoverStage.querySelector('[data-preview-before="true"]')).toBeNull();
+    await harness.act(() => {
+      hoverStage.click();
+    });
+    expect(hoverStage.querySelector('[data-preview-before="true"]')).not.toBeNull();
+    expect(hoverStage.querySelector(".before-after__divider")).not.toBeNull();
+  });
+
+  it("LoraStack supports slider and number variants for tuning and empty states", () => {
+    const onStrengthChange = vi.fn();
+    harness = render(
+      <LoraStack
+        variant="slider"
+        items={[
+          {
+            id: "style-a",
+            label: "Style A",
+            strength: 0.7,
+            strengthAriaLabel: "Strength for Style A",
+            actions: <button type="button">Remove</button>,
+            onStrengthChange,
+          },
+        ]}
+      />,
+    );
+
+    expect(harness.container.querySelector(".lora-row__name")?.textContent).toBe("Style A");
+    expect(harness.container.querySelector('input[type="range"].slider')).not.toBeNull();
+
+    harness.unmount();
+
+    harness = render(
+      <LoraStack
+        variant="number"
+        items={[
+          {
+            id: "style-a",
+            label: "Style A",
+            strength: 1.0,
+            strengthAriaLabel: "Strength for Style A",
+            actions: <button type="button">Remove</button>,
+            onStrengthChange,
+          },
+        ]}
+      />,
+    );
+
+    expect(harness.container.querySelector('input[type="number"]')).not.toBeNull();
+  });
+
+  it("SegmentedControl supports toggle mode with allowDeselect and tabs mode with keyboard navigation", async () => {
+    const onToggle = vi.fn();
+    harness = render(
+      <SegmentedControl
+        mode="toggle"
+        allowDeselect
+        ariaLabel="Decision"
+        value="a"
+        onChange={onToggle}
+        options={[
+          { id: "a", label: "Prefer A" },
+          { id: "b", label: "Prefer B" },
+        ]}
+      />,
+    );
+
+    const group = harness.container.querySelector('[role="group"].segmented')!;
+    const [btnA, btnB] = [...group.querySelectorAll("button")];
+    expect(btnA.getAttribute("aria-pressed")).toBe("true");
+    expect(btnB.getAttribute("aria-pressed")).toBe("false");
+
+    await harness.act(() => {
+      btnA.click();
+    });
+    expect(onToggle).toHaveBeenCalledWith(null);
+
+    harness.unmount();
+
+    const onTabChange = vi.fn();
+    harness = render(
+      <SegmentedControl
+        mode="tabs"
+        bare
+        className="custom-tabs"
+        optionClassName="custom-tab"
+        ariaLabel="Views"
+        value="one"
+        onChange={onTabChange}
+        options={[
+          { id: "one", label: "One", elementId: "tab-one", controls: "panel-one" },
+          { id: "two", label: "Two", elementId: "tab-two", controls: "panel-two" },
+        ]}
+      />,
+    );
+
+    const tablist = harness.container.querySelector('[role="tablist"].custom-tabs')!;
+    const [tabOne, tabTwo] = [...tablist.querySelectorAll('[role="tab"]')] as HTMLButtonElement[];
+    expect(tabOne.id).toBe("tab-one");
+    expect(tabOne.getAttribute("aria-controls")).toBe("panel-one");
+    expect(tabOne.getAttribute("aria-selected")).toBe("true");
+    expect(tabOne.tabIndex).toBe(0);
+    expect(tabTwo.tabIndex).toBe(-1);
+
+    await harness.act(() => {
+      tabOne.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    });
+    expect(onTabChange).toHaveBeenCalledWith("two");
   });
 });

@@ -159,8 +159,13 @@
   transition: transform var(--dur-fast) var(--ease-out-expo), color var(--dur-fast) var(--ease);
 }
 
+details.surface-disclosure > summary::-webkit-details-marker {
+  display: none;
+}
+
 .is-open > .surface-disclosure__chevron,
-[aria-expanded="true"] .surface-disclosure__chevron {
+[aria-expanded="true"] .surface-disclosure__chevron,
+details[open] > summary .surface-disclosure__chevron {
   transform: rotate(180deg);
   color: var(--ink);
 }

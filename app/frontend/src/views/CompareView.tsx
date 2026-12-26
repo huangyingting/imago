@@ -184,7 +184,6 @@ function CompareViewComponent({
   }, []);
   const {
     handleSidebarKeyDown,
-    handleSidebarTabKeyDown,
     loadIndex,
     selectRun,
   } = useComparisonNavigation({
@@ -220,7 +219,6 @@ function CompareViewComponent({
     setSelectedRunId,
     setSidebarTab,
     sidebarOpen,
-    sidebarTab,
     sidebarToggleRef,
   });
 
@@ -603,7 +601,6 @@ function CompareViewComponent({
             setSidebarTab={setSidebarTab}
             closeSidebar={closeSidebar}
             handleSidebarKeyDown={handleSidebarKeyDown}
-            handleSidebarTabKeyDown={handleSidebarTabKeyDown}
             selectKind={selectKind}
             addSuiteConfiguration={addSuiteConfiguration}
             configurationsDiffer={configurationsDiffer}

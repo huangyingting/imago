@@ -10,8 +10,7 @@ import {
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { ImageDetailDrawer } from "../../../components/LazyImageDetailDrawer";
-import { Tooltip } from "../../../components/Tooltip";
-import { Badge, Chip, EmptyState } from "../../../components/ui";
+import { Badge, Chip, EmptyState, IconButton } from "../../../components/ui";
 import type { NotificationInput } from "../../../hooks/useNotifications";
 import { useI18n } from "../../../i18n";
 import { api, errorMessage } from "../../../lib/api";
@@ -380,61 +379,63 @@ export const CreationFeed = memo(function CreationFeed({
                   />
                 </button>
 
-                <button
-                  type="button"
-                  className={`media-btn media-btn--sm media-btn--fav creation-feed__fav top-[5px] right-[5px] size-6 absolute z-2 ${favorite ? "is-on" : ""}`.trim()}
+                <IconButton
+                  variant="media"
+                  size="sm"
+                  tooltip={false}
+                  className={`media-btn--fav creation-feed__fav top-[5px] right-[5px] size-6 absolute z-2 ${favorite ? "is-on" : ""}`.trim()}
                   onClick={() => void handleToggleFavorite(image)}
                   disabled={favBusy}
                   aria-pressed={favorite}
-                  aria-label={t(favorite ? "Unsave {path}" : "Save {path}", {
+                  label={t(favorite ? "Unsave {path}" : "Save {path}", {
                     path: image.path,
                   })}
                 >
                   <Heart size={12} aria-hidden="true" />
-                </button>
+                </IconButton>
 
-                <div className="creation-feed__overlay absolute z-2 flex items-center justify-center pt-4.5 px-[5px] pb-[5px] text-media-ink max-tablet:justify-center">
+                <div className="media-card__overlay creation-feed__overlay absolute z-2 flex items-center justify-center pt-4.5 px-[5px] pb-[5px] text-media-ink max-tablet:justify-center">
                   <div className="inline-flex items-center gap-1 flex-none">
                     {onRemix && (
-                      <Tooltip label={t("Remix")} placement="top">
-                        <button
-                          type="button"
-                          className="media-btn media-btn--sm size-6"
-                          onClick={() => void handleQuickRemix(image)}
-                          disabled={remixBusy}
-                          aria-label={t("Remix")}
-                        >
-                          {remixBusy ? (
-                            <LoaderCircle size={12} className="spin" aria-hidden="true" />
-                          ) : (
-                            <Wand2 size={12} aria-hidden="true" />
-                          )}
-                        </button>
-                      </Tooltip>
+                      <IconButton
+                        variant="media"
+                        size="sm"
+                        tooltipPlacement="top"
+                        className="size-6"
+                        onClick={() => void handleQuickRemix(image)}
+                        disabled={remixBusy}
+                        label={t("Remix")}
+                      >
+                        {remixBusy ? (
+                          <LoaderCircle size={12} className="spin" aria-hidden="true" />
+                        ) : (
+                          <Wand2 size={12} aria-hidden="true" />
+                        )}
+                      </IconButton>
                     )}
                     {onOpenChatEdit && (
-                      <Tooltip label={t("Chat edit")} placement="top">
-                        <button
-                          type="button"
-                          className="media-btn media-btn--sm size-6"
-                          onClick={() => onOpenChatEdit(image.id)}
-                          aria-label={t("Chat edit")}
-                        >
-                          <MessagesSquare size={12} aria-hidden="true" />
-                        </button>
-                      </Tooltip>
+                      <IconButton
+                        variant="media"
+                        size="sm"
+                        tooltipPlacement="top"
+                        className="size-6"
+                        onClick={() => onOpenChatEdit(image.id)}
+                        label={t("Chat edit")}
+                      >
+                        <MessagesSquare size={12} aria-hidden="true" />
+                      </IconButton>
                     )}
                     {onSendToWorkflow && (
-                      <Tooltip label={t("Workflows")} placement="top">
-                        <button
-                          type="button"
-                          className="media-btn media-btn--sm size-6"
-                          onClick={() => onSendToWorkflow([image.id])}
-                          aria-label={t("Workflows")}
-                        >
-                          <Layers size={12} aria-hidden="true" />
-                        </button>
-                      </Tooltip>
+                      <IconButton
+                        variant="media"
+                        size="sm"
+                        tooltipPlacement="top"
+                        className="size-6"
+                        onClick={() => onSendToWorkflow([image.id])}
+                        label={t("Workflows")}
+                      >
+                        <Layers size={12} aria-hidden="true" />
+                      </IconButton>
                     )}
                   </div>
                 </div>

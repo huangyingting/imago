@@ -121,12 +121,7 @@
 }
 
 .gallery-card__meta {
-  inset: auto 0 0;
   padding: 26px 104px 10px 11px;
-  background: linear-gradient(transparent, var(--media-overlay-strong));
-  opacity: 0;
-  transform: translateY(6px);
-  transition: opacity 0.2s var(--ease), transform 0.2s var(--ease);
 }
 
 .gallery-card__button:hover .gallery-card__meta,
@@ -144,14 +139,6 @@
 }
 
 @media (hover: none) {
-  .gallery-card__meta,
-  .creation-feed__overlay,
-  .creation-feed__fav {
-    opacity: 1;
-    transform: none;
-    pointer-events: auto;
-  }
-
   .gallery-card__favorite {
     width: 36px;
     height: 36px;

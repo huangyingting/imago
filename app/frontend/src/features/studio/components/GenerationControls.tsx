@@ -1,8 +1,9 @@
 import type { ReactNode } from "react";
 import { Dices } from "lucide-react";
 
+import { SegmentedControl } from "../../../components/SegmentedControl";
 import { Select } from "../../../components/Select";
-import { RangeField, Switch } from "../../../components/ui";
+import { Button, RangeField, Switch } from "../../../components/ui";
 import {
   clampSteps,
   compatibleDecodeVae,
@@ -260,27 +261,19 @@ export function GenerationControls({
         error={accelerationModeError}
         hint={accelerationModeHint}
       >
-        <div
-          id="acceleration-mode" className="segmented segmented--tight"
-          role="group" aria-labelledby="acceleration-mode-label"
-          aria-describedby={description("acceleration-mode", accelerationModeError, accelerationModeHint)}
-        >
-          {(
-            [
-              { id: "standard", label: "Standard" },
-              { id: "turbo", label: "INT8 Turbo" },
-            ] as const
-          ).map((option) => (
-            <button
-              key={option.id} type="button"
-              className={`segmented__option ${accelerationMode === option.id ? "is-active" : ""}`}
-              aria-pressed={accelerationMode === option.id}
-              onClick={() => onFieldChange("accelerationMode", option.id)}
-            >
-              {c(option.label)}
-            </button>
-          ))}
-        </div>
+        <SegmentedControl
+          id="acceleration-mode"
+          mode="toggle"
+          className="segmented--tight"
+          ariaLabelledBy="acceleration-mode-label"
+          ariaDescribedBy={description("acceleration-mode", accelerationModeError, accelerationModeHint)}
+          value={accelerationMode}
+          onChange={(value) => onFieldChange("accelerationMode", value)}
+          options={[
+            { id: "standard", label: c("Standard") },
+            { id: "turbo", label: c("INT8 Turbo") },
+          ]}
+        />
       </Field>
       <Field id="steps" label={c("Base render steps")} inline error={errorFor("steps")} hint={stepsHint}>
         <RangeField
@@ -359,7 +352,9 @@ export function GenerationControls({
         <p className="seed-note flex items-center gap-2 py-2 px-[11px] bg-surface-2 border border-line rounded-sm text-muted text-2xs font-normal" role="status">
           <Dices size={15} aria-hidden="true" />
           <span className="u-truncate flex-1 font-mono text-2xs font-normal">{c("Seed {seed} restored from the source.", { seed: values.seed })}</span>
-          <button className="flex-none p-0 bg-transparent border-0 text-accent cursor-pointer hover:underline" type="button" onClick={onRandomizeSeed}>{c("Randomize")}</button>
+          <Button variant="text" className="flex-none" onClick={onRandomizeSeed}>
+            {c("Randomize")}
+          </Button>
         </p>
       )}
       <StudioDisclosure

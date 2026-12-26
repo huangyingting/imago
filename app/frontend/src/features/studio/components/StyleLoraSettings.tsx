@@ -1,8 +1,7 @@
-import { Info, X } from "lucide-react";
+import { X } from "lucide-react";
 import { Select } from "../../../components/Select";
 import { SettingsSection } from "../../../components/SettingsSection";
-import { Tooltip } from "../../../components/Tooltip";
-import { EmptyState, IconButton, RangeField } from "../../../components/ui";
+import { IconButton, LoraStack } from "../../../components/ui";
 import type { Locale } from "../../../i18n";
 import type { GenerationField } from "../../../lib/generation";
 import type { ComposerOptions, LoraSelection } from "../../../types/api";
@@ -77,111 +76,74 @@ export function StyleLoraSettings({
             hint={styleHint}
             className="field--wide"
           >
-            <div
-              className="lora-stack"
+            <LoraStack
+              variant="slider"
               id="style-stack"
-              role="group"
-              aria-labelledby="style-stack-label"
-              tabIndex={-1}
-              aria-invalid={Boolean(displayedError("loras"))}
-              aria-describedby={controlDescription(
+              ariaLabelledBy="style-stack-label"
+              ariaInvalid={Boolean(displayedError("loras"))}
+              ariaDescribedBy={controlDescription(
                 "style-stack",
                 displayedError("loras"),
                 styleHint,
               )}
-            >
-              {styleStack.length === 0 && (
-                <EmptyState
-                  as="div"
-                  inline
-                  description={c(
-                    "No visual style — the base checkpoint renders on its own.",
-                  )}
-                />
+              emptyText={c(
+                "No visual style — the base checkpoint renders on its own.",
               )}
-              {styleStack.map((entry) => {
+              items={styleStack.map((entry) => {
                 const item = semanticItemsByPath.get(entry.name);
-                const metadataHint = item?.guidance;
-                return (
-                  <div className="lora-row grid grid-cols-[minmax(0,1fr)_80px_auto_auto] items-center gap-2 pt-1.5 px-0 pb-0.5 border-t border-t-line" key={entry.name}>
-                    <div className="contents">
-                      {metadataHint ? (
-                        <Tooltip label={metadataHint} placement="top">
-                          <span
-                            className="u-truncate lora-row__name flex-1 lora-row__name--hint inline-flex items-center gap-1.5"
-                            tabIndex={0}
-                            aria-label={c("About {label}", {
-                              label: item?.label ?? entry.name,
-                            })}
-                          >
-                            {item?.label ??
-                              entry.name.replace(/\.[^.]+$/, "")}
-                            <Info size={13} aria-hidden="true" />
-                          </span>
-                        </Tooltip>
-                      ) : (
-                        <Tooltip label={entry.name} placement="top">
-                          <span
-                            className="u-truncate lora-row__name flex-1"
-                            tabIndex={0}
-                          >
-                            {item?.label ??
-                              entry.name.replace(/\.[^.]+$/, "")}
-                          </span>
-                        </Tooltip>
-                      )}
-                      <span className="lora-row__strength flex-none [grid-column:3] text-accent font-mono text-2xs font-semibold tabular-nums">
-                        {entry.strength.toFixed(2)}
-                      </span>
-                      <IconButton
-                        variant="quiet"
-                        danger
-                        tooltipPlacement="left"
-                        label={c("Remove {label}", {
-                          label: item?.label ?? entry.name,
-                        })}
-                        onClick={() =>
-                          setLoras((current) =>
-                            current.filter(
-                              (candidate) =>
-                                candidate.name !== entry.name,
-                            ),
-                          )
-                        }
-                      >
-                        <X size={15} aria-hidden="true" />
-                      </IconButton>
-                    </div>
-                    <RangeField
-                      bare
-                      min={item?.min_strength ?? (options ? -options.limits.max_lora_strength : undefined)}
-                      max={item?.max_strength ?? options?.limits.max_lora_strength}
-                      step={item?.step ?? 0.05}
-                      value={entry.strength}
-                      ariaLabel={c("{label} strength", {
+                const label = item?.label ?? entry.name.replace(/\.[^.]+$/, "");
+                return {
+                  id: entry.name,
+                  label,
+                  tooltip: item?.guidance ?? entry.name,
+                  tooltipAriaLabel: item?.guidance
+                    ? c("About {label}", { label: item.label ?? entry.name })
+                    : undefined,
+                  showInfoIcon: Boolean(item?.guidance),
+                  strength: entry.strength,
+                  min:
+                    item?.min_strength ??
+                    (options ? -options.limits.max_lora_strength : undefined),
+                  max: item?.max_strength ?? options?.limits.max_lora_strength,
+                  step: item?.step ?? 0.05,
+                  strengthAriaLabel: c("{label} strength", {
+                    label: item?.label ?? entry.name,
+                  }),
+                  lowLabel: item?.low_label,
+                  highLabel: item?.high_label,
+                  onStrengthChange: (strength) => {
+                    setLoras((current) =>
+                      current.map((candidate) =>
+                        candidate.name === entry.name
+                          ? { ...candidate, strength }
+                          : candidate,
+                      ),
+                    );
+                  },
+                  actions: (
+                    <IconButton
+                      variant="quiet"
+                      danger
+                      tooltipPlacement="left"
+                      label={c("Remove {label}", {
                         label: item?.label ?? entry.name,
                       })}
-                      onChange={(strength) => {
+                      onClick={() =>
                         setLoras((current) =>
-                          current.map((candidate) =>
-                            candidate.name === entry.name
-                              ? { ...candidate, strength }
-                              : candidate,
+                          current.filter(
+                            (candidate) => candidate.name !== entry.name,
                           ),
-                        );
-                      }}
-                    />
-                    {item?.low_label && item?.high_label && (
-                      <div className="col-span-full flex justify-between gap-2 text-muted text-2xs font-normal leading-[1.2]">
-                        <span>{item.low_label}</span>
-                        <span>{item.high_label}</span>
-                      </div>
-                    )}
-                  </div>
-                );
+                        )
+                      }
+                    >
+                      <X size={15} aria-hidden="true" />
+                    </IconButton>
+                  ),
+                };
               })}
-              {unusedStyles.length > 0 &&
-                (!options || stack.length < options.limits.max_loras) && (
+              addControl={
+                unusedStyles.length > 0 &&
+                (!options || stack.length < options.limits.max_loras) ? (
                   <Select
                     id="style-add"
                     compact
@@ -210,8 +172,9 @@ export function StyleLoraSettings({
                       hint: styleOptionHint(item, locale),
                     }))}
                   />
-                )}
-            </div>
+                ) : undefined
+              }
+            />
           </Field>
           )}
         </div>

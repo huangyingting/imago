@@ -2,7 +2,7 @@ import { ChevronDown } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
 
 export interface DisclosureProps {
-  as?: "div" | "section";
+  as?: "div" | "section" | "details";
   ariaLabel?: string;
   id?: string;
   toggleId?: string;
@@ -45,6 +45,48 @@ export function Disclosure({
   const [internalOpen, setInternalOpen] = useState(defaultOpen);
   const isOpen = open ?? internalOpen;
 
+  if (as === "details") {
+    return (
+      <details
+        className={`surface-disclosure ${className}`.trim()}
+        open={open ?? (defaultOpen || undefined)}
+        aria-label={ariaLabel}
+        onToggle={
+          onToggle
+            ? (event) => onToggle((event.currentTarget as HTMLDetailsElement).open)
+            : undefined
+        }
+      >
+        <summary
+          id={toggleId}
+          className={`flex items-center justify-between gap-2 min-w-0 cursor-pointer list-none select-none ${toggleClassName}`.trim()}
+        >
+          <span className="inline-flex items-center gap-1.5 min-w-0">
+            {icon}
+            {typeof title === "string" ? (
+              <span className="truncate">{title}</span>
+            ) : (
+              title
+            )}
+          </span>
+          <span className="inline-flex items-center gap-1.5 shrink-0">
+            {meta}
+            <span className="surface-disclosure__chevron" aria-hidden="true">
+              <ChevronDown size={14} aria-hidden="true" />
+            </span>
+          </span>
+        </summary>
+        {contentClassName ? (
+          <div id={contentId} className={contentClassName}>
+            {children}
+          </div>
+        ) : (
+          children
+        )}
+      </details>
+    );
+  }
+
   const handleToggle = () => {
     const next = !isOpen;
     if (open === undefined) {
@@ -64,7 +106,11 @@ export function Disclosure({
     >
       <span className="inline-flex items-center gap-1.5 min-w-0">
         {icon}
-        <span className="truncate">{title}</span>
+        {typeof title === "string" ? (
+          <span className="truncate">{title}</span>
+        ) : (
+          title
+        )}
       </span>
       <span className="inline-flex items-center gap-1.5 shrink-0">
         {meta}

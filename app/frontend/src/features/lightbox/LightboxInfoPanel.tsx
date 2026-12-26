@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 
+import { SegmentedControl } from "../../components/SegmentedControl";
 import { Tooltip } from "../../components/Tooltip";
 import { Badge, Button, Disclosure, IconButton, KeyValueGrid } from "../../components/ui";
 import { useI18n } from "../../i18n";
@@ -268,25 +269,17 @@ export function LightboxInfoPanel({
             }
           >
               {hasDescription && (
-                <div
-                  className="segmented segmented--tight"
-                  role="group"
-                  aria-label={t("Prompt source")}
-                >
-                  {PROMPT_TABS.map((tab) => (
-                    <button
-                      type="button"
-                      key={tab.id}
-                      className={`segmented__option ${
-                        activePromptTab === tab.id ? "is-active" : ""
-                      }`}
-                      onClick={() => onSelectPromptTab(tab.id)}
-                      aria-pressed={activePromptTab === tab.id}
-                    >
-                      {t(tab.label)}
-                    </button>
-                  ))}
-                </div>
+                <SegmentedControl
+                  mode="toggle"
+                  className="segmented--tight"
+                  ariaLabel={t("Prompt source")}
+                  value={activePromptTab}
+                  onChange={onSelectPromptTab}
+                  options={PROMPT_TABS.map((tab) => ({
+                    id: tab.id,
+                    label: t(tab.label),
+                  }))}
+                />
               )}
 
               {activePromptTab === "described" ? (

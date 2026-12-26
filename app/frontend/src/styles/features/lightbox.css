@@ -163,19 +163,36 @@
 }
 
 .image-detail__rail-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   width: 32px;
   height: 32px;
+  padding: 0;
   border: 0;
+  border-radius: var(--radius-pill);
   background: transparent;
   color: var(--media-ink);
+  text-decoration: none;
+  cursor: pointer;
   transition:
     background-color var(--dur-fast) var(--ease),
     color var(--dur-fast) var(--ease),
-    opacity var(--dur-fast) var(--ease);
+    opacity var(--dur-fast) var(--ease),
+    transform var(--dur-fast) var(--ease-spring);
 }
 
 .image-detail__rail-btn:hover:not(:disabled) {
   background: color-mix(in srgb, var(--media-ink) 14%, transparent);
+}
+
+.image-detail__rail-btn:active:not(:disabled) {
+  transform: scale(0.92);
+}
+
+.image-detail__rail-btn:disabled {
+  opacity: 0.36;
+  cursor: default;
 }
 
 .image-detail__rail-btn.is-active {

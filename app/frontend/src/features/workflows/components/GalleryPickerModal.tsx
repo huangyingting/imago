@@ -192,7 +192,7 @@ export function GalleryPickerModal({
                     <Tooltip key={image.id} label={fileName(image.path)} placement="top">
                       <button
                         type="button"
-                        className={`workflow-gallery-picker__card relative aspect-square p-0 rounded-sm overflow-hidden cursor-pointer border-2 bg-surface-2 ${isSelected ? "is-selected border-accent" : "border-transparent"}`}
+                        className={`media-thumb-btn workflow-gallery-picker__card relative aspect-square border-2 bg-surface-2 ${isSelected ? "is-selected" : "border-transparent"}`}
                         onClick={() => toggleSelect(image.id)}
                         aria-pressed={isSelected}
                       >
@@ -228,7 +228,7 @@ export function GalleryPickerModal({
           )}
         </div>
 
-        <footer className="flex justify-end gap-2 pt-3 border-t border-t-line">
+        <footer className="modal__footer modal__footer--divided">
           <Button
             variant="secondary"
             onClick={onClose}

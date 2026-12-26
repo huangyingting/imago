@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { Columns2, Layers } from "lucide-react";
 
 import { Tooltip } from "../../../components/Tooltip";
-import { Badge } from "../../../components/ui";
+import { Badge, BeforeAfterStage } from "../../../components/ui";
 import { useI18n } from "../../../i18n";
 import type { TemplatePreview, TemplatePreviewFrame } from "../../../types/api";
 
@@ -35,7 +35,6 @@ export function TemplatePreviewMedia({
   const stageRef = useRef<HTMLDivElement | null>(null);
   const [engaged, setEngaged] = useState(false);
   const [hovering, setHovering] = useState(false);
-  const [splitPct, setSplitPct] = useState(46);
   const [activeIndex, setActiveIndex] = useState(0);
 
   if (!preview) return null;
@@ -48,102 +47,30 @@ export function TemplatePreviewMedia({
     const beforeText = frameLabel(preview.before, locale) || t("Before");
     const afterText = frameLabel(preview.after, locale) || t("After");
 
-    const updateSplit = (clientX: number) => {
-      const rect = stageRef.current?.getBoundingClientRect();
-      if (!rect || rect.width <= 0) return;
-      const pct = ((clientX - rect.left) / rect.width) * 100;
-      setSplitPct(Math.max(8, Math.min(92, pct)));
-    };
-
     return (
-      <div
-        ref={stageRef}
-        className={`workflow-preview focus-visible:outline-2 focus-visible:outline-accent-fill focus-visible:outline-offset-2 relative w-full aspect-video overflow-hidden rounded-sm border border-line select-none isolate cursor-ew-resize ${preview.transparent ? "media-checkerboard" : "bg-mat"} ${hovering ? "is-hovering" : ""}`}
-        role="group"
-        aria-label={t("{title} before and after preview", { title })}
-        tabIndex={0}
-        onPointerEnter={(event) => {
-          setEngaged(true);
-          setHovering(true);
-          if (event.pointerType === "mouse") {
-            updateSplit(event.clientX);
-          }
-        }}
-        onPointerMove={(event) => {
-          if (event.pointerType === "mouse" && hovering) {
-            updateSplit(event.clientX);
-          }
-        }}
-        onPointerLeave={() => {
-          setHovering(false);
-        }}
-        onFocus={() => {
-          setEngaged(true);
-          setHovering(true);
-        }}
-        onBlur={() => {
-          setHovering(false);
-        }}
-        onClick={(event) => {
-          event.stopPropagation();
-          setEngaged(true);
-          setHovering((prev) => !prev);
-          setSplitPct(50);
-        }}
-      >
-        <img
-          className={`media-cover absolute inset-0 z-1 ${preview.transparent ? "object-contain" : ""}`}
-          src={afterUrl}
-          alt={`${title} — ${afterText}`}
-          loading="lazy"
-          decoding="async"
-        />
-
-        {engaged && beforeUrl && (
-          <div
-            className="absolute inset-0 overflow-hidden z-2 transition-[clip-path] duration-75 ease-linear"
-            style={{
-              clipPath: hovering
-                ? `inset(0 ${100 - splitPct}% 0 0)`
-                : "inset(0 100% 0 0)",
-            }}
-          >
-            <img
-              className={`media-cover absolute inset-0 z-2 ${preview.transparent ? "object-contain" : ""}`}
-              data-preview-before="true"
-              src={beforeUrl}
-              alt={`${title} — ${beforeText}`}
-              decoding="async"
-            />
-          </div>
-        )}
-
-        {hovering && beforeUrl && (
-          <div
-            className="workflow-preview__divider top-0 bottom-0 absolute w-0.5 bg-media-ink shadow-media pointer-events-none z-3"
-            style={{ left: `${splitPct}%` }}
-            aria-hidden="true"
-          />
-        )}
-
-        {beforeUrl && (
-          <div className="top-2 left-2 right-2 absolute flex items-center justify-between gap-1.5 pointer-events-none z-4">
-            {hovering ? (
-              <>
-                <Badge tone="overlay">{beforeText}</Badge>
-                <Badge tone="overlay" className="ml-auto">
-                  {afterText}
-                </Badge>
-              </>
-            ) : (
-              <Badge tone="overlay">
-                <Columns2 size={11} aria-hidden="true" />
-                <span>{t("Hover to compare")}</span>
-              </Badge>
-            )}
-          </div>
-        )}
-      </div>
+      <BeforeAfterStage
+        interaction="hover"
+        className="workflow-preview"
+        dividerClassName="workflow-preview__divider"
+        ariaLabel={t("{title} before and after preview", { title })}
+        leftSrc={beforeUrl}
+        leftAlt={`${title} — ${beforeText}`}
+        leftLabel={beforeText}
+        leftImageDataPreview
+        rightSrc={afterUrl}
+        rightAlt={`${title} — ${afterText}`}
+        rightLabel={afterText}
+        defaultSplit={46}
+        minSplit={8}
+        maxSplit={92}
+        transparent={Boolean(preview.transparent)}
+        idleBadge={
+          <Badge tone="overlay">
+            <Columns2 size={11} aria-hidden="true" />
+            <span>{t("Hover to compare")}</span>
+          </Badge>
+        }
+      />
     );
   }
 

@@ -30,7 +30,7 @@ import type {
 
 import { LightboxFilmstrip } from "../../components/LightboxFilmstrip";
 import { Tooltip } from "../../components/Tooltip";
-import { MenuDivider, MenuItem, PopoverMenu, ZoomHud } from "../../components/ui";
+import { IconButton, MenuDivider, MenuItem, PopoverMenu, ZoomHud } from "../../components/ui";
 import { serviceLabel, useI18n } from "../../i18n";
 import { fileName, formatBytes } from "../../lib/format";
 import type { ImageRecord, StudioWorkflowDefinition } from "../../types/api";
@@ -165,18 +165,18 @@ export function LightboxStageHud({
           onPointerEnter={clearIdleTimer}
           onPointerLeave={scheduleIdle}
         >
-          <Tooltip label={t("Close")} placement={hudTooltipPlacement}>
-            <button
-              ref={closeButtonRef}
-              type="button"
-              className="media-btn media-btn--md image-detail__stage-btn shadow-media image-detail__stage-btn--close"
-              onClick={onClose}
-              disabled={deleting}
-              aria-label={t("Close image detail")}
-            >
-              <X size={16} aria-hidden="true" />
-            </button>
-          </Tooltip>
+          <IconButton
+            ref={closeButtonRef}
+            variant="media"
+            tooltip={t("Close")}
+            tooltipPlacement={hudTooltipPlacement}
+            className="image-detail__stage-btn shadow-media image-detail__stage-btn--close"
+            onClick={onClose}
+            disabled={deleting}
+            label={t("Close image detail")}
+          >
+            <X size={16} aria-hidden="true" />
+          </IconButton>
         </div>
 
         <div
@@ -186,82 +186,68 @@ export function LightboxStageHud({
           onPointerEnter={clearIdleTimer}
           onPointerLeave={scheduleIdle}
         >
-          <Tooltip
-            label={infoOpen ? t("Hide details") : t("Show details")}
-            placement={hudTooltipPlacement}
+          <IconButton
+            variant="rail"
+            tooltip={infoOpen ? t("Hide details") : t("Show details")}
+            tooltipPlacement={hudTooltipPlacement}
+            className="image-detail__info-toggle"
+            active={infoOpen}
+            onClick={onToggleInfo}
+            aria-pressed={infoOpen}
+            aria-keyshortcuts="I"
+            label={t("Details")}
           >
-            <button
-              type="button"
-              className={`image-detail__rail-btn not-disabled:active:scale-92 inline-flex items-center justify-center p-0 rounded-full no-underline cursor-pointer disabled:opacity-[0.36] disabled:cursor-default image-detail__info-toggle ${
-                infoOpen ? "is-active" : ""
-              }`.trim()}
-              onClick={onToggleInfo}
-              aria-pressed={infoOpen}
-              aria-keyshortcuts="I"
-              aria-label={t("Details")}
-            >
-              <Info size={16} aria-hidden="true" />
-            </button>
-          </Tooltip>
+            <Info size={16} aria-hidden="true" />
+          </IconButton>
 
           {!isMobile && fullscreenSupported && (
-            <Tooltip
-              label={isFullscreen ? t("Exit fullscreen") : t("Enter fullscreen")}
-              placement={hudTooltipPlacement}
+            <IconButton
+              variant="rail"
+              tooltip={isFullscreen ? t("Exit fullscreen") : t("Enter fullscreen")}
+              tooltipPlacement={hudTooltipPlacement}
+              active={isFullscreen}
+              onClick={onToggleFullscreen}
+              aria-pressed={isFullscreen}
+              label={
+                isFullscreen ? t("Exit fullscreen") : t("Enter fullscreen")
+              }
             >
-              <button
-                type="button"
-                className={`image-detail__rail-btn not-disabled:active:scale-92 inline-flex items-center justify-center p-0 rounded-full no-underline cursor-pointer disabled:opacity-[0.36] disabled:cursor-default ${
-                  isFullscreen ? "is-active" : ""
-                }`.trim()}
-                onClick={onToggleFullscreen}
-                aria-pressed={isFullscreen}
-                aria-label={
-                  isFullscreen ? t("Exit fullscreen") : t("Enter fullscreen")
-                }
-              >
-                {isFullscreen ? (
-                  <Minimize size={16} aria-hidden="true" />
-                ) : (
-                  <Maximize size={16} aria-hidden="true" />
-                )}
-              </button>
-            </Tooltip>
+              {isFullscreen ? (
+                <Minimize size={16} aria-hidden="true" />
+              ) : (
+                <Maximize size={16} aria-hidden="true" />
+              )}
+            </IconButton>
           )}
 
           <span className="image-detail__rail-sep bg-media-line" aria-hidden="true" />
 
           {onToggleFavorite && (
-            <Tooltip
-              label={
+            <IconButton
+              variant="rail"
+              tooltip={
                 image.favorite ? t("Remove from saved") : t("Save this image")
               }
-              placement={hudTooltipPlacement}
+              tooltipPlacement={hudTooltipPlacement}
+              className={image.favorite ? "is-favorite" : ""}
+              onClick={() => onToggleFavorite(image)}
+              disabled={favoritePending}
+              aria-busy={favoritePending}
+              aria-pressed={image.favorite === true}
+              aria-keyshortcuts="F"
+              label={
+                image.favorite
+                  ? t("Remove from saved")
+                  : t("Save this image")
+              }
             >
-              <button
-                type="button"
-                className={`image-detail__rail-btn not-disabled:active:scale-92 inline-flex items-center justify-center p-0 rounded-full no-underline cursor-pointer disabled:opacity-[0.36] disabled:cursor-default ${
-                  image.favorite ? "is-favorite" : ""
-                }`.trim()}
-                onClick={() => onToggleFavorite(image)}
-                disabled={favoritePending}
-                aria-busy={favoritePending}
-                aria-pressed={image.favorite === true}
-                aria-keyshortcuts="F"
-                aria-label={
-                  image.favorite
-                    ? t("Remove from saved")
-                    : t("Save this image")
-                }
-              >
-                <Heart size={16} aria-hidden="true" />
-              </button>
-            </Tooltip>
+              <Heart size={16} aria-hidden="true" />
+            </IconButton>
           )}
 
           <Tooltip label={t("Download original")} placement={hudTooltipPlacement}>
             <a
-              className="image-detail__rail-btn not-disabled:active:scale-92 inline-flex items-center justify-center p-0 rounded-full no-underline cursor-pointer disabled:opacity-[0.36] disabled:cursor-default"
+              className="image-detail__rail-btn"
               href={image.urls.image}
               download={fileName(image.path)}
               aria-label={t("Download original")}
@@ -271,18 +257,17 @@ export function LightboxStageHud({
           </Tooltip>
 
           {!isMobile && onRequestDelete && (
-            <Tooltip label={t("Delete image")} placement={hudTooltipPlacement}>
-              <button
-                type="button"
-                className="image-detail__rail-btn not-disabled:active:scale-92 inline-flex items-center justify-center p-0 rounded-full no-underline cursor-pointer disabled:opacity-[0.36] disabled:cursor-default image-detail__rail-btn--danger"
-                onClick={onRequestDelete}
-                disabled={deleting}
-                aria-label={t("Delete image")}
-                aria-keyshortcuts="Delete"
-              >
-                <Trash2 size={16} aria-hidden="true" />
-              </button>
-            </Tooltip>
+            <IconButton
+              variant="rail"
+              danger
+              tooltipPlacement={hudTooltipPlacement}
+              onClick={onRequestDelete}
+              disabled={deleting}
+              label={t("Delete image")}
+              aria-keyshortcuts="Delete"
+            >
+              <Trash2 size={16} aria-hidden="true" />
+            </IconButton>
           )}
 
           {hasCreativeRailGroup && (
@@ -290,42 +275,36 @@ export function LightboxStageHud({
           )}
 
           {!isMobile && onOpenChatEdit && (
-            <Tooltip label={t("Chat edit")} placement={hudTooltipPlacement}>
-              <button
-                type="button"
-                className="image-detail__rail-btn not-disabled:active:scale-92 inline-flex items-center justify-center p-0 rounded-full no-underline cursor-pointer disabled:opacity-[0.36] disabled:cursor-default"
-                onClick={onOpenChatEdit}
-                aria-label={t("Chat edit")}
-              >
-                <MessagesSquare size={16} aria-hidden="true" />
-              </button>
-            </Tooltip>
+            <IconButton
+              variant="rail"
+              tooltipPlacement={hudTooltipPlacement}
+              onClick={onOpenChatEdit}
+              label={t("Chat edit")}
+            >
+              <MessagesSquare size={16} aria-hidden="true" />
+            </IconButton>
           )}
 
           {!isMobile && onRemix && (
-            <Tooltip label={t("Remix in Studio")} placement={hudTooltipPlacement}>
-              <button
-                type="button"
-                className="image-detail__rail-btn not-disabled:active:scale-92 inline-flex items-center justify-center p-0 rounded-full no-underline cursor-pointer disabled:opacity-[0.36] disabled:cursor-default"
-                onClick={onRemix}
-                aria-label={t("Remix in Studio")}
-              >
-                <Sparkles size={16} aria-hidden="true" />
-              </button>
-            </Tooltip>
+            <IconButton
+              variant="rail"
+              tooltipPlacement={hudTooltipPlacement}
+              onClick={onRemix}
+              label={t("Remix in Studio")}
+            >
+              <Sparkles size={16} aria-hidden="true" />
+            </IconButton>
           )}
 
           {!isMobile && onOpenRedraw && (
-            <Tooltip label={t("Region redraw")} placement={hudTooltipPlacement}>
-              <button
-                type="button"
-                className="image-detail__rail-btn not-disabled:active:scale-92 inline-flex items-center justify-center p-0 rounded-full no-underline cursor-pointer disabled:opacity-[0.36] disabled:cursor-default"
-                onClick={onOpenRedraw}
-                aria-label={t("Region redraw")}
-              >
-                <ScanFace size={16} aria-hidden="true" />
-              </button>
-            </Tooltip>
+            <IconButton
+              variant="rail"
+              tooltipPlacement={hudTooltipPlacement}
+              onClick={onOpenRedraw}
+              label={t("Region redraw")}
+            >
+              <ScanFace size={16} aria-hidden="true" />
+            </IconButton>
           )}
 
           {hasMoreItems && (
@@ -334,22 +313,19 @@ export function LightboxStageHud({
               className="relative inline-flex"
               onBlur={onMoreBlur}
             >
-              <Tooltip label={t("More actions")} placement={hudTooltipPlacement}>
-                <button
-                  ref={moreTriggerRef}
-                  type="button"
-                  className={`image-detail__rail-btn not-disabled:active:scale-92 inline-flex items-center justify-center p-0 rounded-full no-underline cursor-pointer disabled:opacity-[0.36] disabled:cursor-default ${
-                    moreMenuOpen ? "is-active" : ""
-                  }`.trim()}
-                  onClick={() => onSetMoreMenuOpen((open) => !open)}
-                  onKeyDown={onMoreTriggerKeyDown}
-                  aria-haspopup="menu"
-                  aria-expanded={moreMenuOpen}
-                  aria-label={t("More actions")}
-                >
-                  <Ellipsis size={16} aria-hidden="true" />
-                </button>
-              </Tooltip>
+              <IconButton
+                ref={moreTriggerRef}
+                variant="rail"
+                tooltipPlacement={hudTooltipPlacement}
+                active={moreMenuOpen}
+                onClick={() => onSetMoreMenuOpen((open) => !open)}
+                onKeyDown={onMoreTriggerKeyDown}
+                aria-haspopup="menu"
+                aria-expanded={moreMenuOpen}
+                label={t("More actions")}
+              >
+                <Ellipsis size={16} aria-hidden="true" />
+              </IconButton>
               {moreMenuOpen && (
                 <PopoverMenu
                   media

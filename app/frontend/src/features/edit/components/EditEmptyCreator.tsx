@@ -1,13 +1,12 @@
 import {
   Images,
-  LoaderCircle,
   MessagesSquare,
   PanelLeft,
   Upload,
 } from "lucide-react";
 
 import { useI18n } from "../../../i18n";
-import { Button, HelpTip, Notice } from "../../../ui";
+import { Button, FileButton, HelpTip, Notice } from "../../../ui";
 
 export interface EditEmptyCreatorProps {
   sessionCount: number;
@@ -77,26 +76,15 @@ export function EditEmptyCreator({
         )}
 
         <div className="flex flex-wrap items-center justify-center gap-2.5 mt-1">
-          <label className="button button--primary relative overflow-hidden [&>input[type=file]]:absolute [&>input[type=file]]:inset-0 [&>input[type=file]]:opacity-0 [&>input[type=file]]:cursor-pointer">
-            {uploadingSource ? (
-              <LoaderCircle size={16} className="spin" aria-hidden="true" />
-            ) : (
-              <Upload size={16} aria-hidden="true" />
-            )}
+          <FileButton
+            variant="primary"
+            accept="image/*"
+            busy={uploadingSource}
+            icon={<Upload size={16} aria-hidden="true" />}
+            onFiles={(files) => onUploadSource(files[0])}
+          >
             <span>{uploadingSource ? t("Uploading…") : t("Upload photo")}</span>
-            <input
-              type="file"
-              accept="image/*"
-              disabled={uploadingSource}
-              onChange={(event) => {
-                const file = event.target.files?.[0];
-                if (file) {
-                  onUploadSource(file);
-                  event.target.value = "";
-                }
-              }}
-            />
-          </label>
+          </FileButton>
 
           <Button
             variant="secondary"

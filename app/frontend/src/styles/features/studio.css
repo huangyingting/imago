@@ -410,24 +410,15 @@
 .creation-feed__fav.is-on {
   opacity: 1;
   transform: scale(1);
+  animation: heart-pop 0.34s var(--ease-spring);
 }
 
 .creation-feed__fav:hover {
   transform: scale(1.08);
 }
 
-.creation-feed__fav.is-on {
-  animation: heart-pop 0.34s var(--ease-spring);
-}
-
 .creation-feed__overlay {
-  inset: auto 0 0;
-  background: linear-gradient(transparent, var(--media-overlay-strong));
-  opacity: 0;
-  transform: translateY(4px);
   pointer-events: none;
-  transition: opacity var(--dur-fast) var(--ease-out-expo),
-    transform var(--dur-fast) var(--ease-out-expo);
 }
 
 .creation-feed__card:hover .creation-feed__overlay,

@@ -10,7 +10,6 @@ import {
   useRef,
   useState,
 } from "react";
-import { ImageFileInput } from "./ImageFileInput";
 import { useDropZone } from "../hooks/useDropZone";
 import { fileName, formatBytes } from "../lib/format";
 import {
@@ -18,7 +17,7 @@ import {
 } from "../lib/imageDescription";
 import { useI18n } from "../i18n";
 import { Modal } from "./Modal";
-import { Button, Dropzone, Notice } from "./ui";
+import { Button, Dropzone, FileButton, Notice } from "./ui";
 
 export interface ImageDescriptionSession {
   file: File | null;
@@ -78,18 +77,16 @@ export function ImageDescriptionPanel({
   }, [session.file]);
 
   const picker = (
-    <label
-      className="button button--secondary image-description__picker focus-within:outline-2 focus-within:outline-accent focus-within:-outline-offset-2 relative"
-      aria-disabled={session.loading}
+    <FileButton
+      variant="secondary"
+      className="image-description__picker"
+      disabled={session.loading}
+      icon={<Upload size={16} aria-hidden="true" />}
+      inputRef={pickerRef}
+      onFiles={(files) => onFile(files[0])}
     >
-      <Upload size={16} aria-hidden="true" />
       <span>{session.file ? t("Choose another") : t("Choose image")}</span>
-      <ImageFileInput
-        ref={pickerRef}
-        disabled={session.loading}
-        onFiles={(files) => onFile(files[0])}
-      />
-    </label>
+    </FileButton>
   );
 
   return (

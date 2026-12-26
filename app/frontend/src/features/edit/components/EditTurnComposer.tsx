@@ -4,7 +4,6 @@ import {
   GitBranch,
   ImagePlus,
   Images,
-  LoaderCircle,
   Send,
   X,
 } from "lucide-react";
@@ -13,7 +12,7 @@ import type { RefObject } from "react";
 import { ImageQualityNotice } from "../../../components/ImageQualityNotice";
 import { useI18n } from "../../../i18n";
 import type { EditSessionTurn, IdentityReference } from "../../../types/api";
-import { Button, Chip, IconButton, Notice, Tooltip } from "../../../ui";
+import { Button, Chip, FileButton, IconButton, Notice, Tooltip } from "../../../ui";
 import { referenceThumbnailUrl } from "../../../lib/images";
 
 export interface EditTurnComposerProps {
@@ -126,14 +125,16 @@ export function EditTurnComposer({
               <Button variant="text" onClick={onOpenMaskPainter}>
                 {t("Masked region")}
               </Button>
-              <button
-                type="button"
-                className="inline-flex p-0.5 border-0 bg-transparent text-muted cursor-pointer"
-                aria-label={t("Clear mask")}
+              <IconButton
+                variant="quiet"
+                size="xs"
+                tooltip={false}
+                className="size-auto p-0.5"
+                label={t("Clear mask")}
                 onClick={onClearMask}
               >
                 <X size={12} aria-hidden="true" />
-              </button>
+              </IconButton>
             </Chip>
           )}
           {extraRefs.map((ref, idx) => {
@@ -159,14 +160,16 @@ export function EditTurnComposer({
                     {token}
                   </Button>
                 </Tooltip>
-                <button
-                  type="button"
-                  className="inline-flex p-0.5 border-0 bg-transparent text-muted cursor-pointer"
-                  aria-label={t("Remove reference")}
+                <IconButton
+                  variant="quiet"
+                  size="xs"
+                  tooltip={false}
+                  className="size-auto p-0.5"
+                  label={t("Remove reference")}
                   onClick={() => onRemoveExtraRef(ref.id)}
                 >
                   <X size={12} aria-hidden="true" />
-                </button>
+                </IconButton>
               </Chip>
             );
           })}
@@ -215,34 +218,16 @@ export function EditTurnComposer({
 
       <div className="surface-row surface-row--between">
         <div className="flex items-center gap-[5px]">
-          <Tooltip label={t("Add ref")} placement="top">
-            <label
-              className={`icon-button relative overflow-hidden cursor-pointer [&>input[type=file]]:absolute [&>input[type=file]]:inset-0 [&>input[type=file]]:opacity-0 [&>input[type=file]]:cursor-pointer ${
-                uploadingExtra || extraRefs.length >= extraBudget
-                  ? "opacity-45 pointer-events-none"
-                  : ""
-              }`}
-              aria-label={t("Add ref")}
-            >
-              {uploadingExtra ? (
-                <LoaderCircle size={15} className="spin" aria-hidden="true" />
-              ) : (
-                <ImagePlus size={15} aria-hidden="true" />
-              )}
-              <input
-                type="file"
-                accept="image/*"
-                disabled={uploadingExtra || extraRefs.length >= extraBudget}
-                onChange={(event) => {
-                  const file = event.target.files?.[0];
-                  if (file) {
-                    onUploadExtraRef(file);
-                    event.target.value = "";
-                  }
-                }}
-              />
-            </label>
-          </Tooltip>
+          <FileButton
+            variant="icon"
+            accept="image/*"
+            label={t("Add ref")}
+            tooltipPlacement="top"
+            busy={uploadingExtra}
+            disabled={extraRefs.length >= extraBudget}
+            icon={<ImagePlus size={15} aria-hidden="true" />}
+            onFiles={(files) => onUploadExtraRef(files[0])}
+          />
           <IconButton
             active={Boolean(maskRef)}
             label={maskRef ? t("Edit mask") : t("Paint mask")}

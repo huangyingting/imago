@@ -668,7 +668,7 @@ export function TemplateEditorModal({
             />
           </Field>
 
-          <footer className="flex justify-end gap-2 pt-3 border-t border-t-line">
+          <footer className="modal__footer modal__footer--divided">
             <Button
               variant="secondary"
               onClick={onClose}

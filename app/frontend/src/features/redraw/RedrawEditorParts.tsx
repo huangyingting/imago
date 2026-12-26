@@ -1,6 +1,5 @@
 import {
   Brush,
-  ChevronsLeftRight,
   Eraser,
   Eye,
   Hand,
@@ -17,15 +16,16 @@ import {
   Wand2,
 } from "lucide-react";
 
-import { ImageFileInput } from "../../components/ImageFileInput";
 import { SegmentedControl } from "../../components/SegmentedControl";
 import { Select } from "../../components/Select";
 import {
   Badge,
+  BeforeAfterStage,
   Button,
   Chip,
   Disclosure,
   Field,
+  FileButton,
   IconButton,
   Notice,
   RangeField,
@@ -318,78 +318,25 @@ export function RedrawStage({ editor }: { editor: RedrawEditorState }) {
     handleCanvasPointerMove,
     handleCanvasPointerUp,
     handleCanvasContextMenu,
-    compareDraggingRef,
-    updateCompareFromPointer,
   } = editor;
   return (
     <div className="flex-auto min-h-0 flex items-center justify-center p-4.5 overflow-auto scroll-thin">
       {stageMode === "compare" && activeStep.previewId ? (
-        <div className="redraw-editor__compare flex flex-col items-center gap-3 max-w-full max-h-full">
-          <div
-            className="relative inline-block max-w-full max-h-[calc(100%_-_44px)] rounded-xs border border-[color-mix(in_srgb,var(--media-line)_42%,transparent)] overflow-hidden shadow-media select-none touch-none cursor-ew-resize"
-            onPointerDown={(event) => {
-              compareDraggingRef.current = true;
-              event.currentTarget.setPointerCapture(event.pointerId);
-              updateCompareFromPointer(event);
-            }}
-            onPointerMove={(event) => {
-              if (!compareDraggingRef.current) return;
-              updateCompareFromPointer(event);
-            }}
-            onPointerUp={(event) => {
-              compareDraggingRef.current = false;
-              if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-                event.currentTarget.releasePointerCapture(event.pointerId);
-              }
-            }}
-            onPointerCancel={() => {
-              compareDraggingRef.current = false;
-            }}
-          >
-            <img
-              className="block w-auto h-auto max-w-full max-h-[60vh]"
-              src={steps[0].previewUrl}
-              alt={t("Original image")}
-              draggable={false}
-            />
-            <div
-              className="absolute inset-0"
-              style={{ clipPath: `inset(0 ${100 - compareSplit}% 0 0)` }}
-            >
-              <img
-                className="block size-full max-w-full max-h-[60vh] object-contain"
-                src={activeStep.previewUrl}
-                alt={activeStep.label}
-                draggable={false}
-              />
-            </div>
-            <div
-              className="top-0 bottom-0 absolute w-0.5 -ml-px bg-media-ink shadow-sm pointer-events-none"
-              style={{ left: `${compareSplit}%` }}
-            >
-              <span className="top-[50%] left-[50%] -translate-x-1/2 -translate-y-1/2 size-7 absolute inline-grid place-items-center rounded-full bg-media-overlay border border-media-line-strong text-media-ink shadow-media" aria-hidden="true">
-                <ChevronsLeftRight size={13} />
-              </span>
-            </div>
-            <span className="media-pill top-2.5 absolute pointer-events-none left-2.5">
-              {activeStep.label}
-            </span>
-            <span className="media-pill top-2.5 absolute pointer-events-none right-2.5">
-              {t("Original image")}
-            </span>
-          </div>
-          <RangeField
-            inline
-            className="gap-2.5 py-[5px] px-3.5 rounded-full bg-panel border border-line-strong shadow-media"
-            sliderClassName="w-[min(260px,52vw)] h-[22px]"
-            label={t("Compare split")}
-            min={0}
-            max={100}
-            value={compareSplit}
-            displayValue={`${compareSplit}%`}
-            onChange={setCompareSplit}
-          />
-        </div>
+        <BeforeAfterStage
+          className="redraw-editor__compare"
+          leftSrc={activeStep.previewUrl}
+          leftAlt={activeStep.label}
+          leftLabel={activeStep.label}
+          rightSrc={steps[0].previewUrl}
+          rightAlt={t("Original image")}
+          rightLabel={t("Original image")}
+          split={compareSplit}
+          onSplitChange={setCompareSplit}
+          frameClassName="inline-block max-w-full max-h-[calc(100%_-_44px)] rounded-xs border border-[color-mix(in_srgb,var(--media-line)_42%,transparent)] shadow-media"
+          imgClassName="max-h-[60vh]"
+          rangeLabel={t("Compare split")}
+          rangePlacement="below"
+        />
       ) : (
         <canvas
           ref={displayCanvasRef}
@@ -479,7 +426,6 @@ export function RedrawInspector({ editor }: { editor: RedrawEditorState }) {
     seedInput,
     setSeedInput,
     redrawing,
-    refUploadInputRef,
     modelsForMode,
     selectedDetectedRegions,
     canRedraw,
@@ -591,33 +537,23 @@ export function RedrawInspector({ editor }: { editor: RedrawEditorState }) {
                   ? t("Reference face (required)")
                   : t("Reference image (optional)")}
               </span>
-              <Button
+              <FileButton
                 variant="secondary"
                 size="small"
                 className="min-h-6 px-2 text-2xs"
                 busy={uploadingRef}
                 icon={<Upload size={13} aria-hidden="true" />}
-                onClick={() => refUploadInputRef.current?.click()}
+                onFiles={(files) => void handleReferenceUpload(files[0])}
               >
                 <span>{t("Upload")}</span>
-              </Button>
-              <ImageFileInput
-                ref={refUploadInputRef}
-                hidden
-                className=""
-                onFiles={(files) => void handleReferenceUpload(files[0])}
-              />
+              </FileButton>
             </div>
             {references.length > 0 ? (
               <div className="grid grid-cols-4 gap-1.5">
                 {mode === "edit" && (
                   <button
                     type="button"
-                    className={`aspect-square rounded-sm border p-0 overflow-hidden text-2xs cursor-pointer transition-[border-color,box-shadow,color,background] duration-fast ease-standard ${
-                      !identityReferenceId
-                        ? "border-accent bg-accent-soft text-accent-ink shadow-[0_0_0_1px_var(--accent)]"
-                        : "border-line bg-control text-ink-soft hover:border-line-strong"
-                    }`}
+                    className={`media-thumb-btn aspect-square text-2xs ${!identityReferenceId ? "is-selected" : ""}`.trim()}
                     onClick={() => setIdentityReferenceId("")}
                   >
                     {t("No reference")}
@@ -627,11 +563,9 @@ export function RedrawInspector({ editor }: { editor: RedrawEditorState }) {
                   <button
                     key={ref.id}
                     type="button"
-                    className={`redraw-editor__ref-thumb aspect-square rounded-sm border p-0 overflow-hidden text-2xs cursor-pointer transition-[border-color,box-shadow] duration-fast ease-standard ${
-                      identityReferenceId === ref.id
-                        ? "is-selected border-accent bg-accent-soft text-accent-ink shadow-[0_0_0_1px_var(--accent)]"
-                        : "border-line bg-control text-ink-soft hover:border-line-strong"
-                    }`}
+                    className={`media-thumb-btn redraw-editor__ref-thumb aspect-square text-2xs ${
+                      identityReferenceId === ref.id ? "is-selected" : ""
+                    }`.trim()}
                     aria-pressed={identityReferenceId === ref.id}
                     onClick={() => setIdentityReferenceId(ref.id)}
                   >

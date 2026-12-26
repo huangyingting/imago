@@ -134,9 +134,10 @@ export function PromptField({
                             placement="top"
                             key={entry.name}
                           >
-                            <button
-                              type="button"
-                              className="prompt-trigger-restore inline-flex items-center justify-center min-h-[25px] text-muted bg-transparent rounded-full cursor-pointer py-[3px] px-2 font-mono text-2xs hover:text-accent-ink"
+                            <Chip
+                              size="sm"
+                              mono
+                              className="prompt-trigger-restore min-h-[25px] py-[3px] text-muted bg-transparent hover:text-accent-ink"
                               aria-label={c("Add trigger for {label}", {
                                 label: item.label,
                               })}
@@ -145,7 +146,7 @@ export function PromptField({
                               }
                             >
                               {c("Add trigger")}
-                            </button>
+                            </Chip>
                           </Tooltip>,
                         ];
                       }
@@ -156,9 +157,10 @@ export function PromptField({
                             placement="top"
                             key={entry.name}
                           >
-                            <button
-                              type="button"
-                              className="prompt-trigger-tag inline-flex items-center gap-1 w-max max-w-full min-h-[25px] py-[3px] px-2 text-muted rounded-full font-mono text-2xs leading-[1.35] wrap-anywhere cursor-pointer active:scale-96 hover:text-accent-ink"
+                            <Chip
+                              size="sm"
+                              mono
+                              className="prompt-trigger-tag w-max max-w-full min-h-[25px] py-[3px] text-muted leading-[1.35] wrap-anywhere hover:text-accent-ink"
                               aria-label={c("Remove trigger {trigger}", {
                                 trigger: available[0],
                               })}
@@ -168,7 +170,7 @@ export function PromptField({
                             >
                               {available[0]}
                               <X size={12} aria-hidden="true" />
-                            </button>
+                            </Chip>
                           </Tooltip>
                         ) : (
                           <Tooltip
@@ -196,10 +198,12 @@ export function PromptField({
                                   }))}
                                 />
                               </div>
-                              <button
-                                type="button"
-                                className="prompt-trigger-remove inline-flex items-center justify-center min-h-[25px] text-muted bg-transparent rounded-full cursor-pointer w-[25px] p-0 hover:text-accent-ink"
-                                aria-label={c("Remove trigger for {label}", {
+                              <IconButton
+                                variant="quiet"
+                                size="xs"
+                                tooltip={false}
+                                className="prompt-trigger-remove w-[25px] min-h-[25px] h-[25px] rounded-full text-muted bg-transparent hover:text-accent-ink"
+                                label={c("Remove trigger for {label}", {
                                   label: item.label,
                                 })}
                                 onClick={() =>
@@ -207,7 +211,7 @@ export function PromptField({
                                 }
                               >
                                 <X size={12} aria-hidden="true" />
-                              </button>
+                              </IconButton>
                             </div>
                           </Tooltip>
                         ),
@@ -221,9 +225,11 @@ export function PromptField({
                           placement="top"
                           key={`${entry.name}:${trigger}`}
                         >
-                          <button
-                            type="button"
-                            className="prompt-trigger-chip inline-flex items-center gap-1 w-max max-w-full min-h-[25px] py-[3px] px-2 text-muted rounded-full font-mono text-2xs leading-[1.35] wrap-anywhere cursor-pointer active:scale-96 aria-pressed:text-accent-ink aria-pressed:bg-accent-soft"
+                          <Chip
+                            size="sm"
+                            mono
+                            active={enabled}
+                            className="prompt-trigger-chip w-max max-w-full min-h-[25px] py-[3px] text-muted leading-[1.35] wrap-anywhere"
                             aria-pressed={enabled}
                             aria-label={c(
                               enabled
@@ -244,7 +250,7 @@ export function PromptField({
                           >
                             {enabled && <Check size={12} aria-hidden="true" />}
                             {trigger}
-                          </button>
+                          </Chip>
                         </Tooltip>
                       );
                     });
