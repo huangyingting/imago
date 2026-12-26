@@ -429,7 +429,7 @@ def test_http_region_endpoints_full_lifecycle(tmp_path):
                 mask_png=mask_array_to_data_url(fake_mask),
             )
         ]
-        with mock.patch("imago.http_routes.regions.detect_regions", return_value=fake_detected):
+        with mock.patch("imago.api.routes.regions.detect_regions", return_value=fake_detected):
             code, det = _http_json(
                 f"{base}/v1/regions/detect",
                 method="POST",
@@ -447,7 +447,7 @@ def test_http_region_endpoints_full_lifecycle(tmp_path):
             area_ratio=0.05,
             mask_png=mask_array_to_data_url(fake_mask),
         )
-        with mock.patch("imago.http_routes.regions.segment_region", return_value=fake_seg):
+        with mock.patch("imago.api.routes.regions.segment_region", return_value=fake_seg):
             code, seg = _http_json(
                 f"{base}/v1/regions/segment",
                 method="POST",

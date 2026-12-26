@@ -101,7 +101,7 @@ def render_options() -> str:
 
 def render_workflow_catalog() -> str:
     sys.path.insert(0, str(APP / "backend"))
-    from imago.http_routes.workflows import catalog_vocabulary
+    from imago.api.routes.workflows import catalog_vocabulary
 
     return _dump(catalog_vocabulary())
 

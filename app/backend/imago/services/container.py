@@ -15,7 +15,7 @@ from ..deployment import DEPLOYMENT_JOURNAL_ENV, DEPLOYMENT_MARKER_ENV
 from ..edit_sessions import EditSessionStore
 from ..events import DEFAULT_MAX_SUBSCRIBERS, EventHub
 from ..favorites import FavoriteStore
-from ..http_routes.regions import RedrawPreviewStore
+from ..api.routes.regions import RedrawPreviewStore
 from ..identity_references import IdentityReferenceStore
 from ..image_catalog import ImageCatalog
 from ..image_description import ImageDescription

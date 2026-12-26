@@ -1,16 +1,17 @@
-"""In-process publish/subscribe hub backing the server-sent event stream.
+"""In-process publish/subscribe hub backing the async server-sent event stream.
 
-The HTTP API runs on a threaded ``http.server`` rather than an async
-framework, so live updates are delivered as Server-Sent Events: one
-long-lived response per browser tab, fed by a bounded queue per
-subscriber.  The hub keeps a short replay buffer so a client that
-reconnects mid-stream can catch up without polling, and coalesces
-high-frequency event types (progress updates arrive per sampling step)
-so a slow reader never falls behind on stale snapshots.
+Live updates are delivered over ASGI as Server-Sent Events: one long-lived
+async response per browser tab, fed by a bounded mailbox per subscriber with
+zero blocked threads. Background worker threads publish synchronously and wake
+attached asyncio readers via ``loop.call_soon_threadsafe``. The hub keeps a
+short replay buffer so a client that reconnects mid-stream can catch up without
+polling, and coalesces high-frequency event types (progress updates arrive per
+sampling step) so a slow reader never falls behind on stale snapshots.
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
 import threading
 from collections import deque
@@ -58,6 +59,18 @@ class Subscription:
         self._cursor = cursor
         self._closed = False
         self._overflowed = False
+        self._async_loop: asyncio.AbstractEventLoop | None = None
+        self._async_wakeup: asyncio.Event | None = None
+
+    def _notify_async_locked(self) -> None:
+        """Wake an attached asyncio reader from any publisher thread."""
+        loop = self._async_loop
+        wakeup = self._async_wakeup
+        if loop is not None and wakeup is not None and not loop.is_closed():
+            try:
+                loop.call_soon_threadsafe(wakeup.set)
+            except RuntimeError:
+                pass
 
     @property
     def closed(self) -> bool:
@@ -83,6 +96,7 @@ class Subscription:
                 self._closed = True
                 self._pending.clear()
             self._condition.notify_all()
+            self._notify_async_locked()
 
     def drain(self, timeout: float) -> list[Event] | None:
         """Wait up to ``timeout`` seconds for events.
@@ -102,6 +116,43 @@ class Subscription:
                 return None
             return []
 
+    async def drain_async(self, timeout: float) -> list[Event] | None:
+        """Asynchronously wait up to ``timeout`` seconds for queued events.
+
+        Binds a zero-thread asyncio wakeup to this subscription on first call
+        so background worker threads wake the SSE coroutine directly via
+        ``loop.call_soon_threadsafe``.
+        """
+        loop = asyncio.get_running_loop()
+        with self._condition:
+            if self._async_wakeup is None or self._async_loop is not loop:
+                self._async_loop = loop
+                self._async_wakeup = asyncio.Event()
+            wakeup = self._async_wakeup
+            if self._pending:
+                events = list(self._pending)
+                self._pending.clear()
+                wakeup.clear()
+                return events
+            if self._closed:
+                return None
+            wakeup.clear()
+
+        try:
+            await asyncio.wait_for(wakeup.wait(), timeout=timeout)
+        except asyncio.TimeoutError:
+            pass
+
+        with self._condition:
+            wakeup.clear()
+            if self._pending:
+                events = list(self._pending)
+                self._pending.clear()
+                return events
+            if self._closed:
+                return None
+            return []
+
     def close(self) -> None:
         self.shutdown()
         self._hub.release(self)
@@ -112,6 +163,7 @@ class Subscription:
         with self._condition:
             self._closed = True
             self._condition.notify_all()
+            self._notify_async_locked()
 
     @property
     def overflowed(self) -> bool:

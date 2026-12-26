@@ -1234,8 +1234,8 @@ def test_any_uncommitted_deployment_transaction_is_an_active_deployment(tmp_path
 
 
 def test_the_gallery_and_the_api_share_one_deployment_check():
-    from imago import http_api
-    from imago.http_routes import images
+    from imago.api import runtime as api_runtime
+    from imago.api.routes import images
 
-    assert http_api.deployment_active is deployment.deployment_active
+    assert api_runtime.deployment_active is deployment.deployment_active
     assert images.deployment_active is deployment.deployment_active

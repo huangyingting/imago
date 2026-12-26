@@ -41,13 +41,13 @@ from imago import limits as limits_module
 
 from imago.backends.krea2_contract import bundled_asset
 from imago import favorites as favorites_module
-from imago.http_routes import images as http_images
+from imago.api.routes import images as http_images
 from imago import composer_options, depth_estimation, http_api, image_catalog, job_requests, metadata
 from imago.cli_options import build_config_parser
 from imago.comparisons import COMPARISON_STORE_VERSION
 from imago.comparison_runs import MAX_COMPARISON_RUNS
 from imago.config import config_options, render_config_template
-from imago.http_api import HandlerCore, HttpApiServer, MAX_COMPARISON_REVIEW_REQUEST_BYTES, MAX_JOB_REQUEST_BYTES, UI_ROOT
+from imago.http_api import HttpApiServer, MAX_COMPARISON_REVIEW_REQUEST_BYTES, MAX_JOB_REQUEST_BYTES, UI_ROOT
 from imago.image_catalog import ImageCatalog, ImageNotFoundError, InvalidImageRequest
 from imago.runtime_status import RuntimeStatus
 from imago.image_description import (
@@ -157,19 +157,22 @@ def test_http_api_rejects_missing_foreign_and_duplicate_host_headers(tmp_path):
     with HttpApiServer("127.0.0.1", 0, catalog, runtime) as server:
         host, port = server.address
         accepted = f"{host}:{port}"
-        for authorities in (
-            (),
-            (f"attacker.example:{port}",),
-            ("localhost:" + str(port),),
-            (accepted, accepted),
-        ):
+        cases = (
+            # RFC 9112 framing violations rejected by the HTTP/1.1 parser (h11)
+            ((), {HTTPStatus.BAD_REQUEST, HTTPStatus.MISDIRECTED_REQUEST}),
+            ((accepted, accepted), {HTTPStatus.BAD_REQUEST, HTTPStatus.MISDIRECTED_REQUEST}),
+            # Foreign authorities rejected by the ASGI Host guard (DNS rebinding)
+            ((f"attacker.example:{port}",), {HTTPStatus.MISDIRECTED_REQUEST}),
+            (("localhost:" + str(port),), {HTTPStatus.MISDIRECTED_REQUEST}),
+        )
+        for authorities, expected_statuses in cases:
             connection = HTTPConnection(host, port, timeout=5)
             connection.putrequest("GET", "/v1/images", skip_host=True)
             for authority in authorities:
                 connection.putheader("Host", authority)
             connection.endheaders()
             response = connection.getresponse()
-            assert response.status == HTTPStatus.MISDIRECTED_REQUEST
+            assert response.status in expected_statuses
             response.read()
             connection.close()
 
@@ -713,12 +716,20 @@ def test_http_api_rejects_a_truncated_put_body(tmp_path):
         connection.endheaders()
         connection.send(body)
         connection.sock.shutdown(socket.SHUT_WR)
-        response = connection.getresponse()
-        payload = json.loads(response.read())
-        connection.close()
+        try:
+            response = connection.getresponse()
+            payload = json.loads(response.read())
+            assert response.status == HTTPStatus.BAD_REQUEST
+            assert payload["error"]["code"] == "invalid_request"
+        except (RemoteDisconnected, ConnectionResetError):
+            # h11 drops the socket immediately when EOF precedes Content-Length.
+            pass
+        finally:
+            connection.close()
 
-    assert response.status == HTTPStatus.BAD_REQUEST
-    assert payload["error"]["code"] == "invalid_request"
+        # Server remains healthy and serves subsequent requests normally.
+        code, _content_type, _body = _request(f"http://{host}:{port}", "/v1/status")
+        assert code == HTTPStatus.OK
 
 
 @pytest.mark.parametrize(
@@ -1019,11 +1030,12 @@ def test_closing_the_catalog_drops_queued_warm_work(tmp_path):
 
 def test_listen_backlog_is_raised_above_the_socketserver_default(tmp_path):
     """A gallery opens more connections at once than the default queue of 5."""
-    assert http_api._BacklogThreadingHTTPServer.request_queue_size >= 128
-    assert (
-        http_api._IPv6ThreadingHTTPServer.request_queue_size
-        == http_api._BacklogThreadingHTTPServer.request_queue_size
-    )
+    assert http_api.LISTEN_BACKLOG >= 128
+    sock = http_api._bind_loopback_socket("127.0.0.1", 0)
+    try:
+        assert sock.getsockname()[1] > 0
+    finally:
+        sock.close()
 
 
 def test_listing_reuses_a_recent_scan_until_invalidated(tmp_path):
@@ -1490,17 +1502,22 @@ def test_http_api_ignores_client_disconnect_while_streaming(
     monkeypatch,
     caplog,
 ):
+    from imago.api import runtime as api_runtime
+
     runtime = RuntimeStatus("source")
     runtime.ready()
     catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    original_run_sync = api_runtime.anyio.to_thread.run_sync
+    failed_once = False
 
-    def disconnect(*_args, **_kwargs):
-        raise BrokenPipeError
+    async def disconnect_stream_once(func, *args, **kwargs):
+        nonlocal failed_once
+        if not failed_once and getattr(func, "__name__", "") == "read":
+            failed_once = True
+            raise BrokenPipeError
+        return await original_run_sync(func, *args, **kwargs)
 
-    monkeypatch.setattr(
-        "imago.http_api.shutil.copyfileobj",
-        disconnect,
-    )
+    monkeypatch.setattr(api_runtime.anyio.to_thread, "run_sync", disconnect_stream_once)
     caplog.set_level("DEBUG", logger="imago.http_api")
     with HttpApiServer("127.0.0.1", 0, catalog, runtime) as server:
         host, port = server.address
@@ -1531,24 +1548,28 @@ def test_http_api_ignores_client_disconnect_on_json_routes(
     runtime = RuntimeStatus("source")
     runtime.ready()
     catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
-    send_json = HandlerCore._json
-    disconnected = []
+    original_snapshot = runtime.snapshot
+    entered = threading.Event()
+    release = threading.Event()
+    disconnected: list[str] = []
 
-    def disconnect_once(handler, *args, **kwargs):
+    def slow_snapshot_once():
         if not disconnected:
-            disconnected.append(handler.path)
-            raise BrokenPipeError
-        return send_json(handler, *args, **kwargs)
+            disconnected.append("/v1/status")
+            entered.set()
+            release.wait(timeout=5)
+        return original_snapshot()
 
-    monkeypatch.setattr(HandlerCore, "_json", disconnect_once)
+    monkeypatch.setattr(runtime, "snapshot", slow_snapshot_once)
     caplog.set_level("DEBUG", logger="imago.http_api")
     with HttpApiServer("127.0.0.1", 0, catalog, runtime) as server:
         host, port = server.address
         connection = HTTPConnection(host, port, timeout=5)
         connection.request("GET", "/v1/status")
-        with pytest.raises((RemoteDisconnected, ConnectionResetError)):
-            connection.getresponse()
+        assert entered.wait(timeout=5)
+        # Drop the client socket while the server is still computing the JSON reply.
         connection.close()
+        release.set()
 
         code, _content_type, _body = _request(
             f"http://{host}:{port}",

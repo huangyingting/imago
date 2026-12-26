@@ -2957,8 +2957,9 @@ backend/imago/
   batch.py         prompt file/folder queue and persistent resume ledger
   jobs.py          the durable submitted-job and idle-job queues
   job_requests.py  submitted job requests: parameters, enhancement, references and output, validated
-  http_api.py      loopback HTTP server: routing, error mapping, responses
-  http_routes/     the API's route handlers, one module per resource
+  http_api.py      loopback ASGI HTTP server (Uvicorn + ControlPlane)
+  api/             Starlette ASGI app, OpenAPI 3.1 schemas, and domain routes
+  services/        transport-agnostic control-plane services
   image_catalog.py gallery image records, thumbnails, manifests and archives
   composer_options.py  the models, presets, limits and defaults the Studio reads
   runtime_status.py    worker, source-lane and idle-lane status and its events
