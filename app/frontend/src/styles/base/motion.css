@@ -59,6 +59,13 @@
   }
 }
 
+@keyframes drawer-in {
+  from {
+    opacity: 0;
+    transform: translateX(18px);
+  }
+}
+
 @keyframes tip-in {
   from {
     opacity: 0;

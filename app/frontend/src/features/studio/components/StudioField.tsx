@@ -23,7 +23,7 @@ export function StudioField({
       label={label}
       hint={hint}
       hintAriaLabel={
-        hint ? composerText(locale, "About {label}", { label }) : undefined
+        hint && label ? composerText(locale, "About {label}", { label }) : undefined
       }
       optionalLabel={composerText(locale, "Optional")}
       {...rest}

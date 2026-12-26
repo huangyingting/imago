@@ -9,7 +9,7 @@ import {
 import { useI18n } from "../../../i18n";
 import { isActiveState } from "../../../lib/jobs";
 import type { EditSessionTurn } from "../../../types/api";
-import { Badge, Notice, Tooltip } from "../../../ui";
+import { Badge, Button, Chip, IconButton, Notice } from "../../../ui";
 import { referenceThumbnailUrl } from "../../../lib/images";
 import { DRIFT_WARNING_DEPTH, QUICK_EDIT_PROMPTS } from "../domain";
 
@@ -59,14 +59,16 @@ export function EditTurnThread({
           </p>
           <div className="surface-row surface-row--wrap surface-row--tight edit-quick-chips">
             {QUICK_EDIT_PROMPTS.map((chip) => (
-              <button
+              <Chip
                 key={chip.key}
-                type="button"
-                className="chip chip--sm chip--accent chip--mono min-h-0 py-[3px] px-2 rounded-xs"
+                size="sm"
+                accent
+                mono
+                className="min-h-0 py-[3px] px-2 rounded-xs"
                 onClick={() => onPickQuickPrompt(chip.prompt)}
               >
                 {t(chip.key)}
-              </button>
+              </Chip>
             ))}
           </div>
         </div>
@@ -132,63 +134,65 @@ export function EditTurnThread({
                   onClick={(event) => event.stopPropagation()}
                 >
                   {turn.state === "succeeded" && (
-                    <Tooltip label={t("Continue from here")} placement="top">
-                      <button
-                        type="button"
-                        className="icon-button icon-button--quiet icon-button--xs edit-turn__icon-btn"
-                        aria-label={t("Continue from here")}
-                        onClick={() => onContinueFromTurn(turn.id)}
-                      >
-                        <GitBranch size={13} aria-hidden="true" />
-                      </button>
-                    </Tooltip>
-                  )}
-                  <Tooltip label={t("Retry with new seed")} placement="top">
-                    <button
-                      type="button"
-                      className="icon-button icon-button--quiet icon-button--xs edit-turn__icon-btn"
-                      aria-label={t("Retry with new seed")}
-                      disabled={sendingTurn}
-                      onClick={() => onRetryTurn(turn)}
+                    <IconButton
+                      variant="quiet"
+                      size="xs"
+                      className="edit-turn__icon-btn"
+                      label={t("Continue from here")}
+                      tooltipPlacement="top"
+                      onClick={() => onContinueFromTurn(turn.id)}
                     >
-                      <RotateCcw size={13} aria-hidden="true" />
-                    </button>
-                  </Tooltip>
+                      <GitBranch size={13} aria-hidden="true" />
+                    </IconButton>
+                  )}
+                  <IconButton
+                    variant="quiet"
+                    size="xs"
+                    className="edit-turn__icon-btn"
+                    label={t("Retry with new seed")}
+                    tooltipPlacement="top"
+                    disabled={sendingTurn}
+                    onClick={() => onRetryTurn(turn)}
+                  >
+                    <RotateCcw size={13} aria-hidden="true" />
+                  </IconButton>
                   {turn.state === "succeeded" && turn.draft && !promotedOk && (
-                    <Tooltip label={t("Finish 4K")} placement="top">
-                      <button
-                        type="button"
-                        className="icon-button icon-button--quiet icon-button--xs edit-turn__icon-btn"
-                        aria-label={t("Finish 4K")}
-                        disabled={promotingTurnId === turn.id}
-                        onClick={() => onPromoteTurn(turn)}
-                      >
-                        <Sparkles size={13} aria-hidden="true" />
-                      </button>
-                    </Tooltip>
+                    <IconButton
+                      variant="quiet"
+                      size="xs"
+                      className="edit-turn__icon-btn"
+                      label={t("Finish 4K")}
+                      tooltipPlacement="top"
+                      disabled={promotingTurnId === turn.id}
+                      onClick={() => onPromoteTurn(turn)}
+                    >
+                      <Sparkles size={13} aria-hidden="true" />
+                    </IconButton>
                   )}
                   {confirmDeleteTurnId === turn.id ? (
-                    <button
-                      type="button"
-                      className="button button--danger button--small h-5.5 py-0 px-[7px] text-2xs"
+                    <Button
+                      variant="danger"
+                      size="small"
+                      className="h-5.5 py-0 px-[7px] text-2xs"
                       disabled={deletingTurnId === turn.id}
                       onBlur={onCancelDeleteTurn}
                       onClick={() => onConfirmDeleteTurn(turn)}
                     >
                       {t("Delete")}
-                    </button>
+                    </Button>
                   ) : (
-                    <Tooltip label={t("Delete turn")} placement="top">
-                      <button
-                        type="button"
-                        className="icon-button icon-button--quiet icon-button--xs icon-button--danger edit-turn__icon-btn"
-                        aria-label={t("Delete turn")}
-                        disabled={deletingTurnId === turn.id}
-                        onClick={() => onRequestDeleteTurn(turn.id)}
-                      >
-                        <Trash2 size={13} aria-hidden="true" />
-                      </button>
-                    </Tooltip>
+                    <IconButton
+                      variant="quiet"
+                      danger
+                      size="xs"
+                      className="edit-turn__icon-btn"
+                      label={t("Delete turn")}
+                      tooltipPlacement="top"
+                      disabled={deletingTurnId === turn.id}
+                      onClick={() => onRequestDeleteTurn(turn.id)}
+                    >
+                      <Trash2 size={13} aria-hidden="true" />
+                    </IconButton>
                   )}
                 </div>
               </div>
@@ -198,14 +202,20 @@ export function EditTurnThread({
               {turn.extra_reference_ids.length > 0 && (
                 <div className="surface-row surface-row--wrap surface-row--tight edit-turn__refs">
                   {turn.extra_reference_ids.map((refId, idx) => (
-                    <span key={refId} className="chip chip--sm edit-turn__ref-chip pt-0.5 pr-[7px] pb-0.5 pl-[3px] font-mono cursor-default">
+                    <Chip
+                      as="span"
+                      key={refId}
+                      size="sm"
+                      mono
+                      className="edit-turn__ref-chip pt-0.5 pr-[7px] pb-0.5 pl-[3px] cursor-default"
+                    >
                       <img
                         className="media-cover size-5 rounded-full"
                         src={referenceThumbnailUrl(refId)}
                         alt={`ref ${idx + 2}`}
                       />
                       <span>{`{{ref${idx + 2}}}`}</span>
-                    </span>
+                    </Chip>
                   ))}
                 </div>
               )}

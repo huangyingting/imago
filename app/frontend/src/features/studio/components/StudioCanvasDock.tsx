@@ -11,7 +11,7 @@ import {
   ImageDescriptionPanel,
   type ImageDescriptionSession,
 } from "../../../components/ImageDescriptionPanel";
-import { Notice } from "../../../components/ui";
+import { Chip, Notice } from "../../../components/ui";
 import type { Locale } from "../../../i18n";
 import { fileName } from "../../../lib/format";
 import type {
@@ -444,17 +444,17 @@ export function StudioCanvasDock({
         ) : null}
 
         {!inspectorOpen && collapsedSummaryText && (
-          <button
-            type="button"
-            className="chip chip--surface composer__summary-strip self-start max-w-full py-[5px] px-2.5"
+          <Chip
+            variant="surface"
+            className="composer__summary-strip self-start max-w-full py-[5px] px-2.5"
+            icon={<SlidersHorizontal className="flex-none text-accent-ink" size={13} aria-hidden="true" />}
             onClick={toggleInspector}
             aria-controls="composer-inspector"
           >
-            <SlidersHorizontal className="flex-none text-accent-ink" size={13} aria-hidden="true" />
             <span className="u-truncate min-w-0">
               {collapsedSummaryText}
             </span>
-          </button>
+          </Chip>
         )}
 
         <ComposerFooter

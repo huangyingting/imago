@@ -103,13 +103,16 @@
   min-width: 0;
 }
 
-.surface-panel {
+.surface-panel,
+.composer__rail,
+.composer__feed {
   background: var(--panel-surface);
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
 }
 
-.surface-dock {
+.surface-dock,
+.composer__dock {
   background: var(--dock-bg);
   border: 1px solid var(--dock-line);
   border-radius: var(--radius-lg);
@@ -157,7 +160,7 @@
 }
 
 .is-open > .surface-disclosure__chevron,
-[aria-expanded="true"] > .surface-disclosure__chevron {
+[aria-expanded="true"] .surface-disclosure__chevron {
   transform: rotate(180deg);
   color: var(--ink);
 }

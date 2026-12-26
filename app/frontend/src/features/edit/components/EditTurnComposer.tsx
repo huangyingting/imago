@@ -13,7 +13,7 @@ import type { RefObject } from "react";
 import { ImageQualityNotice } from "../../../components/ImageQualityNotice";
 import { useI18n } from "../../../i18n";
 import type { EditSessionTurn, IdentityReference } from "../../../types/api";
-import { Notice, Tooltip } from "../../../ui";
+import { Button, Chip, IconButton, Notice, Tooltip } from "../../../ui";
 import { referenceThumbnailUrl } from "../../../lib/images";
 
 export interface EditTurnComposerProps {
@@ -83,9 +83,10 @@ export function EditTurnComposer({
           </span>
           {depthWarningMessage && (
             <Tooltip label={depthWarningMessage} placement="top" openOnClick>
-              <button
-                type="button"
-                className="chip chip--sm chip--amber edit-composer__depth-badge gap-1 min-h-0 py-px px-[7px]"
+              <Chip
+                variant="amber"
+                size="sm"
+                className="edit-composer__depth-badge gap-1 min-h-0 py-px px-[7px]"
                 aria-label={depthWarningMessage}
               >
                 <AlertTriangle size={12} aria-hidden="true" />
@@ -94,25 +95,27 @@ export function EditTurnComposer({
                     depth: effectiveParentTurn?.chain_depth ?? 0,
                   })}
                 </span>
-              </button>
+              </Chip>
             </Tooltip>
           )}
         </div>
         {effectiveParentTurn && (
-          <button
-            type="button"
-            className="text-button"
-            onClick={onBranchFromOriginal}
-          >
+          <Button variant="text" onClick={onBranchFromOriginal}>
             {t("Branch from Original")}
-          </button>
+          </Button>
         )}
       </div>
 
       {(extraRefs.length > 0 || maskRef) && (
         <div className="surface-row surface-row--wrap surface-row--tight">
           {maskRef && (
-            <span className="chip chip--sm chip--accent pt-0.5 pr-[7px] pb-0.5 pl-[3px] font-mono cursor-default">
+            <Chip
+              as="span"
+              size="sm"
+              accent
+              mono
+              className="pt-0.5 pr-[7px] pb-0.5 pl-[3px] cursor-default"
+            >
               <img
                 className="media-cover size-[22px] rounded-full"
                 src={
@@ -120,13 +123,9 @@ export function EditTurnComposer({
                 }
                 alt={t("Masked region")}
               />
-              <button
-                type="button"
-                className="text-button"
-                onClick={onOpenMaskPainter}
-              >
+              <Button variant="text" onClick={onOpenMaskPainter}>
                 {t("Masked region")}
-              </button>
+              </Button>
               <button
                 type="button"
                 className="inline-flex p-0.5 border-0 bg-transparent text-muted cursor-pointer"
@@ -135,12 +134,18 @@ export function EditTurnComposer({
               >
                 <X size={12} aria-hidden="true" />
               </button>
-            </span>
+            </Chip>
           )}
           {extraRefs.map((ref, idx) => {
             const token = `{{ref${idx + 2}}}`;
             return (
-              <span key={ref.id} className="chip chip--sm pt-0.5 pr-[7px] pb-0.5 pl-[3px] font-mono cursor-default">
+              <Chip
+                as="span"
+                key={ref.id}
+                size="sm"
+                mono
+                className="pt-0.5 pr-[7px] pb-0.5 pl-[3px] cursor-default"
+              >
                 <img
                   className="media-cover size-[22px] rounded-full"
                   src={ref.thumbnail_url || referenceThumbnailUrl(ref.id)}
@@ -150,13 +155,9 @@ export function EditTurnComposer({
                   label={t("Insert {token} into instruction", { token })}
                   placement="top"
                 >
-                  <button
-                    type="button"
-                    className="text-button"
-                    onClick={() => onInsertToken(token)}
-                  >
+                  <Button variant="text" onClick={() => onInsertToken(token)}>
                     {token}
-                  </button>
+                  </Button>
                 </Tooltip>
                 <button
                   type="button"
@@ -166,7 +167,7 @@ export function EditTurnComposer({
                 >
                   <X size={12} aria-hidden="true" />
                 </button>
-              </span>
+              </Chip>
             );
           })}
           {extraRefs.map((ref, idx) =>
@@ -242,48 +243,38 @@ export function EditTurnComposer({
               />
             </label>
           </Tooltip>
-          <Tooltip
+          <IconButton
+            active={Boolean(maskRef)}
             label={maskRef ? t("Edit mask") : t("Paint mask")}
-            placement="top"
+            tooltipPlacement="top"
+            onClick={onOpenMaskPainter}
           >
-            <button
-              type="button"
-              className={`icon-button ${maskRef ? "is-active" : ""}`}
-              aria-label={maskRef ? t("Edit mask") : t("Paint mask")}
-              onClick={onOpenMaskPainter}
-            >
-              <Brush size={15} aria-hidden="true" />
-            </button>
-          </Tooltip>
-          <Tooltip label={t("From Gallery")} placement="top">
-            <button
-              type="button"
-              className="icon-button"
-              aria-label={t("From Gallery")}
-              disabled={extraRefs.length >= extraBudget}
-              onClick={onOpenExtraRefGallery}
-            >
-              <Images size={15} aria-hidden="true" />
-            </button>
-          </Tooltip>
+            <Brush size={15} aria-hidden="true" />
+          </IconButton>
+          <IconButton
+            label={t("From Gallery")}
+            tooltipPlacement="top"
+            disabled={extraRefs.length >= extraBudget}
+            onClick={onOpenExtraRefGallery}
+          >
+            <Images size={15} aria-hidden="true" />
+          </IconButton>
         </div>
 
         <Tooltip
           label={t("Enter to send · Shift+Enter for newline")}
           placement="top"
         >
-          <button
+          <Button
             type="submit"
-            className="button button--primary button--small"
-            disabled={sendingTurn || !instruction.trim()}
+            variant="primary"
+            size="small"
+            busy={sendingTurn}
+            disabled={!instruction.trim()}
+            icon={<Send size={14} aria-hidden="true" />}
           >
-            {sendingTurn ? (
-              <LoaderCircle size={14} className="spin" aria-hidden="true" />
-            ) : (
-              <Send size={14} aria-hidden="true" />
-            )}
             <span>{sendingTurn ? t("Sending…") : t("Send edit")}</span>
-          </button>
+          </Button>
         </Tooltip>
       </div>
     </form>

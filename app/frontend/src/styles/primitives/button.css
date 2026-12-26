@@ -247,6 +247,16 @@
   color: var(--hot);
 }
 
+.icon-button.is-favorite,
+.image-detail__rail-btn.is-favorite {
+  color: var(--hot);
+}
+
+.icon-button.is-favorite svg,
+.image-detail__rail-btn.is-favorite svg {
+  fill: currentColor;
+}
+
 @media (hover: none) {
   .button--small {
     min-height: 36px;

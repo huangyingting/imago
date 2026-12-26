@@ -8,7 +8,7 @@ import type {
 } from "../../../types/api";
 import { categoryLabel, formatStrength, promptLabel, promptPeopleLabel, targetLabel } from "../domain";
 import { ConfigurationEditor } from "./ConfigurationEditor";
-import { HelpTip } from "../../../components/ui";
+import { Badge, Field } from "../../../components/ui";
 import type { ComparisonPlanner } from "../hooks/useComparisonPlanner";
 
 interface SweepPlannerProps {
@@ -92,17 +92,33 @@ export function SweepPlanner({
           onModelChange={selectBaseModel}
           onLorasChange={setBaseLoras}
         />
-        <div className="field pt-0.5 border-t border-t-line">
-          <div className="field__label-row">
-            <label htmlFor="comparison-sweep-lora">
-              {t("Swept LoRA")}
-            </label>
-            <HelpTip
-              label={t(
-                "This LoRA is rendered once while off, then at every strength in the schedule.",
-              )}
-            />
-          </div>
+        <Field
+          id="comparison-sweep-lora"
+          label={t("Swept LoRA")}
+          hint={t(
+            "This LoRA is rendered once while off, then at every strength in the schedule.",
+          )}
+          description={
+            sweepTarget
+              ? t(
+                  "Published range {min}–{max}; recommended {recommendedMin}–{recommendedMax}",
+                  {
+                    min: formatStrength(sweepTarget.min_strength, locale),
+                    max: formatStrength(sweepTarget.max_strength, locale),
+                    recommendedMin: formatStrength(
+                      sweepTarget.recommended_min_strength,
+                      locale,
+                    ),
+                    recommendedMax: formatStrength(
+                      sweepTarget.recommended_max_strength,
+                      locale,
+                    ),
+                  },
+                )
+              : undefined
+          }
+          className="pt-0.5 border-t border-t-line"
+        >
           <Select
             id="comparison-sweep-lora"
             value={sweepLoraId}
@@ -122,23 +138,7 @@ export function SweepPlanner({
                 hint: categoryLabel(target.category, t),
               }))}
           />
-          {sweepTarget && (
-            <p className="field__hint">
-              {t("Published range {min}–{max}; recommended {recommendedMin}–{recommendedMax}", {
-                min: formatStrength(sweepTarget.min_strength, locale),
-                max: formatStrength(sweepTarget.max_strength, locale),
-                recommendedMin: formatStrength(
-                  sweepTarget.recommended_min_strength,
-                  locale,
-                ),
-                recommendedMax: formatStrength(
-                  sweepTarget.recommended_max_strength,
-                  locale,
-                ),
-              })}
-            </p>
-          )}
-        </div>
+        </Field>
         <SegmentedControl
           ariaLabel={t("Sweep mode")}
           options={[
@@ -192,7 +192,16 @@ export function SweepPlanner({
           }}
         />
         {sweepPromptMode === "builtin" ? (
-          <div className="field">
+          <Field
+            id="comparison-sweep-scenario"
+            description={
+              sweepScenario
+                ? locale === "zh-CN"
+                  ? sweepScenario.purpose_zh
+                  : sweepScenario.purpose
+                : undefined
+            }
+          >
             <Select
               id="comparison-sweep-scenario"
               value={sweepScenarioId}
@@ -214,25 +223,15 @@ export function SweepPlanner({
                 }`,
               }))}
             />
-            {sweepScenario && (
-              <p className="field__hint">
-                {locale === "zh-CN"
-                  ? sweepScenario.purpose_zh
-                  : sweepScenario.purpose}
-              </p>
-            )}
             {sweepRequiredConcepts.length > 0 && (
               <div className="grid gap-0.5 min-w-0 py-1.5 px-[7px] text-muted bg-accent-soft border border-accent-line rounded-xs text-2xs leading-[1.35] wrap-anywhere">
                 <strong className="text-ink-soft">{t("Required prompt concepts")}</strong>
                 <span>{sweepRequiredConcepts.join(" · ")}</span>
               </div>
             )}
-          </div>
+          </Field>
         ) : (
-          <div className="field">
-            <label htmlFor="comparison-sweep-prompt">
-              {t("Custom prompt")}
-            </label>
+          <Field id="comparison-sweep-prompt" label={t("Custom prompt")}>
             <textarea className="w-full min-w-0 resize-y"
               id="comparison-sweep-prompt"
               rows={4}
@@ -247,7 +246,7 @@ export function SweepPlanner({
                 <span>{sweepRequiredConcepts.join(" · ")}</span>
               </div>
             )}
-          </div>
+          </Field>
         )}
       </section>
       <section className="surface-card surface-card--compact grid gap-2 min-w-0 p-2 bg-surface-2 rounded-sm">
@@ -300,11 +299,16 @@ export function SweepPlanner({
               aria-label={t("Strength schedule")}
             >
               {sweepStrengths.map((strength) => (
-                <span key={strength} className="badge badge--neutral badge--mono py-[3px] px-1.5 bg-surface first:text-muted first:border-dashed">
+                <Badge
+                  key={strength}
+                  tone="neutral"
+                  mono
+                  className="py-[3px] px-1.5 bg-surface first:text-muted first:border-dashed"
+                >
                   {strength === 0
                     ? t("Off · 0")
                     : formatStrength(strength, locale)}
-                </span>
+                </Badge>
               ))}
             </div>
           </>

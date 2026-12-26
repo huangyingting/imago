@@ -9,7 +9,7 @@ import type {
   SetStateAction,
 } from "react";
 
-import { Select, SettingsSection, Tooltip } from "../../../ui";
+import { IconButton, Select, SettingsSection, Tooltip } from "../../../ui";
 import type { Locale } from "../../../i18n";
 import type {
   GenerationField,
@@ -253,14 +253,15 @@ export function StudioInspectorRail({
           >
             {c(allParamsExpanded ? "Collapse all" : "Expand all")}
           </button>
-          <button
-            type="button"
-            className="icon-button icon-button--quiet inspector-heading__close size-7"
-            aria-label={c("Close")}
+          <IconButton
+            variant="quiet"
+            className="inspector-heading__close size-7"
+            label={c("Close")}
+            tooltip={false}
             onClick={onCloseInspector}
           >
             <X size={16} aria-hidden="true" />
-          </button>
+          </IconButton>
         </div>
       </div>
 

@@ -1,6 +1,7 @@
 import { CircleAlert, Image as ImageIcon, Info, LoaderCircle } from "lucide-react";
 import { memo, useEffect, useState } from "react";
 import { Tooltip } from "../../../components/Tooltip";
+import { Chip, IconButton } from "../../../components/ui";
 import { useI18n } from "../../../i18n";
 import { GRID_THUMBNAIL_SIDES, thumbnailSrcSet, thumbnailUrl } from "../../../lib/images";
 import type {
@@ -136,7 +137,9 @@ export const ResultGrid = memo(function ResultGrid({
                         {(item.checks ?? item.prompt.checks).length > 0 && (
                           <div className="comparison-grid__checks flex gap-[3px] flex-wrap justify-center gap-y-1 gap-x-[9px] font-mono text-2xs">
                             {(item.checks ?? item.prompt.checks).map((check) => (
-                              <span key={check} className="chip chip--sm py-0.5 px-1 border-0 text-inherit bg-[color-mix(in_srgb,var(--media-ink)_12%,transparent)] cursor-default">{checkLabel(check, locale)}</span>
+                              <Chip as="span" key={check} size="sm" className="py-0.5 px-1 border-0 text-inherit bg-[color-mix(in_srgb,var(--media-ink)_12%,transparent)] cursor-default">
+                                {checkLabel(check, locale)}
+                              </Chip>
                             ))}
                           </div>
                         )}
@@ -179,21 +182,21 @@ export const ResultGrid = memo(function ResultGrid({
                     </strong>
                   </Tooltip>
                   {variant.image ? (
-                    <Tooltip label={detailsLabel} placement="top">
-                      <button
-                        type="button"
-                        className="icon-button icon-button--quiet icon-button--xs comparison-grid__info-toggle focus-visible:outline-accent focus-visible:outline-offset-2 size-5 flex-none"
-                        aria-label={detailsLabel}
-                        aria-expanded={detailsOpen}
-                        aria-pressed={detailsOpen}
-                        aria-controls={`comparison-details-${caseIndex}-${variantIndex}`}
-                        onClick={() =>
-                          setOpenDetails((current) => (current === key ? null : key))
-                        }
-                      >
-                        <Info size={17} strokeWidth={2.2} aria-hidden="true" />
-                      </button>
-                    </Tooltip>
+                    <IconButton
+                      variant="quiet"
+                      size="xs"
+                      className="comparison-grid__info-toggle focus-visible:outline-accent focus-visible:outline-offset-2 size-5 flex-none"
+                      tooltipPlacement="top"
+                      label={detailsLabel}
+                      aria-expanded={detailsOpen}
+                      aria-pressed={detailsOpen}
+                      aria-controls={`comparison-details-${caseIndex}-${variantIndex}`}
+                      onClick={() =>
+                        setOpenDetails((current) => (current === key ? null : key))
+                      }
+                    >
+                      <Info size={17} strokeWidth={2.2} aria-hidden="true" />
+                    </IconButton>
                   ) : (
                     <span className="flex-none text-muted text-2xs font-semibold data-[state=succeeded]:text-teal data-[state=failed]:text-hot data-[state=missing]:text-hot" data-state={variant.state}>
                       {stateLabel(variant.state, t)}

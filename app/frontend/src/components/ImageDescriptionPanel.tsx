@@ -18,7 +18,7 @@ import {
 } from "../lib/imageDescription";
 import { useI18n } from "../i18n";
 import { Modal } from "./Modal";
-import { Dropzone, Notice } from "./ui";
+import { Button, Dropzone, Notice } from "./ui";
 
 export interface ImageDescriptionSession {
   file: File | null;
@@ -185,14 +185,13 @@ export function ImageDescriptionPanel({
               role="alert"
               action={
                 session.file ? (
-                  <button
-                    type="button"
-                    className="text-button"
+                  <Button
+                    variant="text"
+                    icon={<RotateCcw size={14} aria-hidden="true" />}
                     onClick={onRetry}
                   >
-                    <RotateCcw size={14} aria-hidden="true" />
                     {t("Retry")}
-                  </button>
+                  </Button>
                 ) : undefined
               }
             >
@@ -205,15 +204,14 @@ export function ImageDescriptionPanel({
           <p className="text-muted text-2xs">
             {t("The image stays local and is never saved by the service.")}
           </p>
-          <button
-            type="button"
-            className="button button--primary"
+          <Button
+            variant="primary"
             disabled={!session.description.trim() || session.loading}
+            icon={<Sparkles size={17} aria-hidden="true" />}
             onClick={onUse}
           >
-            <Sparkles size={17} aria-hidden="true" />
             {hasPrompt ? t("Replace prompt") : t("Use as prompt")}
-          </button>
+          </Button>
         </footer>
       </div>
     </Modal>

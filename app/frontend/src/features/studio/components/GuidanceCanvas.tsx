@@ -1,11 +1,11 @@
 import { useState } from "react";
-import { ArrowLeftRight, ChevronDown, Compass, Layers, LoaderCircle, Palette, Upload, X } from "lucide-react";
+import { ArrowLeftRight, Compass, Layers, LoaderCircle, Palette, Upload, X } from "lucide-react";
 
 import { useDropZone } from "../../../hooks/useDropZone";
 import { ImageFileInput } from "../../../components/ImageFileInput";
 import { SegmentedControl } from "../../../components/SegmentedControl";
 import { Select } from "../../../components/Select";
-import { Dropzone } from "../../../components/ui";
+import { Button, Disclosure, Dropzone, IconButton, RangeField } from "../../../components/ui";
 import type {
   IdentityReference,
   StructureControlMode,
@@ -231,15 +231,14 @@ export function GuidanceCanvas({
                           onFiles={(files) => onAddStyleReference(files[0], index)}
                         />
                       </label>
-                      <button
-                        type="button"
-                        className="icon-button"
+                      <IconButton
                         disabled={styleUploadBusy}
-                        aria-label={c("Remove style reference {number}", { number: index + 1 })}
+                        label={c("Remove style reference {number}", { number: index + 1 })}
+                        tooltip={false}
                         onClick={() => onRemoveStyleReference(index)}
                       >
                         <X size={13} aria-hidden="true" />
-                      </button>
+                      </IconButton>
                     </div>
                   </div>
                 </div>
@@ -283,15 +282,15 @@ export function GuidanceCanvas({
           )}
           {styleReferences.length === 2 && (
             <div className="workflow-canvas__controls flex flex-wrap items-center gap-y-2 gap-x-4">
-              <button
-                type="button"
-                className="button button--compact workflow-canvas__action-chip h-[var(--compact-control-height,_28px)]"
+              <Button
+                size="compact"
+                className="workflow-canvas__action-chip h-[var(--compact-control-height,_28px)]"
                 disabled={styleUploadBusy}
+                icon={<ArrowLeftRight size={13} aria-hidden="true" />}
                 onClick={onSwapStyleReferences}
               >
-                <ArrowLeftRight size={13} aria-hidden="true" />
                 <span>{c("Swap order")}</span>
-              </button>
+              </Button>
             </div>
           )}
         </>
@@ -326,15 +325,14 @@ export function GuidanceCanvas({
                         onFiles={(files) => onUploadDepthReference(files[0])}
                       />
                     </label>
-                    <button
-                      type="button"
-                      className="icon-button"
+                    <IconButton
                       disabled={depthUploadBusy}
-                      aria-label={c("Remove structure reference")}
+                      label={c("Remove structure reference")}
+                      tooltip={false}
                       onClick={onRemoveDepthReference}
                     >
                       <X size={13} aria-hidden="true" />
-                    </button>
+                    </IconButton>
                   </div>
                 </div>
               </div>
@@ -378,20 +376,20 @@ export function GuidanceCanvas({
             )}
             <div className="workflow-canvas__control inline-flex items-center gap-2">
               <label className="text-ink-soft font-medium whitespace-nowrap" htmlFor="structure-control-strength">{c("Strength")}</label>
-              <div className="structure-control__strength grid grid-cols-[minmax(0,1fr)_42px] items-center gap-[9px]">
-                <input
-                  id="structure-control-strength"
-                  className="slider"
-                  type="range"
-                  min={depthMinStrength}
-                  max={depthMaxStrength}
-                  step="0.05"
-                  value={depthStrength}
-                  aria-invalid={Boolean(depthStrengthError)}
-                  onChange={(event) => onDepthStrengthChange(event.target.value)}
-                />
-                <output className="text-ink font-mono text-right" htmlFor="structure-control-strength">{strengthLabel}</output>
-              </div>
+              <RangeField
+                id="structure-control-strength"
+                bare
+                className="structure-control__strength grid-cols-[minmax(0,1fr)_42px] gap-[9px]"
+                outputClassName="text-ink font-normal"
+                min={depthMinStrength}
+                max={depthMaxStrength}
+                step="0.05"
+                value={depthStrength}
+                displayValue={strengthLabel}
+                invalid={Boolean(depthStrengthError)}
+                onChange={() => {}}
+                onChangeRaw={onDepthStrengthChange}
+              />
             </div>
           </div>
           {depthStrengthError && (
@@ -460,57 +458,53 @@ export function GuidanceCanvas({
               </div>
             )}
           </div>
-          <div className="studio-disclosure">
-            <button
-              id="guidance-relay-prefixes-toggle"
-              type="button"
-              className="studio-disclosure__toggle inline-flex items-center gap-1.5 py-[5px] px-0 border-0 bg-transparent text-2xs font-medium cursor-pointer justify-between w-full min-h-[var(--compact-control-height,_28px)]"
-              aria-expanded={showPrefixes}
-              aria-controls="guidance-relay-prefixes"
-              onClick={() => setPrefixesOpen((open) => !open)}
-            >
-              {c("Stage instructions")}
-              <ChevronDown size={14} aria-hidden="true" />
-            </button>
-            <div id="guidance-relay-prefixes" className="studio-disclosure__content" hidden={!showPrefixes}>
-              <div className="grid grid-cols-2 gap-2.5 pt-2">
-                <div className="guidance-canvas__prefix-field grid gap-1">
-                  <label className="text-2xs text-muted" htmlFor="visual-relay-source-prefix">{c("Source instructions")}</label>
-                  <textarea className="w-full resize-y text-2xs py-1.5 px-2"
-                    id="visual-relay-source-prefix"
-                    rows={2}
-                    maxLength={prefixMaxLength === undefined ? undefined : prefixMaxLength + 1}
-                    value={sourcePrefix}
-                    onChange={(event) => onSourcePrefixChange(event.target.value)}
-                    onBlur={onBlurSourcePrefix}
-                    aria-invalid={Boolean(sourcePrefixError)}
-                  />
-                  {sourcePrefixError && (
-                    <p className="field__error" role="alert">
-                      {sourcePrefixError}
-                    </p>
-                  )}
-                </div>
-                <div className="guidance-canvas__prefix-field grid gap-1">
-                  <label className="text-2xs text-muted" htmlFor="visual-relay-target-prefix">{c("Target instructions")}</label>
-                  <textarea className="w-full resize-y text-2xs py-1.5 px-2"
-                    id="visual-relay-target-prefix"
-                    rows={2}
-                    maxLength={prefixMaxLength === undefined ? undefined : prefixMaxLength + 1}
-                    value={targetPrefix}
-                    onChange={(event) => onTargetPrefixChange(event.target.value)}
-                    onBlur={onBlurTargetPrefix}
-                    aria-invalid={Boolean(targetPrefixError)}
-                  />
-                  {targetPrefixError && (
-                    <p className="field__error" role="alert">
-                      {targetPrefixError}
-                    </p>
-                  )}
-                </div>
+          <Disclosure
+            id="guidance-relay-prefixes"
+            toggleId="guidance-relay-prefixes-toggle"
+            title={c("Stage instructions")}
+            open={showPrefixes}
+            onToggle={() => setPrefixesOpen((open) => !open)}
+            className="studio-disclosure"
+            toggleClassName="studio-disclosure__toggle inline-flex items-center gap-1.5 py-[5px] px-0 border-0 bg-transparent text-2xs font-medium cursor-pointer justify-between w-full min-h-[var(--compact-control-height,_28px)]"
+            contentClassName="studio-disclosure__content"
+          >
+            <div className="grid grid-cols-2 gap-2.5 pt-2">
+              <div className="guidance-canvas__prefix-field grid gap-1">
+                <label className="text-2xs text-muted" htmlFor="visual-relay-source-prefix">{c("Source instructions")}</label>
+                <textarea className="w-full resize-y text-2xs py-1.5 px-2"
+                  id="visual-relay-source-prefix"
+                  rows={2}
+                  maxLength={prefixMaxLength === undefined ? undefined : prefixMaxLength + 1}
+                  value={sourcePrefix}
+                  onChange={(event) => onSourcePrefixChange(event.target.value)}
+                  onBlur={onBlurSourcePrefix}
+                  aria-invalid={Boolean(sourcePrefixError)}
+                />
+                {sourcePrefixError && (
+                  <p className="field__error" role="alert">
+                    {sourcePrefixError}
+                  </p>
+                )}
+              </div>
+              <div className="guidance-canvas__prefix-field grid gap-1">
+                <label className="text-2xs text-muted" htmlFor="visual-relay-target-prefix">{c("Target instructions")}</label>
+                <textarea className="w-full resize-y text-2xs py-1.5 px-2"
+                  id="visual-relay-target-prefix"
+                  rows={2}
+                  maxLength={prefixMaxLength === undefined ? undefined : prefixMaxLength + 1}
+                  value={targetPrefix}
+                  onChange={(event) => onTargetPrefixChange(event.target.value)}
+                  onBlur={onBlurTargetPrefix}
+                  aria-invalid={Boolean(targetPrefixError)}
+                />
+                {targetPrefixError && (
+                  <p className="field__error" role="alert">
+                    {targetPrefixError}
+                  </p>
+                )}
               </div>
             </div>
-          </div>
+          </Disclosure>
         </>
       )}
     </section>

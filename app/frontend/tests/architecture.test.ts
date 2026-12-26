@@ -468,4 +468,69 @@ describe("frontend architecture boundaries", () => {
     }
     expect(featureScrollbarViolations).toEqual([]);
   });
+
+  it("forbids raw primitive markup outside src/components/ui/", () => {
+    const forbiddenButtonClasses: Record<string, string> = {
+      button: "use <Button>",
+      "text-button": "use <Button variant='text'>",
+      "icon-button": "use <IconButton>",
+    };
+    const forbiddenElementClasses: Record<string, string> = {
+      "text-button": "use <Button variant='text'>",
+      chip: "use <Chip>",
+      badge: "use <Badge>",
+      "popover-menu": "use <PopoverMenu>",
+      "popover-menu__item": "use <MenuItem>",
+      "popover-menu__sep": "use <MenuDivider>",
+      "empty-state": "use <EmptyState>",
+      notice: "use <Notice>",
+      "search-input": "use <SearchInput>",
+      field__switch: "use <Switch>",
+      field__info: "use <HelpTip>",
+      slider: "use <RangeField>",
+    };
+
+    const extractTokens = (raw: string): string[] =>
+      raw
+        .replace(/\$\{[^}]*\}/g, " ")
+        .replace(/\[[^\]]*\]/g, " ")
+        .split(/\s+/)
+        .filter(Boolean);
+
+    const violations: string[] = [];
+    for (const file of tsFiles) {
+      if (!file.endsWith(".tsx")) continue;
+      const rel = toPosixRelative(file);
+      if (rel.startsWith("components/ui/")) continue;
+      const body = readFileSync(file, "utf8");
+
+      // Catch raw <button> using primitive button/icon-button/text-button classes
+      // (semantic <a download> and file-input <label> triggers stay allowed).
+      for (const match of body.matchAll(
+        /<button\b[^>]*className=(?:"([^"]*)"|\{`([^`]*)`\})/g,
+      )) {
+        const tokens = extractTokens(match[1] ?? match[2] ?? "");
+        for (const token of tokens) {
+          const hint = forbiddenButtonClasses[token];
+          if (hint) {
+            const line = body.slice(0, match.index ?? 0).split("\n").length;
+            violations.push(`${rel}:${line} -> raw <button className='... ${token} ...'> (${hint})`);
+          }
+        }
+      }
+
+      // Catch any other raw primitive class token on any element.
+      for (const match of body.matchAll(/className=(?:"([^"]*)"|\{`([^`]*)`\})/g)) {
+        const tokens = extractTokens(match[1] ?? match[2] ?? "");
+        for (const token of tokens) {
+          const hint = forbiddenElementClasses[token];
+          if (hint) {
+            const line = body.slice(0, match.index ?? 0).split("\n").length;
+            violations.push(`${rel}:${line} -> raw .${token} (${hint})`);
+          }
+        }
+      }
+    }
+    expect(violations).toEqual([]);
+  });
 });

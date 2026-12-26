@@ -13,6 +13,7 @@ import {
   type NotificationTone,
 } from "../hooks/useNotifications";
 import { useI18n } from "../i18n";
+import { IconButton } from "./ui";
 
 interface NotificationCenterProps {
   notifications: NotificationRecord[];
@@ -114,17 +115,18 @@ function NotificationCenterComponent({
                 </button>
               )}
             </div>
-            <button
-              type="button"
-              className="icon-button icon-button--quiet notification__close size-[26px] flex-none"
+            <IconButton
+              variant="quiet"
+              className="notification__close size-[26px] flex-none"
               onClick={(event) => {
                 event.stopPropagation();
                 onDismiss(notice.id);
               }}
-              aria-label={t("Dismiss notification")}
+              label={t("Dismiss notification")}
+              tooltip={false}
             >
               <X size={15} aria-hidden="true" />
-            </button>
+            </IconButton>
             <span
               key={notice.revision}
               className="notification__timer origin-left absolute left-0 bottom-0 h-0.5 w-full opacity-50"

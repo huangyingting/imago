@@ -7,7 +7,7 @@ import {
 } from "lucide-react";
 
 import { useI18n } from "../../../i18n";
-import { HelpTip, Notice } from "../../../ui";
+import { Button, HelpTip, Notice } from "../../../ui";
 
 export interface EditEmptyCreatorProps {
   sessionCount: number;
@@ -40,17 +40,17 @@ export function EditEmptyCreator({
     <section className="surface-panel relative flex items-center justify-center p-4 rounded-lg">
       {sessionCount > 0 && !sidebarOpen && (
         <div className="top-3 left-3 absolute inline-flex items-center gap-1.5">
-          <button
-            type="button"
-            className="button button--secondary button--small"
+          <Button
+            variant="secondary"
+            size="small"
+            icon={<PanelLeft size={14} aria-hidden="true" />}
             onClick={onToggleSidebar}
             aria-expanded={sidebarOpen}
           >
-            <PanelLeft size={14} aria-hidden="true" />
             <span>
               {t("Sessions")} ({sessionCount})
             </span>
-          </button>
+          </Button>
         </div>
       )}
       <div className="flex flex-col items-center gap-3 max-w-[480px] text-center">
@@ -98,24 +98,19 @@ export function EditEmptyCreator({
             />
           </label>
 
-          <button
-            type="button"
-            className="button button--secondary"
+          <Button
+            variant="secondary"
             disabled={uploadingSource}
+            icon={<Images size={16} aria-hidden="true" />}
             onClick={onPickFromGallery}
           >
-            <Images size={16} aria-hidden="true" />
             <span>{t("Pick from Gallery")}</span>
-          </button>
+          </Button>
 
           {hasActiveSession && (
-            <button
-              type="button"
-              className="text-button"
-              onClick={onBackToActiveSession}
-            >
+            <Button variant="text" onClick={onBackToActiveSession}>
               {t("Back to active session")}
-            </button>
+            </Button>
           )}
         </div>
       </div>

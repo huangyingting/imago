@@ -1,6 +1,5 @@
 import {
   Brush,
-  ChevronDown,
   ChevronsLeftRight,
   Eraser,
   Eye,
@@ -21,8 +20,17 @@ import {
 import { ImageFileInput } from "../../components/ImageFileInput";
 import { SegmentedControl } from "../../components/SegmentedControl";
 import { Select } from "../../components/Select";
-import { Tooltip } from "../../components/Tooltip";
-import { Notice, Switch } from "../../components/ui";
+import {
+  Badge,
+  Button,
+  Chip,
+  Disclosure,
+  Field,
+  IconButton,
+  Notice,
+  RangeField,
+  Switch,
+} from "../../components/ui";
 
 import { REGION_COLORS } from "./useRedrawEditor";
 import type { RedrawEditorState } from "./useRedrawEditor";
@@ -66,64 +74,61 @@ export function RedrawToolbars({ editor }: { editor: RedrawEditorState }) {
       <div className="flex items-center gap-2 py-[7px] px-3.5 flex-wrap">
         <span className="u-eyebrow whitespace-nowrap">{t("Auto-detect")}</span>
         <div className="inline-flex items-center border border-line rounded-sm bg-panel overflow-hidden">
-          <button
-            type="button"
-            className="button button--ghost button--compact border-0 border-r border-line text-ink-soft hover:enabled:bg-accent-soft hover:enabled:text-accent focus-visible:outline-2 focus-visible:outline-accent-fill focus-visible:-outline-offset-2 rounded-none"
-            disabled={detecting || capabilities?.detector_available === false}
-            aria-busy={detecting}
+          <Button
+            variant="ghost"
+            size="compact"
+            className="border-0 border-r border-line text-ink-soft hover:enabled:bg-accent-soft hover:enabled:text-accent focus-visible:outline-2 focus-visible:outline-accent-fill focus-visible:-outline-offset-2 rounded-none"
+            disabled={capabilities?.detector_available === false}
+            busy={detecting}
+            icon={<ScanFace size={13} aria-hidden="true" />}
             onClick={() => void handleDetect(["face", "hand"])}
           >
-            {detecting ? (
-              <LoaderCircle size={13} className="spin" aria-hidden="true" />
-            ) : (
-              <ScanFace size={13} aria-hidden="true" />
-            )}
             <span>{t("Faces & hands")}</span>
-          </button>
-          <button
-            type="button"
-            className="button button--ghost button--compact border-0 border-r border-line text-ink-soft hover:enabled:bg-accent-soft hover:enabled:text-accent focus-visible:outline-2 focus-visible:outline-accent-fill focus-visible:-outline-offset-2 rounded-none"
+          </Button>
+          <Button
+            variant="ghost"
+            size="compact"
+            className="border-0 border-r border-line text-ink-soft hover:enabled:bg-accent-soft hover:enabled:text-accent focus-visible:outline-2 focus-visible:outline-accent-fill focus-visible:-outline-offset-2 rounded-none"
             disabled={detecting || capabilities?.detector_available === false}
             onClick={() => void handleDetect(["face"])}
           >
             <span>{t("Faces")}</span>
-          </button>
-          <button
-            type="button"
-            className="button button--ghost button--compact border-0 border-r border-line text-ink-soft hover:enabled:bg-accent-soft hover:enabled:text-accent focus-visible:outline-2 focus-visible:outline-accent-fill focus-visible:-outline-offset-2 rounded-none"
+          </Button>
+          <Button
+            variant="ghost"
+            size="compact"
+            className="border-0 border-r border-line text-ink-soft hover:enabled:bg-accent-soft hover:enabled:text-accent focus-visible:outline-2 focus-visible:outline-accent-fill focus-visible:-outline-offset-2 rounded-none"
             disabled={detecting || capabilities?.detector_available === false}
+            icon={<Hand size={13} aria-hidden="true" />}
             onClick={() => void handleDetect(["hand"])}
           >
-            <Hand size={13} aria-hidden="true" />
             <span>{t("Hands")}</span>
-          </button>
-          <button
-            type="button"
-            className="button button--ghost button--compact border-0 text-ink-soft hover:enabled:bg-accent-soft hover:enabled:text-accent focus-visible:outline-2 focus-visible:outline-accent-fill focus-visible:-outline-offset-2 rounded-none"
+          </Button>
+          <Button
+            variant="ghost"
+            size="compact"
+            className="border-0 text-ink-soft hover:enabled:bg-accent-soft hover:enabled:text-accent focus-visible:outline-2 focus-visible:outline-accent-fill focus-visible:-outline-offset-2 rounded-none"
             disabled={detecting || capabilities?.detector_available === false}
+            icon={<Users size={13} aria-hidden="true" />}
             onClick={() => void handleDetect(["person"])}
           >
-            <Users size={13} aria-hidden="true" />
             <span>{t("People")}</span>
-          </button>
+          </Button>
         </div>
 
-        <label className="ml-auto inline-flex items-center gap-2">
-          <span className="u-eyebrow whitespace-nowrap">{t("Threshold")}</span>
-          <input
-            type="range"
-            className="slider w-[88px] h-[22px]"
-            min={0.25}
-            max={0.85}
-            step={0.05}
-            value={detectThreshold}
-            aria-label={t("Detection threshold")}
-            onChange={(event) => setDetectThreshold(Number(event.target.value))}
-          />
-          <span className="min-w-[34px] text-right font-mono text-2xs tabular-nums text-ink-soft">
-            {Math.round(detectThreshold * 100)}%
-          </span>
-        </label>
+        <RangeField
+          inline
+          className="ml-auto"
+          sliderClassName="w-[88px] h-[22px]"
+          label={t("Threshold")}
+          ariaLabel={t("Detection threshold")}
+          min={0.25}
+          max={0.85}
+          step={0.05}
+          value={detectThreshold}
+          displayValue={`${Math.round(detectThreshold * 100)}%`}
+          onChange={setDetectThreshold}
+        />
       </div>
 
       <div className="flex items-center gap-2 py-[7px] px-3.5 flex-wrap border-t border-t-line bg-panel">
@@ -180,82 +185,78 @@ export function RedrawToolbars({ editor }: { editor: RedrawEditorState }) {
               ]}
             />
             {smartPoints.length > 0 && (
-              <button
-                type="button"
-                className="button button--secondary button--small min-h-7 px-[9px] text-2xs"
+              <Button
+                variant="secondary"
+                size="small"
+                className="min-h-7 px-[9px] text-2xs"
                 onClick={() => {
                   samBaseRef.current = null;
                   setSmartPoints([]);
                 }}
               >
                 {t("Lock selection")}
-              </button>
+              </Button>
             )}
             {segmenting && <LoaderCircle size={14} className="spin" aria-hidden="true" />}
           </div>
         ) : (
-          <label className="ml-1 inline-flex items-center gap-2">
-            <span className="u-eyebrow whitespace-nowrap">{t("Brush size")}</span>
-            <input
-              type="range"
-              className="slider w-[88px] h-[22px]"
-              min={8}
-              max={160}
-              step={2}
-              value={brushSize}
-              aria-label={t("Brush size")}
-              onChange={(event) => setBrushSize(Number(event.target.value))}
-            />
-            <span className="min-w-[34px] text-right font-mono text-2xs tabular-nums text-ink-soft">{brushSize}px</span>
-          </label>
+          <RangeField
+            inline
+            className="ml-1"
+            sliderClassName="w-[88px] h-[22px]"
+            label={t("Brush size")}
+            min={8}
+            max={160}
+            step={2}
+            value={brushSize}
+            displayValue={`${brushSize}px`}
+            onChange={setBrushSize}
+          />
         )}
 
         <div className="inline-flex items-center gap-0.5 ml-auto">
-          <Tooltip label={t("Undo")} placement="bottom">
-            <button
-              type="button"
-              className="icon-button icon-button--quiet icon-button--sm"
-              disabled={undoCount === 0}
-              aria-label={t("Undo")}
-              onClick={handleUndo}
-            >
-              <Undo2 size={15} aria-hidden="true" />
-            </button>
-          </Tooltip>
-          <Tooltip label={t("Invert")} placement="bottom">
-            <button
-              type="button"
-              className="icon-button icon-button--quiet icon-button--sm"
-              aria-label={t("Invert")}
-              onClick={handleInvertMask}
-            >
-              <RotateCcw size={15} aria-hidden="true" />
-            </button>
-          </Tooltip>
-          <Tooltip label={t("Clear")} placement="bottom">
-            <button
-              type="button"
-              className="icon-button icon-button--quiet icon-button--sm icon-button--danger"
-              aria-label={t("Clear")}
-              onClick={handleClearMask}
-            >
-              <Trash2 size={15} aria-hidden="true" />
-            </button>
-          </Tooltip>
+          <IconButton
+            variant="quiet"
+            size="sm"
+            label={t("Undo")}
+            tooltipPlacement="bottom"
+            disabled={undoCount === 0}
+            onClick={handleUndo}
+          >
+            <Undo2 size={15} aria-hidden="true" />
+          </IconButton>
+          <IconButton
+            variant="quiet"
+            size="sm"
+            label={t("Invert")}
+            tooltipPlacement="bottom"
+            onClick={handleInvertMask}
+          >
+            <RotateCcw size={15} aria-hidden="true" />
+          </IconButton>
+          <IconButton
+            variant="quiet"
+            danger
+            size="sm"
+            label={t("Clear")}
+            tooltipPlacement="bottom"
+            onClick={handleClearMask}
+          >
+            <Trash2 size={15} aria-hidden="true" />
+          </IconButton>
           <span className="w-px h-4.5 bg-line flex-none" aria-hidden="true" />
-          <Tooltip label={t("Peek original")} placement="bottom">
-            <button
-              type="button"
-              className={`icon-button icon-button--quiet icon-button--sm icon-button--soft ${
-                peekOriginal ? "is-active" : ""
-              }`}
-              aria-label={t("Peek original")}
-              aria-pressed={peekOriginal}
-              onClick={() => setPeekOriginal((prev) => !prev)}
-            >
-              <Eye size={15} aria-hidden="true" />
-            </button>
-          </Tooltip>
+          <IconButton
+            variant="quiet"
+            size="sm"
+            active={peekOriginal}
+            className="icon-button--soft"
+            label={t("Peek original")}
+            tooltipPlacement="bottom"
+            aria-pressed={peekOriginal}
+            onClick={() => setPeekOriginal((prev) => !prev)}
+          >
+            <Eye size={15} aria-hidden="true" />
+          </IconButton>
         </div>
       </div>
 
@@ -264,10 +265,12 @@ export function RedrawToolbars({ editor }: { editor: RedrawEditorState }) {
           {detectedRegions.map((region) => {
             const checked = !customMaskDirty && selectedRegionIds.has(region.id);
             return (
-              <button
+              <Chip
                 key={region.id}
-                type="button"
-                className={`chip chip--sm chip--surface chip--mono redraw-editor__chip h-6 ${checked ? "is-selected" : ""}`}
+                variant="surface"
+                size="sm"
+                mono
+                className={`redraw-editor__chip h-6 ${checked ? "is-selected" : ""}`.trim()}
                 aria-pressed={checked}
                 onClick={() => toggleRegionSelected(region.id)}
               >
@@ -279,19 +282,20 @@ export function RedrawToolbars({ editor }: { editor: RedrawEditorState }) {
                 <span className={`tabular-nums ${checked ? "text-accent-ink" : "text-muted"}`}>
                   {Math.round(region.score * 100)}%
                 </span>
-              </button>
+              </Chip>
             );
           })}
-          <button
-            type="button"
-            className="chip chip--sm chip--surface redraw-editor__chip h-6 border-dashed"
+          <Chip
+            variant="surface"
+            size="sm"
+            className="redraw-editor__chip h-6 border-dashed"
             onClick={() => {
               setCustomMaskDirty(false);
               setSelectedRegionIds(new Set(detectedRegions.map((r) => r.id)));
             }}
           >
             {t("Select all")}
-          </button>
+          </Chip>
         </div>
       )}
     </div>
@@ -374,19 +378,17 @@ export function RedrawStage({ editor }: { editor: RedrawEditorState }) {
               {t("Original image")}
             </span>
           </div>
-          <label className="inline-flex items-center gap-2.5 py-[5px] px-3.5 rounded-full bg-panel border border-line-strong shadow-media">
-            <span className="u-eyebrow whitespace-nowrap">{t("Compare split")}</span>
-            <input
-              type="range"
-              className="slider w-[min(260px,52vw)] h-[22px]"
-              min={0}
-              max={100}
-              value={compareSplit}
-              aria-label={t("Compare split")}
-              onChange={(event) => setCompareSplit(Number(event.target.value))}
-            />
-            <span className="min-w-[34px] text-right font-mono text-2xs tabular-nums text-ink-soft">{compareSplit}%</span>
-          </label>
+          <RangeField
+            inline
+            className="gap-2.5 py-[5px] px-3.5 rounded-full bg-panel border border-line-strong shadow-media"
+            sliderClassName="w-[min(260px,52vw)] h-[22px]"
+            label={t("Compare split")}
+            min={0}
+            max={100}
+            value={compareSplit}
+            displayValue={`${compareSplit}%`}
+            onChange={setCompareSplit}
+          />
         </div>
       ) : (
         <canvas
@@ -418,12 +420,12 @@ export function RedrawHistory({ editor }: { editor: RedrawEditorState }) {
     <div className="flex items-center justify-between gap-2.5 min-h-10 py-1.5 px-3.5 border-t border-t-line bg-panel flex-wrap shrink-0">
       <div className="surface-row surface-row--wrap surface-row--tight redraw-editor__history-steps" role="list">
         {steps.map((step, index) => (
-          <button
+          <Button
             key={step.id}
-            type="button"
-            className={`button button--secondary button--compact redraw-editor__step min-h-[26px] ${
-              index === activeStepIndex ? "is-active" : ""
-            }`}
+            variant="secondary"
+            size="compact"
+            active={index === activeStepIndex}
+            className="redraw-editor__step min-h-[26px]"
             onClick={() => {
               setActiveStepIndex(index);
               setStageMode(step.previewId ? "compare" : "edit");
@@ -435,7 +437,7 @@ export function RedrawHistory({ editor }: { editor: RedrawEditorState }) {
                 {(step.totalMs / 1000).toFixed(1)}s
               </span>
             ) : null}
-          </button>
+          </Button>
         ))}
       </div>
       <span className="font-mono text-2xs text-muted">{selectionStatusText}</span>
@@ -499,38 +501,42 @@ export function RedrawInspector({ editor }: { editor: RedrawEditorState }) {
         <section className="flex flex-col gap-[7px]">
           <span className="u-eyebrow redraw-editor__section-title">{t("Quick presets")}</span>
           <div className="grid grid-cols-2 gap-1.5">
-            <button
-              type="button"
-              className="button button--secondary button--compact redraw-editor__preset-btn justify-start min-h-8 gap-[7px] text-xs text-left"
+            <Button
+              variant="secondary"
+              size="compact"
+              className="redraw-editor__preset-btn justify-start min-h-8 gap-[7px] text-xs text-left"
+              icon={<ScanFace className="flex-none" size={14} aria-hidden="true" />}
               onClick={() => applyPreset("face-detail")}
             >
-              <ScanFace className="flex-none" size={14} aria-hidden="true" />
               <span>{t("Fix face")}</span>
-            </button>
-            <button
-              type="button"
-              className="button button--secondary button--compact redraw-editor__preset-btn justify-start min-h-8 gap-[7px] text-xs text-left"
+            </Button>
+            <Button
+              variant="secondary"
+              size="compact"
+              className="redraw-editor__preset-btn justify-start min-h-8 gap-[7px] text-xs text-left"
+              icon={<Hand className="flex-none" size={14} aria-hidden="true" />}
               onClick={() => applyPreset("fix-hand")}
             >
-              <Hand className="flex-none" size={14} aria-hidden="true" />
               <span>{t("Fix hand")}</span>
-            </button>
-            <button
-              type="button"
-              className="button button--secondary button--compact redraw-editor__preset-btn justify-start min-h-8 gap-[7px] text-xs text-left"
+            </Button>
+            <Button
+              variant="secondary"
+              size="compact"
+              className="redraw-editor__preset-btn justify-start min-h-8 gap-[7px] text-xs text-left"
+              icon={<UserCheck className="flex-none" size={14} aria-hidden="true" />}
               onClick={() => applyPreset("face-rescue")}
             >
-              <UserCheck className="flex-none" size={14} aria-hidden="true" />
               <span>{t("Face rescue")}</span>
-            </button>
-            <button
-              type="button"
-              className="button button--secondary button--compact redraw-editor__preset-btn justify-start min-h-8 gap-[7px] text-xs text-left"
+            </Button>
+            <Button
+              variant="secondary"
+              size="compact"
+              className="redraw-editor__preset-btn justify-start min-h-8 gap-[7px] text-xs text-left"
+              icon={<Wand2 className="flex-none" size={14} aria-hidden="true" />}
               onClick={() => applyPreset("clean-edit")}
             >
-              <Wand2 className="flex-none" size={14} aria-hidden="true" />
               <span>{t("Clean / edit")}</span>
-            </button>
+            </Button>
           </div>
         </section>
 
@@ -585,19 +591,16 @@ export function RedrawInspector({ editor }: { editor: RedrawEditorState }) {
                   ? t("Reference face (required)")
                   : t("Reference image (optional)")}
               </span>
-              <button
-                type="button"
-                className="button button--secondary button--small min-h-6 px-2 text-2xs"
-                disabled={uploadingRef}
+              <Button
+                variant="secondary"
+                size="small"
+                className="min-h-6 px-2 text-2xs"
+                busy={uploadingRef}
+                icon={<Upload size={13} aria-hidden="true" />}
                 onClick={() => refUploadInputRef.current?.click()}
               >
-                {uploadingRef ? (
-                  <LoaderCircle size={13} className="spin" aria-hidden="true" />
-                ) : (
-                  <Upload size={13} aria-hidden="true" />
-                )}
                 <span>{t("Upload")}</span>
-              </button>
+              </Button>
               <ImageFileInput
                 ref={refUploadInputRef}
                 hidden
@@ -648,7 +651,7 @@ export function RedrawInspector({ editor }: { editor: RedrawEditorState }) {
           <label className="u-eyebrow redraw-editor__section-title" htmlFor="redraw-prompt-input">
             {t("Region prompt")}
           </label>
-          <div className="field">
+          <Field id="redraw-prompt-input">
             <textarea
               id="redraw-prompt-input"
               className="redraw-editor__textarea min-h-[86px] py-2 px-2.5 resize-y leading-[1.5] text-xs scroll-thin"
@@ -659,43 +662,35 @@ export function RedrawInspector({ editor }: { editor: RedrawEditorState }) {
               )}
               onChange={(event) => setPrompt(event.target.value)}
             />
-          </div>
+          </Field>
         </section>
 
         {mode === "refine" && (
-          <section className="flex flex-col gap-[7px]">
-            <div className="surface-row surface-row--between redraw-editor__row">
-              <label className="u-eyebrow redraw-editor__section-title" htmlFor="redraw-denoise">
-                {t("Denoise strength")}
-              </label>
-              <span className="badge badge--neutral badge--mono py-px px-1.5 tabular-nums">{denoise.toFixed(2)}</span>
-            </div>
-            <input
-              id="redraw-denoise"
-              type="range"
-              className="slider"
-              min={0.1}
-              max={0.95}
-              step={0.05}
-              value={denoise}
-              onChange={(event) => setDenoise(Number(event.target.value))}
-            />
-          </section>
+          <RangeField
+            id="redraw-denoise"
+            label={t("Denoise strength")}
+            min={0.1}
+            max={0.95}
+            step={0.05}
+            value={denoise}
+            displayValue={
+              <Badge tone="neutral" mono className="py-px px-1.5 tabular-nums">
+                {denoise.toFixed(2)}
+              </Badge>
+            }
+            onChange={setDenoise}
+          />
         )}
 
         <section className="flex flex-col gap-[7px] pt-1.5 border-t border-t-line">
-          <button
-            type="button"
-            className="studio-disclosure__toggle inline-flex items-center gap-1.5 py-[5px] px-0 border-0 bg-transparent text-2xs font-medium cursor-pointer justify-between w-full min-h-[var(--compact-control-height,_28px)] u-eyebrow redraw-editor__accordion hover:text-ink [&_svg]:transition-transform [&_svg]:duration-fast [&_svg]:ease-standard aria-[expanded=true]:[&_svg]:rotate-180"
-            aria-expanded={showAdvanced}
-            onClick={() => setShowAdvanced((prev) => !prev)}
+          <Disclosure
+            id="redraw-advanced-params"
+            title={t("Redraw parameters")}
+            open={showAdvanced}
+            onToggle={setShowAdvanced}
+            toggleClassName="studio-disclosure__toggle py-[5px] px-0 text-2xs font-medium min-h-[var(--compact-control-height,_28px)] u-eyebrow redraw-editor__accordion hover:text-ink"
+            contentClassName="studio-disclosure__content gap-2 pt-2"
           >
-            <span>{t("Redraw parameters")}</span>
-            <ChevronDown size={14} aria-hidden="true" />
-          </button>
-
-          {showAdvanced && (
-            <div className="studio-disclosure__content gap-2 pt-2">
               <div className="grid grid-cols-[minmax(0,1fr)_118px] items-center gap-2.5">
                 <label className="text-xs text-ink-soft" htmlFor="redraw-crop-size">{t("Crop size")}</label>
                 <Select
@@ -768,24 +763,19 @@ export function RedrawInspector({ editor }: { editor: RedrawEditorState }) {
                 onChange={setColorMatch}
                 label={t("Color match boundary")}
               />
-            </div>
-          )}
+          </Disclosure>
         </section>
       </div>
 
       <div className="py-3 px-3.5 border-t border-t-line bg-panel shrink-0">
-        <button
-          type="button"
-          className="button button--primary redraw-editor__run-btn w-full min-h-[38px] justify-center"
+        <Button
+          variant="primary"
+          className="redraw-editor__run-btn w-full min-h-[38px] justify-center"
           disabled={!canRedraw}
-          aria-busy={redrawing}
+          busy={redrawing}
+          icon={<Sparkles size={15} aria-hidden="true" />}
           onClick={() => void handleRedraw()}
         >
-          {redrawing ? (
-            <LoaderCircle size={15} className="spin" aria-hidden="true" />
-          ) : (
-            <Sparkles size={15} aria-hidden="true" />
-          )}
           <span>
             {redrawing
               ? t("Redrawing region…")
@@ -795,7 +785,7 @@ export function RedrawInspector({ editor }: { editor: RedrawEditorState }) {
                   })
                 : t("Redraw selection")}
           </span>
-        </button>
+        </Button>
       </div>
     </aside>
   );

@@ -2,7 +2,7 @@ import { Save } from "lucide-react";
 import type { KeyboardEvent, RefObject } from "react";
 
 import { Modal } from "../../../components/Modal";
-import { Button, ConfirmDialog } from "../../../components/ui";
+import { Button, ConfirmDialog, Field } from "../../../components/ui";
 import type { Recipe } from "../../../types/api";
 import type { ComposerTranslate } from "../text";
 
@@ -72,8 +72,11 @@ export function RecipeDialogs({
           initialFocusRef={focus.nameRef}
         >
           <div className="modal__body recipe-editor-dialog gap-3">
-            <label className="field recipe-switch-dialog__field gap-1.5">
-              <span className="text-xs font-semibold">{text("Recipe name")}</span>
+            <Field
+              id="recipe-name"
+              label={text("Recipe name")}
+              className="recipe-switch-dialog__field gap-1.5"
+            >
               <input
                 id="recipe-name"
                 ref={focus.nameRef}
@@ -86,9 +89,12 @@ export function RecipeDialogs({
                 aria-describedby={state.error ? "recipe-save-error" : undefined}
                 required
               />
-            </label>
-            <label className="field recipe-switch-dialog__field gap-1.5">
-              <span className="text-xs font-semibold">{text("Description (optional)")}</span>
+            </Field>
+            <Field
+              id="recipe-description"
+              label={text("Description (optional)")}
+              className="recipe-switch-dialog__field gap-1.5"
+            >
               <input
                 id="recipe-description"
                 value={state.description}
@@ -97,7 +103,7 @@ export function RecipeDialogs({
                 onChange={(event) => actions.changeDescription(event.target.value)}
                 onKeyDown={actions.saveOnEnter}
               />
-            </label>
+            </Field>
             {state.error && (
               <p
                 className="field__error"

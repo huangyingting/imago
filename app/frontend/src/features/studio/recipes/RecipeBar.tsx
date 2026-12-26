@@ -18,7 +18,13 @@ import type {
 
 import { SegmentedControl } from "../../../components/SegmentedControl";
 import { Tooltip } from "../../../components/Tooltip";
-import { Badge, EmptyState, IconButton } from "../../../components/ui";
+import {
+  Badge,
+  EmptyState,
+  IconButton,
+  MenuItem,
+  PopoverMenu,
+} from "../../../components/ui";
 import type { Recipe, StudioWorkflowDefinition } from "../../../types/api";
 import { recipeWorkflowId } from "../domain/presentation";
 import type { ComposerTranslate } from "../text";
@@ -184,40 +190,35 @@ export function RecipeBar({
           </Tooltip>
 
           {menuOpen && (
-            <div
-              className="popover-menu top-[calc(100%_+_6px)] right-0 max-tablet:left-0 max-tablet:right-0 absolute flex flex-col w-[min(320px,_calc(100vw_-_24px))] p-1.5 gap-1 max-tablet:w-auto"
+            <PopoverMenu
               id="recipe-picker-popover"
-              role="menu"
+              className="top-[calc(100%_+_6px)] right-0 max-tablet:left-0 max-tablet:right-0 absolute flex flex-col w-[min(320px,_calc(100vw_-_24px))] p-1.5 gap-1 max-tablet:w-auto"
               aria-label={text("Generation recipes")}
             >
               {selectedRecipe && recipeDirty && (
                 <div className="flex flex-col gap-0.5 pb-[5px] border-b border-b-line">
                   {selectedRecipe.id !== originalRecipeId && (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className="popover-menu__item recipe-picker__action flex-auto is-accent"
+                    <MenuItem
+                      className="recipe-picker__action flex-auto is-accent"
+                      icon={<Save size={14} aria-hidden="true" />}
                       onClick={() => void actions.saveSelectedChanges()}
                       disabled={busy || !ready}
                     >
-                      <Save size={14} aria-hidden="true" />
                       <span>
                         {text("Update {name}", {
                           name: displayName(selectedRecipe),
                         })}
                       </span>
-                    </button>
+                    </MenuItem>
                   )}
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="popover-menu__item recipe-picker__action flex-auto"
+                  <MenuItem
+                    className="recipe-picker__action flex-auto"
+                    icon={<RotateCcw size={14} aria-hidden="true" />}
                     onClick={actions.revertSelectedChanges}
                     disabled={busy || !ready}
                   >
-                    <RotateCcw size={14} aria-hidden="true" />
                     <span>{text("Revert changes")}</span>
-                  </button>
+                  </MenuItem>
                 </div>
               )}
 
@@ -348,14 +349,12 @@ export function RecipeBar({
               </div>
 
               <div className="flex flex-col gap-0.5 pt-[5px] border-t border-t-line">
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="popover-menu__item recipe-picker__action flex-auto"
+                <MenuItem
+                  className="recipe-picker__action flex-auto"
+                  icon={<BookmarkPlus size={14} aria-hidden="true" />}
                   onClick={() => actions.openCopyEditor("more")}
                   disabled={busy || !ready}
                 >
-                  <BookmarkPlus size={14} aria-hidden="true" />
                   <span>
                     {text(
                       selectedRecipe && !recipeDirty
@@ -363,26 +362,25 @@ export function RecipeBar({
                         : "Save as new recipe",
                     )}
                   </span>
-                </button>
+                </MenuItem>
                 {modeOriginalRecipe && (
                   <div className="recipe-picker__builtin-row hover:bg-surface-2 focus-within:bg-surface-2 flex items-center gap-0.5 pr-1 rounded-xs">
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className={`popover-menu__item recipe-picker__action flex-auto ${modeOriginalRecipe.id === selectedRecipeId ? "is-active" : ""}`.trim()}
+                    <MenuItem
+                      active={modeOriginalRecipe.id === selectedRecipeId}
+                      className="recipe-picker__action flex-auto"
+                      icon={<RotateCcw size={14} aria-hidden="true" />}
                       onClick={() =>
                         actions.selectRecipe(modeOriginalRecipe.id)
                       }
                       disabled={busy || !ready}
                     >
-                      <RotateCcw size={14} aria-hidden="true" />
                       <span>{text("Reset to built-in defaults")}</span>
                       {modeOriginalRecipe.id === defaultRecipeId && (
                         <Badge tone="teal" mono>
                           {text("Default")}
                         </Badge>
                       )}
-                    </button>
+                    </MenuItem>
                     <IconButton
                       variant="quiet"
                       size="xs"
@@ -415,7 +413,7 @@ export function RecipeBar({
                   </div>
                 )}
               </div>
-            </div>
+            </PopoverMenu>
           )}
         </div>
 

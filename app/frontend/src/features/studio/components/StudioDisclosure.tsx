@@ -1,6 +1,6 @@
-import { ChevronDown } from "lucide-react";
 import { useEffect, type ReactNode } from "react";
 
+import { Disclosure } from "../../../components/ui";
 import { useStudioDisclosure } from "../state/useStudioPreferences";
 
 interface Props {
@@ -19,23 +19,16 @@ export function StudioDisclosure({ id, title, forceOpen = false, children }: Pro
   }, [forceOpen]);
 
   return (
-    <div className="studio-disclosure">
-      <button
-        id={`${id}-toggle`}
-        type="button"
-        className="studio-disclosure__toggle inline-flex items-center gap-1.5 py-[5px] px-0 border-0 bg-transparent text-2xs font-medium cursor-pointer justify-between w-full min-h-[var(--compact-control-height,_28px)]"
-        aria-expanded={open}
-        aria-controls={id}
-        onClick={() => setExpanded(!open)}
-      >
-        {title}
-        <span className="surface-disclosure__chevron" aria-hidden="true">
-          <ChevronDown size={14} aria-hidden="true" />
-        </span>
-      </button>
-      <div id={id} className="studio-disclosure__content" hidden={!open}>
-        {children}
-      </div>
-    </div>
+    <Disclosure
+      id={id}
+      title={title}
+      open={open}
+      onToggle={setExpanded}
+      className="studio-disclosure"
+      toggleClassName="studio-disclosure__toggle py-[5px] px-0 text-2xs font-medium min-h-[var(--compact-control-height,_28px)]"
+      contentClassName="studio-disclosure__content"
+    >
+      {children}
+    </Disclosure>
   );
 }

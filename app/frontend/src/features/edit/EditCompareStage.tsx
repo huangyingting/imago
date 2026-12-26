@@ -20,7 +20,7 @@ import type {
 import { ImageQualityNotice } from "../../components/ImageQualityNotice";
 import { Select, type SelectOption } from "../../components/Select";
 import { Tooltip } from "../../components/Tooltip";
-import { Badge, IconButton, ZoomHud } from "../../components/ui";
+import { Badge, Button, IconButton, PopoverMenu, ZoomHud } from "../../components/ui";
 import { useZoomPan, type ZoomPoint } from "../../hooks/useZoomPan";
 import { serviceLabel, useI18n } from "../../i18n";
 import type {
@@ -448,9 +448,9 @@ export function EditCompareStage({
               </IconButton>
 
               {promoteOpen && (
-                <div
-                  className="popover-menu top-[calc(100%_+_6px)] right-0 max-desktop:left-0 max-desktop:right-auto gap-2.5 w-[min(296px,_calc(100vw_-_32px))] p-3"
+                <PopoverMenu
                   role="dialog"
+                  className="top-[calc(100%_+_6px)] right-0 max-desktop:left-0 max-desktop:right-auto gap-2.5 w-[min(296px,_calc(100vw_-_32px))] p-3"
                   aria-label={t("Finish in 4K")}
                 >
                   {promotedOutput ? (
@@ -460,16 +460,16 @@ export function EditCompareStage({
                         <span>{t("4K final image is ready.")}</span>
                       </p>
                       <div className="surface-row edit-stage__promote-popover-row">
-                        <button
-                          type="button"
-                          className="button button--primary button--small"
+                        <Button
+                          variant="primary"
+                          size="small"
                           onClick={() => {
                             setPromoteOpen(false);
                             onOpenGallery(promotedOutput.path);
                           }}
                         >
                           {t("Open 4K in Gallery")}
-                        </button>
+                        </Button>
                       </div>
                       {canPromote && (
                         <div className="flex flex-col gap-2 pt-2.5 border-t border-t-line">
@@ -481,9 +481,9 @@ export function EditCompareStage({
                             options={promotePresetOptions}
                             onChange={onPromotePresetChange}
                           />
-                          <button
-                            type="button"
-                            className="button button--secondary button--small"
+                          <Button
+                            variant="secondary"
+                            size="small"
                             disabled={promoting}
                             onClick={() => {
                               setPromoteOpen(false);
@@ -491,7 +491,7 @@ export function EditCompareStage({
                             }}
                           >
                             {t("Re-upscale")}
-                          </button>
+                          </Button>
                         </div>
                       )}
                     </>
@@ -511,31 +511,25 @@ export function EditCompareStage({
                         options={promotePresetOptions}
                         onChange={onPromotePresetChange}
                       />
-                      <button
-                        type="button"
-                        className="button button--primary button--small w-full justify-center"
+                      <Button
+                        variant="primary"
+                        size="small"
+                        className="w-full justify-center"
+                        busy={promoteBusy}
                         disabled={promoting || !canPromote}
+                        icon={<Sparkles size={14} aria-hidden="true" />}
                         onClick={() => {
                           setPromoteOpen(false);
                           onPromoteTurn(selectedTurn);
                         }}
                       >
-                        {promoteBusy ? (
-                          <LoaderCircle
-                            size={14}
-                            className="spin"
-                            aria-hidden="true"
-                          />
-                        ) : (
-                          <Sparkles size={14} aria-hidden="true" />
-                        )}
                         <span>
                           {promoteBusy ? promoteAriaLabel : t("Finish in 4K")}
                         </span>
-                      </button>
+                      </Button>
                     </>
                   )}
-                </div>
+                </PopoverMenu>
               )}
             </div>
           )}
@@ -611,9 +605,10 @@ export function EditCompareStage({
 
           {selectedTurn && onDeleteTurn && (
             confirmDeleteTurn ? (
-              <button
-                type="button"
-                className="button button--danger button--small edit-stage__delete-confirm h-7 py-0 px-2 text-2xs"
+              <Button
+                variant="danger"
+                size="small"
+                className="edit-stage__delete-confirm h-7 py-0 px-2 text-2xs"
                 disabled={deletingTurn}
                 onBlur={() => setConfirmDeleteTurn(false)}
                 onClick={() => {
@@ -622,7 +617,7 @@ export function EditCompareStage({
                 }}
               >
                 {t("Delete")}
-              </button>
+              </Button>
             ) : (
               <IconButton
                 variant="danger"

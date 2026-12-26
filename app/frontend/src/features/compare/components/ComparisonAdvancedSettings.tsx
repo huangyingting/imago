@@ -3,7 +3,7 @@ import { Settings2 } from "lucide-react";
 import { SegmentedControl } from "../../../components/SegmentedControl";
 import { Select } from "../../../components/Select";
 import type { ComparisonOptions, ComparisonSamplingProfile, Sampler, Scheduler } from "../../../types/api";
-import { HelpTip, Switch } from "../../../components/ui";
+import { Field, HelpTip, Switch } from "../../../components/ui";
 import type { ComparisonPlanner } from "../hooks/useComparisonPlanner";
 
 interface ComparisonAdvancedSettingsProps {
@@ -40,6 +40,12 @@ export function ComparisonAdvancedSettings({
   } = planner;
   const modelSampling = options?.model_sampling[baseModel];
   const presets = modelSampling?.presets ?? [];
+  const activePreset = presets.find(
+    (candidate) =>
+      candidate.sampler === sampler
+      && candidate.scheduler === scheduler
+      && candidate.size === size,
+  );
   return (
     <details className="comparison-advanced border-t border-t-line">
       <summary className="flex items-center font-semibold text-ink-soft cursor-pointer list-none gap-[7px] pt-2 text-xs">
@@ -48,15 +54,13 @@ export function ComparisonAdvancedSettings({
       </summary>
       <div className="grid gap-2 pt-2">
         {kind === "suite" && (
-          <div className="field">
-            <div className="field__label-row">
-              <label htmlFor="comparison-sampling">{t("Sampling coverage")}</label>
-              <HelpTip
-                label={t(
-                  "Canonical renders each model at its own preset. Robustness rotates the base model's benchmarked sampler and scheduler pairs.",
-                )}
-              />
-            </div>
+          <Field
+            id="comparison-sampling"
+            label={t("Sampling coverage")}
+            hint={t(
+              "Canonical renders each model at its own preset. Robustness rotates the base model's benchmarked sampler and scheduler pairs.",
+            )}
+          >
             <Select
               id="comparison-sampling"
               value={samplingProfile}
@@ -75,7 +79,7 @@ export function ComparisonAdvancedSettings({
                   : [{ value: "robustness", label: t("Sampling robustness") }]),
               ]}
             />
-          </div>
+          </Field>
         )}
         {samplingProfile === "canonical" && (
           <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-[5px]">
@@ -103,71 +107,52 @@ export function ComparisonAdvancedSettings({
         )}
         {samplingProfile === "canonical" && overrideSampling && (
           <>
-            {presets.length > 0 && <div className="field">
-              <div className="field__label-row">
-                <label htmlFor="comparison-sampling-preset">
-                  {t("Tested combination")}
-                </label>
-                <HelpTip
-                  label={t(
-                    "Choose a combination benchmarked on this model, or set each value yourself.",
-                  )}
-                />
-              </div>
-              <Select
+            {presets.length > 0 && (
+              <Field
                 id="comparison-sampling-preset"
-                value={
-                  presets.find(
-                    (preset) =>
-                      preset.sampler === sampler
-                      && preset.scheduler === scheduler
-                      && preset.size === size,
-                  )?.id ?? "custom"
+                label={t("Tested combination")}
+                hint={t(
+                  "Choose a combination benchmarked on this model, or set each value yourself.",
+                )}
+                description={
+                  activePreset
+                    ? locale === "zh-CN"
+                      ? activePreset.native_description
+                      : activePreset.description
+                    : undefined
                 }
-                compact
-                onChange={(value) => {
-                  const preset = presets.find(
-                    (candidate) => candidate.id === value,
-                  );
-                  if (!preset) return;
-                  setSampler(preset.sampler);
-                  setScheduler(preset.scheduler);
-                  setSize(preset.size);
-                }}
-                options={[
-                  { value: "custom", label: t("Set manually") },
-                  ...presets.map((preset) => ({
-                    value: preset.id,
-                    label: locale === "zh-CN"
-                      ? preset.native_label
-                      : preset.label,
-                  })),
-                ]}
-              />
-              {(() => {
-                const preset = presets.find(
-                  (candidate) =>
-                    candidate.sampler === sampler
-                    && candidate.scheduler === scheduler
-                    && candidate.size === size,
-                );
-                return preset ? (
-                  <small className="field__hint">
-                    {locale === "zh-CN"
-                      ? preset.native_description
-                      : preset.description}
-                  </small>
-                ) : null;
-              })()}
-            </div>}
+              >
+                <Select
+                  id="comparison-sampling-preset"
+                  value={activePreset?.id ?? "custom"}
+                  compact
+                  onChange={(value) => {
+                    const preset = presets.find(
+                      (candidate) => candidate.id === value,
+                    );
+                    if (!preset) return;
+                    setSampler(preset.sampler);
+                    setScheduler(preset.scheduler);
+                    setSize(preset.size);
+                  }}
+                  options={[
+                    { value: "custom", label: t("Set manually") },
+                    ...presets.map((preset) => ({
+                      value: preset.id,
+                      label: locale === "zh-CN"
+                        ? preset.native_label
+                        : preset.label,
+                    })),
+                  ]}
+                />
+              </Field>
+            )}
             <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-[7px] max-mobile:grid-cols-1">
-              <div className="field">
-                <div className="field__label-row">
-                  <label htmlFor="comparison-sampler">{t("Sampler")}</label>
-                  <HelpTip
-                    label={t("Sampler controls the denoising algorithm.")}
-                  />
-                </div>
+              <Field
+                id="comparison-sampler"
+                label={t("Sampler")}
+                hint={t("Sampler controls the denoising algorithm.")}
+              >
                 <Select
                   id="comparison-sampler"
                   value={sampler}
@@ -176,14 +161,12 @@ export function ComparisonAdvancedSettings({
                   options={(modelSampling?.samplers ?? [sampler])
                     .map((value) => ({ value, label: value }))}
                 />
-              </div>
-              <div className="field">
-                <div className="field__label-row">
-                  <label htmlFor="comparison-scheduler">{t("Scheduler")}</label>
-                  <HelpTip
-                    label={t("Scheduler controls how noise changes across steps.")}
-                  />
-                </div>
+              </Field>
+              <Field
+                id="comparison-scheduler"
+                label={t("Scheduler")}
+                hint={t("Scheduler controls how noise changes across steps.")}
+              >
                 <Select
                   id="comparison-scheduler"
                   value={scheduler}
@@ -192,15 +175,13 @@ export function ComparisonAdvancedSettings({
                   options={(modelSampling?.schedulers ?? [scheduler])
                     .map((value) => ({ value, label: value }))}
                 />
-              </div>
+              </Field>
             </div>
-            <div className="field">
-              <div className="field__label-row">
-                <label htmlFor="comparison-steps">{t("Steps")}</label>
-                <HelpTip
-                  label={t("More steps can refine detail but take longer.")}
-                />
-              </div>
+            <Field
+              id="comparison-steps"
+              label={t("Steps")}
+              hint={t("More steps can refine detail but take longer.")}
+            >
               <input
                 id="comparison-steps"
                 type="number"
@@ -209,23 +190,22 @@ export function ComparisonAdvancedSettings({
                 value={steps}
                 onChange={(event) => setSteps(Number(event.target.value))}
               />
-            </div>
+            </Field>
           </>
         )}
-        <div className="field">
-          <div className="field__label-row">
-            <label>{t("Image size")}</label>
-            <HelpTip
-              label={t("Every image in the comparison uses this size.")}
-            />
-          </div>
+        <Field
+          id="comparison-size"
+          label={t("Image size")}
+          hint={t("Every image in the comparison uses this size.")}
+          groupLabel
+        >
           <SegmentedControl
             ariaLabel={t("Image size")}
             options={(options?.limits.sizes ?? []).map((value) => ({ id: value, label: value }))}
             value={size}
             onChange={setSize}
           />
-        </div>
+        </Field>
       </div>
     </details>
   );

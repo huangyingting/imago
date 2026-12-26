@@ -1,14 +1,13 @@
 import {
   CircleAlert,
   LayoutTemplate,
-  LoaderCircle,
   PanelRightClose,
   Play,
   SlidersHorizontal,
 } from "lucide-react";
 import type { Dispatch, KeyboardEvent, SetStateAction } from "react";
 
-import { Notice } from "../../../components/ui";
+import { Button, IconButton, Notice } from "../../../components/ui";
 import { useI18n } from "../../../i18n";
 import type {
   ComparisonLoraTarget,
@@ -180,16 +179,16 @@ export function ComparisonSidebar({
             {runs.length ? <span className="grid min-w-4.5 h-4.5 place-items-center px-[5px] text-accent bg-accent-soft rounded-full font-mono text-2xs">{runs.length}</span> : null}
           </button>
         </div>
-        <button
-          type="button"
-          className="icon-button hidden max-tablet:grid max-tablet:self-center max-tablet:mr-[7px]"
-          aria-label={t("Close comparison sidebar")}
+        <IconButton
+          className="hidden max-tablet:grid max-tablet:self-center max-tablet:mr-[7px]"
+          label={t("Close comparison sidebar")}
+          tooltip={false}
           aria-expanded="true"
           aria-controls="comparison-sidebar"
           onClick={() => closeSidebar(true)}
         >
           <PanelRightClose size={17} aria-hidden="true" />
-        </button>
+        </IconButton>
       </header>
       {sidebarTab === "new" ? (
         <section
@@ -330,20 +329,16 @@ export function ComparisonSidebar({
                   : "Same effective prompt and settings within every configuration group.",
               )}
             </p>
-            <button
-              type="button"
-              className="button button--primary w-full"
-              disabled={!canSubmit || submitting}
-              aria-busy={submitting}
+            <Button
+              variant="primary"
+              className="w-full"
+              disabled={!canSubmit}
+              busy={submitting}
+              icon={<Play size={16} aria-hidden="true" />}
               onClick={onSubmit}
             >
-              {submitting ? (
-                <LoaderCircle className="spin" size={16} aria-hidden="true" />
-              ) : (
-                <Play size={16} aria-hidden="true" />
-              )}
               {t("Queue comparison")}
-            </button>
+            </Button>
           </footer>
         </section>
       ) : (

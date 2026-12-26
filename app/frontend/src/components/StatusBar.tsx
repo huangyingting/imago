@@ -6,6 +6,7 @@ import { describeService, laneProgress } from "../lib/service";
 import { useI18n } from "../i18n";
 import type { JobCounts, ServiceStatus, StreamState } from "../types/api";
 import { Tooltip } from "./Tooltip";
+import { Badge } from "./ui";
 
 interface StatusBarProps {
   status: ServiceStatus | null;
@@ -60,14 +61,18 @@ export function StatusBar({
           }
           placement="bottom"
         >
-          <span className={`badge badge--mono gap-1 min-h-0 py-0.5 px-[7px] border-transparent tracking-[0.1em] uppercase flex-none max-tablet:hidden ${live ? "badge--teal is-live" : "badge--neutral"}`}>
+          <Badge
+            tone={live ? "teal" : "neutral"}
+            mono
+            className={`gap-1 min-h-0 py-0.5 px-[7px] border-transparent tracking-[0.1em] uppercase flex-none max-tablet:hidden ${live ? "is-live" : ""}`.trim()}
+          >
             {live ? (
               <Radio size={11} aria-hidden="true" />
             ) : (
               <RefreshCw size={11} aria-hidden="true" />
             )}
             {live ? t("Live") : t("Polling")}
-          </span>
+          </Badge>
         </Tooltip>
       </span>
 

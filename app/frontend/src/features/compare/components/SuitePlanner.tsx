@@ -2,12 +2,10 @@ import type { Locale, Translate } from "../../../i18n";
 import { CircleAlert, Copy, Minus, Plus } from "lucide-react";
 import { SegmentedControl } from "../../../components/SegmentedControl";
 import { Select } from "../../../components/Select";
-import { Tooltip } from "../../../components/Tooltip";
-import { Notice } from "../../../components/ui";
+import { Button, Field, HelpTip, IconButton, Notice } from "../../../components/ui";
 import type { ComparisonOptions, ComparisonSuite, ComparisonTemplate } from "../../../types/api";
 import { type AdditionalConfigurationDraft, configurationBadge, protocolLabel, templateDescription } from "../domain";
 import { ConfigurationEditor } from "./ConfigurationEditor";
-import { HelpTip } from "../../../components/ui";
 import type { ComparisonPlanner } from "../hooks/useComparisonPlanner";
 
 interface SuitePlannerProps {
@@ -85,7 +83,14 @@ export function SuitePlanner({
             )}
           />
         </header>
-        <div className="field">
+        <Field
+          id="comparison-template"
+          description={
+            selectedTemplate?.description
+              ? templateDescription(selectedTemplate, locale)
+              : undefined
+          }
+        >
           <Select
             id="comparison-template"
             value={templateId}
@@ -99,20 +104,17 @@ export function SuitePlanner({
               hint: templateDescription(template, locale) || undefined,
             }))}
           />
-          {selectedTemplate?.description && (
-            <p className="field__hint">
-              {templateDescription(selectedTemplate, locale)}
-            </p>
-          )}
-        </div>
-        <div className="field">
-          <div className="field__label-row">
-            <label>{t("Evaluation depth")}</label>
+        </Field>
+        <Field
+          label={t("Evaluation depth")}
+          groupLabel
+          action={
             <small>
               {selectedTemplate?.budgets[protocol] ?? 0}
               {" "}{t("prompts")}
             </small>
-          </div>
+          }
+        >
           <SegmentedControl
             className="segmented--fill [&_.segmented__option]:gap-[5px]"
             ariaLabel={t("Evaluation depth")}
@@ -157,7 +159,7 @@ export function SuitePlanner({
               }}
             />
           </label>
-        </div>
+        </Field>
       </section>
       <section className="surface-card surface-card--compact grid gap-2 min-w-0 p-2 bg-surface-2 rounded-sm">
         <header className="flex items-center justify-between gap-[7px] min-w-0 text-muted text-2xs">
@@ -186,36 +188,29 @@ export function SuitePlanner({
             role="group"
             aria-label={t("Configuration count")}
           >
-            <Tooltip
+            <IconButton
+              size="sm"
+              tooltipPlacement="top"
               label={t("Remove last configuration")}
-              placement="top"
+              disabled={suiteConfigurationCount <= 1}
+              onClick={removeLastSuiteConfiguration}
             >
-              <button
-                type="button"
-                className="icon-button icon-button--sm"
-                aria-label={t("Remove last configuration")}
-                disabled={suiteConfigurationCount <= 1}
-                onClick={removeLastSuiteConfiguration}
-              >
-                <Minus size={15} aria-hidden="true" />
-              </button>
-            </Tooltip>
+              <Minus size={15} aria-hidden="true" />
+            </IconButton>
             <output className="min-w-[26px] text-accent font-mono text-xs font-semibold text-center" aria-live="polite">
               {suiteConfigurationCount}
             </output>
-            <Tooltip label={t("Add configuration")} placement="top">
-              <button
-                type="button"
-                className="icon-button icon-button--sm"
-                aria-label={t("Add configuration")}
-                disabled={
-                  maxConfigurations === undefined || suiteConfigurationCount >= maxConfigurations
-                }
-                onClick={addSuiteConfiguration}
-              >
-                <Plus size={15} aria-hidden="true" />
-              </button>
-            </Tooltip>
+            <IconButton
+              size="sm"
+              tooltipPlacement="top"
+              label={t("Add configuration")}
+              disabled={
+                maxConfigurations === undefined || suiteConfigurationCount >= maxConfigurations
+              }
+              onClick={addSuiteConfiguration}
+            >
+              <Plus size={15} aria-hidden="true" />
+            </IconButton>
           </div>
         </div>
         <ConfigurationEditor
@@ -238,17 +233,18 @@ export function SuitePlanner({
           <>
             <div className="u-eyebrow flex items-center justify-between gap-2 min-w-0 px-[3px]">
               <span>{t("versus")}</span>
-              <button
-                type="button"
-                className="button button--secondary button--small normal-case"
+              <Button
+                variant="secondary"
+                size="small"
+                className="normal-case"
+                icon={<Copy size={13} aria-hidden="true" />}
                 onClick={() => {
                   setTargetModel(baseModel);
                   setTargetLoras(copyBaseLoras());
                 }}
               >
-                <Copy size={13} aria-hidden="true" />
                 {t("Copy baseline")}
-              </button>
+              </Button>
             </div>
             <ConfigurationEditor
               id="comparison-candidate"
@@ -274,9 +270,11 @@ export function SuitePlanner({
             >
               <div className="u-eyebrow flex items-center justify-between gap-2 min-w-0 px-[3px]">
                 <span>{t("versus")}</span>
-                <button
-                  type="button"
-                  className="button button--secondary button--small normal-case"
+                <Button
+                  variant="secondary"
+                  size="small"
+                  className="normal-case"
+                  icon={<Copy size={13} aria-hidden="true" />}
                   onClick={() =>
                     updateAdditionalConfiguration(
                       index,
@@ -288,9 +286,8 @@ export function SuitePlanner({
                     )
                   }
                 >
-                  <Copy size={13} aria-hidden="true" />
                   {t("Copy baseline")}
-                </button>
+                </Button>
               </div>
               <ConfigurationEditor
                 id={`comparison-configuration-${index + 3}`}

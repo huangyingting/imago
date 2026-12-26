@@ -1,9 +1,9 @@
-import { Check, LoaderCircle } from "lucide-react";
+import { Check } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Modal } from "../../../components/Modal";
 import { Tooltip } from "../../../components/Tooltip";
-import { EmptyState, Notice, SearchInput } from "../../../components/ui";
+import { Badge, Button, EmptyState, Notice, SearchInput } from "../../../components/ui";
 import { useI18n } from "../../../i18n";
 import { api, errorMessage } from "../../../lib/api";
 import { fileName } from "../../../lib/format";
@@ -203,9 +203,9 @@ export function GalleryPickerModal({
                           loading="lazy"
                         />
                         {isSelected && (
-                          <span className="badge top-1.5 right-1.5 absolute gap-[3px] min-h-0 py-0.5 px-1.5 border-transparent bg-accent-fill text-accent-contrast">
+                          <Badge className="top-1.5 right-1.5 absolute gap-[3px] min-h-0 py-0.5 px-1.5 border-transparent bg-accent-fill text-accent-contrast">
                             {multiple ? selectedIdx + 1 : <Check size={12} />}
-                          </span>
+                          </Badge>
                         )}
                       </button>
                     </Tooltip>
@@ -214,14 +214,14 @@ export function GalleryPickerModal({
               </div>
               {nextCursor && (
                 <div className="flex justify-center pt-1 px-0 pb-2">
-                  <button
-                    type="button"
-                    className="button button--secondary button--small"
+                  <Button
+                    variant="secondary"
+                    size="small"
                     disabled={loadingMore}
                     onClick={() => void fetchImages(nextCursor, false, searchController.current?.signal)}
                   >
                     {loadingMore ? t("Loading…") : t("Load more")}
-                  </button>
+                  </Button>
                 </div>
               )}
             </>
@@ -229,29 +229,25 @@ export function GalleryPickerModal({
         </div>
 
         <footer className="flex justify-end gap-2 pt-3 border-t border-t-line">
-          <button
-            type="button"
-            className="button button--secondary"
+          <Button
+            variant="secondary"
             onClick={onClose}
             disabled={importing}
           >
             {t("Cancel")}
-          </button>
-          <button
-            type="button"
-            className="button button--primary"
-            disabled={selectedIds.length === 0 || importing}
+          </Button>
+          <Button
+            variant="primary"
+            busy={importing}
+            disabled={selectedIds.length === 0}
             onClick={() => void handleConfirm()}
           >
-            {importing && (
-              <LoaderCircle size={14} className="spin" aria-hidden="true" />
-            )}
             <span>
               {importing
                 ? t("Importing…")
                 : t("Use {count} selected", { count: selectedIds.length })}
             </span>
-          </button>
+          </Button>
         </footer>
     </Modal>
   );

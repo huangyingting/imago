@@ -7,7 +7,7 @@ import {
 } from "lucide-react";
 
 import { Tooltip } from "../../../components/Tooltip";
-import { Badge, type BadgeTone, Notice } from "../../../components/ui";
+import { Badge, type BadgeTone, Button, IconButton, Notice } from "../../../components/ui";
 import { useI18n } from "../../../i18n";
 import type { WorkflowRunItem, WorkflowRunStatus } from "../../../types/api";
 import { referenceThumbnailUrl } from "../domain";
@@ -233,23 +233,23 @@ export function WorkflowRunOutputGrid({
                             }
                           />
                           <div className="flex justify-end gap-1.5">
-                            <button
-                              type="button"
-                              className="button button--secondary button--small"
+                            <Button
+                              variant="secondary"
+                              size="small"
                               onClick={() => onCancelEdit()}
                             >
                               {t("Cancel")}
-                            </button>
-                            <button
-                              type="button"
-                              className="button button--primary button--small"
+                            </Button>
+                            <Button
+                              variant="primary"
+                              size="small"
                               disabled={retrying}
                               onClick={() =>
                                 onRetry(item.index, editingPrompt)
                               }
                             >
                               {retrying ? t("Retrying…") : t("Submit retry")}
-                            </button>
+                            </Button>
                           </div>
                         </div>
                       ) : (
@@ -260,10 +260,11 @@ export function WorkflowRunOutputGrid({
 
                       <div className="flex items-center gap-1.5 flex-wrap pt-1.5 border-t border-t-line">
                         {canPromoteItem && !promotedOutput && (
-                          <button
-                            type="button"
-                            className="button button--primary button--small"
+                          <Button
+                            variant="primary"
+                            size="small"
                             disabled={promotingThis}
+                            icon={<Sparkles size={13} aria-hidden="true" />}
                             onClick={() =>
                               onPromote(
                                 [item.index],
@@ -271,61 +272,51 @@ export function WorkflowRunOutputGrid({
                               )
                             }
                           >
-                            <Sparkles size={13} aria-hidden="true" />
                             <span>
                               {promotingThis
                                 ? t("Queueing 4K…")
                                 : t("Finish in 4K")}
                             </span>
-                          </button>
+                          </Button>
                         )}
                         {onOpenChatEdit && primaryOutput?.image?.id && (
-                          <Tooltip label={t("Chat edit")} placement="top">
-                            <button
-                              type="button"
-                              className="icon-button"
-                              aria-label={t("Chat edit")}
-                              onClick={() =>
-                                onOpenChatEdit(primaryOutput.image!.id)
-                              }
-                            >
-                              <MessagesSquare size={13} aria-hidden="true" />
-                            </button>
-                          </Tooltip>
+                          <IconButton
+                            label={t("Chat edit")}
+                            tooltipPlacement="top"
+                            onClick={() =>
+                              onOpenChatEdit(primaryOutput.image!.id)
+                            }
+                          >
+                            <MessagesSquare size={13} aria-hidden="true" />
+                          </IconButton>
                         )}
-                        <button
-                          type="button"
-                          className="button button--secondary button--small"
+                        <Button
+                          variant="secondary"
+                          size="small"
                           disabled={retrying || item.state === "running"}
+                          icon={<RotateCcw size={13} aria-hidden="true" />}
                           onClick={() => onRetry(item.index)}
                         >
-                          <RotateCcw size={13} aria-hidden="true" />
                           <span>{retrying ? t("Retrying…") : t("Retry")}</span>
-                        </button>
-                        <Tooltip label={t("Edit prompt & retry")} placement="top">
-                          <button
-                            type="button"
-                            className="icon-button"
-                            aria-label={t("Edit prompt & retry")}
-                            disabled={retrying || item.state === "running"}
-                            onClick={() => {
-                              onStartEdit(item.index, item.prompt);
-                            }}
-                          >
-                            <Pencil size={13} aria-hidden="true" />
-                          </button>
-                        </Tooltip>
+                        </Button>
+                        <IconButton
+                          label={t("Edit prompt & retry")}
+                          tooltipPlacement="top"
+                          disabled={retrying || item.state === "running"}
+                          onClick={() => {
+                            onStartEdit(item.index, item.prompt);
+                          }}
+                        >
+                          <Pencil size={13} aria-hidden="true" />
+                        </IconButton>
                         {primaryOutput && (
-                          <Tooltip label={t("Open in Gallery")} placement="top">
-                            <button
-                              type="button"
-                              className="icon-button"
-                              aria-label={t("Open in Gallery")}
-                              onClick={() => onOpenGallery(primaryOutput.path)}
-                            >
-                              <ExternalLink size={13} aria-hidden="true" />
-                            </button>
-                          </Tooltip>
+                          <IconButton
+                            label={t("Open in Gallery")}
+                            tooltipPlacement="top"
+                            onClick={() => onOpenGallery(primaryOutput.path)}
+                          >
+                            <ExternalLink size={13} aria-hidden="true" />
+                          </IconButton>
                         )}
                         {fullUrl && (
                           <a

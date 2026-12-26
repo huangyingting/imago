@@ -5,7 +5,7 @@ import { Tooltip } from "../../../components/Tooltip";
 import { useI18n } from "../../../i18n";
 import type { ComparisonLoraTarget } from "../../../types/api";
 import { type ComparisonLoraDraft, categoryLabel, targetLabel } from "../domain";
-import { HelpTip } from "../../../components/ui";
+import { HelpTip, IconButton } from "../../../components/ui";
 
 export function LoraStackEditor({
   id,
@@ -120,63 +120,47 @@ export function LoraStackEditor({
                 }
               />
               <span className="flex justify-end gap-px">
-                <Tooltip
+                <IconButton
+                  variant="quiet"
+                  size="xs"
+                  className="disabled:opacity-[0.22]"
+                  disabled={index === 0}
+                  tooltipPlacement="left"
                   label={t("Move {label} up", {
                     label: targetLabel(target, locale),
                   })}
-                  placement="left"
+                  onClick={() => move(index, -1)}
                 >
-                  <button
-                    type="button"
-                    className="icon-button icon-button--quiet icon-button--xs disabled:opacity-[0.22]"
-                    disabled={index === 0}
-                    aria-label={t("Move {label} up", {
-                      label: targetLabel(target, locale),
-                    })}
-                    onClick={() => move(index, -1)}
-                  >
-                    <ArrowUp size={13} aria-hidden="true" />
-                  </button>
-                </Tooltip>
-                <Tooltip
+                  <ArrowUp size={13} aria-hidden="true" />
+                </IconButton>
+                <IconButton
+                  variant="quiet"
+                  size="xs"
+                  className="disabled:opacity-[0.22]"
+                  disabled={index === selected.length - 1}
+                  tooltipPlacement="left"
                   label={t("Move {label} down", {
                     label: targetLabel(target, locale),
                   })}
-                  placement="left"
+                  onClick={() => move(index, 1)}
                 >
-                  <button
-                    type="button"
-                    className="icon-button icon-button--quiet icon-button--xs disabled:opacity-[0.22]"
-                    disabled={index === selected.length - 1}
-                    aria-label={t("Move {label} down", {
-                      label: targetLabel(target, locale),
-                    })}
-                    onClick={() => move(index, 1)}
-                  >
-                    <ArrowDown size={13} aria-hidden="true" />
-                  </button>
-                </Tooltip>
-                <Tooltip
+                  <ArrowDown size={13} aria-hidden="true" />
+                </IconButton>
+                <IconButton
+                  variant="quiet"
+                  size="xs"
+                  tooltipPlacement="left"
                   label={t("Remove {label}", {
                     label: targetLabel(target, locale),
                   })}
-                  placement="left"
+                  onClick={() =>
+                    onChange(
+                      selections.filter((item) => item.id !== target.id),
+                    )
+                  }
                 >
-                  <button
-                    type="button"
-                    className="icon-button icon-button--quiet icon-button--xs"
-                    aria-label={t("Remove {label}", {
-                      label: targetLabel(target, locale),
-                    })}
-                    onClick={() =>
-                      onChange(
-                        selections.filter((item) => item.id !== target.id),
-                      )
-                    }
-                  >
-                    <Trash2 size={13} aria-hidden="true" />
-                  </button>
-                </Tooltip>
+                  <Trash2 size={13} aria-hidden="true" />
+                </IconButton>
               </span>
             </div>
           ))}
@@ -195,16 +179,14 @@ export function LoraStackEditor({
               hint: categoryLabel(target.category, t),
             }))}
           />
-          <Tooltip label={t("Add LoRA")} placement="left">
-            <button
-              type="button"
-              className="icon-button size-8"
-              aria-label={t("Add LoRA")}
-              onClick={add}
-            >
-              <Plus size={15} aria-hidden="true" />
-            </button>
-          </Tooltip>
+          <IconButton
+            className="size-8"
+            tooltipPlacement="left"
+            label={t("Add LoRA")}
+            onClick={add}
+          >
+            <Plus size={15} aria-hidden="true" />
+          </IconButton>
         </div>
       )}
       {selections.length === 0 && (

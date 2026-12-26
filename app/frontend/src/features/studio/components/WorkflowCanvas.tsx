@@ -3,7 +3,7 @@ import { ImagePlus, Scissors, Sparkles, Upload, X } from "lucide-react";
 import { useDropZone } from "../../../hooks/useDropZone";
 import { ImageFileInput } from "../../../components/ImageFileInput";
 import { Select } from "../../../components/Select";
-import { Badge, Dropzone } from "../../../components/ui";
+import { Badge, Button, Dropzone, IconButton } from "../../../components/ui";
 import { maskRole } from "../../../lib/generation/references";
 import type { ComposerLimits, ModelBackend, ReferenceMode } from "../../../types/api";
 import type { ComposerTranslate } from "../text";
@@ -89,9 +89,9 @@ export function WorkflowCanvas({
             <Badge tone="neutral" mono>RGBA PNG</Badge>
           )}
           {multiRef && (
-            <span className="badge badge--neutral badge--mono workflow-canvas__count">
+            <Badge tone="neutral" mono className="workflow-canvas__count">
               {references.length} / {maxReferences}
-            </span>
+            </Badge>
           )}
         </div>
         <label className="button button--compact workflow-canvas__upload-btn h-[var(--compact-control-height,_28px)]">
@@ -127,14 +127,14 @@ export function WorkflowCanvas({
               src={`/v1/identity-references/${encodeURIComponent(references[0])}`}
               alt={c("Source image")}
             />
-            <button
-              type="button"
-              className="icon-button workflow-canvas__cutout-remove top-2 right-2 absolute"
-              aria-label={c("Remove")}
+            <IconButton
+              className="workflow-canvas__cutout-remove top-2 right-2 absolute"
+              label={c("Remove")}
+              tooltip={false}
               onClick={() => onRemoveReference(0)}
             >
               <X size={15} aria-hidden="true" />
-            </button>
+            </IconButton>
           </div>
         ) : (
           <Dropzone as="label" htmlFor="edit-source" className="workflow-canvas__dropzone">
@@ -162,22 +162,21 @@ export function WorkflowCanvas({
                 </strong>
                 <div className="inline-flex items-center gap-1">
                   {multiRef && (
-                    <button
-                      type="button"
-                      className="button button--compact workflow-canvas__chip min-h-5.5 h-5.5 py-0 px-1.5 text-2xs"
+                    <Button
+                      size="compact"
+                      className="workflow-canvas__chip min-h-5.5 h-5.5 py-0 px-1.5 text-2xs"
                       onClick={() => onInsertTag(`<image${index + 1}>`)}
                     >
                       {c("Insert")}
-                    </button>
+                    </Button>
                   )}
-                  <button
-                    type="button"
-                    className="icon-button"
-                    aria-label={c("Remove")}
+                  <IconButton
+                    label={c("Remove")}
+                    tooltip={false}
                     onClick={() => onRemoveReference(index)}
                   >
                     <X size={13} aria-hidden="true" />
-                  </button>
+                  </IconButton>
                 </div>
               </div>
             </div>
@@ -230,15 +229,15 @@ export function WorkflowCanvas({
               />
             </div>
             {backend?.output_alpha && !isCutout && (
-              <button
-                type="button"
+              <Button
                 id="edit-transparent-png"
-                className="button button--compact workflow-canvas__action-chip h-[var(--compact-control-height,_28px)]"
+                size="compact"
+                className="workflow-canvas__action-chip h-[var(--compact-control-height,_28px)]"
+                icon={<Sparkles size={13} aria-hidden="true" />}
                 onClick={onAddTransparentPng}
               >
-                <Sparkles size={13} aria-hidden="true" />
                 <span>{c("Add transparent PNG")}</span>
-              </button>
+              </Button>
             )}
           </>
         )}

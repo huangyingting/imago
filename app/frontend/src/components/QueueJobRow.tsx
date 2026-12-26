@@ -14,7 +14,7 @@ import {
 import { memo } from "react";
 
 import { Tooltip } from "./Tooltip";
-import { IconButton, Notice } from "./ui";
+import { Button, IconButton, KeyValueGrid, Notice } from "./ui";
 import { type MessageKey, serviceLabel, useI18n, workflowLabel } from "../i18n";
 import { api } from "../lib/api";
 import {
@@ -258,70 +258,75 @@ export const JobRow = memo(function JobRow({
           <p className="u-eyebrow pt-[9px] tracking-[0.12em]">{t("Prompt")}</p>
           <p className="text-sm leading-[1.6] wrap-anywhere">{job.request.prompt}</p>
 
-          <dl className="job-specs grid grid-cols-[repeat(auto-fit,minmax(88px,1fr))] gap-px m-0 bg-line border border-line rounded-sm overflow-hidden">
-            <div className="grid gap-0.5 py-1.5 px-2 bg-surface-2 min-w-0">
-              <dt className="u-eyebrow tracking-[0.14em]">{t("Render behavior")}</dt>
-              <dd className="u-truncate m-0 text-sm font-medium tabular-nums">{behavior}</dd>
-            </div>
-            <div className="grid gap-0.5 py-1.5 px-2 bg-surface-2 min-w-0">
-              <dt className="u-eyebrow tracking-[0.14em]">{t("Output size")}</dt>
-              <dd className="u-truncate m-0 text-sm font-medium tabular-nums">
-                {outputWidth && outputHeight
-                  ? `${outputWidth} × ${outputHeight}`
-                  : t("Unavailable")}
-              </dd>
-            </div>
-            {outputDiffersFromBase && (
-              <div className="grid gap-0.5 py-1.5 px-2 bg-surface-2 min-w-0">
-                <dt className="u-eyebrow tracking-[0.14em]">{t("Base render")}</dt>
-                <dd className="u-truncate m-0 text-sm font-medium tabular-nums">{`${baseWidth} × ${baseHeight}`}</dd>
-              </div>
-            )}
-            <div className="grid gap-0.5 py-1.5 px-2 bg-surface-2 min-w-0">
-              <dt className="u-eyebrow tracking-[0.14em]">{t("Steps")}</dt>
-              <dd className="u-truncate m-0 text-sm font-medium tabular-nums">{steps ?? t("Unavailable")}</dd>
-            </div>
-            <div className="grid gap-0.5 py-1.5 px-2 bg-surface-2 min-w-0">
-              <dt className="u-eyebrow tracking-[0.14em]">{t("Seed")}</dt>
-              <dd className="u-truncate m-0 text-sm font-medium tabular-nums">{seed === undefined ? t("Unavailable") : formatSeed(seed)}</dd>
-            </div>
-            <div className="grid gap-0.5 py-1.5 px-2 bg-surface-2 min-w-0">
-              <dt className="u-eyebrow tracking-[0.14em]">{t("Model")}</dt>
-              <dd className="u-truncate m-0 text-sm font-medium tabular-nums">
-                {model ? (
+          <KeyValueGrid
+            className="job-specs"
+            items={[
+              { label: t("Render behavior"), value: behavior },
+              {
+                label: t("Output size"),
+                value:
+                  outputWidth && outputHeight
+                    ? `${outputWidth} × ${outputHeight}`
+                    : t("Unavailable"),
+              },
+              outputDiffersFromBase && {
+                label: t("Base render"),
+                value: `${baseWidth} × ${baseHeight}`,
+              },
+              { label: t("Steps"), value: steps ?? t("Unavailable") },
+              {
+                label: t("Seed"),
+                value: seed === undefined ? t("Unavailable") : formatSeed(seed),
+              },
+              {
+                label: t("Model"),
+                value: model ? (
                   <Tooltip label={model}>
                     <span>{fileName(model)}</span>
                   </Tooltip>
                 ) : (
                   t("Unavailable")
-                )}
-              </dd>
-            </div>
-            <div className="grid gap-0.5 py-1.5 px-2 bg-surface-2 min-w-0">
-              <dt className="u-eyebrow tracking-[0.14em]">{t("Pipeline")}</dt>
-              <dd className="u-truncate m-0 text-sm font-medium tabular-nums">{pipeline ?? t("Unavailable")}</dd>
-            </div>
-            {job.program && <div className="grid gap-0.5 py-1.5 px-2 bg-surface-2 min-w-0"><dt className="u-eyebrow tracking-[0.14em]">{t("Plan details")}</dt><dd className="u-truncate m-0 text-sm font-medium tabular-nums"><code>{job.program.fingerprint.slice(0, 12)}</code> · {job.program.backend} · v{job.program.version}</dd></div>}
-            {job.result?.timings && Object.keys(job.result.timings).length > 0 && (() => {
-              const stageLabels = api.cachedDefaults()?.options.limits.timing_stages ?? {};
-              const entries = Object.entries(job.result.timings).filter(([stage]) => stage in stageLabels);
-              if (entries.length === 0) return null;
-              return (
-                <div className="grid gap-0.5 py-1.5 px-2 bg-surface-2 min-w-0">
-                  <dt className="u-eyebrow tracking-[0.14em]">{t("Stage timings")}</dt>
-                  <dd className="u-truncate job-row__timings font-mono text-2xs m-0 text-sm font-medium tabular-nums">
-                    {entries.map(([stage, seconds]) => `${serviceLabel(stageLabels[stage], locale, t)} ${formatDuration(seconds, locale)}`).join(" · ")}
-                  </dd>
-                </div>
-              );
-            })()}
-            {referenceLabel && (
-              <div className="grid gap-0.5 py-1.5 px-2 bg-surface-2 min-w-0">
-                <dt className="u-eyebrow tracking-[0.14em]">{t("Conditioning")}</dt>
-                <dd className="u-truncate m-0 text-sm font-medium tabular-nums">{referenceLabel}</dd>
-              </div>
-            )}
-          </dl>
+                ),
+              },
+              { label: t("Pipeline"), value: pipeline ?? t("Unavailable") },
+              job.program && {
+                label: t("Plan details"),
+                value: (
+                  <>
+                    <code>{job.program.fingerprint.slice(0, 12)}</code> ·{" "}
+                    {job.program.backend} · v{job.program.version}
+                  </>
+                ),
+              },
+              (() => {
+                if (!job.result?.timings || Object.keys(job.result.timings).length === 0) {
+                  return null;
+                }
+                const stageLabels = api.cachedDefaults()?.options.limits.timing_stages ?? {};
+                const entries = Object.entries(job.result.timings).filter(
+                  ([stage]) => stage in stageLabels,
+                );
+                if (entries.length === 0) return null;
+                return {
+                  label: t("Stage timings"),
+                  mono: true,
+                  valueClassName: "job-row__timings",
+                  value: entries
+                    .map(
+                      ([stage, seconds]) =>
+                        `${serviceLabel(stageLabels[stage], locale, t)} ${formatDuration(seconds, locale)}`,
+                    )
+                    .join(" · "),
+                };
+              })(),
+              referenceLabel
+                ? {
+                    label: t("Conditioning"),
+                    value: referenceLabel,
+                  }
+                : null,
+            ]}
+          />
 
           <div className="job-row__facts flex items-center gap-y-1.5 gap-x-2.5 flex-wrap min-w-0 text-muted text-xs">
             <Tooltip label={job.id}>
@@ -395,7 +400,11 @@ export const JobRow = memo(function JobRow({
 
           {(onReuse || onRetry || onCancel || onPromote) && (
             <div className="flex items-center justify-end gap-1 flex-wrap min-w-0 pt-px">
-              {onPromote && <button type="button" className="button button--secondary button--small" onClick={() => onPromote(job)} disabled={busy}>{t("Make final")}</button>}
+              {onPromote && (
+                <Button variant="secondary" size="small" onClick={() => onPromote(job)} disabled={busy}>
+                  {t("Make final")}
+                </Button>
+              )}
               {onReuse && (
                 <IconButton
                   variant="quiet"

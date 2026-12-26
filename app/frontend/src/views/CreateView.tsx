@@ -13,7 +13,7 @@ import {
 } from "react";
 
 import type { ImageDescriptionSession } from "../components/ImageDescriptionPanel";
-import { Tooltip } from "../ui";
+import { Button, Tooltip } from "../ui";
 import { CreationFeed } from "../features/studio/components/CreationFeed";
 import { StudioCanvasDock } from "../features/studio/components/StudioCanvasDock";
 import { StudioInspectorRail } from "../features/studio/components/StudioInspectorRail";
@@ -1012,9 +1012,10 @@ function CreateViewComponent({
                   )}
                   placement="bottom"
                 >
-                  <button
-                    type="button"
-                    className={`button button--secondary recipe-bar__feed-toggle max-desktop:hidden ${feedOpen ? "is-active" : ""}`}
+                  <Button
+                    variant="secondary"
+                    active={feedOpen}
+                    className="recipe-bar__feed-toggle max-desktop:hidden"
                     aria-expanded={feedOpen}
                     aria-controls="composer-feed"
                     aria-label={c(
@@ -1022,15 +1023,17 @@ function CreateViewComponent({
                         ? "Hide recent creations"
                         : "Show recent creations",
                     )}
+                    icon={
+                      feedOpen ? (
+                        <PanelBottomClose size={15} aria-hidden="true" />
+                      ) : (
+                        <PanelBottomOpen size={15} aria-hidden="true" />
+                      )
+                    }
                     onClick={() => setFeedOpen((open) => !open)}
                   >
-                    {feedOpen ? (
-                      <PanelBottomClose size={15} aria-hidden="true" />
-                    ) : (
-                      <PanelBottomOpen size={15} aria-hidden="true" />
-                    )}
                     <span>{c("Recent creations")}</span>
-                  </button>
+                  </Button>
                 </Tooltip>
               ) : undefined
             }

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 
 import { Modal } from "../../../components/Modal";
 import { Select } from "../../../components/Select";
-import { Notice } from "../../../components/ui";
+import { Button, Field, Notice, Switch } from "../../../components/ui";
 import { serviceLabel, useI18n } from "../../../i18n";
 import type {
   ModelBackend,
@@ -429,20 +429,20 @@ export function TemplateEditorModal({
           )}
 
           <div className="grid grid-cols-2 max-desktop:grid-cols-1 gap-2.5">
-            <label className="field gap-1 text-xs text-ink-soft">
-              <span>{t("Template name")}</span>
+            <Field id="tpl-editor-name" label={t("Template name")}>
               <input
+                id="tpl-editor-name"
                 type="text"
                 value={name}
                 onChange={(event) => setName(event.target.value)}
                 placeholder={t("e.g. Studio Wedding Set")}
                 required
               />
-            </label>
+            </Field>
 
-            <div className="field gap-1 text-xs text-ink-soft">
-              <span>{t("Category")}</span>
+            <Field id="tpl-editor-category" label={t("Category")}>
               <Select
+                id="tpl-editor-category"
                 compact
                 ariaLabel={t("Category")}
                 value={category}
@@ -452,23 +452,23 @@ export function TemplateEditorModal({
                 }))}
                 onChange={(next) => setCategory(next as WorkflowTemplateCategory)}
               />
-            </div>
+            </Field>
           </div>
 
-          <label className="field gap-1 text-xs text-ink-soft">
-            <span>{t("Description")}</span>
+          <Field id="tpl-editor-desc" label={t("Description")}>
             <input
+              id="tpl-editor-desc"
               type="text"
               value={description}
               onChange={(event) => setDescription(event.target.value)}
               placeholder={t("Short guidance shown on the template card")}
             />
-          </label>
+          </Field>
 
           <div className="grid grid-cols-2 max-desktop:grid-cols-1 gap-2.5">
-            <div className="field gap-1 text-xs text-ink-soft">
-              <span>{t("Execution mode")}</span>
+            <Field id="tpl-editor-exec-mode" label={t("Execution mode")}>
               <Select
+                id="tpl-editor-exec-mode"
                 compact
                 ariaLabel={t("Execution mode")}
                 value={executionMode}
@@ -490,11 +490,11 @@ export function TemplateEditorModal({
                   handleModeChange(next as WorkflowExecutionMode)
                 }
               />
-            </div>
+            </Field>
 
-            <div className="field gap-1 text-xs text-ink-soft">
-              <span>{t("Reference mode")}</span>
+            <Field id="tpl-editor-ref-mode" label={t("Reference mode")}>
               <Select
+                id="tpl-editor-ref-mode"
                 compact
                 ariaLabel={t("Reference mode")}
                 value={referenceMode}
@@ -508,7 +508,7 @@ export function TemplateEditorModal({
                 }
                 onChange={setReferenceMode}
               />
-            </div>
+            </Field>
           </div>
 
           <TemplateEditorSections
@@ -524,9 +524,12 @@ export function TemplateEditorModal({
           />
 
           {executionMode === "per_image" && (
-            <label className="field gap-1 text-xs text-ink-soft">
-              <span>{t("Default prompt for each photo")}</span>
+            <Field
+              id="tpl-editor-default-prompt"
+              label={t("Default prompt for each photo")}
+            >
               <textarea
+                id="tpl-editor-default-prompt"
                 rows={3}
                 value={defaultPrompt}
                 onChange={(event) => setDefaultPrompt(event.target.value)}
@@ -534,23 +537,20 @@ export function TemplateEditorModal({
                   "Describe the edit to apply to every uploaded photo using {{source}}...",
                 )}
               />
-            </label>
+            </Field>
           )}
 
           <div className="grid grid-cols-3 max-desktop:grid-cols-1 gap-2.5 items-end">
-            <label className="inline-flex items-center gap-2 text-sm text-ink cursor-pointer">
-              <input
-                type="checkbox"
-                checked={useSourceSize}
-                onChange={(event) => setUseSourceSize(event.target.checked)}
-              />
-              <span>{t("Match source photo size")}</span>
-            </label>
+            <Switch
+              checked={useSourceSize}
+              onChange={setUseSourceSize}
+              label={t("Match source photo size")}
+            />
             {!useSourceSize && (
               <>
-                <label className="field gap-1 text-xs text-ink-soft">
-                  <span>{t("Default width")}</span>
+                <Field id="tpl-editor-width" label={t("Default width")}>
                   <input
+                    id="tpl-editor-width"
                     type="number"
                     min={outputSide?.min}
                     max={outputSide?.max}
@@ -558,10 +558,10 @@ export function TemplateEditorModal({
                     value={width}
                     onChange={(event) => setWidth(event.target.value)}
                   />
-                </label>
-                <label className="field gap-1 text-xs text-ink-soft">
-                  <span>{t("Default height")}</span>
+                </Field>
+                <Field id="tpl-editor-height" label={t("Default height")}>
                   <input
+                    id="tpl-editor-height"
                     type="number"
                     min={outputSide?.min}
                     max={outputSide?.max}
@@ -569,7 +569,7 @@ export function TemplateEditorModal({
                     value={height}
                     onChange={(event) => setHeight(event.target.value)}
                   />
-                </label>
+                </Field>
               </>
             )}
           </div>
@@ -579,9 +579,12 @@ export function TemplateEditorModal({
               activeModeSpec.strength != null) && (
               <div className="grid grid-cols-2 max-desktop:grid-cols-1 gap-2.5">
                 {(activeModeSpec.variants?.length ?? 0) > 0 && (
-                  <div className="field gap-1 text-xs text-ink-soft">
-                    <span>{t("Default reference variant")}</span>
+                  <Field
+                    id="tpl-editor-ref-variant"
+                    label={t("Default reference variant")}
+                  >
                     <Select
+                      id="tpl-editor-ref-variant"
                       compact
                       ariaLabel={t("Default reference variant")}
                       value={referenceVariant}
@@ -596,12 +599,15 @@ export function TemplateEditorModal({
                       ]}
                       onChange={setReferenceVariant}
                     />
-                  </div>
+                  </Field>
                 )}
                 {activeModeSpec.strength != null && (
-                  <label className="field gap-1 text-xs text-ink-soft">
-                    <span>{t("Default reference strength")}</span>
+                  <Field
+                    id="tpl-editor-ref-strength"
+                    label={t("Default reference strength")}
+                  >
                     <input
+                      id="tpl-editor-ref-strength"
                       type="number"
                       min={activeModeSpec.strength[0]}
                       max={activeModeSpec.strength[1]}
@@ -612,35 +618,44 @@ export function TemplateEditorModal({
                         setReferenceStrength(event.target.value)
                       }
                     />
-                  </label>
+                  </Field>
                 )}
               </div>
             )}
 
           <div className="grid grid-cols-2 max-desktop:grid-cols-1 gap-2.5">
-            <label className="field gap-1 text-xs text-ink-soft">
-              <span>{t("Produces tags (for chaining)")}</span>
+            <Field
+              id="tpl-editor-produces"
+              label={t("Produces tags (for chaining)")}
+            >
               <input
+                id="tpl-editor-produces"
                 type="text"
                 value={producesText}
                 placeholder={t("e.g. portrait, scene")}
                 onChange={(event) => setProducesText(event.target.value)}
               />
-            </label>
-            <label className="field gap-1 text-xs text-ink-soft">
-              <span>{t("Accepts tags (for chaining)")}</span>
+            </Field>
+            <Field
+              id="tpl-editor-accepts"
+              label={t("Accepts tags (for chaining)")}
+            >
               <input
+                id="tpl-editor-accepts"
                 type="text"
                 value={acceptsText}
                 placeholder={t("e.g. cutout, portrait, any")}
                 onChange={(event) => setAcceptsText(event.target.value)}
               />
-            </label>
+            </Field>
           </div>
 
-          <div className="field gap-1 text-xs text-ink-soft">
-            <span>{t("Default seed strategy")}</span>
+          <Field
+            id="tpl-editor-seed-strategy"
+            label={t("Default seed strategy")}
+          >
             <Select
+              id="tpl-editor-seed-strategy"
               compact
               ariaLabel={t("Default seed strategy")}
               value={seedStrategy}
@@ -651,24 +666,23 @@ export function TemplateEditorModal({
               ]}
               onChange={(next) => setSeedStrategy(next as WorkflowSeedStrategy)}
             />
-          </div>
+          </Field>
 
           <footer className="flex justify-end gap-2 pt-3 border-t border-t-line">
-            <button
-              type="button"
-              className="button button--secondary"
+            <Button
+              variant="secondary"
               onClick={onClose}
               disabled={saving}
             >
               {t("Cancel")}
-            </button>
-            <button
+            </Button>
+            <Button
               type="submit"
-              className="button button--primary"
+              variant="primary"
               disabled={saving}
             >
               {saving ? t("Saving…") : t("Save template")}
-            </button>
+            </Button>
           </footer>
         </form>
     </Modal>

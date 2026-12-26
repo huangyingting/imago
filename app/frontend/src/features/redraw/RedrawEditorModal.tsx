@@ -2,7 +2,6 @@ import {
   Brush,
   Check,
   Columns2,
-  LoaderCircle,
   Save,
   ScanFace,
   X,
@@ -11,7 +10,7 @@ import { useRef } from "react";
 import { createPortal } from "react-dom";
 
 import { SegmentedControl } from "../../components/SegmentedControl";
-import { Tooltip } from "../../components/Tooltip";
+import { Badge, Button, IconButton } from "../../components/ui";
 import type { NotificationInput } from "../../hooks/useNotifications";
 import { useDialogFocus, useScrollLock } from "../../hooks/useOverlay";
 import type { ImageRecord } from "../../types/api";
@@ -68,10 +67,10 @@ export function RedrawEditorModal(props: RedrawEditorModalProps) {
               <ScanFace size={15} />
             </span>
             <h2 className="m-0 text-base font-semibold text-ink tracking-[-0.015em] whitespace-nowrap">{t("Region redraw editor")}</h2>
-            <span className="badge badge--neutral badge--mono text-muted tabular-nums whitespace-nowrap">
+            <Badge tone="neutral" mono className="text-muted tabular-nums whitespace-nowrap">
               {activeStep.width} × {activeStep.height}
               {activeStep.totalMs ? ` · ${(activeStep.totalMs / 1000).toFixed(1)}s` : ""}
-            </span>
+            </Badge>
           </div>
 
           <div className="inline-flex items-center gap-2 shrink-0">
@@ -104,35 +103,36 @@ export function RedrawEditorModal(props: RedrawEditorModalProps) {
               />
             )}
 
-            <button
-              type="button"
-              className="button button--primary button--small min-h-[30px] px-[11px]"
-              disabled={!activeStep.previewId || saving || activeStepSaved}
-              aria-busy={saving}
+            <Button
+              variant="primary"
+              size="small"
+              className="min-h-[30px] px-[11px]"
+              disabled={!activeStep.previewId || activeStepSaved}
+              busy={saving}
+              icon={
+                activeStepSaved ? (
+                  <Check size={14} aria-hidden="true" />
+                ) : (
+                  <Save size={14} aria-hidden="true" />
+                )
+              }
               onClick={() => void handleSaveToGallery()}
             >
-              {saving ? (
-                <LoaderCircle size={14} className="spin" aria-hidden="true" />
-              ) : activeStepSaved ? (
-                <Check size={14} aria-hidden="true" />
-              ) : (
-                <Save size={14} aria-hidden="true" />
-              )}
               <span>{activeStepSaved ? t("Saved") : t("Save to Gallery")}</span>
-            </button>
+            </Button>
 
             <span className="w-px h-4.5 bg-line flex-none" aria-hidden="true" />
 
-            <Tooltip label={t("Close")} placement="bottom">
-              <button
-                type="button"
-                className="icon-button icon-button--quiet icon-button--sm flex-none"
-                aria-label={t("Close")}
-                onClick={onClose}
-              >
-                <X size={16} aria-hidden="true" />
-              </button>
-            </Tooltip>
+            <IconButton
+              variant="quiet"
+              size="sm"
+              className="flex-none"
+              label={t("Close")}
+              tooltipPlacement="bottom"
+              onClick={onClose}
+            >
+              <X size={16} aria-hidden="true" />
+            </IconButton>
           </div>
         </header>
 

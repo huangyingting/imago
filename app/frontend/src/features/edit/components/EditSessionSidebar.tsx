@@ -3,7 +3,7 @@ import { MessagesSquare, Plus, Trash2, X } from "lucide-react";
 import { useI18n } from "../../../i18n";
 import { formatDate } from "../../../lib/format";
 import type { EditSession } from "../../../types/api";
-import { EmptyState, Tooltip } from "../../../ui";
+import { Button, EmptyState, IconButton } from "../../../ui";
 import { referenceThumbnailUrl } from "../../../lib/images";
 
 export interface EditSessionSidebarProps {
@@ -57,24 +57,22 @@ export function EditSessionSidebar({
             <h2 className="u-truncate m-0 text-sm font-semibold">{t("Sessions")}</h2>
           </div>
           <div className="surface-row gap-1 flex-none">
-            <button
-              type="button"
-              className="button button--primary button--small"
+            <Button
+              variant="primary"
+              size="small"
+              icon={<Plus size={14} aria-hidden="true" />}
               onClick={onStartNewSession}
             >
-              <Plus size={14} aria-hidden="true" />
               <span>{t("New session")}</span>
-            </button>
-            <Tooltip label={t("Toggle sessions")} placement="bottom">
-              <button
-                type="button"
-                className="icon-button icon-button--quiet"
-                aria-label={t("Toggle sessions")}
-                onClick={onToggle}
-              >
-                <X size={15} aria-hidden="true" />
-              </button>
-            </Tooltip>
+            </Button>
+            <IconButton
+              variant="quiet"
+              label={t("Toggle sessions")}
+              tooltipPlacement="bottom"
+              onClick={onToggle}
+            >
+              <X size={15} aria-hidden="true" />
+            </IconButton>
           </div>
         </div>
 
@@ -125,24 +123,23 @@ export function EditSessionSidebar({
                     </div>
                   </button>
                   {confirmDeleteId === item.id ? (
-                    <button
-                      type="button"
-                      className="button button--danger button--small shrink-0"
+                    <Button
+                      variant="danger"
+                      size="small"
+                      className="shrink-0"
                       onClick={() => onConfirmDeleteSession(item.id)}
                     >
                       {t("Delete")}
-                    </button>
+                    </Button>
                   ) : (
-                    <Tooltip label={t("Delete session")} placement="left">
-                      <button
-                        type="button"
-                        className="icon-button shrink-0"
-                        aria-label={t("Delete session")}
-                        onClick={() => onRequestDeleteSession(item.id)}
-                      >
-                        <Trash2 size={14} aria-hidden="true" />
-                      </button>
-                    </Tooltip>
+                    <IconButton
+                      className="shrink-0"
+                      label={t("Delete session")}
+                      tooltipPlacement="left"
+                      onClick={() => onRequestDeleteSession(item.id)}
+                    >
+                      <Trash2 size={14} aria-hidden="true" />
+                    </IconButton>
                   )}
                 </li>
               );

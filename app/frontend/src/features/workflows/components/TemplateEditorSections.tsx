@@ -2,6 +2,7 @@ import { Plus, Trash2 } from "lucide-react";
 import type { Dispatch, SetStateAction } from "react";
 
 import { Select } from "../../../components/Select";
+import { Button, Field, IconButton, Switch } from "../../../components/ui";
 import { useI18n } from "../../../i18n";
 import type {
   WorkflowExecutionMode,
@@ -39,9 +40,10 @@ export function TemplateEditorSections({
           <section className="surface-card surface-card--compact surface-card--flat gap-2.5 p-3">
             <div className="workflow-editor__section-head flex items-center justify-between">
               <h3 className="m-0 text-base text-ink">{t("Photo slots")}</h3>
-              <button
-                type="button"
-                className="button button--secondary button--small"
+              <Button
+                variant="secondary"
+                size="small"
+                icon={<Plus size={14} aria-hidden="true" />}
                 onClick={() =>
                   setSlots((prev) => [
                     ...prev,
@@ -60,18 +62,17 @@ export function TemplateEditorSections({
                   ])
                 }
               >
-                <Plus size={14} aria-hidden="true" />
                 <span>{t("Add slot")}</span>
-              </button>
+              </Button>
             </div>
 
             <div className="surface-stack gap-2.5">
               {slots.map((slot, index) => (
                 <div className="surface-card surface-card--compact gap-2 p-2.5" key={`${slot.key}-${index}`}>
                   <div className="grid grid-cols-3 gap-2 max-desktop:grid-cols-1">
-                    <label className="field gap-1 text-xs text-ink-soft">
-                      <span>{t("Slot key")}</span>
+                    <Field id={`tpl-slot-key-${index}`} label={t("Slot key")}>
                       <input
+                        id={`tpl-slot-key-${index}`}
                         type="text"
                         value={slot.key}
                         onChange={(event) =>
@@ -82,10 +83,10 @@ export function TemplateEditorSections({
                           )
                         }
                       />
-                    </label>
-                    <label className="field gap-1 text-xs text-ink-soft">
-                      <span>{t("Slot label")}</span>
+                    </Field>
+                    <Field id={`tpl-slot-label-${index}`} label={t("Slot label")}>
                       <input
+                        id={`tpl-slot-label-${index}`}
                         type="text"
                         value={slot.label}
                         onChange={(event) =>
@@ -96,10 +97,10 @@ export function TemplateEditorSections({
                           )
                         }
                       />
-                    </label>
-                    <div className="field gap-1 text-xs text-ink-soft">
-                      <span>{t("Role")}</span>
+                    </Field>
+                    <Field id={`tpl-slot-role-${index}`} label={t("Role")}>
                       <Select
+                        id={`tpl-slot-role-${index}`}
                         compact
                         ariaLabel={t("Role")}
                         value={slot.role}
@@ -115,45 +116,39 @@ export function TemplateEditorSections({
                           )
                         }
                       />
-                    </div>
+                    </Field>
                   </div>
                   <div className="flex items-center gap-3 flex-wrap">
-                    <label className="inline-flex items-center gap-2 text-sm text-ink cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={slot.required}
-                        onChange={(event) =>
-                          setSlots((prev) =>
-                            prev.map((item, i) =>
-                              i === index ? { ...item, required: event.target.checked } : item,
-                            ),
-                          )
-                        }
-                      />
-                      <span>{t("Required")}</span>
-                    </label>
-                    <label className="inline-flex items-center gap-2 text-sm text-ink cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={slot.multiple}
-                        onChange={(event) =>
-                          setSlots((prev) =>
-                            prev.map((item, i) =>
-                              i === index
-                                ? {
-                                    ...item,
-                                    multiple: event.target.checked,
-                                    max_items: event.target.checked
-                                      ? Math.max(2, item.max_items)
-                                      : 1,
-                                  }
-                                : item,
-                            ),
-                          )
-                        }
-                      />
-                      <span>{t("Multiple photos")}</span>
-                    </label>
+                    <Switch
+                      checked={slot.required}
+                      onChange={(checked) =>
+                        setSlots((prev) =>
+                          prev.map((item, i) =>
+                            i === index ? { ...item, required: checked } : item,
+                          ),
+                        )
+                      }
+                      label={t("Required")}
+                    />
+                    <Switch
+                      checked={slot.multiple}
+                      onChange={(checked) =>
+                        setSlots((prev) =>
+                          prev.map((item, i) =>
+                            i === index
+                              ? {
+                                  ...item,
+                                  multiple: checked,
+                                  max_items: checked
+                                    ? Math.max(2, item.max_items)
+                                    : 1,
+                                }
+                              : item,
+                          ),
+                        )
+                      }
+                      label={t("Multiple photos")}
+                    />
                     {slot.multiple && (
                       <label className="workflow-inline-num inline-flex items-center gap-1.5 text-xs text-ink-soft">
                         <span>{t("Max")}</span>
@@ -180,16 +175,15 @@ export function TemplateEditorSections({
                       </label>
                     )}
                     {slots.length > 1 && (
-                      <button
-                        type="button"
-                        className="icon-button"
-                        aria-label={t("Remove slot")}
+                      <IconButton
+                        label={t("Remove slot")}
+                        tooltip={false}
                         onClick={() =>
                           setSlots((prev) => prev.filter((_, i) => i !== index))
                         }
                       >
                         <Trash2 size={14} aria-hidden="true" />
-                      </button>
+                      </IconButton>
                     )}
                   </div>
                 </div>
@@ -200,9 +194,10 @@ export function TemplateEditorSections({
           <section className="surface-card surface-card--compact surface-card--flat gap-2.5 p-3">
             <div className="workflow-editor__section-head flex items-center justify-between">
               <h3 className="m-0 text-base text-ink">{t("Template variables")}</h3>
-              <button
-                type="button"
-                className="button button--secondary button--small"
+              <Button
+                variant="secondary"
+                size="small"
+                icon={<Plus size={14} aria-hidden="true" />}
                 onClick={() =>
                   setVariables((prev) => [
                     ...prev,
@@ -219,9 +214,8 @@ export function TemplateEditorSections({
                   ])
                 }
               >
-                <Plus size={14} aria-hidden="true" />
                 <span>{t("Add variable")}</span>
-              </button>
+              </Button>
             </div>
 
             {variables.length > 0 && (
@@ -232,9 +226,9 @@ export function TemplateEditorSections({
                     key={`${variable.key}-${index}`}
                   >
                     <div className="grid grid-cols-3 gap-2 max-desktop:grid-cols-1">
-                      <label className="field gap-1 text-xs text-ink-soft">
-                        <span>{t("Variable key")}</span>
+                      <Field id={`tpl-var-key-${index}`} label={t("Variable key")}>
                         <input
+                          id={`tpl-var-key-${index}`}
                           type="text"
                           value={variable.key}
                           onChange={(event) =>
@@ -247,10 +241,10 @@ export function TemplateEditorSections({
                             )
                           }
                         />
-                      </label>
-                      <label className="field gap-1 text-xs text-ink-soft">
-                        <span>{t("Variable label")}</span>
+                      </Field>
+                      <Field id={`tpl-var-label-${index}`} label={t("Variable label")}>
                         <input
+                          id={`tpl-var-label-${index}`}
                           type="text"
                           value={variable.label}
                           onChange={(event) =>
@@ -263,10 +257,10 @@ export function TemplateEditorSections({
                             )
                           }
                         />
-                      </label>
-                      <div className="field gap-1 text-xs text-ink-soft">
-                        <span>{t("Input type")}</span>
+                      </Field>
+                      <Field id={`tpl-var-kind-${index}`} label={t("Input type")}>
                         <Select
+                          id={`tpl-var-kind-${index}`}
                           compact
                           ariaLabel={t("Input type")}
                           value={variable.kind}
@@ -287,12 +281,12 @@ export function TemplateEditorSections({
                             )
                           }
                         />
-                      </div>
+                      </Field>
                     </div>
                     <div className="grid grid-cols-2 max-desktop:grid-cols-1 gap-2.5">
-                      <label className="field gap-1 text-xs text-ink-soft">
-                        <span>{t("Default value")}</span>
+                      <Field id={`tpl-var-default-${index}`} label={t("Default value")}>
                         <input
+                          id={`tpl-var-default-${index}`}
                           type="text"
                           value={variable.default}
                           onChange={(event) =>
@@ -305,11 +299,14 @@ export function TemplateEditorSections({
                             )
                           }
                         />
-                      </label>
+                      </Field>
                       {variable.kind === "select" ? (
-                        <label className="field gap-1 text-xs text-ink-soft">
-                          <span>{t("Choices (one per line: Label | prompt value)")}</span>
+                        <Field
+                          id={`tpl-var-choices-${index}`}
+                          label={t("Choices (one per line: Label | prompt value)")}
+                        >
                           <textarea
+                            id={`tpl-var-choices-${index}`}
                             rows={3}
                             value={variable.optionsText}
                             placeholder={t("Studio white | clean bright studio white backdrop\nWarm wood | warm natural oak wood table")}
@@ -326,11 +323,11 @@ export function TemplateEditorSections({
                               )
                             }
                           />
-                        </label>
+                        </Field>
                       ) : (
-                        <label className="field gap-1 text-xs text-ink-soft">
-                          <span>{t("Placeholder")}</span>
+                        <Field id={`tpl-var-placeholder-${index}`} label={t("Placeholder")}>
                           <input
+                            id={`tpl-var-placeholder-${index}`}
                             type="text"
                             value={variable.placeholder}
                             onChange={(event) =>
@@ -346,30 +343,26 @@ export function TemplateEditorSections({
                               )
                             }
                           />
-                        </label>
+                        </Field>
                       )}
                     </div>
                     <div className="flex items-center gap-3 flex-wrap">
-                      <label className="inline-flex items-center gap-2 text-sm text-ink cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={variable.required}
-                          onChange={(event) =>
-                            setVariables((prev) =>
-                              prev.map((item, i) =>
-                                i === index
-                                  ? { ...item, required: event.target.checked }
-                                  : item,
-                              ),
-                            )
-                          }
-                        />
-                        <span>{t("Required")}</span>
-                      </label>
-                      <button
-                        type="button"
-                        className="icon-button"
-                        aria-label={t("Remove variable")}
+                      <Switch
+                        checked={variable.required}
+                        onChange={(checked) =>
+                          setVariables((prev) =>
+                            prev.map((item, i) =>
+                              i === index
+                                ? { ...item, required: checked }
+                                : item,
+                            ),
+                          )
+                        }
+                        label={t("Required")}
+                      />
+                      <IconButton
+                        label={t("Remove variable")}
+                        tooltip={false}
                         onClick={() =>
                           setVariables((prev) =>
                             prev.filter((_, i) => i !== index),
@@ -377,7 +370,7 @@ export function TemplateEditorSections({
                         }
                       >
                         <Trash2 size={14} aria-hidden="true" />
-                      </button>
+                      </IconButton>
                     </div>
                   </div>
                 ))}
@@ -389,9 +382,10 @@ export function TemplateEditorSections({
             <section className="surface-card surface-card--compact surface-card--flat gap-2.5 p-3">
               <div className="workflow-editor__section-head flex items-center justify-between">
                 <h3 className="m-0 text-base text-ink">{t("Shot prompts")}</h3>
-                <button
-                  type="button"
-                  className="button button--secondary button--small"
+                <Button
+                  variant="secondary"
+                  size="small"
+                  icon={<Plus size={14} aria-hidden="true" />}
                   onClick={() =>
                     setShots((prev) => [
                       ...prev,
@@ -404,9 +398,8 @@ export function TemplateEditorSections({
                     ])
                   }
                 >
-                  <Plus size={14} aria-hidden="true" />
                   <span>{t("Add shot")}</span>
-                </button>
+                </Button>
               </div>
               <div className="surface-stack gap-2.5">
                 {shots.map((shot, index) => (
@@ -432,16 +425,15 @@ export function TemplateEditorSections({
                         }
                       />
                       {shots.length > 1 && (
-                        <button
-                          type="button"
-                          className="icon-button"
-                          aria-label={t("Remove shot")}
+                        <IconButton
+                          label={t("Remove shot")}
+                          tooltip={false}
                           onClick={() =>
                             setShots((prev) => prev.filter((_, i) => i !== index))
                           }
                         >
                           <Trash2 size={14} aria-hidden="true" />
-                        </button>
+                        </IconButton>
                       )}
                     </div>
                     <textarea

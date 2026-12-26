@@ -12,8 +12,7 @@ import { useEffect, useMemo, useState } from "react";
 
 import { ImageDetailDrawer } from "../../../components/LazyImageDetailDrawer";
 import { Select } from "../../../components/Select";
-import { Tooltip } from "../../../components/Tooltip";
-import { Badge, EmptyState, SearchInput } from "../../../components/ui";
+import { Badge, Button, EmptyState, IconButton, SearchInput } from "../../../components/ui";
 import { serviceLabel, useI18n } from "../../../i18n";
 import { api, errorMessage } from "../../../lib/api";
 import { formatDate } from "../../../lib/format";
@@ -374,17 +373,14 @@ export function WorkflowRunMonitor({
             ariaLabel={t("Filter runs…")}
             clearLabel={t("Clear")}
           />
-          <Tooltip label={t("Refresh runs")} placement="bottom">
-            <button
-              type="button"
-              className="icon-button"
-              aria-label={t("Refresh runs")}
-              onClick={onRefresh}
-              disabled={loadingRuns}
-            >
-              <RefreshCw size={15} aria-hidden="true" />
-            </button>
-          </Tooltip>
+          <IconButton
+            label={t("Refresh runs")}
+            tooltipPlacement="bottom"
+            onClick={onRefresh}
+            disabled={loadingRuns}
+          >
+            <RefreshCw size={15} aria-hidden="true" />
+          </IconButton>
         </div>
 
         {filteredRuns.length === 0 ? (
@@ -470,9 +466,9 @@ export function WorkflowRunMonitor({
                       {Object.entries(activeRun.variables)
                         .filter(([, value]) => value.trim())
                         .map(([key, value]) => (
-                          <span key={key} className="badge badge--neutral workflow-var-chip">
+                          <Badge key={key} tone="neutral" className="workflow-var-chip">
                             {key}: {value}
-                          </span>
+                          </Badge>
                         ))}
                     </div>
                   )}
@@ -480,13 +476,13 @@ export function WorkflowRunMonitor({
 
               <div className="surface-row surface-row--wrap workflow-run-head__actions">
                 {onRetryFailed && failedRetryCount > 0 && (
-                  <button
-                    type="button"
-                    className="button button--secondary button--small"
+                  <Button
+                    variant="secondary"
+                    size="small"
                     disabled={busyKey === "retry-failed"}
+                    icon={<RotateCcw size={14} aria-hidden="true" />}
                     onClick={() => void handleRetryAllFailed()}
                   >
-                    <RotateCcw size={14} aria-hidden="true" />
                     <span>
                       {busyKey === "retry-failed"
                         ? t("Retrying…")
@@ -494,34 +490,34 @@ export function WorkflowRunMonitor({
                             count: failedRetryCount,
                           })}
                     </span>
-                  </button>
+                  </Button>
                 )}
                 {onSaveTemplatePreview &&
                   activeTemplate &&
                   !activeTemplate.builtin &&
                   downloadableImageIds.length > 0 && (
-                    <button
-                      type="button"
-                      className="button button--secondary button--small"
+                    <Button
+                      variant="secondary"
+                      size="small"
                       disabled={busyKey === "save-preview"}
+                      icon={<ImageIcon size={14} aria-hidden="true" />}
                       onClick={() => void handleSavePreview()}
                     >
-                      <ImageIcon size={14} aria-hidden="true" />
                       <span>
                         {busyKey === "save-preview"
                           ? t("Saving…")
                           : t("Save as preview")}
                       </span>
-                    </button>
+                    </Button>
                   )}
                 {downloadableImageIds.length > 0 && (
-                  <button
-                    type="button"
-                    className="button button--secondary button--small"
+                  <Button
+                    variant="secondary"
+                    size="small"
                     disabled={busyKey === "zip"}
+                    icon={<Download size={14} aria-hidden="true" />}
                     onClick={() => void handleDownloadZip()}
                   >
-                    <Download size={14} aria-hidden="true" />
                     <span>
                       {busyKey === "zip"
                         ? t("Zipping…")
@@ -531,47 +527,44 @@ export function WorkflowRunMonitor({
                             })
                           : t("Download ZIP")}
                     </span>
-                  </button>
+                  </Button>
                 )}
-                <button
-                  type="button"
-                  className="button button--secondary button--small"
+                <Button
+                  variant="secondary"
+                  size="small"
+                  icon={<RotateCcw size={14} aria-hidden="true" />}
                   onClick={() => onReuseRun(activeRun)}
                 >
-                  <RotateCcw size={14} aria-hidden="true" />
                   <span>{t("Run again")}</span>
-                </button>
+                </Button>
                 {activeRun.counts.queued > 0 && (
-                  <button
-                    type="button"
-                    className="button button--secondary button--small"
+                  <Button
+                    variant="secondary"
+                    size="small"
                     disabled={busyKey === "cancel"}
+                    icon={<Ban size={14} aria-hidden="true" />}
                     onClick={handleCancel}
                   >
-                    <Ban size={14} aria-hidden="true" />
                     <span>{t("Cancel queued")}</span>
-                  </button>
+                  </Button>
                 )}
                 {confirmDeleteId === activeRun.id ? (
-                  <button
-                    type="button"
-                    className="button button--danger button--small"
+                  <Button
+                    variant="danger"
+                    size="small"
                     disabled={busyKey === `delete:${activeRun.id}`}
                     onClick={() => handleDelete(activeRun.id)}
                   >
                     {t("Confirm delete")}
-                  </button>
+                  </Button>
                 ) : (
-                  <Tooltip label={t("Delete run")} placement="bottom">
-                    <button
-                      type="button"
-                      className="icon-button"
-                      aria-label={t("Delete run")}
-                      onClick={() => setConfirmDeleteId(activeRun.id)}
-                    >
-                      <Trash2 size={15} aria-hidden="true" />
-                    </button>
-                  </Tooltip>
+                  <IconButton
+                    label={t("Delete run")}
+                    tooltipPlacement="bottom"
+                    onClick={() => setConfirmDeleteId(activeRun.id)}
+                  >
+                    <Trash2 size={15} aria-hidden="true" />
+                  </IconButton>
                 )}
               </div>
             </header>
@@ -643,13 +636,14 @@ export function WorkflowRunMonitor({
                     ]}
                     onChange={setPromotePreset}
                   />
-                  <button
-                    type="button"
-                    className="button button--primary button--small"
+                  <Button
+                    variant="primary"
+                    size="small"
                     disabled={
                       busyKey === "promote" ||
                       targetPromotableIndices.length === 0
                     }
+                    icon={<Sparkles size={14} aria-hidden="true" />}
                     onClick={() =>
                       void handlePromote(
                         selectedItemIndices.length > 0
@@ -659,7 +653,6 @@ export function WorkflowRunMonitor({
                       )
                     }
                   >
-                    <Sparkles size={14} aria-hidden="true" />
                     <span>
                       {busyKey === "promote"
                         ? t("Queueing 4K…")
@@ -669,7 +662,7 @@ export function WorkflowRunMonitor({
                             })
                           : t("Promote all to 4K")}
                     </span>
-                  </button>
+                  </Button>
                 </div>
               </div>
             )}
@@ -689,9 +682,8 @@ export function WorkflowRunMonitor({
                         })}
                   </span>
                   <div className="surface-row surface-row--wrap workflow-chain-bar__select-tools">
-                    <button
-                      type="button"
-                      className="text-button"
+                    <Button
+                      variant="text"
                       onClick={() =>
                         setSelectedItemIndices(
                           selectedItemIndices.length === succeededItems.length
@@ -703,7 +695,7 @@ export function WorkflowRunMonitor({
                       {selectedItemIndices.length === succeededItems.length
                         ? t("Clear selection")
                         : t("Select all")}
-                    </button>
+                    </Button>
                   </div>
                 </div>
                 {chainTargets.length > 0 && (
@@ -719,9 +711,9 @@ export function WorkflowRunMonitor({
                       }))}
                       onChange={setChainTargetId}
                     />
-                    <button
-                      type="button"
-                      className="button button--primary button--small"
+                    <Button
+                      variant="primary"
+                      size="small"
                       disabled={busyKey === "chain" || !chainTargetId}
                       onClick={handleChain}
                     >
@@ -734,7 +726,7 @@ export function WorkflowRunMonitor({
                               })
                             : t("Chain outputs")}
                       </span>
-                    </button>
+                    </Button>
                   </div>
                 )}
               </div>

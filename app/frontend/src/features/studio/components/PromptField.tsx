@@ -8,6 +8,7 @@ import {
 } from "react";
 import { Select } from "../../../components/Select";
 import { Tooltip } from "../../../components/Tooltip";
+import { Chip, IconButton } from "../../../components/ui";
 import type { Locale, MessageKey } from "../../../i18n";
 import { formatBytes } from "../../../lib/format";
 import type {
@@ -251,26 +252,24 @@ export function PromptField({
                 </div>
               )}
               {!optionalPrompt && onToggleExpanded && (
-                <Tooltip
-                  label={c(expanded ? "Restore prompt editor" : "Expand prompt editor")}
-                  placement="top"
+                <IconButton
+                  size="xs"
+                  variant="soft"
+                  active={expanded}
+                  className="prompt-expand-toggle ml-auto flex-none w-[26px]"
+                  aria-pressed={expanded}
+                  tooltipPlacement="top"
+                  label={c(
+                    expanded ? "Restore prompt editor" : "Expand prompt editor",
+                  )}
+                  onClick={onToggleExpanded}
                 >
-                  <button
-                    type="button"
-                    className={`icon-button icon-button--xs icon-button--soft prompt-expand-toggle ml-auto flex-none w-[26px] ${expanded ? "is-active" : ""}`.trim()}
-                    aria-pressed={expanded}
-                    aria-label={c(
-                      expanded ? "Restore prompt editor" : "Expand prompt editor",
-                    )}
-                    onClick={onToggleExpanded}
-                  >
-                    {expanded ? (
-                      <Minimize2 size={14} aria-hidden="true" />
-                    ) : (
-                      <Maximize2 size={14} aria-hidden="true" />
-                    )}
-                  </button>
-                </Tooltip>
+                  {expanded ? (
+                    <Minimize2 size={14} aria-hidden="true" />
+                  ) : (
+                    <Maximize2 size={14} aria-hidden="true" />
+                  )}
+                </IconButton>
               )}
             </>
           ) : undefined
@@ -351,14 +350,15 @@ export function PromptField({
               {PROMPT_STARTERS.map((starter) => {
                 const text = c(starter);
                 return (
-                  <button
+                  <Chip
                     key={starter}
-                    type="button"
-                    className="chip chip--sm chip--surface prompt-starter flex-none block max-w-[280px] py-1 px-2.5 overflow-hidden"
+                    size="sm"
+                    variant="surface"
+                    className="prompt-starter flex-none block max-w-[280px] py-1 px-2.5 overflow-hidden"
                     onClick={() => onPickStarter(text)}
                   >
                     {text}
-                  </button>
+                  </Chip>
                 );
               })}
             </div>
@@ -367,9 +367,12 @@ export function PromptField({
         {!optionalPrompt && (
         <div className="prompt-queue-control flex items-center justify-between flex-wrap gap-2.5 min-h-6 text-muted text-xs">
           <div className="inline-flex items-center flex-wrap gap-1.5">
-            <label
+            <Chip
+              as="label"
               htmlFor="prompt-draft-only"
-              className={`chip chip--sm chip--surface prompt-toggle-pill ${draftOnly ? "is-checked" : ""}`.trim()}
+              size="sm"
+              variant="surface"
+              className={`prompt-toggle-pill ${draftOnly ? "is-checked" : ""}`.trim()}
             >
               <input
                 id="prompt-draft-only"
@@ -379,10 +382,13 @@ export function PromptField({
                 onChange={(event) => setDraftOnly(event.target.checked)}
               />
               <span>{c("Draft only")}</span>
-            </label>
-            <label
+            </Chip>
+            <Chip
+              as="label"
               htmlFor="prompt-queue-each-line"
-              className={`chip chip--sm chip--surface prompt-toggle-pill ${queueEachLine ? "is-checked" : ""}`.trim()}
+              size="sm"
+              variant="surface"
+              className={`prompt-toggle-pill ${queueEachLine ? "is-checked" : ""}`.trim()}
             >
               <input
                 id="prompt-queue-each-line"
@@ -399,7 +405,7 @@ export function PromptField({
                 }}
               />
               <span>{c("Queue each non-empty line separately")}</span>
-            </label>
+            </Chip>
           </div>
           {queueEachLine && (
             <span

@@ -11,7 +11,7 @@ import {
 } from "react";
 
 import { ImageDetailDrawer } from "../components/LazyImageDetailDrawer";
-import { Notice } from "../components/ui";
+import { Button, Notice } from "../components/ui";
 import { GalleryGridStage } from "../features/gallery/components/GalleryGridStage";
 import { GallerySelectionBar } from "../features/gallery/components/GallerySelectionBar";
 import { GalleryToolbar } from "../features/gallery/components/GalleryToolbar";
@@ -645,13 +645,12 @@ function GalleryViewComponent({
           tone="warning"
           icon={<CircleAlert size={17} aria-hidden="true" />}
           action={
-            <button
-              type="button"
-              className="text-button"
+            <Button
+              variant="text"
               onClick={() => void fetchPage(null, true)}
             >
               {t("Retry")}
-            </button>
+            </Button>
           }
         >
           <span>

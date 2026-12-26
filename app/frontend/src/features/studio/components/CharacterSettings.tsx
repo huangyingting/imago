@@ -1,5 +1,6 @@
 import { Select } from "../../../components/Select";
 import { SettingsSection } from "../../../components/SettingsSection";
+import { RangeField } from "../../../components/ui";
 import type { LoraSelection } from "../../../types/api";
 import type { LocalizedLoraItem } from "../conditioning/catalog";
 import type { StudioSettingsGroup } from "../domain/sections";
@@ -72,28 +73,23 @@ export function CharacterSettings({
         </Field>
         {selectedCharacter && selectedCharacterItem && (
           <Field id="character-weight" label={c("Character weight")} inline>
-            <div className="generation-settings__steps grid grid-cols-[minmax(0,1fr)_minmax(24px,max-content)] items-center gap-2">
-              <input
-                id="character-weight"
-                className="slider"
-                type="range"
-                min={selectedCharacterItem.min_strength}
-                max={selectedCharacterItem.max_strength}
-                step={selectedCharacterItem.step}
-                value={selectedCharacter.strength}
-                onChange={(event) => {
-                  const strength = Number(event.target.value);
-                  setLoras((current) => current.map((entry) =>
-                    entry.name === selectedCharacter.name
-                      ? { ...entry, strength }
-                      : entry
-                  ));
-                }}
-              />
-              <output className="text-accent font-mono text-2xs font-semibold tabular-nums text-right" htmlFor="character-weight">
-                {selectedCharacter.strength}
-              </output>
-            </div>
+            <RangeField
+              id="character-weight"
+              bare
+              className="generation-settings__steps"
+              min={selectedCharacterItem.min_strength}
+              max={selectedCharacterItem.max_strength}
+              step={selectedCharacterItem.step}
+              value={selectedCharacter.strength}
+              displayValue={selectedCharacter.strength}
+              onChange={(strength) => {
+                setLoras((current) => current.map((entry) =>
+                  entry.name === selectedCharacter.name
+                    ? { ...entry, strength }
+                    : entry
+                ));
+              }}
+            />
           </Field>
         )}
       </div>

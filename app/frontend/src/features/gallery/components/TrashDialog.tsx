@@ -2,6 +2,7 @@ import { CircleAlert, LoaderCircle, RotateCcw, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Modal } from "../../../components/Modal";
+import { Button, EmptyState } from "../../../components/ui";
 import type { NotificationInput } from "../../../hooks/useNotifications";
 import { useI18n } from "../../../i18n";
 import { api, errorMessage, isAbortError } from "../../../lib/api";
@@ -120,17 +121,20 @@ export function TrashDialog({ onClose, onRestored, onNotify }: TrashDialogProps)
             {errorMessage(error, locale)}
           </p>
         ) : listing === null ? (
-          <div className="empty-state empty-state--compact">
+          <EmptyState
+            as="div"
+            compact
+            description={t("Loading trash")}
+          >
             <LoaderCircle className="spin" size={18} aria-hidden="true" />
-            <p className="max-w-[46ch] text-muted">{t("Loading trash")}</p>
-          </div>
+          </EmptyState>
         ) : entries.length === 0 ? (
-          <div className="empty-state empty-state--compact">
-            <span className="empty-state__icon">
-              <Trash2 size={22} aria-hidden="true" />
-            </span>
-            <p className="max-w-[46ch] text-muted">{t("The trash is empty.")}</p>
-          </div>
+          <EmptyState
+            as="div"
+            compact
+            icon={<Trash2 size={22} />}
+            description={t("The trash is empty.")}
+          />
         ) : (
           <>
             <div className="surface-row surface-row--between text-muted text-xs">
@@ -140,16 +144,15 @@ export function TrashDialog({ onClose, onRestored, onNotify }: TrashDialogProps)
                   size: formatBytes(listing.bytes),
                 })}
               </span>
-              <button
-                type="button"
-                className="text-button"
+              <Button
+                variant="text"
                 onClick={() =>
                   setSelected(count === entries.length ? new Set() : new Set(entries.map((entry) => entry.id)))
                 }
                 disabled={busy !== null}
               >
                 {count === entries.length ? t("Clear") : t("Select all")}
-              </button>
+              </Button>
             </div>
             <ul className="grid grid-cols-[repeat(auto-fill,minmax(132px,1fr))] gap-2.5 max-h-[min(52dvh,_480px)] m-0 p-0 overflow-auto list-none" aria-label={t("Trashed images")}>
               {entries.map((entry) => (
@@ -186,55 +189,51 @@ export function TrashDialog({ onClose, onRestored, onNotify }: TrashDialogProps)
                     ? t("Delete all {count} forever?", { count: entries.length.toLocaleString(locale) })
                     : t("Delete {count} forever?", { count: count.toLocaleString(locale) })}
                 </span>
-                <button type="button" className="button button--secondary button--small" ref={keepRef} onClick={() => setConfirm(null)}>
+                <Button variant="secondary" size="small" ref={keepRef} onClick={() => setConfirm(null)}>
                   {t("Keep")}
-                </button>
-                <button
-                  type="button"
-                  className="button button--danger button--small"
+                </Button>
+                <Button
+                  variant="danger"
+                  size="small"
+                  icon={<Trash2 size={14} aria-hidden="true" />}
                   onClick={() => void run(confirm)}
                 >
-                  <Trash2 size={14} aria-hidden="true" />
                   {t("Delete forever")}
-                </button>
+                </Button>
               </>
             ) : (
               <>
-                <button
-                  type="button"
-                  className="button button--danger-quiet button--small"
+                <Button
+                  variant="danger-quiet"
+                  size="small"
                   onClick={() => setConfirm("empty")}
                   disabled={busy !== null}
-                  aria-busy={busy === "empty"}
+                  busy={busy === "empty"}
                 >
                   {t("Empty trash")}
-                </button>
-                <button
-                  type="button"
-                  className="button button--danger-quiet button--small"
+                </Button>
+                <Button
+                  variant="danger-quiet"
+                  size="small"
+                  icon={<Trash2 size={14} aria-hidden="true" />}
                   onClick={() => setConfirm("purge")}
                   disabled={count === 0 || busy !== null}
-                  aria-busy={busy === "purge"}
+                  busy={busy === "purge"}
                 >
-                  <Trash2 size={14} aria-hidden="true" />
                   {t("Delete forever")}
-                </button>
-                <button
-                  type="button"
-                  className="button button--primary button--small"
+                </Button>
+                <Button
+                  variant="primary"
+                  size="small"
+                  icon={<RotateCcw size={14} aria-hidden="true" />}
                   onClick={() => void run("restore")}
                   disabled={count === 0 || busy !== null}
-                  aria-busy={busy === "restore"}
+                  busy={busy === "restore"}
                 >
-                  {busy === "restore" ? (
-                    <LoaderCircle className="spin" size={14} aria-hidden="true" />
-                  ) : (
-                    <RotateCcw size={14} aria-hidden="true" />
-                  )}
                   {count > 0
                     ? t("Restore {count}", { count: count.toLocaleString(locale) })
                     : t("Restore selected")}
-                </button>
+                </Button>
               </>
             )}
           </footer>

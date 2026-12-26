@@ -6,6 +6,7 @@ interface EmptyStateProps {
   title?: ReactNode;
   description?: ReactNode;
   action?: ReactNode;
+  tone?: "default" | "error";
   compact?: boolean;
   inline?: boolean;
   panel?: boolean;
@@ -19,6 +20,7 @@ export function EmptyState({
   title,
   description,
   action,
+  tone = "default",
   compact = false,
   inline = false,
   panel = false,
@@ -27,6 +29,7 @@ export function EmptyState({
 }: EmptyStateProps) {
   const classes = [
     "empty-state",
+    tone === "error" ? "empty-state--error" : "",
     compact ? "empty-state--compact" : "",
     inline ? "empty-state--inline" : "",
     panel ? "panel" : "",

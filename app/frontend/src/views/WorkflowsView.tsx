@@ -1,7 +1,7 @@
 import { Layers, Wand2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
-import { EmptyState, HelpTip, Notice } from "../components/ui";
+import { Badge, EmptyState, HelpTip, Notice } from "../components/ui";
 import { TemplateEditorModal } from "../features/workflows/components/TemplateEditorModal";
 import { WorkflowRunMonitor } from "../features/workflows/components/WorkflowRunMonitor";
 import {
@@ -517,11 +517,13 @@ export function WorkflowsView({
               <Layers size={15} aria-hidden="true" />
               <span>{t("Batch runs")}</span>
               {runs.length > 0 && (
-                <span
-                  className={`badge badge--mono min-h-0 py-px px-[7px] border-transparent ${activeRunCount > 0 ? "badge--accent is-live" : "badge--neutral"}`}
+                <Badge
+                  tone={activeRunCount > 0 ? "accent" : "neutral"}
+                  mono
+                  className={`min-h-0 py-px px-[7px] border-transparent ${activeRunCount > 0 ? "is-live" : ""}`.trim()}
                 >
                   {activeRunCount > 0 ? activeRunCount : runs.length}
-                </span>
+                </Badge>
               )}
             </button>
           </div>

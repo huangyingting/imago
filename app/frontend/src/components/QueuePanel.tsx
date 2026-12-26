@@ -1,7 +1,6 @@
 import {
   CircleAlert,
   ListTodo,
-  LoaderCircle,
   RefreshCw,
   Trash2,
 } from "lucide-react";
@@ -18,8 +17,7 @@ import {
 import { JobRow } from "./QueueJobRow";
 import { SegmentedControl } from "./SegmentedControl";
 import { IdleLane, SourceLane } from "./SourceLane";
-import { Tooltip } from "./Tooltip";
-import { EmptyState, Notice } from "./ui";
+import { Button, EmptyState, IconButton, Notice } from "./ui";
 import { usePolling } from "../hooks/usePolling";
 import type { NotificationInput } from "../hooks/useNotifications";
 import { type MessageKey, useI18n } from "../i18n";
@@ -386,22 +384,20 @@ export function QueuePanel({
           ariaLabel={t("Filter jobs")}
           groupRef={filterGroupRef}
         />
-        <Tooltip label={t("Refresh queue")} placement="left">
-          <button
-            type="button"
-            className="icon-button icon-button--quiet"
-            onClick={polling.refresh}
-            disabled={polling.refreshing}
-            aria-busy={polling.refreshing}
-            aria-label={t("Refresh queue")}
-          >
-            <RefreshCw
-              size={16}
-              className={polling.refreshing ? "spin" : undefined}
-              aria-hidden="true"
-            />
-          </button>
-        </Tooltip>
+        <IconButton
+          variant="quiet"
+          label={t("Refresh queue")}
+          tooltipPlacement="left"
+          onClick={polling.refresh}
+          disabled={polling.refreshing}
+          aria-busy={polling.refreshing}
+        >
+          <RefreshCw
+            size={16}
+            className={polling.refreshing ? "spin" : undefined}
+            aria-hidden="true"
+          />
+        </IconButton>
       </div>
 
       {counts.queued > 0 && (
@@ -419,31 +415,26 @@ export function QueuePanel({
                   { count: counts.queued.toLocaleString(locale) },
                 )}
               </span>
-              <button
-                type="button"
-                className="button button--secondary button--small"
+              <Button
+                variant="secondary"
+                size="small"
                 onClick={cancelClear}
                 disabled={clearing}
                 aria-describedby={clearQuestionId}
                 ref={clearKeepRef}
               >
                 {t("Keep")}
-              </button>
-              <button
-                type="button"
-                className="button button--danger button--small"
+              </Button>
+              <Button
+                variant="danger"
+                size="small"
+                busy={clearing}
+                icon={<Trash2 size={14} aria-hidden="true" />}
                 onClick={handleClearQueued}
-                disabled={clearing}
-                aria-busy={clearing}
                 aria-describedby={clearQuestionId}
               >
-                {clearing ? (
-                  <LoaderCircle size={14} className="spin" aria-hidden="true" />
-                ) : (
-                  <Trash2 size={14} aria-hidden="true" />
-                )}
                 {t("Clear queue")}
-              </button>
+              </Button>
             </>
           ) : (
             <>
@@ -455,15 +446,15 @@ export function QueuePanel({
                   { count: counts.queued.toLocaleString(locale) },
                 )}
               </span>
-              <button
-                type="button"
-                className="button button--secondary button--small"
+              <Button
+                variant="secondary"
+                size="small"
+                icon={<Trash2 size={14} aria-hidden="true" />}
                 onClick={() => setConfirmClear(true)}
                 ref={clearTriggerRef}
               >
-                <Trash2 size={14} aria-hidden="true" />
                 {t("Clear queue")}
-              </button>
+              </Button>
             </>
           )}
         </div>
@@ -477,9 +468,9 @@ export function QueuePanel({
           tone="warning"
           icon={<CircleAlert size={17} aria-hidden="true" />}
           action={
-            <button type="button" className="text-button" onClick={polling.refresh}>
+            <Button variant="text" onClick={polling.refresh}>
               {t("Retry")}
-            </button>
+            </Button>
           }
         >
           <span>
@@ -521,14 +512,13 @@ export function QueuePanel({
           title={t("Job history is unavailable")}
           description={errorMessage(polling.error, locale)}
           action={
-            <button
-              type="button"
-              className="button button--secondary"
+            <Button
+              variant="secondary"
+              icon={<RefreshCw size={16} aria-hidden="true" />}
               onClick={polling.refresh}
             >
-              <RefreshCw size={16} aria-hidden="true" />
               {t("Try again")}
-            </button>
+            </Button>
           }
         />
       ) : jobs.length > 0 ? (

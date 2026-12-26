@@ -5,6 +5,7 @@ import { laneProgress, numeric } from "../lib/service";
 import { useI18n } from "../i18n";
 import type { ServiceStatus } from "../types/api";
 import { Tooltip } from "./Tooltip";
+import { Badge, Button } from "./ui";
 
 interface SourceLaneProps {
   status: ServiceStatus | null;
@@ -80,21 +81,33 @@ export function SourceLane({ status, onPause }: SourceLaneProps) {
           {theme ? t("Theme queue") : t("Source queue")}
         </span>
 
-        {onPause && status.mode === "source" && <button type="button" className="text-button" onClick={() => onPause(!status.source_paused)}>{status.source_paused ? t("Resume source") : t("Pause source")}</button>}
+        {onPause && status.mode === "source" && (
+          <Button variant="text" onClick={() => onPause(!status.source_paused)}>
+            {status.source_paused ? t("Resume source") : t("Pause source")}
+          </Button>
+        )}
         {preempted || waitingForIdle ? (
-          <span className="badge badge--neutral badge--mono flex-[1_1_120px] text-muted text-ellipsis gap-1.5 min-w-0 max-w-full min-h-0 py-[3px] px-[9px] overflow-hidden">
+          <Badge
+            tone="neutral"
+            mono
+            className="flex-[1_1_120px] text-muted text-ellipsis gap-1.5 min-w-0 max-w-full min-h-0 py-[3px] px-[9px] overflow-hidden"
+          >
             <Pause size={12} aria-hidden="true" />
             <span className="u-truncate">
               {preempted
                 ? t("Paused for a submitted job")
                 : t("Waiting for the current idle image")}
             </span>
-          </span>
+          </Badge>
         ) : item ? (
           <Tooltip label={item.title}>
-            <span className="badge badge--neutral badge--mono flex-[1_1_120px] text-muted text-ellipsis gap-1.5 min-w-0 max-w-full min-h-0 py-[3px] px-[9px] overflow-hidden">
+            <Badge
+              tone="neutral"
+              mono
+              className="flex-[1_1_120px] text-muted text-ellipsis gap-1.5 min-w-0 max-w-full min-h-0 py-[3px] px-[9px] overflow-hidden"
+            >
               <span className="u-truncate">{item.label}</span>
-            </span>
+            </Badge>
           </Tooltip>
         ) : null}
 
@@ -153,14 +166,18 @@ export function IdleLane({ status }: SourceLaneProps) {
           {t("Idle queue")}
         </span>
 
-        <span className="badge badge--neutral badge--mono flex-[1_1_120px] text-muted text-ellipsis gap-1.5 min-w-0 max-w-full min-h-0 py-[3px] px-[9px] overflow-hidden">
+        <Badge
+          tone="neutral"
+          mono
+          className="flex-[1_1_120px] text-muted text-ellipsis gap-1.5 min-w-0 max-w-full min-h-0 py-[3px] px-[9px] overflow-hidden"
+        >
           {waiting && <Pause size={12} aria-hidden="true" />}
           {running
             ? t("Generating idle image")
             : waiting
               ? t("Waiting for foreground work")
               : t("Ready when other queues are empty")}
-        </span>
+        </Badge>
 
         <span className="flex-[1_1_100%] inline-flex items-center flex-wrap gap-y-1 gap-x-3 min-w-0 text-muted text-xs [&>span]:whitespace-nowrap [&_strong]:text-ink [&_strong]:font-semibold [&_strong]:tabular-nums">
           <LaneCount value={generated} label={t("generated")} />

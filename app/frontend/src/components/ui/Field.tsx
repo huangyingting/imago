@@ -1,13 +1,15 @@
 import { CircleAlert } from "lucide-react";
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 
 import { HelpTip } from "./HelpTip";
 
 export interface FieldProps {
-  id: string;
-  label: string;
+  id?: string;
+  label?: string;
   error?: string;
   hint?: string;
+  /** Visible secondary helper copy rendered beneath the control. */
+  description?: ReactNode;
   /** Accessible label for the info icon button; defaults to `hint`. */
   hintAriaLabel?: string;
   optional?: boolean;
@@ -26,6 +28,7 @@ export function Field({
   label,
   error,
   hint,
+  description,
   hintAriaLabel,
   optional = false,
   optionalLabel = "Optional",
@@ -35,39 +38,46 @@ export function Field({
   children,
   className = "",
 }: FieldProps) {
+  const generatedId = useId();
+  const fieldId = id ?? generatedId;
+
   return (
     <div
       className={`field ${inline ? "field--inline" : ""} ${
         error ? "field--error" : ""
       } ${className}`.trim()}
     >
-      <div className="field__label-row">
-        <span className="field__label">
-          {groupLabel ? (
-            <span className="field__group-label" id={`${id}-label`}>
-              {label}
-            </span>
-          ) : (
-            <label htmlFor={id}>{label}</label>
-          )}
-          {hint && (
-            <HelpTip
-              label={hint}
-              ariaLabel={hintAriaLabel ?? hint}
-              placement="top"
-            />
-          )}
-        </span>
-        {action ?? (optional && !inline && <span>{optionalLabel}</span>)}
-      </div>
+      {(label || action) && (
+        <div className="field__label-row">
+          <span className="field__label">
+            {label &&
+              (groupLabel ? (
+                <span className="field__group-label" id={`${fieldId}-label`}>
+                  {label}
+                </span>
+              ) : (
+                <label htmlFor={fieldId}>{label}</label>
+              ))}
+            {hint && (
+              <HelpTip
+                label={hint}
+                ariaLabel={hintAriaLabel ?? hint}
+                placement="top"
+              />
+            )}
+          </span>
+          {action ?? (optional && !inline && <span>{optionalLabel}</span>)}
+        </div>
+      )}
       {children}
+      {description && <small className="field__hint">{description}</small>}
       {error ? (
-        <p className="field__error" id={`${id}-error`}>
+        <p className="field__error" id={`${fieldId}-error`}>
           <CircleAlert size={14} aria-hidden="true" />
           {error}
         </p>
       ) : hint ? (
-        <p className="sr-only" id={`${id}-hint`}>
+        <p className="sr-only" id={`${fieldId}-hint`}>
           {hint}
         </p>
       ) : null}

@@ -6,8 +6,7 @@ import {
 
 import { editResolutionSelectOptions } from "../../../components/EditResolutionOptions";
 import { Select } from "../../../components/Select";
-import { Tooltip } from "../../../components/Tooltip";
-import { Notice } from "../../../components/ui";
+import { Button, Field, IconButton, Notice, Switch } from "../../../components/ui";
 import { serviceLabel } from "../../../i18n";
 import { stepPolicy } from "../../../lib/generation/capabilities";
 import type { WorkflowSeedStrategy, WorkflowTemplate } from "../../../types/api";
@@ -67,14 +66,14 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
                   )}
             </p>
           </div>
-          <button
-            type="button"
-            className="button button--secondary button--small"
+          <Button
+            variant="secondary"
+            size="small"
+            icon={<ArrowLeft size={14} aria-hidden="true" />}
             onClick={() => setStep(2)}
           >
-            <ArrowLeft size={14} aria-hidden="true" />
             <span>{t("Edit inputs")}</span>
-          </button>
+          </Button>
         </div>
 
         {previewError && (
@@ -94,9 +93,8 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
                   })}
                 </span>
                 <div className="flex items-center gap-3">
-                  <button
-                    type="button"
-                    className="text-button"
+                  <Button
+                    variant="text"
                     onClick={() =>
                       setShots((prev) =>
                         prev.map((shot) => ({ ...shot, enabled: true })),
@@ -104,10 +102,9 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
                     }
                   >
                     {t("Select all")}
-                  </button>
-                  <button
-                    type="button"
-                    className="text-button"
+                  </Button>
+                  <Button
+                    variant="text"
                     onClick={() =>
                       setShots((prev) =>
                         prev.map((shot) => ({ ...shot, enabled: false })),
@@ -115,7 +112,7 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
                     }
                   >
                     {t("Clear all")}
-                  </button>
+                  </Button>
                 </div>
               </div>
             )}
@@ -165,24 +162,21 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
                         }
                       />
                       {promptModified && originalShot && (
-                        <Tooltip label={t("Reset prompt to default")} placement="top">
-                          <button
-                            type="button"
-                            className="icon-button"
-                            aria-label={t("Reset prompt to default")}
-                            onClick={() =>
-                              setShots((prev) =>
-                                prev.map((item, i) =>
-                                  i === idx
-                                    ? { ...item, prompt: originalShot.prompt }
-                                    : item,
-                                ),
-                              )
-                            }
-                          >
-                            <RotateCcw size={13} aria-hidden="true" />
-                          </button>
-                        </Tooltip>
+                        <IconButton
+                          label={t("Reset prompt to default")}
+                          tooltipPlacement="top"
+                          onClick={() =>
+                            setShots((prev) =>
+                              prev.map((item, i) =>
+                                i === idx
+                                  ? { ...item, prompt: originalShot.prompt }
+                                  : item,
+                              ),
+                            )
+                          }
+                        >
+                          <RotateCcw size={13} aria-hidden="true" />
+                        </IconButton>
                       )}
                       {dimsText && (
                         <span className="u-mono-meta workflow-shot-row__seed">
@@ -270,18 +264,18 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
       <aside className="surface-card workflow-review__rail gap-3 p-4 sticky top-[calc(var(--topbar-h)_+_16px)] max-desktop:static">
         <h3 className="m-0 text-lg text-ink">{t("Run settings")}</h3>
 
-        <label className="field gap-1 text-xs text-ink-soft">
-          <span>{t("Run name")}</span>
+        <Field id="wf-review-run-name" label={t("Run name")}>
           <input
+            id="wf-review-run-name"
             type="text"
             value={runName}
             onChange={(event) => setRunName(event.target.value)}
           />
-        </label>
+        </Field>
 
-        <div className="field gap-1 text-xs text-ink-soft">
-          <span>{t("Model")}</span>
+        <Field id="wf-review-model" label={t("Model")}>
           <Select
+            id="wf-review-model"
             compact
             ariaLabel={t("Model")}
             value={selectedModel}
@@ -291,16 +285,16 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
             }))}
             onChange={setSelectedModel}
           />
-        </div>
+        </Field>
 
         {activeRefMode &&
           ((activeRefMode.variants?.length ?? 0) > 0 ||
             activeRefMode.strength != null) && (
             <div className="grid grid-cols-2 max-desktop:grid-cols-1 gap-2.5">
               {(activeRefMode.variants?.length ?? 0) > 0 && (
-                <div className="field gap-1 text-xs text-ink-soft">
-                  <span>{t("Reference variant")}</span>
+                <Field id="wf-review-ref-variant" label={t("Reference variant")}>
                   <Select
+                    id="wf-review-ref-variant"
                     compact
                     ariaLabel={t("Reference variant")}
                     value={
@@ -314,12 +308,12 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
                     }))}
                     onChange={(next) => updateRun("referenceVariant", next)}
                   />
-                </div>
+                </Field>
               )}
               {activeRefMode.strength != null && (
-                <label className="field gap-1 text-xs text-ink-soft">
-                  <span>{t("Reference strength")}</span>
+                <Field id="wf-review-ref-strength" label={t("Reference strength")}>
                   <input
+                    id="wf-review-ref-strength"
                     type="number"
                     min={activeRefMode.strength[0]}
                     max={activeRefMode.strength[1]}
@@ -329,15 +323,15 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
                       updateRun("referenceStrength", event.target.value)
                     }
                   />
-                </label>
+                </Field>
               )}
             </div>
           )}
 
         {!activeRefMode?.alpha_output && (
-          <div className="field gap-1 text-xs text-ink-soft">
-            <span>{t("Output quality mode")}</span>
+          <Field id="wf-review-quality" label={t("Output quality mode")}>
             <Select
+              id="wf-review-quality"
               compact
               ariaLabel={t("Output quality mode")}
               value={run.draft ? "draft" : "final"}
@@ -356,15 +350,15 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
                 }
               }}
             />
-          </div>
+          </Field>
         )}
 
         {!activeRefMode?.alpha_output &&
           !run.draft &&
           enhancementPresets.length > 0 && (
-            <div className="field gap-1 text-xs text-ink-soft">
-              <span>{t("Refinish pipeline")}</span>
+            <Field id="wf-review-refinish" label={t("Refinish pipeline")}>
               <Select
+                id="wf-review-refinish"
                 compact
                 ariaLabel={t("Refinish pipeline")}
                 value={run.enhancementPreset}
@@ -377,13 +371,13 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
                 ]}
                 onChange={(next) => updateRun("enhancementPreset", next)}
               />
-            </div>
+            </Field>
           )}
 
         {activeRefMode?.source_canvas && (
-          <div className="field gap-1 text-xs text-ink-soft">
-            <span>{t("Edit working resolution")}</span>
+          <Field id="wf-review-edit-res" label={t("Edit working resolution")}>
             <Select
+              id="wf-review-edit-res"
               compact
               ariaLabel={t("Edit working resolution")}
               value={run.referenceResolution}
@@ -395,26 +389,23 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
               ]}
               onChange={(next) => updateRun("referenceResolution", next)}
             />
-          </div>
+          </Field>
         )}
 
         {activeRefMode?.source_canvas && (
-          <label className="inline-flex items-center gap-2 text-sm text-ink cursor-pointer">
-            <input
-              type="checkbox"
-              checked={run.useSourceSize}
-              onChange={(event) => updateRun("useSourceSize", event.target.checked)}
-            />
-            <span>{t("Match source photo size")}</span>
-          </label>
+          <Switch
+            checked={run.useSourceSize}
+            onChange={(checked) => updateRun("useSourceSize", checked)}
+            label={t("Match source photo size")}
+          />
         )}
 
         {(!activeRefMode?.source_canvas || !run.useSourceSize) && (
           <div className="flex flex-col gap-2">
             {sizes.length > 0 && (
-              <div className="field gap-1 text-xs text-ink-soft">
-                <span>{t("Canvas preset")}</span>
+              <Field id="wf-review-canvas-preset" label={t("Canvas preset")}>
                 <Select
+                  id="wf-review-canvas-preset"
                   compact
                   ariaLabel={t("Canvas preset")}
                   value=""
@@ -433,12 +424,12 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
                     }
                   }}
                 />
-              </div>
+              </Field>
             )}
             <div className="grid grid-cols-2 max-desktop:grid-cols-1 gap-2.5">
-              <label className="field gap-1 text-xs text-ink-soft">
-                <span>{t("Width")}</span>
+              <Field id="wf-review-width" label={t("Width")}>
                 <input
+                  id="wf-review-width"
                   type="number"
                   min={outputSide?.min}
                   max={outputSide?.max}
@@ -446,10 +437,10 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
                   value={run.width}
                   onChange={(event) => updateRun("width", event.target.value)}
                 />
-              </label>
-              <label className="field gap-1 text-xs text-ink-soft">
-                <span>{t("Height")}</span>
+              </Field>
+              <Field id="wf-review-height" label={t("Height")}>
                 <input
+                  id="wf-review-height"
                   type="number"
                   min={outputSide?.min}
                   max={outputSide?.max}
@@ -457,15 +448,15 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
                   value={run.height}
                   onChange={(event) => updateRun("height", event.target.value)}
                 />
-              </label>
+              </Field>
             </div>
           </div>
         )}
 
         <div className="grid grid-cols-2 max-desktop:grid-cols-1 gap-2.5">
-          <div className="field gap-1 text-xs text-ink-soft">
-            <span>{t("Seed strategy")}</span>
+          <Field id="wf-review-seed-strategy" label={t("Seed strategy")}>
             <Select
+              id="wf-review-seed-strategy"
               compact
               ariaLabel={t("Seed strategy")}
               value={run.seedStrategy}
@@ -478,22 +469,22 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
                 updateRun("seedStrategy", next as WorkflowSeedStrategy)
               }
             />
-          </div>
-          <label className="field gap-1 text-xs text-ink-soft">
-            <span>{t("Base seed")}</span>
+          </Field>
+          <Field id="wf-review-base-seed" label={t("Base seed")}>
             <input
+              id="wf-review-base-seed"
               type="number"
               min={0}
               value={run.baseSeed}
               placeholder={t("Auto")}
               onChange={(event) => updateRun("baseSeed", event.target.value)}
             />
-          </label>
+          </Field>
         </div>
 
-        <label className="field gap-1 text-xs text-ink-soft">
-          <span>{t("Sampling steps")}</span>
+        <Field id="wf-review-steps" label={t("Sampling steps")}>
           <input
+            id="wf-review-steps"
             type="number"
             min={steps.minimum}
             max={steps.maximum ?? undefined}
@@ -502,51 +493,39 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
             placeholder={t("Model default")}
             onChange={(event) => updateRun("steps", event.target.value)}
           />
-        </label>
+        </Field>
 
         {(selectedBackend?.backend_params ?? []).length > 0 && (
           <div className="flex flex-col gap-2 pt-2 border-t border-t-line">
             {(selectedBackend?.backend_params ?? []).map((paramId) => (
-              <label key={paramId} className="inline-flex items-center gap-2 text-sm text-ink cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={Boolean(run.toggles[paramId])}
-                  onChange={(event) =>
-                    updateRun("toggles", {
-                      ...run.toggles,
-                      [paramId]: event.target.checked,
-                    })
-                  }
-                />
-                <span>
-                  {serviceLabel(toggleLabels[paramId] ?? paramId, locale, t)}
-                </span>
-              </label>
+              <Switch
+                key={paramId}
+                checked={Boolean(run.toggles[paramId])}
+                onChange={(checked) =>
+                  updateRun("toggles", {
+                    ...run.toggles,
+                    [paramId]: checked,
+                  })
+                }
+                label={serviceLabel(toggleLabels[paramId] ?? paramId, locale, t)}
+              />
             ))}
           </div>
         )}
 
         <div className="flex flex-col gap-2 pt-2 border-t border-t-line">
           {!run.draft && !activeRefMode?.alpha_output && (
-            <label className="inline-flex items-center gap-2 text-sm text-ink cursor-pointer">
-              <input
-                type="checkbox"
-                checked={run.seedvr2}
-                onChange={(event) => updateRun("seedvr2", event.target.checked)}
-              />
-              <span>{t("SeedVR2 4K upscale")}</span>
-            </label>
-          )}
-          <label className="inline-flex items-center gap-2 text-sm text-ink cursor-pointer">
-            <input
-              type="checkbox"
-              checked={run.tonalBalance}
-              onChange={(event) =>
-                updateRun("tonalBalance", event.target.checked)
-              }
+            <Switch
+              checked={run.seedvr2}
+              onChange={(checked) => updateRun("seedvr2", checked)}
+              label={t("SeedVR2 4K upscale")}
             />
-            <span>{t("Tonal balance")}</span>
-          </label>
+          )}
+          <Switch
+            checked={run.tonalBalance}
+            onChange={(checked) => updateRun("tonalBalance", checked)}
+            label={t("Tonal balance")}
+          />
         </div>
 
         {submitError && (
@@ -555,9 +534,9 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
           </Notice>
         )}
 
-        <button
-          type="button"
-          className="button button--primary w-full mt-1 justify-center"
+        <Button
+          variant="primary"
+          className="w-full mt-1 justify-center"
           disabled={
             submitting ||
             previewLoading ||
@@ -565,9 +544,9 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
             !selectedModel ||
             (preview?.item_count ?? estimatedItems) === 0
           }
+          icon={<Play size={15} aria-hidden="true" />}
           onClick={handleLaunch}
         >
-          <Play size={15} aria-hidden="true" />
           <span>
             {submitting
               ? t("Launching…")
@@ -575,7 +554,7 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
                   count: preview?.item_count ?? estimatedItems,
                 })}
           </span>
-        </button>
+        </Button>
       </aside>
     </section>
   );

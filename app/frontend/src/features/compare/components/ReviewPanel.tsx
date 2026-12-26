@@ -1,5 +1,6 @@
-import { EyeOff, LoaderCircle, Save } from "lucide-react";
+import { EyeOff, Save } from "lucide-react";
 import { Select } from "../../../components/Select";
+import { Button } from "../../../components/ui";
 import { useI18n } from "../../../i18n";
 import type {
   ComparisonCase,
@@ -333,20 +334,17 @@ export function ReviewPanel({
             />
           </label>
           {error && <p className="field__error m-0" role="alert">{error}</p>}
-          <button
-            type="button"
-            className="button button--primary button--small comparison-review__save"
-            disabled={!dirty || saving}
-            aria-busy={saving}
+          <Button
+            variant="primary"
+            size="small"
+            className="comparison-review__save"
+            disabled={!dirty}
+            busy={saving}
+            icon={<Save size={15} aria-hidden="true" />}
             onClick={onSave}
           >
-            {saving ? (
-              <LoaderCircle className="spin" size={15} aria-hidden="true" />
-            ) : (
-              <Save size={15} aria-hidden="true" />
-            )}
             {t("Save review")}
-          </button>
+          </Button>
         </div>
       </div>
     </section>

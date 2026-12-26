@@ -25,7 +25,7 @@ import type { ViewId } from "../types/api";
 import { AccessTokensModal } from "./AccessTokensModal";
 import { KeyboardShortcutsModal } from "./KeyboardShortcutsModal";
 import { Tooltip } from "./Tooltip";
-import { IconButton } from "./ui";
+import { Button, IconButton } from "./ui";
 
 /** Notifications drop into the free stretch of the top bar between the view
  * title and the service status. The stretch moves with the title, the
@@ -194,14 +194,15 @@ function MobileLanguageButton() {
 
   return (
     <Tooltip label={t("Switch language")} placement="bottom">
-      <button
-        type="button"
-        className="button button--secondary button--compact hidden min-w-[38px] px-[9px] text-2xs flex-none max-tablet:inline-flex"
+      <Button
+        variant="secondary"
+        size="compact"
+        className="hidden min-w-[38px] px-[9px] text-2xs flex-none max-tablet:inline-flex"
         onClick={() => setLocale(nextLocale)}
         aria-label={t("Switch language")}
       >
         {locale === "zh-CN" ? "EN" : "中文"}
-      </button>
+      </Button>
     </Tooltip>
   );
 }

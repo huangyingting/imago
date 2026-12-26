@@ -11,7 +11,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { ImageDetailDrawer } from "../../../components/LazyImageDetailDrawer";
 import { Tooltip } from "../../../components/Tooltip";
-import { EmptyState } from "../../../components/ui";
+import { Badge, Chip, EmptyState } from "../../../components/ui";
 import type { NotificationInput } from "../../../hooks/useNotifications";
 import { useI18n } from "../../../i18n";
 import { api, errorMessage } from "../../../lib/api";
@@ -233,47 +233,50 @@ export const CreationFeed = memo(function CreationFeed({
     <section className="creation-feed" aria-label={t("Recent creations")}>
       <div className="creation-feed__bar flex items-center justify-between gap-2">
         <div className="inline-flex items-center gap-[3px] p-0.5 bg-surface border border-line rounded-full" role="group" aria-label={t("Recent creations")}>
-          <button
-            type="button"
-            className={`chip chip--sm creation-feed__pill ${!savedOnly ? "is-active" : ""}`.trim()}
+          <Chip
+            size="sm"
+            active={!savedOnly}
+            className="creation-feed__pill"
             aria-pressed={!savedOnly}
             onClick={() => setSavedOnly(false)}
           >
             {t("Recent")}
-          </button>
-          <button
-            type="button"
-            className={`chip chip--sm creation-feed__pill ${savedOnly ? "is-active" : ""}`.trim()}
+          </Chip>
+          <Chip
+            size="sm"
+            active={savedOnly}
+            className="creation-feed__pill"
             aria-pressed={savedOnly}
+            icon={<Heart size={12} aria-hidden="true" />}
             onClick={() => setSavedOnly(true)}
           >
-            <Heart size={12} aria-hidden="true" />
             {t("Saved")}
-          </button>
+          </Chip>
         </div>
 
         <div className="inline-flex items-center gap-1.5">
           {activeJobs.length > 0 && (
-            <button
-              type="button"
-              className="chip chip--sm creation-feed__active-chip font-semibold"
+            <Chip
+              size="sm"
+              className="creation-feed__active-chip font-semibold"
+              icon={<LoaderCircle size={12} className="spin" aria-hidden="true" />}
               onClick={onOpenQueue}
             >
-              <LoaderCircle size={12} className="spin" aria-hidden="true" />
               <span>
                 {t("{count} active jobs", { count: activeJobs.length })}
               </span>
-            </button>
+            </Chip>
           )}
           {onOpenGallery && (
-            <button
-              type="button"
-              className="chip chip--sm chip--ghost creation-feed__gallery-link"
+            <Chip
+              size="sm"
+              variant="ghost"
+              className="creation-feed__gallery-link"
               onClick={() => onOpenGallery()}
             >
               <span>{t("Open gallery")}</span>
               <ArrowUpRight size={13} aria-hidden="true" />
-            </button>
+            </Chip>
           )}
         </div>
       </div>
@@ -318,14 +321,14 @@ export const CreationFeed = memo(function CreationFeed({
                   className="size-full relative z-1 flex flex-col justify-between pt-2 px-[9px] pb-2.5 bg-transparent border-0 text-ink text-left cursor-pointer"
                   onClick={onOpenQueue}
                 >
-                  <div className="badge badge--accent w-fit border border-accent-line backdrop-blur-[10px]">
+                  <Badge tone="accent" className="w-fit border border-accent-line backdrop-blur-[10px]">
                     {running ? (
                       <LoaderCircle size={12} className="spin" aria-hidden="true" />
                     ) : (
                       <Clock3 size={12} aria-hidden="true" />
                     )}
                     <span>{running ? t("Generating") : t("Queued")}</span>
-                  </div>
+                  </Badge>
                   <div className="grid gap-[3px] mt-auto">
                     <p className="line-clamp-2 overflow-hidden text-2xs font-medium leading-[1.3] text-ink">
                       {job.request.prompt?.trim() || t("Generating")}

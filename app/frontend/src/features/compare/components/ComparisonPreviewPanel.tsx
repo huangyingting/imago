@@ -1,6 +1,6 @@
 import type { Locale, Translate } from "../../../i18n";
 import { CircleAlert, LoaderCircle } from "lucide-react";
-import { Notice } from "../../../components/ui";
+import { KeyValueGrid, Notice } from "../../../components/ui";
 import type { ComparisonLoraTarget, ComparisonOptions, ComparisonPlan } from "../../../types/api";
 import { type ComparisonLoraDraft, checkLabel, comparisonWarningMessage, configurationBadge, coverageAxisLabel, differenceVariableLabel, formatStrength, localizedPurpose, promptLabel, protocolLabel, targetLabel, visibleComparisonWarnings } from "../domain";
 import type { ComparisonPlanner } from "../hooks/useComparisonPlanner";
@@ -151,72 +151,82 @@ export function ComparisonPreviewPanel({
               ))}
               <details className="comparison-profile__details mt-1 pt-[5px] border-t border-t-line">
                 <summary className="flex items-center font-semibold text-ink-soft cursor-pointer list-none gap-1.5 text-2xs">{t("Plan details")}</summary>
-                <dl className="grid gap-[5px] mt-[7px] mx-0 mb-0">
-                  <div className="grid grid-cols-[64px_minmax(0,1fr)] gap-[7px]">
-                    <dt className="text-muted text-2xs font-semibold">{t("Profile")}</dt>
-                    <dd className="grid gap-0.5 min-w-0 m-0 text-ink-soft font-mono text-2xs wrap-anywhere">
-                      {protocolLabel(preview.protocol, protocols, locale, t)}
-                    </dd>
-                  </div>
-                  {(
-                    preview.configurations?.some(
+                <KeyValueGrid
+                  className="mt-[7px] mx-0 mb-0"
+                  items={[
+                    {
+                      key: "profile",
+                      label: t("Profile"),
+                      value: protocolLabel(preview.protocol, protocols, locale, t),
+                      mono: true,
+                    },
+                    ...(preview.configurations?.some(
                       (configuration) => configuration.loras.length > 0,
-                    )
-                    || preview.target_loras.length > 0
-                  ) && (
-                    <div className="grid grid-cols-[64px_minmax(0,1fr)] gap-[7px]">
-                      <dt className="text-muted text-2xs font-semibold">{t("Strengths")}</dt>
-                      <dd className="grid gap-0.5 min-w-0 m-0 text-ink-soft font-mono text-2xs wrap-anywhere">
-                        {(preview.configurations?.length
-                          ? preview.configurations.flatMap(
-                              (configuration, configurationIndex) =>
-                                configuration.loras.map((target) => ({
-                                  configurationIndex,
-                                  target,
-                                })),
-                            )
-                          : preview.target_loras.map((target) => ({
-                              configurationIndex: 1,
-                              target,
-                            }))
-                        ).map(({ configurationIndex, target }) => (
-                          <span
-                            key={`${configurationIndex}:${target.id}`}
-                          >
-                            {configurationBadge(configurationIndex)}
-                            {" · "}
-                            {targetLabel(target, locale)}{" "}
-                            {(target.strengths ?? [])
-                              .map((strength) =>
-                                formatStrength(strength, locale)
-                              )
-                              .join(" / ")}
-                          </span>
-                        ))}
-                      </dd>
-                    </div>
-                  )}
-                  <div className="grid grid-cols-[64px_minmax(0,1fr)] gap-[7px]">
-                    <dt className="text-muted text-2xs font-semibold">{t("Sampling")}</dt>
-                    <dd className="grid gap-0.5 min-w-0 m-0 text-ink-soft font-mono text-2xs wrap-anywhere">
-                      {preview.sampling_profile === "canonical"
-                        ? t("Canonical profile")
-                        : t("Sampling robustness")}{" "}
-                      · {preview.steps}{" "}
-                      {t("steps")} · {preview.width} × {preview.height}
-                    </dd>
-                  </div>
-                  <div className="grid grid-cols-[64px_minmax(0,1fr)] gap-[7px]">
-                    <dt className="text-muted text-2xs font-semibold">{t("Fixed variables")}</dt>
-                    <dd className="grid gap-0.5 min-w-0 m-0 text-ink-soft font-mono text-2xs wrap-anywhere">
-                      {t(
+                    ) || preview.target_loras.length > 0
+                      ? [
+                          {
+                            key: "strengths",
+                            label: t("Strengths"),
+                            mono: true,
+                            value: (
+                              <span className="grid gap-0.5">
+                                {(preview.configurations?.length
+                                  ? preview.configurations.flatMap(
+                                      (configuration, configurationIndex) =>
+                                        configuration.loras.map((target) => ({
+                                          configurationIndex,
+                                          target,
+                                        })),
+                                    )
+                                  : preview.target_loras.map((target) => ({
+                                      configurationIndex: 1,
+                                      target,
+                                    }))
+                                ).map(({ configurationIndex, target }) => (
+                                  <span
+                                    key={`${configurationIndex}:${target.id}`}
+                                  >
+                                    {configurationBadge(configurationIndex)}
+                                    {" · "}
+                                    {targetLabel(target, locale)}{" "}
+                                    {(target.strengths ?? [])
+                                      .map((strength) =>
+                                        formatStrength(strength, locale)
+                                      )
+                                      .join(" / ")}
+                                  </span>
+                                ))}
+                              </span>
+                            ),
+                          },
+                        ]
+                      : []),
+                    {
+                      key: "sampling",
+                      label: t("Sampling"),
+                      mono: true,
+                      value: (
+                        <>
+                          {preview.sampling_profile === "canonical"
+                            ? t("Canonical profile")
+                            : t("Sampling robustness")}{" "}
+                          · {preview.steps} {t("steps")} · {preview.width} ×{" "}
+                          {preview.height}
+                        </>
+                      ),
+                    },
+                    {
+                      key: "fixed",
+                      label: t("Fixed variables"),
+                      mono: true,
+                      value: t(
                         kind === "sweep"
                           ? "Prompt, seed, model, fixed LoRAs, size, steps, and sampling stay matched across strengths."
                           : "Prompt, seed, size, steps, and sampling stay matched within every configuration group.",
-                      )}
-                    </dd>
-                  </div>
-                </dl>
+                      ),
+                    },
+                  ]}
+                />
                 <div className="comparison-profile__axes flex gap-1 mt-[7px] flex-wrap">
                   {Object.entries(preview.coverage?.axes ?? {}).map(
                     ([axis, values]) => (

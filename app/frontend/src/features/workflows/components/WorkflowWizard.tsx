@@ -1,6 +1,8 @@
 import { ArrowLeft, Check } from "lucide-react";
 import { useEffect } from "react";
 
+import { Button, Chip } from "../../../components/ui";
+
 import type {
   ComposerLimits,
   ComposerOptions,
@@ -95,14 +97,14 @@ export function WorkflowWizard(props: WorkflowWizardProps) {
       {step > 1 && selectedTemplate && (
         <div className="surface-row surface-row--between surface-row--wrap workflow-subbar gap-2.5 pb-2.5 border-b border-b-line">
           <div className="workflow-subbar__crumb inline-flex items-center gap-1.5 min-w-0 flex-wrap">
-            <button
-              type="button"
-              className="button button--secondary button--small"
+            <Button
+              variant="secondary"
+              size="small"
+              icon={<ArrowLeft size={14} aria-hidden="true" />}
               onClick={() => setStep(1)}
             >
-              <ArrowLeft size={14} aria-hidden="true" />
               <span>{t("Templates wizard")}</span>
-            </button>
+            </Button>
             <span className="text-muted text-xs" aria-hidden="true">/</span>
             <strong className="u-truncate text-base font-semibold text-ink">
               {templateTitle(selectedTemplate, locale)}
@@ -122,10 +124,10 @@ export function WorkflowWizard(props: WorkflowWizardProps) {
                   selectedTemplate !== null &&
                   validationIssues.length === 0);
               return (
-                <button
+                <Chip
                   key={item.id}
-                  type="button"
-                  className={`chip chip--surface gap-1.5 py-[5px] px-2.5 disabled:opacity-55 disabled:cursor-not-allowed ${active ? "is-active" : ""} ${completed ? "text-ink" : "text-muted"}`}
+                  variant="surface"
+                  className={`gap-1.5 py-[5px] px-2.5 disabled:opacity-55 disabled:cursor-not-allowed ${active ? "is-active" : ""} ${completed ? "text-ink" : "text-muted"}`.trim()}
                   disabled={!clickable}
                   aria-current={active ? "step" : undefined}
                   onClick={() => clickable && setStep(item.id)}
@@ -134,7 +136,7 @@ export function WorkflowWizard(props: WorkflowWizardProps) {
                     {completed ? <Check size={12} aria-hidden="true" /> : item.id}
                   </span>
                   <span>{item.label}</span>
-                </button>
+                </Chip>
               );
             })}
           </nav>

@@ -1,7 +1,6 @@
 import {
   Download,
   Ellipsis,
-  LoaderCircle,
   PanelRightClose,
   PanelRightOpen,
   Pencil,
@@ -16,7 +15,7 @@ import type {
   ComparisonOptions,
   ComparisonRun,
 } from "../../../types/api";
-import { IconButton } from "../../../ui";
+import { IconButton, MenuItem, PopoverMenu } from "../../../ui";
 import { protocolLabel, stateLabel } from "../domain";
 import { ReviewSummaryLine } from "./ReviewSummaryLine";
 
@@ -146,72 +145,52 @@ export function ComparisonToolbar({
               <Ellipsis size={17} aria-hidden="true" />
             </IconButton>
             {runMenuOpen && (
-              <div
-                className="popover-menu top-[calc(100%_+_6px)] right-0 absolute min-w-[190px] max-w-[min(240px,_calc(100vw_-_16px))]"
+              <PopoverMenu
                 id="comparison-run-menu"
-                role="menu"
+                className="top-[calc(100%_+_6px)] right-0 absolute min-w-[190px] max-w-[min(240px,_calc(100vw_-_16px))]"
               >
                 {(["json", "markdown"] as ComparisonExportFormat[]).map(
                   (format) => (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className="popover-menu__item"
-                      disabled={exporting !== null}
-                      aria-busy={exporting === format}
-                      onClick={() => onDownloadExport(format)}
+                    <MenuItem
                       key={format}
+                      disabled={exporting !== null}
+                      busy={exporting === format}
+                      icon={<Download size={15} aria-hidden="true" />}
+                      onClick={() => onDownloadExport(format)}
                     >
-                      {exporting === format ? (
-                        <LoaderCircle
-                          className="spin"
-                          size={15}
-                          aria-hidden="true"
-                        />
-                      ) : (
-                        <Download size={15} aria-hidden="true" />
-                      )}
                       {format === "json"
                         ? t("Download JSON")
                         : t("Download Markdown")}
-                    </button>
+                    </MenuItem>
                   ),
                 )}
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="popover-menu__item"
+                <MenuItem
+                  icon={<Pencil size={15} aria-hidden="true" />}
                   onClick={onOpenRenameRun}
                 >
-                  <Pencil size={15} aria-hidden="true" />
                   {t("Rename comparison")}
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="popover-menu__item"
+                </MenuItem>
+                <MenuItem
+                  icon={<RotateCcw size={15} aria-hidden="true" />}
                   onClick={onUseRunSettings}
                 >
-                  <RotateCcw size={15} aria-hidden="true" />
                   {t("Use settings for new comparison")}
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="popover-menu__item popover-menu__item--danger"
+                </MenuItem>
+                <MenuItem
+                  danger
+                  icon={<Trash2 size={15} aria-hidden="true" />}
                   disabled={
                     displayedRun.progress.state === "queued" ||
                     displayedRun.progress.state === "running"
                   }
                   onClick={onOpenDeleteRun}
                 >
-                  <Trash2 size={15} aria-hidden="true" />
                   {displayedRun.progress.state === "queued" ||
                   displayedRun.progress.state === "running"
                     ? t("Delete after completion")
                     : t("Delete comparison")}
-                </button>
-              </div>
+                </MenuItem>
+              </PopoverMenu>
             )}
           </div>
         )}

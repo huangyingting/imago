@@ -1,6 +1,6 @@
 import { FileJson2, Images, Plus } from "lucide-react";
 
-import { Button, EmptyState, SearchInput } from "../../../components/ui";
+import { Button, Chip, EmptyState, SearchInput } from "../../../components/ui";
 import { serviceLabel } from "../../../i18n";
 import type { WorkflowWizardState } from "./useWorkflowWizard";
 
@@ -48,16 +48,15 @@ export function TemplateStep({ wizard }: { wizard: WorkflowWizardState }) {
               label: serviceLabel(cat.label, locale, t),
             })),
           ].map((cat) => (
-            <button
+            <Chip
               key={cat.id}
-              type="button"
               role="tab"
               aria-selected={categoryFilter === cat.id}
-              className={`chip ${categoryFilter === cat.id ? "chip--active" : ""}`.trim()}
+              active={categoryFilter === cat.id}
               onClick={() => setCategoryFilter(cat.id)}
             >
               {cat.label}
-            </button>
+            </Chip>
           ))}
         </div>
         <div className="surface-row surface-row--wrap surface-row--tight max-w-full max-tablet:w-full max-tablet:flex-wrap">

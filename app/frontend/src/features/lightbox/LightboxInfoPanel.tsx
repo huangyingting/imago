@@ -1,5 +1,4 @@
 import {
-  ChevronRight,
   Copy,
   FileJson2,
   ImageIcon,
@@ -12,7 +11,7 @@ import {
 import type { PointerEvent as ReactPointerEvent } from "react";
 
 import { Tooltip } from "../../components/Tooltip";
-import { Badge } from "../../components/ui";
+import { Badge, Button, Disclosure, IconButton, KeyValueGrid } from "../../components/ui";
 import { useI18n } from "../../i18n";
 import { fileName, formatBytes, formatDate } from "../../lib/format";
 import type { GenerationRemix } from "../../lib/generation";
@@ -112,50 +111,30 @@ export function LightboxInfoPanel({
             <Info className="flex-none text-muted" size={15} aria-hidden="true" />
             <span>{t("Details")}</span>
           </div>
-          <Tooltip label={t("Hide details")} placement="bottom">
-            <button
-              type="button"
-              className="icon-button icon-button--quiet image-detail__drawer-close flex-none"
-              onClick={onCloseInfo}
-              aria-label={t("Hide details")}
-            >
-              <X size={16} aria-hidden="true" />
-            </button>
-          </Tooltip>
+          <IconButton
+            variant="quiet"
+            label={t("Hide details")}
+            tooltipPlacement="bottom"
+            className="image-detail__drawer-close flex-none"
+            onClick={onCloseInfo}
+          >
+            <X size={16} aria-hidden="true" />
+          </IconButton>
         </header>
 
         <div className="image-detail__scroll">
-          <section
+          <Disclosure
+            as="section"
             key={`information-${imageRevision}`}
-            className={`image-detail__section image-information ${
-              openSections.has("information") ? "is-open" : ""
-            }`.trim()}
+            id="image-detail-information-content"
+            title={t("Image information")}
+            icon={<ImageIcon size={15} aria-hidden="true" />}
+            open={openSections.has("information")}
+            onToggle={(next) => onSetSectionOpen("information", next)}
+            className="image-detail__section image-information"
+            toggleClassName="image-detail__section-head min-h-9 py-[7px] px-[9px] text-ink-soft font-mono text-2xs font-semibold tracking-[0.08em] uppercase"
+            contentClassName="image-detail__section-content scroll-thin image-information__content"
           >
-            <button
-              type="button"
-              className="image-detail__section-head grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 w-full min-h-9 py-[7px] px-[9px] bg-transparent border-0 text-ink-soft font-mono text-2xs font-semibold tracking-[0.08em] text-left uppercase cursor-pointer"
-              aria-expanded={openSections.has("information")}
-              aria-controls="image-detail-information-content"
-              onClick={() =>
-                onSetSectionOpen(
-                  "information",
-                  !openSections.has("information"),
-                )
-              }
-            >
-              <ImageIcon size={15} aria-hidden="true" />
-              <span>{t("Image information")}</span>
-              <ChevronRight
-                size={15}
-                className="image-detail__section-chevron"
-                aria-hidden="true"
-              />
-            </button>
-            <div
-              id="image-detail-information-content"
-              className="image-detail__section-content scroll-thin image-information__content"
-              hidden={!openSections.has("information")}
-            >
               <div className="image-information__identity grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 min-w-0">
                 <div className="surface-row image-detail__headline col-[1/3]">
                   <h3 className="min-w-0 flex-1 font-mono text-xs font-semibold leading-[1.3]">
@@ -211,33 +190,22 @@ export function LightboxInfoPanel({
                 </div>
               </div>
 
-              <dl
+              <KeyValueGrid
+                columns="two"
                 className="image-information__facts"
-                aria-label={t("Image information")}
-              >
-                <div className="image-information__fact min-w-0 py-[9px] px-2.5 bg-surface-2">
-                  <dt className="text-muted font-mono text-2xs font-semibold tracking-[0.1em] uppercase">{t("Dimensions")}</dt>
-                  <dd className="mt-1 mx-0 mb-0 text-ink font-mono text-2xs leading-[1.4] wrap-anywhere">{image.width} × {image.height}</dd>
-                </div>
-                <div className="image-information__fact min-w-0 py-[9px] px-2.5 bg-surface-2">
-                  <dt className="text-muted font-mono text-2xs font-semibold tracking-[0.1em] uppercase">{t("Format")}</dt>
-                  <dd className="mt-1 mx-0 mb-0 text-ink font-mono text-2xs leading-[1.4] wrap-anywhere">{image.format.toUpperCase()}</dd>
-                </div>
-                <div className="image-information__fact min-w-0 py-[9px] px-2.5 bg-surface-2">
-                  <dt className="text-muted font-mono text-2xs font-semibold tracking-[0.1em] uppercase">{t("File size")}</dt>
-                  <dd className="mt-1 mx-0 mb-0 text-ink font-mono text-2xs leading-[1.4] wrap-anywhere">{formatBytes(image.size)}</dd>
-                </div>
-                <div className="image-information__fact min-w-0 py-[9px] px-2.5 bg-surface-2">
-                  <dt className="text-muted font-mono text-2xs font-semibold tracking-[0.1em] uppercase">{t("Modified time")}</dt>
-                  <dd className="mt-1 mx-0 mb-0 text-ink font-mono text-2xs leading-[1.4] wrap-anywhere">{formatDate(image.modified_at, {}, locale)}</dd>
-                </div>
-                {summary.renderedSize && (
-                  <div className="image-information__fact min-w-0 py-[9px] px-2.5 bg-surface-2 col-span-full">
-                    <dt className="text-muted font-mono text-2xs font-semibold tracking-[0.1em] uppercase">{t("Rendered at")}</dt>
-                    <dd className="mt-1 mx-0 mb-0 text-ink font-mono text-2xs leading-[1.4] wrap-anywhere">{summary.renderedSize}</dd>
-                  </div>
-                )}
-              </dl>
+                ariaLabel={t("Image information")}
+                itemClassName="image-information__fact py-[9px] px-2.5"
+                valueClassName="mt-1 font-mono text-2xs leading-[1.4] whitespace-normal wrap-anywhere"
+                items={[
+                  { label: t("Dimensions"), value: `${image.width} × ${image.height}` },
+                  { label: t("Format"), value: image.format.toUpperCase() },
+                  { label: t("File size"), value: formatBytes(image.size) },
+                  { label: t("Modified time"), value: formatDate(image.modified_at, {}, locale) },
+                  summary.renderedSize
+                    ? { label: t("Rendered at"), value: summary.renderedSize, wide: true }
+                    : null,
+                ]}
+              />
 
               <section
                 className={`image-information__group grid gap-[7px] ${
@@ -255,69 +223,50 @@ export function LightboxInfoPanel({
                 ) : metadataError ? (
                   <p className="surface-card surface-card--compact surface-card--flat image-information__status text-hot p-2.5 text-xs">{metadataError}</p>
                 ) : (
-                  <dl className="image-information__facts image-information__facts--generation">
-                    {summary.rows
+                  <KeyValueGrid
+                    columns="two"
+                    className="image-information__facts image-information__facts--generation"
+                    itemClassName="image-information__fact py-[9px] px-2.5"
+                    valueClassName="mt-1 font-mono text-2xs leading-[1.4] whitespace-normal wrap-anywhere"
+                    items={summary.rows
                       .filter((row) => row.value !== "—")
-                      .map((row) => (
-                        <div
-                          key={row.label}
-                          className={`image-information__fact min-w-0 py-[9px] px-2.5 bg-surface-2 ${
-                            row.wide ? "col-span-full" : ""
-                          }`.trim()}
-                        >
-                          <dt className="text-muted font-mono text-2xs font-semibold tracking-[0.1em] uppercase">{row.label}</dt>
-                          <dd className="mt-1 mx-0 mb-0 text-ink font-mono text-2xs leading-[1.4] wrap-anywhere">{row.value}</dd>
-                        </div>
-                      ))}
-                  </dl>
+                      .map((row) => ({
+                        key: row.label,
+                        label: row.label,
+                        value: row.value,
+                        wide: row.wide,
+                      }))}
+                  />
                 )}
               </section>
-            </div>
-          </section>
+          </Disclosure>
 
-          <section
+          <Disclosure
+            as="section"
             key={`prompt-${imageRevision}`}
-            className={`image-detail__section prompt-panel ${
-              openSections.has("prompt") ? "is-open" : ""
-            }`.trim()}
-            aria-label={t("Prompt")}
+            id="image-detail-prompt-content"
+            ariaLabel={t("Prompt")}
+            title={t("Prompt")}
+            icon={<MessageSquareText size={15} aria-hidden="true" />}
+            open={openSections.has("prompt")}
+            onToggle={(next) => onSetSectionOpen("prompt", next)}
+            className="image-detail__section prompt-panel"
+            headerClassName="prompt-panel__bar"
+            toggleClassName="prompt-panel__head min-h-9 py-[7px] px-[9px] text-ink-soft font-mono text-2xs font-semibold tracking-[0.08em] uppercase"
+            contentClassName="image-detail__section-content scroll-thin prompt-panel__content grid p-2.5 max-tablet:p-[9px] content-start gap-2 border-t border-t-line"
+            action={
+              promptCopyValue ? (
+                <IconButton
+                  size="sm"
+                  label={t("Copy")}
+                  tooltipPlacement="left"
+                  onClick={() => onCopyText(promptCopyValue, t("Prompt"))}
+                >
+                  <Copy size={15} aria-hidden="true" />
+                </IconButton>
+              ) : undefined
+            }
           >
-            <div className="prompt-panel__bar">
-              <button
-                type="button"
-                className="prompt-panel__head grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 w-full min-h-9 py-[7px] px-[9px] bg-transparent border-0 text-ink-soft font-mono text-2xs font-semibold tracking-[0.08em] text-left uppercase cursor-pointer"
-                aria-expanded={openSections.has("prompt")}
-                aria-controls="image-detail-prompt-content"
-                onClick={() =>
-                  onSetSectionOpen("prompt", !openSections.has("prompt"))
-                }
-              >
-                <MessageSquareText size={15} aria-hidden="true" />
-                <span>{t("Prompt")}</span>
-                <ChevronRight
-                  size={15}
-                  className="prompt-panel__chevron"
-                  aria-hidden="true"
-                />
-              </button>
-              {promptCopyValue && (
-                <Tooltip label={t("Copy")} placement="left">
-                  <button
-                    type="button"
-                    className="icon-button size-7"
-                    onClick={() => onCopyText(promptCopyValue, t("Prompt"))}
-                    aria-label={t("Copy")}
-                  >
-                    <Copy size={15} aria-hidden="true" />
-                  </button>
-                </Tooltip>
-              )}
-            </div>
-            <div
-              id="image-detail-prompt-content"
-              className="image-detail__section-content scroll-thin prompt-panel__content grid p-2.5 max-tablet:p-[9px] content-start gap-2 border-t border-t-line"
-              hidden={!openSections.has("prompt")}
-            >
               {hasDescription && (
                 <div
                   className="segmented segmented--tight"
@@ -354,13 +303,9 @@ export function LightboxInfoPanel({
                   <>
                     <p className="field__error">{descriptionError}</p>
                     <div className="surface-row surface-row--wrap surface-row--tight prompt-panel__actions">
-                      <button
-                        type="button"
-                        className="button button--secondary button--small"
-                        onClick={onDescribe}
-                      >
+                      <Button variant="secondary" size="small" onClick={onDescribe}>
                         {t("Try again")}
-                      </button>
+                      </Button>
                     </div>
                   </>
                 ) : (
@@ -374,9 +319,10 @@ export function LightboxInfoPanel({
                     />
                     <div className="surface-row surface-row--wrap surface-row--tight prompt-panel__actions">
                       {onRemix && (
-                        <button
-                          type="button"
-                          className="button button--primary button--small"
+                        <Button
+                          variant="primary"
+                          size="small"
+                          icon={<Sparkles size={15} aria-hidden="true" />}
                           onClick={() =>
                             onRemix({
                               source: image.path,
@@ -387,17 +333,12 @@ export function LightboxInfoPanel({
                           }
                           disabled={!description?.trim()}
                         >
-                          <Sparkles size={15} aria-hidden="true" />
                           {t("Use as prompt")}
-                        </button>
+                        </Button>
                       )}
-                      <button
-                        type="button"
-                        className="button button--secondary button--small"
-                        onClick={onDescribe}
-                      >
+                      <Button variant="secondary" size="small" onClick={onDescribe}>
                         {t("Describe again")}
-                      </button>
+                      </Button>
                     </div>
                   </>
                 )
@@ -436,49 +377,33 @@ export function LightboxInfoPanel({
                   )}
                   {!hasDescription && (
                     <div className="prompt-panel__actions">
-                      <button
-                        type="button"
-                        className="button button--secondary button--small"
+                      <Button
+                        variant="secondary"
+                        size="small"
+                        busy={describing}
+                        icon={<MessageSquareText size={14} aria-hidden="true" />}
                         onClick={onDescribe}
-                        disabled={describing}
-                        aria-busy={describing}
                       >
-                        <MessageSquareText size={14} aria-hidden="true" />
                         {t("Describe this image")}
-                      </button>
+                      </Button>
                     </div>
                   )}
                 </>
               )}
-            </div>
-          </section>
+          </Disclosure>
 
-          <section
+          <Disclosure
+            as="section"
             key={`raw-metadata-${imageRevision}`}
-            className={`image-detail__section raw-metadata ${
-              openSections.has("raw") ? "is-open" : ""
-            }`.trim()}
+            id="image-detail-raw-content"
+            title={t("Raw generation data")}
+            icon={<FileJson2 size={15} aria-hidden="true" />}
+            open={openSections.has("raw")}
+            onToggle={(next) => onSetSectionOpen("raw", next)}
+            className="image-detail__section raw-metadata"
+            toggleClassName="image-detail__section-head min-h-9 py-[7px] px-[9px] text-ink-soft font-mono text-2xs font-semibold tracking-[0.08em] uppercase"
+            contentClassName="image-detail__section-content scroll-thin raw-metadata__content bg-surface border-t border-t-line"
           >
-            <button
-              type="button"
-              className="image-detail__section-head grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 w-full min-h-9 py-[7px] px-[9px] bg-transparent border-0 text-ink-soft font-mono text-2xs font-semibold tracking-[0.08em] text-left uppercase cursor-pointer"
-              aria-expanded={openSections.has("raw")}
-              aria-controls="image-detail-raw-content"
-              onClick={() => onSetSectionOpen("raw", !openSections.has("raw"))}
-            >
-              <FileJson2 size={15} aria-hidden="true" />
-              <span>{t("Raw generation data")}</span>
-              <ChevronRight
-                size={15}
-                className="raw-metadata__chevron"
-                aria-hidden="true"
-              />
-            </button>
-            <div
-              id="image-detail-raw-content"
-              className="image-detail__section-content scroll-thin raw-metadata__content bg-surface border-t border-t-line"
-              hidden={!openSections.has("raw")}
-            >
               {metadataLoading ? (
                 <div className="skeleton skeleton--block m-2.5" />
               ) : metadataMissing ? (
@@ -488,8 +413,7 @@ export function LightboxInfoPanel({
               ) : (
                 <pre className="m-0 p-2.5 font-mono text-2xs leading-[1.6] whitespace-pre-wrap break-words">{JSON.stringify(metadata, null, 2)}</pre>
               )}
-            </div>
-          </section>
+          </Disclosure>
         </div>
       </div>
     </aside>

@@ -1,10 +1,19 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
+  Button,
+  Chip,
   ConfirmDialog,
+  Disclosure,
+  EmptyState,
   Field,
   HelpTip,
   IconButton,
+  KeyValueGrid,
+  MenuDivider,
+  MenuItem,
+  PopoverMenu,
+  RangeField,
   SearchInput,
   Switch,
   ZoomHud,
@@ -238,5 +247,214 @@ describe("shared UI primitives", () => {
       buttons[1].click();
     });
     expect(onConfirm).toHaveBeenCalledTimes(1);
+  });
+
+  it("Button supports text variant, compact size, and active/busy modifiers", async () => {
+    const onClick = vi.fn();
+    harness = render(
+      <>
+        <Button variant="text" active onClick={onClick}>
+          Clear all
+        </Button>
+        <Button size="compact" active>
+          Active filter
+        </Button>
+        <Button variant="danger" busy>
+          Deleting
+        </Button>
+      </>,
+    );
+
+    const [textBtn, compactBtn, busyBtn] = [...harness.container.querySelectorAll("button")];
+    expect(textBtn.className).toContain("text-button");
+    expect(textBtn.className).toContain("is-active");
+    expect(textBtn.className).not.toContain("button--");
+    expect(compactBtn.className).toContain("button--compact");
+    expect(compactBtn.className).toContain("is-active");
+    expect(busyBtn.disabled).toBe(true);
+    expect(busyBtn.getAttribute("aria-busy")).toBe("true");
+
+    await harness.act(() => {
+      textBtn.click();
+    });
+    expect(onClick).toHaveBeenCalledTimes(1);
+  });
+
+  it("Chip renders polymorphic button, span, and label elements with modifiers", async () => {
+    const onClick = vi.fn();
+    harness = render(
+      <>
+        <Chip active accent onClick={onClick}>
+          Portrait
+        </Chip>
+        <Chip as="span" variant="surface" size="sm" mono>
+          1024×1024
+        </Chip>
+        <Chip as="label" htmlFor="demo-input">
+          Toggle
+        </Chip>
+      </>,
+    );
+
+    const buttonChip = harness.container.querySelector("button.chip") as HTMLButtonElement;
+    const spanChip = harness.container.querySelector("span.chip") as HTMLSpanElement;
+    const labelChip = harness.container.querySelector("label.chip") as HTMLLabelElement;
+    expect(buttonChip.className).toContain("is-active");
+    expect(buttonChip.className).toContain("chip--accent");
+    expect(spanChip.className).toContain("chip--surface");
+    expect(spanChip.className).toContain("chip--sm");
+    expect(spanChip.className).toContain("chip--mono");
+    expect(labelChip.getAttribute("for")).toBe("demo-input");
+
+    await harness.act(() => {
+      buttonChip.click();
+    });
+    expect(onClick).toHaveBeenCalledTimes(1);
+  });
+
+  it("PopoverMenu renders MenuItem and MenuDivider with active/danger/media states", async () => {
+    const onSelect = vi.fn();
+    harness = render(
+      <PopoverMenu media aria-label="Row actions">
+        <MenuItem active onClick={onSelect}>
+          Edit
+        </MenuItem>
+        <MenuDivider />
+        <MenuItem danger>Delete</MenuItem>
+      </PopoverMenu>,
+    );
+
+    const menu = harness.container.querySelector('[role="menu"]')!;
+    expect(menu.getAttribute("aria-label")).toBe("Row actions");
+    expect(menu.className).toContain("popover-menu--media");
+    const items = [...menu.querySelectorAll('[role="menuitem"]')] as HTMLButtonElement[];
+    expect(items).toHaveLength(2);
+    expect(items[0].className).toContain("is-active");
+    expect(items[1].className).toContain("popover-menu__item--danger");
+    expect(menu.querySelector('[role="separator"].popover-menu__sep')).not.toBeNull();
+
+    await harness.act(() => {
+      items[0].click();
+    });
+    expect(onSelect).toHaveBeenCalledTimes(1);
+  });
+
+  it("Disclosure supports uncontrolled div and controlled section with actions", async () => {
+    const onToggle = vi.fn();
+    harness = render(
+      <>
+        <Disclosure title="Advanced">
+          <p className="adv-body">Details</p>
+        </Disclosure>
+        <Disclosure
+          as="section"
+          open
+          onToggle={onToggle}
+          ariaLabel="Prompt"
+          title="Prompt"
+          action={<button type="button" className="copy-btn">Copy</button>}
+          headerClassName="custom-head"
+        >
+          <p className="prompt-body">A landscape</p>
+        </Disclosure>
+      </>,
+    );
+
+    const [uncontrolledTrigger, controlledTrigger] = [
+      ...harness.container.querySelectorAll("button[aria-expanded]"),
+    ] as HTMLButtonElement[];
+    const uncontrolledContent = harness.container.querySelector(
+      `#${CSS.escape(uncontrolledTrigger.getAttribute("aria-controls")!)}`,
+    ) as HTMLElement;
+    expect(uncontrolledTrigger.getAttribute("aria-expanded")).toBe("false");
+    expect(uncontrolledContent.hidden).toBe(true);
+
+    await harness.act(() => {
+      uncontrolledTrigger.click();
+    });
+    expect(uncontrolledTrigger.getAttribute("aria-expanded")).toBe("true");
+    expect(uncontrolledContent.hidden).toBe(false);
+
+    const section = harness.container.querySelector('section[aria-label="Prompt"]');
+    expect(section).not.toBeNull();
+    expect(section?.querySelector(".custom-head .copy-btn")).not.toBeNull();
+    expect(controlledTrigger.getAttribute("aria-expanded")).toBe("true");
+
+    await harness.act(() => {
+      controlledTrigger.click();
+    });
+    expect(onToggle).toHaveBeenCalledWith(false);
+  });
+
+  it("RangeField renders stacked, inline, and bare slider layouts", () => {
+    const onChange = vi.fn();
+    harness = render(
+      <>
+        <RangeField
+          id="cfg"
+          label="Guidance"
+          value={4.5}
+          min={1}
+          max={10}
+          step={0.5}
+          displayValue="4.5"
+          onChange={onChange}
+        />
+        <RangeField
+          id="denoise"
+          label="Denoise"
+          inline
+          value={0.5}
+          min={0}
+          max={1}
+          step={0.05}
+          displayValue="0.50"
+          onChange={onChange}
+        />
+        <RangeField
+          bare
+          ariaLabel="Weight"
+          value={0.8}
+          min={0}
+          max={2}
+          step={0.1}
+          displayValue="0.80"
+          onChange={onChange}
+        />
+      </>,
+    );
+
+    const sliders = [
+      ...harness.container.querySelectorAll('input[type="range"].slider'),
+    ] as HTMLInputElement[];
+    expect(sliders).toHaveLength(3);
+    expect(harness.container.querySelector('label[for="cfg"]')?.textContent).toBe("Guidance");
+    expect(harness.container.querySelector('label[for="denoise"]')?.textContent).toContain("0.50");
+    expect(sliders[2].getAttribute("aria-label")).toBe("Weight");
+    expect(harness.container.querySelector("output")?.textContent).toBe("0.80");
+  });
+
+  it("KeyValueGrid renders definition pairs and mono modifier, and EmptyState applies tone", () => {
+    harness = render(
+      <>
+        <KeyValueGrid
+          columns="two"
+          items={[
+            { label: "Seed", value: "42", mono: true },
+            { label: "Model", value: "Flux", wide: true },
+          ]}
+        />
+        <EmptyState tone="error" description="Failed to load" />
+      </>,
+    );
+
+    const dts = [...harness.container.querySelectorAll("dt")].map((el) => el.textContent);
+    const dds = [...harness.container.querySelectorAll("dd")];
+    expect(dts).toEqual(["Seed", "Model"]);
+    expect(dds[0].className).toContain("font-mono");
+    expect(dds[1].parentElement?.className).toContain("col-span-full");
+    expect(harness.container.querySelector(".empty-state.empty-state--error")?.textContent).toBe(
+      "Failed to load",
+    );
   });
 });

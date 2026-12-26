@@ -75,10 +75,10 @@ export function ComparisonResultsBody({
       ) : loadError && !displayedRun ? (
         <EmptyState
           as="div"
+          tone="error"
           icon={<CircleAlert size={22} />}
           title={t("Comparisons are unavailable")}
           description={loadError}
-          className="empty-state--error"
           action={
             <Button variant="secondary" size="small" onClick={onRetryLoad}>
               {t("Try again")}

@@ -1,6 +1,5 @@
 import {
   CircleAlert,
-  LoaderCircle,
 } from "lucide-react";
 import {
   forwardRef,
@@ -31,6 +30,7 @@ import {
 import type { ImageSource } from "../lib/images";
 import type { ImageRecord, StudioWorkflowDefinition } from "../types/api";
 import { LightboxStageHud } from "../features/lightbox/LightboxStageHud";
+import { Button } from "./ui";
 
 const MIN_SCALE = DEFAULT_MIN_SCALE;
 const BASE_MAX_SCALE = DEFAULT_BASE_MAX_SCALE;
@@ -657,22 +657,14 @@ export const LightboxStage = forwardRef<LightboxStageHandle, LightboxStageProps>
               <div className="viewer__error -translate-x-1/2 -translate-y-1/2 absolute z-3 grid justify-items-center gap-2.5 min-w-[min(280px,_calc(100%_-_32px))] p-4 text-ink text-center border border-line rounded-md shadow-lg" role="alert" data-lightbox-hud="true">
                 <CircleAlert size={22} aria-hidden="true" />
                 <p className="m-0">{t("Could not load image preview")}</p>
-                <button
-                  type="button"
-                  className="button button--secondary button--small"
+                <Button
+                  variant="secondary"
+                  size="small"
                   onClick={onRequestFull}
-                  disabled={fullRequested}
-                  aria-busy={fullRequested}
+                  busy={fullRequested}
                 >
-                  {fullRequested && (
-                    <LoaderCircle
-                      size={14}
-                      className="spin"
-                      aria-hidden="true"
-                    />
-                  )}
                   {t("Load original")}
-                </button>
+                </Button>
               </div>
             )}
           </div>

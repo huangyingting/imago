@@ -11,7 +11,7 @@ import type {
 } from "react";
 import { createPortal } from "react-dom";
 import { Tooltip } from "../../../components/Tooltip";
-import { ZoomHud } from "../../../components/ui";
+import { Button, Chip, IconButton, ZoomHud } from "../../../components/ui";
 import { useDialogFocus, useScrollLock } from "../../../hooks/useOverlay";
 import { useSwipe } from "../../../hooks/useSwipe";
 import {
@@ -429,10 +429,10 @@ export function FullscreenResult({
         : t("Next image");
     const action = previous ? onPrevious : onNext;
     return (
-      <button
-        type="button"
-        className={`icon-button ${className}`}
-        aria-label={label}
+      <IconButton
+        className={className}
+        label={label}
+        tooltip={false}
         onClick={() => action?.()}
         disabled={!action}
       >
@@ -441,7 +441,7 @@ export function FullscreenResult({
         ) : (
           <ChevronRight size={22} aria-hidden="true" />
         )}
-      </button>
+      </IconButton>
     );
   };
   return createPortal(
@@ -598,30 +598,22 @@ export function FullscreenResult({
                   role="group"
                   aria-label={t("Viewer mode")}
                 >
-                  <button
-                    type="button"
-                    className={`button button--small ${
-                      mode === "single"
-                        ? "button--primary"
-                        : "button--secondary"
-                    }`}
+                  <Button
+                    size="small"
+                    variant={mode === "single" ? "primary" : "secondary"}
                     aria-pressed={mode === "single"}
                     onClick={() => setMode("single")}
                   >
                     {t("Single image")}
-                  </button>
-                  <button
-                    type="button"
-                    className={`button button--small ${
-                      mode === "group"
-                        ? "button--primary"
-                        : "button--secondary"
-                    }`}
+                  </Button>
+                  <Button
+                    size="small"
+                    variant={mode === "group" ? "primary" : "secondary"}
                     aria-pressed={mode === "group"}
                     onClick={() => setMode("group")}
                   >
                     {t("Image group")}
-                  </button>
+                  </Button>
                 </div>
               )}
               <div className="comparison-image-viewer__controls-actions [grid-area:actions] flex items-center gap-1">
@@ -637,15 +629,15 @@ export function FullscreenResult({
                       "comparison-image-viewer__control-step p-0",
                     )}
                 </div>
-                <button
+                <IconButton
                   ref={closeRef}
-                  type="button"
-                  className="icon-button comparison-image-viewer__close"
-                  aria-label={t("Close image detail")}
+                  className="comparison-image-viewer__close"
+                  label={t("Close image detail")}
+                  tooltip={false}
                   onClick={onClose}
                 >
                   <X size={18} aria-hidden="true" />
-                </button>
+                </IconButton>
               </div>
             </header>
             <div className="comparison-image-viewer__content">
@@ -675,7 +667,9 @@ export function FullscreenResult({
                 <div className="comparison-image-viewer__checks content-start justify-center flex items-center gap-1 flex-wrap text-muted text-2xs">
                   <strong>{t("Checks")}</strong>
                   {(item.checks ?? item.prompt.checks).map((check) => (
-                    <span key={check} className="chip chip--sm py-0.5 px-[5px] bg-surface-2 cursor-default">{checkLabel(check, locale)}</span>
+                    <Chip as="span" key={check} size="sm" className="py-0.5 px-[5px] bg-surface-2 cursor-default">
+                      {checkLabel(check, locale)}
+                    </Chip>
                   ))}
                 </div>
               )}

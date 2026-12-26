@@ -1,6 +1,7 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
 
 import { useI18n } from "../i18n";
+import { Button } from "./ui";
 
 function ViewLoadFailed({
   error,
@@ -16,16 +17,12 @@ function ViewLoadFailed({
       <p>{t("This view could not load. Reload to get the latest version.")}</p>
       {detail ? <p className="view-loading__detail max-w-[560px] m-0 text-muted font-mono text-xs">{detail}</p> : null}
       <div className="flex items-center gap-2">
-        <button
-          type="button"
-          className="button button--primary"
-          onClick={() => window.location.reload()}
-        >
+        <Button variant="primary" onClick={() => window.location.reload()}>
           {t("Reload")}
-        </button>
-        <button type="button" className="button" onClick={onRetry}>
+        </Button>
+        <Button onClick={onRetry}>
           {t("Try again")}
-        </button>
+        </Button>
       </div>
     </div>
   );

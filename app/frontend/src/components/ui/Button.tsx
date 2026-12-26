@@ -6,13 +6,15 @@ export type ButtonVariant =
   | "secondary"
   | "ghost"
   | "danger"
-  | "danger-quiet";
+  | "danger-quiet"
+  | "text";
 
-export type ButtonSize = "default" | "small" | "generate";
+export type ButtonSize = "default" | "small" | "compact" | "generate";
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: ButtonVariant;
   size?: ButtonSize;
+  active?: boolean;
   busy?: boolean;
   icon?: ReactNode;
   ref?: Ref<HTMLButtonElement>;
@@ -21,6 +23,7 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 export function Button({
   variant = "secondary",
   size = "default",
+  active = false,
   busy = false,
   icon,
   type = "button",
@@ -30,14 +33,20 @@ export function Button({
   ref,
   ...rest
 }: ButtonProps) {
-  const classes = [
-    "button",
-    `button--${variant}`,
-    size !== "default" ? `button--${size}` : "",
-    className,
-  ]
-    .filter(Boolean)
-    .join(" ");
+  const classes =
+    variant === "text"
+      ? ["text-button", active ? "is-active" : "", className]
+          .filter(Boolean)
+          .join(" ")
+      : [
+          "button",
+          `button--${variant}`,
+          size !== "default" ? `button--${size}` : "",
+          active ? "is-active" : "",
+          className,
+        ]
+          .filter(Boolean)
+          .join(" ");
 
   return (
     <button

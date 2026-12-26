@@ -2,14 +2,13 @@ import {
   Brush,
   Eraser,
   FlipHorizontal2,
-  LoaderCircle,
   RotateCcw,
   Trash2,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Modal } from "../../../components/Modal";
-import { Notice } from "../../../components/ui";
+import { Button, Notice, RangeField } from "../../../components/ui";
 import { useI18n } from "../../../i18n";
 import { api, errorMessage } from "../../../lib/api";
 import { type CanvasRect, canvasPngBlob, loadImage } from "../../../lib/canvas";
@@ -253,64 +252,61 @@ export function MaskPainterModal({
 
         <div className="surface-row surface-row--between surface-row--wrap gap-2.5">
           <div className="surface-row surface-row--wrap surface-row--tight workflow-mask-painter__tools">
-            <button
-              type="button"
-              className={`button button--small ${tool === "brush" ? "button--primary" : "button--secondary"}`}
+            <Button
+              variant={tool === "brush" ? "primary" : "secondary"}
+              size="small"
+              icon={<Brush size={14} aria-hidden="true" />}
               onClick={() => setTool("brush")}
             >
-              <Brush size={14} aria-hidden="true" />
               <span>{t("Brush")}</span>
-            </button>
-            <button
-              type="button"
-              className={`button button--small ${tool === "eraser" ? "button--primary" : "button--secondary"}`}
+            </Button>
+            <Button
+              variant={tool === "eraser" ? "primary" : "secondary"}
+              size="small"
+              icon={<Eraser size={14} aria-hidden="true" />}
               onClick={() => setTool("eraser")}
             >
-              <Eraser size={14} aria-hidden="true" />
               <span>{t("Eraser")}</span>
-            </button>
+            </Button>
           </div>
 
-          <label className="inline-flex items-center gap-2 text-xs text-ink-soft">
-            <span>
-              {t("Brush size")} ({brushSize}px)
-            </span>
-            <input
-              type="range"
-              min={8}
-              max={160}
-              step={2}
-              value={brushSize}
-              onChange={(event) => setBrushSize(Number(event.target.value))}
-            />
-          </label>
+          <RangeField
+            inline
+            label={t("Brush size")}
+            min={8}
+            max={160}
+            step={2}
+            value={brushSize}
+            displayValue={`${brushSize}px`}
+            onChange={setBrushSize}
+          />
 
           <div className="surface-row surface-row--wrap surface-row--tight workflow-mask-painter__tools">
-            <button
-              type="button"
-              className="button button--secondary button--small"
+            <Button
+              variant="secondary"
+              size="small"
               disabled={!canUndo}
+              icon={<RotateCcw size={13} aria-hidden="true" />}
               onClick={handleUndo}
             >
-              <RotateCcw size={13} aria-hidden="true" />
               <span>{t("Undo")}</span>
-            </button>
-            <button
-              type="button"
-              className="button button--secondary button--small"
+            </Button>
+            <Button
+              variant="secondary"
+              size="small"
+              icon={<FlipHorizontal2 size={13} aria-hidden="true" />}
               onClick={handleInvert}
             >
-              <FlipHorizontal2 size={13} aria-hidden="true" />
               <span>{t("Invert")}</span>
-            </button>
-            <button
-              type="button"
-              className="button button--secondary button--small"
+            </Button>
+            <Button
+              variant="secondary"
+              size="small"
+              icon={<Trash2 size={13} aria-hidden="true" />}
               onClick={handleClear}
             >
-              <Trash2 size={13} aria-hidden="true" />
               <span>{t("Clear")}</span>
-            </button>
+            </Button>
           </div>
         </div>
 
@@ -338,25 +334,17 @@ export function MaskPainterModal({
             {canvasDims.width} × {canvasDims.height}
           </span>
           <div className="surface-row workflow-mask-painter__foot-actions">
-            <button
-              type="button"
-              className="button button--secondary"
-              onClick={onClose}
-              disabled={saving}
-            >
+            <Button variant="secondary" onClick={onClose} disabled={saving}>
               {t("Cancel")}
-            </button>
-            <button
-              type="button"
-              className="button button--primary"
-              disabled={saving || !imageLoaded}
+            </Button>
+            <Button
+              variant="primary"
+              busy={saving}
+              disabled={!imageLoaded}
               onClick={() => void handleSave()}
             >
-              {saving && (
-                <LoaderCircle size={14} className="spin" aria-hidden="true" />
-              )}
               <span>{saving ? t("Saving mask…") : t("Use painted mask")}</span>
-            </button>
+            </Button>
           </div>
         </footer>
     </Modal>

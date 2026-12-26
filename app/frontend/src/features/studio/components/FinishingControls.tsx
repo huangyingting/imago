@@ -6,7 +6,7 @@ import {
   type GenerationFormValues,
 } from "../../../lib/generation";
 import { Select } from "../../../components/Select";
-import { Badge, Switch } from "../../../components/ui";
+import { Badge, RangeField, Switch } from "../../../components/ui";
 import type { ComposerLimits, Dlss5Preset, NumericRange } from "../../../types/api";
 import type { ComposerTranslate } from "../text";
 import { publishedLabel } from "../domain/presentation";
@@ -82,19 +82,19 @@ export function FinishingControls({
   ) => (
     <Field id={id} label={c(label)} hint={hint} error={errorFor(field)} inline>
       <div className="finishing-strength">
-        <input
+        <RangeField
+          bare
           id={`${id}-slider`}
-          className="slider"
-          type="range"
           min={range?.min}
           max={range?.max}
           step="0.05"
           value={values[field]}
-          onChange={(event) => onChange({ [field]: event.target.value })}
+          onChange={() => {}}
+          onChangeRaw={(raw) => onChange({ [field]: raw })}
           onBlur={() => onBlur(field)}
-          aria-label={c(label)}
-          aria-invalid={Boolean(errorFor(field))}
-          aria-describedby={description(id, errorFor(field), hint)}
+          ariaLabel={c(label)}
+          invalid={Boolean(errorFor(field))}
+          describedBy={description(id, errorFor(field), hint)}
         />
         <input
           id={id}

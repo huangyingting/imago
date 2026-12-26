@@ -7,7 +7,7 @@ import {
 import type { RefObject } from "react";
 
 import { useI18n } from "../../../i18n";
-import { IconButton, SearchInput, SegmentedControl, Select } from "../../../ui";
+import { Badge, IconButton, SearchInput, SegmentedControl, Select } from "../../../ui";
 import {
   ASPECT_OPTIONS,
   DENSITIES,
@@ -100,12 +100,16 @@ export function GalleryToolbar({
             ariaLabel={t("Filter gallery by origin")}
           />
           {(total !== null || loadedCount > 0) && (
-            <span className="badge badge--neutral badge--mono count-chip py-[5px] px-[11px] border border-line tracking-[0.08em]">
+            <Badge
+              tone="neutral"
+              mono
+              className="count-chip py-[5px] px-[11px] border border-line tracking-[0.08em]"
+            >
               {total !== null
                 ? total.toLocaleString(locale)
                 : loadedCount.toLocaleString(locale)}
               {total === null && hasNextCursor ? "+" : ""}
-            </span>
+            </Badge>
           )}
           <div className="w-[132px] flex-none">
             <Select

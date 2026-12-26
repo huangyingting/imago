@@ -13,7 +13,7 @@ import {
 import { ImageQualityNotice } from "../../../components/ImageQualityNotice";
 import { Select } from "../../../components/Select";
 import { Tooltip } from "../../../components/Tooltip";
-import { Dropzone, Notice } from "../../../components/ui";
+import { Badge, Button, Chip, Dropzone, Field, Notice } from "../../../components/ui";
 import type { WorkflowTemplate } from "../../../types/api";
 import {
   referenceThumbnailUrl,
@@ -72,14 +72,14 @@ export function InputsStep({ wizard, template: selectedTemplate }: { wizard: Wor
           <h2 className="m-0 text-lg text-ink">{templateTitle(selectedTemplate, locale)}</h2>
           <p className="mt-1 mx-0 mb-0 text-sm text-muted">{templateDescription(selectedTemplate, locale)}</p>
         </div>
-        <button
-          type="button"
-          className="button button--secondary button--small"
+        <Button
+          variant="secondary"
+          size="small"
+          icon={<ArrowLeft size={14} aria-hidden="true" />}
           onClick={() => setStep(1)}
         >
-          <ArrowLeft size={14} aria-hidden="true" />
           <span>{t("Change template")}</span>
-        </button>
+        </Button>
       </div>
 
       {uploadError && (
@@ -103,11 +103,12 @@ export function InputsStep({ wizard, template: selectedTemplate }: { wizard: Wor
                 <div>
                   <h3 className="m-0 text-base text-ink flex items-center gap-2">
                     {displaySlotLabel}
-                    <span
-                      className={`badge min-h-0 py-px px-[7px] border-transparent ${slot.required ? "badge--accent is-required" : "badge--neutral"}`}
+                    <Badge
+                      tone={slot.required ? "accent" : "neutral"}
+                      className={`min-h-0 py-px px-[7px] border-transparent ${slot.required ? "is-required" : ""}`.trim()}
                     >
                       {slot.required ? t("Required") : t("Optional")}
-                    </span>
+                    </Badge>
                   </h3>
                   {displaySlotDesc && (
                     <p className="mt-1 mx-0 mb-0 text-xs text-muted">
@@ -197,37 +198,37 @@ export function InputsStep({ wizard, template: selectedTemplate }: { wizard: Wor
                   </span>
                 </label>
                 <div className="surface-row surface-row--wrap surface-row--tight workflow-dropzone__buttons">
-                  <button
-                    type="button"
-                    className="button button--secondary button--small"
+                  <Button
+                    variant="secondary"
+                    size="small"
+                    icon={<Images size={14} aria-hidden="true" />}
                     onClick={() => setGalleryPickerSlot(slot)}
                   >
-                    <Images size={14} aria-hidden="true" />
                     <span>{t("From Gallery")}</span>
-                  </button>
+                  </Button>
                   {slot.mask && (
-                    <button
-                      type="button"
-                      className="button button--secondary button--small"
+                    <Button
+                      variant="secondary"
+                      size="small"
+                      icon={<Brush size={14} aria-hidden="true" />}
                       onClick={() => setMaskPainterSlot(slot)}
                     >
-                      <Brush size={14} aria-hidden="true" />
                       <span>{t("Paint mask")}</span>
-                    </button>
+                    </Button>
                   )}
                   {recentReferences.length > 0 && (
-                    <button
-                      type="button"
-                      className="button button--secondary button--small"
+                    <Button
+                      variant="secondary"
+                      size="small"
+                      icon={<ImagePlus size={14} aria-hidden="true" />}
                       onClick={() =>
                         setPickerSlot((cur) =>
                           cur === slot.key ? null : slot.key,
                         )
                       }
                     >
-                      <ImagePlus size={14} aria-hidden="true" />
                       <span>{t("Pick recent")}</span>
-                    </button>
+                    </Button>
                   )}
                 </div>
               </Dropzone>
@@ -278,21 +279,26 @@ export function InputsStep({ wizard, template: selectedTemplate }: { wizard: Wor
               const isChoice =
                 variable.kind === "select" &&
                 (variable.options?.length ?? 0) > 0;
+              const varFieldId = `wf-var-${variable.key}`;
               return (
-                <div
+                <Field
                   key={variable.key}
-                  className="field gap-1 text-xs text-ink-soft workflow-variable-field"
-                >
-                  <span className="surface-row surface-row--between workflow-variable-field__label">
-                    <span>{varLabel}</span>
-                    <span
-                      className={`badge min-h-0 py-px px-[7px] border-transparent ${variable.required ? "badge--accent is-required" : "badge--neutral"}`}
+                  id={varFieldId}
+                  label={varLabel}
+                  className="workflow-variable-field"
+                  description={varDesc || undefined}
+                  action={
+                    <Badge
+                      tone={variable.required ? "accent" : "neutral"}
+                      className={`min-h-0 py-px px-[7px] border-transparent ${variable.required ? "is-required" : ""}`.trim()}
                     >
                       {variable.required ? t("Required") : t("Optional")}
-                    </span>
-                  </span>
+                    </Badge>
+                  }
+                >
                   {isChoice ? (
                     <Select
+                      id={varFieldId}
                       compact
                       ariaLabel={varLabel}
                       value={currentValue}
@@ -309,6 +315,7 @@ export function InputsStep({ wizard, template: selectedTemplate }: { wizard: Wor
                     />
                   ) : (
                     <input
+                      id={varFieldId}
                       type="text"
                       aria-label={varLabel}
                       value={currentValue}
@@ -321,12 +328,7 @@ export function InputsStep({ wizard, template: selectedTemplate }: { wizard: Wor
                       }
                     />
                   )}
-                  {varDesc && (
-                    <small className="text-2xs text-muted leading-[1.4] [&_code]:font-mono [&_code]:text-step-0">
-                      {varDesc}
-                    </small>
-                  )}
-                </div>
+                </Field>
               );
             })}
           </div>
@@ -371,27 +373,31 @@ export function InputsStep({ wizard, template: selectedTemplate }: { wizard: Wor
               {Array.from({ length: totalUploadedRefs }, (_, idx) => {
                 const token = `{{ref${idx + 1}}}`;
                 return (
-                  <button
+                  <Chip
                     key={token}
-                    type="button"
-                    className="chip chip--sm chip--accent chip--mono min-h-0 py-[3px] px-2 rounded-xs"
+                    size="sm"
+                    accent
+                    mono
+                    className="min-h-0 py-[3px] px-2 rounded-xs"
                     onClick={() => insertTokenIntoPrompt(token)}
                   >
                     {token}
-                  </button>
+                  </Chip>
                 );
               })}
               {(selectedTemplate.variables ?? []).map((variable) => {
                 const token = `{{${variable.key}}}`;
                 return (
-                  <button
+                  <Chip
                     key={token}
-                    type="button"
-                    className="chip chip--sm chip--accent chip--mono min-h-0 py-[3px] px-2 rounded-xs"
+                    size="sm"
+                    accent
+                    mono
+                    className="min-h-0 py-[3px] px-2 rounded-xs"
                     onClick={() => insertTokenIntoPrompt(token)}
                   >
                     {token}
-                  </button>
+                  </Chip>
                 );
               })}
             </div>
@@ -451,14 +457,13 @@ export function InputsStep({ wizard, template: selectedTemplate }: { wizard: Wor
       )}
 
       <footer className="flex items-center justify-between flex-wrap gap-2.5 pt-3 border-t border-t-line">
-        <button
-          type="button"
-          className="button button--secondary"
+        <Button
+          variant="secondary"
+          icon={<ArrowLeft size={15} aria-hidden="true" />}
           onClick={() => setStep(1)}
         >
-          <ArrowLeft size={15} aria-hidden="true" />
           <span>{t("Previous step")}</span>
-        </button>
+        </Button>
         <div className="flex items-center flex-wrap gap-2.5 ml-auto">
           {validationIssues.length > 0 && (
             <span className="text-xs text-hot">
@@ -470,29 +475,27 @@ export function InputsStep({ wizard, template: selectedTemplate }: { wizard: Wor
           {validationIssues.length === 0 &&
             selectedModel &&
             estimatedItems > 0 && (
-              <button
-                type="button"
-                className="button button--secondary"
+              <Button
+                variant="secondary"
                 disabled={submitting || uploadingSlot !== null}
+                icon={<Play size={14} aria-hidden="true" />}
                 onClick={() => void handleLaunch()}
               >
-                <Play size={14} aria-hidden="true" />
                 <span>
                   {submitting
                     ? t("Launching…")
                     : t("Quick run ({count})", { count: estimatedItems })}
                 </span>
-              </button>
+              </Button>
             )}
-          <button
-            type="button"
-            className="button button--primary"
+          <Button
+            variant="primary"
             disabled={validationIssues.length > 0 || uploadingSlot !== null}
             onClick={() => setStep(3)}
           >
             <span>{t("Review & configure")}</span>
             <ArrowRight size={15} aria-hidden="true" />
-          </button>
+          </Button>
         </div>
       </footer>
     </section>

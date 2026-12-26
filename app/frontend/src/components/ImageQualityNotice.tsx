@@ -3,7 +3,7 @@ import { AlertTriangle, Info } from "lucide-react";
 import { useI18n, type Translate } from "../i18n";
 import type { ImageQualityReport, ImageQualityWarning } from "../types/api";
 import { Tooltip } from "./Tooltip";
-import { Notice } from "./ui";
+import { Chip, Notice } from "./ui";
 
 function localizedWarning(
   warning: ImageQualityWarning,
@@ -152,17 +152,13 @@ export function ImageQualityNotice({
       .map((entry) => (entry.tip ? `${entry.title} — ${entry.tip}` : entry.title))
       .join(" ");
     const ariaLabel = `${label ? `${label}: ` : ""}${summaryTitle} — ${accessibleDetail}`;
-    const chipTone =
-      tone === "poor"
-        ? "chip--danger"
-        : tone === "caution"
-          ? "chip--amber"
-          : "chip--accent";
     return (
       <Tooltip label={tooltipContent} placement="bottom" openOnClick>
-        <button
-          type="button"
-          className={`chip chip--sm ${chipTone} gap-1 min-h-0 ${iconOnly ? "size-[26px] p-0 flex-none" : ""}`}
+        <Chip
+          size="sm"
+          variant={tone === "poor" ? "danger" : tone === "caution" ? "amber" : "default"}
+          accent={tone === "info"}
+          className={`gap-1 min-h-0 ${iconOnly ? "size-[26px] p-0 flex-none" : ""}`.trim()}
           aria-label={ariaLabel}
         >
           {tone === "info" ? (
@@ -173,7 +169,7 @@ export function ImageQualityNotice({
           {!iconOnly && (
             <span>{label ? `${label} · ${summaryTitle}` : summaryTitle}</span>
           )}
-        </button>
+        </Chip>
       </Tooltip>
     );
   }

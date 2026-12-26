@@ -2,6 +2,7 @@ import { ImagePlus, LoaderCircle, SlidersHorizontal, Sparkles } from "lucide-rea
 import type { Dispatch, SetStateAction } from "react";
 import type { ImageDescriptionSession } from "../../../components/ImageDescriptionPanel";
 import { SegmentedControl } from "../../../components/SegmentedControl";
+import { Button } from "../../../components/ui";
 import type { Locale } from "../../../i18n";
 import type { GenerationDefaults, StudioWorkflowDefinition } from "../../../types/api";
 import type { PromptQueuePlan } from "../domain/promptQueue";
@@ -59,12 +60,19 @@ export function ComposerFooter({
         <div className="composer__submit flex items-center flex-wrap gap-y-2 gap-x-2.5 justify-between max-tablet:items-stretch max-tablet:flex-wrap">
           <div className="composer__quick-pills flex items-center flex-wrap gap-2">
             {!promptOptional && (
-              <button
-                type="button"
-                className="button button--secondary button--describe"
+              <Button
+                variant="secondary"
+                className="button--describe"
                 aria-expanded={descriptionDialog.open}
                 aria-controls="image-description"
                 aria-busy={descriptionDialog.loading}
+                icon={
+                  descriptionDialog.loading ? (
+                    <LoaderCircle className="spin" size={15} aria-hidden="true" />
+                  ) : (
+                    <ImagePlus size={15} aria-hidden="true" />
+                  )
+                }
                 onClick={() =>
                   setDescriptionDialog((current) => ({
                     ...current,
@@ -72,13 +80,8 @@ export function ComposerFooter({
                   }))
                 }
               >
-                {descriptionDialog.loading ? (
-                  <LoaderCircle className="spin" size={15} aria-hidden="true" />
-                ) : (
-                  <ImagePlus size={15} aria-hidden="true" />
-                )}
                 <span>{c("Describe image")}</span>
-              </button>
+              </Button>
             )}
             {!queueEachLine && !promptOptional && (
               <SegmentedControl
@@ -94,20 +97,22 @@ export function ComposerFooter({
           </div>
 
           <div className="composer__primary-actions">
-            <button
-              type="button"
+            <Button
               id="inspector-toggle"
-              className={`button button--secondary button--parameters ${inspectorOpen ? "is-active" : ""}`}
+              variant="secondary"
+              active={inspectorOpen}
+              className="button--parameters"
               aria-expanded={inspectorOpen}
               aria-controls="composer-inspector"
+              icon={<SlidersHorizontal size={15} aria-hidden="true" />}
               onClick={onToggleInspector}
             >
-              <SlidersHorizontal size={15} aria-hidden="true" />
               <span>{c("Parameters")}</span>
-            </button>
-            <button
+            </Button>
+            <Button
               type="submit"
-              className="button button--primary button--generate"
+              variant="primary"
+              className="button--generate"
               disabled={
                 submitting ||
                 structureUploadBusy ||
@@ -120,16 +125,18 @@ export function ComposerFooter({
                 structureUploadBusy ||
                 styleReferenceUploadBusy
               }
+              icon={
+                submitting ? (
+                  <LoaderCircle
+                    className="spin"
+                    size={15}
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <Sparkles size={15} aria-hidden="true" />
+                )
+              }
             >
-              {submitting ? (
-                <LoaderCircle
-                  className="spin"
-                  size={15}
-                  aria-hidden="true"
-                />
-              ) : (
-                <Sparkles size={15} aria-hidden="true" />
-              )}
               {promptOptional && activeWorkflow
                 ? c(activeWorkflow.label)
                 : queueEachLine
@@ -153,7 +160,7 @@ export function ComposerFooter({
                         : activeWorkflow?.canvas === "guidance-references"
                           ? c("Generate guided")
                           : c("Generate")}
-            </button>
+            </Button>
           </div>
         </div>
       </footer>

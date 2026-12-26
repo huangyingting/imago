@@ -8,7 +8,7 @@ import type { AccessToken, AccessTokenScope } from "../types/api";
 import { Modal } from "./Modal";
 import { SegmentedControl } from "./SegmentedControl";
 import { Select } from "./Select";
-import { Button, EmptyState, Notice } from "./ui";
+import { Button, EmptyState, Field, Notice } from "./ui";
 
 const EXPIRY_OPTIONS: readonly { value: string; label: MessageKey; days: number | null }[] = [
   { value: "30", label: "30 days", days: 30 },
@@ -109,12 +109,7 @@ function AccessTokensDialog({ onClose }: { onClose: () => void }) {
     >
       <div className="modal__body">
         <form className="access-tokens__form grid gap-2.5" onSubmit={(event) => void create(event)}>
-          <div className="field field--inline">
-            <div className="field__label-row">
-              <span className="field__label">
-                <label htmlFor={nameId}>{t("Token name")}</label>
-              </span>
-            </div>
+          <Field id={nameId} label={t("Token name")} inline>
             <input
               id={nameId}
               ref={nameRef}
@@ -123,15 +118,13 @@ function AccessTokensDialog({ onClose }: { onClose: () => void }) {
               placeholder={t("For example: nightly batch script")}
               onChange={(event) => setName(event.target.value)}
             />
-          </div>
-          <div className="field field--inline">
-            <div className="field__label-row">
-              <span className="field__label">
-                <span className="field__group-label" id={`${nameId}-scope`}>
-                  {t("Token permissions")}
-                </span>
-              </span>
-            </div>
+          </Field>
+          <Field
+            id={`${nameId}-scope`}
+            label={t("Token permissions")}
+            groupLabel
+            inline
+          >
             <SegmentedControl
               options={[
                 { id: "write", label: t("Read and write") },
@@ -141,20 +134,15 @@ function AccessTokensDialog({ onClose }: { onClose: () => void }) {
               onChange={setScope}
               ariaLabel={t("Token permissions")}
             />
-          </div>
-          <div className="field field--inline">
-            <div className="field__label-row">
-              <span className="field__label">
-                <label htmlFor={`${nameId}-expiry`}>{t("Token lifetime")}</label>
-              </span>
-            </div>
+          </Field>
+          <Field id={`${nameId}-expiry`} label={t("Token lifetime")} inline>
             <Select
               id={`${nameId}-expiry`}
               value={expiry}
               options={EXPIRY_OPTIONS.map((option) => ({ value: option.value, label: t(option.label) }))}
               onChange={setExpiry}
             />
-          </div>
+          </Field>
           <div className="modal__footer">
             <Button
               type="submit"
@@ -228,9 +216,9 @@ function AccessTokensDialog({ onClose }: { onClose: () => void }) {
                 </div>
                 {revoking === token.id ? (
                   <span className="surface-row surface-row--tight access-tokens__confirm">
-                    <button type="button" className="text-button" onClick={() => setRevoking(null)} disabled={busy}>
+                    <Button variant="text" onClick={() => setRevoking(null)} disabled={busy}>
                       {t("Keep")}
-                    </button>
+                    </Button>
                     <Button
                       variant="danger"
                       size="small"

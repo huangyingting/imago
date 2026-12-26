@@ -1,6 +1,6 @@
 import { Trash2 } from "lucide-react";
 import { Select } from "../../../components/Select";
-import { Tooltip } from "../../../components/Tooltip";
+import { Field, IconButton } from "../../../components/ui";
 import { useI18n } from "../../../i18n";
 import type { ComparisonLoraTarget } from "../../../types/api";
 import type { ComparisonLoraDraft } from "../domain";
@@ -42,23 +42,18 @@ export function ConfigurationEditor({
         <b className="grid size-5 place-items-center text-paper bg-ink rounded-full font-mono text-2xs" aria-hidden="true">{badge}</b>
         <strong id={`${id}-title`} className="flex-1 min-w-0 text-2xs">{title}</strong>
         {onRemove && (
-          <Tooltip
+          <IconButton
+            size="xs"
+            className="text-muted flex-none ml-auto"
+            tooltipPlacement="left"
             label={t("Remove configuration {label}", { label: badge })}
-            placement="left"
+            onClick={onRemove}
           >
-            <button
-              type="button"
-              className="icon-button icon-button--xs text-muted flex-none ml-auto"
-              aria-label={t("Remove configuration {label}", { label: badge })}
-              onClick={onRemove}
-            >
-              <Trash2 size={13} aria-hidden="true" />
-            </button>
-          </Tooltip>
+            <Trash2 size={13} aria-hidden="true" />
+          </IconButton>
         )}
       </header>
-      <div className="field">
-        <label htmlFor={`${id}-model`}>{t("Model")}</label>
+      <Field id={`${id}-model`} label={t("Model")}>
         <Select
           id={`${id}-model`}
           value={model}
@@ -67,7 +62,7 @@ export function ConfigurationEditor({
           disabled={!models.length}
           options={models.map((item) => ({ value: item, label: item }))}
         />
-      </div>
+      </Field>
       <LoraStackEditor
         id={id}
         label={t("LoRA stack")}

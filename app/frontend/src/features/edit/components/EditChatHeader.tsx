@@ -8,7 +8,7 @@ import type {
   ModelBackend,
   ReferenceMode,
 } from "../../../types/api";
-import { Select, Tooltip } from "../../../ui";
+import { Field, IconButton, PopoverMenu, Select, Switch } from "../../../ui";
 import { modelDisplayName } from "../../../lib/images";
 
 export interface EditChatHeaderProps {
@@ -103,41 +103,42 @@ export function EditChatHeader({
                     }
                   }}
                 />
-                <Tooltip label={t("Save")} placement="bottom">
-                  <button
-                    type="submit"
-                    className="icon-button icon-button--quiet icon-button--xs edit-chat__rename-btn flex-none text-muted hover:text-ink"
-                    aria-label={t("Save")}
-                    disabled={renamingBusy || !renameDraft.trim()}
-                  >
-                    <Check size={14} aria-hidden="true" />
-                  </button>
-                </Tooltip>
-                <Tooltip label={t("Cancel")} placement="bottom">
-                  <button
-                    type="button"
-                    className="icon-button icon-button--quiet icon-button--xs edit-chat__rename-btn flex-none text-muted hover:text-ink"
-                    aria-label={t("Cancel")}
-                    disabled={renamingBusy}
-                    onClick={onCancelRename}
-                  >
-                    <X size={14} aria-hidden="true" />
-                  </button>
-                </Tooltip>
+                <IconButton
+                  type="submit"
+                  variant="quiet"
+                  size="xs"
+                  className="edit-chat__rename-btn flex-none text-muted hover:text-ink"
+                  label={t("Save")}
+                  tooltipPlacement="bottom"
+                  disabled={renamingBusy || !renameDraft.trim()}
+                >
+                  <Check size={14} aria-hidden="true" />
+                </IconButton>
+                <IconButton
+                  variant="quiet"
+                  size="xs"
+                  className="edit-chat__rename-btn flex-none text-muted hover:text-ink"
+                  label={t("Cancel")}
+                  tooltipPlacement="bottom"
+                  disabled={renamingBusy}
+                  onClick={onCancelRename}
+                >
+                  <X size={14} aria-hidden="true" />
+                </IconButton>
               </form>
             ) : (
               <div className="surface-row gap-1 min-w-0">
                 <h2 className="u-truncate edit-chat__title m-0 text-xs font-semibold">{session.title}</h2>
-                <Tooltip label={t("Rename session")} placement="bottom">
-                  <button
-                    type="button"
-                    className="icon-button icon-button--quiet icon-button--xs edit-chat__rename-btn flex-none text-muted hover:text-ink"
-                    aria-label={t("Rename session")}
-                    onClick={onStartRename}
-                  >
-                    <Pencil size={13} aria-hidden="true" />
-                  </button>
-                </Tooltip>
+                <IconButton
+                  variant="quiet"
+                  size="xs"
+                  className="edit-chat__rename-btn flex-none text-muted hover:text-ink"
+                  label={t("Rename session")}
+                  tooltipPlacement="bottom"
+                  onClick={onStartRename}
+                >
+                  <Pencil size={13} aria-hidden="true" />
+                </IconButton>
               </div>
             )}
             <span className="u-truncate text-2xs text-muted">
@@ -149,28 +150,25 @@ export function EditChatHeader({
             </span>
           </div>
         </div>
-        <Tooltip label={t("Settings")} placement="bottom">
-          <button
-            type="button"
-            className={`icon-button ${showSettings ? "is-active" : ""}`}
-            aria-expanded={showSettings}
-            aria-label={t("Settings")}
-            onClick={onToggleSettings}
-          >
-            <SlidersHorizontal size={15} aria-hidden="true" />
-          </button>
-        </Tooltip>
+        <IconButton
+          active={showSettings}
+          label={t("Settings")}
+          tooltipPlacement="bottom"
+          aria-expanded={showSettings}
+          onClick={onToggleSettings}
+        >
+          <SlidersHorizontal size={15} aria-hidden="true" />
+        </IconButton>
       </header>
 
       {showSettings && (
-        <div
-          className="popover-menu edit-chat__settings top-[calc(100%_+_6px)] left-2.5 right-2.5 gap-2.5 p-3"
+        <PopoverMenu
           role="dialog"
+          className="edit-chat__settings top-[calc(100%_+_6px)] left-2.5 right-2.5 gap-2.5 p-3"
           aria-label={t("Settings")}
         >
           {editCapableModels.length > 0 && (
-            <div className="workflow-field gap-1 text-xs text-ink-soft">
-              <label htmlFor="edit-settings-model">{t("Edit model")}</label>
+            <Field id="edit-settings-model" label={t("Edit model")}>
               <Select
                 id="edit-settings-model"
                 compact
@@ -178,12 +176,11 @@ export function EditChatHeader({
                 options={modelOptions}
                 onChange={onSelectModel}
               />
-            </div>
+            </Field>
           )}
 
           {availableModes.length > 1 && (
-            <div className="workflow-field gap-1 text-xs text-ink-soft">
-              <label htmlFor="edit-settings-mode">{t("Edit mode")}</label>
+            <Field id="edit-settings-mode" label={t("Edit mode")}>
               <Select
                 id="edit-settings-mode"
                 compact
@@ -191,13 +188,13 @@ export function EditChatHeader({
                 options={modeOptions}
                 onChange={onSelectMode}
               />
-            </div>
+            </Field>
           )}
 
-          <div className="workflow-field gap-1 text-xs text-ink-soft">
-            <label htmlFor="edit-settings-resolution">
-              {t("Edit working resolution")}
-            </label>
+          <Field
+            id="edit-settings-resolution"
+            label={t("Edit working resolution")}
+          >
             <Select
               id="edit-settings-resolution"
               compact
@@ -205,27 +202,25 @@ export function EditChatHeader({
               options={resolutionOptions}
               onChange={(next) => onSelectResolution(Number(next))}
             />
-          </div>
+          </Field>
 
           {(activeBackend?.backend_params ?? []).length > 0 && (
             <div className="flex flex-col gap-2 pt-2 border-t border-t-line">
               {(activeBackend?.backend_params ?? []).map((paramId) => (
-                <label key={paramId} className="inline-flex items-center gap-2 text-sm text-ink cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(toggles[paramId])}
-                    onChange={(event) =>
-                      onToggleParam(paramId, event.target.checked)
-                    }
-                  />
-                  <span>
-                    {serviceLabel(toggleLabels[paramId] ?? paramId, locale, t)}
-                  </span>
-                </label>
+                <Switch
+                  key={paramId}
+                  checked={Boolean(toggles[paramId])}
+                  onChange={(checked) => onToggleParam(paramId, checked)}
+                  label={serviceLabel(
+                    toggleLabels[paramId] ?? paramId,
+                    locale,
+                    t,
+                  )}
+                />
               ))}
             </div>
           )}
-        </div>
+        </PopoverMenu>
       )}
     </div>
   );

@@ -30,7 +30,7 @@ import type {
 
 import { LightboxFilmstrip } from "../../components/LightboxFilmstrip";
 import { Tooltip } from "../../components/Tooltip";
-import { ZoomHud } from "../../components/ui";
+import { MenuDivider, MenuItem, PopoverMenu, ZoomHud } from "../../components/ui";
 import { serviceLabel, useI18n } from "../../i18n";
 import { fileName, formatBytes } from "../../lib/format";
 import type { ImageRecord, StudioWorkflowDefinition } from "../../types/api";
@@ -351,166 +351,137 @@ export function LightboxStageHud({
                 </button>
               </Tooltip>
               {moreMenuOpen && (
-                <div
-                  className="popover-menu popover-menu--media image-detail__more-menu absolute min-w-[196px]"
-                  role="menu"
+                <PopoverMenu
+                  media
+                  className="image-detail__more-menu absolute min-w-[196px]"
                   aria-label={t("More actions")}
                 >
                   {isMobile && onOpenChatEdit && (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className="popover-menu__item image-detail__more-item whitespace-nowrap"
+                    <MenuItem
+                      className="image-detail__more-item whitespace-nowrap"
+                      icon={<MessagesSquare size={15} aria-hidden="true" />}
                       onClick={() => {
                         onSetMoreMenuOpen(false);
                         onOpenChatEdit();
                       }}
                     >
-                      <MessagesSquare size={15} aria-hidden="true" />
                       <span>{t("Chat edit")}</span>
-                    </button>
+                    </MenuItem>
                   )}
                   {isMobile && onRemix && (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className="popover-menu__item image-detail__more-item whitespace-nowrap"
+                    <MenuItem
+                      className="image-detail__more-item whitespace-nowrap"
+                      icon={<Sparkles size={15} aria-hidden="true" />}
                       onClick={() => {
                         onSetMoreMenuOpen(false);
                         onRemix();
                       }}
                     >
-                      <Sparkles size={15} aria-hidden="true" />
                       <span>{t("Remix in Studio")}</span>
-                    </button>
+                    </MenuItem>
                   )}
                   {isMobile && onOpenRedraw && (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className="popover-menu__item image-detail__more-item whitespace-nowrap"
+                    <MenuItem
+                      className="image-detail__more-item whitespace-nowrap"
+                      icon={<ScanFace size={15} aria-hidden="true" />}
                       onClick={() => {
                         onSetMoreMenuOpen(false);
                         onOpenRedraw();
                       }}
                     >
-                      <ScanFace size={15} aria-hidden="true" />
                       <span>{t("Region redraw")}</span>
-                    </button>
+                    </MenuItem>
                   )}
                   {onSelectEditWorkflow &&
                     editWorkflows.map((workflow) => {
                       const label = serviceLabel(workflow.label, locale, t);
                       return (
-                        <button
+                        <MenuItem
                           key={workflow.id}
-                          type="button"
-                          role="menuitem"
-                          className="popover-menu__item image-detail__more-item whitespace-nowrap"
+                          className="image-detail__more-item whitespace-nowrap"
                           disabled={sendingEdit !== null}
-                          aria-busy={sendingEdit === workflow.id}
+                          busy={sendingEdit === workflow.id}
+                          icon={
+                            workflow.canvas === "single-source-cutout" ? (
+                              <Scissors size={15} aria-hidden="true" />
+                            ) : (
+                              <ImagePlus size={15} aria-hidden="true" />
+                            )
+                          }
                           onClick={() => {
                             onSetMoreMenuOpen(false);
                             onSelectEditWorkflow(workflow.id);
                           }}
                         >
-                          {sendingEdit === workflow.id ? (
-                            <LoaderCircle
-                              size={15}
-                              className="spin"
-                              aria-hidden="true"
-                            />
-                          ) : workflow.canvas === "single-source-cutout" ? (
-                            <Scissors size={15} aria-hidden="true" />
-                          ) : (
-                            <ImagePlus size={15} aria-hidden="true" />
-                          )}
                           <span>{label}</span>
-                        </button>
+                        </MenuItem>
                       );
                     })}
                   {onSendToWorkflow && (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className="popover-menu__item image-detail__more-item whitespace-nowrap"
+                    <MenuItem
+                      className="image-detail__more-item whitespace-nowrap"
+                      icon={<Wand2 size={15} aria-hidden="true" />}
                       onClick={() => {
                         onSetMoreMenuOpen(false);
                         onSendToWorkflow();
                       }}
                     >
-                      <Wand2 size={15} aria-hidden="true" />
                       <span>{t("Run in Workflows")}</span>
-                    </button>
+                    </MenuItem>
                   )}
                   {onDescribe && (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className="popover-menu__item image-detail__more-item whitespace-nowrap"
-                      disabled={describing}
-                      aria-busy={describing}
+                    <MenuItem
+                      className="image-detail__more-item whitespace-nowrap"
+                      busy={describing}
+                      icon={<MessageSquareText size={15} aria-hidden="true" />}
                       onClick={() => {
                         onSetMoreMenuOpen(false);
                         onDescribe();
                       }}
                     >
-                      {describing ? (
-                        <LoaderCircle
-                          size={15}
-                          className="spin"
-                          aria-hidden="true"
-                        />
-                      ) : (
-                        <MessageSquareText size={15} aria-hidden="true" />
-                      )}
                       <span>{t("Describe this image")}</span>
-                    </button>
+                    </MenuItem>
                   )}
                   {isMobile && fullscreenSupported && (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className="popover-menu__item image-detail__more-item whitespace-nowrap"
+                    <MenuItem
+                      className="image-detail__more-item whitespace-nowrap"
+                      icon={
+                        isFullscreen ? (
+                          <Minimize size={15} aria-hidden="true" />
+                        ) : (
+                          <Maximize size={15} aria-hidden="true" />
+                        )
+                      }
                       onClick={() => {
                         onSetMoreMenuOpen(false);
                         onToggleFullscreen();
                       }}
                     >
-                      {isFullscreen ? (
-                        <Minimize size={15} aria-hidden="true" />
-                      ) : (
-                        <Maximize size={15} aria-hidden="true" />
-                      )}
                       <span>
                         {isFullscreen
                           ? t("Exit fullscreen")
                           : t("Enter fullscreen")}
                       </span>
-                    </button>
+                    </MenuItem>
                   )}
                   {isMobile && onRequestDelete && (
                     <>
-                      <span
-                        className="popover-menu__sep"
-                        role="separator"
-                      />
-                      <button
-                        type="button"
-                        role="menuitem"
-                        className="popover-menu__item popover-menu__item--danger image-detail__more-item whitespace-nowrap"
+                      <MenuDivider />
+                      <MenuItem
+                        danger
+                        className="image-detail__more-item whitespace-nowrap"
+                        icon={<Trash2 size={15} aria-hidden="true" />}
                         disabled={deleting}
                         onClick={() => {
                           onSetMoreMenuOpen(false);
                           onRequestDelete();
                         }}
                       >
-                        <Trash2 size={15} aria-hidden="true" />
                         <span>{t("Delete image")}</span>
-                      </button>
+                      </MenuItem>
                     </>
                   )}
-                </div>
+                </PopoverMenu>
               )}
             </div>
           )}

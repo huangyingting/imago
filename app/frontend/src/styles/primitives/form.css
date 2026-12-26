@@ -791,22 +791,6 @@ textarea.field-control {
   pointer-events: none;
 }
 
-.prompt-queue-control label {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  min-width: 0;
-  cursor: pointer;
-}
-
-.prompt-queue-control input[type="checkbox"] {
-  width: 15px;
-  height: 15px;
-  padding: 0;
-  flex: none;
-  accent-color: var(--accent-fill);
-}
-
 .prompt-queue-control__count {
   color: var(--accent-ink);
 }

@@ -2,7 +2,7 @@ import { CircleAlert, Images, LoaderCircle, RefreshCw, X } from "lucide-react";
 import type { KeyboardEvent } from "react";
 
 import { GalleryCard } from "../../../components/GalleryCard";
-import { EmptyState } from "../../../components/ui";
+import { Button, EmptyState } from "../../../components/ui";
 import type { useGalleryWindow } from "../../../hooks/useGalleryWindow";
 import type { useJustifiedGalleryWindow } from "../../../hooks/useJustifiedGalleryWindow";
 import { useI18n } from "../../../i18n";
@@ -238,14 +238,13 @@ export function GalleryGridStage({
         title={t("Gallery unavailable")}
         description={errorMessage(error, locale)}
         action={
-          <button
-            type="button"
-            className="button button--secondary"
+          <Button
+            variant="secondary"
+            icon={<RefreshCw size={16} aria-hidden="true" />}
             onClick={onRetry}
           >
-            <RefreshCw size={16} aria-hidden="true" />
             {t("Try again")}
-          </button>
+          </Button>
         }
       />
     );
@@ -271,14 +270,13 @@ export function GalleryGridStage({
       }
       action={
         filtersActive ? (
-          <button
-            type="button"
-            className="button button--secondary"
+          <Button
+            variant="secondary"
+            icon={<X size={16} aria-hidden="true" />}
             onClick={onClearFilters}
           >
-            <X size={16} aria-hidden="true" />
             {t("Clear filters")}
-          </button>
+          </Button>
         ) : undefined
       }
     />

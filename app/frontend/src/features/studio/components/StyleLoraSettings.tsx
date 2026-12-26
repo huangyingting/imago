@@ -2,7 +2,7 @@ import { Info, X } from "lucide-react";
 import { Select } from "../../../components/Select";
 import { SettingsSection } from "../../../components/SettingsSection";
 import { Tooltip } from "../../../components/Tooltip";
-import { EmptyState } from "../../../components/ui";
+import { EmptyState, IconButton, RangeField } from "../../../components/ui";
 import type { Locale } from "../../../i18n";
 import type { GenerationField } from "../../../lib/generation";
 import type { ComposerOptions, LoraSelection } from "../../../types/api";
@@ -133,43 +133,35 @@ export function StyleLoraSettings({
                       <span className="lora-row__strength flex-none [grid-column:3] text-accent font-mono text-2xs font-semibold tabular-nums">
                         {entry.strength.toFixed(2)}
                       </span>
-                      <Tooltip
+                      <IconButton
+                        variant="quiet"
+                        danger
+                        tooltipPlacement="left"
                         label={c("Remove {label}", {
                           label: item?.label ?? entry.name,
                         })}
-                        placement="left"
+                        onClick={() =>
+                          setLoras((current) =>
+                            current.filter(
+                              (candidate) =>
+                                candidate.name !== entry.name,
+                            ),
+                          )
+                        }
                       >
-                        <button
-                          type="button"
-                          className="icon-button icon-button--quiet icon-button--danger"
-                          aria-label={c("Remove {label}", {
-                            label: item?.label ?? entry.name,
-                          })}
-                          onClick={() =>
-                            setLoras((current) =>
-                              current.filter(
-                                (candidate) =>
-                                  candidate.name !== entry.name,
-                              ),
-                            )
-                          }
-                        >
-                          <X size={15} aria-hidden="true" />
-                        </button>
-                      </Tooltip>
+                        <X size={15} aria-hidden="true" />
+                      </IconButton>
                     </div>
-                    <input
-                      className="slider"
-                      type="range"
+                    <RangeField
+                      bare
                       min={item?.min_strength ?? (options ? -options.limits.max_lora_strength : undefined)}
                       max={item?.max_strength ?? options?.limits.max_lora_strength}
                       step={item?.step ?? 0.05}
                       value={entry.strength}
-                      aria-label={c("{label} strength", {
+                      ariaLabel={c("{label} strength", {
                         label: item?.label ?? entry.name,
                       })}
-                      onChange={(event) => {
-                        const strength = Number(event.target.value);
+                      onChange={(strength) => {
                         setLoras((current) =>
                           current.map((candidate) =>
                             candidate.name === entry.name

@@ -11,6 +11,7 @@ import {
 
 import { dialogOpen, useScrollLock } from "../hooks/useOverlay";
 import { useI18n } from "../i18n";
+import { IconButton } from "./ui";
 
 const MOBILE_SHEET_QUERY = "(max-width: 640px)";
 const POPOVER_GAP = 8;
@@ -179,14 +180,16 @@ export function HeaderPopover({
       >
         <header className="header-popover__head">
           <h2>{title}</h2>
-          <button
-            type="button"
-            className="icon-button icon-button--quiet icon-button--sm header-popover__close"
+          <IconButton
+            variant="quiet"
+            size="sm"
+            className="header-popover__close"
             onClick={handleCloseClick}
-            aria-label={t("Close panel")}
+            label={t("Close panel")}
+            tooltip={false}
           >
             <X size={15} aria-hidden="true" />
-          </button>
+          </IconButton>
         </header>
         <div className="header-popover__body">{children}</div>
       </div>

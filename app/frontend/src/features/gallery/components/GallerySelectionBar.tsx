@@ -1,7 +1,8 @@
-import { Download, LoaderCircle, Trash2, Wand2 } from "lucide-react";
+import { Download, Trash2, Wand2 } from "lucide-react";
 import { Fragment, type RefObject } from "react";
 
 import { useI18n } from "../../../i18n";
+import { Button } from "../../../ui";
 
 export interface GallerySelectionBarProps {
   selectedCount: number;
@@ -52,9 +53,8 @@ export function GallerySelectionBar({
           count: selectedCount.toLocaleString(locale),
         })}
       </span>
-      <button
-        type="button"
-        className="text-button"
+      <Button
+        variant="text"
         onClick={onSelectLoaded}
         disabled={loadedCount === 0}
       >
@@ -63,15 +63,14 @@ export function GallerySelectionBar({
               count: maxBulkIds.toLocaleString(locale),
             })
           : t("Select loaded")}
-      </button>
-      <button
-        type="button"
-        className="text-button"
+      </Button>
+      <Button
+        variant="text"
         onClick={onClearSelection}
         disabled={selectedCount === 0}
       >
         {t("Clear")}
-      </button>
+      </Button>
       <span className="flex-1" />
       {confirmBulkDelete ? (
         <Fragment key="bulk-delete-confirm">
@@ -83,69 +82,61 @@ export function GallerySelectionBar({
               count: selectedCount.toLocaleString(locale),
             })}
           </span>
-          <button
-            type="button"
-            className="button button--secondary button--small"
+          <Button
+            variant="secondary"
+            size="small"
             onClick={onCancelBulkDelete}
             disabled={bulkBusy !== null}
             aria-describedby={bulkDeleteQuestionId}
             ref={bulkDeleteKeepRef}
           >
             {t("Keep")}
-          </button>
-          <button
-            type="button"
-            className="button button--danger button--small"
-            onClick={onConfirmBulkDelete}
+          </Button>
+          <Button
+            variant="danger"
+            size="small"
+            busy={bulkBusy === "delete"}
             disabled={bulkBusy !== null}
-            aria-busy={bulkBusy === "delete"}
+            icon={<Trash2 size={14} aria-hidden="true" />}
+            onClick={onConfirmBulkDelete}
             aria-describedby={bulkDeleteQuestionId}
           >
-            {bulkBusy === "delete" ? (
-              <LoaderCircle size={14} className="spin" aria-hidden="true" />
-            ) : (
-              <Trash2 size={14} aria-hidden="true" />
-            )}
             {t("Delete")}
-          </button>
+          </Button>
         </Fragment>
       ) : (
         <Fragment key="bulk-actions">
           {onSendToWorkflow && (
-            <button
-              type="button"
-              className="button button--primary button--small"
+            <Button
+              variant="primary"
+              size="small"
+              icon={<Wand2 size={14} aria-hidden="true" />}
               onClick={onSendToWorkflow}
               disabled={selectedCount === 0 || bulkBusy !== null}
             >
-              <Wand2 size={14} aria-hidden="true" />
               {t("Run in Workflows")}
-            </button>
+            </Button>
           )}
-          <button
-            type="button"
-            className="button button--secondary button--small"
-            onClick={onBulkDownload}
+          <Button
+            variant="secondary"
+            size="small"
+            busy={bulkBusy === "download"}
             disabled={selectedCount === 0 || bulkBusy !== null}
-            aria-busy={bulkBusy === "download"}
+            icon={<Download size={14} aria-hidden="true" />}
+            onClick={onBulkDownload}
           >
-            {bulkBusy === "download" ? (
-              <LoaderCircle size={14} className="spin" aria-hidden="true" />
-            ) : (
-              <Download size={14} aria-hidden="true" />
-            )}
             {t("Download")}
-          </button>
-          <button
-            type="button"
-            className="button button--danger-quiet button--small"
+          </Button>
+          <Button
+            variant="danger-quiet"
+            size="small"
+            icon={<Trash2 size={14} aria-hidden="true" />}
             onClick={(event) => onRequestBulkDelete(event.currentTarget)}
             disabled={selectedCount === 0 || bulkBusy !== null}
             ref={bulkDeleteTriggerRef}
           >
-            <Trash2 size={14} aria-hidden="true" />
             {t("Delete")}
-          </button>
+          </Button>
         </Fragment>
       )}
     </div>

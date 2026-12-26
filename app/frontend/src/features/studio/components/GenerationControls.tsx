@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { Dices } from "lucide-react";
 
 import { Select } from "../../../components/Select";
-import { Switch } from "../../../components/ui";
+import { RangeField, Switch } from "../../../components/ui";
 import {
   clampSteps,
   compatibleDecodeVae,
@@ -283,19 +283,22 @@ export function GenerationControls({
         </div>
       </Field>
       <Field id="steps" label={c("Base render steps")} inline error={errorFor("steps")} hint={stepsHint}>
-        <div className="generation-settings__steps grid grid-cols-[minmax(0,1fr)_minmax(24px,max-content)] items-center gap-2">
-          <input
-            id="steps" className="slider" type="range"
-            min={sampling.minimum} max={sampling.maximum ?? options?.limits.max_steps} step={1}
-            disabled={samplingLocked || styleReferenceEnabled}
-            value={steps}
-            onChange={(event) => onFieldChange("steps", event.target.value)}
-            onBlur={() => onBlur("steps")}
-            aria-invalid={Boolean(errorFor("steps"))}
-            aria-describedby={description("steps", errorFor("steps"), stepsHint)}
-          />
-          <output className="text-accent font-mono text-2xs font-semibold tabular-nums text-right" htmlFor="steps">{steps}</output>
-        </div>
+        <RangeField
+          id="steps"
+          bare
+          className="generation-settings__steps"
+          min={sampling.minimum}
+          max={sampling.maximum ?? options?.limits.max_steps}
+          step={1}
+          disabled={samplingLocked || styleReferenceEnabled}
+          value={steps}
+          displayValue={steps}
+          invalid={Boolean(errorFor("steps"))}
+          describedBy={description("steps", errorFor("steps"), stepsHint)}
+          onChange={() => {}}
+          onChangeRaw={(val) => onFieldChange("steps", val)}
+          onBlur={() => onBlur("steps")}
+        />
       </Field>
       {magicPromptAvailable && (
         <Field
