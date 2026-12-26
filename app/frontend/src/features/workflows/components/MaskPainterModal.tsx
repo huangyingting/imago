@@ -251,8 +251,8 @@ export function MaskPainterModal({
       className="workflow-mask-painter"
     >
 
-        <div className="workflow-mask-painter__toolbar">
-          <div className="workflow-mask-painter__tools">
+        <div className="surface-row surface-row--between surface-row--wrap workflow-mask-painter__toolbar">
+          <div className="surface-row surface-row--wrap surface-row--tight workflow-mask-painter__tools">
             <button
               type="button"
               className={`button button--small ${tool === "brush" ? "button--primary" : "button--secondary"}`}
@@ -285,7 +285,7 @@ export function MaskPainterModal({
             />
           </label>
 
-          <div className="workflow-mask-painter__tools">
+          <div className="surface-row surface-row--wrap surface-row--tight workflow-mask-painter__tools">
             <button
               type="button"
               className="button button--secondary button--small"
@@ -337,7 +337,7 @@ export function MaskPainterModal({
           <span className="workflow-muted">
             {canvasDims.width} × {canvasDims.height}
           </span>
-          <div className="workflow-mask-painter__foot-actions">
+          <div className="surface-row workflow-mask-painter__foot-actions">
             <button
               type="button"
               className="button button--secondary"

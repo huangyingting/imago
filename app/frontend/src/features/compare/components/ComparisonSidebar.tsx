@@ -207,7 +207,7 @@ export function ComparisonSidebar({
             >
               <button
                 type="button"
-                className={kind === "suite" ? "is-active" : ""}
+                className={`surface-item ${kind === "suite" ? "is-active" : ""}`.trim()}
                 aria-pressed={kind === "suite"}
                 onClick={() => selectKind("suite")}
               >
@@ -219,7 +219,7 @@ export function ComparisonSidebar({
               </button>
               <button
                 type="button"
-                className={kind === "sweep" ? "is-active" : ""}
+                className={`surface-item ${kind === "sweep" ? "is-active" : ""}`.trim()}
                 aria-pressed={kind === "sweep"}
                 onClick={() => selectKind("sweep")}
               >

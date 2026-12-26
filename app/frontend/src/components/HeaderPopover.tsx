@@ -181,7 +181,7 @@ export function HeaderPopover({
           <h2>{title}</h2>
           <button
             type="button"
-            className="icon-button icon-button--quiet header-popover__close"
+            className="icon-button icon-button--quiet icon-button--sm header-popover__close"
             onClick={handleCloseClick}
             aria-label={t("Close panel")}
           >

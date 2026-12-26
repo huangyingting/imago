@@ -108,7 +108,7 @@ export function StyleLoraSettings({
                       {metadataHint ? (
                         <Tooltip label={metadataHint} placement="top">
                           <span
-                            className="lora-row__name lora-row__name--hint"
+                            className="u-truncate lora-row__name lora-row__name--hint"
                             tabIndex={0}
                             aria-label={c("About {label}", {
                               label: item?.label ?? entry.name,
@@ -122,7 +122,7 @@ export function StyleLoraSettings({
                       ) : (
                         <Tooltip label={entry.name} placement="top">
                           <span
-                            className="lora-row__name"
+                            className="u-truncate lora-row__name"
                             tabIndex={0}
                           >
                             {item?.label ??

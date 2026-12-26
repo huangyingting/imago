@@ -57,12 +57,12 @@ export function EditTurnThread({
               "Describe how you want to modify this image. Each turn builds on your active version, or you can branch from the original at any time.",
             )}
           </p>
-          <div className="edit-quick-chips">
+          <div className="surface-row surface-row--wrap surface-row--tight edit-quick-chips">
             {QUICK_EDIT_PROMPTS.map((chip) => (
               <button
                 key={chip.key}
                 type="button"
-                className="workflow-token-chip"
+                className="chip chip--sm chip--accent chip--mono workflow-token-chip"
                 onClick={() => onPickQuickPrompt(chip.prompt)}
               >
                 {t(chip.key)}
@@ -85,7 +85,7 @@ export function EditTurnThread({
           return (
             <article
               key={turn.id}
-              className={`edit-turn ${selected ? "is-selected" : ""} is-${turn.state}`}
+              className={`surface-item edit-turn ${selected ? "is-selected" : ""} is-${turn.state}`}
               onClick={() => onSelectTurn(turn.id)}
             >
               <div className="edit-turn__head">
@@ -133,7 +133,7 @@ export function EditTurnThread({
                     <Tooltip label={t("Continue from here")} placement="top">
                       <button
                         type="button"
-                        className="edit-turn__icon-btn"
+                        className="icon-button icon-button--quiet icon-button--xs edit-turn__icon-btn"
                         aria-label={t("Continue from here")}
                         onClick={() => onContinueFromTurn(turn.id)}
                       >
@@ -144,7 +144,7 @@ export function EditTurnThread({
                   <Tooltip label={t("Retry with new seed")} placement="top">
                     <button
                       type="button"
-                      className="edit-turn__icon-btn"
+                      className="icon-button icon-button--quiet icon-button--xs edit-turn__icon-btn"
                       aria-label={t("Retry with new seed")}
                       disabled={sendingTurn}
                       onClick={() => onRetryTurn(turn)}
@@ -156,7 +156,7 @@ export function EditTurnThread({
                     <Tooltip label={t("Finish 4K")} placement="top">
                       <button
                         type="button"
-                        className="edit-turn__icon-btn"
+                        className="icon-button icon-button--quiet icon-button--xs edit-turn__icon-btn"
                         aria-label={t("Finish 4K")}
                         disabled={promotingTurnId === turn.id}
                         onClick={() => onPromoteTurn(turn)}
@@ -179,7 +179,7 @@ export function EditTurnThread({
                     <Tooltip label={t("Delete turn")} placement="top">
                       <button
                         type="button"
-                        className="edit-turn__icon-btn edit-turn__icon-btn--danger"
+                        className="icon-button icon-button--quiet icon-button--xs icon-button--danger edit-turn__icon-btn"
                         aria-label={t("Delete turn")}
                         disabled={deletingTurnId === turn.id}
                         onClick={() => onRequestDeleteTurn(turn.id)}
@@ -194,10 +194,11 @@ export function EditTurnThread({
               <p className="edit-turn__instruction">{turn.instruction}</p>
 
               {turn.extra_reference_ids.length > 0 && (
-                <div className="edit-turn__refs">
+                <div className="surface-row surface-row--wrap surface-row--tight edit-turn__refs">
                   {turn.extra_reference_ids.map((refId, idx) => (
-                    <span key={refId} className="edit-turn__ref-chip">
+                    <span key={refId} className="chip chip--sm edit-turn__ref-chip">
                       <img
+                        className="media-cover"
                         src={referenceThumbnailUrl(refId)}
                         alt={`ref ${idx + 2}`}
                       />

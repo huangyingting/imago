@@ -102,7 +102,7 @@ export function ComparisonHistory({
             {filteredRuns.map((item) => (
               <button
                 type="button"
-                className={item.id === selectedRunId ? "is-active" : ""}
+                className={`surface-item ${item.id === selectedRunId ? "is-active" : ""}`.trim()}
                 aria-current={
                   item.id === selectedRunId ? "true" : undefined
                 }
@@ -113,8 +113,8 @@ export function ComparisonHistory({
                 key={item.id}
               >
                 <span>
-                  <strong>{item.name}</strong>
-                  <small>
+                  <strong className="u-truncate">{item.name}</strong>
+                  <small className="u-truncate u-mono-meta">
                     {categoryLabel(item.kind, t)} ·{" "}
                     {protocolLabel(item.protocol, protocols, locale, t)} ·{" "}
                     {formatRunDate(item.created_at, locale)}

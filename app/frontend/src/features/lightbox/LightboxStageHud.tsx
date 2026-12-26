@@ -170,7 +170,7 @@ export function LightboxStageHud({
             <button
               ref={closeButtonRef}
               type="button"
-              className="image-detail__stage-btn image-detail__stage-btn--close"
+              className="media-btn media-btn--md image-detail__stage-btn image-detail__stage-btn--close"
               onClick={onClose}
               disabled={deleting}
               aria-label={t("Close image detail")}
@@ -181,7 +181,7 @@ export function LightboxStageHud({
         </div>
 
         <div
-          className="image-detail__stage-rail"
+          className="media-panel image-detail__stage-rail"
           role="toolbar"
           aria-label={t("Image actions")}
           onPointerEnter={clearIdleTimer}
@@ -353,7 +353,7 @@ export function LightboxStageHud({
               </Tooltip>
               {moreMenuOpen && (
                 <div
-                  className="image-detail__more-menu"
+                  className="popover-menu popover-menu--media image-detail__more-menu"
                   role="menu"
                   aria-label={t("More actions")}
                 >
@@ -361,7 +361,7 @@ export function LightboxStageHud({
                     <button
                       type="button"
                       role="menuitem"
-                      className="image-detail__more-item"
+                      className="popover-menu__item image-detail__more-item"
                       onClick={() => {
                         onSetMoreMenuOpen(false);
                         onOpenChatEdit();
@@ -375,7 +375,7 @@ export function LightboxStageHud({
                     <button
                       type="button"
                       role="menuitem"
-                      className="image-detail__more-item"
+                      className="popover-menu__item image-detail__more-item"
                       onClick={() => {
                         onSetMoreMenuOpen(false);
                         onRemix();
@@ -389,7 +389,7 @@ export function LightboxStageHud({
                     <button
                       type="button"
                       role="menuitem"
-                      className="image-detail__more-item"
+                      className="popover-menu__item image-detail__more-item"
                       onClick={() => {
                         onSetMoreMenuOpen(false);
                         onOpenRedraw();
@@ -407,7 +407,7 @@ export function LightboxStageHud({
                           key={workflow.id}
                           type="button"
                           role="menuitem"
-                          className="image-detail__more-item"
+                          className="popover-menu__item image-detail__more-item"
                           disabled={sendingEdit !== null}
                           aria-busy={sendingEdit === workflow.id}
                           onClick={() => {
@@ -434,7 +434,7 @@ export function LightboxStageHud({
                     <button
                       type="button"
                       role="menuitem"
-                      className="image-detail__more-item"
+                      className="popover-menu__item image-detail__more-item"
                       onClick={() => {
                         onSetMoreMenuOpen(false);
                         onSendToWorkflow();
@@ -448,7 +448,7 @@ export function LightboxStageHud({
                     <button
                       type="button"
                       role="menuitem"
-                      className="image-detail__more-item"
+                      className="popover-menu__item image-detail__more-item"
                       disabled={describing}
                       aria-busy={describing}
                       onClick={() => {
@@ -472,7 +472,7 @@ export function LightboxStageHud({
                     <button
                       type="button"
                       role="menuitem"
-                      className="image-detail__more-item"
+                      className="popover-menu__item image-detail__more-item"
                       onClick={() => {
                         onSetMoreMenuOpen(false);
                         onToggleFullscreen();
@@ -493,13 +493,13 @@ export function LightboxStageHud({
                   {isMobile && onRequestDelete && (
                     <>
                       <span
-                        className="image-detail__more-sep"
+                        className="popover-menu__sep"
                         role="separator"
                       />
                       <button
                         type="button"
                         role="menuitem"
-                        className="image-detail__more-item image-detail__more-item--danger"
+                        className="popover-menu__item popover-menu__item--danger image-detail__more-item"
                         disabled={deleting}
                         onClick={() => {
                           onSetMoreMenuOpen(false);

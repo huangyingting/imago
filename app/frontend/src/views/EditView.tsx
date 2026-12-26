@@ -696,7 +696,7 @@ export function EditView({
             }
           />
 
-          <section className="edit-chat" aria-label={t("Edit conversation")}>
+          <section className="surface-panel edit-chat" aria-label={t("Edit conversation")}>
             <EditChatHeader
               session={activeSession}
               settingsWrapRef={settingsWrapRef}

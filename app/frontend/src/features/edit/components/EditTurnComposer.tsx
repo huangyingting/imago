@@ -85,7 +85,7 @@ export function EditTurnComposer({
             <Tooltip label={depthWarningMessage} placement="top" openOnClick>
               <button
                 type="button"
-                className="edit-composer__depth-badge"
+                className="chip chip--sm chip--amber edit-composer__depth-badge"
                 aria-label={depthWarningMessage}
               >
                 <AlertTriangle size={12} aria-hidden="true" />
@@ -110,10 +110,11 @@ export function EditTurnComposer({
       </div>
 
       {(extraRefs.length > 0 || maskRef) && (
-        <div className="edit-composer__refs">
+        <div className="surface-row surface-row--wrap surface-row--tight edit-composer__refs">
           {maskRef && (
-            <span className="edit-composer__ref-pill edit-composer__ref-pill--mask">
+            <span className="chip chip--sm edit-composer__ref-pill edit-composer__ref-pill--mask">
               <img
+                className="media-cover"
                 src={
                   maskRef.thumbnail_url || referenceThumbnailUrl(maskRef.id)
                 }
@@ -139,8 +140,9 @@ export function EditTurnComposer({
           {extraRefs.map((ref, idx) => {
             const token = `{{ref${idx + 2}}}`;
             return (
-              <span key={ref.id} className="edit-composer__ref-pill">
+              <span key={ref.id} className="chip chip--sm edit-composer__ref-pill">
                 <img
+                  className="media-cover"
                   src={ref.thumbnail_url || referenceThumbnailUrl(ref.id)}
                   alt={token}
                 />
@@ -188,7 +190,7 @@ export function EditTurnComposer({
 
       <textarea
         ref={composerInputRef}
-        className="edit-composer__input"
+        className="field-control edit-composer__input"
         rows={2}
         value={instruction}
         onChange={(event) => onInstructionChange(event.target.value)}
@@ -210,7 +212,7 @@ export function EditTurnComposer({
         aria-label={t("Edit instruction")}
       />
 
-      <div className="edit-composer__foot">
+      <div className="surface-row surface-row--between edit-composer__foot">
         <div className="edit-composer__attach">
           <Tooltip label={t("Add ref")} placement="top">
             <label

@@ -69,7 +69,7 @@ export function TemplateCard({
       {template.preview && (
         <TemplatePreviewMedia preview={template.preview} title={title} />
       )}
-      <div className="workflow-card__top">
+      <div className="surface-row surface-row--wrap surface-row--tight workflow-card__top">
         <Badge tone="accent">
           {serviceLabel(categoryLabel, locale, t)}
         </Badge>
@@ -118,7 +118,7 @@ export function TemplateCard({
       {shotsSummary && (
         <Tooltip label={shotsSummary} placement="top">
           <p
-            className="workflow-card__shots"
+            className="u-truncate workflow-card__shots"
             aria-label={t("Included shots")}
             tabIndex={0}
           >
@@ -127,7 +127,7 @@ export function TemplateCard({
         </Tooltip>
       )}
 
-      <div className="workflow-card__slots">
+      <div className="surface-row surface-row--wrap surface-row--tight workflow-card__slots">
         {template.slots.map((slot) => (
           <Badge
             key={slot.key}
@@ -157,7 +157,7 @@ export function TemplateCard({
         )}
       </div>
 
-      <div className="workflow-card__foot">
+      <div className="surface-row surface-row--between workflow-card__foot">
         <Button
           variant="primary"
           size="small"
@@ -170,7 +170,7 @@ export function TemplateCard({
           <ArrowRight size={14} aria-hidden="true" />
         </Button>
 
-        <div className="workflow-card__icon-actions">
+        <div className="surface-row workflow-card__icon-actions">
           <Tooltip label={t("Export template JSON")} placement="top">
             <button
               type="button"

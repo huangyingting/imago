@@ -47,16 +47,16 @@ export function EditSessionSidebar({
         />
       )}
       <aside
-        className="edit-sidebar"
+        className="surface-panel edit-sidebar"
         aria-label={t("Edit sessions")}
         hidden={!open}
       >
-        <div className="edit-sidebar__head">
-          <div className="edit-sidebar__title-wrap">
+        <div className="surface-row surface-row--between edit-sidebar__head">
+          <div className="surface-row edit-sidebar__title-wrap">
             <MessagesSquare size={16} aria-hidden="true" />
-            <h2>{t("Sessions")}</h2>
+            <h2 className="u-truncate">{t("Sessions")}</h2>
           </div>
-          <div className="edit-sidebar__head-actions">
+          <div className="surface-row edit-sidebar__head-actions">
             <button
               type="button"
               className="button button--primary button--small"
@@ -99,16 +99,16 @@ export function EditSessionSidebar({
                 <li key={item.id} className="edit-session-list__row">
                   <button
                     type="button"
-                    className={`edit-session-card ${selected ? "is-selected" : ""}`}
+                    className={`surface-item edit-session-card ${selected ? "is-selected" : ""}`}
                     onClick={() => onSelectSession(item.id)}
                   >
                     <img
-                      className="edit-session-card__thumb"
+                      className="media-cover edit-session-card__thumb"
                       src={thumb}
                       alt={item.title}
                     />
                     <div className="edit-session-card__body">
-                      <strong className="edit-session-card__title">
+                      <strong className="u-truncate edit-session-card__title">
                         {item.title}
                       </strong>
                       <span className="edit-session-card__meta">

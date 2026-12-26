@@ -89,12 +89,12 @@ export function WorkflowCanvas({
             <Badge tone="neutral" mono>RGBA PNG</Badge>
           )}
           {multiRef && (
-            <span className="workflow-canvas__count">
+            <span className="badge badge--neutral badge--mono workflow-canvas__count">
               {references.length} / {maxReferences}
             </span>
           )}
         </div>
-        <label className="workflow-canvas__upload-btn">
+        <label className="button button--compact workflow-canvas__upload-btn">
           <Upload size={13} aria-hidden="true" />
           <span>
             {uploadBusy
@@ -150,8 +150,9 @@ export function WorkflowCanvas({
       ) : references.length > 0 ? (
         <div className="workflow-canvas__strip">
           {references.map((refId, index) => (
-            <div className="workflow-canvas__card" key={`${refId}-${index}`}>
+            <div className="surface-card workflow-canvas__card" key={`${refId}-${index}`}>
               <img
+                className="media-cover"
                 src={`/v1/identity-references/${encodeURIComponent(refId)}/thumbnail`}
                 alt={multiRef ? `<image${index + 1}>` : c("Source image")}
               />
@@ -163,7 +164,7 @@ export function WorkflowCanvas({
                   {multiRef && (
                     <button
                       type="button"
-                      className="workflow-canvas__chip"
+                      className="button button--compact workflow-canvas__chip"
                       onClick={() => onInsertTag(`<image${index + 1}>`)}
                     >
                       {c("Insert")}
@@ -232,7 +233,7 @@ export function WorkflowCanvas({
               <button
                 type="button"
                 id="edit-transparent-png"
-                className="workflow-canvas__action-chip"
+                className="button button--compact workflow-canvas__action-chip"
                 onClick={onAddTransparentPng}
               >
                 <Sparkles size={13} aria-hidden="true" />

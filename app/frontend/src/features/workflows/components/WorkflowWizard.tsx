@@ -91,9 +91,9 @@ export function WorkflowWizard(props: WorkflowWizardProps) {
   }, [step, onStepChange]);
 
   return (
-    <div className="workflow-wizard">
+    <div className="surface-stack workflow-wizard">
       {step > 1 && selectedTemplate && (
-        <div className="workflow-subbar">
+        <div className="surface-row surface-row--between surface-row--wrap workflow-subbar">
           <div className="workflow-subbar__crumb">
             <button
               type="button"
@@ -104,7 +104,7 @@ export function WorkflowWizard(props: WorkflowWizardProps) {
               <span>{t("Templates wizard")}</span>
             </button>
             <span className="workflow-subbar__sep" aria-hidden="true">/</span>
-            <strong className="workflow-subbar__title">
+            <strong className="u-truncate workflow-subbar__title">
               {templateTitle(selectedTemplate, locale)}
             </strong>
           </div>
@@ -125,7 +125,7 @@ export function WorkflowWizard(props: WorkflowWizardProps) {
                 <button
                   key={item.id}
                   type="button"
-                  className={`workflow-step ${active ? "is-active" : ""} ${completed ? "is-done" : ""}`}
+                  className={`chip chip--surface workflow-step ${active ? "is-active" : ""} ${completed ? "is-done" : ""}`}
                   disabled={!clickable}
                   aria-current={active ? "step" : undefined}
                   onClick={() => clickable && setStep(item.id)}

@@ -429,7 +429,7 @@ export function TemplateEditorModal({
           )}
 
           <div className="workflow-editor__grid">
-            <label className="workflow-field">
+            <label className="field workflow-field">
               <span>{t("Template name")}</span>
               <input
                 type="text"
@@ -440,7 +440,7 @@ export function TemplateEditorModal({
               />
             </label>
 
-            <div className="workflow-field">
+            <div className="field workflow-field">
               <span>{t("Category")}</span>
               <Select
                 compact
@@ -455,7 +455,7 @@ export function TemplateEditorModal({
             </div>
           </div>
 
-          <label className="workflow-field">
+          <label className="field workflow-field">
             <span>{t("Description")}</span>
             <input
               type="text"
@@ -466,7 +466,7 @@ export function TemplateEditorModal({
           </label>
 
           <div className="workflow-editor__grid">
-            <div className="workflow-field">
+            <div className="field workflow-field">
               <span>{t("Execution mode")}</span>
               <Select
                 compact
@@ -492,7 +492,7 @@ export function TemplateEditorModal({
               />
             </div>
 
-            <div className="workflow-field">
+            <div className="field workflow-field">
               <span>{t("Reference mode")}</span>
               <Select
                 compact
@@ -524,7 +524,7 @@ export function TemplateEditorModal({
           />
 
           {executionMode === "per_image" && (
-            <label className="workflow-field">
+            <label className="field workflow-field">
               <span>{t("Default prompt for each photo")}</span>
               <textarea
                 rows={3}
@@ -548,7 +548,7 @@ export function TemplateEditorModal({
             </label>
             {!useSourceSize && (
               <>
-                <label className="workflow-field">
+                <label className="field workflow-field">
                   <span>{t("Default width")}</span>
                   <input
                     type="number"
@@ -559,7 +559,7 @@ export function TemplateEditorModal({
                     onChange={(event) => setWidth(event.target.value)}
                   />
                 </label>
-                <label className="workflow-field">
+                <label className="field workflow-field">
                   <span>{t("Default height")}</span>
                   <input
                     type="number"
@@ -579,7 +579,7 @@ export function TemplateEditorModal({
               activeModeSpec.strength != null) && (
               <div className="workflow-editor__grid">
                 {(activeModeSpec.variants?.length ?? 0) > 0 && (
-                  <div className="workflow-field">
+                  <div className="field workflow-field">
                     <span>{t("Default reference variant")}</span>
                     <Select
                       compact
@@ -599,7 +599,7 @@ export function TemplateEditorModal({
                   </div>
                 )}
                 {activeModeSpec.strength != null && (
-                  <label className="workflow-field">
+                  <label className="field workflow-field">
                     <span>{t("Default reference strength")}</span>
                     <input
                       type="number"
@@ -618,7 +618,7 @@ export function TemplateEditorModal({
             )}
 
           <div className="workflow-editor__grid">
-            <label className="workflow-field">
+            <label className="field workflow-field">
               <span>{t("Produces tags (for chaining)")}</span>
               <input
                 type="text"
@@ -627,7 +627,7 @@ export function TemplateEditorModal({
                 onChange={(event) => setProducesText(event.target.value)}
               />
             </label>
-            <label className="workflow-field">
+            <label className="field workflow-field">
               <span>{t("Accepts tags (for chaining)")}</span>
               <input
                 type="text"
@@ -638,7 +638,7 @@ export function TemplateEditorModal({
             </label>
           </div>
 
-          <div className="workflow-field">
+          <div className="field workflow-field">
             <span>{t("Default seed strategy")}</span>
             <Select
               compact

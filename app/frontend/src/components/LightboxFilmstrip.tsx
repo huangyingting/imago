@@ -69,7 +69,7 @@ export const LightboxFilmstrip = memo(function LightboxFilmstrip({
 
   return (
     <div
-      className="lightbox-filmstrip"
+      className="media-panel lightbox-filmstrip"
       data-lightbox-hud="true"
       onPointerEnter={onPointerEnter}
       onPointerLeave={onPointerLeave}
@@ -106,6 +106,7 @@ export const LightboxFilmstrip = memo(function LightboxFilmstrip({
               }}
             >
               <img
+                className="media-cover"
                 src={thumb.src}
                 width={thumb.width}
                 height={thumb.height}

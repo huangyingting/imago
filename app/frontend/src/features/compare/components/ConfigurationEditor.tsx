@@ -35,7 +35,7 @@ export function ConfigurationEditor({
   return (
     <section
       id={id}
-      className="comparison-config-card"
+      className="surface-card surface-card--compact comparison-config-card"
       aria-labelledby={`${id}-title`}
     >
       <header>

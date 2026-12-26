@@ -73,6 +73,7 @@ export const GalleryCard = memo(function GalleryCard({
       >
         <span className="gallery-card__image">
           <img
+            className="media-cover"
             src={thumbnailUrl(image, GRID_THUMBNAIL_SIDES[1])}
             srcSet={thumbnailSrcSet(image)}
             sizes={sizes}
@@ -82,7 +83,7 @@ export const GalleryCard = memo(function GalleryCard({
             fetchPriority={highPriority ? "high" : "auto"}
             draggable={false}
           />
-          <span className={`origin-badge origin-badge--${image.origin}`}>
+          <span className={`media-pill origin-badge origin-badge--${image.origin}`}>
             {image.origin === "job"
               ? t("Studio")
               : image.origin === "idle"
@@ -90,7 +91,7 @@ export const GalleryCard = memo(function GalleryCard({
                 : t("Source")}
           </span>
           <span className="gallery-card__meta">
-            <strong>{fileName(image.path)}</strong>
+            <strong className="u-truncate">{fileName(image.path)}</strong>
             <span>
               {image.width} × {image.height}
               <time dateTime={image.modified_at}>
@@ -103,7 +104,7 @@ export const GalleryCard = memo(function GalleryCard({
       {onQuickSelect && (
         <button
           type="button"
-          className={`gallery-card__check ${selected ? "is-on" : ""} ${selectable ? "is-visible" : ""}`.trim()}
+          className={`media-btn media-btn--sm gallery-card__check ${selected ? "is-on" : ""} ${selectable ? "is-visible" : ""}`.trim()}
           onClick={(event) => {
             event.stopPropagation();
             onQuickSelect(image.id, event.shiftKey);
@@ -122,7 +123,7 @@ export const GalleryCard = memo(function GalleryCard({
             <Tooltip label={t("Chat edit")} placement="top">
               <button
                 type="button"
-                className="gallery-card__action-btn"
+                className="media-btn media-btn--sm gallery-card__action-btn"
                 onClick={(event) => {
                   event.stopPropagation();
                   onQuickEdit(image.id);
@@ -135,7 +136,7 @@ export const GalleryCard = memo(function GalleryCard({
           )}
           <Tooltip label={t("Download image")} placement="top">
             <a
-              className="gallery-card__action-btn"
+              className="media-btn media-btn--sm gallery-card__action-btn"
               href={image.urls.image}
               download
               onClick={(event) => event.stopPropagation()}
@@ -148,7 +149,7 @@ export const GalleryCard = memo(function GalleryCard({
       )}
       <button
         type="button"
-        className={`gallery-card__favorite ${favorite ? "is-on" : ""}`.trim()}
+        className={`media-btn media-btn--sm media-btn--fav gallery-card__favorite ${favorite ? "is-on" : ""}`.trim()}
         onClick={() => onToggleFavorite(image)}
         disabled={favoritePending}
         aria-busy={favoritePending}

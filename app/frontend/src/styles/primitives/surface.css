@@ -29,10 +29,93 @@
   transform: translateY(0) scale(0.99);
 }
 
+.surface-card--compact {
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+}
+
+.surface-card--flat {
+  background: var(--surface-2);
+  box-shadow: none;
+}
+
+.surface-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 8px 10px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease);
+}
+
+.surface-item:hover:not(:disabled) {
+  border-color: var(--line-strong);
+  background: var(--surface-2);
+}
+
+.surface-item.is-active,
+.surface-item.is-selected,
+.surface-item[aria-pressed="true"],
+.surface-item[aria-selected="true"] {
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+  color: var(--accent-ink);
+}
+
+.surface-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.surface-row--tight {
+  gap: 6px;
+}
+
+.surface-row--between {
+  justify-content: space-between;
+}
+
+.surface-row--end {
+  justify-content: flex-end;
+}
+
+.surface-row--wrap {
+  flex-wrap: wrap;
+}
+
+.surface-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
 .surface-panel {
   background: var(--panel-surface);
   border: 1px solid var(--line);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
+}
+
+.surface-dock {
+  background: var(--dock-bg);
+  border: 1px solid var(--dock-line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-dock);
+  backdrop-filter: blur(18px) saturate(150%);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
 }
 
 .surface-toolbar {
@@ -45,8 +128,28 @@
   border-radius: var(--radius-md);
 }
 
+.surface-toolbar--accent {
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+.surface-toolbar__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--step-1);
+  font-weight: var(--weight-semibold);
+  color: var(--accent-ink);
+}
+
 .surface-disclosure__chevron {
   display: inline-flex;
+  flex: none;
   align-items: center;
   justify-content: center;
   color: var(--muted);

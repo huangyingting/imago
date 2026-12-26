@@ -334,24 +334,44 @@ describe("frontend architecture boundaries", () => {
 
     const primitiveClasses = [
       "button",
+      "icon-button--soft",
       "badge",
       "chip",
       "dropzone",
       "empty-state",
       "notice",
+      "field-control",
+      "field-control--compact",
+      "field-control--mono",
       "search-input",
       "surface-card",
+      "surface-card--compact",
+      "surface-card--flat",
+      "surface-item",
+      "surface-row",
+      "surface-row--tight",
+      "surface-row--between",
+      "surface-row--end",
+      "surface-row--wrap",
+      "surface-stack",
       "surface-panel",
       "surface-toolbar",
+      "surface-toolbar--accent",
+      "surface-toolbar__label",
       "surface-disclosure__chevron",
       "media-stage",
       "media-hud",
+      "media-cover",
       "modal",
       "header-popover",
       "tooltip",
     ];
     const primitivesCss = cssFiles
       .filter((file) => toPosix(relative(SRC_ROOT, file)).startsWith("styles/primitives/"))
+      .map((file) => readFileSync(file, "utf8"))
+      .join("\n");
+    const baseCss = cssFiles
+      .filter((file) => toPosix(relative(SRC_ROOT, file)).startsWith("styles/base/"))
       .map((file) => readFileSync(file, "utf8"))
       .join("\n");
     const allTs = tsFiles.map((file) => readFileSync(file, "utf8")).join("\n");
@@ -361,7 +381,13 @@ describe("frontend architecture boundaries", () => {
     );
     expect(missingInCss).toEqual([]);
 
-    const unusedPrimitives = primitiveClasses.filter(
+    const utilityClasses = ["u-eyebrow", "u-truncate", "u-mono-meta"];
+    const missingUtilities = utilityClasses.filter(
+      (cls) => !new RegExp(`\\.${cls}(?![a-zA-Z0-9_-])`).test(baseCss),
+    );
+    expect(missingUtilities).toEqual([]);
+
+    const unusedPrimitives = [...primitiveClasses, ...utilityClasses].filter(
       (cls) => !new RegExp(`["'\`\\s]${cls}(?:["'\`\\s]|$)`).test(allTs),
     );
     expect(unusedPrimitives).toEqual([]);

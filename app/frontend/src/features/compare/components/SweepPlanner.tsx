@@ -69,7 +69,7 @@ export function SweepPlanner({
   } = planner;
   return (
     <>
-      <section className="comparison-workflow-section">
+      <section className="surface-card surface-card--compact comparison-workflow-section">
         <header>
           <span>
             <b>1</b>
@@ -163,7 +163,7 @@ export function SweepPlanner({
           </p>
         )}
       </section>
-      <section className="comparison-workflow-section">
+      <section className="surface-card surface-card--compact comparison-workflow-section">
         <header>
           <span>
             <b>2</b>
@@ -250,7 +250,7 @@ export function SweepPlanner({
           </div>
         )}
       </section>
-      <section className="comparison-workflow-section">
+      <section className="surface-card surface-card--compact comparison-workflow-section">
         <header>
           <span>
             <b>3</b>
@@ -300,7 +300,7 @@ export function SweepPlanner({
               aria-label={t("Strength schedule")}
             >
               {sweepStrengths.map((strength) => (
-                <span key={strength}>
+                <span key={strength} className="badge badge--neutral badge--mono">
                   {strength === 0
                     ? t("Off · 0")
                     : formatStrength(strength, locale)}

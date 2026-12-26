@@ -141,10 +141,10 @@ export function ReviewPanel({
               <details className="comparison-review__case" key={item.id}>
                 <summary>
                   <span>
-                    <b>{String(caseIndex + 1).padStart(2, "0")}</b>
+                    <b className="u-mono-meta">{String(caseIndex + 1).padStart(2, "0")}</b>
                     <span>
-                      <strong>{promptLabel(item.prompt, locale)}</strong>
-                      <small>{localizedPurpose(item, locale)}</small>
+                      <strong className="u-truncate">{promptLabel(item.prompt, locale)}</strong>
+                      <small className="u-truncate">{localizedPurpose(item, locale)}</small>
                     </span>
                   </span>
                   <i>
@@ -266,6 +266,7 @@ export function ReviewPanel({
                   <label className="comparison-review__notes">
                     <span>{t("Case notes")}</span>
                     <textarea
+                      className="field-control"
                       rows={2}
                       maxLength={maxCaseNote}
                       value={caseReview.notes}
@@ -323,6 +324,7 @@ export function ReviewPanel({
           <label>
             <span>{t("Overall notes")}</span>
             <textarea
+              className="field-control"
               rows={3}
               maxLength={maxReviewNote}
               value={review.notes}

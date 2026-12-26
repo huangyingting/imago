@@ -82,6 +82,14 @@
   color: var(--accent);
 }
 
+.button--secondary.is-active,
+.button--secondary[aria-expanded="true"],
+.button--secondary[aria-pressed="true"] {
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+  color: var(--accent-ink);
+}
+
 .button--ghost {
   background: transparent;
   border-color: transparent;
@@ -121,6 +129,33 @@
 .button--small {
   padding: 7px 13px;
   font-size: var(--step-1);
+}
+
+.button--compact {
+  min-height: var(--compact-control-height, 28px);
+  padding: 3px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xs);
+  background: var(--control-surface);
+  color: var(--ink-soft);
+  font-size: var(--step-0);
+  font-weight: var(--weight-medium);
+  letter-spacing: 0;
+}
+
+.button--compact:hover:not(:disabled) {
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+  color: var(--accent-ink);
+}
+
+.button--compact.is-active,
+.button--compact[aria-pressed="true"],
+.button--compact[aria-selected="true"] {
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+  color: var(--accent-ink);
+  font-weight: var(--weight-semibold);
 }
 
 .button--generate {
@@ -194,6 +229,36 @@
 .icon-button--quiet {
   background: transparent;
   border-color: transparent;
+}
+
+.icon-button--sm {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-xs);
+}
+
+.icon-button--xs {
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-xs);
+}
+
+.icon-button--round {
+  border-radius: var(--radius-pill);
+}
+
+.icon-button--soft.is-active,
+.icon-button--soft.is-accent,
+.icon-button--soft[aria-pressed="true"] {
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+  color: var(--accent-ink);
+}
+
+.icon-button--danger:hover:not(:disabled) {
+  background: var(--hot-soft);
+  border-color: color-mix(in srgb, var(--hot) 45%, transparent);
+  color: var(--hot);
 }
 
 @media (hover: none) {

@@ -235,7 +235,7 @@ export const CreationFeed = memo(function CreationFeed({
         <div className="creation-feed__filters" role="group" aria-label={t("Recent creations")}>
           <button
             type="button"
-            className={`creation-feed__pill ${!savedOnly ? "is-active" : ""}`}
+            className={`chip chip--sm creation-feed__pill ${!savedOnly ? "is-active" : ""}`.trim()}
             aria-pressed={!savedOnly}
             onClick={() => setSavedOnly(false)}
           >
@@ -243,7 +243,7 @@ export const CreationFeed = memo(function CreationFeed({
           </button>
           <button
             type="button"
-            className={`creation-feed__pill ${savedOnly ? "is-active" : ""}`}
+            className={`chip chip--sm creation-feed__pill ${savedOnly ? "is-active" : ""}`.trim()}
             aria-pressed={savedOnly}
             onClick={() => setSavedOnly(true)}
           >
@@ -256,7 +256,7 @@ export const CreationFeed = memo(function CreationFeed({
           {activeJobs.length > 0 && (
             <button
               type="button"
-              className="creation-feed__active-chip"
+              className="chip chip--sm creation-feed__active-chip"
               onClick={onOpenQueue}
             >
               <LoaderCircle size={12} className="spin" aria-hidden="true" />
@@ -268,7 +268,7 @@ export const CreationFeed = memo(function CreationFeed({
           {onOpenGallery && (
             <button
               type="button"
-              className="creation-feed__gallery-link"
+              className="chip chip--sm chip--ghost creation-feed__gallery-link"
               onClick={() => onOpenGallery()}
             >
               <span>{t("Open gallery")}</span>
@@ -318,7 +318,7 @@ export const CreationFeed = memo(function CreationFeed({
                   className="creation-feed__live-button"
                   onClick={onOpenQueue}
                 >
-                  <div className="creation-feed__live-badge">
+                  <div className="badge badge--accent creation-feed__live-badge">
                     {running ? (
                       <LoaderCircle size={12} className="spin" aria-hidden="true" />
                     ) : (
@@ -366,6 +366,7 @@ export const CreationFeed = memo(function CreationFeed({
                   aria-label={t("View details for {path}", { path: image.path })}
                 >
                   <img
+                    className="media-cover"
                     src={thumbnailUrl(image, GRID_THUMBNAIL_SIDES[0])}
                     srcSet={thumbnailSrcSet(image)}
                     sizes={FEED_SIZES}
@@ -378,7 +379,7 @@ export const CreationFeed = memo(function CreationFeed({
 
                 <button
                   type="button"
-                  className={`creation-feed__fav ${favorite ? "is-on" : ""}`}
+                  className={`media-btn media-btn--sm media-btn--fav creation-feed__fav ${favorite ? "is-on" : ""}`.trim()}
                   onClick={() => void handleToggleFavorite(image)}
                   disabled={favBusy}
                   aria-pressed={favorite}
@@ -395,7 +396,7 @@ export const CreationFeed = memo(function CreationFeed({
                       <Tooltip label={t("Remix")} placement="top">
                         <button
                           type="button"
-                          className="creation-feed__action creation-feed__action--icon"
+                          className="media-btn media-btn--sm creation-feed__action"
                           onClick={() => void handleQuickRemix(image)}
                           disabled={remixBusy}
                           aria-label={t("Remix")}
@@ -412,7 +413,7 @@ export const CreationFeed = memo(function CreationFeed({
                       <Tooltip label={t("Chat edit")} placement="top">
                         <button
                           type="button"
-                          className="creation-feed__action creation-feed__action--icon"
+                          className="media-btn media-btn--sm creation-feed__action"
                           onClick={() => onOpenChatEdit(image.id)}
                           aria-label={t("Chat edit")}
                         >
@@ -424,7 +425,7 @@ export const CreationFeed = memo(function CreationFeed({
                       <Tooltip label={t("Workflows")} placement="top">
                         <button
                           type="button"
-                          className="creation-feed__action creation-feed__action--icon"
+                          className="media-btn media-btn--sm creation-feed__action"
                           onClick={() => onSendToWorkflow([image.id])}
                           aria-label={t("Workflows")}
                         >

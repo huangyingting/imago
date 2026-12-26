@@ -153,7 +153,7 @@ function ThemeToggle({
     <Tooltip label={label} placement="right">
       <button
         type="button"
-        className="theme-toggle"
+        className="icon-button icon-button--soft theme-toggle"
         onClick={onToggle}
         aria-label={label}
       >
@@ -178,7 +178,7 @@ function LanguageSwitch() {
     <Tooltip label={label} placement="right">
       <button
         type="button"
-        className="theme-toggle language-switch"
+        className="icon-button icon-button--soft theme-toggle language-switch"
         onClick={() => setLocale(nextLocale)}
         aria-label={label}
         lang={nextLocale === "en-US" ? "en" : "zh-CN"}
@@ -197,7 +197,7 @@ function MobileLanguageButton() {
     <Tooltip label={t("Switch language")} placement="bottom">
       <button
         type="button"
-        className="topbar__lang"
+        className="button button--secondary button--compact topbar__lang"
         onClick={() => setLocale(nextLocale)}
         aria-label={t("Switch language")}
       >
@@ -261,7 +261,7 @@ export function AppShell({
           <Tooltip label={`${t("Keyboard shortcuts")} (?)`} placement="right">
             <button
               type="button"
-              className="theme-toggle rail-shortcuts-btn"
+              className="icon-button icon-button--soft theme-toggle rail-shortcuts-btn"
               onClick={() => setShortcutsOpen(true)}
               aria-label={t("Keyboard shortcuts")}
             >
@@ -271,7 +271,7 @@ export function AppShell({
           <Tooltip label={t("Access tokens")} placement="right">
             <button
               type="button"
-              className="theme-toggle rail-shortcuts-btn"
+              className="icon-button icon-button--soft theme-toggle rail-shortcuts-btn"
               onClick={() => setTokensOpen(true)}
               aria-label={t("Access tokens")}
             >

@@ -80,10 +80,10 @@ export function LoraStackEditor({
             )}
           />
         </span>
-        <small>{selections.length}/{max}</small>
+        <small className="u-mono-meta">{selections.length}/{max}</small>
       </div>
       {selected.length > 0 && (
-        <div className="comparison-stack" aria-label={label}>
+        <div className="surface-card surface-card--compact surface-card--flat comparison-stack" aria-label={label}>
           {selected.map(({ selection, target }, index) => (
             <div
               className="comparison-stack__member"
@@ -94,9 +94,9 @@ export function LoraStackEditor({
                 <b>{index + 1}</b>
                 <span>
                   <Tooltip label={targetLabel(target, locale)} placement="top">
-                    <strong>{targetLabel(target, locale)}</strong>
+                    <strong className="u-truncate">{targetLabel(target, locale)}</strong>
                   </Tooltip>
-                  <small>{categoryLabel(target.category, t)}</small>
+                  <small className="u-truncate">{categoryLabel(target.category, t)}</small>
                 </span>
               </span>
               <input

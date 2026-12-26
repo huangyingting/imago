@@ -60,7 +60,7 @@ export function StatusBar({
           }
           placement="bottom"
         >
-          <span className={`status__link ${live ? "is-live" : ""}`}>
+          <span className={`badge badge--mono status__link ${live ? "badge--teal is-live" : "badge--neutral"}`}>
             {live ? (
               <Radio size={11} aria-hidden="true" />
             ) : (
@@ -76,19 +76,19 @@ export function StatusBar({
           <Tooltip label={status?.last_error ?? ""} placement="bottom">
             <span className="status__stage status__stage--error">
               <CircleAlert size={12} aria-hidden="true" />
-              <span>{status?.last_error}</span>
+              <span className="u-truncate">{status?.last_error}</span>
             </span>
           </Tooltip>
         ) : stage ? (
           <Tooltip label={stage} placement="bottom">
             <span className="status__stage">
               <Activity size={12} aria-hidden="true" />
-              <span>{stage}{status?.current?.source === "submitted" && status.eta_seconds != null ? ` · ${t("Estimated remaining")} ${formatDuration(status.eta_seconds, locale)}` : ""}</span>
+              <span className="u-truncate">{stage}{status?.current?.source === "submitted" && status.eta_seconds != null ? ` · ${t("Estimated remaining")} ${formatDuration(status.eta_seconds, locale)}` : ""}</span>
             </span>
           </Tooltip>
         ) : uptime ? (
           <span className="status__stage status__stage--quiet">
-            <span>{t("Up {duration}", { duration: uptime })}</span>
+            <span className="u-truncate">{t("Up {duration}", { duration: uptime })}</span>
           </span>
         ) : null}
       </span>

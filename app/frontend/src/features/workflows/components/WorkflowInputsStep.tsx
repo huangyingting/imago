@@ -67,7 +67,7 @@ export function InputsStep({ wizard, template: selectedTemplate }: { wizard: Wor
   } = wizard;
   return (
     <section className="workflow-stage">
-      <div className="workflow-stage__head">
+      <div className="surface-row surface-row--between surface-row--wrap workflow-stage__head">
         <div>
           <h2>{templateTitle(selectedTemplate, locale)}</h2>
           <p>{templateDescription(selectedTemplate, locale)}</p>
@@ -98,13 +98,13 @@ export function InputsStep({ wizard, template: selectedTemplate }: { wizard: Wor
           const displaySlotLabel = slotLabel(slot, locale);
           const displaySlotDesc = slotDescription(slot, locale);
           return (
-            <div key={slot.key} className="workflow-slot-card">
+            <div key={slot.key} className="surface-card workflow-slot-card">
               <div className="workflow-slot-card__head">
                 <div>
                   <h3>
                     {displaySlotLabel}
                     <span
-                      className={`workflow-slot-req ${slot.required ? "is-required" : ""}`}
+                      className={`badge workflow-slot-req ${slot.required ? "badge--accent is-required" : "badge--neutral"}`}
                     >
                       {slot.required ? t("Required") : t("Optional")}
                     </span>
@@ -115,7 +115,7 @@ export function InputsStep({ wizard, template: selectedTemplate }: { wizard: Wor
                     </p>
                   )}
                 </div>
-                <span className="workflow-slot-count">
+                <span className="u-mono-meta workflow-slot-count">
                   {boundIds.length} / {slot.max_items}
                 </span>
               </div>
@@ -125,15 +125,16 @@ export function InputsStep({ wizard, template: selectedTemplate }: { wizard: Wor
                   {boundIds.map((refId, index) => (
                     <div key={`${refId}-${index}`} className="workflow-thumb">
                       <img
+                        className="media-cover"
                         src={referenceThumbnailUrl(refId)}
                         alt={`${displaySlotLabel} ${index + 1}`}
                       />
-                      <span className="workflow-thumb__index">
+                      <span className="media-pill workflow-thumb__index">
                         {index + 1}
                       </span>
                       <button
                         type="button"
-                        className="workflow-thumb__remove"
+                        className="media-btn media-btn--sm workflow-thumb__remove"
                         aria-label={t("Remove photo")}
                         onClick={() => handleRemoveRef(slot.key, index)}
                       >
@@ -194,7 +195,7 @@ export function InputsStep({ wizard, template: selectedTemplate }: { wizard: Wor
                           : t("Drop a photo here or click to upload")}
                   </span>
                 </label>
-                <div className="workflow-dropzone__buttons">
+                <div className="surface-row surface-row--wrap surface-row--tight workflow-dropzone__buttons">
                   <button
                     type="button"
                     className="button button--secondary button--small"
@@ -240,6 +241,7 @@ export function InputsStep({ wizard, template: selectedTemplate }: { wizard: Wor
                         onClick={() => handleAttachExisting(slot, ref.id)}
                       >
                         <img
+                          className="media-cover"
                           src={ref.thumbnail_url || referenceThumbnailUrl(ref.id)}
                           alt={ref.id}
                         />
@@ -254,8 +256,8 @@ export function InputsStep({ wizard, template: selectedTemplate }: { wizard: Wor
       </div>
 
       {(selectedTemplate.variables?.length ?? 0) > 0 && (
-        <div className="workflow-prompt-panel workflow-variables-panel">
-          <div className="workflow-prompt-panel__head">
+        <div className="surface-card workflow-prompt-panel workflow-variables-panel">
+          <div className="surface-row surface-row--between surface-row--wrap workflow-prompt-panel__head">
             <div>
               <h3>{t("Template options")}</h3>
               <p>
@@ -278,12 +280,12 @@ export function InputsStep({ wizard, template: selectedTemplate }: { wizard: Wor
               return (
                 <div
                   key={variable.key}
-                  className="workflow-field workflow-variable-field"
+                  className="field workflow-field workflow-variable-field"
                 >
-                  <span className="workflow-variable-field__label">
+                  <span className="surface-row surface-row--between workflow-variable-field__label">
                     <span>{varLabel}</span>
                     <span
-                      className={`workflow-slot-req ${variable.required ? "is-required" : ""}`}
+                      className={`badge workflow-slot-req ${variable.required ? "badge--accent is-required" : "badge--neutral"}`}
                     >
                       {variable.required ? t("Required") : t("Optional")}
                     </span>
@@ -331,8 +333,8 @@ export function InputsStep({ wizard, template: selectedTemplate }: { wizard: Wor
       )}
 
       {selectedTemplate.execution_mode === "prompt_file" && (
-        <div className="workflow-prompt-panel">
-          <div className="workflow-prompt-panel__head">
+        <div className="surface-card workflow-prompt-panel">
+          <div className="surface-row surface-row--between surface-row--wrap workflow-prompt-panel__head">
             <div>
               <h3>{t("Prompt file")}</h3>
               <p>
@@ -360,7 +362,7 @@ export function InputsStep({ wizard, template: selectedTemplate }: { wizard: Wor
 
           {(totalUploadedRefs > 0 ||
             (selectedTemplate.variables?.length ?? 0) > 0) && (
-            <div className="workflow-token-bar">
+            <div className="surface-row surface-row--wrap surface-row--tight workflow-token-bar">
               <span className="workflow-token-bar__label">
                 {t("Insert token:")}
               </span>
@@ -370,7 +372,7 @@ export function InputsStep({ wizard, template: selectedTemplate }: { wizard: Wor
                   <button
                     key={token}
                     type="button"
-                    className="workflow-token-chip"
+                    className="chip chip--sm chip--accent chip--mono workflow-token-chip"
                     onClick={() => insertTokenIntoPrompt(token)}
                   >
                     {token}
@@ -383,7 +385,7 @@ export function InputsStep({ wizard, template: selectedTemplate }: { wizard: Wor
                   <button
                     key={token}
                     type="button"
-                    className="workflow-token-chip"
+                    className="chip chip--sm chip--accent chip--mono workflow-token-chip"
                     onClick={() => insertTokenIntoPrompt(token)}
                   >
                     {token}
@@ -395,7 +397,7 @@ export function InputsStep({ wizard, template: selectedTemplate }: { wizard: Wor
 
           <textarea
             ref={promptTextareaRef}
-            className="workflow-prompt-textarea"
+            className="field-control workflow-prompt-textarea"
             rows={7}
             value={promptText}
             onChange={(event) => setPromptText(event.target.value)}
@@ -411,7 +413,7 @@ export function InputsStep({ wizard, template: selectedTemplate }: { wizard: Wor
 
       {selectedTemplate.execution_mode === "per_image" && (
         <details
-          className="workflow-prompt-panel workflow-prompt-details"
+          className="surface-card workflow-prompt-panel workflow-prompt-details"
           open={
             !selectedTemplate.default_prompt && !activeRefMode?.default_prompt
           }
@@ -430,7 +432,7 @@ export function InputsStep({ wizard, template: selectedTemplate }: { wizard: Wor
                   )}
             </p>
             <textarea
-              className="workflow-prompt-textarea"
+              className="field-control workflow-prompt-textarea"
               rows={3}
               value={perImagePrompt}
               onChange={(event) => setPerImagePrompt(event.target.value)}

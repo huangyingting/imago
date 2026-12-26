@@ -71,7 +71,7 @@ export function RecipeDialogs({
           initialFocusRef={focus.nameRef}
         >
           <div className="modal__body recipe-editor-dialog">
-            <label className="recipe-switch-dialog__field">
+            <label className="field recipe-switch-dialog__field">
               <span>{text("Recipe name")}</span>
               <input
                 id="recipe-name"
@@ -86,7 +86,7 @@ export function RecipeDialogs({
                 required
               />
             </label>
-            <label className="recipe-switch-dialog__field">
+            <label className="field recipe-switch-dialog__field">
               <span>{text("Description (optional)")}</span>
               <input
                 id="recipe-description"
@@ -106,7 +106,7 @@ export function RecipeDialogs({
                 {state.error}
               </p>
             )}
-            <div className="recipe-switch-dialog__actions">
+            <div className="surface-row surface-row--wrap surface-row--end recipe-switch-dialog__actions">
               <button
                 type="button"
                 className="button button--secondary"
@@ -154,7 +154,7 @@ export function RecipeDialogs({
                 "This removes the saved recipe. Current settings and prompt will stay on the canvas.",
               )}
             </p>
-            <div className="recipe-switch-dialog__actions">
+            <div className="surface-row surface-row--wrap surface-row--end recipe-switch-dialog__actions">
               <button
                 type="button"
                 className="button button--secondary"

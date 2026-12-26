@@ -360,7 +360,7 @@ export function GenerationControls({
       {values.seed && values.seed !== "random" && (
         <p className="seed-note" role="status">
           <Dices size={15} aria-hidden="true" />
-          <span>{c("Seed {seed} restored from the source.", { seed: values.seed })}</span>
+          <span className="u-truncate">{c("Seed {seed} restored from the source.", { seed: values.seed })}</span>
           <button type="button" onClick={onRandomizeSeed}>{c("Randomize")}</button>
         </p>
       )}

@@ -73,7 +73,7 @@ export function SuitePlanner({
   } = planner;
   return (
     <>
-      <section className="comparison-workflow-section">
+      <section className="surface-card surface-card--compact comparison-workflow-section">
         <header>
           <span>
             <b>1</b>
@@ -122,7 +122,7 @@ export function SuitePlanner({
               label: (
                 <>
                   {protocolLabel(value, options?.protocols ?? [], locale, t)}
-                  <small>
+                  <small className="u-mono-meta">
                     {selectedTemplate?.budgets[value] ?? 0}
                   </small>
                 </>
@@ -159,7 +159,7 @@ export function SuitePlanner({
           </label>
         </div>
       </section>
-      <section className="comparison-workflow-section">
+      <section className="surface-card surface-card--compact comparison-workflow-section">
         <header>
           <span>
             <b>2</b>
@@ -170,7 +170,7 @@ export function SuitePlanner({
             max: options?.limits.max_renders ?? 0,
           })}</span>
         </header>
-        <div className="comparison-configuration-count">
+        <div className="surface-card surface-card--compact surface-row surface-row--between comparison-configuration-count">
           <span>
             <strong>{t("Configuration count")}</strong>
             <small>
@@ -236,7 +236,7 @@ export function SuitePlanner({
         />
         {includeTargetConfiguration && (
           <>
-            <div className="comparison-config-divider">
+            <div className="u-eyebrow comparison-config-divider">
               <span>{t("versus")}</span>
               <button
                 type="button"
@@ -272,7 +272,7 @@ export function SuitePlanner({
               className="comparison-additional-config"
               key={configuration.key}
             >
-              <div className="comparison-config-divider">
+              <div className="u-eyebrow comparison-config-divider">
                 <span>{t("versus")}</span>
                 <button
                   type="button"

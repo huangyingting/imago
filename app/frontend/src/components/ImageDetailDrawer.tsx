@@ -691,7 +691,7 @@ export function ImageDetailDrawer({
 
   const draftPromoteControl =
     metadata?.draft === true && typeof metadata.job_id === "string" ? (
-      <div className="image-detail__stage-promote">
+      <div className="media-panel image-detail__stage-promote">
         <Select
           id="promote-pipeline"
           compact
@@ -704,7 +704,7 @@ export function ImageDetailDrawer({
         />
         <button
           type="button"
-          className="image-detail__stage-action image-detail__stage-action--accent"
+          className="media-btn media-btn--pill image-detail__stage-action image-detail__stage-action--accent"
           disabled={promoting}
           onClick={async () => {
             setPromoting(true);

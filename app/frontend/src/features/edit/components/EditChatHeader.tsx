@@ -77,11 +77,11 @@ export function EditChatHeader({
   return (
     <div className="edit-chat__head-wrap" ref={settingsWrapRef}>
       <header className="edit-chat__head">
-        <div className="edit-chat__head-left">
+        <div className="surface-row edit-chat__head-left">
           <div className="edit-chat__head-meta">
             {renamingSession ? (
               <form
-                className="edit-chat__rename-form"
+                className="surface-row edit-chat__rename-form"
                 onSubmit={(event) => {
                   event.preventDefault();
                   onCommitRename();
@@ -90,7 +90,7 @@ export function EditChatHeader({
                 <input
                   ref={renameInputRef}
                   type="text"
-                  className="edit-chat__rename-input"
+                  className="field-control field-control--compact edit-chat__rename-input"
                   aria-label={t("Session title")}
                   value={renameDraft}
                   maxLength={80}
@@ -106,7 +106,7 @@ export function EditChatHeader({
                 <Tooltip label={t("Save")} placement="bottom">
                   <button
                     type="submit"
-                    className="icon-button icon-button--quiet edit-chat__rename-btn"
+                    className="icon-button icon-button--quiet icon-button--xs edit-chat__rename-btn"
                     aria-label={t("Save")}
                     disabled={renamingBusy || !renameDraft.trim()}
                   >
@@ -116,7 +116,7 @@ export function EditChatHeader({
                 <Tooltip label={t("Cancel")} placement="bottom">
                   <button
                     type="button"
-                    className="icon-button icon-button--quiet edit-chat__rename-btn"
+                    className="icon-button icon-button--quiet icon-button--xs edit-chat__rename-btn"
                     aria-label={t("Cancel")}
                     disabled={renamingBusy}
                     onClick={onCancelRename}
@@ -126,12 +126,12 @@ export function EditChatHeader({
                 </Tooltip>
               </form>
             ) : (
-              <div className="edit-chat__title-row">
-                <h2 className="edit-chat__title">{session.title}</h2>
+              <div className="surface-row edit-chat__title-row">
+                <h2 className="u-truncate edit-chat__title">{session.title}</h2>
                 <Tooltip label={t("Rename session")} placement="bottom">
                   <button
                     type="button"
-                    className="icon-button icon-button--quiet edit-chat__rename-btn"
+                    className="icon-button icon-button--quiet icon-button--xs edit-chat__rename-btn"
                     aria-label={t("Rename session")}
                     onClick={onStartRename}
                   >
@@ -140,7 +140,7 @@ export function EditChatHeader({
                 </Tooltip>
               </div>
             )}
-            <span className="edit-chat__subtitle">
+            <span className="u-truncate edit-chat__subtitle">
               {modelDisplayName(selectedModel || session.model, modelBackends)}{" "}
               ·{" "}
               {referenceResolution === 0
@@ -164,7 +164,7 @@ export function EditChatHeader({
 
       {showSettings && (
         <div
-          className="edit-chat__settings"
+          className="popover-menu edit-chat__settings"
           role="dialog"
           aria-label={t("Settings")}
         >

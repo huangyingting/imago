@@ -492,9 +492,9 @@ export function WorkflowsView({
   return (
     <div className="workflows-view">
       <h1 className="sr-only">{t("Workflows")}</h1>
-      <header className="workflows-view__header">
+      <header className="surface-row surface-row--between surface-row--wrap workflows-view__header">
           <div
-            className="workflows-view__tabs"
+            className="segmented workflows-view__tabs"
             role="tablist"
             aria-label={t("Workflows workspace")}
           >
@@ -502,7 +502,7 @@ export function WorkflowsView({
               type="button"
               role="tab"
               aria-selected={tab === "wizard"}
-              className={`workflow-tab ${tab === "wizard" ? "is-active" : ""}`}
+              className={`segmented__option workflow-tab ${tab === "wizard" ? "is-active" : ""}`}
               onClick={() => setTab("wizard")}
             >
               <Wand2 size={15} aria-hidden="true" />
@@ -512,14 +512,14 @@ export function WorkflowsView({
               type="button"
               role="tab"
               aria-selected={tab === "runs"}
-              className={`workflow-tab ${tab === "runs" ? "is-active" : ""}`}
+              className={`segmented__option workflow-tab ${tab === "runs" ? "is-active" : ""}`}
               onClick={() => setTab("runs")}
             >
               <Layers size={15} aria-hidden="true" />
               <span>{t("Batch runs")}</span>
               {runs.length > 0 && (
                 <span
-                  className={`workflow-tab__count ${activeRunCount > 0 ? "is-live" : ""}`}
+                  className={`badge badge--mono workflow-tab__count ${activeRunCount > 0 ? "badge--accent is-live" : "badge--neutral"}`}
                 >
                   {activeRunCount > 0 ? activeRunCount : runs.length}
                 </span>

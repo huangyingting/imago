@@ -71,7 +71,7 @@ export function SourceLane({ status, onPause }: SourceLaneProps) {
       aria-label={theme ? t("Theme queue") : t("Source queue")}
     >
       <div className="lane__head">
-        <span className="lane__title">
+        <span className="u-eyebrow lane__title">
           {theme ? (
             <Palette size={13} aria-hidden="true" />
           ) : (
@@ -82,9 +82,9 @@ export function SourceLane({ status, onPause }: SourceLaneProps) {
 
         {onPause && status.mode === "source" && <button type="button" className="text-button" onClick={() => onPause(!status.source_paused)}>{status.source_paused ? t("Resume source") : t("Pause source")}</button>}
         {preempted || waitingForIdle ? (
-          <span className="lane__item lane__item--paused">
+          <span className="badge badge--neutral badge--mono lane__item lane__item--paused">
             <Pause size={12} aria-hidden="true" />
-            <span className="lane__item-text">
+            <span className="u-truncate lane__item-text">
               {preempted
                 ? t("Paused for a submitted job")
                 : t("Waiting for the current idle image")}
@@ -92,8 +92,8 @@ export function SourceLane({ status, onPause }: SourceLaneProps) {
           </span>
         ) : item ? (
           <Tooltip label={item.title}>
-            <span className="lane__item">
-              <span className="lane__item-text">{item.label}</span>
+            <span className="badge badge--neutral badge--mono lane__item">
+              <span className="u-truncate lane__item-text">{item.label}</span>
             </span>
           </Tooltip>
         ) : null}
@@ -148,12 +148,12 @@ export function IdleLane({ status }: SourceLaneProps) {
       aria-label={t("Idle queue")}
     >
       <div className="lane__head">
-        <span className="lane__title">
+        <span className="u-eyebrow lane__title">
           <Sparkles size={13} aria-hidden="true" />
           {t("Idle queue")}
         </span>
 
-        <span className={`lane__item ${waiting ? "lane__item--paused" : ""}`}>
+        <span className={`badge badge--neutral badge--mono lane__item ${waiting ? "lane__item--paused" : ""}`}>
           {waiting && <Pause size={12} aria-hidden="true" />}
           {running
             ? t("Generating idle image")
@@ -195,13 +195,13 @@ function LaneActivity({ stage, prompt }: { stage: string | null | undefined; pro
         <Tooltip label={stage}>
           <p className="lane__stage">
             <Activity size={12} aria-hidden="true" />
-            <span>{stage}</span>
+            <span className="u-truncate">{stage}</span>
           </p>
         </Tooltip>
       )}
       {prompt && (
         <Tooltip label={prompt}>
-          <p className="lane__prompt">{prompt}</p>
+          <p className="u-truncate lane__prompt">{prompt}</p>
         </Tooltip>
       )}
     </>

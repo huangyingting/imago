@@ -38,7 +38,8 @@
   background: var(--workspace-canvas);
 }
 
-.app-shell--compare {
+.app-shell--compare,
+.app-shell--compare .app-shell__stage {
   height: 100dvh;
   min-height: 0;
   overflow: hidden;
@@ -49,12 +50,6 @@
   flex-direction: column;
   min-width: 0;
   min-height: 100vh;
-}
-
-.app-shell--compare .app-shell__stage {
-  height: 100dvh;
-  min-height: 0;
-  overflow: hidden;
 }
 
 .app-shell--compare .topbar {
@@ -88,27 +83,10 @@
 
 .topbar__lang {
   display: none;
-  align-items: center;
-  justify-content: center;
-  height: 30px;
   min-width: 38px;
-  padding: 0 9px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: var(--control-surface);
-  color: var(--ink);
+  padding-inline: 9px;
   font-size: var(--step-0);
-  font-weight: var(--weight-medium);
-  cursor: pointer;
   flex: none;
-  transition:
-    background-color var(--dur-fast) var(--ease),
-    border-color var(--dur-fast) var(--ease);
-}
-
-.topbar__lang:hover {
-  background: var(--surface);
-  border-color: var(--line-strong);
 }
 
 /* Slim top status header beside the left icon rail. */
@@ -291,30 +269,13 @@
 }
 
 .theme-toggle {
-  display: grid;
-  place-items: center;
   width: 34px;
   height: 34px;
-  background: var(--control-surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  color: var(--ink-soft);
-  cursor: pointer;
   flex: none;
-  transition: color var(--dur-fast) var(--ease-out-expo),
-    border-color var(--dur-fast) var(--ease-out-expo),
-    background-color var(--dur-fast) var(--ease-out-expo),
-    transform var(--dur-med) var(--ease-spring);
 }
 
 .theme-toggle svg {
   transition: transform var(--dur-med) var(--ease-spring);
-}
-
-.theme-toggle:hover {
-  color: var(--accent);
-  border-color: var(--accent-line);
-  background: var(--accent-soft);
 }
 
 .theme-toggle:hover svg {
@@ -392,23 +353,13 @@
 }
 
 .status__link {
-  display: inline-flex;
-  align-items: center;
   gap: 4px;
+  min-height: 0;
   padding: 2px 7px;
-  background: var(--surface);
-  border-radius: var(--radius-pill);
-  color: var(--muted);
-  font-family: var(--font-mono);
-  font-size: var(--step-0);
+  border-color: transparent;
   letter-spacing: 0.1em;
   text-transform: uppercase;
   flex: none;
-}
-
-.status__link.is-live {
-  background: var(--teal-soft, var(--surface));
-  color: var(--teal);
 }
 
 .status__feed {
@@ -433,13 +384,6 @@
 
 .status__stage svg {
   flex: none;
-}
-
-.status__stage > span {
-  min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .status__stage--quiet {

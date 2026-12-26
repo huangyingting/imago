@@ -156,7 +156,7 @@ export function GalleryPickerModal({
       className="workflow-gallery-picker"
     >
 
-        <div className="workflow-gallery-picker__toolbar">
+        <div className="surface-row surface-row--wrap workflow-gallery-picker__toolbar">
           <div className="search-input workflow-gallery-picker__search">
             <Search size={15} aria-hidden="true" />
             <input
@@ -167,7 +167,7 @@ export function GalleryPickerModal({
               aria-label={t("Search gallery images…")}
             />
           </div>
-          <span className="workflow-slot-count">
+          <span className="u-mono-meta workflow-slot-count">
             {selectedIds.length} / {multiple ? maxSelect : 1}
           </span>
         </div>
@@ -198,12 +198,13 @@ export function GalleryPickerModal({
                         aria-pressed={isSelected}
                       >
                         <img
+                          className="media-cover"
                           src={thumbnailUrl(image, 256)}
                           alt={fileName(image.path)}
                           loading="lazy"
                         />
                         {isSelected && (
-                          <span className="workflow-gallery-picker__badge">
+                          <span className="badge workflow-gallery-picker__badge">
                             {multiple ? selectedIdx + 1 : <Check size={12} />}
                           </span>
                         )}

@@ -257,7 +257,7 @@ export function PromptField({
                 >
                   <button
                     type="button"
-                    className={`prompt-expand-toggle ${expanded ? "is-active" : ""}`}
+                    className={`icon-button icon-button--xs icon-button--soft prompt-expand-toggle ${expanded ? "is-active" : ""}`.trim()}
                     aria-pressed={expanded}
                     aria-label={c(
                       expanded ? "Restore prompt editor" : "Expand prompt editor",
@@ -342,7 +342,7 @@ export function PromptField({
           </span>
         </div>
         {!optionalPrompt && !editReferenceMode && !values.prompt.trim() && onPickStarter && (
-          <div className="prompt-starters" aria-label={c("Try an idea")}>
+          <div className="surface-row prompt-starters" aria-label={c("Try an idea")}>
             <span className="prompt-starters__label" aria-hidden="true">
               <Sparkles size={12} />
               <span>{c("Try an idea")}</span>
@@ -354,7 +354,7 @@ export function PromptField({
                   <button
                     key={starter}
                     type="button"
-                    className="prompt-starter"
+                    className="chip chip--sm chip--surface prompt-starter"
                     onClick={() => onPickStarter(text)}
                   >
                     {text}
@@ -369,7 +369,7 @@ export function PromptField({
           <div className="prompt-queue-control__toggles">
             <label
               htmlFor="prompt-draft-only"
-              className={`prompt-toggle-pill ${draftOnly ? "is-checked" : ""}`}
+              className={`chip chip--sm chip--surface prompt-toggle-pill ${draftOnly ? "is-checked" : ""}`.trim()}
             >
               <input
                 id="prompt-draft-only"
@@ -382,7 +382,7 @@ export function PromptField({
             </label>
             <label
               htmlFor="prompt-queue-each-line"
-              className={`prompt-toggle-pill ${queueEachLine ? "is-checked" : ""}`}
+              className={`chip chip--sm chip--surface prompt-toggle-pill ${queueEachLine ? "is-checked" : ""}`.trim()}
             >
               <input
                 id="prompt-queue-each-line"

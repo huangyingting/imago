@@ -215,13 +215,13 @@ export function GalleryGridStage({
 
         <div className="gallery-sentinel" ref={attachSentinel}>
           {loadingMore && (
-            <span className="gallery-sentinel__status">
+            <span className="u-eyebrow gallery-sentinel__status">
               <LoaderCircle size={15} className="spin" aria-hidden="true" />
               {t("Loading more")}
             </span>
           )}
           {!loadingMore && !nextCursor && imagesCount > 12 && (
-            <span className="gallery-sentinel__status gallery-sentinel__status--end">
+            <span className="u-eyebrow gallery-sentinel__status gallery-sentinel__status--end">
               {t("End of library")}
             </span>
           )}

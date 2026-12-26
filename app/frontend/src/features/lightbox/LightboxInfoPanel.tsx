@@ -157,7 +157,7 @@ export function LightboxInfoPanel({
               hidden={!openSections.has("information")}
             >
               <div className="image-information__identity">
-                <div className="image-detail__headline">
+                <div className="surface-row image-detail__headline">
                   <h3>
                     <Tooltip
                       label={t("{path} · click to copy", { path: image.path })}
@@ -165,7 +165,7 @@ export function LightboxInfoPanel({
                     >
                       <button
                         type="button"
-                        className="image-detail__path"
+                        className="u-truncate image-detail__path"
                         onClick={() => onCopyText(image.path, t("Path"))}
                       >
                         {fileName(image.path)}
@@ -243,11 +243,11 @@ export function LightboxInfoPanel({
                 {metadataLoading ? (
                   <span className="skeleton skeleton--line image-information__loading" />
                 ) : metadataMissing ? (
-                  <p className="image-information__status">
+                  <p className="surface-card surface-card--compact surface-card--flat image-information__status">
                     {t("No embedded generation data")}
                   </p>
                 ) : metadataError ? (
-                  <p className="image-information__status">{metadataError}</p>
+                  <p className="surface-card surface-card--compact surface-card--flat image-information__status">{metadataError}</p>
                 ) : (
                   <dl className="image-information__facts image-information__facts--generation">
                     {summary.rows
@@ -347,7 +347,7 @@ export function LightboxInfoPanel({
                 ) : descriptionError ? (
                   <>
                     <p className="field__error">{descriptionError}</p>
-                    <div className="prompt-panel__actions">
+                    <div className="surface-row surface-row--wrap surface-row--tight prompt-panel__actions">
                       <button
                         type="button"
                         className="button button--secondary button--small"
@@ -360,13 +360,13 @@ export function LightboxInfoPanel({
                 ) : (
                   <>
                     <textarea
-                      className="prompt-panel__text"
+                      className="field-control prompt-panel__text"
                       value={description ?? ""}
                       onChange={(event) => onChangeDescription(event.target.value)}
                       rows={7}
                       aria-label={t("Described prompt")}
                     />
-                    <div className="prompt-panel__actions">
+                    <div className="surface-row surface-row--wrap surface-row--tight prompt-panel__actions">
                       {onRemix && (
                         <button
                           type="button"
@@ -405,8 +405,8 @@ export function LightboxInfoPanel({
                   </p>
                   {summary.negativePrompt && (
                     <div className="prompt-panel__negative">
-                      <div className="prompt-panel__label">
-                        <small>{t("Negative prompt")}</small>
+                      <div className="surface-row surface-row--between prompt-panel__label">
+                        <small className="u-eyebrow">{t("Negative prompt")}</small>
                         <Badge
                           tone={summary.negativeApplied ? "accent" : "neutral"}
                           mono

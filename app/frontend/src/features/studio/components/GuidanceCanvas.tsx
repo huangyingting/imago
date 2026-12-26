@@ -197,8 +197,9 @@ export function GuidanceCanvas({
           {styleReferences.length > 0 ? (
             <div className="workflow-canvas__strip">
               {styleReferences.map((ref, index) => (
-                <div className="workflow-canvas__card" key={`${ref.id}-${index}`}>
+                <div className="surface-card workflow-canvas__card" key={`${ref.id}-${index}`}>
                   <img
+                    className="media-cover"
                     src={ref.thumbnail_url ?? ref.url}
                     onLoad={() => onStylePreviewAvailability?.(ref.id, true)}
                     onError={(event) => {
@@ -223,7 +224,7 @@ export function GuidanceCanvas({
                           : c("Reference {number}", { number: index + 1 })}
                     </strong>
                     <div className="workflow-canvas__card-actions">
-                      <label className="workflow-canvas__action-chip">
+                      <label className="button button--compact workflow-canvas__action-chip">
                         <span>{c("Replace")}</span>
                         <ImageFileInput
                           disabled={styleUploadBusy}
@@ -244,7 +245,7 @@ export function GuidanceCanvas({
                 </div>
               ))}
               {styleReferences.length < maxStyleReferences && (
-                <label className="workflow-canvas__card workflow-canvas__card--add">
+                <label className="surface-card workflow-canvas__card workflow-canvas__card--add">
                   {styleUploadBusy ? (
                     <LoaderCircle className="spin" size={16} aria-hidden="true" />
                   ) : (
@@ -284,7 +285,7 @@ export function GuidanceCanvas({
             <div className="workflow-canvas__controls">
               <button
                 type="button"
-                className="workflow-canvas__action-chip"
+                className="button button--compact workflow-canvas__action-chip"
                 disabled={styleUploadBusy}
                 onClick={onSwapStyleReferences}
               >
@@ -305,8 +306,9 @@ export function GuidanceCanvas({
           )}
           {depthReference ? (
             <div className="workflow-canvas__strip">
-              <div className="workflow-canvas__card">
+              <div className="surface-card workflow-canvas__card">
                 <img
+                  className="media-cover"
                   src={depthReference.thumbnail_url ?? depthReference.url}
                   alt={c("Structure reference preview")}
                 />
@@ -317,7 +319,7 @@ export function GuidanceCanvas({
                       : c("Depth")}
                   </strong>
                   <div className="workflow-canvas__card-actions">
-                    <label className="workflow-canvas__action-chip">
+                    <label className="button button--compact workflow-canvas__action-chip">
                       <span>{c("Replace")}</span>
                       <ImageFileInput
                         disabled={depthUploadBusy}

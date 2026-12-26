@@ -87,6 +87,7 @@ export const ResultGrid = memo(function ResultGrid({
                       })}
                     >
                       <img
+                        className="media-cover"
                         src={thumbnailUrl(
                           variant.image,
                           GRID_THUMBNAIL_SIDES[1],
@@ -135,7 +136,7 @@ export const ResultGrid = memo(function ResultGrid({
                         {(item.checks ?? item.prompt.checks).length > 0 && (
                           <div className="comparison-grid__checks">
                             {(item.checks ?? item.prompt.checks).map((check) => (
-                              <span key={check}>{checkLabel(check, locale)}</span>
+                              <span key={check} className="chip chip--sm">{checkLabel(check, locale)}</span>
                             ))}
                           </div>
                         )}
@@ -173,7 +174,7 @@ export const ResultGrid = memo(function ResultGrid({
                     label={label}
                     placement="top"
                   >
-                    <strong tabIndex={0}>
+                    <strong className="u-truncate" tabIndex={0}>
                       {label}
                     </strong>
                   </Tooltip>
@@ -181,7 +182,7 @@ export const ResultGrid = memo(function ResultGrid({
                     <Tooltip label={detailsLabel} placement="top">
                       <button
                         type="button"
-                        className="comparison-grid__info-toggle"
+                        className="icon-button icon-button--quiet icon-button--xs comparison-grid__info-toggle"
                         aria-label={detailsLabel}
                         aria-expanded={detailsOpen}
                         aria-pressed={detailsOpen}

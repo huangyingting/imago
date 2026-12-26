@@ -64,11 +64,11 @@ export function RedrawToolbars({ editor }: { editor: RedrawEditorState }) {
   return (
     <div className="redraw-editor__toolbars">
       <div className="redraw-editor__detect-bar">
-        <span className="redraw-editor__group-label">{t("Auto-detect")}</span>
+        <span className="u-eyebrow redraw-editor__group-label">{t("Auto-detect")}</span>
         <div className="redraw-editor__detect-group">
           <button
             type="button"
-            className="redraw-editor__detect-btn"
+            className="button button--ghost button--compact redraw-editor__detect-btn"
             disabled={detecting || capabilities?.detector_available === false}
             aria-busy={detecting}
             onClick={() => void handleDetect(["face", "hand"])}
@@ -82,7 +82,7 @@ export function RedrawToolbars({ editor }: { editor: RedrawEditorState }) {
           </button>
           <button
             type="button"
-            className="redraw-editor__detect-btn"
+            className="button button--ghost button--compact redraw-editor__detect-btn"
             disabled={detecting || capabilities?.detector_available === false}
             onClick={() => void handleDetect(["face"])}
           >
@@ -90,7 +90,7 @@ export function RedrawToolbars({ editor }: { editor: RedrawEditorState }) {
           </button>
           <button
             type="button"
-            className="redraw-editor__detect-btn"
+            className="button button--ghost button--compact redraw-editor__detect-btn"
             disabled={detecting || capabilities?.detector_available === false}
             onClick={() => void handleDetect(["hand"])}
           >
@@ -99,7 +99,7 @@ export function RedrawToolbars({ editor }: { editor: RedrawEditorState }) {
           </button>
           <button
             type="button"
-            className="redraw-editor__detect-btn"
+            className="button button--ghost button--compact redraw-editor__detect-btn"
             disabled={detecting || capabilities?.detector_available === false}
             onClick={() => void handleDetect(["person"])}
           >
@@ -109,7 +109,7 @@ export function RedrawToolbars({ editor }: { editor: RedrawEditorState }) {
         </div>
 
         <label className="redraw-editor__inline-slider">
-          <span className="redraw-editor__inline-label">{t("Threshold")}</span>
+          <span className="u-eyebrow redraw-editor__inline-label">{t("Threshold")}</span>
           <input
             type="range"
             className="slider"
@@ -168,7 +168,7 @@ export function RedrawToolbars({ editor }: { editor: RedrawEditorState }) {
         />
 
         {tool === "smart" ? (
-          <div className="redraw-editor__smart-opts">
+          <div className="surface-row surface-row--wrap surface-row--tight redraw-editor__smart-opts">
             <SegmentedControl
               className="segmented--tight"
               ariaLabel={t("Smart click")}
@@ -195,7 +195,7 @@ export function RedrawToolbars({ editor }: { editor: RedrawEditorState }) {
           </div>
         ) : (
           <label className="redraw-editor__inline-slider redraw-editor__inline-slider--brush">
-            <span className="redraw-editor__inline-label">{t("Brush size")}</span>
+            <span className="u-eyebrow redraw-editor__inline-label">{t("Brush size")}</span>
             <input
               type="range"
               className="slider"
@@ -214,7 +214,7 @@ export function RedrawToolbars({ editor }: { editor: RedrawEditorState }) {
           <Tooltip label={t("Undo")} placement="bottom">
             <button
               type="button"
-              className="icon-button icon-button--quiet"
+              className="icon-button icon-button--quiet icon-button--sm"
               disabled={undoCount === 0}
               aria-label={t("Undo")}
               onClick={handleUndo}
@@ -225,7 +225,7 @@ export function RedrawToolbars({ editor }: { editor: RedrawEditorState }) {
           <Tooltip label={t("Invert")} placement="bottom">
             <button
               type="button"
-              className="icon-button icon-button--quiet"
+              className="icon-button icon-button--quiet icon-button--sm"
               aria-label={t("Invert")}
               onClick={handleInvertMask}
             >
@@ -235,7 +235,7 @@ export function RedrawToolbars({ editor }: { editor: RedrawEditorState }) {
           <Tooltip label={t("Clear")} placement="bottom">
             <button
               type="button"
-              className="icon-button icon-button--quiet icon-button--danger"
+              className="icon-button icon-button--quiet icon-button--sm icon-button--danger"
               aria-label={t("Clear")}
               onClick={handleClearMask}
             >
@@ -246,7 +246,7 @@ export function RedrawToolbars({ editor }: { editor: RedrawEditorState }) {
           <Tooltip label={t("Peek original")} placement="bottom">
             <button
               type="button"
-              className={`icon-button icon-button--quiet ${
+              className={`icon-button icon-button--quiet icon-button--sm icon-button--soft ${
                 peekOriginal ? "is-active" : ""
               }`}
               aria-label={t("Peek original")}
@@ -267,7 +267,7 @@ export function RedrawToolbars({ editor }: { editor: RedrawEditorState }) {
               <button
                 key={region.id}
                 type="button"
-                className={`redraw-editor__chip ${checked ? "is-selected" : ""}`}
+                className={`chip chip--sm chip--surface redraw-editor__chip ${checked ? "is-selected" : ""}`}
                 aria-pressed={checked}
                 onClick={() => toggleRegionSelected(region.id)}
               >
@@ -284,7 +284,7 @@ export function RedrawToolbars({ editor }: { editor: RedrawEditorState }) {
           })}
           <button
             type="button"
-            className="redraw-editor__chip redraw-editor__chip--action"
+            className="chip chip--sm chip--surface redraw-editor__chip redraw-editor__chip--action"
             onClick={() => {
               setCustomMaskDirty(false);
               setSelectedRegionIds(new Set(detectedRegions.map((r) => r.id)));
@@ -367,15 +367,15 @@ export function RedrawStage({ editor }: { editor: RedrawEditorState }) {
                 <ChevronsLeftRight size={13} />
               </span>
             </div>
-            <span className="redraw-editor__compare-badge redraw-editor__compare-badge--left">
+            <span className="media-pill redraw-editor__compare-badge redraw-editor__compare-badge--left">
               {activeStep.label}
             </span>
-            <span className="redraw-editor__compare-badge redraw-editor__compare-badge--right">
+            <span className="media-pill redraw-editor__compare-badge redraw-editor__compare-badge--right">
               {t("Original image")}
             </span>
           </div>
           <label className="redraw-editor__compare-slider">
-            <span className="redraw-editor__inline-label">{t("Compare split")}</span>
+            <span className="u-eyebrow redraw-editor__inline-label">{t("Compare split")}</span>
             <input
               type="range"
               className="slider"
@@ -416,12 +416,12 @@ export function RedrawHistory({ editor }: { editor: RedrawEditorState }) {
   } = editor;
   return (
     <div className="redraw-editor__history">
-      <div className="redraw-editor__history-steps" role="list">
+      <div className="surface-row surface-row--wrap surface-row--tight redraw-editor__history-steps" role="list">
         {steps.map((step, index) => (
           <button
             key={step.id}
             type="button"
-            className={`redraw-editor__step ${
+            className={`button button--secondary button--compact redraw-editor__step ${
               index === activeStepIndex ? "is-active" : ""
             }`}
             onClick={() => {
@@ -497,11 +497,11 @@ export function RedrawInspector({ editor }: { editor: RedrawEditorState }) {
         )}
 
         <section className="redraw-editor__section">
-          <span className="redraw-editor__section-title">{t("Quick presets")}</span>
+          <span className="u-eyebrow redraw-editor__section-title">{t("Quick presets")}</span>
           <div className="redraw-editor__presets">
             <button
               type="button"
-              className="redraw-editor__preset-btn"
+              className="button button--secondary button--compact redraw-editor__preset-btn"
               onClick={() => applyPreset("face-detail")}
             >
               <ScanFace size={14} aria-hidden="true" />
@@ -509,7 +509,7 @@ export function RedrawInspector({ editor }: { editor: RedrawEditorState }) {
             </button>
             <button
               type="button"
-              className="redraw-editor__preset-btn"
+              className="button button--secondary button--compact redraw-editor__preset-btn"
               onClick={() => applyPreset("fix-hand")}
             >
               <Hand size={14} aria-hidden="true" />
@@ -517,7 +517,7 @@ export function RedrawInspector({ editor }: { editor: RedrawEditorState }) {
             </button>
             <button
               type="button"
-              className="redraw-editor__preset-btn"
+              className="button button--secondary button--compact redraw-editor__preset-btn"
               onClick={() => applyPreset("face-rescue")}
             >
               <UserCheck size={14} aria-hidden="true" />
@@ -525,7 +525,7 @@ export function RedrawInspector({ editor }: { editor: RedrawEditorState }) {
             </button>
             <button
               type="button"
-              className="redraw-editor__preset-btn"
+              className="button button--secondary button--compact redraw-editor__preset-btn"
               onClick={() => applyPreset("clean-edit")}
             >
               <Wand2 size={14} aria-hidden="true" />
@@ -535,7 +535,7 @@ export function RedrawInspector({ editor }: { editor: RedrawEditorState }) {
         </section>
 
         <section className="redraw-editor__section">
-          <span className="redraw-editor__section-title">{t("Redraw mode")}</span>
+          <span className="u-eyebrow redraw-editor__section-title">{t("Redraw mode")}</span>
           <SegmentedControl
             className="redraw-editor__modes"
             ariaLabel={t("Redraw mode")}
@@ -555,7 +555,7 @@ export function RedrawInspector({ editor }: { editor: RedrawEditorState }) {
         </section>
 
         <section className="redraw-editor__section">
-          <label className="redraw-editor__section-title" htmlFor="redraw-model-select">
+          <label className="u-eyebrow redraw-editor__section-title" htmlFor="redraw-model-select">
             {t("Model")}
           </label>
           <Select
@@ -579,8 +579,8 @@ export function RedrawInspector({ editor }: { editor: RedrawEditorState }) {
 
         {(mode === "identity" || mode === "edit") && (
           <section className="redraw-editor__section">
-            <div className="redraw-editor__row">
-              <span className="redraw-editor__section-title">
+            <div className="surface-row surface-row--between redraw-editor__row">
+              <span className="u-eyebrow redraw-editor__section-title">
                 {mode === "identity"
                   ? t("Reference face (required)")
                   : t("Reference image (optional)")}
@@ -628,7 +628,7 @@ export function RedrawInspector({ editor }: { editor: RedrawEditorState }) {
                     aria-pressed={identityReferenceId === ref.id}
                     onClick={() => setIdentityReferenceId(ref.id)}
                   >
-                    <img src={ref.url} alt="" />
+                    <img className="media-cover" src={ref.url} alt="" />
                   </button>
                 ))}
               </div>
@@ -641,7 +641,7 @@ export function RedrawInspector({ editor }: { editor: RedrawEditorState }) {
         )}
 
         <section className="redraw-editor__section">
-          <label className="redraw-editor__section-title" htmlFor="redraw-prompt-input">
+          <label className="u-eyebrow redraw-editor__section-title" htmlFor="redraw-prompt-input">
             {t("Region prompt")}
           </label>
           <div className="field">
@@ -660,11 +660,11 @@ export function RedrawInspector({ editor }: { editor: RedrawEditorState }) {
 
         {mode === "refine" && (
           <section className="redraw-editor__section">
-            <div className="redraw-editor__row">
-              <label className="redraw-editor__section-title" htmlFor="redraw-denoise">
+            <div className="surface-row surface-row--between redraw-editor__row">
+              <label className="u-eyebrow redraw-editor__section-title" htmlFor="redraw-denoise">
                 {t("Denoise strength")}
               </label>
-              <span className="redraw-editor__value">{denoise.toFixed(2)}</span>
+              <span className="badge badge--neutral badge--mono redraw-editor__value">{denoise.toFixed(2)}</span>
             </div>
             <input
               id="redraw-denoise"
@@ -682,7 +682,7 @@ export function RedrawInspector({ editor }: { editor: RedrawEditorState }) {
         <section className="redraw-editor__section redraw-editor__section--disclosure">
           <button
             type="button"
-            className="studio-disclosure__toggle redraw-editor__accordion"
+            className="studio-disclosure__toggle u-eyebrow redraw-editor__accordion"
             aria-expanded={showAdvanced}
             onClick={() => setShowAdvanced((prev) => !prev)}
           >
@@ -708,7 +708,7 @@ export function RedrawInspector({ editor }: { editor: RedrawEditorState }) {
                 <input
                   id="redraw-steps"
                   type="number"
-                  className="redraw-editor__compact-input"
+                  className="field-control field-control--compact field-control--mono redraw-editor__compact-input"
                   min={1}
                   max={60}
                   value={stepsCount}
@@ -722,7 +722,7 @@ export function RedrawInspector({ editor }: { editor: RedrawEditorState }) {
                 <input
                   id="redraw-dilate"
                   type="number"
-                  className="redraw-editor__compact-input"
+                  className="field-control field-control--compact field-control--mono redraw-editor__compact-input"
                   min={0}
                   max={48}
                   value={dilatePx}
@@ -736,7 +736,7 @@ export function RedrawInspector({ editor }: { editor: RedrawEditorState }) {
                 <input
                   id="redraw-feather"
                   type="number"
-                  className="redraw-editor__compact-input"
+                  className="field-control field-control--compact field-control--mono redraw-editor__compact-input"
                   min={0}
                   max={48}
                   value={featherPx}
@@ -751,7 +751,7 @@ export function RedrawInspector({ editor }: { editor: RedrawEditorState }) {
                   id="redraw-seed"
                   type="text"
                   inputMode="numeric"
-                  className="redraw-editor__compact-input"
+                  className="field-control field-control--compact field-control--mono redraw-editor__compact-input"
                   placeholder={t("Random")}
                   value={seedInput}
                   onChange={(event) => setSeedInput(event.target.value)}

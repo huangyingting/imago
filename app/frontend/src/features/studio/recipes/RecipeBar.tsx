@@ -161,7 +161,7 @@ export function RecipeBar({
               className="recipe-picker__icon"
               aria-hidden="true"
             />
-            <span className="recipe-picker__label">{triggerLabel}</span>
+            <span className="u-truncate recipe-picker__label">{triggerLabel}</span>
             {selectedRecipe?.id === defaultRecipeId && (
               <Star
                 size={12}
@@ -185,7 +185,7 @@ export function RecipeBar({
 
           {menuOpen && (
             <div
-              className="recipe-picker__popover"
+              className="popover-menu recipe-picker__popover"
               id="recipe-picker-popover"
               role="menu"
               aria-label={text("Generation recipes")}
@@ -196,7 +196,7 @@ export function RecipeBar({
                     <button
                       type="button"
                       role="menuitem"
-                      className="recipe-picker__action is-accent"
+                      className="popover-menu__item recipe-picker__action is-accent"
                       onClick={() => void actions.saveSelectedChanges()}
                       disabled={busy || !ready}
                     >
@@ -211,7 +211,7 @@ export function RecipeBar({
                   <button
                     type="button"
                     role="menuitem"
-                    className="recipe-picker__action"
+                    className="popover-menu__item recipe-picker__action"
                     onClick={actions.revertSelectedChanges}
                     disabled={busy || !ready}
                   >
@@ -269,7 +269,7 @@ export function RecipeBar({
                             </span>
                             <span className="recipe-picker__text">
                               <span className="recipe-picker__name">
-                                <span className="recipe-picker__name-text">
+                                <span className="u-truncate recipe-picker__name-text">
                                   {name}
                                 </span>
                                 {isDefault && (
@@ -279,7 +279,7 @@ export function RecipeBar({
                                 )}
                               </span>
                               {recipe.description && (
-                                <span className="recipe-picker__desc">
+                                <span className="u-truncate recipe-picker__desc">
                                   {recipe.description}
                                 </span>
                               )}
@@ -297,7 +297,7 @@ export function RecipeBar({
                             >
                               <button
                                 type="button"
-                                className={`recipe-picker__row-btn ${isDefault ? "is-starred" : ""}`}
+                                className={`icon-button icon-button--quiet icon-button--xs recipe-picker__row-btn ${isDefault ? "is-starred" : ""}`.trim()}
                                 onClick={() => {
                                   if (!isDefault) actions.setAsDefault(recipe.id);
                                 }}
@@ -315,7 +315,7 @@ export function RecipeBar({
                             <Tooltip label={text("Rename")} placement="top">
                               <button
                                 type="button"
-                                className="recipe-picker__row-btn"
+                                className="icon-button icon-button--quiet icon-button--xs recipe-picker__row-btn"
                                 onClick={() => actions.openRenameEditor(recipe)}
                                 disabled={busy || !ready}
                                 aria-label={text("Rename {name}", { name })}
@@ -327,7 +327,7 @@ export function RecipeBar({
                               <Tooltip label={text("Delete")} placement="top">
                                 <button
                                   type="button"
-                                  className="recipe-picker__row-btn is-danger"
+                                  className="icon-button icon-button--quiet icon-button--xs icon-button--danger recipe-picker__row-btn"
                                   onClick={() =>
                                     actions.openDeleteConfirm(recipe)
                                   }
@@ -350,7 +350,7 @@ export function RecipeBar({
                 <button
                   type="button"
                   role="menuitem"
-                  className="recipe-picker__action"
+                  className="popover-menu__item recipe-picker__action"
                   onClick={() => actions.openCopyEditor("more")}
                   disabled={busy || !ready}
                 >
@@ -368,7 +368,7 @@ export function RecipeBar({
                     <button
                       type="button"
                       role="menuitem"
-                      className={`recipe-picker__action ${modeOriginalRecipe.id === selectedRecipeId ? "is-active" : ""}`}
+                      className={`popover-menu__item recipe-picker__action ${modeOriginalRecipe.id === selectedRecipeId ? "is-active" : ""}`.trim()}
                       onClick={() =>
                         actions.selectRecipe(modeOriginalRecipe.id)
                       }
@@ -392,7 +392,7 @@ export function RecipeBar({
                     >
                       <button
                         type="button"
-                        className={`recipe-picker__row-btn ${modeOriginalRecipe.id === defaultRecipeId ? "is-starred" : ""}`}
+                        className={`icon-button icon-button--quiet icon-button--xs recipe-picker__row-btn ${modeOriginalRecipe.id === defaultRecipeId ? "is-starred" : ""}`.trim()}
                         onClick={() => {
                           if (modeOriginalRecipe.id !== defaultRecipeId) {
                             actions.setAsDefault(modeOriginalRecipe.id);

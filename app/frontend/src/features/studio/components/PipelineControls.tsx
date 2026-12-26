@@ -299,7 +299,7 @@ export function PipelineControls({ values, options, onChange, onFields, onStage,
                 const label = match?.label ?? entry.name.split("/").pop()?.replace(/\.[^.]+$/, "") ?? entry.name;
                 return (
                   <div className="refine-loras__item" key={entry.name}>
-                    <span className="refine-loras__name">{label}</span>
+                    <span className="u-truncate refine-loras__name">{label}</span>
                     <input
                       type="number"
                       className="refine-loras__strength"

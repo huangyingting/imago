@@ -39,9 +39,9 @@ export function SettingsSection({
           >
             <span className="settings-section__title">
               <span>{title}</span>
-              <small>{summary}</small>
+              <small className="u-truncate">{summary}</small>
             </span>
-            <ChevronDown size={15} aria-hidden="true" />
+            <ChevronDown size={15} className="surface-disclosure__chevron" aria-hidden="true" />
           </button>
         </Tooltip>
       </h3>

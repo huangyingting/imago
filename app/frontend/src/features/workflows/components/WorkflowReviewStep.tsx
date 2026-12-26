@@ -53,8 +53,8 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
   const steps = stepPolicy(selectedBackend);
   return (
     <section className="workflow-review">
-      <div className="workflow-review__main">
-        <div className="workflow-stage__head">
+      <div className="surface-stack workflow-review__main">
+        <div className="surface-row surface-row--between surface-row--wrap workflow-stage__head">
           <div>
             <h2>{t("Review shots & compiled prompts")}</h2>
             <p>
@@ -84,7 +84,7 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
         )}
 
         {selectedTemplate.execution_mode === "fanout" ? (
-          <div className="workflow-shot-list">
+          <div className="surface-stack workflow-shot-list">
             {shots.length > 1 && (
               <div className="workflow-shot-head-tools">
                 <span>
@@ -136,9 +136,9 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
               return (
                 <div
                   key={shot.id}
-                  className={`workflow-shot-row ${shot.enabled ? "" : "is-disabled"}`}
+                  className={`surface-card workflow-shot-row ${shot.enabled ? "" : "is-disabled"}`}
                 >
-                  <div className="workflow-shot-row__head">
+                  <div className="surface-row surface-row--between workflow-shot-row__head">
                     <label className="workflow-check">
                       <input
                         type="checkbox"
@@ -155,7 +155,7 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
                       />
                       <strong>{shotLabel(shot, locale)}</strong>
                     </label>
-                    <div className="workflow-shot-row__controls">
+                    <div className="surface-row surface-row--wrap surface-row--tight workflow-shot-row__controls">
                       <ShotAspectSelect
                         shot={shot}
                         disabled={!shot.enabled}
@@ -185,18 +185,19 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
                         </Tooltip>
                       )}
                       {dimsText && (
-                        <span className="workflow-shot-row__seed">
+                        <span className="u-mono-meta workflow-shot-row__seed">
                           {dimsText}
                         </span>
                       )}
                       {compiled && (
-                        <span className="workflow-shot-row__seed">
+                        <span className="u-mono-meta workflow-shot-row__seed">
                           {t("Seed")} {compiled.seed}
                         </span>
                       )}
                     </div>
                   </div>
                   <textarea
+                    className="field-control"
                     rows={2}
                     disabled={!shot.enabled}
                     value={shot.prompt}
@@ -220,7 +221,7 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
             })}
           </div>
         ) : (
-          <div className="workflow-preview-list">
+          <div className="surface-stack workflow-preview-list">
             {previewLoading && !preview && (
               <p className="workflow-muted">{t("Building job preview…")}</p>
             )}
@@ -231,26 +232,26 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
                   ? `${item.width}×${item.height}`
                   : null;
               return (
-                <div key={item.index} className="workflow-preview-row">
+                <div key={item.index} className="surface-card workflow-preview-row">
                   {item.source_reference_id && (
                     <img
-                      className="workflow-preview-row__thumb"
+                      className="media-cover workflow-preview-row__thumb"
                       src={referenceThumbnailUrl(item.source_reference_id)}
                       alt={item.label}
                     />
                   )}
                   <div className="workflow-preview-row__body">
-                    <div className="workflow-preview-row__head">
+                    <div className="surface-row surface-row--between workflow-preview-row__head">
                       <strong>
                         #{item.index + 1} · {item.label}
                       </strong>
-                      <div className="workflow-shot-row__controls">
+                      <div className="surface-row surface-row--wrap surface-row--tight workflow-shot-row__controls">
                         {dimsText && (
-                          <span className="workflow-shot-row__seed">
+                          <span className="u-mono-meta workflow-shot-row__seed">
                             {dimsText}
                           </span>
                         )}
-                        <span className="workflow-shot-row__seed">
+                        <span className="u-mono-meta workflow-shot-row__seed">
                           {t("Seed")} {item.seed}
                         </span>
                       </div>
@@ -266,10 +267,10 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
         )}
       </div>
 
-      <aside className="workflow-review__rail">
+      <aside className="surface-card workflow-review__rail">
         <h3>{t("Run settings")}</h3>
 
-        <label className="workflow-field">
+        <label className="field workflow-field">
           <span>{t("Run name")}</span>
           <input
             type="text"
@@ -278,7 +279,7 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
           />
         </label>
 
-        <div className="workflow-field">
+        <div className="field workflow-field">
           <span>{t("Model")}</span>
           <Select
             compact
@@ -297,7 +298,7 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
             activeRefMode.strength != null) && (
             <div className="workflow-editor__grid">
               {(activeRefMode.variants?.length ?? 0) > 0 && (
-                <div className="workflow-field">
+                <div className="field workflow-field">
                   <span>{t("Reference variant")}</span>
                   <Select
                     compact
@@ -316,7 +317,7 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
                 </div>
               )}
               {activeRefMode.strength != null && (
-                <label className="workflow-field">
+                <label className="field workflow-field">
                   <span>{t("Reference strength")}</span>
                   <input
                     type="number"
@@ -334,7 +335,7 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
           )}
 
         {!activeRefMode?.alpha_output && (
-          <div className="workflow-field">
+          <div className="field workflow-field">
             <span>{t("Output quality mode")}</span>
             <Select
               compact
@@ -361,7 +362,7 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
         {!activeRefMode?.alpha_output &&
           !run.draft &&
           enhancementPresets.length > 0 && (
-            <div className="workflow-field">
+            <div className="field workflow-field">
               <span>{t("Refinish pipeline")}</span>
               <Select
                 compact
@@ -380,7 +381,7 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
           )}
 
         {activeRefMode?.source_canvas && (
-          <div className="workflow-field">
+          <div className="field workflow-field">
             <span>{t("Edit working resolution")}</span>
             <Select
               compact
@@ -411,7 +412,7 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
         {(!activeRefMode?.source_canvas || !run.useSourceSize) && (
           <div className="workflow-size-group">
             {sizes.length > 0 && (
-              <div className="workflow-field">
+              <div className="field workflow-field">
                 <span>{t("Canvas preset")}</span>
                 <Select
                   compact
@@ -435,7 +436,7 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
               </div>
             )}
             <div className="workflow-editor__grid">
-              <label className="workflow-field">
+              <label className="field workflow-field">
                 <span>{t("Width")}</span>
                 <input
                   type="number"
@@ -446,7 +447,7 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
                   onChange={(event) => updateRun("width", event.target.value)}
                 />
               </label>
-              <label className="workflow-field">
+              <label className="field workflow-field">
                 <span>{t("Height")}</span>
                 <input
                   type="number"
@@ -462,7 +463,7 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
         )}
 
         <div className="workflow-editor__grid">
-          <div className="workflow-field">
+          <div className="field workflow-field">
             <span>{t("Seed strategy")}</span>
             <Select
               compact
@@ -478,7 +479,7 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
               }
             />
           </div>
-          <label className="workflow-field">
+          <label className="field workflow-field">
             <span>{t("Base seed")}</span>
             <input
               type="number"
@@ -490,7 +491,7 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
           </label>
         </div>
 
-        <label className="workflow-field">
+        <label className="field workflow-field">
           <span>{t("Sampling steps")}</span>
           <input
             type="number"

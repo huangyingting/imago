@@ -364,8 +364,8 @@ export function WorkflowRunMonitor({
 
   return (
     <div className="workflow-runs">
-      <aside className="workflow-runs__list">
-        <div className="workflow-runs__list-head">
+      <aside className="surface-card workflow-runs__list">
+        <div className="surface-row workflow-runs__list-head">
           <div className="search-input workflow-search">
             <input
               type="search"
@@ -406,11 +406,11 @@ export function WorkflowRunMonitor({
                 <li key={run.id}>
                   <button
                     type="button"
-                    className={`workflow-run-nav ${selected ? "is-selected" : ""}`}
+                    className={`surface-item workflow-run-nav ${selected ? "is-selected" : ""}`}
                     onClick={() => onSelectRun(run.id)}
                   >
-                    <div className="workflow-run-nav__top">
-                      <span className="workflow-run-nav__name">{run.name}</span>
+                    <div className="surface-row surface-row--between workflow-run-nav__top">
+                      <span className="u-truncate workflow-run-nav__name">{run.name}</span>
                       <Badge tone={statusTone(run.status)} live={run.status === "running"}>
                         {t(statusLabelKey(run.status) as Parameters<typeof t>[0])}
                       </Badge>
@@ -445,9 +445,9 @@ export function WorkflowRunMonitor({
           />
         ) : (
           <>
-            <header className="workflow-run-head">
+            <header className="surface-row surface-row--between surface-row--wrap workflow-run-head">
               <div className="workflow-run-head__info">
-                <div className="workflow-run-head__title-row">
+                <div className="surface-row surface-row--wrap workflow-run-head__title-row">
                   <h2>{activeRun.name}</h2>
                   <Badge tone={statusTone(activeRun.status)} live={activeRun.status === "running"}>
                     {t(
@@ -471,7 +471,7 @@ export function WorkflowRunMonitor({
                       {Object.entries(activeRun.variables)
                         .filter(([, value]) => value.trim())
                         .map(([key, value]) => (
-                          <span key={key} className="workflow-var-chip">
+                          <span key={key} className="badge badge--neutral workflow-var-chip">
                             {key}: {value}
                           </span>
                         ))}
@@ -479,7 +479,7 @@ export function WorkflowRunMonitor({
                   )}
               </div>
 
-              <div className="workflow-run-head__actions">
+              <div className="surface-row surface-row--wrap workflow-run-head__actions">
                 {onRetryFailed && failedRetryCount > 0 && (
                   <button
                     type="button"
@@ -577,7 +577,7 @@ export function WorkflowRunMonitor({
               </div>
             </header>
 
-            <div className="workflow-progress">
+            <div className="surface-stack workflow-progress">
               <div
                 className="workflow-progress__bar"
                 role="progressbar"
@@ -616,8 +616,8 @@ export function WorkflowRunMonitor({
             </div>
 
             {onPromoteItems && promotableItems.length > 0 && (
-              <div className="surface-toolbar workflow-promote-bar">
-                <div className="workflow-promote-bar__label">
+              <div className="surface-toolbar surface-toolbar--accent workflow-promote-bar">
+                <div className="surface-toolbar__label workflow-promote-bar__label">
                   <Sparkles size={14} aria-hidden="true" />
                   <span>
                     {selectedItemIndices.length > 0
@@ -629,7 +629,7 @@ export function WorkflowRunMonitor({
                         })}
                   </span>
                 </div>
-                <div className="workflow-promote-bar__controls">
+                <div className="surface-row surface-row--wrap workflow-promote-bar__controls">
                   <Select
                     compact
                     ariaLabel={t("Refinish pipeline")}
@@ -676,8 +676,8 @@ export function WorkflowRunMonitor({
             )}
 
             {succeededItems.length > 0 && (
-              <div className="workflow-chain-bar">
-                <div className="workflow-chain-bar__label">
+              <div className="surface-toolbar surface-toolbar--accent workflow-chain-bar">
+                <div className="surface-toolbar__label workflow-chain-bar__label">
                   <ArrowRight size={14} aria-hidden="true" />
                   <span>
                     {selectedItemIndices.length > 0
@@ -689,7 +689,7 @@ export function WorkflowRunMonitor({
                           count: succeededItems.length,
                         })}
                   </span>
-                  <div className="workflow-chain-bar__select-tools">
+                  <div className="surface-row surface-row--wrap workflow-chain-bar__select-tools">
                     <button
                       type="button"
                       className="text-button"
@@ -708,7 +708,7 @@ export function WorkflowRunMonitor({
                   </div>
                 </div>
                 {chainTargets.length > 0 && (
-                  <div className="workflow-chain-bar__controls">
+                  <div className="surface-row surface-row--wrap workflow-chain-bar__controls">
                     <Select
                       compact
                       ariaLabel={t("Next workflow template")}

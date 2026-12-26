@@ -133,7 +133,7 @@ export function TrashDialog({ onClose, onRestored, onNotify }: TrashDialogProps)
           </div>
         ) : (
           <>
-            <div className="trash-dialog__summary">
+            <div className="surface-row surface-row--between trash-dialog__summary">
               <span>
                 {t("{count} in trash · {size}", {
                   count: listing.total.toLocaleString(locale),
@@ -156,15 +156,15 @@ export function TrashDialog({ onClose, onRestored, onNotify }: TrashDialogProps)
                 <li key={entry.id}>
                   <button
                     type="button"
-                    className={`trash-card ${selected.has(entry.id) ? "is-selected" : ""}`.trim()}
+                    className={`surface-item trash-card ${selected.has(entry.id) ? "is-selected" : ""}`.trim()}
                     aria-pressed={selected.has(entry.id)}
                     onClick={() => toggle(entry.id)}
                     disabled={busy !== null}
                     title={entry.path}
                   >
-                    <img src={entry.urls.thumbnail} alt="" loading="lazy" decoding="async" />
-                    <span className="trash-card__name">{fileName(entry.path)}</span>
-                    <span className="trash-card__meta">
+                    <img className="media-cover" src={entry.urls.thumbnail} alt="" loading="lazy" decoding="async" />
+                    <span className="u-truncate trash-card__name">{fileName(entry.path)}</span>
+                    <span className="u-truncate trash-card__meta">
                       {t("Deleted {time}", { time: formatRelativeTime(entry.deleted_at, locale) })}
                     </span>
                   </button>

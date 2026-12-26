@@ -112,7 +112,7 @@ export function GalleryToolbar({
             ariaLabel={t("Filter gallery by origin")}
           />
           {(total !== null || loadedCount > 0) && (
-            <span className="count-chip">
+            <span className="badge badge--neutral badge--mono count-chip">
               {total !== null
                 ? total.toLocaleString(locale)
                 : loadedCount.toLocaleString(locale)}

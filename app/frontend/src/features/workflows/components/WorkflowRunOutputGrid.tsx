@@ -118,7 +118,7 @@ export function WorkflowRunOutputGrid({
                 return (
                   <article
                     key={item.index}
-                    className={`workflow-output-card ${isSelected ? "is-selected" : ""}`}
+                    className={`surface-card workflow-output-card ${isSelected ? "is-selected" : ""}`}
                   >
                     <div className="workflow-output-card__media">
                       {canSelect && (
@@ -143,7 +143,7 @@ export function WorkflowRunOutputGrid({
                           onClick={() => onOpenLightbox(item)}
                           aria-label={t("Preview {label}", { label: item.label })}
                         >
-                          <img src={imageUrl} alt={item.label} />
+                          <img className="media-cover" src={imageUrl} alt={item.label} />
                         </button>
                       ) : (
                         <div className="workflow-output-card__placeholder">
@@ -159,7 +159,7 @@ export function WorkflowRunOutputGrid({
                       {item.source_reference_id && (
                         <Tooltip label={t("Source photo")} placement="top">
                           <img
-                            className="workflow-output-card__source-pip"
+                            className="media-cover workflow-output-card__source-pip"
                             src={referenceThumbnailUrl(item.source_reference_id)}
                             alt={t("Source photo")}
                           />
@@ -168,8 +168,8 @@ export function WorkflowRunOutputGrid({
                     </div>
 
                     <div className="workflow-output-card__body">
-                      <div className="workflow-output-card__head">
-                        <strong className="workflow-output-card__label">
+                      <div className="surface-row surface-row--between workflow-output-card__head">
+                        <strong className="u-truncate workflow-output-card__label">
                           {item.label}
                         </strong>
                         <Badge tone={statusTone(item.state)} live={item.state === "running"}>
@@ -222,8 +222,9 @@ export function WorkflowRunOutputGrid({
                       )}
 
                       {isEditing ? (
-                        <div className="workflow-retry-editor">
+                        <div className="surface-stack workflow-retry-editor">
                           <textarea
+                            className="field-control field-control--compact"
                             rows={3}
                             value={editingPrompt}
                             onChange={(event) =>

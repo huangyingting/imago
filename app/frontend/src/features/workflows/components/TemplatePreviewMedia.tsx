@@ -92,7 +92,7 @@ export function TemplatePreviewMedia({
         }}
       >
         <img
-          className="workflow-preview__img workflow-preview__img--after"
+          className="media-cover workflow-preview__img workflow-preview__img--after"
           src={afterUrl}
           alt={`${title} — ${afterText}`}
           loading="lazy"
@@ -109,7 +109,7 @@ export function TemplatePreviewMedia({
             }}
           >
             <img
-              className="workflow-preview__img workflow-preview__img--before"
+              className="media-cover workflow-preview__img workflow-preview__img--before"
               src={beforeUrl}
               alt={`${title} — ${beforeText}`}
               decoding="async"
@@ -213,7 +213,7 @@ export function TemplatePreviewMedia({
         return (
           <img
             key={frame.file}
-            className={`workflow-preview__img workflow-preview__frame ${index === clampedIndex ? "is-active" : ""}`}
+            className={`media-cover workflow-preview__img workflow-preview__frame ${index === clampedIndex ? "is-active" : ""}`}
             src={frame.url}
             alt={label ? `${title} — ${label}` : title}
             loading={index === 0 ? "lazy" : "eager"}
@@ -240,6 +240,7 @@ export function TemplatePreviewMedia({
         >
           <div className="workflow-preview__input-pip">
             <img
+              className="media-cover"
               src={inputUrl}
               alt={frameLabel(preview.input, locale) || t("Input reference")}
               loading="lazy"

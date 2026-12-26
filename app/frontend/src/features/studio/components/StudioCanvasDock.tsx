@@ -240,7 +240,7 @@ export function StudioCanvasDock({
           <div className="composer__remix" role="status">
             <Sparkles size={17} aria-hidden="true" />
             <div>
-              <strong>
+              <strong className="u-truncate">
                 {c("Remixing {name}", {
                   name: fileName(initialRemix.source),
                 })}
@@ -446,12 +446,12 @@ export function StudioCanvasDock({
         {!inspectorOpen && collapsedSummaryText && (
           <button
             type="button"
-            className="composer__summary-strip"
+            className="chip chip--surface composer__summary-strip"
             onClick={toggleInspector}
             aria-controls="composer-inspector"
           >
             <SlidersHorizontal size={13} aria-hidden="true" />
-            <span className="composer__summary-strip__text">
+            <span className="u-truncate composer__summary-strip__text">
               {collapsedSummaryText}
             </span>
           </button>

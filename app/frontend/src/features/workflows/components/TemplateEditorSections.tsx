@@ -36,7 +36,7 @@ export function TemplateEditorSections({
   const { t } = useI18n();
   return (
     <>
-          <section className="workflow-editor__section">
+          <section className="surface-card surface-card--compact surface-card--flat workflow-editor__section">
             <div className="workflow-editor__section-head">
               <h3>{t("Photo slots")}</h3>
               <button
@@ -65,11 +65,11 @@ export function TemplateEditorSections({
               </button>
             </div>
 
-            <div className="workflow-editor__list">
+            <div className="surface-stack workflow-editor__list">
               {slots.map((slot, index) => (
-                <div className="workflow-editor__row" key={`${slot.key}-${index}`}>
+                <div className="surface-card surface-card--compact workflow-editor__row" key={`${slot.key}-${index}`}>
                   <div className="workflow-editor__slot-fields">
-                    <label className="workflow-field">
+                    <label className="field workflow-field">
                       <span>{t("Slot key")}</span>
                       <input
                         type="text"
@@ -83,7 +83,7 @@ export function TemplateEditorSections({
                         }
                       />
                     </label>
-                    <label className="workflow-field">
+                    <label className="field workflow-field">
                       <span>{t("Slot label")}</span>
                       <input
                         type="text"
@@ -97,7 +97,7 @@ export function TemplateEditorSections({
                         }
                       />
                     </label>
-                    <div className="workflow-field">
+                    <div className="field workflow-field">
                       <span>{t("Role")}</span>
                       <Select
                         compact
@@ -158,6 +158,7 @@ export function TemplateEditorSections({
                       <label className="workflow-inline-num">
                         <span>{t("Max")}</span>
                         <input
+                          className="field-control field-control--compact"
                           type="number"
                           min={1}
                           max={maxSlotItems}
@@ -196,7 +197,7 @@ export function TemplateEditorSections({
             </div>
           </section>
 
-          <section className="workflow-editor__section">
+          <section className="surface-card surface-card--compact surface-card--flat workflow-editor__section">
             <div className="workflow-editor__section-head">
               <h3>{t("Template variables")}</h3>
               <button
@@ -224,14 +225,14 @@ export function TemplateEditorSections({
             </div>
 
             {variables.length > 0 && (
-              <div className="workflow-editor__list">
+              <div className="surface-stack workflow-editor__list">
                 {variables.map((variable, index) => (
                   <div
-                    className="workflow-editor__row"
+                    className="surface-card surface-card--compact workflow-editor__row"
                     key={`${variable.key}-${index}`}
                   >
                     <div className="workflow-editor__slot-fields">
-                      <label className="workflow-field">
+                      <label className="field workflow-field">
                         <span>{t("Variable key")}</span>
                         <input
                           type="text"
@@ -247,7 +248,7 @@ export function TemplateEditorSections({
                           }
                         />
                       </label>
-                      <label className="workflow-field">
+                      <label className="field workflow-field">
                         <span>{t("Variable label")}</span>
                         <input
                           type="text"
@@ -263,7 +264,7 @@ export function TemplateEditorSections({
                           }
                         />
                       </label>
-                      <div className="workflow-field">
+                      <div className="field workflow-field">
                         <span>{t("Input type")}</span>
                         <Select
                           compact
@@ -289,7 +290,7 @@ export function TemplateEditorSections({
                       </div>
                     </div>
                     <div className="workflow-editor__grid">
-                      <label className="workflow-field">
+                      <label className="field workflow-field">
                         <span>{t("Default value")}</span>
                         <input
                           type="text"
@@ -306,7 +307,7 @@ export function TemplateEditorSections({
                         />
                       </label>
                       {variable.kind === "select" ? (
-                        <label className="workflow-field">
+                        <label className="field workflow-field">
                           <span>{t("Choices (one per line: Label | prompt value)")}</span>
                           <textarea
                             rows={3}
@@ -327,7 +328,7 @@ export function TemplateEditorSections({
                           />
                         </label>
                       ) : (
-                        <label className="workflow-field">
+                        <label className="field workflow-field">
                           <span>{t("Placeholder")}</span>
                           <input
                             type="text"
@@ -385,7 +386,7 @@ export function TemplateEditorSections({
           </section>
 
           {executionMode === "fanout" && (
-            <section className="workflow-editor__section">
+            <section className="surface-card surface-card--compact surface-card--flat workflow-editor__section">
               <div className="workflow-editor__section-head">
                 <h3>{t("Shot prompts")}</h3>
                 <button
@@ -407,11 +408,12 @@ export function TemplateEditorSections({
                   <span>{t("Add shot")}</span>
                 </button>
               </div>
-              <div className="workflow-editor__list">
+              <div className="surface-stack workflow-editor__list">
                 {shots.map((shot, index) => (
-                  <div className="workflow-editor__row" key={`${shot.id}-${index}`}>
-                    <div className="workflow-editor__shot-head">
+                  <div className="surface-card surface-card--compact workflow-editor__row" key={`${shot.id}-${index}`}>
+                    <div className="surface-row workflow-editor__shot-head">
                       <input
+                        className="field-control field-control--compact"
                         type="text"
                         value={shot.label}
                         aria-label={t("Shot label")}
@@ -443,6 +445,7 @@ export function TemplateEditorSections({
                       )}
                     </div>
                     <textarea
+                      className="field-control"
                       rows={2}
                       value={shot.prompt}
                       placeholder={t(

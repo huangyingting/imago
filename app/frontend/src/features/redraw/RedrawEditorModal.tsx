@@ -56,7 +56,7 @@ export function RedrawEditorModal(props: RedrawEditorModalProps) {
       }}
     >
       <section
-        className="modal redraw-editor"
+        className="modal surface-panel redraw-editor"
         role="dialog"
         aria-modal="true"
         aria-label={t("Region redraw editor")}
@@ -68,7 +68,7 @@ export function RedrawEditorModal(props: RedrawEditorModalProps) {
               <ScanFace size={15} />
             </span>
             <h2 className="redraw-editor__title">{t("Region redraw editor")}</h2>
-            <span className="redraw-editor__meta">
+            <span className="badge badge--neutral badge--mono redraw-editor__meta">
               {activeStep.width} × {activeStep.height}
               {activeStep.totalMs ? ` · ${(activeStep.totalMs / 1000).toFixed(1)}s` : ""}
             </span>
@@ -126,7 +126,7 @@ export function RedrawEditorModal(props: RedrawEditorModalProps) {
             <Tooltip label={t("Close")} placement="bottom">
               <button
                 type="button"
-                className="icon-button icon-button--quiet redraw-editor__close"
+                className="icon-button icon-button--quiet icon-button--sm redraw-editor__close"
                 aria-label={t("Close")}
                 onClick={onClose}
               >

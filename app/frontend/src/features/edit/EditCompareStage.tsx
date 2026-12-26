@@ -363,13 +363,13 @@ export function EditCompareStage({
   const hasPrimaryRightControls = showPromoteAction || canCompare;
 
   return (
-    <div className="edit-stage">
+    <div className="surface-panel edit-stage">
       <div className="edit-stage__toolbar">
-        <div className="edit-stage__toolbar-left">
+        <div className="surface-row surface-row--tight edit-stage__toolbar-left">
           <Tooltip label={t("Toggle sessions")} placement="bottom">
             <button
               type="button"
-              className={`icon-button edit-stage__sessions-btn ${sidebarOpen ? "is-active" : ""}`}
+              className={`icon-button icon-button--sm icon-button--soft edit-stage__sessions-btn ${sidebarOpen ? "is-active" : ""}`}
               aria-expanded={sidebarOpen}
               aria-label={t("Toggle sessions")}
               onClick={onToggleSidebar}
@@ -380,18 +380,18 @@ export function EditCompareStage({
               )}
             </button>
           </Tooltip>
-          <span className="edit-stage__caption">
+          <span className="u-truncate edit-stage__caption">
             {selectedTurn
               ? t("Turn #{index}", { index: selectedTurn.index })
               : t("Original photo")}
           </span>
           {selectedTurn && (
-            <span className="edit-stage__dims">
+            <span className="u-mono-meta edit-stage__dims">
               {selectedTurn.reference_resolution}px
             </span>
           )}
           {!selectedTurn && session.source_width && session.source_height && (
-            <span className="edit-stage__dims">
+            <span className="u-mono-meta edit-stage__dims">
               {session.source_width}×{session.source_height}
             </span>
           )}
@@ -399,7 +399,7 @@ export function EditCompareStage({
             <Tooltip label={baseInfoNote.detail} placement="bottom" openOnClick>
               <button
                 type="button"
-                className="edit-stage__status-icon edit-stage__status-icon--info"
+                className="icon-button icon-button--xs icon-button--round edit-stage__status-icon edit-stage__status-icon--info"
                 aria-label={`${baseInfoNote.shortLabel}: ${baseInfoNote.detail}`}
               >
                 <Info size={14} aria-hidden="true" />
@@ -411,13 +411,13 @@ export function EditCompareStage({
           )}
         </div>
 
-        <div className="edit-stage__toolbar-right">
+        <div className="surface-row surface-row--tight edit-stage__toolbar-right">
           {showPromoteAction && selectedTurn && (
             <div className="edit-stage__promote-wrap" ref={promoteRef}>
               <Tooltip label={promoteTooltipLabel} placement="bottom">
                 <button
                   type="button"
-                  className={`icon-button edit-stage__promote-btn ${
+                  className={`icon-button icon-button--soft edit-stage__promote-btn ${
                     promotedOutput
                       ? "is-ready"
                       : promoteFailed
@@ -441,7 +441,7 @@ export function EditCompareStage({
 
               {promoteOpen && (
                 <div
-                  className="edit-stage__promote-popover"
+                  className="popover-menu edit-stage__promote-popover"
                   role="dialog"
                   aria-label={t("Finish in 4K")}
                 >
@@ -451,7 +451,7 @@ export function EditCompareStage({
                         <Sparkles size={14} aria-hidden="true" />
                         <span>{t("4K final image is ready.")}</span>
                       </p>
-                      <div className="edit-stage__promote-popover-row">
+                      <div className="surface-row edit-stage__promote-popover-row">
                         <button
                           type="button"
                           className="button button--primary button--small"
@@ -533,7 +533,7 @@ export function EditCompareStage({
           )}
 
           {canCompare && (
-            <div className="edit-stage__compare-controls">
+            <div className="surface-row surface-row--tight edit-stage__compare-controls">
               <Tooltip label={t("Compare")} placement="bottom">
                 <button
                   type="button"
@@ -634,7 +634,7 @@ export function EditCompareStage({
               <Tooltip label={t("Delete turn")} placement="bottom">
                 <button
                   type="button"
-                  className="icon-button edit-stage__delete-btn"
+                  className="icon-button icon-button--danger edit-stage__delete-btn"
                   aria-label={t("Delete turn")}
                   disabled={deletingTurn}
                   onClick={() => setConfirmDeleteTurn(true)}

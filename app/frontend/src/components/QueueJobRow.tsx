@@ -247,7 +247,7 @@ export const JobRow = memo(function JobRow({
           </span>
           <ChevronDown
             size={15}
-            className="job-row__chevron"
+            className="surface-disclosure__chevron job-row__chevron"
             aria-hidden="true"
           />
         </button>
@@ -255,17 +255,17 @@ export const JobRow = memo(function JobRow({
 
       {expanded && (
         <div className="job-row__detail">
-          <p className="job-row__label">{t("Prompt")}</p>
+          <p className="u-eyebrow job-row__label">{t("Prompt")}</p>
           <p className="job-row__full">{job.request.prompt}</p>
 
           <dl className="job-specs">
             <div>
-              <dt>{t("Render behavior")}</dt>
-              <dd>{behavior}</dd>
+              <dt className="u-eyebrow">{t("Render behavior")}</dt>
+              <dd className="u-truncate">{behavior}</dd>
             </div>
             <div>
-              <dt>{t("Output size")}</dt>
-              <dd>
+              <dt className="u-eyebrow">{t("Output size")}</dt>
+              <dd className="u-truncate">
                 {outputWidth && outputHeight
                   ? `${outputWidth} × ${outputHeight}`
                   : t("Unavailable")}
@@ -273,21 +273,21 @@ export const JobRow = memo(function JobRow({
             </div>
             {outputDiffersFromBase && (
               <div>
-                <dt>{t("Base render")}</dt>
-                <dd>{`${baseWidth} × ${baseHeight}`}</dd>
+                <dt className="u-eyebrow">{t("Base render")}</dt>
+                <dd className="u-truncate">{`${baseWidth} × ${baseHeight}`}</dd>
               </div>
             )}
             <div>
-              <dt>{t("Steps")}</dt>
-              <dd>{steps ?? t("Unavailable")}</dd>
+              <dt className="u-eyebrow">{t("Steps")}</dt>
+              <dd className="u-truncate">{steps ?? t("Unavailable")}</dd>
             </div>
             <div>
-              <dt>{t("Seed")}</dt>
-              <dd>{seed === undefined ? t("Unavailable") : formatSeed(seed)}</dd>
+              <dt className="u-eyebrow">{t("Seed")}</dt>
+              <dd className="u-truncate">{seed === undefined ? t("Unavailable") : formatSeed(seed)}</dd>
             </div>
             <div>
-              <dt>{t("Model")}</dt>
-              <dd>
+              <dt className="u-eyebrow">{t("Model")}</dt>
+              <dd className="u-truncate">
                 {model ? (
                   <Tooltip label={model}>
                     <span>{fileName(model)}</span>
@@ -298,18 +298,18 @@ export const JobRow = memo(function JobRow({
               </dd>
             </div>
             <div>
-              <dt>{t("Pipeline")}</dt>
-              <dd>{pipeline ?? t("Unavailable")}</dd>
+              <dt className="u-eyebrow">{t("Pipeline")}</dt>
+              <dd className="u-truncate">{pipeline ?? t("Unavailable")}</dd>
             </div>
-            {job.program && <div><dt>{t("Plan details")}</dt><dd><code>{job.program.fingerprint.slice(0, 12)}</code> · {job.program.backend} · v{job.program.version}</dd></div>}
+            {job.program && <div><dt className="u-eyebrow">{t("Plan details")}</dt><dd className="u-truncate"><code>{job.program.fingerprint.slice(0, 12)}</code> · {job.program.backend} · v{job.program.version}</dd></div>}
             {job.result?.timings && Object.keys(job.result.timings).length > 0 && (() => {
               const stageLabels = api.cachedDefaults()?.options.limits.timing_stages ?? {};
               const entries = Object.entries(job.result.timings).filter(([stage]) => stage in stageLabels);
               if (entries.length === 0) return null;
               return (
                 <div>
-                  <dt>{t("Stage timings")}</dt>
-                  <dd className="job-row__timings">
+                  <dt className="u-eyebrow">{t("Stage timings")}</dt>
+                  <dd className="u-truncate job-row__timings">
                     {entries.map(([stage, seconds]) => `${serviceLabel(stageLabels[stage], locale, t)} ${formatDuration(seconds, locale)}`).join(" · ")}
                   </dd>
                 </div>
@@ -317,8 +317,8 @@ export const JobRow = memo(function JobRow({
             })()}
             {referenceLabel && (
               <div>
-                <dt>{t("Conditioning")}</dt>
-                <dd>{referenceLabel}</dd>
+                <dt className="u-eyebrow">{t("Conditioning")}</dt>
+                <dd className="u-truncate">{referenceLabel}</dd>
               </div>
             )}
           </dl>
@@ -341,7 +341,7 @@ export const JobRow = memo(function JobRow({
             >
               <button
                 type="button"
-                className="job-row__meta-icon"
+                className="icon-button icon-button--quiet icon-button--xs job-row__meta-icon"
                 aria-label={timeline.join(". ")}
               >
                 <Clock3 size={13} aria-hidden="true" />
@@ -385,7 +385,7 @@ export const JobRow = memo(function JobRow({
               <Tooltip label={t("Open image")} placement="left">
                 <button
                   type="button"
-                  className="icon-button icon-button--quiet job-row__action"
+                  className="icon-button icon-button--quiet icon-button--sm job-row__action"
                   onClick={() => onOpenGallery(outputs[0])}
                   aria-label={t("Open image")}
                 >
@@ -402,7 +402,7 @@ export const JobRow = memo(function JobRow({
                 <Tooltip label={t("Reuse prompt")}>
                   <button
                     type="button"
-                    className="icon-button icon-button--quiet job-row__action"
+                    className="icon-button icon-button--quiet icon-button--sm job-row__action"
                     onClick={() => onReuse(job)}
                     aria-label={t("Reuse prompt")}
                   >
@@ -414,7 +414,7 @@ export const JobRow = memo(function JobRow({
                 <Tooltip label={t("Retry")}>
                   <button
                     type="button"
-                    className="icon-button icon-button--quiet job-row__action"
+                    className="icon-button icon-button--quiet icon-button--sm job-row__action"
                     onClick={() => onRetry(job)}
                     disabled={busy}
                     aria-busy={busy}
@@ -432,7 +432,7 @@ export const JobRow = memo(function JobRow({
                 <Tooltip label={t("Cancel")}>
                   <button
                     type="button"
-                    className="icon-button icon-button--quiet icon-button--danger job-row__action"
+                    className="icon-button icon-button--quiet icon-button--danger icon-button--sm job-row__action"
                     onClick={() => onCancel(job)}
                     disabled={busy}
                     aria-busy={busy}

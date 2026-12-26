@@ -26,10 +26,10 @@ export function TemplateStep({ wizard }: { wizard: WorkflowWizardState }) {
     renderTemplateCard,
   } = wizard;
   return (
-    <section className="workflow-catalog">
-      <div className="workflow-catalog__bar">
+    <section className="surface-stack workflow-catalog">
+      <div className="surface-row surface-row--between surface-row--wrap workflow-catalog__bar">
         <div
-          className="workflow-category-pills scroll-none"
+          className="surface-row surface-row--wrap surface-row--tight workflow-category-pills scroll-none"
           role="tablist"
           aria-label={t("Template categories")}
         >
@@ -60,7 +60,7 @@ export function TemplateStep({ wizard }: { wizard: WorkflowWizardState }) {
             </button>
           ))}
         </div>
-        <div className="workflow-catalog__actions">
+        <div className="surface-row surface-row--wrap surface-row--tight workflow-catalog__actions">
           <div className="search-input workflow-search">
             <input
               type="search"
@@ -98,7 +98,7 @@ export function TemplateStep({ wizard }: { wizard: WorkflowWizardState }) {
       </div>
 
       {stagedImageIds.length > 0 && (
-        <div className="workflow-staged-banner">
+        <div className="surface-toolbar surface-toolbar--accent workflow-staged-banner">
           <div className="workflow-staged-banner__text">
             <Images size={15} aria-hidden="true" />
             <span>

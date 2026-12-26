@@ -42,7 +42,7 @@ export function GallerySelectionBar({
 
   return (
     <div
-      className="gallery-selection"
+      className="surface-dock gallery-selection"
       role="group"
       aria-label={t("Selection")}
       aria-keyshortcuts="Escape"

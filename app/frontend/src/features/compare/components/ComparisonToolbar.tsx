@@ -71,9 +71,9 @@ export function ComparisonToolbar({
 
   return (
     <header className="comparison__toolbar">
-      <div className="comparison__toolbar-leading">
+      <div className="surface-row comparison__toolbar-leading">
         <div className="comparison__current">
-          <strong>
+          <strong className="u-truncate">
             {runLoading
               ? t("Loading comparisons…")
               : (displayedRun?.name ?? t("Compare"))}
@@ -152,7 +152,7 @@ export function ComparisonToolbar({
             </Tooltip>
             {runMenuOpen && (
               <div
-                className="comparison-run-menu__popover"
+                className="popover-menu comparison-run-menu__popover"
                 id="comparison-run-menu"
                 role="menu"
               >
@@ -161,6 +161,7 @@ export function ComparisonToolbar({
                     <button
                       type="button"
                       role="menuitem"
+                      className="popover-menu__item"
                       disabled={exporting !== null}
                       aria-busy={exporting === format}
                       onClick={() => onDownloadExport(format)}
@@ -181,13 +182,19 @@ export function ComparisonToolbar({
                     </button>
                   ),
                 )}
-                <button type="button" role="menuitem" onClick={onOpenRenameRun}>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="popover-menu__item"
+                  onClick={onOpenRenameRun}
+                >
                   <Pencil size={15} aria-hidden="true" />
                   {t("Rename comparison")}
                 </button>
                 <button
                   type="button"
                   role="menuitem"
+                  className="popover-menu__item"
                   onClick={onUseRunSettings}
                 >
                   <RotateCcw size={15} aria-hidden="true" />
@@ -196,7 +203,7 @@ export function ComparisonToolbar({
                 <button
                   type="button"
                   role="menuitem"
-                  className="is-danger"
+                  className="popover-menu__item popover-menu__item--danger"
                   disabled={
                     displayedRun.progress.state === "queued" ||
                     displayedRun.progress.state === "running"

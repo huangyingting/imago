@@ -181,7 +181,7 @@ function AccessTokensDialog({ onClose }: { onClose: () => void }) {
               {" · "}
               {t("Copy this token now. It will not be shown again.")}
             </p>
-            <div className="access-tokens__secret">
+            <div className="surface-row access-tokens__secret">
               <code>{created.secret}</code>
               <Button variant="secondary" size="small" onClick={() => void copy()}>
                 {copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
@@ -211,9 +211,9 @@ function AccessTokensDialog({ onClose }: { onClose: () => void }) {
         ) : (
           <ul className="access-tokens__list" aria-label={t("Access tokens")}>
             {tokens.map((token) => (
-              <li key={token.id} className="access-tokens__item">
+              <li key={token.id} className="surface-card surface-card--compact surface-row surface-row--between access-tokens__item">
                 <div className="access-tokens__item-text">
-                  <strong>{token.name}</strong>
+                  <strong className="u-truncate">{token.name}</strong>
                   <span>
                     {token.scope === "write" ? t("Read and write") : t("Read only")}
                     {" · "}
@@ -227,7 +227,7 @@ function AccessTokensDialog({ onClose }: { onClose: () => void }) {
                   </span>
                 </div>
                 {revoking === token.id ? (
-                  <span className="access-tokens__confirm">
+                  <span className="surface-row surface-row--tight access-tokens__confirm">
                     <button type="button" className="text-button" onClick={() => setRevoking(null)} disabled={busy}>
                       {t("Keep")}
                     </button>

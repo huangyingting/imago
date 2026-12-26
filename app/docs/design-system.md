@@ -87,8 +87,9 @@ Always use the shared React primitives in `src/components/ui/` and their matchin
 | Low-emphasis toolbar / row action | `<Button variant="ghost">` | Borderless until hovered. |
 | Confirmed destructive action | `<Button variant="danger">` | Use only inside confirmation steps (e.g. Delete, Purge). |
 | Initial destructive trigger | `<Button variant="danger-quiet">` | Outlined danger button that opens a confirmation or inline confirm. |
-| Icon-only control | `.icon-button` | Always supply `aria-label` (and tooltip when non-obvious). |
+| Icon-only control | `.icon-button` (`.icon-button--soft`, `.icon-button--quiet`, `.icon-button--xs/sm`, `.icon-button--round`) | Always supply `aria-label` (and tooltip when non-obvious). Use `.icon-button--soft` for Studio-matched recessed utility icon buttons across the rail, editors, and toolbars. |
 | Inline link-style action | `.text-button` | Secondary reset/navigation actions inside banners or modal footers. |
+| Standalone text input / textarea outside `.field` | `.field-control` (`.field-control--compact`, `.field-control--mono`) | Shares Studio's exact border, surface fill, and focus-ring rules with `.field input/textarea` and `.prompt-input textarea`. |
 
 ### Status, Metadata & Selection (`components/ui/Badge.tsx`, `primitives/badge.css`, `components/SegmentedControl.tsx`)
 | Situation | Component / Class | Notes |
@@ -117,8 +118,9 @@ Always use the shared React primitives in `src/components/ui/` and their matchin
 |---|---|---|
 | Blocking confirmation or focused form | `<Modal className="modal--sm\|md\|lg\|xl">` | Wrap contents in `.modal__body` and actions in `.modal__footer` (add `.modal__footer--divided` above a separator, `.modal__footer--stack` for full-width mobile buttons). Sizes: `sm` 460px, `md` 520px, `lg` 760px, `xl` 860px. |
 | Contextual top-bar panel (queue, recipes, notifications) | `.header-popover` | Non-blocking desktop popover; turns into scrim-backed sheet at `<= 760px`. |
-| Card / panel / toolbar container | `.surface-card` (`.surface-card--interactive`), `.surface-panel`, `.surface-toolbar` | Shared border, radius, elevation, and hover-lift behavior; `.surface-disclosure__chevron` rotates 180° when `[aria-expanded="true"]` or `.is-open`. |
-| Full-bleed image viewer & floating controls | `.media-stage` + `.media-hud` (`.media-hud__btn`, `.media-hud__chip`, `.media-hud__readout`) | Unified dark-mat canvas and frosted floating pill HUD shared by Lightbox, Compare fullscreen viewer, and Edit stage. |
+| Card / panel / toolbar container | `.surface-card` (`--interactive`, `--compact`, `--flat`), `.surface-item`, `.surface-panel`, `.surface-toolbar` (`--accent`, `__label`), `.surface-row` (`--tight`, `--between`, `--end`, `--wrap`), `.surface-stack` | Shared Studio border, radius, elevation, selectable row/item styling, flex row/stack layout, and hover-lift behavior; `.surface-disclosure__chevron` rotates 180° when `[aria-expanded="true"]` or `.is-open`. |
+| Full-bleed image viewer & floating controls | `.media-stage` + `.media-hud` (`.media-hud__btn`, `.media-hud__chip`, `.media-hud__readout`) + `.media-cover` | Unified dark-mat canvas, frosted floating pill HUD, and `object-fit: cover` media fill shared by Studio, Gallery, Lightbox, Compare, Workflows, and Edit/Redraw. |
+| Typography & truncation helpers | `.u-eyebrow`, `.u-truncate`, `.u-mono-meta` | Shared uppercase monospace eyebrows, single-line ellipsis truncation, and muted monospace metadata readouts (`styles/base/typography.css`). |
 | Custom subtle scrollbars | `.scroll-thin` / `.scroll-none` | Shared thin / hidden scrollbar utilities instead of per-feature `::-webkit-scrollbar` blocks. |
 
 ---

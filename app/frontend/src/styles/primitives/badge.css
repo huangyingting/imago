@@ -23,7 +23,14 @@
   color: var(--ink-soft);
 }
 
-.badge--accent {
+.badge--accent,
+.chip--accent,
+.chip--active,
+.chip.is-active,
+.chip.is-selected,
+.chip.is-checked,
+.chip[aria-pressed="true"],
+.chip[aria-selected="true"] {
   background: var(--accent-soft);
   border-color: var(--accent-line);
   color: var(--accent-ink);
@@ -94,12 +101,38 @@
   transform: scale(0.96);
 }
 
-.chip--active,
-.chip[aria-pressed="true"],
-.chip[aria-selected="true"] {
-  background: var(--accent-soft);
-  border-color: var(--accent-line);
-  color: var(--accent-ink);
+.chip--sm {
+  min-height: 24px;
+  padding: 2px 8px;
+  font-size: var(--step-0);
+}
+
+.chip--surface {
+  background: var(--surface);
+}
+
+.chip--ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--muted);
+}
+
+.chip--ghost:hover:not(:disabled) {
+  background: var(--surface-2);
+  border-color: transparent;
+  color: var(--ink);
+}
+
+.chip--amber {
+  background: var(--amber-soft);
+  border-color: color-mix(in srgb, var(--amber) 45%, var(--line));
+  color: var(--ink);
+}
+
+.chip--danger {
+  background: var(--hot-soft);
+  border-color: color-mix(in srgb, var(--hot) 36%, transparent);
+  color: var(--hot);
 }
 
 .chip--mono {
@@ -140,6 +173,7 @@
 .prompt-trigger-chip {
   display: inline-flex;
   align-items: center;
+  gap: 4px;
   width: max-content;
   max-width: 100%;
   min-height: 25px;
@@ -152,16 +186,12 @@
   font-size: var(--step-0);
   line-height: 1.35;
   overflow-wrap: anywhere;
+  cursor: pointer;
   transition:
     color var(--dur-fast) var(--ease),
     background-color var(--dur-fast) var(--ease),
     border-color var(--dur-fast) var(--ease),
     transform var(--dur-fast) var(--ease-spring);
-}
-
-.prompt-trigger-tag {
-  gap: 4px;
-  cursor: pointer;
 }
 
 .prompt-trigger-tag:active,
@@ -231,11 +261,6 @@
 .prompt-trigger-select .select__trigger svg {
   width: 13px;
   height: 13px;
-}
-
-.prompt-trigger-chip {
-  gap: 4px;
-  cursor: pointer;
 }
 
 .prompt-trigger-chip[aria-pressed="true"] {

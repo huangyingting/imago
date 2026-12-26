@@ -46,7 +46,7 @@ export function ComparisonPreviewPanel({
     <>
       {(previewing || preview || previewError) && (
         <div
-          className="comparison-profile"
+          className="surface-card surface-card--compact surface-card--flat comparison-profile"
           data-status={
             !stackStrengthsValid(baseLoras, selectedBaseTargets)
             || (
@@ -91,7 +91,7 @@ export function ComparisonPreviewPanel({
                 {" · "}
                 {((preview.pixel_count ?? 0) / 1_000_000).toFixed(1)} MP
               </span>
-              <small>
+              <small className="u-mono-meta">
                 {t("Coverage")}: {
                   Object.entries(preview.coverage?.axes ?? {})
                     .filter(([, values]) => values.length > 1)
@@ -232,7 +232,7 @@ export function ComparisonPreviewPanel({
                   {preview.cases.map((item, index) => (
                     <details key={item.id}>
                       <summary>
-                        <span>
+                        <span className="u-truncate">
                           {String(index + 1).padStart(2, "0")} ·{" "}
                           {promptLabel(item.prompt, locale)}
                         </span>

@@ -607,7 +607,7 @@ export function FullscreenResult({
             <Tooltip label={promptToggleLabel} placement="left">
               <button
                 type="button"
-                className="comparison-image-viewer__prompt-toggle"
+                className="media-btn comparison-image-viewer__prompt-toggle"
                 aria-label={promptToggleLabel}
                 aria-expanded={promptOpen}
                 aria-pressed={promptOpen}
@@ -628,7 +628,7 @@ export function FullscreenResult({
                 <span className="comparison-image-viewer__index">
                   {navigationPosition} / {navigationTotal}
                 </span>
-                <h2 id="comparison-image-title">
+                <h2 id="comparison-image-title" className="u-truncate">
                   {reviewVariantLabel(item, variant, locale, review.blind)}
                 </h2>
               </div>
@@ -715,7 +715,7 @@ export function FullscreenResult({
                 <div className="comparison-image-viewer__checks">
                   <strong>{t("Checks")}</strong>
                   {(item.checks ?? item.prompt.checks).map((check) => (
-                    <span key={check}>{checkLabel(check, locale)}</span>
+                    <span key={check} className="chip chip--sm">{checkLabel(check, locale)}</span>
                   ))}
                 </div>
               )}

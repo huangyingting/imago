@@ -42,13 +42,7 @@
 
 .count-chip {
   padding: 5px 11px;
-  background: var(--surface-2);
   border: 1px solid var(--line);
-  border-radius: var(--radius-pill);
-  color: var(--muted);
-  font-family: var(--font-mono);
-  font-size: var(--step-0);
-  font-variant-numeric: tabular-nums;
   letter-spacing: 0.08em;
 }
 
@@ -157,9 +151,6 @@
 }
 
 .gallery-card__image img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
   transition: transform var(--dur-slow) var(--ease-out-expo), opacity var(--dur-slow) var(--ease);
 }
 
@@ -179,22 +170,8 @@
   position: absolute;
   right: 8px;
   bottom: 8px;
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-pill);
-  background: var(--media-control);
-  color: var(--media-ink);
-  cursor: pointer;
+  border-color: transparent;
   opacity: 0;
-  backdrop-filter: blur(6px);
-  transition:
-    opacity var(--dur-fast) var(--ease),
-    color var(--dur-fast) var(--ease),
-    background-color var(--dur-fast) var(--ease),
-    transform var(--dur-med) var(--ease-spring);
 }
 
 .gallery-card__favorite:hover {
@@ -211,14 +188,6 @@
   opacity: 1;
 }
 
-.gallery-card__favorite.is-on {
-  color: var(--hot);
-}
-
-.gallery-card__favorite.is-on svg {
-  fill: currentColor;
-}
-
 .icon-button.is-favorite {
   color: var(--hot);
 }
@@ -232,20 +201,13 @@
   top: 8px;
   right: 8px;
   z-index: 2;
-  display: grid;
-  place-items: center;
   width: 24px;
   height: 24px;
-  padding: 0;
-  border: 1.5px solid var(--media-line-strong);
+  border-width: 1.5px;
+  border-color: var(--media-line-strong);
   border-radius: var(--radius-sm);
-  background: var(--media-control);
   color: var(--accent-contrast);
-  backdrop-filter: blur(6px);
-  cursor: pointer;
   opacity: 0;
-  transition: opacity 0.16s var(--ease), background-color 0.16s var(--ease),
-    border-color 0.16s var(--ease), transform 0.16s var(--ease);
 }
 
 .gallery-card:hover .gallery-card__check,
@@ -283,24 +245,7 @@
 }
 
 .gallery-card__action-btn {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border: 1px solid transparent;
-  border-radius: var(--radius-pill);
-  background: var(--media-control);
-  color: var(--media-ink);
-  text-decoration: none;
-  cursor: pointer;
-  backdrop-filter: blur(6px);
-  transition: background-color 0.16s var(--ease), color 0.16s var(--ease);
-}
-
-.gallery-card__action-btn:hover {
-  background: var(--media-control-hover);
-  color: var(--media-ink);
+  border-color: transparent;
 }
 
 .gallery-selection {
@@ -317,11 +262,7 @@
   max-width: calc(100vw - 24px);
   padding: 10px 14px;
   margin-bottom: 0;
-  border: 1px solid var(--accent-line);
-  border-radius: var(--radius-lg);
-  background: var(--dock-bg);
-  box-shadow: var(--shadow-dock);
-  backdrop-filter: blur(18px) saturate(150%);
+  border-color: var(--accent-line);
   animation: browser-panel-up 0.2s var(--ease-out-expo);
 }
 
@@ -362,9 +303,6 @@
   font-size: var(--step-1);
   font-weight: var(--weight-semibold);
   letter-spacing: -0.01em;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .gallery-card__meta > span {
@@ -416,16 +354,9 @@
   position: absolute;
   top: 9px;
   left: 9px;
-  padding: 3px 8px;
+  border: 0;
   background: color-mix(in srgb, var(--mat) 72%, transparent);
-  border-radius: var(--radius-pill);
-  color: var(--media-ink);
-  font-family: var(--font-mono);
-  font-size: var(--step-0);
-  font-weight: var(--weight-semibold);
   letter-spacing: 0.12em;
-  text-transform: uppercase;
-  backdrop-filter: blur(6px);
 }
 
 @media (max-width: 1180px) {
@@ -518,11 +449,7 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  color: var(--muted);
-  font-family: var(--font-mono);
-  font-size: var(--step-0);
   letter-spacing: 0.14em;
-  text-transform: uppercase;
   animation: fade 0.2s var(--ease);
 }
 
@@ -534,10 +461,6 @@
 /* Trash dialog: a selectable grid of deleted images with restore and purge.
    The modal, footer and empty-state primitives carry the frame. */
 .trash-dialog__summary {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
   color: var(--muted);
   font-size: var(--step-1);
 }
@@ -556,40 +479,22 @@
 .trash-card {
   display: grid;
   gap: 4px;
-  width: 100%;
   padding: 6px;
-  color: inherit;
   font-size: var(--step-0);
-  text-align: left;
   background: var(--surface-2);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  transition: border-color var(--dur-fast) var(--ease);
-}
-
-.trash-card:hover:not(:disabled) {
-  border-color: var(--line-strong);
 }
 
 .trash-card img {
-  width: 100%;
+  height: auto;
   aspect-ratio: 1;
-  object-fit: cover;
   background: var(--surface-3);
   border-radius: var(--radius-xs);
 }
 
 .trash-card.is-selected {
   border-color: var(--accent);
+  background: var(--surface-2);
   box-shadow: 0 0 0 1px var(--accent);
-}
-
-.trash-card__name,
-.trash-card__meta {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .trash-card__meta {

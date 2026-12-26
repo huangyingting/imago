@@ -126,18 +126,18 @@ export function ImageDescriptionPanel({
             </Dropzone>
           ) : (
             <>
-              <div className="image-description__source">
+              <div className="surface-card surface-card--compact surface-card--flat image-description__source">
                 <span
                   className="image-description__preview"
                   aria-hidden="true"
                 >
-                  {previewUrl && <img src={previewUrl} alt="" />}
+                  {previewUrl && <img className="media-cover" src={previewUrl} alt="" />}
                 </span>
                 <div>
-                  <strong>
+                  <strong className="u-truncate">
                     {fileName(session.file.name) || t("Pasted image")}
                   </strong>
-                  <span>{formatBytes(session.file.size)}</span>
+                  <span className="u-truncate">{formatBytes(session.file.size)}</span>
                 </div>
                 {picker}
               </div>
@@ -166,6 +166,7 @@ export function ImageDescriptionPanel({
                   </div>
                   <textarea
                     id="image-description-result"
+                    className="field-control"
                     rows={8}
                     maxLength={maxPromptLength}
                     value={session.description}

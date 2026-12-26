@@ -152,11 +152,17 @@ export function ImageQualityNotice({
       .map((entry) => (entry.tip ? `${entry.title} — ${entry.tip}` : entry.title))
       .join(" ");
     const ariaLabel = `${label ? `${label}: ` : ""}${summaryTitle} — ${accessibleDetail}`;
+    const chipTone =
+      tone === "poor"
+        ? "chip--danger"
+        : tone === "caution"
+          ? "chip--amber"
+          : "chip--accent";
     return (
       <Tooltip label={tooltipContent} placement="bottom" openOnClick>
         <button
           type="button"
-          className={`quality-badge quality-badge--${tone} ${iconOnly ? "quality-badge--icon" : ""}`}
+          className={`chip chip--sm ${chipTone} quality-badge ${iconOnly ? "quality-badge--icon" : ""}`}
           aria-label={ariaLabel}
         >
           {tone === "info" ? (
